@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T03:59:01.553Z
+    at: 2026-11-25T14:42:21.548Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -31,13 +31,17 @@ sources:
     resource: repo://deploy/developer/switch/start_binary.py
   - id: openwiki-source-6dc3f97222d590fbb8686593
     resource: repo://deploy/developer/switch/test_split_build.py
+  - id: openwiki-source-5b54a58d1b51cd490b0e7162
+    resource: repo://package.json
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
     resource: repo://rust-toolchain.toml
+  - id: openwiki-source-4460e7b365a8c7784f4bcfd6
+    resource: repo://scripts/check-unused-i18n-keys.mjs
   - id: openwiki-source-8ea6c46d63953a7104f5dd97
     resource: repo://scripts/dev-cargo.mjs
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-25T03:59:01.553Z" }
+generated: { by: "codex", at: "2026-11-25T14:42:21.548Z" }
 ---
 
 # 開発と検証
@@ -52,6 +56,14 @@ POSIX の LVK source 開発は `node scripts/dev-cargo.mjs check --workspace` �
 
 Agent の状態や監査の変更は [runtime](../architecture/agent-runtime.md)、graph は [Workflow](../concepts/workflow-attempt.md)、実環境の更新と復元は [server 運用](server-container.md) を参照する。既存の試験記録は対象 SHA と実施範囲を確認し、今回の実行結果として再利用しない。
 
+
+### 未使用翻訳キーの検査
+
+標準 `pnpm run lint` は ESLint と Clippy に続いて `check-unused-i18n-keys.mjs` を実行する。この検査は英語 locale の末端キーと TypeScript／React・schema metadata の参照を照合し、未使用候補があれば失敗する。`node scripts/check-unused-i18n-keys.mjs --list` は調査用で、候補があっても exit 0 になるため lint 成功の代用にはしない。[検査](../../scripts/check-unused-i18n-keys.mjs)・[実行順序](../../package.json)
+
+動的 prefix、複数形、shortcut などの参照を許容する保守的な検査であり、到達可能性の完全な証明ではない。削除前に参照を確認し、対応する locale 間の整合を保つ。LOCAL-507 は未使用キー7件を英語・日本語から削除し、検査や設定は緩和していない。[Issue 原文](../../docs/changes/2026-11-25-LOCAL-507-f6b0350b.md)
+
+OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイド・公開契約に照合する。テスト成功は実 provider やライブ Wiki の受入を証明しない。[provider の検証境界](../integrations/agent-providers.md#openwiki-の独立-reviewer)・[Wiki 保守](openwiki-maintenance.md)
 
 ## 保存先と runtime の境界
 

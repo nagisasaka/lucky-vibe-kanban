@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b55ca47c952dcd0eaac28a5a9fc36b2e40bd42eb8656655f66a686e9d4b54bb1",
+  "pageVersion": "sha256:0f474447f6f661d5acc95e7fa461032666feb10aafe7124e9c46f582c8ac5110",
   "claims": [
     {
       "id": "claim_5dd974441b044185aec7cc0c264e31ee",
@@ -32,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://crates/local-deployment/src/agent_run_port.rs",
-          "version": "repo-file-v1:sha256:dbc61b4cf2fafb10fe49a50bde437b95e5cb6887b7355f71da378e980c37db35"
+          "version": "repo-file-v1:sha256:12748357eba4a00ab003ea103af2a199aa206d821526ef1009666583f5e156c3"
         }
       ]
     },
@@ -191,10 +191,34 @@
           "version": "repo-file-v1:sha256:997c826d18c817db6b11570f11608d36d3adf17aecb644c13fe0f60b31ed5f6a"
         }
       ]
+    },
+    {
+      "id": "claim_28f549bddb274344b6a65fd1833f8dd1",
+      "statement": "OpenWiki BootstrapのCodex Reviewerはdisposable copyで通常providerのsandboxとapprovalを維持し、OpenWiki writer MCPとSkillを無効にする。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1068-L1125",
+          "version": "repo-lines-v1:sha256:0e7abad07b78f107a2f00ae2ef70f572654b73b213ad3cdbfbde24010a968369:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlZWZiNWRiNGQyMzBlMTA5NWJkODc3YjhlNGFmNTA1MWE1YjYxMDM1MDRmYWQyYmQxMmEyNDRjNGZlNWNjZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MDM5Njc2NTdiYTAwMjFiNWI5MTkxNDhjNjMzODRhNjNmZGM2MzhhZGRhYmMxZmE3ZDI2MWQzMDM0YmRlOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyZmMxMDc2ZjZhNTAwODZlZTFkYmI3MTRiNjI1MjUyZWE2NjdhNjM4NDQyY2U3ZjE1Yjk2YjkyZjQ2OTA5N2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5YWJjZmUxYWYwMzI4ZmVjY2JlZWRlZGY4YTkwZjU3MGI0OTZjN2ExNDQ2MmY2NTE3MjdhOWNhMjI0YjYzNzMifQ"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L215-L227",
+          "version": "repo-lines-v1:sha256:ccf0224376818b8d7840aec611f6a5e618869ab9dd18f3ca926d8b3b663b8418:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1MjUzODc1NDE4YTM0YjY2ZGEzN2VkOTZlZDZhMTViZWY3YmE5ZGRiMzE0NzUzZmNkMmUxOGVlMDMxZDg4MTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhMmQzMzM2MDU5ZjIyMDk2ZjFlOWNlODBjYTY5Mjc4MTVjMzU5YzhhMDA2YmRkYTM4Mjc3YmZjZjY1NDk5ZmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmN2VkZjMwNWEwNWJhOTc4NzgyMTIwZWRmNDljMjgwOGNmZmU2ZTU4NWM2Y2EzZTY4YTUwOGE3NWUwYTU5MzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_209d2e4cf6b54c29b64710035ad56a34",
+      "statement": "OpenWikiのJSON-RPC fixtureはReviewerと通常chatのfresh/resumeでwriter toolの事前照会が0回であることを検査する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/codex/client/openwiki/tests.rs#L382-L393",
+          "version": "repo-lines-v1:sha256:c37131723f1fc639fb571f7bc90cf79b80674519f46c12e7762ab497af0e6537:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5OTgzN2JkZmQyNjcxNWIwMmU5YTA5Zjg1YmI2MjNiZGUzMmE2MjczNDZiOWQ5NGE5ZmZiOWE3ZTI5YWNhMjIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T14:16:53.361Z"
+    "at": "2026-11-25T14:42:21.548Z"
   }
 }

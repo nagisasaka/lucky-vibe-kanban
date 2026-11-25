@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T14:16:53.361Z
+    at: 2026-11-25T14:42:21.548Z
 sources:
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
@@ -21,13 +21,15 @@ sources:
     resource: repo://crates/executors/src/executors/claude/usage.rs
   - id: openwiki-source-22b82518475034ade38104e6
     resource: repo://crates/executors/src/executors/codex.rs
+  - id: openwiki-source-e4a3f8b8eec41f4b34d0f84a
+    resource: repo://crates/executors/src/executors/codex/client/openwiki/tests.rs
   - id: openwiki-source-f23c89ae54db56391783fef4
     resource: repo://crates/executors/src/source_protection.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-24T14:16:53.361Z" }
+generated: { by: "codex", at: "2026-11-25T14:42:21.548Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -92,6 +94,12 @@ Codex の承認が未指定なら、通常の thread start と resume でも未�
 ## MCP と Skill
 
 MCP の設定・資格情報は provider の実行環境と権限に依存する。[外部アクセス](remote-access.md)と [実行時権限](../concepts/runtime-access.md)を参照する。selected Skill は name/path の参照で、通常 chat と Goal 起動では渡す場所が異なる。利用可能であること自体は必ず実行する指示ではない。[Codex 実装](../../crates/executors/src/executors/codex.rs)
+
+## OpenWiki の独立 Reviewer
+
+OpenWiki Bootstrap の Reviewer は host が用意した disposable copy で動き、Codex の通常 provider 設定の sandbox と approval を維持する。Reviewer であることだけを理由に read-only／never へ変更しない。一方、OpenWiki の writer MCP と Skill は無効にする。これは Workflow の source protection や保存フィルターの推論専用制約とは別の契約である。[起動場所](../../crates/local-deployment/src/agent_run_port.rs)・[provider 設定](../../crates/executors/src/executors/codex.rs)・[Wiki 保守](../operations/openwiki-maintenance.md)
+
+JSON-RPC fixture は fresh／resume の両方で、Reviewer と通常 chat が writer tool の事前照会を行わないことを検査する。fixture の provider 設定は danger-full-access、approval 未指定であり、その期待値は実環境への権限付与や設定推奨ではない。[transport tests](../../crates/executors/src/executors/codex/client/openwiki/tests.rs)
 
 ## 保存フィルターの推論専用実行
 

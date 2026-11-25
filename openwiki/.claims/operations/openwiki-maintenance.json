@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fced2e7b9e629a3e265c2582c3a752ebb50afcf730b856e19dd648551596e116",
+  "pageVersion": "sha256:17b4227f3190f45ccb33eae60ce85dd34aabcb9ab7e0bdbaf74a38b1d269f6db",
   "claims": [
     {
       "id": "claim_ed2e72d0acc64a53a57a187e4d5e8e26",
@@ -25,10 +25,38 @@
           "version": "repo-lines-v1:sha256:d6823400844b3f2f077dfd3efca5355c6fb39491da0ef8bbf8228c7d6ed197c9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1NTgxNjE4NTA2MDZlNzdmYmViNTM1YTI2ZjA1YmNiZDFkOTRhZDdiMjY1ZDhjODZhZjNjOGMwMWY2MTY5M2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjN2U1NjQ2MjA1Mjk3ZDA1OWE3ZTljYWM2Y2I3YmRmMjBhZTgyOTQxMjhiNmU2MTg4MTk3Mjk2YzRjOTU0MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNDA2ZjAxYmQxOWMwMWE4OTZhZGU1ODkxYTNlY2E4ZjdmMzQ3ZDgzMjllOWM4NGZlOTBkOGQyYjg0Yjg4ODgifQ"
         }
       ]
+    },
+    {
+      "id": "claim_45cf6eab378748d9b776ea0938baf9f5",
+      "statement": "BootstrapのDocumentation evidence補助指示はGenerate専用であり、ReviewとRefineへの不在をrunner fixtureが検査する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/workflow_runtime/bootstrap_tests.rs#L340-L372",
+          "version": "repo-lines-v1:sha256:931d7557c5c6db8be7535f4325336ae409f854dfdbe26de92de8af4d906d8b15:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1MGJiZWQ4N2UzMDMzMWU0Zjc5MmU0ODdhZWYzODM0NTAwN2E2ODQ2NWVlNjk4Y2FjNzRlZmU3Y2MxNzQ4NGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3N2Q1ODJjYTcwMzc3Mjk3ZmMzZGI0ZDcyZjgxMGNmZmRkOGM1YTI5ZjE1ODVjMWQ2YmJiNTNmYTdhNjJmNTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0MzMwZDNjNTNhOTY5ZTRmNjM5M2U2N2UwNTA0MzhiYjIzNmI3NDc3ZmM0MzViN2YwZWUzODc4ZmJlMzNhMGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzNzMwNjNkZThhYmY1ZTUyYzY2NzhmN2NlMmU4NDcxMjNiZmI1MjVjZGZjZWVmMGJkN2Y1MjdiMjBmYjIxMjcifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/workflow_runtime/bootstrap_tests.rs#L510-L529",
+          "version": "repo-lines-v1:sha256:8d0f92e94efae54ecf2581b573372c14b4c2bc355b7092ceb4aa46b20ccea9c5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1MGRkOTNmODIzMDg1NjEwMDU4NmZmYjNhNWEyM2U0MDFmOThkYzA0YzNlZTk4ZDY5NWNkYjdkYzE4OGFjZjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhNjVkMjNjOTQwN2E3YjQzODllZGVlMGQ5MDZjOGZlMDc4YjkwNzRjNTRmZjAwOWJkMGZkODI0MTFhNjc5YjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxNGRiZWJlOTg2NjI5OTdhYWRiMTlmNmZlN2E5NTMyZWI0NTMxNmJkZjY5Yjg4OGQyZTc0N2I0OWJmMTk1YzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1YTI5YWQ0ODVlMjllM2NiOTUxMzlmYTI0ODk0ZWE0YjgyZTc0ZTcxMmE1N2IzZjYzM2NmMzhiNzkwMDA4MDUifQ"
+        },
+        {
+          "resource": "repo://crates/services/src/services/openwiki/bootstrap.rs#L557-L565",
+          "version": "repo-lines-v1:sha256:d4eea3cbd7255953655ab419a644ca643a203251647dc2a87a16d84e9f8eb65f:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTY2NDgwYWJhZGIxZWE2MDBhNTlhNjZmMTBiNjAxNDU2ZThiMDY4ZTA2NjcwZDNmNTg1NTY5NGYxNGI3MDViNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZjkwMjI2YjA3ZWZmYzRlZTQ1OWZkMzgwZmZiYzEwZDFiNjNlM2U5MWIzN2U3Nzc1N2ZlNjQ4NmY3OWVmYzk3MCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmQzYTQyYmQ2YTMwOGYwODgxYWUwOTEwMDdiZWFiNjU5YjZhZDY0MWE5MDQ4Yzg5ZWYwOGE5YjlmNGZjZWIyNCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_540815025a9e46059558ef81b1ef1680",
+      "statement": "Bootstrap公開fixtureは公開が一度だけで、生成index.mdだけが変更パスとなり、一時INSTRUCTIONS.mdを公開しないことを検査する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/workflow_runtime/bootstrap_tests.rs#L1899-L1924",
+          "version": "repo-lines-v1:sha256:7ab47f3fa1d9c26d651fd256896fbdccc393268ffefa6ce06d84d9d77556a44a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyNDM3MGNkOGY1YjVhMGE4NGU3ZjRiYTk5ZDU0MWQ2NGMyN2U4ZmU1NDE4YmMzMWIzZTgzMTcwMzRmMzFiYjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzODI5MDkwYmM5YzBjOTg3YjVhYzczMjg0MzQ1MGFhMmNhYTZkZjliZDVlMzYyMzIyODE1YWY3M2YxOTMyYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4ODJhNDlkOWI3MzJlZDQzMjI3YzAzOTQyYTc2ZDMzYmU0MzAyOTQ0NjViYTE0ZjE3Y2I0MmQxMDhmNTMyOGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1MWU1MTc4NDBiZTcyOGExMGM2MjI2YTVkYmY4YjdmZDRiZjZiYTg3OWQ3YWUzODIyNDUyZWFhMWZkMDZjNmIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-25T14:42:21.548Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1ff5085036cfaf138468311815758bd3e04da2cc413fa87a70320ad66c411f9f",
+  "pageVersion": "sha256:8508794797290f329412b36fc80a39fdceaebfbf8feca6acc48df5baf3e9d36d",
   "claims": [
     {
       "id": "claim_de4e21d43dff4217a64b7e38af697b8a",
@@ -139,10 +139,24 @@
           "version": "repo-lines-v1:sha256:da47cac74ccbb103d76c12af5d292a155ccf6e503d22b1e2de4021d30d0d26e3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmODQzNDM2Nzc4ODZhMmE0OGZhNGVhZWI2OTczZDhhMWJjOGI5NzQxMTZiNTc4NDM2MmYyNWNkODkzZTU2MmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0MmM2NGVhMDlmYzRhY2IxOTFiMTExZWM2NzFmMDU5MjgwMWJhMDhiMTY2ZWVlYTA1OGJmNDEzY2M4MjQ3M2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkMzhjMjc2NmI5NjEyYmZlMTQ3ZjczZjQ1MWMxYjA2NjJjMzYyZDZjNDM1NWMwNGE1MWUzMTY2NGI0ZTE3MzUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_e6f73bcf068a4dce8d8da1576226d964",
+      "statement": "標準lintはESLintとClippyの後に未使用i18nキー検査を実行し、候補があれば失敗するが、同検査の--listは候補があってもexit 0となる。",
+      "evidence": [
+        {
+          "resource": "repo://package.json#L5-L10",
+          "version": "repo-lines-v1:sha256:0ebd06e3287558b701f5a099c8ea213a9cbab32f1a7192a085c269719764aa8d:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQ4MzNkNTk0OWMwM2E0MGNhOTUyNDkxNjEwYTY2NTk2NDRiM2FhNDY2MzYyZjc5OTAyMGRiZjE5ODE1NDdkYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZDkwM2ExN2M2YTFjY2I1NjUyYWIyNGQ2YzI5ZmIwNWNjZjk3ODBkMWJiZmM5ODczZTg3MTBlMGE4YWJmNGNjMSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTU5YmQ0MGRhODg1YWIxNDk2ZTE5MmQ0MGQ2NmIxOTdkNDhlNWQ0OGM2ZWEyYzJmOWJjMjk0NTc2MDI5N2U3ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWIxNjgwNzQ1YWRlZWNiMTczZWY0MjZjZGUwZDZjMzM3NjNjOTYxNzdkNjMxZDc0OGYwMjBjYzc4YTE3NWQ4NCJ9"
+        },
+        {
+          "resource": "repo://scripts/check-unused-i18n-keys.mjs",
+          "version": "repo-file-v1:sha256:cb41c0be274dbdb4b7b9008a211ab6825bda35e17b1c44630e7698d37221fa92"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T03:59:01.553Z"
+    "at": "2026-11-25T14:42:21.548Z"
   }
 }
