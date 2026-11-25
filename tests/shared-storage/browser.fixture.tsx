@@ -5,7 +5,6 @@ import i18n from "../../packages/web-core/src/i18n/config";
 import { EnvironmentPanel } from "../../packages/web-core/src/shared/components/EnvironmentPanel";
 import { SharedStorageSettings } from "../../packages/web-core/src/shared/dialogs/settings/settings/SharedStorageSettings";
 import type { MachineClient } from "../../packages/web-core/src/shared/lib/machineClient";
-import type { Repo } from "../../shared/types";
 
 void i18n.changeLanguage("ja");
 const client = {
@@ -14,7 +13,7 @@ const client = {
 } as unknown as MachineClient;
 async function request(id: string, kind?: string) {
   const response = await fetch(
-    `/api/repos/${id}/shared-storage${kind ? `/${kind}` : ""}`,
+    `/api/projects/${id}/shared-storage${kind ? `/${kind}` : ""}`,
     { method: kind ? "DELETE" : "GET" },
   );
   if (!response.ok) throw new Error("fixture request failed");
@@ -28,22 +27,16 @@ function App() {
       <button onClick={() => setSettings(!settings)}>設定を切替</button>
       <div className="max-w-2xl space-y-base">
         <div className="w-72 max-w-full">
-          <EnvironmentPanel repoIds={["one", "one", "two"]} />
+          <EnvironmentPanel projectId="one" />
         </div>
         {settings && (
           <>
             <button onClick={() => setId(id === "one" ? "two" : "one")}>
-              Repositoryを切替
+              Projectを切替
             </button>
             <SharedStorageSettings
               key={id}
-              repo={
-                {
-                  id,
-                  display_name: `Repository ${id}`,
-                  path: `/fixture/${id}`,
-                } as Repo
-              }
+              project={{ id, name: `Project ${id}` }}
               client={client}
             />
           </>

@@ -389,11 +389,11 @@ pub fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/repos", get(get_repos).post(register_repo))
         .route(
-            "/repos/{repo_id}/shared-storage",
+            "/projects/{project_id}/shared-storage",
             get(super::shared_storage::get),
         )
         .route(
-            "/repos/{repo_id}/shared-storage/{kind}",
+            "/projects/{project_id}/shared-storage/{kind}",
             axum::routing::delete(super::shared_storage::clear),
         )
         .route(

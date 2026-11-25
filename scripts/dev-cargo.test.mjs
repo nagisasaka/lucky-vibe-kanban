@@ -20,15 +20,20 @@ test('development policy, shared intermediates, runtime boundary, lock and clean
   try {
     const shared = join(dir, 'cache'); mkdirSync(shared);
     const fixture = (name, share = true) => {
-      const cwd = join(dir, name); mkdirSync(join(cwd, 'src'), { recursive: true });
+      const workspace = join(dir, name);
+      const cwd = join(workspace, 'repo'); mkdirSync(join(cwd, 'src'), { recursive: true });
       mkdirSync(join(cwd, 'scripts'));
       cpSync(join(scripts, 'dev-cargo.mjs'), join(cwd, 'scripts/dev-cargo.mjs'));
-      if (share) { mkdirSync(join(cwd, '.lvk/shared'), { recursive: true }); symlinkSync(shared, join(cwd, '.lvk/shared/cache')); }
+      if (share) { mkdirSync(join(workspace, '.lvk/shared'), { recursive: true }); symlinkSync(shared, join(workspace, '.lvk/shared/cache')); }
       writeFileSync(join(cwd, 'Cargo.toml'), '[package]\nname="probe"\nversion="0.1.0"\nedition="2021"\n[profile.release]\ndebug=1\nstrip=true\nsplit-debuginfo="packed"\n');
       writeFileSync(join(cwd, 'src/main.rs'), `fn main() { for key in ["SCCACHE_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_PROFILE_DEV_DEBUG", "CARGO_INCREMENTAL", "CARGO_UNSTABLE_CHECKSUM_FRESHNESS", "RUSTC_WRAPPER"] { println!("{}={}", key, std::env::var(key).unwrap_or_default()); } if let Some(path) = std::env::args().nth(1) { let child = std::process::Command::new("cargo").args(["-Z", "unstable-options", "config", "get", "build.build-dir"]).current_dir(path).output().unwrap(); println!("child-config={}", child.status.success()); } }`);
       return cwd;
     };
     const a = fixture('a'), b = fixture('b'), plain = fixture('plain', false);
+    // A repository-local legacy cache must never override the Project cache.
+    mkdirSync(join(a, '.lvk/shared/cache'), { recursive: true });
+    // Without a Project entry, a legacy repository cache must not enable sharing.
+    mkdirSync(join(plain, '.lvk/shared/cache'), { recursive: true });
     const first = run(a, ['build', '--offline', '-v'], env); ok(first);
     assert.match(first.stderr, /debuginfo=line-tables-only/); assert.match(first.stderr, /-C incremental=/);
     assert.doesNotMatch(first.stderr, /opt-level=|strip=|split-debuginfo=packed/);
@@ -176,5 +181,120 @@ test('specialised validation runner does not auto-configure a compiler cache or 
     assert.deepEqual(inspect({}), {});
     assert.deepEqual(inspect({ RUSTC_WRAPPER: '/explicit/wrapper' }), { RUSTC_WRAPPER: '/explicit/wrapper' });
     assert.ok(!existsSync(called));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('test commands isolate inherited and forced Cargo paths, clean up, and leave non-test runtime unchanged', { timeout: 30000 }, () => {
+  // Use /tmp explicitly: the calling host may point TMPDIR at its live instance.
+  const dir = mkdtempSync('/tmp/lvk-cargo-isolation-regression-');
+  try {
+    const cwd = join(dir, 'repo');
+    mkdirSync(join(cwd, 'scripts'), { recursive: true });
+    mkdirSync(join(cwd, 'src'));
+    mkdirSync(join(cwd, '.cargo'));
+    cpSync(join(scripts, 'dev-cargo.mjs'), join(cwd, 'scripts/dev-cargo.mjs'));
+    const parent = join(dir, 'parent-instance');
+    mkdirSync(parent);
+    const sentinel = join(parent, 'sentinel');
+    writeFileSync(sentinel, 'unchanged');
+    const report = join(dir, 'report');
+    const env = { ...process.env, PATH: [toolbin, '/usr/bin', '/bin'].join(delimiter), LVK_INSTANCE_DIR: parent,
+      DATABASE_URL: `sqlite://${parent}/db.sqlite`, TMPDIR: parent, TMP: parent, TEMP: parent, SQLX_OFFLINE: 'false', PROBE_REPORT: report };
+    for (const key of Object.keys(env)) if (/^(CARGO_|RUSTC_|RUSTFLAGS$|SCCACHE_)/.test(key)) delete env[key];
+    writeFileSync(join(cwd, 'Cargo.toml'), '[package]\nname="isolation-probe"\nversion="0.1.0"\nedition="2021"\n');
+    writeFileSync(join(cwd, 'src/main.rs'), `
+fn main() { std::fs::write(std::env::var("PROBE_REPORT").unwrap(), std::env::var("LVK_INSTANCE_DIR").unwrap()).unwrap(); }
+#[test]
+fn paths() {
+    let instance = std::env::var("LVK_INSTANCE_DIR").unwrap();
+    assert!(std::path::Path::new(&instance).is_absolute());
+    assert!(instance.contains("/lvk-dev-cargo-test-instance-"));
+    assert_eq!(std::env::var("DATABASE_URL").unwrap(), format!("sqlite://{}/data/db.v2.sqlite", instance));
+    assert_eq!(std::env::var("SQLX_OFFLINE").unwrap(), "true");
+    for key in ["TMPDIR", "TMP", "TEMP"] { assert_eq!(std::env::var(key).unwrap(), format!("{}/tmp", instance)); }
+    std::fs::write(format!("{}/data/child-only", instance), "child").unwrap();
+    std::fs::write(std::env::var("PROBE_REPORT").unwrap(), &instance).unwrap();
+    assert_ne!(std::env::var("PROBE_FAIL").as_deref(), Ok("yes"));
+}
+`);
+    const forced = ['LVK_INSTANCE_DIR', 'DATABASE_URL', 'TMPDIR', 'TMP', 'TEMP', 'SQLX_OFFLINE']
+      .map((key) => `${key} = { value = ${JSON.stringify(env[key])}, force = true, relative = true }`).join('\n');
+    writeFileSync(join(cwd, '.cargo/config.toml'), `[env]\n${forced}\n`);
+    const seen = new Set();
+    for (const failTest of [false, false, true]) {
+      const result = run(cwd, ['test', '--offline'], { ...env, PROBE_FAIL: failTest ? 'yes' : 'no' });
+      assert.equal(result.status, failTest ? 101 : 0, result.stderr);
+      const instance = readFileSync(report, 'utf8');
+      assert.ok(!seen.has(instance)); seen.add(instance);
+      assert.ok(!existsSync(instance), 'only the completed test instance is cleaned');
+      assert.equal(readFileSync(sentinel, 'utf8'), 'unchanged');
+      assert.ok(!existsSync(join(parent, 'data')));
+    }
+    // Cargo cannot merge a scalar [env] entry with the forced table override.
+    // Refuse that ambiguous configuration before executing a test binary.
+    writeFileSync(join(cwd, '.cargo/config.toml'), `[env]\nLVK_INSTANCE_DIR = ${JSON.stringify(parent)}\n`);
+    const scalar = run(cwd, ['test', '--offline'], env);
+    assert.equal(scalar.status, 2, scalar.stderr);
+    assert.match(scalar.stderr, /unable to verify Cargo test environment/);
+    assert.equal(readFileSync(sentinel, 'utf8'), 'unchanged');
+    // The same explicit config retains its usual semantics for run/build commands.
+    writeFileSync(join(cwd, '.cargo/config.toml'), `[env]\nLVK_INSTANCE_DIR = { value = ${JSON.stringify(parent)}, force = true }\n`);
+    ok(run(cwd, ['run', '--offline'], env));
+    assert.equal(readFileSync(report, 'utf8'), parent);
+    assert.equal(readFileSync(sentinel, 'utf8'), 'unchanged');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('unverifiable test environment fails before test launch and signals still reach Cargo', { timeout: 30000 }, async () => {
+  const dir = mkdtempSync('/tmp/lvk-cargo-isolation-failure-');
+  try {
+    const cwd = join(dir, 'repo');
+    const bin = join(dir, 'bin');
+    mkdirSync(join(cwd, 'scripts'), { recursive: true });
+    mkdirSync(join(cwd, 'src'));
+    mkdirSync(bin);
+    cpSync(join(scripts, 'dev-cargo.mjs'), join(cwd, 'scripts/dev-cargo.mjs'));
+    writeFileSync(join(cwd, 'Cargo.toml'), '[package]\nname="isolation-failure"\nversion="0.1.0"\nedition="2021"\n');
+    writeFileSync(join(cwd, 'src/main.rs'), 'fn main() {}');
+    const report = join(dir, 'report');
+    const launched = join(dir, 'launched');
+    writeFileSync(join(bin, 'cargo'), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('get') && args.includes('env') && process.env.PROBE_REJECT === 'yes') {
+  fs.writeFileSync(${JSON.stringify(report)}, process.env.LVK_INSTANCE_DIR);
+  console.log(JSON.stringify({env:{}}));
+} else if (args.includes('test')) {
+  fs.writeFileSync(${JSON.stringify(report)}, process.env.LVK_INSTANCE_DIR);
+  process.on('SIGTERM', () => process.exit(73));
+  fs.writeFileSync(${JSON.stringify(launched)}, 'yes');
+  setInterval(() => {}, 1000);
+} else {
+  const result = require('node:child_process').spawnSync(${JSON.stringify(cargo)}, args, {stdio:'inherit'});
+  process.exit(result.status ?? 1);
+}
+`, { mode: 0o755 });
+    const env = { ...process.env, PATH: [bin, toolbin, '/usr/bin', '/bin'].join(delimiter) };
+    for (const key of Object.keys(env)) if (/^(CARGO_|RUSTC_|RUSTFLAGS$|SCCACHE_)/.test(key)) delete env[key];
+    const rejected = run(cwd, ['test'], { ...env, PROBE_REJECT: 'yes' });
+    assert.equal(rejected.status, 2);
+    assert.match(rejected.stderr, /unable to verify isolated/);
+    assert.ok(!existsSync(launched));
+    assert.ok(!existsSync(readFileSync(report, 'utf8')));
+    const child = spawn(process.execPath, [join(cwd, 'scripts/dev-cargo.mjs'), 'test'], { cwd, env, stdio: 'pipe' });
+    const ended = new Promise((resolve) => child.on('exit', (code) => resolve(code)));
+    let errors = ''; child.stderr.on('data', (chunk) => { errors += chunk; });
+    try {
+      await new Promise((resolve, reject) => {
+        const deadline = Date.now() + 15000;
+        const poll = () => existsSync(launched) ? resolve() : Date.now() > deadline ? reject(new Error(errors)) : setTimeout(poll, 20);
+        poll();
+      });
+      child.kill('SIGTERM');
+      assert.equal(await ended, 73);
+      assert.ok(!existsSync(readFileSync(report, 'utf8')));
+    } finally {
+      if (child.exitCode === null) { child.kill('SIGTERM'); await ended; }
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -35,7 +35,9 @@ pub fn should_skip_path(path: &Path) -> bool {
 }
 
 /// Core storage guidance accompanies the host-provided writable roots, including resumes.
-pub const SHARED_RESOURCE_GUIDANCE: &str = "LVK repository-scoped shared storage: when present and permitted, use .lvk/shared/tmp/ for temporary handoffs of artifacts or information between Workspaces of the same registered repository; .lvk/shared/cache/ for reproducible reusable data; and .lvk/shared/persistent/ exclusively for user-retained artifacts. LVK internal recovery files use separately managed tmp/cache, not these user artifacts. Paths are relative to each attached repository, not necessarily the agent working directory. Different repositories have separate storage. These entries link to repository-scoped storage outside the Workspace. Never commit their contents or expose secrets. tmp contents are not durable records: preserve required results in an appropriate retained destination. Run completion does not delete tmp contents, because a recipient may read them later. Clean up only after the handoff is complete and the contents are no longer needed or in use; never delete another task's pending handoff or active data. Humans may bulk-clean unneeded tmp contents under the same conditions. There is no automatic Run-end cleanup, TTL or periodic cleanup. Check availability before use; direct-folder workspaces may not provide these links.";
+pub const WORKSPACE_LOCAL_GUIDANCE: &str = "When this execution permits writes, put untracked working artifacts in .lvk/local/ relative to the Workspace common root. Sessions in this Workspace share local; other Workspaces do not. Run or Session completion and normal restarts do not delete it. Physical deletion of an LVK-managed Workspace deletes local with it; preserve needed results elsewhere first. Readonly executions must use their already permitted temporary locations and obey existing write restrictions. This guidance grants no write permission. External/DirectFolder user directories do not have managed Workspace isolation or deletion guarantees.";
+
+pub const SHARED_RESOURCE_GUIDANCE: &str = "LVK Project shared storage: .lvk/shared/persistent/ and .lvk/shared/cache/ are relative to the Workspace common root, outside every repository. When writes are permitted, use persistent for user-retained data and cache for reproducible reusable data. The backing storage is outside the Workspace and survives Workspace deletion. Workspaces in the same Project share it regardless of selected repositories; different Projects do not. There is no Project shared tmp. Use .lvk/local/ for agent temporary files only when this execution permits writes. Never commit shared contents or expose secrets, or change/delete shared data being used by other work. Repository Memory and openwiki remain repository-owned.";
 
 /// Convert absolute paths to relative paths based on worktree path
 /// This is a robust implementation that handles symlinks and edge cases
@@ -175,9 +177,17 @@ fn temp_dir_for_instance(root: Option<PathBuf>) -> PathBuf {
     }
 }
 
-/// Shared local resources live outside the worktree cleanup tree, even when
-/// the workspace directory is overridden. Use the immutable registered repo
-/// name, not its editable display name. The full ID keeps names unambiguous.
+/// Project resources are persisted outside managed Workspace roots. Identity is
+/// independent of display names and the repositories selected by a Workspace.
+pub fn project_shared_resources_dir(project_id: uuid::Uuid) -> PathBuf {
+    get_vibe_kanban_temp_dir()
+        .join("project-shared")
+        .join(project_id.to_string())
+}
+
+/// Legacy Repository storage layout, retained only for old-layout fixtures.
+/// Runtime provisioning uses `project_shared_resources_dir`; this helper must
+/// not create or select shared storage for new executions.
 pub fn shared_resources_dir(repo_name: &str, repo_id: uuid::Uuid) -> PathBuf {
     // Keep this a single portable path component and leave room for the UUID
     // within common filesystem component limits (48 UTF-8 chars <= 192 bytes).
@@ -228,6 +238,23 @@ mod tests {
         ] {
             assert!(!should_skip_path(Path::new(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn project_resources_use_only_the_stable_project_id() {
+        let id = uuid::Uuid::new_v4();
+        let root = project_shared_resources_dir(id);
+        assert_eq!(
+            root,
+            get_vibe_kanban_temp_dir()
+                .join("project-shared")
+                .join(id.to_string())
+        );
+        assert_ne!(root, project_shared_resources_dir(uuid::Uuid::new_v4()));
+        assert_ne!(
+            root.parent(),
+            shared_resources_dir("repository", id).parent()
+        );
     }
 
     #[test]

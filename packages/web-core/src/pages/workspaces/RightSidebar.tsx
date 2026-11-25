@@ -1,3 +1,4 @@
+import { useUserContext } from '@/shared/hooks/useUserContext';
 import { usePetApproval } from '@/features/pets/usePetApproval';
 import { UtilitySidebar } from '@/shared/components/UtilitySidebar';
 import { useWorkspaceWiki } from '@/features/wiki/ui/WorkspaceWikiProvider';
@@ -52,6 +53,10 @@ export const RightSidebar = memo(function RightSidebar({
   repos,
   onWikiPageSelected,
 }: RightSidebarProps) {
+  const { workspaces: linkedWorkspaces } = useUserContext();
+  const projectId = linkedWorkspaces.find(
+    (workspace) => workspace.local_workspace_id === selectedWorkspace?.id
+  )?.project_id;
   const hasPendingApproval = usePetApproval({
     workspaceId: selectedWorkspace?.id,
   });
@@ -210,7 +215,7 @@ export const RightSidebar = memo(function RightSidebar({
 
   return (
     <UtilitySidebar
-      repoIds={repos.map((repo) => repo.id)}
+      projectId={projectId}
       hasPendingApproval={hasPendingApproval}
     >
       {sections

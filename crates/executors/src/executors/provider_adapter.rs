@@ -3437,13 +3437,14 @@ mod tests {
     #[test]
     fn shared_storage_guidance_reaches_non_codex_prompts_without_saved_card_context() {
         let mut env = crate::env::ExecutionEnv::new(crate::env::RepoContext::default());
-        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/repo/tmp"]"#);
+        env.insert("LVK_PROJECT_SHARED", "1");
+        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/project/cache"]"#);
         for prompt in ["Initial task", "Continue the task"] {
             let actual = prompt_with_repository_memory(DirectProvider::ClaudeCode, prompt, &env);
             assert!(actual.starts_with(prompt));
-            assert!(actual.contains(".lvk/shared/tmp/"));
-            assert!(actual.contains("Run completion does not delete tmp contents"));
-            assert!(actual.contains("appropriate retained destination"));
+            assert!(actual.contains(".lvk/shared/cache/"));
+            assert!(actual.contains("survives Workspace deletion"));
+            assert!(actual.contains("persistent for user-retained data"));
         }
         assert_eq!(
             prompt_with_repository_memory(DirectProvider::ClaudeCode, "/compact", &env),
@@ -3459,7 +3460,7 @@ mod tests {
         );
         let actual = prompt_with_repository_memory(DirectProvider::ClaudeCode, "task", &env);
         assert!(actual.contains("CURRENT Manifest identity"));
-        assert!(actual.contains(".lvk/shared/tmp/"));
+        assert!(actual.contains(".lvk/shared/cache/"));
         assert_eq!(
             actual
                 .matches(crate::env::OPENWIKI_READ_ONLY_GUIDANCE)
@@ -3475,7 +3476,7 @@ mod tests {
         env.insert("LVK_OPENWIKI_REVIEWER", "1");
         assert!(
             !prompt_with_repository_memory(DirectProvider::ClaudeCode, "review", &env)
-                .contains(".lvk/shared/tmp/")
+                .contains(".lvk/shared/cache/")
         );
     }
 

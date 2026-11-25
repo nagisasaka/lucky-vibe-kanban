@@ -76,22 +76,24 @@ LVKでは別の文書サイトを再作成せず、Wikiで知識を保守しま�
 ネイティブバイナリ名は変更していません。
 
 自動マージの参考コマンドは Repository 単位で LVK の DB に保存し、受付時に値と revision を固定します。未設定は参考コマンドなしです。保存では実行や Git 操作を行わず、過去の Git evidence も保持します。
-LVK独自のrepo内管理ファイルは `.lvk/` に配置します。
-`.gitignore`、LVK自体の開発用 `preview/` はGit共有できる設定です。ローカルの
-`shared/` リンクと `attachments/` コピーだけを `.lvk/.gitignore` で除外し、
-このignoreファイル自身は自己除外しません。既存の記述を保持し、必要な実行時除外を追記します。
-`shared/tmp/` は同じ登録repositoryのWorkspace間の一時受け渡し、`cache/` は再生成可能な
-再利用データ、`persistent/` はユーザーが残す成果物専用です。LVK内部の処理データは含みません。tmpはRun終了で消しません。
-受け渡しが完了し、不要かつ利用中でなくなってから整理します。人間による一括整理も同条件です。
-TTLや自動掃除は設けず、必要な成果は適切な保存先に残してください。
-repository外の共有実体と中央添付キャッシュは移動しません。添付の基準はSessionの
-agent作業ディレクトリ（未指定時はWorkspace root）、sharedはrepository単位です。
-必須のLVKブロックを含む `AGENTS.md`、`CLAUDE.md`、`openwiki/`、`.openwikiignore`、
-外部ツール設定は標準位置を維持します。
-Wiki専用保守worktreeでは追跡設定を変えず、Gitローカルの `info/exclude` で
-`.lvk/shared/` と `.lvk/attachments/` だけを除外します。このGit情報はworktree間で共有されますが、
-sourceや他の `.lvk/` 設定は除外しません。通常Workspaceは `.lvk/.gitignore` を使います。
-旧配置・旧履歴の移行、書換え、互換探索は行いません。
+
+LVK管理Workspaceの実行用ファイルは、Git管理外の共通rootを入口にします。
+`root/.lvk/shared/persistent/` は保持したいデータ、`root/.lvk/shared/cache/` は
+再生成できる再利用データです。実体はWorkspaceの外に置き、安定したProject IDで分離します。
+同じProjectでは選択Repositoryの組み合わせにかかわらず共有し、別Projectとは共有しません。
+明示的なProject関連付けがない場合は共有入口を作りません。Workspace削除でも共有実体は残ります。
+
+実行で書込みが許可される場合、一時生成物は `root/.lvk/local/` に置きます。
+同じWorkspaceのSession間で共用し、他Workspaceとは共有しません。Run終了や通常の再起動では残り、
+管理Workspaceの実体削除とともに消えます。共有tmp、TTL、周期掃除はありません。
+必要な成果は削除前に適切な保持先へ置いてください。readonly実行では既存の制限を守り、
+許可済みの一時領域だけを使用します。External／DirectFolderは利用者所有のままで、
+管理Workspaceの物理削除保証を適用しません。
+
+添付の所有者・寿命は変更しません。Repository指示書、OpenWiki、外部ツール設定のスコープを維持し、
+共有・一時領域のためにRepository内へ `.lvk` リンクやignoreファイルを作る必要はありません。
+LVKの再利用するpreview設定は `scripts/ui4-preview.vite.config.mjs` で版管理し、
+可変のpreview生成物は `root/.lvk/local/ui4-preview/` に置きます。
 
 LVKは[Easy Vibe Kanban](https://github.com/toby1123yjh/easy-vibe-kanban)と
 [Vibe Kanban](https://github.com/BloopAI/vibe-kanban)を基にしています。

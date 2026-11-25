@@ -115,9 +115,9 @@ export interface MachineClient {
     repoId: string,
     requestId: string
   ) => Promise<RepositoryPushVerification>;
-  getSharedStorage: (repoId: string) => Promise<SharedStorageUsage>;
+  getSharedStorage: (projectId: string) => Promise<SharedStorageUsage>;
   clearSharedStorage: (
-    repoId: string,
+    projectId: string,
     kind: SharedStorageKind
   ) => Promise<SharedStorageUsage>;
   getGithubCredentials: (repoId: string) => Promise<GithubCredentialStatus[]>;
@@ -354,21 +354,21 @@ export function createMachineClient(
           { method: 'POST' }
         )
       ),
-    getSharedStorage: async (repoId) =>
+    getSharedStorage: async (projectId) =>
       handleApiResponse<SharedStorageUsage>(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/shared-storage`,
+          `/api/projects/${projectId}/shared-storage`,
           { cache: 'no-store' }
         )
       ),
-    clearSharedStorage: async (repoId, kind) =>
+    clearSharedStorage: async (projectId, kind) =>
       handleApiResponse<SharedStorageUsage>(
         await makeMachineRequest(
           runtime,
           target,
-          `/api/repos/${repoId}/shared-storage/${kind}`,
+          `/api/projects/${projectId}/shared-storage/${kind}`,
           { method: 'DELETE' }
         )
       ),

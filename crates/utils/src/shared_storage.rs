@@ -1,4 +1,4 @@
-//! Fixed repository cache/tmp inspection and manual cleanup. Never follow links.
+//! Fixed Project cache inspection and manual cleanup. Never follow links.
 use std::{io, path::Path};
 
 use serde::{Deserialize, Serialize};
@@ -8,13 +8,11 @@ use ts_rs::TS;
 #[serde(rename_all = "lowercase")]
 pub enum SharedStorageKind {
     Cache,
-    Tmp,
 }
 impl SharedStorageKind {
     pub fn directory(self) -> &'static str {
         match self {
             Self::Cache => "cache",
-            Self::Tmp => "tmp",
         }
     }
 }
@@ -28,7 +26,6 @@ pub struct SharedStorageSize {
 #[derive(Debug, Serialize, TS)]
 pub struct SharedStorageUsage {
     pub cache: SharedStorageSize,
-    pub tmp: SharedStorageSize,
 }
 
 pub fn usage(root: &Path) -> SharedStorageUsage {
@@ -44,7 +41,6 @@ pub fn usage(root: &Path) -> SharedStorageUsage {
     };
     SharedStorageUsage {
         cache: measure(SharedStorageKind::Cache),
-        tmp: measure(SharedStorageKind::Tmp),
     }
 }
 
@@ -167,14 +163,13 @@ mod tests {
     fn shared_storage_clears_only_selected_contents_and_keeps_links() {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path().join("repo-a");
-        for name in ["cache", "tmp", "persistent"] {
+        for name in ["cache", "persistent"] {
             fs::create_dir_all(root.join(name)).unwrap();
         }
         let other = fixture.path().join("repo-b");
         fs::create_dir(&other).unwrap();
         fs::write(other.join("source"), b"safe").unwrap();
         fs::write(root.join("persistent/keep"), b"safe").unwrap();
-        fs::write(root.join("tmp/handoff"), b"handoff").unwrap();
         fs::create_dir(root.join("cache/nested")).unwrap();
         fs::write(root.join("cache/nested/data"), b"12345").unwrap();
         symlink(&other, root.join("cache/escape")).unwrap();
@@ -188,9 +183,6 @@ mod tests {
         assert!(entry.is_dir());
         assert!(other.join("source").exists());
         assert!(root.join("persistent/keep").exists());
-        assert_eq!(usage(&root).tmp.bytes, Some(7));
-        clear(&root, SharedStorageKind::Tmp).unwrap();
-        assert_eq!(usage(&root).tmp.bytes, Some(0));
     }
 
     #[test]
@@ -228,7 +220,7 @@ mod tests {
         assert!(clear(&root, SharedStorageKind::Cache).is_err());
         assert!(other.join("cache/keep").exists());
         assert!(usage(&root).cache.bytes.is_none());
-        assert!(usage(&root).tmp.bytes.is_none());
+        assert!(serde_json::from_str::<SharedStorageKind>("\"tmp\"").is_err());
         assert!(serde_json::from_str::<SharedStorageKind>("\"persistent\"").is_err());
         assert!(serde_json::from_str::<SharedStorageKind>("\"../cache\"").is_err());
     }

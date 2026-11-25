@@ -998,32 +998,42 @@ impl LocalContainerService {
     }
 
     async fn prepare_shared_resources(
+        &self,
         workspace_dir: &Path,
         repos: &[Repo],
         workspace: &Workspace,
-    ) -> Result<(), ContainerError> {
-        let owner = workspace
-            .execution_owner
-            .as_ref()
-            .map(|owner| owner.kind.clone());
-        let roots: Vec<_> = repos
+    ) -> Result<Option<Uuid>, ContainerError> {
+        if !workspace.is_managed_container() || workspace.is_direct_folder() {
+            return Ok(None);
+        }
+        let project = workspace.shared_project_id(&self.db.pool).await?;
+        let root = workspace_dir.to_path_buf();
+        let maintenance = workspace.execution_owner.as_ref().is_some_and(|owner| {
+            matches!(
+                owner.kind.as_str(),
+                db::models::workspace_usage::OPENWIKI_BOOTSTRAP
+                    | db::models::workspace_usage::OPENWIKI_SYNC
+            )
+        });
+        let repos: Vec<_> = repos
             .iter()
-            .map(|repo| (repo.worktree_dir(workspace_dir), repo.name.clone(), repo.id))
+            .map(|repo| repo.worktree_dir(workspace_dir))
             .collect();
         tokio::task::spawn_blocking(move || {
-            for (root, name, id) in roots {
-                workspace_manager::shared_resources::ensure_for_workspace(
-                    &root,
-                    &name,
-                    id,
-                    owner.as_deref(),
-                )?;
+            workspace_manager::shared_resources::ensure_for_workspace(&root, project)?;
+            for repo in repos {
+                workspace_manager::shared_resources::retire_repository_links(&repo)?;
+                if maintenance {
+                    workspace_manager::shared_resources::ensure_maintenance_runtime_excludes(
+                        &repo,
+                    )?;
+                }
             }
             Ok::<_, std::io::Error>(())
         })
         .await
         .map_err(|error| ContainerError::Other(anyhow!(error)))??;
-        Ok(())
+        Ok(project)
     }
 
     /// Maintain LVK's non-Git parent instructions without changing repository files.
@@ -1031,12 +1041,18 @@ impl LocalContainerService {
     async fn create_workspace_config_files(
         workspace_dir: &Path,
         repos: &[Repo],
+        project: Option<Uuid>,
     ) -> Result<(), ContainerError> {
-        const MARKER: &str = "<!-- LVK WORKSPACE INSTRUCTIONS v1 -->";
+        const MARKER: &str = "<!-- LVK WORKSPACE INSTRUCTIONS v2 -->";
         let mut imports = Vec::new();
-        let mut content = format!(
-            "{MARKER}\n# Workspace instructions\n\nThis non-Git directory is the Workspace's common working root. Each child repository is a separate Git worktree. Run Git commands inside the relevant repository, not at this root.\n\nBefore working in any repository, read its AGENTS.md and every lower AGENTS.md applicable to the target path. Imported repository instructions apply ONLY to their own repository and subtree, never to siblings. The parent does not replace repository instructions. Do not edit user instruction files to add LVK policy. AGENTS.md is LVK's standard; existing CLAUDE.md compatibility is not guaranteed.\n\nWorkspace attachments are relative to this root under .lvk/attachments. Each repository owns its own .lvk/shared and openwiki; never combine or move those stores into this root.\n\n{}\n\n## Repositories and scoped instructions\n",
+        let shared_guidance = if project.is_some() {
             utils::path::SHARED_RESOURCE_GUIDANCE
+        } else {
+            ""
+        };
+        let mut content = format!(
+            "{MARKER}\n# Workspace instructions\n\nThis non-Git directory is the Workspace's common working root. Each child repository is a separate Git worktree. Run Git commands inside the relevant repository, not at this root.\n\nBefore working in any repository, read its AGENTS.md and every lower AGENTS.md applicable to the target path. Imported repository instructions apply ONLY to their own repository and subtree, never to siblings. The parent does not replace repository instructions. Do not edit user instruction files to add LVK policy. AGENTS.md is LVK's standard; existing CLAUDE.md compatibility is not guaranteed.\n\nWorkspace attachments are relative to this root under .lvk/attachments. Each repository retains its own openwiki; do not move it into this root.\n\n{}\n\n{shared_guidance}\n\n## Repositories and scoped instructions\n",
+            utils::path::WORKSPACE_LOCAL_GUIDANCE
         );
         for repo in repos {
             content.push_str(&format!(
@@ -1057,10 +1073,11 @@ impl LocalContainerService {
         let old = tokio::fs::read_to_string(&agents).await.ok();
         // Only our marked file or the exact previous generated template may be
         // refreshed. Preserve custom root files and every child repository file.
-        if old
-            .as_ref()
-            .is_none_or(|s| s.starts_with(MARKER) || *s == legacy_agents)
-        {
+        if old.as_ref().is_none_or(|s| {
+            s.starts_with(MARKER)
+                || s.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v1 -->")
+                || *s == legacy_agents
+        }) {
             if agents
                 .symlink_metadata()
                 .is_ok_and(|m| m.file_type().is_symlink())
@@ -1459,10 +1476,17 @@ impl ContainerService for LocalContainerService {
         self.copy_files_and_images(&created_workspace.workspace_dir, workspace)
             .await?;
 
-        Self::create_workspace_config_files(&created_workspace.workspace_dir, &repositories)
+        let project = self
+            .prepare_shared_resources(&created_workspace.workspace_dir, &repositories, workspace)
             .await?;
-        Self::prepare_shared_resources(&created_workspace.workspace_dir, &repositories, workspace)
+        if workspace.is_managed_container() {
+            Self::create_workspace_config_files(
+                &created_workspace.workspace_dir,
+                &repositories,
+                project,
+            )
             .await?;
+        }
 
         Workspace::update_container_ref(
             &self.db.pool,
@@ -1552,8 +1576,12 @@ impl ContainerService for LocalContainerService {
         self.copy_files_and_images(&workspace_dir, workspace)
             .await?;
 
-        Self::create_workspace_config_files(&workspace_dir, &repositories).await?;
-        Self::prepare_shared_resources(&workspace_dir, &repositories, workspace).await?;
+        let project = self
+            .prepare_shared_resources(&workspace_dir, &repositories, workspace)
+            .await?;
+        if workspace.is_managed_container() {
+            Self::create_workspace_config_files(&workspace_dir, &repositories, project).await?;
+        }
 
         Ok(workspace_dir.to_string_lossy().to_string())
     }
@@ -1636,17 +1664,22 @@ impl ContainerService for LocalContainerService {
         // Always inject workspace/session context
         env.insert("VK_WORKSPACE_ID", workspace.id.to_string());
         env.insert("VK_WORKSPACE_BRANCH", &workspace.branch);
+        let project = if workspace.is_managed_container() && !workspace.is_direct_folder() {
+            workspace.shared_project_id(&self.db.pool).await?
+        } else {
+            None
+        };
+        let shared_roots: Vec<_> = project
+            .into_iter()
+            .flat_map(workspace_manager::shared_resources::writable_roots)
+            .chain(repos.iter().flat_map(|repo| {
+                utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(repo.id)
+            }))
+            .collect();
         env.insert(
             "LVK_SHARED_RESOURCE_ROOTS",
-            serde_json::to_string(
-                &repos
-                    .iter()
-                    .flat_map(|repo| {
-                        workspace_manager::shared_resources::writable_roots(&repo.name, repo.id).into_iter().chain(utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(repo.id))
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .map_err(|error| ContainerError::Other(anyhow!(error)))?,
+            serde_json::to_string(&shared_roots)
+                .map_err(|error| ContainerError::Other(anyhow!(error)))?,
         );
 
         // Create the child and stream, add to execution tracker with timeout
@@ -2131,7 +2164,7 @@ mod tests {
         WorkspaceManager::create_workspace(&root, &inputs, "placement-test")
             .await
             .unwrap();
-        LocalContainerService::create_workspace_config_files(&root, &repos)
+        LocalContainerService::create_workspace_config_files(&root, &repos, None)
             .await
             .unwrap();
         let parent = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
@@ -2326,6 +2359,7 @@ mod tests {
             LocalContainerService::create_workspace_config_files(
                 &root,
                 std::slice::from_ref(&placed),
+                None,
             )
             .await
             .unwrap();
@@ -2416,7 +2450,7 @@ mod tests {
         std::fs::write(&backup, "previous backup").unwrap();
         for _ in 0..2 {
             std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n").unwrap();
-            LocalContainerService::create_workspace_config_files(tmp.path(), &repos)
+            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
                 .await
                 .unwrap();
             assert!(!tmp.path().join("CLAUDE.md").exists());
@@ -2434,7 +2468,7 @@ mod tests {
         std::fs::remove_file(child.join("AGENTS.md")).unwrap();
         std::fs::remove_dir(&child).unwrap();
         std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n").unwrap();
-        LocalContainerService::create_workspace_config_files(tmp.path(), &repos)
+        LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
             .await
             .unwrap();
         assert!(!tmp.path().join("CLAUDE.md").exists());
@@ -2444,7 +2478,7 @@ mod tests {
             "@a/CLAUDE.md\n@a/CLAUDE.md\n",
         ] {
             std::fs::write(tmp.path().join("CLAUDE.md"), custom).unwrap();
-            LocalContainerService::create_workspace_config_files(tmp.path(), &repos)
+            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
                 .await
                 .unwrap();
             assert_eq!(
@@ -2458,7 +2492,7 @@ mod tests {
             let target = tmp.path().join("user-instructions");
             std::fs::write(&target, "@a/CLAUDE.md\n").unwrap();
             std::os::unix::fs::symlink(&target, tmp.path().join("CLAUDE.md")).unwrap();
-            LocalContainerService::create_workspace_config_files(tmp.path(), &repos)
+            LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
                 .await
                 .unwrap();
             assert!(
@@ -2479,7 +2513,7 @@ mod tests {
             let missing = fresh.path().join("missing-backup-target");
             std::os::unix::fs::symlink(&missing, &backup).unwrap();
             std::fs::write(fresh.path().join("CLAUDE.md"), "@a/CLAUDE.md\n").unwrap();
-            LocalContainerService::create_workspace_config_files(fresh.path(), &repos)
+            LocalContainerService::create_workspace_config_files(fresh.path(), &repos, None)
                 .await
                 .unwrap();
             assert!(backup.symlink_metadata().unwrap().file_type().is_symlink());
@@ -2493,6 +2527,47 @@ mod tests {
             );
         }
         pool.close().await;
+    }
+
+    #[tokio::test]
+    async fn parent_v2_refreshes_v1_and_only_advertises_explicit_project_storage() {
+        let root = tempfile::tempdir().unwrap();
+        let agents = root.path().join("AGENTS.md");
+        std::fs::write(
+            &agents,
+            "<!-- LVK WORKSPACE INSTRUCTIONS v1 -->\nold generated guidance",
+        )
+        .unwrap();
+        LocalContainerService::create_workspace_config_files(
+            root.path(),
+            &[],
+            Some(Uuid::new_v4()),
+        )
+        .await
+        .unwrap();
+        let text = std::fs::read_to_string(&agents).unwrap();
+        assert!(text.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v2 -->"));
+        assert!(text.contains(utils::path::SHARED_RESOURCE_GUIDANCE));
+        assert!(text.contains(utils::path::WORKSPACE_LOCAL_GUIDANCE));
+        assert!(text.contains("This guidance grants no write permission"));
+        LocalContainerService::create_workspace_config_files(root.path(), &[], None)
+            .await
+            .unwrap();
+        let text = std::fs::read_to_string(&agents).unwrap();
+        assert!(!text.contains(utils::path::SHARED_RESOURCE_GUIDANCE));
+        assert!(text.contains(utils::path::WORKSPACE_LOCAL_GUIDANCE));
+        std::fs::write(&agents, "User-owned instructions").unwrap();
+        LocalContainerService::create_workspace_config_files(
+            root.path(),
+            &[],
+            Some(Uuid::new_v4()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&agents).unwrap(),
+            "User-owned instructions"
+        );
     }
 
     #[tokio::test]
@@ -2543,7 +2618,7 @@ mod tests {
         );
         // Exact previous LVK-generated parent is backed up, never child files.
         std::fs::write(tmp.path().join("CLAUDE.md"), "@a/CLAUDE.md\n@b/CLAUDE.md\n").unwrap();
-        LocalContainerService::create_workspace_config_files(tmp.path(), &repos)
+        LocalContainerService::create_workspace_config_files(tmp.path(), &repos, None)
             .await
             .unwrap();
         let generated = std::fs::read_to_string(tmp.path().join("AGENTS.md")).unwrap();
@@ -2562,7 +2637,7 @@ mod tests {
         );
         std::fs::write(tmp.path().join("AGENTS.md"), "Custom parent").unwrap();
         std::fs::write(tmp.path().join("CLAUDE.md"), "Custom Claude parent").unwrap();
-        LocalContainerService::create_workspace_config_files(tmp.path(), &repos[..1])
+        LocalContainerService::create_workspace_config_files(tmp.path(), &repos[..1], None)
             .await
             .unwrap();
         assert_eq!(

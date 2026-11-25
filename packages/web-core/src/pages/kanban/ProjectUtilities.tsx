@@ -39,7 +39,7 @@ export function ProjectUtilities({
   const repo = mainTerminalRepo(repos, error);
   return (
     <UtilitySidebar
-      repoIds={repos.map((repo) => repo.id)}
+      projectId={projectId}
       hasPendingApproval={hasPendingApproval}
     >
       {error && (

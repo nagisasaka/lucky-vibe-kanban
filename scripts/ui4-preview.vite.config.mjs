@@ -1,7 +1,7 @@
-import { loadConfigFromFile } from "../../packages/local-web/node_modules/vite/dist/node/index.js";
+import { loadConfigFromFile } from "../packages/local-web/node_modules/vite/dist/node/index.js";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const web = path.join(repo, "packages/local-web");
 const loaded = await loadConfigFromFile(
   { command: "serve", mode: "development" },
@@ -12,8 +12,8 @@ if (!loaded) throw Error("Existing Vite configuration missing");
 export default {
   ...loaded.config,
   root: web,
-  envDir: path.join(repo, ".build/ui4-preview/empty-env"),
-  cacheDir: path.join(web, "node_modules/.vite-ui4-preview"),
+  envDir: path.join(repo, "../.lvk/local/ui4-preview/empty-env"),
+  cacheDir: path.join(repo, "../.lvk/local/ui4-preview/vite-cache"),
   server: {
     ...loaded.config.server,
     host: "127.0.0.1",
@@ -49,7 +49,9 @@ export default {
       ].map((p) => path.join(repo, p)),
       deny: [
         "**/.build/**",
-        "**/.lvk/preview/**",
+        "**/scripts/ui4-preview.vite.config.mjs",
+        "**/.lvk/local/**",
+        "**/.lvk/shared/**",
         "**/.git/**",
         "**/.env*",
         "**/*.{pem,crt,key,sqlite,sqlite3,db,token}",

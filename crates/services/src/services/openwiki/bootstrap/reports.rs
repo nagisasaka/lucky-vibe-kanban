@@ -1,4 +1,4 @@
-//! Full validated phase reports in repository shared storage. NodeExecution
+//! Full validated phase reports in system-managed repository artifact storage. NodeExecution
 //! carries only the host-owned identity/digest and deterministic routing data.
 use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};

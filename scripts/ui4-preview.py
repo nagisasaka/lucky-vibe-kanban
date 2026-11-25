@@ -11,9 +11,11 @@ import sys
 import time
 
 repo = Path(__file__).resolve().parents[1]
-config = json.loads((repo / '.build/ui4-preview/config.json').read_text())
-instance = (repo / config['instance']).resolve()
-assert instance.is_relative_to(repo / '.build/ui4-preview')
+# Mutable preview fixtures belong to the Workspace, outside its Git checkouts.
+preview = repo.parent / '.lvk/local/ui4-preview'
+config = json.loads((preview / 'config.json').read_text())
+instance = (preview / config['instance']).resolve()
+assert instance.is_relative_to(preview.resolve())
 assert (instance / 'data/db.v2.sqlite').is_file()
 server = repo / 'target/debug/server'
 assert server.is_file()
@@ -25,7 +27,7 @@ for port in (18444, 18446):
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind(('127.0.0.1', port))  # Refuse occupants; never stop them.
 env = {k: os.environ[k] for k in ('HOME', 'PATH', 'LANG') if k in os.environ}
-fixture_bin = repo / '.build/ui4-preview/bin'
+fixture_bin = preview / 'bin'
 assert all((fixture_bin / name).is_file() for name in ('codex', 'claude'))
 env['PATH'] = str(fixture_bin) + ':' + env['PATH']
 env.update({
@@ -47,7 +49,7 @@ for sig in (signal.SIGINT, signal.SIGTERM):
     signal.signal(sig, request_stop)
 try:
     children.append(subprocess.Popen([str(server)], cwd=repo, env=env))
-    children.append(subprocess.Popen(['node', 'node_modules/vite/bin/vite.js', '--config', str(repo / '.lvk/preview/vite.config.mjs')], cwd=repo / 'packages/local-web', env=env))
+    children.append(subprocess.Popen(['node', 'node_modules/vite/bin/vite.js', '--config', str(repo / 'scripts/ui4-preview.vite.config.mjs')], cwd=repo / 'packages/local-web', env=env))
     while not stop and all(p.poll() is None for p in children):
         time.sleep(0.2)
 finally:

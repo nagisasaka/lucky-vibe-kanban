@@ -1235,7 +1235,7 @@ mod tests {
         let base = temp.path().join("volume-tmp");
         let store = RepositoryMemoryStore::at_artifacts(&base).unwrap();
         let user = temp.path().join("shared");
-        for kind in ["persistent", "tmp", "cache"] {
+        for kind in ["persistent", "cache"] {
             fs::create_dir_all(user.join(kind)).unwrap();
         }
         fs::write(user.join("persistent/result"), b"user artifact").unwrap();
@@ -1250,7 +1250,6 @@ mod tests {
             .save_sync_input(id, None, &serde_json::json!({"frozen":true}))
             .unwrap();
         let guard = store.try_lock().unwrap();
-        crate::shared_storage::clear(&user, crate::shared_storage::SharedStorageKind::Tmp).unwrap();
         crate::shared_storage::clear(&user, crate::shared_storage::SharedStorageKind::Cache)
             .unwrap();
         assert!(store.try_lock().is_err());

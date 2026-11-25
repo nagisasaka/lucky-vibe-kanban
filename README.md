@@ -65,26 +65,29 @@ and native binary names remain unchanged.
 Auto-merge reference commands are stored once per repository in the LVK database.
 Admission freezes commands and the DB revision; unset means no suggestions. Saving
 does not run commands or change Git. Historical Git evidence remains readable.
-LVK-specific repository files under `.lvk/` include `.gitignore` and LVK's own development `preview/`.
-Within `shared/`, `tmp/` is for temporary handoffs between Workspaces of the same
-registered repository, `cache/` for reproducible reusable data, and `persistent/`
-exclusively for user-retained artifacts. LVK internal processing data uses separate
-managed tmp/cache. Run completion does not delete `tmp/`; clean up only
-completed handoffs that are no longer needed or in use. Humans may bulk-clean
-unneeded contents under the same conditions. There is no TTL or automatic cleanup;
-keep required results in an appropriate retained destination.
-Local `shared/` links and `attachments/` copies are excluded by `.lvk/.gitignore`;
-that file is shareable and does not ignore itself. Existing rules are preserved and
-runtime rules are appended when needed. Shared storage and the attachment cache
-remain outside repositories. Attachments use the Session's agent working directory,
-or the Workspace root when unspecified; shared links belong to each repository.
-Standard `AGENTS.md` (including LVK's required block), `CLAUDE.md`, `openwiki/`,
-`.openwikiignore` and external tool configuration retain their conventional locations.
-Dedicated Wiki maintenance worktrees preserve tracked ignore configuration. Their
-runtime-only exclusions use Git's local `info/exclude`, shared by worktrees; only
-`.lvk/shared/` and `.lvk/attachments/` are excluded, leaving source and other
-`.lvk/` settings visible. Normal Workspaces keep using `.lvk/.gitignore`.
-Old paths and history are not migrated, rewritten or supported through fallback lookup.
+
+LVK-managed Workspaces use their non-Git common root for runtime files.
+`root/.lvk/shared/persistent/` holds user-retained data and
+`root/.lvk/shared/cache/` holds reproducible reusable data. Their backing storage
+is outside the Workspace, scoped by stable Project ID: Workspaces in the same
+Project share it regardless of their repository selections; different Projects
+are separate. Without an explicit Project association there is no shared entry.
+Workspace deletion does not delete Project shared storage.
+
+When an execution permits writing, put temporary agent outputs in
+`root/.lvk/local/`. Sessions in one Workspace share this local directory, but
+other Workspaces do not. It survives Run completion and ordinary restarts and is
+removed with the managed Workspace's physical directory. There is no shared tmp,
+TTL or periodic cleanup. Keep required results in an appropriate retained place.
+Readonly executions retain their existing restrictions and use only their
+already permitted temporary locations. External / DirectFolder directories remain
+user-owned and do not receive managed Workspace deletion guarantees.
+
+Attachments retain their existing ownership and lifetime. Repository instructions,
+OpenWiki and external tool configuration retain their established scope. Shared
+and local storage do not require per-repository `.lvk` links or ignore files.
+LVK's reusable preview configuration is tracked at `scripts/ui4-preview.vite.config.mjs`;
+mutable preview files remain in `root/.lvk/local/ui4-preview/`.
 
 LVK builds on [Easy Vibe Kanban](https://github.com/toby1123yjh/easy-vibe-kanban)
 and [Vibe Kanban](https://github.com/BloopAI/vibe-kanban). Their contributions and

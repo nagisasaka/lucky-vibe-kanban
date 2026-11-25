@@ -149,6 +149,23 @@ impl Workspace {
         self.is_managed_container()
     }
 
+    /// Only persisted Workspace associations or explicit execution context identify
+    /// the Project. Never infer storage ownership from registered repositories.
+    pub async fn shared_project_id(&self, pool: &SqlitePool) -> Result<Option<Uuid>, sqlx::Error> {
+        let projects: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT project_id FROM local_workspace_links WHERE workspace_id=?
+             UNION SELECT project_id FROM integration_runs WHERE workspace_id=?",
+        )
+        .bind(self.id)
+        .bind(self.id)
+        .fetch_all(pool)
+        .await?;
+        Ok(match projects.as_slice() {
+            [project] => Some(*project),
+            _ => None,
+        })
+    }
+
     /// Fetch all workspaces. Newest first.
     pub async fn fetch_all(pool: &SqlitePool) -> Result<Vec<Self>, WorkspaceError> {
         let workspaces = sqlx::query_as!(
@@ -868,6 +885,101 @@ mod tests {
         );
 
         assert_eq!(selected, None);
+    }
+
+    #[tokio::test]
+    async fn shared_project_requires_an_unambiguous_workspace_context() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        // Minimal relational fixtures keep this test independent of startup services.
+        for statement in [
+            "CREATE TABLE local_workspace_links (workspace_id BLOB PRIMARY KEY, project_id BLOB NOT NULL)",
+            "CREATE TABLE integration_runs (workspace_id BLOB, project_id BLOB NOT NULL)",
+            "CREATE TABLE project_repos (project_id BLOB NOT NULL, repo_id BLOB NOT NULL)",
+            "CREATE TABLE workspace_repos (workspace_id BLOB NOT NULL, repo_id BLOB NOT NULL)",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        let workspace =
+            workspace_with_ownership(WorkspaceKind::Worktree, ContainerOwnership::Managed);
+        let unrelated =
+            workspace_with_ownership(WorkspaceKind::Worktree, ContainerOwnership::Managed);
+        let project = Uuid::new_v4();
+        let other_project = Uuid::new_v4();
+        let repo = Uuid::new_v4();
+        sqlx::query("INSERT INTO workspace_repos VALUES (?, ?)")
+            .bind(workspace.id)
+            .bind(repo)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO project_repos VALUES (?, ?)")
+            .bind(project)
+            .bind(repo)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Even a repository registered to exactly one Project supplies no context.
+        assert_eq!(workspace.shared_project_id(&pool).await.unwrap(), None);
+        sqlx::query("INSERT INTO local_workspace_links VALUES (?, ?)")
+            .bind(workspace.id)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            workspace.shared_project_id(&pool).await.unwrap(),
+            Some(project)
+        );
+        assert_eq!(unrelated.shared_project_id(&pool).await.unwrap(), None);
+        sqlx::query("DELETE FROM local_workspace_links")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO integration_runs VALUES (?, ?)")
+            .bind(workspace.id)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Explicit integration context works without an Issue/Workspace link.
+        assert_eq!(
+            workspace.shared_project_id(&pool).await.unwrap(),
+            Some(project)
+        );
+        sqlx::query("INSERT INTO local_workspace_links VALUES (?, ?)")
+            .bind(workspace.id)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            workspace.shared_project_id(&pool).await.unwrap(),
+            Some(project)
+        );
+        sqlx::query("UPDATE local_workspace_links SET project_id=? WHERE workspace_id=?")
+            .bind(other_project)
+            .bind(workspace.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Conflicting authoritative associations must never choose either Project.
+        assert_eq!(workspace.shared_project_id(&pool).await.unwrap(), None);
+        sqlx::query("DELETE FROM local_workspace_links")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO integration_runs VALUES (?, ?)")
+            .bind(workspace.id)
+            .bind(other_project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(workspace.shared_project_id(&pool).await.unwrap(), None);
+        assert_eq!(unrelated.shared_project_id(&pool).await.unwrap(), None);
     }
 
     #[tokio::test]
