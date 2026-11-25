@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T09:45:04.787Z
+    at: 2026-11-25T10:22:01.356Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
@@ -15,6 +15,10 @@ sources:
     resource: repo://packages/local-web/src/app/navigation/AppNavigation.ts
   - id: openwiki-source-92cb09ac7279f8310b0dd21e
     resource: repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx
+  - id: openwiki-source-5e4c1802d2c1ee81cad7ac45
+    resource: repo://packages/ui/src/components/IssueWorkspaceCard.tsx
+  - id: openwiki-source-acf9f436db885ae9d0a398fb
+    resource: repo://packages/web-core/src/app/styles/new/index.css
   - id: openwiki-source-fd4f99568f51e2e5788058d5
     resource: repo://packages/web-core/src/features/kanban/model/runObservationPolling.ts
   - id: openwiki-source-fa9be7983cc21002d2346ef7
@@ -23,6 +27,8 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
   - id: openwiki-source-2706dbba10a20a516c29675e
     resource: repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx
+  - id: openwiki-source-1285123801a8b473da2dd17f
+    resource: repo://packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts
   - id: openwiki-source-04002561a004e06b93652c94
     resource: repo://packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts
   - id: openwiki-source-4f5acbe99dd0d72515b7e82b
@@ -41,7 +47,7 @@ sources:
     resource: repo://tests/saved-filters/navigation.spec.ts
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-11-24T09:45:04.787Z" }
+generated: { by: "codex", at: "2026-11-25T10:22:01.356Z" }
 ---
 
 # Kanban board
@@ -75,6 +81,16 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 初期ベースラインは追加取得せず、再接続や非表示からの復帰のベースラインでは取りこぼしを補うため1回取得する。非表示タブではカード側の購読を外し、音声オフなら観測を止める。音声オンならその購読は続く。ボード離脱や Project 切替で以前の購読を終了する。[表示状態と購読](../../packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts)
 
 30秒周期のフォールバック全件取得は維持する。約1秒の Run 観測と Issue 全件取得は別の通信であり、音声オフでも表示中のボードに観測通信は発生する。全件取得は周期を短縮せず、上記の遷移・再接続・可視化復帰で増える。音声の発話直前に行う活動状態・未回答確認のリクエストも、共有ポーリングとは別に残る。[一覧同期](../../packages/web-core/src/shared/lib/electric/collections.ts)・[音声直前の確認](../../packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx)
+
+## 未回答のノンブロッキング質問に気づく
+
+未回答で回答可能なノンブロッキング質問がある Workspace 行は、背景を4秒周期で淡く明滅させる。作業の継続と人への問いかけを同時に伝えるため、掌・ステータス・非ブロック Run の三点リーダーとは独立した表示である。同じ Issue の他の行やカード全体は明滅させない。動きを減らす設定では淡い静的背景を使う。[行表示](../../packages/ui/src/components/IssueWorkspaceCard.tsx)・[背景と低モーション](../../packages/web-core/src/app/styles/new/index.css)
+
+正本は既存の Run 観測 API が返す `pending` snapshot である。`needs_async_answer` が真の項目を `workspace_id` で集約し、その Workspace に一件でも残れば表示する。複数 Run・Session の一部だけに回答しても残りがあれば継続し、最後の質問が解消されると解除する。同じ Project の未回答状態は [Pet の手振り](pets.md#承認待ちの表示範囲と正本)にも渡す。[集約](../../packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts)・[行への接続](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
+
+サーバーは対象 Project の活動中 Run と最新 Attempt に属する Codex の `async_questions` を確認する。回答記録のある質問を除外し、schema version 1・配列形式・文字列の message ID・空でない title を満たす質問だけを回答可能とする。同じ Session の後続ユーザーメッセージや Run 入力に旧形式の回答がある質問も明滅対象にしない。通常の入力待ち・承認待ちは `needs_async_answer` を真にしないため、既存の音声用 pending と視覚的な質問表示を混同しない。[回答可能性](../../crates/server/src/routes/board_run_events.rs)
+
+行と Pet は `RunObservationHub` の snapshot を受動購読する。専用ポーリングや音声キューを正本とする別ストアは追加しない。表示中ボードの既存購読が音声オフでも動き、再読み込み・再接続の基準snapshotから未回答の現況を復元する。取得失敗や最後の能動購読の終了時はsnapshotを空にし、古い質問表示を保持し続けない。[観測の寿命](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)
 
 ## Run の進捗を音声で聞く
 
@@ -136,3 +152,5 @@ commentary の分類は provider が明示した情報に基づく。Codex は `
 [キュー試験](../../packages/web-core/src/features/kanban/model/runSpeechQueue.test.ts)、[接続試験](../../packages/web-core/src/features/kanban/model/runObservationPolling.test.ts)、[切替試験](../../packages/web-core/src/features/kanban/ui/RunSpeechToggle.test.tsx)、[音声設定ブラウザ試験](../../tests/speech-synthesis/settings.spec.ts)、[ボード寿命ブラウザ試験](../../tests/kanban/run-speech-lifetime.mjs)と API・adapter の試験は分類、順序、再接続、Project 分離、選好のライブ反映、旧イベント非再生と試聴の独立を扱う。ブラウザ fixture の音声APIはモックであり、実音声の聴取や利用者環境の音声品質を証明しない。
 
 [カード更新ブラウザ試験](../../tests/kanban/run-observation-refresh.mjs)は mock HTTP・音声・visibility を使い、ミュート中の開始/終了、音声切替時の単一観測、復帰と通信回数を確認する。30秒タイマーは登録を確認して発火を抑え、周期動作は[一覧同期単体](../../packages/web-core/src/shared/lib/electric/collections.test.ts)の fake timer で扱う。実 provider の開始から表示までの時間や実データ規模での観測 SQL 負荷は未計測である。
+
+[質問表示ブラウザfixture](../../tests/kanban/async-question-attention.mjs)と[SQLite fixture](../../tests/kanban/async-question-snapshot.py)は部分回答・最終回答、音声OFF、再接続、Project分離、低モーションと回答可能性を扱う。fixture成功はproviderへの実質問配送や実音声聴取を証明しない。

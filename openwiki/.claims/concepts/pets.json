@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cc8a43899176435dd9d2e2fb60999d3d6c37449d165f9aff02c42b3d6e0293fc",
+  "pageVersion": "sha256:8d6655b2bf74f75adbdc6e5e787c344cf07edb8d6ad415dbc3c91c2c708ae31d",
   "claims": [
     {
       "id": "claim_760b48106c0f4ae5859c29fe948cac08",
@@ -31,8 +31,8 @@
       "statement": "Petの承認待ちはKanbanで表示Projectに属するWorkspace、Workspace画面で表示Workspaceに限定し、既存summaryのhasPendingRunApprovalを使用する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/pets/usePetApproval.ts#L11-L42",
-          "version": "repo-lines-v1:sha256:2b2f48edd13c5903621268f5f0d84fc75f99a6cdc2bb69e085ee5c23ec35005f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3ZDQ4MWE2OWY2OTA5ZDE4Y2YyNTgxZjcyMmJmMjY2ZTFlZjE1ODkwYWQ1OThjNGJiZTRiNDQxYzlkZDllOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkMzA1NjQxNTRhNjA0MTFjYmMyOGZmNDJkYjVhOTE1NzAxNzk5MWQ0ZjI4MjZmMGFjZGM4NzY5OGFlMzljYjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://packages/web-core/src/features/pets/usePetApproval.ts#L12-L49",
+          "version": "repo-lines-v1:sha256:67db370faab36191c16a6b9f15355158bb921da9a278d726de4f099a8d4b60f2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3ZDQ4MWE2OWY2OTA5ZDE4Y2YyNTgxZjcyMmJmMjY2ZTFlZjE1ODkwYWQ1OThjNGJiZTRiNDQxYzlkZDllOWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkMzA1NjQxNTRhNjA0MTFjYmMyOGZmNDJkYjVhOTE1NzAxNzk5MWQ0ZjI4MjZmMGFjZGM4NzY5OGFlMzljYjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://packages/web-core/src/pages/kanban/ProjectUtilities.tsx#L24-L44",
@@ -89,10 +89,24 @@
           "version": "repo-lines-v1:sha256:0c359a959532a3b5fb35e97614e115c135b8d576d0d9306a86467939602f90b6:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4ODQyOWM3MDJjOGE5ZTk1OWNhNDAyZjc3Yzg2NTZkOGI3ODc1ZTQ5NjMxOTY3MmVkYzQ1Y2VhN2M4NmM1ZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOWUxMjU0NjQyNTU3NmQzZGVhZThjOWI5ZGJmMTI4ZDVkNmRkYWY1ZDdmZTg1NzkzNDkyN2RlZmZhM2I5ZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1MGY1MTJiZWZiMzhjMDJjMDg2OTIzNzYxNjAzNDVjM2E3ZmM5N2Y1NzY1YTZiMDhlN2ZiNTRmMzE1OGQwNDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5ZTdlMjE1NDczNDM2Yzk1ZjdiNDZlMTQxZWViNGE0MWU5OTJkMjJmMTNiMzYzNmIyMDJiMjljMmU5YzUwNTIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_d63c82e6d2c54cb39068e0a2674204e1",
+      "statement": "ボードのPetは同一Projectの回答可能な未回答非同期質問と既存承認待ちのOR条件で手振りし、質問集約はWorkspace画面のスコープには追加しない。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts#L18-L40",
+          "version": "repo-lines-v1:sha256:d556ebc2f0502e6ec9934db5fba9056f3bb47088c949021780a2be4212acde35:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjZWQxYWRlNjhjNmVmNTdjYzNmNjkzMWE3M2RkMDEyNDlhZGU4NjQzODAzM2JjY2ZjMTVhMTYwOTg3N2NkZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5NGZjMGMxNzNkMWVjM2ZjNTAxZDdkZmE5Mjg1NTAxYzUyN2NmYjQ3MTI1ODNkYTNjYzM2MTgwNTY2YjRiZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/pets/usePetApproval.ts",
+          "version": "repo-file-v1:sha256:1978bd1869dda9678276aa284e1fc65cf1b49962e12bf32620a002833b7ee23d"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T08:19:31.399Z"
+    "at": "2026-11-25T10:22:01.356Z"
   }
 }

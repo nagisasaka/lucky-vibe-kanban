@@ -128,11 +128,11 @@
       "completedRunId": "2c68adf3-4dd7-47ae-bb16-e15c4f09ae7a"
     },
     "/openwiki/concepts/kanban-board.md": {
-      "gitHead": "19630227a0dded3403b5c937e3fa0b570728be5d",
-      "sourceFingerprint": "sha256:1161fb900530386d1308df0a1fda45955fa8ff4180ee4b20170e54abaf4b1e91",
-      "pageVersion": "sha256:f3e32c81a57bc2ec01deb15664dff4671fda697b58876e49f385b438d6722685",
+      "pageVersion": "sha256:09b8e7fc8f8cbdce9a3a0fb52855efc9a4c56066f9be16eed1dabce241d6c6aa",
       "completedBy": "codex",
-      "completedRunId": "0bf72b91-95c0-4567-b837-adaf27814643"
+      "completedRunId": "fcc107f2-2de9-40b0-9d8b-c4649d9bf0af",
+      "gitHead": "6a430321eced0545a34420a306ce488297905f99",
+      "sourceFingerprint": "sha256:6644fb20bb53f577a0e74568e3a48657e30ecd421b8a090e821dcd6561eaab86"
     },
     "/openwiki/concepts/kanban.md": {
       "gitHead": "d3c0c505f142a77994f66063b436e1c2c3d76daf",
@@ -149,11 +149,11 @@
       "completedRunId": "2c68adf3-4dd7-47ae-bb16-e15c4f09ae7a"
     },
     "/openwiki/concepts/pets.md": {
-      "gitHead": "efdb633db3f8f733289190a10e238eec836323ae",
-      "sourceFingerprint": "sha256:d7c98cfd056e31a6a47497e06a87695ca2735c7e9779af250c0450a8624a3fe0",
-      "pageVersion": "sha256:cc8a43899176435dd9d2e2fb60999d3d6c37449d165f9aff02c42b3d6e0293fc",
+      "pageVersion": "sha256:8d6655b2bf74f75adbdc6e5e787c344cf07edb8d6ad415dbc3c91c2c708ae31d",
       "completedBy": "codex",
-      "completedRunId": "5bd2df9a-247f-4450-9cdf-656ab3a3e82a"
+      "completedRunId": "fcc107f2-2de9-40b0-9d8b-c4649d9bf0af",
+      "gitHead": "6a430321eced0545a34420a306ce488297905f99",
+      "sourceFingerprint": "sha256:6644fb20bb53f577a0e74568e3a48657e30ecd421b8a090e821dcd6561eaab86"
     },
     "/openwiki/concepts/project-and-issue.md": {
       "gitHead": "d3c0c505f142a77994f66063b436e1c2c3d76daf",
@@ -303,11 +303,11 @@
       "completedRunId": "2c68adf3-4dd7-47ae-bb16-e15c4f09ae7a"
     },
     "/openwiki/operations/server-container.md": {
+      "gitHead": "3f8bf7d43938fc79c0ef2b80e3639a7b6b00c1eb",
+      "sourceFingerprint": "sha256:2d1d4e56fb3c4618aadffbbd1727fa2d8cc0c702d654b70d4848dd36e5d20793",
       "pageVersion": "sha256:b820785eeb156e468d3ba765431a7dd2531bd1b8609de9b3aa04e484de18de03",
       "completedBy": "codex",
-      "completedRunId": "95493da9-4255-4376-bc91-7bf7572ed887",
-      "gitHead": "3f8bf7d43938fc79c0ef2b80e3639a7b6b00c1eb",
-      "sourceFingerprint": "sha256:2d1d4e56fb3c4618aadffbbd1727fa2d8cc0c702d654b70d4848dd36e5d20793"
+      "completedRunId": "95493da9-4255-4376-bc91-7bf7572ed887"
     },
     "/openwiki/operations/workspace-inspection.md": {
       "gitHead": "efdb633db3f8f733289190a10e238eec836323ae",
