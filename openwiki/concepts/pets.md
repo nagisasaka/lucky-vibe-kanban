@@ -5,7 +5,7 @@ description: Sidebar Pet の形式、安全な取込、保存と帰属。
 tags: [pets, sprites, security, persistence, attribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T10:22:01.356Z
+    at: 2026-11-25T21:03:53.391Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs

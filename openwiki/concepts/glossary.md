@@ -5,7 +5,7 @@ description: 仕事、作業場所、会話、統合と記憶の用語。
 tags: [glossary, concepts, terminology]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T02:54:42.940Z
+    at: 2026-11-25T21:03:53.391Z
 sources:
   - id: openwiki-source-197f7022bc1d59dbb53ead2d
     resource: repo://crates/api-types/src/saved_filter.rs
@@ -15,9 +15,13 @@ sources:
     resource: repo://crates/db/src/models/session.rs
   - id: openwiki-source-3c467ccf60af806a1327ad3c
     resource: repo://crates/server/src/routes/saved_filters/mod.rs
+  - id: openwiki-source-19419edea1d312cc9f07ef2d
+    resource: repo://crates/utils/src/path.rs
+  - id: openwiki-source-7d5590729f3e0f42d994b0e8
+    resource: repo://crates/workspace-manager/src/shared_resources.rs
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-24T02:54:42.940Z" }
+generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
 ---
 
 # LVK 用語集
@@ -40,7 +44,9 @@ generated: { by: "codex", at: "2026-11-24T02:54:42.940Z" }
 | Coordinating AI | MCP から LVK を操作し、人との仕様相談、Issue 作成、委任と進捗確認を行う上位 AI。[上位AI](coordinating-ai.md) |
 | Change Manifest | Run の目的、変更と判断を記録するデータ。確定した Git 状態と関連付け、統合や Wiki 更新に意図を渡す。[Change Manifest](change-manifest.md) |
 | Auto-merge | 選択した commit を対象 branch に統合し、検証と Wiki 更新を経て公開する機能。[Auto-merge](formal-integration.md) |
-| Repository shared storage | 同じ登録 Repo の Workspace 間で共有する Git 外の領域。persistent は保持成果物、cache は再生成可能な中間物、tmp は一時的な受渡しに使う。[Repository shared storage](repository-shared-storage.md) |
+| Project shared storage | 同じ Project の Workspace 間で使う Git 外の persistent/cache。入口は共通 root、実体は Workspace 外にあり、Repository の選択に依存しない。[Project shared storage](repository-shared-storage.md) |
+| Workspace local | 共通 root の `.lvk/local/`。同じ Workspace の Session 間で使う作業領域で、管理 Workspace の実体削除と寿命をそろえる。[local と寿命](repository-shared-storage.md#配置と寿命) |
+| Repository shared storage | LOCAL-426 より前の Repository 単位の共有方式。現行の標準共有は Project 単位であり、共有 tmp は廃止した。[移行の境界](repository-shared-storage.md#旧配置からの移行) |
 | TODO list | Project 内で共有するメモ。Issue とは独立し、任意で Issue を参照できる。[TODO](project-todos.md) |
 | Notes (design notes) | Project の目的や設計判断を本文と出典付き追記に記録するもの。[Notes](design-notes.md) |
 | Wiki | 統合済み source に関する知識。OpenWiki で保守し、source・tests・設定を現行動作の根拠にする。[Wiki](wiki.md) |

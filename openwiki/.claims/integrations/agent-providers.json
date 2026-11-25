@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0f474447f6f661d5acc95e7fa461032666feb10aafe7124e9c46f582c8ac5110",
+  "pageVersion": "sha256:4bffcd91d93c69e8d670fc7d8e4ae099d64de1d275fbdbed7ed37fac764ccde8",
   "claims": [
     {
       "id": "claim_5dd974441b044185aec7cc0c264e31ee",
@@ -32,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://crates/local-deployment/src/agent_run_port.rs",
-          "version": "repo-file-v1:sha256:12748357eba4a00ab003ea103af2a199aa206d821526ef1009666583f5e156c3"
+          "version": "repo-file-v1:sha256:ecc0c76f4f23122d3b2c5acf6d75bc3b62f0f5fe2eeea09a7a61ef92a2812277"
         }
       ]
     },
@@ -215,10 +215,24 @@
           "version": "repo-lines-v1:sha256:c37131723f1fc639fb571f7bc90cf79b80674519f46c12e7762ab497af0e6537:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5OTgzN2JkZmQyNjcxNWIwMmU5YTA5Zjg1YmI2MjNiZGUzMmE2MjczNDZiOWQ5NGE5ZmZiOWE3ZTI5YWNhMjIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_2edb87e441844a1d9c037f0c3f7d0d80",
+      "statement": "共有rootは管理Workspaceの一意なProject文脈から取得し、reporting・意味推論の保護rootと制約を維持する。生成親AGENTSがあれば共有/local案内を重複注入しない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/env.rs#L111-L123",
+          "version": "repo-lines-v1:sha256:9c037dbc97a717d330f1ef5a4ad8ee6ca58e66f610b9a83d51c81360020e2fbf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkZTUxNzJkZTdkNTc4OTVjNzNiMGZhMDY2YjcyMGI4MTk1MjkxZTlhNWI1NGZjODFhYzdmOWRkMTNlZDZlMTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkMjU5OWQ5MjI4YWViNDNmNzQxOTAyZGZkODJiY2RkYzY3ZWE1YWVkYmNmYzZjYjYwNDE5MWYwNjRlODdkZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlNzA3NmE5MDg5NGE3MjQwYTcwZWQ3ZmY5ZWJiNGUwYWIzYjI2ZmJkNTNiNzE5OGIyOWM3MjM5ODc1YTJjMDkifQ"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L894-L943",
+          "version": "repo-lines-v1:sha256:bb55bab77744a6edd082252b11abd53b5ef77c72cb49c77bf27a2eb92d0f24d9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiNzcwYWU5Y2MyM2FkNmU2ZWRkZjIzZmU5YjRhZmIzZmUwMjVkODUxY2U0M2NkOGRjYjE4NzAyNjY4YzU1M2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkZjY1NTYxNDg1NTczY2NkMDMxMTFmODlhMjcxY2U2NzEyYWEyN2NlZDJhZDY0NTk5ZDdiZDJhNzg5ODQ1ZmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0MTE5ODdmY2U5ZThmODk4NzljMjY2NDI2NWQ2NWI4OGI2ZWVkMGFiZDE3MmNhZDkwNDhmZTE4YTFkMjlhZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY4ZWNmMzI2ZTZmOGM4NGRhNWM3ZDA3ZDE4ODE4MzcxZTc3ZWEwNDIwZmM1MzQ0ZWIwOTA2MzY3YTc3ZTJlMmEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T14:42:21.548Z"
+    "at": "2026-11-25T21:03:53.391Z"
   }
 }

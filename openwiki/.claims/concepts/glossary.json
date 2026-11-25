@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:88d03b91340c9ff643ccccdddebb7b6bc107c8b88c06b785479744481c76d514",
+  "pageVersion": "sha256:0170c6a5561a7d59d1bc24339f21931a5b78cfc9bde6a8d07cb0fad949d9e9d9",
   "claims": [
     {
       "id": "claim_b23abeecbbfa4e3eba815150affe2021",
@@ -39,10 +39,24 @@
           "version": "repo-lines-v1:sha256:6a7f8001254567587ab20366d72d01ed019f6a014dfe5bdd8c4917918895aed0:eyJzZWxlY3RlZExpbmVDb3VudCI6ODQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhZDRkYWU3YTQ0ZDk2YTFhMDRkMTQxN2Q4MmQxNzY3YTEyNTczNDQxNDJkNTgzNzkwOWM4NWQyMjJjZmM3MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4NzhlYzc2NzE0NjQ4N2Y5ZmU2M2Q1MTQ5Yzc5NDQxMzJlZWRmZTY4NmQ0NTU5YTY3M2I2ZjhkMzBiM2VjYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiYzQxYTRmZTk0MTM5MWZlMzYzZDRlZDY1ZGU3ZjhhN2IzMTgxZjI3NTllNzc2NGQ4OGM1ZDRlMmQzODIyNWIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_0115a6c0f3ce48099ed7187ffb19e479",
+      "statement": "現行の標準共有はProject単位のpersistent/cacheで、Workspace localは同じWorkspaceのSession間だけで使い、管理Workspaceの物理削除で消える。共有tmpはない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/utils/src/path.rs#L38-L40",
+          "version": "repo-lines-v1:sha256:e13a64387392f9b2d9f249a26099690bcc120c9057bc150fc171f9bb3a4fbfca:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODgxMzJjM2U1NjA0NjM0OTU3MTM1ZmQ5ZjcwOGRlMGM2ZGY1M2MzZWFjODkwMzNkYTY2NjUyYjdmMjQ1NGQ2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
+        },
+        {
+          "resource": "repo://crates/workspace-manager/src/shared_resources.rs#L12-L19",
+          "version": "repo-lines-v1:sha256:d280b63e766031e03ba8782492ea3aedd96759ee4989684e2ece5a2e5e8c4daa:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjg1MjA5OTVlMTk2YTk5MDA0YzM5ZWIxMGJjNDc5ZGUzMjIwY2NmZDJjZmI3ODRiYzU1NGY1NGQ3NGZhN2NkNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGJlMTFjZmU2YzJkN2M5OTY0YzEzOWM1OWE2OGM1YmRkYjdkYjc3ODFiZDFlNjcyZmY1ZTkxYmM1ZDkwNzU4ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjllMzVhMzkwOWY4NjEyOWE1ZGU4MTM1Yjg5MzEzZjNkNmNkMjljNzY4YTkwZDdiMWNmMDk1MDc4OTNhNjNhZCJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T02:54:42.940Z"
+    "at": "2026-11-25T21:03:53.391Z"
   }
 }

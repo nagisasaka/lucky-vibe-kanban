@@ -5,13 +5,17 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-25T21:03:53.391Z
 sources:
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
+  - id: openwiki-source-343f68138e6e2d3312d2774c
+    resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-2a2f483b690a2eb00cd79616
     resource: repo://crates/services/src/services/workspace_lifecycle.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+  - id: openwiki-source-7d5590729f3e0f42d994b0e8
+    resource: repo://crates/workspace-manager/src/shared_resources.rs
+generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
 ---
 
 # Workspace と Repository
@@ -30,9 +34,15 @@ Git author／committer は LVK の actor や provider の identity と別であ�
 
 ## 共有領域と寿命
 
-[Repository shared storage](repository-shared-storage.md) は Repo ごとに一時受け渡し、再生成可能 cache、利用者が保持する persistent に分かれる。異なる Repo の store を混ぜず、必要な結果を一時領域だけに置かない。実機・DB の共有は worktree 分離とは別であり、必要に応じて環境や作業順序を分ける。
+[Project shared storage](repository-shared-storage.md) の persistent/cache は同じ Project の Workspace 間で使い、入口を共通 root に置く。`.lvk/local/` は同じ Workspace の Session 間だけの作業領域で、Run・Session の完了や通常再起動では消えず、管理 Workspace の実体削除で消える。必要な結果は削除前に保持先へ移す。Project 未確定時は共有なしとし、Repository 登録先から推測しない。実機・DB の共有は worktree 分離とは別であり、必要に応じて環境や作業順序を分ける。
 
 archive は明示操作で、忙しい処理や所有中の環境を確認する。archive 状態と worktree 物理削除は別の結果であり、削除失敗や filesystem 操作後の DB 失敗では実状態と receipt を確認する。履歴閲覧は worktree を再生成せず、未 commit 内容が削除後に復元される保証はない。明示削除は process や監査ログも削除対象になり得る。[archive](../../crates/server/src/routes/workspaces/archive.rs)・[削除](../../crates/workspace-manager/src/workspace_manager.rs)・[確認手順](../operations/workspace-inspection.md)
+
+## 共通rootの指示書
+
+LVK は管理共通 root に生成 AGENTS v2 を置き、local・Project共有の条件付き案内と、実際の子Repository一覧をまとめる。既存のv1または既知の旧生成形式は更新するが、利用者独自のroot指示書、symlink、Repository内の指示書は上書きしない。子のAGENTSがある場合はその読み込み参照を生成し、Repositoryごとの指示スコープを維持する。[生成と保護](../../crates/local-deployment/src/container.rs)
+
+Codex/Claudeの起動・再開では共通rootの案内と重複しないように指示を合成する。案内は書込権限を与えず、readonly実行は既に許可された一時領域を使う。詳細は[起動ガイドの境界](card-context-and-llm-wiki.md#現在の-identity-とガイド)を参照する。
 
 ## Workspace 累積トークン
 

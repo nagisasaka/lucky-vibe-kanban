@@ -3,10 +3,9 @@ type: concept
 title: Auto-merge
 description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
-
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T15:26:55.775Z
+    at: 2026-11-25T21:03:53.391Z
 sources:
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
@@ -26,11 +25,15 @@ sources:
     resource: repo://crates/server/src/routes/integrations/issue_archive.rs
   - id: openwiki-source-e000993e074f00ebc0d68cec
     resource: repo://crates/server/src/routes/integrations/support.rs
+  - id: openwiki-source-640a4edfdcc7be664fc62f5e
+    resource: repo://crates/server/src/routes/shared_storage_http_tests.rs
+  - id: openwiki-source-f1f6d741731d4c0b4e9e6cac
+    resource: repo://crates/server/src/routes/shared_storage.rs
   - id: openwiki-source-e011799ef2537a0cf3151025
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-11-25T15:26:55.775Z" }
+generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -74,7 +77,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 稼働環境への取込みは、承認された切替・バックアップと migration 適用後に一度行う。採用元 commit・blob・SHA-256 を照合し、GET が revision `0` かつ content null の場合だけ条件付き PUT で取り込む。既存 revision があれば上書きせず切替記録と照合する。GET と設定 UI で読戻し、採用元、返却 revision、時刻と実行者を記録する。具体的な採用元と手順は[LOCAL-503 切替手順](../../deploy/developer/integration-validation-db-cutover.md)を参照する。この手順の存在は稼働 DB への取込み完了を意味しない。
 
-設定は DB のバックアップ・移送に含める。ほかの利用者 Repository の旧ファイルや Git 履歴は変更しない。共有領域の所有単位変更と Repository 内 `.lvk/` 全体の最終整理は LOCAL-426 の範囲である。[切替範囲](../../deploy/developer/integration-validation-db-cutover.md)
+設定は DB のバックアップ・移送に含める。ほかの利用者 Repository の旧ファイルや Git 履歴は変更しない。LOCAL-426 は共有領域を [Project 単位](repository-shared-storage.md)へ変更し、preview 開発設定を `scripts/ui4-preview.vite.config.mjs` へ移した。参考検証設定の所有者は引き続き Repository であり、Project cache の削除は DB 設定や受付済み revision を変更しない。[切替範囲](../../deploy/developer/integration-validation-db-cutover.md)
 
 ## Wiki と公開
 
@@ -117,3 +120,5 @@ Git 保存用の整形は、LVK 上でのリンク利用を維持しつつ接続
 アーカイブ試験は未整形旧 blob の保持、等価・異なる本文、同日追記、OFF、固定オリジンの再試行、Markdown・HTML・コードの境界を扱う。隔離 fixture は実 Git・SQLite と管理 command を使って競合、drift、取消や receipt 回復を検査するが、実 provider や公開認証済み UI の受入を証明しない。[integration tests](../../crates/server/src/routes/integrations/conversation_tests.rs)
 
 設定試験は隔離 SQLite で読戻し・競合・解除・受付済み payload と旧 evidence の保持を検証する。HTTP と模擬 API のブラウザ fixture は別の専用 runner を用い、稼働 DB の切替完了や実運用の受入は証明しない。[検証範囲](../../tests/integration-validation-settings/README.md)
+
+Project cache 操作と検証設定の合成境界は [隔離HTTP試験](../../crates/server/src/routes/shared_storage_http_tests.rs)が扱う。Cargo test の親instanceからの隔離は[開発と検証](../operations/development.md)を参照する。

@@ -5,8 +5,10 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T14:42:21.548Z
+    at: 2026-11-25T21:03:53.391Z
 sources:
+  - id: openwiki-source-a3956271cbf62ae0786e7fc7
+    resource: repo://crates/executors/src/env.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
   - id: openwiki-source-5514d83ac049ec5c68456f7b
@@ -29,7 +31,7 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-25T14:42:21.548Z" }
+generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -94,6 +96,8 @@ Codex の承認が未指定なら、通常の thread start と resume でも未�
 ## MCP と Skill
 
 MCP の設定・資格情報は provider の実行環境と権限に依存する。[外部アクセス](remote-access.md)と [実行時権限](../concepts/runtime-access.md)を参照する。selected Skill は name/path の参照で、通常 chat と Goal 起動では渡す場所が異なる。利用可能であること自体は必ず実行する指示ではない。[Codex 実装](../../crates/executors/src/executors/codex.rs)
+
+共通rootの [Project共有とWorkspace local](../concepts/repository-shared-storage.md)は、hostの管理Workspace判定と一意なProject文脈に基づく。生成AGENTS v2がある場合は共有案内の重複を避け、親と対象Repositoryの指示を順に読むよう案内する。reporting・意味推論の保護rootを維持し、local利用のためにreadonly権限を緩めない。[文脈と保護](../../crates/local-deployment/src/agent_run_port.rs)・[指示合成](../../crates/executors/src/env.rs)
 
 ## OpenWiki の独立 Reviewer
 

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:85188f8dce054837c9cdbeab7ebb52a551ca2aabf2d621eed55dc063724484d9",
+  "pageVersion": "sha256:b173db30ede9f86453ee2ee12ff920d6c7ad4a44ee03ab4e948d82fec0e563c2",
   "claims": [
     {
       "id": "claim_f7012827ca6b4ddb989940e8b32a50c8",
@@ -161,10 +161,24 @@
           "version": "repo-lines-v1:sha256:2a6ddc19f0c0960b43f32a1cd4747cae72336dbeb0eda53e05202a1dffd6b8d4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5ZDZiMWExNTNlOTBlNmQ1YjIxMDY0MGU5MGU5OTUyYmNiMzUxNDI4MDBlYmNhMjNjMjBjYTlhNzM5NDkyZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyN2FmNDFjNGI2ZDJlM2I4ZGI4NjE5ZDlmYjYwNmI1ZGQ5YzhmNzZhOGU5MDMyMDk4ODAzMzI5ZmYyNTNhNjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlYjgxZDk1NWJkMWZiNTNhMGNhZWUxNmY5MThkY2M2ZDQxOWQxNDY3NDAxMmE4M2NmZWRmNzZjZjhhOTg2NGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkN2UzZWIyMjFkNDc0ZWNlZjE0ZTgyM2RkMjcwMDNkZGQ3ZDkwZjM4MGUwZjM2NTNjMDZlOTk2NmJmODk1MmYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_3cdc09129e2f44808278c679b45eb64d",
+      "statement": "Project cache削除後もRepositoryの参考検証DB設定・revisionと受付時に固定された参考値は保持される。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/shared_storage.rs#L113-L135",
+          "version": "repo-lines-v1:sha256:848bf17c25fc3d212abeae7041b355d1893a98716d68d3343d4bbe5dbeff8809:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNzk4Yjc0ZDIwZjE0ODdhMWU0ZmY1MDcyNmJmNjAxMDRkNjg4ODIyZWVmYWJjZmM3NWY0MDhjN2M4ZjZiY2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2NjUxMTY3ZTA1YjY0NGVjNmIzMDYxNjljNjE3YzNmN2U2MmQ0MTM2NmE3YTUyOGMwZmQ5YjkwNTMyNDE1YmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2NDc4NjdiNGMxYTYwNmUzZDQxNjg0ZGVlMDM0Y2JhM2VlMGJmZDE3ZDY4MGUzMDlhNTNjZjMxYWM2NzY4NzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlMDQwOTIwYzViZjE2MjljZjg5ZjFjYzU2NzdlZTRlNjI1M2E2YjRlYjNjMDdkMjRhNDYzMGYyOGNkZGI5NWQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/shared_storage_http_tests.rs#L35-L170",
+          "version": "repo-lines-v1:sha256:a47fd38ad44131699e36b8bc3fecbdbc27d85ec934edea67f5a132e6dc883071:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMTA4NzRhYjljMmNjMjBlMzk4NDcyNzRlMjg5MTdkOTVlODZhZmIwMDk1M2Y3NWQ4NGE4MDhhZDg0NGEwNjJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1NTAzMmU5NjRkMDkzMjM1MWU1ZDE4NTI2OTI4MWIxNzFhM2EwOWIwOGIyODZlNjYxZWE0NzAzMjNjODJlYjRkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhYmZiOGE2ZDgzM2UyZGVmNzg2MDU1MjhlNDhjZjU2YmJkZWIwOGNjYTQ2OWVjMGY1ZDE0ZWEyNWM0NmExNGFkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyYjMyMDE3NzY5ZGM1MjI3YWNhNmUyZTEwMzQ1N2IxNWU0NDkwZTg4ZTM5NTVjYjI1ZGY3MzAyNWVmZmU3OGNkIn0"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T15:26:55.775Z"
+    "at": "2026-11-25T21:03:53.391Z"
   }
 }

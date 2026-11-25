@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T14:42:21.548Z
+    at: 2026-11-25T21:03:53.391Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -39,9 +39,15 @@ sources:
     resource: repo://scripts/check-unused-i18n-keys.mjs
   - id: openwiki-source-8ea6c46d63953a7104f5dd97
     resource: repo://scripts/dev-cargo.mjs
+  - id: openwiki-source-934f1cc67f10f765aeed70ed
+    resource: repo://scripts/dev-cargo.test.mjs
+  - id: openwiki-source-bfd53bb2381141e59ae3273f
+    resource: repo://scripts/ui4-preview.py
+  - id: openwiki-source-9fd4c837532f131cfd6055af
+    resource: repo://scripts/ui4-preview.vite.config.mjs
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-25T14:42:21.548Z" }
+generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
 ---
 
 # 開発と検証
@@ -57,6 +63,21 @@ POSIX の LVK source 開発は `node scripts/dev-cargo.mjs check --workspace` �
 Agent の状態や監査の変更は [runtime](../architecture/agent-runtime.md)、graph は [Workflow](../concepts/workflow-attempt.md)、実環境の更新と復元は [server 運用](server-container.md) を参照する。既存の試験記録は対象 SHA と実施範囲を確認し、今回の実行結果として再利用しない。
 
 
+### Cargo testのDB隔離
+
+`pnpm run backend:test` は `node scripts/dev-cargo.mjs test --workspace` を通る。入口の `test` は親環境のinstanceや一時領域から保存先を導出せず、実 `/tmp` に毎回専用ディレクトリを作る。`LVK_INSTANCE_DIR`、その配下の `data/db.v2.sqlite` を指す `DATABASE_URL`、`TMPDIR`・`TMP`・`TEMP`、`SQLX_OFFLINE=true` を子processに設定する。[入口](../../scripts/dev-cargo.mjs)
+
+Cargoの `[env] force=true` も上書きできるよう、同じ値をコマンド限定設定の `force=true, relative=false` で渡す。実効設定をJSONで取得して値と属性を照合し、取得失敗・不一致・scalar/tableの競合があればテスト起動前に停止する。グローバル設定、親process、通常の `run`/`build` の環境は書き換えない。[隔離回帰](../../scripts/dev-cargo.test.mjs)
+
+1. 指定toolchainと依存を用意し、対象checkout内で実行する。別checkoutの入口を呼ぶと拒否される。
+2. SPA fallbackを含む標準suiteの前に `pnpm --dir packages/local-web run build` で実frontendを作る。build scriptのplaceholderだけでは前提を満たさない。
+3. `pnpm run backend:test` を実行する。特定crateだけなら同じ入口の `test -p <crate>` を使う。隔離設定の検査が失敗した場合は診断された競合を確認し、raw Cargoで同じ安全性があると仮定して迂回しない。
+4. 終了コードと対象SHAを記録する。入口はCargoの終了・signal結果を伝え、その後に所有instanceのidentityを照合して片付ける。通常のtargetとbuild cacheは保持する。
+
+注意: cleanupはディレクトリのdevice/inode・実体パスが一致する場合だけ行い、差替えや削除失敗は警告して残す。強制終了などでcleanupできない場合は、所有者とprocess終了を確認してから対象だけを整理する。test入口の隔離はOS sandboxではなく、raw Cargoや直接のtest binary実行に同じ環境を自動設定するものではない。
+
+[小規模回帰](../../scripts/dev-cargo.test.mjs)は親fixture不変、forced Cargo設定、成功/失敗cleanupとsignal伝達を扱う。[実DBService fixture](../../crates/db/tests/test_instance.rs)は `LVK_TEST_PARENT_INSTANCE` が指定された使い捨て親fixtureで実DBパスと親DB不変を照合する。変数未指定の標準suiteではこの追加照合を行わない。稼働DBを親fixtureとして使わない。
+
 ### 未使用翻訳キーの検査
 
 標準 `pnpm run lint` は ESLint と Clippy に続いて `check-unused-i18n-keys.mjs` を実行する。この検査は英語 locale の末端キーと TypeScript／React・schema metadata の参照を照合し、未使用候補があれば失敗する。`node scripts/check-unused-i18n-keys.mjs --list` は調査用で、候補があっても exit 0 になるため lint 成功の代用にはしない。[検査](../../scripts/check-unused-i18n-keys.mjs)・[実行順序](../../package.json)
@@ -67,11 +88,19 @@ OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイ�
 
 ## 保存先と runtime の境界
 
-開発入口は最終 `target/` を checkout に置き、利用可能な `.lvk/shared/cache` の公式 build-dir を中間生成物に使う。共有領域がなければ checkout 内に戻す。`cargo clean` は共有中間物も削除するため、この入口では禁止する。[入口](../../scripts/dev-cargo.mjs)
+開発入口は最終 `target/` を checkout に置き、checkout の直上にある Workspace 共通 root の `.lvk/shared/cache/lvk-dev-cargo-build` を中間生成物に使う。Project共有入口がなければ checkout 内に戻す。祖先を探索せず、旧Repository内の共有リンクも使わない。`cargo clean` は共有中間物も削除するため、この入口では禁止する。[入口](../../scripts/dev-cargo.mjs)
 
 コンパイル時は checksum freshness を使うが、build script の file input は mtime の影響を受ける。共有 build-dir は外部 build script や compile 時の source path の安全性を保証しない。稼働中の debug frontend が読む staging source を保持する。[隔離開発と staging](../../deploy/developer/STAGING.md)
 
 `LVK_INSTANCE_DIR` は data、runtime、ports を分離するが OS sandbox ではない。実行中の instance、DB、Git worktree は独立した所有と寿命を持つ。実機切替は [専用手順](../../deploy/developer/switch/README.md) を参照する。
+
+### 既存preview補助の配置
+
+再利用するVite設定は `scripts/ui4-preview.vite.config.mjs` にあり、旧 `.lvk/preview/` から移した。可変のconfig・fixture・Vite cacheは共通rootの `.lvk/local/ui4-preview/` に置く。Viteは設定ファイル自体、local/shared、Git、秘密・DB系ファイルを配信denyに含める。[Vite設定](../../scripts/ui4-preview.vite.config.mjs)
+
+`python3 scripts/ui4-preview.py` はLVKの管理DevServerから使う既存の専用preview launcherである。localの `config.json` に `instance`、`binary_sha256`、`backend_source_revision` が必要で、instanceはpreview配下に収まり既存のfixture DBを持つ必要がある。`target/debug/server` のhashとbackend source差分、fixtureの `bin/codex`・`bin/claude`、localhostの18444/18446が空いていることを検査してから起動する。占有processは停止しない。[launcher](../../scripts/ui4-preview.py)
+
+launcherは専用instanceと固定preview認証・接続設定を子へ渡す。終了時は子server/Viteを停止し、8秒の待機後も残る子をkillして終了を待つ。fixtureや認証を汎用に初期化するツールではないため、必要なfixtureを準備できなければ起動しない。共有環境への配置・切替の許可を与える手順でもない。
 
 ## 共有 dev の分離ビルドと切替
 
