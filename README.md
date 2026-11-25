@@ -25,6 +25,7 @@ promise automatic resumption of interrupted processes.
 ## Guides
 
 - [Server setup, certificates, backups and restoration](openwiki/operations/server-container.md)
+- [SQLite WAL storage and recovery requirements](deploy/SQLITE.md)
 - [Initial authentication, members and recovery](openwiki/concepts/server-access.md)
 - [Provider login, profiles and MCP settings](openwiki/integrations/agent-providers.md)
 - [From an issue to integration](openwiki/workflows/task-to-integration.md) and [Auto-merge](openwiki/concepts/formal-integration.md)

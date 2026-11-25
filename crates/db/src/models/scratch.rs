@@ -458,6 +458,7 @@ impl Scratch {
         id: Uuid,
         data: &CreateScratch,
     ) -> Result<Self, ScratchError> {
+        let mut tx = pool.begin().await?;
         let scratch_type_str = data.payload.scratch_type().to_string();
         let payload_str = serde_json::to_string(&data.payload)?;
 
@@ -477,9 +478,13 @@ impl Scratch {
             scratch_type_str,
             payload_str,
         )
-        .fetch_one(pool)
-        .await?;
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(sqlx::Error::RowNotFound)?;
 
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Scratch).await?;
         Scratch::try_from(row)
     }
 
@@ -543,6 +548,7 @@ impl Scratch {
         scratch_type: &ScratchType,
         data: &UpdateScratch,
     ) -> Result<Self, ScratchError> {
+        let mut tx = pool.begin().await?;
         let payload_str = serde_json::to_string(&data.payload)?;
         let scratch_type_str = scratch_type.to_string();
 
@@ -566,9 +572,13 @@ impl Scratch {
             scratch_type_str,
             payload_str,
         )
-        .fetch_one(pool)
-        .await?;
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(sqlx::Error::RowNotFound)?;
 
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Scratch).await?;
         Scratch::try_from(row)
     }
 
@@ -578,13 +588,15 @@ impl Scratch {
         scratch_type: &ScratchType,
         expected: &ScratchPayload,
     ) -> Result<u64, ScratchError> {
+        let mut tx = pool.begin().await?;
         let result =
             sqlx::query("DELETE FROM scratch WHERE id = ? AND scratch_type = ? AND payload = ?")
                 .bind(id)
                 .bind(scratch_type.to_string())
                 .bind(serde_json::to_string(expected)?)
-                .execute(pool)
+                .execute(&mut *tx)
                 .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Scratch).await?;
         Ok(result.rows_affected())
     }
 
@@ -593,14 +605,16 @@ impl Scratch {
         id: Uuid,
         scratch_type: &ScratchType,
     ) -> Result<u64, sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let scratch_type_str = scratch_type.to_string();
         let result = sqlx::query!(
             "DELETE FROM scratch WHERE id = $1 AND scratch_type = $2",
             id,
             scratch_type_str
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Scratch).await?;
         Ok(result.rows_affected())
     }
 

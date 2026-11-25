@@ -16,7 +16,10 @@ async fn events(
     State(deployment): State<DeploymentImpl>,
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, BoxError>>>, axum::http::StatusCode>
 {
-    // Ask the container service for a combined "history + live" stream
+    // Each connection starts with reset, current row patches, then ready.
+    // No Last-Event-ID/history replay: reconnect replaces all three collections,
+    // including scratches deleted while disconnected. Live patches retain their
+    // existing shapes. Read errors close this connection so a retry can recover.
     let stream = deployment.stream_events().await;
     Ok(Sse::new(stream.map_err(|e| -> BoxError { e.into() })).keep_alive(KeepAlive::default()))
 }

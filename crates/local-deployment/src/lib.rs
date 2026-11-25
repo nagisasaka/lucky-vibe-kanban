@@ -21,7 +21,7 @@ use services::services::{
 };
 use tokio::sync::{Notify, RwLock};
 use tokio_util::sync::CancellationToken;
-use utils::{assets::config_path, msg_store::MsgStore};
+use utils::assets::config_path;
 use workspace_manager::WorkspaceManager;
 use worktree_manager::WorktreeManager;
 
@@ -104,19 +104,8 @@ impl Deployment for LocalDeployment {
         let msg_stores = Arc::new(RwLock::new(HashMap::new()));
         let filesystem = FilesystemService::new();
 
-        // Create shared components for EventService
-        let events_msg_store = Arc::new(MsgStore::new());
-        let events_entry_count = Arc::new(RwLock::new(0));
-
-        // Create DB with event hooks
-        let db = {
-            let hook = EventService::create_hook(
-                events_msg_store.clone(),
-                events_entry_count.clone(),
-                DBService::new().await?, // Temporary DB service for the hook
-            );
-            DBService::new_with_after_connect(hook).await?
-        };
+        let db = DBService::new().await?;
+        let events = EventService::new(db.clone()).await?;
 
         services::services::workspace_usage::backfill(&db.pool).await?;
         let file = FileService::new(db.clone().pool)?;
@@ -159,8 +148,6 @@ impl Deployment for LocalDeployment {
         container.spawn_agent_run_terminal_monitor();
         agent_run_port.reconcile_process_hosts().await;
         agent_run_port.spawn_prelaunch_reconciliation(_shutdown.clone());
-
-        let events = EventService::new(db.clone(), events_msg_store, events_entry_count);
 
         let file_search_cache = Arc::new(FileSearchCache::new());
 

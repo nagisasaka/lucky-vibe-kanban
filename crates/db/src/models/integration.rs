@@ -313,7 +313,7 @@ impl IntegrationRun {
             .execute(&mut *tx).await?;
         sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload) VALUES(?,?,?,?,?,?,'queued',?,?)")
         .bind(self.id).bind(&self.request_key).bind(self.project_id).bind(self.repository_id).bind(&self.storage_identity).bind(&self.target_ref).bind(workspace_id).bind(&self.payload).execute(&mut *tx).await?;
-        tx.commit().await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 

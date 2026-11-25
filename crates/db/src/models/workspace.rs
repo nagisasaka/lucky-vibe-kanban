@@ -220,6 +220,7 @@ impl Workspace {
         workspace_id: Uuid,
         container_ref: &str,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let now = Utc::now();
         sqlx::query!(
             "UPDATE workspaces SET container_ref = $1, updated_at = $2 WHERE id = $3",
@@ -227,8 +228,9 @@ impl Workspace {
             now,
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -236,12 +238,14 @@ impl Workspace {
         pool: &SqlitePool,
         workspace_id: Uuid,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET worktree_deleted = TRUE, updated_at = datetime('now') WHERE id = ?",
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -249,24 +253,28 @@ impl Workspace {
         pool: &SqlitePool,
         workspace_id: Uuid,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET worktree_deleted = FALSE, updated_at = datetime('now') WHERE id = ?",
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
     /// Update the workspace's updated_at timestamp to prevent cleanup.
     /// Call this when the workspace is accessed (e.g., opened in editor).
     pub async fn touch(pool: &SqlitePool, workspace_id: Uuid) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET updated_at = datetime('now', 'subsec') WHERE id = ?",
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -339,6 +347,7 @@ impl Workspace {
         id: Uuid,
         owner: Option<&WorkspaceExecutionOwner>,
     ) -> Result<Self, WorkspaceError> {
+        let mut tx = pool.begin().await?;
         let usage = if owner.is_some() {
             WorkspaceUsage::ExecutionOnly
         } else {
@@ -347,7 +356,7 @@ impl Workspace {
         let owner = owner.map(Json);
         // SQLite RETURNING nullability inference can differ across engine versions.
         // Preserve the nullable schema contract for these optional fields explicitly.
-        Ok(sqlx::query_as!(
+        let workspace = sqlx::query_as!(
             Workspace,
             r#"INSERT INTO workspaces (id, task_id, container_ref, branch, setup_completed_at, name, usage, execution_owner)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -362,8 +371,13 @@ impl Workspace {
             usage,
             owner
         )
-        .fetch_one(pool)
-        .await?)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(sqlx::Error::RowNotFound)?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
+        Ok(workspace)
     }
 
     pub async fn create_direct_folder(
@@ -372,9 +386,10 @@ impl Workspace {
         id: Uuid,
         container_ref: &str,
     ) -> Result<Self, WorkspaceError> {
+        let mut tx = pool.begin().await?;
         // SQLite RETURNING nullability inference can differ across engine versions.
         // Preserve the nullable schema contract for these optional fields explicitly.
-        Ok(sqlx::query_as!(
+        let workspace = sqlx::query_as!(
             Workspace,
             r#"INSERT INTO workspaces (
                     id,
@@ -412,8 +427,13 @@ impl Workspace {
             Option::<DateTime<Utc>>::None,
             data.name
         )
-        .fetch_one(pool)
-        .await?)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(sqlx::Error::RowNotFound)?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
+        Ok(workspace)
     }
 
     pub async fn update_branch_name(
@@ -421,13 +441,15 @@ impl Workspace {
         workspace_id: Uuid,
         new_branch_name: &str,
     ) -> Result<(), WorkspaceError> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET branch = $1, updated_at = datetime('now') WHERE id = $2",
             new_branch_name,
             workspace_id,
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
 
         Ok(())
     }
@@ -480,13 +502,15 @@ impl Workspace {
         workspace_id: Uuid,
         archived: bool,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET archived = $1, updated_at = datetime('now', 'subsec') WHERE id = $2",
             archived,
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -498,13 +522,15 @@ impl Workspace {
         workspace_id: Uuid,
         arena_group_id: Option<Uuid>,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET arena_group_id = $1, updated_at = datetime('now', 'subsec') WHERE id = $2",
             arena_group_id,
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -514,13 +540,15 @@ impl Workspace {
         workspace_id: Uuid,
         arena_status: ArenaStatus,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query!(
             "UPDATE workspaces SET arena_status = $1, updated_at = datetime('now', 'subsec') WHERE id = $2",
             arena_status,
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -594,6 +622,7 @@ impl Workspace {
         pinned: Option<bool>,
         name: Option<&str>,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         // Convert empty string to None for name field (to store as NULL)
         let name_value = name.filter(|s| !s.is_empty());
         let name_provided = name.is_some();
@@ -611,8 +640,9 @@ impl Workspace {
             name_value,
             workspace_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 
@@ -772,9 +802,11 @@ impl Workspace {
 
     /// Delete a workspace by ID
     pub async fn delete(pool: &SqlitePool, id: Uuid) -> Result<u64, sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let result = sqlx::query!("DELETE FROM workspaces WHERE id = $1", id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::All).await?;
         Ok(result.rows_affected())
     }
 

@@ -320,13 +320,15 @@ where
                     error.into()
                 }
             })?;
-    tx.commit().await.map_err(|error| {
-        if !physical_effects_possible && db::models::todo::commit_definitely_rejected(&error) {
-            ArchiveFailure::from(ApiError::from(error))
-        } else {
-            ArchiveFailure::unknown(ApiError::from(error), physical_effects_possible, false)
-        }
-    })?;
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces)
+        .await
+        .map_err(|error| {
+            if !physical_effects_possible && db::models::todo::commit_definitely_rejected(&error) {
+                ArchiveFailure::from(ApiError::from(error))
+            } else {
+                ArchiveFailure::unknown(ApiError::from(error), physical_effects_possible, false)
+            }
+        })?;
     Ok(ArchiveResult {
         workspace: Workspace::find_by_id(pool, id)
             .await

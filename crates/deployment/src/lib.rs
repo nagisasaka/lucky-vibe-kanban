@@ -112,10 +112,21 @@ pub trait Deployment: Clone + Send + Sync + 'static {
     async fn stream_events(
         &self,
     ) -> futures::stream::BoxStream<'static, Result<Event, std::io::Error>> {
-        self.events()
-            .msg_store()
-            .history_plus_stream()
-            .map_ok(|m| m.to_sse_event())
-            .boxed()
+        match self.events().stream_all_raw().await {
+            Ok(stream) => {
+                // Every connection is a new snapshot, not bounded history replay.
+                // Consumers clear all three collections (scratch keyed by id/type)
+                // on reset, and publish the rebuilt snapshot when Ready arrives.
+                let reset = Event::default()
+                    .event("reset")
+                    .data(r#"{"collections":["workspaces","execution_processes","scratch"]}"#);
+                futures::stream::iter([Ok(reset)])
+                    .chain(stream.map_ok(|message| message.to_sse_event()))
+                    .boxed()
+            }
+            Err(error) => {
+                futures::stream::iter([Err(std::io::Error::other(error.to_string()))]).boxed()
+            }
+        }
     }
 }

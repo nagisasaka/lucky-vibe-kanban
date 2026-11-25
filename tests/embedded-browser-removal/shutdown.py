@@ -19,9 +19,36 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def run(mode, command, expect_hang, close_sse):
+def assert_reset_ready(stream):
+    events = []
+    for _ in range(2):
+        fields = {}
+        while True:
+            raw = stream.readline()
+            assert raw, 'SSE closed before reset/ready'
+            line = raw.decode().rstrip('\r\n')
+            if not line:
+                if fields:
+                    break
+                continue
+            if line.startswith(':'):
+                continue
+            key, _, value = line.partition(':')
+            fields[key] = value.lstrip(' ')
+        events.append(fields)
+    assert events[0].get('event') == 'reset', events
+    assert json.loads(events[0]['data']) == {
+        'collections': ['workspaces', 'execution_processes', 'scratch']}, events
+    assert events[1].get('event') == 'ready', events
+    print(json.dumps({'empty_database_sse_events': events}), flush=True)
+
+
+def run(mode, command, expect_hang, close_sse, check_reset_ready):
     with tempfile.TemporaryDirectory(prefix='local247-shutdown-', dir=ROOT / '.build') as directory:
-        instance = Path(directory)
+        instance = Path(directory).resolve(strict=True)
+        assert instance.parent == (ROOT / '.build').resolve(strict=True)
+        directory = str(instance)
+        print(json.dumps({'mode': mode, 'disposable_instance': directory}), flush=True)
         (instance / 'shutdown-test-marker').write_text('isolated shutdown test')
         env = {key: os.environ[key] for key in ['PATH', 'HOME', 'USER', 'LANG', 'RUSTUP_HOME', 'CARGO_HOME'] if key in os.environ}
         env.update(LVK_INSTANCE_DIR=directory, LVK_SHUTDOWN_TEST_INSTANCE=directory,
@@ -48,7 +75,10 @@ def run(mode, command, expect_hang, close_sse):
                             assert stream.status == 200
                             assert stream.headers.get_content_type() == 'text/event-stream'
                             # Prove this is a live, valid SSE body, not just headers or a 404.
-                            assert stream.readline(), 'SSE closed before shutdown'
+                            if check_reset_ready:
+                                assert_reset_ready(stream)
+                            else:
+                                assert stream.readline(), 'SSE closed before shutdown'
                             break
                         except (OSError, urllib.error.URLError):
                             if stream is not None:
@@ -101,6 +131,8 @@ if __name__ == '__main__':
     parser.add_argument('--mode', choices=['main', 'library', 'both'], default='main')
     parser.add_argument('--expect-hang', action='store_true', help='baseline reproduction only')
     parser.add_argument('--close-sse-before-stop', action='store_true', help='fast graceful shutdown control')
+    parser.add_argument('--assert-reset-ready', action='store_true',
+                        help='verify the new empty-DB snapshot wire contract before SIGTERM')
     args = parser.parse_args()
     (ROOT / '.build').mkdir(exist_ok=True)
     if args.mode in ['library', 'both'] and not args.library_test_binary:
@@ -108,7 +140,7 @@ if __name__ == '__main__':
     if args.expect_hang and args.close_sse_before_stop:
         parser.error('--expect-hang requires an open SSE')
     if args.mode in ['main', 'both']:
-        run('main', [str(ROOT / 'target/debug/server')], args.expect_hang, args.close_sse_before_stop)
+        run('main', [str(ROOT / 'target/debug/server')], args.expect_hang, args.close_sse_before_stop, args.assert_reset_ready)
     if args.mode in ['library', 'both']:
         run('library', [str(args.library_test_binary.resolve()), '--ignored', '--exact',
-                        'library_shutdown_fixture', '--nocapture'], args.expect_hang, args.close_sse_before_stop)
+                        'library_shutdown_fixture', '--nocapture'], args.expect_hang, args.close_sse_before_stop, args.assert_reset_ready)

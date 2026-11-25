@@ -3,7 +3,10 @@ use std::{str::FromStr, sync::Arc, time::Duration};
 use sqlx::{
     ConnectOptions, Error, Pool, Sqlite, SqlitePool,
     migrate::MigrateError,
-    sqlite::{SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePoolOptions},
+    sqlite::{
+        SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePoolOptions,
+        SqliteSynchronous,
+    },
 };
 use utils::assets::asset_dir;
 
@@ -11,6 +14,7 @@ mod migration_compat;
 pub mod models;
 pub mod project_transfer;
 mod retired_resource_files;
+pub mod ui_changes;
 
 /// Long enough to absorb ordinary short writer overlap without making a UI
 /// command appear hung. Semantic compaction and batch transactions remain the
@@ -279,7 +283,8 @@ impl DBService {
         );
         let options = SqliteConnectOptions::from_str(&database_url)?
             .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Delete)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full)
             .busy_timeout(SQLITE_BUSY_TIMEOUT);
         let pool = SqlitePool::connect_with(options).await?;
         run_migrations(&pool).await?;
@@ -293,7 +298,8 @@ impl DBService {
         );
         let options = SqliteConnectOptions::from_str(&database_url)?
             .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Delete)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full)
             .busy_timeout(SQLITE_BUSY_TIMEOUT)
             .disable_statement_logging();
         SqlitePoolOptions::new()
@@ -332,7 +338,8 @@ impl DBService {
         );
         let options = SqliteConnectOptions::from_str(&database_url)?
             .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Delete)
+            .journal_mode(SqliteJournalMode::Wal)
+            .synchronous(SqliteSynchronous::Full)
             .busy_timeout(SQLITE_BUSY_TIMEOUT);
 
         let pool = if let Some(hook) = after_connect {

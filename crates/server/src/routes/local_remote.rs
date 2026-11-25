@@ -1809,10 +1809,12 @@ async fn delete_project_preserving_design_history(
     pool: &sqlx::SqlitePool,
     project_id: Uuid,
 ) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await?;
     sqlx::query("DELETE FROM projects WHERE id=?")
         .bind(project_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All).await?;
     Ok(())
 }
 
@@ -1920,7 +1922,9 @@ pub(crate) async fn delete_local_issue_outcome(
             .await?
             .rows_affected()
             == 1;
-    tx.commit().await.map_err(issue_commit_failure)?;
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All)
+        .await
+        .map_err(issue_commit_failure)?;
     Ok(deleted)
 }
 
