@@ -75,7 +75,8 @@ LVKでは別の文書サイトを再作成せず、Wikiで知識を保守しま�
 `LVK_*`と`.lvk/shared`を使用します。元のVibe Kanbanの保存先、`VK_*`設定、
 ネイティブバイナリ名は変更していません。
 
-LVK独自のrepo内管理ファイルは `.lvk/` に配置します。`integration-validation.json`、
+自動マージの参考コマンドは Repository 単位で LVK の DB に保存し、受付時に値と revision を固定します。未設定は参考コマンドなしです。保存では実行や Git 操作を行わず、過去の Git evidence も保持します。
+LVK独自のrepo内管理ファイルは `.lvk/` に配置します。
 `.gitignore`、LVK自体の開発用 `preview/` はGit共有できる設定です。ローカルの
 `shared/` リンクと `attachments/` コピーだけを `.lvk/.gitignore` で除外し、
 このignoreファイル自身は自己除外しません。既存の記述を保持し、必要な実行時除外を追記します。

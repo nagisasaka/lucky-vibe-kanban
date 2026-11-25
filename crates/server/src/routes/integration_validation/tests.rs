@@ -1,33 +1,36 @@
 use super::*;
 
-fn fixture() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    git(dir.path(), &["init", "-b", "main"]).unwrap();
-    git(
-        dir.path(),
-        &[
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.test",
-            "commit",
-            "--allow-empty",
-            "-m",
-            "base",
-        ],
+async fn fixture() -> (SqlitePool, Uuid) {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
+    let repo = db::models::repo::Repo::find_or_create(
+        &pool,
+        std::path::Path::new("/nonexistent-checkout"),
+        "fixture",
     )
+    .await
     .unwrap();
-    dir
+    (pool, repo.id)
 }
-
-fn save(root: &Path, revision: &str, content: &str) -> Result<ValidationSettings, ApiError> {
+async fn save(
+    pool: &SqlitePool,
+    id: Uuid,
+    revision: &str,
+    content: Option<&str>,
+) -> Result<ValidationSettings, ApiError> {
     save_settings(
-        root,
+        pool,
+        id,
         SaveValidationSettings {
             expected_revision: revision.into(),
-            content: content.into(),
+            content: content.map(str::to_owned),
         },
     )
+    .await
 }
 
 #[test]
@@ -61,155 +64,160 @@ fn legacy_json_validation_and_multiline_commands() {
     );
 }
 
-#[test]
-fn round_trip_does_not_commit_execute_or_touch_index() {
-    let dir = fixture();
-    let root = dir.path();
-    let before = read_settings(root).unwrap();
-    assert!(before.content.is_none());
-    let content = "{\n  \"commands\": [\"touch must-not-run\", \"echo first\\necho second\"]\n}\n";
-    let saved = save(root, &before.revision, content).unwrap();
-    assert_eq!(saved.content.as_deref(), Some(content));
-    assert_eq!(saved.revision, read_settings(root).unwrap().revision);
-    assert_eq!(before.head, saved.head);
-    assert!(!root.join("must-not-run").exists());
+#[tokio::test]
+async fn round_trip_conflict_clear_and_frozen_evidence_without_checkout() {
+    let (pool, id) = fixture().await;
+    let before = read_settings(&pool, id).await.unwrap();
+    assert_eq!(before.content, None);
     assert!(
-        git(root, &["diff", "--cached", "--name-only"])
+        crate::routes::integrations::support::validation_suggestions(&pool, id)
+            .await
             .unwrap()
+            .1
             .is_empty()
     );
+    let content = r#"{"commands":["touch must-not-run"]}"#;
+    let saved = save(&pool, id, &before.revision, Some(content))
+        .await
+        .unwrap();
+    assert_eq!(read_settings(&pool, id).await.unwrap(), saved);
     assert!(matches!(
-        save(root, &before.revision, content),
+        save(&pool, id, &before.revision, Some(content)).await,
         Err(ApiError::Conflict(_))
     ));
-}
-
-#[test]
-fn rejects_external_changes_branch_changes_and_invalid_save_without_overwriting() {
-    let dir = fixture();
-    let root = dir.path();
-    let first = read_settings(root).unwrap();
-    let saved = save(root, &first.revision, r#"{"commands":["echo original"]}"#).unwrap();
-    assert!(save(root, &saved.revision, r#"{"commands":[]}"#).is_err());
-    assert_eq!(read_settings(root).unwrap().content, saved.content);
-    fs::write(root.join(CONFIG), "invalid existing JSON").unwrap();
-    assert!(matches!(
-        save(
-            root,
-            &saved.revision,
-            r#"{"commands":["echo replacement"]}"#
-        ),
-        Err(ApiError::Conflict(_))
-    ));
-    let invalid = read_settings(root).unwrap();
-    assert_eq!(invalid.content.as_deref(), Some("invalid existing JSON"));
-    let repaired = save(root, &invalid.revision, r#"{"commands":["echo repaired"]}"#).unwrap();
-    git(root, &["checkout", "-b", "other"]).unwrap();
-    assert!(matches!(
-        save(
-            root,
-            &repaired.revision,
-            r#"{"commands":["echo replacement"]}"#
-        ),
-        Err(ApiError::Conflict(_))
-    ));
-}
-
-#[test]
-fn busy_storage_and_invalid_paths_fail_without_replacing_file() {
-    let dir = fixture();
-    let root = dir.path();
-    let first = read_settings(root).unwrap();
-    let git = git::GitService::new();
-    let guard = git.try_publication_guard(root).unwrap();
-    assert!(matches!(
-        save(root, &first.revision, r#"{"commands":["echo check"]}"#),
-        Err(ApiError::Conflict(_))
-    ));
-    assert!(!root.join(CONFIG).exists());
-    drop(guard);
-    fs::write(root.join(".lvk"), "keep").unwrap();
-    assert!(save(root, &first.revision, r#"{"commands":["echo check"]}"#).is_err());
-    assert_eq!(fs::read_to_string(root.join(".lvk")).unwrap(), "keep");
-}
-
-#[cfg(unix)]
-#[test]
-fn rejects_symlink_directory_and_file() {
-    let dir = fixture();
-    let outside = tempfile::tempdir().unwrap();
-    std::os::unix::fs::symlink(outside.path(), dir.path().join(".lvk")).unwrap();
-    assert!(read_settings(dir.path()).is_err());
-    fs::remove_file(dir.path().join(".lvk")).unwrap();
-    fs::create_dir(dir.path().join(".lvk")).unwrap();
-    let target = outside.path().join("plan");
-    fs::write(&target, "keep").unwrap();
-    std::os::unix::fs::symlink(&target, dir.path().join(CONFIG)).unwrap();
-    assert!(read_settings(dir.path()).is_err());
-    assert_eq!(fs::read_to_string(target).unwrap(), "keep");
-}
-
-#[test]
-fn concurrent_saves_have_only_one_winner() {
-    let dir = fixture();
-    let first = read_settings(dir.path()).unwrap();
-    let barrier = std::sync::Barrier::new(2);
-    std::thread::scope(|scope| {
-        let run = |command: &str| {
-            barrier.wait();
-            save(
-                dir.path(),
-                &first.revision,
-                &serde_json::json!({"commands": [command]}).to_string(),
-            )
-        };
-        let a = scope.spawn(move || run("echo a"));
-        let b = scope.spawn(move || run("echo b"));
-        let a = a.join().unwrap();
-        let b = b.join().unwrap();
-        assert_ne!(a.is_ok(), b.is_ok());
+    let suggestions = crate::routes::integrations::support::validation_suggestions(&pool, id)
+        .await
+        .unwrap()
+        .1;
+    let frozen = serde_json::to_value(&suggestions).unwrap();
+    assert!(suggestions[0].evidence.contains(&id.to_string()));
+    assert!(suggestions[0].evidence.ends_with(&saved.revision));
+    let cleared = save(&pool, id, &saved.revision, None).await.unwrap();
+    assert!(
+        crate::routes::integrations::support::validation_suggestions(&pool, id)
+            .await
+            .unwrap()
+            .1
+            .is_empty()
+    );
+    assert_eq!(serde_json::to_value(&suggestions).unwrap(), frozen);
+    assert_ne!(cleared.revision, before.revision);
+    assert!(
+        save(&pool, id, &before.revision, Some(content))
+            .await
+            .is_err()
+    );
+    for bad in [r#"{"commands":[]}"#, r#"{"commands":["true"]}"#] {
         assert!(matches!(
-            a.err().or_else(|| b.err()),
-            Some(ApiError::Conflict(_))
+            save(&pool, id, &cleared.revision, Some(bad)).await,
+            Err(ApiError::BadRequest(_))
         ));
-    });
-}
-
-#[test]
-fn size_limit_and_moved_head_cannot_overwrite_configuration() {
-    let dir = fixture();
-    let before = read_settings(dir.path()).unwrap();
+    }
     assert!(matches!(
         save(
-            dir.path(),
-            &before.revision,
-            &"x".repeat(MAX_BYTES as usize + 1)
-        ),
+            &pool,
+            id,
+            &cleared.revision,
+            Some(&"x".repeat(MAX_BYTES + 1))
+        )
+        .await,
         Err(ApiError::PayloadTooLarge)
     ));
-    git(
-        dir.path(),
-        &[
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=fixture@example.test",
-            "commit",
-            "--allow-empty",
-            "-m",
-            "advance",
-        ],
-    )
-    .unwrap();
-    assert!(matches!(
-        save(
-            dir.path(),
-            &before.revision,
-            r#"{"commands":["echo check"]}"#
-        ),
-        Err(ApiError::Conflict(_))
-    ));
-    assert!(!dir.path().join(CONFIG).exists());
-    git(dir.path(), &["checkout", "--detach"]).unwrap();
-    assert!(read_settings(dir.path()).is_err());
+    assert_eq!(read_settings(&pool, id).await.unwrap(), cleared);
+    let (a, b) = tokio::join!(
+        save(&pool, id, &cleared.revision, Some(content)),
+        save(&pool, id, &cleared.revision, Some(content))
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    pool.close().await;
+    assert!(
+        save(&pool, id, &cleared.revision, Some(content))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn one_time_import_of_confirmed_local503_commands_and_legacy_payload() {
+    let (pool, id) = fixture().await;
+    // Evidence fixture from aca14e3a9d8c9b84d4974e8b43712c2a00906eea,
+    // blob fbc4763bde37518099f89af7bd3d5324ef26c00a. Never a runtime default.
+    let content = serde_json::json!({"commands": [
+        "pnpm install --frozen-lockfile", "pnpm --dir packages/local-web run build",
+        "pnpm run check", "pnpm run lint", "pnpm run backend:test"
+    ]})
+    .to_string();
+    let saved = save(&pool, id, "0", Some(&content)).await.unwrap();
+    assert_eq!(read_settings(&pool, id).await.unwrap(), saved);
+    assert!(save(&pool, id, "0", Some(&content)).await.is_err());
+    let (revision, commands) =
+        crate::routes::integrations::support::validation_suggestions(&pool, id)
+            .await
+            .unwrap();
+    assert_eq!(revision.as_deref(), Some(saved.revision.as_str()));
+    assert_eq!(commands.len(), 5);
+    let payload = db::models::integration::IntegrationPayload {
+        validation_suggestions: commands,
+        validation_settings_revision: revision,
+        skip_validation: true,
+        ..Default::default()
+    };
+    let frozen = serde_json::to_string(&payload).unwrap();
+    let project_id = Uuid::new_v4();
+    let run_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects(id, name) VALUES (?, 'settings fixture')")
+        .bind(project_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO integration_runs(id, request_key, project_id, repository_id, storage_identity, target_ref, status, payload) VALUES (?, ?, ?, ?, '/fixture', 'refs/heads/main', 'validating', ?)")
+        .bind(run_id).bind(run_id.to_string()).bind(project_id).bind(id).bind(&frozen)
+        .execute(&pool).await.unwrap();
+    save(&pool, id, &saved.revision, None).await.unwrap();
+    let persisted: String = sqlx::query_scalar("SELECT payload FROM integration_runs WHERE id = ?")
+        .bind(run_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(persisted, frozen);
+    let resumed = db::models::integration::IntegrationRun::find(&pool, run_id)
+        .await
+        .unwrap()
+        .payload
+        .0;
+    assert_eq!(resumed.validation_suggestions.len(), 5);
+    assert!(resumed.skip_validation);
+    assert_eq!(serde_json::to_string(&resumed).unwrap(), frozen);
+    let mut legacy = serde_json::to_value(&payload).unwrap();
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("validation_settings_revision");
+    legacy["validation_suggestions"][0]["evidence"] =
+        "old-sha:.lvk/integration-validation.json".into();
+    let old: db::models::integration::IntegrationPayload =
+        serde_json::from_value(legacy.clone()).unwrap();
+    assert!(old.validation_settings_revision.is_none());
+    assert_eq!(serde_json::to_value(old).unwrap(), legacy);
+}
+
+#[test]
+fn clearing_requires_explicit_null_and_requests_reject_unknown_fields() {
+    assert!(
+        serde_json::from_str::<SaveValidationSettings>(r#"{"expected_revision":"0"}"#).is_err()
+    );
+    assert!(
+        serde_json::from_str::<SaveValidationSettings>(
+            r#"{"expected_revision":"0","content":null,"branch":"main"}"#
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_str::<SaveValidationSettings>(
+            r#"{"expected_revision":"0","content":null}"#
+        )
+        .unwrap()
+        .content
+        .is_none()
+    );
 }

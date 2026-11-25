@@ -41,7 +41,6 @@ createRoot(document.getElementById("root")!).render(
     <SettingsDirtyProvider>
       <IntegrationValidationSettings
         repoId="fixture"
-        repoPath="/fixture/repository"
         client={client}
       />
       <Dirty />

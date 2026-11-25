@@ -45,28 +45,31 @@ pub(super) fn require_private_branch(
     Ok(())
 }
 
-pub(super) fn validation_suggestions(
-    root: &Path,
-    base: &str,
-) -> anyhow::Result<Vec<IntegrationValidationSuggestion>> {
-    let text = git(
-        root,
-        &["show", &format!("{base}:.lvk/integration-validation.json")],
-    )
-    .context("No validation suggestions on the selected target")?;
-    super::super::integration_validation::parse_commands(&text)?
-        .into_iter()
-        .map(|command| {
-            Ok(IntegrationValidationSuggestion {
+pub(crate) async fn validation_suggestions(
+    pool: &sqlx::SqlitePool,
+    repository_id: Uuid,
+) -> anyhow::Result<(Option<String>, Vec<IntegrationValidationSuggestion>)> {
+    let settings = super::super::integration_validation::read_settings(pool, repository_id).await?;
+    let Some(text) = settings.content else {
+        return Ok((Some(settings.revision), Vec::new()));
+    };
+    Ok((
+        Some(settings.revision.clone()),
+        super::super::integration_validation::parse_commands(&text)?
+            .into_iter()
+            .map(|command| IntegrationValidationSuggestion {
                 command,
                 cwd: ".".into(),
-                evidence: format!("{base}:.lvk/integration-validation.json"),
+                evidence: format!(
+                    "repository:{repository_id}:validation-settings:{}",
+                    settings.revision
+                ),
                 environment_requirements:
                     "Repository-configured environment; missing prerequisites fail validation"
                         .into(),
             })
-        })
-        .collect()
+            .collect(),
+    ))
 }
 
 /// Shared UI/MCP input: the immutable dispatch retains this exact text. Full

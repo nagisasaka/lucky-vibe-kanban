@@ -62,8 +62,10 @@ The product is **Lucky Vibe Kanban**, abbreviated **LVK**. Current settings and
 shared links use `LVK_*` and `.lvk/shared`; original Vibe Kanban storage, `VK_*` keys
 and native binary names remain unchanged.
 
-LVK-specific repository files live under `.lvk/`: shareable configuration includes
-`integration-validation.json`, `.gitignore`, and LVK's own development `preview/`.
+Auto-merge reference commands are stored once per repository in the LVK database.
+Admission freezes commands and the DB revision; unset means no suggestions. Saving
+does not run commands or change Git. Historical Git evidence remains readable.
+LVK-specific repository files under `.lvk/` include `.gitignore` and LVK's own development `preview/`.
 Within `shared/`, `tmp/` is for temporary handoffs between Workspaces of the same
 registered repository, `cache/` for reproducible reusable data, and `persistent/`
 exclusively for user-retained artifacts. LVK internal processing data uses separate

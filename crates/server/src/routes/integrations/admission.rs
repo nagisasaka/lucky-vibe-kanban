@@ -329,9 +329,12 @@ pub(super) async fn submit_with_expected_target(
         ..Default::default()
     };
     // Suggested commands are context, not a host-owned mandatory workflow.
-    payload.validation_suggestions =
-        super::support::validation_suggestions(&repo.path, &payload.observed_target)
-            .unwrap_or_default();
+    (
+        payload.validation_settings_revision,
+        payload.validation_suggestions,
+    ) = super::support::validation_suggestions(&deployment.db().pool, repo.id)
+        .await
+        .unwrap_or_default();
     payload.instructions = request.instructions.clone().unwrap_or_default();
     payload.wiki_enabled = match RepositoryMemoryStore::read_only_configured_for_repository(
         &deployment.db().pool,

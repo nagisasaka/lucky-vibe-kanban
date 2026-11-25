@@ -334,7 +334,7 @@ mod tests {
             fs::create_dir(&repo).unwrap();
             git(&repo, &["init"]);
             fs::create_dir(repo.join(".lvk")).unwrap();
-            fs::write(repo.join(".lvk/integration-validation.json"), "{}").unwrap();
+            fs::write(repo.join(".lvk/custom-config.json"), "{}").unwrap();
             fs::write(repo.join(".lvk/.gitignore"), "# user rules\n/custom/\n").unwrap();
             git(&repo, &["add", ".lvk"]);
             let shared = tmp.path().join("shared").join(name);
@@ -343,7 +343,7 @@ mod tests {
             fs::write(repo.join(".lvk/shared/tmp/result"), name).unwrap();
             assert!(writable_roots_at(&shared).contains(&shared.join("tmp")));
             assert_eq!(
-                fs::read_to_string(repo.join(".lvk/integration-validation.json")).unwrap(),
+                fs::read_to_string(repo.join(".lvk/custom-config.json")).unwrap(),
                 "{}"
             );
             assert!(
@@ -352,8 +352,8 @@ mod tests {
                     .starts_with("# user rules\n/custom/\n")
             );
             assert_eq!(
-                git(&repo, &["ls-files", ".lvk/integration-validation.json"]),
-                ".lvk/integration-validation.json\n"
+                git(&repo, &["ls-files", ".lvk/custom-config.json"]),
+                ".lvk/custom-config.json\n"
             );
         }
         for name in ["first", "second"] {
@@ -535,12 +535,12 @@ mod maintenance_tests {
                     },
                 )
                 .unwrap();
-                fs::write(repo.join(".lvk/integration-validation.json"), "{}\n").unwrap();
+                fs::write(repo.join(".lvk/custom-config.json"), "{}\n").unwrap();
                 if let Some(text) = ignore {
                     fs::write(repo.join(".lvk/.gitignore"), text).unwrap();
                 }
                 git(&repo, &["add", "."]);
-                git(&repo, &["add", "-f", ".lvk/integration-validation.json"]);
+                git(&repo, &["add", "-f", ".lvk/custom-config.json"]);
                 git(
                     &repo,
                     &[
@@ -614,11 +614,7 @@ mod maintenance_tests {
                     "target checkout became dirty"
                 );
                 // Common Git excludes also apply to siblings, but never hide tracked settings/source.
-                fs::write(
-                    repo.join(".lvk/integration-validation.json"),
-                    "{\"changed\":true}\n",
-                )
-                .unwrap();
+                fs::write(repo.join(".lvk/custom-config.json"), "{\"changed\":true}\n").unwrap();
                 fs::write(repo.join(".gitignore"), "# user edit\n").unwrap();
                 fs::write(repo.join("source.txt"), "sibling edit\n").unwrap();
                 if ignore.is_some() {
@@ -627,11 +623,7 @@ mod maintenance_tests {
                 let sibling = service
                     .get_diff_file_paths(&repo, &source.parse().unwrap())
                     .unwrap();
-                for path in [
-                    ".gitignore",
-                    ".lvk/integration-validation.json",
-                    "source.txt",
-                ] {
+                for path in [".gitignore", ".lvk/custom-config.json", "source.txt"] {
                     assert!(sibling.iter().any(|p| p == path), "{path}");
                 }
                 if ignore.is_some() {

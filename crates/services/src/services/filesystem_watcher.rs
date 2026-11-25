@@ -648,7 +648,7 @@ mod lvk_path_tests {
         for (path, allowed) in [
             (".lvk/shared/cache/a", false),
             (".lvk/attachments/a", false),
-            (".lvk/integration-validation.json", true),
+            (".lvk/custom-config.json", true),
             (".lvk/.gitignore", true),
             (".lvk/preview/config.json", true),
             ("src/shared/config.json", true),

@@ -67,12 +67,6 @@
   },
   {
     "kind": "hardcode-markup",
-    "file": "packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx",
-    "value": "/.lvk/integration-validation.json",
-    "reason": "Canonical project configuration path; translating changes its identity."
-  },
-  {
-    "kind": "hardcode-markup",
     "file": "packages/ui/src/components/ResourceSummary.tsx",
     "value": "CPU",
     "reason": "Standard hardware identifier."

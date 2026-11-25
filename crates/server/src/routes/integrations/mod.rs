@@ -3,7 +3,7 @@ mod admission;
 pub(crate) mod conversation;
 mod issue_archive;
 mod runtime;
-mod support;
+pub(crate) mod support;
 pub(crate) use admission::AdmissionFailure;
 use axum::{
     Json, Router,

@@ -135,6 +135,9 @@ pub struct IntegrationPayload {
     pub result_commit: Option<String>,
     #[serde(default)]
     pub validation_suggestions: Vec<IntegrationValidationSuggestion>,
+    /// DB revision fixed at admission; absent on historical Git-backed runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub validation_settings_revision: Option<String>,
     pub semantic_summary: Option<String>,
     pub publication_intent: bool,
     pub published: bool,
