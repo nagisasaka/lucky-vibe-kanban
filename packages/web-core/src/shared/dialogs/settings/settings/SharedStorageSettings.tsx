@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { Repo, SharedStorageKind } from 'shared/types';
+import type { SharedStorageKind } from 'shared/types';
 import type { MachineClient } from '@/shared/lib/machineClient';
 import {
   sharedStorageKey,
@@ -11,17 +11,17 @@ import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { SettingsCard } from './SettingsComponents';
 
 export function SharedStorageSettings({
-  repo,
+  project,
   client,
 }: {
-  repo: Repo;
+  project: { id: string; name: string };
   client: MachineClient;
 }) {
   const { t } = useTranslation('common');
   const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: sharedStorageKey(repo.id),
-    queryFn: () => client.getSharedStorage(repo.id),
+    queryKey: sharedStorageKey(project.id),
+    queryFn: () => client.getSharedStorage(project.id),
     staleTime: 60000,
     retry: false,
     refetchOnWindowFocus: false,
@@ -34,29 +34,25 @@ export function SharedStorageSettings({
     setBusy(true);
     setResult(null);
     try {
-      const usage = await client.clearSharedStorage(repo.id, selected);
-      queryClient.setQueryData(sharedStorageKey(repo.id), usage);
+      const usage = await client.clearSharedStorage(project.id, selected);
+      queryClient.setQueryData(sharedStorageKey(project.id), usage);
       setSelected(null);
       setResult('cleared');
     } catch {
       setResult('clearFailed');
       // Cleanup can fail after deleting some entries: refresh even on failure.
       await queryClient.invalidateQueries({
-        queryKey: sharedStorageKey(repo.id),
+        queryKey: sharedStorageKey(project.id),
       });
     } finally {
       setBusy(false);
     }
   };
   return (
-    <SettingsCard
-      title={t('sharedStorage.title')}
-      description={repo.display_name}
-    >
-      <p className="break-all text-sm text-low">{repo.path}</p>
+    <SettingsCard title={t('sharedStorage.title')} description={project.name}>
       <p className="text-sm text-normal">{t('sharedStorage.impact')}</p>
       <p className="text-sm text-low">{t('sharedStorage.activity')}</p>
-      {(['cache', 'tmp'] as const).map((kind) => (
+      {(['cache'] as const).map((kind) => (
         <div key={kind} className="space-y-half border-t pt-base">
           <div className="flex flex-wrap items-center justify-between gap-base">
             <span className="font-medium">
@@ -92,13 +88,13 @@ export function SharedStorageSettings({
           className="space-y-base rounded-sm border p-base"
           role="group"
           aria-label={t('sharedStorage.confirm', {
-            name: repo.display_name,
+            name: project.name,
             kind: selected,
           })}
         >
           <p className="text-sm">
             {t('sharedStorage.confirm', {
-              name: repo.display_name,
+              name: project.name,
               kind: selected,
             })}
           </p>

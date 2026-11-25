@@ -10,6 +10,7 @@ use db::models::repo::Repo;
 use deployment::Deployment;
 use serde_json::Value;
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use crate::DeploymentImpl;
 
@@ -41,9 +42,14 @@ async fn isolated_shared_storage_http() -> anyhow::Result<()> {
         fs::create_dir(&source)?;
         fs::write(source.join("source.rs"), "keep source")?;
         let repo = Repo::find_or_create(&d.db().pool, &source, "fixture").await?;
-        let root = utils::path::shared_resources_dir(&repo.name, repo.id);
+        let project_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Fixture','FIXTURE')")
+            .bind(project_id).execute(&d.db().pool).await?;
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)")
+            .bind(Uuid::new_v4()).bind(project_id).execute(&d.db().pool).await?;
+        let root = utils::path::project_shared_resources_dir(project_id);
         ensure!(root.starts_with(&instance));
-        for kind in ["cache", "tmp", "persistent"] {
+        for kind in ["cache", "persistent"] {
             fs::create_dir_all(root.join(kind))?;
             fs::write(root.join(kind).join("data"), b"12345")?;
         }
@@ -51,32 +57,32 @@ async fn isolated_shared_storage_http() -> anyhow::Result<()> {
         fs::create_dir(&other)?;
         fs::write(other.join("keep"), b"preserved")?;
         std::os::unix::fs::symlink(&other, root.join("cache/escape"))?;
-        let link = source.join(".lvk/shared/cache");
+        let link = instance.join("workspace/.lvk/shared/cache");
         fs::create_dir_all(link.parent().unwrap())?;
         std::os::unix::fs::symlink(root.join("cache"), &link)?;
         let access = server_access::Access::from_env(d.db().pool.clone(), utils::assets::asset_dir())?;
         let app = access.layer(axum::Router::new().nest("/api", crate::routes::repo::router()).with_state(d.clone()));
         let request = |method: &str, suffix: &str, csrf: bool| {
-            let mut req = Request::builder().method(method).uri(format!("/api/repos/{}/shared-storage{suffix}", repo.id)).header("host", "localhost");
+            let mut req = Request::builder().method(method).uri(format!("/api/projects/{project_id}/shared-storage{suffix}")).header("host", "localhost");
             if csrf { req = req.header("x-lvk-csrf", "local"); }
             req.body(Body::empty()).unwrap()
         };
         let response = app.clone().oneshot(request("GET", "", false)).await?;
         ensure!(response.status() == StatusCode::OK);
         let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await?)?;
-        ensure!(body["data"]["tmp"]["bytes"] == 5);
+        ensure!(body["data"].get("tmp").is_none());
         ensure!(app.clone().oneshot(request("DELETE", "/cache", false)).await?.status() == StatusCode::FORBIDDEN);
         ensure!(root.join("cache/data").exists());
-        for invalid in ["persistent", "source", "%2e%2e%2fpersistent"] {
+        for invalid in ["tmp", "persistent", "source", "%2e%2e%2fpersistent"] {
             let response = app.clone().oneshot(request("DELETE", &format!("/{invalid}"), true)).await?;
             ensure!(response.status().is_client_error());
         }
-        owner_cleanup_regression(&d, &app, &repo, &root, &other).await?;
+        owner_cleanup_regression(&d, &app, &repo, project_id, &root).await?;
         let response = app.clone().oneshot(request("DELETE", "/cache", true)).await?;
         ensure!(response.status() == StatusCode::OK);
         let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await?)?;
         ensure!(body["data"]["cache"]["bytes"] == 0);
-        ensure!(body["data"]["tmp"]["bytes"] == 5);
+        ensure!(body["data"].get("tmp").is_none());
         ensure!(link.is_dir() && fs::symlink_metadata(&link)?.file_type().is_symlink());
         ensure!(root.join("persistent/data").exists() && source.join("source.rs").exists() && other.join("keep").exists());
         // Replaced fixed target is an error, never deletion of its external target.
@@ -87,7 +93,7 @@ async fn isolated_shared_storage_http() -> anyhow::Result<()> {
         let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await?)?;
         ensure!(body["data"]["cache"]["bytes"].is_null() && body["data"]["cache"]["error"].is_string());
         ensure!(other.join("keep").exists());
-        println!("Production shared-storage routes: CSRF, fixed kinds, preserved links/source/persistent/other repo, refreshed sizes and replaced-target failure passed");
+        println!("Production shared-storage routes: CSRF, fixed kinds, preserved links/source/persistent/other Project, refreshed sizes and replaced-target failure passed");
         anyhow::Ok(())
     }.await;
     shutdown.cancel();
@@ -98,8 +104,8 @@ async fn owner_cleanup_regression(
     d: &DeploymentImpl,
     app: &axum::Router,
     repo: &Repo,
+    project_id: Uuid,
     root: &std::path::Path,
-    other_source: &std::path::Path,
 ) -> anyhow::Result<()> {
     use db::models::{
         workspace::Workspace,
@@ -112,31 +118,23 @@ async fn owner_cleanup_regression(
     use uuid::Uuid;
 
     let pool = &d.db().pool;
-    let other = Repo::find_or_create(pool, other_source, "Unrelated fixture").await?;
-    let other_root = utils::path::shared_resources_dir(&other.name, other.id);
-    for kind in ["cache", "tmp"] {
-        fs::create_dir_all(other_root.join(kind))?;
-    }
-    let delete = |repo_id: Uuid, kind: &str| {
+    let other_project = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Other fixture','OTHER')")
+        .bind(other_project)
+        .execute(pool)
+        .await?;
+    let other_root = utils::path::project_shared_resources_dir(other_project);
+    fs::create_dir_all(other_root.join("cache"))?;
+    let delete = |project_id: Uuid, kind: &str| {
         Request::builder()
             .method("DELETE")
-            .uri(format!("/api/repos/{repo_id}/shared-storage/{kind}"))
+            .uri(format!("/api/projects/{project_id}/shared-storage/{kind}"))
             .header("host", "localhost")
             .header("x-lvk-csrf", "local")
             .body(Body::empty())
             .unwrap()
     };
-    let projects = [Uuid::new_v4(), Uuid::new_v4()];
-    for (index, project) in projects.iter().enumerate() {
-        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Owner fixture',?)")
-            .bind(project)
-            .bind(format!("OWNER{index}"))
-            .execute(pool)
-            .await?;
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)")
-            .bind(Uuid::new_v4()).bind(project).execute(pool).await?;
-    }
-    for (index, kind) in [OPENWIKI_SYNC, OPENWIKI_BOOTSTRAP].into_iter().enumerate() {
+    for kind in [OPENWIKI_SYNC, OPENWIKI_BOOTSTRAP] {
         for status in [
             WorkspaceExecutionTerminalStatus::Succeeded,
             WorkspaceExecutionTerminalStatus::Failed,
@@ -152,7 +150,7 @@ async fn owner_cleanup_regression(
             services::services::workspace_usage::ensure_wiki_board_link_for_project(
                 pool,
                 &workspace,
-                Some(projects[index]),
+                Some(project_id),
             )
             .await?;
             ensure!(
@@ -162,7 +160,7 @@ async fn owner_cleanup_regression(
                 .bind(workspace.id)
                 .fetch_one(pool)
                 .await?
-                    == projects[index]
+                    == project_id
             );
             // Cover both the preparation gap before membership creation and the
             // bound file-operation owner after membership, without any AgentRun.
@@ -179,9 +177,10 @@ async fn owner_cleanup_regression(
                     .await?;
                     Workspace::bind_execution_owner(pool, workspace.id, kind, workspace.id).await?;
                 }
-                for directory in ["cache", "tmp"] {
+                {
+                    let directory = "cache";
                     fs::write(root.join(directory).join("data"), b"12345")?;
-                    let response = app.clone().oneshot(delete(repo.id, directory)).await?;
+                    let response = app.clone().oneshot(delete(project_id, directory)).await?;
                     ensure!(
                         response.status() == StatusCode::CONFLICT,
                         "{kind} linked={linked} must block {directory} cleanup"
@@ -190,7 +189,7 @@ async fn owner_cleanup_regression(
                     fs::write(other_root.join(directory).join("data"), b"other")?;
                     ensure!(
                         app.clone()
-                            .oneshot(delete(other.id, directory))
+                            .oneshot(delete(other_project, directory))
                             .await?
                             .status()
                             == StatusCode::OK
@@ -198,13 +197,14 @@ async fn owner_cleanup_regression(
                     ensure!(!other_root.join(directory).join("data").exists());
                 }
             }
-            // Membership can still identify the target if an older owner lacks its repo ID.
+            // Project association identifies the target even if an older owner lacks its repo ID.
             sqlx::query("UPDATE workspaces SET execution_owner=json_remove(execution_owner,'$.repository_id') WHERE id=?")
                 .bind(workspace.id).execute(pool).await?;
-            for directory in ["cache", "tmp"] {
+            {
+                let directory = "cache";
                 ensure!(
                     app.clone()
-                        .oneshot(delete(repo.id, directory))
+                        .oneshot(delete(project_id, directory))
                         .await?
                         .status()
                         == StatusCode::CONFLICT
@@ -240,10 +240,11 @@ async fn owner_cleanup_regression(
             // terminal result was already saved; dropping the existing guard settles it.
             let preparation =
                 crate::routes::openwiki::preparation::begin(pool, workspace.id).await?;
-            for directory in ["cache", "tmp"] {
+            {
+                let directory = "cache";
                 ensure!(
                     app.clone()
-                        .oneshot(delete(repo.id, directory))
+                        .oneshot(delete(project_id, directory))
                         .await?
                         .status()
                         == StatusCode::CONFLICT
@@ -253,10 +254,11 @@ async fn owner_cleanup_regression(
             drop(preparation);
             // Preserve historical execution_only owners: completion, not disappearance
             // of the usage label or workspace, must allow manual cleanup again.
-            for directory in ["cache", "tmp"] {
+            {
+                let directory = "cache";
                 ensure!(
                     app.clone()
-                        .oneshot(delete(repo.id, directory))
+                        .oneshot(delete(project_id, directory))
                         .await?
                         .status()
                         == StatusCode::OK
@@ -265,11 +267,12 @@ async fn owner_cleanup_regression(
             }
         }
     }
-    for kind in ["cache", "tmp"] {
+    {
+        let kind = "cache";
         fs::write(root.join(kind).join("data"), b"12345")?;
     }
     println!(
-        "No-AgentRun sync/bootstrap owners: before/after membership, both Projects, cache/tmp 409 + preserved contents, all terminal results permit cleanup, unrelated repo unaffected"
+        "No-AgentRun sync/bootstrap owners: before/after membership, Project scope, cache 409 + preserved contents, all terminal results permit cleanup, unrelated Project unaffected"
     );
     Ok(())
 }

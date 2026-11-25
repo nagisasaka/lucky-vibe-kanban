@@ -891,17 +891,21 @@ impl LocalAgentRunPort {
         } else {
             repos
         };
-        let shared_roots: Vec<_> = repos
-            .iter()
-            .flat_map(|repo| {
-                workspace_manager::shared_resources::writable_roots(&repo.name, repo.id)
-                    .into_iter()
-                    .chain(
-                        utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(
-                            repo.id,
-                        ),
-                    )
-            })
+        let managed_root = workspace.is_managed_container() && !workspace.is_direct_folder();
+        let project = if managed_root {
+            workspace
+                .shared_project_id(&self.db.pool)
+                .await
+                .map_err(port_database)?
+        } else {
+            None
+        };
+        let shared_roots: Vec<_> = project
+            .into_iter()
+            .flat_map(workspace_manager::shared_resources::writable_roots)
+            .chain(repos.iter().flat_map(|repo| {
+                utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(repo.id)
+            }))
             .collect();
         let semantic_inference = semantic_inference_role(
             &self.db.pool,
@@ -1206,9 +1210,15 @@ impl LocalAgentRunPort {
         if let Some(protected) = protected_roots {
             env.insert(executors::source_protection::ROOTS, protected);
         }
-        if !workspace.is_direct_folder()
+        if managed_root {
+            env.insert("LVK_WORKSPACE_LOCAL", "1");
+        }
+        if project.is_some() {
+            env.insert("LVK_PROJECT_SHARED", "1");
+        }
+        if managed_root
             && std::fs::read_to_string(Path::new(&request.workspace.path).join("AGENTS.md"))
-                .is_ok_and(|s| s.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v1 -->"))
+                .is_ok_and(|s| s.starts_with("<!-- LVK WORKSPACE INSTRUCTIONS v2 -->"))
         {
             env.insert("LVK_PARENT_AGENTS", "1");
         }

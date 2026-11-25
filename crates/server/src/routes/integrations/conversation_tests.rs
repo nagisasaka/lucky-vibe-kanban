@@ -503,10 +503,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             let mut configured = IntegrationRun::find(pool, id).await?;
             configured.payload.wiki_enabled = true;
             configured.save(pool).await?;
-            // Fixture provisioning only: no live repository or DB is used.
-            let persistent =
-                utils::path::shared_resources_dir(&repo.name, repo.id).join("persistent");
-            std::fs::create_dir_all(&persistent)?;
             let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
             let mut state = store.state().await?;
             if mode == "wiki-override" {

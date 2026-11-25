@@ -3,7 +3,7 @@
 Run only against an explicitly supplied disposable integration instance:
 
 ```sh
-LOCAL460_HANDOFF=.lvk/shared/tmp/local460-integration/handoff.json \
+LOCAL460_HANDOFF=../.lvk/local/local460-integration/handoff.json \
   pnpm exec playwright test --config tests/saved-filters/runtime/playwright.config.ts
 ```
 

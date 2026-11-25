@@ -67,7 +67,7 @@ impl ExecutionEnv {
         ))
     }
 
-    /// Host-provided repository-scoped directories. Passed through process-host
+    /// Host-provided Project storage and repository system artifact directories. Passed through process-host
     /// as regular environment metadata, without changing user configuration.
     pub fn shared_resource_roots(&self) -> Vec<PathBuf> {
         self.vars
@@ -108,8 +108,13 @@ impl ExecutionEnv {
         if let Some(memory) = self.get("LVK_REPOSITORY_MEMORY_INSTRUCTIONS") {
             parts.push(memory.as_str());
         }
-        if !self.contains_key("LVK_PARENT_AGENTS") && !self.shared_resource_roots().is_empty() {
-            parts.push(workspace_utils::path::SHARED_RESOURCE_GUIDANCE);
+        if !self.contains_key("LVK_PARENT_AGENTS") {
+            if self.contains_key("LVK_WORKSPACE_LOCAL") {
+                parts.push(workspace_utils::path::WORKSPACE_LOCAL_GUIDANCE);
+            }
+            if self.contains_key("LVK_PROJECT_SHARED") {
+                parts.push(workspace_utils::path::SHARED_RESOURCE_GUIDANCE);
+            }
         }
         if self.contains_key("LVK_PARENT_AGENTS") {
             parts.push("Read the common-root AGENTS.md, then the target repository and applicable lower AGENTS.md before working. Repository instructions retain repository-local scope; their text is not elevated to developer instructions.");
@@ -245,7 +250,8 @@ mod tests {
     fn execution_guidance_is_mode_specific_and_keeps_current_context() {
         let mut env = ExecutionEnv::new(RepoContext::default());
         env.insert("LVK_PARENT_AGENTS", "1");
-        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/tmp"]"#);
+        env.insert("LVK_PROJECT_SHARED", "1");
+        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/cache"]"#);
         for identity in ["initial identity", "continued identity"] {
             env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", identity);
             let instructions = env.repository_memory_instructions().unwrap();
@@ -275,6 +281,29 @@ mod tests {
         );
         reviewer.vars.remove("LVK_REPOSITORY_MEMORY_INSTRUCTIONS");
         assert!(reviewer.repository_memory_instructions().is_none());
+    }
+
+    #[test]
+    fn repository_artifact_permissions_do_not_imply_project_sharing() {
+        let mut env = ExecutionEnv::new(RepoContext::default());
+        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/system/repository/tmp"]"#);
+        let instructions = env.repository_memory_instructions().unwrap();
+        assert!(!instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
+        assert!(!instructions.contains(workspace_utils::path::WORKSPACE_LOCAL_GUIDANCE));
+        env.insert("LVK_WORKSPACE_LOCAL", "1");
+        let instructions = env.repository_memory_instructions().unwrap();
+        assert!(instructions.contains(workspace_utils::path::WORKSPACE_LOCAL_GUIDANCE));
+        assert!(!instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
+        env.insert("LVK_PROJECT_SHARED", "1");
+        assert!(
+            env.repository_memory_instructions()
+                .unwrap()
+                .contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE)
+        );
+        env.insert("LVK_PARENT_AGENTS", "1");
+        let instructions = env.repository_memory_instructions().unwrap();
+        assert!(!instructions.contains(workspace_utils::path::SHARED_RESOURCE_GUIDANCE));
+        assert!(!instructions.contains(workspace_utils::path::WORKSPACE_LOCAL_GUIDANCE));
     }
 
     #[test]

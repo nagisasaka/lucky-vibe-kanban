@@ -21,10 +21,10 @@ import { readUtility } from '@/shared/lib/projectUtilitiesApi';
 import { EnvironmentQuota } from './EnvironmentQuota';
 
 export function EnvironmentPanel({
-  repoIds = [],
+  projectId,
   hasPendingApproval = false,
 }: {
-  repoIds?: string[];
+  projectId?: string;
   hasPendingApproval?: boolean;
 }) {
   const { t, i18n } = useTranslation('common');
@@ -245,7 +245,7 @@ export function EnvironmentPanel({
                 </p>
               )}
               {metric.label === 'DISK' && (
-                <SharedStorageBreakdown repoIds={repoIds} />
+                <SharedStorageBreakdown projectId={projectId} />
               )}
               <p className="mt-base text-low">
                 {t(

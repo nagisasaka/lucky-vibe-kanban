@@ -1,3 +1,4 @@
+import { SharedStorageSettings } from './SharedStorageSettings';
 import { ProjectTransferPanel } from '@/shared/components/ProjectTransferPanel';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
@@ -1059,6 +1060,13 @@ export function RemoteProjectsSettingsSection({
 
   return (
     <>
+      {selectedProject && machineClient && (
+        <SharedStorageSettings
+          key={`storage:${machineScopeKey}:${selectedProject.id}`}
+          project={selectedProject}
+          client={machineClient}
+        />
+      )}
       {/* Status messages */}
       {error && (
         <div className="bg-error/10 border border-error/50 rounded-sm p-4 text-error mb-4">

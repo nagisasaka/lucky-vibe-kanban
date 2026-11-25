@@ -2655,6 +2655,7 @@ mod tests {
                 .runtime_workspace_roots
                 .is_none()
         );
+        env.insert("LVK_PROJECT_SHARED", "1");
         env.insert(
             "LVK_SHARED_RESOURCE_ROOTS",
             serde_json::to_string(&vec![&shared]).unwrap(),
@@ -2666,12 +2667,10 @@ mod tests {
         assert_eq!(json["sandbox"], "read-only");
         let instructions = params.developer_instructions.as_deref().unwrap();
         assert!(instructions.contains(crate::env::OPENWIKI_READ_ONLY_GUIDANCE));
-        assert!(instructions.contains(".lvk/shared/tmp/"));
-        assert!(instructions.contains("Run completion does not delete tmp contents"));
-        assert!(
-            instructions.contains("never delete another task's pending handoff or active data")
-        );
-        assert!(instructions.contains("appropriate retained destination"));
+        assert!(instructions.contains(".lvk/shared/cache/"));
+        assert!(instructions.contains("survives Workspace deletion"));
+        assert!(instructions.contains("change/delete shared data being used by other work"));
+        assert!(instructions.contains("persistent for user-retained data"));
         let resume =
             serde_json::to_value(resume_params_from("thread-shared".into(), params)).unwrap();
         assert_eq!(
@@ -2932,6 +2931,7 @@ mod goal_skill_tests {
                 .repeat(100);
         assert!(full_role.chars().count() > 4000);
         env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", full_role.clone());
+        env.insert("LVK_PROJECT_SHARED", "1");
         env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/writable"]"#);
         let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
         let ordinary = codex.build_thread_start_params(Path::new("/workspace"));

@@ -12,8 +12,8 @@ if (!loaded) throw Error("Existing Vite configuration missing");
 export default {
   ...loaded.config,
   root: web,
-  envDir: path.join(repo, ".build/ui4-preview/empty-env"),
-  cacheDir: path.join(web, "node_modules/.vite-ui4-preview"),
+  envDir: path.join(repo, "../.lvk/local/ui4-preview/empty-env"),
+  cacheDir: path.join(repo, "../.lvk/local/ui4-preview/vite-cache"),
   server: {
     ...loaded.config.server,
     host: "127.0.0.1",
@@ -50,6 +50,8 @@ export default {
       deny: [
         "**/.build/**",
         "**/.lvk/preview/**",
+        "**/.lvk/local/**",
+        "**/.lvk/shared/**",
         "**/.git/**",
         "**/.env*",
         "**/*.{pem,crt,key,sqlite,sqlite3,db,token}",

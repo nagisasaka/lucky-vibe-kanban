@@ -20,15 +20,20 @@ test('development policy, shared intermediates, runtime boundary, lock and clean
   try {
     const shared = join(dir, 'cache'); mkdirSync(shared);
     const fixture = (name, share = true) => {
-      const cwd = join(dir, name); mkdirSync(join(cwd, 'src'), { recursive: true });
+      const workspace = join(dir, name);
+      const cwd = join(workspace, 'repo'); mkdirSync(join(cwd, 'src'), { recursive: true });
       mkdirSync(join(cwd, 'scripts'));
       cpSync(join(scripts, 'dev-cargo.mjs'), join(cwd, 'scripts/dev-cargo.mjs'));
-      if (share) { mkdirSync(join(cwd, '.lvk/shared'), { recursive: true }); symlinkSync(shared, join(cwd, '.lvk/shared/cache')); }
+      if (share) { mkdirSync(join(workspace, '.lvk/shared'), { recursive: true }); symlinkSync(shared, join(workspace, '.lvk/shared/cache')); }
       writeFileSync(join(cwd, 'Cargo.toml'), '[package]\nname="probe"\nversion="0.1.0"\nedition="2021"\n[profile.release]\ndebug=1\nstrip=true\nsplit-debuginfo="packed"\n');
       writeFileSync(join(cwd, 'src/main.rs'), `fn main() { for key in ["SCCACHE_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_PROFILE_DEV_DEBUG", "CARGO_INCREMENTAL", "CARGO_UNSTABLE_CHECKSUM_FRESHNESS", "RUSTC_WRAPPER"] { println!("{}={}", key, std::env::var(key).unwrap_or_default()); } if let Some(path) = std::env::args().nth(1) { let child = std::process::Command::new("cargo").args(["-Z", "unstable-options", "config", "get", "build.build-dir"]).current_dir(path).output().unwrap(); println!("child-config={}", child.status.success()); } }`);
       return cwd;
     };
     const a = fixture('a'), b = fixture('b'), plain = fixture('plain', false);
+    // A repository-local legacy cache must never override the Project cache.
+    mkdirSync(join(a, '.lvk/shared/cache'), { recursive: true });
+    // Without a Project entry, a legacy repository cache must not enable sharing.
+    mkdirSync(join(plain, '.lvk/shared/cache'), { recursive: true });
     const first = run(a, ['build', '--offline', '-v'], env); ok(first);
     assert.match(first.stderr, /debuginfo=line-tables-only/); assert.match(first.stderr, /-C incremental=/);
     assert.doesNotMatch(first.stderr, /opt-level=|strip=|split-debuginfo=packed/);
