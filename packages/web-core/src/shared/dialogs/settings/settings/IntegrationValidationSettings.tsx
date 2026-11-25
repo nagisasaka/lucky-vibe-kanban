@@ -11,15 +11,13 @@ import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { SettingsCard, SettingsTextarea } from './SettingsComponents';
 import { useSettingsDirty } from './SettingsDirtyContext';
 
-const emptyPlan = '{\n  "commands": [\n    ""\n  ]\n}\n';
+const emptyPlan = '';
 
 export function IntegrationValidationSettings({
   repoId,
-  repoPath,
   client,
 }: {
   repoId: string;
-  repoPath: string;
   client: MachineClient;
 }) {
   const { t } = useTranslation('settings');
@@ -41,7 +39,7 @@ export function IntegrationValidationSettings({
   const snapshot = draft?.base ?? query.data;
   const content = draft?.content ?? snapshot?.content ?? emptyPlan;
   const dirty = draft !== null && draft.content !== draft.base.content;
-  const valid = validationCommands(content) !== null;
+  const valid = content.trim() === '' || validationCommands(content) !== null;
   const commands = editableCommands(content);
   const { setDirty } = useSettingsDirty();
   useEffect(() => {
@@ -63,7 +61,7 @@ export function IntegrationValidationSettings({
     try {
       const result = await client.saveIntegrationValidation(repoId, {
         expected_revision: snapshot.revision,
-        content,
+        content: content.trim() === '' ? null : content,
       });
       queryClient.setQueryData(queryKey, result);
       setDraft(null);
@@ -93,9 +91,6 @@ export function IntegrationValidationSettings({
       <p className="text-sm text-low">
         {t('settings.integrationValidation.concurrency')}
       </p>
-      <p className="break-all text-sm text-normal">
-        {repoPath}/.lvk/integration-validation.json
-      </p>
       {query.isLoading && (
         <p role="status">{t('settings.integrationValidation.loading')}</p>
       )}
@@ -106,9 +101,7 @@ export function IntegrationValidationSettings({
       )}
       {snapshot && (
         <>
-          <p className="break-all text-sm text-normal">
-            {snapshot.branch} · {snapshot.head}
-          </p>
+          <p className="break-all text-sm text-normal">{snapshot.revision}</p>
           {snapshot.content === null && (
             <p role="status">{t('settings.integrationValidation.missing')}</p>
           )}
@@ -165,15 +158,18 @@ export function IntegrationValidationSettings({
               </PrimaryButton>
             </div>
           ))}
-          {commands && (
+          {(commands || content.trim() === '') && (
             <PrimaryButton
               className="focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand disabled:text-low"
               variant="tertiary"
-              disabled={busy || commands.length >= 32}
+              disabled={busy || (commands?.length ?? 0) >= 32}
               onClick={() =>
                 edit(
-                  JSON.stringify({ commands: [...commands, ''] }, null, 2) +
-                    '\n'
+                  JSON.stringify(
+                    { commands: [...(commands ?? []), ''] },
+                    null,
+                    2
+                  ) + '\n'
                 )
               }
             >

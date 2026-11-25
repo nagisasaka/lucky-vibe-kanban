@@ -1,14 +1,12 @@
-// File-editor transport; the plan itself remains the repository's JSON file.
+// Repository-owned DB settings; revision is independent of Git.
 export interface IntegrationValidationSettings {
-  branch: string;
-  head: string;
   revision: string;
   content: string | null;
 }
 
 export interface SaveIntegrationValidationSettings {
   expected_revision: string;
-  content: string;
+  content: string | null;
 }
 
 export function editableCommands(content: string): string[] | null {

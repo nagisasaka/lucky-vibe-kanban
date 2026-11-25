@@ -855,7 +855,7 @@ mod tests {
                 command(root, &["config", "user.email", "fixture@example.invalid"]);
                 std::fs::create_dir(root.join(".lvk")).unwrap();
                 std::fs::write(root.join("source.txt"), "source").unwrap();
-                std::fs::write(root.join(".lvk/integration-validation.json"), "{}").unwrap();
+                std::fs::write(root.join(".lvk/custom-config.json"), "{}").unwrap();
                 std::fs::write(
                     root.join(".gitignore"),
                     if root_ignored {
@@ -875,7 +875,7 @@ mod tests {
                         .unwrap();
                 }
                 command(root, &["add", "."]);
-                command(root, &["add", "-f", ".lvk/integration-validation.json"]);
+                command(root, &["add", "-f", ".lvk/custom-config.json"]);
                 command(root, &["commit", "-m", "source"]);
                 let source = command(root, &["rev-parse", "HEAD"]);
                 let git = git::GitService::new();
@@ -912,10 +912,9 @@ mod tests {
                 if let Ok(paths) = published {
                     assert!(paths.iter().all(|p| p.starts_with("openwiki/")));
                     // A tracked .lvk configuration change must still be refused, even when root-ignored.
-                    std::fs::write(root.join(".lvk/integration-validation.json"), "changed")
-                        .unwrap();
+                    std::fs::write(root.join(".lvk/custom-config.json"), "changed").unwrap();
                     assert!(publication_paths(&git, root, &source).is_err());
-                    std::fs::write(root.join(".lvk/integration-validation.json"), "{}").unwrap();
+                    std::fs::write(root.join(".lvk/custom-config.json"), "{}").unwrap();
                     std::fs::write(root.join(".gitignore"), "changed").unwrap();
                     assert!(publication_paths(&git, root, &source).is_err());
                     std::fs::write(

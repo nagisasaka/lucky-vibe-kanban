@@ -43,7 +43,8 @@ README由人类在AI协助下维护。操作细节由AI维护的OpenWiki负责�
 产品名称为**Lucky Vibe Kanban**，简称**LVK**。当前配置和共享目录使用`LVK_*`和`.lvk/shared`。
 原版Vibe Kanban的数据路径、`VK_*`配置和原生二进制名称保持不变。
 
-LVK专用的仓库管理文件放在 `.lvk/` 中。`integration-validation.json`、`.gitignore`
+自动合并的参考命令按仓库存储在 LVK 数据库中，受理时固定命令和 revision。未设置表示没有参考命令；保存不会执行命令或操作 Git，历史 Git evidence 保持不变。
+LVK专用的仓库管理文件放在 `.lvk/` 中。`.gitignore`
 以及LVK自身开发用的 `preview/` 可通过Git共享。只有本地的 `shared/` 链接和
 `attachments/` 副本由 `.lvk/.gitignore` 排除；该文件不排除自身，保留用户规则并按需追加运行时规则。
 `shared/tmp/` 用于同一注册仓库的Workspace间临时交接，`cache/` 用于可再生成的复用数据，

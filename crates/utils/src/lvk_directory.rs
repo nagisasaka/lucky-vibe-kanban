@@ -181,7 +181,7 @@ mod tests {
         for (path, ignored) in [
             (".lvk/shared/cache/data", true),
             (".lvk/attachments/image.png", true),
-            (".lvk/integration-validation.json", false),
+            (".lvk/custom-config.json", false),
             (".lvk/preview/vite.config.mjs", false),
             (".lvk/.gitignore", false),
             ("shared/source.rs", false),
