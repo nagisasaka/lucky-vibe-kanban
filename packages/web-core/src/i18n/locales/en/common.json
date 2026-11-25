@@ -2072,8 +2072,7 @@
     "copyRequested": "Copy requested. Check the clipboard result.",
     "files": "Files",
     "conversation": "Conversation",
-    "open_preview": "Open file preview",
-    "renamePath": "Rename {{path}} to {{newPath}}"
+    "open_preview": "Open file preview"
   },
   "colorPicker": {
     "select": "Select a color"

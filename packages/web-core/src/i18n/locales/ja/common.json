@@ -2068,8 +2068,7 @@
     "copyRequested": "コピーを依頼しました。クリップボードの結果を確認してください。",
     "files": "ファイル",
     "conversation": "会話",
-    "open_preview": "ファイルのプレビューを開く",
-    "renamePath": "{{path}}を{{newPath}}に名前変更"
+    "open_preview": "ファイルのプレビューを開く"
   },
   "colorPicker": {
     "select": "色を選択"

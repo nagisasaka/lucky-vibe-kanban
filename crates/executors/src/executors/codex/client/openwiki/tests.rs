@@ -46,8 +46,9 @@ fn mcp_stdio_fixture() {
                 if case == "reviewer" {
                     assert_eq!(config["mcp_servers.openwiki.enabled"], false);
                     assert_ne!(config["mcp_servers.openwiki.required"], true);
-                    assert_eq!(request["params"]["sandbox"], "read-only");
-                    assert_eq!(request["params"]["approvalPolicy"], "never");
+                    // Disposable-copy review preserves the fixture provider settings.
+                    assert_eq!(request["params"]["sandbox"], "danger-full-access");
+                    assert_eq!(request["params"]["approvalPolicy"], Value::Null);
                 } else if case == "ordinary" {
                     assert!(config.get("mcp_servers.openwiki.required").is_none());
                 } else {

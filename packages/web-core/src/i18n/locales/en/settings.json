@@ -1058,7 +1058,6 @@
     "unsaved": "Save settings before starting Wiki generation. The run uses the saved branch and language.",
     "errorHint": "Source changes are retained. Inspect the error and retry Sync Wiki after resolving it; failed semantic events remain pending.",
     "state": "Status: {{status}}",
-    "stateWithPhase": "Status: {{status}} · {{phase}}",
     "loading": "Loading…",
     "existingWiki": "Existing openwiki/ found on {{branch}}. Adopt and update its contents without regenerating the Wiki.",
     "compareCurrent": "Compare with current {{branch}}",
@@ -1081,13 +1080,6 @@
       "stale": "Update needed",
       "reconciling": "Reconciling",
       "error": "Needs attention"
-    },
-    "phase": {
-      "generating": "Generating",
-      "reviewing": "Reviewing",
-      "refining": "Refining",
-      "publishing": "Publishing",
-      "cleaningUp": "Cleaning up"
     },
     "invalidCommit": "Enter a 4–40 character hexadecimal commit SHA from this branch.",
     "files": {

@@ -1058,7 +1058,6 @@
     "unsaved": "Wiki生成を開始する前に設定を保存してください。保存済みのブランチと言語で実行されます。",
     "errorHint": "ソース変更は保持されています。エラーを解消してからWikiを同期してください。失敗した開発変更の記録は未反映のまま保持されます。",
     "state": "状態: {{status}}",
-    "stateWithPhase": "状態: {{status}} · {{phase}}",
     "loading": "読み込み中…",
     "existingWiki": "{{branch}} に既存のopenwiki/が見つかりました。Wikiを再生成せず、既存の内容を取り込んで更新します。",
     "compareCurrent": "現在の {{branch}} と比較",
@@ -1081,13 +1080,6 @@
       "stale": "更新が必要",
       "reconciling": "同期中",
       "error": "要対応"
-    },
-    "phase": {
-      "generating": "生成中",
-      "reviewing": "レビュー中",
-      "refining": "改善中",
-      "publishing": "公開中",
-      "cleaningUp": "後処理中"
     },
     "invalidCommit": "このブランチ上のコミットSHAを、4〜40桁の16進数で入力してください。",
     "files": {
