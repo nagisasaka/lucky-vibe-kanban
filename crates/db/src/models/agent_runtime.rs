@@ -317,7 +317,8 @@ impl AgentRunRecord {
                 key: run_attempt_id.to_string(),
             });
         }
-        transaction.commit().await?;
+        crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
+            .await?;
         Ok(())
     }
 
@@ -1172,7 +1173,8 @@ impl AgentRunRecord {
         .execute(&mut *transaction)
         .await?;
 
-        transaction.commit().await?;
+        crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
+            .await?;
         Ok(PersistedAgentRunIdentity {
             agent_run_id: request.agent_run_id,
             turn_id: request.turn_id,
@@ -1425,7 +1427,7 @@ impl AgentRunRecord {
             .bind(attempt.run_attempt_id)
             .execute(&mut *tx)
             .await?;
-        tx.commit().await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         notify_agent_event_change(request.agent_run_id);
         Ok(())
     }
@@ -1443,21 +1445,25 @@ impl AgentRunRecord {
         let mut state = state_json.0;
         state.projection_status = ProjectionStatus::ProjectionDegraded;
         let state_json = serde_json::to_string(&state)?;
+        let mut tx = pool.begin().await?;
         sqlx::query(
             "UPDATE agent_run_state SET projection_status = 'projection_degraded', state_json = ?, updated_at = ? WHERE agent_run_id = ?",
         )
         .bind(state_json)
         .bind(Utc::now())
         .bind(agent_run_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
+        let mut tx = pool.begin().await?;
         sqlx::query(
             "UPDATE agent_runs SET projection_status = 'projection_degraded', updated_at = ? WHERE id = ?",
         )
         .bind(Utc::now())
         .bind(agent_run_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 }
@@ -2014,7 +2020,8 @@ impl AgentEventRecord {
             .await?;
         }
 
-        transaction.commit().await?;
+        crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
+            .await?;
         if !inserted.is_empty() {
             notify_agent_event_change(persisted_run_id);
         }
@@ -2269,7 +2276,8 @@ impl AgentEventRecord {
         .bind(event.run_attempt_id)
         .execute(&mut *transaction)
         .await?;
-        transaction.commit().await?;
+        crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
+            .await?;
         notify_agent_event_change(event.agent_run_id);
         Ok(applied)
     }

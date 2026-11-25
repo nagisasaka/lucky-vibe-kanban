@@ -167,8 +167,10 @@ pub async fn release_completed(pool: &SqlitePool) -> anyhow::Result<Vec<Workspac
                 continue;
             }
         }
+        let mut tx = pool.begin().await?;
         let changed = sqlx::query("UPDATE workspaces SET usage='interactive',updated_at=datetime('now','subsec') WHERE id=? AND usage='execution_only' AND execution_owner=?")
-            .bind(id).bind(expected_owner).execute(pool).await?;
+            .bind(id).bind(expected_owner).execute(&mut *tx).await?;
+        db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
         if changed.rows_affected() == 1 {
             released.push(workspace);
         }

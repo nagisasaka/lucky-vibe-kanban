@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 use db::project_transfer::{export_project, import_project};
 use sqlx::{
     SqlitePool,
-    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 use uuid::Uuid;
 
@@ -15,6 +15,8 @@ async fn database(path: &Path) -> SqlitePool {
             SqliteConnectOptions::new()
                 .filename(path)
                 .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Full)
                 .foreign_keys(true),
         )
         .await

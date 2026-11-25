@@ -333,9 +333,11 @@ impl ArenaGroup {
     /// arena_status is left untouched (caller decides whether to
     /// archive them).
     pub async fn delete(pool: &SqlitePool, id: Uuid) -> Result<u64, sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let result = sqlx::query!("DELETE FROM arena_groups WHERE id = $1", id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::All).await?;
         Ok(result.rows_affected())
     }
 }

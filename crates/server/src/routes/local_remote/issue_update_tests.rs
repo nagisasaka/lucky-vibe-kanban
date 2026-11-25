@@ -4,7 +4,7 @@ use std::time::Duration;
 use api_types::{Issue, UpdateIssueRequest};
 use sqlx::{
     Connection, SqlitePool,
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 use tokio::{
     task::JoinHandle,
@@ -22,14 +22,28 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::with_mode(SqliteJournalMode::Delete).await
+    }
+
+    async fn with_mode(mode: SqliteJournalMode) -> Self {
         let directory = tempfile::tempdir().unwrap();
+        let database = directory
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("issues.sqlite");
+        eprintln!(
+            "disposable Issue concurrency DB: {} ({mode:?})",
+            database.display()
+        );
         let pool = SqlitePoolOptions::new()
             .max_connections(2)
             .connect_with(
                 SqliteConnectOptions::new()
-                    .filename(directory.path().join("issues.sqlite"))
+                    .filename(&database)
                     .create_if_missing(true)
-                    .journal_mode(SqliteJournalMode::Delete)
+                    .journal_mode(mode)
+                    .synchronous(SqliteSynchronous::Full)
                     // Match DBService's production budget, including the timeout test.
                     .busy_timeout(Duration::from_secs(5)),
             )
@@ -89,177 +103,195 @@ async fn finished(task: JoinHandle<Result<Issue, ApiError>>) -> Result<Issue, Ap
 
 #[tokio::test]
 async fn issue_writer_waits_before_reading_and_preserves_other_fields() {
-    let fixture = Fixture::new().await;
-    let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    sqlx::query("UPDATE local_issues SET description='other writer body' WHERE id=?")
-        .bind(fixture.issue.id)
-        .execute(&mut *writer)
-        .await
-        .unwrap();
-    let mut task = fixture.update(serde_json::json!({"title":"saved after wait"}));
-    assert_waiting(&mut task).await;
-    writer.commit().await.unwrap();
-    let saved = finished(task).await.unwrap();
-    assert_eq!(saved.title, "saved after wait");
-    assert_eq!(saved.description.as_deref(), Some("other writer body"));
-    assert_eq!(saved.sort_order, fixture.issue.sort_order);
-    assert_eq!(fixture.read().await.title, saved.title);
+    for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
+        let fixture = Fixture::with_mode(mode).await;
+        let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query("UPDATE local_issues SET description='other writer body' WHERE id=?")
+            .bind(fixture.issue.id)
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let mut task = fixture.update(serde_json::json!({"title":"saved after wait"}));
+        assert_waiting(&mut task).await;
+        writer.commit().await.unwrap();
+        let saved = finished(task).await.unwrap();
+        assert_eq!(saved.title, "saved after wait");
+        assert_eq!(saved.description.as_deref(), Some("other writer body"));
+        assert_eq!(saved.sort_order, fixture.issue.sort_order);
+        assert_eq!(fixture.read().await.title, saved.title);
+        fixture.pool.close().await;
+    }
 }
 
 #[tokio::test]
 async fn issue_writer_rechecks_revision_and_rejects_unchecked_body() {
-    let fixture = Fixture::new().await;
-    let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    sqlx::query("UPDATE local_issues SET title='concurrent title', description='concurrent body', updated_at=strftime('%Y-%m-%d %H:%M:%f',julianday(updated_at)+1.0/86400) WHERE id=?")
+    for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
+        let fixture = Fixture::with_mode(mode).await;
+        let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query("UPDATE local_issues SET title='concurrent title', description='concurrent body', updated_at=strftime('%Y-%m-%d %H:%M:%f',julianday(updated_at)+1.0/86400) WHERE id=?")
         .bind(fixture.issue.id).execute(&mut *writer).await.unwrap();
-    let pool = fixture.pool.clone();
-    let id = fixture.issue.id;
-    let revision = fixture.issue.updated_at;
-    let mut task = tokio::spawn(async move {
-        super::update_local_issue_checked(
-            &pool,
-            id,
-            change(serde_json::json!({"description":"stale checked body"})),
-            Some(revision),
-        )
+        let pool = fixture.pool.clone();
+        let id = fixture.issue.id;
+        let revision = fixture.issue.updated_at;
+        let mut task = tokio::spawn(async move {
+            super::update_local_issue_checked(
+                &pool,
+                id,
+                change(serde_json::json!({"description":"stale checked body"})),
+                Some(revision),
+            )
+            .await
+        });
+        assert_waiting(&mut task).await;
+        writer.commit().await.unwrap();
+        assert!(matches!(finished(task).await, Err(ApiError::Conflict(_))));
+        assert_eq!(
+            fixture.read().await.description.as_deref(),
+            Some("concurrent body")
+        );
+        assert!(matches!(
+            finished(fixture.update(serde_json::json!({"description":"unchecked body"}))).await,
+            Err(ApiError::Conflict(_))
+        ));
+        let observed = fixture.read().await;
+        let last = finished(fixture.update(serde_json::json!({
+            "description":"checked UI body", "expected_updated_at":observed.updated_at
+        })))
         .await
-    });
-    assert_waiting(&mut task).await;
-    writer.commit().await.unwrap();
-    assert!(matches!(finished(task).await, Err(ApiError::Conflict(_))));
-    assert_eq!(
-        fixture.read().await.description.as_deref(),
-        Some("concurrent body")
-    );
-    assert!(matches!(
-        finished(fixture.update(serde_json::json!({"description":"unchecked body"}))).await,
-        Err(ApiError::Conflict(_))
-    ));
-    let observed = fixture.read().await;
-    let last = finished(fixture.update(serde_json::json!({
-        "description":"checked UI body", "expected_updated_at":observed.updated_at
-    })))
-    .await
-    .unwrap();
-    assert_eq!(last.description.as_deref(), Some("checked UI body"));
-    assert_eq!(last.title, "concurrent title");
+        .unwrap();
+        assert_eq!(last.description.as_deref(), Some("checked UI body"));
+        assert_eq!(last.title, "concurrent title");
+        fixture.pool.close().await;
+    }
 }
 
 #[tokio::test]
 async fn issue_writer_rechecks_bulk_rank_after_waiting_for_activity() {
-    let fixture = Fixture::new().await;
-    let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    db::models::issue_order::promote(&mut writer, fixture.issue.id)
-        .await
+    for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
+        let fixture = Fixture::with_mode(mode).await;
+        let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        db::models::issue_order::promote(&mut writer, fixture.issue.id)
+            .await
+            .unwrap();
+        let promoted: f64 = sqlx::query_scalar("SELECT sort_order FROM local_issues WHERE id=?")
+            .bind(fixture.issue.id)
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap();
+        assert_ne!(promoted, fixture.issue.sort_order);
+        let pool = fixture.pool.clone();
+        let id = fixture.issue.id;
+        let expected = fixture.issue.sort_order;
+        // Parse exactly the bulk wire shape before calling its shared helper.
+        let request: super::BulkUpdateIssuesRequest = serde_json::from_value(serde_json::json!({
+            "updates":[{"id":id,"expected_sort_order":expected,"sort_order":99}]
+        }))
         .unwrap();
-    let promoted: f64 = sqlx::query_scalar("SELECT sort_order FROM local_issues WHERE id=?")
-        .bind(fixture.issue.id)
-        .fetch_one(&mut *writer)
-        .await
-        .unwrap();
-    assert_ne!(promoted, fixture.issue.sort_order);
-    let pool = fixture.pool.clone();
-    let id = fixture.issue.id;
-    let expected = fixture.issue.sort_order;
-    // Parse exactly the bulk wire shape before calling its shared helper.
-    let request: super::BulkUpdateIssuesRequest = serde_json::from_value(serde_json::json!({
-        "updates":[{"id":id,"expected_sort_order":expected,"sort_order":99}]
-    }))
-    .unwrap();
-    let mut task = tokio::spawn(async move {
-        let update = request.updates.into_iter().next().unwrap();
-        super::update_local_issue_with_order_guard(
-            &pool,
-            update.id,
-            update.changes,
+        let mut task = tokio::spawn(async move {
+            let update = request.updates.into_iter().next().unwrap();
+            super::update_local_issue_with_order_guard(
+                &pool,
+                update.id,
+                update.changes,
+                None,
+                update.expected_sort_order,
+            )
+            .await
+        });
+        assert_waiting(&mut task).await;
+        writer.commit().await.unwrap();
+        assert_eq!(finished(task).await.unwrap().sort_order, promoted);
+        let moved = super::update_local_issue_with_order_guard(
+            &fixture.pool,
+            id,
+            change(serde_json::json!({"status_id":fixture.destination,"sort_order":99})),
             None,
-            update.expected_sort_order,
+            Some(expected),
         )
         .await
-    });
-    assert_waiting(&mut task).await;
-    writer.commit().await.unwrap();
-    assert_eq!(finished(task).await.unwrap().sort_order, promoted);
-    let moved = super::update_local_issue_with_order_guard(
-        &fixture.pool,
-        id,
-        change(serde_json::json!({"status_id":fixture.destination,"sort_order":99})),
-        None,
-        Some(expected),
-    )
-    .await
-    .unwrap();
-    assert_eq!(moved.status_id, fixture.destination);
-    assert_ne!(moved.sort_order, 99.0);
+        .unwrap();
+        assert_eq!(moved.status_id, fixture.destination);
+        assert_ne!(moved.sort_order, 99.0);
+        fixture.pool.close().await;
+    }
 }
 
 #[tokio::test]
 async fn issue_writer_cancelled_while_waiting_does_not_save_later() {
-    let fixture = Fixture::new().await;
-    let writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    let mut task = fixture.update(serde_json::json!({"title":"cancelled"}));
-    assert_waiting(&mut task).await;
-    task.abort();
-    assert!(task.await.unwrap_err().is_cancelled());
-    writer.rollback().await.unwrap();
-    // Drain both connection workers, including a cancelled BEGIN and its
-    // driver's rollback, before asserting the final state or reusing the pool.
-    let mut first = fixture.pool.acquire().await.unwrap();
-    let mut second = fixture.pool.acquire().await.unwrap();
-    first.ping().await.unwrap();
-    second.ping().await.unwrap();
-    drop((first, second));
-    assert_eq!(fixture.read().await.title, "original");
-    assert_eq!(
-        finished(fixture.update(serde_json::json!({"title":"next update"})))
-            .await
-            .unwrap()
-            .title,
-        "next update"
-    );
+    for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
+        let fixture = Fixture::with_mode(mode).await;
+        let writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let mut task = fixture.update(serde_json::json!({"title":"cancelled"}));
+        assert_waiting(&mut task).await;
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        writer.rollback().await.unwrap();
+        // Drain both connection workers, including a cancelled BEGIN and its
+        // driver's rollback, before asserting the final state or reusing the pool.
+        let mut first = fixture.pool.acquire().await.unwrap();
+        let mut second = fixture.pool.acquire().await.unwrap();
+        first.ping().await.unwrap();
+        second.ping().await.unwrap();
+        drop((first, second));
+        assert_eq!(fixture.read().await.title, "original");
+        assert_eq!(
+            finished(fixture.update(serde_json::json!({"title":"next update"})))
+                .await
+                .unwrap()
+                .title,
+            "next update"
+        );
+        fixture.pool.close().await;
+    }
 }
 
 #[tokio::test]
 async fn issue_writer_timeout_is_bounded_and_leaves_no_partial_update() {
-    let fixture = Fixture::new().await;
-    let writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-    let started = Instant::now();
-    let result = timeout(
-        Duration::from_secs(10),
-        fixture.update(serde_json::json!({"title":"must not save"})),
-    )
-    .await
-    .expect("writer wait exceeded the bounded budget")
-    .unwrap();
-    assert!(started.elapsed() >= Duration::from_secs(4));
-    match result {
-        Err(ApiError::Database(sqlx::Error::Database(error))) => {
-            assert_eq!(error.code().as_deref(), Some("5"))
-        }
-        other => panic!("expected SQLite busy after 5s: {other:?}"),
-    }
-    writer.rollback().await.unwrap();
-    assert_eq!(fixture.read().await.title, "original");
-    finished(fixture.update(serde_json::json!({"title":"after timeout"})))
+    for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
+        let fixture = Fixture::with_mode(mode).await;
+        let writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let started = Instant::now();
+        let result = timeout(
+            Duration::from_secs(10),
+            fixture.update(serde_json::json!({"title":"must not save"})),
+        )
         .await
+        .expect("writer wait exceeded the bounded budget")
         .unwrap();
+        assert!(started.elapsed() >= Duration::from_secs(4));
+        match result {
+            Err(ApiError::Database(sqlx::Error::Database(error))) => {
+                assert_eq!(error.code().as_deref(), Some("5"))
+            }
+            other => panic!("expected SQLite busy after 5s: {other:?}"),
+        }
+        writer.rollback().await.unwrap();
+        assert_eq!(fixture.read().await.title, "original");
+        finished(fixture.update(serde_json::json!({"title":"after timeout"})))
+            .await
+            .unwrap();
+        fixture.pool.close().await;
+    }
 }
 
 #[tokio::test]
 async fn issue_writer_rolls_back_body_when_activity_promotion_fails() {
-    let fixture = Fixture::new().await;
-    // Initial body UPDATE retains rank, then promotion changes it and fails.
-    sqlx::query("CREATE TRIGGER fail_promotion BEFORE UPDATE OF sort_order ON local_issues WHEN NEW.sort_order != OLD.sort_order BEGIN SELECT RAISE(ABORT,'fixture promotion failure'); END")
+    for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
+        let fixture = Fixture::with_mode(mode).await;
+        // Initial body UPDATE retains rank, then promotion changes it and fails.
+        sqlx::query("CREATE TRIGGER fail_promotion BEFORE UPDATE OF sort_order ON local_issues WHEN NEW.sort_order != OLD.sort_order BEGIN SELECT RAISE(ABORT,'fixture promotion failure'); END")
         .execute(&fixture.pool).await.unwrap();
-    assert!(
+        assert!(
         finished(fixture.update(serde_json::json!({"description":"must roll back", "expected_updated_at":fixture.issue.updated_at})))
             .await
             .is_err()
     );
-    let unchanged = fixture.read().await;
-    assert_eq!(unchanged.description, fixture.issue.description);
-    assert_eq!(unchanged.sort_order, fixture.issue.sort_order);
-    assert_eq!(unchanged.updated_at, fixture.issue.updated_at);
+        let unchanged = fixture.read().await;
+        assert_eq!(unchanged.description, fixture.issue.description);
+        assert_eq!(unchanged.sort_order, fixture.issue.sort_order);
+        assert_eq!(unchanged.updated_at, fixture.issue.updated_at);
+        fixture.pool.close().await;
+    }
 }
 
 use super::issue_versions as versions;

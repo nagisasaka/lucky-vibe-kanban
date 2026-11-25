@@ -211,7 +211,7 @@ async fn delete_workspace_record(
 
     match result {
         Ok(rows_affected) => {
-            transaction.commit().await?;
+            db::ui_changes::commit(transaction, pool, db::ui_changes::UiChange::All).await?;
             Ok(rows_affected)
         }
         Err(error) => {

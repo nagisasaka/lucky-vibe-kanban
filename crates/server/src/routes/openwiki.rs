@@ -849,7 +849,12 @@ async fn recover_repository(deployment: &DeploymentImpl, repo: &Repo) -> anyhow:
     store
         .save_reconciliation_on(&mut tx, &state, &receipts)
         .await?;
-    tx.commit().await?;
+    db::ui_changes::commit(
+        tx,
+        &deployment.db().pool,
+        db::ui_changes::UiChange::Workspaces,
+    )
+    .await?;
     finish_artifact_cleanup(&store, &mut state).await?;
     Ok(())
 }

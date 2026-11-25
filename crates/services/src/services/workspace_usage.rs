@@ -161,7 +161,7 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
     for (project, issue) in links {
         db::models::board_tag::attach_system(&mut tx, project, issue).await?;
     }
-    tx.commit().await?;
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
     Ok(())
 }
 

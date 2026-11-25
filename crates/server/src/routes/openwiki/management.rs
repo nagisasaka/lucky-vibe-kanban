@@ -470,7 +470,12 @@ pub(super) async fn recover(
             )
             .await?;
             store.save_reconciliation_on(&mut tx, state, &[]).await?;
-            tx.commit().await?;
+            db::ui_changes::commit(
+                tx,
+                &deployment.db().pool,
+                db::ui_changes::UiChange::Workspaces,
+            )
+            .await?;
         } else {
             store.save_state(state).await?;
         }
@@ -531,7 +536,12 @@ pub(super) async fn recover(
     )
     .await?;
     store.save_reconciliation_on(&mut tx, state, &[]).await?;
-    tx.commit().await?;
+    db::ui_changes::commit(
+        tx,
+        &deployment.db().pool,
+        db::ui_changes::UiChange::Workspaces,
+    )
+    .await?;
     Ok(())
 }
 

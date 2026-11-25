@@ -10,10 +10,12 @@ use sqlx::{Connection, Decode, Sqlite, SqliteConnection, sqlite::SqliteOperation
 #[test]
 fn sqlite_runtime_preserves_features_and_connection_hooks() {
     let instance = tempfile::tempdir().unwrap();
+    let resolved = instance.path().canonicalize().unwrap();
+    eprintln!("disposable SQLite runtime instance: {}", resolved.display());
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "isolated_sqlite_runtime", "--nocapture"])
         .env("LVK_SQLITE_RUNTIME_FIXTURE", "1")
-        .env("LVK_INSTANCE_DIR", instance.path())
+        .env("LVK_INSTANCE_DIR", &resolved)
         .output()
         .unwrap();
     assert!(
@@ -127,7 +129,17 @@ async fn isolated_sqlite_runtime() {
             .fetch_one(&mut **conn)
             .await
             .unwrap();
-        assert_eq!(journal, "delete");
+        assert_eq!(journal, "wal");
+        let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+            .fetch_one(&mut **conn)
+            .await
+            .unwrap();
+        assert_eq!(synchronous, 2);
+        let checkpoint: i64 = sqlx::query_scalar("PRAGMA wal_autocheckpoint")
+            .fetch_one(&mut **conn)
+            .await
+            .unwrap();
+        assert_eq!(checkpoint, 1000);
         let busy: i64 = sqlx::query_scalar("PRAGMA busy_timeout")
             .fetch_one(&mut **conn)
             .await
@@ -176,6 +188,38 @@ async fn isolated_sqlite_runtime() {
     drop(second);
     workspace_returning_preserves_nulls(&db.pool).await;
     db.pool.close().await;
+    // Exercise every production constructor against the same disposable file.
+    // Keep two leases so connection-local PRAGMAs are actually checked twice.
+    let normal = DBService::new().await.unwrap();
+    check_pool_settings(&normal.pool).await;
+    normal.pool.close().await;
+    let migration = DBService::new_migration_pool().await.unwrap();
+    check_pool_settings(&migration).await;
+    migration.close().await;
+}
+
+async fn check_pool_settings(pool: &sqlx::SqlitePool) {
+    let mut first = pool.acquire().await.unwrap();
+    let mut second = pool.acquire().await.unwrap();
+    for conn in [&mut first, &mut second] {
+        let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&mut **conn)
+            .await
+            .unwrap();
+        assert_eq!(mode, "wal");
+        for (pragma, expected) in [
+            ("PRAGMA synchronous", 2_i64),
+            ("PRAGMA busy_timeout", 5000),
+            ("PRAGMA wal_autocheckpoint", 1000),
+            ("PRAGMA foreign_keys", 1),
+        ] {
+            let actual: i64 = sqlx::query_scalar(pragma)
+                .fetch_one(&mut **conn)
+                .await
+                .unwrap();
+            assert_eq!(actual, expected, "{pragma}");
+        }
+    }
 }
 
 async fn workspace_returning_preserves_nulls(pool: &sqlx::SqlitePool) {

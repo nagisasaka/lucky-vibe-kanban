@@ -400,7 +400,7 @@ where
         .bind(request.project_id)
         .execute(&mut *tx)
         .await?;
-    if let Err(error) = tx.commit().await {
+    if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All).await {
         return Ok(
             json!({"outcome":"uncertain","issue_deleted":null,"message":error.to_string(),"workspaces":[]}),
         );

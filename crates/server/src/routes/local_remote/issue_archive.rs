@@ -295,7 +295,8 @@ where
             Err(error) => return Err(error),
         }
     }
-    if let Err(error) = tx.commit().await {
+    if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
+    {
         if !physical_effects_possible && db::models::todo::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
@@ -539,7 +540,7 @@ where
         // Other linked Workspaces are never archived by this completion event.
         let issue_archived = sqlx::query("UPDATE local_issues SET archived=1,updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND w.archived=0)")
             .bind(issue).bind(project).bind(issue).execute(&mut *tx).await?.rows_affected() == 1;
-        tx.commit().await?;
+        db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
     let detail = match &result {

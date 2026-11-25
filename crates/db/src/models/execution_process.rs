@@ -336,17 +336,15 @@ impl ExecutionProcess {
 
     /// Create a new execution process
     ///
-    /// Note: We intentionally avoid using a transaction here. SQLite update
-    /// hooks fire during transactions (before commit), and the hook spawns an
-    /// async task that queries `find_by_rowid` on a different connection.
-    /// If we used a transaction, that query would not see the uncommitted row,
-    /// causing the WebSocket event to be lost.
+    /// The process INSERT commits before repository-state creation. Notify at
+    /// that boundary, even if a later repository-state write fails.
     pub async fn create(
         pool: &SqlitePool,
         data: &CreateExecutionProcess,
         process_id: Uuid,
         repo_states: &[CreateExecutionProcessRepoState],
     ) -> Result<Self, sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let now = Utc::now();
         let executor_action_json = sqlx::types::Json(&data.executor_action);
 
@@ -366,8 +364,10 @@ impl ExecutionProcess {
             now,
             now
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::ExecutionProcesses)
+            .await?;
 
         ExecutionProcessRepoState::create_many(pool, process_id, repo_states).await?;
 
@@ -395,6 +395,7 @@ impl ExecutionProcess {
         status: ExecutionProcessStatus,
         exit_code: Option<i64>,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let completed_at = if matches!(status, ExecutionProcessStatus::Running) {
             None
         } else {
@@ -410,8 +411,10 @@ impl ExecutionProcess {
             completed_at,
             id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::ExecutionProcesses)
+            .await?;
 
         Ok(())
     }
@@ -431,6 +434,7 @@ impl ExecutionProcess {
         session_id: Uuid,
         boundary_process_id: Uuid,
     ) -> Result<i64, sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let result = sqlx::query!(
             r#"UPDATE execution_processes
                SET dropped = TRUE
@@ -440,8 +444,10 @@ impl ExecutionProcess {
             session_id,
             boundary_process_id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::ExecutionProcesses)
+            .await?;
         Ok(result.rows_affected() as i64)
     }
 
