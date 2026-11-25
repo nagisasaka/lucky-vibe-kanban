@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c36b21505ced4865e0c43671aaeda3f34f41345574af6bdcba0f6740a6629b22",
+  "pageVersion": "sha256:85188f8dce054837c9cdbeab7ebb52a551ca2aabf2d621eed55dc063724484d9",
   "claims": [
     {
       "id": "claim_f7012827ca6b4ddb989940e8b32a50c8",
@@ -101,10 +101,70 @@
           "version": "repo-lines-v1:sha256:140a2ef7cf801d1196920789437a4e8d05615fa6eae0c8e1b2fbe43aaada569c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmYzZkZDg5Y2QwMDY3MmI1YzA0ZWI5ZTA2YzFmZjcxNWMwZmRlMWY2NDhjMjBlMzFlY2U0MTRiM2ZmMjQ3OTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE2ZTFmYTRjNDgzNDQ3MmM2ZTNhOGRiY2U2MDg1YWJlNWJlZmUwMjE0YTBlMGZmYmQ1ZmIxZTVhOTZiNjljZGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY4NmVmMWNlMmJlZjY0YjU4Yzc1ZWZkOWZiMmIxNWZmZWY3MDQ0ZWQ2ZWJhOWIzNTZjYzQ3NGU0OGJhMDU4Y2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwMGJhOWFiYzQ2N2ZjZDFiOWIzOGI4OGY5ZDcwMDc1MTU2ZmIxMmY5ZWE3MzRmNDlhNmFjYzE3NWE4ZTkyZTkifQ"
         }
       ]
+    },
+    {
+      "id": "claim_74a51cd11cbd4e9a836349fb47ecb12b",
+      "statement": "参考検証コマンドはRepositoryごとの単一DB設定であり、checkoutやbranchに依存せず、保存・取得だけではコマンド実行やGit操作を起こさない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261125110000_repository_validation_settings.sql",
+          "version": "repo-file-v1:sha256:39299c2275ef2902926bf049e2049819b30b822ae6f63a4dccad1ae394f49dac"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/integration_validation.rs#L48-L115",
+          "version": "repo-lines-v1:sha256:7614fa1ecc9c7feaeb1cfe0e3d5d97c1d2eba766354a8362e687b29c4890ba39:eyJzZWxlY3RlZExpbmVDb3VudCI6NjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlM2ZjYjk4YjdkYzM0YWJiMzRmZTc5ZGZjZmQ4MDVhNmJkOGE5YTczMGJhYjI0NDg1OGU5MGRjNGY4ZDNkM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkNmE2ZWQyNjI5YTVlMjhmZWM2MTljNWU3ZjAzMDMwOWI5OGFmNzdkMzNlNzdhZmExZmQ0Nzc4MmUxMzFjNWYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a1e84b6015884dfe88758e24a12a6a6e",
+      "statement": "新規受付はDBのコマンドとrevisionを同一読取りからpayloadへ固定し、skip_validationとは独立して扱う。旧payloadとGit形式evidenceは保持する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/integration_validation/tests.rs#L140-L201",
+          "version": "repo-lines-v1:sha256:3a945cb41bceaef88d15bdc7cae772ecd7abecac1a1f2c526861acaeb1a0982a:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MzYzYWZkMjdkNzBlOTRjYWIwYWE5ZTEwYWQ5MzA5NzQ5YTkwODcwMWFiYjI5YTE5MTk1NWYyMmQ2ZTg0MTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1OTM3Njc5MWU2OTQ3NmY3YTA3MTg5NmRjMjViOTEzN2VmODQyM2UzZTk2MzQwY2NmYWMzMzIzZDQyY2E1MWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdmOWFkNDYzYmU3MWM1ZjQyMDk0NmFmYmYwN2QwZmU5ZjVmMTFkYTgyZjFlOTQ5MDNjYzMzOTVkOGMxYTBiMzgifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L312-L342",
+          "version": "repo-lines-v1:sha256:53a0de6d9d78763a9a71afa3165ea1f20e741d7d7471907764be7bbdc19e2d22:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmZjJjYzU0NTNkYzA1YzQ4YWIzYzQ5NWU4NDUzZmFjOWE1ZjE5NDYzNjUyZDVkZTU5ZTEzMTcxZDZlMmZjNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1NjZlNDhkNDhiNDAxYTU5NzQ3NWVkZDNiMTUxYWQwYmJlM2RkMmNmMTA1MTM3MTc1NGI5ODMwZjdiOGZjMWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYxYzNkZjUxMzY1N2YwYTIxMTliYTFiMGY3MjMwMzQ0NjA3ZGYxNzQzZjA0ZGRkNGJmMTY5NzA4NDA2ZGJlOTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhiNDg4NjBhMjQzMGE2MTU5ZjFhNWI5YzE5N2RlZDYyM2M0ZjI5N2UzZGZiYzU2ZGU0YzhkNWI1MzJmNjhjZjIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/integrations/support.rs#L48-L75",
+          "version": "repo-lines-v1:sha256:bd0cc18b0fbe4183cef13d9f71225ba7ddc0466a11b8ef52191452f2942b99ee:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkN2EwNzE0YWYwYjFkZmFhZDA5ODk0NjNhNmJmNTQ3ODMwNDg0ZjEyNjBjNzdiYjM4MWQ0Yzc1MGIwMmExMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzNmFkNGI1MmJiNDUyZWNhNWUxMDlmODE2Yjg4M2VkYTI2ZDc1YzQwZDc0MTU2YTNlMWQ3YjViNTBkNWUzN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgwMDExZWRlNWM3MGUyNDI1MzhkOWYwODE4YzM0NGE5NGJjYzdmZGQ2ZDI4NTBlYzQyY2RiMTg0YTM4NWU4NDEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2fdbdaef49e041b5af188a9ac62fdf4d",
+      "statement": "未保存の設定はrevision 0とnull contentであり、保存はUUID revisionによる条件付き更新で競合を409として拒否する。解除後も新しいrevisionを保持し古い編集を拒否する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/integration_validation.rs#L48-L95",
+          "version": "repo-lines-v1:sha256:fe7dfde22db771dccafe439f3bb2919dd51e86b32892bf9bbc56649eb56cf173:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlM2ZjYjk4YjdkYzM0YWJiMzRmZTc5ZGZjZmQ4MDVhNmJkOGE5YTczMGJhYjI0NDg1OGU5MGRjNGY4ZDNkM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2ODMxZDVlY2UyZGRmZTFhY2RiNTFlZjc0MDY4NTI5MmI1YjUwZjNmMTEwMTNkMGI5NTRmMGNiODUzMmM2NjAifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx#L55-L89",
+          "version": "repo-lines-v1:sha256:fe98f21d03716c10b3e89206e3ddf89446394799ba096b0cbaaaedb0b6354c23:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhYTNhNjUwMTZmYTlkMzQxODhmNTVmYjM5Yzg3MmY1YzliZTJkNDk5ZmU4MWE4YWQ4NDg1NGNhMjNlN2Q3NGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFiOTkxNGMyZDk2MmNmODZiZmVjNGFmMGRhYTcyMzFlNDBjMGQ3MDdhYTdlYmE2Y2EyOTM4NTQ5NGNlMGNmMGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExNzI5ZjcyZWU0MGUxMTc0NDdkOGZmNGEyOWNmMzQ0ZWM3ZTI0ZTlhNmYyMDQzMmNkOTU0NTA3Y2E2YjZlZWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_be15313222e84b2e9ccc17f0d77ef99d",
+      "statement": "設定のmigrationは空テーブルを作るだけで旧ファイルを自動探索・移行せず、一度限りの取込みは採用元照合と初期revisionの確認後に通常APIで行う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261125110000_repository_validation_settings.sql",
+          "version": "repo-file-v1:sha256:39299c2275ef2902926bf049e2049819b30b822ae6f63a4dccad1ae394f49dac"
+        },
+        {
+          "resource": "repo://deploy/developer/integration-validation-db-cutover.md#L22-L41",
+          "version": "repo-lines-v1:sha256:2a6ddc19f0c0960b43f32a1cd4747cae72336dbeb0eda53e05202a1dffd6b8d4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5ZDZiMWExNTNlOTBlNmQ1YjIxMDY0MGU5MGU5OTUyYmNiMzUxNDI4MDBlYmNhMjNjMjBjYTlhNzM5NDkyZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyN2FmNDFjNGI2ZDJlM2I4ZGI4NjE5ZDlmYjYwNmI1ZGQ5YzhmNzZhOGU5MDMyMDk4ODAzMzI5ZmYyNTNhNjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdlYjgxZDk1NWJkMWZiNTNhMGNhZWUxNmY5MThkY2M2ZDQxOWQxNDY3NDAxMmE4M2NmZWRmNzZjZjhhOTg2NGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkN2UzZWIyMjFkNDc0ZWNlZjE0ZTgyM2RkMjcwMDNkZGQ3ZDkwZjM4MGUwZjM2NTNjMDZlOTk2NmJmODk1MmYifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T09:28:45.936Z"
+    "at": "2026-11-25T15:26:55.775Z"
   }
 }

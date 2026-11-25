@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a8eccc306fbbea6c3415f0aaf837b8c4bffcb4c1708fd31668cdf62a222bdeb7",
+  "pageVersion": "sha256:ce366188083f48fc879311433269a0a429b40af4d7f4a383dba5bfa6ac2ab157",
   "claims": [
     {
       "id": "claim_4c796a70564245dba46c01b4e387fca6",
@@ -17,14 +17,14 @@
       "statement": "Run 終了時に tmp を自動削除せず、受渡しが終わり不要な場合に整理する。",
       "evidence": [
         {
-          "resource": "repo://README.md#L65-L72",
-          "version": "repo-lines-v1:sha256:98ae0c5b151c37c9494fb84809c961169b06e03349cb27b2f894688a995a16ec:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjkwOWI1MzljZWM5MmZhZjVlYzk1MTM0ZWNjYTMwZjIyMGYwYjcxN2M2NjQ5ZTlhMjc5ODhjMDUxMWEwMjA4ZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTg1Nzg3OWZlNjgyZTYzODM0YzViMWZlZDAwNThlMDgyZTlhNjZkOTE0OGM2MjA0OWJiODFlNWIxOWYxOWY2MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2VjZDdjY2ViNzA3Y2Y5MmJkNmY2YjJmZGVkMGY4ODNiMjViZDhjN2YzMDhmOGM4OTRmNGZlOThjNDRjZDk1NCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGE5MzFlOGU1YzFiYmMzN2U0OTY1MWY2OTRkZDI3YWM5MjVmMDRjMDYzMmExNzQ4M2M3MGZjODg1YmU3OTNhOSJ9"
+          "resource": "repo://README.md#L69-L75",
+          "version": "repo-lines-v1:sha256:0f15b3581b6967b2029ad6828358957c085be94c73e8362aced77ad18d5a4283:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTM4YTQyZjEwMjRmMzk5NjhiMWU0NTgxZDc5MmE2ZGYwOTQyMGQ4ZDc4MTQ0OGJmZThhNTE0ZDMyNmVjOTRlZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDAxZTZmYmZhZjdmZjkzM2MxNjI3Y2E5MjdmZDU2MGVkYzhhMmQ3Yzg4NzQ1ZWEzNWIwZmI0ZTA4Y2FmYTdiMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWU1ZmNkODZjM2VlYWM4ZTYwY2U1MmI0MjU3Y2I4Yjk5OWE3NWZjYjM3MjViYTUwZDBkZmQ0NzIwZDdmNTFhZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMTRjYzg3NGQ2ZGVkMDU4NWFiNTg4YjhlMjUyZjVmOWM1Zjc4ODVmMTNmNTMyNmM3ODgyYThkNTI2Y2YxNWEyYyJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-25T15:26:55.775Z"
   }
 }

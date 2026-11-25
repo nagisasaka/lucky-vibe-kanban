@@ -230,7 +230,7 @@ mod tests {
         for path in [
             ".lvk",
             ".lvk/.gitignore",
-            ".lvk/integration-validation.json",
+            ".lvk/custom-config.json",
             ".lvk/preview/vite.config.mjs",
             "src/shared/a",
             "attachments/a",

@@ -565,7 +565,7 @@ mod lvk_path_tests {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let visible = [
-            ".lvk/integration-validation.json",
+            ".lvk/custom-config.json",
             ".lvk/preview/config.json",
             "src/shared/config.json",
         ];

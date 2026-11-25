@@ -5,7 +5,7 @@ description: 登録 Repo ごとに Workspace 間で共有する Git 外の領域
 tags: [repository, storage, workspace]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-25T15:26:55.775Z
 sources:
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs

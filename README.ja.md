@@ -75,6 +75,8 @@ LVKでは別の文書サイトを再作成せず、Wikiで知識を保守しま�
 `LVK_*`と`.lvk/shared`を使用します。元のVibe Kanbanの保存先、`VK_*`設定、
 ネイティブバイナリ名は変更していません。
 
+自動マージの参考コマンドは Repository 単位で LVK の DB に保存し、受付時に値と revision を固定します。未設定は参考コマンドなしです。保存では実行や Git 操作を行わず、過去の Git evidence も保持します。
+
 LVK管理Workspaceの実行用ファイルは、Git管理外の共通rootを入口にします。
 `root/.lvk/shared/persistent/` は保持したいデータ、`root/.lvk/shared/cache/` は
 再生成できる再利用データです。実体はWorkspaceの外に置き、安定したProject IDで分離します。
@@ -90,8 +92,8 @@ LVK管理Workspaceの実行用ファイルは、Git管理外の共通rootを入�
 
 添付の所有者・寿命は変更しません。Repository指示書、OpenWiki、外部ツール設定のスコープを維持し、
 共有・一時領域のためにRepository内へ `.lvk` リンクやignoreファイルを作る必要はありません。
-LVKの再利用するpreview開発ソースは、LOCAL-503取込後の最終整理まで `.lvk/preview/` に残します。
-参考検証設定のDB移行はLOCAL-503が担当し、その移行前に旧設定ファイルを削除しません。
+LVKの再利用するpreview設定は `scripts/ui4-preview.vite.config.mjs` で版管理し、
+可変のpreview生成物は `root/.lvk/local/ui4-preview/` に置きます。
 
 LVKは[Easy Vibe Kanban](https://github.com/toby1123yjh/easy-vibe-kanban)と
 [Vibe Kanban](https://github.com/BloopAI/vibe-kanban)を基にしています。

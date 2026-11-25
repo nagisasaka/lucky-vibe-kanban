@@ -62,6 +62,10 @@ The product is **Lucky Vibe Kanban**, abbreviated **LVK**. Current settings and
 shared links use `LVK_*` and `.lvk/shared`; original Vibe Kanban storage, `VK_*` keys
 and native binary names remain unchanged.
 
+Auto-merge reference commands are stored once per repository in the LVK database.
+Admission freezes commands and the DB revision; unset means no suggestions. Saving
+does not run commands or change Git. Historical Git evidence remains readable.
+
 LVK-managed Workspaces use their non-Git common root for runtime files.
 `root/.lvk/shared/persistent/` holds user-retained data and
 `root/.lvk/shared/cache/` holds reproducible reusable data. Their backing storage
@@ -82,10 +86,8 @@ user-owned and do not receive managed Workspace deletion guarantees.
 Attachments retain their existing ownership and lifetime. Repository instructions,
 OpenWiki and external tool configuration retain their established scope. Shared
 and local storage do not require per-repository `.lvk` links or ignore files.
-LVK's reusable preview development sources remain under `.lvk/preview/` until
-LOCAL-503 is integrated; their final relocation is deferred.
-The integration-validation setting migration is handled separately by LOCAL-503;
-this change does not remove its legacy configuration before that migration.
+LVK's reusable preview configuration is tracked at `scripts/ui4-preview.vite.config.mjs`;
+mutable preview files remain in `root/.lvk/local/ui4-preview/`.
 
 LVK builds on [Easy Vibe Kanban](https://github.com/toby1123yjh/easy-vibe-kanban)
 and [Vibe Kanban](https://github.com/BloopAI/vibe-kanban). Their contributions and

@@ -203,7 +203,11 @@ reference_materials: JsonValue | null,
 /**
  * Initial user instruction to omit validation; actual decisions are recorded in evidence.
  */
-skip_validation: boolean, card_id: string | null, card_done_result: string | null, stop: IntegrationStop | null, history: Array<JsonValue>, sources: Array<IntegrationSource>, observed_target: string, base_commit: string | null, result_commit: string | null, validation_suggestions: Array<IntegrationValidationSuggestion>, semantic_summary: string | null, publication_intent: boolean, published: boolean, wiki_result: string | null, executor_config: JsonValue | null, };
+skip_validation: boolean, card_id: string | null, card_done_result: string | null, stop: IntegrationStop | null, history: Array<JsonValue>, sources: Array<IntegrationSource>, observed_target: string, base_commit: string | null, result_commit: string | null, validation_suggestions: Array<IntegrationValidationSuggestion>,
+/**
+ * DB revision fixed at admission; absent on historical Git-backed runs.
+ */
+validation_settings_revision?: string | null, semantic_summary: string | null, publication_intent: boolean, published: boolean, wiki_result: string | null, executor_config: JsonValue | null, };
 
 export type IntegrationStop = { stage: string, category: string, next_action: string, };
 

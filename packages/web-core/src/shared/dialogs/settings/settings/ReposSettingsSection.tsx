@@ -726,7 +726,6 @@ export function ReposSettingsSection({
             <IntegrationValidationSettings
               key={`validation:${machineClient.target.id}:${selectedRepo.id}`}
               repoId={selectedRepo.id}
-              repoPath={selectedRepo.path}
               client={machineClient}
             />
           )}

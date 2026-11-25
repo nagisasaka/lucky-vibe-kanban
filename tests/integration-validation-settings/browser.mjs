@@ -1,4 +1,4 @@
-// Product component + mock file API. Never connects to a running LVK instance.
+// Product component + mock DB settings API. Never connects to a running LVK instance.
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { chromium, expect } from "@playwright/test";
@@ -12,8 +12,6 @@ const scratch = await mkdtemp(path.join(tmpdir(), "lvk-validation-ui-"));
 let browser, server;
 const errors = [];
 let state = {
-  branch: "refs/heads/main",
-  head: "a".repeat(40),
   revision: "r1",
   content: JSON.stringify({
     commands: ["echo original", "echo first\necho second"],
@@ -126,7 +124,7 @@ try {
   failSave = false;
   await save.click();
   await expect(page.getByRole("status")).toContainText(
-    "File saved and read back",
+    "Settings saved in the database",
   );
   await expect(page.getByTestId("dirty")).toHaveText("false");
   assert.equal(JSON.parse(state.content).commands[0], "echo updated");
@@ -166,13 +164,19 @@ try {
   await expect(json).toHaveValue("{ invalid");
   await json.fill('{"commands":["echo repaired"]}');
   await save.click();
-  await expect(page.getByRole("status")).toContainText("File saved");
+  await expect(page.getByRole("status")).toContainText("Settings saved");
+  await page.locator("summary").click();
+  await json.fill("");
+  await save.click();
+  await expect(page.getByRole("status").last()).toContainText("Settings saved");
+  assert.equal(state.content, null);
   state = { ...state, revision: "missing", content: null };
   await reload.click();
-  await expect(page.getByRole("status")).toContainText("No configuration");
+  await expect(page.getByRole("status")).toContainText("No reference commands");
+  await page.getByRole("button", { name: "Add command", exact: true }).click();
   await command(1).fill("echo created");
   await save.click();
-  await expect(page.getByRole("status")).toContainText("File saved");
+  await expect(page.getByRole("status")).toContainText("Settings saved");
   await page
     .getByRole("button", { name: "Remove command", exact: true })
     .click();
@@ -219,7 +223,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: read/multiline, invalid input, save/readback, write failure, stale revision, reload failure retains draft, repair, missing file, add command, EN/JA desktop/mobile themes; no runtime API calls.",
+    "PASS: read/multiline, invalid input, save/readback, write failure, stale revision, reload failure retains draft, repair, unset settings, add command, EN/JA desktop/mobile themes; no runtime API calls.",
   );
 } finally {
   await browser?.close();

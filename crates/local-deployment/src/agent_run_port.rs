@@ -6303,10 +6303,13 @@ mod tests {
                     "Draft schema:",
                     "after_workspace",
                     "X-LVK-Internal-Token",
-                    "verification_script",
-                    "same contents on retry",
+                    "## Coding and Manifest",
+                    "## LVK product help",
                 ] {
-                    assert!(content.contains(section));
+                    assert!(
+                        content.contains(section),
+                        "missing guide section: {section}"
+                    );
                 }
                 let launch = FrozenDirectProviderLaunchSpec::new(&request, &attempt, provider, env);
                 let instructions = launch.env.repository_memory_instructions().unwrap();

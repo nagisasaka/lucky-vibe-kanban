@@ -3,18 +3,18 @@
     "integrationValidation": {
       "title": "Auto-merge validation",
       "description": "Suggested Bash commands for the assigned Auto-merge Codex, run from the repository root. The agent chooses checks from the change and existing evidence and records executions or reasoned omissions. Saving does not execute commands.",
-      "timing": "This edits only the registered checkout. Commit the file onto the intended target branch using the normal Git workflow. New Auto-merge jobs read suggestions from their admitted target commit; existing jobs are unchanged. No automatic commit or branch switch.",
-      "concurrency": "Saving checks the loaded file, branch and HEAD. A conflicting save is rejected; keep your draft elsewhere before reloading. External Git/editor operations do not share this lock: avoid editing or switching this checkout while saving.",
+      "timing": "One setting per repository is stored in the LVK database. New Auto-merge jobs freeze commands and their revision at admission; existing jobs keep their original input. Clear the JSON editor to unset reference commands.",
+      "concurrency": "Saving checks the loaded DB revision. Conflicting saves are rejected; preserve your draft before reloading.",
       "loading": "Loading validation settings…",
       "loadError": "Could not load validation settings. Reload to try again.",
-      "saveError": "Saving the validation plan could not be confirmed. Keep the draft and check the current file and revision before trying again.",
-      "missing": "No configuration file exists in this checkout yet.",
+      "saveError": "Saving could not be confirmed. Keep your draft and reload the current DB setting before retrying.",
+      "missing": "No reference commands are configured.",
       "json": "Configuration JSON (advanced / repair)",
-      "invalid": "Use only a commands array with 1–32 non-empty strings. Placeholder commands true, : and exit 0 are not allowed.",
+      "invalid": "Enter a commands array with 1–32 non-empty strings, or clear the editor to unset. Placeholder commands true, : and exit 0 are not allowed.",
       "command": "Command",
       "save": "Save validation commands",
       "reload": "Discard draft and reload",
-      "saved": "File saved and read back. Commit it onto the intended target branch before starting a new Auto-merge. No commands were run.",
+      "saved": "Settings saved in the database. No commands were run.",
       "add": "Add command",
       "remove": "Remove command"
     },
@@ -1058,7 +1058,6 @@
     "unsaved": "Save settings before starting Wiki generation. The run uses the saved branch and language.",
     "errorHint": "Source changes are retained. Inspect the error and retry Sync Wiki after resolving it; failed semantic events remain pending.",
     "state": "Status: {{status}}",
-    "stateWithPhase": "Status: {{status}} · {{phase}}",
     "loading": "Loading…",
     "existingWiki": "Existing openwiki/ found on {{branch}}. Adopt and update its contents without regenerating the Wiki.",
     "compareCurrent": "Compare with current {{branch}}",
@@ -1081,13 +1080,6 @@
       "stale": "Update needed",
       "reconciling": "Reconciling",
       "error": "Needs attention"
-    },
-    "phase": {
-      "generating": "Generating",
-      "reviewing": "Reviewing",
-      "refining": "Refining",
-      "publishing": "Publishing",
-      "cleaningUp": "Cleaning up"
     },
     "invalidCommit": "Enter a 4–40 character hexadecimal commit SHA from this branch.",
     "files": {

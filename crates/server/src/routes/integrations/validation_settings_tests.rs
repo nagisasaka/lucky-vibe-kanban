@@ -71,7 +71,7 @@ async fn isolated_validation_settings_http_and_executor() -> anyhow::Result<()> 
         let url = format!("http://{address}/api/repos/{}/integration-validation", repo.id);
         let initial: Value = client.get(&url).send().await?.error_for_status()?.json().await?;
         ensure!(initial["success"] == true && initial["data"]["content"].is_null());
-        ensure!(initial["data"]["branch"] == "refs/heads/main");
+
         let revision = initial["data"]["revision"].as_str().context("revision")?;
         let marker = instance.join("executed-marker");
         let command = "test -f feature &&\nprintf 'fixture executed\\n' > \"$LVK_VALIDATION_MARKER\"";
@@ -89,37 +89,14 @@ async fn isolated_validation_settings_http_and_executor() -> anyhow::Result<()> 
         let readback: Value = client.get(&url).send().await?.error_for_status()?.json().await?;
         ensure!(saved == readback);
         ensure!(client.put(&url).header("x-lvk-csrf", "local").json(&request).send().await?.status() == reqwest::StatusCode::CONFLICT);
-        ensure!(support::validation_suggestions(&root, &base).is_err(), "Uncommitted settings must not affect admission");
-        let revision = saved["data"]["revision"].as_str().unwrap();
-        {
-            let guard = deployment.git().try_publication_guard(&root)?;
-            let busy = json!({"expected_revision": revision, "content": "{\"commands\":[\"echo replacement\"]}"});
-            ensure!(client.put(&url).header("x-lvk-csrf", "local").json(&busy).send().await?.status() == reqwest::StatusCode::CONFLICT);
-            drop(guard);
-        }
-        ensure!(std::fs::read_to_string(root.join(".lvk/integration-validation.json"))? == content);
-        #[cfg(unix)]
-        if unsafe { libc::geteuid() } != 0 {
-            use std::os::unix::fs::PermissionsExt;
-            let directory = root.join(".lvk");
-            let permissions = std::fs::metadata(&directory)?.permissions();
-            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o500))?;
-            let failing = json!({"expected_revision": revision, "content": "{\"commands\":[\"echo replacement\"]}"});
-            let response = client.put(&url).header("x-lvk-csrf", "local").json(&failing).send().await;
-            std::fs::set_permissions(&directory, permissions)?;
-            ensure!(response?.status() == reqwest::StatusCode::INTERNAL_SERVER_ERROR);
-            ensure!(std::fs::read_to_string(root.join(".lvk/integration-validation.json"))? == content);
-        }
-        git(&["add", ".lvk/integration-validation.json"])?;
-        git(&["commit", "-m", "validation settings"])?;
-        let frozen = git(&["rev-parse", "HEAD"])?;
-        let plan = support::validation_suggestions(&root, &frozen)?;
+        let plan = support::validation_suggestions(&deployment.db().pool, repo.id).await?.1;
         ensure!(plan.len() == 1 && plan[0].command == command);
-        ensure!(plan[0].cwd == "." && plan[0].evidence.starts_with(&frozen));
-        // A later working-copy edit must not alter this run's frozen plan.
-        std::fs::write(root.join(".lvk/integration-validation.json"), "invalid working copy")?;
-        ensure!(support::validation_suggestions(&root, &frozen)?[0].command == command);
-        std::fs::write(root.join(".lvk/integration-validation.json"), &content)?;
+        ensure!(plan[0].evidence.contains(saved["data"]["revision"].as_str().unwrap()));
+        let clear = json!({"expected_revision": saved["data"]["revision"], "content": null});
+        client.put(&url).header("x-lvk-csrf", "local").json(&clear).send().await?.error_for_status()?;
+        ensure!(support::validation_suggestions(&deployment.db().pool, repo.id).await?.1.is_empty());
+        ensure!(plan[0].command == command);
+        let frozen = base.clone();
         let mut env = ExecutionEnv::new(RepoContext::default());
         env.insert("LVK_VALIDATION_MARKER", marker.to_string_lossy());
         let action = ScriptRequest {
@@ -140,7 +117,7 @@ async fn isolated_validation_settings_http_and_executor() -> anyhow::Result<()> 
         ensure!(status.success());
         ensure!(std::fs::read_to_string(&marker)? == "fixture executed\n");
         ensure!(git(&["rev-parse", "HEAD"])? == frozen && git(&["status", "--porcelain"])?.is_empty());
-        println!("HTTP GET/PUT/CSRF/400/409/readback/non-execution and frozen-target -> ScriptRequest execution passed; fixture {frozen}");
+        println!("HTTP GET/PUT/CSRF/400/409/readback/non-execution and frozen DB settings -> ScriptRequest execution passed; fixture {frozen}");
         anyhow::Ok(())
     }.await;
     shutdown.cancel();

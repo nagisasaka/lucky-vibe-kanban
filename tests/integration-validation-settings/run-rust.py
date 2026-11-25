@@ -1,4 +1,4 @@
-"""Run only LOCAL130 Rust checks with disposable state and retained evidence.
+"""Run repository validation-settings Rust checks with disposable state and retained evidence.
 
 Coordinate the Rust slot before invoking this script. Never points at live state.
 """
@@ -13,12 +13,11 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / 'test-results' / 'integration-validation-settings' / 'rust'
 OUTPUT.mkdir(parents=True, exist_ok=True)
-ENV = dict(os.environ, CARGO_BUILD_JOBS='2')
+ENV = dict(os.environ)
 STAGES = {
-    'check': ['cargo', 'check', '-p', 'server'],
-    'unit': ['cargo', 'test', '-p', 'server', '--lib', 'routes::integration_validation::tests'],
-    'frozen': ['cargo', 'test', '-p', 'server', '--lib', 'mechanical_validation_is_frozen_from_target_and_skip_never_reads_or_runs_commands'],
-    'http': ['cargo', 'test', '-p', 'server', '--lib', 'isolated_validation_settings_http_and_executor', '--', '--ignored', '--nocapture', '--test-threads=1'],
+    'check': ['node', 'scripts/dev-cargo.mjs', 'check', '-p', 'server'],
+    'unit': ['node', 'scripts/dev-cargo.mjs', 'test', '-p', 'server', '--lib', 'routes::integration_validation::tests'],
+    'http': ['node', 'scripts/dev-cargo.mjs', 'test', '-p', 'server', '--lib', 'isolated_validation_settings_http_and_executor', '--', '--ignored', '--nocapture', '--test-threads=1'],
 }
 
 

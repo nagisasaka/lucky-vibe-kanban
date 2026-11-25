@@ -5,13 +5,17 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-25T14:42:21.548Z
 sources:
   - id: openwiki-source-231241ac3c842dcd67525890
     resource: repo://crates/server/src/routes/openwiki.rs
+  - id: openwiki-source-251033c862e5156391353c53
+    resource: repo://crates/server/src/workflow_runtime/bootstrap_tests.rs
+  - id: openwiki-source-7277adee5c65e8d79143e722
+    resource: repo://crates/services/src/services/openwiki/bootstrap.rs
   - id: openwiki-source-fa966dc92e5b940e2e3155e3
     resource: repo://crates/services/src/services/openwiki/completion.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-25T14:42:21.548Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -37,3 +41,11 @@ MCP からは現在の対象 branch と source commit を読み、安定 request
 自動マージ中の Wiki 更新は同じ候補で code 検証の後に行い、code commit と Wiki commit、最終公開を区別する。変更途中の setup や journal を手で修復して guard を回避せず、所有者の回復経路を使う。[正式 Integration](../concepts/formal-integration.md)
 
 中断後の監査では、同じ所有 Run の正しい再開と終了を確認する。再開前の `next_page` に対する既知の非変異拒否は厳密な引数と監査結果が一致する場合に限って回復でき、未知のエラーや異なる Run は公開証跡として受け入れない。[完了検査](../../crates/services/src/services/openwiki/completion.rs)
+
+## Bootstrap の回帰検証
+
+Generate にだけ `Documentation evidence (Generate):` の補助指示を付ける。Review と Refine は保存済み指示と各 phase の契約を使い、この Generate 専用補助を引き継がない。runner fixture は実 request と Refine prompt に対して、その存在・不在を対称に検査する。[prompt 構築](../../crates/services/src/services/openwiki/bootstrap.rs)・[runner fixture](../../crates/server/src/workflow_runtime/bootstrap_tests.rs)
+
+Bootstrap の公開 fixture は、Generate／Review／必要な Refine を経ても公開が一度だけであることと、公開変更パスが生成 Wiki だけであることを検査する。fixture の一時 `openwiki/INSTRUCTIONS.md` は公開前に復元され、生成ページと一緒には commit されない。writer が指示ファイルや setup を手で戻す手順ではない。[公開検証](../../crates/server/src/workflow_runtime/bootstrap_tests.rs)
+
+Reviewer の provider 設定と writer tool の境界は [Agent providers](../integrations/agent-providers.md#openwiki-の独立-reviewer) を参照する。これらの fixture は隔離された起動・公開契約を検証し、実 provider 応答やライブ Wiki の内容受入を証明しない。

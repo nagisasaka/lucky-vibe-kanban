@@ -1,24 +1,16 @@
-//! File-backed editor for the existing Integration plan. Saving never runs or commits commands.
-use std::{
-    fs,
-    io::{Read, Write},
-    path::Path,
-};
-
+//! Repository-owned advisory settings. Saving never runs commands or touches Git.
 use axum::{
     Json,
     extract::{Path as RoutePath, State},
 };
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sqlx::SqlitePool;
 use utils::response::ApiResponse;
 use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
-
-const CONFIG: &str = ".lvk/integration-validation.json";
-const MAX_BYTES: u64 = 1024 * 1024;
+const MAX_BYTES: usize = 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +18,7 @@ struct ValidationPlan {
     commands: Vec<String>,
 }
 
-/// Shared by the editor and the frozen-target reader: no second validation policy.
+/// Shared by the editor and the admission snapshot reader: no second validation policy.
 pub(crate) fn parse_commands(text: &str) -> anyhow::Result<Vec<String>> {
     let plan: ValidationPlan = serde_json::from_str(text)?;
     anyhow::ensure!(
@@ -42,151 +34,84 @@ pub(crate) fn parse_commands(text: &str) -> anyhow::Result<Vec<String>> {
     Ok(plan.commands)
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Serialize, PartialEq)]
 pub struct ValidationSettings {
-    pub branch: String,
-    pub head: String,
     pub revision: String,
     pub content: Option<String>,
 }
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SaveValidationSettings {
     pub expected_revision: String,
-    pub content: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub content: Option<String>,
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, ApiError> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(args)
-        .output()?;
-    if !output.status.success() {
-        return Err(ApiError::BadRequest(
-            "A checked-out local branch with a commit is required".into(),
-        ));
-    }
-    String::from_utf8(output.stdout)
-        .map(|s| s.trim().to_owned())
-        .map_err(|_| ApiError::BadRequest("Git returned invalid UTF-8".into()))
+pub(crate) async fn read_settings(
+    pool: &SqlitePool,
+    id: Uuid,
+) -> Result<ValidationSettings, ApiError> {
+    let row: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT revision, content FROM repository_validation_settings WHERE repo_id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let (revision, content) = row.unwrap_or_else(|| ("0".into(), None));
+    Ok(ValidationSettings { revision, content })
 }
 
-fn regular_path(path: &Path, directory: bool) -> Result<(), ApiError> {
-    match fs::symlink_metadata(path) {
-        Ok(meta)
-            if !meta.file_type().is_symlink()
-                && if directory {
-                    meta.is_dir()
-                } else {
-                    meta.is_file()
-                } =>
-        {
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
-        _ => Err(ApiError::BadRequest(
-            "Auto-merge settings must be a regular file in a regular .lvk directory (no symlinks)"
-                .into(),
-        )),
-    }
-}
-
-pub(crate) fn read_settings(root: &Path) -> Result<ValidationSettings, ApiError> {
-    let branch = git(root, &["symbolic-ref", "--quiet", "HEAD"])?;
-    let head = git(root, &["rev-parse", "--verify", "HEAD"])?;
-    regular_path(&root.join(".lvk"), true)?;
-    let path = root.join(CONFIG);
-    regular_path(&path, false)?;
-    let content = match fs::File::open(path) {
-        Ok(file) => {
-            let mut bytes = Vec::new();
-            file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > MAX_BYTES {
-                return Err(ApiError::PayloadTooLarge);
-            }
-            Some(
-                String::from_utf8(bytes)
-                    .map_err(|_| ApiError::BadRequest("Settings must be UTF-8".into()))?,
-            )
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
-    // Include checkout identity, existence and exact bytes; formatting-only edits conflict too.
-    let revision = format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(&(&branch, &head, &content)).expect("string tuple"))
-    );
-    Ok(ValidationSettings {
-        branch,
-        head,
-        revision,
-        content,
-    })
-}
-
-pub(crate) fn save_settings(
-    root: &Path,
+pub(crate) async fn save_settings(
+    pool: &SqlitePool,
+    id: Uuid,
     request: SaveValidationSettings,
 ) -> Result<ValidationSettings, ApiError> {
-    if request.content.len() as u64 > MAX_BYTES {
-        return Err(ApiError::PayloadTooLarge);
+    if let Some(content) = &request.content {
+        if content.len() > MAX_BYTES {
+            return Err(ApiError::PayloadTooLarge);
+        }
+        parse_commands(content).map_err(|e| ApiError::BadRequest(e.to_string()))?;
     }
-    parse_commands(&request.content).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-    // Share the existing Git storage lock with publication and all aliases of this repository.
-    let git = git::GitService::new();
-    let _guard = git
-        .try_publication_guard(root)
-        .map_err(|_| ApiError::Conflict("Repository is busy; reload and retry".into()))?;
-    let before = read_settings(root)?;
-    if before.revision != request.expected_revision {
+    let revision = Uuid::new_v4().to_string();
+    // One conditional statement makes first-save and update races atomic. A cleared
+    // setting keeps a revision, so stale editors cannot resurrect old content.
+    let changed = if request.expected_revision == "0" {
+        sqlx::query("INSERT INTO repository_validation_settings (repo_id, revision, content) VALUES (?, ?, ?) ON CONFLICT(repo_id) DO NOTHING")
+            .bind(id).bind(&revision).bind(&request.content).execute(pool).await?.rows_affected()
+    } else {
+        sqlx::query("UPDATE repository_validation_settings SET revision = ?, content = ? WHERE repo_id = ? AND revision = ?")
+            .bind(&revision).bind(&request.content).bind(id).bind(&request.expected_revision)
+            .execute(pool).await?.rows_affected()
+    };
+    if changed != 1 {
         return Err(ApiError::Conflict(
-            "Auto-merge settings or branch changed; reload before saving".into(),
+            "Auto-merge settings changed; reload before saving".into(),
         ));
     }
-    fs::create_dir_all(root.join(".lvk"))?;
-    let mut temp = tempfile::NamedTempFile::new_in(root.join(".lvk"))?;
-    if let Ok(metadata) = fs::metadata(root.join(CONFIG)) {
-        temp.as_file().set_permissions(metadata.permissions())?;
-    }
-    temp.write_all(request.content.as_bytes())?;
-    temp.as_file().sync_all()?;
-    // Detect external edits made while preparing the replacement as well.
-    if read_settings(root)?.revision != before.revision {
-        return Err(ApiError::Conflict(
-            "Auto-merge settings or branch changed; reload before saving".into(),
-        ));
-    }
-    temp.persist(root.join(CONFIG))
-        .map_err(|e| ApiError::Io(e.error))?;
-    read_settings(root)
+    Ok(ValidationSettings {
+        revision,
+        content: request.content,
+    })
 }
 
 pub async fn get(
     State(d): State<DeploymentImpl>,
     RoutePath(id): RoutePath<Uuid>,
 ) -> Result<Json<ApiResponse<ValidationSettings>>, ApiError> {
-    let repo = d.repo().get_by_id(&d.db().pool, id).await?;
-    let settings = tokio::task::spawn_blocking(move || read_settings(&repo.path))
-        .await
-        .map_err(|e| ApiError::Io(std::io::Error::other(e)))??;
-    Ok(Json(ApiResponse::success(settings)))
+    d.repo().get_by_id(&d.db().pool, id).await?;
+    Ok(Json(ApiResponse::success(
+        read_settings(&d.db().pool, id).await?,
+    )))
 }
-
 pub async fn save(
     State(d): State<DeploymentImpl>,
     RoutePath(id): RoutePath<Uuid>,
     Json(request): Json<SaveValidationSettings>,
 ) -> Result<Json<ApiResponse<ValidationSettings>>, ApiError> {
-    let repo = d.repo().get_by_id(&d.db().pool, id).await?;
-    let settings = tokio::task::spawn_blocking(move || save_settings(&repo.path, request))
-        .await
-        .map_err(|e| ApiError::Io(std::io::Error::other(e)))??;
-    Ok(Json(ApiResponse::success(settings)))
+    d.repo().get_by_id(&d.db().pool, id).await?;
+    Ok(Json(ApiResponse::success(
+        save_settings(&d.db().pool, id, request).await?,
+    )))
 }
-
 #[cfg(test)]
 mod tests;

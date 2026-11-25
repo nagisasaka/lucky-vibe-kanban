@@ -41,6 +41,8 @@ async fn isolated_shared_storage_http() -> anyhow::Result<()> {
         let source = instance.join("source");
         fs::create_dir(&source)?;
         fs::write(source.join("source.rs"), "keep source")?;
+        fs::create_dir(source.join(".lvk"))?;
+        fs::write(source.join(".lvk/custom-config.json"), "{\"user\":true}\n")?;
         let repo = Repo::find_or_create(&d.db().pool, &source, "fixture").await?;
         let project_id = Uuid::new_v4();
         sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Fixture','FIXTURE')")
@@ -62,6 +64,18 @@ async fn isolated_shared_storage_http() -> anyhow::Result<()> {
         std::os::unix::fs::symlink(root.join("cache"), &link)?;
         let access = server_access::Access::from_env(d.db().pool.clone(), utils::assets::asset_dir())?;
         let app = access.layer(axum::Router::new().nest("/api", crate::routes::repo::router()).with_state(d.clone()));
+        // LOCAL-503 settings and LOCAL-426 storage coexist in the same instance.
+        let settings_uri = format!("/api/repos/{}/integration-validation", repo.id);
+        let content = r#"{"commands":["echo retained validation"]}"#;
+        let response = app.clone().oneshot(Request::builder()
+            .method("PUT").uri(&settings_uri).header("host", "localhost")
+            .header("x-lvk-csrf", "local").header("content-type", "application/json")
+            .body(Body::from(serde_json::json!({"expected_revision":"0", "content":content}).to_string()))?).await?;
+        ensure!(response.status() == StatusCode::OK);
+        let saved: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await?)?;
+        ensure!(saved["data"]["content"] == content && saved["data"]["revision"] != "0");
+        let frozen = crate::routes::integrations::support::validation_suggestions(&d.db().pool, repo.id).await?;
+        let frozen_json = serde_json::to_value(&frozen)?;
         let request = |method: &str, suffix: &str, csrf: bool| {
             let mut req = Request::builder().method(method).uri(format!("/api/projects/{project_id}/shared-storage{suffix}")).header("host", "localhost");
             if csrf { req = req.header("x-lvk-csrf", "local"); }
@@ -85,6 +99,14 @@ async fn isolated_shared_storage_http() -> anyhow::Result<()> {
         ensure!(body["data"].get("tmp").is_none());
         ensure!(link.is_dir() && fs::symlink_metadata(&link)?.file_type().is_symlink());
         ensure!(root.join("persistent/data").exists() && source.join("source.rs").exists() && other.join("keep").exists());
+        let response = app.clone().oneshot(Request::builder().uri(&settings_uri)
+            .header("host", "localhost").body(Body::empty())?).await?;
+        ensure!(response.status() == StatusCode::OK);
+        let after: Value = serde_json::from_slice(&to_bytes(response.into_body(), 65536).await?)?;
+        ensure!(after["data"] == saved["data"]);
+        ensure!(serde_json::to_value(crate::routes::integrations::support::validation_suggestions(&d.db().pool, repo.id).await?)? == frozen_json);
+        ensure!(fs::read_to_string(source.join(".lvk/custom-config.json"))? == "{\"user\":true}\n");
+        println!("Combined Project cache cleanup preserves Repository DB commands/revision, admission suggestions and user .lvk/custom-config.json");
         // Replaced fixed target is an error, never deletion of its external target.
         fs::remove_dir(root.join("cache"))?;
         std::os::unix::fs::symlink(&other, root.join("cache"))?;

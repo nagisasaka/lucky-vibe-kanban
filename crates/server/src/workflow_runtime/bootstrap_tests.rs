@@ -346,7 +346,11 @@ impl WorkflowAgentExecutor for FakeBootstrap<'_> {
         let fixture = self.fixture;
         let inventory = fixture.inventory(request.run_id).await?;
         if request.node_id == "generate" {
-            assert!(request.prompt.contains("Knowledge organisation:"));
+            assert!(
+                request
+                    .prompt
+                    .contains("Documentation evidence (Generate):")
+            );
             assert!(
                 request
                     .prompt
@@ -354,7 +358,11 @@ impl WorkflowAgentExecutor for FakeBootstrap<'_> {
             );
         }
         if request.node_id == "review" {
-            assert!(!request.prompt.contains("Knowledge organisation:"));
+            assert!(
+                !request
+                    .prompt
+                    .contains("Documentation evidence (Generate):")
+            );
             assert!(
                 !request
                     .prompt
@@ -514,7 +522,7 @@ impl WorkflowAgentExecutor for FakeBootstrap<'_> {
                     Some(&reference.prompt_path(&fixture.store)),
                 );
                 assert!(prompt.contains("force=true"));
-                assert!(!prompt.contains("Knowledge organisation:"));
+                assert!(!prompt.contains("Documentation evidence (Generate):"));
                 assert!(prompt.contains("single Refine"));
                 assert!(!prompt.contains("fictional job-processing product"));
                 // Full host instructions use developer context, independently
@@ -1900,9 +1908,10 @@ async fn bootstrap_pass_and_refine_use_existing_runner_and_publish_once() {
             ),
             "1"
         );
+        // Temporary instructions are restored before Git publication.
         assert_eq!(
             git(&f.root, &["diff", "--name-only", &f.source, "main"]),
-            "openwiki/INSTRUCTIONS.md\nopenwiki/index.md"
+            "openwiki/index.md"
         );
         assert_eq!(
             run.nodes.len(),

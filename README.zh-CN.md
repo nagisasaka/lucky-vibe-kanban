@@ -43,6 +43,8 @@ README由人类在AI协助下维护。操作细节由AI维护的OpenWiki负责�
 产品名称为**Lucky Vibe Kanban**，简称**LVK**。当前配置和共享目录使用`LVK_*`和`.lvk/shared`。
 原版Vibe Kanban的数据路径、`VK_*`配置和原生二进制名称保持不变。
 
+自动合并的参考命令按仓库存储在 LVK 数据库中，受理时固定命令和 revision。未设置表示没有参考命令；保存不会执行命令或操作 Git，历史 Git evidence 保持不变。
+
 LVK管理的Workspace使用Git管理之外的公共根目录存放运行文件入口。
 `root/.lvk/shared/persistent/` 用于保留数据，`root/.lvk/shared/cache/` 用于可再生成的复用数据。
 实际存储位于Workspace之外，以稳定的Project ID隔离。同一Project的Workspace共享数据，
@@ -57,8 +59,8 @@ External／DirectFolder仍归用户所有，不适用管理Workspace的物理删
 
 附件的所有者和寿命不变。Repository指令、OpenWiki和外部工具配置保留原有作用域。
 共享和临时存储不再需要仓库内的 `.lvk` 链接或ignore文件。
-LVK可复用的preview开发源文件暂时保留在 `.lvk/preview/`，待LOCAL-503合入后完成最终迁移。
-参考验证设置的DB迁移由LOCAL-503处理，本变更不在该迁移前删除旧配置文件。
+LVK可复用的preview配置在 `scripts/ui4-preview.vite.config.mjs` 中版本管理，
+可变的preview产物放在 `root/.lvk/local/ui4-preview/`。
 
 感谢[Easy Vibe Kanban](https://github.com/toby1123yjh/easy-vibe-kanban)
 和[Vibe Kanban](https://github.com/BloopAI/vibe-kanban)的贡献者，我们保留其贡献与历史。
