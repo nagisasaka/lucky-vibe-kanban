@@ -45,6 +45,7 @@ export interface WorkspaceWithStats {
   isRunning?: boolean;
   hasPendingApproval?: boolean;
   hasPendingInput?: boolean;
+  hasPendingAsyncQuestion?: boolean;
   hasBlockedGoal?: boolean;
   hasRunningDevServer?: boolean;
   hasUnseenActivity?: boolean;
@@ -175,7 +176,10 @@ export function IssueWorkspaceCard({
     <IssueWorkspaceCardContainer
       onClick={onClick}
       highlightDevServer={hasRunningDevServer}
-      className={className}
+      className={cn(
+        className,
+        workspace.hasPendingAsyncQuestion && 'workspace-question-attention'
+      )}
     >
       {/* Row 1: Status badge + Name (left), Owner avatar + menu (right) */}
       <div className="flex items-center justify-between">

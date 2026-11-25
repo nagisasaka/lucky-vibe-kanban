@@ -1754,3 +1754,27 @@ html {
 
 .shiki-token { color: var(--shiki-light); }
 .dark .shiki-token { color: var(--shiki-dark); }
+
+/* Attention is independent of Run activity and affects only the workspace row. */
+.workspace-question-attention,
+.workspace-question-attention:hover {
+  background-color: hsl(var(--brand) / 0.09);
+  animation: workspace-question-attention 4s ease-in-out infinite;
+}
+
+@keyframes workspace-question-attention {
+  0%,
+  100% {
+    background-color: hsl(var(--brand) / 0.05);
+  }
+  50% {
+    background-color: hsl(var(--brand) / 0.14);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-question-attention,
+  .workspace-question-attention:hover {
+    animation: none;
+  }
+}

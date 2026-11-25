@@ -49,6 +49,18 @@ describe('workspace attention indicator', () => {
     expect(sidebar).toContain('title="ブロック中"');
     expect(sidebar).not.toContain('animate-running-dot');
   });
+  it('highlights only the unanswered row without replacing running dots', () => {
+    const render = (pending: boolean) =>
+      renderToStaticMarkup(
+        createElement(IssueWorkspaceCard, {
+          workspace: { ...workspace, hasPendingAsyncQuestion: pending },
+        })
+      );
+    expect(render(true)).toContain('workspace-question-attention');
+    expect(render(true)).toContain('animate-running-dot');
+    expect(render(true)).not.toContain('aria-label="入力待ち"');
+    expect(render(false)).not.toContain('workspace-question-attention');
+  });
   it('keeps approval and input ahead of Goal status', () => {
     const approval = renderToStaticMarkup(
       createElement(IssueWorkspaceCard, {

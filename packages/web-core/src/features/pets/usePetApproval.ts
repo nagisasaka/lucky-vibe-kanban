@@ -1,3 +1,4 @@
+import { usePendingAsyncQuestions } from '@/features/kanban/ui/usePendingAsyncQuestions';
 import { useContext } from 'react';
 import { ProjectContext } from '@/shared/hooks/useProjectContext';
 import { WorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
@@ -31,12 +32,18 @@ export function hasScopedPetApproval(
 export function usePetApproval(scope: PetScope): boolean {
   const project = useContext(ProjectContext);
   const workspace = useContext(WorkspaceContext);
-  return hasScopedPetApproval(
-    scope,
-    [
-      ...(workspace?.activeWorkspaces ?? []),
-      ...(workspace?.archivedWorkspaces ?? []),
-    ],
-    project?.workspaces ?? []
+  const questions = usePendingAsyncQuestions(
+    'projectId' in scope ? scope.projectId : undefined
+  );
+  return (
+    questions.size > 0 ||
+    hasScopedPetApproval(
+      scope,
+      [
+        ...(workspace?.activeWorkspaces ?? []),
+        ...(workspace?.archivedWorkspaces ?? []),
+      ],
+      project?.workspaces ?? []
+    )
   );
 }

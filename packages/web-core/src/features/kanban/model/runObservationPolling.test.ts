@@ -77,6 +77,31 @@ const withEvents = (
 ): RunObservationPage => ({ ...page(cursor), events });
 
 describe('shared run observation hub', () => {
+  it('publishes passive snapshots without keeping hidden boards polling', async () => {
+    vi.useFakeTimers();
+    const load = vi
+      .fn()
+      .mockResolvedValueOnce(page(1))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(page(2));
+    const hub = new RunObservationHub('project', load);
+    const changed = vi.fn();
+    const stopPassive = hub.subscribeSnapshot(changed);
+    expect(load).not.toHaveBeenCalled();
+    const stopBoard = hub.subscribe({ page: vi.fn() });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hub.getSnapshot()?.cursor).toBe(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(hub.getSnapshot()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(hub.getSnapshot()?.cursor).toBe(2);
+    stopBoard();
+    expect(hub.getSnapshot()).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(changed).toHaveBeenCalledTimes(4);
+    stopPassive();
+  });
   it('polls once for speech and board, joins late listeners at the latest cursor and stops when unobserved', async () => {
     vi.useFakeTimers();
     const pages = [

@@ -3,7 +3,10 @@ import type { PendingQuestion, RunObservation } from './runSpeechQueue';
 export type RunObservationPage = {
   cursor: number;
   events: RunObservation[];
-  pending: PendingQuestion[];
+  pending: (PendingQuestion & {
+    workspace_id?: string;
+    needs_async_answer?: boolean;
+  })[];
   active: string[];
 };
 
@@ -55,6 +58,17 @@ export type RunObservationListener = {
  * at the latest delivered cursor and never receives earlier events.
  */
 export class RunObservationHub {
+  // Passive React consumers use the same snapshot; the board/speech listeners
+  // retain ownership of polling, including visibility and reconnect behaviour.
+  private snapshotListeners = new Set<() => void>();
+  getSnapshot = () => this.last;
+  subscribeSnapshot = (listener: () => void) => {
+    this.snapshotListeners.add(listener);
+    return () => {
+      this.snapshotListeners.delete(listener);
+    };
+  };
+
   private listeners = new Set<RunObservationListener>();
   private waiting = new Set<RunObservationListener>();
   private last: RunObservationPage | null = null;
@@ -87,11 +101,13 @@ export class RunObservationHub {
       this.stop();
       this.stop = null;
       this.last = null;
+      for (const listener of this.snapshotListeners) listener();
     };
   }
 
   private publish(page: RunObservationPage, baseline: boolean) {
     this.last = page;
+    for (const listener of this.snapshotListeners) listener();
     this.waiting.clear();
     for (const listener of [...this.listeners]) {
       if (this.listeners.has(listener)) listener.page(page, baseline);
@@ -101,6 +117,7 @@ export class RunObservationHub {
   private fail() {
     // The next successful page re-establishes a baseline for every listener.
     this.last = null;
+    for (const listener of this.snapshotListeners) listener();
     const waiting = [...this.waiting];
     this.waiting.clear();
     for (const listener of waiting) listener.error?.();

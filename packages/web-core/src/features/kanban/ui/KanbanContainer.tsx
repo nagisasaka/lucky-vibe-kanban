@@ -1,3 +1,4 @@
+import { usePendingAsyncQuestions } from './usePendingAsyncQuestions';
 import { useSavedFilter } from '@/shared/hooks/useSavedFilter';
 import { SavedFilterBar } from '@/shared/components/saved-filters/SavedFilterBar';
 import type { TFunction } from 'i18next';
@@ -754,6 +755,7 @@ export function KanbanContainer() {
     return map;
   }, [projectWorkflowAttempts]);
 
+  const pendingAsyncWorkspaces = usePendingAsyncQuestions(projectId);
   const workspacesByIssueId = useMemo(() => {
     const map = new Map<string, WorkspaceWithStats[]>();
 
@@ -787,6 +789,9 @@ export function KanbanContainer() {
             isRunning: localWorkspace?.isRunning,
             hasPendingApproval: localWorkspace?.hasPendingApproval,
             hasPendingInput: localWorkspace?.hasPendingInput,
+            hasPendingAsyncQuestion: pendingAsyncWorkspaces.has(
+              workspace.local_workspace_id!
+            ),
             hasBlockedGoal: localWorkspace?.hasBlockedGoal,
             hasRunningDevServer: localWorkspace?.hasRunningDevServer,
             hasUnseenActivity: localWorkspace?.hasUnseenActivity,
@@ -804,6 +809,7 @@ export function KanbanContainer() {
     return map;
   }, [
     issues,
+    pendingAsyncWorkspaces,
     getWorkspacesForIssue,
     localWorkspacesById,
     prsByWorkspaceId,
