@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T23:58:38.763Z
+    at: 2026-11-26T13:11:35.427Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -13,11 +13,15 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
     resource: repo://crates/executors/src/executors/codex/client.rs
+  - id: openwiki-source-e3b2d66c90a12803d4210826
+    resource: repo://crates/executors/src/executors/codex/normalize_logs.rs
+  - id: openwiki-source-1a19abe716ab0ea22c6fccd3
+    resource: repo://crates/executors/src/instruction_delivery.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
+generated: { by: "codex", at: "2026-11-26T13:11:35.427Z" }
 ---
 
 # Agent Runtime の監査・投影・回復
@@ -81,6 +85,10 @@ Provider の turn 完了、OS exit、Host Terminal は同じではない。Host 
 承認や質問の waiter は provider を所有する host に置く。回答受付、元の native request への配送、実際の操作結果は別の証拠である。取消や接続終了では待機を解放する。[承認](../../crates/local-deployment/src/process_host/approvals.rs)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
 
 通常起動は Run と Repository の identity を使い、必要時の詳細ガイドを準備する。継続時の固定指示は Session ごとの受付 receipt と契約の一致により省略される場合があり、不明時や契約変更時は全文へ戻る。CLI の受付はモデルが内容を読んで従った証明ではない。[環境](../../crates/executors/src/env.rs)・[指示配送](../../crates/executors/src/instruction_delivery.rs)・[ガイド](../../crates/utils/src/agent_guides.rs)
+
+Codex の指示縮約は CLI の版ではなく、同じ native thread と受付 receipt、契約の一致に基づく。版は initialize の user agent から観測するが機能制限には使わない。[Codex client](../../crates/executors/src/executors/codex/client.rs)
+
+既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返し、子の識別や終了の証拠が不足すると成功を拒否する。[通知正規化](../../crates/executors/src/executors/codex/normalize_logs.rs)・[終了と要求](../../crates/executors/src/executors/codex/client.rs)
 
 Codex と Claude の mapper は native frame を canonical event に変換し、過去の mapper version を replay のために区別する。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
 

@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T23:58:38.763Z
+    at: 2026-11-26T13:11:35.427Z
 sources:
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
+  - id: openwiki-source-417b2b5ecb26c89c1b06df88
+    resource: repo://deploy/developer/switch/README.md
   - id: openwiki-source-67b7631c2182dcc02247e199
     resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-353b77936aed6c3d486f5cb9
@@ -29,7 +31,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-ef37b53f9e3030caf4e3bc84
     resource: repo://docs/changes/2026-11-25-LOCAL-501-0fd246f8.md
-generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
+generated: { by: "codex", at: "2026-11-26T13:11:35.427Z" }
 ---
 
 # サーバーコンテナー運用
@@ -53,6 +55,14 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 サーバー起動ログの `SQLite engine initialized` は、実際の DB pool から取得した `sqlite_version`、`fts5`、`preupdate_hook`、`unlock_notify` を記録する。LOCAL-495 の期待 engine は SQLite 3.54.1 である。host の `sqlite3 --version` や Python の SQLite 版はこの確認の代わりにならない。[起動処理](../../crates/server/src/main.rs)・[依存と互換試験](development.md#sqlite-と-sqlx-の更新互換性検証)
 
 注意: 起動ログは engine と compile options の確認であり、静的リンクの実バイナリ検査、DB データ保持やバックアップ復元の成功を単独では証明しない。旧版との小規模 fixture が成功しても、新しい schema や SQLite 機能を使った後の downgrade は保証されない。以下のバックアップと復元検証を省略しない。
+
+## Codex CLI の更新と復帰
+
+server image は `Dockerfile` の `CODEX_VERSION` で Codex CLI を指定し、現在の指定は `0.172.0` である。実行時に観測した版と配布 image の指定版は別であり、稼働中の共有 dev は launcher の PATH から CLI を選ぶため、image や LVK binary の更新だけでは更新されない。[Dockerfile](../../Dockerfile)・[切替手順](../../deploy/developer/switch/README.md)
+
+更新時は公式安定版を確定し、旧版と候補版それぞれで `codex app-server generate-json-schema --experimental --out <別々のディレクトリ>` を実行する。利用する要求・通知の差を確認し、必要な修正と対象テストの後、同じ候補版を含む image を隔離検証する。fixture は通信の回帰記録であり配布版との一致条件ではない。[配布テスト](../../deploy/server/release.test.mjs)・[実行基盤](../architecture/agent-runtime.md)
+
+復帰には検証済み旧 image の digest と対応する設定を選び、切替前に CODEX_HOME を含むデータのバックアップと復元条件を確認する。新版が共有データを変更した場合、image の復帰だけではデータの互換性や復元を保証しない。稼働環境の切替は別途承認と既存手順に従う。
 
 ## FFmpeg による媒体変換と候補の検証
 

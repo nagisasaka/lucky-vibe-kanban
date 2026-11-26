@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T06:57:08.842Z
+    at: 2026-11-26T13:11:35.427Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -31,7 +31,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-26T06:57:08.842Z" }
+generated: { by: "codex", at: "2026-11-26T13:11:35.427Z" }
 ---
 
 # 外部アクセス・MCP
@@ -101,6 +101,8 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 外部 MCP の `get_codex_usage` は、認可された一つの Workspace で明示された 1〜10 件の [Run](../concepts/session-and-agent-run.md) を対象に、既存 Native Audit から親・子スレッドの使用量を部分集計する。各 Run の所属を確認し、重複 ID や別 Workspace の Run は拒否する。監査フレーム本文は返さない。[登録](../../crates/server/src/remote_mcp/runtime_read.rs)・[集計](../../crates/server/src/remote_mcp/usage_read.rs)
 
 監査で新規作成を確認できた親・子スレッドは初回累計から集計し、子生成通知のモデルも証跡に使う。継続スレッドは同じ Session の履歴を最大50 attempt まで調べ、予約時刻と監査期間を照合して直前の監査を基準にする。一致または通知の last と整合する増分を確認できた場合に差分を帰属させる。基準が不明な場合は初回累計を除き、矛盾や重複、監査の欠損・完全性の問題は理由とともに保守的に除外する。返却値は常に部分的であり、別々の問い合わせ結果は範囲の重複を除かずに合算できない。
+
+使用量通知の thread ID や累計、子開始の識別子が不正な場合は、欠損理由 `malformed_usage_or_child_observation` を返す。不完全な観測を完全な親子合計やゼロと見なさない。[集計](../../crates/server/src/remote_mcp/usage_read.rs)
 
 クレジットは観測されたモデルと service tier が十分に特定でき、版付き料金表に一致する部分だけの参考推計である。要求モデルを実モデルとして補完せず、初期値以後に初めて得たモデル証跡や設定変更がある場合も推計を控える。tier が不明でもモデルなどの条件が揃う場合、Standard を仮定した参考値を観測 tier による推計とは別に返す。料金表の過去への適用、プランと実請求は未検証で、不明はゼロではない。[料金表](../../crates/server/src/remote_mcp/usage_data/codex-rates.json)
 

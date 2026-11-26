@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:26e345c7fe29ca51e2bbe066cd6a2d0b0096aa47f4b0c6043c528bb6b6a917d9",
+  "pageVersion": "sha256:bda2ef3eb309e925fd0420914ac9b1287d21aac276cc3442a893d9a2b1bbc82f",
   "claims": [
     {
       "id": "claim_bed538bcf8c240c58bd6aaec32bb2894",
@@ -119,11 +119,11 @@
       "statement": "get_codex_usage は認可された単一 Workspace の明示 Run に限定し、他 Workspace の Run と重複 ID を拒否し、監査フレーム本文を返さない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L242-L469",
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L253-L480",
           "version": "repo-lines-v1:sha256:8d305cbe3508b2a33f3797b1d951737297a69198186867905d88d4c9331412dc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjI4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJkMmVmMTgwZGI2YWY5NzBmNDNhNTYzYWU5N2ViZGRlODdjMWI3YTc0ZjlkNTcyMTY0MGQ3OGIxN2ZlZmFhY2M0IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI4MjJhYjI5ZjNlZmQ5NDk2NTE4MTVlMjEyNzYzYTVkMzc1NjY0NmFiYjBlODkxMGYzOWU5YjI5YTQyMjZjYTg0IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlYjBhZmYyZWRhNjI3YzNmMTc4MjFjZGIzNTdjOWE1N2VhYTcxZTlmMWZkNzU4YTY1YmI1NTBiYTE1MTk2NDlhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJkMTQ3OTdmNzcxNWYwMTBmYTIwYmNlNGU5NGY3OTg4MzQwOGIzZDdhZTBiZTQwYzk1MTVhZDFjOTAzMjE0NzRiIn0"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L656-L662",
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L670-L676",
           "version": "repo-lines-v1:sha256:bc320a29dae0d86a2292553052278cdc3c79e83b79e6035ec3b25fd15d3bf6f1:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTE4OTYyNGNiZjY1MWVlNWNjYWQwMzE5MzJhOGY1M2E3YzA5ZDMxNWY2NTMwNTRlY2JhZWY4NWE3ZGZkZTkyNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzBjMWYxODhmMTQyZWQ3YTgyNDY4MGIyMDcxNzJjNTUxOWJjNjE0YTQ4ZmRhN2NmMTY3ZWRiOGRkZjc5OTU2YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGQ3ZjU5NWZhNWM0MmFhODdkODkxYzU3M2UxMGI0MThhOGRhNjUxNzk4OThmNzkzNTRlOTBjNmQ0YmYyMTdmZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTUyMTYwNGIzNWZjNDBhZjAwY2JhNGVlYTJmZDVlMmMzYWYxODYzYjM5MTE4NWQ3YmY0YmIwOWU3MmQwYzhiMyJ9"
         }
       ]
@@ -133,11 +133,11 @@
       "statement": "Codex 使用量は新規作成が確認されたスレッドの初回累計を含み、継続スレッドは限定された直前監査との境界を照合し、矛盾や重複、欠損を保守的に扱う部分集計である。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L125-L213",
-          "version": "repo-lines-v1:sha256:043bc449ae1a31a7d4096488b7fc58895bf5ef2ae0bc7c3ac9b09aff7c535be9:eyJzZWxlY3RlZExpbmVDb3VudCI6ODksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3ODQ4ODg3MTQyODUwMTY1NTE0YWU4YjQwOWQ4YWVjNWUwNjJkZmI1ODBmMjg1ZjdkNzRmODJhZWUxMGQxOTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0ZWI3NGUyNWYyMzY0ZDhjNmFkMzMyYzRjOGRiODkxOTY0MDcyOTFlODljMGU2YTNjNWI0MWY3MjNiMjQ0YzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlNjgyOTMyODAyY2Q1OWM0YmQ4ZTE2OGE5ODNhZDIyOTg3OTNmM2UwMjJkNTY3YWI0YWI4MDlhNTNjYzdhZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmOWFlMjJmMjhmZmZiNTI5N2RiNDVmOTE2ZTVlYzY2ZTk3MGQ4MzY3NGM3NDBiY2JiOTBkNWJhMDAwZjE1ZDMifQ"
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L126-L224",
+          "version": "repo-lines-v1:sha256:c503907ceac0a77cb30aa762849ccb0da14051b3d4a9a3a7b6c2a788cc18dd6a:eyJzZWxlY3RlZExpbmVDb3VudCI6OTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3ODQ4ODg3MTQyODUwMTY1NTE0YWU4YjQwOWQ4YWVjNWUwNjJkZmI1ODBmMjg1ZjdkNzRmODJhZWUxMGQxOTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0ZWI3NGUyNWYyMzY0ZDhjNmFkMzMyYzRjOGRiODkxOTY0MDcyOTFlODljMGU2YTNjNWI0MWY3MjNiMjQ0YzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlNjgyOTMyODAyY2Q1OWM0YmQ4ZTE2OGE5ODNhZDIyOTg3OTNmM2UwMjJkNTY3YWI0YWI4MDlhNTNjYzdhZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZmOWFlMjJmMjhmZmZiNTI5N2RiNDVmOTE2ZTVlYzY2ZTk3MGQ4MzY3NGM3NDBiY2JiOTBkNWJhMDAwZjE1ZDMifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L270-L427",
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L281-L438",
           "version": "repo-lines-v1:sha256:cdda8ced443bbc1fab189bd76169b04d1cf444be0f2046b312de5e969d5524ff:eyJzZWxlY3RlZExpbmVDb3VudCI6MTU4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhMDc5ZmI0YjE1MThiNTU5NmVjYWFmMDY2NDIyNTRhNjg2YzhkYzAxZjVlOGZiNWM3YWJjNDE2YjY0YThhNGQ5IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhMzViNzVhMzBiOTRlOTUzMzYwNmRlYmMzNGViYTMwMTk3M2E1MTBhNjJkMDA5MzEyMDFiMDk1ZTRiMjc2MmJjIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjOTUyMWUxMGE0YmM4OTIyMTBlNTdmYWQ5ZjQ0MmFlNWI3ZmY1ZTk1Mjk4YmQzYWY3ZjY5ZTAxMjY0ZjM0NzI3In0"
         }
       ]
@@ -151,7 +151,7 @@
           "version": "repo-file-v1:sha256:1fe62400a448c5ca203289836d550211aff1e02294351cb1291de5e07ec06c77"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L576-L662",
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L590-L676",
           "version": "repo-lines-v1:sha256:99e7b055926d9a6683768845f614d5b9a1cb1a08853eaae1224170d35377e9de:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3NmM1NTE1ZWEyMWQ1YTk1YzFlYjkzYTIzYWM5MjQ1OTI2NDM4MmQ3MmIwN2FmMGFmOTk2MTcxZmUzMmM4Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwZmY0OWQ4ZTYwZWE2YTUzNGVmNmUwNGM4NjEyZTAzZThjY2MyYThjZGUzNmQ3ZjA0ZDk5Y2JjODE5Y2Q3YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
         }
       ]
@@ -161,14 +161,24 @@
       "statement": "tier が不明でも条件を満たすモデルの使用量には Standard 仮定の参考値を観測 tier による推計と別に返す。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L597-L655",
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L611-L669",
           "version": "repo-lines-v1:sha256:309e601ff6c5fe772a010bf67c07434b0d75b26f2f57365d5401621c8f26b797:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1OTQ0NWNkMDk0NWJkYzAwOWUxMmQ3ODVmNjdhOGY5NThkNmM3YWMyYWMwZTc1MDIwNDhkYTY2NTI2NDRmMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMzODEzZmJhMTQzNjlmZDYwZTIwOWFhZmIzNGU2M2VmZTA5YWEzNmE3MTNhZTY1OGFjNGYzODljMGI4MzFmNzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNlZTZiM2VjNjUyM2MzMWUxMWI2NGU5ZWI0MzIzZTJjNGJjNTBhZGI2ZTk0OGI4OGNjYzI3Y2ZjNDcyNmFjYmIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_688ed325d8b34e5496a2f232537ff2a0",
+      "statement": "不正な使用量または子スレッド識別の観測は、使用量集計の欠損理由として返す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs",
+          "version": "repo-file-v1:sha256:4efb716ad7d3313a31eec570a5bc24471438408e29bfdeb532691afd305780e6"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T06:57:08.842Z"
+    "at": "2026-11-26T13:11:35.427Z"
   }
 }

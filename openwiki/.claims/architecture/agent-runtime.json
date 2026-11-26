@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:93ea291a5d8c920e214bc6aae49ab6113c8ac64a061acefd4e20a8adf05e0d3c",
+  "pageVersion": "sha256:70422401ab0dc1efa564ca6e6ea7ac27997b9bdfa05ec8336b911620525287ac",
   "claims": [
     {
       "id": "claim_410d7ecd76c840bd906a575b212c0e27",
@@ -27,7 +27,7 @@
       "statement": "Codex親の成功判定は表示投影と独立した子の終了証跡を必要とし、新しい子turnの開始後に古いturnの完了では終了を認めない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2007-L2069",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L1987-L2049",
           "version": "repo-lines-v1:sha256:e1fb88d181e59cdf5799a89e78e93dcc61bf2d7adfecc84d5fa1bf521d04c74c:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxMTE4ZjEyMGUxM2Y0N2FmOTI3OGY3MjRiMmUwYzM3YWM2YjJjNmI1M2NlODVlNWFlOTJlYjZhNGE2ZTY4YzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU2NzcwZWVhOGY2MzVhZjFmYjhhODk5ODhiYjc2OWZjN2E0ZTg1ZDM4NmYwOTk0NjUzZWVjMDA1ODZkMzMyNTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzYWJlNjYxMjYzMTdmOTZjODliYWQyMTQ3ZTM0MDZhZjRlY2Q1ZWQ0OTczYzMxZTg1MWMzMzJjY2VlMDdhZmEifQ"
         }
       ]
@@ -37,7 +37,7 @@
       "statement": "collabAgentToolCallのwaitはreceiver列挙だけで既存の子終了証跡を失効させず、明示された非終端状態は反映する。一方resumeAgent・sendInput・spawnAgent・未知/欠損toolのreceiverは新たな終了証跡が必要になる。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2091-L2126",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2084-L2119",
           "version": "repo-lines-v1:sha256:ecd8ee45fd7e006d711c2cd07111fc9b6ee523086d244a344541fc9c12644b1e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjNjQ3OWNjMjMwNDQwZmQ0MWU4MjI0MjE4Njc5Njk4NTU5ZDI4OTNiZDY3YjQzODBhZmFiODExYjM4YTU1YWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwZjMwYmM4YWU2YmM1ZGQ3YjkxMTRjMjAwZTFhMjQ1ZTcwYTViODZkNjMwNzAxYzgwZjQwMzVjZDQ0N2QyNTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM2OWUyYTQxNTg5Y2I5N2ZlZWUxMGRkYjVkMGJjM2RiMWIyOTAxNzk1YzgwNGZjZmYyMjY3YTQ0MDI4MGVkOWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkNTgzYTg3MzQ3NmQ3ZTUyZGY3ZTMyMjc3ZjBhNDMzOTViN2Q5MjU2M2Y0YzUxZGFlZWFhNDE4NGFhZDNlZWEifQ"
         }
       ]
@@ -47,11 +47,11 @@
       "statement": "V2 subAgentActivityの開始・対話は子終了証明にならず、receiver/stateが空のmailbox waitも終了/再稼働を確定しない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2074-L2090",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L2067-L2083",
           "version": "repo-lines-v1:sha256:4b54ea88ebc924d79eac901dde309cb582a559d3b76252f35ae52ed49c7d957b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmY2UxNzAyYTUwN2I5ZmFmN2I0ZjE0MzdjNTE4MWY5NWJhZGEzNTllNDc0MGU4N2FlYmJiYWIzNTE1YmVlOTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYjMzOWMxN2Q0Y2M1NGU3MGM0ZmNmZWNiNjExYmI5ZTdkMzYzZjI1YjE4ZTA5MjNhMWQzMDZjYzk1OTI0ZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJiZTAyNTJjZTJhZmU3NDI0ODJmZTk2MDNmZWJhYTlhOWZjYzk5ODNkNWFjYTM2M2Y3YmJhYzA4ODYxNjhiZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjN2RiNzMyNDBkNTFmMTAyNmEyYzc2ZjY0MzEyN2NmY2E4MTAzOTgwYmY3OWM0Y2QwMjllNmVlN2E3ODVhOGMifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex/client.rs#L3484-L3522",
+          "resource": "repo://crates/executors/src/executors/codex/client.rs#L3538-L3576",
           "version": "repo-lines-v1:sha256:7f16ae1ca21c8b6207cd5d67f34f541dea5f9fc411d523237325302de38bfa90:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhOGFmMDRlMjIwMDIzNzFlOTE2ZThiMzViYjBiY2ZjODI2MzllY2JlMDEwOTQ3MjIzZWI3NTVjZGFkYTY5MjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRhNWVkNmE1NDlhZDA3ZTBiOTg1NzFhNWU4NjI5ZmU0MWJiYzgwMWE0MjdmNTAyN2RiZGRkMjE2NGZlZTE3OTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAwN2M4NjA2ZmY4MGZiOGE1MjdjN2Y0YzUzOWJmOGMzMGYxZDhhODhmYTk4ZmEwNTg5MzhmZmMyOTgyZjRhMWIifQ"
         }
       ]
@@ -103,10 +103,38 @@
           "version": "repo-lines-v1:sha256:9349850cad5567628d9ee6dfbe38a90027a03b9455eb7a8a06827b2ed01f8749:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyZDljMDYzNGQ1MjI1MWJhZjQwMWUzNzBlNTg1MGM3NWUyNjE3YmMyMGUwNWMxZWQ5MDM4MjJhNWE4YjhlY2IxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlMjMyNmQyZjE5Njc3MDdmZTc0N2MzYWRkYmU1ZTZlYzNiZGI1ZTliYzMzN2ViM2FmOGEwNTg2ZDAwYTAzZTJmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1NjMxODE2ZGIwYWEzMTU2MjkyNzk5MWE3NWZiNDlkNzk2YmIyYzgyOTY5OWE2Njk2MDQ3YjQ3ZGMzMWFhMTA4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1N2Q0ZjM0MjU2YTBjZmU5ODhjNDA3ZWNmZmEyNjE2OWE5NmI2ZWVmMGJjYjNhY2JlMzIzMThlYmNkYTE3OTZmIn0"
         }
       ]
+    },
+    {
+      "id": "claim_70af8b8fa24849cebad961f33a1908fc",
+      "statement": "Codex の指示縮約は実行 CLI の版ではなく、同一 thread と受付 receipt および契約の一致に依存する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/codex/client.rs",
+          "version": "repo-file-v1:sha256:2d25c547b91574762d15b35c11c826d1cbad2165535d4d730e2537167f3aeebb"
+        },
+        {
+          "resource": "repo://crates/executors/src/instruction_delivery.rs",
+          "version": "repo-file-v1:sha256:8f828bf30aafdfed566e369dcf02d81c9be0e4f4c67cecd7e45401d27b5f8f97"
+        }
+      ]
+    },
+    {
+      "id": "claim_d8b2999d41404545bd96480688954550",
+      "statement": "Codex の重要通知のデコード失敗はメソッド名で警告され、未知または不正な server request はエラーとなる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/codex/client.rs",
+          "version": "repo-file-v1:sha256:2d25c547b91574762d15b35c11c826d1cbad2165535d4d730e2537167f3aeebb"
+        },
+        {
+          "resource": "repo://crates/executors/src/executors/codex/normalize_logs.rs",
+          "version": "repo-file-v1:sha256:a4e81347cb1581460b5f011e5616d204b071590f791d90cca85f80ef7b51ca79"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T23:58:38.763Z"
+    "at": "2026-11-26T13:11:35.427Z"
   }
 }
