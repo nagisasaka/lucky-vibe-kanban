@@ -164,7 +164,7 @@ CLIでMCP所有operationを見る場合だけ、保護されたrequestのowner�
 
 ### 初回導入とstdio委任
 
-bundleは3binaryとmanifestだけで、固定`switch/` kitは自動更新しません。
+bundleの対象ファイルはmanifestで決まり、固定`switch/` kitはoperatorが別途更新します。
 30秒再確認とstdio直接受付を使うには、レビュー・main統合・新bundleの隔離検証後に、
 別途承認されたoperator作業で、対象instanceと進行中operationがないことを確認してください。
 現kitを復旧用に保持し、同じrevisionの`launcher.py`、`start_binary.py`、`start_support.py`、
@@ -197,6 +197,23 @@ Codexの既存MCP設定では`mcp_servers.vibe_kanban.command`を、保持した
 新しい通常Codex Runでstdioを再生成し、まずtools/listでself_restartと結果取得toolの露出を確認します。
 新stdioのMCPクライアントへの配置・設定再読込/stdio process再生成と、LVK serverの再起動は別操作です。
 この導入自体にも別途承認が必要で、source変更やbundle buildだけで稼働環境へ反映されたとは扱いません。
+
+### モデル付き bundle の初回切替
+
+旧kitは `issue-embedding/` を含むbundleを `Unexpected bundle payload` で拒否します。
+切替前に、対応版の `start.sh`、`start_binary.py`、`start_support.py`、`launcher.py`、
+`process_drain.py`、`frontend_bundle.py`、`frontend_switch.py` を固定 `switch/` に揃えます。
+operatorは対象instanceを同定し、切替workerの不在を確認します。旧kitと旧release、launch/current、選択中のdistを
+復旧用に保持してから上記の配置手順を使います。新kitで完全なbundleのdry-runを行い、その後は
+通常どおり新規作業を止めて `--request-id UUID --no-new-work` で切り替えます。
+APIとUIを合わせる場合は、同一SHAのfrontendを含む `--mode both` のbundleを使います。
+
+起動後のPython SQLiteによるintegrity/FK検査と、復元した検索索引の検査をそれぞれ実施します。
+Python SQLite 3.40.1は `contentless_delete` を扱えないため、FTSの実体検査にはLVKと同版のSQLiteを使います。
+整合backupを独立instanceへ復元し、対応するLVKでMCPのキーワード検索と意味検索を実行して
+coverageを確認します。旧版へ復帰する場合は、候補を停止し、失敗時点のdataとoperationを保全した上で、
+新schema適用前の完成済みbackupと、保持した旧kit・旧release・launch/current・distを一組として復元します。
+旧kitの復旧には配置前に保存したものを使います。切替operationの保存kitは受付時のkitです。
 
 ### 旧契約からの移行
 
