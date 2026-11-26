@@ -864,7 +864,7 @@ export function KanbanIssuePanelContainer({
             onCurrentDescription={handleCurrentVersionDescription}
           />
         ) : (
-          <ProjectIssueEditor {...props} projectId={projectId} />
+          <ProjectIssueEditor {...props} projectId={projectId} renderMermaid />
         )
       }
       renderProjectWorkspaceContext={

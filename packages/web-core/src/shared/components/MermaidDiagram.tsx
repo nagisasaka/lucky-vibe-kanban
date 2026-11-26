@@ -1,30 +1,34 @@
 import { useTranslation } from 'react-i18next';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 
 interface MermaidDiagramProps {
   chart: string;
   theme: 'light' | 'dark';
 }
 
+type DiagramResult = MermaidDiagramProps &
+  ({ svg: string } | { error: string });
+
 // Serialize all mermaid operations to avoid concurrent render/initialize races
 let mermaidQueue: Promise<void> = Promise.resolve();
 let initializedTheme: string | null = null;
+let nextRenderId = 0;
 
 export function MermaidDiagram({ chart, theme }: MermaidDiagramProps) {
   const { t } = useTranslation('common');
-  const [svg, setSvg] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-  const renderCountRef = useRef(0);
+  const [result, setResult] = useState<DiagramResult>();
+  const current =
+    result?.chart === chart && result.theme === theme ? result : null;
 
   useEffect(() => {
     let cancelled = false;
-    const renderId = ++renderCountRef.current;
 
     mermaidQueue = mermaidQueue.then(async () => {
       if (cancelled) return;
 
       try {
         const { default: mermaid } = await import('mermaid');
+        if (cancelled) return;
         const mermaidTheme = theme === 'dark' ? 'dark' : 'default';
 
         if (initializedTheme !== mermaidTheme) {
@@ -32,24 +36,34 @@ export function MermaidDiagram({ chart, theme }: MermaidDiagramProps) {
             startOnLoad: false,
             theme: mermaidTheme,
             securityLevel: 'strict',
+            secure: [
+              ...(mermaid.mermaidAPI.defaultConfig.secure ?? []),
+              'dompurifyConfig',
+            ],
+            suppressErrorRendering: true,
           });
           initializedTheme = mermaidTheme;
         }
 
-        // Use renderId to ensure each render call gets a unique DOM element ID
-        const { svg: renderedSvg } = await mermaid.render(
-          `mermaid-${renderId}-${Date.now()}`,
+        const maxTextSize = mermaid.mermaidAPI.defaultConfig.maxTextSize;
+        if (maxTextSize !== undefined && chart.length > maxTextSize) {
+          throw new RangeError(
+            `Maximum diagram size is ${maxTextSize} characters.`
+          );
+        }
+        const { svg } = await mermaid.render(
+          `lvk-mermaid-${++nextRenderId}`,
           chart
         );
 
-        if (!cancelled) {
-          setSvg(renderedSvg);
-          setError(null);
-        }
+        if (!cancelled) setResult({ chart, theme, svg });
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : String(err));
-          setSvg('');
+          setResult({
+            chart,
+            theme,
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       }
     });
@@ -59,20 +73,20 @@ export function MermaidDiagram({ chart, theme }: MermaidDiagramProps) {
     };
   }, [chart, theme]);
 
-  if (error) {
+  if (current && 'error' in current) {
     return (
       <div className="rounded-sm border border-error/20 bg-error/5 p-base">
-        <p className="text-xs text-error mb-2">
-          {t('markdownEditor.diagramError')} {error}
+        <p className="text-xs text-error mb-2 break-words">
+          {t('markdownEditor.diagramError')} {current.error}
         </p>
-        <pre className="text-xs text-low overflow-auto">
+        <pre className="text-xs text-low max-h-96 overflow-auto">
           <code>{chart}</code>
         </pre>
       </div>
     );
   }
 
-  if (!svg) {
+  if (!current) {
     return (
       <div className="flex items-center justify-center p-base text-low text-sm">
         {t('markdownEditor.diagramLoading')}
@@ -82,8 +96,8 @@ export function MermaidDiagram({ chart, theme }: MermaidDiagramProps) {
 
   return (
     <div
-      className="my-3 flex justify-center overflow-auto"
-      dangerouslySetInnerHTML={{ __html: svg }}
+      className="my-3 flex min-w-0 max-w-full justify-center overflow-auto [&>svg]:h-auto [&>svg]:max-w-full"
+      dangerouslySetInnerHTML={{ __html: current.svg }}
     />
   );
 }

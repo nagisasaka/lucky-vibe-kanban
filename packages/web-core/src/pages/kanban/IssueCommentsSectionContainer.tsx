@@ -358,6 +358,7 @@ function IssueCommentsSectionContent({ projectId }: { projectId: string }) {
         placeholder={placeholder}
         className={className}
         disabled={disabled}
+        renderMermaid
         autoFocus={autoFocus}
         onCmdEnter={onCmdEnter}
       />

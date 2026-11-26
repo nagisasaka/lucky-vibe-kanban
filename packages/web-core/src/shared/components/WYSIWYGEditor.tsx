@@ -95,6 +95,7 @@ import {
 } from '@/shared/hooks/useExecutorDiscovery';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { useTheme } from '@/shared/hooks/useTheme';
+import { LexicalMermaidPreview } from './LexicalMermaidPreview';
 import { cn } from '@/shared/lib/utils';
 import { repoApi } from '@/shared/lib/api';
 import { searchTagsAndFiles } from '@/shared/lib/searchTagsAndFiles';
@@ -123,6 +124,8 @@ type WysiwygProps = {
   /** Literal chat input; display-only Markdown consumers keep rich rendering. */
   plainText?: boolean;
   readingStyle?: 'document' | 'compact';
+  /** Render Mermaid code blocks in read-only Markdown documents. */
+  renderMermaid?: boolean;
   outline?: boolean;
   contentKey?: string;
   placeholder?: string;
@@ -334,6 +337,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       placeholder = '',
       plainText = false,
       readingStyle,
+      renderMermaid = false,
       outline = false,
       contentKey,
       value,
@@ -539,17 +543,25 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
     const handleCopy = useCallback(async () => {
       if (!value) return;
       try {
-        // Unescape markdown-escaped underscores for cleaner clipboard output
-        const unescaped = preserveCopySource
-          ? value
-          : value.replace(/\\_/g, '_');
-        const confirmed = await writeClipboardViaBridge(unescaped);
+        const hasDiagram =
+          renderMermaid &&
+          editorInstanceRef.current
+            ?.getEditorState()
+            .read(() =>
+              $nodesOfType(CodeNode).some(
+                (node) => node.getLanguage() === 'mermaid'
+              )
+            );
+        // Diagram source may rely on escapes that ordinary text copying removes.
+        const source =
+          preserveCopySource || hasDiagram ? value : value.replace(/\\_/g, '_');
+        const confirmed = await writeClipboardViaBridge(source);
         setCopyState(confirmed ? 'copied' : 'requested');
         window.setTimeout(() => setCopyState('idle'), confirmed ? 400 : 3000);
       } catch {
         // noop – bridge handles fallback
       }
-    }, [value, preserveCopySource]);
+    }, [value, preserveCopySource, renderMermaid]);
     const imageNodeDefinition = useMemo(
       () =>
         createImageNode({
@@ -740,6 +752,9 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
                   plainTextAttachments={plainTextAttachments}
                   transformers={allTransformers}
                 />
+                {renderMermaid && disabled && !plainText && (
+                  <LexicalMermaidPreview theme={resolvedTheme} />
+                )}
                 {!plainText && !disabled && !showStaticToolbar && (
                   <ToolbarPlugin />
                 )}

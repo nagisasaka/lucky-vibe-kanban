@@ -190,6 +190,16 @@ mod tests {
     }
 
     #[test]
+    fn mermaid_fence_keeps_source_and_existing_url_redaction() {
+        let input = "# Design\n\n```mermaid\nflowchart TD\n    A[\"https://lvk.example.test/private\"] --> B[\"https://outside.test/public\"]\n```\n";
+        assert_eq!(project(input, None), input);
+        assert_eq!(
+            project(input, Some("https://lvk.example.test")),
+            input.replace("https://lvk.example.test/private", "LVK 内部リンク")
+        );
+    }
+
+    #[test]
     fn origins_literal_urls_and_labels() {
         let origin = public_origin(Some("https://LVK.example.test:443/base"));
         assert_eq!(origin.as_deref(), Some("https://lvk.example.test"));

@@ -344,6 +344,7 @@ export function IssueVersionEditor({
       <ProjectIssueEditor
         projectId={projectId}
         {...editorProps}
+        renderMermaid
         key={selected}
         contentKey={selected}
         value={draft.description}
