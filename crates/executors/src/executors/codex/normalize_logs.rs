@@ -1972,7 +1972,24 @@ pub fn normalize_logs(
                 continue;
             }
 
-            if let Ok(server_notification) = serde_json::from_str::<ServerNotification>(&line) {
+            let decoded_notification = serde_json::from_str::<ServerNotification>(&line);
+            if decoded_notification.is_err()
+                && let Some(notification) = jsonrpc_notification.as_ref()
+                && matches!(
+                    notification.method.as_str(),
+                    "thread/tokenUsage/updated"
+                        | "thread/started"
+                        | "turn/started"
+                        | "turn/completed"
+                        | "item/started"
+                        | "item/completed"
+                )
+            {
+                // The raw frame is already retained in the audit stream. Do not
+                // copy payloads or serde errors into operational logs.
+                tracing::warn!(method = %notification.method, "Failed to decode Codex notification");
+            }
+            if let Ok(server_notification) = decoded_notification {
                 if handle_direct_notification(
                     server_notification,
                     &mut state,

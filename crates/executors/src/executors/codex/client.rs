@@ -104,7 +104,6 @@ struct CompletedTurn {
 pub struct AppServerClient {
     additional_user_input: StdMutex<Option<String>>,
     resume_instructions: OnceLock<crate::instruction_delivery::ResumeInstructions>,
-    verified_instruction_runtime: AtomicBool,
     rpc: OnceLock<JsonRpcPeer>,
     log_writer: LogWriter,
     approvals: Option<Arc<dyn ExecutorApprovalService>>,
@@ -151,7 +150,6 @@ impl AppServerClient {
         Arc::new_cyclic(|weak| Self {
             additional_user_input: StdMutex::new(None),
             resume_instructions: OnceLock::new(),
-            verified_instruction_runtime: AtomicBool::new(false),
             rpc: OnceLock::new(),
             log_writer,
             approvals,
@@ -275,15 +273,6 @@ impl AppServerClient {
         // established by the handshake and the methods/capabilities we use.
         if observe_version {
             observe_codex_version(&response.user_agent);
-            self.verified_instruction_runtime.store(
-                response
-                    .user_agent
-                    .split_whitespace()
-                    .next()
-                    .and_then(|agent| agent.rsplit_once('/'))
-                    .is_some_and(|(_, version)| version == "0.163.0"),
-                Ordering::Release,
-            );
         }
         self.send_message(&ClientNotification::Initialized).await
     }
@@ -355,10 +344,9 @@ impl AppServerClient {
         let requested_thread_id = params.thread_id.clone();
         let developer_instructions = params.developer_instructions.clone();
         let context = self.resume_instructions.get();
-        let reduce = self.verified_instruction_runtime.load(Ordering::Acquire)
-            && context.is_some_and(|context| {
-                context.allow_reduction && context.matches(&requested_thread_id)
-            });
+        let reduce = context.is_some_and(|context| {
+            context.allow_reduction && context.matches(&requested_thread_id)
+        });
         // Invalidate before any uncertain write. Missing receipt means full fallback.
         if let Some(context) = context {
             context.invalidate(&requested_thread_id)?;
@@ -2933,6 +2921,17 @@ mod version_check_tests {
     fn resumed_host_context_stdio_fixture() {
         use std::io::{BufRead, Write};
         let mut lines = std::io::stdin().lock().lines();
+        let initialize: serde_json::Value =
+            serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert_eq!(initialize["method"], "initialize");
+        println!(
+            "{}",
+            json!({"id":initialize["id"],"result":{"userAgent":"fixture/0.172.0","codexHome":"/unused-fixture","platformFamily":"unix","platformOs":"linux"}})
+        );
+        std::io::stdout().flush().unwrap();
+        let initialized: serde_json::Value =
+            serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+        assert_eq!(initialized["method"], "initialized");
         let resume: serde_json::Value =
             serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
         assert_eq!(resume["method"], "thread/resume");
@@ -3016,9 +3015,6 @@ mod version_check_tests {
                     context
                 };
                 client.set_resume_instructions(context);
-                client
-                    .verified_instruction_runtime
-                    .store(true, std::sync::atomic::Ordering::Release);
             }
             let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
             if reduced {
@@ -3039,6 +3035,7 @@ mod version_check_tests {
                 cancel.clone(),
             ));
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                client.initialize().await.unwrap();
                 let result = client
                     .thread_resume(codex_app_server_protocol::ThreadResumeParams {
                         thread_id: "resumed".into(),
