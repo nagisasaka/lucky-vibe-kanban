@@ -14,7 +14,8 @@ use super::{
     read::{arguments, definition},
 };
 
-const RATES: &str = include_str!("usage_data/codex-rates.json");
+pub(crate) mod workspace;
+
 const MAX_STREAM_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RUNS: usize = 10;
 const MAX_STREAMS: usize = 20;
@@ -31,7 +32,7 @@ struct Args {
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
         "get_codex_usage",
-        "Read partial Codex token accounting for up to 10 runs in one Workspace, including bounded prior audit evidence. Standard-assumed estimates are separate from observed-tier estimates. Never returns audit frame contents. Estimates are not charges.",
+        "Read partial Codex token accounting for up to 10 runs in one Workspace, including bounded prior audit evidence. Never returns audit frame contents.",
     )
 }
 
@@ -67,7 +68,7 @@ impl Tokens {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Thread {
     previous: Option<Tokens>,
     first: Option<Tokens>,
@@ -76,39 +77,85 @@ struct Thread {
     known: Tokens,
     observations: usize,
     baseline_model_observed: bool,
-    baseline_tier_observed: bool,
     invalid: bool,
     models: BTreeSet<String>,
-    tiers: BTreeSet<String>,
     role: Option<&'static str>,
+    first_reasoning: Option<u64>,
+    first_last_reasoning: Option<u64>,
+    latest_reasoning: Option<u64>,
+    known_reasoning: Option<u64>,
+    first_observed_at: Option<chrono::DateTime<chrono::Utc>>,
+    observed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
+impl Thread {
+    fn mark_fresh(&mut self) {
+        if !self.fresh {
+            self.fresh = true;
+            if let Some(first) = self.first
+                && self.known.add(first).is_none()
+            {
+                self.invalid = true;
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Stream {
     threads: BTreeMap<String, Thread>,
     root: Option<String>,
     initial_launch: bool,
+    root_verified: bool,
     started_at: Option<chrono::DateTime<chrono::Utc>>,
     closed_at: Option<chrono::DateTime<chrono::Utc>>,
     turn_override_seen: bool,
     thread_limit_reached: bool,
     malformed_observation: bool,
+    incomplete_audit: bool,
 }
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+}
+
 fn safe_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| {
-        !s.is_empty()
-            && s.len() <= 128
-            && s.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-    })
+    v.as_str().filter(|id| valid_id(id))
 }
+
+fn observe_child(s: &mut Stream, id: &str, spawned: bool, model: &Value) {
+    if !s.threads.contains_key(id) && s.threads.len() >= MAX_THREADS_PER_STREAM {
+        s.thread_limit_reached = true;
+        return;
+    }
+    let t = s.threads.entry(id.to_owned()).or_default();
+    t.role = Some("child");
+    // A spawn whose notification follows the first usage can establish a zero
+    // baseline too. It is applied to that first counter exactly once.
+    if spawned {
+        t.mark_fresh();
+    }
+    if let Some(model) = safe_id(model) {
+        t.models.insert(model.to_owned());
+    }
+}
+
+#[cfg(test)]
 fn observe(s: &mut Stream, v: &Value) {
+    observe_at(s, v, None);
+}
+
+fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc>>) {
     let method = v["method"].as_str().unwrap_or("");
     // Bound the number of thread records returned even for large, valid audits.
     let candidate = match method {
         "thread/started" => safe_id(&v["params"]["thread"]["id"]),
-        "thread/settings/updated" | "thread/tokenUsage/updated" => {
-            safe_id(&v["params"]["threadId"])
-        }
+        "thread/settings/updated"
+        | "thread/tokenUsage/updated"
+        | "turn/started"
+        | "turn/completed" => safe_id(&v["params"]["threadId"]),
         "item/started" if v["params"]["item"]["type"] == "subAgentActivity" => {
             safe_id(&v["params"]["item"]["agentThreadId"])
         }
@@ -134,23 +181,19 @@ fn observe(s: &mut Stream, v: &Value) {
             s.root = Some(id.to_owned());
         }
         let t = s.threads.entry(id.to_owned()).or_default();
-        if method == "thread/started"
+        if (at.is_none() || s.root_verified)
+            && method == "thread/started"
             && s.initial_launch
             && s.root.as_deref() == Some(id)
-            && t.previous.is_none()
         {
-            t.fresh = true;
+            t.mark_fresh();
         }
         if let Some(m) = safe_id(&thread["model"]) {
             t.models.insert(m.to_owned());
         }
-        // 0.163 start/resume returns serviceTier alongside thread, not inside it.
         if method.is_empty() {
             if let Some(m) = safe_id(&v["result"]["model"]) {
                 t.models.insert(m.to_owned());
-            }
-            if let Some(tier) = safe_id(&v["result"]["serviceTier"]) {
-                t.tiers.insert(tier.to_owned());
             }
         }
     }
@@ -161,32 +204,60 @@ fn observe(s: &mut Stream, v: &Value) {
             if let Some(m) = safe_id(&settings["model"]) {
                 t.models.insert(m.to_owned());
             }
-            if let Some(tier) = safe_id(&settings["serviceTier"]) {
-                t.tiers.insert(tier.to_owned());
-            }
         }
     }
-    let item = &v["params"]["item"];
-    if method == "item/started"
+    let params = &v["params"];
+    let item = &params["item"];
+    if matches!(method, "item/started" | "item/completed")
         && item["type"] == "subAgentActivity"
         && item["kind"] == "started"
-        && (safe_id(&item["agentThreadId"]).is_none()
-            || safe_id(&v["params"]["threadId"]).is_none())
     {
-        s.malformed_observation = true;
+        match (
+            safe_id(&item["agentThreadId"]),
+            safe_id(&params["threadId"]),
+        ) {
+            (Some(id), Some(parent)) if id != parent => {
+                observe_child(s, id, true, &item["model"]);
+            }
+            _ => s.malformed_observation = true,
+        }
     }
-    if method == "item/started" && item["type"] == "subAgentActivity" && item["kind"] == "started" {
-        if let Some(id) = safe_id(&item["agentThreadId"])
-            && safe_id(&v["params"]["threadId"]).is_some_and(|parent| parent != id)
+    if matches!(method, "item/started" | "item/completed") && item["type"] == "collabAgentToolCall"
+    {
+        let spawn = item["tool"] == "spawnAgent";
+        let parent = safe_id(&item["senderThreadId"]);
+        let receivers = item["receiverThreadIds"].as_array().into_iter().flatten();
+        for receiver in receivers {
+            if let Some(id) = safe_id(receiver).filter(|id| Some(*id) != parent) {
+                observe_child(s, id, spawn && parent.is_some(), &item["model"]);
+            } else {
+                s.malformed_observation = true;
+            }
+        }
+        if let Some(states) = item["agentsStates"].as_object() {
+            for id in states.keys() {
+                if valid_id(id) && Some(id.as_str()) != parent {
+                    observe_child(s, id, false, &Value::Null);
+                } else {
+                    s.malformed_observation = true;
+                }
+            }
+        }
+        if spawn
+            && method == "item/completed"
+            && item["status"] == "completed"
+            && item["receiverThreadIds"]
+                .as_array()
+                .is_none_or(Vec::is_empty)
         {
-            let t = s.threads.entry(id.to_owned()).or_default();
-            t.role = Some("child");
-            if t.previous.is_none() {
-                t.fresh = true;
-            }
-            if let Some(m) = safe_id(&item["model"]) {
-                t.models.insert(m.to_owned());
-            }
+            s.malformed_observation = true;
+        }
+    }
+    if matches!(method, "turn/started" | "turn/completed") {
+        if let Some(id) = candidate {
+            s.threads.entry(id.to_owned()).or_default();
+        } else {
+            s.malformed_observation = true;
         }
     }
     if method != "thread/tokenUsage/updated" {
@@ -197,55 +268,62 @@ fn observe(s: &mut Stream, v: &Value) {
         return;
     };
     let t = s.threads.entry(id.to_owned()).or_default();
-    let Some(next) = Tokens::parse(&v["params"]["tokenUsage"]["total"]) else {
+    let usage = &v["params"]["tokenUsage"];
+    let Some(next) = Tokens::parse(&usage["total"]) else {
         s.malformed_observation = true;
         t.invalid = true;
         return;
     };
+    let reasoning = reasoning(&usage["total"], next);
+    let prior_tokens = t.previous;
+    let prior_reasoning = t.latest_reasoning;
     t.observations += 1;
     if let Some(prev) = t.previous {
-        if let Some(delta) = next.delta(prev) {
-            if t.known.add(delta).is_none() {
-                t.invalid = true;
-                return;
-            }
-            t.previous = Some(next);
-        } else {
+        let Some(delta) = next.delta(prev) else {
             t.invalid = true;
+            return;
+        };
+        if t.known.add(delta).is_none() {
+            t.invalid = true;
+            return;
+        }
+        if next != prev {
+            t.latest_reasoning = reasoning;
+        } else if reasoning.is_some() {
+            t.latest_reasoning = reasoning;
         }
     } else {
         t.first = Some(next);
-        t.first_last = Tokens::parse(&v["params"]["tokenUsage"]["last"]);
+        t.first_last = Tokens::parse(&usage["last"]);
+        t.first_reasoning = reasoning;
+        t.first_last_reasoning = t
+            .first_last
+            .and_then(|last| self::reasoning(&usage["last"], last));
+        t.latest_reasoning = reasoning;
         if t.fresh && t.known.add(next).is_none() {
             t.invalid = true;
         }
         t.baseline_model_observed = t.models.len() == 1;
-        t.baseline_tier_observed = t.tiers.len() == 1;
-        t.previous = Some(next);
     }
+    if let Some(value) = reasoning {
+        if t.known_reasoning.is_some_and(|previous| previous > value) {
+            t.latest_reasoning = None;
+        } else {
+            t.known_reasoning = Some(value);
+        }
+    }
+    t.first_observed_at = t.first_observed_at.or(at);
+    if prior_tokens != Some(next) || prior_reasoning != t.latest_reasoning {
+        t.observed_at = t.observed_at.max(at);
+    }
+    t.previous = Some(next);
 }
-fn credit(t: Tokens, model: Option<&str>, tier: Option<&str>) -> Option<f64> {
-    let rates: Value = serde_json::from_str(RATES).ok()?;
-    let multiplier = rates["tier_multipliers"][tier?].as_f64()?;
-    let rate = &rates["models"][model?];
-    Some(
-        ((t.input - t.cached) as f64 * rate["input"].as_f64()?
-            + t.cached as f64 * rate["cached"].as_f64()?
-            + t.output as f64 * rate["output"].as_f64()?)
-            * multiplier
-            / 1_000_000.0,
-    )
+fn reasoning(value: &Value, total: Tokens) -> Option<u64> {
+    value["reasoningOutputTokens"]
+        .as_u64()
+        .filter(|&v| v <= total.output)
 }
-// Observation dates are included in the report but never treated as the rate's expiry.
-fn reference_estimate(
-    t: Tokens,
-    model: Option<&str>,
-    tier: Option<&str>,
-    _started: chrono::DateTime<chrono::Utc>,
-    _closed: chrono::DateTime<chrono::Utc>,
-) -> Option<f64> {
-    credit(t, model, tier)
-}
+
 fn only(set: &BTreeSet<String>) -> Option<&str> {
     if set.len() == 1 {
         set.first().map(String::as_str)
@@ -381,17 +459,81 @@ async fn session_boundary(
         Ok(a) => a,
         Err(_) => return Ok((Some("prior_audit_integrity"), None)),
     };
-    let mut stream = Stream::default();
+    Ok((None, Some(scan(&audit))))
+}
+
+fn scan(audit: &NativeAuditReader) -> Stream {
+    let m = audit.manifest();
+    let mut stream = Stream {
+        started_at: Some(m.created_at),
+        closed_at: m.closed_at,
+        ..Stream::default()
+    };
+    let mut launch = None;
+    let mut started_threads = BTreeSet::new();
     for frame in audit.frames() {
-        if frame.channel == NativeAuditChannel::Stdout {
-            if let Ok(bytes) = frame.payload_bytes() {
-                if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                    observe(&mut stream, &v);
+        if !matches!(
+            frame.channel,
+            NativeAuditChannel::Stdout
+                | NativeAuditChannel::Stdin
+                | NativeAuditChannel::NativeInput
+        ) {
+            continue;
+        }
+        if let Ok(bytes) = frame.payload_bytes() {
+            if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                if frame.channel == NativeAuditChannel::NativeInput {
+                    stream.initial_launch = v["intent"] == "initial"
+                        && v.get("provider_session").is_some_and(Value::is_null);
+                } else if frame.channel == NativeAuditChannel::Stdout {
+                    if v["method"] == "thread/started"
+                        && let Some(id) = safe_id(&v["params"]["thread"]["id"])
+                        && started_threads.len() < MAX_THREADS_PER_STREAM
+                    {
+                        started_threads.insert(id.to_owned());
+                    }
+                    // The host can omit internal app-server requests from stdin.
+                    // Like AgentScope, use the first thread control reply in that case.
+                    if !stream.root_verified
+                        && v.get("id").is_some_and(|id| !id.is_null())
+                        && launch
+                            .as_ref()
+                            .is_none_or(|(id, _)| v.get("id") == Some(id))
+                        && let Some(thread) = safe_id(&v["result"]["thread"]["id"])
+                    {
+                        stream.root = Some(thread.to_owned());
+                        stream.root_verified = true;
+                        if launch.as_ref().is_some_and(|(_, start)| !start) {
+                            stream.initial_launch = false;
+                        }
+                        if stream.initial_launch
+                            && (launch.is_some() || started_threads.contains(thread))
+                            && (stream.threads.contains_key(thread)
+                                || stream.threads.len() < MAX_THREADS_PER_STREAM)
+                        {
+                            stream
+                                .threads
+                                .entry(thread.to_owned())
+                                .or_default()
+                                .mark_fresh();
+                        }
+                    }
+                    observe_at(&mut stream, &v, Some(frame.timestamp));
+                } else if matches!(v["method"].as_str(), Some("thread/start" | "thread/resume")) {
+                    if let Some(id) = v.get("id").filter(|id| !id.is_null()) {
+                        launch = Some((id.clone(), v["method"] == "thread/start"));
+                    }
+                } else if v["method"] == "turn/start"
+                    && ["model", "collaborationMode"]
+                        .iter()
+                        .any(|key| !v["params"][key].is_null())
+                {
+                    stream.turn_override_seen = true;
                 }
             }
         }
     }
-    Ok((None, Some(stream)))
+    stream
 }
 
 fn apply_boundary(t: &mut Thread, prior: Option<&Thread>) -> &'static str {
@@ -531,42 +673,7 @@ async fn call_in_root(
                         session_boundary(&remote.pool, &root, session, attempt, start, end).await?
                     }
                 };
-            let mut stream = Stream {
-                started_at: Some(m.created_at),
-                closed_at: m.closed_at,
-                ..Stream::default()
-            };
-            for frame in audit.frames() {
-                if !matches!(
-                    frame.channel,
-                    NativeAuditChannel::Stdout
-                        | NativeAuditChannel::Stdin
-                        | NativeAuditChannel::NativeInput
-                ) {
-                    continue;
-                }
-                if let Ok(bytes) = frame.payload_bytes() {
-                    if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                        if frame.channel == NativeAuditChannel::NativeInput {
-                            stream.initial_launch = v["intent"] == "initial"
-                                && v.get("provider_session").is_some_and(Value::is_null);
-                        } else if frame.channel == NativeAuditChannel::Stdout {
-                            observe(&mut stream, &v);
-                        } else if v["method"] == "turn/start"
-                            && [
-                                "model",
-                                "serviceTier",
-                                "serviceTierForTurn",
-                                "collaborationMode",
-                            ]
-                            .iter()
-                            .any(|key| !v["params"][key].is_null())
-                        {
-                            stream.turn_override_seen = true;
-                        }
-                    }
-                }
-            }
+            let stream = scan(&audit);
             if stream.malformed_observation {
                 missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"malformed_usage_or_child_observation"}));
             }
@@ -580,16 +687,10 @@ async fn call_in_root(
     }
     let mut items = Vec::new();
     let mut total = Tokens::default();
-    let mut known_credit = 0.0;
-    let mut priced = 0usize;
     let mut counted = 0usize;
     let mut by_model: BTreeMap<String, Tokens> = BTreeMap::new();
-    let mut credits_by_model: BTreeMap<String, f64> = BTreeMap::new();
     let mut parent = Tokens::default();
     let mut parent_count = 0usize;
-    let mut assumed_total = 0.0;
-    let mut assumed_count = 0usize;
-    let mut assumed_by_model: BTreeMap<String, f64> = BTreeMap::new();
     for (run, session, attempt, exclusion, prior, mut s) in streams {
         for (id, t) in &mut s.threads {
             if t.observations == 0 {
@@ -614,22 +715,6 @@ async fn call_in_root(
             } else {
                 None
             };
-            let tier = if t.baseline_tier_observed && !s.turn_override_seen {
-                only(&t.tiers)
-            } else {
-                None
-            };
-            let amount = if !available
-                || t.invalid
-                || !t.baseline_model_observed
-                || !t.baseline_tier_observed
-            {
-                None
-            } else {
-                s.started_at
-                    .zip(s.closed_at)
-                    .and_then(|(start, end)| reference_estimate(t.known, model, tier, start, end))
-            };
             if available {
                 total.add(t.known).context("Token total overflow")?;
                 counted += 1;
@@ -643,36 +728,11 @@ async fn call_in_root(
                     parent_count += 1;
                 }
             }
-            let assumed = if available
-                && model.is_some()
-                && tier.is_none()
-                && !s.turn_override_seen
-                && !t.invalid
-            {
-                credit(t.known, model, Some("default"))
-            } else {
-                None
-            };
-            if let Some(c) = assumed {
-                assumed_total += c;
-                assumed_count += 1;
-                if let Some(model) = model {
-                    *assumed_by_model.entry(model.to_owned()).or_default() += c;
-                }
-            }
-            if let Some(c) = amount {
-                known_credit += c;
-                if let Some(model) = model {
-                    *credits_by_model.entry(model.to_owned()).or_default() += c;
-                }
-                priced += 1;
-            }
-            items.push(json!({"run_id":run,"session_id":session,"attempt_id":attempt,"thread_id":id,"role":if s.root.as_deref()==Some(id) {"parent"} else {t.role.unwrap_or("unknown")},"model":model,"service_tier":tier,"known_tokens":if available {Some(t.known)} else {None},"estimated_credits":amount,"observations":t.observations,"baseline_excluded":!t.fresh && baseline!="prior_verified_increment","baseline_reason":baseline,"exclusion_reason":exclusion_reason,"audit_started_at":s.started_at,"audit_closed_at":s.closed_at,"turn_override_seen":s.turn_override_seen,"partial":true,"out_of_order_or_invalid":t.invalid,"overlapping_stream_excluded":exclusion==Some("overlapping_attempt"),"standard_assumed_credits":assumed}));
+            items.push(json!({"run_id":run,"session_id":session,"attempt_id":attempt,"thread_id":id,"role":if s.root.as_deref()==Some(id) {"parent"} else {t.role.unwrap_or("unknown")},"model":model,"known_tokens":if available {Some(t.known)} else {None},"observations":t.observations,"baseline_excluded":!t.fresh && baseline!="prior_verified_increment","baseline_reason":baseline,"exclusion_reason":exclusion_reason,"audit_started_at":s.started_at,"audit_closed_at":s.closed_at,"turn_override_seen":s.turn_override_seen,"partial":true,"out_of_order_or_invalid":t.invalid,"overlapping_stream_excluded":exclusion==Some("overlapping_attempt")}));
         }
     }
-    let rate_data: Value = serde_json::from_str(RATES)?;
     Ok(
-        json!({"project_id":args.project_id,"workspace_id":args.workspace_id,"rate_version":rate_data["version"],"rate_retrieved_at":rate_data["retrieved_at"],"rate_scope":"Reference estimate using this rate version; historical applicability, plan and actual charges are unverified","completeness":"partial","reason":"Initial cumulative baseline, missing observations, model, tier and cross-stream overlaps may be unknown", "known_tokens":if counted>0 {Some(total)} else {None},"parent_known_tokens":if parent_count>0 {Some(parent)} else {None},"known_tokens_by_model":by_model,"standard_assumed_credits_by_model":assumed_by_model,"standard_assumed_credits":if assumed_count>0 {Some(assumed_total)} else {None},"estimated_known_credits_by_model":credits_by_model,"estimated_known_credits":if priced>0 {Some(known_credit)} else {None},"streams":items,"missing":missing}),
+        json!({"project_id":args.project_id,"workspace_id":args.workspace_id,"completeness":"partial","reason":"Initial cumulative baseline, missing observations, model and cross-stream overlaps may be unknown", "known_tokens":if counted>0 {Some(total)} else {None},"parent_known_tokens":if parent_count>0 {Some(parent)} else {None},"known_tokens_by_model":by_model,"streams":items,"missing":missing}),
     )
 }
 
@@ -722,7 +782,6 @@ mod tests {
                 output: 2
             }
         );
-        assert_eq!(credit(s.threads["c"].known, None, None), None);
     }
     #[test]
     fn redacted_observations_keep_child_unknown_and_exclude_baselines() {
@@ -750,8 +809,6 @@ mod tests {
         );
         assert_eq!(s.threads["child"].role, Some("child"));
         assert!(s.threads["child"].models.is_empty());
-        assert!(!s.threads["parent"].baseline_tier_observed);
-        assert_eq!(credit(s.threads["child"].known, None, None), None);
     }
 
     #[test]
@@ -887,8 +944,6 @@ mod tests {
             }
         );
         assert_eq!(only(&c.models), Some("gpt-6.1-terra"));
-        assert_eq!(credit(c.known, only(&c.models), None), None);
-        assert!((credit(c.known, only(&c.models), Some("default")).unwrap() - 0.5649).abs() < 1e-9);
     }
 
     #[tokio::test]
@@ -897,14 +952,34 @@ mod tests {
         let base = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_ids":[target.agent_run_id]});
         let result = call(&remote, base.clone()).await.unwrap();
         assert_eq!(result["completeness"], "partial");
-        assert!(result["estimated_known_credits"].is_null());
         assert!(result["known_tokens"].is_null());
+        for removed in [
+            "rate_version",
+            "rate_retrieved_at",
+            "rate_scope",
+            "estimated_known_credits",
+            "estimated_known_credits_by_model",
+            "standard_assumed_credits",
+            "standard_assumed_credits_by_model",
+        ] {
+            assert!(result.get(removed).is_none(), "unexpected field: {removed}");
+        }
         let mut duplicate = base.clone();
         duplicate["agent_run_ids"] = json!([target.agent_run_id, target.agent_run_id]);
         assert!(call(&remote, duplicate).await.is_err());
         let mut foreign = base;
         foreign["agent_run_ids"] = json!([Uuid::new_v4()]);
         assert!(call(&remote, foreign).await.is_err());
+    }
+
+    #[test]
+    fn cached_tokens_cannot_exceed_input() {
+        assert!(
+            Tokens::parse(
+                &json!({"inputTokens":1,"cachedInputTokens":2,"outputTokens":0,"totalTokens":1})
+            )
+            .is_none()
+        );
     }
 
     #[test]
@@ -927,38 +1002,6 @@ mod tests {
             &json!({"method":"item/started","params":{"threadId":"p","item":{"type":"subAgentActivity","kind":"started"}}}),
         );
         assert!(s.malformed_observation);
-    }
-
-    #[test]
-    fn response_sibling_tier_and_reference_rate_crossing_midnight() {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../executors/fixtures/codex-app-server-0.163.0.json"
-        ))
-        .unwrap();
-        let mut unknown = Stream::default();
-        observe(&mut unknown, &json!({"id":1,"result":fixture["start"]}));
-        assert!(unknown.threads.values().next().unwrap().tiers.is_empty());
-        let mut s = Stream::default();
-        observe(
-            &mut s,
-            &json!({"id":1,"result":{"thread":{"id":"p","model":"gpt-6-astra"},"model":"gpt-6-astra","serviceTier":"priority"}}),
-        );
-        observe(&mut s, &event("p", 0, 0, 0));
-        observe(&mut s, &event("p", 19376, 12160, 5));
-        let t = &s.threads["p"];
-        let start = chrono::DateTime::parse_from_rfc3339("2026-11-27T23:59:00Z")
-            .unwrap()
-            .to_utc();
-        let end = chrono::DateTime::parse_from_rfc3339("2026-11-28T00:01:00Z")
-            .unwrap()
-            .to_utc();
-        assert!(
-            (reference_estimate(t.known, only(&t.models), only(&t.tiers), start, end).unwrap()
-                - 4.2285)
-                .abs()
-                < 1e-10
-        );
-        assert!(t.baseline_tier_observed);
     }
 
     // Explicit opt-in only: the supplied database is opened read-only and the
@@ -998,8 +1041,6 @@ mod tests {
             r["known_tokens"],
             json!({"input":91028,"cached":57472,"output":67})
         );
-        assert!((r["standard_assumed_credits"].as_f64().unwrap() - 0.919115).abs() < 1e-8);
-        assert!(r["estimated_known_credits"].is_null());
         let w = Uuid::parse_str("dc209c53-8aa6-4fc8-b192-c2c003c21c03").unwrap();
         let ids: Vec<Uuid> = [
             "5604e7a7-f324-42a6-8a6a-7a7c75c8bfa4",
@@ -1021,9 +1062,7 @@ mod tests {
             combined["known_tokens"],
             json!({"input":27540911,"cached":27215360,"output":47903})
         );
-        assert!((combined["standard_assumed_credits"].as_f64().unwrap() - 48.14585).abs() < 1e-8);
         let mut total = Tokens::default();
-        let mut credits = 0.0;
         for id in ids {
             let one = call_in_root(
                 &remote,
@@ -1040,57 +1079,10 @@ mod tests {
                     output: v["output"].as_u64().unwrap(),
                 })
                 .unwrap();
-            credits += one["standard_assumed_credits"].as_f64().unwrap();
         }
         assert_eq!(
             serde_json::to_value(total).unwrap(),
             combined["known_tokens"]
-        );
-        assert!((credits - combined["standard_assumed_credits"].as_f64().unwrap()).abs() < 1e-8);
-    }
-
-    #[test]
-    fn official_rate_examples_and_unknowns() {
-        assert!(
-            (credit(
-                Tokens {
-                    input: 19376,
-                    cached: 12160,
-                    output: 5
-                },
-                Some("gpt-6-astra"),
-                Some("default")
-            )
-            .unwrap()
-                - 2.11425)
-                .abs()
-                < 1e-10
-        );
-        assert!(
-            (credit(
-                Tokens {
-                    input: 20881,
-                    cached: 12160,
-                    output: 5
-                },
-                Some("gpt-6.1-terra"),
-                Some("default")
-            )
-            .unwrap()
-                - 0.23385)
-                .abs()
-                < 1e-10
-        );
-        assert_eq!(credit(Tokens::default(), Some("gpt-6-astra"), None), None);
-        assert_eq!(
-            credit(Tokens::default(), Some("unknown"), Some("default")),
-            None
-        );
-        assert!(
-            Tokens::parse(
-                &json!({"inputTokens":1,"cachedInputTokens":2,"outputTokens":0,"totalTokens":1})
-            )
-            .is_none()
         );
     }
 }
