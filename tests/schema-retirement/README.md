@@ -16,7 +16,7 @@
 `DraftTask` Scratchは現行Issueコメント下書きで使用する。Repository Memoryの
 `task_id`とLinkedIssueInfoの`remote_project_id`も現行Issue/Project IDの契約があるため、
 名前だけを根拠に削除しない。存続表の名前付き重複索引はLOCAL-517の担当とし、
-`workflow_attempts`のUNIQUEと既存索引を再構築後も維持する。
+`workflow_attempts`のUNIQUEと既存索引を維持する。
 
 ## 継続回帰
 
@@ -41,11 +41,17 @@ python3 tests/schema-retirement/verify_snapshot.py \
 生データを含まない`verification.json`を保存する。DB copyは機密データを含むためGitへ追加しない。
 `before_objects`/`after_objects`は自動索引を含み、SQLite統計表を除外する。
 
-テーブル再構築は既存migrationと同じSQLx向けCOMMIT/foreign_keys切替契約を使用する。
-DDL transaction内のFK検査は違反をエラーにする。DDL commitとSQLxの適用記録commit間で
-プロセスが異常終了する場合の復旧は自動化しておらず、今回の正常移行検証とは区別する。
+516は通常のSQLxトランザクションでDDL・データ変更と適用台帳を一緒に確定する。
+外部キーの参照先になる3表は列単位でCHECK制約を置換する。参照元のない
+`node_executions`だけを再構築し、トランザクション内のFK検査で違反を検出する。
+WAL/FULLの隔離ファイルDBで適用台帳INSERTを失敗させ、再接続、ロールバック確認、
+再適用を既存DBと新規DBの両方で検証する。
 
-## 2026-11-26 の実装検証
+```sh
+SQLX_OFFLINE=true node scripts/dev-cargo.mjs test -p db --test retire_upstream_schema
+```
+
+## 2026-11-26 の初回実装検証（原子性修正前）
 
 基準mainは`345045186390deaa1dbfde6ea2be3e3374d40fae`。
 読み取り専用backup由来の隔離snapshotと空DBを正規migratorで移行し、最終SQLの

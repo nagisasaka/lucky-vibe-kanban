@@ -2,12 +2,6 @@
 -- agent_events are not children of orchestration_runs and remain untouched.
 DELETE FROM orchestration_runs WHERE product_kind = 'arena';
 
--- SQLx wraps migrations in a transaction. Disable FK actions only while
--- rebuilding tables; every retained row is copied and constraints restored.
-COMMIT;
-PRAGMA foreign_keys = OFF;
-BEGIN TRANSACTION;
-
 -- Retired embedded preview, upstream Task, cloud migration bookkeeping and
 -- database log storage have no current writers. Current Issue attachments,
 -- access sessions, file logs and agent_events remain authoritative.
@@ -47,41 +41,21 @@ DROP TRIGGER generated_issue_status_workflow;
 DROP TRIGGER generated_issue_status_workflow_insert;
 DROP VIEW generated_issue_status_projection;
 
-CREATE TABLE workflow_runs_new (
-    id BLOB PRIMARY KEY,
-    workflow_id BLOB NOT NULL REFERENCES workflows(id) ON DELETE RESTRICT,
-    issue_id BLOB REFERENCES local_issues(id) ON DELETE CASCADE,
-    repository_id BLOB REFERENCES repos(id) ON DELETE RESTRICT,
-    workspace_id BLOB REFERENCES workspaces(id) ON DELETE SET NULL,
-    trigger_source TEXT NOT NULL DEFAULT 'manual',
-    input_text TEXT NOT NULL,
-    output_text TEXT,
-    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
-        'pending', 'running', 'awaiting_human',  'cancelling',
+-- SQLite runs cascading actions on DROP TABLE even with deferred FK checks.
+-- Preserve the referenced tables and replace only their column-level checks.
+DROP INDEX idx_workflow_runs_status;
+ALTER TABLE workflow_runs ADD COLUMN status_new TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status_new IN (
+        'pending', 'running', 'awaiting_human', 'cancelling',
         'succeeded', 'failed', 'canceled'
-    )),
-    started_at TEXT,
-    finished_at TEXT,
-    error_text TEXT,
-    created_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
-    attempt_id BLOB REFERENCES workflow_attempts(id) ON DELETE SET NULL,
-    orchestration_run_id BLOB REFERENCES orchestration_runs(id) ON DELETE SET NULL,
-    graph_snapshot TEXT,
-    CHECK ((issue_id IS NOT NULL AND repository_id IS NULL) OR
-           (issue_id IS NULL AND repository_id IS NOT NULL AND attempt_id IS NULL))
-);
-INSERT INTO workflow_runs_new (id, workflow_id, issue_id, repository_id, workspace_id, trigger_source, input_text, output_text, status, started_at, finished_at, error_text, created_at, updated_at, attempt_id, orchestration_run_id, graph_snapshot)
-SELECT id, workflow_id, issue_id, repository_id, workspace_id, trigger_source, input_text, output_text, CASE WHEN status = 'awaiting_arena' THEN 'failed' ELSE status END, started_at, finished_at, error_text, created_at, updated_at, attempt_id, orchestration_run_id, graph_snapshot FROM workflow_runs;
-DROP TABLE workflow_runs;
-ALTER TABLE workflow_runs_new RENAME TO workflow_runs;
-CREATE INDEX idx_workflow_runs_attempt_id ON workflow_runs(attempt_id);
-CREATE INDEX idx_workflow_runs_issue_id ON workflow_runs(issue_id);
-CREATE UNIQUE INDEX idx_workflow_runs_orchestration_run_id
-    ON workflow_runs(orchestration_run_id) WHERE orchestration_run_id IS NOT NULL;
-CREATE INDEX idx_workflow_runs_repository_id ON workflow_runs(repository_id);
+    ));
+UPDATE workflow_runs SET status_new = CASE WHEN status = 'awaiting_arena' THEN 'failed' ELSE status END;
+ALTER TABLE workflow_runs DROP COLUMN status;
+ALTER TABLE workflow_runs RENAME COLUMN status_new TO status;
 CREATE INDEX idx_workflow_runs_status ON workflow_runs(status);
 
+-- This table has no incoming foreign key. Rebuild it to remove the
+-- table-level Arena FK as well as the retired status.
 CREATE TABLE node_executions_new (
     id             BLOB PRIMARY KEY,
     run_id         BLOB NOT NULL,
@@ -130,78 +104,22 @@ CREATE UNIQUE INDEX idx_node_executions_orchestration_node_execution_id
 CREATE INDEX idx_node_executions_run_id ON node_executions(run_id);
 CREATE INDEX idx_node_executions_status ON node_executions(status);
 
-CREATE TABLE workflow_attempts_new (
-    id             BLOB PRIMARY KEY,
-    project_id     BLOB NOT NULL,
-    issue_id       BLOB NOT NULL,
-    workflow_id    BLOB NOT NULL,
-    latest_run_id  BLOB,
-    workspace_id   BLOB,
-    name           TEXT NOT NULL,
-    status         TEXT NOT NULL DEFAULT 'draft'
-                   CHECK (status IN (
-                       'draft',
-                       'ready',
-                       'running',
-                       'awaiting_human',
+ALTER TABLE workflow_attempts ADD COLUMN status_new TEXT NOT NULL DEFAULT 'draft'
+    CHECK (status_new IN (
+        'draft', 'ready', 'running', 'awaiting_human', 'cancelling',
+        'succeeded', 'failed', 'canceled'
+    ));
+UPDATE workflow_attempts SET status_new = CASE WHEN status = 'awaiting_arena' THEN 'failed' ELSE status END;
+ALTER TABLE workflow_attempts DROP COLUMN status;
+ALTER TABLE workflow_attempts RENAME COLUMN status_new TO status;
 
-                       'cancelling',
-                       'succeeded',
-                       'failed',
-                       'canceled'
-                   )),
-    created_at     TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
-    updated_at     TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
-    FOREIGN KEY (project_id)    REFERENCES projects(id)       ON DELETE CASCADE,
-    FOREIGN KEY (issue_id)      REFERENCES local_issues(id)   ON DELETE CASCADE,
-    FOREIGN KEY (workflow_id)   REFERENCES workflows(id)      ON DELETE RESTRICT,
-    FOREIGN KEY (latest_run_id) REFERENCES workflow_runs(id)  ON DELETE SET NULL,
-    FOREIGN KEY (workspace_id)  REFERENCES workspaces(id)     ON DELETE SET NULL,
-    UNIQUE (workflow_id)
-);
-INSERT INTO workflow_attempts_new (id, project_id, issue_id, workflow_id, latest_run_id, workspace_id, name, status, created_at, updated_at) SELECT id, project_id, issue_id, workflow_id, latest_run_id, workspace_id, name, CASE WHEN status='awaiting_arena' THEN 'failed' ELSE status END, created_at, updated_at FROM workflow_attempts;
-DROP TABLE workflow_attempts;
-ALTER TABLE workflow_attempts_new RENAME TO workflow_attempts;
-CREATE INDEX idx_workflow_attempts_issue_id ON workflow_attempts(issue_id);
-CREATE INDEX idx_workflow_attempts_latest_run_id ON workflow_attempts(latest_run_id);
-CREATE INDEX idx_workflow_attempts_project_issue
-    ON workflow_attempts(project_id, issue_id);
-CREATE INDEX idx_workflow_attempts_workflow_id ON workflow_attempts(workflow_id);
-
-CREATE TABLE orchestration_runs_new (
-    id                    BLOB PRIMARY KEY,
-    request_id            BLOB NOT NULL UNIQUE,
-    idempotency_key       TEXT NOT NULL UNIQUE CHECK (length(trim(idempotency_key)) > 0),
-    correlation_id        BLOB NOT NULL,
-    source_definition_id  BLOB NOT NULL,
-    source_definition_version TEXT NOT NULL,
-    plan_schema_version   INTEGER NOT NULL CHECK (plan_schema_version > 0),
-    plan_snapshot         TEXT NOT NULL,
-    status                TEXT NOT NULL DEFAULT 'pending' CHECK (status IN (
-                              'pending',
-                              'running',
-                              'waiting_for_input',
-                              'waiting_for_approval',
-                              'cancelling',
-                              'succeeded',
-                              'failed',
-                              'cancelled'
-                          )),
-    projection_status     TEXT NOT NULL DEFAULT 'current' CHECK (projection_status IN (
-                              'current',
-                              'projection_degraded',
-                              'rebuilding'
-                          )),
-    created_at            TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
-    updated_at            TEXT NOT NULL DEFAULT (datetime('now', 'subsec'))
-, product_kind TEXT NOT NULL
-    DEFAULT 'workflow' CHECK(product_kind IN ('workflow','integration')));
-INSERT INTO orchestration_runs_new (id, request_id, idempotency_key, correlation_id, source_definition_id, source_definition_version, plan_schema_version, plan_snapshot, status, projection_status, created_at, updated_at, product_kind)
-SELECT id, request_id, idempotency_key, correlation_id, source_definition_id, source_definition_version, plan_schema_version, plan_snapshot, status, projection_status, created_at, updated_at, product_kind FROM orchestration_runs;
-DROP TABLE orchestration_runs;
-ALTER TABLE orchestration_runs_new RENAME TO orchestration_runs;
+DROP INDEX idx_orchestration_runs_source_definition;
+ALTER TABLE orchestration_runs ADD COLUMN product_kind_new TEXT NOT NULL DEFAULT 'workflow'
+    CHECK (product_kind_new IN ('workflow', 'integration'));
+UPDATE orchestration_runs SET product_kind_new = product_kind;
+ALTER TABLE orchestration_runs DROP COLUMN product_kind;
+ALTER TABLE orchestration_runs RENAME COLUMN product_kind_new TO product_kind;
 CREATE INDEX idx_orchestration_runs_source_definition ON orchestration_runs(product_kind,source_definition_id);
-CREATE INDEX idx_orchestration_runs_status ON orchestration_runs(status);
 
 DROP TABLE arena_events;
 DROP TABLE arena_groups;
@@ -338,11 +256,8 @@ BEGIN
             ON s.project_id=p.project_id AND s.hidden=0 AND lower(s.name)=p.desired_status
             WHERE p.workspace_id=generated_issue_status.workspace_id AND p.desired_status IS NOT generated_issue_status.projected_status);
 END;
--- Fail and roll back the rebuild if any retained reference is invalid.
+-- Let SQLx commit the schema, data and application receipt together.
+-- Abort before that commit if any retained reference is invalid.
 CREATE TEMP TABLE retirement_fk_guard (violations INTEGER CHECK (violations = 0));
 INSERT INTO retirement_fk_guard SELECT count(*) FROM pragma_foreign_key_check;
 DROP TABLE retirement_fk_guard;
-COMMIT;
-PRAGMA foreign_keys = ON;
--- Match the repository's rebuild migration contract for SQLx callers.
-BEGIN TRANSACTION;
