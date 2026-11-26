@@ -91,10 +91,6 @@ export interface RejectNodeRequest {
   message?: string;
 }
 
-export interface SelectArenaWinnerRequest {
-  workspace_id: string;
-}
-
 export interface SelectConditionBranchRequest {
   selected_target_node_ids: string[];
   reason?: string | null;
@@ -301,20 +297,6 @@ export const workflowApi = {
         method: 'POST',
       }),
       'Failed to retry node'
-    );
-  },
-
-  async selectArenaWinner(
-    runId: string,
-    nodeId: string,
-    payload: SelectArenaWinnerRequest
-  ): Promise<WorkflowActionResponse> {
-    return mutate(
-      await localFetch(`/workflow-runs/${runId}/nodes/${nodeId}/arena-winner`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }),
-      'Failed to select arena winner'
     );
   },
 

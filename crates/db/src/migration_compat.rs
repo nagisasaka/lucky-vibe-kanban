@@ -188,8 +188,19 @@ mod tests {
             snapshot
         }
         let before = snapshot(&pool, &tables).await;
-        crate::run_migrations(&pool).await.unwrap();
-        crate::run_migrations(&pool).await.unwrap();
+        // This fixture verifies the saved-filter addition, not retention of
+        // retired tables through every subsequent schema migration.
+        let saved_filters = Migrator::new(ResolvedMigrations(
+            compatible
+                .iter()
+                .filter(|m| m.version <= 20261123000000)
+                .cloned()
+                .collect(),
+        ))
+        .await
+        .unwrap();
+        saved_filters.run(&pool).await.unwrap();
+        saved_filters.run(&pool).await.unwrap();
         assert_eq!(snapshot(&pool, &tables).await, before);
         assert!(
             sqlx::query("PRAGMA foreign_key_check")

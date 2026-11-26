@@ -127,7 +127,6 @@ describe('workflow graph model', () => {
       'condition',
       'human_gate',
       'transform',
-      'arena',
     ]);
 
     expect(createDefaultNodeData('agent')).toMatchObject({
@@ -148,25 +147,6 @@ describe('workflow graph model', () => {
       display_name: 'Transform',
       mode: 'template',
       template: '{{input}}',
-    });
-    expect(createDefaultNodeData('arena')).toMatchObject({
-      display_name: 'Arena',
-      promote_strategy: 'manual',
-      apply_strategy: 'diff_apply',
-      attempts: [
-        {
-          id: 'attempt-a',
-          display_name: 'Attempt A',
-          role_template_id: 'custom',
-          prompt_template: '',
-        },
-        {
-          id: 'attempt-b',
-          display_name: 'Attempt B',
-          role_template_id: 'custom',
-          prompt_template: '',
-        },
-      ],
     });
   });
 
@@ -375,8 +355,8 @@ describe('workflow graph model', () => {
           id: 'branch',
           position: { x: 200, y: 60 },
         }),
-        createWorkflowNode('arena', {
-          id: 'arena',
+        createWorkflowNode('transform', {
+          id: 'transform',
           position: { x: 500, y: 20 },
         }),
         createWorkflowNode('human_gate', {
@@ -395,9 +375,9 @@ describe('workflow graph model', () => {
           target: 'branch',
         }),
         createWorkflowEdge({
-          id: 'branch-arena',
+          id: 'branch-transform',
           source: 'branch',
-          target: 'arena',
+          target: 'transform',
         }),
         createWorkflowEdge({
           id: 'branch-approval',
@@ -405,8 +385,8 @@ describe('workflow graph model', () => {
           target: 'approval',
         }),
         createWorkflowEdge({
-          id: 'arena-end',
-          source: 'arena',
+          id: 'transform-end',
+          source: 'transform',
           target: 'end',
         }),
         createWorkflowEdge({
@@ -422,23 +402,23 @@ describe('workflow graph model', () => {
       tidy.nodes.map((node) => [node.id, node.position])
     );
     const branchCenterY = (positions.get('branch')?.y ?? 0) + 66;
-    const arenaCenterY = (positions.get('arena')?.y ?? 0) + 85;
+    const transformCenterY = (positions.get('transform')?.y ?? 0) + 66;
     const approvalCenterY = (positions.get('approval')?.y ?? 0) + 66;
 
     expect(positions.get('start')?.x).toBeLessThan(
       positions.get('branch')?.x ?? 0
     );
     expect(positions.get('branch')?.x).toBeLessThan(
-      positions.get('arena')?.x ?? 0
+      positions.get('transform')?.x ?? 0
     );
-    expect(positions.get('arena')?.x).toBeLessThan(
+    expect(positions.get('transform')?.x).toBeLessThan(
       positions.get('end')?.x ?? 0
     );
     expect(positions.get('approval')?.y).toBeGreaterThan(
-      (positions.get('arena')?.y ?? 0) + 170
+      (positions.get('transform')?.y ?? 0) + 132
     );
     expect(
-      Math.abs(branchCenterY - (arenaCenterY + approvalCenterY) / 2)
+      Math.abs(branchCenterY - (transformCenterY + approvalCenterY) / 2)
     ).toBeLessThan(1);
     expect(
       tidy.edges.map((edge) => [
@@ -453,7 +433,7 @@ describe('workflow graph model', () => {
         WORKFLOW_PORT_HANDLE_IDS.left,
       ],
       [
-        'branch-arena',
+        'branch-transform',
         WORKFLOW_PORT_HANDLE_IDS.right,
         WORKFLOW_PORT_HANDLE_IDS.left,
       ],
@@ -463,7 +443,7 @@ describe('workflow graph model', () => {
         WORKFLOW_PORT_HANDLE_IDS.left,
       ],
       [
-        'arena-end',
+        'transform-end',
         WORKFLOW_PORT_HANDLE_IDS.right,
         WORKFLOW_PORT_HANDLE_IDS.left,
       ],

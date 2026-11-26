@@ -36,24 +36,6 @@ export function getWorkflowDefaultNodeData(
       return { display_name: t('workflow.nodes.humanGate.label') };
     case 'transform':
       return { display_name: t('workflow.nodes.transform.label') };
-    case 'arena':
-      return {
-        display_name: t('workflow.nodes.arena.label'),
-        attempts: [
-          {
-            id: 'attempt-a',
-            display_name: t('workflow.nodes.arena.attemptA'),
-            role_template_id: 'custom',
-            prompt_template: '',
-          },
-          {
-            id: 'attempt-b',
-            display_name: t('workflow.nodes.arena.attemptB'),
-            role_template_id: 'custom',
-            prompt_template: '',
-          },
-        ],
-      };
   }
 }
 
@@ -61,8 +43,6 @@ export function workflowNodeStatusKey(status: NodeExecutionStatus) {
   switch (status) {
     case 'awaiting_human':
       return 'awaitingHuman';
-    case 'awaiting_arena':
-      return 'awaitingArena';
     default:
       return status;
   }

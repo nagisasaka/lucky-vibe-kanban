@@ -189,8 +189,6 @@ export function getWorkflowNodeIdentityClass(
   }
 
   switch (nodeKind) {
-    case 'arena':
-      return 'node-identity-arena';
     case 'condition':
       return 'node-identity-condition';
     case 'human_gate':

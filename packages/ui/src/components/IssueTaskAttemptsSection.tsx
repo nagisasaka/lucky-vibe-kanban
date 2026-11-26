@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
   CollapsibleSectionHeader,
@@ -11,7 +10,6 @@ import {
 
 export interface IssueTaskAttemptsSectionProps {
   attempts: IssueTaskAttemptCardData[];
-  arenaOption?: ReactNode;
   isLoading?: boolean;
   createDisabledReason?: string;
   actions?: SectionAction[];
@@ -26,7 +24,6 @@ export interface IssueTaskAttemptsSectionProps {
 
 export function IssueTaskAttemptsSection({
   attempts,
-  arenaOption,
   isLoading,
   createDisabledReason,
   actions = [],
@@ -42,8 +39,7 @@ export function IssueTaskAttemptsSection({
   const hasCreateActions =
     !!onStartAttempt ||
     !!onCreateWorkflowAttempt ||
-    !!onCreateSingleAgentAttempt ||
-    !!arenaOption;
+    !!onCreateSingleAgentAttempt;
 
   return (
     <CollapsibleSectionHeader
@@ -92,7 +88,6 @@ export function IssueTaskAttemptsSection({
                     onClick={onCreateSingleAgentAttempt}
                   />
                 )}
-                {arenaOption}
               </div>
             )}
             {attempts.length === 0 ? (

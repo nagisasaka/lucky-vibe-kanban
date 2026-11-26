@@ -22,8 +22,7 @@ export type WorkflowNodeKind =
   | 'agent'
   | 'condition'
   | 'human_gate'
-  | 'transform'
-  | 'arena';
+  | 'transform';
 
 export const WORKFLOW_NODE_DRAG_DATA_TYPE = 'application/x-vibe-workflow-node';
 
@@ -34,7 +33,6 @@ const WORKFLOW_NODE_KINDS: readonly WorkflowNodeKind[] = [
   'condition',
   'human_gate',
   'transform',
-  'arena',
 ];
 
 export function isWorkflowNodeKind(value: string): value is WorkflowNodeKind {
@@ -45,8 +43,7 @@ export type WorkflowEdgeKind =
   | 'default'
   | 'condition_branch'
   | 'approval'
-  | 'rejection'
-  | 'arena_winner';
+  | 'rejection';
 
 export const WORKFLOW_REACT_FLOW_EDGE_TYPE = 'workflow';
 
@@ -55,7 +52,6 @@ const WORKFLOW_EDGE_KINDS: readonly WorkflowEdgeKind[] = [
   'condition_branch',
   'approval',
   'rejection',
-  'arena_winner',
 ];
 
 export function isWorkflowEdgeKind(value: unknown): value is WorkflowEdgeKind {
@@ -66,8 +62,6 @@ export function isWorkflowEdgeKind(value: unknown): value is WorkflowEdgeKind {
 }
 
 export type OutputCaptureMode = 'last_message' | 'full_text' | 'diff_summary';
-export type PromoteStrategy = 'manual';
-export type ApplyStrategy = 'diff_apply';
 export type ConditionRoutingMode = 'single' | 'multi';
 export type RequiredAction = 'approve' | 'approve_or_reject';
 export type TransformMode = 'template' | 'regex_extract' | 'truncate';
@@ -76,14 +70,6 @@ export interface WorkflowConditionBranch {
   id?: string;
   target_node_id?: string;
   condition?: string;
-}
-
-export interface WorkflowArenaAttemptConfig {
-  id?: string;
-  display_name?: string;
-  role_template_id?: string;
-  executor_config?: unknown;
-  prompt_template?: string;
 }
 
 export interface WorkflowNodeData extends Record<string, unknown> {
@@ -95,9 +81,6 @@ export interface WorkflowNodeData extends Record<string, unknown> {
   selected_skills?: SelectedSkill[];
   include_workflow_context?: boolean;
   output_capture?: OutputCaptureMode;
-  attempts?: WorkflowArenaAttemptConfig[];
-  promote_strategy?: PromoteStrategy;
-  apply_strategy?: ApplyStrategy;
   routing_mode?: ConditionRoutingMode;
   branches?: WorkflowConditionBranch[];
   prompt_to_human?: string;
@@ -265,7 +248,6 @@ const WORKFLOW_TIDY_NODE_SIZES = {
   condition: { width: 260, height: 132 },
   human_gate: { width: 260, height: 132 },
   transform: { width: 260, height: 132 },
-  arena: { width: 280, height: 170 },
 } as const satisfies Record<WorkflowNodeKind, WorkflowCanvasObjectSize>;
 
 const WORKFLOW_TIDY_NODE_KIND_ORDER = {
@@ -274,7 +256,6 @@ const WORKFLOW_TIDY_NODE_KIND_ORDER = {
   agent: 2,
   human_gate: 3,
   transform: 4,
-  arena: 5,
   end: 6,
 } as const satisfies Record<WorkflowNodeKind, number>;
 

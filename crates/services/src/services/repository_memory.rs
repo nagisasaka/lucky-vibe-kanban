@@ -65,7 +65,13 @@ pub async fn begin_coding_run(
         run_id,
         repository_id: repo.id,
         workspace_id: workspace.id,
-        task_id: workspace.task_id,
+        // Manifest history associates current Issues through their Workspace link.
+        task_id: sqlx::query_scalar(
+            "SELECT issue_id FROM local_workspace_links WHERE workspace_id = ?",
+        )
+        .bind(workspace.id)
+        .fetch_optional(pool)
+        .await?,
         created_at: chrono::Utc::now(),
         base_commit,
         target_branch: target_branch.into(),

@@ -13,7 +13,6 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / '.build'
@@ -103,33 +102,24 @@ with tempfile.TemporaryDirectory(prefix='local247-instance-', dir=BUILD) as dire
         finally:
             stop(process, log)
         database = instance / 'data/db.v2.sqlite'
-        scratch_id = uuid.uuid4()
-        payload = {'type':'PREVIEW_SETTINGS','data':{'url':'http://localhost:5173','screen_size':'mobile'}}
         with sqlite3.connect(database) as db:
             migration = db.execute('SELECT checksum FROM _sqlx_migrations WHERE version=20261015010000').fetchone()
             assert migration is not None
             previous_migrations = db.execute('SELECT version, checksum FROM _sqlx_migrations ORDER BY version').fetchall()
-            db.execute("INSERT INTO scratch(id,scratch_type,payload,created_at,updated_at) VALUES(?,?,?,'2026-10-27T00:00:00Z','2026-10-27T00:00:00Z')",(scratch_id.bytes,'PREVIEW_SETTINGS',json.dumps(payload)))
             db.execute("INSERT INTO access_sessions(hash,kind,csrf,expires,touched,revision) VALUES('historical-session','web','fixture',4102444800,4102444800,1)")
-            db.execute("INSERT INTO access_preview_sessions(hash,origin,session_hash,expires) VALUES('historical-preview','https://old.example.test','historical-session',4102444800)")
         (instance / 'ports/vibe-kanban.port').unlink()
         env['PREVIEW_PROXY_PORT'] = '0'
         process, log, base = start(2)
         try:
-            old = get(base, f'/api/scratch/PREVIEW_SETTINGS/{scratch_id}')['data']
-            assert old['payload']['data']['url'] == payload['data']['url'], old
-            assert old['payload']['data']['screen_size'] == 'mobile'
             subprocess.run(['node', 'tests/embedded-browser-removal/smoke.mjs'], cwd=ROOT, env={**env, 'LVK_TEST_BASE_URL':base}, check=True, timeout=60)
-            # Generic listing must also decode the retired payload.
-            assert any(item['payload']['type']=='PREVIEW_SETTINGS' for item in get(base,'/api/scratch')['data'])
         finally:
             stop(process, log)
         with sqlite3.connect(database) as db:
             assert db.execute('SELECT version, checksum FROM _sqlx_migrations ORDER BY version').fetchall() == previous_migrations
             assert db.execute("SELECT kind FROM access_sessions WHERE hash='historical-session'").fetchone() == ('web',)
-            assert db.execute("SELECT origin FROM access_preview_sessions WHERE hash='historical-preview'").fetchone() == ('https://old.example.test',)
+            assert db.execute("SELECT name FROM sqlite_master WHERE name LIKE 'access_preview_%'").fetchall() == []
         logs = (instance / 'server-2.log').read_text()
         for key in ['PREVIEW_PROXY_PORT','LVK_PREVIEW_DOMAIN','VK_PREVIEW_DOMAIN','VK_PREVIEW_DISABLE_NAV_SCRIPT']:
             assert key in logs and 'retired and ignored' in logs
         assert hashlib.sha256((ROOT / 'crates/db/migrations/20261015010000_preview_access.sql').read_bytes()).hexdigest() == checksum
-        print('PASS isolated standalone start/stop twice, occupied legacy port ignored, retired APIs absent, new info/port-file, retained migrations/sessions and old Scratch API/list decode; temporary instance removed')
+        print('PASS isolated standalone start/stop twice, occupied legacy port ignored, retired APIs absent, new info/port-file, retained migrations/current sessions and absent preview tables; temporary instance removed')

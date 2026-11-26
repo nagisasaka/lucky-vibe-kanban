@@ -10,7 +10,6 @@ pub struct Project {
     pub name: String,
     pub key: String,
     pub default_agent_working_dir: Option<String>,
-    pub remote_project_id: Option<Uuid>,
     #[ts(type = "Date")]
     pub created_at: DateTime<Utc>,
     #[ts(type = "Date")]
@@ -25,7 +24,6 @@ impl Project {
                       name,
                       key,
                       default_agent_working_dir,
-                      remote_project_id as "remote_project_id: Uuid",
                       created_at as "created_at!: DateTime<Utc>",
                       updated_at as "updated_at!: DateTime<Utc>"
                FROM projects
@@ -33,23 +31,5 @@ impl Project {
         )
         .fetch_all(pool)
         .await
-    }
-
-    pub async fn set_remote_project_id(
-        pool: &SqlitePool,
-        id: Uuid,
-        remote_project_id: Option<Uuid>,
-    ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
-            r#"UPDATE projects
-               SET remote_project_id = $2
-               WHERE id = $1"#,
-            id,
-            remote_project_id
-        )
-        .execute(pool)
-        .await?;
-
-        Ok(())
     }
 }

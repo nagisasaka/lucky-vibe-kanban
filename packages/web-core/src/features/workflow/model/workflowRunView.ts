@@ -6,11 +6,6 @@ import type {
   WorkflowRunResponse,
   WorkflowRunStatus,
 } from 'shared/types';
-import {
-  isSuccessfulArenaAgentRunStatus,
-  type ArenaGroupResponse,
-  type ArenaWorkspaceSummary,
-} from '@/shared/lib/arenaApi';
 import type { WorkflowGraph } from './workflowGraph';
 import {
   getWorkflowNodeExecutionForWork,
@@ -36,8 +31,6 @@ export function getWorkflowRunStatusLabel(
       return t('workflow.runStatus.running');
     case 'awaiting_human':
       return t('workflow.runStatus.awaitingHuman');
-    case 'awaiting_arena':
-      return t('workflow.runStatus.awaitingArena');
     case 'succeeded':
       return t('workflow.runStatus.succeeded');
     case 'failed':
@@ -76,7 +69,6 @@ export function getNodeStatusTone(status: NodeExecutionStatus): StatusTone {
     case 'failed':
       return 'danger';
     case 'awaiting_human':
-    case 'awaiting_arena':
     case 'cancelling':
       return 'warning';
     case 'cancelled':
@@ -137,7 +129,6 @@ export function buildWorkflowRunDashboardSummary(
         skippedSteps++;
       } else if (
         work.status === 'awaiting_human' ||
-        work.status === 'awaiting_arena' ||
         work.status === 'cancelling'
       ) {
         waitingSteps++;
@@ -341,64 +332,4 @@ export function buildWorkflowNodeDebugView({
       (execution as CanonicalWorkflowNodeExecution).agent_run_id ?? null,
     upstreamOutputs,
   };
-}
-
-export interface ArenaWinnerOption {
-  workspaceId: string;
-  label: string;
-  branch: string;
-  executorLabel: string;
-  arenaStatusLabel: string;
-  executionStatusLabel: string;
-  hasUncommittedChanges: boolean | null;
-  isSelectable: boolean;
-  isPromoted: boolean;
-}
-
-function formatStatus(value: string | null | undefined, fallback: string) {
-  return value ? value.replace(/_/g, ' ') : fallback;
-}
-
-function arenaWinnerLabel(workspace: ArenaWorkspaceSummary, index: number) {
-  return workspace.name || workspace.executor || `Attempt ${index + 1}`;
-}
-
-function arenaWinnerExecutorLabel(workspace: ArenaWorkspaceSummary) {
-  const parts = [workspace.executor, workspace.variant].filter(Boolean);
-  return parts.length > 0 ? parts.join(' / ') : 'Unknown executor';
-}
-
-export function buildArenaWinnerOptions(
-  group: ArenaGroupResponse | null | undefined
-): ArenaWinnerOption[] {
-  if (!group) return [];
-
-  const groupAlreadyPromoted = group.promoted_workspace_id !== null;
-
-  return group.workspaces
-    .filter((workspace) => workspace.purpose === 'attempt')
-    .map((workspace, index) => {
-      const isPromoted =
-        group.promoted_workspace_id === workspace.workspace_id ||
-        workspace.arena_status === 'promoted';
-      const agentRunStatus = workspace.latest_agent_run_status;
-      const isExecutionFinished =
-        isSuccessfulArenaAgentRunStatus(agentRunStatus);
-      const isSelectable =
-        !groupAlreadyPromoted &&
-        workspace.arena_status === 'active' &&
-        isExecutionFinished;
-
-      return {
-        workspaceId: workspace.workspace_id,
-        label: arenaWinnerLabel(workspace, index),
-        branch: workspace.branch,
-        executorLabel: arenaWinnerExecutorLabel(workspace),
-        arenaStatusLabel: formatStatus(workspace.arena_status, 'unknown'),
-        executionStatusLabel: formatStatus(agentRunStatus, 'not started'),
-        hasUncommittedChanges: workspace.has_uncommitted_changes,
-        isSelectable,
-        isPromoted,
-      };
-    });
 }

@@ -231,7 +231,7 @@ async fn generated_integration_resume_ignores_old_agent_and_post_publication_fai
 async fn generated_bootstrap_wait_cancel_resume_and_success() {
     let f = Fixture::new("openwiki_bootstrap").await;
     f.assert_status("In Progress").await;
-    for status in ["awaiting_human", "awaiting_arena", "failed", "canceled"] {
+    for status in ["awaiting_human", "failed", "canceled"] {
         f.product_status(status).await;
         f.assert_status("In Review").await;
         f.product_status("running").await;

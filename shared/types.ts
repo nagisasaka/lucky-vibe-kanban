@@ -240,7 +240,7 @@ from_commit: string | null,
  */
 initialize?: boolean, };
 
-export type Project = { id: string, name: string, key: string, default_agent_working_dir: string | null, remote_project_id: string | null, created_at: Date, updated_at: Date, };
+export type Project = { id: string, name: string, key: string, default_agent_working_dir: string | null, created_at: Date, updated_at: Date, };
 
 export type UpdateRepo = { display_name?: string | null, setup_script?: string | null, cleanup_script?: string | null, archive_script?: string | null, copy_files?: string | null, parallel_setup_script?: boolean | null, dev_server_script?: string | null, default_target_branch?: string | null, default_working_dir?: string | null, };
 
@@ -291,8 +291,6 @@ project_id: string,
  * Parent issue ID if creating a sub-issue
  */
 parent_issue_id: string | null, };
-
-export type PreviewSettingsData = { url: string, screen_size: string | null, responsive_width: number | null, responsive_height: number | null, };
 
 export type WorkspaceNotesData = { content: string, };
 
@@ -384,9 +382,9 @@ kanban_project_view_preferences: { [key in string]?: JsonValue }, };
 
 export type ProjectRepoDefaultsData = { repos: Array<DraftWorkspaceRepo>, directory_path: string | null, };
 
-export type ScratchPayload = { "type": "DRAFT_TASK", "data": string } | { "type": "DRAFT_FOLLOW_UP", "data": DraftFollowUpData } | { "type": "DRAFT_WORKSPACE", "data": DraftWorkspaceData } | { "type": "DRAFT_ISSUE", "data": DraftIssueData } | { "type": "PREVIEW_SETTINGS", "data": PreviewSettingsData } | { "type": "WORKSPACE_NOTES", "data": WorkspaceNotesData } | { "type": "UI_PREFERENCES", "data": UiPreferencesData } | { "type": "PROJECT_REPO_DEFAULTS", "data": ProjectRepoDefaultsData };
+export type ScratchPayload = { "type": "DRAFT_TASK", "data": string } | { "type": "DRAFT_FOLLOW_UP", "data": DraftFollowUpData } | { "type": "DRAFT_WORKSPACE", "data": DraftWorkspaceData } | { "type": "DRAFT_ISSUE", "data": DraftIssueData } | { "type": "WORKSPACE_NOTES", "data": WorkspaceNotesData } | { "type": "UI_PREFERENCES", "data": UiPreferencesData } | { "type": "PROJECT_REPO_DEFAULTS", "data": ProjectRepoDefaultsData };
 
-export enum ScratchType { DRAFT_TASK = "DRAFT_TASK", DRAFT_FOLLOW_UP = "DRAFT_FOLLOW_UP", DRAFT_WORKSPACE = "DRAFT_WORKSPACE", DRAFT_ISSUE = "DRAFT_ISSUE", PREVIEW_SETTINGS = "PREVIEW_SETTINGS", WORKSPACE_NOTES = "WORKSPACE_NOTES", UI_PREFERENCES = "UI_PREFERENCES", PROJECT_REPO_DEFAULTS = "PROJECT_REPO_DEFAULTS" }
+export enum ScratchType { DRAFT_TASK = "DRAFT_TASK", DRAFT_FOLLOW_UP = "DRAFT_FOLLOW_UP", DRAFT_WORKSPACE = "DRAFT_WORKSPACE", DRAFT_ISSUE = "DRAFT_ISSUE", WORKSPACE_NOTES = "WORKSPACE_NOTES", UI_PREFERENCES = "UI_PREFERENCES", PROJECT_REPO_DEFAULTS = "PROJECT_REPO_DEFAULTS" }
 
 export type Scratch = { id: string, payload: ScratchPayload, created_at: string, updated_at: string, };
 
@@ -396,18 +394,7 @@ export type UpdateScratch = { payload: ScratchPayload, };
 
 export type DeleteScratch = { expected_payload: ScratchPayload | null, };
 
-export type Workspace = { id: string, task_id: string | null, container_ref: string | null, workspace_kind: WorkspaceKind, container_ownership: ContainerOwnership, usage: WorkspaceUsage, execution_owner: WorkspaceExecutionOwner | null, branch: string, setup_completed_at: string | null, created_at: string, updated_at: string, archived: boolean, pinned: boolean, name: string | null, worktree_deleted: boolean,
-/**
- * AI Arena group this workspace belongs to, if any.
- * `None` for workspaces created outside of arena (race) mode.
- */
-arena_group_id: string | null,
-/**
- * Status within the arena race. Always `Active` for non-arena
- * workspaces (the column is NOT NULL with a 'active' default and
- * is only meaningful when `arena_group_id IS NOT NULL`).
- */
-arena_status: ArenaStatus, };
+export type Workspace = { id: string, container_ref: string | null, workspace_kind: WorkspaceKind, container_ownership: ContainerOwnership, usage: WorkspaceUsage, execution_owner: WorkspaceExecutionOwner | null, branch: string, setup_completed_at: string | null, created_at: string, updated_at: string, archived: boolean, pinned: boolean, name: string | null, worktree_deleted: boolean, };
 
 export type WorkspaceKind = "worktree" | "direct_folder";
 
@@ -438,36 +425,15 @@ completeness: string, scope: string, thread_count: bigint, providers: Array<stri
  */
 requested_models: Array<string>, first_observed_at: string | null, updated_at: string | null, };
 
-export type WorkspaceWithStatus = { is_running: boolean, is_errored: boolean, id: string, task_id: string | null, container_ref: string | null, workspace_kind: WorkspaceKind, container_ownership: ContainerOwnership, usage: WorkspaceUsage, execution_owner: WorkspaceExecutionOwner | null, branch: string, setup_completed_at: string | null, created_at: string, updated_at: string, archived: boolean, pinned: boolean, name: string | null, worktree_deleted: boolean,
-/**
- * AI Arena group this workspace belongs to, if any.
- * `None` for workspaces created outside of arena (race) mode.
- */
-arena_group_id: string | null,
-/**
- * Status within the arena race. Always `Active` for non-arena
- * workspaces (the column is NOT NULL with a 'active' default and
- * is only meaningful when `arena_group_id IS NOT NULL`).
- */
-arena_status: ArenaStatus, };
-
-export type ArenaGroup = { id: string, issue_id: string, project_id: string, prompt: string, base_branch: string, mode: ArenaMode, lifecycle_status: ArenaLifecycleStatus, promoted_workspace_id: string | null, implementation_workspace_id: string | null, promoted_at: string | null, closed_at: string | null, created_at: string, updated_at: string, };
-
-export type ArenaStatus = "active" | "promoted" | "archived";
-
-export type ArenaMode = "design" | "implementation";
-
-export type ArenaLifecycleStatus = "open" | "closed" | "adopted" | "implementation_started";
-
-export type CreateArenaGroup = { issue_id: string, project_id: string, prompt: string, base_branch: string, mode: ArenaMode, };
+export type WorkspaceWithStatus = { is_running: boolean, is_errored: boolean, id: string, container_ref: string | null, workspace_kind: WorkspaceKind, container_ownership: ContainerOwnership, usage: WorkspaceUsage, execution_owner: WorkspaceExecutionOwner | null, branch: string, setup_completed_at: string | null, created_at: string, updated_at: string, archived: boolean, pinned: boolean, name: string | null, worktree_deleted: boolean, };
 
 export type WorkflowSource = "system" | "project";
 
-export type WorkflowRunStatus = "pending" | "running" | "awaiting_human" | "awaiting_arena" | "cancelling" | "succeeded" | "failed" | "canceled";
+export type WorkflowRunStatus = "pending" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "canceled";
 
-export type WorkflowAttemptStatus = "draft" | "ready" | "running" | "awaiting_human" | "awaiting_arena" | "cancelling" | "succeeded" | "failed" | "canceled";
+export type WorkflowAttemptStatus = "draft" | "ready" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "canceled";
 
-export type NodeExecutionStatus = "pending" | "running" | "awaiting_human" | "awaiting_arena" | "cancelling" | "succeeded" | "failed" | "cancelled" | "skipped";
+export type NodeExecutionStatus = "pending" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "cancelled" | "skipped";
 
 export type Workflow = { id: string, source: WorkflowSource, project_id: string | null, name: string, description: string | null, graph_json: string, revision: number, created_at: string, updated_at: string, };
 
@@ -475,7 +441,7 @@ export type WorkflowRun = { id: string, orchestration_run_id: string | null, wor
 
 export type WorkflowAttempt = { id: string, project_id: string, issue_id: string, workflow_id: string, latest_run_id: string | null, workspace_id: string | null, name: string, status: WorkflowAttemptStatus, created_at: string, updated_at: string, };
 
-export type NodeExecution = { id: string, run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, execution_process_id: string | null, arena_group_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
+export type NodeExecution = { id: string, run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, execution_process_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
 
 export type CreateWorkflow = { source: WorkflowSource, project_id: string | null, name: string, description: string | null, graph_json: string, };
 
@@ -491,48 +457,7 @@ export type UpdateWorkflowRunStatus = { status: WorkflowRunStatus, output_text: 
 
 export type CreateNodeExecution = { run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, };
 
-export type UpdateNodeExecution = { status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, execution_process_id: string | null, arena_group_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, error_text: string | null, };
-
-export type ArenaAttemptInput = { executor_config: ExecutorConfig, name?: string | null,
-/**
- * Optional per-attempt prompt override. Falls back to the
- * group-level `prompt` when not provided.
- */
-prompt?: string | null, };
-
-export type CreateArenaRequest = { project_id: string, base_branch: string, prompt: string, mode: ArenaMode, repos: Array<WorkspaceRepoInput>, attempts: Array<ArenaAttemptInput>, };
-
-export type ArenaWorkspacePurpose = "attempt" | "synthesis";
-
-export type ArenaWorkspaceSummary = { workspace_id: string, session_id: string | null, name: string | null, branch: string, purpose: ArenaWorkspacePurpose, arena_status: ArenaStatus, executor: string | null, variant: string | null, latest_agent_run_status: AgentRunStatus | null, has_uncommitted_changes: boolean | null, };
-
-export type ArenaEventKind = "ask_all" | "workspace" | "challenge" | "synthesize" | "start_implementation";
-
-export type ArenaEvent = { id: string, arena_group_id: string, kind: ArenaEventKind, prompt: string, source_workspace_id: string | null, target_workspace_id: string | null, synthesis_workspace_id: string | null, created_at: string, };
-
-export type ArenaGroupResponse = { workspaces: Array<ArenaWorkspaceSummary>, events: Array<ArenaEvent>, id: string, issue_id: string, project_id: string, prompt: string, base_branch: string, mode: ArenaMode, lifecycle_status: ArenaLifecycleStatus, promoted_workspace_id: string | null, implementation_workspace_id: string | null, promoted_at: string | null, closed_at: string | null, created_at: string, updated_at: string, };
-
-export type PromoteArenaRequest = { workspace_id: string, };
-
-export type RetryArenaRequest = { executor_config: ExecutorConfig, name?: string | null,
-/**
- * Optional override; falls back to the group's prompt.
- */
-prompt?: string | null, };
-
-export type DissolveArenaResponse = { group_id: string, workspaces_archived: number, };
-
-export type CloseArenaResponse = { group_id: string, lifecycle_status: ArenaLifecycleStatus, };
-
-export type StartArenaImplementationRequest = { workspace_id: string, follow_up_prompt?: string | null, executor_config?: ExecutorConfig | null, };
-
-export type ArenaSynthesizeOptions = { include_original_prompt: boolean, include_attempt_summaries: boolean, include_activity: boolean, };
-
-export type ArenaMessageTarget = { "type": "all" } | { "type": "workspace", workspace_id: string, } | { "type": "challenge", responder_workspace_id: string, source_workspace_id: string, } | { "type": "synthesize", options: ArenaSynthesizeOptions, };
-
-export type ArenaWorkspaceExecutorConfig = { workspace_id: string, executor_config: ExecutorConfig, };
-
-export type ArenaMessageRequest = { target: ArenaMessageTarget, prompt: string, executor_config: ExecutorConfig, executor_configs: Array<ArenaWorkspaceExecutorConfig>, };
+export type UpdateNodeExecution = { status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, execution_process_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, error_text: string | null, };
 
 export type Preset = "implement_review" | "research_synthesize" | "inventory_reduce";
 
@@ -570,8 +495,6 @@ export type CreateWorkflowAttemptRequest = { name: string | null, description?: 
 
 export type RunWorkflowAttemptRequest = { workspace_id: string | null, trigger_source: string, input_text: string, repos?: Array<DraftWorkspaceRepo>, };
 
-export type SelectArenaWinnerRequest = { workspace_id: string, };
-
 export type SelectConditionBranchRequest = { selected_target_node_ids: Array<string>, reason?: string, };
 
 export type WorkflowAttemptResponse = { id: string, project_id: string, issue_id: string, workflow_id: string, latest_run_id: string | null, workspace_id: string | null, name: string, status: WorkflowAttemptStatus, created_at: string, updated_at: string, };
@@ -580,37 +503,17 @@ export type WorkflowAttemptListResponse = { attempts: Array<WorkflowAttemptRespo
 
 export type WorkflowRuntimeHealth = "ok" | "starting" | "slow" | "projection_degraded" | "unknown";
 
-export type WorkflowNodeWorkStatus = "pending" | "starting" | "running" | "awaiting_human" | "awaiting_arena" | "cancelling" | "succeeded" | "failed" | "cancelled" | "skipped";
+export type WorkflowNodeWorkStatus = "pending" | "starting" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "cancelled" | "skipped";
 
-export type WorkflowNodeWorkView = { node_id: string, node_type: string, iteration: bigint, status: WorkflowNodeWorkStatus, pending_work_count: number, starting_child_count: number, active_execution_id: string | null, active_session_id: string | null, orchestration_node_execution_id: string | null, active_agent_run_id: string | null, projection_status: ProjectionStatus | null, active_started_at: string | null, active_elapsed_ms: number | null, active_slow: boolean, active_slow_threshold_ms: number, runtime_health: WorkflowRuntimeHealth, can_open_session: boolean, can_retry: boolean, can_approve: boolean, can_reject: boolean, can_select_arena_winner: boolean, can_select_condition_branch: boolean, can_cancel_node: boolean, };
+export type WorkflowNodeWorkView = { node_id: string, node_type: string, iteration: bigint, status: WorkflowNodeWorkStatus, pending_work_count: number, starting_child_count: number, active_execution_id: string | null, active_session_id: string | null, orchestration_node_execution_id: string | null, active_agent_run_id: string | null, projection_status: ProjectionStatus | null, active_started_at: string | null, active_elapsed_ms: number | null, active_slow: boolean, active_slow_threshold_ms: number, runtime_health: WorkflowRuntimeHealth, can_open_session: boolean, can_retry: boolean, can_approve: boolean, can_reject: boolean, can_select_condition_branch: boolean, can_cancel_node: boolean, };
 
 export type WorkflowRunRuntimeView = { run_id: string, status: WorkflowRunStatus, active_node_count: number, pending_node_count: number, waiting_node_count: number, failed_node_count: number, completed_node_count: number, node_work: Array<WorkflowNodeWorkView>, };
 
 export type WorkflowRunResponse = { id: string, orchestration_run_id: string | null, workflow_id: string, attempt_id: string | null, issue_id: string | null, repository_id: string | null, workspace_id: string | null, trigger_source: string, input_text: string, output_text: string | null, status: WorkflowRunStatus, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, nodes: Array<WorkflowNodeExecutionResponse>, runtime_view?: WorkflowRunRuntimeView, };
 
-export type WorkflowNodeExecutionResponse = { id: string, run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, projection_status: ProjectionStatus | null, execution_process_id: string | null, arena_group_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
+export type WorkflowNodeExecutionResponse = { id: string, run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, projection_status: ProjectionStatus | null, execution_process_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
 
 export type WorkflowActionResponse = { run_id: string, node_id: string | null, status: WorkflowRunStatus, };
-
-export type ScheduledTaskTargetType = "workflow";
-
-export type ScheduledTaskKind = "daily" | "weekly";
-
-export type ScheduledTaskConcurrencyPolicy = "skip_if_running";
-
-export type ScheduledTaskLastStatus = "idle" | "running" | "awaiting_human" | "awaiting_arena" | "succeeded" | "failed" | "skipped" | "canceled";
-
-export type ScheduledTaskResponse = { id: string, project_id: string, target_type: ScheduledTaskTargetType, target_id: string, context_issue_id: string, name: string | null, enabled: boolean, schedule_kind: ScheduledTaskKind, time_of_day: string, weekday: number | null, timezone: string, input_text: string, concurrency_policy: ScheduledTaskConcurrencyPolicy, last_run_id: string | null, last_status: ScheduledTaskLastStatus, last_error: string | null, last_triggered_at: string | null, next_run_at: string | null, created_at: string, updated_at: string, };
-
-export type ScheduledTaskListResponse = { tasks: Array<ScheduledTaskResponse>, };
-
-export type ListScheduledTasksQuery = { target_type?: ScheduledTaskTargetType, target_id?: string, };
-
-export type UpsertScheduledTaskRequest = { target_type: ScheduledTaskTargetType, target_id: string, context_issue_id: string, name?: string, enabled: boolean, schedule_kind: ScheduledTaskKind, time_of_day: string, weekday?: number, timezone: string, input_text: string, };
-
-export type UpdateScheduledTaskRequest = { context_issue_id?: string, name?: string, enabled?: boolean, schedule_kind?: ScheduledTaskKind, time_of_day?: string, weekday?: number, timezone?: string, input_text?: string, };
-
-export type ScheduledTaskRunNowResponse = { task: ScheduledTaskResponse, run?: WorkflowRunResponse, skipped: boolean, };
 
 export type Session = { id: string, workspace_id: string, name: string | null, executor: string | null, agent_working_dir: string | null, created_at: string, updated_at: string, };
 
@@ -1600,7 +1503,7 @@ export type UpdateAgentRunGoalRequest = { objective?: string, status?: AgentGoal
 
 export type UpdatePlanGoalDraftRequest = { objective: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
-export enum OrchestrationProductKind { workflow = "workflow", arena = "arena" }
+export enum OrchestrationProductKind { workflow = "workflow" }
 
 export enum OrchestrationFailurePolicy { fail_fast = "fail_fast", allow_partial = "allow_partial" }
 

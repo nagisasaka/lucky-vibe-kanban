@@ -444,10 +444,7 @@ function WorkflowNodeRunSummary({
           : t('workflow.nodeSession.agentWorking'),
       };
     }
-    if (
-      execution.status === 'awaiting_human' ||
-      execution.status === 'awaiting_arena'
-    ) {
+    if (execution.status === 'awaiting_human') {
       return {
         title: t(
           `workflow.nodeStatus.${workflowNodeStatusKey(execution.status)}`

@@ -89,8 +89,6 @@ pub(crate) async fn should_disable_default_commit_for_workspace(
     pool: &SqlitePool,
     workspace_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    use db::models::arena_group::{ArenaLifecycleStatus, ArenaMode};
-
     if sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM workspaces w LEFT JOIN integration_runs i ON i.workspace_id=w.id WHERE w.id=? AND (w.usage='execution_only' OR i.workspace_id IS NOT NULL))",
     )
@@ -101,12 +99,7 @@ pub(crate) async fn should_disable_default_commit_for_workspace(
         return Ok(true);
     }
 
-    let group = Workspace::find_arena_group_for_workspace(pool, workspace_id).await?;
-
-    Ok(matches!(
-        group.map(|g| (g.mode, g.lifecycle_status)),
-        Some((ArenaMode::Design, ArenaLifecycleStatus::Open))
-    ))
+    Ok(false)
 }
 
 #[derive(Clone)]
@@ -461,8 +454,7 @@ impl LocalContainerService {
             return Ok(());
         }
         if should_disable_default_commit_for_workspace(&self.db.pool, session.workspace_id).await? {
-            // Design Arena deliberately leaves source uncommitted until the
-            // existing promotion lifecycle chooses an implementation.
+            // Execution-owned workspaces have their own completion lifecycle.
             return Ok(());
         }
         let repos =
@@ -1986,7 +1978,7 @@ impl ContainerService for LocalContainerService {
         if should_disable_default_commit_for_workspace(&self.db.pool, ctx.workspace.id).await? {
             tracing::info!(
                 workspace_id = %ctx.workspace.id,
-                "Skipping automatic commit for open Design Arena workspace"
+                "Skipping automatic commit for execution-owned workspace"
             );
             return Ok(false);
         }
@@ -2068,10 +2060,7 @@ impl ContainerService for LocalContainerService {
 #[cfg(test)]
 mod tests {
     use chrono::Utc;
-    use db::models::{
-        arena_group::{ArenaLifecycleStatus, ArenaMode, ArenaStatus},
-        workspace::ContainerOwnership,
-    };
+    use db::models::workspace::ContainerOwnership;
     use executors::{
         executors::BaseCodingAgent, profile::ExecutorConfig,
         runtime::PROVIDER_SESSION_REFERENCE_SCHEMA_VERSION,
@@ -2650,6 +2639,16 @@ mod tests {
         );
     }
 
+    async fn insert_policy_workspace(pool: &SqlitePool) -> Uuid {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO workspaces(id) VALUES(?)")
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+        id
+    }
+
     async fn setup_container_policy_pool() -> SqlitePool {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -2660,27 +2659,9 @@ mod tests {
         for statement in [
             "CREATE TABLE integration_runs (workspace_id BLOB)",
             r#"
-            CREATE TABLE arena_groups (
-                id BLOB PRIMARY KEY,
-                issue_id BLOB NOT NULL,
-                project_id BLOB NOT NULL,
-                prompt TEXT NOT NULL,
-                base_branch TEXT NOT NULL,
-                mode TEXT NOT NULL,
-                lifecycle_status TEXT NOT NULL,
-                promoted_workspace_id BLOB,
-                implementation_workspace_id BLOB,
-                promoted_at TEXT,
-                closed_at TEXT,
-                created_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
-                updated_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec'))
-            )
-            "#,
-            r#"
             CREATE TABLE workspaces (
                 id BLOB PRIMARY KEY,
-                usage TEXT NOT NULL DEFAULT 'interactive',
-                arena_group_id BLOB
+                usage TEXT NOT NULL DEFAULT 'interactive'
             )
             "#,
         ] {
@@ -2693,45 +2674,10 @@ mod tests {
         pool
     }
 
-    async fn insert_workspace_in_arena(
-        pool: &SqlitePool,
-        mode: ArenaMode,
-        lifecycle_status: ArenaLifecycleStatus,
-    ) -> Uuid {
-        let group_id = Uuid::new_v4();
-        let workspace_id = Uuid::new_v4();
-
-        sqlx::query(
-            r#"INSERT INTO arena_groups
-                  (id, issue_id, project_id, prompt, base_branch, mode, lifecycle_status)
-               VALUES (?, ?, ?, ?, ?, ?, ?)"#,
-        )
-        .bind(group_id)
-        .bind(Uuid::new_v4())
-        .bind(Uuid::new_v4())
-        .bind("Compare designs")
-        .bind("main")
-        .bind(mode)
-        .bind(lifecycle_status)
-        .execute(pool)
-        .await
-        .expect("insert arena group");
-
-        sqlx::query("INSERT INTO workspaces (id, arena_group_id) VALUES (?, ?)")
-            .bind(workspace_id)
-            .bind(group_id)
-            .execute(pool)
-            .await
-            .expect("insert workspace");
-
-        workspace_id
-    }
-
     fn runtime_workspace(workspace_kind: WorkspaceKind) -> Workspace {
         let now = Utc::now();
         Workspace {
             id: Uuid::new_v4(),
-            task_id: None,
             container_ref: Some("C:\\runtime-workspace".to_string()),
             workspace_kind,
             container_ownership: ContainerOwnership::Managed,
@@ -2745,8 +2691,6 @@ mod tests {
             pinned: false,
             name: None,
             worktree_deleted: false,
-            arena_group_id: None,
-            arena_status: ArenaStatus::Active,
         }
     }
 
@@ -2867,27 +2811,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn open_design_arena_workspace_disables_default_commit() {
+    async fn interactive_workspace_allows_normal_commit_policy() {
         let pool = setup_container_policy_pool().await;
-        let workspace_id =
-            insert_workspace_in_arena(&pool, ArenaMode::Design, ArenaLifecycleStatus::Open).await;
-
-        let disabled = should_disable_default_commit_for_workspace(&pool, workspace_id)
-            .await
-            .expect("policy lookup");
-
-        assert!(disabled);
-    }
-
-    #[tokio::test]
-    async fn implementation_started_workspace_allows_normal_commit_policy() {
-        let pool = setup_container_policy_pool().await;
-        let workspace_id = insert_workspace_in_arena(
-            &pool,
-            ArenaMode::Design,
-            ArenaLifecycleStatus::ImplementationStarted,
-        )
-        .await;
+        let workspace_id = insert_policy_workspace(&pool).await;
 
         let disabled = should_disable_default_commit_for_workspace(&pool, workspace_id)
             .await
@@ -2899,12 +2825,7 @@ mod tests {
     #[tokio::test]
     async fn conversation_worker_never_gets_a_terminal_automatic_commit() {
         let pool = setup_container_policy_pool().await;
-        let workspace = insert_workspace_in_arena(
-            &pool,
-            ArenaMode::Design,
-            ArenaLifecycleStatus::ImplementationStarted,
-        )
-        .await;
+        let workspace = insert_policy_workspace(&pool).await;
         sqlx::query("INSERT INTO integration_runs(workspace_id) VALUES(?)")
             .bind(workspace)
             .execute(&pool)
@@ -2920,12 +2841,7 @@ mod tests {
     #[tokio::test]
     async fn execution_reservation_disables_commits_until_released() {
         let pool = setup_container_policy_pool().await;
-        let workspace_id = insert_workspace_in_arena(
-            &pool,
-            ArenaMode::Design,
-            ArenaLifecycleStatus::ImplementationStarted,
-        )
-        .await;
+        let workspace_id = insert_policy_workspace(&pool).await;
         assert!(
             !should_disable_default_commit_for_workspace(&pool, workspace_id)
                 .await

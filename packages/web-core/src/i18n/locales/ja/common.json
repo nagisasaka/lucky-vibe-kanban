@@ -81,157 +81,6 @@
   "language": {
     "browserDefault": "ブラウザ設定"
   },
-  "arena": {
-    "title": "Arena",
-    "attemptCount": "{{count}} 件の試行",
-    "memoCount": "{{count}} 件のメモ",
-    "headerTitle": "Arena / {{count}} 件の試行",
-    "headerSummary": "{{running}} 件実行中 / {{promoted}} 件採用済み / {{archived}} 件アーカイブ済み",
-    "headerSummaryWithMemos": "{{running}} 件実行中 / {{promoted}} 件採用済み / {{archived}} 件アーカイブ済み / {{memos}} 件のメモ",
-    "modes": {
-      "design": "設計 Arena",
-      "implementation": "実装 Arena"
-    },
-    "lifecycle": {
-      "open": "進行中",
-      "closed": "クローズ済み",
-      "adopted": "採用済み",
-      "implementationStarted": "実装開始済み"
-    },
-    "status": {
-      "active": "アクティブ",
-      "running": "実行中",
-      "promoted": "採用済み",
-      "archived": "アーカイブ済み"
-    },
-    "actions": {
-      "open": "開く",
-      "close": "閉じる",
-      "closing": "閉じています...",
-      "dissolve": "解散",
-      "dissolving": "解散中...",
-      "askAll": "全員に質問",
-      "synthesize": "統合",
-      "challenge": "チャレンジ",
-      "startImplementation": "実装を開始",
-      "promote": "採用",
-      "promoting": "採用中...",
-      "retry": "再試行",
-      "retrying": "再試行中...",
-      "startArena": "Arena を開始",
-      "starting": "開始中...",
-      "createMemo": "メモを作成",
-      "bottom": "末尾",
-      "addAttempt": "試行を追加 ({{count}}/{{max}})"
-    },
-    "aria": {
-      "openArena": "Arena を開く",
-      "startArena": "Arena を開始",
-      "closeGroup": "この Arena グループを閉じる",
-      "dissolveGroup": "この Arena グループを解散",
-      "promoteAttempt": "この試行を採用",
-      "retryAttempt": "この試行を再試行",
-      "openWorkspaceDetail": "{{name}} の詳細を開く",
-      "attemptExecutor": "試行 {{index}} の実行エージェント",
-      "attemptVariant": "試行 {{index}} のバリアント",
-      "removeAttempt": "試行 {{index}} を削除"
-    },
-    "errors": {
-      "loadFailed": "Arena グループの読み込みに失敗しました: {{message}}",
-      "closeFailed": "Arenaを閉じた結果を確認できませんでした。再実行する前に現在の状態を確認してください。",
-      "dissolveFailed": "Arenaの解散結果を確認できませんでした。再実行する前にArenaと各試行の状態を確認してください。",
-      "askAllFailed": "メッセージの配送結果を確認できませんでした。再送する前に各試行の会話を確認してください。",
-      "challengeFailed": "すべての応答先への配送結果を確認できませんでした。再送する前に各試行の会話を確認してください。",
-      "synthesizeFailed": "統合結果を確認できませんでした。再実行する前にArenaの会話を確認してください。",
-      "startImplementationFailed": "実装の開始結果を確認できませんでした。再実行する前にArenaと実行履歴を確認してください。",
-      "promoteFailed": "採用結果を確認できませんでした。再実行する前にArenaと残りの試行の状態を確認してください。",
-      "retryFailed": "再試行の結果を確認できませんでした。再実行する前にArenaの試行と実行履歴を確認してください。",
-      "createFailed": "Arenaの作成結果を確認できませんでした。再実行する前にIssueの現在のArenaを確認してください。",
-      "emptyGroupRecovered": "失敗した空の Arena をクリーンアップしました。新しい試行を作成するにはもう一度開始してください。",
-      "retryUnknownExecutor": "再試行できません: この試行の元の実行エージェントが不明です。",
-      "diffStream": "Diff ストリームエラー: {{message}}",
-      "loadUnconfirmed": "Arenaグループを読み込めませんでした。アクセス権を確認して再読み込みしてください。"
-    },
-    "confirm": {
-      "dissolveTitle": "この Arena を解散しますか？",
-      "dissolveMessage": "すべての {{count}} 件の試行をアーカイブします。worktree は自動的にクリーンアップされます。この操作は元に戻せません。",
-      "promoteTitle": "この試行を採用しますか？",
-      "promoteMessageWithSiblings": "この試行の変更をマージし、他の {{count}} 件の試行をアーカイブします。worktree は自動的にクリーンアップされます。",
-      "promoteMessageSingle": "この試行を採用済みにして、通常の merge / PR フローを続行します。"
-    },
-    "activity": {
-      "title": "Arena アクティビティ",
-      "askAll": "全員に質問",
-      "messageTo": "{{workspace}} へのメッセージ",
-      "challenge": "{{target}} が {{source}} にチャレンジしました",
-      "synthesize": "統合",
-      "startImplementation": "{{workspace}} から実装を開始",
-      "default": "Arena アクティビティ",
-      "noPrompt": "プロンプトなし"
-    },
-    "synthesis": {
-      "decisionMemo": "意思決定メモ",
-      "defaultWorkspaceName": "Arena 統合",
-      "dialogTitle": "Arena を統合",
-      "dialogDescription": "意思決定メモに含めるコンテキストを選択します。",
-      "instructionLabel": "統合指示",
-      "includeLabel": "含める",
-      "originalPrompt": "元の Arena プロンプト",
-      "attemptSummaries": "試行サマリー ({{count}})",
-      "arenaActivity": "Arena アクティビティ ({{count}})",
-      "defaultPrompt": "Arena の各試行を簡潔な意思決定メモに統合します。相違点、トレードオフ、未解決のリスクを残してください。"
-    },
-    "create": {
-      "titleDesign": "設計 Arena を開始 / {{count}} 件の試行",
-      "titleImplementation": "実装 Arena を開始 / {{count}} 件の試行",
-      "descriptionDesign": "複数のエージェントを設計会話として比較します。ワークスペースは分離され、デフォルトではコミットは作成されません。",
-      "descriptionImplementation": "複数の実装試行を実行し、コード変更を比較します。",
-      "prompt": "プロンプト",
-      "promptPlaceholder": "各エージェントに何をさせるかを記述...",
-      "mode": "モード",
-      "modeDesign": "設計",
-      "modeImplementation": "実装",
-      "repository": "リポジトリ",
-      "loadingRepositories": "読み込み中...",
-      "noRepositories": "リポジトリがありません",
-      "loadedFrom": "ローカルリポジトリから読み込み / {{path}}",
-      "baseBranch": "ベースブランチ",
-      "loadingBranches": "ブランチを読み込み中...",
-      "failedBranches": "ブランチの読み込みに失敗しました",
-      "selectBranch": "ブランチを選択",
-      "attempts": "試行",
-      "variantPlaceholder": "バリアント（任意）",
-      "validation": {
-        "promptRequired": "プロンプトは必須です。",
-        "baseBranchRequired": "ベースブランチは必須です。",
-        "repositoryRequired": "リポジトリを選択してください。",
-        "minAttempts": "少なくとも {{count}} 件の試行が必要です。",
-        "maxAttempts": "最大 {{count}} 件の試行まで許可されます。",
-        "noAvailableAgents": "アリーナ実行に利用できるエージェントがありません。",
-        "executorUnavailable": "{{agent}} はアリーナ実行に利用できません: {{reason}}。"
-      },
-      "noAvailableAgents": "利用できるエージェントがありません"
-    },
-    "workspace": {
-      "workspace": "ワークスペース",
-      "agent": "エージェント",
-      "attemptName": "試行 {{index}}",
-      "loadingArena": "Arena を読み込み中...",
-      "loadingConversation": "会話を読み込み中...",
-      "waitingForChanges": "最初の変更を待機中...",
-      "noFileChanges": "まだファイル変更はありません。",
-      "fileCount": "{{count}} ファイル"
-    },
-    "pageActions": {
-      "askPlaceholder": "各試行にフォローアップを質問...",
-      "attemptsRunning": "Arena の試行が実行中です。",
-      "challengePrompt": "現在の回答を別の試行と比較してください。相違点、より強いアイデア、リスク、変更する点を指摘してください。"
-    },
-    "issueSection": {
-      "activeSummary": "{{mode}} / {{total}} 件の試行（{{running}} 件実行中）",
-      "startSubtitle": "抽選モード"
-    }
-  },
   "states": {
     "loading": "読み込み中..."
   },
@@ -336,7 +185,6 @@
       "ready": "準備完了",
       "running": "実行中",
       "awaitingHuman": "確認待ち",
-      "awaitingArena": "Arena待ち",
       "succeeded": "成功",
       "failed": "失敗",
       "canceled": "キャンセル済み",
@@ -1031,12 +879,6 @@
       "transform": {
         "label": "変換",
         "summary": "モード: {{mode}}"
-      },
-      "arena": {
-        "label": "Arena",
-        "summary": "{{count}}回の試行",
-        "attemptA": "試行A",
-        "attemptB": "試行B"
       }
     },
     "edges": {
@@ -1336,7 +1178,6 @@
       "pending": "待機中",
       "running": "実行中",
       "awaitingHuman": "人の操作待ち",
-      "awaitingArena": "Arenaの選択待ち",
       "succeeded": "成功",
       "failed": "失敗",
       "canceled": "キャンセル済み",
@@ -1348,7 +1189,6 @@
       "succeeded": "成功",
       "failed": "失敗",
       "awaitingHuman": "人の操作待ち",
-      "awaitingArena": "Arenaの選択待ち",
       "skipped": "スキップ済み",
       "cancelling": "キャンセル中",
       "cancelled": "キャンセル済み"
@@ -1415,35 +1255,6 @@
       "agentRun": "エージェント実行 {{id}}",
       "projection": "実行状態: {{status}}"
     },
-    "arenaWinner": {
-      "title": "Arenaの選択が必要です",
-      "description": "完了した試行を選択して、その差分をワークフローのワークスペースに適用します。",
-      "selectFailed": "Arenaで採用する試行の選択結果を確認できません。現在採用されている試行を確認してから再操作してください。",
-      "noGroupLink": "Arenaグループへのリンクは利用できません。",
-      "loadingAttempts": "試行を読み込み中…",
-      "loadFailed": "Arenaグループを読み込めませんでした: {{message}}",
-      "unknownError": "不明なエラー",
-      "noAttempts": "Arenaの試行はまだありません。",
-      "unknownExecutor": "不明な実行エージェント",
-      "changes": "変更あり",
-      "noChanges": "変更なし",
-      "changesUnknown": "変更状況不明",
-      "openWorkspace": "{{label}} のワークスペースを開く",
-      "selected": "選択済み",
-      "applying": "適用中…",
-      "selectWinner": "採用する試行を選択",
-      "status": {
-        "notStarted": "未開始",
-        "unknown": "不明",
-        "active": "有効",
-        "promoted": "採用済み",
-        "completed": "完了",
-        "running": "実行中",
-        "failed": "失敗",
-        "canceled": "キャンセル済み"
-      },
-      "openArena": "Arenaを開く"
-    },
     "nodeSession": {
       "agentStepSession": "エージェントステップのセッション",
       "conditionRouterSession": "条件ルーターのセッション",
@@ -1484,71 +1295,6 @@
       "nativeConfigLoaded": "実行環境固有の設定を読み込みました。",
       "nativeConfigUnavailable": "実行環境固有の設定を取得できません。",
       "eventRecorded": "正本のイベントを記録しました。"
-    },
-    "schedule": {
-      "button": "定期実行",
-      "title": "定期実行を設定",
-      "description": "このワークフローを毎日または毎週、自動で実行します。",
-      "summaryPrefix": "定期実行: {{summary}}",
-      "summaryUnset": "未設定",
-      "summaryPaused": "一時停止中",
-      "summaryDaily": "毎日 {{time}}",
-      "summaryWeekly": "毎週{{weekday}} {{time}}",
-      "summaryFailed": "前回の実行に失敗",
-      "enabled": "有効",
-      "paused": "一時停止中",
-      "frequency": "頻度",
-      "daily": "毎日",
-      "weekly": "毎週",
-      "time": "時刻",
-      "weekday": "曜日",
-      "timezone": "タイムゾーン",
-      "contextIssue": "コンテキストに使うIssue",
-      "inputText": "実行時の入力",
-      "inputPlaceholder": "この実行で行うことを記述してください。",
-      "save": "保存",
-      "runNow": "今すぐ実行",
-      "delete": "削除",
-      "nextRun": "次回の実行",
-      "lastTriggered": "前回の起動",
-      "lastStatus": "前回の状態",
-      "target": "対象",
-      "noIssue": "利用できるIssueがありません",
-      "none": "なし",
-      "saveBeforeSchedule": "定期実行を追加する前に、このワークフローを保存してください。",
-      "deleteTitle": "定期実行を削除しますか？",
-      "deleteMessage": "このワークフローの定期実行を削除します。既存の実行履歴は保持されます。",
-      "status": {
-        "idle": "待機中",
-        "running": "実行中",
-        "awaitingHuman": "ユーザーの対応待ち",
-        "awaitingArena": "アリーナ待ち",
-        "succeeded": "成功",
-        "failed": "失敗",
-        "skipped": "スキップ",
-        "canceled": "キャンセル"
-      },
-      "weekdays": {
-        "monday": "月曜日",
-        "tuesday": "火曜日",
-        "wednesday": "水曜日",
-        "thursday": "木曜日",
-        "friday": "金曜日",
-        "saturday": "土曜日",
-        "sunday": "日曜日"
-      },
-      "errors": {
-        "issueRequired": "コンテキストに使うIssueを選択してください。",
-        "timeRequired": "有効な時刻を選択してください。",
-        "weekdayRequired": "曜日を選択してください。",
-        "inputRequired": "定期実行を保存する前に、実行時の入力を追加してください。",
-        "saveFailed": "定期実行の保存結果を確認できません。現在の設定を確認してから再操作してください。",
-        "runFailed": "定期実行の開始結果を確認できません。現在の実行状況を確認してから再操作してください。",
-        "runSkipped": "前回の定期実行がまだ実行中のため、今回の実行はスキップされました。",
-        "deleteFailed": "定期実行の削除結果を確認できません。現在の設定を確認してから再操作してください。"
-      },
-      "lastErrorNotice": "前回の試行は確認が必要です。再操作する前に、状態と原文の詳細を確認してください。",
-      "originalError": "前回の試行の詳細（原文）"
     },
     "workspaceDialog": {
       "title": "ワークフローのワークスペースを選択",
@@ -2414,5 +2160,6 @@
       "changed_paths": "変更パス"
     },
     "importedRefresh": "取り込みは完了しました。Project一覧の更新を待っています。表示されない場合はページを再読み込みしてください。再取り込みは不要です。"
-  }
+  },
+  "diffStreamError": "Diff ストリームエラー: {{message}}"
 }

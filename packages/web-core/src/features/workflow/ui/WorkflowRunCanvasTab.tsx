@@ -29,7 +29,6 @@ import {
   CheckCircle,
   Clock,
   Files,
-  Swords,
   User,
 } from 'lucide-react';
 import type {
@@ -79,7 +78,6 @@ import {
   getWorkflowCanvasNodeStateLabel,
 } from '../model/workflowCanvasVisualState';
 import { getWorkflowNodeKindLabel } from '../model/workflowPresentation';
-import { WorkflowArenaWinnerPanel } from './WorkflowArenaWinnerPanel';
 import { WorkflowNodeSessionPanel } from './WorkflowNodeSessionPanel';
 import { getWorkflowAgentDisplay } from '../model/workflowAgentDisplay';
 import { AgentIcon } from '@/shared/components/AgentIcon';
@@ -124,7 +122,6 @@ const statusIconMap: Record<NodeExecutionStatus, ReactNode> = {
   succeeded: <CheckCircle className="h-4 w-4 text-success" />,
   failed: <AlertCircle className="h-4 w-4 text-error" />,
   awaiting_human: <User className="h-4 w-4 text-warning" />,
-  awaiting_arena: <Swords className="h-4 w-4 text-warning" />,
   cancelling: <Clock className="h-4 w-4 text-warning" />,
   cancelled: <Clock className="h-4 w-4 text-low" />,
   skipped: <Clock className="h-4 w-4 text-low" />,
@@ -312,7 +309,6 @@ const nodeTypes = {
   condition: RunNode,
   human_gate: RunNode,
   transform: RunNode,
-  arena: RunNode,
 };
 
 function parseWorkflowGraph(graphJson: string): WorkflowGraph | null {
@@ -928,7 +924,6 @@ function NodeDetailPanel({
             graph={graph}
             isSelectingConditionBranch={isSelectingConditionBranch}
             onSelectConditionBranch={onSelectConditionBranch}
-            projectId={projectId}
             run={run}
             selectedExecution={selectedExecution}
             selectedWork={selectedWork}
@@ -1082,7 +1077,6 @@ function NodeDetailsTab({
   graph,
   isSelectingConditionBranch,
   onSelectConditionBranch,
-  projectId,
   run,
   selectedExecution,
   selectedWork,
@@ -1097,7 +1091,6 @@ function NodeDetailsTab({
   graph: WorkflowGraph;
   isSelectingConditionBranch: boolean;
   onSelectConditionBranch: (targetNodeIds: string[]) => void;
-  projectId?: string;
   run: WorkflowRunResponse;
   selectedExecution: WorkflowNodeExecutionResponse;
   selectedWork: WorkflowNodeWorkView | null;
@@ -1191,16 +1184,6 @@ function NodeDetailsTab({
             </Button>
           </div>
         </div>
-      ) : null}
-
-      {actionGate.canSelectArenaWinner && run.issue_id && projectId ? (
-        <WorkflowArenaWinnerPanel
-          arenaGroupId={selectedExecution.arena_group_id}
-          issueId={run.issue_id}
-          nodeId={selectedExecution.node_id}
-          projectId={projectId}
-          runId={run.id}
-        />
       ) : null}
 
       {actionError ? (

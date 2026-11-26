@@ -8,7 +8,6 @@ import {
   workflowApi,
   type ApproveNodeRequest,
   type RejectNodeRequest,
-  type SelectArenaWinnerRequest,
   type SelectConditionBranchRequest,
 } from '@/shared/lib/workflowApi';
 import type { WorkflowRunResponse, TriggerWorkflowRequest } from 'shared/types';
@@ -47,7 +46,6 @@ export function useWorkflowRun(
         'pending',
         'cancelling',
         'awaiting_human',
-        'awaiting_arena',
       ].includes(data.status);
       return isRunning ? refetchIntervalMs : false;
     },
@@ -124,23 +122,6 @@ export function useWorkflowRunMutations() {
     },
   });
 
-  const selectArenaWinnerMutation = useMutation({
-    mutationFn: ({
-      runId,
-      nodeId,
-      payload,
-    }: {
-      runId: string;
-      nodeId: string;
-      payload: SelectArenaWinnerRequest;
-    }) => workflowApi.selectArenaWinner(runId, nodeId, payload),
-    onSuccess: (_, variables) => {
-      void queryClient.invalidateQueries({
-        queryKey: workflowRunQueryKeys.detail(variables.runId),
-      });
-    },
-  });
-
   const selectConditionBranchMutation = useMutation({
     mutationFn: ({
       runId,
@@ -169,8 +150,6 @@ export function useWorkflowRunMutations() {
     isRejecting: rejectMutation.isPending,
     retryNode: retryMutation.mutateAsync,
     isRetrying: retryMutation.isPending,
-    selectArenaWinner: selectArenaWinnerMutation.mutateAsync,
-    isSelectingArenaWinner: selectArenaWinnerMutation.isPending,
     selectConditionBranch: selectConditionBranchMutation.mutateAsync,
     isSelectingConditionBranch: selectConditionBranchMutation.isPending,
   };

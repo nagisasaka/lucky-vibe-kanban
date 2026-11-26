@@ -48,7 +48,6 @@ export interface WorkflowNodeActionGate {
   canRetry: boolean;
   canApprove: boolean;
   canReject: boolean;
-  canSelectArenaWinner: boolean;
   canSelectConditionBranch: boolean;
   canCancelNode: boolean;
 }
@@ -76,7 +75,6 @@ export function getWorkflowRuntimeView(
         can_retry: false,
         can_approve: false,
         can_reject: false,
-        can_select_arena_winner: false,
         can_select_condition_branch: false,
         can_cancel_node: false,
       }));
@@ -99,11 +97,7 @@ export function canCancelWorkflowRun(
   run: WorkflowRunResponse,
   view: WorkflowRuntimeProjection
 ): boolean {
-  if (
-    !['pending', 'running', 'awaiting_human', 'awaiting_arena'].includes(
-      run.status
-    )
-  ) {
+  if (!['pending', 'running', 'awaiting_human'].includes(run.status)) {
     return false;
   }
   // Unstarted repository phases have no child identity yet. Their projection
@@ -172,7 +166,6 @@ export function getWorkflowNodeActionGate(
       canRetry: false,
       canApprove: false,
       canReject: false,
-      canSelectArenaWinner: false,
       canSelectConditionBranch: false,
       canCancelNode: false,
     };
@@ -182,7 +175,6 @@ export function getWorkflowNodeActionGate(
     canRetry: work?.can_retry ?? false,
     canApprove: work?.can_approve ?? false,
     canReject: work?.can_reject ?? false,
-    canSelectArenaWinner: work?.can_select_arena_winner ?? false,
     canSelectConditionBranch: work?.can_select_condition_branch ?? false,
     canCancelNode: work?.can_cancel_node ?? false,
   };
@@ -356,7 +348,6 @@ function buildFallbackNodeWorkView(
     can_retry: false,
     can_approve: false,
     can_reject: false,
-    can_select_arena_winner: false,
     can_select_condition_branch: false,
     can_cancel_node: false,
     runtime_authority: 'unknown',
@@ -425,5 +416,5 @@ function isWaitingWorkflowNodeWork(work: WorkflowNodeWorkView): boolean {
 function isWaitingWorkflowNodeWorkStatus(
   status: WorkflowNodeWorkStatus | NodeExecutionStatus
 ): boolean {
-  return status === 'awaiting_human' || status === 'awaiting_arena';
+  return status === 'awaiting_human';
 }

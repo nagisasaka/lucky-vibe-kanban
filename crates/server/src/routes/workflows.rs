@@ -23,7 +23,7 @@ use executors::runtime::ProjectionStatus;
 use futures_util::{StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool, sqlite::SqliteRow};
+use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
 use thiserror::Error;
 use ts_rs::TS;
 use uuid::Uuid;
@@ -36,19 +36,14 @@ use crate::{
     DeploymentImpl,
     error::ApiError,
     workflow_runtime::{
-        arena::{
-            DeploymentWorkflowArenaCreator, DeploymentWorkflowArenaWinnerApplier,
-            NoopWorkflowArenaCreator, WorkflowArenaCreator,
-        },
         runner::{
             DeploymentAgentRunReconciliationBoundary, DeploymentWorkflowAgentExecutor,
             DeploymentWorkflowRunCanceller, WorkflowAgentExecutor, WorkflowRunStartRequest,
-            WorkflowWorkspaceRequest, WorkflowWorkspaceResolver, approve_human_node_with_arena,
+            WorkflowWorkspaceRequest, WorkflowWorkspaceResolver, approve_human_node,
             cancel_workflow_run_runtime, get_workflow_run_response,
-            reconcile_workflow_run_with_arena_and_boundary, reject_human_node,
-            retry_workflow_node_with_arena, select_arena_winner_with_arena,
-            select_condition_branch_with_arena, subscribe_workflow_events,
-            trigger_workflow_run_for_attempt_with_repos, trigger_workflow_run_with_arena,
+            reconcile_workflow_run_with_boundary, reject_human_node, retry_workflow_node,
+            select_condition_branch as select_condition_branch_runtime, subscribe_workflow_events,
+            trigger_workflow_run, trigger_workflow_run_for_attempt_with_repos,
             workflow_event_history,
         },
         workspace::{DeploymentWorkflowWorkspaceResolver, main_workflow_branch_name},
@@ -121,11 +116,6 @@ pub struct RunWorkflowAttemptRequest {
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
-pub struct SelectArenaWinnerRequest {
-    pub workspace_id: Uuid,
-}
-
-#[derive(Debug, Clone, Deserialize, TS)]
 pub struct SelectConditionBranchRequest {
     pub selected_target_node_ids: Vec<String>,
     #[serde(default)]
@@ -192,7 +182,6 @@ pub struct WorkflowNodeExecutionResponse {
     pub agent_run_id: Option<Uuid>,
     pub projection_status: Option<ProjectionStatus>,
     pub execution_process_id: Option<Uuid>,
-    pub arena_group_id: Option<Uuid>,
     pub tokens_used: Option<i64>,
     pub cost_estimate: Option<f64>,
     pub started_at: Option<DateTime<Utc>>,
@@ -221,7 +210,6 @@ pub enum WorkflowNodeWorkStatus {
     Starting,
     Running,
     AwaitingHuman,
-    AwaitingArena,
     Cancelling,
     Succeeded,
     Failed,
@@ -251,7 +239,6 @@ pub struct WorkflowNodeWorkView {
     pub can_retry: bool,
     pub can_approve: bool,
     pub can_reject: bool,
-    pub can_select_arena_winner: bool,
     pub can_select_condition_branch: bool,
     pub can_cancel_node: bool,
 }
@@ -328,7 +315,6 @@ struct NodeExecutionFallbackRow {
     pub agent_run_id: Option<Uuid>,
     pub projection_status: Option<ProjectionStatus>,
     pub execution_process_id: Option<Uuid>,
-    pub arena_group_id: Option<Uuid>,
     pub tokens_used: Option<i64>,
     pub cost_estimate: Option<f64>,
     pub started_at: Option<DateTime<Utc>>,
@@ -420,10 +406,6 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
         .route(
             "/v1/workflow-runs/{run_id}/nodes/{node_id}/reject",
             post(reject_node),
-        )
-        .route(
-            "/v1/workflow-runs/{run_id}/nodes/{node_id}/arena-winner",
-            post(select_arena_winner),
         )
         .route(
             "/v1/workflow-runs/{run_id}/nodes/{node_id}/condition-branch",
@@ -524,14 +506,13 @@ async fn run_workflow_attempt(
     require_preset_entry()?;
     let workspace_resolver = DeploymentWorkflowWorkspaceResolver::new(deployment.clone());
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-    let data = run_workflow_attempt_runtime_with_arena(
+
+    let data = run_workflow_attempt_runtime(
         &deployment.db().pool,
         attempt_id,
         request,
         &workspace_resolver,
         &agent_executor,
-        &arena_creator,
     )
     .await?;
 
@@ -570,39 +551,15 @@ pub async fn list_project_workflows(
     project_id: Uuid,
 ) -> Result<Vec<WorkflowTemplateResponse>, ApiError> {
     ensure_system_workflows(pool).await?;
-    let active_system_workflow_ids = built_in_workflow_ids()?;
-
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let rows = sqlx::query(
         r#"
         SELECT id, source, project_id, name, description, graph_json, revision, created_at, updated_at
         FROM workflows
-        WHERE (
-            (source = 'system' AND id IN (
-        "#,
-    );
-    let mut separated = query.separated(", ");
-    for workflow_id in &active_system_workflow_ids {
-        separated.push_bind(*workflow_id);
-    }
-    separated.push_unseparated(
-        r#"
-            ))
-            OR project_id =
-        "#,
-    );
-    query.push_bind(project_id);
-    query.push(
-        r#"
-        )
+        WHERE project_id = ?
           AND id NOT IN (SELECT workflow_id FROM workflow_attempts)
-        ORDER BY
-            CASE source WHEN 'system' THEN 0 ELSE 1 END,
-            name ASC,
-            created_at ASC
+        ORDER BY name ASC, created_at ASC
         "#,
-    );
-
-    let rows = query.build().fetch_all(pool).await?;
+    ).bind(project_id).fetch_all(pool).await?;
 
     Ok(rows
         .iter()
@@ -1104,9 +1061,7 @@ pub async fn delete_issue_workflow_attempt(
 
     if matches!(
         attempt.status,
-        WorkflowAttemptStatus::Running
-            | WorkflowAttemptStatus::AwaitingHuman
-            | WorkflowAttemptStatus::AwaitingArena
+        WorkflowAttemptStatus::Running | WorkflowAttemptStatus::AwaitingHuman
     ) {
         return Err(ApiError::BadRequest(
             "Cancel the running workflow attempt before deleting it.".to_string(),
@@ -1167,31 +1122,6 @@ where
     W: WorkflowWorkspaceResolver,
     A: WorkflowAgentExecutor,
 {
-    let arena_creator = NoopWorkflowArenaCreator;
-    run_workflow_attempt_runtime_with_arena(
-        pool,
-        attempt_id,
-        request,
-        workspace_resolver,
-        agent_executor,
-        &arena_creator,
-    )
-    .await
-}
-
-pub async fn run_workflow_attempt_runtime_with_arena<W, A, R>(
-    pool: &SqlitePool,
-    attempt_id: Uuid,
-    request: RunWorkflowAttemptRequest,
-    workspace_resolver: &W,
-    agent_executor: &A,
-    arena_creator: &R,
-) -> Result<WorkflowRunResponse, ApiError>
-where
-    W: WorkflowWorkspaceResolver,
-    A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
-{
     let attempt = workflow_attempt_by_id(pool, attempt_id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workflow attempt not found".to_string()))?;
@@ -1213,7 +1143,6 @@ where
         },
         workspace_resolver,
         agent_executor,
-        arena_creator,
     )
     .await?;
 
@@ -1341,34 +1270,15 @@ pub async fn fallback_node_executions_payload(
 
 async fn list_all_workflows(pool: &SqlitePool) -> Result<Vec<WorkflowTemplateResponse>, ApiError> {
     ensure_system_workflows(pool).await?;
-    let active_system_workflow_ids = built_in_workflow_ids()?;
-
-    let mut query = QueryBuilder::<Sqlite>::new(
+    let rows = sqlx::query(
         r#"
         SELECT id, source, project_id, name, description, graph_json, revision, created_at, updated_at
         FROM workflows
-        WHERE (
-            (source = 'system' AND id IN (
-        "#,
-    );
-    let mut separated = query.separated(", ");
-    for workflow_id in &active_system_workflow_ids {
-        separated.push_bind(*workflow_id);
-    }
-    separated.push_unseparated(
-        r#"
-            ))
-            OR source != 'system'
-        )
+        WHERE source != 'system'
           AND id NOT IN (SELECT workflow_id FROM workflow_attempts)
-        ORDER BY
-            CASE source WHEN 'system' THEN 0 ELSE 1 END,
-            name ASC,
-            created_at ASC
+        ORDER BY name ASC, created_at ASC
         "#,
-    );
-
-    let rows = query.build().fetch_all(pool).await?;
+    ).fetch_all(pool).await?;
 
     Ok(rows
         .iter()
@@ -1406,36 +1316,6 @@ async fn ensure_system_workflows(pool: &SqlitePool) -> Result<(), ApiError> {
             ApiError::BadRequest(format!("Invalid built-in workflow graph JSON: {err}"))
         })?;
 
-        if let Some(previous_graph) =
-            workflow::templates::previous_two_engine_template_graph(template.id)
-        {
-            // Insert new databases directly with supported engines. Existing
-            // definitions are updated only after checking identity and the entire
-            // frozen old content; the final predicate also guards concurrent edits.
-            sqlx::query("INSERT INTO workflows (id, source, project_id, name, description, graph_json) VALUES (?, 'system', NULL, ?, ?, ?) ON CONFLICT(id) DO NOTHING")
-                .bind(workflow_id).bind(template.name).bind(template.description)
-                .bind(&graph_json).execute(pool).await?;
-            type StoredTemplate = (String, Option<Uuid>, String, Option<String>, String);
-            let existing: Option<StoredTemplate> =
-                sqlx::query_as("SELECT source, project_id, name, description, graph_json FROM workflows WHERE id = ?")
-                    .bind(workflow_id).fetch_optional(pool).await?;
-            if let Some((source, project_id, name, description, old_graph_json)) = existing
-                && source == "system"
-                && project_id.is_none()
-                && name == template.name
-                && description.as_deref() == Some(template.description)
-                && serde_json::from_str::<serde_json::Value>(&old_graph_json)
-                    .ok()
-                    .as_ref()
-                    == Some(&previous_graph)
-            {
-                sqlx::query("UPDATE workflows SET graph_json = ?, revision = revision + 1, updated_at = datetime('now', 'subsec') WHERE id = ? AND source = 'system' AND project_id IS NULL AND name = ? AND description = ? AND graph_json = ?")
-                    .bind(&graph_json).bind(workflow_id).bind(template.name)
-                    .bind(template.description).bind(old_graph_json).execute(pool).await?;
-            }
-            continue;
-        }
-
         sqlx::query(
             r#"
             INSERT INTO workflows (id, source, project_id, name, description, graph_json)
@@ -1464,17 +1344,9 @@ async fn ensure_system_workflows(pool: &SqlitePool) -> Result<(), ApiError> {
         .await?;
     }
 
-    // Retired definitions remain readable, even without an existing Run.
+    // Existing definitions are left intact for their recorded Workflow history.
 
     Ok(())
-}
-
-fn built_in_workflow_ids() -> Result<Vec<Uuid>, ApiError> {
-    built_in_templates()
-        .iter()
-        .filter(|template| template.id != workflow::templates::OPENWIKI_BOOTSTRAP_ID)
-        .map(|template| parse_system_template_id(template.id))
-        .collect()
 }
 
 fn parse_system_template_id(template_id: &str) -> Result<Uuid, ApiError> {
@@ -1609,7 +1481,6 @@ fn node_execution_from_row(
         agent_run_id: row.try_get("agent_run_id")?,
         projection_status: row.try_get("agent_projection_status")?,
         execution_process_id: row.try_get("execution_process_id")?,
-        arena_group_id: row.try_get("arena_group_id")?,
         tokens_used: row.try_get("tokens_used")?,
         cost_estimate: row.try_get("cost_estimate")?,
         started_at: row.try_get("started_at")?,
@@ -1683,7 +1554,7 @@ async fn node_execution_rows(
                ne.input_text, ne.output_text, ne.session_id,
                ne.orchestration_node_execution_id, ne.agent_run_id,
                ars.projection_status AS agent_projection_status,
-               ne.execution_process_id, ne.arena_group_id, ne.tokens_used, ne.cost_estimate,
+               ne.execution_process_id, ne.tokens_used, ne.cost_estimate,
                ne.started_at, ne.finished_at, ne.error_text, ne.created_at, ne.updated_at
         FROM node_executions ne
         LEFT JOIN agent_run_state ars ON ars.agent_run_id = ne.agent_run_id
@@ -1728,7 +1599,6 @@ fn workflow_run_status_from_str(value: &str) -> Result<WorkflowRunStatus, Workfl
         "pending" => Ok(WorkflowRunStatus::Pending),
         "running" => Ok(WorkflowRunStatus::Running),
         "awaiting_human" => Ok(WorkflowRunStatus::AwaitingHuman),
-        "awaiting_arena" => Ok(WorkflowRunStatus::AwaitingArena),
         "cancelling" => Ok(WorkflowRunStatus::Cancelling),
         "succeeded" => Ok(WorkflowRunStatus::Succeeded),
         "failed" => Ok(WorkflowRunStatus::Failed),
@@ -1747,7 +1617,6 @@ fn workflow_attempt_status_from_str(
         "ready" => Ok(WorkflowAttemptStatus::Ready),
         "running" => Ok(WorkflowAttemptStatus::Running),
         "awaiting_human" => Ok(WorkflowAttemptStatus::AwaitingHuman),
-        "awaiting_arena" => Ok(WorkflowAttemptStatus::AwaitingArena),
         "cancelling" => Ok(WorkflowAttemptStatus::Cancelling),
         "succeeded" => Ok(WorkflowAttemptStatus::Succeeded),
         "failed" => Ok(WorkflowAttemptStatus::Failed),
@@ -1764,7 +1633,6 @@ fn workflow_attempt_status_value(status: WorkflowAttemptStatus) -> &'static str 
         WorkflowAttemptStatus::Ready => "ready",
         WorkflowAttemptStatus::Running => "running",
         WorkflowAttemptStatus::AwaitingHuman => "awaiting_human",
-        WorkflowAttemptStatus::AwaitingArena => "awaiting_arena",
         WorkflowAttemptStatus::Cancelling => "cancelling",
         WorkflowAttemptStatus::Succeeded => "succeeded",
         WorkflowAttemptStatus::Failed => "failed",
@@ -1777,7 +1645,6 @@ fn workflow_attempt_status_from_run(status: WorkflowRunStatus) -> WorkflowAttemp
         WorkflowRunStatus::Pending => WorkflowAttemptStatus::Ready,
         WorkflowRunStatus::Running => WorkflowAttemptStatus::Running,
         WorkflowRunStatus::AwaitingHuman => WorkflowAttemptStatus::AwaitingHuman,
-        WorkflowRunStatus::AwaitingArena => WorkflowAttemptStatus::AwaitingArena,
         WorkflowRunStatus::Cancelling => WorkflowAttemptStatus::Cancelling,
         WorkflowRunStatus::Succeeded => WorkflowAttemptStatus::Succeeded,
         WorkflowRunStatus::Failed => WorkflowAttemptStatus::Failed,
@@ -1790,7 +1657,6 @@ fn node_execution_status_from_str(value: &str) -> Result<NodeExecutionStatus, Wo
         "pending" => Ok(NodeExecutionStatus::Pending),
         "running" => Ok(NodeExecutionStatus::Running),
         "awaiting_human" => Ok(NodeExecutionStatus::AwaitingHuman),
-        "awaiting_arena" => Ok(NodeExecutionStatus::AwaitingArena),
         "cancelling" => Ok(NodeExecutionStatus::Cancelling),
         "succeeded" => Ok(NodeExecutionStatus::Succeeded),
         "failed" => Ok(NodeExecutionStatus::Failed),
@@ -1855,12 +1721,7 @@ pub fn build_workflow_run_runtime_view(
         .count() as i32;
     let waiting_node_count = node_work
         .iter()
-        .filter(|work| {
-            matches!(
-                work.status,
-                WorkflowNodeWorkStatus::AwaitingHuman | WorkflowNodeWorkStatus::AwaitingArena
-            )
-        })
+        .filter(|work| matches!(work.status, WorkflowNodeWorkStatus::AwaitingHuman))
         .count() as i32;
     let failed_node_count = node_work
         .iter()
@@ -1908,10 +1769,7 @@ fn build_workflow_node_work_view(
         status,
         WorkflowNodeWorkStatus::Starting | WorkflowNodeWorkStatus::Running
     );
-    let is_waiting = matches!(
-        status,
-        WorkflowNodeWorkStatus::AwaitingHuman | WorkflowNodeWorkStatus::AwaitingArena
-    );
+    let is_waiting = matches!(status, WorkflowNodeWorkStatus::AwaitingHuman);
     let active_elapsed_ms = if is_active {
         current.started_at.map(|started_at| {
             now.signed_duration_since(started_at)
@@ -1969,8 +1827,6 @@ fn build_workflow_node_work_view(
             && current.node_type == "human_gate",
         can_reject: current.status == NodeExecutionStatus::AwaitingHuman
             && current.node_type == "human_gate",
-        can_select_arena_winner: current.status == NodeExecutionStatus::AwaitingArena
-            && current.node_type == "arena",
         can_select_condition_branch: current.status == NodeExecutionStatus::AwaitingHuman
             && current.node_type == "condition",
         can_cancel_node: false,
@@ -1988,7 +1844,6 @@ fn workflow_node_work_status(node: &WorkflowNodeExecutionResponse) -> WorkflowNo
         }
         NodeExecutionStatus::Running => WorkflowNodeWorkStatus::Running,
         NodeExecutionStatus::AwaitingHuman => WorkflowNodeWorkStatus::AwaitingHuman,
-        NodeExecutionStatus::AwaitingArena => WorkflowNodeWorkStatus::AwaitingArena,
         NodeExecutionStatus::Cancelling => WorkflowNodeWorkStatus::Cancelling,
         NodeExecutionStatus::Succeeded => WorkflowNodeWorkStatus::Succeeded,
         NodeExecutionStatus::Failed => WorkflowNodeWorkStatus::Failed,
@@ -2014,7 +1869,6 @@ fn workflow_runtime_health(
         WorkflowNodeWorkStatus::Running if active_slow => WorkflowRuntimeHealth::Slow,
         WorkflowNodeWorkStatus::Running
         | WorkflowNodeWorkStatus::AwaitingHuman
-        | WorkflowNodeWorkStatus::AwaitingArena
         | WorkflowNodeWorkStatus::Cancelling
         | WorkflowNodeWorkStatus::Succeeded
         | WorkflowNodeWorkStatus::Failed
@@ -2039,14 +1893,13 @@ async fn trigger_workflow(
     require_preset_entry()?;
     let workspace_resolver = DeploymentWorkflowWorkspaceResolver::new(deployment.clone());
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-    let data = trigger_workflow_run_with_arena(
+
+    let data = trigger_workflow_run(
         &deployment.db().pool,
         workflow_id,
         request,
         &workspace_resolver,
         &agent_executor,
-        &arena_creator,
     )
     .await?;
 
@@ -2085,13 +1938,12 @@ async fn get_workflow_run(
     Path(run_id): Path<Uuid>,
 ) -> Result<ResponseJson<WorkflowRunResponse>, ApiError> {
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
+
     let boundary = DeploymentAgentRunReconciliationBoundary::new(deployment.clone());
-    let run = reconcile_workflow_run_with_arena_and_boundary(
+    let run = reconcile_workflow_run_with_boundary(
         &deployment.db().pool,
         run_id,
         &agent_executor,
-        &arena_creator,
         &boundary,
     )
     .await?;
@@ -2124,13 +1976,12 @@ async fn workflow_run_events(
     Path(run_id): Path<Uuid>,
 ) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, BoxError>>>, ApiError> {
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
+
     let boundary = DeploymentAgentRunReconciliationBoundary::new(deployment.clone());
-    let run = reconcile_workflow_run_with_arena_and_boundary(
+    let run = reconcile_workflow_run_with_boundary(
         &deployment.db().pool,
         run_id,
         &agent_executor,
-        &arena_creator,
         &boundary,
     )
     .await?;
@@ -2179,15 +2030,8 @@ async fn retry_node(
     Path((run_id, node_id)): Path<(Uuid, String)>,
 ) -> Result<ResponseJson<MutationResponse<WorkflowActionResponse>>, ApiError> {
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-    let run = retry_workflow_node_with_arena(
-        &deployment.db().pool,
-        run_id,
-        &node_id,
-        &agent_executor,
-        &arena_creator,
-    )
-    .await?;
+
+    let run = retry_workflow_node(&deployment.db().pool, run_id, &node_id, &agent_executor).await?;
     sync_attempt_from_run(&deployment.db().pool, &run).await?;
 
     Ok(ResponseJson(MutationResponse {
@@ -2201,15 +2045,8 @@ async fn approve_node(
     Path((run_id, node_id)): Path<(Uuid, String)>,
 ) -> Result<ResponseJson<MutationResponse<WorkflowActionResponse>>, ApiError> {
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-    let run = approve_human_node_with_arena(
-        &deployment.db().pool,
-        run_id,
-        &node_id,
-        &agent_executor,
-        &arena_creator,
-    )
-    .await?;
+
+    let run = approve_human_node(&deployment.db().pool, run_id, &node_id, &agent_executor).await?;
     sync_attempt_from_run(&deployment.db().pool, &run).await?;
 
     Ok(ResponseJson(MutationResponse {
@@ -2231,47 +2068,20 @@ async fn reject_node(
     }))
 }
 
-async fn select_arena_winner(
-    State(deployment): State<DeploymentImpl>,
-    Path((run_id, node_id)): Path<(Uuid, String)>,
-    Json(request): Json<SelectArenaWinnerRequest>,
-) -> Result<ResponseJson<MutationResponse<WorkflowActionResponse>>, ApiError> {
-    let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-    let winner_applier = DeploymentWorkflowArenaWinnerApplier::new(deployment.clone());
-    let run = select_arena_winner_with_arena(
-        &deployment.db().pool,
-        run_id,
-        &node_id,
-        request.workspace_id,
-        &agent_executor,
-        &arena_creator,
-        &winner_applier,
-    )
-    .await?;
-    sync_attempt_from_run(&deployment.db().pool, &run).await?;
-
-    Ok(ResponseJson(MutationResponse {
-        data: workflow_action_response(&run, Some(node_id)),
-        txid: txid(),
-    }))
-}
-
 async fn select_condition_branch(
     State(deployment): State<DeploymentImpl>,
     Path((run_id, node_id)): Path<(Uuid, String)>,
     Json(request): Json<SelectConditionBranchRequest>,
 ) -> Result<ResponseJson<MutationResponse<WorkflowActionResponse>>, ApiError> {
     let agent_executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
-    let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-    let run = select_condition_branch_with_arena(
+
+    let run = select_condition_branch_runtime(
         &deployment.db().pool,
         run_id,
         &node_id,
         request.selected_target_node_ids,
         request.reason,
         &agent_executor,
-        &arena_creator,
     )
     .await?;
     sync_attempt_from_run(&deployment.db().pool, &run).await?;
@@ -2307,132 +2117,6 @@ fn workflow_event_to_sse_event(event: workflow::WorkflowEvent) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn two_engine_system_template_upgrade_preserves_edits_and_is_idempotent() {
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        db::run_migrations(&pool).await.unwrap();
-        // A fresh database contains only supported executor values.
-        ensure_system_workflows(&pool).await.unwrap();
-        let templates: Vec<_> = built_in_templates()
-            .into_iter()
-            .filter(|template| {
-                workflow::templates::previous_two_engine_template_graph(template.id).is_some()
-            })
-            .collect();
-        for template in &templates {
-            let id = parse_system_template_id(template.id).unwrap();
-            let graph: String = sqlx::query_scalar("SELECT graph_json FROM workflows WHERE id = ?")
-                .bind(id)
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            assert_eq!(graph, serde_json::to_string(&template.graph).unwrap());
-        }
-        // Both known old definitions upgrade, with their stable IDs retained.
-        for template in &templates {
-            let old = workflow::templates::previous_two_engine_template_graph(template.id).unwrap();
-            sqlx::query("UPDATE workflows SET graph_json = ?, revision = 0 WHERE id = ?")
-                .bind(serde_json::to_string_pretty(&old).unwrap())
-                .bind(parse_system_template_id(template.id).unwrap())
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
-        ensure_system_workflows(&pool).await.unwrap();
-        ensure_system_workflows(&pool).await.unwrap();
-        for template in &templates {
-            let row: (String, i64) =
-                sqlx::query_as("SELECT graph_json, revision FROM workflows WHERE id = ?")
-                    .bind(parse_system_template_id(template.id).unwrap())
-                    .fetch_one(&pool)
-                    .await
-                    .unwrap();
-            assert_eq!(row, (serde_json::to_string(&template.graph).unwrap(), 1));
-        }
-        // A project-owned definition is never overwritten even if it uses a
-        // known system ID, name and the complete old system graph.
-        let project_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO projects (id, name) VALUES (?, 'Template fixture')")
-            .bind(project_id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        for id in [
-            parse_system_template_id(templates[0].id).unwrap(),
-            Uuid::new_v4(),
-        ] {
-            let template = &templates[0];
-            let graph = serde_json::to_string(
-                &workflow::templates::previous_two_engine_template_graph(template.id).unwrap(),
-            )
-            .unwrap();
-            sqlx::query("INSERT INTO workflows (id, source, project_id, name, description, graph_json, revision) VALUES (?, 'project', ?, ?, ?, ?, 3) ON CONFLICT(id) DO UPDATE SET source = 'project', project_id = excluded.project_id, name = excluded.name, description = excluded.description, graph_json = excluded.graph_json, revision = 3")
-                .bind(id).bind(project_id).bind(template.name).bind(template.description).bind(&graph)
-                .execute(&pool).await.unwrap();
-            ensure_system_workflows(&pool).await.unwrap();
-            let row: (String, Option<Uuid>, String, i64) = sqlx::query_as(
-                "SELECT source, project_id, graph_json, revision FROM workflows WHERE id = ?",
-            )
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            assert_eq!(row, ("project".into(), Some(project_id), graph, 3));
-        }
-        sqlx::query("UPDATE workflows SET source = 'system', project_id = NULL WHERE id = ?")
-            .bind(parse_system_template_id(templates[0].id).unwrap())
-            .execute(&pool)
-            .await
-            .unwrap();
-        // Any graph edit, including a provider/model override or an unknown key,
-        // is user content. Names and descriptions also participate in matching.
-        for template in &templates {
-            for edit in ["prompt", "model", "unknown", "name", "description"] {
-                let id = parse_system_template_id(template.id).unwrap();
-                let mut old =
-                    workflow::templates::previous_two_engine_template_graph(template.id).unwrap();
-                match edit {
-                    "prompt" => {
-                        old["nodes"][1]["data"]["prompt_template"] =
-                            serde_json::json!("User prompt")
-                    }
-                    "model" => {
-                        old["nodes"][2]["data"]["executor_config"]["model"] =
-                            serde_json::json!("user-model")
-                    }
-                    "unknown" => old["custom"] = serde_json::json!(true),
-                    _ => (),
-                }
-                let graph = serde_json::to_string(&old).unwrap();
-                let name = if edit == "name" {
-                    "User name"
-                } else {
-                    template.name
-                };
-                let description = if edit == "description" {
-                    "User description"
-                } else {
-                    template.description
-                };
-                let source = "system";
-                sqlx::query("UPDATE workflows SET source = ?, name = ?, description = ?, graph_json = ?, revision = 7 WHERE id = ?")
-                    .bind(source).bind(name).bind(description).bind(&graph).bind(id).execute(&pool).await.unwrap();
-                ensure_system_workflows(&pool).await.unwrap();
-                let row: (String, String, String, String, i64) = sqlx::query_as("SELECT source, name, description, graph_json, revision FROM workflows WHERE id = ?")
-                    .bind(id).fetch_one(&pool).await.unwrap();
-                assert_eq!(
-                    row,
-                    (source.into(), name.into(), description.into(), graph, 7),
-                    "{edit}"
-                );
-            }
-        }
-    }
 
     #[tokio::test]
     async fn repository_workflow_lookup_retains_terminal_runs_and_isolates_workspaces() {
@@ -2531,7 +2215,6 @@ mod tests {
             agent_run_id: None,
             projection_status: None,
             execution_process_id: None,
-            arena_group_id: None,
             tokens_used: None,
             cost_estimate: None,
             started_at: None,
@@ -2658,14 +2341,6 @@ mod tests {
             ),
             condition,
             node(
-                3,
-                "arena",
-                "arena",
-                NodeExecutionStatus::AwaitingArena,
-                0,
-                "2026-06-25T00:00:03Z",
-            ),
-            node(
                 4,
                 "fix",
                 "agent",
@@ -2703,13 +2378,6 @@ mod tests {
         assert!(condition.can_open_session);
         assert!(condition.can_select_condition_branch);
         assert!(!condition.can_approve);
-
-        let arena = view
-            .node_work
-            .iter()
-            .find(|work| work.node_id == "arena")
-            .unwrap();
-        assert!(arena.can_select_arena_winner);
 
         let failed = view
             .node_work

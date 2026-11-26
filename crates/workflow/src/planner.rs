@@ -11,7 +11,6 @@ pub enum NodeExecutionStatus {
     Pending,
     Running,
     AwaitingHuman,
-    AwaitingArena,
     Cancelling,
     Succeeded,
     Failed,

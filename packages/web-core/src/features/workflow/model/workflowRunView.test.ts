@@ -1,17 +1,14 @@
 import i18n from '@/i18n/config';
 import { describe, expect, it } from 'vitest';
 import {
-  AgentRunStatus,
   ProjectionStatus,
   type WorkflowNodeExecutionResponse,
   type WorkflowRunResponse,
 } from 'shared/types';
-import type { ArenaGroupResponse } from '@/shared/lib/arenaApi';
 import {
   buildAgentSessionRows,
   buildWorkflowNodeDebugView,
   buildWorkspaceSessionHref,
-  buildArenaWinnerOptions,
   buildWorkflowRunDashboardSummary,
   formatWorkflowDuration,
   formatWorkflowElapsedMs,
@@ -91,7 +88,6 @@ const baseRun = {
       orchestration_node_execution_id: null,
       agent_run_id: null,
       projection_status: null,
-      arena_group_id: null,
       tokens_used: null,
       cost_estimate: null,
       started_at: null,
@@ -114,7 +110,6 @@ const baseRun = {
       orchestration_node_execution_id: null,
       agent_run_id: null,
       projection_status: null,
-      arena_group_id: null,
       tokens_used: null,
       cost_estimate: null,
       started_at: null,
@@ -126,70 +121,12 @@ const baseRun = {
   ],
 } satisfies WorkflowRunResponse;
 
-const baseArenaGroup = {
-  id: 'arena-1',
-  issue_id: 'issue-1',
-  project_id: 'project-1',
-  prompt: 'Build three approaches',
-  base_branch: 'main',
-  mode: 'implementation',
-  lifecycle_status: 'open',
-  promoted_workspace_id: null,
-  implementation_workspace_id: null,
-  promoted_at: null,
-  closed_at: null,
-  created_at: '2026-05-09T00:00:00Z',
-  updated_at: '2026-05-09T00:00:00Z',
-  events: [],
-  workspaces: [
-    {
-      workspace_id: 'workspace-1',
-      session_id: 'session-1',
-      name: 'Attempt Alpha',
-      branch: 'vk/issue-wf-arena-1',
-      purpose: 'attempt',
-      arena_status: 'active',
-      executor: 'codex',
-      variant: 'gpt-5.4',
-      latest_agent_run_status: AgentRunStatus.succeeded,
-      has_uncommitted_changes: true,
-    },
-    {
-      workspace_id: 'workspace-2',
-      session_id: null,
-      name: null,
-      branch: 'vk/issue-wf-synthesis',
-      purpose: 'synthesis',
-      arena_status: 'active',
-      executor: 'codex',
-      variant: null,
-      latest_agent_run_status: AgentRunStatus.succeeded,
-      has_uncommitted_changes: true,
-    },
-    {
-      workspace_id: 'workspace-3',
-      session_id: 'session-3',
-      name: null,
-      branch: 'vk/issue-wf-arena-3',
-      purpose: 'attempt',
-      arena_status: 'archived',
-      executor: null,
-      variant: null,
-      latest_agent_run_status: AgentRunStatus.failed,
-      has_uncommitted_changes: false,
-    },
-  ],
-} satisfies ArenaGroupResponse;
-
 const t = i18n.getFixedT('en', 'common');
 
 describe('workflow run view helpers', () => {
   it('formats run statuses for compact UI labels', () => {
     expect(getWorkflowRunStatusLabel('awaiting_human', t)).toBe(
       'Waiting for human'
-    );
-    expect(getWorkflowRunStatusLabel('awaiting_arena', t)).toBe(
-      'Waiting for arena'
     );
   });
 
@@ -248,7 +185,6 @@ describe('workflow run view helpers', () => {
             can_retry: false,
             can_approve: false,
             can_reject: false,
-            can_select_arena_winner: false,
             can_select_condition_branch: false,
             can_cancel_node: false,
           },
@@ -273,7 +209,6 @@ describe('workflow run view helpers', () => {
             can_retry: false,
             can_approve: false,
             can_reject: false,
-            can_select_arena_winner: false,
             can_select_condition_branch: false,
             can_cancel_node: false,
           },
@@ -298,7 +233,6 @@ describe('workflow run view helpers', () => {
             can_retry: false,
             can_approve: false,
             can_reject: false,
-            can_select_arena_winner: false,
             can_select_condition_branch: false,
             can_cancel_node: false,
           },
@@ -386,78 +320,6 @@ describe('workflow run view helpers', () => {
     expect(formatWorkflowDuration('invalid', null, japanese, 'ja')).toBe(
       '所要時間不明'
     );
-  });
-
-  it('builds winner options from arena attempt workspaces only', () => {
-    const options = buildArenaWinnerOptions(baseArenaGroup);
-
-    expect(options.map((option) => option.workspaceId)).toEqual([
-      'workspace-1',
-      'workspace-3',
-    ]);
-    expect(options[0]).toMatchObject({
-      label: 'Attempt Alpha',
-      executorLabel: 'codex / gpt-5.4',
-      executionStatusLabel: 'succeeded',
-      isSelectable: true,
-      isPromoted: false,
-    });
-    expect(options[1]).toMatchObject({
-      label: 'Attempt 2',
-      executorLabel: 'Unknown executor',
-      executionStatusLabel: 'failed',
-      isSelectable: false,
-      isPromoted: false,
-    });
-  });
-
-  it('marks winner options unavailable after promotion or while running', () => {
-    const options = buildArenaWinnerOptions({
-      ...baseArenaGroup,
-      promoted_workspace_id: 'workspace-1',
-      workspaces: [
-        {
-          ...baseArenaGroup.workspaces[0],
-          arena_status: 'promoted',
-        },
-        {
-          ...baseArenaGroup.workspaces[2],
-          workspace_id: 'workspace-4',
-          arena_status: 'active',
-          latest_agent_run_status: AgentRunStatus.running,
-        },
-      ],
-    });
-
-    expect(options).toHaveLength(2);
-    expect(options[0]).toMatchObject({
-      workspaceId: 'workspace-1',
-      isSelectable: false,
-      isPromoted: true,
-    });
-    expect(options[1]).toMatchObject({
-      workspaceId: 'workspace-4',
-      isSelectable: false,
-      isPromoted: false,
-      executionStatusLabel: 'running',
-    });
-  });
-
-  it('requires an attempt to complete before it can be selected', () => {
-    const options = buildArenaWinnerOptions({
-      ...baseArenaGroup,
-      workspaces: [
-        {
-          ...baseArenaGroup.workspaces[0],
-          latest_agent_run_status: null,
-        },
-      ],
-    });
-
-    expect(options[0]).toMatchObject({
-      executionStatusLabel: 'not started',
-      isSelectable: false,
-    });
   });
 
   it('builds an Agent Sessions list for the selected node only', () => {

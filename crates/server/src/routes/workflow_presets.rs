@@ -15,11 +15,7 @@ use super::workflows::{self, TriggerWorkflowRequest};
 use crate::{
     DeploymentImpl,
     error::ApiError,
-    workflow_runtime::{
-        arena::{DeploymentWorkflowArenaCreator, NoopWorkflowArenaCreator},
-        runner::*,
-        workspace::DeploymentWorkflowWorkspaceResolver,
-    },
+    workflow_runtime::{runner::*, workspace::DeploymentWorkflowWorkspaceResolver},
 };
 
 pub fn router() -> Router<DeploymentImpl> {
@@ -220,7 +216,6 @@ pub async fn start(
         },
         &DeploymentWorkflowWorkspaceResolver::new(d.clone()),
         &DeploymentWorkflowAgentExecutor::new(d.clone()),
-        &NoopWorkflowArenaCreator,
     )
     .await;
     // Persist accepted IDs even when the initial phase fails. Failure is a result,
@@ -260,11 +255,10 @@ pub async fn status(
     d: &DeploymentImpl,
     id: Uuid,
 ) -> Result<workflows::WorkflowRunResponse, ApiError> {
-    let run = reconcile_workflow_run_with_arena_and_boundary(
+    let run = reconcile_workflow_run_with_boundary(
         &d.db().pool,
         id,
         &DeploymentWorkflowAgentExecutor::new(d.clone()),
-        &DeploymentWorkflowArenaCreator::new(d.clone()),
         &DeploymentAgentRunReconciliationBoundary::new(d.clone()),
     )
     .await?;

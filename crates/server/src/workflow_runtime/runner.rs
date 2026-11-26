@@ -66,11 +66,6 @@ use crate::{
         get_workflow_template, persist_workflow_graph,
     },
     workflow_runtime::{
-        arena::{
-            ArenaNodeAttemptRequest, ArenaNodeExecution, ArenaNodeRequest, ArenaWinnerExecution,
-            ArenaWinnerRequest, DeploymentWorkflowArenaCreator, NoopWorkflowArenaCreator,
-            WorkflowArenaCreator, WorkflowArenaWinnerApplier,
-        },
         condition_router::{
             ConditionRouterCompletion, RouterUpstreamNode, build_manual_route, build_router_prompt,
             evaluate_router_output, output_has_router_mutation_warning,
@@ -79,7 +74,7 @@ use crate::{
             WorkflowAgentEnvelope, WorkflowEnvelopeUpstream,
             render_workflow_agent_envelope as render_envelope,
         },
-        workspace::{main_workflow_branch_name, short_run_id},
+        workspace::main_workflow_branch_name,
     },
 };
 
@@ -226,7 +221,7 @@ impl WorkflowRunCanceller for DeploymentWorkflowRunCanceller {
             WHERE ne.session_id = ?
               AND wr.orchestration_run_id IS NOT NULL
               AND (
-                  ne.status IN ('running', 'awaiting_human', 'awaiting_arena', 'cancelling')
+                  ne.status IN ('running', 'awaiting_human', 'cancelling')
                   OR agent_state.status IN (
                       'pending', 'starting', 'running',
                       'awaiting_input', 'awaiting_approval', 'cancelling'
@@ -404,7 +399,7 @@ impl AgentRunReconciliationBoundary for DeploymentAgentRunReconciliationBoundary
             WHERE ne.run_id = ?
               AND orchestration_nodes.orchestration_run_id = ?
               AND (
-                  ne.status IN ('running', 'awaiting_human', 'awaiting_arena', 'cancelling')
+                  ne.status IN ('running', 'awaiting_human', 'cancelling')
                   OR agent_state.status IN (
                       'pending', 'starting', 'running',
                       'awaiting_input', 'awaiting_approval', 'cancelling'
@@ -464,7 +459,7 @@ impl AgentRunReconciliationBoundary for DeploymentAgentRunReconciliationBoundary
                 update_node_execution(pool,run_id,&node_id,iteration,NodeExecutionUpdate{
                     status:DbNodeExecutionStatus::Cancelled,
                     input_text:None,output_text:terminal_output,session_id,
-                    orchestration_node_execution_id:Some(orchestration_node_execution_id),agent_run_id:Some(agent_run_id),arena_group_id:None,
+                    orchestration_node_execution_id:Some(orchestration_node_execution_id),agent_run_id:Some(agent_run_id),
                     error_text:Some("Parent stopped; late terminal report retained without product validation"),finished:true,
                 }).await?;
                 outcome.cancelled = true;
@@ -630,7 +625,6 @@ impl AgentRunReconciliationBoundary for DeploymentAgentRunReconciliationBoundary
                                     orchestration_node_execution_id,
                                 ),
                                 agent_run_id: Some(agent_run_id),
-                                arena_group_id: None,
                                 error_text: None,
                                 finished: false,
                             },
@@ -685,7 +679,6 @@ impl AgentRunReconciliationBoundary for DeploymentAgentRunReconciliationBoundary
                                     orchestration_node_execution_id,
                                 ),
                                 agent_run_id: Some(agent_run_id),
-                                arena_group_id: None,
                                 error_text: Some(error_text),
                                 finished: true,
                             },
@@ -1047,56 +1040,28 @@ where
     W: WorkflowWorkspaceResolver,
     A: WorkflowAgentExecutor,
 {
-    let arena_creator = NoopWorkflowArenaCreator;
-    trigger_workflow_run_with_arena(
-        pool,
-        workflow_id,
-        request,
-        workspace_resolver,
-        agent_executor,
-        &arena_creator,
-    )
-    .await
-}
-
-pub async fn trigger_workflow_run_with_arena<W, A, R>(
-    pool: &SqlitePool,
-    workflow_id: Uuid,
-    request: TriggerWorkflowRequest,
-    workspace_resolver: &W,
-    agent_executor: &A,
-    arena_creator: &R,
-) -> Result<WorkflowRunResponse, ApiError>
-where
-    W: WorkflowWorkspaceResolver,
-    A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
-{
-    trigger_workflow_run_for_attempt_with_arena(
+    trigger_workflow_run_for_attempt(
         pool,
         workflow_id,
         None,
         request,
         workspace_resolver,
         agent_executor,
-        arena_creator,
     )
     .await
 }
 
-pub async fn trigger_workflow_run_for_attempt_with_arena<W, A, R>(
+pub async fn trigger_workflow_run_for_attempt<W, A>(
     pool: &SqlitePool,
     workflow_id: Uuid,
     attempt_id: Option<Uuid>,
     request: TriggerWorkflowRequest,
     workspace_resolver: &W,
     agent_executor: &A,
-    arena_creator: &R,
 ) -> Result<WorkflowRunResponse, ApiError>
 where
     W: WorkflowWorkspaceResolver,
     A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
 {
     trigger_workflow_run_for_attempt_with_repos(
         pool,
@@ -1108,22 +1073,19 @@ where
         },
         workspace_resolver,
         agent_executor,
-        arena_creator,
     )
     .await
 }
 
-pub async fn trigger_workflow_run_for_attempt_with_repos<W, A, R>(
+pub async fn trigger_workflow_run_for_attempt_with_repos<W, A>(
     pool: &SqlitePool,
     request: WorkflowRunStartRequest,
     workspace_resolver: &W,
     agent_executor: &A,
-    arena_creator: &R,
 ) -> Result<WorkflowRunResponse, ApiError>
 where
     W: WorkflowWorkspaceResolver,
     A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
 {
     let WorkflowRunStartRequest {
         workflow_id,
@@ -1196,7 +1158,6 @@ where
         workspace_id,
         &trigger.input_text,
         agent_executor,
-        arena_creator,
     )
     .await?;
 
@@ -1266,7 +1227,6 @@ pub(super) async fn drive_repository_workflow<A: WorkflowAgentExecutor>(
         run.workspace_id,
         &run.input_text,
         executor,
-        &NoopWorkflowArenaCreator,
     )
     .await
 }
@@ -1631,21 +1591,6 @@ pub async fn approve_human_node<A>(
 where
     A: WorkflowAgentExecutor,
 {
-    let arena_creator = NoopWorkflowArenaCreator;
-    approve_human_node_with_arena(pool, run_id, node_id, agent_executor, &arena_creator).await
-}
-
-pub async fn approve_human_node_with_arena<A, R>(
-    pool: &SqlitePool,
-    run_id: Uuid,
-    node_id: &str,
-    agent_executor: &A,
-    arena_creator: &R,
-) -> Result<WorkflowRunResponse, ApiError>
-where
-    A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
-{
     let run = load_runtime_run(pool, run_id).await?;
     let node = run
         .graph
@@ -1672,25 +1617,22 @@ where
         run.workspace_id,
         &run.input_text,
         agent_executor,
-        arena_creator,
     )
     .await?;
 
     get_workflow_run_response(pool, run_id).await
 }
 
-pub async fn select_condition_branch_with_arena<A, R>(
+pub async fn select_condition_branch<A>(
     pool: &SqlitePool,
     run_id: Uuid,
     node_id: &str,
     selected_target_node_ids: Vec<String>,
     reason: Option<String>,
     agent_executor: &A,
-    arena_creator: &R,
 ) -> Result<WorkflowRunResponse, ApiError>
 where
     A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
 {
     let run = load_runtime_run(pool, run_id).await?;
     let node = run
@@ -1737,82 +1679,8 @@ where
         run.workspace_id,
         &run.input_text,
         agent_executor,
-        arena_creator,
     )
     .await?;
-
-    get_workflow_run_response(pool, run_id).await
-}
-
-pub async fn select_arena_winner_with_arena<A, R, W>(
-    pool: &SqlitePool,
-    run_id: Uuid,
-    node_id: &str,
-    winner_workspace_id: Uuid,
-    agent_executor: &A,
-    arena_creator: &R,
-    winner_applier: &W,
-) -> Result<WorkflowRunResponse, ApiError>
-where
-    A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
-    W: WorkflowArenaWinnerApplier,
-{
-    let run = load_runtime_run(pool, run_id).await?;
-    let node = run
-        .graph
-        .nodes
-        .iter()
-        .find(|node| node.id == node_id)
-        .ok_or_else(|| ApiError::BadRequest(format!("Workflow node `{node_id}` not found")))?;
-    if node.kind != WorkflowNodeKind::Arena {
-        return Err(ApiError::BadRequest(format!(
-            "Workflow node `{node_id}` is not an arena node"
-        )));
-    }
-    ensure_node_status(pool, run_id, node_id, DbNodeExecutionStatus::AwaitingArena).await?;
-    let arena_group_id = arena_group_id_for_node(pool, run_id, node_id).await?;
-
-    match winner_applier
-        .apply_winner(ArenaWinnerRequest {
-            run_id,
-            node_id: node_id.to_string(),
-            arena_group_id,
-            main_workspace_id: run.workspace_id,
-            winner_workspace_id,
-        })
-        .await
-    {
-        Ok(ArenaWinnerExecution { output_text }) => {
-            mark_node_succeeded(pool, run_id, node_id, 0, Some(&output_text), None).await?;
-            update_run_status(pool, run_id, WorkflowRunStatus::Running, None, None, false).await?;
-            drive_workflow_run(
-                pool,
-                run_id,
-                &run.graph,
-                run.issue_id,
-                run.workspace_id,
-                &run.input_text,
-                agent_executor,
-                arena_creator,
-            )
-            .await?;
-        }
-        Err(err) => {
-            let message = format!("{err}; winner workspace: {winner_workspace_id}");
-            mark_node_failed(pool, run_id, node_id, 0, &message).await?;
-            mark_pending_nodes_skipped(pool, run_id).await?;
-            update_run_status(
-                pool,
-                run_id,
-                WorkflowRunStatus::Failed,
-                None,
-                Some(&message),
-                true,
-            )
-            .await?;
-        }
-    }
 
     get_workflow_run_response(pool, run_id).await
 }
@@ -1901,7 +1769,7 @@ async fn project_workflow_nodes_cancelling(
                orchestration_node_execution_id, agent_run_id
         FROM node_executions
         WHERE run_id = ?
-          AND status IN ('pending', 'running', 'awaiting_human', 'awaiting_arena')
+          AND status IN ('pending', 'running', 'awaiting_human')
         ORDER BY rowid
         "#,
     )
@@ -1929,7 +1797,6 @@ async fn project_workflow_nodes_cancelling(
                 session_id: row.try_get("session_id")?,
                 orchestration_node_execution_id: row.try_get("orchestration_node_execution_id")?,
                 agent_run_id: row.try_get("agent_run_id")?,
-                arena_group_id: None,
                 error_text: None,
                 finished: undispatched,
             },
@@ -1945,7 +1812,7 @@ async fn reconcile_cancelling_workflow_run(
     run_id: Uuid,
 ) -> Result<(), ApiError> {
     let active: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM node_executions WHERE run_id = ? AND status IN ('running','awaiting_human','awaiting_arena','cancelling')",
+        "SELECT COUNT(*) FROM node_executions WHERE run_id = ? AND status IN ('running','awaiting_human','cancelling')",
     )
     .bind(run_id)
     .fetch_one(pool)
@@ -1978,21 +1845,6 @@ pub async fn retry_workflow_node<A>(
 ) -> Result<WorkflowRunResponse, ApiError>
 where
     A: WorkflowAgentExecutor,
-{
-    let arena_creator = NoopWorkflowArenaCreator;
-    retry_workflow_node_with_arena(pool, run_id, node_id, agent_executor, &arena_creator).await
-}
-
-pub async fn retry_workflow_node_with_arena<A, R>(
-    pool: &SqlitePool,
-    run_id: Uuid,
-    node_id: &str,
-    agent_executor: &A,
-    arena_creator: &R,
-) -> Result<WorkflowRunResponse, ApiError>
-where
-    A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
 {
     let run = load_runtime_run(pool, run_id).await?;
     if run.issue_id.is_none() {
@@ -2027,7 +1879,6 @@ where
         run.workspace_id,
         &run.input_text,
         agent_executor,
-        arena_creator,
     )
     .await?;
 
@@ -2042,40 +1893,23 @@ pub async fn reconcile_workflow_run<A>(
 where
     A: WorkflowAgentExecutor,
 {
-    let arena_creator = NoopWorkflowArenaCreator;
-    reconcile_workflow_run_with_arena(pool, run_id, agent_executor, &arena_creator).await
-}
-
-pub async fn reconcile_workflow_run_with_arena<A, R>(
-    pool: &SqlitePool,
-    run_id: Uuid,
-    agent_executor: &A,
-    arena_creator: &R,
-) -> Result<WorkflowRunResponse, ApiError>
-where
-    A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
-{
-    reconcile_workflow_run_with_arena_and_boundary(
+    reconcile_workflow_run_with_boundary(
         pool,
         run_id,
         agent_executor,
-        arena_creator,
         &UnconfiguredAgentRunReconciliationBoundary,
     )
     .await
 }
 
-pub async fn reconcile_workflow_run_with_arena_and_boundary<A, R, B>(
+pub async fn reconcile_workflow_run_with_boundary<A, B>(
     pool: &SqlitePool,
     run_id: Uuid,
     agent_executor: &A,
-    arena_creator: &R,
     boundary: &B,
 ) -> Result<WorkflowRunResponse, ApiError>
 where
     A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
     B: AgentRunReconciliationBoundary,
 {
     static RECONCILES: LazyLock<
@@ -2151,7 +1985,6 @@ where
             run.workspace_id,
             &run.input_text,
             agent_executor,
-            arena_creator,
         )
         .await?;
     }
@@ -2170,7 +2003,6 @@ where
             run.workspace_id,
             &run.input_text,
             agent_executor,
-            arena_creator,
         )
         .await?;
     }
@@ -2235,7 +2067,7 @@ where
           ON nodes.run_id = workflow_runs.id
          AND nodes.orchestration_node_execution_id = orchestration_nodes.id
         WHERE orchestration_runs.status NOT IN ('succeeded', 'failed', 'cancelled')
-           OR nodes.status IN ('running', 'awaiting_human', 'awaiting_arena', 'cancelling')
+           OR nodes.status IN ('running', 'awaiting_human', 'cancelling')
            OR agent_state.status IN (
                'pending', 'starting', 'running',
                'awaiting_input', 'awaiting_approval', 'cancelling'
@@ -2472,7 +2304,7 @@ async fn insert_node_execution(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn drive_workflow_run<A, R>(
+async fn drive_workflow_run<A>(
     pool: &SqlitePool,
     run_id: Uuid,
     graph: &WorkflowGraph,
@@ -2480,11 +2312,9 @@ async fn drive_workflow_run<A, R>(
     workspace_id: Uuid,
     run_input_text: &str,
     agent_executor: &A,
-    arena_creator: &R,
 ) -> Result<(), ApiError>
 where
     A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
 {
     if issue_id.is_none() && !agent_executor.owns_repository_execution() {
         return Err(ApiError::BadRequest(
@@ -2548,7 +2378,6 @@ where
                 workspace_id,
                 run_input_text,
                 agent_executor,
-                arena_creator,
             )
             .await?;
             match step {
@@ -2572,7 +2401,7 @@ enum RunStep {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn execute_ready_node<A, R>(
+async fn execute_ready_node<A>(
     pool: &SqlitePool,
     run_id: Uuid,
     graph: &WorkflowGraph,
@@ -2582,11 +2411,9 @@ async fn execute_ready_node<A, R>(
     workspace_id: Uuid,
     run_input_text: &str,
     agent_executor: &A,
-    arena_creator: &R,
 ) -> Result<RunStep, ApiError>
 where
     A: WorkflowAgentExecutor,
-    R: WorkflowArenaCreator,
 {
     let context = node_context(pool, graph, run_id, node, run_input_text).await?;
     match node.kind {
@@ -2648,7 +2475,6 @@ where
                             session_id: Some(session_id),
                             orchestration_node_execution_id: Some(orchestration_node_execution_id),
                             agent_run_id: Some(agent_run_id),
-                            arena_group_id: None,
                             error_text: None,
                             finished: false,
                         },
@@ -2772,7 +2598,6 @@ where
                             session_id: Some(session_id),
                             orchestration_node_execution_id: Some(orchestration_node_execution_id),
                             agent_run_id: Some(agent_run_id),
-                            arena_group_id: None,
                             error_text: None,
                             finished: false,
                         },
@@ -2817,74 +2642,9 @@ where
                             session_id: Some(session_id),
                             orchestration_node_execution_id: Some(orchestration_node_execution_id),
                             agent_run_id: Some(agent_run_id),
-                            arena_group_id: None,
                             error_text: None,
                             finished: false,
                         },
-                    )
-                    .await?;
-                    Ok(RunStep::Pause)
-                }
-                Err(err) => {
-                    let message = err.to_string();
-                    mark_node_failed(pool, run_id, &node.id, iteration, &message).await?;
-                    mark_pending_nodes_skipped(pool, run_id).await?;
-                    update_run_status(
-                        pool,
-                        run_id,
-                        WorkflowRunStatus::Failed,
-                        None,
-                        Some(&message),
-                        true,
-                    )
-                    .await?;
-                    Ok(RunStep::Stop)
-                }
-            }
-        }
-        WorkflowNodeKind::Arena => {
-            let issue_id = issue_id.ok_or_else(|| {
-                ApiError::BadRequest("Repository workflows do not support Arena nodes".into())
-            })?;
-            let prompt = render_arena_prompt(node, &context);
-            mark_node_running(pool, run_id, &node.id, iteration, Some(&prompt)).await?;
-            match arena_creator
-                .create_arena(ArenaNodeRequest {
-                    run_id,
-                    node_id: node.id.clone(),
-                    issue_id,
-                    main_workspace_id: workspace_id,
-                    prompt: prompt.clone(),
-                    attempts: arena_attempt_requests(issue_id, run_id, node, &context, &prompt),
-                })
-                .await
-            {
-                Ok(ArenaNodeExecution { arena_group_id }) => {
-                    update_node_execution(
-                        pool,
-                        run_id,
-                        &node.id,
-                        iteration,
-                        NodeExecutionUpdate {
-                            status: DbNodeExecutionStatus::AwaitingArena,
-                            input_text: Some(&prompt),
-                            output_text: None,
-                            session_id: None,
-                            orchestration_node_execution_id: None,
-                            agent_run_id: None,
-                            arena_group_id: Some(arena_group_id),
-                            error_text: None,
-                            finished: false,
-                        },
-                    )
-                    .await?;
-                    update_run_status(
-                        pool,
-                        run_id,
-                        WorkflowRunStatus::AwaitingArena,
-                        None,
-                        None,
-                        false,
                     )
                     .await?;
                     Ok(RunStep::Pause)
@@ -2939,7 +2699,6 @@ where
                                 session_id: None,
                                 orchestration_node_execution_id: None,
                                 agent_run_id: None,
-                                arena_group_id: None,
                                 error_text: None,
                                 finished: false,
                             },
@@ -2949,36 +2708,6 @@ where
                             pool,
                             run_id,
                             WorkflowRunStatus::AwaitingHuman,
-                            None,
-                            None,
-                            false,
-                        )
-                        .await?;
-                        Ok(RunStep::Pause)
-                    }
-                    NodeHandlerStatus::AwaitingArena => {
-                        update_node_execution(
-                            pool,
-                            run_id,
-                            &node.id,
-                            iteration,
-                            NodeExecutionUpdate {
-                                status: DbNodeExecutionStatus::AwaitingArena,
-                                input_text: outcome.prompt.as_deref(),
-                                output_text: None,
-                                session_id: None,
-                                orchestration_node_execution_id: None,
-                                agent_run_id: None,
-                                arena_group_id: None,
-                                error_text: None,
-                                finished: false,
-                            },
-                        )
-                        .await?;
-                        update_run_status(
-                            pool,
-                            run_id,
-                            WorkflowRunStatus::AwaitingArena,
                             None,
                             None,
                             false,
@@ -3076,14 +2805,6 @@ fn agent_node_selected_skills(node: &WorkflowNode) -> Option<Vec<SelectedSkill>>
         .cloned()
 }
 
-fn render_arena_prompt(node: &WorkflowNode, context: &NodeHandlerContext) -> String {
-    let node_prompt = render_prompt_template(
-        node.data.prompt_template.as_deref().unwrap_or_default(),
-        context,
-    );
-    render_workflow_agent_envelope("Arena step", node, &node_prompt, context)
-}
-
 fn node_session_id(node: &WorkflowNode) -> Result<Option<Uuid>, String> {
     node.data
         .session_id
@@ -3146,44 +2867,6 @@ fn node_label_for_workflow_envelope(node: &WorkflowNode) -> String {
         .filter(|name| !name.is_empty())
         .unwrap_or(&node.id)
         .to_string()
-}
-
-fn arena_attempt_requests(
-    issue_id: Uuid,
-    run_id: Uuid,
-    node: &WorkflowNode,
-    context: &NodeHandlerContext,
-    fallback_prompt: &str,
-) -> Vec<ArenaNodeAttemptRequest> {
-    let attempts = node
-        .data
-        .attempts
-        .clone()
-        .filter(|attempts| !attempts.is_empty())
-        .unwrap_or_else(|| vec![Default::default(), Default::default()]);
-
-    attempts
-        .into_iter()
-        .enumerate()
-        .map(|(idx, attempt)| {
-            let prompt = attempt
-                .prompt_template
-                .as_deref()
-                .map(|template| {
-                    let node_prompt = render_prompt_template(template, context);
-                    render_workflow_agent_envelope("Arena candidate", node, &node_prompt, context)
-                })
-                .unwrap_or_else(|| fallback_prompt.to_string());
-
-            ArenaNodeAttemptRequest {
-                attempt_id: attempt.id.clone(),
-                display_name: attempt.display_name.clone(),
-                branch_name: workflow_arena_branch_name(issue_id, run_id, idx + 1),
-                prompt,
-                executor_config: attempt.executor_config.clone(),
-            }
-        })
-        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3444,14 +3127,14 @@ fn status_entry_label(entry: &StatusEntry) -> &'static str {
 //
 // The watcher subscribes to canonical AgentRun events. The AgentRun port is
 // the lifecycle authority; the durable orchestration inbox records each
-// event before the Workflow/Arena product projection is reconciled. This
+// event before the Workflow product projection is reconciled. This
 // keeps background completion, restart replay, and HTTP-triggered reads on
 // the same event path. The old execution-process completion hub is not part
 // of this lifecycle.
 //
 // For each event we resolve the owning workflow run through the canonical
 // orchestration link and spawn a small task that drains the inbox and
-// small task that calls `reconcile_workflow_run_with_arena` — exactly what the
+// small task that calls `reconcile_workflow_run` — exactly what the
 // HTTP handlers do, but driven by the real event rather than polling.
 // ---------------------------------------------------------------------------
 
@@ -3464,7 +3147,7 @@ fn status_entry_label(entry: &StatusEntry) -> &'static str {
 /// facts, then reconciles the parent product run.
 ///
 /// Concurrent reconcile calls for the same run are safe because
-/// `reconcile_workflow_run_with_arena` is idempotent — it re-reads state from
+/// `reconcile_workflow_run` is idempotent — it re-reads state from
 /// the DB each time and takes no action if the run is already terminal.
 pub fn spawn_workflow_completion_watcher(deployment: DeploymentImpl) {
     tokio::spawn(async move {
@@ -3491,7 +3174,7 @@ pub fn spawn_workflow_completion_watcher(deployment: DeploymentImpl) {
                 JOIN agent_run_state agent_state
                   ON agent_state.agent_run_id = links.agent_run_id
                 WHERE wr.repository_id IS NULL AND (
-                    ne.status IN ('running', 'awaiting_human', 'awaiting_arena', 'cancelling')
+                    ne.status IN ('running', 'awaiting_human', 'cancelling')
                     OR agent_state.status IN (
                         'pending', 'starting', 'running',
                         'awaiting_input', 'awaiting_approval', 'cancelling'
@@ -3517,11 +3200,10 @@ pub fn spawn_workflow_completion_watcher(deployment: DeploymentImpl) {
             for run_id in active.iter().map(|(run, _)| *run).collect::<HashSet<_>>() {
                 let executor = DeploymentWorkflowAgentExecutor::new(deployment.clone());
                 let boundary = DeploymentAgentRunReconciliationBoundary::new(deployment.clone());
-                if let Err(error) = reconcile_workflow_run_with_arena_and_boundary(
+                if let Err(error) = reconcile_workflow_run_with_boundary(
                     &deployment.db().pool,
                     run_id,
                     &executor,
-                    &DeploymentWorkflowArenaCreator::new(deployment.clone()),
                     &boundary,
                 )
                 .await
@@ -3601,12 +3283,11 @@ pub fn spawn_workflow_completion_watcher(deployment: DeploymentImpl) {
                         }
                         let agent_executor =
                             DeploymentWorkflowAgentExecutor::new(deployment.clone());
-                        let arena_creator = DeploymentWorkflowArenaCreator::new(deployment.clone());
-                        if let Err(error) = reconcile_workflow_run_with_arena_and_boundary(
+
+                        if let Err(error) = reconcile_workflow_run_with_boundary(
                             &pool,
                             run_id,
                             &agent_executor,
-                            &arena_creator,
                             &boundary,
                         )
                         .await
@@ -3712,7 +3393,6 @@ async fn complete_condition_router(
                 session_id: None,
                 orchestration_node_execution_id: Some(orchestration_node_execution_id),
                 agent_run_id: Some(agent_run_id),
-                arena_group_id: None,
                 error_text: None,
                 finished: false,
             },
@@ -3743,13 +3423,6 @@ async fn complete_condition_router(
     }
 
     Ok(completion)
-}
-
-fn workflow_arena_branch_name(issue_id: Uuid, run_id: Uuid, attempt_index: usize) -> String {
-    format!(
-        "vk/{issue_id}-wf-{}-arena-{attempt_index}",
-        short_run_id(run_id)
-    )
 }
 
 fn outgoing_edges(graph: &WorkflowGraph, node_id: &str) -> Vec<WorkflowEdge> {
@@ -3868,7 +3541,6 @@ async fn mark_node_running(
             session_id: None,
             orchestration_node_execution_id: None,
             agent_run_id: None,
-            arena_group_id: None,
             error_text: None,
             finished: false,
         },
@@ -3896,7 +3568,6 @@ async fn mark_node_succeeded(
             session_id,
             orchestration_node_execution_id: None,
             agent_run_id: None,
-            arena_group_id: None,
             error_text: None,
             finished: true,
         },
@@ -3927,7 +3598,6 @@ async fn mark_canonical_node_succeeded(
             session_id,
             orchestration_node_execution_id: Some(orchestration_node_execution_id),
             agent_run_id: Some(agent_run_id),
-            arena_group_id: None,
             error_text: None,
             finished: true,
         },
@@ -3954,7 +3624,6 @@ async fn mark_node_failed(
             session_id: None,
             orchestration_node_execution_id: None,
             agent_run_id: None,
-            arena_group_id: None,
             error_text: Some(error_text),
             finished: true,
         },
@@ -3985,7 +3654,6 @@ async fn mark_canonical_node_failed(
             session_id,
             orchestration_node_execution_id: Some(orchestration_node_execution_id),
             agent_run_id: Some(agent_run_id),
-            arena_group_id: None,
             error_text: Some(error_text),
             finished: true,
         },
@@ -4135,30 +3803,6 @@ async fn node_execution_output_text(
     .flatten())
 }
 
-async fn arena_group_id_for_node(
-    pool: &SqlitePool,
-    run_id: Uuid,
-    node_id: &str,
-) -> Result<Uuid, ApiError> {
-    sqlx::query_scalar::<_, Option<Uuid>>(
-        r#"
-        SELECT arena_group_id
-        FROM node_executions
-        WHERE run_id = ? AND node_id = ? AND iteration = 0
-        "#,
-    )
-    .bind(run_id)
-    .bind(node_id)
-    .fetch_optional(pool)
-    .await?
-    .flatten()
-    .ok_or_else(|| {
-        ApiError::BadRequest(format!(
-            "Workflow arena node `{node_id}` has no arena group"
-        ))
-    })
-}
-
 async fn running_node_session_ids(pool: &SqlitePool, run_id: Uuid) -> Result<Vec<Uuid>, ApiError> {
     let rows = sqlx::query(
         r#"
@@ -4232,7 +3876,6 @@ async fn reset_node_for_retry(
             output_text = NULL,
             session_id = NULL,
             execution_process_id = NULL,
-            arena_group_id = NULL,
             tokens_used = NULL,
             cost_estimate = NULL,
             started_at = NULL,
@@ -4274,7 +3917,6 @@ async fn reset_downstream_skipped_nodes(
                 output_text = NULL,
                 session_id = NULL,
                 execution_process_id = NULL,
-                arena_group_id = NULL,
                 tokens_used = NULL,
                 cost_estimate = NULL,
                 started_at = NULL,
@@ -4336,7 +3978,6 @@ struct NodeExecutionUpdate<'a> {
     session_id: Option<Uuid>,
     orchestration_node_execution_id: Option<Uuid>,
     agent_run_id: Option<Uuid>,
-    arena_group_id: Option<Uuid>,
     error_text: Option<&'a str>,
     finished: bool,
 }
@@ -4357,7 +3998,6 @@ async fn update_node_execution(
             session_id = COALESCE(?, session_id),
             orchestration_node_execution_id = COALESCE(?, orchestration_node_execution_id),
             agent_run_id = COALESCE(?, agent_run_id),
-            arena_group_id = COALESCE(?, arena_group_id),
             error_text = ?,
             started_at = COALESCE(started_at, datetime('now', 'subsec')),
             finished_at = CASE WHEN ? THEN datetime('now', 'subsec') ELSE finished_at END,
@@ -4371,7 +4011,6 @@ async fn update_node_execution(
     .bind(update.session_id)
     .bind(update.orchestration_node_execution_id)
     .bind(update.agent_run_id)
-    .bind(update.arena_group_id)
     .bind(update.error_text)
     .bind(update.finished)
     .bind(run_id)
@@ -4453,7 +4092,6 @@ fn emit_node_update(run_id: Uuid, node_id: &str, iteration: i64, update: NodeExe
             "session_id": update.session_id,
             "orchestration_node_execution_id": update.orchestration_node_execution_id,
             "agent_run_id": update.agent_run_id,
-            "arena_group_id": update.arena_group_id,
             "error_text": update.error_text,
         }),
     );
@@ -4479,16 +4117,6 @@ fn emit_node_update(run_id: Uuid, node_id: &str, iteration: i64, update: NodeExe
             json!({ "prompt": update.input_text }),
         ));
     }
-    if update.status == DbNodeExecutionStatus::AwaitingArena {
-        WORKFLOW_EVENT_HUB.publish(WorkflowEvent::node_waiting_arena(
-            run_id.to_string(),
-            node_id.to_string(),
-            json!({
-                "prompt": update.input_text,
-                "arena_group_id": update.arena_group_id,
-            }),
-        ));
-    }
 }
 
 fn emit_node_status(run_id: Uuid, node_id: &str, status: DbNodeExecutionStatus, payload: Value) {
@@ -4509,7 +4137,7 @@ async fn node_execution_responses(
         SELECT ne.id, ne.run_id, ne.node_id, ne.node_type, ne.iteration, ne.status, ne.input_text, ne.output_text,
                ne.session_id, ne.orchestration_node_execution_id, ne.agent_run_id,
                ars.projection_status AS projection_status,
-               ne.execution_process_id, ne.arena_group_id, ne.tokens_used, ne.cost_estimate,
+               ne.execution_process_id, ne.tokens_used, ne.cost_estimate,
                ne.started_at, ne.finished_at, ne.error_text, ne.created_at, ne.updated_at
         FROM node_executions ne
         LEFT JOIN agent_run_state ars ON ars.agent_run_id = ne.agent_run_id
@@ -4544,7 +4172,6 @@ fn node_execution_response_from_row(
         agent_run_id: row.try_get("agent_run_id")?,
         projection_status: row.try_get("projection_status")?,
         execution_process_id: row.try_get("execution_process_id")?,
-        arena_group_id: row.try_get("arena_group_id")?,
         tokens_used: row.try_get("tokens_used")?,
         cost_estimate: row.try_get("cost_estimate")?,
         started_at: row.try_get("started_at")?,
@@ -4578,7 +4205,6 @@ fn workflow_run_status_from_str(value: &str) -> Result<WorkflowRunStatus, Workfl
         "pending" => Ok(WorkflowRunStatus::Pending),
         "running" => Ok(WorkflowRunStatus::Running),
         "awaiting_human" => Ok(WorkflowRunStatus::AwaitingHuman),
-        "awaiting_arena" => Ok(WorkflowRunStatus::AwaitingArena),
         "cancelling" => Ok(WorkflowRunStatus::Cancelling),
         "succeeded" => Ok(WorkflowRunStatus::Succeeded),
         "failed" => Ok(WorkflowRunStatus::Failed),
@@ -4596,7 +4222,6 @@ fn node_execution_status_from_str(
         "pending" => Ok(DbNodeExecutionStatus::Pending),
         "running" => Ok(DbNodeExecutionStatus::Running),
         "awaiting_human" => Ok(DbNodeExecutionStatus::AwaitingHuman),
-        "awaiting_arena" => Ok(DbNodeExecutionStatus::AwaitingArena),
         "cancelling" => Ok(DbNodeExecutionStatus::Cancelling),
         "succeeded" => Ok(DbNodeExecutionStatus::Succeeded),
         "failed" => Ok(DbNodeExecutionStatus::Failed),
@@ -4615,7 +4240,6 @@ fn planner_status_from_str(
         DbNodeExecutionStatus::Pending => PlannerNodeExecutionStatus::Pending,
         DbNodeExecutionStatus::Running => PlannerNodeExecutionStatus::Running,
         DbNodeExecutionStatus::AwaitingHuman => PlannerNodeExecutionStatus::AwaitingHuman,
-        DbNodeExecutionStatus::AwaitingArena => PlannerNodeExecutionStatus::AwaitingArena,
         DbNodeExecutionStatus::Cancelling => PlannerNodeExecutionStatus::Cancelling,
         DbNodeExecutionStatus::Succeeded => PlannerNodeExecutionStatus::Succeeded,
         DbNodeExecutionStatus::Failed => PlannerNodeExecutionStatus::Failed,
@@ -4629,7 +4253,6 @@ fn run_status_value(status: WorkflowRunStatus) -> &'static str {
         WorkflowRunStatus::Pending => "pending",
         WorkflowRunStatus::Running => "running",
         WorkflowRunStatus::AwaitingHuman => "awaiting_human",
-        WorkflowRunStatus::AwaitingArena => "awaiting_arena",
         WorkflowRunStatus::Cancelling => "cancelling",
         WorkflowRunStatus::Succeeded => "succeeded",
         WorkflowRunStatus::Failed => "failed",
@@ -4642,7 +4265,6 @@ fn node_status_value(status: DbNodeExecutionStatus) -> &'static str {
         DbNodeExecutionStatus::Pending => "pending",
         DbNodeExecutionStatus::Running => "running",
         DbNodeExecutionStatus::AwaitingHuman => "awaiting_human",
-        DbNodeExecutionStatus::AwaitingArena => "awaiting_arena",
         DbNodeExecutionStatus::Cancelling => "cancelling",
         DbNodeExecutionStatus::Succeeded => "succeeded",
         DbNodeExecutionStatus::Failed => "failed",
@@ -4659,7 +4281,6 @@ fn node_kind_value(kind: &WorkflowNodeKind) -> &'static str {
         WorkflowNodeKind::Condition => "condition",
         WorkflowNodeKind::HumanGate => "human_gate",
         WorkflowNodeKind::Transform => "transform",
-        WorkflowNodeKind::Arena => "arena",
     }
 }
 
@@ -4669,7 +4290,7 @@ mod bootstrap_tests;
 
 #[cfg(test)]
 mod tests {
-    use workflow::graph::{ArenaAttemptConfig, WorkflowNodeData};
+    use workflow::graph::WorkflowNodeData;
 
     use super::*;
 
@@ -4826,32 +4447,6 @@ mod tests {
         assert_eq!(agent_node_selected_skills(&node), node.data.selected_skills);
     }
 
-    #[test]
-    fn arena_attempt_prompt_wraps_attempt_template_as_envelope() {
-        let mut node = workflow_node("arena", WorkflowNodeKind::Arena, "Compare approaches.");
-        node.data.attempts = Some(vec![ArenaAttemptConfig {
-            id: Some("candidate-a".to_string()),
-            prompt_template: Some("Implement candidate from {{upstream}}".to_string()),
-            ..ArenaAttemptConfig::default()
-        }]);
-        let context = NodeHandlerContext::with_upstream_outputs(
-            "Build a todo workflow",
-            vec![upstream("agent-plan", "Plan says keep the UI simple.")],
-        );
-
-        let requests =
-            arena_attempt_requests(Uuid::nil(), Uuid::nil(), &node, &context, "fallback");
-
-        assert_eq!(requests.len(), 1);
-        assert!(requests[0].prompt.contains("# Workflow Agent Envelope"));
-        assert!(requests[0].prompt.contains("- Type: Arena candidate"));
-        assert!(
-            requests[0]
-                .prompt
-                .contains("Implement candidate from Plan says keep the UI simple.")
-        );
-        assert!(requests[0].prompt.contains("## Direct Upstream Handoff"));
-    }
     #[test]
     fn preset_handoff_keeps_full_reports_and_requirements() {
         let mut node = workflow_node("review", WorkflowNodeKind::Agent, "fixed contract");

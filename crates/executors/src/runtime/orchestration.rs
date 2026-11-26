@@ -26,7 +26,6 @@ pub const ORCHESTRATION_REDUCER_VERSION: u16 = 1;
 #[ts(use_ts_enum)]
 pub enum OrchestrationProductKind {
     Workflow,
-    Arena,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

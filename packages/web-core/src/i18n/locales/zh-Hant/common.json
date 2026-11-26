@@ -28,153 +28,6 @@
   "language": {
     "browserDefault": "瀏覽器預設"
   },
-  "arena": {
-    "title": "Arena",
-    "attemptCount": "{{count}} 個執行",
-    "memoCount": "{{count}} 份備忘錄",
-    "headerTitle": "Arena / {{count}} 個執行",
-    "headerSummary": "{{running}} 個執行中 / {{promoted}} 個已採用 / {{archived}} 個已封存",
-    "headerSummaryWithMemos": "{{running}} 個執行中 / {{promoted}} 個已採用 / {{archived}} 個已封存 / {{memos}} 份備忘錄",
-    "modes": {
-      "design": "抽卡模式",
-      "implementation": "實作 Arena"
-    },
-    "lifecycle": {
-      "open": "進行中",
-      "closed": "已關閉",
-      "adopted": "已採用",
-      "implementationStarted": "已開始實作"
-    },
-    "status": {
-      "active": "作用中",
-      "running": "執行中",
-      "promoted": "已採用",
-      "archived": "已封存"
-    },
-    "actions": {
-      "open": "開啟",
-      "close": "關閉",
-      "closing": "正在關閉...",
-      "dissolve": "解散",
-      "dissolving": "正在解散...",
-      "askAll": "詢問全部",
-      "synthesize": "彙整",
-      "challenge": "挑戰",
-      "startImplementation": "開始實作",
-      "promote": "採用",
-      "promoting": "正在採用...",
-      "retry": "重試",
-      "retrying": "正在重試...",
-      "startArena": "啟動 Arena",
-      "starting": "正在啟動...",
-      "createMemo": "產生備忘錄",
-      "bottom": "底部",
-      "addAttempt": "新增執行 ({{count}}/{{max}})"
-    },
-    "aria": {
-      "openArena": "開啟 Arena",
-      "startArena": "啟動 Arena",
-      "closeGroup": "關閉此 Arena 群組",
-      "dissolveGroup": "解散此 Arena 群組",
-      "promoteAttempt": "採用此執行",
-      "retryAttempt": "重試此執行",
-      "openWorkspaceDetail": "開啟 {{name}} 詳情",
-      "attemptExecutor": "執行 {{index}} 的執行器",
-      "attemptVariant": "執行 {{index}} 的變體",
-      "removeAttempt": "移除執行 {{index}}"
-    },
-    "errors": {
-      "loadFailed": "載入 Arena 群組失敗：{{message}}",
-      "closeFailed": "關閉失敗",
-      "dissolveFailed": "解散失敗",
-      "askAllFailed": "詢問全部失敗",
-      "challengeFailed": "挑戰失敗",
-      "synthesizeFailed": "彙整失敗",
-      "startImplementationFailed": "開始實作失敗",
-      "promoteFailed": "採用失敗",
-      "retryFailed": "重試失敗",
-      "createFailed": "建立 Arena 失敗",
-      "emptyGroupRecovered": "已清理失敗的空 Arena，請重新啟動以建立新的執行。",
-      "retryUnknownExecutor": "無法重試：此執行的原始執行器未知。",
-      "diffStream": "Diff 串流錯誤：{{message}}"
-    },
-    "confirm": {
-      "dissolveTitle": "解散此 Arena？",
-      "dissolveMessage": "將封存全部 {{count}} 個執行。它們的 worktree 會自動清理。此操作無法復原。",
-      "promoteTitle": "採用此執行？",
-      "promoteMessageWithSiblings": "這會合併此執行的改動，並封存另外 {{count}} 個執行。它們的 worktree 會自動清理。",
-      "promoteMessageSingle": "這會將此執行標記為已採用，並繼續標準的合併 / PR 流程。"
-    },
-    "activity": {
-      "title": "Arena 活動",
-      "askAll": "詢問全部",
-      "messageTo": "傳送給 {{workspace}}",
-      "challenge": "{{target}} 挑戰了 {{source}}",
-      "synthesize": "彙整",
-      "startImplementation": "從 {{workspace}} 開始實作",
-      "default": "Arena 活動",
-      "noPrompt": "無提示詞"
-    },
-    "synthesis": {
-      "decisionMemo": "決策備忘錄",
-      "defaultWorkspaceName": "Arena 彙整",
-      "dialogTitle": "彙整 Arena",
-      "dialogDescription": "選擇產生決策備忘錄時要包含的上下文。",
-      "instructionLabel": "彙整指令",
-      "includeLabel": "包含",
-      "originalPrompt": "原始 Arena 提示詞",
-      "attemptSummaries": "執行摘要 ({{count}})",
-      "arenaActivity": "Arena 活動 ({{count}})",
-      "defaultPrompt": "將 Arena 中各個執行彙整成一份簡潔的決策備忘錄。保留分歧、取捨和未解風險。"
-    },
-    "create": {
-      "titleDesign": "啟動設計 Arena / {{count}} 個執行",
-      "titleImplementation": "啟動實作 Arena / {{count}} 個執行",
-      "descriptionDesign": "讓多個 agent 進行設計對話並相互比較。工作區彼此隔離，預設不會建立提交。",
-      "descriptionImplementation": "執行多個實作執行，並比較它們的程式碼改動。",
-      "prompt": "提示詞",
-      "promptPlaceholder": "描述每個 agent 應該做什麼...",
-      "mode": "模式",
-      "modeDesign": "設計",
-      "modeImplementation": "實作",
-      "repository": "儲存庫",
-      "loadingRepositories": "載入中...",
-      "noRepositories": "沒有儲存庫",
-      "loadedFrom": "來自本機儲存庫 / {{path}}",
-      "baseBranch": "基準分支",
-      "loadingBranches": "正在載入分支...",
-      "failedBranches": "載入分支失敗",
-      "selectBranch": "選擇分支",
-      "attempts": "執行",
-      "variantPlaceholder": "變體（可選）",
-      "validation": {
-        "promptRequired": "提示詞必填。",
-        "baseBranchRequired": "基準分支必填。",
-        "repositoryRequired": "請選擇儲存庫。",
-        "minAttempts": "至少需要 {{count}} 個執行。",
-        "maxAttempts": "最多允許 {{count}} 個執行。"
-      }
-    },
-    "workspace": {
-      "workspace": "工作區",
-      "agent": "Agent",
-      "attemptName": "執行 {{index}}",
-      "loadingArena": "正在載入 Arena...",
-      "loadingConversation": "正在載入對話...",
-      "waitingForChanges": "正在等待首次改動...",
-      "noFileChanges": "還沒有檔案改動。",
-      "fileCount": "{{count}} 個檔案"
-    },
-    "pageActions": {
-      "askPlaceholder": "向每個執行追問...",
-      "attemptsRunning": "Arena 執行正在執行。",
-      "challengePrompt": "將你目前的回答與另一個執行進行比較。指出分歧、更強的想法、風險，以及你會如何修改。"
-    },
-    "issueSection": {
-      "activeSummary": "{{mode}} / {{total}} 個執行（{{running}} 個執行中）",
-      "startSubtitle": "抽卡模式"
-    }
-  },
   "conversation": {
     "plan": "計畫",
     "output": "輸出",
@@ -311,7 +164,6 @@
       "ready": "就緒",
       "running": "執行中",
       "awaitingHuman": "等待人工處理",
-      "awaitingArena": "等待 Arena",
       "succeeded": "已成功",
       "failed": "已失敗",
       "canceled": "已取消",
@@ -387,12 +239,6 @@
       "transform": {
         "label": "轉換",
         "summary": "模式：{{mode}}"
-      },
-      "arena": {
-        "label": "Arena",
-        "summary": "{{count}} 個執行",
-        "attemptA": "執行 A",
-        "attemptB": "執行 B"
       }
     },
     "edges": {
@@ -681,7 +527,6 @@
       "pending": "待開始",
       "running": "執行中",
       "awaitingHuman": "等待人工處理",
-      "awaitingArena": "等待 Arena",
       "succeeded": "已成功",
       "failed": "已失敗",
       "canceled": "已取消"
@@ -692,7 +537,6 @@
       "succeeded": "已成功",
       "failed": "已失敗",
       "awaitingHuman": "等待人工處理",
-      "awaitingArena": "等待 Arena",
       "skipped": "已跳過"
     },
     "dashboard": {
@@ -753,34 +597,6 @@
       "process": "處理程序 {{id}}",
       "open": "開啟",
       "noOutputYet": "還沒有輸出"
-    },
-    "arenaWinner": {
-      "title": "需要選擇 Arena 結果",
-      "description": "選擇一個已完成的執行，將它的差異套用回工作流工作區。",
-      "selectFailed": "選擇 Arena 獲勝結果失敗。",
-      "noGroupLink": "Arena 分組連結不可用。",
-      "loadingAttempts": "正在載入執行...",
-      "loadFailed": "載入 Arena 分組失敗：{{message}}",
-      "unknownError": "未知錯誤",
-      "noAttempts": "還沒有可用的 Arena 執行。",
-      "unknownExecutor": "未知執行器",
-      "changes": "有變更",
-      "noChanges": "無變更",
-      "changesUnknown": "變更未知",
-      "openWorkspace": "開啟 {{label}} 工作區",
-      "selected": "已選擇",
-      "applying": "正在套用...",
-      "selectWinner": "選擇獲勝結果",
-      "status": {
-        "notStarted": "未開始",
-        "unknown": "未知",
-        "active": "活躍",
-        "promoted": "已提升",
-        "completed": "已完成",
-        "running": "執行中",
-        "failed": "失敗",
-        "canceled": "已取消"
-      }
     },
     "nodeSession": {
       "agentStepSession": "智慧體會話",
@@ -1292,5 +1108,6 @@
       "crashed": "Agent crashed",
       "audit_failed": "Audit failed"
     }
-  }
+  },
+  "diffStreamError": "Diff 串流錯誤：{{message}}"
 }

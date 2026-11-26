@@ -75,7 +75,6 @@ import {
 import { cn } from '../../../shared/lib/utils';
 import { AgentIcon } from '@/shared/components/AgentIcon';
 import { getWorkflowAgentDisplay } from '../model/workflowAgentDisplay';
-import { coerceWorkflowNodeExecutorConfig } from '../model/workflowAgentNodeDraft';
 import {
   buildWorkflowEdgeStateMap,
   getWorkflowCanvasNodeState,
@@ -597,41 +596,6 @@ const BaseNode = ({ id, data, type, selected }: BaseNodeProps) => {
           </div>
         ) : null}
 
-        {nodeKind === 'arena' &&
-        Array.isArray(data.attempts) &&
-        data.attempts.length > 0 ? (
-          <div className="text-[10px] text-low/80 flex flex-col gap-1">
-            <div className="flex items-center gap-1.5 mt-1">
-              <span>{t('workflow.metadata.attempts')}</span>
-              <div className="flex -space-x-1.5 overflow-hidden">
-                {data.attempts.map((attempt, idx) => {
-                  const execConfig = coerceWorkflowNodeExecutorConfig(
-                    attempt.executor_config
-                  );
-                  const exec = execConfig?.executor ?? 'default_agent';
-                  const identityClass = getWorkflowNodeIdentityClass(
-                    'agent',
-                    exec
-                  );
-                  return (
-                    <span
-                      key={attempt.id ?? idx}
-                      title={attempt.display_name || exec}
-                      className={cn(
-                        'inline-block h-2.5 w-2.5 rounded-full ring-2 ring-[rgba(23,25,31,0.95)]',
-                        identityClass
-                      )}
-                      style={{
-                        backgroundColor: 'rgba(var(--node-color-rgb), 1)',
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
         <div className="flex flex-wrap gap-1 mt-1">
           <span
             data-testid={`workflow-node-status-${id}`}
@@ -859,7 +823,6 @@ const nodeTypes = {
   condition: BaseNode,
   human_gate: BaseNode,
   transform: BaseNode,
-  arena: BaseNode,
   sticky_note: WorkflowStickyNoteNode,
   stage_group: WorkflowStageGroupNode,
 };

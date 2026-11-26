@@ -193,9 +193,6 @@ async fn isolated_sqlite_runtime() {
     let normal = DBService::new().await.unwrap();
     check_pool_settings(&normal.pool).await;
     normal.pool.close().await;
-    let migration = DBService::new_migration_pool().await.unwrap();
-    check_pool_settings(&migration).await;
-    migration.close().await;
 }
 
 async fn check_pool_settings(pool: &sqlx::SqlitePool) {
@@ -247,10 +244,16 @@ async fn workspace_returning_preserves_nulls(pool: &sqlx::SqlitePool) {
     );
     for workspace in [managed, direct] {
         assert!(workspace.execution_owner.is_none());
-        assert!(workspace.arena_group_id.is_none());
-        assert!(workspace.task_id.is_none());
         assert!(workspace.setup_completed_at.is_none());
         assert!(workspace.name.is_none());
+        Workspace::update_branch_name(pool, workspace.id, "renamed-current-branch")
+            .await
+            .unwrap();
+        let reloaded = Workspace::find_by_id(pool, workspace.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(reloaded.branch, "renamed-current-branch");
     }
 }
 

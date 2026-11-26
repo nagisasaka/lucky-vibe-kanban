@@ -127,8 +127,6 @@ export function workflowAttemptStatusLabel(
       return t('attempts.status.running');
     case 'awaiting_human':
       return t('attempts.status.awaitingHuman');
-    case 'awaiting_arena':
-      return t('attempts.status.awaitingArena');
     case 'cancelling':
       return t('attempts.status.cancelling');
     case 'succeeded':
@@ -151,7 +149,6 @@ export function workflowAttemptStatusTone(
     case 'running':
       return 'running';
     case 'awaiting_human':
-    case 'awaiting_arena':
     case 'cancelling':
       return 'waiting';
     case 'succeeded':

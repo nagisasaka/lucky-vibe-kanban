@@ -13,14 +13,12 @@ const NODE_KIND_I18N_KEYS = {
   condition: 'workflow.nodes.condition.label',
   human_gate: 'workflow.nodes.humanGate.label',
   transform: 'workflow.nodes.transform.label',
-  arena: 'workflow.nodes.arena.label',
 } as const satisfies Record<WorkflowNodeKind, string>;
 
 const EDGE_LABEL_I18N_KEYS = {
   condition_branch: 'workflow.edges.condition',
   approval: 'workflow.edges.approve',
   rejection: 'workflow.edges.reject',
-  arena_winner: 'workflow.edges.winner',
 } as const satisfies Record<Exclude<WorkflowEdgeKind, 'default'>, string>;
 
 export interface WorkflowNodeVisual {
@@ -76,11 +74,6 @@ const NODE_VISUALS: Record<WorkflowNodeKind, WorkflowNodeVisual> = {
     iconClass: 'bg-cyan-500/10 text-cyan-300',
     badgeClass: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300',
   },
-  arena: {
-    accentClass: 'bg-fuchsia-500',
-    iconClass: 'bg-fuchsia-500/10 text-fuchsia-300',
-    badgeClass: 'border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-300',
-  },
 };
 
 const EDGE_VISUALS: Record<WorkflowEdgeKind, WorkflowEdgeVisual> = {
@@ -100,10 +93,6 @@ const EDGE_VISUALS: Record<WorkflowEdgeKind, WorkflowEdgeVisual> = {
     pathClass: 'stroke-rose-500',
     chipClass: 'border-rose-500/30 bg-rose-500/10 text-rose-700',
   },
-  arena_winner: {
-    pathClass: 'stroke-fuchsia-500',
-    chipClass: 'border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-700',
-  },
 };
 
 export interface WorkflowEdgeKindOption {
@@ -117,7 +106,6 @@ const EDGE_KINDS: WorkflowEdgeKind[] = [
   'condition_branch',
   'approval',
   'rejection',
-  'arena_winner',
 ];
 
 export function getWorkflowNodeKindLabel(
@@ -150,10 +138,6 @@ export function getWorkflowNodeSummary(
     case 'transform':
       return t('workflow.nodes.transform.summary', {
         mode: String(data.mode || 'template'),
-      });
-    case 'arena':
-      return t('workflow.nodes.arena.summary', {
-        count: Array.isArray(data.attempts) ? data.attempts.length : 0,
       });
   }
 }
@@ -222,19 +206,6 @@ export function getWorkflowNodeMetadata(
           value: formatToken(data.mode, 'template'),
         },
       ];
-    case 'arena':
-      return [
-        {
-          label: t('workflow.metadata.attemptCount'),
-          value: t('workflow.metadata.attemptCountValue', {
-            count: Array.isArray(data.attempts) ? data.attempts.length : 0,
-          }),
-        },
-        {
-          label: t('workflow.metadata.promote'),
-          value: formatToken(data.promote_strategy, 'manual'),
-        },
-      ];
   }
 }
 
@@ -266,10 +237,6 @@ export function getWorkflowNodeRouteHints(
         tone: 'danger',
       },
     ];
-  }
-
-  if (kind === 'arena') {
-    return [{ label: t('workflow.edges.winner'), tone: 'brand' }];
   }
 
   return [];

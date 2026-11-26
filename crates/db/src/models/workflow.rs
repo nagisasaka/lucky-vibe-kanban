@@ -22,7 +22,6 @@ pub enum WorkflowRunStatus {
     Pending,
     Running,
     AwaitingHuman,
-    AwaitingArena,
     Cancelling,
     Succeeded,
     Failed,
@@ -39,7 +38,6 @@ pub enum WorkflowAttemptStatus {
     Ready,
     Running,
     AwaitingHuman,
-    AwaitingArena,
     Cancelling,
     Succeeded,
     Failed,
@@ -55,7 +53,6 @@ pub enum NodeExecutionStatus {
     Pending,
     Running,
     AwaitingHuman,
-    AwaitingArena,
     Cancelling,
     Succeeded,
     Failed,
@@ -125,7 +122,6 @@ pub struct NodeExecution {
     pub orchestration_node_execution_id: Option<Uuid>,
     pub agent_run_id: Option<Uuid>,
     pub execution_process_id: Option<Uuid>,
-    pub arena_group_id: Option<Uuid>,
     pub tokens_used: Option<i64>,
     pub cost_estimate: Option<f64>,
     pub started_at: Option<DateTime<Utc>>,
@@ -202,7 +198,6 @@ pub struct UpdateNodeExecution {
     pub orchestration_node_execution_id: Option<Uuid>,
     pub agent_run_id: Option<Uuid>,
     pub execution_process_id: Option<Uuid>,
-    pub arena_group_id: Option<Uuid>,
     pub tokens_used: Option<i64>,
     pub cost_estimate: Option<f64>,
     pub error_text: Option<String>,
@@ -256,14 +251,6 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&WorkflowAttemptStatus::AwaitingHuman).unwrap(),
             r#""awaiting_human""#
-        );
-    }
-
-    #[test]
-    fn node_execution_status_serializes_with_snake_case_names() {
-        assert_eq!(
-            serde_json::to_string(&NodeExecutionStatus::AwaitingArena).unwrap(),
-            r#""awaiting_arena""#
         );
     }
 }
