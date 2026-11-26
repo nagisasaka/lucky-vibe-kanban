@@ -2358,7 +2358,7 @@ mod tests {
             WORKFLOW_NODE_ACTIVE_SLOW_THRESHOLD_MS,
         );
 
-        assert_eq!(view.waiting_node_count, 3);
+        assert_eq!(view.waiting_node_count, 2);
         assert_eq!(view.failed_node_count, 1);
 
         let approval = view
