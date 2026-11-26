@@ -14,7 +14,7 @@ pub struct WorkspaceTokenUsage {
     pub reasoning_tokens: Option<i64>,
     pub cached_input_observed_threads: i64,
     pub reasoning_observed_threads: i64,
-    /// Unknown without verified reports; otherwise partial: unreported work is unknowable.
+    /// Coverage of the observed counters: unknown, partial, or complete.
     pub completeness: String,
     pub scope: String,
     pub thread_count: i64,
@@ -41,6 +41,21 @@ struct Totals {
 
 impl WorkspaceTokenUsage {
     pub async fn get(pool: &SqlitePool, workspace_id: Uuid) -> Result<Self, sqlx::Error> {
+        Self::get_filtered(pool, workspace_id, true).await
+    }
+
+    pub async fn get_without_codex(
+        pool: &SqlitePool,
+        workspace_id: Uuid,
+    ) -> Result<Self, sqlx::Error> {
+        Self::get_filtered(pool, workspace_id, false).await
+    }
+
+    async fn get_filtered(
+        pool: &SqlitePool,
+        workspace_id: Uuid,
+        include_codex: bool,
+    ) -> Result<Self, sqlx::Error> {
         let mut tx = pool.begin().await?;
         let totals: Totals = sqlx::query_as(
             "SELECT SUM(total_tokens) AS total, SUM(input_tokens) AS input,
@@ -48,13 +63,14 @@ impl WorkspaceTokenUsage {
              SUM(cached_input_tokens) AS cached, COUNT(cached_input_tokens) AS cached_threads,
              SUM(reasoning_tokens) AS reasoning, COUNT(reasoning_tokens) AS reasoning_threads,
              COUNT(*) AS threads, MIN(first_observed_at) AS first, MAX(updated_at) AS updated
-             FROM workspace_token_usage WHERE workspace_id=?",
+             FROM workspace_token_usage WHERE workspace_id=? AND (? OR provider_id<>'codex')",
         )
         .bind(workspace_id)
+        .bind(include_codex)
         .fetch_one(&mut *tx)
         .await?;
-        let providers = sqlx::query_scalar("SELECT DISTINCT provider_id FROM workspace_token_usage WHERE workspace_id=? ORDER BY provider_id")
-            .bind(workspace_id).fetch_all(&mut *tx).await?;
+        let providers = sqlx::query_scalar("SELECT DISTINCT provider_id FROM workspace_token_usage WHERE workspace_id=? AND (? OR provider_id<>'codex') ORDER BY provider_id")
+            .bind(workspace_id).bind(include_codex).fetch_all(&mut *tx).await?;
         let requested_models = sqlx::query_scalar("SELECT DISTINCT json_extract(a.request_envelope,'$.executor_config.model_id') FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id WHERE r.workspace_id=? AND json_extract(a.request_envelope,'$.executor_config.model_id') IS NOT NULL ORDER BY 1")
             .bind(workspace_id).fetch_all(&mut *tx).await?;
         tx.commit().await?;

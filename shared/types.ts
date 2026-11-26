@@ -430,7 +430,7 @@ export type WorkspaceExecutionView = { workspace_id: string, owner: WorkspaceExe
 
 export type WorkspaceTokenUsage = { workspace_id: string, total_tokens: bigint | null, input_tokens: bigint | null, output_tokens: bigint | null, cached_input_tokens: bigint | null, reasoning_tokens: bigint | null, cached_input_observed_threads: bigint, reasoning_observed_threads: bigint,
 /**
- * Unknown without verified reports; otherwise partial: unreported work is unknowable.
+ * Coverage of the observed counters: unknown, partial, or complete.
  */
 completeness: string, scope: string, thread_count: bigint, providers: Array<string>,
 /**

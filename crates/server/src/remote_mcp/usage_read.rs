@@ -14,6 +14,8 @@ use super::{
     read::{arguments, definition},
 };
 
+pub(crate) mod workspace;
+
 const MAX_STREAM_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_RUNS: usize = 10;
 const MAX_STREAMS: usize = 20;
@@ -66,7 +68,7 @@ impl Tokens {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Thread {
     previous: Option<Tokens>,
     first: Option<Tokens>,
@@ -78,33 +80,82 @@ struct Thread {
     invalid: bool,
     models: BTreeSet<String>,
     role: Option<&'static str>,
+    first_reasoning: Option<u64>,
+    first_last_reasoning: Option<u64>,
+    latest_reasoning: Option<u64>,
+    known_reasoning: Option<u64>,
+    first_observed_at: Option<chrono::DateTime<chrono::Utc>>,
+    observed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
+impl Thread {
+    fn mark_fresh(&mut self) {
+        if !self.fresh {
+            self.fresh = true;
+            if let Some(first) = self.first
+                && self.known.add(first).is_none()
+            {
+                self.invalid = true;
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Stream {
     threads: BTreeMap<String, Thread>,
     root: Option<String>,
     initial_launch: bool,
+    root_verified: bool,
     started_at: Option<chrono::DateTime<chrono::Utc>>,
     closed_at: Option<chrono::DateTime<chrono::Utc>>,
     turn_override_seen: bool,
     thread_limit_reached: bool,
+    malformed_observation: bool,
+    incomplete_audit: bool,
 }
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
+}
+
 fn safe_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| {
-        !s.is_empty()
-            && s.len() <= 128
-            && s.bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
-    })
+    v.as_str().filter(|id| valid_id(id))
 }
+
+fn observe_child(s: &mut Stream, id: &str, spawned: bool, model: &Value) {
+    if !s.threads.contains_key(id) && s.threads.len() >= MAX_THREADS_PER_STREAM {
+        s.thread_limit_reached = true;
+        return;
+    }
+    let t = s.threads.entry(id.to_owned()).or_default();
+    t.role = Some("child");
+    // A spawn whose notification follows the first usage can establish a zero
+    // baseline too. It is applied to that first counter exactly once.
+    if spawned {
+        t.mark_fresh();
+    }
+    if let Some(model) = safe_id(model) {
+        t.models.insert(model.to_owned());
+    }
+}
+
+#[cfg(test)]
 fn observe(s: &mut Stream, v: &Value) {
+    observe_at(s, v, None);
+}
+
+fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc>>) {
     let method = v["method"].as_str().unwrap_or("");
     // Bound the number of thread records returned even for large, valid audits.
     let candidate = match method {
         "thread/started" => safe_id(&v["params"]["thread"]["id"]),
-        "thread/settings/updated" | "thread/tokenUsage/updated" => {
-            safe_id(&v["params"]["threadId"])
-        }
+        "thread/settings/updated"
+        | "thread/tokenUsage/updated"
+        | "turn/started"
+        | "turn/completed" => safe_id(&v["params"]["threadId"]),
         "item/started" if v["params"]["item"]["type"] == "subAgentActivity" => {
             safe_id(&v["params"]["item"]["agentThreadId"])
         }
@@ -130,12 +181,12 @@ fn observe(s: &mut Stream, v: &Value) {
             s.root = Some(id.to_owned());
         }
         let t = s.threads.entry(id.to_owned()).or_default();
-        if method == "thread/started"
+        if (at.is_none() || s.root_verified)
+            && method == "thread/started"
             && s.initial_launch
             && s.root.as_deref() == Some(id)
-            && t.previous.is_none()
         {
-            t.fresh = true;
+            t.mark_fresh();
         }
         if let Some(m) = safe_id(&thread["model"]) {
             t.models.insert(m.to_owned());
@@ -155,53 +206,124 @@ fn observe(s: &mut Stream, v: &Value) {
             }
         }
     }
-    let item = &v["params"]["item"];
-    if method == "item/started" && item["type"] == "subAgentActivity" && item["kind"] == "started" {
-        if let Some(id) = safe_id(&item["agentThreadId"])
-            && safe_id(&v["params"]["threadId"]).is_some_and(|parent| parent != id)
+    let params = &v["params"];
+    let item = &params["item"];
+    if matches!(method, "item/started" | "item/completed")
+        && item["type"] == "subAgentActivity"
+        && item["kind"] == "started"
+    {
+        match (
+            safe_id(&item["agentThreadId"]),
+            safe_id(&params["threadId"]),
+        ) {
+            (Some(id), Some(parent)) if id != parent => {
+                observe_child(s, id, true, &item["model"]);
+            }
+            _ => s.malformed_observation = true,
+        }
+    }
+    if matches!(method, "item/started" | "item/completed") && item["type"] == "collabAgentToolCall"
+    {
+        let spawn = item["tool"] == "spawnAgent";
+        let parent = safe_id(&item["senderThreadId"]);
+        let receivers = item["receiverThreadIds"].as_array().into_iter().flatten();
+        for receiver in receivers {
+            if let Some(id) = safe_id(receiver).filter(|id| Some(*id) != parent) {
+                observe_child(s, id, spawn && parent.is_some(), &item["model"]);
+            } else {
+                s.malformed_observation = true;
+            }
+        }
+        if let Some(states) = item["agentsStates"].as_object() {
+            for id in states.keys() {
+                if valid_id(id) && Some(id.as_str()) != parent {
+                    observe_child(s, id, false, &Value::Null);
+                } else {
+                    s.malformed_observation = true;
+                }
+            }
+        }
+        if spawn
+            && method == "item/completed"
+            && item["status"] == "completed"
+            && item["receiverThreadIds"]
+                .as_array()
+                .is_none_or(Vec::is_empty)
         {
-            let t = s.threads.entry(id.to_owned()).or_default();
-            t.role = Some("child");
-            if t.previous.is_none() {
-                t.fresh = true;
-            }
-            if let Some(m) = safe_id(&item["model"]) {
-                t.models.insert(m.to_owned());
-            }
+            s.malformed_observation = true;
+        }
+    }
+    if matches!(method, "turn/started" | "turn/completed") {
+        if let Some(id) = candidate {
+            s.threads.entry(id.to_owned()).or_default();
+        } else {
+            s.malformed_observation = true;
         }
     }
     if method != "thread/tokenUsage/updated" {
         return;
     }
     let Some(id) = safe_id(&v["params"]["threadId"]) else {
+        s.malformed_observation = true;
         return;
     };
     let t = s.threads.entry(id.to_owned()).or_default();
-    let Some(next) = Tokens::parse(&v["params"]["tokenUsage"]["total"]) else {
+    let usage = &v["params"]["tokenUsage"];
+    let Some(next) = Tokens::parse(&usage["total"]) else {
+        s.malformed_observation = true;
         t.invalid = true;
         return;
     };
+    let reasoning = reasoning(&usage["total"], next);
+    let prior_tokens = t.previous;
+    let prior_reasoning = t.latest_reasoning;
     t.observations += 1;
     if let Some(prev) = t.previous {
-        if let Some(delta) = next.delta(prev) {
-            if t.known.add(delta).is_none() {
-                t.invalid = true;
-                return;
-            }
-            t.previous = Some(next);
-        } else {
+        let Some(delta) = next.delta(prev) else {
             t.invalid = true;
+            return;
+        };
+        if t.known.add(delta).is_none() {
+            t.invalid = true;
+            return;
+        }
+        if next != prev {
+            t.latest_reasoning = reasoning;
+        } else if reasoning.is_some() {
+            t.latest_reasoning = reasoning;
         }
     } else {
         t.first = Some(next);
-        t.first_last = Tokens::parse(&v["params"]["tokenUsage"]["last"]);
+        t.first_last = Tokens::parse(&usage["last"]);
+        t.first_reasoning = reasoning;
+        t.first_last_reasoning = t
+            .first_last
+            .and_then(|last| self::reasoning(&usage["last"], last));
+        t.latest_reasoning = reasoning;
         if t.fresh && t.known.add(next).is_none() {
             t.invalid = true;
         }
         t.baseline_model_observed = t.models.len() == 1;
-        t.previous = Some(next);
     }
+    if let Some(value) = reasoning {
+        if t.known_reasoning.is_some_and(|previous| previous > value) {
+            t.latest_reasoning = None;
+        } else {
+            t.known_reasoning = Some(value);
+        }
+    }
+    t.first_observed_at = t.first_observed_at.or(at);
+    if prior_tokens != Some(next) || prior_reasoning != t.latest_reasoning {
+        t.observed_at = t.observed_at.max(at);
+    }
+    t.previous = Some(next);
 }
+fn reasoning(value: &Value, total: Tokens) -> Option<u64> {
+    value["reasoningOutputTokens"]
+        .as_u64()
+        .filter(|&v| v <= total.output)
+}
+
 fn only(set: &BTreeSet<String>) -> Option<&str> {
     if set.len() == 1 {
         set.first().map(String::as_str)
@@ -337,17 +459,81 @@ async fn session_boundary(
         Ok(a) => a,
         Err(_) => return Ok((Some("prior_audit_integrity"), None)),
     };
-    let mut stream = Stream::default();
+    Ok((None, Some(scan(&audit))))
+}
+
+fn scan(audit: &NativeAuditReader) -> Stream {
+    let m = audit.manifest();
+    let mut stream = Stream {
+        started_at: Some(m.created_at),
+        closed_at: m.closed_at,
+        ..Stream::default()
+    };
+    let mut launch = None;
+    let mut started_threads = BTreeSet::new();
     for frame in audit.frames() {
-        if frame.channel == NativeAuditChannel::Stdout {
-            if let Ok(bytes) = frame.payload_bytes() {
-                if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                    observe(&mut stream, &v);
+        if !matches!(
+            frame.channel,
+            NativeAuditChannel::Stdout
+                | NativeAuditChannel::Stdin
+                | NativeAuditChannel::NativeInput
+        ) {
+            continue;
+        }
+        if let Ok(bytes) = frame.payload_bytes() {
+            if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+                if frame.channel == NativeAuditChannel::NativeInput {
+                    stream.initial_launch = v["intent"] == "initial"
+                        && v.get("provider_session").is_some_and(Value::is_null);
+                } else if frame.channel == NativeAuditChannel::Stdout {
+                    if v["method"] == "thread/started"
+                        && let Some(id) = safe_id(&v["params"]["thread"]["id"])
+                        && started_threads.len() < MAX_THREADS_PER_STREAM
+                    {
+                        started_threads.insert(id.to_owned());
+                    }
+                    // The host can omit internal app-server requests from stdin.
+                    // Like AgentScope, use the first thread control reply in that case.
+                    if !stream.root_verified
+                        && v.get("id").is_some_and(|id| !id.is_null())
+                        && launch
+                            .as_ref()
+                            .is_none_or(|(id, _)| v.get("id") == Some(id))
+                        && let Some(thread) = safe_id(&v["result"]["thread"]["id"])
+                    {
+                        stream.root = Some(thread.to_owned());
+                        stream.root_verified = true;
+                        if launch.as_ref().is_some_and(|(_, start)| !start) {
+                            stream.initial_launch = false;
+                        }
+                        if stream.initial_launch
+                            && (launch.is_some() || started_threads.contains(thread))
+                            && (stream.threads.contains_key(thread)
+                                || stream.threads.len() < MAX_THREADS_PER_STREAM)
+                        {
+                            stream
+                                .threads
+                                .entry(thread.to_owned())
+                                .or_default()
+                                .mark_fresh();
+                        }
+                    }
+                    observe_at(&mut stream, &v, Some(frame.timestamp));
+                } else if matches!(v["method"].as_str(), Some("thread/start" | "thread/resume")) {
+                    if let Some(id) = v.get("id").filter(|id| !id.is_null()) {
+                        launch = Some((id.clone(), v["method"] == "thread/start"));
+                    }
+                } else if v["method"] == "turn/start"
+                    && ["model", "collaborationMode"]
+                        .iter()
+                        .any(|key| !v["params"][key].is_null())
+                {
+                    stream.turn_override_seen = true;
                 }
             }
         }
     }
-    Ok((None, Some(stream)))
+    stream
 }
 
 fn apply_boundary(t: &mut Thread, prior: Option<&Thread>) -> &'static str {
@@ -487,41 +673,9 @@ async fn call_in_root(
                         session_boundary(&remote.pool, &root, session, attempt, start, end).await?
                     }
                 };
-            let mut stream = Stream {
-                started_at: Some(m.created_at),
-                closed_at: m.closed_at,
-                ..Stream::default()
-            };
-            for frame in audit.frames() {
-                if !matches!(
-                    frame.channel,
-                    NativeAuditChannel::Stdout
-                        | NativeAuditChannel::Stdin
-                        | NativeAuditChannel::NativeInput
-                ) {
-                    continue;
-                }
-                if let Ok(bytes) = frame.payload_bytes() {
-                    if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                        if frame.channel == NativeAuditChannel::NativeInput {
-                            stream.initial_launch = v["intent"] == "initial"
-                                && v.get("provider_session").is_some_and(Value::is_null);
-                        } else if frame.channel == NativeAuditChannel::Stdout {
-                            observe(&mut stream, &v);
-                        } else if v["method"] == "turn/start"
-                            && [
-                                "model",
-                                "serviceTier",
-                                "serviceTierForTurn",
-                                "collaborationMode",
-                            ]
-                            .iter()
-                            .any(|key| !v["params"][key].is_null())
-                        {
-                            stream.turn_override_seen = true;
-                        }
-                    }
-                }
+            let stream = scan(&audit);
+            if stream.malformed_observation {
+                missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"malformed_usage_or_child_observation"}));
             }
             if stream.thread_limit_reached {
                 missing.push(
@@ -826,6 +980,28 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn malformed_usage_and_child_identity_are_reported_as_missing() {
+        let mut s = Stream::default();
+        observe(
+            &mut s,
+            &json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{}}}),
+        );
+        assert!(s.malformed_observation);
+        let mut s = Stream::default();
+        observe(
+            &mut s,
+            &json!({"method":"thread/tokenUsage/updated","params":{"threadId":"p","tokenUsage":{"total":{"inputTokens":"bad"}}}}),
+        );
+        assert!(s.malformed_observation && s.threads["p"].invalid);
+        let mut s = Stream::default();
+        observe(
+            &mut s,
+            &json!({"method":"item/started","params":{"threadId":"p","item":{"type":"subAgentActivity","kind":"started"}}}),
+        );
+        assert!(s.malformed_observation);
     }
 
     // Explicit opt-in only: the supplied database is opened read-only and the
