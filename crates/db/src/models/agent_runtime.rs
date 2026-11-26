@@ -1943,6 +1943,8 @@ impl AgentEventRecord {
             // Persist the thread high-water mark in the same transaction as host
             // cursor/snapshot acceptance. A replay, resume or lower stale counter
             // cannot add it again or erase already reported consumption.
+            // A larger total without an optional breakdown cannot inherit the
+            // earlier breakdown as if it described the new total.
             if let AgentLiveEventPayload::TokenUsageSnapshot {
                 cumulative_usage: Some(usage),
                 ..
@@ -1961,7 +1963,9 @@ impl AgentEventRecord {
                      SELECT workspace_id,?,?,?,?,?,?,?,?,? FROM agent_runs WHERE id=?
                      ON CONFLICT(workspace_id,provider_id,provider_session_id) DO UPDATE SET
                      total_tokens=excluded.total_tokens,input_tokens=excluded.input_tokens,output_tokens=excluded.output_tokens,
-                     cached_input_tokens=COALESCE(excluded.cached_input_tokens,workspace_token_usage.cached_input_tokens),reasoning_tokens=COALESCE(excluded.reasoning_tokens,workspace_token_usage.reasoning_tokens),updated_at=MAX(workspace_token_usage.updated_at,excluded.updated_at)
+                     cached_input_tokens=CASE WHEN excluded.total_tokens > workspace_token_usage.total_tokens THEN excluded.cached_input_tokens ELSE COALESCE(excluded.cached_input_tokens,workspace_token_usage.cached_input_tokens) END,
+                     reasoning_tokens=CASE WHEN excluded.total_tokens > workspace_token_usage.total_tokens THEN excluded.reasoning_tokens ELSE COALESCE(excluded.reasoning_tokens,workspace_token_usage.reasoning_tokens) END,
+                     updated_at=MAX(workspace_token_usage.updated_at,excluded.updated_at)
                      WHERE excluded.total_tokens >= workspace_token_usage.total_tokens"
                 )
                 .bind(&usage.provider_id).bind(&usage.provider_session_id)
@@ -3305,6 +3309,77 @@ mod tests {
             .unwrap();
         let value = WorkspaceTokenUsage::get(&pool, workspace).await.unwrap();
         assert_eq!(value.total_tokens, Some(56));
+    }
+
+    #[tokio::test]
+    async fn workspace_tokens_new_high_water_drops_stale_optional_breakdown() {
+        use crate::models::workspace_tokens::WorkspaceTokenUsage;
+        let pool = setup_pool().await;
+        let (session, workspace) = insert_anchors(&pool).await;
+        let (request, attempt) = requests(session, workspace, "missing-new-reasoning");
+        AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
+            .await
+            .unwrap();
+        for (sequence, input, output, cached, reasoning) in [
+            (1, 30, 12, Some(10), Some(4)),
+            (2, 40, 15, None, None),
+            (3, 35, 12, Some(11), Some(5)),
+        ] {
+            let snapshot = AgentLiveEvent {
+                schema_version: 1,
+                event_id: Uuid::new_v4(),
+                session_id: session,
+                agent_run_id: request.agent_run_id,
+                turn_id: request.turn_id,
+                run_attempt_id: attempt.run_attempt_id,
+                run_attempt_number: 1,
+                native_sequence: sequence,
+                timestamp: Utc::now(),
+                payload: AgentLiveEventPayload::TokenUsageSnapshot {
+                    cumulative_usage: Some(executors::runtime::CumulativeTokenUsage {
+                        provider_id: "codex".into(),
+                        provider_session_id: "thread".into(),
+                        total_tokens: input + output,
+                        reasoning_tokens: reasoning,
+                    }),
+                    input_tokens: input,
+                    output_tokens: output,
+                    cached_input_tokens: cached,
+                    context_tokens: None,
+                    model_context_window: None,
+                },
+            };
+            AgentEventRecord::append_and_project_host_batch(
+                &pool,
+                &[],
+                &[snapshot],
+                &[],
+                attempt.run_attempt_id,
+                sequence,
+            )
+            .await
+            .unwrap();
+        }
+        let actual = WorkspaceTokenUsage::get(&pool, workspace).await.unwrap();
+        assert_eq!(
+            (
+                actual.input_tokens,
+                actual.output_tokens,
+                actual.total_tokens
+            ),
+            (Some(40), Some(15), Some(55))
+        );
+        assert_eq!(
+            (actual.cached_input_tokens, actual.reasoning_tokens),
+            (None, None)
+        );
+        assert_eq!(
+            (
+                actual.cached_input_observed_threads,
+                actual.reasoning_observed_threads
+            ),
+            (0, 0)
+        );
     }
 
     #[tokio::test]
