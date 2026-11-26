@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T15:56:00.583Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -45,8 +45,12 @@ sources:
     resource: repo://deploy/developer/switch/frontend_switch.py
   - id: openwiki-source-a764bf933c082e67ed4b6192
     resource: repo://deploy/developer/switch/launcher.py
+  - id: openwiki-source-417b2b5ecb26c89c1b06df88
+    resource: repo://deploy/developer/switch/README.md
   - id: openwiki-source-9e0cfce0846bb98d2dc47de0
     resource: repo://deploy/developer/switch/start_binary.py
+  - id: openwiki-source-67b7631c2182dcc02247e199
+    resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-6dc3f97222d590fbb8686593
     resource: repo://deploy/developer/switch/test_split_build.py
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
@@ -65,7 +69,7 @@ sources:
     resource: repo://scripts/ui4-preview.vite.config.mjs
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 ---
 
 # 開発と検証
@@ -140,6 +144,17 @@ launcherは専用instanceと固定preview認証・接続設定を子へ渡す。
 frontend bundle は HTML、Vite manifest の静的・動的依存、全ファイル hash と path を確認してから配置する。同じ SHA の別内容は上書きできない。`start.lock` 内で `current.json` 全体を原子的に選択し、HTTP health に失敗すると直前の選択へ戻す。ロック競合や未解決 backend operation は切替前に拒否する。[bundle](../../deploy/developer/switch/frontend_bundle.py)・[切替](../../deploy/developer/switch/frontend_switch.py)
 
 `build.json` は入力 SHA、判断、コマンド、ビルド時間、実バイナリ hash と補助バイナリの由来を残す。Cargo が再利用した補助バイナリの元コンパイル commit を推測せず、`original_build_revision` は不明として記録する。frontend operation は切替時間も記録する。
+
+### モデルを含む版への更新
+
+モデル付き backend bundle には固定モデル、Tokenizer、CPU ランタイム、ライセンスとハッシュ一覧が入る。対応 kit は資材の完全性と実行ファイルのピンを確認し、従来の bundle 形式も受理する。旧 kit は追加 payload を拒否する。
+
+1. 切替前に旧 kit、旧 release、外部 dist、launch/current を復旧用として保持する。切替 worker が収束した保守時間に、検証済みの同一 revision の固定 kit 一式を配置する。
+2. 新 kit で完成 bundle を dry-run し、通常の停止・backup・切替手順へ進む。受付時点で既に新 kit を置いた場合、operation に保存される kit はその新 kit になる。旧 kit の復旧には更新前の控えを使う。
+3. 起動後に両 SHA、health、DB を照合し、索引生成後に両 MCP 検索の coverage を確認する。[独立復元時の FTS 検査](server-container.md#整合backupと独立復元)も行う。
+4. 新 schema 適用後に旧版へ戻す場合は、移行前の完成済みデータバックアップと旧 kit・旧 release・launch/current・旧 dist を一組として復元する。復元後は旧版の health と実 SHA、DB と旧 MCP 検索を確認する。
+
+[固定キット手順](../../deploy/developer/switch/README.md)・[配布物の照合](../../deploy/developer/switch/start_binary.py)・[Issue 検索](../concepts/issue-search.md)
 
 ### 初回移行と復旧の境界
 

@@ -5,13 +5,13 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 ---
 
 # Project・Issue と Kanban
@@ -31,6 +31,8 @@ Priority、Tag、担当者、Follower と親子・関連・blocking は別の情
 `issue_versions` は名前付きで編集可能な本文版を保存する。明示的なコピーまたは空版作成で版を増やし、通常保存は同じ版を更新する。閲覧タブと `current_version_id` は別で、現在版は今後の起動入力や統合受付に使う仕様を示す。`local_issues.description` は現在版の互換コピーである。[版 schema](../../crates/db/migrations/20261111220000_issue_versions.sql)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 版編集は版 revision、現在指定は専用の `current_version_revision` と対象版 revision を照合する。古い更新を別の現在版へ適用しないためである。コメントの review target や統合 revision は別の値である。版操作だけで Run は開始せず、既送信 prompt や受付済み統合 snapshot は書き換えない。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)・[レビュー](issue-collaboration.md)
+
+現在版の本文が変わると、同じトランザクションでキーワード索引も更新する。検索対象と復旧は [Issue 検索](issue-search.md) を参照する。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 ## Board の状態と実行
 

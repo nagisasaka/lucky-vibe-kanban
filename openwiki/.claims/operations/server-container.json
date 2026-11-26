@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4643154927f4a8ed6288a7bee12cefa96dce69accb6c12aa080b1d42ce6b546b",
+  "pageVersion": "sha256:7569dcc041123fb6f93af72e3562df9db3f86354c4ad14d3acbc80d827c968b2",
   "claims": [
     {
       "id": "claim_c37f1211b5944a1d99635e047beae57d",
@@ -27,11 +27,11 @@
       "statement": "セルフホストserverはserver-tools/server-browser経由でnanoを含み、最終USERはappuserである。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L170-L180",
+          "resource": "repo://Dockerfile#L179-L189",
           "version": "repo-lines-v1:sha256:d2cca91e5c8e72e919b864283a5a6a0b97b674731bdcb647d342912acbb21826:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhYzc3YjkxMDhlMzlkNGI2ZTliMDAyNGRjOGM3MjJjNDlmZjNkZWI4ZDVjNTkxNTk0ZjA0YmZmYWQxNDk2OGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyNGQ2YzE3NTE3YzAyNWI5YWI4MzQzOWJkYzQ1YjY1NDQ1MTBiZTkxNzQwOGU2Y2RiZjQ4NGNiOTVjZmIxYTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2NjkxMzYwNzZkNDM5OTdmZjIxYjZhN2Y3ZTk2N2RkYWE4NDY4YWRmZWQ3NzM3ZmFkY2I5YWJjYTVmZjE2OTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkZmRmM2UyODBhNWY2YjUzMjc2ZmUzNGEwMTU2NDc3MzU4YjFhYjY0ZmZkM2ZlZmFlNGNiZmZmNmMxNWJhZGIifQ"
         },
         {
-          "resource": "repo://Dockerfile#L223-L239",
+          "resource": "repo://Dockerfile#L232-L248",
           "version": "repo-lines-v1:sha256:8fa209c4290ef28dd5b9f581e7a6ba9f74909608fba66f5e5c9b39001880ff4e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlZTI3YTEzMjFlMmViMmFjMDk3NGYyYWE4MWI5OGVhMTUzNzhkNDNhNTg4NzFlOTljMDUxZDFkODQyMjEwOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxYjMzN2VlNWJlMjI0ZGM0ZmI4N2ZiZmE0YTNlY2Q1NTBlOTU5MDMzMmNkY2YyMDE2OTIzMzRlZDRmOWJiZjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwNTM2MjQyMzkwMDcyZDlkMDJhYzQ1YjFiNGZmZjYzYWEzMmFlZjk5Y2IwNmZkZjk0Y2NjN2QzY2JiOTg3MDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZhYjhmY2ZkNGJhZWNlZjJjYTRlMTkyMjYxZTg4YzgwYTljZGMzZDlhYjJiMmZhNjM1ZWY5MTAwYThmYmJhZWYifQ"
         }
       ]
@@ -41,8 +41,8 @@
       "statement": "サーバー起動は実際のDB poolからSQLite版とFTS5/preupdate hook/unlock notifyのcompile optionsを取得してログへ記録する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/main.rs#L103-L114",
-          "version": "repo-lines-v1:sha256:15bf24e454a82384e9b66ba81242f8472a53a6602529136995a851290ffc7770:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3MmM4ZjNlN2QzNTA0ZTYzNTRmY2ZhODhhZDRmMGExNzNjMzQxNzI2NDdhODRmODdjYjJmNzMyNjkzMmY2YTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmZWNkNjk3MjhiZDk0ZmU1MmY1NzE3NmI1NWJlYzcwMzUwMjBmMDI2ZjA3ODk1MDMwMzM2YjlkMzE4YThhYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5M2Q2M2FlMmU1NTU4YzMzMDJkM2NiYzQwMzhhZTlkNTY4MzVlZTdlMmViN2Q1ZTBiMzI2YjYwNzczZWY0NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkM2Y4MWU5ZmViNGZiN2Q3ZmY2YTU5ZjZiMDA1NmM5Y2U5OGFmMjYwMjU5ZWMzM2QyYmQ2ZTM4NzExMjUxMWIifQ"
+          "resource": "repo://crates/server/src/main.rs#L105-L125",
+          "version": "repo-lines-v1:sha256:0a41f783aacf7af6a05f7457da4b54b9e94e327c09802e7d77813f8f5eb4d22b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3MmM4ZjNlN2QzNTA0ZTYzNTRmY2ZhODhhZDRmMGExNzNjMzQxNzI2NDdhODRmODdjYjJmNzMyNjkzMmY2YTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1YzhkOWY2ZmFiNjcwNzc3OThiNmEwNWQzM2E2NTMzOWQ2ZDgyZTEwNWNkODUxN2MyOTM5ZTY3ZWI2Yjg1MWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM5M2Q2M2FlMmU1NTU4YzMzMDJkM2NiYzQwMzhhZTlkNTY4MzVlZTdlMmViN2Q1ZTBiMzI2YjYwNzczZWY0NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkM2Y4MWU5ZmViNGZiN2Q3ZmY2YTU5ZjZiMDA1NmM5Y2U5OGFmMjYwMjU5ZWMzM2QyYmQ2ZTM4NzExMjUxMWIifQ"
         }
       ]
     },
@@ -51,7 +51,7 @@
       "statement": "serverは既存server-toolsのapt経路でDebian ffmpegを同梱し、汎用媒体変換CLIとして提供する。別runtime targetやLVK動画API/UIの追加ではない。",
       "evidence": [
         {
-          "resource": "repo://Dockerfile#L159-L180",
+          "resource": "repo://Dockerfile#L168-L189",
           "version": "repo-lines-v1:sha256:c8884fe81c40593442dc09730a2ac481c79f066cd2cbe544b7a2751c87356608:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljMTkyYmYyYWRkNzNmNDJjMGRiYjdjMTkwOWIzN2RjMmVlOGQ3NzUxOWZlMzgzMjU4YWE5YTMwOGQ0MzBiYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyNGQ2YzE3NTE3YzAyNWI5YWI4MzQzOWJkYzQ1YjY1NDQ1MTBiZTkxNzQwOGU2Y2RiZjQ4NGNiOTVjZmIxYTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMjVjNjQxNDYxZmEzNDUzZjViM2FjMDNlNWEyODRmNmExZjU5MTA2M2U2MGYxN2JkNmRkMTRmZTcxNDVmNDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkZmRmM2UyODBhNWY2YjUzMjc2ZmUzNGEwMTU2NDc3MzU4YjFhYjY0ZmZkM2ZlZmFlNGNiZmZmNmMxNWJhZGIifQ"
         },
         {
@@ -103,7 +103,7 @@
           "version": "repo-lines-v1:sha256:88a13d9d7d0bc203b916f2d0655d8e55a2618c0e25ccfef20ab77ad2dac034b7:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzOTU3M2U2N2JhZjA2MDEzZTdkY2NkNmI3OWVhZDYxYTA5MTZmYThmOTFhMjI1ZDY2OGE2MGE3M2FlOGQ0OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjOWNiNmNjMDhmYzFlYzdmMDM5N2MwZDEyOWVmZWJiNDAxZTFlNjdhYTllY2YxMzdmM2ZjNjkyNWY0MWExNDYifQ"
         },
         {
-          "resource": "repo://deploy/developer/switch/start_support.py#L265-L300",
+          "resource": "repo://deploy/developer/switch/start_support.py#L281-L316",
           "version": "repo-lines-v1:sha256:777df92ef1336dcb17bb6718ac48a9b83d6618c8bb123de8d50bee48d90e96e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ZjU0YjFkNjk0NTg0NGM2NjI0OWRjYjQ4ODA4YWZmOTJiOWU3YWQ0NjlhNzhkOTFlY2EyNTk5ZjBkOWQ1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyZTUwYzI0ZjA1YzdjYmU1YzdiMDcwODE1MTEyNmJkYjljMjI1MWU2YjhiMzVmNmZmZjExYWE4NGNjNGNlZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjZjllNDYwNWIzZDEyZjBlNjAzNmZlN2MxMDhmOGU4Y2FkN2U3NzA5NGU1OTAwNmMzNzI5MDAzZmU4NjEyZTQifQ"
         }
       ]
@@ -138,17 +138,57 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:a067ba4f52b035565134f10ba54e9d88b55cf128a572d6e934925ce6f09f5e86"
+          "version": "repo-file-v1:sha256:90a0a22cd8c793c8fc2b098935eafd6d990658bd89163752a5dbf7fd3f5c4ea0"
         },
         {
           "resource": "repo://deploy/developer/switch/README.md",
-          "version": "repo-file-v1:sha256:7798a9111182730d8753cec8a3ee45290963c27651efe9a8cc544cb68b410e80"
+          "version": "repo-file-v1:sha256:eb4e5b400e12a0b48732545a77fb129cd57226cca3ec1fe9c5a463977747d104"
+        }
+      ]
+    },
+    {
+      "id": "claim_a5cbc00efdc9416e903d78f800717e37",
+      "statement": "Dockerはハッシュ検証済みの固定CPUモデルとONNX Runtimeを同梱し、配布CIは候補imageでネットワークを遮断して実推論を検査する。",
+      "evidence": [
+        {
+          "resource": "repo://.github/workflows/publish-server.yml#L102-L105",
+          "version": "repo-lines-v1:sha256:67783d395886e8f1cca09b5c9ac240a81e522b79648414c3da52c5986c813f19:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTA1Y2YxMmE3ODBiZDY4YTI0ODkyZjRjZWM1NzJhZTUzNTdlOGMyNDRjMjI2MmRkODE4ZWQ3YjZlMjFhMDhmOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjMwMTNlNTczM2EzNTZmNzMzZTEyZWY0OGE5ZDU2YzgzMTVjODk0M2I2ZDUwOWYxOTZhYjU5YTNkMGNhMGRhOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMmEyOGNkNjMyMGU3NzZiMjBiMmQ1NDlkMDAyZWM0MWJkOWViODM5MjdjNjU0NDcxNmMyOTk5OWI2MDg5MTQ4ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTVmZjljMjhiOGFhZDYwZmI5NzM1NjQ5MDkzNzE5MzI2OTYzMzdmMjkwMjY2NDFmZWZhZjM3MWE0YTA1MWFiOSJ9"
+        },
+        {
+          "resource": "repo://Dockerfile#L118-L127",
+          "version": "repo-lines-v1:sha256:1e3eaf756e71869bd177a1496578eb832c6426ccad95e5de56546f7a839085af:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlmNmY3YmU3MWRhMDY4M2E0MGE4MzhlMGYxZTYxNDdhNWVkZmE5MTdiMzk1MTJhNjdmNGNiZGRlMTZmMmE3MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI1ZTJiM2JjOTY3OTViODg3ZjcwMTQzYTIxNWIzZTMxOTllZmMxODI4NTIyOTlmODJkOGE4ZDFmZjk0YmRmNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyN2Q5MWFmMGU1ZWJiZTZhY2ZhMTJhNDZjNjA2MWFjOGQ2YmEwYTMyOGRiY2QwOTRlYTIzOWMxZTViODM1YmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU4NjFjMWQ0YWI4NDc2NWUzNjAzMTZhMDJlNmM1YTg5M2VjMDJjZjcyMDc3ZGNlMGIxZDBkYTUzYzhhYjk5M2EifQ"
+        },
+        {
+          "resource": "repo://assets/issue-embedding.json",
+          "version": "repo-file-v1:sha256:a44258b66cab588abb1c19e96d9e3243ff27aad37428392ea68acdbedf02f807"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L167-L225",
+          "version": "repo-lines-v1:sha256:63f49436faacccdb7b57f74aa70951655cc0525f9867c749ec4408d41db12202:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlNjEyNmYzM2JiZmQ0ODA0ZTE3MWY3NDBjYzVhMjIzNjEzNjIyYmI3OWI2MTQ2YTgzNjg4NGViOTUzN2I5MGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1NDc1ZTkwOGQ1YmUwOTJkOTAwY2EwYzUyZjczNzY5MGViODg2NTU5YTJiOWQ1ZTg1MDIzZGEzNmE5NGY5NzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFiMjI4NjMyOWQ5OWE0ZWZhYWJjMzY5MTMyMDcwNjA0YzU2NWIyNjVjNDc4ODg1N2ZhNjdlZGRkZmZmMjlhZjEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_839dd4e9e6ee42b99aae929839205a41",
+      "statement": "検索索引を含むDBの復元では、固定kitの物理整合性検査に加え、対応SQLiteでFTS5実体と復元版で両MCP検索を確認する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261127000000_issue_search_fts.sql",
+          "version": "repo-file-v1:sha256:59ca433c47c222fc2ba1937115a4213f913fab754f166d45a484ea6da9c6343a"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/README.md#L211-L216",
+          "version": "repo-lines-v1:sha256:8f2dbb0e2b2fcda29cb6239439050d32c5dd07478528c6b8fe1dc9d1442c43e9:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNmQzYjVlYmQwZjIwZGZlMWM0NzY2MzgwZjhhMjdkOGJjYWMxMDJjYjIzMjg5MDJhY2YyYWQ3M2YyNmI2NzFmZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWI0Njk3NmFlMWFhZWYzMGVlOTdkZTc1ZjE2MzI2NTAwMzU4MzcyYTVkZGY4ZjE3MTllZjk0ZTQ2ZmVlNjE2MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDRjMDRmZDczZTljZjE0NzgzOWI1OGI0Y2E5NDMyM2YwNzE2OTg0ODE3MWU2NjQwNjNmNTg5ZDRmZDczOTBmNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmQyOGNiODQ1OGY2YTdhMGM2YTcxNmYzYzBhYjA1MjI5NDNkMTM3MDMwMGNjMWMxYzY4Y2RlNWUzMzNjNDEzOSJ9"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start_support.py#L281-L317",
+          "version": "repo-lines-v1:sha256:456e1e079309d580a58662048c7d07e9725f53fe18c02d84766c13d5497cc02c:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ZjU0YjFkNjk0NTg0NGM2NjI0OWRjYjQ4ODA4YWZmOTJiOWU3YWQ0NjlhNzhkOTFlY2EyNTk5ZjBkOWQ1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjZjllNDYwNWIzZDEyZjBlNjAzNmZlN2MxMDhmOGU4Y2FkN2U3NzA5NGU1OTAwNmMzNzI5MDAzZmU4NjEyZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyZTUwYzI0ZjA1YzdjYmU1YzdiMDcwODE1MTEyNmJkYjljMjI1MWU2YjhiMzVmNmZmZjExYWE4NGNjNGNlZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T13:11:35.427Z"
+    "at": "2026-11-26T21:00:09.432Z"
   }
 }

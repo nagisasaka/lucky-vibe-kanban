@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T16:01:45.866Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
   - id: openwiki-source-10d17e1bff4912c80336fdf4
     resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql

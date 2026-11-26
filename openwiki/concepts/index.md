@@ -13,6 +13,7 @@
 - [LVK 用語集](glossary.md) - 仕事、作業場所、会話、統合と記憶の用語。
 - [対話ヘルプ](interactive-help.md) - 稼働版の公開 source に基づく質問と版固定読取。
 - [Issue の共同作業](issue-collaboration.md) - コメント、レビュー、関係と添付の境界。
+- [Issue 検索](issue-search.md) - MCP で盤面の一覧と過去の判断の探索を使い分ける。キーワード・意味検索の入力、索引の同期と復旧を扱う。
 - [Issue](issue.md) - Project の仕事、本文版と実施の関係。
 - [Kanban board](kanban-board.md) - Project の Issue を状態別に表示し、Run 観測をカード更新と音声で共有するボード。
 - [Kanban](kanban.md) - 仕事の流れを可視化して管理する方法。

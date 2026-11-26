@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:aa36dd0b40dfc573c51eb1add4c5bdd2e57fb165c882a470d2efc0b397d1dedf",
+  "pageVersion": "sha256:a725e28dd7e72f1c011138f7d3b4d5086ed9aa2331b8041b2f0ee5221bdac9d0",
   "claims": [
     {
       "id": "claim_c601391949a2435db349e4eb0c479394",
@@ -28,13 +28,27 @@
       "evidence": [
         {
           "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:40eab9cd811439d906a9ba3a1dde181a3e2335d25d9b057b880fea8b4ef74cc9"
+          "version": "repo-file-v1:sha256:2effcc6ca7daea1bd7e93f21a88b69ce4aeb8bb34d885e53ab4da1d190bf4bff"
+        }
+      ]
+    },
+    {
+      "id": "claim_a1d4a786180d4f8080b3053078285454",
+      "statement": "設定の「ベクトル検索」は全Projectの索引進捗と再生成の入口である。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx",
+          "version": "repo-file-v1:sha256:a592d2b09c695140cf95e511be1adb5eabaf2a10ab131ebd7cd7f30659f73609"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
+          "version": "repo-file-v1:sha256:2effcc6ca7daea1bd7e93f21a88b69ce4aeb8bb34d885e53ab4da1d190bf4bff"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T21:03:53.391Z"
+    "at": "2026-11-26T21:00:09.432Z"
   }
 }

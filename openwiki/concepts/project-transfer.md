@@ -5,15 +5,17 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T08:19:31.399Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
   - id: openwiki-source-eec300ba0fd0bf7307068218
     resource: repo://crates/db/src/project_transfer.rs
+  - id: openwiki-source-aad1993d3d42d98d7814db89
+    resource: repo://crates/server/src/issue_embedding.rs
   - id: openwiki-source-b7caca432ab4ead6087a0935
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-24T08:19:31.399Z" }
+generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 ---
 
 # Project の SQLite 移送
@@ -29,6 +31,8 @@ Notes、TODO、Workflow 定義、担当者・Follower・reaction、Git object・
 会話本文は既定 OFF で明示 opt-in が必要である。所属と terminal 状態、最新 Attempt、canonical projection と state の identity・version・cursor が整合する完了 Run のみを対象とし、user message と final assistant message の本文を残す。thinking、tool 入出力、生 event、旧 raw log は含まない。自由記述には秘密や旧 path があり得るため、共有前に内容を確認する。完全な sanitization は保証しない。[履歴選別](../../crates/db/src/project_transfer/history.rs)
 
 DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・登録 Repo と payload が一致するものを選ぶ。import 後は専用の read-only archive に置き、実行可能な Run、provider Session、queue や process registry を復元しない。移送先 Repo の canonical Manifest / Wiki 消費 stream にも再公開しない。[履歴](../../crates/db/src/project_transfer/history.rs)・[Repository Memory](repository-memory.md)
+
+移送先では Issue の取込と同じトランザクションでキーワード索引を作り、ベクトル索引は保存済みのタイトルと現在本文から通常のワーカーが生成する。[取込処理](../../crates/db/src/project_transfer.rs)・[Issue 検索](issue-search.md)
 
 ## 移送する
 

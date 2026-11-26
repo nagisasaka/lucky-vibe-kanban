@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T16:01:45.866Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/launch.rs
   - id: openwiki-source-6adda10f98b079272f82a4cc
     resource: repo://crates/server/src/remote_mcp/operations.rs
+  - id: openwiki-source-ccbefbdb32b7223afc06bb2b
+    resource: repo://crates/server/src/remote_mcp/read.rs
   - id: openwiki-source-a07fe658f0e63a34c99525fa
     resource: repo://crates/server/src/remote_mcp/saved_filters.rs
   - id: openwiki-source-ab70a43b3f61734a8322478b
@@ -29,7 +31,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 ---
 
 # 外部アクセス・MCP
@@ -85,6 +87,10 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 - 通常起動の追加入力は、Wiki や Auto-merge の専用起動設定を一括で変更するものではない。
 
 [remote 受付試験](../../crates/server/src/remote_mcp/launch_tests.rs)、[設定の保存・読戻し試験](../../crates/server/src/routes/sessions/executor_config.rs)、[stdio 転送試験](../../crates/mcp/src/task_server/tools/sessions.rs)と [Codex 起動入力試験](../../crates/executors/src/executors/codex.rs)は入力・拒否・要求同一性・保存を扱う。実 provider の採用値、隔離 remote MCP 実機 E2E、実サーバーでの stdio 同時初回起動は別途確認が必要であり、これらの試験から実施済みとは扱わない。
+
+## Issue を探す
+
+盤面を機械条件で読むときは `list_issues` を使う。過去の判断や関連作業を探すときは `search_issues` でキーワードまたは意味検索を指定する。`get_issue` で候補の本文を取得する。[Issue 検索の入力・既定値・索引の状態](../concepts/issue-search.md)・[ツール登録](../../crates/server/src/remote_mcp/read.rs)
 
 ## 保存フィルターを共有する
 

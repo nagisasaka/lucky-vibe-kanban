@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:c44e2cd1745d940bb6fea45d835b9888aa874e6eb6908d95f6e0a167384cdd7c",
+  "claims": [
+    {
+      "id": "claim_7bd74a67ca8048c490eb97ed92c808fa",
+      "statement": "一覧の既定は未アーカイブのみで、キーワードと意味検索は既定でアーカイブ済みを含む。両 MCP は同じ検索処理を使う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/issue_search.rs#L154-L199",
+          "version": "repo-lines-v1:sha256:b45316f394ae1afcf5dd4749c20b577b1dfd0d5357a52b510f2166f95adb2d76:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhMWM4OGUzM2UyZTdlNjdmZjcxMjY1NzBlMWJjMjU4NGVlNjBiMWYzNjRlZWUwOTIyNTE1YmNhNjE3ZGU4NGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmZjNjNjM3MWNmMDA5MjM1NDAyNmI0ZGVhNTM1MWViNmRhZmI3NjZjMzg5Mzg3Y2ExZjk4M2FkMGE5NmE3ZTYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/read.rs",
+          "version": "repo-file-v1:sha256:e6cf22ad65370674bea2c6c1aa5274d13377616a90b102354b0973fd5c8806b0"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/stdio.rs",
+          "version": "repo-file-v1:sha256:185f0fbf53149bd866741dde85996769851b00440291409d0c0177020756ee27"
+        }
+      ]
+    },
+    {
+      "id": "claim_a67260e6501a4670922cc87d35485083",
+      "statement": "キーワード検索は正規化後に各語2コードポイント以上の連続部分一致を要求し、ANDまたはORで語を結合する。意味検索は非空で最大2048モデルトークンのクエリを受ける。",
+      "evidence": [
+        {
+          "resource": "repo://crates/api-types/src/issue_search_mcp.rs#L18-L51",
+          "version": "repo-lines-v1:sha256:7d4a92099595a9514809ea83ab311dc11aa236790a1f7ff22ad8b9583b8da80f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVlOTM5NTMwNDFhNTkwMDc3MGNkNzc3Mjk4NThmZmRmYTVhYTY1YmZlM2NjZjMzMDMwZmFhOTBjZWU0NmEyN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1MTI1NGQ0YzNiZTViMWRhNGFiY2JmZjViZTdlOTFjMTdhOTMxMjdlNjI5YTdhOWFlYTRiMDgyODAwM2M5ZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMwNmExNzY2NDc2YWUwYzhhMDVhMjk5MmQ0Y2RhZmQxNDczZGNkODEyZDUzMjljYjYyMGZlNDY3ZjM5ZjgyNzgifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/issue_search.rs#L24-L65",
+          "version": "repo-lines-v1:sha256:a6798d6139178a12d6ab2b8c3a7c5a24793090fa881355bdd1b509d14682e760:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkYzU5MjVlOThiNzIyZDgwZjRhNmIyM2NjZDNmMzU5OWFiMTM5Mzg3OWUwYTk3MDg2NGFiYmIyYzRlODk0ZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1MGM3YTBlYWYzNGMyZmI5ZTE1YmEzZTJkMzBhYmQ3NDVjYmMwZmY5NGNmNTk1NTc1YmY5MjcwZTk0ODhjNjIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs",
+          "version": "repo-file-v1:sha256:ded8e004ce00b67e328e4f73677a90111df2be136cfd5b5e1b3eacad2308236d"
+        }
+      ]
+    },
+    {
+      "id": "claim_9c5d5b47ba4e46b2a055f5d6e7ba9885",
+      "statement": "一覧・検索は既定50件・最大200件の条件付きcursorを使い、検索ではcursor前の一致件数と絞り込み後の索引coverageを単一ページのスナップショットで返す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/api-types/src/issue_search_mcp.rs#L53-L75",
+          "version": "repo-lines-v1:sha256:2a8c90557efd7abc937f7e0166e697480abc0d7d0d5ec20852ce472e69bf0c0f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU4MTJmYjBkNGZjMDNjYmUyNWQwMTgxOTM4NWRlNzcwZjljY2U0MmIxMWVlZjk0NDM1NzU0Mzk4NzZmMGFkZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxMTg2ZTRhNTBmMmJmYzY3MjNiZjVkYTllMzJlODhlYWJiZDU5YWE5NTA5ZDNhODY0MjIyMzhmYWUyMzQwYjgifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/issue_search.rs#L154-L325",
+          "version": "repo-lines-v1:sha256:e48701ff5c66138677916abad29a2aadbd48479e282c1e26eff740216e5c87a7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI5MzI0MzJmNWQyNTdhNGIyZjY0OTE1YzhiOGJlMWJhZGM4MzhmMzdkNWYyNzgxMzA3MGIzNDRjMzBmNGFlNzUzIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIyYTFjODhlMzNlMmU3ZTY3ZmY3MTI2NTcwZTFiYzI1ODRlZTYwYjFmMzY0ZWVlMDkyMjUxNWJjYTYxN2RlODRiIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5MGY4ZDk4ZjI4OTY1ZjU3ZmEyYWMyZDk3ZGEzZjQxMWY1MGNkN2I0ZjM1ZWRiODNiNDk1YWI4OTllMTAxN2IwIn0"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/issue_search.rs#L383-L420",
+          "version": "repo-lines-v1:sha256:a89fea083d2827df28184f202e3def65cfdee7b266bdbd33a8c850b408eb4228:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5ODQzZjUzOGNkOTNlMzM4MTg4NTAyYTJhYjYyZDlmN2E5N2I3ZDFjYzFiMWFkZDg3Yzk2ZjIwYTAyNjI3ZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4Y2EwMmExYTZkMjkyN2NjOTkzMTkzMjVkNzBjNmExYWI2YjI1YTFlNGQ2M2M3YjMyYTY3NWZlNjczN2NlNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkMmU3YTU5NDQ2OWQ1NjNkMDJjZjJjYWY0YjliMGEzMDVkYzg3ZGNmNDUyNDBmNzNiNzI2YWZlNjEyNjQzN2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3MGQyY2NmZjFlOGQ2YWJlNWZiN2VjN2FlYjAxMGUyMGM0YjQ4OWY5N2EzZTA1ZTQwMjU4YmRjMzhiZGZiNzIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2c92b917e6a04b4a934cd8ab86085131",
+      "statement": "FTS5はIssue UUIDに対応する永続整数キーを使い、タイトル・本文の実変更とキーの削除で古い索引を無効化する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261127000000_issue_search_fts.sql",
+          "version": "repo-file-v1:sha256:59ca433c47c222fc2ba1937115a4213f913fab754f166d45a484ea6da9c6343a"
+        }
+      ]
+    },
+    {
+      "id": "claim_c96bd7bd6cfa4356aa99be4df925d575",
+      "statement": "通常変更はFTS索引と同時に確定し、未索引はバックフィルが現在の内容とキーを照合して補完する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/issue_search.rs#L114-L212",
+          "version": "repo-lines-v1:sha256:501ff9edbbab33977ff7fb2532013c5698489c00a8b7b5b38f3632f6d39a039d:eyJzZWxlY3RlZExpbmVDb3VudCI6OTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyYjZhNzRiOTlkYmFjY2FlNDg3NjQzMGMyNTRmOTQ5M2MyZDYzZTNlYzE3NDMyZjFiZjlmYmU2OTk5NDg5YTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzMjljOGQwN2FkMDU4MjRlODczYmEwMmM2M2MzNmFmMzMyMDA0NTdmNDg1M2NhMjQ5NDljMDM5OGYzNDZmMTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L970-L981",
+          "version": "repo-lines-v1:sha256:05a842d0dbefb888782a076996d38d80b5063f5daebcacf86bdee1d8eeeede62:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlMThlNzhhMDY0OGI2OTVjYWY3NzAxOTU3NzZjZTI0MTNlZmVhYTYwYzg5MGNmZjkxNDM5NzVkZjRmZjU5NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI4ODlhNTRkMDliOThjYjk1ODU3YTdmOTdjNzEwZjE5ZTkwNGQ2MzhhZjA2ZThmZTY0MTU4YjA0OTIwYThmYmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1ZGE1Yjg1ODYyYjNkNjllMzE5ODYxZjA4OWViMGFmOGFkNjIxYzllNmE5NDQwODE5MzEzN2Q2NjY0ZjU4YWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2e5b43d7ba8344909cf089581f39a993",
+      "statement": "意味検索は現在のモデルの索引だけを使って、機械条件で絞った母集団内の最小分割距離をIssueごとに求める。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/issue_search.rs#L215-L239",
+          "version": "repo-lines-v1:sha256:b22a1d0a3db558d88656030b356666aaba603e275e8835a87a90217850231390:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkOGZmYmViYzEzMjI5MTc3YTAxZjA0ZGNlM2RjZWM3NzlkM2I5ZGZhODNiNzQ0NzQ1ZTgxMGNhZWViZTk4NjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFjZmI1ZTQ5OTY1Y2UxMDYzM2Q5NTBhODQzODE2ZTAxNTgxNzg5YTlmMzRmYjcxMTNkZmYzMGQ2NzI0NzBhMWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyYThlMjZlOTNjMjI4MDAyNjZiNDFjNjhmZGEzMTA4NWJkOTc5YTU4OGMyZDNlYzc4YTIzMjdmOTA4ZTBkMzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkzYzBiMWYyYTRjNTVkZmY3ZWUxZWE1YjhkYjI3MmE1N2YxMGRlODhjYzJlY2MzOWY0MGQ4ZTkwMGFiYzdlYzIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/issue_search.rs#L350-L420",
+          "version": "repo-lines-v1:sha256:3e5690421e83d5e2468c77b4b54e0254dda9eb22b878c6de2ed3debc12760c6b:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRmNjJmZTg4ZjJjZjZkMGZmYjVlZjExN2U2ZWIwMTdhNmViMzFlMzM1NWViMzkwNTY4OWZlNmU4YTBlYWY1MzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4Y2EwMmExYTZkMjkyN2NjOTkzMTkzMjVkNzBjNmExYWI2YjI1YTFlNGQ2M2M3YjMyYTY3NWZlNjczN2NlNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjYjQ5OWY3OGU4Y2FkZGI0MTgzZDQ3ODNhYjNlNGUyOGUzYjE4M2Q3MTY4ODI4MmIyNDAwOWU5MTBjZWYyZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3MGQyY2NmZjFlOGQ2YWJlNWZiN2VjN2FlYjAxMGUyMGM0YjQ4OWY5N2EzZTA1ZTQwMjU4YmRjMzhiZGZiNzIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_f630d148b59f44bf8376ce72874bacbb",
+      "statement": "ベクトル索引はタイトル・本文の実変更で失効し、推論後に内容を再照合して全分割を同時に保存する。FTSは独立した経路で動く。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261127000001_issue_embeddings.sql",
+          "version": "repo-file-v1:sha256:4ddb24f6da7a151f375658516d800623d2674d36d00ddc9b01ae69ce96484261"
+        },
+        {
+          "resource": "repo://crates/db/src/issue_embedding.rs",
+          "version": "repo-file-v1:sha256:5a20cb27073965734598ccaea3f7c72404bed7b05155cd082076f70564e9fc4b"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding.rs#L382-L450",
+          "version": "repo-lines-v1:sha256:b667bbdf5e2d8e6b6bd0afee39c40048facd73ac699f8b34bcec29f28bb1c762:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1OWE1NGJjMjM1ZGIxNGMyMzJmMDA4NmZhOTdkMTFkZjVkMzVjZjU3YzIxOTgwYWM5NGEzODJmYjQwZTY0ODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4MDY4NDI5OWZmMDJhODI1YzgxNmRhZTE2YjhmZGU1M2ZmZjE3MzRmMThmNTY2YTdlODhmOGUwYThiMmNjMjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3NjdkMjA2OTNhY2Q5ZWE4NjljOWUxNmEwMjEwOWEwMjViNWI5NjJkM2NlNTJiMjQ1MDk4ZDNmNmU0ZWI0ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4MTA0N2U0N2FlMWI4ZmE4N2I5YjYyMzUzZGY1ZGU4ZDY3ODY1ZTRjNzFmYzMzMTc3OGI1NWEyYmE4NWY1OWYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/main.rs#L116-L125",
+          "version": "repo-lines-v1:sha256:a75dd8e277ee859e058e1240ad7af2b5578711e122319ad45b0f8dda44a07f62:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZTI0ODliOTBkNGNlZGRmNDA1YTlkODI2NGE5ODU4NDRjODk2NTM4ZTkzY2E4ZmY0MzNmM2M3MDljNWIzYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1YzhkOWY2ZmFiNjcwNzc3OThiNmEwNWQzM2E2NTMzOWQ2ZDgyZTEwNWNkODUxN2MyOTM5ZTY3ZWI2Yjg1MWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhZmMyNTA1ZTYyYzBlNzQ3ZjNiNTQzZDkwOWQzMzZjODdmN2ZkYTA5ZGUxNmYxNjY4ZmIzZTYxOWY0NjA3YzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVkM2Y4MWU5ZmViNGZiN2Q3ZmY2YTU5ZjZiMDA1NmM5Y2U5OGFmMjYwMjU5ZWMzM2QyYmQ2ZTM4NzExMjUxMWIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_34c239bc60914635ae3bc39dd88eb0c9",
+      "statement": "システム設定のベクトル検索は全Projectの索引状態を表示し、再生成を要求できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/vector_search.rs",
+          "version": "repo-file-v1:sha256:bf2049c7496649d2fe8b0817a7956355de9279fee393a986c810e7a8c0846988"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx",
+          "version": "repo-file-v1:sha256:a592d2b09c695140cf95e511be1adb5eabaf2a10ab131ebd7cd7f30659f73609"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-26T21:00:09.432Z"
+  }
+}

@@ -5,10 +5,18 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T13:11:35.427Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
+  - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
+    resource: repo://.github/workflows/publish-server.yml
+  - id: openwiki-source-45b0f52ad2567c2d51cd9271
+    resource: repo://assets/issue-embedding.json
+  - id: openwiki-source-2a4953612d25c7be2b4903e6
+    resource: repo://crates/db/migrations/20261127000000_issue_search_fts.sql
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-deff5e2ff51a6dd28b3276e6
+    resource: repo://crates/server/src/issue_embedding/model.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
@@ -31,7 +39,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-ef37b53f9e3030caf4e3bc84
     resource: repo://docs/changes/2026-11-25-LOCAL-501-0fd246f8.md
-generated: { by: "codex", at: "2026-11-26T13:11:35.427Z" }
+generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 ---
 
 # サーバーコンテナー運用
@@ -55,6 +63,10 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 サーバー起動ログの `SQLite engine initialized` は、実際の DB pool から取得した `sqlite_version`、`fts5`、`preupdate_hook`、`unlock_notify` を記録する。LOCAL-495 の期待 engine は SQLite 3.54.1 である。host の `sqlite3 --version` や Python の SQLite 版はこの確認の代わりにならない。[起動処理](../../crates/server/src/main.rs)・[依存と互換試験](development.md#sqlite-と-sqlx-の更新互換性検証)
 
 注意: 起動ログは engine と compile options の確認であり、静的リンクの実バイナリ検査、DB データ保持やバックアップ復元の成功を単独では証明しない。旧版との小規模 fixture が成功しても、新しい schema や SQLite 機能を使った後の downgrade は保証されない。以下のバックアップと復元検証を省略しない。
+
+## 意味検索の配布物を確認する
+
+server image は固定リビジョンの Granite 量子化 ONNX、Tokenizer、設定、ONNX Runtime 1.24.4 の CPU ライブラリとライセンスを同梱する。ビルド時に SHA-256 を検証し、実行時は `LVK_EMBEDDING_ASSETS_DIR=/opt/lvk/issue-embedding` から読み込む。配布 CI は候補 image に対してネットワークなし、読み取り専用で `server embedding-smoke` を実行する。これは DB を起動せず有限の 384 次元正規化ベクトルと日英の関連順位を検査する。[Dockerfile](../../Dockerfile)・[資材ピン](../../assets/issue-embedding.json)・[配布 CI](../../.github/workflows/publish-server.yml)・[推論検査](../../crates/server/src/issue_embedding.rs)
 
 ## Codex CLI の更新と復帰
 
@@ -133,7 +145,8 @@ WALでも同時writerは1つで、長いread transactionはcheckpointを妨げ�
 1. 復元先は停止した独立instanceとし、失敗データを先に保全する。backupのcomplete marker・manifestと対応するimage/schemaを確認する。
 2. DB、必要data、認証・暗号鍵、起動設定を同じ組で復元する。単独DBを既存DBへ上書きして古いsidecarを残したり、別時点のsidecarを混ぜたりしない。
 3. 復元コピーの `PRAGMA integrity_check` が `ok`、`PRAGMA foreign_key_check` が空であることを確認し、必要データ・通知・認証・Repo/worktreeを隔離環境で検証する。
-4. 旧版へ戻す場合は旧schemaに対応する切替前backupを使う。接続を閉じた独立復元DBで排他的に `PRAGMA journal_mode=DELETE` を実行し、返値と整合性、旧版の隔離読書きを確認してから復帰を判断する。
+4. 検索機能を持つ版の復元では、停止中の検査用コピーを `contentless_delete` 対応の同梱版相当の SQLite で開き、`INSERT INTO issue_search_fts(issue_search_fts) VALUES('integrity-check');` の成功を確認する。そこから独立 instance を起動し、対応版の MCP の両検索と coverage を確かめる。固定キットの Python SQLite 3.40.1 の検査範囲は物理整合性と外部キーであり、FTS5 の実体検査は同梱版相当の SQLite が担う。[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)・[モデル付き版の復元](../../deploy/developer/switch/README.md)・[Issue 検索](../concepts/issue-search.md)
+5. 旧版へ戻す場合は旧schemaに対応する切替前backupを使う。接続を閉じた独立復元DBで排他的に `PRAGMA journal_mode=DELETE` を実行し、返値と整合性、旧版の隔離読書きを確認してから復帰を判断する。
 
 注意点:
 

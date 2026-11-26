@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:eb24ce9b938d8ba9d9d304ef7df3ed60f968a35761fedd145a868db928ee2083",
+  "pageVersion": "sha256:909842856a45b549b2ce665e592ec585f4fbb7cde7b42da4eedd979785aa084d",
   "claims": [
     {
       "id": "claim_de4e21d43dff4217a64b7e38af697b8a",
@@ -56,7 +56,7 @@
       "evidence": [
         {
           "resource": "repo://deploy/developer/switch/start_binary.py",
-          "version": "repo-file-v1:sha256:754561f0d0e813189d209edec2721fd8e33d533a2ee4dfba347c9fcfed3c3c8e"
+          "version": "repo-file-v1:sha256:445da7db6ac6f1a55d3d75d4f1e5bcec794dc738dafb0b7af8aeed8e689630ac"
         }
       ]
     },
@@ -70,11 +70,11 @@
         },
         {
           "resource": "repo://deploy/developer/switch/launcher.py",
-          "version": "repo-file-v1:sha256:835eecafdb0bc06a3d2c8077aebb16bd9a3dfcff4dfb84dce60c99b0a2e93d4e"
+          "version": "repo-file-v1:sha256:ae6e1836d8a7e49426a4fdc408ce0b317b7816f832105cf8c3b75073eafa3854"
         },
         {
           "resource": "repo://deploy/developer/switch/start_binary.py",
-          "version": "repo-file-v1:sha256:754561f0d0e813189d209edec2721fd8e33d533a2ee4dfba347c9fcfed3c3c8e"
+          "version": "repo-file-v1:sha256:445da7db6ac6f1a55d3d75d4f1e5bcec794dc738dafb0b7af8aeed8e689630ac"
         }
       ]
     },
@@ -83,11 +83,11 @@
       "statement": "SQLx 0.9.1とlibsqlite3-sys 0.40.0を固定し、runtime試験はSQLite 3.54.1とFTS5・preupdate hook・unlock notifyを期待する。",
       "evidence": [
         {
-          "resource": "repo://Cargo.lock#L4034-L4046",
+          "resource": "repo://Cargo.lock#L4176-L4188",
           "version": "repo-lines-v1:sha256:fabcba4fb877cfd263519d63560a147604b912bb90ab3eec1a8477a7a9373698:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczYWEwN2M5OTE0NmI5MDM2NjljM2RkNTFiMTEyYTU5YWRiNmJkMDU2YTZmMGJhNGY4ZWE2MmY1OTkxOGJlZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyMWY4MTliYjAyYzA1MDFlZjA4ZDczOWZmNzY2OTAyY2FhMjI4ZTNiMzEyYjU3MTFiOGZkOTE5ZTJhZTdmNWEifQ"
         },
         {
-          "resource": "repo://Cargo.lock#L7462-L7474",
+          "resource": "repo://Cargo.lock#L7790-L7802",
           "version": "repo-lines-v1:sha256:8ab820f3973959e2e5b1e36b9bcfffb8784d8e450e120b60cf6fb83e5921bea2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkNjg4YTY2YWM2NTQ3Njk5Y2RlMDk3YzMzYTVhYmVhZGU3NWRhNDRmY2JmYjc2MzBhZTc1N2M5NjkyNjIwYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlYzk2YzJiN2MwNzM2M2M5MzU2M2Y2NTBhZDUxZDk1NzE1OTU4ZDVkOWRjOWZmYmYwNzQ4MDg3YWQ4NGI4NzkifQ"
         },
         {
@@ -101,12 +101,12 @@
       "statement": "DBServiceの主DB接続はWALとsynchronous=FULLを使用し、busy timeoutは5秒を維持する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/lib.rs#L18-L23",
-          "version": "repo-lines-v1:sha256:169fcd9d58248c57977eb83c8aa4ad726bf6af586e89e286b16a9a894c6dcaa4:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmRkMDA4MjY4NDU5YmViNmQ4OGZlYzFlMTM2NTA3OTQ0MWM2NTNmYWQxNzQxNThhMGJjYWM0ZWYxY2JkNDNhOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmE3Y2QwOWJmMjhhOTVmNmQwYmViOGViOTlmMDQ4ZDlhZWY4ZDFhZDdmZDIxZGI0MGY4ZTg1YWE3NTg1ODY2ZSJ9"
+          "resource": "repo://crates/db/src/lib.rs#L21-L24",
+          "version": "repo-lines-v1:sha256:a4ab273ae8a812ee1e6c8f17b3d72582c734f13351f7e2eef6fd762a60025222:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzAzYmE2MDg4MmU1ZjM3NmZhYTNjMWU5MTk2Y2I1MzM0NGNiNGNjNThlYTBhZDNlMWE2YmEyZDg3NDRmMWE5MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmExNWI4ZmE0NzkwYWU2N2VmYWQ2ZjBkMTAwZDVlNzg2MmU3MWE1NGY1NDg2NGQ2YTI4YzkxYjY4YWU4NGVjYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODhjNGVkYjFiYmU1ZDczMzVlOWU3YzNjNjg3N2U0MjZkOTJiM2MwMDZkZWU4NmRhNDEyYzNhNTA1OWY2Mjg3OCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNGNjOGM5MWE2MGM0MDQ4OWRmOWNhZTQ2NmQxNzdlZTJlNDQ2NzhhYzdkM2VmODk3NTBkMmZmZTk4NGFjYWU3ZCJ9"
         },
         {
-          "resource": "repo://crates/db/src/lib.rs#L278-L346",
-          "version": "repo-lines-v1:sha256:d7cdd42000df667366a5e157e99596d4e7a66937946adad9ce72383d24514535:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZjAzMDVlM2VkMGRjYzQ4YjFlMGFhZDkwZjk1M2RmMzk1MTQ2MzY2YTI3ZmIyZTAyMzczOTI1M2Y2NDZmNDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYmZkMmQ3NjAzMTcxMmJlZTE5NmE2MTQ4YjZkYjExZjIxNTdiMDIzYWE2MjEwZGI4MGQzMGI0NmE2MjMxNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://crates/db/src/lib.rs#L280-L348",
+          "version": "repo-lines-v1:sha256:793e240a261c0eaaf540a60ef6ae2242e25e17eaf5f5adb28abc84a88ce978cb:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZjAzMDVlM2VkMGRjYzQ4YjFlMGFhZDkwZjk1M2RmMzk1MTQ2MzY2YTI3ZmIyZTAyMzczOTI1M2Y2NDZmNDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3ZTFhZGJmMWRkZTZhZDYzZWIzZmFiMTliMDYyMmY4MWVlOTRlMjgwODU5NGRjOGVhZTM4ZDJkYjc5OTFjMGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYmZkMmQ3NjAzMTcxMmJlZTE5NmE2MTQ4YjZkYjExZjIxNTdiMDIzYWE2MjEwZGI4MGQzMGI0NmE2MjMxNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OTRkMDJhODEyMTk0NGQxNzZkMjY1ZTliYjljYzU5ZjZhYjg5MGJjYWRmOGFlZmRlYmRiYmI0ZjJlYTg0NDQifQ"
         }
       ]
     },
@@ -225,7 +225,7 @@
       "statement": "UI通知とSSE回帰はDELETE/WALの実モデルwrite、rollback、取消、初回snapshot削除競合、再接続と読取失敗回復を対象とする。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/ui_changes.rs#L139-L289",
+          "resource": "repo://crates/db/src/ui_changes.rs#L147-L297",
           "version": "repo-lines-v1:sha256:ad29bfd6a34d6c93162e12f9060269b4763bc637fc158c392bfcebc2df9f157b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlMzhlYTU4YWUwYmY1MWZmYjE2OTM3NDZkMTRlNDg1NWY0YzM2NDU3N2UwZjA5MTAwZDUxOGVlZjViOTkzMzZkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNmI3MjgzMGQ5NTY1YjQxZGFjODZmNjhkZmI1NjkxNTBjYTQzYmRjMWU5ZDljNzE5MTFiOTZjNDU2NTdmNzUxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
         },
         {
@@ -283,10 +283,42 @@
           "version": "repo-lines-v1:sha256:a3cee55bd266b8a0817e16e73fdef94914e30048a8813019f47df45f1236d8c4:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3MjU3NmJiNGExNjk3MWNkMTRjMTYxZGZmZGVkMzczNjczZWUzNDVhNzJlYzgwNGI4YWQyOTE2YWU1ZWIwNDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3OWRiMTkwZjJmYjYzYTM5NmNlMWI3YmM3ZDVlZDZmMGFmNWFjNDdlMTVjOGRmNmVkODM5Yzk0MGI2Y2RiZWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlNGFiNzQ4NWY0MTBiNWU1MjM1YjUwMGFkZTc4YTI1MTY1OGZjNWUwZmYxNGY5ZWY4ODhiNDkzMDQ1NWRkZjQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_eb608d19e1ae4539887daaa4234de493",
+      "statement": "固定kitはモデル付きbundleの資材一覧とコピー後のハッシュを検証し、候補実行ファイルのピンと照合する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/switch/start_binary.py#L285-L321",
+          "version": "repo-lines-v1:sha256:770723e2e40c3aea5f3ccc67b32d3f8369e012e58a3d5cb94c1064a32c853213:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4MjBkOWEzMzk0ZWQwYTI5YzNjYzIxMzZhMGE5YTE2MWRjYzFjZDIwNmU1NzU0YzQ3ZThmOGNkMTIxMTc1M2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0Mjg5NDNjOTk5Y2QyM2ZjZmExNjE1NTY3YzI1ZjNlMDQ5NjQ5ZGFiOTE1MmE1Mzc3YWJhMmE4MTRjY2I5ZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2MDFmOTU3MWIxYTA4YTk2ZjQzM2Y2ZGRlNTczZDUyZjcyZjg0M2Q1NjdlN2QwZjM3OGJjYjRiZWRhYzI0MzkifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start_binary.py#L87-L137",
+          "version": "repo-lines-v1:sha256:7b25fe15c56a33486ad497f027c0cab14b47f255c2121fb2ffc19f292f55fcdb:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwYThjZjNjNmVjY2U5NzczZjIxZGZlM2VhMjM0MTNkNmU2NjE0MjY2N2I5OTZkMzQ4ZDk4ZDY0Y2VhZDRlYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlYjY2YTAzODc3N2RhZWM2OGYyNzQwZDUzMDJlNmI4MTI1MGFiZjZjNTA3ZWVkMDE5YmQ0NzA2NTZmNDYyNTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNzQyMjBmZjA2ZWI4NmI0ZWRiMzc3OGQwZTI5YjM4MWJjZWFmMTczMzk3ZjYyOGUyN2U2YjZjMjkyZWU2NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYTNmMTU1OTQ2N2E5NjQwMzI5MGI5MzAyZDM2YWQ4ZDJkODIyYTNiNzRmZjBjNjBmOWYxNDZiZDFiOTg0NWYifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start_support.py",
+          "version": "repo-file-v1:sha256:bd80c21486c206eb6c4bd521df2a29fa4b9876c5fa45f31db37cff01c42ff2cf"
+        }
+      ]
+    },
+    {
+      "id": "claim_c80ff6e6828c455897e326bc841bc980",
+      "statement": "モデル付き版への切替では旧kitを別途控え、旧版復元時は移行前DBと旧kit・旧release・launch/current・distを揃える。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/switch/README.md#L201-L216",
+          "version": "repo-lines-v1:sha256:174379f2a596a93c3aada1b1379c6de5760e6c709de75acdb45eb231884e2edd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3YWJhYzNjMjVkZDVjNjU2ZmVhYzZhNTYyZjcxNGRkMDZlZDBiM2M4N2RmZTc0Njc4NThhNjFmZmY4NzFlMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNDY5NzZhZTFhYWVmMzBlZTk3ZGU3NWYxNjMyNjUwMDM1ODM3MmE1ZGRmOGYxNzE5ZWY5NGU0NmZlZTYxNjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYzYTlkYzFkNzZiZGQ5YTUwNzk1OTllODQzNzBhZWJiMGVhZDlmNTQxY2I0OThjYWNmYjM5M2EzMjAxZjk5NjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkMjhjYjg0NThmNmE3YTBjNmE3MTZmM2MwYWIwNTIyOTQzZDEzNzAzMDBjYzFjMWM2OGNkZTVlMzMzYzQxMzkifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start_binary.py#L481-L503",
+          "version": "repo-lines-v1:sha256:cb64696fbe1ece96f66c352c8fffd897aa6f62005afaa441a1949659fd242124:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmMDNjN2M1ZDc0ZWQ0NTBhYWZkMDdjMDgyOWFjYjg0ZmU0OTY5MGFhYWMxMzlhNDBjODMyNTMxNThhMzczOTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg4NjNhYTczNWVlYjkzYzlmYjFkM2RhYjUxNzQxYzNmZTM0YzA0ZjlmMWNkMGE3ZDI5YWQ0ZDc5Mjc5OGJmYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNiOGNhZGM0ZWEyZjYyM2UxZGZjYzU4YWM0Njc5ZDI1ODk4ZGFjYTcxMzJjOGFiMGQyZTVjOGI2ZTFmYTU4NWYifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-26T21:00:09.432Z"
   }
 }

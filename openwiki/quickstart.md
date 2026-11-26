@@ -5,13 +5,15 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-26T21:00:09.432Z
 sources:
   - id: openwiki-source-71c7c94338c94576d4db90b5
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx
+  - id: openwiki-source-7c060c65ce0a2223abcd1f12
+    resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 ---
 
 # クイックスタートと調査案内
@@ -35,6 +37,8 @@ Lucky Vibe Kanban（LVK）は Kanban で仕事を計画し、coding agent を実
 ## 調査先
 
 - 保持成果物と一時ファイルの保存先は [Project共有とWorkspace local](concepts/repository-shared-storage.md) を読む。共通root、所有者、寿命、cache削除、旧配置との境界を扱う。テストDBの隔離は [開発と検証](operations/development.md#cargo-testのdb隔離) を参照する。
+
+- 盤面の一覧と、過去の判断をキーワードや意味から探す操作は [Issue 検索](concepts/issue-search.md) を読む。索引の進捗と再生成は設定の「ベクトル検索」で確認する。[設定入口](../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)
 
 - 共有条件で仕事を絞り込むには[保存フィルター](concepts/saved-filters.md)、通常の表示と音声は[カンバン](concepts/kanban-board.md)を読む。保存フィルターは設定から管理し、機械条件・自然文評価・共有リンク・MCPの契約を確認する。[設定入口](../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)
 
