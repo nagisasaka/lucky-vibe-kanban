@@ -1525,10 +1525,12 @@ mod tests {
                 // The monitor cancels only after choosing the exit cause. This
                 // handshake deterministically places the terminal in the drain.
                 after_exit.cancelled().await;
-                notices_tx
-                    .send(OutputNotice::ProviderTerminal(terminal))
-                    .await
-                    .unwrap();
+                for status in [terminal, terminal] {
+                    notices_tx
+                        .send(OutputNotice::ProviderTerminal(status))
+                        .await
+                        .unwrap();
+                }
                 notices_tx.send(OutputNotice::StdoutClosed).await.unwrap();
                 notices_tx.send(OutputNotice::StderrClosed).await.unwrap();
             });
@@ -1582,11 +1584,17 @@ mod tests {
                 result_rx.await.unwrap().unwrap();
             }
             let response = host.response_after(0).await.unwrap();
-            assert!(
-                response.events.iter().any(|event| matches!(
-                    &event.payload,
-                    HostEventPayload::Terminal { status, .. } if *status == expected
-                )),
+            let terminal_statuses: Vec<_> = response
+                .events
+                .iter()
+                .filter_map(|event| match &event.payload {
+                    HostEventPayload::Terminal { status, .. } => Some(*status),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                terminal_statuses,
+                [expected],
                 "exit={exit_code}, terminal={terminal:?}"
             );
         }

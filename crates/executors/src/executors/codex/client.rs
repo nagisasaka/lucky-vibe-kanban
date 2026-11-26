@@ -113,7 +113,6 @@ pub struct AppServerClient {
     pending_tool_approvals: Mutex<usize>,
     pending_questions: Mutex<HashMap<String, PendingQuestion>>,
     question_request_ids: StdMutex<std::collections::HashSet<String>>,
-    child_completion: StdMutex<HashMap<String, (Option<String>, bool)>>,
     mcp_approvals: StdMutex<mcp_approval::State>,
     auto_approve: bool,
     plan_mode: AtomicBool,
@@ -171,7 +170,6 @@ impl AppServerClient {
             pending_tool_approvals: Mutex::new(0),
             pending_questions: Mutex::new(HashMap::new()),
             question_request_ids: StdMutex::new(Default::default()),
-            child_completion: StdMutex::new(HashMap::new()),
             mcp_approvals: StdMutex::new(Default::default()),
             cancel,
         })
@@ -1985,141 +1983,9 @@ impl AppServerClient {
                 context.invalidate(thread)?;
             }
         }
-        self.observe_child_completion(&notification).await;
         self.observe_mcp_approval_item(&notification).await;
-        let flow = self.process_notification_inner(raw, notification).await?;
-        match flow {
-            JsonRpcControlFlow::Exit(ExecutorExitResult::Success) => {
-                Ok(JsonRpcControlFlow::Exit(self.checked_success().await?))
-            }
-            other => Ok(other),
-        }
-    }
-
-    // Parent completion is not proof that its fanout finished. Keep this guard
-    // independent of display projection: an unknown child must never authorize
-    // successful Run completion (and therefore automatic integration).
-    async fn checked_success(&self) -> Result<ExecutorExitResult, ExecutorError> {
-        let unfinished = self
-            .child_completion
-            .lock()
-            .unwrap()
-            .values()
-            .any(|(_, done)| !done);
-        if unfinished {
-            self.log_writer.log_raw("Codex parent completed while a sub-agent was still running or its completion was unknown; refusing successful Run completion.").await?;
-            Ok(ExecutorExitResult::Failure)
-        } else {
-            Ok(ExecutorExitResult::Success)
-        }
-    }
-
-    async fn observe_child_completion(&self, notification: &JSONRPCNotification) {
-        let root = self.thread_id.lock().await.clone();
-        let Some(root) = root else { return };
-        let Some(params) = notification.params.as_ref() else {
-            return;
-        };
-        let thread = params.get("threadId").and_then(Value::as_str);
-        let method = notification.method.as_str();
-        let mut children = self.child_completion.lock().unwrap();
-        let settled = |status: &str| {
-            matches!(
-                status,
-                "completed" | "failed" | "errored" | "interrupted" | "shutdown"
-            )
-        };
-        if matches!(method, "turn/started" | "turn/completed")
-            && let Some(thread) = thread.filter(|id| *id != root)
-        {
-            let turn = params.pointer("/turn/id").and_then(Value::as_str);
-            let child = children.entry(thread.to_owned()).or_default();
-            if method == "turn/started" {
-                *child = (turn.map(str::to_owned), false);
-            } else if child.0.is_none() || child.0.as_deref() == turn {
-                child.1 = params
-                    .pointer("/turn/status")
-                    .and_then(Value::as_str)
-                    .is_some_and(settled);
-            }
-        }
-        if !matches!(method, "item/started" | "item/completed") {
-            return;
-        }
-        let Some(item) = params.get("item") else {
-            return;
-        };
-        match item.get("type").and_then(Value::as_str) {
-            Some("subAgentActivity") => {
-                if item
-                    .get("agentThreadId")
-                    .and_then(Value::as_str)
-                    .is_none_or(str::is_empty)
-                {
-                    // A child was observed but cannot be tracked to completion.
-                    // Keep the Run from reporting success on incomplete evidence.
-                    children.insert(String::new(), (None, false));
-                    tracing::warn!(
-                        method,
-                        "Codex child activity is missing its thread identity"
-                    );
-                }
-                if let Some(id) = item
-                    .get("agentThreadId")
-                    .and_then(Value::as_str)
-                    .filter(|id| *id != root)
-                {
-                    // An interaction (e.g. sending feedback) is not evidence of
-                    // a terminal state. Only explicit lifecycle evidence counts.
-                    match item.get("kind").and_then(Value::as_str) {
-                        Some("started" | "interacted") => {
-                            // Interacted also covers followup_task; the event
-                            // does not distinguish it from a queued message.
-                            children.entry(id.to_owned()).or_default().1 = false;
-                        }
-                        _ => {
-                            children.entry(id.to_owned()).or_default();
-                        }
-                    }
-                }
-            }
-            Some("collabAgentToolCall") => {
-                if let Some(ids) = item.get("receiverThreadIds").and_then(Value::as_array) {
-                    for id in ids
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .filter(|id| *id != root)
-                    {
-                        let child = children.entry(id.to_owned()).or_default();
-                        // Waiting only observes children: a grouped wait may
-                        // report states for just a subset of its receivers.
-                        // Other tools (including unknown ones) may reactivate a
-                        // child and must not reuse its previous terminal proof.
-                        if item.get("tool").and_then(Value::as_str) != Some("wait") {
-                            child.1 = false;
-                        }
-                    }
-                }
-                if let Some(states) = item.get("agentsStates").and_then(Value::as_object) {
-                    for (id, state) in states {
-                        if id != &root {
-                            children.entry(id.clone()).or_default().1 = state
-                                .get("status")
-                                .and_then(Value::as_str)
-                                .is_some_and(settled);
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    async fn process_notification_inner(
-        &self,
-        raw: &str,
-        notification: JSONRPCNotification,
-    ) -> Result<JsonRpcControlFlow, ExecutorError> {
+        // Forward multiplexed child frames to audit/projection before scoping
+        // lifecycle decisions to the parent thread below.
         self.log_writer.log_raw(raw).await?;
 
         let method = notification.method.as_str();
@@ -2267,11 +2133,7 @@ impl AppServerClient {
                     match client.handle_plan_completed(plan).await {
                         Ok(false) => {}
                         Ok(true) => {
-                            let result = client
-                                .checked_success()
-                                .await
-                                .unwrap_or(ExecutorExitResult::Failure);
-                            client.rpc().request_exit(result);
+                            client.rpc().request_exit(ExecutorExitResult::Success);
                         }
                         Err(error) => {
                             let _ = client
@@ -3175,7 +3037,9 @@ mod version_check_tests {
         method: &str,
         mut params: serde_json::Value,
     ) -> JsonRpcControlFlow {
-        params["threadId"] = json!("thread-1");
+        if params.get("threadId").is_none() {
+            params["threadId"] = json!("thread-1");
+        }
         if method == "turn/completed" {
             params["turn"]["items"] = json!([]);
             params["turn"]["error"] = serde_json::Value::Null;
@@ -3301,9 +3165,10 @@ mod version_check_tests {
     }
 
     #[tokio::test]
-    async fn code_parent_completion_with_pending_child_exits_failure() {
+    async fn local_516_late_child_interaction_preserves_parent_completion() {
+        let captured = Capture(Default::default());
         let client = AppServerClient::new(
-            LogWriter::new(tokio::io::sink()),
+            LogWriter::new(captured.clone()),
             None,
             false,
             false,
@@ -3313,293 +3178,126 @@ mod version_check_tests {
             CancellationToken::new(),
         );
         *client.thread_id.lock().await = Some("thread-1".into());
-        notify(
-            &client,
-            "turn/started",
-            json!({"turn":{"id":"parent-turn"}}),
-        )
-        .await;
-        notify(
-            &client,
-            "item/completed",
-            json!({"item":{"type":"subAgentActivity","kind":"started","agentThreadId":"child"}}),
-        )
-        .await;
-        assert!(matches!(
-            notify(
-                &client,
+
+        // Reduced from LOCAL-516: a sibling interacts with a settled child,
+        // then an empty mailbox wait and the parent answer precede completion.
+        for (method, params) in [
+            ("turn/started", json!({"turn":{"id":"parent-turn"}})),
+            (
+                "item/completed",
+                json!({"item":{"type":"subAgentActivity","kind":"started","agentThreadId":"child"}}),
+            ),
+            (
+                "turn/started",
+                json!({"threadId":"child","turn":{"id":"child-turn"}}),
+            ),
+            (
                 "turn/completed",
-                json!({"turn":{"id":"parent-turn","status":"completed"}})
-            )
-            .await,
-            JsonRpcControlFlow::Exit(ExecutorExitResult::Failure)
+                json!({"threadId":"child","turn":{"id":"child-turn","status":"completed"}}),
+            ),
+            (
+                "item/started",
+                json!({"threadId":"sibling","item":{"type":"subAgentActivity","kind":"interacted","agentThreadId":"child"}}),
+            ),
+            (
+                "item/completed",
+                json!({"threadId":"sibling","item":{"type":"subAgentActivity","kind":"interacted","agentThreadId":"child"}}),
+            ),
+            (
+                "item/completed",
+                json!({"item":{"type":"collabAgentToolCall","tool":"wait","receiverThreadIds":[],"agentsStates":{}}}),
+            ),
+            (
+                "item/completed",
+                json!({"item":{"type":"agentMessage","phase":"final_answer","text":"parent answer"}}),
+            ),
+        ] {
+            assert!(matches!(
+                notify(&client, method, params).await,
+                JsonRpcControlFlow::Continue
+            ));
+            assert_eq!(client.turn_id.lock().await.as_deref(), Some("parent-turn"));
+        }
+
+        let parent = json!({"turn":{"id":"parent-turn","status":"completed"}});
+        assert!(matches!(
+            notify(&client, "turn/completed", parent.clone()).await,
+            JsonRpcControlFlow::Exit(ExecutorExitResult::Success)
         ));
+
+        for params in [
+            json!({"threadId":"child","turn":{"id":"child-turn","status":"completed"}}),
+            parent,
+            json!({"turn":{"id":"parent-turn","status":"failed"}}),
+        ] {
+            assert!(matches!(
+                notify(&client, "turn/completed", params).await,
+                JsonRpcControlFlow::Continue
+            ));
+        }
+        assert!(client.turn_id.lock().await.is_none());
+
+        let bytes = captured.0.lock().unwrap();
+        let audit: Vec<Value> = std::str::from_utf8(&bytes)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(audit.len(), 12);
+        assert_eq!(audit[3]["params"]["threadId"], "child");
+        assert_eq!(audit[4]["params"]["item"]["kind"], "interacted");
+        assert_eq!(audit[9]["params"]["threadId"], "child");
     }
 
     #[tokio::test]
-    async fn parent_success_requires_observed_child_settlement() {
-        for status in [
-            None,
-            Some("running"),
-            Some("futureStatus"),
-            Some("completed"),
-            Some("failed"),
-        ] {
-            let client = goal_client();
+    async fn only_the_active_parent_turn_controls_terminal_status() {
+        for status in ["completed", "failed", "interrupted"] {
+            let client = AppServerClient::new(
+                LogWriter::new(tokio::io::sink()),
+                None,
+                false,
+                false,
+                ExecutionMode::Code,
+                None,
+                None,
+                CancellationToken::new(),
+            );
+            *client.thread_id.lock().await = Some("thread-1".into());
             notify(
                 &client,
                 "turn/started",
                 json!({"turn":{"id":"parent-turn"}}),
             )
             .await;
-            notify(&client, "item/completed", json!({"item":{"type":"subAgentActivity","kind":"started","agentThreadId":"child"}})).await;
-            if let Some(status) = status {
-                let raw = json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":"child-turn","status":status}}}).to_string();
+            notify(
+                &client,
+                "turn/started",
+                json!({"threadId":"child","turn":{"id":"child-turn"}}),
+            )
+            .await;
+            for params in [
+                json!({"threadId":"sibling","turn":{"id":"parent-turn","status":"completed"}}),
+                json!({"turn":{"id":"old-parent-turn","status":"completed"}}),
+            ] {
                 assert!(matches!(
-                    client
-                        .process_notification(&raw, serde_json::from_str(&raw).unwrap())
-                        .await
-                        .unwrap(),
+                    notify(&client, "turn/completed", params).await,
                     JsonRpcControlFlow::Continue
                 ));
             }
-            notify(
-                &client,
-                "thread/goal/updated",
-                json!({"goal":{"status":"complete"}}),
-            )
-            .await;
             let result = notify(
                 &client,
                 "turn/completed",
-                json!({"turn":{"id":"parent-turn","status":"completed"}}),
+                json!({"turn":{"id":"parent-turn","status":status}}),
             )
             .await;
-            if matches!(status, Some("completed" | "failed")) {
-                assert!(matches!(
-                    result,
-                    JsonRpcControlFlow::Exit(ExecutorExitResult::Success)
-                ));
-            } else {
-                assert!(matches!(
-                    result,
-                    JsonRpcControlFlow::Exit(ExecutorExitResult::Failure)
-                ));
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn stale_child_completion_cannot_finish_a_new_child_turn() {
-        let client = goal_client();
-        for (method, turn, status) in [
-            ("turn/started", "new", "inProgress"),
-            ("turn/completed", "old", "completed"),
-        ] {
-            let raw = json!({"method":method,"params":{"threadId":"child","turn":{"id":turn,"status":status}}}).to_string();
-            client
-                .process_notification(&raw, serde_json::from_str(&raw).unwrap())
-                .await
-                .unwrap();
-        }
-        assert!(matches!(
-            client.checked_success().await.unwrap(),
-            ExecutorExitResult::Failure
-        ));
-    }
-
-    #[tokio::test]
-    async fn interrupt_activity_is_not_completion_and_late_activity_preserves_settlement() {
-        let client = goal_client();
-        for kind in ["started", "interrupted"] {
-            notify(
-                &client,
-                "item/completed",
-                json!({"item":{"type":"subAgentActivity","kind":kind,"agentThreadId":"child"}}),
-            )
-            .await;
-            assert!(matches!(
-                client.checked_success().await.unwrap(),
-                ExecutorExitResult::Failure
-            ));
-        }
-        let raw = json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":"child-turn","status":"interrupted"}}}).to_string();
-        client
-            .process_notification(&raw, serde_json::from_str(&raw).unwrap())
-            .await
-            .unwrap();
-        notify(&client, "item/completed", json!({"item":{"type":"subAgentActivity","kind":"interrupted","agentThreadId":"child"}})).await;
-        assert!(matches!(
-            client.checked_success().await.unwrap(),
-            ExecutorExitResult::Success
-        ));
-        notify(
-            &client,
-            "item/completed",
-            json!({"item":{"type":"subAgentActivity","kind":"interacted","agentThreadId":"child"}}),
-        )
-        .await;
-        assert!(matches!(
-            client.checked_success().await.unwrap(),
-            ExecutorExitResult::Failure
-        ));
-        client.child_completion.lock().unwrap().clear();
-        // Native interactions with the parent must not make it its own child.
-        notify(
-            &client,
-            "item/completed",
-            json!({"item":{"type":"subAgentActivity","kind":"started","agentThreadId":"thread-1"}}),
-        )
-        .await;
-        assert!(matches!(
-            client.checked_success().await.unwrap(),
-            ExecutorExitResult::Success
-        ));
-    }
-
-    #[tokio::test]
-    async fn collab_tool_completion_does_not_imply_child_completion() {
-        let client = goal_client();
-        for (status, success) in [
-            ("running", false),
-            ("completed", true),
-            ("pendingInit", false),
-            ("shutdown", true),
-            ("notFound", false),
-        ] {
-            notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","status":"completed","receiverThreadIds":["child"],"agentsStates":{"child":{"status":status}}}})).await;
-            assert_eq!(
-                matches!(
-                    client.checked_success().await.unwrap(),
-                    ExecutorExitResult::Success
-                ),
-                success
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn grouped_wait_preserves_settled_receivers_until_explicit_state_changes() {
-        // Both collaboration-state and multiplexed child-turn evidence must
-        // survive observation-only items, including partial wait results.
-        for turn_evidence in [false, true] {
-            let client = goal_client();
-            notify(
-                &client,
-                "turn/started",
-                json!({"turn":{"id":"parent-turn"}}),
-            )
-            .await;
-            if turn_evidence {
-                let raw = json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"a-turn","status":"completed"}}}).to_string();
-                client
-                    .process_notification(&raw, serde_json::from_str(&raw).unwrap())
-                    .await
-                    .unwrap();
-            } else {
-                notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","receiverThreadIds":["a"],"agentsStates":{"a":{"status":"completed"}}}})).await;
-            }
-            notify(&client, "item/started", json!({"item":{"type":"collabAgentToolCall","tool":"wait","status":"inProgress","receiverThreadIds":["a","b"],"agentsStates":{}}})).await;
-            assert!(client.child_completion.lock().unwrap()["a"].1);
-            assert!(matches!(
-                client.checked_success().await.unwrap(),
-                ExecutorExitResult::Failure
-            ));
-            notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","status":"completed","receiverThreadIds":["a","b"],"agentsStates":{"b":{"status":"completed"}}}})).await;
-            assert!(matches!(
-                client.checked_success().await.unwrap(),
-                ExecutorExitResult::Success
-            ));
-            // Explicit nonterminal or unrecognized state overrides old proof,
-            // even on a wait. An empty/malformed state is not terminal evidence.
-            for state in [
-                json!({"status":"running"}),
-                json!({"status":"notFound"}),
-                json!({"status":"futureStatus"}),
-                json!({}),
-            ] {
-                notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","receiverThreadIds":["a"],"agentsStates":{"a":state}}})).await;
-                assert!(matches!(
-                    client.checked_success().await.unwrap(),
-                    ExecutorExitResult::Failure
-                ));
-                notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","agentsStates":{"a":{"status":"completed"}}}})).await;
-            }
-            notify(
-                &client,
-                "thread/goal/updated",
-                json!({"goal":{"status":"complete"}}),
-            )
-            .await;
-            assert!(matches!(
-                notify(
-                    &client,
-                    "turn/completed",
-                    json!({"turn":{"id":"parent-turn","status":"completed"}})
-                )
-                .await,
-                JsonRpcControlFlow::Exit(ExecutorExitResult::Success)
-            ));
-        }
-    }
-
-    #[tokio::test]
-    async fn v2_mailbox_wait_neither_settles_nor_reactivates_children() {
-        let client = goal_client();
-        notify(
-            &client,
-            "item/completed",
-            json!({"item":{"type":"subAgentActivity","kind":"started","agentThreadId":"child"}}),
-        )
-        .await;
-        for settled in [false, true] {
-            if settled {
-                let raw = json!({"method":"turn/completed","params":{"threadId":"child","turn":{"id":"child-turn","status":"completed"}}}).to_string();
-                client
-                    .process_notification(&raw, serde_json::from_str(&raw).unwrap())
-                    .await
-                    .unwrap();
-            }
-            // Native multi_agents_v2 wait observes mailbox activity, with no
-            // receiver IDs or lifecycle states on either notification.
-            for method in ["item/started", "item/completed"] {
-                notify(&client, method, json!({"item":{"type":"collabAgentToolCall","tool":"wait","receiverThreadIds":[],"agentsStates":{}}})).await;
-                assert_eq!(
-                    matches!(
-                        client.checked_success().await.unwrap(),
-                        ExecutorExitResult::Success
-                    ),
-                    settled
-                );
-            }
-        }
-    }
-
-    #[tokio::test]
-    async fn collab_reactivation_without_state_invalidates_previous_completion() {
-        for tool in ["resumeAgent", "sendInput", "spawnAgent", "futureTool"] {
-            for method in ["item/started", "item/completed"] {
-                let client = goal_client();
-                notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","receiverThreadIds":["child"],"agentsStates":{"child":{"status":"completed"}}}})).await;
-                assert!(matches!(
-                    client.checked_success().await.unwrap(),
-                    ExecutorExitResult::Success
-                ));
-                notify(&client, method, json!({"item":{"type":"collabAgentToolCall","tool":tool,"receiverThreadIds":["child"],"agentsStates":{}}})).await;
-                assert!(matches!(
-                    client.checked_success().await.unwrap(),
-                    ExecutorExitResult::Failure
-                ));
-                notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","receiverThreadIds":["child"],"agentsStates":{}}})).await;
-                assert!(matches!(
-                    client.checked_success().await.unwrap(),
-                    ExecutorExitResult::Failure
-                ));
-                notify(&client, "item/completed", json!({"item":{"type":"collabAgentToolCall","tool":"wait","agentsStates":{"child":{"status":"completed"}}}})).await;
-                assert!(matches!(
-                    client.checked_success().await.unwrap(),
-                    ExecutorExitResult::Success
-                ));
+            match result {
+                JsonRpcControlFlow::Exit(ExecutorExitResult::Success) => {
+                    assert_eq!(status, "completed");
+                }
+                JsonRpcControlFlow::Exit(ExecutorExitResult::Failure) => {
+                    assert_ne!(status, "completed");
+                }
+                JsonRpcControlFlow::Continue => panic!("parent was still open after {status}"),
             }
         }
     }
@@ -3745,32 +3443,23 @@ mod version_check_tests {
     use crate::profile::ExecutionMode;
 
     #[tokio::test]
-    async fn malformed_child_and_completion_cannot_report_success() {
+    async fn malformed_parent_completion_cannot_report_success() {
         let client = goal_client();
-        *client.thread_id.lock().await = Some("thread-1".into());
-        let child = json!({"method":"item/started","params":{"threadId":"thread-1","item":{"type":"subAgentActivity","kind":"started"}}});
-        client
-            .observe_child_completion(&serde_json::from_value(child).unwrap())
-            .await;
-        assert!(matches!(
-            client.checked_success().await.unwrap(),
-            ExecutorExitResult::Failure
-        ));
-        let completion =
-            json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"completed"}}});
-        assert!(
-            client
-                .process_notification_inner(
-                    &completion.to_string(),
-                    serde_json::from_value(completion).unwrap()
-                )
-                .await
-                .is_err()
-        );
-        assert!(
-            parse_turn_completed_params(Some(&json!({"turn":{"id":"t","status":"future"}})))
-                .is_err()
-        );
+        notify(&client, "turn/started", json!({"turn":{"id":"t"}})).await;
+        for params in [
+            json!({"turn":{"id":"t","status":"completed"}}),
+            json!({"threadId":"thread-1","turn":{"status":"completed"}}),
+            json!({"threadId":"thread-1","turn":{"id":"t","status":"future"}}),
+        ] {
+            let raw = json!({"method":"turn/completed","params":params}).to_string();
+            assert!(
+                client
+                    .process_notification(&raw, serde_json::from_str(&raw).unwrap())
+                    .await
+                    .is_err()
+            );
+            assert_eq!(client.turn_id.lock().await.as_deref(), Some("t"));
+        }
     }
 
     #[test]
