@@ -122,51 +122,35 @@ async fn page(pool: &SqlitePool, project: Uuid, after: Option<i64>) -> Result<Pa
     if after < 0 {
         return Err(ApiError::BadRequest("Invalid cursor".into()));
     }
+    // The baseline, active and pending values share this read transaction.
+    // A future cursor also drains to baseline (the recovery contract).
+    if after >= baseline {
+        tx.commit().await?;
+        return Ok(Page {
+            cursor: baseline,
+            events: Vec::new(),
+            pending,
+            active,
+        });
+    }
     // Order by the first canonical start, not tab order or queued Run creation.
     // Keep finished Sessions in the ranking across retries and subsequent Runs.
     // A launch that fails before starting still gets a number at its terminal event.
+    // Select at most 256 eligible rows by rowid first, then rank only their
+    // Workspaces. Eligibility must precede LIMIT: unstarted Sessions never
+    // consumed page slots in the original numbered_sessions inner join.
+    // CROSS JOIN fixes the cursor seek as the outer loop; metadata lookups
+    // still see the whole snapshot, including metadata beyond this page.
+    // Pin eligibility to the existing Session index: choosing the Workspace
+    // index repeats its entire Run history for every candidate. Active counts
+    // are likewise shared by all rows from the same Workspace/Session pair.
     type ObservationRow = (i64, Uuid, String, String, bool, bool, String, i64, i64);
-    let rows: Vec<ObservationRow> = sqlx::query_as(
-        "WITH first_runs AS (
-          SELECT r.workspace_id, r.session_id, MIN((
-            SELECT e.rowid FROM agent_events e WHERE e.agent_run_id=r.id
-              AND json_extract(e.event_envelope,'$.payload.type')='lifecycle_changed'
-              AND json_extract(e.event_envelope,'$.payload.data.status') IN
-                ('starting','succeeded','failed','cancelled','crashed','audit_failed')
-            ORDER BY e.run_attempt_number, e.sequence LIMIT 1
-          )) AS first_run
-          FROM agent_runs r
-          JOIN local_workspace_links l ON l.workspace_id=r.workspace_id
-          WHERE l.project_id=? GROUP BY r.workspace_id, r.session_id
-        ), numbered_sessions AS (
-          SELECT workspace_id, session_id,
-            ROW_NUMBER() OVER (PARTITION BY workspace_id ORDER BY first_run) AS number
-          FROM first_runs WHERE first_run IS NOT NULL
-        )
-        SELECT e.rowid, e.agent_run_id, i.simple_id, e.event_envelope,
-        EXISTS(SELECT 1 FROM agent_events m WHERE m.run_attempt_id=e.run_attempt_id
-          AND json_extract(m.event_envelope,'$.payload.type')='provider_extension'
-          AND json_extract(m.event_envelope,'$.payload.data.payload.message_id')=json_extract(e.event_envelope,'$.payload.data.message.message_id')
-          AND ((json_extract(m.event_envelope,'$.payload.data.provider_namespace')='codex'
-                AND json_extract(m.event_envelope,'$.payload.data.provider_event') IN ('agent_message_metadata','async_questions')
-                AND json_extract(m.event_envelope,'$.payload.data.payload.native.item.phase')='commentary')
-            OR (json_extract(m.event_envelope,'$.payload.data.provider_namespace')='claude_code'
-                AND json_extract(m.event_envelope,'$.payload.data.provider_event')='agent_message_metadata'
-                AND json_extract(m.event_envelope,'$.payload.data.payload.kind')='commentary')))
-        , EXISTS(SELECT 1 FROM agent_events c WHERE c.run_attempt_id=e.run_attempt_id
-          AND json_extract(c.event_envelope,'$.payload.type')='provider_extension'
-          AND json_extract(c.event_envelope,'$.payload.data.provider_namespace')='claude_code'
-          AND json_extract(c.event_envelope,'$.payload.data.provider_event')='agent_message_metadata'
-          AND json_extract(c.event_envelope,'$.payload.data.payload.kind')='commentary_candidate'
-          AND json_extract(c.event_envelope,'$.payload.data.payload.message_id')=json_extract(e.event_envelope,'$.payload.data.message.message_id'))
-        , r.provider_id, ns.number,
-        (SELECT COUNT(DISTINCT other.session_id) FROM agent_runs other
-          WHERE other.workspace_id=r.workspace_id AND other.session_id<>r.session_id
-          AND other.status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed'))
-        FROM agent_events e JOIN agent_runs r ON r.id=e.agent_run_id
-        JOIN numbered_sessions ns ON ns.workspace_id=r.workspace_id AND ns.session_id=r.session_id
-        JOIN local_workspace_links l ON l.workspace_id=r.workspace_id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.project_id=? AND e.rowid>? ORDER BY e.rowid LIMIT 256"
-    ).bind(project).bind(project).bind(after).fetch_all(&mut *tx).await?;
+    let rows: Vec<ObservationRow> = sqlx::query_as(include_str!("board_run_observations.sql"))
+        .bind(project)
+        .bind(after)
+        .bind(project)
+        .fetch_all(&mut *tx)
+        .await?;
     // Once this page has drained the project, skip unrelated rows in the
     // same snapshot. Keep the last row only when the page may be incomplete.
     let drained = rows.len() < 256;
@@ -295,16 +279,323 @@ mod tests {
         assert!(audible_payload(&unmarked, false, false, "claude_code").is_none());
     }
     #[tokio::test]
-    async fn project_feed_baselines_and_tracks_questions_without_cross_project_leaks() {
-        use sqlx::sqlite::SqlitePoolOptions;
+    async fn empty_poll_skips_observation_sql_but_refreshes_state() {
         use uuid::Uuid;
+        let pool = test_pool().await;
+        let project = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let attempt = Uuid::new_v4();
+        let workspace = Uuid::new_v4();
+        let issue = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?,?)")
+            .bind(workspace)
+            .bind(project)
+            .bind(issue)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_issues VALUES(?,?,'LOCAL-1')")
+            .bind(issue)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_runs(id,workspace_id,session_id,status) VALUES(?,?,?,'running')",
+        )
+        .bind(run)
+        .bind(workspace)
+        .bind(run)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'running')")
+            .bind(attempt)
+            .bind(run)
+            .execute(&pool)
+            .await
+            .unwrap();
+        // Only the observation SQL uses this column. Removing it makes any
+        // accidental preparation/execution of that SQL fail, even for zero rows.
+        sqlx::query("ALTER TABLE agent_events DROP COLUMN run_attempt_number")
+            .execute(&pool)
+            .await
+            .unwrap();
+        for after in [None, Some(0), Some(100)] {
+            let page = super::page(&pool, project, after).await.unwrap();
+            assert_eq!(page.cursor, 0);
+            assert!(page.events.is_empty());
+            assert_eq!(page.active, vec![run]);
+        }
+        sqlx::query("INSERT INTO agent_events(agent_run_id,run_attempt_id,sequence,event_envelope) VALUES(?,?,1,?)")
+            .bind(run).bind(attempt)
+            .bind(json!({"run_attempt_number":1,"payload":{"type":"input_requested","data":{"input_id":"q"}}}).to_string())
+            .execute(&pool).await.unwrap();
+        for after in [None, Some(1), Some(100)] {
+            let page = super::page(&pool, project, after).await.unwrap();
+            assert_eq!(page.cursor, 1); // Includes after > baseline recovery.
+            assert_eq!(page.pending.len(), 1);
+            assert_eq!(page.pending[0].reference, "q");
+        }
+        sqlx::query("INSERT INTO agent_run_commands(agent_run_id,command_envelope) VALUES(?,?)")
+            .bind(run)
+            .bind(json!({"command":{"type":"submit_input","data":{"input_id":"q"}}}).to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let answered = super::page(&pool, project, Some(1)).await.unwrap();
+        assert!(answered.pending.is_empty());
+        sqlx::query("UPDATE agent_runs SET status='succeeded'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            super::page(&pool, project, Some(1))
+                .await
+                .unwrap()
+                .active
+                .is_empty()
+        );
+        assert!(matches!(
+            super::page(&pool, project, Some(-1)).await,
+            Err(crate::error::ApiError::BadRequest(_))
+        ));
+        assert!(
+            super::page(&pool, project, Some(0)).await.is_err(),
+            "nonempty polls must execute the observation SQL"
+        );
+    }
+
+    #[tokio::test]
+    async fn pages_preserve_eligibility_retry_order_and_late_metadata() {
+        use uuid::Uuid;
+        let pool = test_pool().await;
+        let project = Uuid::new_v4();
+        let workspace = Uuid::new_v4();
+        let issue = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let queued = Uuid::new_v4();
+        let attempt = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?,?)")
+            .bind(workspace)
+            .bind(project)
+            .bind(issue)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_issues VALUES(?,?,'LOCAL-1')")
+            .bind(issue)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        for id in [run, queued] {
+            sqlx::query(
+                "INSERT INTO agent_runs(id,workspace_id,session_id,status) VALUES(?,?,?,'running')",
+            )
+            .bind(id)
+            .bind(workspace)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let insert = |id, number, seq, payload: serde_json::Value| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query("INSERT INTO agent_events(agent_run_id,run_attempt_id,run_attempt_number,sequence,event_envelope) VALUES(?,?,?,?,?)")
+                    .bind(id).bind(attempt).bind(number).bind(seq)
+                    .bind(json!({"run_attempt_number":number,"payload":payload}).to_string())
+                    .execute(&pool).await.unwrap().last_insert_rowid()
+            }
+        };
+        // Unnumbered sessions must not consume the 256-row page or cause an
+        // early drained result. A pre-start terminal is a valid first event.
+        for n in 0..260 {
+            insert(queued, 1, n, json!({"type":"thinking","data":{}})).await;
+        }
+        insert(
+            run,
+            1,
+            1,
+            json!({"type":"lifecycle_changed","data":{"status":"failed"}}),
+        )
+        .await;
+        for n in 2..256 {
+            insert(
+                run,
+                2,
+                n,
+                json!({"type":"lifecycle_changed","data":{"status":"running"}}),
+            )
+            .await;
+        }
+        let message = Uuid::new_v4();
+        let edge = insert(run, 2, 256, json!({"type":"message","data":{"final_output":false,"message":{"role":"assistant","message_id":message,"content":"progress"}}})).await;
+        // Metadata lies beyond the first page but remains visible to it.
+        let end = insert(run, 2, 257, json!({"type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"agent_message_metadata","payload":{"message_id":message,"native":{"item":{"phase":"commentary"}}}}})).await;
+        let first = super::page(&pool, project, Some(0)).await.unwrap();
+        assert_eq!(first.events.len(), 256);
+        assert_eq!(first.cursor, edge);
+        assert!(first.events.iter().all(|e| e.session_number == 1));
+        assert_eq!(first.events[255].attempt, 2);
+        assert_eq!(
+            first.events[255].payload["data"]["message"]["content"],
+            "progress"
+        );
+        let second = super::page(&pool, project, Some(first.cursor))
+            .await
+            .unwrap();
+        assert!(second.events.is_empty());
+        assert_eq!(second.cursor, end);
+        // Now starting the queued session gives it ordinal 2, after the
+        // completed pre-start launch, regardless of earlier unnumbered rows.
+        insert(
+            queued,
+            1,
+            261,
+            json!({"type":"lifecycle_changed","data":{"status":"starting"}}),
+        )
+        .await;
+        let third = super::page(&pool, project, Some(second.cursor))
+            .await
+            .unwrap();
+        assert_eq!(third.events.len(), 1);
+        assert_eq!(third.events[0].session_number, 2);
+        let late = Uuid::new_v4();
+        insert(run, 2, 258, json!({"type":"message","data":{"final_output":false,"message":{"role":"assistant","message_id":late,"content":"late"}}})).await;
+        let before_metadata = super::page(&pool, project, Some(third.cursor))
+            .await
+            .unwrap();
+        assert!(before_metadata.events.is_empty());
+        insert(run, 2, 259, json!({"type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"agent_message_metadata","payload":{"message_id":late,"native":{"item":{"phase":"commentary"}}}}})).await;
+        let after_metadata = super::page(&pool, project, Some(before_metadata.cursor))
+            .await
+            .unwrap();
+        // Preserve the existing no-retroactive-replay contract for Codex.
+        assert!(after_metadata.events.is_empty());
+        assert!(after_metadata.cursor > before_metadata.cursor);
+        sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
+            .bind(run)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let candidate = Uuid::new_v4();
+        insert(run, 2, 260, json!({"type":"message","data":{"final_output":false,"message":{"role":"assistant","message_id":candidate,"content":"candidate"}}})).await;
+        insert(run, 2, 261, json!({"type":"provider_extension","data":{"provider_namespace":"claude_code","provider_event":"agent_message_metadata","payload":{"message_id":candidate,"kind":"commentary_candidate"}}})).await;
+        let before_confirmation = super::page(&pool, project, Some(after_metadata.cursor))
+            .await
+            .unwrap();
+        assert_eq!(before_confirmation.events.len(), 1);
+        assert_eq!(
+            before_confirmation.events[0].payload["type"],
+            "commentary_candidate"
+        );
+        insert(run, 2, 262, json!({"type":"provider_extension","data":{"provider_namespace":"claude_code","provider_event":"agent_message_metadata","payload":{"message_id":candidate,"kind":"commentary_confirmed"}}})).await;
+        let confirmed = super::page(&pool, project, Some(before_confirmation.cursor))
+            .await
+            .unwrap();
+        assert_eq!(confirmed.events.len(), 1);
+        assert_eq!(confirmed.events[0].payload["type"], "commentary_confirmed");
+    }
+
+    #[tokio::test]
+    async fn empty_poll_keeps_baseline_active_and_pending_in_one_snapshot() {
+        use uuid::Uuid;
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("observations.sqlite");
+        let pool = test_pool_at(&format!("sqlite:{}?mode=rwc", path.display()), 2).await;
+        sqlx::query("PRAGMA journal_mode=WAL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let project = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let attempt = Uuid::new_v4();
+        let workspace = Uuid::new_v4();
+        let issue = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?,?)")
+            .bind(workspace)
+            .bind(project)
+            .bind(issue)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_issues VALUES(?,?,'LOCAL-1')")
+            .bind(issue)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO agent_runs(id,workspace_id,session_id,status) VALUES(?,?,?,'succeeded')",
+        )
+        .bind(run)
+        .bind(workspace)
+        .bind(run)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'succeeded')")
+            .bind(attempt)
+            .bind(run)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let writer_pool = pool.clone();
+        let writer = tokio::spawn(async move {
+            for sequence in 1..=40 {
+                let waiting = sequence % 2 == 1;
+                let status = if waiting {
+                    "awaiting_input"
+                } else {
+                    "succeeded"
+                };
+                let mut tx = writer_pool.begin().await.unwrap();
+                sqlx::query("UPDATE agent_runs SET status=?")
+                    .bind(status)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                sqlx::query("UPDATE agent_run_attempts SET status=?")
+                    .bind(status)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+                sqlx::query("INSERT INTO agent_events(agent_run_id,run_attempt_id,sequence,event_envelope) VALUES(?,?,?,?)")
+                    .bind(run).bind(attempt).bind(sequence)
+                    .bind(json!({"run_attempt_number":1,"payload":{"type":if waiting { "input_requested" } else { "input_resolved" },"data":{"input_id":"q"}}}).to_string())
+                    .execute(&mut *tx).await.unwrap();
+                tx.commit().await.unwrap();
+                tokio::task::yield_now().await;
+            }
+        });
+        for _ in 0..60 {
+            let page = super::page(&pool, project, None).await.unwrap();
+            let waiting = page.cursor % 2 == 1;
+            assert_eq!(!page.active.is_empty(), waiting);
+            assert_eq!(!page.pending.is_empty(), waiting);
+            assert!(page.events.is_empty());
+        }
+        writer.await.unwrap();
+        assert_eq!(super::page(&pool, project, None).await.unwrap().cursor, 40);
+        pool.close().await;
+    }
+
+    async fn test_pool() -> sqlx::SqlitePool {
+        test_pool_at("sqlite::memory:", 1).await
+    }
+
+    async fn test_pool_at(url: &str, connections: u32) -> sqlx::SqlitePool {
+        use sqlx::sqlite::SqlitePoolOptions;
         let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
+            .max_connections(connections)
+            .connect(url)
             .await
             .unwrap();
         sqlx::raw_sql(r#"
             CREATE TABLE agent_runs(id BLOB PRIMARY KEY, workspace_id BLOB, session_id BLOB, status TEXT, provider_id TEXT DEFAULT 'codex', request_envelope TEXT, created_at TEXT DEFAULT (datetime('now')));
+            CREATE INDEX idx_agent_runs_session_id ON agent_runs(session_id);
             CREATE TABLE agent_run_attempts(id BLOB PRIMARY KEY, agent_run_id BLOB, attempt_number INTEGER, status TEXT);
             CREATE TABLE local_workspace_links(workspace_id BLOB, project_id BLOB, issue_id BLOB);
             CREATE TABLE local_issues(id BLOB, project_id BLOB, simple_id TEXT);
@@ -312,6 +603,110 @@ mod tests {
             CREATE TABLE agent_run_commands(agent_run_id BLOB, command_envelope TEXT, created_at TEXT DEFAULT (datetime('now','subsec')));
             CREATE TABLE agent_question_answers(question_id TEXT);
         "#).execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../db/migrations/20261126030000_board_run_observation_indexes.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn async_pending_preserves_legacy_answer_scope_and_privacy() {
+        use uuid::Uuid;
+        let pool = test_pool().await;
+        let project = Uuid::new_v4();
+        let run = Uuid::new_v4();
+        let attempt = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let workspace = Uuid::new_v4();
+        let issue = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO agent_runs(id,workspace_id,session_id,status) VALUES(?,?,?,'running')",
+        )
+        .bind(run)
+        .bind(workspace)
+        .bind(session)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'running')")
+            .bind(attempt)
+            .bind(run)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?,?)")
+            .bind(workspace)
+            .bind(project)
+            .bind(issue)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_issues VALUES(?,?,'LOCAL-1')")
+            .bind(issue)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let question = json!({"run_attempt_id":attempt,"run_attempt_number":1,"payload":{
+            "type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"async_questions",
+            "payload":{"schema_version":1,"message_id":"question","questions":[{"title":"Choose"}]}}}});
+        sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope,created_at) VALUES(?,?,?,1,?,'2026-01-02')")
+            .bind(session).bind(run).bind(attempt).bind(question.to_string()).execute(&pool).await.unwrap();
+        let insert_answer = |answer_session, role: &str, title: &str, created: &str| {
+            let pool = pool.clone();
+            let role = role.to_owned();
+            let title = title.to_owned();
+            let created = created.to_owned();
+            async move {
+                let answer_run = Uuid::new_v4();
+                let answer_attempt = Uuid::new_v4();
+                sqlx::query("INSERT INTO agent_runs(id,workspace_id,session_id,status) VALUES(?,?,?,'succeeded')")
+                    .bind(answer_run).bind(workspace).bind(answer_session).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'succeeded')")
+                    .bind(answer_attempt)
+                    .bind(answer_run)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                let answer = json!({"run_attempt_id":answer_attempt,"run_attempt_number":1,
+                    "payload":{"type":"message","data":{"message":{
+                    "role":role,"content":format!("Question: {title}\nAnswer: private")}}}});
+                sqlx::query("INSERT INTO agent_events(session_id,agent_run_id,run_attempt_id,sequence,event_envelope,created_at) VALUES(?,?,?,1,?,?)")
+                    .bind(answer_session).bind(answer_run).bind(answer_attempt)
+                    .bind(answer.to_string()).bind(created).execute(&pool).await.unwrap();
+            }
+        };
+        // Old answers, another Session, assistant text and a different title
+        // must not disable the currently answerable question.
+        for (answer_session, role, title, created) in [
+            (session, "user", "Choose", "2026-01-01"),
+            (Uuid::new_v4(), "user", "Choose", "2026-01-03"),
+            (session, "assistant", "Choose", "2026-01-03"),
+            (session, "user", "Different", "2026-01-03"),
+        ] {
+            insert_answer(answer_session, role, title, created).await;
+        }
+        let page = super::page(&pool, project, None).await.unwrap();
+        assert!(page.events.is_empty());
+        assert_eq!(page.pending.len(), 1);
+        assert!(page.pending[0].needs_async_answer);
+        // The timestamp boundary is inclusive. The old pending reference
+        // remains, but its async answer affordance is disabled.
+        insert_answer(session, "user", "Choose", "2026-01-02").await;
+        let page = super::page(&pool, project, None).await.unwrap();
+        assert_eq!(page.pending.len(), 1);
+        assert!(!page.pending[0].needs_async_answer);
+        assert!(page.events.is_empty());
+        assert!(!serde_json::to_string(&page).unwrap().contains("private"));
+    }
+
+    #[tokio::test]
+    async fn project_feed_baselines_and_tracks_questions_without_cross_project_leaks() {
+        use uuid::Uuid;
+        let pool = test_pool().await;
         let project = Uuid::new_v4();
         let other = Uuid::new_v4();
         let run = Uuid::new_v4();
