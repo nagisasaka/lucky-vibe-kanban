@@ -4202,7 +4202,37 @@ mod tests {
                 .is_empty()
         );
 
-        let mut late_running = event(&request, &attempt, 3);
+        assert_eq!(
+            AgentEventRecord::append_and_project(&pool, &succeeded)
+                .await
+                .unwrap(),
+            ReducerApply::Duplicate
+        );
+
+        let mut late_child = event(&request, &attempt, 3);
+        late_child.payload = AgentEventPayload::AgentActivity {
+            activity: executors::runtime::AgentActivity {
+                thread_id: "child-thread".into(),
+                parent_thread_id: Some("parent-thread".into()),
+                agent_path: None,
+                kind: "completed".into(),
+                content: Some("child output".into()),
+            },
+        };
+        assert_eq!(
+            AgentEventRecord::append_and_project(&pool, &late_child)
+                .await
+                .unwrap(),
+            ReducerApply::Applied
+        );
+        assert_eq!(
+            AgentEventRecord::append_and_project(&pool, &late_child)
+                .await
+                .unwrap(),
+            ReducerApply::Duplicate
+        );
+
+        let mut late_running = event(&request, &attempt, 4);
         late_running.payload = AgentEventPayload::LifecycleChanged {
             status: AgentRunStatus::Running,
         };
@@ -4226,6 +4256,7 @@ mod tests {
             .iter()
             .find(|row| row.workspace_id == workspace_id)
             .unwrap();
+        assert_eq!(summary.status, AgentRunStatus::Succeeded);
         assert_eq!(summary.completed_at, Some(finished_at));
         assert!(summary.updated_at > finished_at);
         assert!(summary.created_at <= finished_at);
