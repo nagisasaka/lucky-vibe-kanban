@@ -210,6 +210,18 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
     assert_eq!(report.external_reference_count, 1);
     assert_eq!(report.missing_attachments.len(), 1);
     assert_eq!(report.missing_attachments[0].name, "missing.txt");
+    assert_eq!(count(&dest, "issue_search_fts").await, 2);
+    let matched: String = sqlx::query_scalar(
+        "SELECT i.simple_id FROM issue_search_fts
+         JOIN issue_search_keys k ON k.key=issue_search_fts.rowid
+         JOIN local_issues i ON i.id=k.issue_id
+         WHERE issue_search_fts MATCH ?",
+    )
+    .bind(db::issue_search::keyword_match(&["reviewed body".into()], false).unwrap())
+    .fetch_one(&dest)
+    .await
+    .unwrap();
+    assert_eq!(matched, "NEW-1");
     assert!(
         import_project(&dest, &package, "DUP", org, &mapping)
             .await

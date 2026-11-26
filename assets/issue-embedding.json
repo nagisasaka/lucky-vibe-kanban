@@ -1,0 +1,62 @@
+{
+  "model_repository": "ibm-granite/granite-embedding-97m-multilingual-r2",
+  "model_revision": "835ad14087e140460703cf0fae09f97d469d65c2",
+  "model_files": {
+    "onnx/model_quint8_avx2.onnx": "a6022dd8220ea6f6595562a1328ee216f4a94faa55362f2f4747c80f1e78772e",
+    "tokenizer.json": "4f2842d568e2724370aec203652a42ac783c7937f8347a1a2cc7506d71f1582f",
+    "config.json": "de948b0bdc6f356afad7a84b276d8dd7e7fe10fb9add1bb5e610621c28e41ebc",
+    "special_tokens_map.json": "013787ee251ff611722479197c00853b62113ad303cb0a36524231783c676c69",
+    "tokenizer_config.json": "6ed69389e30a8ecabfce2f9ebcdf0c908b34056f24d994340f2f216521c057d5",
+    "1_Pooling/config.json": "8bc5c9a40814fcf48d2fbe7cfeff4bee6736c3c2a823ba0ce098985c59d12ab7",
+    "sentence_bert_config.json": "967ef958285e4a7a37d8ff1832473d967edd913b4e48572f31c3d3ea361d5327",
+    "modules.json": "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf",
+    "README.md": "a73d22110e7e6d947f55cdd4f1a8b0b622e340fd09a66d302f5fe800899024bd"
+  },
+  "runtime": {
+    "version": "1.24.4",
+    "platforms": {
+      "linux-x86_64": {
+        "archive": "https://files.pythonhosted.org/packages/d5/b6/7a4df417cdd01e8f067a509e123ac8b31af450a719fa7ed81787dd6057ec/onnxruntime-1.24.4-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+        "archive_sha256": "e54ad52e61d2d4618dcff8fa1480ac66b24ee2eab73331322db1049f11ccf330",
+        "library": "libonnxruntime.so.1.24.4",
+        "files": {
+          "libonnxruntime.so.1.24.4": [
+            "onnxruntime/capi/libonnxruntime.so.1.24.4",
+            "2d518e11c7767f9fdc4413bdbeb45acf30db504ff76a82fc19d9238a3f9f6c24"
+          ],
+          "ONNX-RUNTIME-LICENSE": [
+            "onnxruntime/LICENSE",
+            "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+          ],
+          "ONNX-RUNTIME-NOTICES.txt": [
+            "onnxruntime/ThirdPartyNotices.txt",
+            "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+          ]
+        }
+      },
+      "linux-aarch64": {
+        "archive": "https://files.pythonhosted.org/packages/38/e9/8c901c150ce0c368da38638f44152fb411059c0c7364b497c9e5c957321a/onnxruntime-1.24.4-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+        "archive_sha256": "046ff290045a387676941a02a8ae5c3ebec6b4f551ae228711968c4a69d8f6b7",
+        "library": "libonnxruntime.so.1.24.4",
+        "files": {
+          "libonnxruntime.so.1.24.4": [
+            "onnxruntime/capi/libonnxruntime.so.1.24.4",
+            "f373ae5fd4d878ed17ebea26e5480bd3d0a15e3bd6bc94b878e6c1b73998d22a"
+          ],
+          "ONNX-RUNTIME-LICENSE": [
+            "onnxruntime/LICENSE",
+            "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+          ],
+          "ONNX-RUNTIME-NOTICES.txt": [
+            "onnxruntime/ThirdPartyNotices.txt",
+            "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
+          ]
+        }
+      }
+    }
+  },
+  "model_license": {
+    "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  }
+}

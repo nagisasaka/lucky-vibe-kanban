@@ -1,4 +1,4 @@
-//! Filter input shared by stdio and HTTP MCP; paging remains transport-specific.
+//! Filters for the Board HTTP endpoint and its archive selection for MCP.
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -6,7 +6,7 @@ use uuid::Uuid;
 use crate::{IssueSortField, SortDirection};
 
 /// Archive selection shared by MCP transports. Existing boolean inputs remain valid.
-/// Omission/false selects unarchived Issues; true selects archived; "all" selects both.
+/// False selects unarchived Issues; true selects archived; "all" selects both.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum IssueArchiveFilter {

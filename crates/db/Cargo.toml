@@ -22,6 +22,9 @@ strum = "0.27.2"
 strum_macros = "0.27.2"
 futures = "0.3.32"
 tokio = { workspace = true }
+unicode-normalization = "0.1"
 
 sha2 = "0.10"
 tempfile = "3"
+libsqlite3-sys = "=0.40.0"
+sqlite-vec = "=0.1.7"

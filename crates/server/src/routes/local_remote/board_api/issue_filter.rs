@@ -1,6 +1,6 @@
-//! Read-only resolution and filtering shared by the two MCP transports.
-use api_types::*;
-use sqlx::SqlitePool;
+//! Board HTTP filters and shared mechanical Issue predicates.
+use api_types::{issue_search_mcp::IssueMechanicalFilters, *};
+use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 use uuid::Uuid;
 
 use crate::{error::ApiError, routes::local_remote};
@@ -10,64 +10,93 @@ pub(crate) async fn filter_project_issues(
     project: Uuid,
     filters: &IssueFilters,
 ) -> Result<Vec<Issue>, ApiError> {
-    let statuses = local_remote::list_project_statuses(pool, project).await?;
-    let project_tags = local_remote::list_project_tags(pool, project).await?;
-    let mut q: SearchIssuesRequest =
-        serde_json::from_value(serde_json::json!({"project_id":project})).expect("empty search");
-    q.archived = filters.archived.value();
-    q.search = filters.search.clone();
-    q.simple_id = filters.simple_id.clone();
-    q.parent_issue_id = filters.parent_issue_id;
-    q.assignee_user_id = filters.assignee_user_id;
-    q.tag_id = filters.tag_id;
-    if let Some(priority) = &filters.priority {
-        q.priority = Some(match priority.trim().to_ascii_lowercase().as_str() {
-            "urgent" => IssuePriority::Urgent,
-            "high" => IssuePriority::High,
-            "medium" => IssuePriority::Medium,
-            "low" => IssuePriority::Low,
-            _ => {
-                return Err(ApiError::BadRequest(
-                    "Unknown priority. Allowed values: urgent, high, medium, low".into(),
-                ));
-            }
-        });
+    let mut query = QueryBuilder::new("SELECT i.* FROM local_issues i WHERE i.project_id=");
+    query.push_bind(project);
+    if let Some(archived) = filters.archived.value() {
+        query.push(" AND i.archived=").push_bind(archived);
+    }
+    let priority = filters
+        .priority
+        .as_ref()
+        .map(|p| p.trim().to_ascii_lowercase());
+    if let Some(p) = &priority
+        && !matches!(p.as_str(), "urgent" | "high" | "medium" | "low")
+    {
+        return Err(ApiError::BadRequest(
+            "Unknown priority. Allowed values: urgent, high, medium, low".into(),
+        ));
+    }
+    append_mechanical_predicates(
+        &mut query,
+        &IssueMechanicalFilters {
+            simple_id: filters.simple_id.clone(),
+            status: filters.status.clone(),
+            priority,
+            parent_issue_id: filters.parent_issue_id,
+            assignee_user_id: filters.assignee_user_id,
+            tag_id: filters.tag_id,
+            tag_name: filters.tag_name.clone(),
+        },
+    );
+    let rows = query.build().fetch_all(pool).await?;
+    let mut issues = rows
+        .iter()
+        .map(local_remote::issue_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    issues.retain(|issue| {
+        db::models::text_search::matches(
+            filters.search.as_deref(),
+            &[&issue.title, issue.description.as_deref().unwrap_or("")],
+        )
+    });
+    Ok(issues)
+}
+
+pub(crate) fn append_mechanical_predicates(
+    query: &mut QueryBuilder<Sqlite>,
+    filters: &IssueMechanicalFilters,
+) {
+    if let Some(simple_id) = &filters.simple_id {
+        query
+            .push(" AND lower(i.simple_id)=")
+            .push_bind(simple_id.to_ascii_lowercase());
     }
     if let Some(status) = &filters.status {
-        match Uuid::parse_str(status) {
-            Ok(id) => q.status_id = Some(id),
-            Err(_) => {
-                q.status_ids = Some(
-                    statuses
-                        .iter()
-                        .filter(|s| s.name.eq_ignore_ascii_case(status))
-                        .map(|s| s.id)
-                        .collect(),
-                )
-            }
+        if let Ok(id) = Uuid::parse_str(status) {
+            query.push(" AND i.status_id=").push_bind(id);
+        } else {
+            query.push(
+                " AND EXISTS(SELECT 1 FROM local_project_statuses s
+                  WHERE s.id=i.status_id AND s.project_id=i.project_id AND lower(s.name)=",
+            );
+            query.push_bind(status.to_ascii_lowercase()).push(")");
         }
     }
-    if let Some(name) = &filters.tag_name {
-        q.tag_ids = Some(
-            project_tags
-                .iter()
-                .filter(|t| t.name.eq_ignore_ascii_case(name))
-                .map(|t| t.id)
-                .collect(),
-        );
+    if let Some(priority) = &filters.priority {
+        query
+            .push(" AND coalesce(i.priority,'medium')=")
+            .push_bind(priority.clone());
     }
-    // tag_id and tag_name describe the same tag, not two independent Issue tags.
-    // Preserve stdio's former resolve_tag_filters intersection contract.
-    if let (Some(id), Some(ids)) = (q.tag_id, q.tag_ids.as_ref())
-        && !ids.contains(&id)
-    {
-        return Ok(Vec::new());
+    if let Some(parent) = filters.parent_issue_id {
+        query.push(" AND i.parent_issue_id=").push_bind(parent);
     }
-    let tags = local_remote::list_project_issue_tags(pool, project).await?;
-    let assignees = local_remote::list_project_issue_assignees(pool, project).await?;
-    let mut issues = local_remote::list_project_issues(pool, project).await?;
-    issues.retain(|i| matches(i, &tags, &assignees, &q));
-    Ok(issues)
+    if let Some(assignee) = filters.assignee_user_id {
+        query.push(" AND EXISTS(SELECT 1 FROM local_issue_assignees a WHERE a.issue_id=i.id AND a.user_id=");
+        query.push_bind(assignee).push(")");
+    }
+    if filters.tag_id.is_some() || filters.tag_name.is_some() {
+        query.push(" AND EXISTS(SELECT 1 FROM local_issue_tags it WHERE it.issue_id=i.id");
+        if let Some(id) = filters.tag_id {
+            query.push(" AND it.tag_id=").push_bind(id);
+        }
+        if let Some(name) = &filters.tag_name {
+            query.push(
+                " AND EXISTS(SELECT 1 FROM local_tags t WHERE t.id=it.tag_id AND t.project_id=i.project_id AND lower(t.name)=",
+            );
+            query.push_bind(name.to_ascii_lowercase()).push(")");
+        }
+        query.push(")");
+    }
 }
 
 pub(super) fn matches(

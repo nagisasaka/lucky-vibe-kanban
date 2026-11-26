@@ -52,7 +52,8 @@
         "access": "Authentication and members",
         "host-pet": "Host and pet",
         "speech-synthesis": "Speech Synthesis",
-        "saved-filters": "Kanban board filters"
+        "saved-filters": "Kanban board filters",
+        "vector-search": "Vector Search"
       }
     },
     "hostPicker": {
@@ -643,7 +644,8 @@
       "onboarding": "Show onboarding again saves immediately to the instance config.json.",
       "host-pet": "Display name and pet settings for this instance.",
       "speech-synthesis": "Saved immediately in this browser. Applies to previews and subsequent board speech, including changes from another tab.",
-      "saved-filters": "Manage shared Kanban filter definitions for a project."
+      "saved-filters": "Manage shared Kanban filter definitions for a project.",
+      "vector-search": "Includes archived issues across all projects on this server."
     },
     "repositoryPush": {
       "commitCount": "Unpublished commits: {{count}}",
@@ -1638,6 +1640,27 @@
     "contentModeHint": "All reads starts, progress reports, requests for input, and endings. Results and action required only reads completion, failure, stops, and requests for input. Changes apply from the next utterance without interrupting speech in progress.",
     "voiceHint": "Voices match your browser’s preferred language. A single voice is used automatically. Change the language in your browser settings.",
     "noVoices": "No voices for your preferred language are exposed. Using the browser default."
+  },
+  "vectorSearch": {
+    "index": "Issue vector index",
+    "model": "Embedding Model",
+    "count": "{{indexed}} of {{total}} issues indexed",
+    "progress": "Vector index progress",
+    "loading": "Loading vector search status…",
+    "loadError": "Vector search status could not be loaded.",
+    "initializationError": "The embedding model could not initialize.",
+    "empty": "There are no issues to index.",
+    "state": {
+      "initializing": "Initializing the embedding model…",
+      "indexing": "Indexing issues…",
+      "ready": "Indexing complete.",
+      "error": "Vector indexing encountered an error.",
+      "regenerating": "Regenerating the vector index…"
+    },
+    "regenerate": "Regenerate",
+    "confirmTitle": "Regenerate the vector index?",
+    "confirmMessage": "This deletes the vector index for all projects and rebuilds it with the current model. Semantic search results will be incomplete until indexing finishes. Issue and development data will be preserved.",
+    "regenerateError": "Could not confirm vector index regeneration. Check the current status before retrying."
   },
   "savedFilters": {
     "title": "Kanban board filters",

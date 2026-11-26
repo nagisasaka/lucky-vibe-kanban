@@ -13,6 +13,8 @@ fn generate_types_content() -> String {
 // If you are an AI, and you absolutely have to edit this file, please confirm with the user first.";
 
     let decls: Vec<String> = vec![
+        server::issue_embedding::EmbeddingState::decl(),
+        server::issue_embedding::EmbeddingStatus::decl(),
         utils::shared_storage::SharedStorageKind::decl(),
         utils::shared_storage::SharedStorageSize::decl(),
         utils::shared_storage::SharedStorageUsage::decl(),

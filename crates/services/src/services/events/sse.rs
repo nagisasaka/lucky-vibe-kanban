@@ -84,7 +84,9 @@ impl Projection {
                 }
                 rows
             }
-            UiChange::All => unreachable!("SSE subscribes to individual projections"),
+            UiChange::All | UiChange::IssueSearch => {
+                unreachable!("SSE subscribes to individual UI projections")
+            }
         };
         let mut messages = Vec::new();
         if matches!(self.kind, UiChange::Scratch) {

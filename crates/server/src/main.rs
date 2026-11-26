@@ -40,6 +40,11 @@ pub enum VibeKanbanError {
 
 #[tokio::main]
 async fn main() -> Result<(), VibeKanbanError> {
+    if std::env::args().nth(1).as_deref() == Some("embedding-smoke") {
+        server::issue_embedding::verify_packaged_model()?;
+        println!("Packaged vector inference verified");
+        return Ok(());
+    }
     if std::env::args().nth(1).as_deref() == Some("runtime-payload") {
         println!("{}", server::runtime_payload::inspect()?);
         return Ok(());
@@ -108,7 +113,16 @@ async fn main() -> Result<(), VibeKanbanError> {
         .fetch_one(&deployment.db().pool)
         .await?;
     tracing::info!(%sqlite_version, fts5, preupdate_hook, unlock_notify, "SQLite engine initialized");
+    let search_pool = deployment.db().pool.clone();
+    let search_shutdown = shutdown_token.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            () = db::issue_search::backfill(search_pool) => {},
+            () = search_shutdown.cancelled() => {},
+        }
+    });
     deployment.update_sentry_scope().await?;
+    server::issue_embedding::start(deployment.db().pool.clone(), shutdown_token.clone());
     // Deployment construction reconciles the durable process owner before
     // returning. Replay commands only after that attachment pass completes;
     // a missing in-memory watcher is not evidence that a provider exited.

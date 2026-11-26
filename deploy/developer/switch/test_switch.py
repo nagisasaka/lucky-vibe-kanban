@@ -1100,5 +1100,25 @@ class SwitchTest(unittest.TestCase):
             db.close()
 
 
+class EmbeddingPayloadTest(unittest.TestCase):
+    def test_payload_requires_exact_files_and_hashes(self):
+        with tempfile.TemporaryDirectory(prefix="lvk-embedding-payload-") as directory:
+            root = Path(directory)
+            (root / "model").mkdir()
+            model = root / "model/weights"
+            model.write_bytes(b"fixture")
+            manifest = {"model/weights": support.digest(model)}
+            support.verify_embedding_payload(root, manifest)
+            model.write_bytes(b"changed")
+            with self.assertRaisesRegex(support.Refuse, "hash mismatch"):
+                support.verify_embedding_payload(root, manifest)
+            model.unlink()
+            with self.assertRaisesRegex(support.Refuse, "files differ"):
+                support.verify_embedding_payload(root, manifest)
+            model.symlink_to(root.parent / "elsewhere")
+            with self.assertRaisesRegex(support.Refuse, "Aliased"):
+                support.verify_embedding_payload(root, manifest)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

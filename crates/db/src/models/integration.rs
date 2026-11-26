@@ -275,6 +275,7 @@ impl IntegrationRun {
         };
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order,creator_user_id) VALUES(?,?,?,?,?,?,?,0,?)")
         .bind(card_id).bind(self.project_id).bind(number).bind(simple_id).bind(status).bind(name).bind(description).bind(Uuid::from_u128(1)).execute(&mut *tx).await?;
+        crate::issue_search::sync(&mut tx, card_id).await?;
         crate::models::board_tag::attach_system(&mut tx, self.project_id, card_id).await?;
         let owner = crate::models::workspace_usage::WorkspaceExecutionOwner::new(
             "integration",
@@ -313,7 +314,10 @@ impl IntegrationRun {
             .execute(&mut *tx).await?;
         sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,workspace_id,payload) VALUES(?,?,?,?,?,?,'queued',?,?)")
         .bind(self.id).bind(&self.request_key).bind(self.project_id).bind(self.repository_id).bind(&self.storage_identity).bind(&self.target_ref).bind(workspace_id).bind(&self.payload).execute(&mut *tx).await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
+        let result =
+            crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await;
+        crate::issue_search::notify(pool);
+        result?;
         Ok(())
     }
 
@@ -1268,6 +1272,17 @@ pub(crate) mod tests {
                 .unwrap();
         assert!(description.contains("unverified"));
         assert!(description.contains(&run.payload.sources[0].commit));
+        let indexed: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM issue_search_fts
+             JOIN issue_search_keys k ON k.key=issue_search_fts.rowid
+             WHERE k.issue_id=? AND issue_search_fts MATCH ?)",
+        )
+        .bind(saved.payload.card_id)
+        .bind(crate::issue_search::keyword_match(&["unverified".into()], false).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(indexed);
         let mut resumed = saved;
         resumed.status = "integrating".into();
         resumed.save(&pool).await.unwrap();

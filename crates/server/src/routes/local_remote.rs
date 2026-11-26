@@ -971,12 +971,15 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     .execute(&mut *tx)
     .await?;
 
+    db::issue_search::sync(&mut tx, id).await?;
     for tag in tag_ids {
         db::models::board_tag::add(&mut tx, id, *tag, None)
             .await
             .map_err(board_tag_error)?;
     }
-    tx.commit().await.map_err(issue_commit_failure)?;
+    db::issue_search::commit(tx, pool)
+        .await
+        .map_err(issue_commit_failure)?;
     get_local_issue(pool, id)
         .await
         .map_err(IssueMutationError::OutcomeUnknown)
@@ -1054,6 +1057,14 @@ async fn update_local_issue_with_order_guard_outcome(
         )
         .into());
     }
+    let search_text_changed = changes
+        .title
+        .as_ref()
+        .is_some_and(|title| title != &existing.title)
+        || changes
+            .description
+            .as_ref()
+            .is_some_and(|description| description != &existing.description);
     if let Some(description) = &changes.description {
         issue_versions::save_current_on(&mut tx, issue_id, description.clone()).await?;
     }
@@ -1132,7 +1143,14 @@ async fn update_local_issue_with_order_guard_outcome(
     if body_saved || carry_activity {
         db::models::issue_order::promote(&mut tx, issue_id).await?;
     }
-    tx.commit().await.map_err(issue_commit_failure)?;
+    if search_text_changed {
+        db::issue_search::sync(&mut tx, issue_id).await?;
+        db::issue_search::commit(tx, pool)
+            .await
+            .map_err(issue_commit_failure)?;
+    } else {
+        tx.commit().await.map_err(issue_commit_failure)?;
+    }
     get_local_issue(pool, issue_id)
         .await
         .map_err(IssueMutationError::OutcomeUnknown)

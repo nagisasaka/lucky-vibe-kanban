@@ -1,15 +1,18 @@
 use std::collections::HashMap;
 
 use api_types::{
-    FilterIssuesRequest, Issue, IssueFilters, IssuePriority, IssueRelationshipType, IssueSortField,
-    ListIssueRelationshipsResponse, ListIssueTagsResponse, ListIssuesResponse,
-    ListPullRequestsResponse, ListTagsResponse, PullRequestStatus, SortDirection,
+    Issue, IssuePriority, IssueRelationshipType, ListIssueRelationshipsResponse,
+    ListIssueTagsResponse, ListPullRequestsResponse, ListTagsResponse, PullRequestStatus,
+    issue_search_mcp::{
+        IssueQueryFailure, McpIssueListArgs, McpIssueSearchArgs, StdioIssueReadReply,
+    },
 };
 use rmcp::{
     ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, schemars, tool,
     tool_router,
 };
 use serde::{Deserialize, Serialize};
+use utils::mcp_error::{Category, Outcome};
 use uuid::Uuid;
 
 use super::{McpServer, ToolError};
@@ -78,78 +81,6 @@ struct McpCreateIssueRequest {
     priority: Option<String>,
     #[schemars(description = "Optional parent issue ID to create a subissue")]
     parent_issue_id: Option<Uuid>,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-struct McpListIssuesRequest {
-    #[schemars(
-        description = "The ID of the project to list issues from. Optional if running inside a workspace linked to a remote project."
-    )]
-    project_id: Option<Uuid>,
-    /// false (default): unarchived, true: archived, "all": both. Independent of hidden statuses.
-    #[serde(default)]
-    archived: api_types::IssueArchiveFilter,
-    #[schemars(description = "Maximum number of issues to return (default: 50)")]
-    limit: Option<i32>,
-    #[schemars(description = "Number of results to skip before returning rows (default: 0)")]
-    offset: Option<i32>,
-    #[schemars(description = "Filter by status name (case-insensitive exact match) or UUID")]
-    status: Option<String>,
-    #[schemars(
-        description = "Filter by priority. Allowed values: 'urgent', 'high', 'medium', 'low'."
-    )]
-    priority: Option<String>,
-    #[schemars(description = "Filter by parent issue ID (subissues of this issue)")]
-    parent_issue_id: Option<Uuid>,
-    #[schemars(
-        description = "Case-insensitive literal substring match against full title or description; surrounding whitespace is preserved"
-    )]
-    search: Option<String>,
-    #[schemars(description = "Filter by issue simple ID (case-insensitive exact match)")]
-    simple_id: Option<String>,
-    #[schemars(description = "Filter to issues assigned to this user ID")]
-    assignee_user_id: Option<Uuid>,
-    #[schemars(description = "Filter to issues having this tag ID")]
-    tag_id: Option<Uuid>,
-    #[schemars(
-        description = "Filter by exact tag name (case-insensitive); when tag_id is also supplied, that same tag ID must have this name"
-    )]
-    tag_name: Option<String>,
-    #[schemars(
-        description = "Field to sort by. Allowed values: 'sort_order', 'priority', 'created_at', 'updated_at', 'title'. Default: 'sort_order'."
-    )]
-    sort_field: Option<String>,
-    #[schemars(description = "Sort direction. Allowed values: 'asc', 'desc'. Default: 'asc'.")]
-    sort_direction: Option<String>,
-}
-
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-struct IssueSummary {
-    #[schemars(description = "The unique identifier of the issue")]
-    id: String,
-    #[schemars(description = "The title of the issue")]
-    title: String,
-    #[schemars(description = "The human-readable issue simple ID")]
-    simple_id: String,
-    #[schemars(description = "Current status of the issue")]
-    status: String,
-    archived: bool,
-    #[schemars(description = "Current priority of the issue")]
-    priority: Option<String>,
-    #[schemars(description = "Parent issue ID if this is a subissue")]
-    parent_issue_id: Option<String>,
-    #[schemars(description = "When the issue was created")]
-    created_at: String,
-    #[schemars(description = "When the issue was last updated")]
-    updated_at: String,
-    #[schemars(description = "Number of pull requests linked to this issue")]
-    pull_request_count: usize,
-    #[schemars(description = "URL of the most recent pull request, if any")]
-    latest_pr_url: Option<String>,
-    #[schemars(
-        description = "Status of the most recent pull request: 'open', 'merged', or 'closed'"
-    )]
-    latest_pr_status: Option<PullRequestStatus>,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -240,16 +171,6 @@ struct IssueDetails {
     relationships: Vec<McpRelationshipSummary>,
     #[schemars(description = "Sub-issues under this issue")]
     sub_issues: Vec<McpSubIssueSummary>,
-}
-
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-struct McpListIssuesResponse {
-    issues: Vec<IssueSummary>,
-    total_count: usize,
-    returned_count: usize,
-    limit: usize,
-    offset: usize,
-    project_id: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -433,100 +354,37 @@ impl McpServer {
     }
 
     #[tool(
-        description = "List Issues in a project. archived omitted/false selects unarchived, true selects archived, and 'all' selects both. Filters combine with AND before offset paging. `project_id` is optional if running inside a workspace linked to a remote project."
+        description = "Inspect the board with mechanical conditions. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use search_issues to find past or related work and get_issue to read a body.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
     )]
     async fn list_issues(
         &self,
-        Parameters(McpListIssuesRequest {
-            project_id,
-            archived,
-            limit,
-            offset,
-            status,
-            priority,
-            parent_issue_id,
-            search,
-            simple_id,
-            assignee_user_id,
-            tag_id,
-            tag_name,
-            sort_field,
-            sort_direction,
-        }): Parameters<McpListIssuesRequest>,
+        Parameters(args): Parameters<McpIssueListArgs<Option<Uuid>>>,
     ) -> Result<CallToolResult, ErrorData> {
-        let project_id = match self.resolve_project_id(project_id) {
-            Ok(id) => id,
-            Err(e) => return Ok(McpServer::tool_error(e)),
-        };
+        self.issue_discovery("list_issues", args.project_id, args)
+            .await
+    }
 
-        let project_statuses = match self.fetch_project_statuses(project_id).await {
-            Ok(statuses) => Some(statuses),
-            Err(e) => {
-                if status.is_some() {
-                    return Ok(McpServer::tool_error(e));
-                }
-                None
-            }
-        };
-        let status_names_by_id = project_statuses.as_ref().map(|statuses| {
-            statuses
-                .iter()
-                .map(|status| (status.id, status.name.clone()))
-                .collect::<HashMap<_, _>>()
-        });
-
-        let sort_field = match Self::parse_issue_sort_field(sort_field.as_deref()) {
-            Ok(value) => Some(value),
-            Err(e) => return Ok(McpServer::tool_error(e)),
-        };
-        let sort_direction = match Self::parse_sort_direction(sort_direction.as_deref()) {
-            Ok(value) => Some(value),
-            Err(e) => return Ok(McpServer::tool_error(e)),
-        };
-
-        let query = FilterIssuesRequest {
-            project_id,
-            filters: IssueFilters {
-                archived,
-                search,
-                simple_id,
-                status,
-                priority,
-                parent_issue_id,
-                assignee_user_id,
-                tag_id,
-                tag_name,
-            },
-            sort_field,
-            sort_direction,
-            limit: Some(limit.unwrap_or(50).max(0)),
-            offset: Some(offset.unwrap_or(0).max(0)),
-        };
-        let url = self.url("/api/board/issues/filter");
-        let response: ListIssuesResponse =
-            match self.send_json(self.client.post(&url).json(&query)).await {
-                Ok(r) => r,
-                Err(e) => return Ok(McpServer::tool_error(e)),
-            };
-
-        let mut summaries = Vec::with_capacity(response.issues.len());
-        for issue in &response.issues {
-            let pull_requests = self.fetch_pull_requests(issue.id).await;
-            summaries.push(self.issue_to_summary(
-                issue,
-                status_names_by_id.as_ref(),
-                &pull_requests,
-            ));
-        }
-
-        McpServer::success(&McpListIssuesResponse {
-            total_count: response.total_count,
-            returned_count: summaries.len(),
-            limit: response.limit,
-            offset: response.offset,
-            issues: summaries,
-            project_id: project_id.to_string(),
-        })
+    #[tool(
+        description = "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode takes a query and sorts by cosine distance. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn search_issues(
+        &self,
+        Parameters(args): Parameters<McpIssueSearchArgs<Option<Uuid>>>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.issue_discovery("search_issues", args.project_id, args)
+            .await
     }
 
     #[tool(
@@ -663,7 +521,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Get detailed information about a specific issue. You can use `list_issues` to find issue IDs. `issue_id` is required."
+        description = "Get detailed information about a specific issue. Use `list_issues` or `search_issues` to find issue IDs. `issue_id` is required."
     )]
     async fn get_issue(
         &self,
@@ -779,65 +637,38 @@ impl McpServer {
 }
 
 impl McpServer {
-    fn parse_issue_sort_field(sort_field: Option<&str>) -> Result<IssueSortField, ToolError> {
-        match sort_field
-            .unwrap_or("sort_order")
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "sort_order" => Ok(IssueSortField::SortOrder),
-            "priority" => Ok(IssueSortField::Priority),
-            "created_at" => Ok(IssueSortField::CreatedAt),
-            "updated_at" => Ok(IssueSortField::UpdatedAt),
-            "title" => Ok(IssueSortField::Title),
-            _ => Err(ToolError::message(
-                "Unknown sort_field. Allowed values: sort_order, priority, created_at, updated_at, title",
-            )),
-        }
-    }
-
-    fn parse_sort_direction(sort_direction: Option<&str>) -> Result<SortDirection, ToolError> {
-        match sort_direction
-            .unwrap_or("asc")
-            .trim()
-            .to_ascii_lowercase()
-            .as_str()
-        {
-            "asc" => Ok(SortDirection::Asc),
-            "desc" => Ok(SortDirection::Desc),
-            _ => Err(ToolError::message(
-                "Unknown sort_direction. Allowed values: asc, desc",
-            )),
-        }
-    }
-
-    fn issue_to_summary(
+    async fn issue_discovery(
         &self,
-        issue: &Issue,
-        status_names_by_id: Option<&HashMap<Uuid, String>>,
-        pull_requests: &ListPullRequestsResponse,
-    ) -> IssueSummary {
-        let status = status_names_by_id
-            .and_then(|status_map| status_map.get(&issue.status_id).cloned())
-            .unwrap_or_else(|| issue.status_id.to_string());
-        let latest_pr = pull_requests.pull_requests.first();
-        IssueSummary {
-            id: issue.id.to_string(),
-            title: issue.title.clone(),
-            simple_id: issue.simple_id.clone(),
-            status,
-            archived: issue.archived,
-            priority: issue
-                .priority
-                .map(Self::issue_priority_label)
-                .map(str::to_string),
-            parent_issue_id: issue.parent_issue_id.map(|id| id.to_string()),
-            created_at: issue.created_at.to_rfc3339(),
-            updated_at: issue.updated_at.to_rfc3339(),
-            pull_request_count: pull_requests.pull_requests.len(),
-            latest_pr_url: latest_pr.map(|pr| pr.url.clone()),
-            latest_pr_status: latest_pr.map(|pr| pr.status),
+        tool: &str,
+        project: Option<Uuid>,
+        args: impl Serialize,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project = match self.resolve_project_id(project) {
+            Ok(project) => project,
+            Err(error) => return Ok(Self::tool_error(error)),
+        };
+        let mut input = serde_json::to_value(args).expect("Issue discovery parameters");
+        input["project_id"] = serde_json::json!(project);
+        let request = self
+            .client
+            .post(self.url(&format!("/api/mcp-stdio/issues/{tool}")))
+            .json(&input);
+        match self.send_read_json(request).await {
+            Ok(StdioIssueReadReply::Page(page)) => Self::success(&page),
+            Ok(StdioIssueReadReply::Failure(failure)) => {
+                let category = match failure {
+                    IssueQueryFailure::NotFound => Category::NotFound,
+                    IssueQueryFailure::Busy => Category::Busy,
+                    IssueQueryFailure::Unavailable => Category::Unavailable,
+                    IssueQueryFailure::Internal => Category::Internal,
+                    _ => Category::Validation,
+                };
+                let mut error = ToolError::classified(category, Outcome::Failed);
+                error.message = failure.message();
+                error.diagnostic.message = failure.message();
+                Ok(Self::tool_error(error))
+            }
+            Err(error) => Ok(Self::tool_error(error)),
         }
     }
 
@@ -1198,84 +1029,108 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stdio_archive_filters_preserve_offset_count_contract() {
+    async fn stdio_discovery_preserves_scope_args_page_and_safe_error() {
+        use serde_json::{Value, json};
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
         super::super::tests::install_rustls_provider();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let project = Uuid::new_v4();
         let tag = Uuid::new_v4();
         let backend = tokio::spawn(async move {
-            for archive in [
-                serde_json::json!(false),
-                serde_json::json!(true),
-                serde_json::json!("all"),
-            ] {
-                // Existing stdio status-name projection stays separate from the shared filter.
-                for path in [
-                    format!("GET /api/board/project-statuses?project_id={project}"),
-                    "POST /api/board/issues/filter".to_string(),
-                ] {
-                    let (socket, _) = listener.accept().await.unwrap();
-                    let mut socket = BufReader::new(socket);
-                    let mut first = String::new();
-                    socket.read_line(&mut first).await.unwrap();
-                    let mut length = 0;
-                    loop {
-                        let mut header = String::new();
-                        socket.read_line(&mut header).await.unwrap();
-                        if header == "\r\n" {
-                            break;
-                        }
-                        if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
-                            length = value.trim().parse::<usize>().unwrap();
-                        }
+            for tool in ["list_issues", "search_issues", "search_issues"] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut first = String::new();
+                socket.read_line(&mut first).await.unwrap();
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    socket.read_line(&mut header).await.unwrap();
+                    if header == "\r\n" {
+                        break;
                     }
-                    let mut bytes = vec![0; length];
-                    socket.read_exact(&mut bytes).await.unwrap();
-                    assert_eq!(first, format!("{path} HTTP/1.1\r\n"));
-                    let data = if path.starts_with("POST") {
-                        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-                        assert_eq!(body["project_id"], serde_json::json!(project));
-                        assert_eq!(body["archived"], archive);
-                        assert_eq!(body["search"], " Needle ");
-                        assert_eq!(body["tag_id"], serde_json::json!(tag));
-                        assert_eq!(body["tag_name"], "BuG");
-                        assert_eq!(body["limit"], 1);
-                        assert_eq!(body["offset"], 2);
-                        assert_eq!(body["sort_field"], "title");
-                        assert_eq!(body["sort_direction"], "desc");
-                        serde_json::json!({"issues":[],"total_count":2,"limit":1,"offset":2})
-                    } else {
-                        serde_json::json!({"project_statuses":[]})
-                    };
-                    let body = serde_json::json!({"success":true,"data":data}).to_string();
-                    socket.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+                    if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse::<usize>().unwrap();
+                    }
                 }
+                let mut bytes = vec![0; length];
+                socket.read_exact(&mut bytes).await.unwrap();
+                assert_eq!(
+                    first,
+                    format!("POST /api/mcp-stdio/issues/{tool} HTTP/1.1\r\n")
+                );
+                let input: Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(input["project_id"], json!(project));
+                assert_eq!(input["tag_id"], json!(tag));
+                assert_eq!(input["tag_name"], "BuG");
+                assert_eq!(input["limit"], 200);
+                let data = if tool == "list_issues" {
+                    assert!(input.get("archived").is_none());
+                    assert!(input.get("search").is_none());
+                    StdioIssueReadReply::Page(json!({
+                        "issues":[], "total_count":2, "limit":200, "returned_count":0,
+                        "archived": false, "archived_count":0, "has_more":true,
+                        "next_cursor":"next"
+                    }))
+                } else if input["keywords"] == json!(["A"]) {
+                    StdioIssueReadReply::Failure(IssueQueryFailure::InvalidKeyword)
+                } else {
+                    assert_eq!(input["mode"], "keyword");
+                    assert_eq!(input["keywords"], json!([" Needle "]));
+                    assert_eq!(input["archived"], "all");
+                    assert_eq!(input["cursor"], "next");
+                    StdioIssueReadReply::Page(json!({
+                        "issues":[], "total_count":0, "limit":200, "returned_count":0,
+                        "archived":"all", "archived_count":0, "has_more":false,
+                        "coverage":{"total_issues":2,"indexed_issues":1,"complete":false}
+                    }))
+                };
+                let body = json!({"success":true,"data":data}).to_string();
+                socket.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
         });
         let server = McpServer::new_global(&format!("http://{address}"));
-        for archive in [
-            None,
-            Some(serde_json::json!(true)),
-            Some(serde_json::json!("all")),
-        ] {
-            let mut input = serde_json::json!({"project_id":project,"search":" Needle ","tag_id":tag,"tag_name":"BuG","limit":1,"offset":2,"sort_field":"title","sort_direction":"desc"});
-            if let Some(archive) = archive {
-                input["archived"] = archive;
-            }
-            let result = server
-                .list_issues(Parameters(serde_json::from_value(input).unwrap()))
-                .await
-                .unwrap();
-            assert_ne!(result.is_error, Some(true), "{result:?}");
-            let text = result.content[0].as_text().unwrap();
-            let result: serde_json::Value = serde_json::from_str(&text.text).unwrap();
-            assert_eq!(result["total_count"], 2);
-            assert_eq!(result["returned_count"], 0);
-            assert_eq!(result["offset"], 2);
-            assert_eq!(result["limit"], 1);
-        }
+        let input = json!({"project_id":project,"tag_id":tag,"tag_name":"BuG","limit":200});
+        let result = server
+            .list_issues(Parameters(serde_json::from_value(input.clone()).unwrap()))
+            .await
+            .unwrap();
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        let result: Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(result["total_count"], 2);
+        assert_eq!(result["next_cursor"], "next");
+        assert_eq!(result["limit"], 200);
+
+        let mut input = input;
+        input["mode"] = json!("keyword");
+        input["keywords"] = json!([" Needle "]);
+        input["archived"] = json!("all");
+        input["cursor"] = json!("next");
+        let result = server
+            .search_issues(Parameters(serde_json::from_value(input.clone()).unwrap()))
+            .await
+            .unwrap();
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        let result: Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(result["total_count"], 0);
+        assert_eq!(result["coverage"]["indexed_issues"], 1);
+        assert_eq!(result["coverage"]["complete"], false);
+
+        input["keywords"] = json!(["A"]);
+        let error = server
+            .search_issues(Parameters(serde_json::from_value(input).unwrap()))
+            .await
+            .unwrap();
+        assert_eq!(error.is_error, Some(true));
+        let data = error.structured_content.unwrap();
+        assert_eq!(data["diagnostic"]["category"], "validation");
+        assert_eq!(data["diagnostic"]["outcome"], "failed");
+        assert_eq!(data["error"], IssueQueryFailure::InvalidKeyword.message());
+
         backend.await.unwrap();
     }
 

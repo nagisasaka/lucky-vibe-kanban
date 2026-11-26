@@ -52,7 +52,8 @@
         "access": "認証・メンバー",
         "host-pet": "ホストとペット",
         "speech-synthesis": "音声合成",
-        "saved-filters": "カンバンボードのフィルター"
+        "saved-filters": "カンバンボードのフィルター",
+        "vector-search": "ベクトル検索"
       }
     },
     "general": {
@@ -643,7 +644,8 @@
       "onboarding": "オンボーディング再表示はインスタンス共通のconfig.jsonに即時保存します。",
       "host-pet": "このインスタンスの表示名とペットを設定します。",
       "speech-synthesis": "このブラウザに即時保存します。試聴と次回以降のボード読み上げに適用され、別タブでの変更も反映されます。",
-      "saved-filters": "Projectで共有するカンバンの保存条件を管理します。"
+      "saved-filters": "Projectで共有するカンバンの保存条件を管理します。",
+      "vector-search": "このサーバー上の全ProjectのIssueを、アーカイブ済みも含めて索引化します。"
     },
     "repositoryPush": {
       "commitCount": "未公開コミット数: {{count}}",
@@ -1635,6 +1637,27 @@
     "contentModeHint": "「すべて」は開始・中間報告・回答待ち・終了、「結果と要対応だけ」は完了・失敗・停止・回答待ちを読み上げます。変更は次の発話から適用され、発話中のものは中断しません。",
     "voiceHint": "ブラウザの優先言語に合う音声を表示します。候補が1件なら自動で使用します。言語はブラウザの設定で変更できます。",
     "noVoices": "優先言語に合う音声が公開されていないため、ブラウザの既定を使用します。"
+  },
+  "vectorSearch": {
+    "index": "Issueのベクトル索引",
+    "model": "Embeddingモデル",
+    "count": "{{total}}件中{{indexed}}件を索引化",
+    "progress": "ベクトル索引の進捗",
+    "loading": "ベクトル検索の状態を取得しています…",
+    "loadError": "ベクトル検索の状態を取得できませんでした。",
+    "initializationError": "Embeddingモデルを初期化できませんでした。",
+    "empty": "索引化するIssueがありません。",
+    "state": {
+      "initializing": "Embeddingモデルを初期化しています…",
+      "indexing": "Issueを索引化しています…",
+      "ready": "索引化が完了しました。",
+      "error": "ベクトル索引の生成中にエラーが発生しました。",
+      "regenerating": "ベクトル索引を再生成しています…"
+    },
+    "regenerate": "再生成",
+    "confirmTitle": "ベクトル索引を再生成しますか？",
+    "confirmMessage": "全Projectのベクトル索引を削除し、現在のモデルで再生成します。再生成中は意味検索の結果が一時的に不完全になります。Issueや開発データは保持されます。",
+    "regenerateError": "ベクトル索引の再生成を確認できませんでした。再試行する前に現在の状態を確認してください。"
   },
   "savedFilters": {
     "title": "カンバンボードのフィルター",

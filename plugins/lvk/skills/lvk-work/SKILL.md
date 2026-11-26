@@ -33,6 +33,7 @@ within the permissions enforced by LVK and the conversation host.
 - For discussion or status, read only the needed summaries. Use `list_issues`,
   `list_issue_workspaces`, `get_workspace` and `list_workspace_runs` to select an
   exact attempt. Fetch details only when needed and honour pagination/revisions.
+- To recall earlier work or check for duplicates, use [Issue discovery](references/issue-discovery.md).
 - “Create an Issue” authorises `create_issue`, not implementation. Use the
   [Issue template](references/issue-template.md) for self-contained agreements.
   Before `update_issue`, read `get_issue` and preserve omitted requirements.

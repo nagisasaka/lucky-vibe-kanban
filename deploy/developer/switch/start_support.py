@@ -36,6 +36,22 @@ def digest(p):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def verify_embedding_payload(root, manifest):
+    need(isinstance(manifest, dict) and bool(manifest), "Invalid embedding payload")
+    need(root.is_dir() and not root.is_symlink(), "Embedding payload directory missing")
+    files = {}
+    for entry in root.rglob("*"):
+        need(not entry.is_symlink() and not entry.stat().st_mode & 0o022,
+             "Aliased or writable embedding payload")
+        if entry.is_dir():
+            continue
+        need(entry.is_file(), "Unexpected embedding payload entry")
+        files[entry.relative_to(root).as_posix()] = entry
+    need(files.keys() == manifest.keys(), "Embedding payload files differ from manifest")
+    for name, entry in files.items():
+        need(digest(entry) == manifest[name], "Embedding payload hash mismatch")
+
+
 def readjson(p):
     return json.loads(P(p).read_text())
 

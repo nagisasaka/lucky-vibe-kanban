@@ -37,6 +37,7 @@ mod issue_comments;
 mod issue_comments_browser;
 mod issue_mutations;
 mod issue_relationships;
+mod issue_search;
 mod issue_tags;
 mod issue_versions;
 mod issue_write;

@@ -469,7 +469,7 @@ fn scan(audit: &NativeAuditReader) -> Stream {
         closed_at: m.closed_at,
         ..Stream::default()
     };
-    let mut launch = None;
+    let mut launch: Option<(Value, bool)> = None;
     let mut started_threads = BTreeSet::new();
     for frame in audit.frames() {
         if !matches!(

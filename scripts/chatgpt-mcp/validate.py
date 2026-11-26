@@ -13,6 +13,9 @@ import jsonschema
 import yaml
 
 
+STDIO_ONLY_REFERENCES = {"create_session", "get_initial_model_capabilities"}
+
+
 def validate(plugin: Path, catalog: Path, schemas: Path) -> int:
     for name in ("plugin", "mcp"):
         jsonschema.Draft202012Validator(json.loads((schemas / f"{name}.schema.json").read_text())).validate(
@@ -29,12 +32,15 @@ def validate(plugin: Path, catalog: Path, schemas: Path) -> int:
     mentioned = set()
     for path in skill.rglob("*.md"):
         text = path.read_text()
-        mentioned.update(re.findall(r"`((?:get|list|create|update|start|steer|continue|answer|upload|place)_[a-z_]+)`", text))
+        mentioned.update(re.findall(r"`(search_issues|(?:get|list|create|update|start|steer|continue|answer|upload|place)_[a-z_]+)`", text))
         for link in re.findall(r"\]\(([^)]+)\)", text):
             assert not link.startswith("/"), f"Host path in skill: {link}"
             resolved = (path.parent / link).resolve()
             assert resolved.is_relative_to(plugin.resolve()), f"Reference escapes the package: {link}"
             assert resolved.is_file(), f"Missing bundled reference: {link}"
+    # The distributed Skill also explains these stdio adapters. This catalog
+    # and its invocation examples describe the remote MCP server.
+    mentioned -= STDIO_ONLY_REFERENCES
     assert mentioned <= tools.keys(), f"Unknown tools: {mentioned - tools.keys()}"
     samples = json.loads((Path(__file__).parent / "examples.json").read_text())
     for case in samples:

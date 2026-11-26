@@ -1,4 +1,4 @@
-//! Commit-completion invalidations for the three legacy UI projections.
+//! Commit-completion invalidations for the legacy UI projections and Issue search.
 //!
 //! Use `commit` at the owner of a pool-owned transaction, including for
 //! single-statement writes and uncertain commit outcomes. Transaction helpers
@@ -16,6 +16,7 @@ pub enum UiChange {
     Workspaces,
     ExecutionProcesses,
     Scratch,
+    IssueSearch,
     All,
 }
 
@@ -26,6 +27,7 @@ struct PoolSubscriptions {
     workspaces: watch::Sender<()>,
     execution_processes: watch::Sender<()>,
     scratch: watch::Sender<()>,
+    issue_search: watch::Sender<()>,
     all: watch::Sender<()>,
 }
 
@@ -39,6 +41,7 @@ impl PoolSubscriptions {
             workspaces: watch::channel(()).0,
             execution_processes: watch::channel(()).0,
             scratch: watch::channel(()).0,
+            issue_search: watch::channel(()).0,
             all: watch::channel(()).0,
         }
     }
@@ -70,6 +73,7 @@ pub fn subscribe(pool: &SqlitePool, change: UiChange) -> watch::Receiver<()> {
         UiChange::Workspaces => entry.workspaces.subscribe(),
         UiChange::ExecutionProcesses => entry.execution_processes.subscribe(),
         UiChange::Scratch => entry.scratch.subscribe(),
+        UiChange::IssueSearch => entry.issue_search.subscribe(),
         UiChange::All => entry.all.subscribe(),
     }
 }
@@ -95,6 +99,10 @@ pub fn notify(pool: &SqlitePool, change: UiChange) {
         }
         UiChange::Scratch => {
             entry.scratch.send_replace(());
+        }
+        UiChange::IssueSearch => {
+            entry.issue_search.send_replace(());
+            return;
         }
         UiChange::All => {
             entry.workspaces.send_replace(());

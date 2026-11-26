@@ -79,6 +79,20 @@ impl Fixture {
             .await
             .unwrap()
     }
+
+    async fn keyword_matches(&self, term: &str) -> bool {
+        let expression = db::issue_search::keyword_match(&[term.into()], false).unwrap();
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM issue_search_fts
+             JOIN issue_search_keys k ON k.key=issue_search_fts.rowid
+             WHERE k.issue_id=? AND issue_search_fts MATCH ?)",
+        )
+        .bind(self.issue.id)
+        .bind(expression)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
 }
 
 fn change(value: serde_json::Value) -> UpdateIssueRequest {
@@ -119,6 +133,9 @@ async fn issue_writer_waits_before_reading_and_preserves_other_fields() {
         assert_eq!(saved.description.as_deref(), Some("other writer body"));
         assert_eq!(saved.sort_order, fixture.issue.sort_order);
         assert_eq!(fixture.read().await.title, saved.title);
+        assert!(fixture.keyword_matches("saved after wait").await);
+        assert!(fixture.keyword_matches("other writer body").await);
+        assert!(!fixture.keyword_matches("original").await);
         fixture.pool.close().await;
     }
 }
@@ -299,6 +316,7 @@ use super::issue_versions as versions;
 #[tokio::test]
 async fn named_versions_preserve_bodies_and_compatibility() {
     let f = Fixture::new().await;
+    assert!(f.keyword_matches("original body").await);
     let initial = versions::list(&f.pool, f.issue.id).await.unwrap();
     assert_eq!(initial.versions.len(), 1);
     assert_eq!(initial.versions[0].description, f.issue.description);
@@ -351,6 +369,8 @@ async fn named_versions_preserve_bodies_and_compatibility() {
     assert_eq!(edited.current_version_id, first);
     assert_eq!(f.read().await.description, f.issue.description);
     assert_eq!(f.read().await.updated_at, f.issue.updated_at);
+    assert!(f.keyword_matches("original body").await);
+    assert!(!f.keyword_matches("draft 2").await);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT integration_revision FROM local_issues WHERE id=?")
             .bind(f.issue.id)
@@ -375,6 +395,8 @@ async fn named_versions_preserve_bodies_and_compatibility() {
     assert_eq!(switched.versions[1].name, "proposal");
     assert_eq!(switched.versions[1].revision, 3);
     assert_eq!(f.read().await.description.as_deref(), Some("draft 2"));
+    assert!(f.keyword_matches("draft 2").await);
+    assert!(!f.keyword_matches("original body").await);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT integration_revision FROM local_issues WHERE id=?")
             .bind(f.issue.id)
@@ -396,6 +418,7 @@ async fn named_versions_preserve_bodies_and_compatibility() {
     assert_eq!(saved.versions[1].revision, 4);
     assert_eq!(saved.versions.len(), 3);
     assert_eq!(f.read().await.description, None);
+    assert!(!f.keyword_matches("draft 2").await);
 }
 
 #[tokio::test]

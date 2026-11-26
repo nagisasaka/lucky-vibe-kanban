@@ -111,6 +111,7 @@ pub async fn ensure_wiki_board_link_for_project(
         .bind(status).bind(workspace.name.as_deref().unwrap_or("OpenWiki"))
         .bind("OpenWiki repository maintenance. Execution history and operator instructions are available in the linked workspace.")
         .execute(&mut *tx).await?;
+    db::issue_search::sync(&mut tx, issue_id).await?;
     sqlx::query(
         "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
     )
@@ -127,7 +128,7 @@ pub async fn ensure_wiki_board_link_for_project(
         .execute(&mut *tx).await?;
     }
     db::models::board_tag::attach_system(&mut tx, *project_id, issue_id).await?;
-    tx.commit().await?;
+    db::issue_search::commit(tx, pool).await?;
     Ok(())
 }
 

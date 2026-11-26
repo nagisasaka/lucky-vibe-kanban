@@ -1,5 +1,6 @@
 //! Internal stdio authentication/input adapter. Shares mutations and durable
 //! Operations with HTTP MCP; the common internal principal is NOT Run isolation.
+use api_types::issue_search_mcp::{McpIssueListArgs, StdioIssueReadReply};
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -15,6 +16,7 @@ use uuid::Uuid;
 
 use super::{
     issue_mutations::{Mutation, receipt_value},
+    issue_search::{self, Projection, Query},
     operations::Operations,
 };
 use crate::{DeploymentImpl, error::ApiError};
@@ -260,6 +262,35 @@ async fn issue(
     Path(name): Path<String>,
     Json(input): Json<Value>,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
+    if matches!(name.as_str(), "list_issues" | "search_issues") {
+        owner(&actor, false)?;
+        let parsed = if name == "list_issues" {
+            let args: McpIssueListArgs = parse_issue_read_args(input)?;
+            Ok((args.project_id, args.page, args.filters, Query::List))
+        } else {
+            Query::from_args(parse_issue_read_args(input)?)
+        };
+        let result = match parsed {
+            Ok((project, page, filters, query)) => {
+                let base_url = std::env::var("LVK_PUBLIC_URL").unwrap_or_default();
+                issue_search::read(
+                    &d.db().pool,
+                    project,
+                    page,
+                    filters,
+                    query,
+                    Projection::Stdio(&base_url),
+                )
+                .await
+            }
+            Err(error) => Err(error),
+        };
+        let reply = match result {
+            Ok(page) => StdioIssueReadReply::Page(page),
+            Err(error) => StdioIssueReadReply::Failure(error.code()),
+        };
+        return Ok(Json(ApiResponse::success(json!(reply))));
+    }
     if super::issue_versions::tools()
         .iter()
         .any(|tool| tool.name == name)
@@ -284,6 +315,12 @@ async fn issue(
         .await
         .map(|value| Json(ApiResponse::success(value)))
 }
+
+fn parse_issue_read_args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ApiError> {
+    serde_json::from_value(input)
+        .map_err(|_| ApiError::BadRequest("Invalid Issue discovery parameters".into()))
+}
+
 async fn issue_write(
     store: Operations,
     principal: String,

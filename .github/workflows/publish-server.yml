@@ -99,6 +99,10 @@ jobs:
           cache-from: |
             type=registry,ref=${{ steps.image.outputs.cache }}
           cache-to: type=registry,ref=${{ steps.image.outputs.cache }},mode=max
+      - name: Verify packaged vector inference offline
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: docker run --rm --network none --read-only --cap-drop ALL --entrypoint /usr/local/bin/server "$IMAGE" embedding-smoke
       - name: Publish the built image
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:

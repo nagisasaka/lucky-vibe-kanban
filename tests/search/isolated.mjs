@@ -1,4 +1,4 @@
-// Fresh SQLite and real API; source frontend via Vite. No production data/model calls.
+// Fresh SQLite and real API; source frontend via Vite. Optional local model smoke.
 import { chromium, expect } from "@playwright/test";
 import { createServer } from "vite";
 import assert from "node:assert/strict";
@@ -10,7 +10,9 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 const root = process.cwd();
-const output = path.join(root, ".build/search-validation");
+const output = path.resolve(
+  process.env.LVK_TEST_SEARCH_OUTPUT ?? ".build/search-validation",
+);
 await mkdir(output, { recursive: true });
 const instance = await mkdtemp(path.join(output, "instance-"));
 const binary = process.env.LVK_TEST_SERVER;
@@ -23,7 +25,12 @@ const env = {
   PREVIEW_PROXY_PORT: "0",
   LVK_ACCESS_DEPLOYMENT: "local",
   LVK_AUTH_MODE: "local",
+  LVK_DEV_EXTERNAL_FRONTEND: "0",
   DISABLE_WORKTREE_CLEANUP: "1",
+  VIBE_KANBAN_AGENT_PROCESS_HOST: path.join(
+    path.dirname(binary),
+    "agent-process-host",
+  ),
   RUST_LOG: "warn",
 };
 for (const key of [
@@ -323,26 +330,68 @@ try {
   assert.equal(last.items.length, 1);
   assert.equal(last.has_more, false);
   assert.notEqual(first.items[0].id, last.items[0].id);
-  const issues = await tool("list_issues", {
+  const issues = await tool("search_issues", {
     project_id: project,
-    search: "NEEDLE",
+    mode: "keyword",
+    keywords: ["NEEDLE", "body"],
     status: statuses[0].name,
     limit: 1,
-    offset: 0,
   });
   assert.equal(issues.total_count, 1);
   assert.equal(issues.issues[0].id, issue.id);
   assert.equal(issues.returned_count, 1);
+  assert.equal(issues.archived, "all");
+  assert.equal(issues.archived_count, 0);
+  assert.deepEqual(issues.coverage, {
+    total_issues: 1,
+    indexed_issues: 1,
+    complete: true,
+  });
   assert.equal(
-    (await tool("list_issues", { project_id: project, search: " needle " }))
-      .total_count,
-    0,
+    (await tool("get_issue", { issue_id: issues.issues[0].id })).issue
+      .description,
+    "needle body",
   );
   assert.equal(
-    (await tool("list_issues", { project_id: project, limit: 0 }))
-      .returned_count,
+    (
+      await tool("search_issues", {
+        project_id: project,
+        mode: "keyword",
+        keywords: [" needle "],
+      })
+    ).total_count,
     0,
   );
+  const invalid = await rpc("tools/call", {
+    name: "search_issues",
+    arguments: {
+      project_id: project,
+      mode: "keyword",
+      keywords: ["needle", "A"],
+      operator: "or",
+    },
+  });
+  assert.equal(invalid.isError, true);
+  assert.match(invalid.structuredContent.error, /at least 2 Unicode/);
+  const listing = await tool("list_issues", { project_id: project });
+  assert.equal(listing.limit, 50);
+  assert.equal(listing.archived, false);
+  assert.equal(listing.has_more, false);
+  assert.equal(listing.next_cursor, null);
+  assert.equal(listing.total_count, 1);
+  const withoutInternalAuth = await fetch(
+    base + "/api/mcp-stdio/issues/search_issues",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-lvk-csrf": "local" },
+      body: JSON.stringify({
+        project_id: project,
+        mode: "keyword",
+        keywords: ["needle"],
+      }),
+    },
+  );
+  assert.equal(withoutInternalAuth.status, 403);
   assert.equal(
     (
       await tool("list_issues", {
@@ -365,8 +414,138 @@ try {
     1,
   );
   evidence.push(
-    "Real stdio MCP: TODO body/category/completion/whitespace, design-note cursor metadata/body search, Issue filters/offset/count",
+    "Real stdio MCP: TODO body/category/completion/whitespace, design-note cursor metadata/body search, Issue list/keyword filters/counts and coverage",
   );
+  const pagingProject = (
+    await api("/api/local/v1/projects", "POST", {
+      organization_id: "00000000-0000-0000-0000-000000000002",
+      name: "Issue search pagination",
+      key: "PAGES",
+      color: "#6366f1",
+    })
+  ).data.id;
+  const [pagingStatus] = (
+    await api(`/api/board/project-statuses?project_id=${pagingProject}`)
+  ).data.project_statuses;
+  for (let i = 0; i < 205; i++) {
+    await api("/api/local/v1/issues", "POST", {
+      project_id: pagingProject,
+      status_id: pagingStatus.id,
+      title: `Issue search paging fixture ${i}`,
+      sort_order: i,
+      extension_metadata: {},
+    });
+  }
+  const pagingArgs = {
+    project_id: pagingProject,
+    mode: "keyword",
+    keywords: ["paging fixture"],
+    limit: 200,
+  };
+  const firstPage = await tool("search_issues", pagingArgs);
+  assert.equal(firstPage.total_count, 205);
+  assert.equal(firstPage.issues.length, 200);
+  assert.equal(firstPage.has_more, true);
+  const lastPage = await tool("search_issues", {
+    ...pagingArgs,
+    cursor: firstPage.next_cursor,
+  });
+  assert.equal(lastPage.total_count, 205);
+  assert.equal(lastPage.issues.length, 5);
+  assert.equal(lastPage.has_more, false);
+  assert.equal(
+    new Set([...firstPage.issues, ...lastPage.issues].map(({ id }) => id)).size,
+    205,
+  );
+  evidence.push(
+    `Real stdio MCP: 200-issue keyword page (${Buffer.byteLength(JSON.stringify(firstPage))} compact JSON bytes), remaining 5 on next cursor`,
+  );
+
+  if (
+    process.env.LVK_EMBEDDING_ASSETS_DIR &&
+    !process.env.LVK_TEST_VECTOR_UNAVAILABLE
+  ) {
+    const progress = async () => (await api("/api/vector-search/status")).data;
+    const settle = async () => {
+      for (let i = 0; i < 240; i++) {
+        const status = await progress();
+        assert.notEqual(status.state, "error", JSON.stringify(status));
+        if (status.state === "ready") {
+          assert.equal(status.indexedIssues, status.totalIssues);
+          assert.equal(status.totalIssues, 206);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      assert.fail("Vector backfill did not finish");
+    };
+    await settle();
+    const query = {
+      project_id: project,
+      mode: "semantic",
+      query: "find the note with a needle in the main text",
+    };
+    const semantic = await tool("search_issues", query);
+    assert.equal(semantic.total_count, 1);
+    assert.equal(semantic.issues[0].id, issue.id);
+    assert.ok(Number.isFinite(semantic.issues[0].distance));
+    assert.equal(semantic.coverage.complete, true);
+    assert.ok(!("description" in semantic.issues[0]));
+    assert.deepEqual(
+      [...new Set([...issues.issues, ...semantic.issues].map(({ id }) => id))],
+      [issue.id],
+    );
+    const invalidQuery = await rpc("tools/call", {
+      name: "search_issues",
+      arguments: { ...query, query: " test".repeat(2048) },
+    });
+    assert.equal(invalidQuery.isError, true);
+    assert.match(invalidQuery.structuredContent.error, /2048 model tokens/);
+
+    const regenerated = await fetch(base + "/api/vector-search/regenerate", {
+      method: "POST",
+      headers: { "x-lvk-csrf": "local" },
+    });
+    assert.equal(regenerated.status, 204);
+    const duringRegeneration = await progress();
+    assert.equal(duringRegeneration.totalIssues, 206);
+    assert.ok(
+      duringRegeneration.indexedIssues < duringRegeneration.totalIssues,
+    );
+    const started = performance.now();
+    const timings = await Promise.all([
+      api("/api/info").then(() => performance.now() - started),
+      tool("search_issues", {
+        project_id: pagingProject,
+        mode: "semantic",
+        query: "searching pages of issue results",
+      }).then((value) => {
+        assert.equal(value.coverage.total_issues, 205);
+        assert.equal(value.total_count, value.coverage.indexed_issues);
+        return performance.now() - started;
+      }),
+    ]);
+    await settle();
+    assert.equal((await tool("search_issues", query)).issues[0].id, issue.id);
+    evidence.push(
+      `Real vector search: all projects regenerated; ordinary HTTP ${timings[0].toFixed(1)} ms, semantic MCP ${timings[1].toFixed(1)} ms during indexing`,
+    );
+  }
+
+  if (process.env.LVK_TEST_VECTOR_UNAVAILABLE) {
+    const status = (await api("/api/vector-search/status")).data;
+    assert.equal(status.state, "error");
+    assert.equal(status.error, "initialization_failed");
+    const failed = await rpc("tools/call", {
+      name: "search_issues",
+      arguments: { project_id: project, mode: "semantic", query: "needle" },
+    });
+    assert.equal(failed.isError, true);
+    assert.match(failed.structuredContent.error, /unavailable/);
+    evidence.push(
+      "Model initialization failed explicitly; Issue list and keyword search still passed.",
+    );
+  }
 
   process.env.BACKEND_PORT = new URL(base).port;
   process.chdir(path.join(root, "packages/local-web"));
@@ -384,7 +563,7 @@ try {
   await page.goto(`${url}/projects/${project}`);
   const card = page.locator(`[data-kanban-card="${issue.id}"]`);
   await expect(card).toBeVisible({ timeout: 90000 });
-  const kanbanSearch = page.getByPlaceholder("Search issues...");
+  const kanbanSearch = page.getByPlaceholder("Issueを検索…");
   for (const query of [
     "  SEARCH FIXTURE  ",
     issue.simple_id.toLowerCase(),
@@ -424,7 +603,10 @@ try {
     "Project TODO browser search, category OR body, trim/case, existing completion filter, no search API requests",
   );
 
-  await page.getByRole("button", { name: "設計メモ", exact: true }).click();
+  await page
+    .getByRole("group", { name: "プロジェクト表示" })
+    .getByRole("button", { name: "タイトル", exact: true })
+    .click();
   const panel = page.getByTestId("design-notes"),
     list = panel.locator("aside");
   await expect(list.getByRole("button")).toHaveCount(4);
@@ -438,9 +620,7 @@ try {
   );
   await expect(panel.getByTestId("note-body")).toContainText("first body");
   await panel.getByRole("button", { name: "本文を編集" }).click();
-  const editor = panel
-    .getByTestId("note-body-editor")
-    .locator("textarea");
+  const editor = panel.getByTestId("note-body-editor").locator("textarea");
   await editor.fill("unsaved input retained");
   await panel.getByRole("searchbox").fill("no matches");
   await expect(editor).toHaveValue("unsaved input retained");
@@ -453,11 +633,10 @@ try {
 
   await page.goto(`${url}/workspaces/${workspace}`);
   await page
-    .getByRole("button", { name: "Toggle TODO list", exact: true })
+    .getByRole("button", { name: "TODOリストを切り替え", exact: true })
     .click();
   const workspaceTodo = page.getByTestId("todo-list");
-  const picker = page.getByLabel("プロジェクト", { exact: true });
-  if (await picker.count()) await picker.selectOption(project);
+  // The fixture Workspace has a single linked Project, so its scope resolves automatically.
   await workspaceTodo.getByRole("searchbox").fill("NEEDLE");
   await expect(workspaceTodo.locator("[data-todo-id]")).toHaveCount(2);
   await page.screenshot({ path: path.join(output, "todo-workspace.png") });
@@ -479,10 +658,7 @@ try {
     path.join(output, "results.json"),
     JSON.stringify(evidence, null, 2),
   );
-  console.log(
-    "PASS isolated LOCAL-180 API, stdio and browser search checks",
-    evidence,
-  );
+  console.log("PASS isolated API, stdio and browser search checks", evidence);
 } catch (error) {
   if (page)
     await page

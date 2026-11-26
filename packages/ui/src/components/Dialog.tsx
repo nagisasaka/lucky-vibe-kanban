@@ -38,12 +38,20 @@ const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
     hideCloseButton?: boolean;
+    overlayClassName?: string;
   }
->(({ className, children, hideCloseButton = false, ...props }, ref) => {
+>((props, ref) => {
+  const {
+    className,
+    children,
+    hideCloseButton = false,
+    overlayClassName,
+    ...contentProps
+  } = props;
   const { t } = useTranslation('common');
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
@@ -57,7 +65,7 @@ const DialogContent = React.forwardRef<
           'duration-200',
           className
         )}
-        {...props}
+        {...contentProps}
       >
         {children}
         {!hideCloseButton && (

@@ -15,6 +15,7 @@ pub mod issue_comment_reaction;
 pub mod issue_filter;
 pub mod issue_follower;
 pub mod issue_relationship;
+pub mod issue_search_mcp;
 pub mod issue_tag;
 pub mod notification;
 pub mod organization_member;

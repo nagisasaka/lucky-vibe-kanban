@@ -115,7 +115,16 @@ RUN sh /usr/local/bin/lvk-bundle-source \
     https://github.com/nagisasaka/lucky-vibe-kanban.git \
     "$LVK_BUILD_REVISION" /opt/lvk/source
 
+FROM python:3.11-slim-bookworm AS issue-embedding
+ARG TARGETARCH
+COPY assets/issue-embedding.json deploy/server/fetch-issue-embedding.py /build/
+RUN case "$TARGETARCH" in amd64) embedding_arch=x86_64 ;; arm64) embedding_arch=aarch64 ;; *) exit 1 ;; esac \
+ && python3 /build/fetch-issue-embedding.py --pins /build/issue-embedding.json \
+    --platform "linux-$embedding_arch" --output /opt/issue-embedding
+
 FROM node:22-bookworm-slim AS runtime-base
+COPY --from=issue-embedding /opt/issue-embedding /opt/lvk/issue-embedding
+ENV LVK_EMBEDDING_ASSETS_DIR=/opt/lvk/issue-embedding
 
 # The adapter and image read the same version pin. Installation of the Codex
 # host integration happens at runtime, against the actual user's mounted home.

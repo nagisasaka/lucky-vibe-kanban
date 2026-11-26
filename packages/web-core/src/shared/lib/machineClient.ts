@@ -25,6 +25,7 @@ import type {
   ConfigProfileView as ConfigProfile,
   CreateAgentToolWriteRequest as CreateAgentToolRequest,
   Config,
+  EmbeddingStatus,
   GetMcpServerResponse,
   GitBranch,
   GitRemote,
@@ -101,6 +102,8 @@ export interface MachineClient {
   queryScopeKey: readonly ['machine', string];
   getConfig: () => Promise<UserSystemInfo>;
   saveConfig: (config: Config) => Promise<Config>;
+  getVectorSearchStatus: () => Promise<EmbeddingStatus>;
+  regenerateVectorSearch: () => Promise<void>;
   listRepos: () => Promise<Repo[]>;
   listRepoRemotes: (repoId: string) => Promise<GitRemote[]>;
   previewRepositoryPush: (
@@ -316,6 +319,21 @@ export function createMachineClient(
           },
           body: JSON.stringify(config),
         })
+      ),
+    getVectorSearchStatus: async () =>
+      handleApiResponse<EmbeddingStatus>(
+        await makeMachineRequest(runtime, target, '/api/vector-search/status', {
+          cache: 'no-store',
+        })
+      ),
+    regenerateVectorSearch: async () =>
+      handleApiResponse<void>(
+        await makeMachineRequest(
+          runtime,
+          target,
+          '/api/vector-search/regenerate',
+          { method: 'POST' }
+        )
       ),
     listRepos: async () =>
       handleApiResponse<Repo[]>(

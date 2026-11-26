@@ -24,6 +24,7 @@ INSTANCE/
     server
     agent-process-host
     vibe-kanban-mcp
+    issue-embedding/          # 対応する版の固定モデル・CPUランタイム
   data/                       # DB、認証、必要設定・添付等
   runtime/                    # Workspace、Agentのcwdは各Workspace
   switch-operations/UUID/      # 永続request/snapshot/result/log、最新backup
@@ -67,7 +68,9 @@ python3 deploy/developer/switch/bundle.py \
 RustEmbed `debug-embed`を有効にします。通常の開発時外部frontend参照と区別します。
 `runtime-payload`はDB/listener/認証の初期化前に終了する検査コマンドです。
 serverは実際のasset bytesが埋込みであることとhash一覧を返します。
-kitは3実行ファイルと`bundle.json`だけを受け入れ、symlink、欠落、hash/権限不一致を拒否します。
+kitは3実行ファイル、`bundle.json` と対応版の固定モデル資材を検査し、symlink、欠落、hash/権限不一致を拒否します。
+モデル付きbundleには `issue-embedding/` と `issue_embedding` のハッシュ一覧が入り、serverが報告する固定値と照合します。
+配布物の取得とオフライン推論の確認方法は [Issue 検索の配布と検証](../../server/ISSUE-SEARCH.md) を参照してください。
 manifestの`format:1`、`files`（3実行ファイルのSHA256）、`assets`（frontend/sounds/scriptsのSHA256）を
 コピー済みpayloadと照合します。manifest宣言だけをembeddedの証明にはしません。
 起動後はindex.htmlとJS/CSSをHTTPでhash照合します。画像等も埋込みprobeで検査しますが、

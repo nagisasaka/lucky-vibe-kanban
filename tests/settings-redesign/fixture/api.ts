@@ -50,6 +50,8 @@ export function installFixtureApi() {
     },
   };
   let loginAuthenticated = params.get("fixtureSignedIn") === "true";
+  let vectorIndexReads = 0;
+  let vectorIndexReset = false;
   const nativeFetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     if (
@@ -75,6 +77,23 @@ export function installFixtureApi() {
         }),
       );
     const success = (data: unknown) => json({ success: true, data });
+    if (path === "/api/vector-search/status" && method === "GET") {
+      const indexError = params.get("vectorIndexError") === "true";
+      const complete = !vectorIndexReset || vectorIndexReads++ > 0;
+      return success({
+        state: indexError ? "error" : complete ? "ready" : "indexing",
+        totalIssues: 8,
+        indexedIssues: indexError || !complete ? 0 : 8,
+        error: indexError ? "indexing_failed" : null,
+      });
+    }
+    if (path === "/api/vector-search/regenerate" && method === "POST") {
+      if (params.get("vectorIndexError") === "true")
+        return json({ message: "Fixture regeneration unavailable" }, 503);
+      vectorIndexReset = true;
+      vectorIndexReads = 0;
+      return new Response(null, { status: 204 });
+    }
     if (path === "/api/access/status") {
       if (params.get("view") === "login" && params.get("statusDelay"))
         await new Promise(resolve => setTimeout(resolve, Number(params.get("statusDelay"))));

@@ -30,6 +30,8 @@ def launch(instance):
         VIBE_KANBAN_AGENT_PROCESS_HOST=str(release / "agent-process-host"),
     )
     env["PATH"] = str(release) + ":" + env.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    if "issue_embedding" in current.get("manifest", {}):
+        env["LVK_EMBEDDING_ASSETS_DIR"] = str(release / "issue-embedding")
     env.pop("LVK_SELF_RESTART_ENGINE", None)
     env.pop("LVK_SELF_RESTART_CONFIG", None)
     os.chdir(instance)

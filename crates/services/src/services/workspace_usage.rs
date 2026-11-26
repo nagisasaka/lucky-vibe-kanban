@@ -1129,6 +1129,14 @@ mod tests {
         .await;
         ensure_wiki_board_link(&pool, &ws).await.unwrap();
         ensure_wiki_board_link(&pool, &ws).await.unwrap();
+        let indexed: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM issue_search_fts WHERE issue_search_fts MATCH ?",
+        )
+        .bind(db::issue_search::keyword_match(&["repository maintenance".into()], false).unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(indexed, 1);
         assert_eq!(
             sqlx::query_scalar::<_, String>("SELECT simple_id FROM local_issues")
                 .fetch_one(&pool)

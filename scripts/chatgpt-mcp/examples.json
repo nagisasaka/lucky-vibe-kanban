@@ -57,6 +57,29 @@
     ]
   },
   {
+    "tool": "search_issues",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "mode": "keyword",
+      "keywords": ["DB", "廃止"],
+      "operator": "or"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "search_issues",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "mode": "semantic",
+      "query": "Why did we retire the common resource manager?"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
     "tool": "get_issue",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
@@ -321,6 +344,62 @@
       "status_id": "00000000-0000-0000-0000-000000000004",
       "title": "Fixture requirements",
       "description": "Implement the agreed fixture; accept only when its scoped check passes."
+    },
+    "scopes": [
+      "lvk:read",
+      "lvk:write"
+    ]
+  },
+  {
+    "tool": "get_execution_approval",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "workspace_id": "00000000-0000-0000-0000-000000000002",
+      "session_id": "00000000-0000-0000-0000-000000000003",
+      "agent_run_id": "00000000-0000-0000-0000-000000000004",
+      "approval_id": "00000000-0000-0000-0000-000000000005"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "get_help_conversation",
+    "arguments": {
+      "session_id": "00000000-0000-0000-0000-000000000003"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "get_session_execution_settings",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "workspace_id": "00000000-0000-0000-0000-000000000002",
+      "session_id": "00000000-0000-0000-0000-000000000003"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "list_execution_models",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "workspace_id": "00000000-0000-0000-0000-000000000002"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "start_session",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "workspace_id": "00000000-0000-0000-0000-000000000002",
+      "request_id": "00000000-0000-0000-0000-000000000004",
+      "prompt": "Review the agreed Issue and report the evidence for any remaining acceptance checks."
     },
     "scopes": [
       "lvk:read",

@@ -46,6 +46,7 @@ export function environment(config, build, env = process.env) {
     BACKEND_PORT: String(config.port),
     VK_ALLOWED_ORIGINS: origin,
     VIBE_KANBAN_AGENT_PROCESS_HOST: join(build, "agent-process-host"),
+    LVK_EMBEDDING_ASSETS_DIR: join(build, "issue-embedding"),
     TMPDIR: join(config.root, "tmp"),
     BROWSER: "true",
   };
@@ -181,6 +182,27 @@ async function main() {
       await copyFile(
         join(source, "target", "debug", binary),
         join(build, binary),
+      );
+    }
+    const embeddingPins = join(source, "assets", "issue-embedding.json");
+    const hasEmbeddingPins = await access(embeddingPins).then(
+      () => true,
+      (error) => {
+        if (error.code !== "ENOENT") throw error;
+        return false; // Retained refs may predate vector search.
+      },
+    );
+    if (hasEmbeddingPins) {
+      await run(
+        "python3",
+        [
+          join(source, "deploy", "server", "fetch-issue-embedding.py"),
+          "--pins",
+          embeddingPins,
+          "--output",
+          join(build, "issue-embedding"),
+        ],
+        { cwd: source },
       );
     }
     await writeFile(

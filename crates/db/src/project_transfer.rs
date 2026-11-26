@@ -614,8 +614,10 @@ pub async fn import_project(
         sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,?,?,?,?)").bind(id(r.id)).bind(project_id).bind(&r.name).bind(&r.color).bind(r.sort_order).bind(r.hidden).execute(&mut *tx).await?;
     }
     for r in &data.issues {
+        let issue_id = id(r.id);
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,priority,start_date,target_date,completed_at,sort_order,parent_issue_id,parent_issue_sort_order,created_at,updated_at,archived) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-            .bind(id(r.id)).bind(project_id).bind(r.issue_number).bind(format!("{key}-{}",r.issue_number)).bind(id(r.status_id)).bind(&r.title).bind(&r.description).bind(&r.priority).bind(r.start_date).bind(r.target_date).bind(r.completed_at).bind(r.sort_order).bind(optional(r.parent_issue_id)).bind(r.parent_issue_sort_order).bind(r.created_at).bind(r.updated_at).bind(r.archived).execute(&mut *tx).await?;
+            .bind(issue_id).bind(project_id).bind(r.issue_number).bind(format!("{key}-{}",r.issue_number)).bind(id(r.status_id)).bind(&r.title).bind(&r.description).bind(&r.priority).bind(r.start_date).bind(r.target_date).bind(r.completed_at).bind(r.sort_order).bind(optional(r.parent_issue_id)).bind(r.parent_issue_sort_order).bind(r.created_at).bind(r.updated_at).bind(r.archived).execute(&mut *tx).await?;
+        crate::issue_search::sync(&mut tx, issue_id).await?;
     }
     for r in &data.versions {
         sqlx::query(
@@ -701,7 +703,7 @@ pub async fn import_project(
             .collect(),
     };
     sqlx::query("INSERT INTO project_transfer_receipts(export_id,content_hash,project_id,report) VALUES(?,?,?,?)").bind(package.export_id).bind(hash).bind(project_id).bind(serde_json::to_string(&report)?).execute(&mut *tx).await?;
-    tx.commit().await?;
+    crate::issue_search::commit(tx, pool).await?;
     Ok(report)
 }
 

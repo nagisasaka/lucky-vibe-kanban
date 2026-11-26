@@ -1,7 +1,9 @@
 //! Bounded read projections over the existing local Board records. Reads do not
 //! initialise metadata, reconcile jobs, or invoke a model.
 use anyhow::ensure;
-use futures_util::TryStreamExt;
+use api_types::issue_search_mcp::{
+    IssueMechanicalFilters, IssuePageArgs, McpIssueListArgs, McpIssueSearchArgs,
+};
 use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -10,24 +12,15 @@ use sqlx::Row;
 use utils::mcp_error::Category;
 use uuid::Uuid;
 
-use super::Remote;
+use super::{
+    Remote,
+    issue_search::{self, Projection, Query},
+};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ProjectArgs {
     project_id: Uuid,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct IssueListArgs {
-    project_id: Uuid,
-    #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
-    cursor: Option<Uuid>,
-    #[serde(flatten)]
-    filters: api_types::IssueFilters,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -68,9 +61,13 @@ pub(super) fn tools() -> Vec<Tool> {
             "get_project",
             "Read current Project totals and status counts. Counts are facts, not evidence of test, merge or Wiki success. Use list_issues for individual work.",
         ),
-        definition::<IssueListArgs>(
+        definition::<McpIssueListArgs>(
             "list_issues",
-            "List up to 50 Issue summaries in one Project. Archive selection: omitted/false means unarchived, true means archived, 'all' means both, independent of UI hidden statuses. Optional search (full title/description, case-insensitive substring, literal whitespace), simple_id (exact), status (name or UUID), priority, parent_issue_id, assignee_user_id, tag_id and tag_name use the same filters as stdio MCP. Filters combine with AND; tag_id and tag_name must identify the same tag. Keep identical filters while following next_cursor; UUID order and existing summaries are preserved. Descriptions are available through get_issue.",
+            "Inspect the board with mechanical conditions. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use search_issues to find past or related work and get_issue to read a body.",
+        ),
+        definition::<McpIssueSearchArgs>(
+            "search_issues",
+            "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode takes a query and sorts by cosine distance. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue.",
         ),
         definition::<IssueArgs>(
             "get_issue",
@@ -91,7 +88,18 @@ pub(super) fn arguments<T: serde::de::DeserializeOwned>(args: Value) -> anyhow::
 pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
     match name {
         "get_project" => remote.project(arguments(args)?).await,
-        "list_issues" => remote.issues(arguments(args)?).await,
+        "list_issues" => {
+            let args: McpIssueListArgs = arguments(args)?;
+            remote
+                .issues(args.project_id, args.page, args.filters, Query::List)
+                .await
+        }
+        "search_issues" => {
+            let args: McpIssueSearchArgs = arguments(args)?;
+            let (project, page, filters, query) =
+                Query::from_args(args).map_err(|error| error.as_diagnostic())?;
+            remote.issues(project, page, filters, query).await
+        }
         "get_issue" => remote.issue(arguments(args)?).await,
         "list_issue_workspaces" => remote.issue_workspaces(arguments(args)?).await,
         _ => Err(super::errors::rejection(Category::Validation)),
@@ -180,63 +188,24 @@ impl Remote {
         )
     }
 
-    async fn issues(&self, args: IssueListArgs) -> anyhow::Result<Value> {
-        self.require_project(args.project_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
-        );
-        if let Some(cursor) = args.cursor {
-            self.require_issue(args.project_id, cursor).await?;
-        }
-        // Archive-only requests retain the bounded SQL path. Its predicate uses
-        // the same shared archive selection as matches(); other filters run there
-        // before transport-specific cursor paging.
-        let matching_ids = if args.filters
-            == (api_types::IssueFilters {
-                archived: args.filters.archived,
-                ..Default::default()
-            }) {
-            None
-        } else {
-            Some(
-                crate::routes::local_remote::board_api::issue_filter::filter_project_issues(
-                    &self.pool,
-                    args.project_id,
-                    &args.filters,
-                )
-                .await?
-                .into_iter()
-                .map(|i| i.id)
-                .collect::<std::collections::HashSet<_>>(),
-            )
-        };
-        // Filtered requests already applied archive in shared matches(). Only the
-        // no-filter fast path needs the equivalent bounded SQL predicate.
-        let archived = matching_ids
-            .is_none()
-            .then(|| args.filters.archived.value())
-            .flatten();
-        let mut stream = sqlx::query("SELECT i.id,i.archived,i.simple_id,substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,i.status_id,coalesce(i.priority,'medium') AS priority,substr(s.name,1,100) AS status_name,i.updated_at,(SELECT count(*) FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=i.id AND l.project_id=i.project_id) AS workspace_count FROM local_issues i LEFT JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id WHERE i.project_id=? AND (? IS NULL OR i.archived=?) AND (? IS NULL OR i.id>?) ORDER BY i.id LIMIT ?")
-            .bind(args.project_id).bind(archived).bind(archived).bind(args.cursor).bind(args.cursor).bind(if matching_ids.is_some() {i64::MAX} else {i64::from(args.limit)+1}).fetch(&self.pool);
-        let mut rows = Vec::new();
-        while let Some(row) = stream.try_next().await? {
-            let id: Uuid = row.try_get("id")?;
-            if matching_ids.as_ref().is_none_or(|ids| ids.contains(&id)) {
-                rows.push(row);
-                if rows.len() > args.limit as usize {
-                    break;
-                }
-            }
-        }
-        let items = rows.into_iter().map(|row| -> anyhow::Result<Value> {
-            let id: Uuid = row.try_get("id")?;
-            Ok(json!({"id":id,"archived":row.try_get::<bool,_>("archived")?,"simple_id":row.try_get::<String,_>("simple_id")?,"title":row.try_get::<String,_>("title")?,"title_truncated":row.try_get::<bool,_>("title_truncated")?,"priority":row.try_get::<String,_>("priority")?,"status_id":row.try_get::<Uuid,_>("status_id")?,"status_name":row.try_get::<Option<String>,_>("status_name")?,"revision":row.try_get::<String,_>("updated_at")?,"workspace_count":row.try_get::<i64,_>("workspace_count")?,"url":self.config.issue_url(args.project_id,id)}))
-        }).collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(page(items, args.limit))
+    async fn issues(
+        &self,
+        project: Uuid,
+        page: IssuePageArgs,
+        filters: IssueMechanicalFilters,
+        query: Query,
+    ) -> anyhow::Result<Value> {
+        self.require_project(project).await?;
+        issue_search::read(
+            &self.pool,
+            project,
+            page,
+            filters,
+            query,
+            Projection::Remote(&self.config.public_base_url),
+        )
+        .await
+        .map_err(|error| error.as_diagnostic())
     }
 
     async fn issue(&self, args: IssueArgs) -> anyhow::Result<Value> {

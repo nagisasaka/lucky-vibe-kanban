@@ -269,6 +269,8 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}),
         json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_projects","arguments":{"limit":2}}}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_issues","arguments":{"project_id":Uuid::from_u128(1),"mode":"keyword","keywords":["A"]}}}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_issues","arguments":{"project_id":Uuid::from_u128(106),"mode":"keyword","keywords":["DB"]}}}),
     ];
     for request in requests {
         let response = client
@@ -276,7 +278,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
             .header("Host", "lvk.example")
             .header("Accept", "application/json, text/event-stream")
             .header("MCP-Protocol-Version", "2025-03-26")
-            .bearer_auth("valid")
+            .bearer_auth("read-only")
             .json(&request)
             .send()
             .await
@@ -294,6 +296,8 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 "delete_issue_relationship",
                 "add_issue_tag",
                 "remove_issue_tag",
+                "list_issues",
+                "search_issues",
             ] {
                 assert!(
                     body["result"]["tools"]
@@ -350,6 +354,19 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 body["result"]["tools"].as_array().unwrap().len(),
                 tools().len()
             );
+            for name in ["list_issues", "search_issues"] {
+                let tool = body["result"]["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|tool| tool["name"] == name)
+                    .unwrap();
+                assert_eq!(tool["annotations"]["readOnlyHint"], true);
+                assert_eq!(
+                    tool["_meta"]["securitySchemes"][0]["scopes"],
+                    json!(["lvk:read"])
+                );
+            }
         }
         if request["id"] == 3 {
             assert_eq!(
@@ -358,6 +375,26 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                     .unwrap()
                     .len(),
                 2
+            );
+        }
+        if request["id"] == 4 {
+            assert_eq!(body["result"]["isError"], true);
+            assert_eq!(
+                body["result"]["structuredContent"]["error"]["category"],
+                "validation"
+            );
+            assert!(
+                body["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("at least 2 Unicode")
+            );
+        }
+        if request["id"] == 5 {
+            assert_eq!(body["result"]["isError"], true);
+            assert_eq!(
+                body["result"]["structuredContent"]["error"]["category"],
+                "permission"
             );
         }
     }
@@ -425,7 +462,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     let status = Uuid::new_v4();
     sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',1)").bind(status).bind(project).execute(&pool).await.unwrap();
     for number in 1..=105u128 {
-        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order) VALUES(?,?,?,?,?,'Issue title',?,0)")
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order,created_at) VALUES(?,?,?,?,?,'Issue title',?,0,'2026-01-01 00:00:00')")
             .bind(Uuid::from_u128(1000+number)).bind(project).bind(number as i64).bind(format!("TEST-{number}")).bind(status).bind("仕様😀".repeat(6000)).execute(&pool).await.unwrap();
     }
     let issue = Uuid::from_u128(1001);
@@ -563,6 +600,13 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         .execute(&pool)
         .await
         .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    for id in [1050, 1100] {
+        db::issue_search::sync(&mut tx, Uuid::from_u128(id))
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
     // Simulate a legacy NULL row to exercise both the shared medium fallback
     // and the bounded SQL coalesce projection without changing any migration.
     sqlx::query("DROP TRIGGER local_issue_priority_update")
@@ -646,11 +690,41 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
             let mut args = filter;
             args["project_id"] = json!(project);
             args["limit"] = json!(1);
+            let search = args.as_object_mut().unwrap().remove("search");
+            let operation = if let Some(term) = search {
+                args["mode"] = json!("keyword");
+                args["keywords"] = json!([term]);
+                "search_issues"
+            } else {
+                "list_issues"
+            };
+            // Explicit false compares historical Board HTTP and both MCP paths.
+            let effective_archive = archive.clone().unwrap_or(json!(false));
+            args["archived"] = effective_archive.clone();
             let mut actual = Vec::new();
             loop {
-                let result = read::call(&remote, "list_issues", args.clone())
-                    .await
-                    .unwrap();
+                let result = read::call(&remote, operation, args.clone()).await.unwrap();
+                assert_eq!(result["total_count"], expected.len());
+                assert_eq!(result["archived"], effective_archive);
+                assert_eq!(
+                    result["archived_count"],
+                    usize::from(expected.contains(&Uuid::from_u128(1100)))
+                );
+                if operation == "search_issues" {
+                    let (total, indexed) = match &effective_archive {
+                        a if a == "all" => (105, 2),
+                        a if a == true => (1, 1),
+                        _ => (104, 1),
+                    };
+                    assert_eq!(
+                        result["coverage"],
+                        json!({
+                            "total_issues": total, "indexed_issues": indexed, "complete": total == indexed
+                        })
+                    );
+                } else {
+                    assert!(result.get("coverage").is_none());
+                }
                 for item in result["items"].as_array().unwrap() {
                     let id = serde_json::from_value::<Uuid>(item["id"].clone()).unwrap();
                     actual.push(id);
@@ -673,6 +747,8 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
                         assert!(item.get(key).is_some(), "{key}");
                     }
                     assert!(item["title"].as_str().unwrap().chars().count() <= 500);
+                    assert!(item.get("distance").is_none());
+                    assert!(item.get("description").is_none());
                 }
                 assert!(result.get("observed_at").is_some());
                 assert!(result.get("consistency").is_some());
@@ -682,43 +758,73 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
                 }
                 args["cursor"] = result["next_cursor"].clone();
             }
-            assert_eq!(actual, expected, "{args}");
+            assert_eq!(
+                actual,
+                expected.into_iter().rev().collect::<Vec<_>>(),
+                "{args}"
+            );
         }
     }
-    read::call(
+    let default = read::call(
         &remote,
-        "list_issues",
-        json!({"project_id":project,"search":"needle","cursor":issue}),
+        "search_issues",
+        json!({
+            "project_id":project,"mode":"keyword","keywords":["needle"],"limit":1
+        }),
     )
     .await
     .unwrap();
-    assert!(
-        read::call(
-            &remote,
-            "list_issues",
-            json!({"project_id":project,"priority":"invalid"})
-        )
-        .await
-        .is_err()
+    assert_eq!(default["archived"], "all");
+    assert_eq!(default["total_count"], 2);
+    assert_eq!(default["archived_count"], 1);
+    // A server without an initialized model must return an error for semantic
+    // lookup even when keyword reads are working.
+    let unavailable = read::call(
+        &remote,
+        "search_issues",
+        json!({"project_id":project,"mode":"semantic","query":"database project"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        errors::diagnostic(&unavailable, false).category,
+        utils::mcp_error::Category::Unavailable
     );
-    assert!(
-        read::call(
-            &remote,
+    for (tool, args) in [
+        (
             "list_issues",
-            json!({"project_id":project,"search":"needle","cursor":Uuid::new_v4()})
-        )
-        .await
-        .is_err()
-    );
-    assert!(
-        read::call(
-            &remote,
+            json!({"project_id":project,"search":"needle"}),
+        ),
+        (
             "list_issues",
-            json!({"project_id":Uuid::from_u128(999),"search":"needle"})
-        )
-        .await
-        .is_err()
-    );
+            json!({"project_id":project,"priority":"invalid"}),
+        ),
+        (
+            "search_issues",
+            json!({"project_id":project,"mode":"keyword","keywords":["needle","A"]}),
+        ),
+        (
+            "search_issues",
+            json!({"project_id":project,"mode":"keyword","keywords":["needle"],"query":"database"}),
+        ),
+        (
+            "search_issues",
+            json!({"project_id":project,"mode":"semantic","query":"database","operator":"or"}),
+        ),
+        (
+            "search_issues",
+            json!({"project_id":project,"mode":"keyword","keywords":["body"],"cursor":default["next_cursor"]}),
+        ),
+        (
+            "search_issues",
+            json!({"project_id":foreign_project,"mode":"keyword","keywords":["needle"]}),
+        ),
+    ] {
+        assert!(
+            read::call(&remote, tool, args.clone()).await.is_err(),
+            "{args}"
+        );
+    }
     let after: i64 = sqlx::query_scalar("SELECT total_changes()")
         .fetch_one(&pool)
         .await
@@ -1625,6 +1731,13 @@ fn plugin_tool_catalog() {
             serde_json::from_value::<git::repository_read::Request>(example["arguments"].clone())
                 .expect("typed query_repository example");
         }
+        if name == "search_issues" {
+            issue_search::Query::from_args(
+                serde_json::from_value(example["arguments"].clone())
+                    .expect("typed search_issues example"),
+            )
+            .expect("valid search_issues example");
+        }
     }
     if let Some(path) = std::env::var_os("LVK_MCP_TOOL_CATALOG") {
         std::fs::write(path, serde_json::to_vec_pretty(&tools).unwrap()).unwrap();
@@ -2509,32 +2622,49 @@ async fn design_note_mcp_deleted_project_is_not_available() {
 }
 
 #[test]
-fn search_tool_schemas_preserve_external_paging() {
+fn issue_discovery_schemas_describe_paging_and_separate_search() {
     let tools = read::tools();
-    let tool = tools.iter().find(|t| t.name == "list_issues").unwrap();
-    let schema = serde_json::to_value(tool).unwrap();
-    let props = &schema["inputSchema"]["properties"];
-    for name in [
-        "project_id",
-        "limit",
-        "cursor",
-        "archived",
-        "search",
-        "simple_id",
-        "status",
-        "priority",
-        "parent_issue_id",
-        "assignee_user_id",
-        "tag_id",
-        "tag_name",
-    ] {
-        assert!(props.get(name).is_some(), "{name}: {schema}");
+    for name in ["list_issues", "search_issues"] {
+        let tool = tools.iter().find(|t| t.name == name).unwrap();
+        let schema = serde_json::to_value(tool).unwrap();
+        let props = &schema["inputSchema"]["properties"];
+        for name in [
+            "project_id",
+            "limit",
+            "cursor",
+            "archived",
+            "simple_id",
+            "status",
+            "priority",
+            "parent_issue_id",
+            "assignee_user_id",
+            "tag_id",
+            "tag_name",
+        ] {
+            assert!(props.get(name).is_some(), "{name}: {schema}");
+        }
+        for legacy in ["search", "offset", "sort_field", "sort_direction"] {
+            assert!(props.get(legacy).is_none());
+        }
+        assert_eq!(props["limit"]["default"], 50);
+        assert_eq!(props["limit"]["maximum"], 200);
+        let mut required = schema["inputSchema"]["required"]
+            .as_array()
+            .unwrap()
+            .clone();
+        required.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        if name == "search_issues" {
+            assert_eq!(required, vec![json!("mode"), json!("project_id")]);
+            for field in ["mode", "keywords", "operator", "query"] {
+                assert!(props.get(field).is_some(), "{schema}");
+            }
+        } else {
+            assert_eq!(required, vec![json!("project_id")]);
+            for field in ["mode", "keywords", "operator", "query"] {
+                assert!(props.get(field).is_none(), "{schema}");
+            }
+        }
     }
-    assert!(props.get("offset").is_none());
-    assert!(props.get("sort_field").is_none());
-    assert_eq!(props["limit"]["default"], 20);
-    assert_eq!(props["limit"]["maximum"], 50);
-    assert_eq!(schema["inputSchema"]["required"], json!(["project_id"]));
     for tools in [todos::tools(), design_notes::tools()] {
         let tool = tools.iter().find(|t| t.name.starts_with("list_")).unwrap();
         let schema = serde_json::to_value(tool).unwrap();

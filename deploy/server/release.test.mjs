@@ -21,13 +21,21 @@ test("release builds the server target before publishing and does not publish ma
   const build = steps.findIndex((step) =>
     step.uses?.startsWith("docker/build-push-action@"),
   );
+  const smoke = steps.findIndex((step) =>
+    step.run?.includes("embedding-smoke"),
+  );
   const publish = steps.findIndex((step) => step.run?.includes("docker push"));
   const login = steps.findIndex((step) =>
     step.uses?.startsWith("docker/login-action@"),
   );
   assert(login >= 0 && login < build);
   assert.equal(steps[login].if, undefined);
-  assert(build >= 0 && publish === build + 1);
+  assert(build >= 0 && smoke === build + 1 && publish === smoke + 1);
+  assert.match(
+    steps[smoke].run,
+    /docker run.*--network none.*--read-only.*embedding-smoke/,
+  );
+  assert.equal(steps[smoke].env.IMAGE, "${{ steps.image.outputs.reference }}");
   assert.equal(steps[build].with.target, "server");
   assert.equal(steps[build].with.push, false);
   assert.equal(steps[build].with.load, true);
@@ -100,6 +108,11 @@ test("Docker distribution includes the prebuilt app, process host, pinned tools,
     /COPY --from=builder \/usr\/local\/bin\/agent-process-host/,
   );
   assert.match(docker, /FROM runtime-base AS runtime/);
+  assert.ok(
+    docker.includes(
+      "COPY --from=issue-embedding /opt/issue-embedding /opt/lvk/issue-embedding",
+    ),
+  );
   assert.match(docker, /FROM server-tools AS server/);
   assert.match(docker, /ARG CODEX_VERSION=\d+\.\d+\.\d+/);
   assert.match(docker, /rust-toolchain\.toml/);

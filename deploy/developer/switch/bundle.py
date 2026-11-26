@@ -42,6 +42,15 @@ def package(server, host, mcp, output, frontend=None):
     }
     if payload.get("revision"):
         manifest["backend_revision"] = payload["revision"]
+    if embedding := payload.get("issue_embedding"):
+        source = Path(__file__).resolve().parents[3]
+        subprocess.run(
+            ["/usr/bin/python3", str(source / "deploy/server/fetch-issue-embedding.py"),
+             "--pins", str(source / "assets/issue-embedding.json"), "--output", str(output / "issue-embedding")],
+            check=True,
+        )
+        s.verify_embedding_payload(output / "issue-embedding", embedding)
+        manifest["issue_embedding"] = embedding
     if frontend is not None:
         manifest["frontend"] = frontend_bundle.inspect(frontend)
         s.need(manifest.get("backend_revision") == manifest["frontend"]["revision"],

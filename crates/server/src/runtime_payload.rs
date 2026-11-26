@@ -30,9 +30,13 @@ pub fn inspect() -> Result<Value> {
         assets.contains_key("frontend/index.html"),
         "Missing frontend entry"
     );
-    Ok(
-        json!({"embedded": true, "assets": assets, "revision": env!("LVK_BUILD_REVISION"), "external_frontend": cfg!(feature = "developer-runtime")}),
-    )
+    Ok(json!({
+        "embedded": true,
+        "assets": assets,
+        "revision": env!("LVK_BUILD_REVISION"),
+        "external_frontend": cfg!(feature = "developer-runtime"),
+        "issue_embedding": crate::issue_embedding::packaged_files()?,
+    }))
 }
 
 /// Reject an invalid external selection before startup can touch instance data.

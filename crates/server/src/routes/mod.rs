@@ -46,6 +46,7 @@ pub mod sessions;
 pub mod tags;
 pub mod terminal;
 pub mod todos;
+mod vector_search;
 mod web_push;
 pub mod workflows;
 pub mod workspaces;
@@ -54,11 +55,14 @@ pub fn router(
     deployment: DeploymentImpl,
     access: server_access::Access,
 ) -> IntoMakeService<Router> {
+    use deployment::Deployment;
+
     let remote_mcp = crate::remote_mcp::configured_router(deployment.clone(), access.clone())
         .expect("Invalid remote MCP configuration; refusing to start");
     let local_routes = Router::new()
         .route("/health", get(health::health_check))
         .merge(config::router())
+        .merge(vector_search::router(deployment.db().pool.clone()))
         .merge(web_push::router(&deployment, access.clone()))
         .merge(agent_settings::router())
         .merge(provider_usage::router())

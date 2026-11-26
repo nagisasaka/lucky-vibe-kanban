@@ -145,13 +145,22 @@ async fn copy_current_on(
     conn: &mut SqliteConnection,
     issue: Uuid,
     description: Option<String>,
-) -> Result<(), ApiError> {
+) -> Result<bool, ApiError> {
+    let search_text_changed: bool =
+        sqlx::query_scalar("SELECT description IS NOT ? FROM local_issues WHERE id=?")
+            .bind(&description)
+            .bind(issue)
+            .fetch_one(&mut *conn)
+            .await?;
     // Existing Integration revision and reservation triggers run here. Any
     // rejection rolls back the earlier authoritative version write as well.
     sqlx::query("UPDATE local_issues SET description=?,updated_at=strftime('%Y-%m-%d %H:%M:%f',MAX(julianday('now'),julianday(updated_at)+0.001/86400.0)) WHERE id=?")
         .bind(description).bind(issue).execute(&mut *conn).await?;
+    if search_text_changed {
+        db::issue_search::sync(conn, issue).await?;
+    }
     db::models::issue_order::promote(conn, issue).await?;
-    Ok(())
+    Ok(search_text_changed)
 }
 pub(crate) async fn edit(
     pool: &SqlitePool,
@@ -191,11 +200,16 @@ pub(crate) async fn edit_outcome(
     if updated.rows_affected() != 1 {
         return Err(conflict().into());
     }
-    if body_changed && version == state.current_version_id {
-        copy_current_on(&mut tx, issue, description).await?;
-    }
+    let search_text_changed = body_changed
+        && version == state.current_version_id
+        && copy_current_on(&mut tx, issue, description).await?;
     let result = state_on(&mut tx, issue).await?;
-    tx.commit().await.map_err(super::issue_commit_failure)?;
+    let commit = if search_text_changed {
+        db::issue_search::commit(tx, pool).await
+    } else {
+        tx.commit().await
+    };
+    commit.map_err(super::issue_commit_failure)?;
     Ok(result)
 }
 pub(crate) async fn select(
@@ -224,13 +238,20 @@ pub(crate) async fn select_outcome(
     {
         return Err(conflict().into());
     }
-    if state.current_version_id != request.version_id {
+    let search_text_changed = if state.current_version_id != request.version_id {
         sqlx::query("UPDATE local_issues SET current_version_id=?,current_version_revision=current_version_revision+1 WHERE id=? AND current_version_revision=?")
             .bind(request.version_id).bind(issue).bind(request.expected_current_revision).execute(&mut *tx).await?;
-        copy_current_on(&mut tx, issue, version.description.clone()).await?;
-    }
+        copy_current_on(&mut tx, issue, version.description.clone()).await?
+    } else {
+        false
+    };
     let result = state_on(&mut tx, issue).await?;
-    tx.commit().await.map_err(super::issue_commit_failure)?;
+    let commit = if search_text_changed {
+        db::issue_search::commit(tx, pool).await
+    } else {
+        tx.commit().await
+    };
+    commit.map_err(super::issue_commit_failure)?;
     Ok(result)
 }
 pub(super) fn router() -> Router<DeploymentImpl> {

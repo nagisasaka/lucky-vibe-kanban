@@ -4,6 +4,10 @@
 
 // If you are an AI, and you absolutely have to edit this file, please confirm with the user first.
 
+export type EmbeddingState = "initializing" | "indexing" | "ready" | "error" | "regenerating";
+
+export type EmbeddingStatus = { totalIssues: number, indexedIssues: number, state: EmbeddingState, error: string | null, };
+
 export type SharedStorageKind = "cache";
 
 export type SharedStorageSize = { bytes: number | null, error: string | null, };

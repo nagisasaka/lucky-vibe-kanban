@@ -1,7 +1,7 @@
 use std::{str::FromStr, sync::Arc, time::Duration};
 
 use sqlx::{
-    Error, Pool, Sqlite, SqlitePool,
+    Error, Pool, Sqlite,
     migrate::MigrateError,
     sqlite::{
         SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePoolOptions,
@@ -10,6 +10,8 @@ use sqlx::{
 };
 use utils::assets::asset_dir;
 
+pub mod issue_embedding;
+pub mod issue_search;
 mod migration_compat;
 pub mod models;
 pub mod project_transfer;
@@ -286,7 +288,10 @@ impl DBService {
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Full)
             .busy_timeout(SQLITE_BUSY_TIMEOUT);
-        let pool = SqlitePool::connect_with(options).await?;
+        let pool = SqlitePoolOptions::new()
+            .after_connect(|conn, _meta| Box::pin(issue_embedding::register_vector_extension(conn)))
+            .connect_with(options)
+            .await?;
         run_migrations(&pool).await?;
         Ok(DBService { pool })
     }
@@ -325,20 +330,19 @@ impl DBService {
             .synchronous(SqliteSynchronous::Full)
             .busy_timeout(SQLITE_BUSY_TIMEOUT);
 
-        let pool = if let Some(hook) = after_connect {
-            SqlitePoolOptions::new()
-                .after_connect(move |conn, _meta| {
-                    let hook = hook.clone();
-                    Box::pin(async move {
+        let pool = SqlitePoolOptions::new()
+            .after_connect(move |conn, _meta| {
+                let hook = after_connect.clone();
+                Box::pin(async move {
+                    issue_embedding::register_vector_extension(conn).await?;
+                    if let Some(hook) = hook {
                         hook(conn).await?;
-                        Ok(())
-                    })
+                    }
+                    Ok(())
                 })
-                .connect_with(options)
-                .await?
-        } else {
-            SqlitePool::connect_with(options).await?
-        };
+            })
+            .connect_with(options)
+            .await?;
 
         run_migrations(&pool).await?;
         Ok(pool)

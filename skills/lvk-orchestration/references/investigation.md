@@ -3,6 +3,17 @@
 ## Investigate with the least costly reliable evidence
 
 1. Answer from current LVK MCP facts if sufficient, identifying verified state and any unknowns. Choose the investigation method for reliable evidence while considering data transfer, MCP round trips, available search/filtering, and agent startup/execution costs; do not use a rigid file-count threshold.
+
+For Issue history or duplicates, use `search_issues` in keyword or semantic mode.
+Keyword input is an array of literal terms with at least two Unicode code points
+after normalization and lowercasing. Combine terms with AND (default) or OR.
+Semantic input is a natural-language query. Use `list_issues` for mechanical
+conditions alone. Listing defaults to unarchived Issues and search defaults to
+all Issues. Both use cursor pages of 50 by default and at most 200. Follow
+`next_cursor` with the same conditions. Check the unpaged counts and search
+`coverage` before drawing conclusions about missing Issues. Search results can
+be incomplete while indexes are built. Combine keyword and semantic candidates
+by Issue ID, then use `get_issue` for the bodies that matter.
 2. Before asserting a specific implementation behavior or defect, verify the relevant code and revision when accessible; otherwise explicitly label the claim a hypothesis or design proposal. Pure design discussions do not require source inspection. Use direct MCP reads for known state, diffs, or a small number of located code passages. A public GitHub branch may omit unpublished local changes; do not equate them.
 3. For repository investigation, prefer `query_repository` when available: select the registered Project/repository, resolve a commit target (no branch Workspace required), and pin the returned full `source_head`. Use list/glob, explicit literal/regex grep with case selection, line read, fixed-head log and direct/merge-base diff. Trace entrypoints, imports and usage before deciding which component runs. Repeat original arguments with `next_cursor` as `cursor`; check `complete`, `search_complete`, exclusions and stop reasons. First line reads need no prior revision; use returned revisions for consistency. Workspace mode is live/non-atomic and changed revisions require restart; cursors expire on server restart. stdio and remote share the read service. Do not infer absence from unsearched scope or automatically start another agent merely to interpret results. If independent agent investigation is explicitly requested, select or reuse the appropriate Issue, Workspace, and Session, then start the authorized AgentRun with the agreed scope and boundaries.
 4. Distinguish *not exposed through current MCP*, *not found in inspected source*, and *verified absent*. Missing a tool in a catalog is not proof of missing implementation. If a needed capability is not visible, make one relevant discovery check when a discovery mechanism is available before declaring it unavailable; distinguish current tool exposure, permission failures, and verified server-side absence. Do not claim deployment mismatch without evidence.

@@ -51,7 +51,7 @@ function SettingsDialogNavigation({
   const access = useSettingsAccess();
   const groups = {
     experience: ['host-pet', 'general', 'notifications', 'speech-synthesis'],
-    ai: ['execution', 'agents', 'agent-tools'],
+    ai: ['execution', 'agents', 'agent-tools', 'vector-search'],
     projects: ['remote-projects', 'saved-filters', 'repos'],
     connections: [
       'mcp-integration',

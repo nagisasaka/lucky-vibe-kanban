@@ -5,6 +5,7 @@ import {
   GitBranchIcon,
   BuildingsIcon,
   KanbanIcon,
+  MagnifyingGlassIcon,
   CpuIcon,
   PlugIcon,
   WrenchIcon,
@@ -20,6 +21,12 @@ const SpeechSynthesisSettingsSection = lazy(() =>
 const SavedFiltersSettingsSection = lazy(() =>
   import('./SavedFiltersSettingsSection').then((module) => ({
     default: module.SavedFiltersSettingsSection,
+  }))
+);
+
+const VectorSearchSettingsSection = lazy(() =>
+  import('./VectorSearchSettingsSection').then((module) => ({
+    default: module.VectorSearchSettingsSection,
   }))
 );
 
@@ -70,6 +77,7 @@ export type SettingsSectionType =
   | 'speech-synthesis'
   | 'general'
   | 'execution'
+  | 'vector-search'
   | 'notifications'
   | 'access'
   | 'account'
@@ -88,6 +96,7 @@ export type SettingsSectionInitialState = {
   'speech-synthesis': undefined;
   general: undefined;
   execution: undefined;
+  'vector-search': undefined;
   notifications: undefined;
   access: undefined;
   account: undefined;
@@ -115,6 +124,7 @@ export const SETTINGS_SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
   { id: 'speech-synthesis', icon: SpeakerHighIcon, group: 'universal' },
   { id: 'notifications', icon: GearIcon, group: 'host' },
   { id: 'execution', icon: CpuIcon, group: 'host' },
+  { id: 'vector-search', icon: MagnifyingGlassIcon, group: 'host' },
   {
     id: 'repos',
     icon: GitBranchIcon,
@@ -164,6 +174,8 @@ export function renderSettingsSection(
       return <HostPetSettingsSection />;
     case 'general':
       return <GeneralSettingsSection />;
+    case 'vector-search':
+      return <VectorSearchSettingsSection />;
     case 'repos':
       return (
         <ReposSettingsSection

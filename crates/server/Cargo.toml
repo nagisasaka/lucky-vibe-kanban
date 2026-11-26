@@ -63,6 +63,9 @@ url = "2.5"
 rand = { version = "0.8", features = ["std"] }
 tempfile = "3"
 sha2 = "0.10"
+fastembed = { version = "=7.8.0", default-features = false, features = ["ort-load-dynamic", "onig"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24"] }
+tokenizers = { version = "=0.23.2", default-features = false }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 # The npm release cross-compiles Linux with zig; Wayland's pkg-config probe is not cross-safe.
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }

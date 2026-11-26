@@ -52,10 +52,10 @@ selected IDs it matches only unassigned Issues. Other fields still combine with 
 `tag_ids` uses `tag_mode: "any" | "all"` (default `any`). Priority values are
 `urgent`, `high`, `medium`, `low`.
 
-`search` preserves existing MCP semantics: case-insensitive literal substring of
+`search` uses a case-insensitive literal substring of
 full title or description, including literal whitespace. It does not search the
 simple ID or expand relationships. `simple_id` separately provides a
-case-insensitive exact match, consistent with existing MCP IssueFilters. Null
+case-insensitive exact match, consistent with the [MCP Issue tools](issue-search.md). Null
 imposes no restriction; whitespace and bare numbers are not expanded. Existing
 ordinary UI search (title/simple ID/number/related) is unchanged.
 

@@ -87,15 +87,19 @@ def inspect(a):
         manifest.get("format") == 1 and set(manifest["files"]) == PAYLOAD,
         "Bundle requires server, agent-process-host and vibe-kanban-mcp",
     )
-    s.need(
-        set(p.name for p in bundle.iterdir()) == PAYLOAD | {"bundle.json"} | ({"frontend"} if "frontend" in manifest else set()),
-        "Unexpected bundle payload",
-    )
+    expected = PAYLOAD | {"bundle.json"}
+    if "frontend" in manifest:
+        expected.add("frontend")
+    if "issue_embedding" in manifest:
+        expected.add("issue-embedding")
+    s.need(set(p.name for p in bundle.iterdir()) == expected, "Unexpected bundle payload")
     for name, digest in manifest["files"].items():
         f = bundle / name
         s.need(f.is_file() and os.access(f, os.X_OK), "Executable missing")
         s.need(not f.stat().st_mode & 0o022, "Writable executable refused")
         s.need(s.digest(f) == digest, "Bundle executable hash mismatch")
+    if "issue_embedding" in manifest:
+        s.verify_embedding_payload(bundle / "issue-embedding", manifest["issue_embedding"])
     if "frontend" in manifest:
         s.need(CONFIG["environment"].get("LVK_DEV_EXTERNAL_FRONTEND") == "1",
                "Paired dist requires external dev frontend mode")
@@ -125,6 +129,8 @@ def probe(release, manifest):
     if CONFIG["environment"].get("LVK_DEV_EXTERNAL_FRONTEND") == "1":
         s.need(payload.get("external_frontend") is True, "Candidate does not support external frontend")
     s.need(payload["assets"] == manifest["assets"], "Embedded payload hash mismatch")
+    s.need(payload.get("issue_embedding") == manifest.get("issue_embedding"),
+           "Embedding payload differs from server pins")
     if "backend_revision" in manifest:
         s.need(payload.get("revision") == manifest["backend_revision"], "Backend revision differs from binary")
     s.need(
@@ -248,6 +254,9 @@ def preflight(a, *, dry_run=False, expected=None):
     )
     size = sum(p.stat().st_size for p in (DEV / "data").rglob("*") if p.is_file())
     artifact_size = sum((P(selected["bundle"]) / k).stat().st_size for k in PAYLOAD)
+    if "issue_embedding" in selected["manifest"]:
+        embedding = P(selected["bundle"]) / "issue-embedding"
+        artifact_size += sum(p.stat().st_size for p in embedding.rglob("*") if p.is_file())
     selected["backup"] = {
         "scope": ["data/", "launch.json", "current.json", "switch/"],
         "data_bytes": size,
@@ -285,6 +294,9 @@ def preserve(selected, op):
         shutil.copy2(P(selected["bundle"]) / name, release / name)
         s.need(s.digest(release / name) == digest, "Candidate changed while copying")
         (release / name).chmod(0o500)
+    if "issue_embedding" in selected["manifest"]:
+        shutil.copytree(P(selected["bundle"]) / "issue-embedding", release / "issue-embedding", symlinks=True)
+        s.verify_embedding_payload(release / "issue-embedding", selected["manifest"]["issue_embedding"])
     probe(release, selected["manifest"])
     selected["release"] = str(release)
     # From here onward only copied payloads are consulted.
@@ -302,6 +314,9 @@ def verify_release(selection):
     for name, digest in selection["manifest"]["files"].items():
         f = P(selection["release"]) / name
         s.need(not f.is_symlink() and s.digest(f) == digest, "Release changed")
+    if "issue_embedding" in selection["manifest"]:
+        s.verify_embedding_payload(P(selection["release"]) / "issue-embedding",
+                                   selection["manifest"]["issue_embedding"])
 
 
 def sync_tree(root):
