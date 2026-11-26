@@ -1553,7 +1553,7 @@ export const Actions = {
       if (issueIds.length !== 1) {
         throw new ActionError('singleDuplicate');
       }
-      ctx.projectMutations?.duplicateIssue(issueIds[0]);
+      await ctx.projectMutations?.duplicateIssue(issueIds[0]);
     },
   } satisfies IssueActionDefinition,
 

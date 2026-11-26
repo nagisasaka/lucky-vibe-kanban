@@ -17,7 +17,7 @@ export interface ResolvedRelationship {
 export function resolveRelationshipsForIssue(
   issueId: string,
   relationships: IssueRelationship[],
-  issuesById: Map<string, Issue>
+  issuesById: Map<string, Pick<Issue, 'simple_id'>>
 ): ResolvedRelationship[] {
   return relationships
     .map((r) => {

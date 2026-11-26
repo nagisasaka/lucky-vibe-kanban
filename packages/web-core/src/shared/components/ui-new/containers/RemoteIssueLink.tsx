@@ -14,6 +14,7 @@ export function RemoteIssueLink({ projectId, issueId }: RemoteIssueLinkProps) {
   // Subscribe to issues for this project via Electric sync
   const { data: issues, isLoading } = useShape(PROJECT_ISSUES_SHAPE, {
     project_id: projectId,
+    selected_issue_id: issueId,
   });
 
   // Find the specific issue

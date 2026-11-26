@@ -110,6 +110,7 @@ const CreateArenaDialogImpl = create<CreateArenaDialogProps>(
     const modal = useModal();
     const { data: issues } = useShape(PROJECT_ISSUES_SHAPE, {
       project_id: projectId,
+      selected_issue_id: issueId,
     });
     const issueArchived =
       issues.find((issue) => issue.id === issueId)?.archived ?? false;

@@ -1,6 +1,10 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useLiveQuery } from '@tanstack/react-db';
-import { createShapeCollection } from '@/shared/lib/electric/collections';
+import {
+  buildSourceKey,
+  createShapeCollection,
+} from '@/shared/lib/electric/collections';
+import { snapshotActivity } from '@/shared/lib/electric/snapshotActivity';
 import { useSyncErrorContext } from '@/shared/hooks/useSyncErrorContext';
 import type { MutationDefinition, ShapeDefinition } from 'shared/remote-types';
 import type { SyncError } from '@/shared/lib/electric/types';
@@ -116,6 +120,16 @@ export function useShape<
     () => JSON.parse(paramsKey) as Record<string, string>,
     [paramsKey]
   );
+
+  useEffect(() => {
+    const activity = snapshotActivity(
+      buildSourceKey(shape.table, stableParams)
+    );
+    setError(null);
+    return activity.subscribe(() => {
+      if (activity.state.healthy) setError(null);
+    });
+  }, [shape.table, stableParams]);
 
   const streamId = useMemo(
     () => `${shape.table}:${paramsKey}`,

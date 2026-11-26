@@ -1,3 +1,4 @@
+import { useIssueDetail } from '@/shared/hooks/useIssueDetail';
 import { isSystemTag } from '@vibe/ui/lib/issue-classification';
 import {
   useState,
@@ -194,10 +195,22 @@ export function KanbanIssuePanelContainer({
     useActions();
 
   // Find selected issue if in edit mode
-  const selectedIssue = useMemo(() => {
+  const selectedSummary = useMemo(() => {
     if (kanbanCreateMode || !selectedKanbanIssueId) return null;
     return issues.find((i) => i.id === selectedKanbanIssueId) ?? null;
   }, [issues, selectedKanbanIssueId, kanbanCreateMode]);
+
+  const detail = useIssueDetail(
+    selectedSummary?.id,
+    selectedSummary?.updated_at
+  );
+  const selectedIssue = useMemo(
+    () =>
+      selectedSummary && detail.data
+        ? { ...selectedSummary, description: detail.data.description }
+        : null,
+    [selectedSummary, detail.data]
+  );
 
   const creatorUserId = selectedIssue?.creator_user_id ?? null;
   const issueCreator = useMemo(() => {
@@ -786,14 +799,25 @@ export function KanbanIssuePanelContainer({
   }, [selectedKanbanIssueId, projectId]);
 
   // Loading state
-  const isLoading = projectLoading || orgLoading;
+  const isLoading = orgLoading || (projectLoading && !selectedIssue);
   const isResolvingExpectedIssue =
     mode === 'edit' &&
     selectedKanbanIssueId !== null &&
-    issueResolution === 'resolving';
+    issueResolution === 'resolving' &&
+    !selectedIssue;
   const hasMissingIssueDataInEditMode =
     mode === 'edit' && selectedKanbanIssueId !== null && selectedIssue === null;
 
+  if (detail.isError && !detail.data) {
+    return (
+      <div role="alert" className="p-base text-error">
+        {detail.error.message}
+        <button type="button" onClick={() => void detail.refetch()}>
+          {t('actions.retry')}
+        </button>
+      </div>
+    );
+  }
   if (isLoading || isResolvingExpectedIssue || hasMissingIssueDataInEditMode) {
     return (
       <div className="flex items-center justify-center h-full bg-secondary">
@@ -803,110 +827,119 @@ export function KanbanIssuePanelContainer({
   }
 
   return (
-    <KanbanIssuePanel
-      mode={mode}
-      displayId={displayId}
-      formData={displayData}
-      assigneeUsers={displayAssigneeUsers}
-      onFormChange={handlePropertyChange}
-      statuses={sortedStatuses}
-      tags={tags}
-      issueId={selectedKanbanIssueId}
-      creatorUser={issueCreator}
-      createdAt={selectedIssue?.created_at}
-      parentIssue={parentIssue}
-      onParentIssueClick={handleParentIssueClick}
-      onRemoveParentIssue={handleRemoveParentIssue}
-      linkedPrs={linkedPrs}
-      onClose={closeKanbanIssuePanel}
-      onSubmit={handleSubmit}
-      onCmdEnterSubmit={handleCmdEnterSubmit}
-      onCreateTag={handleCreateTag}
-      renderAddTagControl={({
-        tags,
-        selectedTagIds,
-        onTagToggle,
-        onCreateTag,
-        disabled,
-        trigger,
-      }) => (
-        <SearchableTagDropdownContainer
-          tags={tags}
-          selectedTagIds={selectedTagIds}
-          onTagToggle={onTagToggle}
-          onCreateTag={onCreateTag}
-          disabled={disabled}
-          contentClassName=""
-          trigger={trigger}
-        />
+    <>
+      {detail.isError && (
+        <div role="alert" className="p-base text-error">
+          {detail.error.message}
+        </div>
       )}
-      isSubmitting={isSubmitting}
-      submitError={
-        submitError
-          ? `${t('kanban.issueSaveUnconfirmed')} ${submitError}`
-          : null
-      }
-      onDismissSubmitError={() => setSubmitError(null)}
-      titleInputRef={titleInputRef}
-      onDeleteDraft={
-        mode === 'create' && isCreateDraftDirty ? handleDeleteDraft : undefined
-      }
-      onCopyLink={mode === 'edit' ? handleCopyLink : undefined}
-      onMoreActions={mode === 'edit' ? handleMoreActions : undefined}
-      renderDescriptionEditor={(props) =>
-        mode === 'edit' && selectedKanbanIssueId ? (
-          <IssueVersionEditor
-            key={selectedKanbanIssueId}
-            issueId={selectedKanbanIssueId}
+      <KanbanIssuePanel
+        mode={mode}
+        displayId={displayId}
+        formData={displayData}
+        assigneeUsers={displayAssigneeUsers}
+        onFormChange={handlePropertyChange}
+        statuses={sortedStatuses}
+        tags={tags}
+        issueId={selectedKanbanIssueId}
+        creatorUser={issueCreator}
+        createdAt={selectedIssue?.created_at}
+        parentIssue={parentIssue}
+        onParentIssueClick={handleParentIssueClick}
+        onRemoveParentIssue={handleRemoveParentIssue}
+        linkedPrs={linkedPrs}
+        onClose={closeKanbanIssuePanel}
+        onSubmit={handleSubmit}
+        onCmdEnterSubmit={handleCmdEnterSubmit}
+        onCreateTag={handleCreateTag}
+        renderAddTagControl={({
+          tags,
+          selectedTagIds,
+          onTagToggle,
+          onCreateTag,
+          disabled,
+          trigger,
+        }) => (
+          <SearchableTagDropdownContainer
+            tags={tags}
+            selectedTagIds={selectedTagIds}
+            onTagToggle={onTagToggle}
+            onCreateTag={onCreateTag}
+            disabled={disabled}
+            contentClassName=""
+            trigger={trigger}
+          />
+        )}
+        isSubmitting={isSubmitting}
+        submitError={
+          submitError
+            ? `${t('kanban.issueSaveUnconfirmed')} ${submitError}`
+            : null
+        }
+        onDismissSubmitError={() => setSubmitError(null)}
+        titleInputRef={titleInputRef}
+        onDeleteDraft={
+          mode === 'create' && isCreateDraftDirty
+            ? handleDeleteDraft
+            : undefined
+        }
+        onCopyLink={mode === 'edit' ? handleCopyLink : undefined}
+        onMoreActions={mode === 'edit' ? handleMoreActions : undefined}
+        renderDescriptionEditor={(props) =>
+          mode === 'edit' && selectedKanbanIssueId ? (
+            <IssueVersionEditor
+              key={selectedKanbanIssueId}
+              issueId={selectedKanbanIssueId}
+              projectId={projectId}
+              editorProps={props}
+              observedIssueRevision={selectedIssue?.updated_at}
+              onCurrentDescription={handleCurrentVersionDescription}
+            />
+          ) : (
+            <ProjectIssueEditor {...props} projectId={projectId} />
+          )
+        }
+        renderProjectWorkspaceContext={
+          mode === 'create'
+            ? () => (
+                <ProjectWorkspaceDefaultContext
+                  projectId={projectId}
+                  organizationId={organizationId}
+                  hostId={routeState.hostId}
+                  variant="panel"
+                />
+              )
+            : undefined
+        }
+        renderWorkspacesSection={(issueId) => (
+          <>
+            <IssueTaskAttemptsSectionContainer
+              issueId={issueId}
+              issueTitle={displayData.title}
+              issueDescription={displayData.description}
+            />
+          </>
+        )}
+        renderRelationshipsSection={(issueId) => (
+          <IssueRelationshipsSectionContainer issueId={issueId} />
+        )}
+        renderSubIssuesSection={(issueId) => (
+          <IssueSubIssuesSectionContainer issueId={issueId} />
+        )}
+        renderAttachmentsSection={(issueId) => (
+          <IssueAttachmentsSection
+            key={`${projectId}:${issueId}`}
             projectId={projectId}
-            editorProps={props}
-            observedIssueRevision={selectedIssue?.updated_at}
-            onCurrentDescription={handleCurrentVersionDescription}
-          />
-        ) : (
-          <ProjectIssueEditor {...props} projectId={projectId} />
-        )
-      }
-      renderProjectWorkspaceContext={
-        mode === 'create'
-          ? () => (
-              <ProjectWorkspaceDefaultContext
-                projectId={projectId}
-                organizationId={organizationId}
-                hostId={routeState.hostId}
-                variant="panel"
-              />
-            )
-          : undefined
-      }
-      renderWorkspacesSection={(issueId) => (
-        <>
-          <IssueTaskAttemptsSectionContainer
             issueId={issueId}
-            issueTitle={displayData.title}
-            issueDescription={displayData.description}
           />
-        </>
-      )}
-      renderRelationshipsSection={(issueId) => (
-        <IssueRelationshipsSectionContainer issueId={issueId} />
-      )}
-      renderSubIssuesSection={(issueId) => (
-        <IssueSubIssuesSectionContainer issueId={issueId} />
-      )}
-      renderAttachmentsSection={(issueId) => (
-        <IssueAttachmentsSection
-          key={`${projectId}:${issueId}`}
-          projectId={projectId}
-          issueId={issueId}
-        />
-      )}
-      renderCommentsSection={(issueId) => (
-        <IssueCommentsSectionContainer
-          issueId={issueId}
-          projectId={projectId}
-        />
-      )}
-    />
+        )}
+        renderCommentsSection={(issueId) => (
+          <IssueCommentsSectionContainer
+            issueId={issueId}
+            projectId={projectId}
+          />
+        )}
+      />
+    </>
   );
 }

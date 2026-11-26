@@ -43,6 +43,31 @@ pub struct Issue {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, TS, sqlx::FromRow)]
+/// Bounded board projection; fetch Issue detail for the canonical description.
+pub struct IssueSummary {
+    pub id: Uuid,
+    pub project_id: Uuid,
+    pub issue_number: i32,
+    pub simple_id: String,
+    pub status_id: Uuid,
+    #[serde(default)]
+    pub archived: bool,
+    pub title: String,
+    pub description_preview: Option<String>,
+    pub priority: Option<IssuePriority>,
+    pub start_date: Option<DateTime<Utc>>,
+    pub target_date: Option<DateTime<Utc>>,
+    pub completed_at: Option<DateTime<Utc>>,
+    pub sort_order: f64,
+    pub parent_issue_id: Option<Uuid>,
+    pub parent_issue_sort_order: Option<f64>,
+    pub extension_metadata: Value,
+    pub creator_user_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum IssueSortField {

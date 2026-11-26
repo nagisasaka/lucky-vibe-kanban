@@ -36,6 +36,7 @@ export function ArenaPageActions({ group }: ArenaPageActionsProps) {
   const { t } = useTranslation('common');
   const { data: issues } = useShape(PROJECT_ISSUES_SHAPE, {
     project_id: group.project_id,
+    selected_issue_id: group.issue_id,
   });
   const issueArchived =
     issues.find((issue) => issue.id === group.issue_id)?.archived ?? false;

@@ -555,7 +555,10 @@ export function useCreateModeState({
 
   const { data: issuesForResolution } = useShape(
     PROJECT_ISSUES_SHAPE,
-    { project_id: issueProjectId },
+    {
+      project_id: issueProjectId,
+      selected_issue_id: state.linkedIssue?.issueId ?? '',
+    },
     { enabled: needsIssueResolution && !!issueProjectId }
   );
 

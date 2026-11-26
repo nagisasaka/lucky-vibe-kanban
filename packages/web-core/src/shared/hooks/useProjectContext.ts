@@ -3,7 +3,7 @@ import { createHmrContext } from '@/shared/lib/hmrContext';
 import type { InsertResult, MutationResult } from '@/shared/lib/electric/types';
 import type { SyncError } from '@/shared/lib/electric/types';
 import type {
-  Issue,
+  IssueSummary as Issue,
   ProjectStatus,
   Tag,
   IssueAssignee,

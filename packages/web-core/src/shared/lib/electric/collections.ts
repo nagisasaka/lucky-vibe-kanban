@@ -345,6 +345,7 @@ function createFallbackSync(args: {
     const unregisterRefresher = registerFallbackRefresher(
       args.sourceKey,
       async () => {
+        if (isCleanedUp || syncParams.collection.subscriberCount === 0) return;
         // A request started before the mutation may return an older snapshot.
         // Wait for it, then fetch the committed state before retiring optimism.
         if (refreshPromise) await refreshPromise;
@@ -394,11 +395,34 @@ function createFallbackSync(args: {
   };
 }
 
+// Issue scopes share mutations and lifecycle invalidation. Clear every cached
+// scope, but only refresh mounted consumers (never resurrect an archive query).
+async function refreshIssueScopes(sourceKey: string): Promise<void> {
+  const [table, query] = sourceKey.split('?');
+  const projectId = new URLSearchParams(query).get('project_id');
+  if (table !== 'issues' || !projectId) {
+    invalidateFallbackCache(sourceKey);
+    return refreshFallbackSource(sourceKey);
+  }
+  const keys = new Set([
+    ...sourceRuntimes.keys(),
+    ...fallbackSnapshotCache.keys(),
+  ]);
+  const matching = [...keys].filter((key) => {
+    const [candidateTable, candidateQuery] = key.split('?');
+    return (
+      candidateTable === table &&
+      new URLSearchParams(candidateQuery).get('project_id') === projectId
+    );
+  });
+  for (const key of matching) invalidateFallbackCache(key);
+  await Promise.all(matching.map(refreshFallbackSource));
+}
+
 async function maybeRefreshFallbackAfterMutation(
   sourceKey: string
 ): Promise<void> {
-  invalidateFallbackCache(sourceKey);
-  await refreshFallbackSource(sourceKey);
+  await refreshIssueScopes(sourceKey);
 }
 
 export function refreshShapeFallback<TRow extends ElectricRow>(
@@ -406,8 +430,7 @@ export function refreshShapeFallback<TRow extends ElectricRow>(
   params: Record<string, string>
 ): Promise<void> {
   const sourceKey = buildSourceKey(shape.table, params);
-  invalidateFallbackCache(sourceKey);
-  return refreshFallbackSource(sourceKey);
+  return refreshIssueScopes(sourceKey);
 }
 
 function buildMutationHandlers(

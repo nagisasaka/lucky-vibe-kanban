@@ -1,3 +1,4 @@
+import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { usePendingAsyncQuestions } from './usePendingAsyncQuestions';
 import { useSavedFilter } from '@/shared/hooks/useSavedFilter';
 import { SavedFilterBar } from '@/shared/components/saved-filters/SavedFilterBar';
@@ -484,6 +485,7 @@ export function KanbanContainer() {
   const [dropNotice, setDropNotice] = useState<
     'save' | 'sync' | 'conflict' | null
   >(null);
+  const issueParams = useProjectIssueParams(projectId);
   const refreshDropIssues = useCallback(
     () => refreshShapeFallback(PROJECT_ISSUES_SHAPE, { project_id: projectId }),
     [projectId]
@@ -507,7 +509,7 @@ export function KanbanContainer() {
           ),
         async () => {
           const response = await makeRequest(
-            `/v1/fallback/issues?project_id=${encodeURIComponent(projectId)}`,
+            `/v1/fallback/issues?${new URLSearchParams(issueParams)}`,
             { cache: 'no-store', signal: AbortSignal.timeout(15000) }
           );
           if (!response.ok) throw new Error('Failed to confirm drop');
@@ -517,7 +519,7 @@ export function KanbanContainer() {
         setDropNotice,
         () => refreshDropIssues()
       ),
-    [projectId, refreshDropIssues]
+    [issueParams, refreshDropIssues]
   );
   useEffect(() => {
     dropSync.activate();
@@ -654,10 +656,8 @@ export function KanbanContainer() {
   const [layoutScope, setLayoutScope] = useState(motionScope);
   const motionActivity = useMemo(
     () =>
-      snapshotActivity(
-        buildSourceKey(PROJECT_ISSUES_SHAPE.table, { project_id: projectId })
-      ),
-    [projectId]
+      snapshotActivity(buildSourceKey(PROJECT_ISSUES_SHAPE.table, issueParams)),
+    [issueParams]
   );
 
   // Sync items from filtered issues when they change
@@ -1132,9 +1132,7 @@ export function KanbanContainer() {
           )}
           {projectView === 'kanban' &&
             isLocalRemoteApiEnabled() &&
-            !routeState.hostId && (
-              <RunSpeechToggle />
-            )}
+            !routeState.hostId && <RunSpeechToggle />}
           <DropdownMenu>
             {/* Remote Board's existing merge/PR routes remain unchanged. */}
             <DropdownMenuTrigger asChild>
@@ -1374,7 +1372,7 @@ export function KanbanContainer() {
                               <KanbanCardContent
                                 displayId={issue.simple_id}
                                 title={issue.title}
-                                description={issue.description}
+                                description={issue.description_preview}
                                 priority={issue.priority}
                                 tags={getTagObjectsForIssue(issue.id)}
                                 assignees={issueAssigneesMap[issue.id] ?? []}
@@ -1444,7 +1442,7 @@ export function KanbanContainer() {
                                     (workspace) => !workspace.archived
                                   ).length
                                 }
-                                description={issue.description}
+                                description={issue.description_preview}
                               />
                               {showWorkspaces &&
                                 (issueWorkflowAttempts.length > 0 ||

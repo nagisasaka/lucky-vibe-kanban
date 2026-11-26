@@ -1,4 +1,5 @@
 import type {
+  Issue,
   UpdateIssueRequest,
   UpdateProjectRequest,
   UpdateProjectStatusRequest,
@@ -87,4 +88,21 @@ export async function bulkUpdateProjectStatuses(
     const error = await response.json();
     throw new Error(error.message || 'Failed to bulk update project statuses');
   }
+}
+
+export async function getIssueDetail(
+  issueId: string,
+  signal?: AbortSignal
+): Promise<Issue> {
+  const response = await makeRequest(
+    `/v1/issues/${encodeURIComponent(issueId)}`,
+    {
+      signal,
+    }
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to load issue (${response.status})`);
+  }
+  const result = (await response.json()) as { issue: Issue };
+  return result.issue;
 }

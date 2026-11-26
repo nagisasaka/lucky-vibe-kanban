@@ -11,7 +11,7 @@ import {
 } from '@vibe/ui/components/CommandBar';
 import type { PageId, ResolvedGroupItem } from '@/shared/types/commandBar';
 import type { StatusItem } from '@/shared/types/selectionItems';
-import type { Issue } from 'shared/remote-types';
+import type { IssueSummary as Issue } from 'shared/remote-types';
 import { buildStatusSelectionPages } from './statusSelection';
 import { buildPrioritySelectionPages } from './prioritySelection';
 import { buildSubIssueSelectionPages } from './subIssueSelection';
@@ -329,8 +329,15 @@ function ProjectSelectionContent({ selection }: { selection: SelectionMode }) {
 
 const ProjectSelectionDialogImpl = create<ProjectSelectionDialogProps>(
   ({ projectId, selection }) => {
+    const modal = useModal();
+    if (!modal.visible) return null;
     return (
-      <ProjectProvider projectId={projectId}>
+      <ProjectProvider
+        projectId={projectId}
+        includeArchived={
+          selection.type === 'relationship' || selection.type === 'subIssue'
+        }
+      >
         <ProjectSelectionContent selection={selection} />
       </ProjectProvider>
     );

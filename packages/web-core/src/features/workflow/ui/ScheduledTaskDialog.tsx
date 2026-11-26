@@ -1,5 +1,5 @@
 import { create, useModal } from '@ebay/nice-modal-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CalendarClock, Loader2, Play, Trash2 } from 'lucide-react';
 import { Button } from '@vibe/ui/components/Button';
@@ -18,6 +18,7 @@ import { ConfirmDialog } from '@vibe/ui/components/ConfirmDialog';
 import { defineModal } from '@/shared/lib/modals';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
+import { useIssueDetail } from '@/shared/hooks/useIssueDetail';
 import { useScheduledTaskMutations } from '@/shared/hooks/useScheduledTasks';
 import { ProjectProvider } from '@/shared/providers/remote/ProjectProvider';
 import { buildWorkflowRunInput } from '../model/issueWorkflow';
@@ -92,34 +93,36 @@ function ScheduledTaskDialogContent({
       existingTask?.input_text ??
       buildWorkflowRunInput({
         title: initialIssue?.title ?? workflowName,
-        description: initialIssue?.description,
       })
   );
   const [inputTouched, setInputTouched] = useState(Boolean(existingTask));
   const [error, setError] = useState<ScheduledTaskNotice | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
 
-  const selectedIssue = useMemo(
-    () => (contextIssueId ? getIssue(contextIssueId) : undefined),
-    [contextIssueId, getIssue]
+  const issueDetail = useIssueDetail(
+    contextIssueId || undefined,
+    getIssue(contextIssueId)?.updated_at
   );
+  const selectedIssue = issueDetail.data;
 
   useEffect(() => {
-    if (contextIssueId || issues.length === 0) return;
-
-    const firstIssue = issues[0];
-    setContextIssueId(firstIssue.id);
-    if (!existingTask && !inputTouched) {
-      setInputText(
-        buildWorkflowRunInput({
-          title: firstIssue.title,
-          description: firstIssue.description,
-        })
-      );
+    if (!contextIssueId && issues.length > 0) {
+      setContextIssueId(issues[0].id);
     }
-  }, [contextIssueId, existingTask, inputTouched, issues]);
+  }, [contextIssueId, issues]);
 
-  const isBusy = isUpsertingTask || isDeletingTask || isRunningNow;
+  useEffect(() => {
+    if (!existingTask && !inputTouched && selectedIssue) {
+      setInputText(buildWorkflowRunInput(selectedIssue));
+    }
+  }, [existingTask, inputTouched, selectedIssue]);
+
+  const needsIssueInput = !existingTask && !inputTouched;
+  const isBusy =
+    isUpsertingTask ||
+    isDeletingTask ||
+    isRunningNow ||
+    (needsIssueInput && issueDetail.isFetching);
   const hasIssues = issues.length > 0;
 
   const handleCancel = () => {
@@ -137,20 +140,19 @@ function ScheduledTaskDialogContent({
 
   const handleIssueChange = (issueId: string) => {
     setContextIssueId(issueId);
-    const issue = getIssue(issueId);
-    if (!existingTask && !inputTouched && issue) {
-      setInputText(
-        buildWorkflowRunInput({
-          title: issue.title,
-          description: issue.description,
-        })
-      );
-    }
   };
 
   const validateForm = (): boolean => {
     if (!contextIssueId) {
       setError('issueRequired');
+      return false;
+    }
+    if (
+      needsIssueInput &&
+      (!selectedIssue || issueDetail.isError || issueDetail.isFetching)
+    ) {
+      setError('saveFailed');
+      setErrorDetail(issueDetail.error?.message ?? null);
       return false;
     }
     if (!timeOfDay || !/^\d{2}:\d{2}$/.test(timeOfDay)) {
@@ -486,6 +488,11 @@ function ScheduledTaskDialogContent({
               </div>
             </section>
 
+            {issueDetail.isError && needsIssueInput ? (
+              <p className="text-xs text-error" role="alert">
+                {issueDetail.error.message}
+              </p>
+            ) : null}
             {error ? (
               <p className="text-xs text-error" role="alert">
                 {scheduledTaskNoticeLabel(error, t)} {errorDetail}
@@ -554,8 +561,10 @@ function ScheduledTaskDialogContent({
 }
 
 const ScheduledTaskDialogImpl = create<ScheduledTaskDialogProps>((props) => {
+  const modal = useModal();
+  if (!modal.visible) return null;
   return (
-    <ProjectProvider projectId={props.projectId}>
+    <ProjectProvider projectId={props.projectId} includeArchived>
       <ScheduledTaskDialogContent {...props} />
     </ProjectProvider>
   );
