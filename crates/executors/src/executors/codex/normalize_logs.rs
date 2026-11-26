@@ -74,6 +74,21 @@ struct CodexNotificationParams {
     msg: EventMsg,
 }
 
+// Only report failures for methods that this client depends on. New optional
+// notifications remain audit-only and do not become Run failures.
+fn important_notification_decode_failed(notification: &JSONRPCNotification, decoded: bool) -> bool {
+    !decoded
+        && matches!(
+            notification.method.as_str(),
+            "thread/tokenUsage/updated"
+                | "thread/started"
+                | "turn/started"
+                | "turn/completed"
+                | "item/started"
+                | "item/completed"
+        )
+}
+
 #[derive(Default)]
 struct StreamingText {
     index: usize,
@@ -1966,29 +1981,20 @@ pub fn normalize_logs(
             }
 
             let jsonrpc_notification = serde_json::from_str::<JSONRPCNotification>(&line).ok();
+            let decoded_notification = serde_json::from_str::<ServerNotification>(&line);
+            if let Some(notification) = jsonrpc_notification.as_ref()
+                && important_notification_decode_failed(notification, decoded_notification.is_ok())
+            {
+                // The raw frame is already retained in the audit stream. Do not
+                // copy payloads or serde errors into operational logs.
+                tracing::warn!(method = %notification.method, "Failed to decode Codex notification");
+            }
             if let Some(notification) = jsonrpc_notification.as_ref()
                 && !state.should_process_thread_id(notification_thread_id(notification))
             {
                 continue;
             }
 
-            let decoded_notification = serde_json::from_str::<ServerNotification>(&line);
-            if decoded_notification.is_err()
-                && let Some(notification) = jsonrpc_notification.as_ref()
-                && matches!(
-                    notification.method.as_str(),
-                    "thread/tokenUsage/updated"
-                        | "thread/started"
-                        | "turn/started"
-                        | "turn/completed"
-                        | "item/started"
-                        | "item/completed"
-                )
-            {
-                // The raw frame is already retained in the audit stream. Do not
-                // copy payloads or serde errors into operational logs.
-                tracing::warn!(method = %notification.method, "Failed to decode Codex notification");
-            }
             if let Ok(server_notification) = decoded_notification {
                 if handle_direct_notification(
                     server_notification,
@@ -3202,6 +3208,39 @@ impl ToNormalizedEntryOpt for Approval {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn important_decode_failure_differs_from_valid_and_unknown_notifications() {
+        use super::*;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../fixtures/codex-app-server-0.163.0.json"
+        ))
+        .unwrap();
+        let event = fixture["notifications"].as_array().and_then(|events| {
+            events
+                .iter()
+                .find(|e| e["method"] == "thread/tokenUsage/updated")
+        });
+        {
+            let event = event.expect("captured token notification");
+            let notification: JSONRPCNotification = serde_json::from_value(event.clone()).unwrap();
+            assert!(serde_json::from_value::<ServerNotification>(event.clone()).is_ok());
+            assert!(!important_notification_decode_failed(&notification, true));
+        }
+        for (method, expected) in [
+            ("thread/tokenUsage/updated", true),
+            ("turn/completed", true),
+            ("future/optional", false),
+        ] {
+            let raw = json!({"method":method,"params":{}});
+            let notification: JSONRPCNotification = serde_json::from_value(raw.clone()).unwrap();
+            assert!(serde_json::from_value::<ServerNotification>(raw).is_err());
+            assert_eq!(
+                important_notification_decode_failed(&notification, false),
+                expected
+            );
+        }
+    }
+
     #[test]
     fn codex_usage_fallback_rejects_invalid_context_without_losing_totals() {
         let info = super::codex_usage_info(25, Some(100), 1200);

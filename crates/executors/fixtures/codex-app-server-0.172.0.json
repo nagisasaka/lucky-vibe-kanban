@@ -1,0 +1,718 @@
+{
+  "version": "codex-cli 0.172.0",
+  "start": {
+    "thread": {
+      "id": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+      "environments": [
+        {
+          "environmentId": "local",
+          "cwd": "/tmp/lvk-codex-smoke",
+          "runtimeWorkspaceRoots": [
+            "/tmp/lvk-codex-smoke"
+          ]
+        }
+      ],
+      "extra": null,
+      "sessionId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+      "forkedFromId": null,
+      "attachedToThreadId": null,
+      "parentThreadId": null,
+      "preview": "",
+      "ephemeral": false,
+      "section": null,
+      "sectionEnteredAt": null,
+      "projectId": null,
+      "historyMode": "paginated",
+      "modelProvider": "smoke",
+      "model": "gpt-5.4",
+      "reasoningEffort": null,
+      "createdAt": 1795685640,
+      "updatedAt": 1795685640,
+      "recencyAt": 1795685640,
+      "status": {
+        "type": "idle"
+      },
+      "path": "/tmp/lvk-codex-smoke/sessions/2026/11/26/rollout-2026-11-26T09-34-00-01a21734-6a6b-7fc3-9445-9c9a7c10448a.jsonl",
+      "cwd": "/tmp/lvk-codex-smoke",
+      "cliVersion": "0.172.0",
+      "originator": "lvk_offline_smoke",
+      "source": "vscode",
+      "canAcceptDirectInput": true,
+      "threadSource": null,
+      "agentNickname": null,
+      "agentRole": null,
+      "gitInfo": null,
+      "name": null,
+      "daybreakEnabled": null,
+      "daybreakProgramPropagationEnrolled": false,
+      "turns": []
+    },
+    "model": "gpt-5.4",
+    "modelProvider": "smoke",
+    "serviceTier": null,
+    "disabledPluginIds": [],
+    "cwd": "/tmp/lvk-codex-smoke",
+    "runtimeWorkspaceRoots": [
+      "/tmp/lvk-codex-smoke"
+    ],
+    "instructionSources": [],
+    "approvalPolicy": "never",
+    "approvalsReviewer": "user",
+    "sandbox": {
+      "type": "readOnly",
+      "networkAccess": false
+    },
+    "activePermissionProfile": null,
+    "reasoningEffort": null,
+    "multiAgentMode": "explicitRequestOnly"
+  },
+  "resume": {
+    "thread": {
+      "id": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+      "environments": [
+        {
+          "environmentId": "local",
+          "cwd": "/tmp/lvk-codex-smoke",
+          "runtimeWorkspaceRoots": [
+            "/tmp/lvk-codex-smoke"
+          ]
+        }
+      ],
+      "extra": null,
+      "sessionId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+      "forkedFromId": null,
+      "attachedToThreadId": null,
+      "parentThreadId": null,
+      "preview": "Say smoke complete.",
+      "ephemeral": false,
+      "section": null,
+      "sectionEnteredAt": null,
+      "projectId": null,
+      "historyMode": "paginated",
+      "modelProvider": "smoke",
+      "model": "gpt-5.4",
+      "reasoningEffort": "medium",
+      "createdAt": 1795685640,
+      "updatedAt": 1795685640,
+      "recencyAt": 1795685640,
+      "status": {
+        "type": "idle"
+      },
+      "path": "/tmp/lvk-codex-smoke/sessions/2026/11/26/rollout-2026-11-26T09-34-00-01a21734-6a6b-7fc3-9445-9c9a7c10448a.jsonl",
+      "cwd": "/tmp/lvk-codex-smoke",
+      "cliVersion": "0.172.0",
+      "originator": "lvk_offline_smoke",
+      "source": "vscode",
+      "canAcceptDirectInput": true,
+      "threadSource": null,
+      "agentNickname": null,
+      "agentRole": null,
+      "gitInfo": null,
+      "name": null,
+      "daybreakEnabled": null,
+      "daybreakProgramPropagationEnrolled": false,
+      "turns": [
+        {
+          "id": "01a21734-6a80-7702-8075-f3a24a6697cf",
+          "rootTurnId": "01a21734-6a80-7702-8075-f3a24a6697cf",
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "01a21734-6aa4-7392-8606-b09f9d3175c5",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Say smoke complete.",
+                  "text_elements": []
+                }
+              ],
+              "startedAtMs": 1795685640869,
+              "completedAtMs": 1795685640869
+            },
+            {
+              "type": "plan",
+              "id": "01a21734-6ac1-7272-8102-6b2ea2550932",
+              "text": "Offline smoke plan.\n",
+              "startedAtMs": 1795685640897,
+              "completedAtMs": 1795685640897
+            }
+          ],
+          "itemsView": "full",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795685640,
+          "completedAt": 1795685640,
+          "durationMs": 68
+        },
+        {
+          "id": "01a21734-6acc-70b3-ac82-ce9819321578",
+          "rootTurnId": "01a21734-6acc-70b3-ac82-ce9819321578",
+          "items": [
+            {
+              "type": "userMessage",
+              "id": "01a21734-6ae2-7581-9db0-29598fc5e549",
+              "clientId": null,
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Say smoke complete.",
+                  "text_elements": []
+                }
+              ],
+              "startedAtMs": 1795685640931,
+              "completedAtMs": 1795685640931
+            },
+            {
+              "type": "agentMessage",
+              "moderation": null,
+              "id": "msg_smoke",
+              "text": "Smoke complete.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null,
+              "startedAtMs": 1795685640952,
+              "completedAtMs": 1795685640952
+            }
+          ],
+          "itemsView": "full",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795685640,
+          "completedAt": 1795685640,
+          "durationMs": 44
+        }
+      ]
+    },
+    "model": "gpt-5.4",
+    "modelProvider": "smoke",
+    "serviceTier": null,
+    "disabledPluginIds": [],
+    "cwd": "/tmp/lvk-codex-smoke",
+    "runtimeWorkspaceRoots": [
+      "/tmp/lvk-codex-smoke"
+    ],
+    "instructionSources": [],
+    "approvalPolicy": "never",
+    "approvalsReviewer": "user",
+    "sandbox": {
+      "type": "readOnly",
+      "networkAccess": false
+    },
+    "activePermissionProfile": null,
+    "reasoningEffort": "medium",
+    "collaborationMode": {
+      "mode": "default",
+      "settings": {
+        "model": "gpt-5.4",
+        "reasoning_effort": "medium",
+        "developer_instructions": "# Collaboration Mode: Default\n\nYou are now in Default mode. Any previous instructions for other modes (e.g. Plan mode) are no longer active.\n\nYour active mode changes only when new developer instructions with a different `<collaboration_mode>...</collaboration_mode>` change it; user requests or tool descriptions do not change mode by themselves. Known mode names are Default and Plan.\n\n## request_user_input availability\n\nUse the `request_user_input` tool only when it is listed in the available tools for this turn.\n\nIn Default mode, strongly prefer making reasonable assumptions and executing the user's request rather than stopping to ask questions.\n\nUse the `request_user_input` tool only for optional questions where the answer would materially improve the quality of the work.\n\nIf `request_user_input` returns no answers, continue with best judgment instead of asking again or treating the turn as blocked.\n\nNever use the `request_user_input` tool for permission requests or permission-related escalations.\n\nIf explicit user input is required for another reason before progress can safely continue, do not use the `request_user_input` tool. Ask the user directly with one concise plain-text question instead. Never write a multiple choice question as a textual assistant message.\n"
+      }
+    },
+    "multiAgentMode": "explicitRequestOnly",
+    "initialTurnsPage": null,
+    "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a21734-6a6b-7fc3-9445-9c9a7c10448a\",\"rolloutOrdinal\":15,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+    "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a21734-6a6b-7fc3-9445-9c9a7c10448a\",\"rolloutOrdinal\":21,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}"
+  },
+  "goal": {
+    "goal": {
+      "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+      "objective": "Smoke goal",
+      "status": "paused",
+      "tokenBudget": null,
+      "tokensUsed": 0,
+      "timeUsedSeconds": 0,
+      "createdAt": 1795685641,
+      "updatedAt": 1795685641
+    }
+  },
+  "notifications": [
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "userMessage",
+          "id": "01a21734-6aa4-7392-8606-b09f9d3175c5",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "Say smoke complete.",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1795685640869,
+          "completedAtMs": 1795685640869
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6a80-7702-8075-f3a24a6697cf",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685640869
+      },
+      "emittedAtMs": 1795685640872
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "plan",
+          "id": "01a21734-6ac1-7272-8102-6b2ea2550932",
+          "text": "Offline smoke plan.\n",
+          "startedAtMs": 1795685640897,
+          "completedAtMs": 1795685640897
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6a80-7702-8075-f3a24a6697cf",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685640897
+      },
+      "emittedAtMs": 1795685640899
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6a80-7702-8075-f3a24a6697cf",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 13,
+            "inputTokens": 10,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 3,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 13,
+            "inputTokens": 10,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 3,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 258400
+        }
+      },
+      "emittedAtMs": 1795685640903
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turn": {
+          "id": "01a21734-6a80-7702-8075-f3a24a6697cf",
+          "rootTurnId": "01a21734-6a80-7702-8075-f3a24a6697cf",
+          "items": [],
+          "itemsView": "notLoaded",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795685640,
+          "completedAt": 1795685640,
+          "durationMs": 68
+        }
+      },
+      "emittedAtMs": 1795685640906
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "userMessage",
+          "id": "01a21734-6ae2-7581-9db0-29598fc5e549",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "Say smoke complete.",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1795685640931,
+          "completedAtMs": 1795685640931
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6acc-70b3-ac82-ce9819321578",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685640931
+      },
+      "emittedAtMs": 1795685640934
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_smoke",
+          "text": "Smoke complete.",
+          "phase": null,
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795685640952,
+          "completedAtMs": 1795685640952
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6acc-70b3-ac82-ce9819321578",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685640952
+      },
+      "emittedAtMs": 1795685640953
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6acc-70b3-ac82-ce9819321578",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 26,
+            "inputTokens": 20,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 6,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 13,
+            "inputTokens": 10,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 3,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 258400
+        }
+      },
+      "emittedAtMs": 1795685640959
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turn": {
+          "id": "01a21734-6acc-70b3-ac82-ce9819321578",
+          "rootTurnId": "01a21734-6acc-70b3-ac82-ce9819321578",
+          "items": [
+            {
+              "type": "agentMessage",
+              "moderation": null,
+              "id": "msg_smoke",
+              "text": "Smoke complete.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null,
+              "startedAtMs": 1795685640952,
+              "completedAtMs": 1795685640952
+            }
+          ],
+          "itemsView": "summary",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795685640,
+          "completedAt": 1795685640,
+          "durationMs": 44
+        }
+      },
+      "emittedAtMs": 1795685640965
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6acc-70b3-ac82-ce9819321578",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 26,
+            "inputTokens": 20,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 6,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 13,
+            "inputTokens": 10,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 3,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 258400
+        }
+      },
+      "emittedAtMs": 1795685640972
+    },
+    {
+      "method": "thread/goal/cleared",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a"
+      },
+      "emittedAtMs": 1795685640972
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "userMessage",
+          "id": "01a21734-6b19-7eb2-8e1e-d7f1696a25ab",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "Wait for steering.",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1795685640986,
+          "completedAtMs": 1795685640986
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6b0d-7071-b4df-e1def40d3633",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685640986
+      },
+      "emittedAtMs": 1795685640988
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "userMessage",
+          "id": "01a21734-6b2f-7d82-bcd0-6ad5c65dd77a",
+          "clientId": null,
+          "content": [
+            {
+              "type": "text",
+              "text": "Keep the answer short.",
+              "text_elements": []
+            }
+          ],
+          "startedAtMs": 1795685641008,
+          "completedAtMs": 1795685641008
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6b0d-7071-b4df-e1def40d3633",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685641008
+      },
+      "emittedAtMs": 1795685641010
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_smoke",
+          "text": "Smoke complete.",
+          "phase": null,
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795685641028,
+          "completedAtMs": 1795685641028
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6b0d-7071-b4df-e1def40d3633",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685641028
+      },
+      "emittedAtMs": 1795685641030
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6b0d-7071-b4df-e1def40d3633",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 39,
+            "inputTokens": 30,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 9,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 13,
+            "inputTokens": 10,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 3,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 258400
+        }
+      },
+      "emittedAtMs": 1795685641034
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turn": {
+          "id": "01a21734-6b0d-7071-b4df-e1def40d3633",
+          "rootTurnId": "01a21734-6b0d-7071-b4df-e1def40d3633",
+          "items": [
+            {
+              "type": "agentMessage",
+              "moderation": null,
+              "id": "msg_smoke",
+              "text": "Smoke complete.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null,
+              "startedAtMs": 1795685641028,
+              "completedAtMs": 1795685641028
+            }
+          ],
+          "itemsView": "summary",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795685640,
+          "completedAt": 1795685641,
+          "durationMs": 61
+        }
+      },
+      "emittedAtMs": 1795685641038
+    },
+    {
+      "method": "thread/goal/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": null,
+        "goal": {
+          "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+          "objective": "Smoke goal",
+          "status": "paused",
+          "tokenBudget": null,
+          "tokensUsed": 0,
+          "timeUsedSeconds": 0,
+          "createdAt": 1795685641,
+          "updatedAt": 1795685641
+        }
+      },
+      "emittedAtMs": 1795685641044
+    },
+    {
+      "method": "thread/goal/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": null,
+        "goal": {
+          "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+          "objective": "Smoke goal",
+          "status": "active",
+          "tokenBudget": null,
+          "tokensUsed": 0,
+          "timeUsedSeconds": 0,
+          "createdAt": 1795685641,
+          "updatedAt": 1795685641
+        }
+      },
+      "emittedAtMs": 1795685641047
+    },
+    {
+      "method": "thread/goal/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": null,
+        "goal": {
+          "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+          "objective": "Smoke goal",
+          "status": "paused",
+          "tokenBudget": null,
+          "tokensUsed": 0,
+          "timeUsedSeconds": 0,
+          "createdAt": 1795685641,
+          "updatedAt": 1795685641
+        }
+      },
+      "emittedAtMs": 1795685641080
+    },
+    {
+      "method": "item/completed",
+      "params": {
+        "item": {
+          "type": "agentMessage",
+          "moderation": null,
+          "id": "msg_smoke",
+          "text": "Smoke complete.",
+          "phase": null,
+          "memoryCitation": null,
+          "delivery": null,
+          "questions": null,
+          "startedAtMs": 1795685641083,
+          "completedAtMs": 1795685641083
+        },
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6b58-7b32-9c9d-5441e771aa48",
+        "contentTokenCount": null,
+        "completedAtMs": 1795685641083
+      },
+      "emittedAtMs": 1795685641085
+    },
+    {
+      "method": "thread/tokenUsage/updated",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turnId": "01a21734-6b58-7b32-9c9d-5441e771aa48",
+        "tokenUsage": {
+          "total": {
+            "totalTokens": 52,
+            "inputTokens": 40,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 12,
+            "reasoningOutputTokens": 0
+          },
+          "last": {
+            "totalTokens": 13,
+            "inputTokens": 10,
+            "cachedInputTokens": 0,
+            "cacheWriteInputTokens": 0,
+            "outputTokens": 3,
+            "reasoningOutputTokens": 0
+          },
+          "modelContextWindow": 258400
+        }
+      },
+      "emittedAtMs": 1795685641089
+    },
+    {
+      "method": "turn/completed",
+      "params": {
+        "threadId": "01a21734-6a6b-7fc3-9445-9c9a7c10448a",
+        "turn": {
+          "id": "01a21734-6b58-7b32-9c9d-5441e771aa48",
+          "rootTurnId": "01a21734-6b58-7b32-9c9d-5441e771aa48",
+          "items": [
+            {
+              "type": "agentMessage",
+              "moderation": null,
+              "id": "msg_smoke",
+              "text": "Smoke complete.",
+              "phase": null,
+              "memoryCitation": null,
+              "delivery": null,
+              "questions": null,
+              "startedAtMs": 1795685641083,
+              "completedAtMs": 1795685641083
+            }
+          ],
+          "itemsView": "summary",
+          "status": "completed",
+          "error": null,
+          "startedAt": 1795685641,
+          "completedAt": 1795685641,
+          "durationMs": 40
+        }
+      },
+      "emittedAtMs": 1795685641093
+    }
+  ]
+}

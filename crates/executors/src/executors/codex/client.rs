@@ -1187,12 +1187,8 @@ impl AppServerClient {
             ServerRequest::ChatgptAuthTokensRefresh { .. }
             | ServerRequest::AttestationGenerate { .. }
             | ServerRequest::PermissionsRequestApproval { .. } => {
-                tracing::warn!("received unhandled v2 server request: {:?}", request);
-                let response = JSONRPCResponse {
-                    id: request.id().clone(),
-                    result: Value::Null,
-                };
-                peer.send(&response).await
+                tracing::warn!("received unsupported Codex server request");
+                reject_server_request(peer, request.id().clone()).await
             }
             ServerRequest::ApplyPatchApproval { .. }
             | ServerRequest::ExecCommandApproval { .. } => {
@@ -1878,17 +1874,13 @@ impl JsonRpcCallbacks for AppServerClient {
                 });
                 Ok(())
             }
-            Err(err) => {
+            Err(_err) => {
                 if request.method == "mcpServer/elicitation/request" {
                     // Invalid schema/unknown mode cannot reach a permission UI.
                     return self.cancel_invalid_mcp(peer, request.id).await;
                 }
-                tracing::debug!("Unhandled server request `{}`: {err}", request.method);
-                let response = JSONRPCResponse {
-                    id: request.id,
-                    result: Value::Null,
-                };
-                peer.send(&response).await
+                tracing::warn!(method = %request.method, "Unsupported or malformed Codex server request");
+                reject_server_request(peer, request.id).await
             }
         }
     }
@@ -2059,6 +2051,19 @@ impl AppServerClient {
         };
         match item.get("type").and_then(Value::as_str) {
             Some("subAgentActivity") => {
+                if item
+                    .get("agentThreadId")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
+                    // A child was observed but cannot be tracked to completion.
+                    // Keep the Run from reporting success on incomplete evidence.
+                    children.insert(String::new(), (None, false));
+                    tracing::warn!(
+                        method,
+                        "Codex child activity is missing its thread identity"
+                    );
+                }
                 if let Some(id) = item
                     .get("agentThreadId")
                     .and_then(Value::as_str)
@@ -2123,6 +2128,31 @@ impl AppServerClient {
             .as_ref()
             .and_then(|params| params.get("threadId"))
             .and_then(Value::as_str);
+        let invalid_goal = match method {
+            "thread/goal/updated" => notification.params.as_ref().is_none_or(|p| {
+                serde_json::from_value::<codex_app_server_protocol::ThreadGoalUpdatedNotification>(
+                    p.clone(),
+                )
+                .is_err()
+            }),
+            "thread/goal/cleared" => notification.params.as_ref().is_none_or(|p| {
+                serde_json::from_value::<codex_app_server_protocol::ThreadGoalClearedNotification>(
+                    p.clone(),
+                )
+                .is_err()
+            }),
+            _ => false,
+        };
+        if invalid_goal {
+            tracing::warn!(method, "Malformed or unknown Codex Goal notification");
+        }
+        if method == "turn/completed" && notification_thread.is_none() {
+            tracing::warn!(method, "Codex completion is missing its thread identity");
+            return Err(ExecutorError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "turn/completed missing threadId",
+            )));
+        }
         if method.starts_with("thread/goal/")
             || method.starts_with("turn/")
             || method.starts_with("item/")
@@ -2264,6 +2294,17 @@ impl AppServerClient {
 
         Ok(JsonRpcControlFlow::Continue)
     }
+}
+
+async fn reject_server_request(
+    peer: &JsonRpcPeer,
+    id: codex_app_server_protocol::RequestId,
+) -> Result<(), ExecutorError> {
+    peer.send(&serde_json::json!({
+        "id": id,
+        "error": {"code": -32601, "message": "Unsupported or malformed server request"}
+    }))
+    .await
 }
 
 async fn send_server_response<T>(
@@ -2540,27 +2581,43 @@ mod version_check_tests {
 
     #[test]
     fn supported_cli_responses_remain_compatible_with_wire_types() {
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../fixtures/codex-app-server-0.163.0.json"
-        ))
-        .unwrap();
-        let start: ThreadStartResponse = serde_json::from_value(fixture["start"].clone()).unwrap();
-        let resume: ResumedThread = serde_json::from_value(fixture["resume"].clone()).unwrap();
-        assert_eq!(start.thread.id, resume.thread.id);
-        let _: ThreadGoalSetResponse = serde_json::from_value(fixture["goal"].clone()).unwrap();
-        for event in fixture["notifications"].as_array().unwrap() {
-            let notification: JSONRPCNotification = serde_json::from_value(event.clone()).unwrap();
-            match notification.method.as_str() {
-                "item/completed" => {
-                    let _: ItemCompletedNotification =
-                        serde_json::from_value(notification.params.unwrap()).unwrap();
+        for captured in [
+            include_str!("../../../fixtures/codex-app-server-0.163.0.json"),
+            include_str!("../../../fixtures/codex-app-server-0.172.0.json"),
+        ] {
+            let fixture: Value = serde_json::from_str(captured).unwrap();
+            let start: ThreadStartResponse =
+                serde_json::from_value(fixture["start"].clone()).unwrap();
+            let resume: ResumedThread = serde_json::from_value(fixture["resume"].clone()).unwrap();
+            assert_eq!(start.thread.id, resume.thread.id);
+            let _: ThreadGoalSetResponse = serde_json::from_value(fixture["goal"].clone()).unwrap();
+            for event in fixture["notifications"].as_array().unwrap() {
+                let notification: JSONRPCNotification =
+                    serde_json::from_value(event.clone()).unwrap();
+                match notification.method.as_str() {
+                    "item/completed" => {
+                        let _: ItemCompletedNotification =
+                            serde_json::from_value(notification.params.unwrap()).unwrap();
+                    }
+                    "thread/tokenUsage/updated" => {
+                        let _: codex_app_server_protocol::ThreadTokenUsageUpdatedNotification =
+                            serde_json::from_value(notification.params.unwrap()).unwrap();
+                    }
+                    "thread/goal/updated" => {
+                        let _: codex_app_server_protocol::ThreadGoalUpdatedNotification =
+                            serde_json::from_value(notification.params.unwrap()).unwrap();
+                    }
+                    "thread/goal/cleared" => {
+                        let _: codex_app_server_protocol::ThreadGoalClearedNotification =
+                            serde_json::from_value(notification.params.unwrap()).unwrap();
+                    }
+                    "turn/completed" => {
+                        let completed: CompletedTurnNotification =
+                            serde_json::from_value(notification.params.unwrap()).unwrap();
+                        assert_eq!(completed.turn.status, TurnStatus::Completed);
+                    }
+                    _ => {} // Unknown/additive notifications remain auditable.
                 }
-                "turn/completed" => {
-                    let completed: CompletedTurnNotification =
-                        serde_json::from_value(notification.params.unwrap()).unwrap();
-                    assert_eq!(completed.turn.status, TurnStatus::Completed);
-                }
-                _ => {} // Unknown/additive notifications remain auditable.
             }
         }
     }
@@ -3687,6 +3744,35 @@ mod version_check_tests {
     };
     use crate::profile::ExecutionMode;
 
+    #[tokio::test]
+    async fn malformed_child_and_completion_cannot_report_success() {
+        let client = goal_client();
+        *client.thread_id.lock().await = Some("thread-1".into());
+        let child = json!({"method":"item/started","params":{"threadId":"thread-1","item":{"type":"subAgentActivity","kind":"started"}}});
+        client
+            .observe_child_completion(&serde_json::from_value(child).unwrap())
+            .await;
+        assert!(matches!(
+            client.checked_success().await.unwrap(),
+            ExecutorExitResult::Failure
+        ));
+        let completion =
+            json!({"method":"turn/completed","params":{"turn":{"id":"t","status":"completed"}}});
+        assert!(
+            client
+                .process_notification_inner(
+                    &completion.to_string(),
+                    serde_json::from_value(completion).unwrap()
+                )
+                .await
+                .is_err()
+        );
+        assert!(
+            parse_turn_completed_params(Some(&json!({"turn":{"id":"t","status":"future"}})))
+                .is_err()
+        );
+    }
+
     #[test]
     fn turn_completion_statuses_fail_closed() {
         assert!(matches!(
@@ -4222,6 +4308,54 @@ mod approval_regression_tests {
             _: CancellationToken,
         ) -> Result<QuestionStatus, ExecutorApprovalError> {
             Err(ExecutorApprovalError::ServiceUnavailable)
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_and_malformed_approval_requests_receive_errors() {
+        use super::super::jsonrpc::ExitSignalSender;
+        for method in [
+            "future/requestApproval",
+            "item/commandExecution/requestApproval",
+        ] {
+            let script = r#"import json,sys
+print(json.dumps({'id': 42, 'method': sys.argv[1], 'params': {}}), flush=True)
+r=json.loads(sys.stdin.readline())
+assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
+"#;
+            let cancel = CancellationToken::new();
+            let client = AppServerClient::new(
+                LogWriter::new(tokio::io::sink()),
+                None,
+                false,
+                false,
+                ExecutionMode::Code,
+                None,
+                None,
+                cancel.clone(),
+            );
+            let mut child = tokio::process::Command::new("python3")
+                .args(["-c", script, method])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let (tx, _rx) = tokio::sync::oneshot::channel();
+            let peer = JsonRpcPeer::spawn(
+                child.stdin.take().unwrap(),
+                child.stdout.take().unwrap(),
+                client.clone(),
+                ExitSignalSender::new(tx),
+                cancel.clone(),
+            );
+            client.connect(peer);
+            let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
+                .await
+                .unwrap()
+                .unwrap();
+            cancel.cancel();
+            assert!(status.success(), "{method}");
         }
     }
 

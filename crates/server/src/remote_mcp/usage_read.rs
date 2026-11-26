@@ -91,6 +91,7 @@ struct Stream {
     closed_at: Option<chrono::DateTime<chrono::Utc>>,
     turn_override_seen: bool,
     thread_limit_reached: bool,
+    malformed_observation: bool,
 }
 fn safe_id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| {
@@ -166,6 +167,14 @@ fn observe(s: &mut Stream, v: &Value) {
         }
     }
     let item = &v["params"]["item"];
+    if method == "item/started"
+        && item["type"] == "subAgentActivity"
+        && item["kind"] == "started"
+        && (safe_id(&item["agentThreadId"]).is_none()
+            || safe_id(&v["params"]["threadId"]).is_none())
+    {
+        s.malformed_observation = true;
+    }
     if method == "item/started" && item["type"] == "subAgentActivity" && item["kind"] == "started" {
         if let Some(id) = safe_id(&item["agentThreadId"])
             && safe_id(&v["params"]["threadId"]).is_some_and(|parent| parent != id)
@@ -184,10 +193,12 @@ fn observe(s: &mut Stream, v: &Value) {
         return;
     }
     let Some(id) = safe_id(&v["params"]["threadId"]) else {
+        s.malformed_observation = true;
         return;
     };
     let t = s.threads.entry(id.to_owned()).or_default();
     let Some(next) = Tokens::parse(&v["params"]["tokenUsage"]["total"]) else {
+        s.malformed_observation = true;
         t.invalid = true;
         return;
     };
@@ -556,6 +567,9 @@ async fn call_in_root(
                     }
                 }
             }
+            if stream.malformed_observation {
+                missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"malformed_usage_or_child_observation"}));
+            }
             if stream.thread_limit_reached {
                 missing.push(
                     json!({"run_id":run,"attempt_id":attempt,"reason":"thread_limit_reached"}),
@@ -891,6 +905,28 @@ mod tests {
         let mut foreign = base;
         foreign["agent_run_ids"] = json!([Uuid::new_v4()]);
         assert!(call(&remote, foreign).await.is_err());
+    }
+
+    #[test]
+    fn malformed_usage_and_child_identity_are_reported_as_missing() {
+        let mut s = Stream::default();
+        observe(
+            &mut s,
+            &json!({"method":"thread/tokenUsage/updated","params":{"tokenUsage":{}}}),
+        );
+        assert!(s.malformed_observation);
+        let mut s = Stream::default();
+        observe(
+            &mut s,
+            &json!({"method":"thread/tokenUsage/updated","params":{"threadId":"p","tokenUsage":{"total":{"inputTokens":"bad"}}}}),
+        );
+        assert!(s.malformed_observation && s.threads["p"].invalid);
+        let mut s = Stream::default();
+        observe(
+            &mut s,
+            &json!({"method":"item/started","params":{"threadId":"p","item":{"type":"subAgentActivity","kind":"started"}}}),
+        );
+        assert!(s.malformed_observation);
     }
 
     #[test]
