@@ -1,34 +1,24 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:284b0799398ac17f010daf07fd3757f04ae95a306290854f1bda4d2ce4230566",
+  "pageVersion": "sha256:790cc9fdc843988912ad9a358e3df7f5cf096470caa02ba0febf99973433bc96",
   "claims": [
     {
-      "id": "claim_9e699c40778641d7a53032a54a527af7",
-      "statement": "新規 Arena 作成は preset entry guard により拒否され、既存履歴と retry は保持される。",
+      "id": "claim_9dbec66ffb6e403f89932dd113d7721e",
+      "statement": "廃止スキーマ移行は Arena 専用のデータを削除し、共通 Workflow に残っていた awaiting_arena を failed に変換する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L2818-L2824",
-          "version": "repo-lines-v1:sha256:b2aa40541d26708c1b3972f6da1492071c598ec70ffde538571d4334cfb14df9:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmM3NDE0NjUwZTJiODA3ZDYxN2NjODc1YWUyMWI4OWNhOGU1NGI3YjNlNjhhN2RkNDRkZTUwMWYzYWFkYjI1YyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTJhZDEwMGJiZmEzOWFlYzYwMmI0NTJiZGY5NjA2OTI5ZjU1ODNiNzdhNThiOGNmZWM2YjBiMGU5ZDU1NjFlOCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNjA2M2M0ZDFhZjhjZDg5YmIwYmRkNzY1N2ZmY2JmNjgwNmE2MTBkNzlkNmM4ZDRjMzA3YzI0MWRmMzkwMDUyMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmU5MWFhYTZjYTAxNmE4N2M5OWIyOWY5NGRhNzk4YmI2ZTNmZjM4MTQ4NmU5MGIyMGUwNTIzYzQ2MmRiMzAwYiJ9"
+          "resource": "repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql#L1-L30",
+          "version": "repo-lines-v1:sha256:1742401161a70777137d8358bbbd3cdfcb95f158037faf5b467fb368ba9d50b4:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3ZjNlNmEwYWQ5YTg2ZmIxMzg2Nzk3ZjI5MWU3MmNiNGEzMzQzNzcxZjM0YTA1OTQzMjU5MTQ4YTA1ZDE2MGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2YTgyYTEzOWU5MzdmOWEzZjAxYzMyNGViODkxN2E2MjQwNjQ0YTU3YWVhODk3MjQxYTk2ZWY2NDE3NDQ0N2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgyZjFlY2I4M2NjNTczMjExMGQ3YTU3MjU2ZWViMDI3OGQ4N2NlOTVmOGEzMDQwMzllMzYyMmQ2NmRlYmU5MTAifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/workflows.rs#L358-L360",
-          "version": "repo-lines-v1:sha256:647bd5a294dcd3bc812f4821f9ec919e88cd78a0561b9915f0ca9dd5a36c040b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODk3ZDA3ZTkzNTY5MjMzY2Y0ZGQ5MGQyNjE3NTFiNjk0NzUzMjBmMDkyOWRmYjg2NThkMDIwZGNiNWVmZDhlOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2M4MjczNDExNjUzYmU1NDYwMDg3NWRkMzc1OTM3ZWNhNzhiOWQzN2VlNWNiM2I3ZjA0NzdlMDM0MDFiNmQzOCJ9"
-        }
-      ]
-    },
-    {
-      "id": "claim_4f092ca01ab246a8ae8dec48dfd588f8",
-      "statement": "Workflow の winner 適用は各 Repository の差分を順次 main Workspace に適用する。",
-      "evidence": [
-        {
-          "resource": "repo://crates/server/src/workflow_runtime/arena.rs#L740-L783",
-          "version": "repo-lines-v1:sha256:3bf1b040e948cc73637270fea6efa85bb2e74fa8a2b6eaa8464089475ca8872e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwOWJhNjY1MTg4ZWY4NzZlNWYwNDFlOGJmZTY3ZTgzM2M1MjQ4NmExMTMzNTlkZmU1NWI5MTY4YzgwZWFkNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyMGJjYjY2ZGNkMzkxODEwOTllYzI1MDJlMzhhNjdmYThhNGFhODA5NjJmYjViNDMzMmY1MjIzNjFjZTEzODQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM4NWNlOTRhODA4NzBjOTM2N2U5Y2UxMGM1NmI5NTc3MDc4OTBkY2I0YjExNTYxNmUwOWEzOGQ1NDdlZTA0NDgifQ"
+          "resource": "repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql#L46-L125",
+          "version": "repo-lines-v1:sha256:ca519b4370b7b8b84f3eeb2b0c1680662af99ba3e1f3fc245adcfb922f3abe63:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhZDQ1ZGIzZDhlMTFmZGE0ZDAyMWU0MzQ1YmY0ZWU1MjkyNGQ5M2RiMTg3ZTgyYTE5MjMxMDk1YTdkNWQ2YzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhZThhZmZlMjAxNWE2YTY3YzJlNzUxNWEyOThjOTEzNzc0MDhkM2Q3YjMzYTRiMDI4NmUyNjE0NTExNWIwYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxOGQzNTExMjI1YjIxMjEyNzdhZTBlNjBmNzAyMGQ5NDRiZDNkNzYzN2NiZjE1NGRhMjE1NWZiNTg0ZGM5NWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkNGIwZWU0MDcwZGFlMTBlNjVkY2RmMTUzMjIzZjQ1N2YzNzQ0OTM3YTZlZDBlNDI0NmFlZDEwYjUzMGRhOWMifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-26T15:56:00.583Z"
   }
 }

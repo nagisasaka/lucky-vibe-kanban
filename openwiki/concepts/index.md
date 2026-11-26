@@ -1,7 +1,7 @@
 # ファイル
 
 - [Agent Run](agent-run.md) - Session 内の実行依頼と試行、状態の関係。
-- [Arena](arena.md) - 旧 Arena の候補と選択、Workflow の winner 適用。
+- [Arena](arena.md) - 廃止された比較機能 Arena と、旧 DB 更新時の扱い。
 - [Card context と LLM Wiki](card-context-and-llm-wiki.md) - 保存本文、並列参照と固定 source の境界。
 - [Card](card.md) - Kanban board 上の Issue と表示状態。
 - [Change Manifest](change-manifest.md) - Run の目的と判断を Git の実際の変更に結び付ける記録。

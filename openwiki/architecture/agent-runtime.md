@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T13:11:35.427Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -17,11 +17,13 @@ sources:
     resource: repo://crates/executors/src/executors/codex/normalize_logs.rs
   - id: openwiki-source-1a19abe716ab0ea22c6fccd3
     resource: repo://crates/executors/src/instruction_delivery.rs
+  - id: openwiki-source-8fd7f4fe2d73e778cc63c256
+    resource: repo://crates/local-deployment/src/process_host.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-11-26T13:11:35.427Z" }
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # Agent Runtime の監査・投影・回復
@@ -72,13 +74,9 @@ Provider の turn 完了、OS exit、Host Terminal は同じではない。Host 
 
 ### Codex の子エージェントと親の完了
 
-親の turn や Goal が完了しても、子の終了証拠が不足する場合は Run を成功にしない。Codex client は表示用の投影とは別に子の thread と turn を追跡する。新しい turn の開始で終了証拠を無効にし、別の古い turn の完了では新しい turn を終了扱いにしない。[終了ガード](../../crates/executors/src/executors/codex/client.rs)
+Codex client は親スレッドと実行中のターンの ID が一致する `turn/completed` で完了結果を受け取る。完了、失敗、中断を対応する結果に反映し、不正な完了フレームや通信終了を成功として扱わない。子の活動や未確定の通知で親の正式な結果を覆すガードは撤去された。[親ターンの判定](../../crates/executors/src/executors/codex/client.rs)
 
-`wait` は子を観測する操作である。V1 の grouped wait が A/B を receiver に列挙し、結果には B の状態しか返さなくても、既に終了した A の証拠を保つ。初めて見る子は未確定として登録する。明示された running・未知状態は以前の終了証拠より優先し、wait の呼出し自体の完了を子の完了とは扱わない。
-
-`resumeAgent`、`sendInput`、`spawnAgent`、未知・欠損 tool は子を再稼働させ得るため、receiver の古い終了証拠を無効にする。V2 の `subAgentActivity` でも開始・対話は終了証明にならない。receiver/state が空の mailbox wait は、既知の子を終了させることも再稼働扱いへ戻すこともしない。[観測と表示](../../crates/executors/src/executors/codex/agent_scope.rs)
-
-注意点: 子の終了確認と、その成果が正しいかは別である。この修正は終了ガードを弱めず、観測のみの wait で既存証拠を失う経路を直す。過去の失敗 Run の実原因を確定したり、既存 Run を書き換えたりするものではない。
+子の開始や対話、完了は表示、監査、[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)に使う。遅着した活動を保存しても確定済みの親 Run は再開せず、重複通知で終端処理を繰り返さない。親の終端後は既存の process host が所有プロセスを回収する。成果の採否と作業ツリーの公開条件は[正式 Integration](../concepts/formal-integration.md)が検査する。[子の観測](../../crates/executors/src/executors/codex/agent_scope.rs)・[DB の投影](../../crates/db/src/models/agent_runtime.rs)・[process host](../../crates/local-deployment/src/process_host.rs)
 
 ## 承認と指示配送
 
@@ -88,7 +86,7 @@ Provider の turn 完了、OS exit、Host Terminal は同じではない。Host 
 
 Codex の指示縮約は CLI の版ではなく、同じ native thread と受付 receipt、契約の一致に基づく。版は initialize の user agent から観測するが機能制限には使わない。[Codex client](../../crates/executors/src/executors/codex/client.rs)
 
-既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返し、子の識別や終了の証拠が不足すると成功を拒否する。[通知正規化](../../crates/executors/src/executors/codex/normalize_logs.rs)・[終了と要求](../../crates/executors/src/executors/codex/client.rs)
+既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返す。[通知正規化](../../crates/executors/src/executors/codex/normalize_logs.rs)・[終了と要求](../../crates/executors/src/executors/codex/client.rs)
 
 Codex と Claude の mapper は native frame を canonical event に変換し、過去の mapper version を replay のために区別する。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
 
@@ -96,6 +94,6 @@ Codex と Claude の mapper は native frame を canonical event に変換し、
 
 DB の batch・reservation 回帰、process host の drain と terminal の回帰、Linux の所有 process cleanup を変更範囲に応じて確認する。これらの fixture は実 provider、全 OS、サーバー強制終了を越える回復の受入を証明しない。[DB tests](../../crates/db/src/models/agent_runtime_reservation_tests.rs)・[host tests](../../crates/local-deployment/src/process_host.rs)
 
-Codex client の `version_check_tests` は V1 grouped wait、V2 mailbox wait、再開・明示非終端・古い turn 完了を合成通知で検証する。実 Codex の fan-out → wait → 親完了と LVK の成功・成果保存は、候補の server/host を隔離 instance で動かして別に照合する。合成試験だけでは実モデルの動作を証明しない。[対象回帰](../../crates/executors/src/executors/codex/client.rs)・[隔離手順](../../deploy/developer/STAGING.md)
+Codex client の `version_check_tests` は 子の通知が遅着する順序と、対応する親の完了・失敗・中断および不正な完了通知を合成通知で検証する。実 Codex の fan-out → wait → 親完了と LVK の成功・成果保存は、候補の server/host を隔離 instance で動かして別に照合する。合成試験だけでは実モデルの動作を証明しない。[対象回帰](../../crates/executors/src/executors/codex/client.rs)・[隔離手順](../../deploy/developer/STAGING.md)
 
 `owned_group` の注入試験は消滅 errno、アンカー、権限・I/O エラーと PID 再利用を区別し、実プロセス fixture は所有 group の回収を確認する。実アカウントの利用枠取得や全 OS の回収成功を証明するものではない。

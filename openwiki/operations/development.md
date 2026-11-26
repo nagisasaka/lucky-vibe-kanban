@@ -5,18 +5,28 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T23:58:38.763Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
+  - id: openwiki-source-10d17e1bff4912c80336fdf4
+    resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql
+  - id: openwiki-source-8ff026416c1ccba314848fa7
+    resource: repo://crates/db/migrations/20261126020000_remove_duplicate_indexes.sql
+  - id: openwiki-source-cdadb78bc2d07ca51761cc25
+    resource: repo://crates/db/migrations/20261126030000_board_run_observation_indexes.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-7b783ec1a704bf9dadb9c003
     resource: repo://crates/db/src/migration_compat.rs
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
+  - id: openwiki-source-fae3a091236252ff51c38cd5
+    resource: repo://crates/db/tests/duplicate_indexes.rs
+  - id: openwiki-source-aedbfc456ce90f354cc07d19
+    resource: repo://crates/db/tests/retire_upstream_schema.rs
   - id: openwiki-source-b32329ab5b5881417948073f
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
@@ -55,7 +65,7 @@ sources:
     resource: repo://scripts/ui4-preview.vite.config.mjs
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # 開発と検証
@@ -169,6 +179,18 @@ built preview は実行中の backend に接続する frontend のビルド結�
 3. エラーの場合は対象と checksum を確認し、履歴を手修正せず原因を調査する。[互換選択](../../crates/db/src/migration_compat.rs)
 
 注意: 互換版の適用後、raw `cargo sqlx migrate run` は元の SQL しか知らず checksum 不一致となる。旧 server も互換 checksum を拒否するため、単純な旧版への切り戻しはサポートされない。`_sqlx_migrations` の手修正で回避しない。[保守資料](../../crates/db/migration_compat/README.md)
+
+## 廃止スキーマを含むDBの更新検証
+
+通常起動と明示移行は同じ正規の migration 入口を使う。旧 DB では `20261126010000` が退役した Preview、上流 Task、旧 DB ログ、[Arena](../concepts/arena.md) と scheduler を除去する。続く `20261126020000` が存続テーブルの完全重複索引5本を削除し、同じキー・照合・順序の UNIQUE 索引を残す。`20261126030000` は [Run 観測](../concepts/kanban-board.md#canonical-イベントからの取得)用の部分索引を追加する。[退役](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[重複索引](../../crates/db/migrations/20261126020000_remove_duplicate_indexes.sql)・[観測索引](../../crates/db/migrations/20261126030000_board_run_observation_indexes.sql)
+
+退役移行は外部キーで参照される表の必要な列だけを置き換え、参照元のない `node_executions` を再構築する。SQLite では表の削除で CASCADE と SET NULL が働くため、参照される表を残すことが有効データを守る。SQLx は外部キーの整合を確認した変更と適用台帳を同じトランザクションで確定する。[退役 SQL](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[台帳失敗の回帰](../../crates/db/tests/retire_upstream_schema.rs)
+
+1. 対象候補の `migrate_compat` をビルドし、認可済みの整合バックアップを隔離先に用意する。検証スクリプトへはそのコピーのパスを渡す。
+2. `python3 tests/schema-retirement/verify_snapshot.py --snapshot <隔離snapshot> --directory <空の隔離先> --migrator target/debug/migrate_compat` を実行する。スクリプトは snapshot のコピーと新規 DB の両方を移行し、schema・現行行の指紋・台帳・FK・整合性を照合する。
+3. `node scripts/dev-cargo.mjs test -p db --test retire_upstream_schema --test duplicate_indexes` で、台帳書込失敗後のロールバックと再適用、UNIQUE、FK と索引の利用を確認する。失敗時は旧版と一致するバックアップを保全し、適用済み台帳を手編集する前提で進めない。
+
+[スナップショット検証器](../../tests/schema-retirement/verify_snapshot.py)と[索引・移行テスト](../../crates/db/tests/duplicate_indexes.rs)は隔離データを検査する。稼働 DB の切替や長期負荷は別の確認を要する。
 
 ## SQLite と SQLx の更新・互換性検証
 

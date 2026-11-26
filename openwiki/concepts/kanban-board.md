@@ -5,10 +5,14 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T10:22:01.356Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
+  - id: openwiki-source-496a1d78c71cc3e2a3bd24b5
+    resource: repo://crates/server/src/routes/board_run_observations.sql
+  - id: openwiki-source-1ffb01d1ba3953937e0771bf
+    resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-699012344cbfd472d165f098
     resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
   - id: openwiki-source-f7410fb786e9a362721ca134
@@ -31,10 +35,14 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts
   - id: openwiki-source-04002561a004e06b93652c94
     resource: repo://packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts
+  - id: openwiki-source-4da1fcbefae4945006795406
+    resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-4f5acbe99dd0d72515b7e82b
     resource: repo://packages/web-core/src/shared/components/ui-new/containers/SharedAppLayout.tsx
   - id: openwiki-source-06199fac94fe2f7f1f9bd1b2
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/SpeechSynthesisSettingsSection.tsx
+  - id: openwiki-source-0ad0f63c3eed1e5f4164b0ec
+    resource: repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts
   - id: openwiki-source-e665e0fe8e478ec542e0ace4
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-a7576c2af3663c39efa0974d
@@ -47,7 +55,7 @@ sources:
     resource: repo://tests/saved-filters/navigation.spec.ts
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-11-25T10:22:01.356Z" }
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # Kanban board
@@ -57,6 +65,12 @@ Kanban board は [Project](project.md) の [Issue](issue.md) を [Column](column
 [Card](card.md) の移動は共有 Issue の状態や順位を変更する。表示 filter と実行状態は別であり、表示列だけから処理の完了や統合を判定しない。自動状態同期や archive の詳細は [Project と Issue](project-and-issue.md) にある。
 
 Project の route は Kanban 画面を開き、Board API はその Project の Issue と status を取得する。[画面入口](../../packages/local-web/src/routes/_app.projects.$projectId.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
+
+## Issue 一覧と詳細の取得
+
+通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。アーカイブ表示、ボード検索、保存フィルターでは全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
+
+詳細パネルと複製は Issue ID から正本の本文を取得する。MCP の一覧・検索は既存の Board API の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
 ## 保存条件で仕事を絞り込む
 
@@ -80,7 +94,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 初期ベースラインは追加取得せず、再接続や非表示からの復帰のベースラインでは取りこぼしを補うため1回取得する。非表示タブではカード側の購読を外し、音声オフなら観測を止める。音声オンならその購読は続く。ボード離脱や Project 切替で以前の購読を終了する。[表示状態と購読](../../packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts)
 
-30秒周期のフォールバック全件取得は維持する。約1秒の Run 観測と Issue 全件取得は別の通信であり、音声オフでも表示中のボードに観測通信は発生する。全件取得は周期を短縮せず、上記の遷移・再接続・可視化復帰で増える。音声の発話直前に行う活動状態・未回答確認のリクエストも、共有ポーリングとは別に残る。[一覧同期](../../packages/web-core/src/shared/lib/electric/collections.ts)・[音声直前の確認](../../packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx)
+30秒周期のフォールバックでは購読中の一覧スコープを更新する。約1秒の Run 観測と Issue サマリー取得は別の通信であり、音声オフでも表示中のボードに観測通信は発生する。一覧の追加取得は上記の遷移・再接続・可視化復帰で行う。音声の発話直前に行う活動状態・未回答確認のリクエストも、共有ポーリングとは別に残る。[一覧同期](../../packages/web-core/src/shared/lib/electric/collections.ts)・[音声直前の確認](../../packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx)
 
 ## 未回答のノンブロッキング質問に気づく
 
@@ -137,7 +151,9 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 ### Canonical イベントからの取得
 
-`GET /api/projects/{project_id}/run-observations` は既存の [Agent Runtime](../architecture/agent-runtime.md) の canonical イベントを Project と Issue の関連で絞り込む。`after` のない初回取得は同一 SQLite snapshot の最新位置を基準とし、過去の本文を送らない。以後は cursor から最大256行を走査し、未回答と活動中 Run の snapshot も返す。[取得 API](../../crates/server/src/routes/board_run_events.rs)
+`GET /api/projects/{project_id}/run-observations` は既存の [Agent Runtime](../architecture/agent-runtime.md) の canonical イベントを Project と Issue の関連で絞り込む。`after` のない初回取得は同一 SQLite snapshot の最新位置を基準とし、過去の本文を送らない。cursor が基準以上なら観測イベント SQL を省き、基準 cursor と空のイベント列を返す。未回答と活動中 Run は同じ snapshot で取得する。新着がある場合は Project 内の対象行を最大256件選び、そのページに現れる Workspace の Session に集計を絞る。途中のページは最後の処理対象行、読み切ったページは基準位置を cursor とする。[取得 API](../../crates/server/src/routes/board_run_events.rs)
+
+読み上げ用の Session 番号は Workspace 内の各 Session の初回 canonical 開始順で決まり、開始前に失敗した Session は終端イベントで順位付けする。終了済み Session も順位に残る。イベントの遅着メタデータは同じ snapshot 内で検索する。部分索引は provider メタデータと旧回答の候補だけを索引付けし、監査の envelope を保持する。[観測 SQL](../../crates/server/src/routes/board_run_observations.sql)・[部分索引](../../crates/db/migrations/20261126030000_board_run_observation_indexes.sql)
 
 ブラウザは応答の後に約1秒間隔で次の取得を行う。接続エラー後は cursor を捨てて新しい基準位置を取得するため、切断中の履歴を読み返さない。[ポーリング](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)
 
@@ -154,3 +170,5 @@ commentary の分類は provider が明示した情報に基づく。Codex は `
 [カード更新ブラウザ試験](../../tests/kanban/run-observation-refresh.mjs)は mock HTTP・音声・visibility を使い、ミュート中の開始/終了、音声切替時の単一観測、復帰と通信回数を確認する。30秒タイマーは登録を確認して発火を抑え、周期動作は[一覧同期単体](../../packages/web-core/src/shared/lib/electric/collections.test.ts)の fake timer で扱う。実 provider の開始から表示までの時間や実データ規模での観測 SQL 負荷は未計測である。
 
 [質問表示ブラウザfixture](../../tests/kanban/async-question-attention.mjs)と[SQLite fixture](../../tests/kanban/async-question-snapshot.py)は部分回答・最終回答、音声OFF、再接続、Project分離、低モーションと回答可能性を扱う。fixture成功はproviderへの実質問配送や実音声聴取を証明しない。
+
+[一覧ブラウザ試験](../../tests/kanban/issue-summary-fetch.mjs)は HTTP を模擬し、表示スコープ、本文の遅延取得と再取得を確認する。観測 SQL の回帰は cursor・複数ページ・遅着を扱い、長期運用の絶対応答時間は保証しない。

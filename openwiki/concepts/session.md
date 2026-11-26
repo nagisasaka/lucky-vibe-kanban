@@ -5,7 +5,7 @@ description: Workspace 内で coding agent と行う独立した会話。
 tags: [session, workspace, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-3e5425718d87b437a12edd60
     resource: repo://crates/db/src/models/session.rs

@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c66e6ddc030166e546f60f76e97d37c7239e91fb8c444d27d31a630a1dd50c44",
+  "pageVersion": "sha256:254cdb6987de3147d9483d17afc7d7ade8f195bccc54ffe0518224d8765bbc7c",
   "claims": [
     {
       "id": "claim_6d5800a31e794a72a49c3eebc61eb898",
       "statement": "Workflow planner は pending node の依存関係を評価し、wait_for_all の合流では全入力の成功を待つ。",
       "evidence": [
         {
-          "resource": "repo://crates/workflow/src/planner.rs#L161-L200",
+          "resource": "repo://crates/workflow/src/planner.rs#L160-L199",
           "version": "repo-lines-v1:sha256:607d2d79d9b1804c1869f620f49d6c88be317ec1a5cc5e2286122d257a349ef6:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0ZjgyYmEyMDg4ODc4YWI3MWE5YzUwNGRhOTVlNzFmMWZmZTFjNzY5YjY1MGZjMTM2M2I4Mjk3MDY0YjY0YWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkNmE5YWE3MDc3NThhNDM2NmMxMmZjMzIzZjcyODM3ZGU3OTA4NDk5YjhjMDc4MzM2ODNkYjMzZDcwMTAzOGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBjMGMzNmQ2OGU0Mzk4NGFkODZlOTBkNGIwMjlkNTgwMjI2YTZiYmIwYTUxNTVmYTZlZWI1MzkwNTYwZDhiOTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM5YTM1MDJlMWQyZTczZTBlYzYxZWM1ZWQ3MWFiM2E1NDZlNzgwYTRlZDliNDczNzQ0ODc0ODQ1NDY5OTM3MjUifQ"
         },
         {
-          "resource": "repo://crates/workflow/src/planner.rs#L57-L86",
+          "resource": "repo://crates/workflow/src/planner.rs#L56-L85",
           "version": "repo-lines-v1:sha256:3a3c25e37df2c9ab910a0e7b41c1d68c219468b4e908ff37381dcafe4b972151:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NzY3Zjk5MWMxMzNiMDE4NjcxYWFlYzNhMzk4MWZkMjVhNDVkYjg3NGJiZjYzMjUwMDI2ZTYxMDEwNjA1ODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhZDUzOTM1MmVmOTkyYWUxMDNkODViOWJlN2YzN2MxNTUzNTc3MjVmMWIyZGI0ODcwNWRlODA1ODZkZWM2M2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmMDcxOTZlMDdlOTIwYjcyNTBlODczYWRjOTEwMjJjN2E0YWM0ZGFjNDE5MTEyZmYxM2I0N2NlNzQ2YmQ3OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkNzZmNzQxMTBkODc4NWJjNTQ1ZGVmNTNhNTNkMzQ0YWZiMTMzNjBmMDE4NTA3MjdlZDA2YjQ0NGQ1YTViMGUifQ"
         }
       ]
@@ -21,11 +21,11 @@
       "statement": "Workflow の回復は接続不能を子 Agent Run の終端とみなさず、子の状態を照合する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/workflow_runtime/runner.rs#L280-L285",
+          "resource": "repo://crates/server/src/workflow_runtime/runner.rs#L275-L280",
           "version": "repo-lines-v1:sha256:1aa514920f384f5f9d0b28d55238f251d10ffc54b19229a5691c4da8ab4fd016:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTk5MTk1MWE0ZDRjNzRjNDhmYzBjOThiYzUyMzY0ZTVjMTgxNGUwOWQ3OGUxNjllYWFjM2UxMmQ1ZDFhMGUxMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTlkMTQyNGEwNjA3MDVhMThjZGNiNDZlMzUxNTgxYWE2NzVjZWIxYTc5NjNiYzFjZDIzNThiYzViZjRiZWQyNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWJjNjBjMDdjYjAzMjVhYzI4ODk2OGI2NmI4YTA4YzYwNmY5YTUyMTU2NDg1NGU5MjY3ZDgzNTg3ODBkMDRiYiJ9"
         },
         {
-          "resource": "repo://crates/server/src/workflow_runtime/runner.rs#L424-L448",
+          "resource": "repo://crates/server/src/workflow_runtime/runner.rs#L419-L443",
           "version": "repo-lines-v1:sha256:cc0a7ac1452b92e9bc1d4828415210f9b847dd5299a56e0e28606bf77cb77cff:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0ZDg3YTA2MDBkMDZmZWZkZWI0OWYxODBkOTkyYjk4YTk0ZGZlOWQxNzJmMzJmMTViMzViMTU0MDQ2ZjNhN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5YmE0ZGZmZTY0MmFlNjIyMGIwNjU2ZDBmYjY4YWI1NTZhNDdlMzQ2NTc5YTk3MjgzZGY4MjFmNzkwY2ZjNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0NTMyOTdjNTljNmQxZjJmN2NiYzAzZDVkNGVlNDdhM2Y0ZGY0ZDdjNzMyYzk2NmFkYTgxNzcwMjQ5ZDgxNWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2OWE3ZWQ2YTVmZTFmYTlhN2FhMTM4YzUxZTcwNDE2NGE5NmM5ZWUyN2U0NGE1ZmU3MmFmOTA5NmQ1YzJmZTUifQ"
         }
       ]
@@ -33,6 +33,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-26T15:56:00.583Z"
   }
 }

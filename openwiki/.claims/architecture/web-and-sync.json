@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7a94639fec672ebef23921940b32d7336d5f57afb02f3cd0837f2eb275e6961c",
+  "pageVersion": "sha256:b4bb0b1b2c96d6d5d53428f5b56d0911399706694e87a4e4cbdddeb4654a0d9e",
   "claims": [
     {
       "id": "claim_2cac9a17980644eaa29f32d49f55dda1",
@@ -17,8 +17,8 @@
       "statement": "Board のローカル collection はキャッシュを無効化し、実行中の取得を待ってから新しい snapshot を取得する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/lib/electric/collections.ts#L293-L351",
-          "version": "repo-lines-v1:sha256:2a01582739149eb8eb41eb1d9b7d27be843fb0179af0b0cf6fb8d560d30cd482:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5MWQwY2UyNzI1MWE3ZGMzOTc2NDgxZTMxNjdjZmZlYjFkYzc2Yzk5Zjk2MzZjYjVlMzkzMDMyY2QzZGU4ZGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3OTA0ZDNmYjNhNDRkN2U3MDU5NDA4MjgzZjE5NDYxOWUyMzE3Y2M2MjU2OGUxZDVjZTUwMDZjMTQxMzkwNDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkMjk1ODJjOTAyMWE2NWNhYjBjOTc0Nzk0NGRlZjM1MGJkMzA1YThmOWZmZTM4NzczZWI4MDBmODBjMDBmY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhM2FkMDU4N2JiYWEzNGQ3NjllYmUzZDhhNzdhZjMyZmMyMDkyMjRlZDE2YjQ4NTZmN2ZjMDhiOWRhOWI5ZDcifQ"
+          "resource": "repo://packages/web-core/src/shared/lib/electric/collections.ts#L293-L352",
+          "version": "repo-lines-v1:sha256:c4bdc1e330e81dbfe722b578cb27351d29ec376c17697dda48d9fee542a721c6:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5MWQwY2UyNzI1MWE3ZGMzOTc2NDgxZTMxNjdjZmZlYjFkYzc2Yzk5Zjk2MzZjYjVlMzkzMDMyY2QzZGU4ZGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3OTA0ZDNmYjNhNDRkN2U3MDU5NDA4MjgzZjE5NDYxOWUyMzE3Y2M2MjU2OGUxZDVjZTUwMDZjMTQxMzkwNDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkMjk1ODJjOTAyMWE2NWNhYjBjOTc0Nzk0NGRlZjM1MGJkMzA1YThmOWZmZTM4NzczZWI4MDBmODBjMDBmY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhM2FkMDU4N2JiYWEzNGQ3NjllYmUzZDhhNzdhZjMyZmMyMDkyMjRlZDE2YjQ4NTZmN2ZjMDhiOWRhOWI5ZDcifQ"
         }
       ]
     },
@@ -111,10 +111,38 @@
           "version": "repo-lines-v1:sha256:769cb350b779f1a316ac93939415583e0aeb5c1eb6b173b829a1bcef25b11186:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWYyNzgwNjBiOTUyZDkyZmM0NDhiYTVmYTVjOGFhYjlhYzY4MjIxMjdlMDM1MzM0MzZlZjAyYzg3N2U3ZWMwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjVjZjA0N2M5MTlmYzk0N2QzNDM2YTE1Mzc5ZTkzMmY0MzdhMWE0OTY5MWRmODBhMjUzNDI5Nzc2YTM5YWFiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWJmOTM0ZWY0ZmNhNGNhOTc4ZTFjYzhkMWMxNGFiOWJjZWE0NDE5OWYyODNlNTcwOTNjMzY4OGI1MjczMTcwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2Y3YjhhY2Y1Y2FhODFiYmVkMGUyYTM2NjIzMzFhMjI5ZGY0MzA2YWMzOTVhY2ZkMjlmYjY2NTFlYWE1MjY4OSJ9"
         }
       ]
+    },
+    {
+      "id": "claim_73d30d0f86f941cface0a05f4fe2d310",
+      "statement": "Issue 一覧のキャッシュは Project と要求パラメーターで区別し、Project 単位の再取得は購読中のスコープに伝播する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/lib/electric/collections.test.ts",
+          "version": "repo-file-v1:sha256:61999093f376e4c6aabd97ee03b876e9af4dd296006c3e88940afd2abaa35e5d"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/lib/electric/collections.ts",
+          "version": "repo-file-v1:sha256:a45c6346a7c0aaa17b2549b02a16ca70f2b40fe6ddc856ddd319f5ecd580e52f"
+        }
+      ]
+    },
+    {
+      "id": "claim_8f4c4e4ffcdd4f199f29568513969fac",
+      "statement": "開いている Issue の詳細は ID ごとのクエリで取得し、サマリーの更新時刻の変化で再取得して以前の本文と版編集の入力を保持する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/hooks/useIssueDetail.ts#L5-L35",
+          "version": "repo-lines-v1:sha256:0c4e75b64907e7717caa57a0437f7f5b89d85711e7f9a195f4ec1ed6d3c595d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwOTE4NDkwOTEzMzhlNjg2NzgxMGNlYmFmOGEwNzQxZjJlMjlmMTAwZDIzY2ZjNTE2ZmUwZTkxNjg1OGIyZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhM2U0NmY5NDI3NmI2ZjZmNGVkMWYwMmFmNzhiZWY2YTJlZTFjNDM5ZGQ1NTg0Yjk3Mzk0ODMxMzIxNGQyYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI5ZDNlYjQ3ZTJjMDU5YTM5YWQ3YTFlMjFmYmFkZTE5OWRjZmExNDIyYjk5YWJjNTdlMzdhNzc0NDQ3Y2IwZGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://tests/kanban/issue-summary-fetch.mjs",
+          "version": "repo-file-v1:sha256:1148c603e1d788a50fc325b8e6e88c17a42a2fa4f49e34098c82902727c46850"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T23:58:38.763Z"
+    "at": "2026-11-26T15:56:00.583Z"
   }
 }

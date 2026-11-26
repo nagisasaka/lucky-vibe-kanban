@@ -1,14 +1,22 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b82164ceee9b3a033b525a973041dc88e352928e8c4c466d0986bb8486514ab8",
+  "pageVersion": "sha256:cab3362e9312d3e596f91bfd63bcab2f22fd8e02d80fa8931fccb937e86df970",
   "claims": [
     {
       "id": "claim_41980f7f05074ad2bebb6890d34e68ef",
-      "statement": "新規の任意 Workflow と Arena の起動は拒否され、固定 preset を利用する。",
+      "statement": "新規 Workflow の開始は固定 preset を利用する。旧 scheduler と Arena の互換実行を撤去し、共通 Workflow の実行・履歴は維持する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workflows.rs#L358-L360",
-          "version": "repo-lines-v1:sha256:647bd5a294dcd3bc812f4821f9ec919e88cd78a0561b9915f0ca9dd5a36c040b:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODk3ZDA3ZTkzNTY5MjMzY2Y0ZGQ5MGQyNjE3NTFiNjk0NzUzMjBmMDkyOWRmYjg2NThkMDIwZGNiNWVmZDhlOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiY2M4MjczNDExNjUzYmU1NDYwMDg3NWRkMzc1OTM3ZWNhNzhiOWQzN2VlNWNiM2I3ZjA0NzdlMDM0MDFiNmQzOCJ9"
+          "resource": "repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql#L103-L125",
+          "version": "repo-lines-v1:sha256:ac404638f5cd6805d9a5ba0453c4a1fef0025514e367c9b37ff1192a8126bbc8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3ZGI5YjRlYmRhMzZhZWIwYTA3M2VmZDRmNmQ1YTJjMzE0MDBjMjEyMmI3YTIzMTRjNGJkMWE5NDM3ZDdmZDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhhZThhZmZlMjAxNWE2YTY3YzJlNzUxNWEyOThjOTEzNzc0MDhkM2Q3YjMzYTRiMDI4NmUyNjE0NTExNWIwYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkMTEwMmQzNmIxNjNjMzNlMTk0YjhlOTk4ZTc3ZjA5ZDMxYWZmMDg5OTYxNzdlYTgwY2E4ZmQ3OWViNWY1N2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkNGIwZWU0MDcwZGFlMTBlNjVkY2RmMTUzMjIzZjQ1N2YzNzQ0OTM3YTZlZDBlNDI0NmFlZDEwYjUzMGRhOWMifQ"
+        },
+        {
+          "resource": "repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql#L20-L54",
+          "version": "repo-lines-v1:sha256:d7040b6edb4522a3e11a3d5ffdc166c24780a2001dc1f10523ffff4dc083b59b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1M2Y0YTk4OGJmOTVkMWU3YzI3MTU5NzEyMDMwN2Q3N2UwMDIyNzlkOTE1NmVlYjc2OTNlOGJiN2ZjYTk3NWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlMGIxZGNlZjI4ZTE5NTdiMjhkMTM3MWFlYzhlOWEwMjY5NzY4M2FmNTc0NTllNDBmYWQyYzViMjg4MDQ4ZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZkYTQ3MjRhODVmMDkyODA1ZjBlZWZmMzc3Y2YyYTUwNjFkZjdhY2EwYmIwNjdhNjAzMjJlZTFlYWJkODEzNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjM5MGY2ZmIxMzdiZGEyM2VhMDdmNTRhM2MwYzFiNzdhZGRjNzJjOTI2ZWIxMTkwODNlMTMwNWNhM2NkOGQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/workflow_presets.rs",
+          "version": "repo-file-v1:sha256:bfea5024f3fd57f08ea79f4f2693496ecd0fc1ebf476f29be41d801ad22a1c30"
         }
       ]
     },
@@ -25,6 +33,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-26T15:56:00.583Z"
   }
 }

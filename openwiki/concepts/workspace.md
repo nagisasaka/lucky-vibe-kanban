@@ -5,17 +5,23 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
   - id: openwiki-source-343f68138e6e2d3312d2774c
     resource: repo://crates/local-deployment/src/container.rs
+  - id: openwiki-source-498da2dbf76bb4301140bd25
+    resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
   - id: openwiki-source-2a2f483b690a2eb00cd79616
     resource: repo://crates/services/src/services/workspace_lifecycle.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+  - id: openwiki-source-2e5b20d15413ea57cfb12a9e
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
+  - id: openwiki-source-3f4f76b473cff31732d54424
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # Workspace と Repository
@@ -46,4 +52,10 @@ Codex/Claudeの起動・再開では共通rootの案内と重複しないよう�
 
 ## Workspace 累積トークン
 
-累積値は取得できた provider 報告の部分集計であり料金、全消費の保証、現在の context 占有率ではない。同じ provider thread の resume を重複加算せず、異なる thread は合計する。未報告は unknown のままで、有効な報告があっても completeness は partial である。[集計](../../crates/db/src/models/workspace_tokens.rs)・[保存](../../crates/db/src/models/agent_runtime.rs)
+Workspace 累積トークンは、この Workspace の使用量のうち観測できた分を表示する。Codex は全 Run の検証済み Native Audit を読み、親と子のスレッドを合算する。新規スレッドの初回報告と継続スレッドの基準を区別し、同じ累計の再通知・再接続を重複加算しない。変更のない監査ファイルは集計済みの観測値を再利用する。[集計とキャッシュ](../../crates/server/src/remote_mcp/usage_read/workspace.rs)
+
+折りたたみ中も1行目に合計と状態を表示する。子を使わない Run でも観測が揃えば正常として表示する。一部欠損は観測分と「一部未取得」、取得可能な値がなければ「不明 | 利用量未取得」、読取エラーは取得失敗として示す。入力にキャッシュ分を含め、出力に推論分を含める。推論だけ欠けるときも入力・出力を表示し、推論の明細に欠損を示す。更新時刻は採用した最新観測の時刻である。[表示](../../packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx)・[集計型](../../crates/db/src/models/workspace_tokens.rs)
+
+Codex 以外の観測は既存の保存済みカウンターを使う。明示的に選んだ Run の調査には [外部 MCP のトークン取得](../integrations/remote-access.md#codex-利用量)を使う。
+
+[集計テスト](../../crates/server/src/remote_mcp/usage_read/workspace.rs)と[表示テスト](../../packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx)は、12 Run、継続、重複、欠損、読取失敗と折りたたみ時の状態を確認する。報告されなかった使用量や料金はこれらの試験で確定できない。

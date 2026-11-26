@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5dc2c32f9fe40e74399756913cb0585e0543d18fed5a1769702335fe330babd2",
+  "pageVersion": "sha256:6eda4359c2920c55fe262698475a14cc245435b740f66cf90969a644a6b1a9c3",
   "claims": [
     {
       "id": "claim_d15b532f3d084adda4fd59378abd2dcb",
@@ -25,10 +25,20 @@
           "version": "repo-lines-v1:sha256:d87834f4ba86144deaa4f0f67433ec4acab8f13aa68de33cac2372d681689412:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyYTkyNDVjZWM3YjVhZjcxYzczNmZhNzdkZGE4ZGQ0YTQ5M2M1ZWEzODQzNzY1ZjA5Zjk3MGI0NzA1YzZiYTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ0MDlmODdhM2MzZjg3NmRmOGI1MzU1MmQ2MmRjOTgzZGIyZjU5NzQ1ZTRlMmNhZDYyYzI5NzczMDg2NjM1ZDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI3NjgxYWExYTk1NTRjOTk5OTVjYWMyY2RhMmJmZGFlZTM5NGVlOTczODMzNjI3ZWRmODNkYjY4MGNhNTk1ZTMifQ"
         }
       ]
+    },
+    {
+      "id": "claim_c35a92c06f904ffbbf13610fa87c8877",
+      "statement": "Session 一覧と latest は指定 Workspace の Session のみを選び、canonical Run と対象の旧プロセス履歴の最終作成時刻で並べる。有効な時刻がなければ Session 作成時刻を使い、同時刻の順序は規定しない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/models/session.rs#L59-L125",
+          "version": "repo-lines-v1:sha256:775f030c12c8af8f71243c7d93ba569e8960adebc2034ff75132be62ae038b1f:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBiOTQ2NTI1NjE1MmFlMDRkYjY2NzNjZDUzNGUyMDNiN2FhMjE5NmUyZTJlNjBhZmM2YmViMGJkYzIyMDM3YWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwZDgyMWRjMGI5ODZlN2JiZWI3ZjNiOTM5ODg2NTIzNjAyZmY3MjIxZGU3Yjg4N2ZkYTVlNWVhN2U0MjQ4ZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxNDk1NGJmNDA3YTM3MjA0ZmM2YzNlZTJlYTUzNzczNjU4ZGFkOTViNzAwZjYyMDI2NDE1MzBiMDFmZjM5MzgifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-26T15:56:00.583Z"
   }
 }

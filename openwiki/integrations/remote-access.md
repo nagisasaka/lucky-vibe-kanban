@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T13:11:35.427Z
+    at: 2026-11-26T16:01:45.866Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -21,8 +21,6 @@ sources:
     resource: repo://crates/server/src/remote_mcp/saved_filters.rs
   - id: openwiki-source-ab70a43b3f61734a8322478b
     resource: repo://crates/server/src/remote_mcp/stdio.rs
-  - id: openwiki-source-3e10746e7646244b6706f132
-    resource: repo://crates/server/src/remote_mcp/usage_data/codex-rates.json
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
     resource: repo://crates/server/src/remote_mcp/usage_read.rs
   - id: openwiki-source-a74a882889154c2549e88f41
@@ -31,7 +29,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-26T13:11:35.427Z" }
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # 外部アクセス・MCP
@@ -96,7 +94,9 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 
 [正本Skillの保存フィルター参照](../../skills/lvk-orchestration/references/saved-filters.md)と[Claude配布用参照](../../plugins/lvk-orchestration/claude/skills/lvk-orchestration/references/saved-filters.md)は、保存・評価の依頼範囲、request IDとrevision、再送・結果確認を案内する。リポジトリ内の同期と、接続先への配備・登録済みplugin更新は別である。実際に接続したcatalogとschemaで利用可能性を確かめる。
 
-## Codex の使用量を読む
+<a id="codex-の使用量を読む"></a>
+
+## Codex 利用量
 
 外部 MCP の `get_codex_usage` は、認可された一つの Workspace で明示された 1〜10 件の [Run](../concepts/session-and-agent-run.md) を対象に、既存 Native Audit から親・子スレッドの使用量を部分集計する。各 Run の所属を確認し、重複 ID や別 Workspace の Run は拒否する。監査フレーム本文は返さない。[登録](../../crates/server/src/remote_mcp/runtime_read.rs)・[集計](../../crates/server/src/remote_mcp/usage_read.rs)
 
@@ -104,6 +104,6 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 
 使用量通知の thread ID や累計、子開始の識別子が不正な場合は、欠損理由 `malformed_usage_or_child_observation` を返す。不完全な観測を完全な親子合計やゼロと見なさない。[集計](../../crates/server/src/remote_mcp/usage_read.rs)
 
-クレジットは観測されたモデルと service tier が十分に特定でき、版付き料金表に一致する部分だけの参考推計である。要求モデルを実モデルとして補完せず、初期値以後に初めて得たモデル証跡や設定変更がある場合も推計を控える。tier が不明でもモデルなどの条件が揃う場合、Standard を仮定した参考値を観測 tier による推計とは別に返す。料金表の過去への適用、プランと実請求は未検証で、不明はゼロではない。[料金表](../../crates/server/src/remote_mcp/usage_data/codex-rates.json)
+返却内容は観測トークン、親子やモデル別の内訳、欠損理由である。旧クレジット換算と Standard 仮定の参考値は廃止した。Workspace の全 Run を対象とする画面と API は [Workspace 累積トークン](../concepts/workspace.md#workspace-累積トークン)を参照する。[MCP の返却値](../../crates/server/src/remote_mcp/usage_read.rs)
 
-対象テストは匿名化 fixture、初回・継続 Run の境界、累計・重複・遅着、欠損、認可範囲と換算例を検証するが、実請求との照合や稼働環境の MCP 通信を証明しない。[テスト](../../crates/server/src/remote_mcp/usage_read.rs)
+[対象テスト](../../crates/server/src/remote_mcp/usage_read.rs)は匿名化 fixture で初回と継続 Run の境界、累計、重複、遅着、欠損と認可範囲を検証する。実運用の外部 MCP 接続は別の確認を要する。

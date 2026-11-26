@@ -5,13 +5,13 @@ description: グラフの実行、耐久配送、回復と取消。
 tags: [workflow, orchestration, recovery, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-6f2595571056199f0f83415c
     resource: repo://crates/server/src/workflow_runtime/runner.rs
   - id: openwiki-source-5bd46b87a60accbf6cd6da13
     resource: repo://crates/workflow/src/planner.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # Workflow の実行と耐久オーケストレーション
@@ -24,7 +24,7 @@ Workflow runtime は [Workflow Attempt](../concepts/workflow-attempt.md) のグ�
 
 Workspace row の存在は物理 worktree の準備完了を意味しない。通常の Agent dispatch は Session の所属を確認し、予約 guard を通して作業場所を準備する。`execution_only` は所有者が準備した inspection root を使い、欠落時に通常 container を勝手に再作成しない。閲覧や graph 編集は作業木作成の契機ではない。[作業場所](../../crates/server/src/workflow_runtime/workspace.rs)・[Workspace の所有権](../concepts/workspace.md)
 
-新規 Workflow Workspace の Repo は Project の作成プリセットと base branch を検査する。既存 Workspace の再利用はその構成を保つ。複数 Repo への適用を一つの原子的 rollback とみなさない。[resolver](../../crates/server/src/workflow_runtime/workspace.rs)・[Arena](../../crates/server/src/workflow_runtime/arena.rs)
+新規 Workflow Workspace の Repo は Project の作成プリセットと base branch を検査する。既存 Workspace の再利用はその構成を保つ。各 Repo の対象 branch は新規 Workspace の作成前に検査する。[作業場所の解決](../../crates/server/src/workflow_runtime/workspace.rs)
 
 ## 耐久配送と回復
 

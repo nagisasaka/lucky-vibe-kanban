@@ -5,19 +5,25 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T23:58:38.763Z
+    at: 2026-11-26T16:01:45.866Z
 sources:
+  - id: openwiki-source-10d17e1bff4912c80336fdf4
+    resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
+  - id: openwiki-source-ed8c84278dba8a1f45af40e9
+    resource: repo://crates/server/src/startup.rs
   - id: openwiki-source-eb873d94d8055fac8e86afb4
     resource: repo://crates/services/src/services/events.rs
+  - id: openwiki-source-7f84e8f484287846115ca7a9
+    resource: repo://crates/services/src/services/execution_process.rs
   - id: openwiki-source-242397ee8799952aff2294c4
     resource: repo://deploy/SQLITE.md
-generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
+generated: { by: "codex", at: "2026-11-26T16:01:45.866Z" }
 ---
 
 # システム境界と起動順序
@@ -45,6 +51,8 @@ SQLite は Board、実行の canonical 状態、確定 Change Manifest などを
 
 DB 起動は SQLx migration と Agent Runtime schema guard を実行する。Project key の既知の履歴について互換 migration source を選ぶが、未知の不整合を一般に修復するものではない。主DBの通常接続、migration用pool、after-connect付きpoolはWALと `synchronous=FULL` を使い、busy timeoutは5秒を維持する。[DB 初期化](../../crates/db/src/lib.rs)・[互換選択](../../crates/db/src/migration_compat.rs)
 
+現行の ExecutionProcess ログ本体は Session ごとのファイルに保存する。退役した DB ログからの移行・読取 fallback は終了した。Agent Run の canonical イベントは引き続き SQLite にあり、生の Native Audit は別ファイルに保存する。[ファイルログ](../../crates/services/src/services/execution_process.rs)・[旧スキーマの移行](../operations/development.md#廃止スキーマを含むdbの更新検証)
+
 WALはreaderとwriterの並行性を改善するが、同時writerは1つである。配置は同一ホストのローカルfilesystemを前提とし、Project移送用package DBとは分けて扱う。[WAL配置と復元](../operations/server-container.md#sqlite-walの配置と復元条件)
 
 Workspace・ExecutionProcess・ScratchのUI投影は、commit完了後の通知を受けて確定DBを読み直す。旧update/preupdate hookから行イベントを配信する方式は使用しない。通知は同一pool内で共有され、独立したDB writer間の同期機構ではない。[通知所有者](../../crates/db/src/ui_changes.rs)・[Web同期](web-and-sync.md#commit後のui投影とsse)
@@ -59,9 +67,9 @@ Standalone とライブラリーの起動経路は共通の local deployment を
 
 1. Deployment 構築時に provider host を再照合する。
 2. 永続化された Agent Run command を再照合する。
-3. Setup launch gate を再照合する。
+3. Setup launch gate を再照合する。Standalone はここで setup watcher を起動する。
 4. orchestration の outbox・inbox・lease と Workflow Run を再照合する。
-5. OpenWiki、Workflow completion watcher、定時処理を起動する。
+5. OpenWiki と Integration の監視、Workflow 完了 watcher を起動する。
 
 旧 ExecutionProcess の孤児処理は、新しい Agent Run の生存中 host を誤判定し得るため、この回復には流用しない。Standalone とライブラリーの両入口を変更時に確認し、片方の monitor 配線を他方にもあると仮定しない。[embedded 起動](../../crates/server/src/startup.rs)・[standalone 起動](../../crates/server/src/main.rs)
 

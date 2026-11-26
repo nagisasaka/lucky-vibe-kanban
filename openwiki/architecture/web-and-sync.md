@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T23:58:38.763Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -27,9 +27,15 @@ sources:
     resource: repo://deploy/SQLITE.md
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
+  - id: openwiki-source-38ac4aed2e999e223dc98b99
+    resource: repo://packages/web-core/src/shared/hooks/useIssueDetail.ts
+  - id: openwiki-source-b545013ff8542aa7df74f020
+    resource: repo://packages/web-core/src/shared/lib/electric/collections.test.ts
   - id: openwiki-source-e665e0fe8e478ec542e0ace4
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
-generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
+  - id: openwiki-source-54f04d02031a43731b138297
+    resource: repo://tests/kanban/issue-summary-fetch.mjs
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # Web の実行環境と同期
@@ -61,6 +67,10 @@ Vite の base は `/__lvk_frontend/SHA/` である。保持済み旧世代の ch
 Board collection はローカル REST snapshot を読む。`electric` というディレクトリ名は Electric transport の使用を意味しない。cache があれば先に表示し、取得を開始する。購読中は30秒ごとに更新し、購読者がいない間は周期取得を止め、再購読時に取得する。初回エラーでも Ready にする経路があるため、Ready は取得成功の証拠ではない。[collection](../../packages/web-core/src/shared/lib/electric/collections.ts)
 
 Mutation 成功後は cache を無効化し、進行中の旧取得を待った後に新しい snapshot を取得する。古い応答で楽観更新を巻き戻さないための順序である。Issue 本文の互換書込みは元の `updated_at` を期待値として渡す。[mutation と refresh](../../packages/web-core/src/shared/lib/electric/collections.ts)・[競合試験](../../packages/web-core/src/shared/lib/electric/collections.test.ts)
+
+Issue の collection は Project と要求パラメーターをキャッシュのキーに使う。Project の再取得では登録中の一覧スコープがそれぞれ最新のサマリーを読む。通常表示とアーカイブ表示でどのサマリーを要求するかは [Kanban board](../concepts/kanban-board.md#issue-一覧と詳細の取得)を参照する。[collection と更新](../../packages/web-core/src/shared/lib/electric/collections.ts)
+
+開いている Issue の本文は Issue ID ごとの詳細クエリが持つ。サマリーの `updated_at` が変わると該当詳細を取り直し、バックグラウンドの取得失敗時は最後に取得した本文を保持する。本文再取得の間も版編集の未保存入力を維持する。[詳細 hook](../../packages/web-core/src/shared/hooks/useIssueDetail.ts)・[一覧と詳細の試験](../../tests/kanban/issue-summary-fetch.mjs)
 
 Kanban の drag 保存は `KanbanDropSync` が直列化する。HTTP 成功は希望順位の成立と同義ではなく、保存後の読取と新鮮な snapshot を待つ。保存失敗、読取失敗、競合を区別し、同期の再試行は書込みを再送しない。[drop 同期](../../packages/web-core/src/features/kanban/ui/kanbanDropSync.ts)・[Issue の順位](../concepts/project-and-issue.md)
 

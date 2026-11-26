@@ -5,11 +5,13 @@ description: 会話、実行依頼、試行と継続の境界。
 tags: [session, agent-run, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-26T15:56:00.583Z
 sources:
+  - id: openwiki-source-3e5425718d87b437a12edd60
+    resource: repo://crates/db/src/models/session.rs
   - id: openwiki-source-351583963abfe37bbf137f7e
     resource: repo://crates/executors/src/runtime/contracts.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 ---
 
 # Session・Agent Run・Attempt
@@ -31,3 +33,9 @@ Run は pending、starting、running、入力・承認待ち、cancelling を経
 Goal は objective、状態、予算と使用量を持ち、Run の成功とは別の寿命を持つ。会話中の質問・承認や非同期回答にはそれぞれ対象 Run と期限があり、後続 Run へ無条件に流用しない。実装と停止・回復の詳細は [Agent Runtime](../architecture/agent-runtime.md) を参照する。[Goal 契約](../../crates/executors/src/runtime/contracts.rs)・[質問](../../crates/server/src/routes/sessions/questions.rs)
 
 新しい Session は Workspace root を作業位置とし、既存 Session の保存位置は移行で書き換えない。Git の author/committer は Session や provider の identity とは別である。[Session モデル](../../crates/db/src/models/session.rs)・[Git identity](../../crates/git/src/identity.rs)
+
+## Session の並び順と最新 Session
+
+一覧と最新 Session の選択は、指定 Workspace の Session ごとに、保存された Agent Run と現行の旧 ExecutionProcess 履歴の最終作成時刻を求める。devserver と dropped の履歴を除外し、有効な時刻がない場合は Session 自体の作成時刻を使う。同時刻の順序は未規定である。対象 Session の履歴だけを既存索引で読み取る。[Session 一覧と最新の SQL](../../crates/db/src/models/session.rs)
+
+[Session モデルの試験](../../crates/db/src/models/session.rs)は履歴なし、旧履歴の null、同時刻と複数 Workspace の取り扱いを確認する。API 全体の応答時間は対象外である。
