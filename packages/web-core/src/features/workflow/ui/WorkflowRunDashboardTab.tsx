@@ -37,7 +37,6 @@ import {
   Files,
 } from 'lucide-react';
 import { cn } from '@/shared/lib/utils';
-import { WorkflowArenaWinnerPanel } from './WorkflowArenaWinnerPanel';
 import { WorkflowAgentSessionsList } from './WorkflowAgentSessionsList';
 import {
   WorkspaceFilesInlineInspector,
@@ -591,18 +590,6 @@ export function WorkflowRunDashboardTab({
                     </button>
                   </div>
                 )}
-
-              {selectedNodeActionGate.canSelectArenaWinner &&
-                run.issue_id &&
-                projectId && (
-                  <WorkflowArenaWinnerPanel
-                    arenaGroupId={selectedNode.arena_group_id}
-                    issueId={run.issue_id}
-                    nodeId={selectedNode.node_id}
-                    projectId={projectId}
-                    runId={run.id}
-                  />
-                )}
             </div>
           )}
         </section>
@@ -616,8 +603,7 @@ export function WorkflowRunDashboardTab({
             {runtimeView.node_work.filter(
               (work) =>
                 work.node_type === 'condition' ||
-                work.node_type === 'human_gate' ||
-                work.node_type === 'arena'
+                work.node_type === 'human_gate'
             ).length === 0 ? (
               <div className="text-low italic">
                 {t('workflow.dashboard.noDecisionNodes')}
@@ -627,8 +613,7 @@ export function WorkflowRunDashboardTab({
                 .filter(
                   (work) =>
                     work.node_type === 'condition' ||
-                    work.node_type === 'human_gate' ||
-                    work.node_type === 'arena'
+                    work.node_type === 'human_gate'
                 )
                 .map((work) => {
                   const node = getWorkflowNodeExecutionForWork(run, work);
@@ -668,47 +653,6 @@ export function WorkflowRunDashboardTab({
                               `workflow.nodeStatus.${workflowNodeStatusKey(node.status)}`
                             )}
                           </span>
-                        </div>
-                      )}
-                      {node.node_type === 'arena' && (
-                        <div className="text-low mt-1 space-y-1">
-                          <div>
-                            {t('workflow.dashboard.status')}:{' '}
-                            <span className="text-high">
-                              {t(
-                                `workflow.nodeStatus.${workflowNodeStatusKey(node.status)}`
-                              )}
-                            </span>
-                          </div>
-                          {node.arena_group_id && (
-                            <div>
-                              {t('workflow.dashboard.arenaGroup')}:{' '}
-                              <a
-                                className="inline-flex items-center gap-1 text-brand hover:underline"
-                                href={`/projects/${projectId}/issues/${run.issue_id}/arena/${node.arena_group_id}`}
-                              >
-                                {node.arena_group_id}
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            </div>
-                          )}
-                          {node.status === 'awaiting_arena' && (
-                            <button
-                              type="button"
-                              className="text-brand hover:underline"
-                              onClick={() => setSelectedNodeId(node.node_id)}
-                            >
-                              {t('workflow.dashboard.pickWinner')}
-                            </button>
-                          )}
-                          {node.output_text && (
-                            <div>
-                              {t('workflow.dashboard.winner')}:{' '}
-                              <span className="text-success">
-                                {node.output_text}
-                              </span>
-                            </div>
-                          )}
                         </div>
                       )}
                     </div>
@@ -815,7 +759,6 @@ function getNodeStatusToneClass(status: string) {
     case 'canceled':
       return 'text-error';
     case 'awaiting_human':
-    case 'awaiting_arena':
       return 'text-warning';
     case 'running':
       return 'text-brand';

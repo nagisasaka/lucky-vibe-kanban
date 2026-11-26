@@ -10,7 +10,6 @@ use uuid::Uuid;
 const WORKSPACE_NAME_MAX_LEN: usize = 60;
 
 use super::{
-    arena_group::{ArenaGroup, ArenaStatus},
     workspace_repo::{RepoWithTargetBranch, WorkspaceRepo},
     workspace_usage::{WorkspaceExecutionOwner, WorkspaceUsage},
 };
@@ -61,7 +60,6 @@ struct WorkspaceContainerRefRow {
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize, TS)]
 pub struct Workspace {
     pub id: Uuid,
-    pub task_id: Option<Uuid>,
     pub container_ref: Option<String>,
     pub workspace_kind: WorkspaceKind,
     pub container_ownership: ContainerOwnership,
@@ -76,13 +74,6 @@ pub struct Workspace {
     pub pinned: bool,
     pub name: Option<String>,
     pub worktree_deleted: bool,
-    /// AI Arena group this workspace belongs to, if any.
-    /// `None` for workspaces created outside of arena (race) mode.
-    pub arena_group_id: Option<Uuid>,
-    /// Status within the arena race. Always `Active` for non-arena
-    /// workspaces (the column is NOT NULL with a 'active' default and
-    /// is only meaningful when `arena_group_id IS NOT NULL`).
-    pub arena_status: ArenaStatus,
 }
 
 #[derive(Debug, FromRow)]
@@ -171,7 +162,6 @@ impl Workspace {
         let workspaces = sqlx::query_as!(
             Workspace,
             r#"SELECT id AS "id!: Uuid",
-                          task_id AS "task_id: Uuid",
                           container_ref,
                           workspace_kind AS "workspace_kind!: WorkspaceKind",
                           container_ownership AS "container_ownership!: ContainerOwnership",
@@ -183,9 +173,7 @@ impl Workspace {
                           archived AS "archived!: bool",
                           pinned AS "pinned!: bool",
                           name,
-                          worktree_deleted AS "worktree_deleted!: bool",
-                          arena_group_id AS "arena_group_id: Uuid",
-                          arena_status AS "arena_status!: ArenaStatus"
+                          worktree_deleted AS "worktree_deleted!: bool"
                    FROM workspaces
                    ORDER BY created_at DESC"#
         )
@@ -282,7 +270,6 @@ impl Workspace {
         sqlx::query_as!(
             Workspace,
             r#"SELECT  id                AS "id!: Uuid",
-                       task_id           AS "task_id: Uuid",
                        container_ref,
                        workspace_kind    AS "workspace_kind!: WorkspaceKind",
                        container_ownership AS "container_ownership!: ContainerOwnership",
@@ -294,9 +281,7 @@ impl Workspace {
                        archived          AS "archived!: bool",
                        pinned            AS "pinned!: bool",
                        name,
-                       worktree_deleted  AS "worktree_deleted!: bool",
-                       arena_group_id    AS "arena_group_id: Uuid",
-                       arena_status      AS "arena_status!: ArenaStatus"
+                       worktree_deleted  AS "worktree_deleted!: bool"
                FROM    workspaces
                WHERE   id = $1"#,
             id
@@ -309,7 +294,6 @@ impl Workspace {
         sqlx::query_as!(
             Workspace,
             r#"SELECT  id                AS "id!: Uuid",
-                       task_id           AS "task_id: Uuid",
                        container_ref,
                        workspace_kind    AS "workspace_kind!: WorkspaceKind",
                        container_ownership AS "container_ownership!: ContainerOwnership",
@@ -321,9 +305,7 @@ impl Workspace {
                        archived          AS "archived!: bool",
                        pinned            AS "pinned!: bool",
                        name,
-                       worktree_deleted  AS "worktree_deleted!: bool",
-                       arena_group_id    AS "arena_group_id: Uuid",
-                       arena_status      AS "arena_status!: ArenaStatus"
+                       worktree_deleted  AS "worktree_deleted!: bool"
                FROM    workspaces
                WHERE   rowid = $1"#,
             rowid
@@ -358,12 +340,11 @@ impl Workspace {
         // Preserve the nullable schema contract for these optional fields explicitly.
         let workspace = sqlx::query_as!(
             Workspace,
-            r#"INSERT INTO workspaces (id, task_id, container_ref, branch, setup_completed_at, name, usage, execution_owner)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-               RETURNING id as "id!: Uuid", task_id as "task_id: Uuid", container_ref as "container_ref?", workspace_kind as "workspace_kind!: WorkspaceKind", container_ownership as "container_ownership!: ContainerOwnership",
-                       usage as "usage!: WorkspaceUsage", execution_owner as "execution_owner?: Json<WorkspaceExecutionOwner>", branch, setup_completed_at as "setup_completed_at: DateTime<Utc>", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>", archived as "archived!: bool", pinned as "pinned!: bool", name, worktree_deleted as "worktree_deleted!: bool", arena_group_id as "arena_group_id?: Uuid", arena_status as "arena_status!: ArenaStatus""#,
+            r#"INSERT INTO workspaces (id, container_ref, branch, setup_completed_at, name, usage, execution_owner)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)
+               RETURNING id as "id!: Uuid", container_ref as "container_ref?", workspace_kind as "workspace_kind!: WorkspaceKind", container_ownership as "container_ownership!: ContainerOwnership",
+                       usage as "usage!: WorkspaceUsage", execution_owner as "execution_owner?: Json<WorkspaceExecutionOwner>", branch, setup_completed_at as "setup_completed_at: DateTime<Utc>", created_at as "created_at!: DateTime<Utc>", updated_at as "updated_at!: DateTime<Utc>", archived as "archived!: bool", pinned as "pinned!: bool", name, worktree_deleted as "worktree_deleted!: bool""#,
             id,
-            Option::<Uuid>::None,
             Option::<String>::None,
             data.branch,
             Option::<DateTime<Utc>>::None,
@@ -393,7 +374,6 @@ impl Workspace {
             Workspace,
             r#"INSERT INTO workspaces (
                     id,
-                    task_id,
                     container_ref,
                     workspace_kind,
                     container_ownership,
@@ -401,9 +381,8 @@ impl Workspace {
                     setup_completed_at,
                     name
                )
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+               VALUES ($1, $2, $3, $4, $5, $6, $7)
                RETURNING id as "id!: Uuid",
-                         task_id as "task_id: Uuid",
                          container_ref as "container_ref?",
                          workspace_kind as "workspace_kind!: WorkspaceKind",
                          container_ownership as "container_ownership!: ContainerOwnership",
@@ -415,11 +394,8 @@ impl Workspace {
                          archived as "archived!: bool",
                          pinned as "pinned!: bool",
                          name,
-                         worktree_deleted as "worktree_deleted!: bool",
-                         arena_group_id as "arena_group_id?: Uuid",
-                         arena_status as "arena_status!: ArenaStatus""#,
+                         worktree_deleted as "worktree_deleted!: bool""#,
             id,
-            Option::<Uuid>::None,
             container_ref,
             WorkspaceKind::DirectFolder,
             ContainerOwnership::External,
@@ -512,105 +488,6 @@ impl Workspace {
         .await?;
         crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
-    }
-
-    /// Attach a workspace to an arena group. Used when spawning the
-    /// N race attempts for a single issue, and when adding a fresh
-    /// workspace to a group via the retry flow.
-    pub async fn set_arena_group_id(
-        pool: &SqlitePool,
-        workspace_id: Uuid,
-        arena_group_id: Option<Uuid>,
-    ) -> Result<(), sqlx::Error> {
-        let mut tx = pool.begin().await?;
-        sqlx::query!(
-            "UPDATE workspaces SET arena_group_id = $1, updated_at = datetime('now', 'subsec') WHERE id = $2",
-            arena_group_id,
-            workspace_id
-        )
-        .execute(&mut *tx)
-        .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
-        Ok(())
-    }
-
-    /// Arena selection status is independent from manual Workspace archival.
-    pub async fn set_arena_status(
-        pool: &SqlitePool,
-        workspace_id: Uuid,
-        arena_status: ArenaStatus,
-    ) -> Result<(), sqlx::Error> {
-        let mut tx = pool.begin().await?;
-        sqlx::query!(
-            "UPDATE workspaces SET arena_status = $1, updated_at = datetime('now', 'subsec') WHERE id = $2",
-            arena_status,
-            workspace_id
-        )
-        .execute(&mut *tx)
-        .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
-        Ok(())
-    }
-
-    /// List all workspaces belonging to an arena group, ordered by
-    /// creation time so the UI can render "attempt 1, attempt 2, ..."
-    /// stably.
-    pub async fn find_by_arena_group_id(
-        pool: &SqlitePool,
-        arena_group_id: Uuid,
-    ) -> Result<Vec<Self>, sqlx::Error> {
-        sqlx::query_as!(
-            Workspace,
-            r#"SELECT  id                AS "id!: Uuid",
-                       task_id           AS "task_id: Uuid",
-                       container_ref,
-                       workspace_kind    AS "workspace_kind!: WorkspaceKind",
-                       container_ownership AS "container_ownership!: ContainerOwnership",
-                       usage as "usage!: WorkspaceUsage", execution_owner as "execution_owner: Json<WorkspaceExecutionOwner>",
-                       branch,
-                       setup_completed_at AS "setup_completed_at: DateTime<Utc>",
-                       created_at        AS "created_at!: DateTime<Utc>",
-                       updated_at        AS "updated_at!: DateTime<Utc>",
-                       archived          AS "archived!: bool",
-                       pinned            AS "pinned!: bool",
-                       name,
-                       worktree_deleted  AS "worktree_deleted!: bool",
-                       arena_group_id    AS "arena_group_id: Uuid",
-                       arena_status      AS "arena_status!: ArenaStatus"
-               FROM    workspaces
-               WHERE   arena_group_id = $1
-               ORDER BY created_at ASC"#,
-            arena_group_id
-        )
-        .fetch_all(pool)
-        .await
-    }
-
-    pub async fn find_arena_group_for_workspace(
-        pool: &SqlitePool,
-        workspace_id: Uuid,
-    ) -> Result<Option<ArenaGroup>, sqlx::Error> {
-        sqlx::query_as::<_, ArenaGroup>(
-            r#"SELECT ag.id,
-                      ag.issue_id,
-                      ag.project_id,
-                      ag.prompt,
-                      ag.base_branch,
-                      ag.mode,
-                      ag.lifecycle_status,
-                      ag.promoted_workspace_id,
-                      ag.implementation_workspace_id,
-                      ag.promoted_at,
-                      ag.closed_at,
-                      ag.created_at,
-                      ag.updated_at
-                 FROM workspaces w
-                 JOIN arena_groups ag ON ag.id = w.arena_group_id
-                WHERE w.id = ?"#,
-        )
-        .bind(workspace_id)
-        .fetch_optional(pool)
-        .await
     }
 
     /// Update workspace fields. Only non-None values will be updated.
@@ -733,7 +610,6 @@ impl Workspace {
                    OR (runtime_kind = 'script' AND status = 'running')
             )
             SELECT w.id,
-                   w.task_id,
                    w.container_ref,
                    w.workspace_kind,
                    w.container_ownership,
@@ -747,8 +623,6 @@ impl Workspace {
                    w.pinned,
                    w.name,
                    w.worktree_deleted,
-                   w.arena_group_id,
-                   w.arena_status,
                    CASE WHEN active.workspace_id IS NOT NULL THEN 1 ELSE 0 END AS is_running,
                    CASE WHEN latest.status IN (
                        'failed', 'crashed', 'audit_failed', 'killed'
@@ -843,7 +717,7 @@ mod tests {
     use sqlx::{sqlite::SqlitePoolOptions, types::Json};
     use uuid::Uuid;
 
-    use super::{ArenaStatus, ContainerOwnership, Workspace, WorkspaceKind};
+    use super::{ContainerOwnership, Workspace, WorkspaceKind};
 
     fn workspace_with_ownership(
         workspace_kind: WorkspaceKind,
@@ -853,7 +727,6 @@ mod tests {
 
         Workspace {
             id: Uuid::new_v4(),
-            task_id: None,
             container_ref: Some("/tmp/workspace".to_string()),
             workspace_kind,
             container_ownership,
@@ -867,8 +740,6 @@ mod tests {
             pinned: false,
             name: None,
             worktree_deleted: false,
-            arena_group_id: None,
-            arena_status: ArenaStatus::Active,
         }
     }
 

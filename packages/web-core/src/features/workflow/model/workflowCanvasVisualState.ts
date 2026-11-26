@@ -103,7 +103,6 @@ export function getWorkflowCanvasNodeState({
     case 'failed':
       return 'failed';
     case 'awaiting_human':
-    case 'awaiting_arena':
       return 'waiting';
     case 'skipped':
       return 'skipped';
@@ -133,12 +132,7 @@ export function getWorkflowCanvasEdgeState(
   if (sourceStatus === 'running' || targetStatus === 'running') {
     return 'running';
   }
-  if (
-    sourceStatus === 'awaiting_human' ||
-    sourceStatus === 'awaiting_arena' ||
-    targetStatus === 'awaiting_human' ||
-    targetStatus === 'awaiting_arena'
-  ) {
+  if (sourceStatus === 'awaiting_human' || targetStatus === 'awaiting_human') {
     return 'waiting';
   }
   if (sourceStatus === 'skipped' || targetStatus === 'skipped') {

@@ -1016,6 +1016,41 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(context.finalize_source);
+        assert!(context.task_id.is_none());
+        let project: Uuid = sqlx::query_scalar("SELECT id FROM projects LIMIT 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let issue = Uuid::new_v4();
+        let status = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status).bind(project).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'TEST-1',?,'linked coding work',0)").bind(issue).bind(project).bind(status).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
+        )
+        .bind(released.id)
+        .bind(project)
+        .bind(issue)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let linked = crate::services::repository_memory::begin_coding_run(
+            &pool,
+            &repo,
+            &released,
+            Uuid::new_v4(),
+            &root,
+            "main",
+            true,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(linked.task_id, Some(issue));
+        assert_eq!(
+            store.run(linked.run_id).await.unwrap().unwrap().task_id,
+            Some(issue)
+        );
         assert_eq!(
             released
                 .execution_owner

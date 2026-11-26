@@ -5,7 +5,10 @@ import type { WorkflowNodeExecutionResponse } from 'shared/types';
 import { WorkflowNodeSessionHeader } from './WorkflowNodeSessionPanel';
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string) => key,
+    i18n: { resolvedLanguage: 'en', language: 'en' },
+  }),
 }));
 vi.mock('@/features/workspace-files', () => ({}));
 vi.mock(
@@ -31,7 +34,6 @@ describe('workflow cockpit header', () => {
         agent_run_id: 'agent',
         projection_status: 'current',
         execution_process_id: null,
-        arena_group_id: null,
         tokens_used: null,
         cost_estimate: null,
         started_at: null,

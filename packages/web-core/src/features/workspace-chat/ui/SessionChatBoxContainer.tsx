@@ -198,7 +198,7 @@ export function SessionChatBoxContainer(props: SessionChatBoxContainerProps) {
         ? props.workspaceId
         : undefined;
   const { data: workspace } = useWorkspaceRecord(workspaceId);
-  // All entry points (Board, VS Code, Arena and main Workspace) share this gate.
+  // All entry points (Board, VS Code and main Workspace) share this gate.
   // Do not mount composer hooks/draft/queue effects until usage is known.
   if (workspaceId && workspace?.usage !== 'interactive') {
     if (!workspace || props.mode === 'placeholder') return null;

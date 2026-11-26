@@ -562,29 +562,8 @@ pub async fn rename_branch(
 
     db::models::workspace::Workspace::update_branch_name(pool, workspace.id, new_branch_name)
         .await?;
-    let updated_children_count = WorkspaceRepo::update_target_branch_for_children_of_workspace(
-        pool,
-        workspace.id,
-        &old_branch,
-        new_branch_name,
-    )
-    .await?;
-
-    if updated_children_count > 0 {
-        tracing::info!(
-            "Updated {} child workspaces to target new branch '{}'",
-            updated_children_count,
-            new_branch_name
-        );
-    }
-
     deployment
-        .track_if_analytics_allowed(
-            "task_attempt_branch_renamed",
-            serde_json::json!({
-                "updated_children": updated_children_count,
-            }),
-        )
+        .track_if_analytics_allowed("workspace_branch_renamed", serde_json::json!({}))
         .await;
 
     Ok(ResponseJson(ApiResponse::success(RenameBranchResponse {

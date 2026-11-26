@@ -6,8 +6,7 @@ export type WorkflowNodeFieldType =
   | 'textarea'
   | 'select'
   | 'number'
-  | 'condition_branches'
-  | 'arena_attempts';
+  | 'condition_branches';
 
 export interface WorkflowNodeFieldOption {
   label: (t: TFunction<'common'>) => string;
@@ -178,28 +177,6 @@ export const WORKFLOW_NODE_SCHEMAS: Record<
         key: 'max_chars',
         type: 'number',
         label: (t) => t('workflow.fields.max_chars'),
-      },
-    ],
-  },
-  arena: {
-    type: 'arena',
-
-    fields: [
-      {
-        key: 'display_name',
-        type: 'text',
-        label: (t) => t('workflow.fields.display_name'),
-      },
-      {
-        key: 'prompt_template',
-        type: 'textarea',
-        label: (t) => t('workflow.fields.prompt_template'),
-        rows: 4,
-      },
-      {
-        key: 'attempts',
-        type: 'arena_attempts',
-        label: (t) => t('workflow.fields.attempts'),
       },
     ],
   },

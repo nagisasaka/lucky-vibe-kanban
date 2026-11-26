@@ -12,7 +12,6 @@ use crate::{
     DeploymentImpl,
     routes::{
         self,
-        scheduled_tasks::spawn_scheduled_task_loop,
         sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
     },
     workflow_runtime::runner::{
@@ -222,10 +221,9 @@ pub async fn initialize_deployment(
     // Start the event-driven workflow completion watcher. This eliminates the
     // need for HTTP polling to advance workflow runs when agent executions
     // complete — instead each execution's exit-monitor publishes an event that
-    // this task picks up and uses to trigger `reconcile_workflow_run_with_arena`
+    // this task picks up and uses to trigger `reconcile_workflow_run`
     // immediately.
     spawn_workflow_completion_watcher(deployment.clone());
-    spawn_scheduled_task_loop(deployment.clone());
     deployment
         .container()
         .backfill_repo_names()

@@ -38,157 +38,6 @@
   "language": {
     "browserDefault": "Browser Default"
   },
-  "arena": {
-    "title": "Arena",
-    "attemptCount": "{{count}} attempts",
-    "memoCount": "{{count}} memo(s)",
-    "headerTitle": "Arena / {{count}} attempts",
-    "headerSummary": "{{running}} running / {{promoted}} promoted / {{archived}} archived",
-    "headerSummaryWithMemos": "{{running}} running / {{promoted}} promoted / {{archived}} archived / {{memos}} memo(s)",
-    "modes": {
-      "design": "Design Arena",
-      "implementation": "Implementation Arena"
-    },
-    "lifecycle": {
-      "open": "Open",
-      "closed": "Closed",
-      "adopted": "Adopted",
-      "implementationStarted": "Implementation started"
-    },
-    "status": {
-      "active": "Active",
-      "running": "Running",
-      "promoted": "Promoted",
-      "archived": "Archived"
-    },
-    "actions": {
-      "open": "Open",
-      "close": "Close",
-      "closing": "Closing...",
-      "dissolve": "Dissolve",
-      "dissolving": "Dissolving...",
-      "askAll": "Ask all",
-      "synthesize": "Synthesize",
-      "challenge": "Challenge",
-      "startImplementation": "Start implementation",
-      "promote": "Promote",
-      "promoting": "Promoting...",
-      "retry": "Retry",
-      "retrying": "Retrying...",
-      "startArena": "Start Arena",
-      "starting": "Starting...",
-      "createMemo": "Create memo",
-      "bottom": "Bottom",
-      "addAttempt": "Add attempt ({{count}}/{{max}})"
-    },
-    "aria": {
-      "openArena": "Open arena",
-      "startArena": "Start Arena",
-      "closeGroup": "Close this arena group",
-      "dissolveGroup": "Dissolve this arena group",
-      "promoteAttempt": "Promote this attempt",
-      "retryAttempt": "Retry this attempt",
-      "openWorkspaceDetail": "Open {{name}} detail",
-      "attemptExecutor": "Attempt {{index}} executor",
-      "attemptVariant": "Attempt {{index}} variant",
-      "removeAttempt": "Remove attempt {{index}}"
-    },
-    "errors": {
-      "loadFailed": "Failed to load arena group: {{message}}",
-      "closeFailed": "Could not confirm that the Arena was closed. Check its current status before trying again.",
-      "dissolveFailed": "Could not confirm that the Arena was dissolved. Check the Arena and its attempts before trying again.",
-      "askAllFailed": "Could not confirm message delivery. Check the attempt conversations before sending again.",
-      "challengeFailed": "Could not confirm delivery to every responder. Check each attempt conversation before sending again.",
-      "synthesizeFailed": "Could not confirm synthesis. Check the Arena conversations before trying again.",
-      "startImplementationFailed": "Could not confirm implementation startup. Check the Arena and execution history before starting again.",
-      "promoteFailed": "Could not confirm promotion. Check the Arena and its remaining attempts before trying again.",
-      "retryFailed": "Could not confirm the retry. Check the Arena attempts and execution history before trying again.",
-      "createFailed": "Could not confirm Arena creation. Check the issue’s current Arena before trying again.",
-      "emptyGroupRecovered": "A failed empty Arena was cleared. Start again to create fresh attempts.",
-      "retryUnknownExecutor": "Cannot retry: original executor is unknown for this attempt.",
-      "diffStream": "Diff stream error: {{message}}",
-      "loadUnconfirmed": "The arena group could not be loaded. Check access and try loading it again."
-    },
-    "confirm": {
-      "dissolveTitle": "Dissolve this arena?",
-      "dissolveMessage": "Archives all {{count}} attempt(s). Their worktrees will be cleaned up automatically. This cannot be undone.",
-      "promoteTitle": "Promote this attempt?",
-      "promoteMessageWithSiblings": "This will merge the changes from this attempt and archive the other {{count}} attempt(s). Their worktrees will be cleaned up automatically.",
-      "promoteMessageSingle": "This will mark the attempt as promoted and continue the standard merge / PR flow."
-    },
-    "activity": {
-      "title": "Arena Activity",
-      "askAll": "Ask all",
-      "messageTo": "Message to {{workspace}}",
-      "challenge": "{{target}} challenged {{source}}",
-      "synthesize": "Synthesize",
-      "startImplementation": "Start implementation from {{workspace}}",
-      "default": "Arena activity",
-      "noPrompt": "No prompt"
-    },
-    "synthesis": {
-      "decisionMemo": "Decision Memo",
-      "defaultWorkspaceName": "Arena Synthesis",
-      "dialogTitle": "Synthesize Arena",
-      "dialogDescription": "Select context for the decision memo.",
-      "instructionLabel": "Synthesis instruction",
-      "includeLabel": "Include",
-      "originalPrompt": "Original Arena prompt",
-      "attemptSummaries": "Attempt summaries ({{count}})",
-      "arenaActivity": "Arena activity ({{count}})",
-      "defaultPrompt": "Synthesize the Arena attempts into a concise decision memo. Preserve disagreement, tradeoffs, and open risks."
-    },
-    "create": {
-      "titleDesign": "Start Design Arena / {{count}} attempts",
-      "titleImplementation": "Start Implementation Arena / {{count}} attempts",
-      "descriptionDesign": "Compare multiple agents as design conversations. Workspaces are isolated, and commits are not created by default.",
-      "descriptionImplementation": "Run multiple implementation attempts and compare their code changes.",
-      "prompt": "Prompt",
-      "promptPlaceholder": "Describe what each agent should do...",
-      "mode": "Mode",
-      "modeDesign": "Design",
-      "modeImplementation": "Implementation",
-      "repository": "Repository",
-      "loadingRepositories": "Loading...",
-      "noRepositories": "No repositories",
-      "loadedFrom": "Loaded from local repositories / {{path}}",
-      "baseBranch": "Base branch",
-      "loadingBranches": "Loading branches...",
-      "failedBranches": "Failed to load branches",
-      "selectBranch": "Select branch",
-      "attempts": "Attempts",
-      "variantPlaceholder": "variant (optional)",
-      "validation": {
-        "promptRequired": "Prompt is required.",
-        "baseBranchRequired": "Base branch is required.",
-        "repositoryRequired": "Pick a repository.",
-        "minAttempts": "At least {{count}} attempts are required.",
-        "maxAttempts": "At most {{count}} attempts are allowed.",
-        "noAvailableAgents": "No agents are available for arena runs.",
-        "executorUnavailable": "{{agent}} is unavailable for arena runs: {{reason}}."
-      },
-      "noAvailableAgents": "No available agents"
-    },
-    "workspace": {
-      "workspace": "Workspace",
-      "agent": "Agent",
-      "attemptName": "Attempt {{index}}",
-      "loadingArena": "Loading arena...",
-      "loadingConversation": "Loading conversation...",
-      "waitingForChanges": "Waiting for first changes...",
-      "noFileChanges": "No file changes yet.",
-      "fileCount": "{{count}} files"
-    },
-    "pageActions": {
-      "askPlaceholder": "Ask every attempt a follow-up...",
-      "attemptsRunning": "Arena attempts are running.",
-      "challengePrompt": "Compare your current answer with the other attempt. Call out disagreements, stronger ideas, risks, and what you would change."
-    },
-    "issueSection": {
-      "activeSummary": "{{mode}} / {{total}} attempts ({{running}} running)",
-      "startSubtitle": "Draw mode"
-    }
-  },
   "conversation": {
     "plan": "Plan",
     "output": "Output",
@@ -357,7 +206,6 @@
       "ready": "Ready",
       "running": "Running",
       "awaitingHuman": "Waiting for human",
-      "awaitingArena": "Waiting for arena",
       "succeeded": "Succeeded",
       "failed": "Failed",
       "canceled": "Canceled",
@@ -457,12 +305,6 @@
       "transform": {
         "label": "Transform",
         "summary": "Mode: {{mode}}"
-      },
-      "arena": {
-        "label": "Arena",
-        "summary": "{{count}} attempts",
-        "attemptA": "Attempt A",
-        "attemptB": "Attempt B"
       }
     },
     "edges": {
@@ -565,71 +407,6 @@
       "createWorkspaceHint": "The backend will create a dedicated workflow workspace for this run.",
       "runInput": "Run input",
       "startRun": "Start run"
-    },
-    "schedule": {
-      "button": "Scheduled task",
-      "title": "Set scheduled task",
-      "description": "Run this workflow automatically on a daily or weekly schedule.",
-      "summaryPrefix": "Scheduled task: {{summary}}",
-      "summaryUnset": "Not set",
-      "summaryPaused": "Paused",
-      "summaryDaily": "Daily {{time}}",
-      "summaryWeekly": "Every {{weekday}} {{time}}",
-      "summaryFailed": "Last run failed",
-      "enabled": "Enabled",
-      "paused": "Paused",
-      "frequency": "Frequency",
-      "daily": "Daily",
-      "weekly": "Weekly",
-      "time": "Time",
-      "weekday": "Weekday",
-      "timezone": "Timezone",
-      "contextIssue": "Context issue",
-      "inputText": "Run input",
-      "inputPlaceholder": "Describe what this run should do.",
-      "save": "Save",
-      "runNow": "Run now",
-      "delete": "Delete",
-      "nextRun": "Next run",
-      "lastTriggered": "Last triggered",
-      "lastStatus": "Last status",
-      "target": "Target",
-      "noIssue": "No issues available",
-      "none": "None",
-      "saveBeforeSchedule": "Save this workflow before adding a scheduled task.",
-      "deleteTitle": "Delete scheduled task?",
-      "deleteMessage": "This removes the schedule for this workflow. Existing workflow runs are kept.",
-      "status": {
-        "idle": "Idle",
-        "running": "Running",
-        "awaitingHuman": "Waiting for human",
-        "awaitingArena": "Waiting for arena",
-        "succeeded": "Succeeded",
-        "failed": "Failed",
-        "skipped": "Skipped",
-        "canceled": "Canceled"
-      },
-      "weekdays": {
-        "monday": "Monday",
-        "tuesday": "Tuesday",
-        "wednesday": "Wednesday",
-        "thursday": "Thursday",
-        "friday": "Friday",
-        "saturday": "Saturday",
-        "sunday": "Sunday"
-      },
-      "errors": {
-        "issueRequired": "Choose a context issue.",
-        "timeRequired": "Choose a valid time.",
-        "weekdayRequired": "Choose a weekday.",
-        "inputRequired": "Add run input before saving the scheduled task.",
-        "saveFailed": "Saving the scheduled task could not be confirmed. Check the current task before trying again.",
-        "runFailed": "The scheduled run could not be confirmed. Check current runs before trying again.",
-        "runSkipped": "This run was skipped because the previous scheduled run is still active.",
-        "deleteFailed": "Deleting the scheduled task could not be confirmed. Check the current task before trying again."
-      },
-      "lastErrorNotice": "The last attempt needs attention. Review its status and original details before retrying.",
-      "originalError": "Last attempt details (original)"
     },
     "editor": {
       "runAttempt": "Run workflow attempt",
@@ -827,7 +604,6 @@
       "pending": "Pending",
       "running": "Running",
       "awaitingHuman": "Waiting for human",
-      "awaitingArena": "Waiting for arena",
       "succeeded": "Succeeded",
       "failed": "Failed",
       "canceled": "Canceled",
@@ -839,7 +615,6 @@
       "succeeded": "Succeeded",
       "failed": "Failed",
       "awaitingHuman": "Waiting for human",
-      "awaitingArena": "Waiting for arena",
       "skipped": "Skipped",
       "cancelling": "Cancelling",
       "cancelled": "Cancelled"
@@ -905,35 +680,6 @@
       "process": "Process {{id}}",
       "open": "Open",
       "noOutputYet": "No output yet"
-    },
-    "arenaWinner": {
-      "title": "Arena selection required",
-      "description": "Pick a completed attempt to apply its diff back to the workflow workspace.",
-      "selectFailed": "Selecting the Arena winner could not be confirmed. Check the adopted attempt before trying again.",
-      "noGroupLink": "Arena group link is not available.",
-      "loadingAttempts": "Loading attempts...",
-      "loadFailed": "Failed to load arena group: {{message}}",
-      "unknownError": "Unknown error",
-      "noAttempts": "No arena attempts are available yet.",
-      "unknownExecutor": "Unknown executor",
-      "changes": "changes",
-      "noChanges": "no changes",
-      "changesUnknown": "changes unknown",
-      "openWorkspace": "Open {{label}} workspace",
-      "selected": "Selected",
-      "applying": "Applying...",
-      "selectWinner": "Select winner",
-      "status": {
-        "notStarted": "Not started",
-        "unknown": "Unknown",
-        "active": "Active",
-        "promoted": "Promoted",
-        "completed": "Completed",
-        "running": "Running",
-        "failed": "Failed",
-        "canceled": "Canceled"
-      },
-      "openArena": "Open Arena"
     },
     "nodeSession": {
       "agentStepSession": "Agent Step Session",
@@ -2423,5 +2169,6 @@
       "changed_paths": "Changed paths"
     },
     "importedRefresh": "Import completed. Waiting for the Project list to refresh. If it does not appear, reload the page; do not import the file again."
-  }
+  },
+  "diffStreamError": "Diff stream error: {{message}}"
 }

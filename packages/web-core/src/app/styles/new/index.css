@@ -737,9 +737,6 @@ html {
     --node-color-rgb: 14, 165, 233;
   } /* Default Sky */
 
-  .node-identity-arena {
-    --node-color-rgb: 236, 72, 153;
-  } /* Arena Rose/Purple */
   .node-identity-condition {
     --node-color-rgb: 245, 158, 11;
   } /* Condition Amber/Gold */

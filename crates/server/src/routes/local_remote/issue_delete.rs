@@ -207,20 +207,15 @@ async fn snapshot(
         } else {
             None
         };
-        if !excluded
-            && (ws.is_execution_only()
-                || ws.execution_owner.is_some()
-                || ws.pinned
-                || ws.arena_group_id.is_some())
-        {
+        if !excluded && (ws.is_execution_only() || ws.execution_owner.is_some() || ws.pinned) {
             reason = Some("protected".into());
         }
         let shared: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links WHERE workspace_id=?1 AND (issue_id!=?2 OR project_id!=?3)) OR EXISTS(SELECT 1 FROM workflow_runs WHERE workspace_id=?1 AND issue_id IS NOT ?2) OR EXISTS(SELECT 1 FROM workflow_attempts WHERE workspace_id=?1 AND issue_id IS NOT ?2)")
             .bind(id).bind(issue).bind(project).fetch_one(&mut *conn).await?;
-        if !excluded && (shared || ws.task_id.is_some_and(|task| task != issue)) {
+        if !excluded && shared {
             reason = Some("shared".into());
         }
-        let protected_refs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM integration_runs WHERE workspace_id=?1 OR session_id IN (SELECT id FROM sessions WHERE workspace_id=?1)) OR EXISTS(SELECT 1 FROM orchestration_agent_run_links l JOIN agent_runs r ON r.id=l.agent_run_id WHERE r.workspace_id=?1) OR EXISTS(SELECT 1 FROM arena_groups WHERE promoted_workspace_id=?1 OR implementation_workspace_id=?1) OR EXISTS(SELECT 1 FROM arena_events WHERE source_workspace_id=?1 OR target_workspace_id=?1 OR synthesis_workspace_id=?1)")
+        let protected_refs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM integration_runs WHERE workspace_id=?1 OR session_id IN (SELECT id FROM sessions WHERE workspace_id=?1)) OR EXISTS(SELECT 1 FROM orchestration_agent_run_links l JOIN agent_runs r ON r.id=l.agent_run_id WHERE r.workspace_id=?1)")
             .bind(id).fetch_one(&mut *conn).await?;
         if !excluded && protected_refs {
             reason = Some("protected".into());
@@ -268,7 +263,7 @@ async fn snapshot(
         }
         targets.push(Target {
             workspace_id: id, name: ws.name.clone(), branch: ws.branch.clone(), path: ws.container_ref.clone(), excluded, reason,
-            identity: json!({"kind":ws.workspace_kind,"ownership":ws.container_ownership,"usage":ws.usage,"owner":ws.execution_owner,"archived":ws.archived,"deleted":ws.worktree_deleted,"pinned":ws.pinned,"arena":ws.arena_group_id,"task":ws.task_id}),
+            identity: json!({"kind":ws.workspace_kind,"ownership":ws.container_ownership,"usage":ws.usage,"owner":ws.execution_owner,"archived":ws.archived,"deleted":ws.worktree_deleted,"pinned":ws.pinned}),
             repo_identity: json!(repos.iter().map(|r| json!({"id":r.id,"path":r.path,"name":r.name,"placement":r.worktree_name})).collect::<Vec<_>>()), physical_identity: physical,
         });
     }

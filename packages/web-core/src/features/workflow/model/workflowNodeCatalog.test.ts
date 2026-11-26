@@ -38,6 +38,5 @@ describe('workflow node catalog sections', () => {
     expect(isWorkflowNodeAuthorable('human_gate')).toBe(true);
     expect(isWorkflowNodeAuthorable('start')).toBe(false);
     expect(isWorkflowNodeAuthorable('end')).toBe(false);
-    expect(isWorkflowNodeAuthorable('arena')).toBe(false);
   });
 });

@@ -228,7 +228,7 @@ export function FileTreeContainer({
     return (
       <>
         <div role="alert" className="p-base text-error text-sm">
-          {t('arena.errors.diffStream', { message: error })}
+          {t('diffStreamError', { message: error })}
           {isInitialized && <p>{t('empty.cachedChanges')}</p>}
         </div>
         {isInitialized && diffs.length > 0 ? tree : null}

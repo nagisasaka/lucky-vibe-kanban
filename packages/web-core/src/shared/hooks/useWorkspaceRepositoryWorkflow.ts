@@ -19,13 +19,9 @@ export function useWorkspaceRepositoryWorkflow(
     refetchInterval: (query) => {
       // This lookup discovers the association; run detail polling reconciles it.
       if (!query.state.data) return 30000;
-      return [
-        'pending',
-        'running',
-        'cancelling',
-        'awaiting_human',
-        'awaiting_arena',
-      ].includes(query.state.data.status)
+      return ['pending', 'running', 'cancelling', 'awaiting_human'].includes(
+        query.state.data.status
+      )
         ? 5000
         : false;
     },

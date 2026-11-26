@@ -405,3 +405,25 @@ fn squash_merge_libgit2_uses_configured_author() {
     assert_eq!(name.as_deref(), Some("Test User"));
     assert_eq!(email.as_deref(), Some("test@example.com"));
 }
+
+#[test]
+fn workspace_branch_rename_preserves_head_and_can_roll_back() {
+    let root = TempDir::new().unwrap();
+    let path = init_repo_main(&root);
+    let service = GitService::new();
+    let repo = Repository::open(&path).unwrap();
+    let original = repo.head().unwrap().target().unwrap();
+    service
+        .rename_local_branch(&path, "main", "workspace-renamed")
+        .unwrap();
+    assert_eq!(
+        repo.head().unwrap().name(),
+        Some("refs/heads/workspace-renamed")
+    );
+    assert_eq!(repo.head().unwrap().target(), Some(original));
+    service
+        .rename_local_branch(&path, "workspace-renamed", "main")
+        .unwrap();
+    assert_eq!(repo.head().unwrap().name(), Some("refs/heads/main"));
+    assert_eq!(repo.head().unwrap().target(), Some(original));
+}

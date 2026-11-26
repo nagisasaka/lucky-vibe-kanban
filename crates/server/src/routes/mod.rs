@@ -40,7 +40,6 @@ pub mod releases;
 pub mod repo;
 mod resource_observation;
 pub mod saved_filters;
-pub mod scheduled_tasks;
 pub mod scratch;
 pub mod search;
 pub mod sessions;

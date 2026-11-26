@@ -9,30 +9,23 @@ use server::{
     error::ApiError,
     routes::workflows::{
         CreateWorkflowAttemptRequest, CreateWorkflowRequest, RunWorkflowAttemptRequest,
-        SelectArenaWinnerRequest, TriggerWorkflowRequest, UpdateWorkflowRequest,
-        WorkflowActionResponse, WorkflowAttemptListResponse, WorkflowAttemptResponse,
-        WorkflowNodeExecutionResponse, WorkflowRunResponse, WorkflowTemplateListResponse,
-        WorkflowTemplateResponse, create_issue_workflow_attempt,
-        create_issue_workflow_attempt_with_resources, create_project_workflow,
-        delete_issue_workflow_attempt, delete_workflow_template, fallback_node_executions_payload,
-        fallback_workflow_runs_payload, fallback_workflows_payload, list_project_workflows,
-        run_workflow_attempt_runtime, sync_attempt_from_run, update_workflow_template,
-        workflow_attempt_by_id, workflow_attempt_by_workflow_id,
+        TriggerWorkflowRequest, UpdateWorkflowRequest, WorkflowActionResponse,
+        WorkflowAttemptListResponse, WorkflowAttemptResponse, WorkflowNodeExecutionResponse,
+        WorkflowRunResponse, WorkflowTemplateListResponse, WorkflowTemplateResponse,
+        create_issue_workflow_attempt, create_issue_workflow_attempt_with_resources,
+        create_project_workflow, delete_issue_workflow_attempt, delete_workflow_template,
+        fallback_node_executions_payload, fallback_workflow_runs_payload,
+        fallback_workflows_payload, list_project_workflows, run_workflow_attempt_runtime,
+        sync_attempt_from_run, update_workflow_template, workflow_attempt_by_id,
+        workflow_attempt_by_workflow_id,
     },
-    workflow_runtime::{
-        arena::{
-            ArenaNodeExecution, ArenaNodeRequest, ArenaWinnerExecution, ArenaWinnerRequest,
-            NoopWorkflowArenaCreator, WorkflowArenaCreator, WorkflowArenaWinnerApplier,
-        },
-        runner::{
-            AgentNodeExecution, AgentNodeRequest, AgentRunReconciliationBoundary,
-            AgentRunReconciliationResult, WorkflowAgentExecutor, WorkflowRunCanceller,
-            WorkflowWorkspaceRequest, WorkflowWorkspaceResolver, approve_human_node,
-            cancel_workflow_run_runtime, reconcile_workflow_run_with_arena_and_boundary,
-            recover_stale_workflow_runs, reject_human_node, retry_workflow_node,
-            select_arena_winner_with_arena, trigger_workflow_run, trigger_workflow_run_with_arena,
-            workflow_event_history,
-        },
+    workflow_runtime::runner::{
+        AgentNodeExecution, AgentNodeRequest, AgentRunReconciliationBoundary,
+        AgentRunReconciliationResult, WorkflowAgentExecutor, WorkflowRunCanceller,
+        WorkflowWorkspaceRequest, WorkflowWorkspaceResolver, approve_human_node,
+        cancel_workflow_run_runtime, reconcile_workflow_run_with_boundary,
+        recover_stale_workflow_runs, reject_human_node, retry_workflow_node, trigger_workflow_run,
+        workflow_event_history,
     },
 };
 use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
@@ -68,7 +61,6 @@ async fn setup_workflow_pool() -> SqlitePool {
         r#"
         CREATE TABLE workspaces (
             id BLOB PRIMARY KEY,
-            task_id BLOB,
             container_ref TEXT,
             workspace_kind TEXT NOT NULL DEFAULT 'worktree',
             container_ownership TEXT NOT NULL DEFAULT 'managed',
@@ -81,9 +73,7 @@ async fn setup_workflow_pool() -> SqlitePool {
             archived BOOLEAN NOT NULL DEFAULT FALSE,
             pinned BOOLEAN NOT NULL DEFAULT FALSE,
             name TEXT,
-            worktree_deleted BOOLEAN NOT NULL DEFAULT FALSE,
-            arena_group_id BLOB,
-            arena_status TEXT NOT NULL DEFAULT 'active'
+            worktree_deleted BOOLEAN NOT NULL DEFAULT FALSE
         )
         "#,
         r#"
@@ -153,7 +143,6 @@ async fn setup_workflow_pool() -> SqlitePool {
             execution_process_id BLOB,
             orchestration_node_execution_id BLOB,
             agent_run_id BLOB,
-            arena_group_id BLOB,
             tokens_used    INTEGER,
             cost_estimate  REAL,
             started_at     TEXT,
@@ -595,46 +584,6 @@ fn human_gate_graph_json() -> String {
     .to_string()
 }
 
-fn arena_graph_json() -> String {
-    json!({
-        "version": 1,
-        "nodes": [
-            { "id": "start", "type": "start", "data": { "display_name": "Start" } },
-            {
-                "id": "plan",
-                "type": "transform",
-                "data": {
-                    "display_name": "Plan",
-                    "mode": "template",
-                    "template": "Plan: {{input}}"
-                }
-            },
-            {
-                "id": "arena",
-                "type": "arena",
-                "data": {
-                    "display_name": "Arena implementation",
-                    "prompt_template": "Implement candidates from {{upstream}}",
-                    "attempts": [
-                        { "id": "a", "display_name": "Candidate A" },
-                        { "id": "b", "display_name": "Candidate B" },
-                        { "id": "c", "display_name": "Candidate C" }
-                    ],
-                    "promote_strategy": "manual",
-                    "apply_strategy": "diff_apply"
-                }
-            },
-            { "id": "end", "type": "end", "data": { "display_name": "End" } }
-        ],
-        "edges": [
-            { "id": "e1", "source": "start", "target": "plan", "type": "default" },
-            { "id": "e2", "source": "plan", "target": "arena", "type": "default" },
-            { "id": "e3", "source": "arena", "target": "end", "type": "arena_winner" }
-        ]
-    })
-    .to_string()
-}
-
 fn fan_in_agent_graph_json() -> String {
     json!({
         "version": 2,
@@ -1027,80 +976,6 @@ impl WorkflowAgentExecutor for FailOnceAgentExecutor {
     }
 }
 
-#[derive(Debug)]
-struct FakeArenaCreator {
-    group_id: Uuid,
-    requests: Mutex<Vec<ArenaNodeRequest>>,
-}
-
-impl FakeArenaCreator {
-    fn new(group_id: Uuid) -> Self {
-        Self {
-            group_id,
-            requests: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn requests(&self) -> Vec<ArenaNodeRequest> {
-        self.requests.lock().expect("arena requests").clone()
-    }
-}
-
-#[async_trait::async_trait]
-impl WorkflowArenaCreator for FakeArenaCreator {
-    async fn create_arena(
-        &self,
-        request: ArenaNodeRequest,
-    ) -> Result<ArenaNodeExecution, ApiError> {
-        self.requests.lock().expect("arena requests").push(request);
-
-        Ok(ArenaNodeExecution {
-            arena_group_id: self.group_id,
-        })
-    }
-}
-
-#[derive(Debug)]
-struct FakeArenaWinnerApplier {
-    result: Mutex<Result<String, String>>,
-    requests: Mutex<Vec<ArenaWinnerRequest>>,
-}
-
-impl FakeArenaWinnerApplier {
-    fn succeeds(output_text: impl Into<String>) -> Self {
-        Self {
-            result: Mutex::new(Ok(output_text.into())),
-            requests: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn fails(message: impl Into<String>) -> Self {
-        Self {
-            result: Mutex::new(Err(message.into())),
-            requests: Mutex::new(Vec::new()),
-        }
-    }
-
-    fn requests(&self) -> Vec<ArenaWinnerRequest> {
-        self.requests.lock().expect("winner requests").clone()
-    }
-}
-
-#[async_trait::async_trait]
-impl WorkflowArenaWinnerApplier for FakeArenaWinnerApplier {
-    async fn apply_winner(
-        &self,
-        request: ArenaWinnerRequest,
-    ) -> Result<ArenaWinnerExecution, ApiError> {
-        self.requests.lock().expect("winner requests").push(request);
-
-        match self.result.lock().expect("winner result").clone() {
-            Ok(output_text) => Ok(ArenaWinnerExecution { output_text }),
-            Err(message) => Err(ApiError::BadRequest(message)),
-        }
-    }
-}
-
 #[derive(Debug, Default)]
 struct FakeRunCanceller {
     stopped_sessions: Mutex<Vec<Uuid>>,
@@ -1248,7 +1123,6 @@ fn workflow_route_dtos_export_stable_type_names() {
             "RunWorkflowAttemptRequest",
             RunWorkflowAttemptRequest::decl(),
         ),
-        ("SelectArenaWinnerRequest", SelectArenaWinnerRequest::decl()),
         ("WorkflowAttemptResponse", WorkflowAttemptResponse::decl()),
         (
             "WorkflowAttemptListResponse",
@@ -1658,14 +1532,10 @@ async fn update_system_template_returns_forbidden() {
     let project_id = Uuid::new_v4();
     insert_project(&pool, project_id).await;
 
-    let workflows = list_project_workflows(&pool, project_id)
+    list_project_workflows(&pool, project_id)
         .await
         .expect("seed system workflows");
-    let system_workflow_id = workflows
-        .iter()
-        .find(|workflow| workflow.source == WorkflowSource::System)
-        .expect("system workflow")
-        .id;
+    let system_workflow_id = Uuid::parse_str(workflow::templates::OPENWIKI_BOOTSTRAP_ID).unwrap();
 
     let result = update_workflow_template(
         &pool,
@@ -1717,14 +1587,10 @@ async fn delete_system_template_returns_forbidden() {
     let project_id = Uuid::new_v4();
     insert_project(&pool, project_id).await;
 
-    let workflows = list_project_workflows(&pool, project_id)
+    list_project_workflows(&pool, project_id)
         .await
         .expect("seed system workflows");
-    let system_workflow_id = workflows
-        .iter()
-        .find(|workflow| workflow.source == WorkflowSource::System)
-        .expect("system workflow")
-        .id;
+    let system_workflow_id = Uuid::parse_str(workflow::templates::OPENWIKI_BOOTSTRAP_ID).unwrap();
 
     let result = delete_workflow_template(&pool, system_workflow_id).await;
 
@@ -2394,15 +2260,9 @@ async fn workflow_reconcile_completed_agent_process_resumes_downstream_nodes() {
     assert_eq!(agent.requests().len(), 1);
 
     let boundary = FakeCanonicalReconciliationBoundary::completed("agent A done");
-    let reconciled = reconcile_workflow_run_with_arena_and_boundary(
-        &pool,
-        running.id,
-        &agent,
-        &NoopWorkflowArenaCreator,
-        &boundary,
-    )
-    .await
-    .expect("reconcile workflow run");
+    let reconciled = reconcile_workflow_run_with_boundary(&pool, running.id, &agent, &boundary)
+        .await
+        .expect("reconcile workflow run");
 
     let requests = agent.requests();
     assert_eq!(requests.len(), 2);
@@ -2465,15 +2325,9 @@ async fn workflow_reconcile_failed_agent_process_fails_run_and_skips_downstream(
     .expect("trigger workflow run");
 
     let boundary = FakeCanonicalReconciliationBoundary::failed("agent failed");
-    let reconciled = reconcile_workflow_run_with_arena_and_boundary(
-        &pool,
-        running.id,
-        &agent,
-        &NoopWorkflowArenaCreator,
-        &boundary,
-    )
-    .await
-    .expect("reconcile failed workflow run");
+    let reconciled = reconcile_workflow_run_with_boundary(&pool, running.id, &agent, &boundary)
+        .await
+        .expect("reconcile failed workflow run");
 
     assert_eq!(reconciled.status, WorkflowRunStatus::Failed);
     assert_eq!(
@@ -2612,356 +2466,6 @@ async fn workflow_human_gate_sets_run_awaiting_human() {
         node_status(&run.nodes, "agent"),
         NodeExecutionStatus::Pending
     );
-}
-
-#[tokio::test]
-async fn workflow_arena_node_creates_group_and_waits_for_winner() {
-    let pool = setup_workflow_pool().await;
-    let project_id = Uuid::new_v4();
-    let issue_id = Uuid::new_v4();
-    let workflow_id = Uuid::new_v4();
-    let workspace_id = Uuid::new_v4();
-    let session_id = Uuid::new_v4();
-    let arena_group_id = Uuid::new_v4();
-    insert_project(&pool, project_id).await;
-
-    sqlx::query(
-        r#"
-        INSERT INTO workflows (id, source, project_id, name, description, graph_json)
-        VALUES (?, 'project', ?, 'Arena Flow', NULL, ?)
-        "#,
-    )
-    .bind(workflow_id)
-    .bind(project_id)
-    .bind(arena_graph_json())
-    .execute(&pool)
-    .await
-    .expect("insert arena workflow");
-
-    let workspace = FakeWorkspaceResolver::new(&pool, workspace_id);
-    let agent = FakeAgentExecutor::new(session_id, "agent should not run");
-    let arena = FakeArenaCreator::new(arena_group_id);
-
-    let run = trigger_workflow_run_with_arena(
-        &pool,
-        workflow_id,
-        TriggerWorkflowRequest {
-            issue_id,
-            workspace_id: None,
-            trigger_source: "manual".to_string(),
-            input_text: "Build draw-more workflow".to_string(),
-        },
-        &workspace,
-        &agent,
-        &arena,
-    )
-    .await
-    .expect("trigger workflow run");
-
-    assert_eq!(run.status, WorkflowRunStatus::AwaitingArena);
-    assert!(agent.requests().is_empty());
-    assert_eq!(
-        node_status(&run.nodes, "arena"),
-        NodeExecutionStatus::AwaitingArena
-    );
-    assert_eq!(node_status(&run.nodes, "end"), NodeExecutionStatus::Pending);
-
-    let arena_node = run
-        .nodes
-        .iter()
-        .find(|node| node.node_id == "arena")
-        .expect("arena node execution");
-    assert_eq!(arena_node.arena_group_id, Some(arena_group_id));
-    let arena_input = arena_node.input_text.as_deref().expect("arena input text");
-    assert!(arena_input.contains("# Workflow Agent Envelope"));
-    assert!(arena_input.contains("- Type: Arena step"));
-    assert!(arena_input.contains("Implement candidates from Plan: Build draw-more workflow"));
-
-    let arena_requests = arena.requests();
-    assert_eq!(arena_requests.len(), 1);
-    let request = &arena_requests[0];
-    assert_eq!(request.run_id, run.id);
-    assert_eq!(request.node_id, "arena");
-    assert_eq!(request.issue_id, issue_id);
-    assert_eq!(request.main_workspace_id, workspace_id);
-    assert_eq!(request.prompt, arena_input);
-    assert_eq!(request.attempts.len(), 3);
-    assert_eq!(
-        request
-            .attempts
-            .iter()
-            .map(|attempt| attempt.branch_name.as_str())
-            .collect::<Vec<_>>(),
-        vec![
-            format!("vk/{issue_id}-wf-{}-arena-1", short_run_id(run.id)),
-            format!("vk/{issue_id}-wf-{}-arena-2", short_run_id(run.id)),
-            format!("vk/{issue_id}-wf-{}-arena-3", short_run_id(run.id)),
-        ]
-    );
-    assert_eq!(
-        request
-            .attempts
-            .iter()
-            .map(|attempt| attempt.prompt.as_str())
-            .collect::<Vec<_>>(),
-        vec![arena_input, arena_input, arena_input]
-    );
-    assert_eq!(
-        request
-            .attempts
-            .iter()
-            .map(|attempt| attempt.display_name.as_deref())
-            .collect::<Vec<_>>(),
-        vec![
-            Some("Candidate A"),
-            Some("Candidate B"),
-            Some("Candidate C")
-        ]
-    );
-}
-
-#[tokio::test]
-async fn workflow_arena_winner_selection_applies_winner_and_resumes_downstream_nodes() {
-    let pool = setup_workflow_pool().await;
-    let project_id = Uuid::new_v4();
-    let issue_id = Uuid::new_v4();
-    let workflow_id = Uuid::new_v4();
-    let workspace_id = Uuid::new_v4();
-    let winner_workspace_id = Uuid::new_v4();
-    let session_id = Uuid::new_v4();
-    let arena_group_id = Uuid::new_v4();
-    insert_project(&pool, project_id).await;
-
-    sqlx::query(
-        r#"
-        INSERT INTO workflows (id, source, project_id, name, description, graph_json)
-        VALUES (?, 'project', ?, 'Arena Flow', NULL, ?)
-        "#,
-    )
-    .bind(workflow_id)
-    .bind(project_id)
-    .bind(arena_graph_json())
-    .execute(&pool)
-    .await
-    .expect("insert arena workflow");
-
-    let workspace = FakeWorkspaceResolver::new(&pool, workspace_id);
-    let agent = FakeAgentExecutor::new(session_id, "agent should not run");
-    let arena = FakeArenaCreator::new(arena_group_id);
-    let winner = FakeArenaWinnerApplier::succeeds("Winner applied from Candidate B");
-
-    let awaiting = trigger_workflow_run_with_arena(
-        &pool,
-        workflow_id,
-        TriggerWorkflowRequest {
-            issue_id,
-            workspace_id: None,
-            trigger_source: "manual".to_string(),
-            input_text: "Build draw-more workflow".to_string(),
-        },
-        &workspace,
-        &agent,
-        &arena,
-    )
-    .await
-    .expect("trigger workflow run");
-    assert_eq!(awaiting.status, WorkflowRunStatus::AwaitingArena);
-
-    let completed = select_arena_winner_with_arena(
-        &pool,
-        awaiting.id,
-        "arena",
-        winner_workspace_id,
-        &agent,
-        &arena,
-        &winner,
-    )
-    .await
-    .expect("select arena winner");
-
-    assert_eq!(completed.status, WorkflowRunStatus::Succeeded);
-    assert_eq!(
-        node_status(&completed.nodes, "arena"),
-        NodeExecutionStatus::Succeeded
-    );
-    assert_eq!(
-        node_status(&completed.nodes, "end"),
-        NodeExecutionStatus::Succeeded
-    );
-    assert_eq!(
-        completed.output_text.as_deref(),
-        Some("Winner applied from Candidate B")
-    );
-
-    let arena_node = completed
-        .nodes
-        .iter()
-        .find(|node| node.node_id == "arena")
-        .expect("arena node execution");
-    assert_eq!(
-        arena_node.output_text.as_deref(),
-        Some("Winner applied from Candidate B")
-    );
-
-    let requests = winner.requests();
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].run_id, awaiting.id);
-    assert_eq!(requests[0].node_id, "arena");
-    assert_eq!(requests[0].arena_group_id, arena_group_id);
-    assert_eq!(requests[0].main_workspace_id, workspace_id);
-    assert_eq!(requests[0].winner_workspace_id, winner_workspace_id);
-}
-
-#[tokio::test]
-async fn workflow_arena_winner_apply_failure_fails_run_with_conflict_text() {
-    let pool = setup_workflow_pool().await;
-    let project_id = Uuid::new_v4();
-    let issue_id = Uuid::new_v4();
-    let workflow_id = Uuid::new_v4();
-    let workspace_id = Uuid::new_v4();
-    let winner_workspace_id = Uuid::new_v4();
-    let session_id = Uuid::new_v4();
-    let arena_group_id = Uuid::new_v4();
-    insert_project(&pool, project_id).await;
-
-    sqlx::query(
-        r#"
-        INSERT INTO workflows (id, source, project_id, name, description, graph_json)
-        VALUES (?, 'project', ?, 'Arena Flow', NULL, ?)
-        "#,
-    )
-    .bind(workflow_id)
-    .bind(project_id)
-    .bind(arena_graph_json())
-    .execute(&pool)
-    .await
-    .expect("insert arena workflow");
-
-    let workspace = FakeWorkspaceResolver::new(&pool, workspace_id);
-    let agent = FakeAgentExecutor::new(session_id, "agent should not run");
-    let arena = FakeArenaCreator::new(arena_group_id);
-    let winner = FakeArenaWinnerApplier::fails("winner diff conflict in src/main.rs");
-
-    let awaiting = trigger_workflow_run_with_arena(
-        &pool,
-        workflow_id,
-        TriggerWorkflowRequest {
-            issue_id,
-            workspace_id: None,
-            trigger_source: "manual".to_string(),
-            input_text: "Build draw-more workflow".to_string(),
-        },
-        &workspace,
-        &agent,
-        &arena,
-    )
-    .await
-    .expect("trigger workflow run");
-
-    let failed = select_arena_winner_with_arena(
-        &pool,
-        awaiting.id,
-        "arena",
-        winner_workspace_id,
-        &agent,
-        &arena,
-        &winner,
-    )
-    .await
-    .expect("select arena winner reports failed run");
-
-    assert_eq!(failed.status, WorkflowRunStatus::Failed);
-    assert_eq!(
-        node_status(&failed.nodes, "arena"),
-        NodeExecutionStatus::Failed
-    );
-    assert_eq!(
-        node_status(&failed.nodes, "end"),
-        NodeExecutionStatus::Skipped
-    );
-    assert!(
-        failed
-            .error_text
-            .as_deref()
-            .is_some_and(|message| message.contains("winner diff conflict"))
-    );
-}
-
-#[tokio::test]
-async fn workflow_arena_winner_selection_requires_awaiting_arena_node() {
-    let pool = setup_workflow_pool().await;
-    let project_id = Uuid::new_v4();
-    let issue_id = Uuid::new_v4();
-    let workflow_id = Uuid::new_v4();
-    let workspace_id = Uuid::new_v4();
-    let winner_workspace_id = Uuid::new_v4();
-    let session_id = Uuid::new_v4();
-    let arena_group_id = Uuid::new_v4();
-    insert_project(&pool, project_id).await;
-
-    sqlx::query(
-        r#"
-        INSERT INTO workflows (id, source, project_id, name, description, graph_json)
-        VALUES (?, 'project', ?, 'Arena Flow', NULL, ?)
-        "#,
-    )
-    .bind(workflow_id)
-    .bind(project_id)
-    .bind(arena_graph_json())
-    .execute(&pool)
-    .await
-    .expect("insert arena workflow");
-
-    let workspace = FakeWorkspaceResolver::new(&pool, workspace_id);
-    let agent = FakeAgentExecutor::new(session_id, "agent should not run");
-    let arena = FakeArenaCreator::new(arena_group_id);
-    let winner = FakeArenaWinnerApplier::succeeds("Winner should not apply");
-
-    let awaiting = trigger_workflow_run_with_arena(
-        &pool,
-        workflow_id,
-        TriggerWorkflowRequest {
-            issue_id,
-            workspace_id: None,
-            trigger_source: "manual".to_string(),
-            input_text: "Build draw-more workflow".to_string(),
-        },
-        &workspace,
-        &agent,
-        &arena,
-    )
-    .await
-    .expect("trigger workflow run");
-    sqlx::query(
-        r#"
-        UPDATE node_executions
-        SET status = 'succeeded'
-        WHERE run_id = ? AND node_id = 'arena'
-        "#,
-    )
-    .bind(awaiting.id)
-    .execute(&pool)
-    .await
-    .expect("force arena node succeeded");
-
-    let result = select_arena_winner_with_arena(
-        &pool,
-        awaiting.id,
-        "arena",
-        winner_workspace_id,
-        &agent,
-        &arena,
-        &winner,
-    )
-    .await;
-
-    assert!(
-        result
-            .expect_err("winner selection should require awaiting_arena")
-            .to_string()
-            .contains("must be `awaiting_arena`")
-    );
-    assert!(winner.requests().is_empty());
 }
 
 #[tokio::test]
@@ -3146,15 +2650,9 @@ async fn workflow_human_cancel_marks_run_canceled_and_stops_running_session() {
     );
 
     let boundary = FakeCanonicalReconciliationBoundary::cancelled();
-    let canceled = reconcile_workflow_run_with_arena_and_boundary(
-        &pool,
-        run.id,
-        &agent,
-        &NoopWorkflowArenaCreator,
-        &boundary,
-    )
-    .await
-    .expect("reconcile cancelled workflow run");
+    let canceled = reconcile_workflow_run_with_boundary(&pool, run.id, &agent, &boundary)
+        .await
+        .expect("reconcile cancelled workflow run");
     assert_eq!(canceled.status, WorkflowRunStatus::Canceled);
     assert_eq!(
         node_status(&canceled.nodes, "agent"),

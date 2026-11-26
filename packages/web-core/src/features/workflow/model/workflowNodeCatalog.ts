@@ -51,32 +51,10 @@ export const WORKFLOW_NODE_CATALOG: CatalogEntry[] = [
       template: '{{input}}',
     },
   },
-  {
-    type: 'arena',
-    defaultData: {
-      display_name: 'Arena',
-      promote_strategy: 'manual',
-      apply_strategy: 'diff_apply',
-      attempts: [
-        {
-          id: 'attempt-a',
-          display_name: 'Attempt A',
-          role_template_id: 'custom',
-          prompt_template: '',
-        },
-        {
-          id: 'attempt-b',
-          display_name: 'Attempt B',
-          role_template_id: 'custom',
-          prompt_template: '',
-        },
-      ],
-    },
-  },
 ];
 
 export function isWorkflowNodeAuthorable(kind: WorkflowNodeKind): boolean {
-  return kind !== 'start' && kind !== 'end' && kind !== 'arena';
+  return kind !== 'start' && kind !== 'end';
 }
 
 export function createDefaultNodeData(

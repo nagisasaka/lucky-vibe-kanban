@@ -202,7 +202,7 @@ mod editor_tests {
             "id": Uuid::new_v4(), "container_ref": root, "workspace_kind": "worktree",
             "container_ownership": "managed", "usage": "interactive", "branch": "test",
             "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z",
-            "archived": false, "pinned": false, "worktree_deleted": false, "arena_status": "active"
+            "archived": false, "pinned": false, "worktree_deleted": false
         }))
         .unwrap()
     }

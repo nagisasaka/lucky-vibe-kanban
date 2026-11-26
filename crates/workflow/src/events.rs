@@ -11,7 +11,6 @@ pub enum WorkflowEventKind {
     NodeOutput,
     NodeError,
     NodeWaitingHuman,
-    NodeWaitingArena,
 }
 
 impl WorkflowEventKind {
@@ -22,7 +21,6 @@ impl WorkflowEventKind {
             Self::NodeOutput,
             Self::NodeError,
             Self::NodeWaitingHuman,
-            Self::NodeWaitingArena,
         ]
     }
 }
@@ -102,20 +100,6 @@ impl WorkflowEvent {
     ) -> Self {
         Self::new(
             WorkflowEventKind::NodeWaitingHuman,
-            run_id,
-            Some(node_id.into()),
-            None,
-            payload,
-        )
-    }
-
-    pub fn node_waiting_arena(
-        run_id: impl Into<String>,
-        node_id: impl Into<String>,
-        payload: Value,
-    ) -> Self {
-        Self::new(
-            WorkflowEventKind::NodeWaitingArena,
             run_id,
             Some(node_id.into()),
             None,
@@ -221,7 +205,6 @@ mod tests {
                 WorkflowEventKind::NodeOutput,
                 WorkflowEventKind::NodeError,
                 WorkflowEventKind::NodeWaitingHuman,
-                WorkflowEventKind::NodeWaitingArena,
             ],
             WorkflowEventKind::v1_kinds()
         );

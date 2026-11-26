@@ -9,7 +9,6 @@ use crate::{
 pub enum NodeHandlerStatus {
     Succeeded,
     AwaitingHuman,
-    AwaitingArena,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,7 +125,6 @@ pub fn handle_pure_node(
         )),
         WorkflowNodeKind::Transform => handle_transform(node, context),
         WorkflowNodeKind::HumanGate => Ok(handle_human_gate(node)),
-        WorkflowNodeKind::Arena => Ok(handle_arena(node)),
         WorkflowNodeKind::Agent => Err(HandlerError::new(
             "agent nodes require an executor port and are not pure handlers",
         )),
@@ -155,13 +153,6 @@ pub fn handle_human_gate(node: &WorkflowNode) -> NodeHandlerOutcome {
     NodeHandlerOutcome::waiting(
         NodeHandlerStatus::AwaitingHuman,
         node.data.prompt_to_human.clone(),
-    )
-}
-
-pub fn handle_arena(node: &WorkflowNode) -> NodeHandlerOutcome {
-    NodeHandlerOutcome::waiting(
-        NodeHandlerStatus::AwaitingArena,
-        node.data.prompt_template.clone(),
     )
 }
 
@@ -288,22 +279,5 @@ mod tests {
 
         assert_eq!(outcome.status, NodeHandlerStatus::AwaitingHuman);
         assert_eq!(outcome.prompt.as_deref(), Some("Approve?"));
-    }
-
-    #[test]
-    fn arena_returns_awaiting_arena_state() {
-        let arena = node(
-            "arena",
-            WorkflowNodeKind::Arena,
-            WorkflowNodeData {
-                prompt_template: Some("Build candidates".to_string()),
-                ..WorkflowNodeData::default()
-            },
-        );
-
-        let outcome = handle_arena(&arena);
-
-        assert_eq!(outcome.status, NodeHandlerStatus::AwaitingArena);
-        assert_eq!(outcome.prompt.as_deref(), Some("Build candidates"));
     }
 }

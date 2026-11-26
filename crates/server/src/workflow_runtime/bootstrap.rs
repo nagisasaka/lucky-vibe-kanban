@@ -28,12 +28,9 @@ use utils::repository_memory::{
 };
 use uuid::Uuid;
 
-use super::{
-    arena::NoopWorkflowArenaCreator,
-    runner::{
-        self, AgentNodeExecution, AgentNodeRequest, DeploymentAgentRunReconciliationBoundary,
-        DeploymentWorkflowAgentExecutor, WorkflowAgentExecutor,
-    },
+use super::runner::{
+    self, AgentNodeExecution, AgentNodeRequest, DeploymentAgentRunReconciliationBoundary,
+    DeploymentWorkflowAgentExecutor, WorkflowAgentExecutor,
 };
 use crate::{DeploymentImpl, error::ApiError};
 
@@ -1075,11 +1072,10 @@ pub async fn reconcile(deployment: &DeploymentImpl, run_id: Uuid) -> anyhow::Res
         deployment: deployment.clone(),
     };
     let boundary = DeploymentAgentRunReconciliationBoundary::for_repository(deployment.clone());
-    let run = runner::reconcile_workflow_run_with_arena_and_boundary(
+    let run = runner::reconcile_workflow_run_with_boundary(
         &deployment.db().pool,
         run_id,
         &executor,
-        &NoopWorkflowArenaCreator,
         &boundary,
     )
     .await?;

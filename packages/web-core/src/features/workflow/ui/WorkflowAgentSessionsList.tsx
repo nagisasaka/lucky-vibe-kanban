@@ -21,8 +21,6 @@ function formatNodeStatusLabel(label: string, t: TFunction<'common'>): string {
   switch (label) {
     case 'awaiting human':
       return t('workflow.nodeStatus.awaitingHuman');
-    case 'awaiting arena':
-      return t('workflow.nodeStatus.awaitingArena');
     case 'pending':
     case 'running':
     case 'succeeded':

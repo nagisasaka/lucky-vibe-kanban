@@ -25,7 +25,6 @@ function execution(
     output_text: null,
     session_id: null,
     execution_process_id: null,
-    arena_group_id: null,
     tokens_used: null,
     cost_estimate: null,
     started_at: null,

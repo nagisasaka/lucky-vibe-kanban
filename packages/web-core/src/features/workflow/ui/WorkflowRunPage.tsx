@@ -39,7 +39,7 @@ export function WorkflowRunPage({ projectId, runId }: WorkflowRunPageProps) {
       ? 'text-success'
       : run.status === 'failed' || run.status === 'canceled'
         ? 'text-error'
-        : run.status === 'awaiting_human' || run.status === 'awaiting_arena'
+        : run.status === 'awaiting_human'
           ? 'text-warning'
           : 'text-high';
 

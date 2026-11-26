@@ -1,7 +1,3 @@
-import {
-  formatScheduledTaskDateTime,
-  scheduledTaskNoticeLabel,
-} from './scheduledTaskPresentation';
 import i18n from '@/i18n/config';
 import { describe, expect, it } from 'vitest';
 import {
@@ -18,7 +14,6 @@ import {
 describe('workflow presentation helpers', () => {
   it('returns human-readable node kind labels', () => {
     expect(getWorkflowNodeKindLabel('human_gate')).toBe('Human Gate');
-    expect(getWorkflowNodeKindLabel('arena')).toBe('Arena');
   });
 
   it('returns compact node summaries for workflow nodes', () => {
@@ -41,7 +36,6 @@ describe('workflow presentation helpers', () => {
     expect(getWorkflowEdgeLabel('condition_branch')).toBe('Condition');
     expect(getWorkflowEdgeLabel('approval')).toBe('Approve');
     expect(getWorkflowEdgeLabel('rejection')).toBe('Reject');
-    expect(getWorkflowEdgeLabel('arena_winner')).toBe('Winner');
   });
 
   it('returns ordered edge kind options for the edge inspector', () => {
@@ -49,13 +43,7 @@ describe('workflow presentation helpers', () => {
       getWorkflowEdgeKindOptions(i18n.getFixedT('en', 'common')).map(
         (option) => option.value
       )
-    ).toEqual([
-      'default',
-      'condition_branch',
-      'approval',
-      'rejection',
-      'arena_winner',
-    ]);
+    ).toEqual(['default', 'condition_branch', 'approval', 'rejection']);
   });
 
   it('returns stable visual tokens for workflow node kinds', () => {
@@ -89,16 +77,6 @@ describe('workflow presentation helpers', () => {
       { label: 'Branches', value: '2 branches' },
       { label: 'Routing', value: 'multi' },
     ]);
-
-    expect(
-      getWorkflowNodeMetadata('arena', {
-        attempts: [{ id: 'a' }, { id: 'b' }],
-        promote_strategy: 'manual',
-      })
-    ).toEqual([
-      { label: 'Attempts', value: '2 attempts' },
-      { label: 'Promote', value: 'manual' },
-    ]);
   });
 
   it('returns route hints for branching node kinds', () => {
@@ -117,9 +95,6 @@ describe('workflow presentation helpers', () => {
       { label: 'Approve', tone: 'success' },
       { label: 'Reject', tone: 'danger' },
     ]);
-    expect(getWorkflowNodeRouteHints('arena', {})).toEqual([
-      { label: 'Winner', tone: 'brand' },
-    ]);
   });
 
   it('returns visual tokens for semantic edge kinds', () => {
@@ -134,37 +109,4 @@ describe('workflow presentation helpers', () => {
       chipClass: expect.stringContaining('rose'),
     });
   });
-});
-
-it.each([
-  ['en', 'UTC', 'Jan 2, 2026, 3:04 PM'],
-  ['ja', 'UTC', '2026/01/02 15:04'],
-  ['ja', 'Asia/Shanghai', '2026/01/02 23:04'],
-  ['en', 'America/New_York', 'Jan 2, 2026, 10:04 AM'],
-])(
-  'formats scheduled times in %s while preserving %s',
-  (locale, timezone, expected) => {
-    expect(
-      formatScheduledTaskDateTime('2026-01-02T15:04:05Z', timezone, '—', locale)
-    ).toBe(expected);
-    expect(formatScheduledTaskDateTime('invalid', timezone, '—', locale)).toBe(
-      '—'
-    );
-    expect(formatScheduledTaskDateTime(null, timezone, '—', locale)).toBe('—');
-  }
-);
-
-it('resolves an existing scheduled-task notice in the current display language', () => {
-  const code = 'runFailed';
-  const english = scheduledTaskNoticeLabel(
-    code,
-    i18n.getFixedT('en', 'common')
-  );
-  const japanese = scheduledTaskNoticeLabel(
-    code,
-    i18n.getFixedT('ja', 'common')
-  );
-  expect(english).toContain('could not be confirmed');
-  expect(japanese).toContain('開始結果を確認できません');
-  expect(japanese).not.toBe(english);
 });

@@ -17,7 +17,7 @@ import { getWorkflowNodeKindLabel } from '../model/workflowPresentation';
 import { AgentIcon } from '@/shared/components/AgentIcon';
 import { WorkflowNodeFieldRenderer } from './WorkflowNodeFieldRenderer';
 import { getWorkflowNodeIcon } from './workflowNodeIcons';
-import { Plus, Settings2, Trash2 } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 
 export interface WorkflowNodeInspectorProps {
   node: WorkflowNode | null;
@@ -88,15 +88,11 @@ export function WorkflowNodeInspector({
   const hasConditionBranches = schemaFields.some(
     (field) => field.type === 'condition_branches'
   );
-  const hasArenaAttempts = schemaFields.some(
-    (field) => field.type === 'arena_attempts'
-  );
   const branches = data.branches ?? [];
   const conditionBranchTargets =
     type === 'condition' && graph
       ? getConditionBranchTargets(graph, node.id)
       : [];
-  const attempts = data.attempts ?? [];
   const routerDisplay = getWorkflowAgentDisplay(
     {
       executor_config: routerExecutorConfig,
@@ -109,8 +105,6 @@ export function WorkflowNodeInspector({
     'w-full rounded-md border border-secondary bg-primary px-3 py-1.5 text-sm shadow-sm transition-colors focus:border-brand focus:outline-none focus:ring-1 focus:ring-brand disabled:opacity-50';
   const secondaryButtonClass =
     'inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-secondary bg-primary px-2.5 text-xs font-medium text-high shadow-sm transition-colors hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-50';
-  const iconButtonClass =
-    'inline-flex h-8 w-8 items-center justify-center rounded-md border border-secondary bg-primary text-low shadow-sm transition-colors hover:border-error/70 hover:text-error disabled:cursor-not-allowed disabled:opacity-50';
 
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto bg-panel/50 p-5 text-sm">
@@ -279,111 +273,6 @@ export function WorkflowNodeInspector({
           })}
         </div>
       ) : null}
-
-      {type === 'arena' && hasArenaAttempts && (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <label className="text-xs font-semibold text-high">
-              {t('workflow.inspector.attempts')}
-            </label>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              disabled={readOnly}
-              onClick={() =>
-                handleChange('attempts', [
-                  ...attempts,
-                  {
-                    id: `attempt-${attempts.length + 1}`,
-                    display_name: t('workflow.inspector.attemptLabel', {
-                      index: attempts.length + 1,
-                    }),
-                    role_template_id: 'custom',
-                    prompt_template: '',
-                  },
-                ])
-              }
-            >
-              <Plus className="h-3.5 w-3.5" />
-              {t('workflow.inspector.addAttempt')}
-            </button>
-          </div>
-          {attempts.map((attempt, i) => (
-            <div
-              key={attempt.id ?? i}
-              className="mt-2 flex flex-col gap-2 rounded-md border border-secondary/60 bg-primary/50 p-3 shadow-sm"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-semibold text-high">
-                  {attempt.display_name ??
-                    t('workflow.inspector.attemptLabel', { index: i + 1 })}
-                </label>
-                <button
-                  type="button"
-                  className={iconButtonClass}
-                  aria-label={t('workflow.inspector.removeAttempt', {
-                    index: i + 1,
-                  })}
-                  disabled={readOnly || attempts.length <= 1}
-                  onClick={() =>
-                    handleChange(
-                      'attempts',
-                      attempts.filter((_, index) => index !== i)
-                    )
-                  }
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <input
-                type="text"
-                placeholder={t('workflow.fields.display_name')}
-                className={inputClass}
-                value={attempt.display_name ?? ''}
-                onChange={(e) => {
-                  const newAttempts = [...attempts];
-                  newAttempts[i] = {
-                    ...newAttempts[i],
-                    display_name: e.target.value,
-                  };
-                  handleChange('attempts', newAttempts);
-                }}
-                disabled={readOnly}
-              />
-              <input
-                type="text"
-                placeholder={t('workflow.fields.role_template_id')}
-                className={inputClass}
-                value={attempt.role_template_id ?? ''}
-                onChange={(e) => {
-                  const newAttempts = [...attempts];
-                  newAttempts[i] = {
-                    ...newAttempts[i],
-                    role_template_id: e.target.value,
-                  };
-                  handleChange('attempts', newAttempts);
-                }}
-                disabled={readOnly}
-              />
-              <textarea
-                placeholder={t('workflow.inspector.promptOverride')}
-                className={inputClass}
-                rows={2}
-                value={attempt.prompt_template ?? ''}
-                onChange={(e) => {
-                  const newAttempts = [...attempts];
-                  newAttempts[i] = {
-                    ...newAttempts[i],
-                    prompt_template: e.target.value,
-                  };
-                  handleChange('attempts', newAttempts);
-                }}
-                disabled={readOnly}
-              />
-            </div>
-          ))}
-        </>
-      )}
     </div>
   );
 }

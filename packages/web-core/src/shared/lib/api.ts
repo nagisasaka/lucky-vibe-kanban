@@ -471,12 +471,7 @@ export const workspacesApi = {
     return handleApiResponse<CreateAndStartWorkspaceResponse>(response);
   },
 
-  getAll: async (taskId: string): Promise<Workspace[]> => {
-    const response = await makeRequest(`/api/workspaces?task_id=${taskId}`);
-    return handleApiResponse<Workspace[]>(response);
-  },
-
-  /** Get all workspaces across all tasks (newest first) */
+  /** Get all workspaces (newest first) */
   getAllWorkspaces: async (): Promise<Workspace[]> => {
     const response = await makeRequest('/api/workspaces');
     return handleApiResponse<Workspace[]>(response);

@@ -5,8 +5,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use db::models::{
-    arena_group::ArenaGroupError, execution_process::ExecutionProcessError, repo::RepoError,
-    scratch::ScratchError, session::SessionError, workspace::WorkspaceError,
+    execution_process::ExecutionProcessError, repo::RepoError, scratch::ScratchError,
+    session::SessionError, workspace::WorkspaceError,
 };
 use deployment::DeploymentError;
 use executors::{command::CommandBuildError, executors::ExecutorError};
@@ -469,25 +469,6 @@ impl From<RepoServiceError> for ApiError {
             RepoServiceError::InvalidFolderName(name) => {
                 ApiError::BadRequest(format!("Invalid folder name: {}", name))
             }
-        }
-    }
-}
-
-impl From<ArenaGroupError> for ApiError {
-    fn from(err: ArenaGroupError) -> Self {
-        match err {
-            ArenaGroupError::Database(db_err) => ApiError::Database(db_err),
-            ArenaGroupError::NotFound => ApiError::BadRequest("Arena group not found".to_string()),
-            ArenaGroupError::AlreadyPromoted { group_id } => {
-                ApiError::Conflict(format!("Arena group {group_id} has already been promoted"))
-            }
-            ArenaGroupError::WorkspaceNotInGroup {
-                group_id,
-                workspace_id,
-            } => ApiError::BadRequest(format!(
-                "Workspace {workspace_id} does not belong to arena group {group_id}"
-            )),
-            ArenaGroupError::ValidationError(msg) => ApiError::BadRequest(msg),
         }
     }
 }

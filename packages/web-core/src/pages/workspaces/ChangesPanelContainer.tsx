@@ -881,7 +881,7 @@ export const ChangesPanelContainer = memo(function ChangesPanelContainer({
       >
         {error ? (
           <div role="alert" className="p-base text-error">
-            {t('arena.errors.diffStream', { message: error })}
+            {t('diffStreamError', { message: error })}
             {isInitialized && <p>{t('empty.cachedChanges')}</p>}
           </div>
         ) : !isInitialized ? (

@@ -111,7 +111,6 @@ pub enum WorkflowNodeKind {
     Condition,
     HumanGate,
     Transform,
-    Arena,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -121,7 +120,6 @@ pub enum WorkflowEdgeKind {
     ConditionBranch,
     Approval,
     Rejection,
-    ArenaWinner,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -150,12 +148,6 @@ pub struct WorkflowNodeData {
     pub include_workflow_context: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_capture: Option<AgentOutputCapture>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attempts: Option<Vec<ArenaAttemptConfig>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub promote_strategy: Option<ArenaPromoteStrategy>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub apply_strategy: Option<ArenaApplyStrategy>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routing_mode: Option<ConditionRoutingMode>,
     /// Server-managed decision sources are not user-authored LLM routers.
@@ -189,32 +181,6 @@ pub enum AgentOutputCapture {
     LastMessage,
     FullText,
     DiffSummary,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-pub struct ArenaAttemptConfig {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub role_template_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub executor_config: Option<serde_json::Value>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prompt_template: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum ArenaPromoteStrategy {
-    Manual,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum ArenaApplyStrategy {
-    DiffApply,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

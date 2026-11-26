@@ -17,7 +17,6 @@ use axum::{
 };
 use chrono::{Duration, Utc};
 use db::models::{
-    arena_group::{ArenaLifecycleStatus, ArenaMode},
     coding_agent_turn::ResumableAgentSession,
     execution_process::{ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessView},
     requests::UpdateSession,
@@ -44,28 +43,6 @@ use crate::{
     DeploymentImpl, error::ApiError, middleware::load_session_middleware,
     routes::workspaces::execution::RunScriptError,
 };
-
-fn design_arena_prompt(prompt: &str) -> String {
-    format!(
-        "You are in AI Arena Design Mode.\n\
-         Focus on design reasoning, tradeoffs, risks, and decision support.\n\
-         Do not create commits, push branches, open PRs, or treat code changes as the final output unless the user explicitly asks to start implementation.\n\n\
-         User request:\n{}",
-        prompt
-    )
-}
-
-async fn is_open_design_arena_workspace(
-    pool: &sqlx::SqlitePool,
-    workspace_id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    let group = Workspace::find_arena_group_for_workspace(pool, workspace_id).await?;
-
-    Ok(matches!(
-        group.map(|g| (g.mode, g.lifecycle_status)),
-        Some((ArenaMode::Design, ArenaLifecycleStatus::Open))
-    ))
-}
 
 #[derive(Debug, Deserialize)]
 pub struct SessionQuery {
@@ -459,10 +436,6 @@ async fn prepare_coding_agent_execution_for_session(
         .file()
         .copy_files_by_workspace_to_worktree(Path::new(&workspace_path), workspace.id, None)
         .await?;
-    let mut prompt = prompt;
-    if is_open_design_arena_workspace(pool, workspace.id).await? {
-        prompt = design_arena_prompt(&prompt);
-    }
 
     let (intent, mode) = if provider_session.is_some() {
         (

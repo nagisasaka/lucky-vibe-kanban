@@ -125,15 +125,7 @@ pub fn validate_graph_for_run(graph: &WorkflowGraph) -> Result<ValidatedGraph, V
     for config in graph
         .nodes
         .iter()
-        .flat_map(|node| {
-            node.data.executor_config.iter().chain(
-                node.data
-                    .attempts
-                    .iter()
-                    .flatten()
-                    .filter_map(|attempt| attempt.executor_config.as_ref()),
-            )
-        })
+        .filter_map(|node| node.data.executor_config.as_ref())
         .chain(graph.router_executor_config.iter())
     {
         if let Some(executor) = config.get("executor").and_then(serde_json::Value::as_str)
