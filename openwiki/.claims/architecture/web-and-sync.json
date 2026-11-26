@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:324915b7c4cf24c3c82d0bf1cf81a52a1cbb30f5e4f3962602758e2359187235",
+  "pageVersion": "sha256:7a94639fec672ebef23921940b32d7336d5f57afb02f3cd0837f2eb275e6961c",
   "claims": [
     {
       "id": "claim_2cac9a17980644eaa29f32d49f55dda1",
@@ -59,10 +59,62 @@
           "version": "repo-file-v1:sha256:cbb09fcde0aea70a31c30270982ce060122d4f0c26cd9e68aa970212f2996992"
         }
       ]
+    },
+    {
+      "id": "claim_be00f971419a4213bf91fc9369a324e9",
+      "statement": "UIの三投影はpool所有transactionのcommit完了後に再読取し、commit開始後の呼出元取消やcommitエラーでも確定状態へのrefreshを継続する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/ui_changes.rs#L116-L137",
+          "version": "repo-lines-v1:sha256:c858f40c1168a723e13359c608af22ae6f031da8d5f55d6365e465dcc218704e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4NGE3NmM5OTM1MTYyMWI5OWM2ZWUwMmNhZTgyMmFmOTNhYzllODAyN2Q4ZjQ5Y2JhMmJkOGJjYjEzNDA2Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxZDViNmJhMjcxZGM5OWY4M2UwYzA5NmRjODgzNDJjMGEzNDFkNmE3MDgyM2NhNDY2NGE2MWJmOTg5YzA4YTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzOTYzZTI4NjcwOWI3YWU3ZWM4YTBhZmExMGQxYjY0NGVlMmI2M2M4ZjcxNjk5ZTA3MGM3OTZjNzcyOTAzNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3YzdkZTYwYThjZGM1OTY3OGZlZWQ3OTdjMDdjOThlNzY1MTMxOGZhY2RjYTI4ZTVkMGJiZGI5ZGIyYmRlODUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b7e73bb785ac445a89b7a661432e3aa1",
+      "statement": "WebSocketはsnapshot前に購読し、接続ごとの前回配信と直列再読取の差分で削除やcascadeを反映し、読取失敗を削除と扱わない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/events/streams.rs#L33-L180",
+          "version": "repo-lines-v1:sha256:bd1d8dbb6634eb2753238586ced9ff66d3ca227b733300e106355c556d936a7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJjYjQ1ZDI2ZDM1ZjM3YzZmZjFlYjcwNTk2YzA3YzAxN2FiZTdiMmMxOTM4MWM5MGU1N2I2YTJmNzFiY2QxZmQxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmOGU1YmVhMGRkZGU0YjIyMTkzMjcyNjNmNDg5MjNjZTgzZGFhYTYwZTU1NmU2YTdhZTY0NzczYjJiMTMxYzg3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMTRkNmEyODJlM2FjMWVlYzJkMjk4NmMzNGU0YTczYjk5YTEwZmMwNTU0OTExNjhkZWY3ZDJmYmU2ZWYxOWI0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIxYWI4YzQ0MDFhNzFkMWM0YjBiZjM4ZGViMjFkMTg4MjE5ZGU0YTE4MzBmMGMxNzQ2ODQ4YjdmZDZmYjk1MDk5In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_46dbe200f64748caac93ca3e024c6a41",
+      "statement": "SSEは各接続でreset、現在行patch、Ready、commit後差分の順に送り、Last-Event-IDの履歴再生や全中間更新は保証しない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/deployment/src/lib.rs#L112-L132",
+          "version": "repo-lines-v1:sha256:517c92bcac8d90b464501a4cd736e984e0e1451bdd04cc099d94bd9e8a311e14:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZWE1M2VlYmFmYjQ2YThlZWFkMzdlNjI0ZmE5MTZkZDhhZGFiNzVhNjgxZmFiNmI1OWFmZGU2NjlhYTE0NDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/services/src/services/events/sse.rs#L136-L195",
+          "version": "repo-lines-v1:sha256:945e79f33d0234a3b6889dc0c1519c6543f2f101470513bde58df7f5ae9f8b48:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhiMTMyODE2NWUyZWJhNjI3ZGY1OThhMWRiNjBkNmRkOTM5N2VlNjcxZDgwZGFlMWQxMjhmNTYxNTIzNjA3ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://deploy/SQLITE.md#L50-L74",
+          "version": "repo-lines-v1:sha256:3448ffa4f923bb8b44edefad2133e92d730a512b2ead89708a31ea950d921c0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyY2ViYTMyNGJiODg0Mzc5YThiMWNmYzg3ODE5NDY4NjA3YWQxNDkxM2UzOTJmMzRkZGFmMjgyMDZhYmNhY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMzQ2ODY0NzQyMTU0ZDk0YTIxYWYyYWZhMGI3MjIyZDkxMWNiMzI3MzZmNTM4ZjU5MzU3NWI3ODI5NTVlYjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhODBkOTIxYzFkZmZmMzE3OGU2NTczZDQwZTQyODZiNGVjMmYwMjAwMTlkNzE0NzQ5MGE2NzA5M2JmNmRhMWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dddae2a7e83b4182b9018187756b8f33",
+      "statement": "SSEの各集合は別snapshotで読み、read前の通知既読化によりread中のcommitを次のrefreshへ残す。読取失敗時は接続を閉じて再接続で再同期する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/events/sse.rs#L136-L195",
+          "version": "repo-lines-v1:sha256:945e79f33d0234a3b6889dc0c1519c6543f2f101470513bde58df7f5ae9f8b48:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhiMTMyODE2NWUyZWJhNjI3ZGY1OThhMWRiNjBkNmRkOTM5N2VlNjcxZDgwZGFlMWQxMjhmNTYxNTIzNjA3ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/services/src/services/events/sse.rs#L38-L43",
+          "version": "repo-lines-v1:sha256:769cb350b779f1a316ac93939415583e0aeb5c1eb6b173b829a1bcef25b11186:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWYyNzgwNjBiOTUyZDkyZmM0NDhiYTVmYTVjOGFhYjlhYzY4MjIxMjdlMDM1MzM0MzZlZjAyYzg3N2U3ZWMwNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjVjZjA0N2M5MTlmYzk0N2QzNDM2YTE1Mzc5ZTkzMmY0MzdhMWE0OTY5MWRmODBhMjUzNDI5Nzc2YTM5YWFiYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYWJmOTM0ZWY0ZmNhNGNhOTc4ZTFjYzhkMWMxNGFiOWJjZWE0NDE5OWYyODNlNTcwOTNjMzY4OGI1MjczMTcwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2Y3YjhhY2Y1Y2FhODFiYmVkMGUyYTM2NjIzMzFhMjI5ZGY0MzA2YWMzOTVhY2ZkMjlmYjY2NTFlYWE1MjY4OSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T14:16:53.361Z"
+    "at": "2026-11-25T23:58:38.763Z"
   }
 }

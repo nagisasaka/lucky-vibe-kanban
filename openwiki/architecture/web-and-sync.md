@@ -5,8 +5,12 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T14:16:53.361Z
+    at: 2026-11-25T23:58:38.763Z
 sources:
+  - id: openwiki-source-1392831d3cfae4a595949bb7
+    resource: repo://crates/db/src/ui_changes.rs
+  - id: openwiki-source-c3430d011f6b81d20e070d7f
+    resource: repo://crates/deployment/src/lib.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-a9b6d4be264787a78357c9d6
@@ -15,11 +19,17 @@ sources:
     resource: repo://crates/server/src/routes/dev_frontend.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
+  - id: openwiki-source-aefdcbd63774b51cc0942dda
+    resource: repo://crates/services/src/services/events/sse.rs
+  - id: openwiki-source-107fe9a2c7b3ba6b34968c0c
+    resource: repo://crates/services/src/services/events/streams.rs
+  - id: openwiki-source-242397ee8799952aff2294c4
+    resource: repo://deploy/SQLITE.md
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
   - id: openwiki-source-e665e0fe8e478ec542e0ace4
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
-generated: { by: "codex", at: "2026-11-24T01:12:27.599Z" }
+generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
 ---
 
 # Web の実行環境と同期
@@ -55,6 +65,32 @@ Mutation 成功後は cache を無効化し、進行中の旧取得を待った�
 Kanban の drag 保存は `KanbanDropSync` が直列化する。HTTP 成功は希望順位の成立と同義ではなく、保存後の読取と新鮮な snapshot を待つ。保存失敗、読取失敗、競合を区別し、同期の再試行は書込みを再送しない。[drop 同期](../../packages/web-core/src/features/kanban/ui/kanbanDropSync.ts)・[Issue の順位](../concepts/project-and-issue.md)
 
 表示設定と未送信 draft は業務データの mutation と別の Scratch 状態である。初回取得失敗を空の保存済み draft とみなさない。[Scratch](../../packages/web-core/src/shared/hooks/useScratch.ts)・[Session の draft](../concepts/session-and-agent-run.md)
+
+## commit後のUI投影とSSE
+
+Workspace・ExecutionProcess・Scratchの同期は、書込みtransactionの所有者がcommitを完了した後に同じpoolへ再読取を通知する。WALではcommit前のhookから別接続を読むと旧snapshotになり得るため、LOCAL-497で旧hook駆動配信を置き換えた。汎用outboxや常駐publisherは追加せず、接続ごとに最後に配信した状態を持つ。[通知](../../crates/db/src/ui_changes.rs)・[EventService](../../crates/services/src/services/events.rs)・[採用Issue](../../docs/changes/2026-11-25-LOCAL-497-402295e3.md)
+
+commit開始前のDML取消はrollbackし、commit開始後は呼出元が取消されても完了taskがcommitと通知を続ける。commitエラーでも確定状態を再読取するため、通知自体は成功や未commit行を表さない。`RETURNING` を使うWorkspace/Scratch作成は結果を最後まで消費してからcommitする。[モデル](../../crates/db/src/models/workspace.rs)・[Scratch](../../crates/db/src/models/scratch.rs)
+
+WebSocketは初回snapshotを読む前に購読し、その後は通知を契機に直列で再読取して前回配信との差分を作る。削除・cascade・filterから外れた行も前回snapshotのキーから除去する。通知をread前に既読化するのでread中のcommitは次のrefreshに残る。DB読取やdecodeの失敗を削除へ変換せずstreamを閉じる。[projection stream](../../crates/services/src/services/events/streams.rs)
+
+`GET /api/events` のSSEは接続・再接続ごとに次を送る。[HTTP adapter](../../crates/deployment/src/lib.rs)・[SSE実装](../../crates/services/src/services/events/sse.rs)
+
+1. `reset` eventの `collections` は `workspaces`、`execution_processes`、`scratch`。clientは対象集合を空にする。
+2. 現在のcommit済み行を既存の `json_patch` 形状で送る。空の集合には行patchはない。
+3. `ready` で初期配信完了を知らせる。
+4. 以後は最後に配信した状態からのcommit後差分を送る。
+
+Scratchは `id` と `payload.type` の組で管理する。既存の `/scratch` patchと削除markerを維持する。resetを無視すると切断中に削除された行が残るため、外部clientもこの契約に対応する。[client契約](../../deploy/SQLITE.md#sseクライアントの再接続契約)
+
+注意点:
+
+- SSEは履歴再生APIではなく、`Last-Event-ID` や中間更新の全件配信は保証しない。遅いclientへの通知は集約し、現在のDBへ収束する。
+- 3集合は別々に読むため、全体で同時点のtransaction snapshotとは限らない。読取中のcommitは後続refreshで反映する。
+- 通知は同じpoolの書込みと購読を結ぶ。独立serverや外部writer間の同期は保証しない。
+- 読取エラーで終了したら、再接続してresetから復元する。Agent Runのdurable cursor契約とは別である。
+
+DELETE/WAL両モードのcommit・rollback・cancel、cascade、初回read前後の削除、再接続、通知集約を[commit回帰](../../crates/services/src/services/events/commit_tests.rs)と[SSE回帰](../../crates/services/src/services/events/sse_tests.rs)で確認する。合成stream試験は実ブラウザーや外部clientの受入を保証しない。
 
 ## Agent Run の会話
 

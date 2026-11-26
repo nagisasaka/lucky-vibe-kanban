@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b820785eeb156e468d3ba765431a7dd2531bd1b8609de9b3aa04e484de18de03",
+  "pageVersion": "sha256:f22bc319fee04b6b7e706417b1b98e7cd6bb9877b70b92d2ad80d74c94c45e89",
   "claims": [
     {
       "id": "claim_c37f1211b5944a1d99635e047beae57d",
@@ -17,7 +17,7 @@
       "statement": "隔離 staging の schema 更新後の rollback は対応するデータ snapshot を必要とする。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/STAGING.md#L104-L110",
+          "resource": "repo://deploy/developer/STAGING.md#L105-L111",
           "version": "repo-lines-v1:sha256:03acf994cc730d474926eee44c7b9af336f9285a4501db7d9d41c82d140e1c27:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2JhZWE4ZWIzM2E5NDIzZmU5NzlkMDZjNGY2MGIwNDE5ZjY0NmI3NjcxYjVjYTk2YzRlOTBkNmRkMTE0NzJiZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGFmNmQ3YmQzNmVhOGNiYTk5MWJkOGM4NzhiNzQ5MzdmZjYzMTRkYzllNWZhODcxOGNhMzU1MzE5NmJhYTQwZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiODhlYTIxM2RiNWVlNjU0ZDVmMmU4YzRiNThlODVkNTdlOTQ3MGYyZWNjYzI5ZTJkNjE4NzBmNjYwYWIxYjhkNCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGQ5MDA3Mjk5M2JhNmQxZWI1Yzc2ODY2ZWFmMTgwZGIzODcyYTBmODg2MmNiNzRjODA1NjJlMDU2NzE4YTJlNiJ9"
         }
       ]
@@ -83,10 +83,58 @@
           "version": "repo-lines-v1:sha256:14e19f3be511a1f8f418b720b68267d6436c1ddd7dbeeb1897929713ee9364af:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkZTQxY2YwNGZiNmY5OGEzZjUyMWFiZTlhMjQwNDRhYTk5MWQxMjlhMjAxY2JiY2M1NDI0MmFiY2Q4YTU3NjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2M2UyOTZhYjE2MDYwZTllMGRmODk4YjJkMGQ5YzIxMTJlYzBjNDI4OWFkMGJlYTIwYTYyODIzNzdiNjU1MDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkODZjYzJmZjc3ZjcyOTQ0MjcwNjlkNGZlMmExZmYzNmM5MDYxYzJlNGFkNGMxZTFiNzdiMGViYTA1MzlmZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiNWNmYWQ4NTlmMmMyN2QyMjFlYzVjMWMwYmE1NDc0NGVlNzUzYTEwNzlhZTU5ZDQ5ZmMzNjBlZDkyNmVlMWQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_b878176fcfa64aeca5b6bac62dfa1a7c",
+      "statement": "WAL主DBとsidecarは同一ホストのローカルfilesystemへ配置し、旧DELETE processとの並走や稼働sidecar削除を避ける。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/SQLITE.md#L1-L25",
+          "version": "repo-lines-v1:sha256:b636d4e5a7b84245fa76361b628632f25d7b15336362b8450e5d1b7674b91887:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0ZDIxZDcwZDk0Njc1ZDNiMjQwNzc1ZDg3ZDY5MTRhMTU4OTI2MDY4NzUxMjAwYTY5N2NlMGUzZTVhODdiM2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE4ZjA0ODkzOGFjZTYyMTBjMDkzMzRhMGExY2Q4YTc4OGYzNDE4MjAxYTJmZGJjNDFmNWE4ZmEwNjE4YTk4MTgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_855b2bd7fbd54be4b726a107bd69b8b9",
+      "statement": "Python Backup APIによる開発版backupはWAL中のcommitを単独DELETE DBへ取り込み、integrity/FKを検証する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/tests/wal_recovery.rs#L161-L226",
+          "version": "repo-lines-v1:sha256:88a13d9d7d0bc203b916f2d0655d8e55a2618c0e25ccfef20ab77ad2dac034b7:eyJzZWxlY3RlZExpbmVDb3VudCI6NjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIzOTU3M2U2N2JhZjA2MDEzZTdkY2NkNmI3OWVhZDYxYTA5MTZmYThmOTFhMjI1ZDY2OGE2MGE3M2FlOGQ0OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjOWNiNmNjMDhmYzFlYzdmMDM5N2MwZDEyOWVmZWJiNDAxZTFlNjdhYTllY2YxMzdmM2ZjNjkyNWY0MWExNDYifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start_support.py#L265-L300",
+          "version": "repo-lines-v1:sha256:777df92ef1336dcb17bb6718ac48a9b83d6618c8bb123de8d50bee48d90e96e5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ZjU0YjFkNjk0NTg0NGM2NjI0OWRjYjQ4ODA4YWZmOTJiOWU3YWQ0NjlhNzhkOTFlY2EyNTk5ZjBkOWQ1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDlhNTNhNjE4ZDAyOGUxZDMwMDBjMGE3YWJjZWVjYmU1ZmIzN2Y0ZTUxMWVmZTQ2NjQzZmFkNmU2Njg3MmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyZTUwYzI0ZjA1YzdjYmU1YzdiMDcwODE1MTEyNmJkYjljMjI1MWU2YjhiMzVmNmZmZjExYWE4NGNjNGNlZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjZjllNDYwNWIzZDEyZjBlNjAzNmZlN2MxMDhmOGU4Y2FkN2U3NzA5NGU1OTAwNmMzNzI5MDAzZmU4NjEyZTQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0f1dba616c5b4c389be247700c3d4a36",
+      "statement": "標準updaterはnamed volumeと設定を保存するが、rollbackの設定復元は元の.envでありconfiguration.tar全体の自動復元ではない。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/updater.py#L239-L259",
+          "version": "repo-lines-v1:sha256:9864ad10f9b815e936a2ecfa838612fe92ff3875984d9cac3b220fc37b7b938d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmOTI4NjkwNDkwODM5ZWVmMzAwN2JjNWRiZTQ1N2RmN2FkMmZiN2E1NmNhOWUyYTNmYTI3N2M2M2E4NWIzMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwNzhhYWYyMWQ0ZTU1NDY4ZTQxMmFhOWRiY2E4ODNiMDlhM2U1ZjE1MGQxN2E0ODZiMmEyODRlNTk1YmFkNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjNGU3ZTU1ZTM5MzNmNzA0MGM3YmM1ODM0NzlhOWU5OTRhYjA4M2Y3YzQ4Y2Y5OTVjYjZlMWQ3ODAyM2EzZTIifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/updater.py#L298-L338",
+          "version": "repo-lines-v1:sha256:1c80e14944c500ef1ee2fbcdc324909f62cd70f52d233919d69e2e70af2bd45a:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Zjk1NzhmMWZhNjBlMmNiYmYzZDhhYzk5NDA5M2I0ZGU1ZTIyM2ZjNjM0MzZmYTdkYTExZTdkMzkyOTY3YzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NjEzYTY5MzRkOWY4OWJkNmYwZTFjZTlhMmRmMmQzNTk0YmY4OTEwNjQ1NjNlNmFmODIwMGU2MzRjMjQzODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFkZTUyNWIyZWU2NDA3ZjU1NzIzNmIwZGM2NjIyNjQ1NDMxZjE4MWQ2MzM4ODA5ZDdkOWU2NmIyZmE5ZTFlZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjViY2I1Njc1NzlkZjYwNmRjYTVmZDhiYmU4ZTc5Zjg2ZWFjY2ZlOGVhZDNiYzc4NzU4MTY1NDk2MDQ2NmEwYWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_df46e57dad19450b905e8bc725b56fcd",
+      "statement": "旧版復帰は互換schemaの切替前backupを独立復元して検証し、journalをDELETEに変更してもschema互換は回復しない。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/SQLITE.md#L39-L48",
+          "version": "repo-lines-v1:sha256:a590871c4d1b98705ea5d705f093eef2d778ed295e097aaa346782ca8d0c477d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhYWUzMTg1NDIzMDM4NDYzNDE0Zjc0NTY0NjA0MGRlOTkxNTQzOGYyNmI3Njk1MGE2YmQxZGU2NWYzYTFmNWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwNTJhNGEyYmI1NWI5Y2RkNTExZTNiNTE5MjhhZGJkNDM5MWM3NGU5MDcxYWNiOTRhNmQ2OWIyYmFhMDg3YTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjMTg5NzY0NWY2OTRlMGQxNjZkYWU1YTdjOWU4OTFjNDliOGM4YTUzNDdjMjIyODgwMDkwMzA5MDYxMGM5ZTEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T07:33:39.418Z"
+    "at": "2026-11-25T23:58:38.763Z"
   }
 }

@@ -5,13 +5,19 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-25T23:58:38.763Z
 sources:
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
+  - id: openwiki-source-1392831d3cfae4a595949bb7
+    resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+  - id: openwiki-source-eb873d94d8055fac8e86afb4
+    resource: repo://crates/services/src/services/events.rs
+  - id: openwiki-source-242397ee8799952aff2294c4
+    resource: repo://deploy/SQLITE.md
+generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
 ---
 
 # システム境界と起動順序
@@ -37,7 +43,11 @@ flowchart LR
 
 SQLite は Board、実行の canonical 状態、確定 Change Manifest などを保持する。Git worktree、Native Audit、Repository Memory の作業用 journal やユーザーの共有成果物は別の寿命を持つ。DB のコピーだけでそれらを復元できると仮定しない。[記憶の境界](../concepts/repository-memory.md)・[サーバーのバックアップ](../operations/server-container.md)
 
-DB 起動は SQLx migration と Agent Runtime schema guard を実行する。Project key の既知の履歴について互換 migration source を選ぶが、未知の不整合を一般に修復するものではない。通常の SQLite busy timeout は5秒である。[DB 初期化](../../crates/db/src/lib.rs)・[互換選択](../../crates/db/src/migration_compat.rs)
+DB 起動は SQLx migration と Agent Runtime schema guard を実行する。Project key の既知の履歴について互換 migration source を選ぶが、未知の不整合を一般に修復するものではない。主DBの通常接続、migration用pool、after-connect付きpoolはWALと `synchronous=FULL` を使い、busy timeoutは5秒を維持する。[DB 初期化](../../crates/db/src/lib.rs)・[互換選択](../../crates/db/src/migration_compat.rs)
+
+WALはreaderとwriterの並行性を改善するが、同時writerは1つである。配置は同一ホストのローカルfilesystemを前提とし、Project移送用package DBとは分けて扱う。[WAL配置と復元](../operations/server-container.md#sqlite-walの配置と復元条件)
+
+Workspace・ExecutionProcess・ScratchのUI投影は、commit完了後の通知を受けて確定DBを読み直す。旧update/preupdate hookから行イベントを配信する方式は使用しない。通知は同一pool内で共有され、独立したDB writer間の同期機構ではない。[通知所有者](../../crates/db/src/ui_changes.rs)・[Web同期](web-and-sync.md#commit後のui投影とsse)
 
 Web と stdio MCP は同じローカル Board データを別の応答契約で利用する。歴史的な `local_remote` や `remote-types.ts` という名前は Cloud backend の存在を意味しない。[router](../../crates/server/src/routes/mod.rs)・[Web の同期](web-and-sync.md)
 

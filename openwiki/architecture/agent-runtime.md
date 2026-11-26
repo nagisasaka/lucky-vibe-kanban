@@ -5,15 +5,19 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T09:45:04.787Z
+    at: 2026-11-25T23:58:38.763Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
+  - id: openwiki-source-1392831d3cfae4a595949bb7
+    resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
     resource: repo://crates/executors/src/executors/codex/client.rs
+  - id: openwiki-source-162bcfe1ee47c1047ccf7d52
+    resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-11-24T09:45:04.787Z" }
+generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
 ---
 
 # Agent Runtime の監査・投影・回復
@@ -43,6 +47,10 @@ Host journal は checksum、attempt と host の identity、連番を検証す�
 DB は host batch の identity を照合し、event、provider session、投影、usage と cursor を transaction 内で更新する。後続の照合や保存に失敗すれば cursor も rollback する。Board の同期も適用された canonical event の transaction に属し、OS の exit を別途 Board 更新に変えてはならない。[永続化](../../crates/db/src/models/agent_runtime.rs)・[Board 投影](../../crates/db/src/models/agent_runtime_kanban.rs)
 
 監査の本体は SQLite 外の asset directory にある。`manifest.json` と `frames.jsonl` は本文を含む生の証拠であり、DB だけのバックアップでは保全できない。エクスポートや共有前に内容とアクセス権を確認する。Workspace 削除は関連する監査の cleanup を伴うため、必要な証拠は削除前に保全する。[保存先](../../crates/utils/src/native_audit.rs)・[bundle 検証](../../crates/executors/src/runtime/native_audit.rs)・[削除](../../crates/workspace-manager/src/workspace_manager.rs)
+
+Workspace表示の再読取通知は、pool所有transactionのcommit完了後に発行する。commit開始後に呼出元が取消されても、完了taskがcommitと通知を続ける。通知は確定状態を読み直す合図であり、書込み成功の代用ではない。[commitと通知](../../crates/db/src/ui_changes.rs)・[UI同期](web-and-sync.md#commit後のui投影とsse)
+
+Agent Runtimeのbroadcastは別のhint経路である。呼出元の取消で即時hintを失っても、永続event・state・保存usageは既存の5秒pollとcursor replayで再読取する。一時Live差分の完全再生を保証するものではない。[DB通知](../../crates/db/src/models/agent_runtime.rs)・[会話stream](../../crates/server/src/routes/agent_runs.rs)
 
 ## 失敗、取消、終端
 

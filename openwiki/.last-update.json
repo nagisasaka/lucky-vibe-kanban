@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-11-25T21:09:53.591Z",
+  "updatedAt": "2026-11-26T00:04:09.775Z",
   "command": "update",
-  "gitHead": "071965fc938dbbf758337f1d11681306223592cf",
+  "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
   "model": "host-agent/codex",
   "status": "complete",
   "language": "ja"

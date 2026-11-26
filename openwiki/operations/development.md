@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-25T23:58:38.763Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -15,8 +15,16 @@ sources:
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-7b783ec1a704bf9dadb9c003
     resource: repo://crates/db/src/migration_compat.rs
+  - id: openwiki-source-1392831d3cfae4a595949bb7
+    resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-b32329ab5b5881417948073f
     resource: repo://crates/db/tests/sqlite_runtime.rs
+  - id: openwiki-source-facfb5f5d170cc73c12e1e1d
+    resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-1da98d53f13225e176263ea5
+    resource: repo://crates/services/src/services/events/commit_tests.rs
+  - id: openwiki-source-a53e873add0c351084f14f9e
+    resource: repo://crates/services/src/services/events/sse_tests.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-be93997623f6f900b78dd099
@@ -47,7 +55,7 @@ sources:
     resource: repo://scripts/ui4-preview.vite.config.mjs
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
 ---
 
 # 開発と検証
@@ -170,7 +178,9 @@ Rust は `nightly-2026-03-06`、CI の sqlx-cli は 0.9.1 を使う。依存を�
 
 SQLx 0.9 の動的 SQL は、識別子の allowlist・引用と値の bind を維持して `AssertSqlSafe` を適用する。この型は入力を自動的に無害化する仕組みではない。[動的 query](../../crates/db/src/models/design_note_read.rs)を変更するときも、SQL の生成元を確認する。migration の API 追従は埋め込み SQL と LF/CRLF の既知 checksum を選択する既存境界を維持する。[互換 migration](../../crates/db/src/migration_compat.rs)
 
-[DBService](../../crates/db/src/lib.rs)の journal mode は DELETE、busy timeout は5秒のままである。SQLite 更新を理由とした schema migration、WAL 切替、VACUUM は追加していない。既存の通知 hook は維持し、[通知試験](../../crates/services/src/services/events/hook_tests.rs)と runtime 試験が削除通知、接続設定、NULL と transaction recovery の回帰を扱う。
+LOCAL-495時点ではDELETE journalと既存通知hookを維持した。その後のLOCAL-497で、[DBService](../../crates/db/src/lib.rs)の主DB接続はWAL・`synchronous=FULL`へ移り、busy timeoutは5秒を維持する。通常・migration用・after-connect付きpoolを[runtime試験](../../crates/db/tests/sqlite_runtime.rs)で検査する。UI通知は[commit後の再読取](../architecture/web-and-sync.md#commit後のui投影とsse)へ置換した。
+
+次の旧新比較driverはLOCAL-495の同一schema比較を前提とし、全行とmigration receiptの完全一致を要求する。後続migrationを含む候補にはそのまま適用できない。WALをDELETEへ戻すだけでschema互換にはならず、旧版復帰は切替前backupの独立復元で確認する。[driverの前提](../../tests/sqlite-upgrade/run.py)・[WAL復元条件](server-container.md#sqlite-walの配置と復元条件)
 
 旧版と新版の実 DBService を比較する場合は、稼働 DB ではなく次の隔離 fixture を使う。[fixture 手順](../../tests/sqlite-upgrade/README.md)
 
@@ -180,6 +190,14 @@ SQLx 0.9 の動的 SQL は、識別子の allowlist・引用と値の bind を�
 4. 一時コピーした Rust fixture を削除する。driver は一時 instance と package を終了時に掃除する。失敗時は出力を保持し、実 DB の migration 履歴を手修正して試験を通さない。
 
 注意: fixture の存在は実行成功の証明ではない。小規模な代表データの互換性は、全 production データ、添付実体、将来の schema・SQLite 機能や拡張、Docker 配布、実機切替を保証しない。Python の SQLite とサーバーにリンクされた SQLite は別である。配備と rollback は [サーバー配置と復元](server-container.md)の整合 backup と版対応の確認に従う。
+
+### WAL・commit後通知・SSEの回帰
+
+稼働DBを使わず、上記のCargo test入口で使い捨てinstanceを作る。DB設定とengineの回帰は `node scripts/dev-cargo.mjs test -p db --test sqlite_runtime`、checkpoint・process crash・Python Backup APIの独立DELETE復元は `node scripts/dev-cargo.mjs test -p db --test wal_recovery` で確認する。[runtime](../../crates/db/tests/sqlite_runtime.rs)・[復元fixture](../../crates/db/tests/wal_recovery.rs)
+
+`node scripts/dev-cargo.mjs test -p db ui_changes::tests` はpool分離、commit拒否、呼出元取消とDML rollbackを扱う。`node scripts/dev-cargo.mjs test -p services services::events` はDELETE/WAL両方の実モデル書込み、cascade、通知集約、SSE初期read前後の削除、再接続と読取失敗回復を扱う。[通知fixture](../../crates/db/src/ui_changes.rs)・[commit fixture](../../crates/services/src/services/events/commit_tests.rs)・[SSE fixture](../../crates/services/src/services/events/sse_tests.rs)
+
+標準 `backend:test` はこれらを含む。既定ignoredの隔離実機専用試験は実行されないため、suite成功と未実施を区別する。小規模DELETE/WAL比較は本番throughputや電源断耐久性、実Docker volume、外部SSE clientの受入を保証しない。
 
 ## 開発用 Cargo の用途選択
 

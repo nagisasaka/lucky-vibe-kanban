@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:222370200ff60c7000f81be6bbd463cbcef7cd07075c7afbd95c041e3c0b81ae",
+  "pageVersion": "sha256:8542260ad55d59c722661340943ec9927af3c988ad24ce4bde2bf6fdb1443518",
   "claims": [
     {
       "id": "claim_b9d2d75d6d9c44879fcb5165bacbe063",
       "statement": "サーバーは process owner の再照合後に永続 command、setup gate、orchestration と Workflow の回復を行い、製品 monitor を起動する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/main.rs#L104-L150",
+          "resource": "repo://crates/server/src/main.rs#L115-L161",
           "version": "repo-lines-v1:sha256:2bb73e7ccef22295703b831128d97ae06ea205f0dc5d9c3ddf268eb1c790774f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxOTI1OTI4MTZjZjU3NDJjYTFmOGIzNGM2ZWU2OTQ0ZjQ4YjI1ZGU3OTg5NDc1ZDY3NmQwZWZjOTU0OGQ5NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwOTc4ZmI3ZTEyMDQzNzJhYmNlNzU3M2FiOTk0MjIxZTM3MDU0MWQ0MjQ5ZmQ3NDNjYTYwZDFlMzRkMWRmNDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzZGQ4MDE5NDYyMjMxMjI3OGNiMDFjYzRlMTA1Y2YwMzc5ZmMzMGYzMWU3Y2ExYTliYzQ5NGUxYTY0OGEyMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU2YTMwZDlkZmEyNWZlNTViMjljYTc2OGViMjRkZWFlNTdiMzA3NDNiOWQyNjk1MTQzZjVhMGQ2NjA0NDZmMTcifQ"
         }
       ]
@@ -17,18 +17,52 @@
       "statement": "SQLite 初期化は migration を実行し、通常接続に 5 秒の busy timeout を適用する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/lib.rs#L15-L23",
+          "resource": "repo://crates/db/src/lib.rs#L19-L27",
           "version": "repo-lines-v1:sha256:2a73f334ad52d4f3080de2c5101019aecce35bac0487cf3431dcf001c1b467b2:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzAzYmE2MDg4MmU1ZjM3NmZhYTNjMWU5MTk2Y2I1MzM0NGNiNGNjNThlYTBhZDNlMWE2YmEyZDg3NDRmMWE5MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmQ5MWVkYTQ4NTdkMWZmODkwYjFkYjJkZmY0YWUxMDQ2OTA2NmNmZDI3ODQxYzY3Y2UxNmM5ZWEyNWYwYmQ5MiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzZjNTdmOTYxOWI3YzIwY2IwYTQyZTVjYzg2MzQyYmYxYmM4MDRlZjA5MmJhMjAzOTZlYjgzYzBkYzI3Y2Y2NiJ9"
         },
         {
-          "resource": "repo://crates/db/src/lib.rs#L270-L286",
-          "version": "repo-lines-v1:sha256:5d486d992477601d3533dd1fa9517ed98e209f55faf125abe3e36cd219ba50ba:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwY2Q4YWQ0NDhjYmM4YzNlNWE4OWZjZDk0YWY5YjY4ZmE5ZGI1NTA2MDM2ZDVjMjY5OTUzMWE3ZDQ2MzRlYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYTBlNDFhMjc0YzQ0ZWRjZTc4MzJmNjViZWQzODQyMjQzZmQ0OTZhMDI5MTA3ZTA0MTUxODcxNmE3MzgxNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmOTRhM2E1MzM4YWViYzM5OTA3MDBlMTMwNWY1NmI3NDlhNGJkODZhYTMzN2JiNDk1YjM5Y2E0MTIwOTRlNWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0NjgyNGNkYjE2MmRkNzUyM2U5YTYwMzljN2YyNDIyMzkyNWQ1MTIxODEyYzhlY2Q3OTdkOWVkZDZkMjAzZTQifQ"
+          "resource": "repo://crates/db/src/lib.rs#L274-L291",
+          "version": "repo-lines-v1:sha256:2740b415fda0181cad5ce652dec449f7fe026d8e6ade1d2f1babd50a1bfd3e42:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwY2Q4YWQ0NDhjYmM4YzNlNWE4OWZjZDk0YWY5YjY4ZmE5ZGI1NTA2MDM2ZDVjMjY5OTUzMWE3ZDQ2MzRlYWQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwYTBlNDFhMjc0YzQ0ZWRjZTc4MzJmNjViZWQzODQyMjQzZmQ0OTZhMDI5MTA3ZTA0MTUxODcxNmE3MzgxNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmOTRhM2E1MzM4YWViYzM5OTA3MDBlMTMwNWY1NmI3NDlhNGJkODZhYTMzN2JiNDk1YjM5Y2E0MTIwOTRlNWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0NjgyNGNkYjE2MmRkNzUyM2U5YTYwMzljN2YyNDIyMzkyNWQ1MTIxODEyYzhlY2Q3OTdkOWVkZDZkMjAzZTQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6587881f6fe04ff9ad78ca3cd657c098",
+      "statement": "主DBの通常・migration用・after-connect付きpoolはWALとsynchronous=FULLを使い、既存のbusy timeoutを維持する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/lib.rs#L278-L363",
+          "version": "repo-lines-v1:sha256:bb5e739ce0ffb5b83fcd46595566f66980c0025ecebeeb068c8fdcf5234d57df:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZjAzMDVlM2VkMGRjYzQ4YjFlMGFhZDkwZjk1M2RmMzk1MTQ2MzY2YTI3ZmIyZTAyMzczOTI1M2Y2NDZmNDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYmZkMmQ3NjAzMTcxMmJlZTE5NmE2MTQ4YjZkYjExZjIxNTdiMDIzYWE2MjEwZGI4MGQzMGI0NmE2MjMxNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_fa291fc2de8e4692bc450be3f948f301",
+      "statement": "Workspace・ExecutionProcess・ScratchのUI同期は同一pool内のcommit後通知と確定状態再読取を使い、旧SQLite hook駆動の行配信を置き換える。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/ui_changes.rs#L1-L137",
+          "version": "repo-lines-v1:sha256:03f7f6bc67a10b699bac0fde8c5b36666e3c55c64cf2e50d752b7e38a8c1104c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1MTIyMGQyYzA2NTQxYWVjOTdjYjBkM2MzMmM5MzVhYWZkYWNiYmMzYTZlMDVmOTc3ZTYwMzc5ZjhkNDM0N2UxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJkMWQ1YjZiYTI3MWRjOTlmODNlMGMwOTZkYzg4MzQyYzBhMzQxZDZhNzA4MjNjYTQ2NjRhNjFiZjk4OWMwOGE4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MCwicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmN2M3ZGU2MGE4Y2RjNTk2NzhmZWVkNzk3YzA3Yzk4ZTc2NTEzMThmYWNkY2EyOGU1ZDBiYmRiOWRiMmJkZTg1In0"
+        },
+        {
+          "resource": "repo://crates/services/src/services/events.rs",
+          "version": "repo-file-v1:sha256:9d3b70e32bf92daf92f4aaa5702cbcc97c72c377ece598a9cd9f90fdb517166f"
+        }
+      ]
+    },
+    {
+      "id": "claim_a3b4b3b645de4255a719bfea692b2bd1",
+      "statement": "WALのDBとsidecarは同一ホストのローカルfilesystemを前提とし、同時writerは1つである。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/SQLITE.md#L1-L14",
+          "version": "repo-lines-v1:sha256:ac65888a84408681756b07a4a0854443a157cbd615f22b601a05453f44c42c2e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0ZDIxZDcwZDk0Njc1ZDNiMjQwNzc1ZDg3ZDY5MTRhMTU4OTI2MDY4NzUxMjAwYTY5N2NlMGUzZTVhODdiM2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhNTczMDIyZGQ2MGRiZDg0YTlhMTFlMzVlMmY1ZWE3YTI3ZmRlMGFiNjNjZTZiNTQ5ZjNhZmQzZTI5NDZkOWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNmMDUzZThkODNmZTk0ZWFlZmI0N2U5MWUzMjM4MmIwOTMzNmFlZmQwYWZmMjJmZGRmYzgzZWZlZTQyOTFhYTAifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-25T23:58:38.763Z"
   }
 }

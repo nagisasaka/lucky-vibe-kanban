@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7915188e4ba5abc9a6a45da2743d9bdea64be24abdeb2604f17e0654b857e0c6",
+  "pageVersion": "sha256:dc592e91f142c753880cc328690f4eaad8b815096b972fc433abfad274de9933",
   "claims": [
     {
       "id": "claim_de4e21d43dff4217a64b7e38af697b8a",
@@ -91,22 +91,22 @@
           "version": "repo-lines-v1:sha256:8ab820f3973959e2e5b1e36b9bcfffb8784d8e450e120b60cf6fb83e5921bea2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdkNjg4YTY2YWM2NTQ3Njk5Y2RlMDk3YzMzYTVhYmVhZGU3NWRhNDRmY2JmYjc2MzBhZTc1N2M5NjkyNjIwYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlYzk2YzJiN2MwNzM2M2M5MzU2M2Y2NTBhZDUxZDk1NzE1OTU4ZDVkOWRjOWZmYmYwNzQ4MDg3YWQ4NGI4NzkifQ"
         },
         {
-          "resource": "repo://crates/db/tests/sqlite_runtime.rs#L75-L100",
+          "resource": "repo://crates/db/tests/sqlite_runtime.rs#L77-L102",
           "version": "repo-lines-v1:sha256:3297322f0161339b810fe6b155e48b07ca2ac32817b075cfa1770e99b787b5d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljNmZmZWY4YjFkNGI2NDYwMzU1OWRlYmRiNDA2MTNmNzUzOThiZGRmOGEwYjRlMmUwMDRkMTU3MjI0MmY2ZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhODQwZTgxODhkOWJiMTNlODQ1ZmZiNDkyN2E5Zjk5NzMxNzIxNTNlNGYwNDY4ZjljNjdjYmEyMjkyZTQyZmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4MjEwODk0NGFjNDFiMmQ0ZWM3NzYwNzM0NmZhNzU4OGUwMTNmOGVmN2IwYmM2OGMwNDlhN2I2ZTNlNGJmZjQifQ"
         }
       ]
     },
     {
       "id": "claim_2291b7a548754b24a38fd783d482be3b",
-      "statement": "DBServiceはSQLite更新後もDELETE journalと5秒busy timeoutを使用する。",
+      "statement": "DBServiceの主DB接続はWALとsynchronous=FULLを使用し、busy timeoutは5秒を維持する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/lib.rs#L18-L21",
-          "version": "repo-lines-v1:sha256:ea3e36f0ed3a66aa21226b7a3f7dbd5dd09b6beaabba0d20cd0a0e4c31c177f2:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYmExNWI4ZmE0NzkwYWU2N2VmYWQ2ZjBkMTAwZDVlNzg2MmU3MWE1NGY1NDg2NGQ2YTI4YzkxYjY4YWU4NGVjYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTY4YTA2MTVjZjQyMjUwMjBlYzJjMDkyMjQ0MWU4NGI0MzFhOGZkZTE0M2NkYzUzYTE3NWI4ZWIxZDM0NjkwYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2UxZDRhYjU1YmI0MjdjMDA4OGY3ZWU1ODkwM2M3ZjU5OGIyZGFkZGJlY2JkMWU0ZGY1Y2ZjZmQ5MWY3NmIzOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2JhOTc3NmJlZWE2NmVmZTQ4Y2Y2YmM5ZjYzZTQyOTAzZjhhOTUwM2VmOTdjNzhlNjA4ZDQzODk2ZWQwMTE5YiJ9"
+          "resource": "repo://crates/db/src/lib.rs#L18-L23",
+          "version": "repo-lines-v1:sha256:169fcd9d58248c57977eb83c8aa4ad726bf6af586e89e286b16a9a894c6dcaa4:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmRkMDA4MjY4NDU5YmViNmQ4OGZlYzFlMTM2NTA3OTQ0MWM2NTNmYWQxNzQxNThhMGJjYWM0ZWYxY2JkNDNhOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmE3Y2QwOWJmMjhhOTVmNmQwYmViOGViOTlmMDQ4ZDlhZWY4ZDFhZDdmZDIxZGI0MGY4ZTg1YWE3NTg1ODY2ZSJ9"
         },
         {
-          "resource": "repo://crates/db/src/lib.rs#L275-L300",
-          "version": "repo-lines-v1:sha256:c848303b845254c7cb1cbad2754eb8f490fe2e7b9ff528c47e41eb3b73c12d5d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBkYWFmZGJiOTM5YzU0NjQ4OTY3ZDkxZTI1YzIyYmYxNzNkOTUzMGQwNjVjZGNhNjliMGZlMmFiMThjZmVkZWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMTA0MjI5NTg4ZjcyM2ZmNGVlMmY4OTBiMzllZmE4NTViMjMzZjZmYTdhNmE3MDM0MzVlNzk2MmRiNmYwZDgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2YzkyODEzMmM1ZDc2YTI3MmJiZGQ2NTZmZWJiOGRjMGExMDYxNDIwNTc1YjZjMDlmMjJmNTBjODM1YWFlNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY5YWQwYTIxYmIyMDQyZGQ5ZmI0MWM3MWI3ZjY1ZWE5NThjYTU4MjM2YjMzY2FjNmE3MjU1MmMzZDdmM2M0ZmUifQ"
+          "resource": "repo://crates/db/src/lib.rs#L278-L363",
+          "version": "repo-lines-v1:sha256:bb5e739ce0ffb5b83fcd46595566f66980c0025ecebeeb068c8fdcf5234d57df:eyJzZWxlY3RlZExpbmVDb3VudCI6ODYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1ZjAzMDVlM2VkMGRjYzQ4YjFlMGFhZDkwZjk1M2RmMzk1MTQ2MzY2YTI3ZmIyZTAyMzczOTI1M2Y2NDZmNDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxYmZkMmQ3NjAzMTcxMmJlZTE5NmE2MTQ4YjZkYjExZjIxNTdiMDIzYWE2MjEwZGI4MGQzMGI0NmE2MjMxNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
@@ -209,10 +209,48 @@
           "version": "repo-lines-v1:sha256:14a6f931c4266642d762baa11b949e2596911d8ad5b352a1216ec68597eefa36:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGRmYTU3NjQ2ZDFiOGNhNzFjNDQyYzBiZDNlZjJjYzBlN2YxZDZlZTE1NDBhMTUwNGRjNTQ5Nzg2ZGFhMjQxNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWQ3NGRjYzJlYTUyNTcwYjQ5ZDFmMTg1NzA4NmU3MjRlMjNiYTNjZmU0ZWY4YjY2MTU3NTAyMzhkYTQ5M2Y2NCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzU2YjljYmNmNzc4YTc4MTljODJhYTg0ODhhNWY5NmM0NmYwMjExZDllMTM4NzNiMDgyN2RkMzdkYjE2Njk4NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjgzMTY2N2VkOWQwMDdhZjJiOTBkMDg4MDA0NzJjZGY2ZGE5MDU1ZTFiNjRmYjg3M2FhZTZkNmNkZDZlMTZjMiJ9"
         }
       ]
+    },
+    {
+      "id": "claim_15a30b829b7e4bd5bd864f8ed4944c57",
+      "statement": "WAL回帰は使い捨てDBでcheckpoint、process crash、Python Backup APIによる未checkpointコミットを含む独立DELETE復元を検査し、本番性能や電源断の保証とは分ける。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/tests/wal_recovery.rs",
+          "version": "repo-file-v1:sha256:3c452c507b66ba965d0abe016964c515018bfc325a7ef2fa071b2bfafe15ca98"
+        }
+      ]
+    },
+    {
+      "id": "claim_9cabfabcfe4342f096747b9f1fad4c19",
+      "statement": "UI通知とSSE回帰はDELETE/WALの実モデルwrite、rollback、取消、初回snapshot削除競合、再接続と読取失敗回復を対象とする。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/ui_changes.rs#L139-L289",
+          "version": "repo-lines-v1:sha256:ad29bfd6a34d6c93162e12f9060269b4763bc637fc158c392bfcebc2df9f157b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUxLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJlMzhlYTU4YWUwYmY1MWZmYjE2OTM3NDZkMTRlNDg1NWY0YzM2NDU3N2UwZjA5MTAwZDUxOGVlZjViOTkzMzZkIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNmI3MjgzMGQ5NTY1YjQxZGFjODZmNjhkZmI1NjkxNTBjYTQzYmRjMWU5ZDljNzE5MTFiOTZjNDU2NTdmNzUxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MCwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlM2IwYzQ0Mjk4ZmMxYzE0OWFmYmY0Yzg5OTZmYjkyNDI3YWU0MWU0NjQ5YjkzNGNhNDk1OTkxYjc4NTJiODU1In0"
+        },
+        {
+          "resource": "repo://crates/services/src/services/events/commit_tests.rs",
+          "version": "repo-file-v1:sha256:fab4fa7b4eff4dd99634d8831b3ebaf1ff490a6aee1e45dc850310a8e41017d5"
+        },
+        {
+          "resource": "repo://crates/services/src/services/events/sse_tests.rs",
+          "version": "repo-file-v1:sha256:fb7f56f1ec60720b999d723fc092ab98974edeab7b613f565dbd5e1e79a900e1"
+        }
+      ]
+    },
+    {
+      "id": "claim_93ed12dc54664420bf0516ab67275006",
+      "statement": "旧新SQLite比較driverは全行とmigration receiptの一致を要求するため、後続migrationを含む任意の新旧候補の互換性検証にはそのまま使えない。",
+      "evidence": [
+        {
+          "resource": "repo://tests/sqlite-upgrade/run.py#L72-L87",
+          "version": "repo-lines-v1:sha256:d3306783b27a22cb19efd94bc9bbe9695b8c6ec2d0decdd2a04fe0ea2d9c197b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMjQyNDMxNjVmOWExYWY1OGE0MGUwYjU4Mjc0YWVlOTM1ZDdhNWQ3Y2U2NDU1Y2NhZjYxMmRkNGFhZDMxMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3ZDJhMzVmM2U4ZGE2NTIzMWU1MDJjZDYyODg4Y2YyYTU4YjI5M2M2MjkwMDc2OWYyYTI1YmQ2MTdlMjA3MDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0ZGU5ZWM3NWQ4YTlhMjk3NDA3MTA1M2ViNDBjNTM4ZmQwNGEyOTczYjNmZGRlZWZlZTJkOTQyNTYwNWY2MTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiZDcyOGNjZjRiOWFlOWQxM2NkNmRmOWI1MzkxNmU5ZTIyODM0NjAwMGNmNzg1M2U3YmU3ZDc1NjMwZTk1ZDMifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T21:03:53.391Z"
+    "at": "2026-11-25T23:58:38.763Z"
   }
 }

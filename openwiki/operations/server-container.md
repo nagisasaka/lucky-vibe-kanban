@@ -5,23 +5,31 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T07:33:39.418Z
+    at: 2026-11-25T23:58:38.763Z
 sources:
+  - id: openwiki-source-facfb5f5d170cc73c12e1e1d
+    resource: repo://crates/db/tests/wal_recovery.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
+  - id: openwiki-source-67b7631c2182dcc02247e199
+    resource: repo://deploy/developer/switch/start_support.py
+  - id: openwiki-source-353b77936aed6c3d486f5cb9
+    resource: repo://deploy/developer/updater.py
   - id: openwiki-source-df6b7819295f53fc2381f23d
     resource: repo://deploy/server/compose.yaml
   - id: openwiki-source-b62c808fd8e21e00434e716d
     resource: repo://deploy/server/ffmpeg-smoke.sh
   - id: openwiki-source-62c18d078e22dc3ceaf8bd8e
     resource: repo://deploy/server/FFMPEG.md
+  - id: openwiki-source-242397ee8799952aff2294c4
+    resource: repo://deploy/SQLITE.md
   - id: openwiki-source-bb1ebe868e35e9e500714501
     resource: repo://Dockerfile
   - id: openwiki-source-ef37b53f9e3030caf4e3bc84
     resource: repo://docs/changes/2026-11-25-LOCAL-501-0fd246f8.md
-generated: { by: "codex", at: "2026-11-25T07:33:39.418Z" }
+generated: { by: "codex", at: "2026-11-25T23:58:38.763Z" }
 ---
 
 # サーバーコンテナー運用
@@ -88,3 +96,37 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 5. 復元／rollback は対応する旧 image と同時点の全 volume・設定を、同じ内部 path を持つ隔離 recovery deployment へ戻す。元 volume を同時に別 writer に mount しない。DB 整合性、認証、Repo／worktree、会話と小さな agent 実行を確認してから切り替える。migration 済み DB に互換性未確認の旧 binary だけを向けず、確認まで元環境と backup を保持する。[updater の保存と復元](../../deploy/developer/updater.py)
 
 自動 host updater の maintenance gate と rollback は別の管理 transaction である。中断や不明状態はその記録と実環境を確認し、再起動だけで所有権や Goal が解決したと扱わない。[updater](../../deploy/developer/updater.py)
+
+
+## SQLite WALの配置と復元条件
+
+主DBはWAL・`synchronous=FULL`・busy timeout 5秒を使う。標準の自動checkpointを利用し、BEGIN IMMEDIATEと既存の競合エラー契約は維持する。DBと `-wal` / `-shm` は同一ホストのローカルfilesystemへ置く。Docker volumeやbind mountという名称だけで判断せず、実際のbacking filesystemを確認する。NFS等のネットワークfilesystemは対象外である。[接続設定](../../crates/db/src/lib.rs)・[WAL運用契約](../../deploy/SQLITE.md)
+
+WALでも同時writerは1つで、長いread transactionはcheckpointを妨げる。WALの増大時はreaderと空き容量を調査し、稼働中のsidecarを削除しない。Project exportのpackage SQLiteは主DBとは別の可搬ファイルである。
+
+### WALへの切替を準備する
+
+1. DBを使うserver・補助process・接続元と、配置条件・backup容量を確認する。
+2. 使い捨てコピーで実バイナリの `sqlite_version()` / `sqlite_source_id()`、migration、通知と復元を検証する。WAL-reset bug修正済みengineが必要で、依存定義だけでは確認にならない。[回帰入口](development.md#walcommit後通知sseの回帰)
+3. 配備承認後、上記の[停止・全体backup](#更新前のバックアップと復元検証)を行う。旧DELETE設定processと新WAL設定processを同じDBへ並走させない。
+4. 新版起動時の接続設定でWALへ移行する。切替失敗は起動エラーとして調査し、無制限retryで隠さない。
+5. migration・読書き・通知・整合性と通常の認証・healthを確認する。コード統合だけで稼働DBの切替が完了したとは扱わない。
+
+### 整合backupと独立復元
+
+稼働DB本体だけのコピーは、WAL中のcommit済みデータを欠落させる。DB単体の整合snapshotにはSQLite Backup APIを使う。添付や鍵などを含む全体backupは前述の同時点・停止手順に従う。[backup実装](../../deploy/developer/switch/start_support.py)
+
+開発版切替kitは停止確認後にPython Backup APIで単独DBを作り、DELETE形式、integrity/FKとmanifestを検証する。PythonのSQLiteとRust同梱engineは別なので両者の版と独立復元を確認する。[切替手順](../../deploy/developer/switch/README.md)
+
+停止volume全体のbackupでは存在するDB sidecarも同時点の組として保存する。標準updaterが収集するnamed volumeと異なり、独自DB bind mountは別の保存・復元手順が必要である。updaterのrollbackはvolume内容と元の `.env` を復元するが、保存した `configuration.tar` 全体を自動復元しない。Compose等の設定復元もoperatorが確認する。[updater](../../deploy/developer/updater.py)
+
+1. 復元先は停止した独立instanceとし、失敗データを先に保全する。backupのcomplete marker・manifestと対応するimage/schemaを確認する。
+2. DB、必要data、認証・暗号鍵、起動設定を同じ組で復元する。単独DBを既存DBへ上書きして古いsidecarを残したり、別時点のsidecarを混ぜたりしない。
+3. 復元コピーの `PRAGMA integrity_check` が `ok`、`PRAGMA foreign_key_check` が空であることを確認し、必要データ・通知・認証・Repo/worktreeを隔離環境で検証する。
+4. 旧版へ戻す場合は旧schemaに対応する切替前backupを使う。接続を閉じた独立復元DBで排他的に `PRAGMA journal_mode=DELETE` を実行し、返値と整合性、旧版の隔離読書きを確認してから復帰を判断する。
+
+注意点:
+
+- WAL対応とmigrationの後方互換性は別であり、DELETEへの変更ではschemaは戻らない。自動DB rollbackは行わない。
+- 元DBのsidecar削除や稼働DBでの復元試験は手順に含めない。
+- [WAL fixture](../../crates/db/tests/wal_recovery.rs)は未checkpoint commitのBackup API復元、process crashとcheckpointを検査する。実Docker volume/plugin、電源断耐久性、全productionデータの復元保証ではない。
