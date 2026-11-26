@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.id AS \"id!: Uuid\",\n                      s.workspace_id AS \"workspace_id!: Uuid\",\n                      s.name,\n                      s.executor,\n                      s.agent_working_dir,\n                      s.created_at AS \"created_at!: DateTime<Utc>\",\n                      s.updated_at AS \"updated_at!: DateTime<Utc>\"\n               FROM sessions s\n               LEFT JOIN (\n                   SELECT ep.session_id, MAX(ep.created_at) as last_used\n                   FROM (\n                       SELECT session_id, created_at FROM execution_processes\n                       WHERE run_reason != 'devserver' AND dropped = FALSE\n                       UNION ALL\n                       SELECT session_id, created_at FROM agent_runs\n                   ) ep\n                   GROUP BY ep.session_id\n               ) latest_ep ON s.id = latest_ep.session_id\n               WHERE s.workspace_id = $1\n               ORDER BY COALESCE(latest_ep.last_used, s.created_at) DESC",
+  "query": "SELECT s.id AS \"id!: Uuid\",\n                      s.workspace_id AS \"workspace_id!: Uuid\",\n                      s.name,\n                      s.executor,\n                      s.agent_working_dir,\n                      s.created_at AS \"created_at!: DateTime<Utc>\",\n                      s.updated_at AS \"updated_at!: DateTime<Utc>\"\n               FROM sessions s\n               WHERE s.workspace_id = $1\n               ORDER BY COALESCE((\n                   SELECT MAX(activity.created_at)\n                   FROM (\n                       SELECT created_at FROM execution_processes\n                       WHERE session_id = s.id\n                         AND run_reason != 'devserver' AND dropped = FALSE\n                       UNION ALL\n                       SELECT created_at FROM agent_runs WHERE session_id = s.id\n                   ) activity\n               ), s.created_at) DESC\n               LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -94,5 +94,5 @@
       false
     ]
   },
-  "hash": "0b5ce6d5f85efee44680529e5d2c1bbcd4c1502d3dc00d790e2f2a021803dc69"
+  "hash": "2544742213018f244242624837c403635c6dd274447c79bcadd7e3693996e328"
 }
