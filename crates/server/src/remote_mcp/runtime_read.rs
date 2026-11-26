@@ -61,6 +61,7 @@ struct ExecutionArgs {
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
+        super::usage_read::tool(),
         definition::<SettingsArgs>(
             "get_session_execution_settings",
             "Read saved launch settings, current provider/model reasoning choices and next-run mode support. Native-adopted fingerprints are fixed; engine changes require a new Session. Provider adoption is unverified until observed at runtime.",
@@ -82,6 +83,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
 
 pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
     match name {
+        "get_codex_usage" => super::usage_read::call(remote, args).await,
         "get_session_execution_settings" => {
             let args: SettingsArgs = arguments(args)?;
             remote
