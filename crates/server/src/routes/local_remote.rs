@@ -12,10 +12,10 @@ use api_types::{
     CreateIssueFollowerRequest, CreateIssueRelationshipRequest, CreateIssueRequest,
     CreateIssueTagRequest, CreateProjectRequest, CreateProjectStatusRequest, CreateTagRequest,
     DeleteResponse, Issue, IssueAssignee, IssueComment, IssueCommentReaction, IssueFollower,
-    IssuePriority, IssueRelationship, IssueRelationshipType, IssueTag, ListMembersResponse,
-    ListOrganizationsResponse, MemberRole, MutationResponse, OrganizationMember,
-    OrganizationMemberWithProfile, OrganizationWithRole, Project, ProjectStatus, Tag,
-    UpdateIssueCommentRequest, UpdateIssueRequest, UpdateProjectRequest,
+    IssuePriority, IssueRelationship, IssueRelationshipType, IssueSummary, IssueTag,
+    ListMembersResponse, ListOrganizationsResponse, MemberRole, MutationResponse,
+    OrganizationMember, OrganizationMemberWithProfile, OrganizationWithRole, Project,
+    ProjectStatus, Tag, UpdateIssueCommentRequest, UpdateIssueRequest, UpdateProjectRequest,
     UpdateProjectStatusRequest, UpdateTagRequest, User, Workspace,
 };
 use axum::{
@@ -80,6 +80,22 @@ struct OrganizationQuery {
 #[derive(Debug, Deserialize)]
 struct ProjectQuery {
     project_id: Option<Uuid>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum BoardIssueScope {
+    #[default]
+    Active,
+    All,
+}
+
+#[derive(Debug, Deserialize)]
+struct BoardIssuesQuery {
+    project_id: Option<Uuid>,
+    #[serde(default)]
+    scope: BoardIssueScope,
+    selected_issue_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -221,7 +237,7 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
         .merge(issue_attachments::router())
         .route(
             "/v1/issues/{issue_id}",
-            patch(update_issue).delete(delete_issue),
+            get(get_issue).patch(update_issue).delete(delete_issue),
         )
         .route("/v1/tags", post(create_tag))
         .route("/v1/tags/{tag_id}", patch(update_tag).delete(delete_tag))
@@ -717,6 +733,79 @@ fn issue_from_row(row: &SqliteRow) -> Result<Issue, sqlx::Error> {
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
+}
+
+fn issue_summary_from_row(row: &SqliteRow) -> Result<IssueSummary, sqlx::Error> {
+    let extension_metadata = row
+        .try_get::<String, _>("extension_metadata")
+        .ok()
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+        .unwrap_or(Value::Null);
+
+    Ok(IssueSummary {
+        id: row.try_get("id")?,
+        project_id: row.try_get("project_id")?,
+        issue_number: row.try_get("issue_number")?,
+        simple_id: row.try_get("simple_id")?,
+        status_id: row.try_get("status_id")?,
+        archived: row.try_get("archived")?,
+        title: row.try_get("title")?,
+        description_preview: row.try_get("description_preview")?,
+        priority: priority_from_str(row.try_get("priority")?),
+        start_date: row.try_get("start_date")?,
+        target_date: row.try_get("target_date")?,
+        completed_at: row.try_get("completed_at")?,
+        sort_order: row.try_get("sort_order")?,
+        parent_issue_id: row.try_get("parent_issue_id")?,
+        parent_issue_sort_order: row.try_get("parent_issue_sort_order")?,
+        extension_metadata,
+        creator_user_id: row.try_get("creator_user_id")?,
+        created_at: row.try_get("created_at")?,
+        updated_at: row.try_get("updated_at")?,
+    })
+}
+
+// The board needs bounded previews, not the canonical body. Include only direct
+// references of visible/selected Issues so archived relationships remain usable.
+async fn list_project_issue_summaries(
+    pool: &SqlitePool,
+    project_id: Uuid,
+    scope: BoardIssueScope,
+    selected_issue_id: Option<Uuid>,
+) -> Result<Vec<IssueSummary>, ApiError> {
+    let rows = sqlx::query(
+        r#"
+        WITH seed AS (
+            SELECT id, parent_issue_id FROM local_issues
+            WHERE project_id = ?1 AND (archived = 0 OR id = ?3)
+        ), visible_ids AS (
+            SELECT id FROM seed
+            UNION SELECT parent_issue_id FROM seed WHERE parent_issue_id IS NOT NULL
+            UNION SELECT id FROM local_issues WHERE parent_issue_id IN (SELECT id FROM seed)
+            UNION SELECT related_issue_id FROM local_issue_relationships
+                WHERE issue_id IN (SELECT id FROM seed)
+            UNION SELECT issue_id FROM local_issue_relationships
+                WHERE related_issue_id IN (SELECT id FROM seed)
+        )
+        SELECT id, project_id, issue_number, simple_id, status_id, archived,
+            title, substr(description, 1, 512) AS description_preview, priority,
+            start_date, target_date, completed_at, sort_order, parent_issue_id,
+            parent_issue_sort_order, extension_metadata, creator_user_id,
+            created_at, updated_at
+        FROM local_issues
+        WHERE project_id = ?1 AND (?2 OR id IN (SELECT id FROM visible_ids))
+        ORDER BY sort_order ASC, created_at ASC
+        "#,
+    )
+    .bind(project_id)
+    .bind(matches!(scope, BoardIssueScope::All))
+    .bind(selected_issue_id)
+    .fetch_all(pool)
+    .await?;
+    rows.iter()
+        .map(issue_summary_from_row)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ApiError::from)
 }
 
 pub(crate) async fn list_project_issues(
@@ -1599,13 +1688,19 @@ async fn fallback_project_statuses(
 
 async fn fallback_issues(
     State(deployment): State<DeploymentImpl>,
-    Query(query): Query<ProjectQuery>,
+    Query(query): Query<BoardIssuesQuery>,
 ) -> Result<ResponseJson<Value>, ApiError> {
     let Some(project_id) = query.project_id else {
         return Ok(empty_rows("issues"));
     };
 
-    let issues = list_project_issues(&deployment.db().pool, project_id).await?;
+    let issues = list_project_issue_summaries(
+        &deployment.db().pool,
+        project_id,
+        query.scope,
+        query.selected_issue_id,
+    )
+    .await?;
     Ok(ResponseJson(json!({ "issues": issues })))
 }
 
@@ -1864,6 +1959,14 @@ async fn create_issue(
 ) -> Result<ResponseJson<MutationResponse<Issue>>, ApiError> {
     let data = create_local_issue(&deployment.db().pool, request).await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
+}
+
+async fn get_issue(
+    State(deployment): State<DeploymentImpl>,
+    Path(issue_id): Path<Uuid>,
+) -> Result<ResponseJson<Value>, ApiError> {
+    let issue = get_local_issue(&deployment.db().pool, issue_id).await?;
+    Ok(ResponseJson(json!({ "issue": issue })))
 }
 
 async fn update_issue(
@@ -3696,6 +3799,10 @@ mod tests {
     use sqlx::{SqlitePool, sqlite::SqlitePoolOptions, types::Json};
     use uuid::Uuid;
 
+    use super::{
+        BoardIssueScope, get_local_issue, list_project_issue_summaries, list_project_issues,
+    };
+
     #[tokio::test]
     async fn project_preset_changes_never_reconfigure_existing_workspace() {
         use db::models::{
@@ -4274,6 +4381,10 @@ mod tests {
             .await
             .expect("connect in-memory sqlite");
 
+        setup_board_test_schema(pool).await
+    }
+
+    async fn setup_board_test_schema(pool: SqlitePool) -> SqlitePool {
         for statement in [
             r#"
             CREATE TABLE projects (
@@ -4351,6 +4462,223 @@ mod tests {
         .await
         .expect("install numbering schema");
         pool
+    }
+
+    #[tokio::test]
+    async fn board_summaries_bound_bodies_and_load_only_needed_archives() {
+        let pool = setup_pool().await;
+        sqlx::query(
+            "CREATE TABLE local_issue_relationships (issue_id BLOB, related_issue_id BLOB)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let project = Uuid::new_v4();
+        let other_project = Uuid::new_v4();
+        let ids: Vec<_> = (0..9).map(|_| Uuid::new_v4()).collect();
+        let body = "本文🙂".repeat(1000);
+        for (index, id) in ids.iter().enumerate() {
+            // 0 active, 1 parent, 2 child, 3/4 both relationship directions,
+            // 5 unrelated archived, 6 selected archived, 7 its child, 8 foreign.
+            let parent = match index {
+                0 => Some(ids[1]),
+                2 => Some(ids[0]),
+                7 => Some(ids[6]),
+                _ => None,
+            };
+            sqlx::query("INSERT INTO local_issues (id, project_id, issue_number, simple_id, status_id, archived, title, description, sort_order, parent_issue_id) VALUES (?, ?, ?, ?, ?, ?, 'title', ?, ?, ?)")
+                .bind(id).bind(if index == 8 { other_project } else { project })
+                .bind(index as i32).bind(format!("TEST-{index}"))
+                .bind(Uuid::new_v4()).bind(index != 0).bind(&body)
+                .bind(index as f64).bind(parent).execute(&pool).await.unwrap();
+        }
+        for (source, target) in [(0, 3), (4, 0), (0, 8)] {
+            sqlx::query("INSERT INTO local_issue_relationships VALUES (?, ?)")
+                .bind(ids[source])
+                .bind(ids[target])
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let active = list_project_issue_summaries(&pool, project, BoardIssueScope::Active, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            active.iter().map(|issue| issue.id).collect::<Vec<_>>(),
+            ids[..5]
+        );
+        for issue in &active {
+            assert_eq!(
+                issue.description_preview.as_ref().unwrap().chars().count(),
+                512
+            );
+            assert!(
+                !serde_json::to_value(issue)
+                    .unwrap()
+                    .as_object()
+                    .unwrap()
+                    .contains_key("description")
+            );
+        }
+        let selected =
+            list_project_issue_summaries(&pool, project, BoardIssueScope::Active, Some(ids[6]))
+                .await
+                .unwrap();
+        assert_eq!(
+            selected.iter().map(|issue| issue.id).collect::<Vec<_>>(),
+            vec![ids[0], ids[1], ids[2], ids[3], ids[4], ids[6], ids[7]]
+        );
+        let all = list_project_issue_summaries(&pool, project, BoardIssueScope::All, None)
+            .await
+            .unwrap();
+        assert_eq!(all.len(), 8);
+        // Canonical details and MCP list callers retain the full body.
+        assert_eq!(
+            get_local_issue(&pool, ids[0]).await.unwrap().description,
+            Some(body.clone())
+        );
+        let full = list_project_issues(&pool, project).await.unwrap();
+        assert_eq!(full.len(), 8);
+        let summary_json = serde_json::to_vec(&serde_json::json!({ "issues": active })).unwrap();
+        let full_json = serde_json::to_vec(&serde_json::json!({ "issues": full })).unwrap();
+        assert!(summary_json.len() * 4 < full_json.len());
+        assert!(!String::from_utf8(summary_json).unwrap().contains(&body));
+        assert_eq!(full[0].description, Some(body));
+        sqlx::query("UPDATE local_issues SET description = NULL WHERE id = ?")
+            .bind(ids[0])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let active = list_project_issue_summaries(&pool, project, BoardIssueScope::Active, None)
+            .await
+            .unwrap();
+        assert!(active[0].description_preview.is_none());
+    }
+
+    // Isolated anonymous fixture; exercises the production queries, row mapping,
+    // JSON and compression middleware, not the deployed router/authentication.
+    #[tokio::test]
+    #[ignore = "performance measurement requires the exclusive heavy lock"]
+    async fn board_summary_http_benchmark() {
+        use std::time::Instant;
+
+        use axum::{Json, Router, routing::get};
+        use tower_http::compression::CompressionLayer;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let database = fixture.path().join("board-summary.sqlite");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(&database)
+                    .create_if_missing(true)
+                    .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+                    .synchronous(sqlx::sqlite::SqliteSynchronous::Full),
+            )
+            .await
+            .unwrap();
+        let pool = setup_board_test_schema(pool).await;
+        sqlx::query(
+            "CREATE TABLE local_issue_relationships (issue_id BLOB, related_issue_id BLOB)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let project = Uuid::new_v4();
+        let status = Uuid::new_v4();
+        for index in 0..510 {
+            let body = (0..50).map(|line| format!("Issue {index} anonymous line {line}: acceptance scenario and implementation details.\n")).collect::<String>();
+            sqlx::query("INSERT INTO local_issues (id, project_id, issue_number, simple_id, status_id, archived, title, description, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .bind(Uuid::new_v4()).bind(project).bind(index)
+                .bind(format!("BENCH-{index}")).bind(status).bind(index >= 133)
+                .bind(format!("Anonymous issue {index}")).bind(body).bind(index as f64)
+                .execute(&pool).await.unwrap();
+        }
+        let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let synchronous: i64 = sqlx::query_scalar("PRAGMA synchronous")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(journal_mode, "wal");
+        assert_eq!(synchronous, 2);
+        let before_pool = pool.clone();
+        let after_pool = pool.clone();
+        let app = Router::new()
+            .route("/before", get(move || {
+                let pool = before_pool.clone();
+                async move { Json(serde_json::json!({ "issues": list_project_issues(&pool, project).await.unwrap() })) }
+            }))
+            .route("/after", get(move || {
+                let pool = after_pool.clone();
+                async move { Json(serde_json::json!({ "issues": list_project_issue_summaries(&pool, project, BoardIssueScope::Active, None).await.unwrap() })) }
+            }))
+            .layer(CompressionLayer::new());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(async {
+                    let _ = stopped.await;
+                })
+                .await
+                .unwrap();
+        });
+        let client = reqwest::Client::builder()
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .build()
+            .unwrap();
+        let mut results = Vec::new();
+        for route in ["before", "after"] {
+            let mut json_bytes = 0;
+            let mut rows = 0;
+            for encoding in ["identity", "gzip"] {
+                let mut timings = Vec::new();
+                let mut body_bytes = 0;
+                for iteration in 0..31 {
+                    let started = Instant::now();
+                    let response = client
+                        .get(format!("http://{address}/{route}"))
+                        .header("Accept-Encoding", encoding)
+                        .send()
+                        .await
+                        .unwrap();
+                    assert!(response.status().is_success());
+                    if encoding == "gzip" {
+                        assert_eq!(response.headers().get("content-encoding").unwrap(), "gzip");
+                    }
+                    let bytes = response.bytes().await.unwrap();
+                    let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+                    if encoding == "identity" {
+                        json_bytes = bytes.len();
+                        rows = serde_json::from_slice::<Value>(&bytes).unwrap()["issues"]
+                            .as_array()
+                            .unwrap()
+                            .len();
+                    }
+                    body_bytes = bytes.len();
+                    if iteration > 0 {
+                        timings.push(elapsed);
+                    }
+                }
+                timings.sort_by(f64::total_cmp);
+                results.push(serde_json::json!({ "route": route, "encoding": encoding, "rows": rows, "json_bytes": json_bytes, "http_body_bytes": body_bytes, "median_ms": (timings[14] + timings[15]) / 2.0, "iterations": timings.len(), "journal_mode": journal_mode, "synchronous": synchronous }));
+            }
+        }
+        stop.send(()).unwrap();
+        server.await.unwrap();
+        pool.close().await;
+        println!(
+            "BOARD_SUMMARY_HTTP_BENCHMARK {}",
+            serde_json::to_string(&results).unwrap()
+        );
     }
 
     async fn setup_agent_run_pool() -> SqlitePool {

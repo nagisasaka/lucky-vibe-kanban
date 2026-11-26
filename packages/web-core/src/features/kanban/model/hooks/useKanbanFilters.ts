@@ -5,7 +5,7 @@ import {
   type KanbanFilterState,
 } from '@/shared/stores/useUiPreferencesStore';
 import type {
-  Issue,
+  IssueSummary as Issue,
   IssueAssignee,
   IssueRelationship,
   IssueTag,

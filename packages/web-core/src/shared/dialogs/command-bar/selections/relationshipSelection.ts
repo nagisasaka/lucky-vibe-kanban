@@ -1,4 +1,4 @@
-import type { Issue } from 'shared/remote-types';
+import type { IssueSummary as Issue } from 'shared/remote-types';
 import type { SelectionPage } from '../SelectionDialog';
 
 export interface RelationshipSelectionResult {

@@ -454,7 +454,7 @@ export function RemoteProjectsSettingsSection({
 
   const { data: projectIssues } = useShape(
     PROJECT_ISSUES_SHAPE,
-    projectParams,
+    { ...projectParams, scope: 'all' },
     {
       enabled: !!selectedProjectId,
     }

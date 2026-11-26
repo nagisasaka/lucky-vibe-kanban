@@ -1,5 +1,5 @@
 import type { Icon } from '@phosphor-icons/react';
-import type { Issue } from 'shared/remote-types';
+import type { IssueSummary as Issue } from 'shared/remote-types';
 import type {
   ActionDefinition,
   ActionVisibilityContext,

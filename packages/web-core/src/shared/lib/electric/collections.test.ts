@@ -46,6 +46,7 @@ it('keeps optimistic edits until a snapshot started after the mutation confirms 
   });
   const collection = createShapeCollection(shape, {}, undefined, mutation);
   collections.push(collection);
+  collection.subscribeChanges(() => {});
   await collection.preload();
   refreshShapeFallback(shape, {});
   await vi.waitFor(() => expect(gets).toBe(2));
@@ -83,6 +84,7 @@ it('reports actual request freshness and failures independently of row changes',
   );
   const collection = createShapeCollection(shape, params);
   collections.push(collection);
+  collection.subscribeChanges(() => {});
   const loaded = collection.preload();
   await vi.waitFor(() => expect(activity.pending).toBe(true));
   expect(activity.state.sequence).toBe(0);
@@ -198,4 +200,54 @@ it('binds compatibility description updates to the observed issue revision', asy
       }),
     })
   );
+});
+
+it('refreshes mounted issue scopes after lifecycle and mutation, without refetching dormant archives', async () => {
+  const shape = {
+    table: 'issues',
+    params: ['project_id'],
+    fallbackUrl: '/v1/fallback/issues',
+  } as ShapeDefinition<Row>;
+  const mutation = { name: 'issues', url: '/v1/issues' } as MutationDefinition<
+    Row,
+    Row,
+    Partial<Row>
+  >;
+  request.mockImplementation(() =>
+    Promise.resolve(Response.json({ issues: [{ id: 'a', title: 'before' }] }))
+  );
+  const active = createShapeCollection(
+    shape,
+    { project_id: 'scopes' },
+    undefined,
+    mutation
+  );
+  const archive = createShapeCollection(shape, {
+    project_id: 'scopes',
+    scope: 'all',
+  });
+  const other = createShapeCollection(shape, { project_id: 'different' });
+  collections.push(active, archive, other);
+  const activeSubscription = active.subscribeChanges(() => {});
+  const archiveSubscription = archive.subscribeChanges(() => {});
+  const otherSubscription = other.subscribeChanges(() => {});
+  await Promise.all([active.preload(), archive.preload(), other.preload()]);
+  request.mockClear();
+  await refreshShapeFallback(shape, { project_id: 'scopes' });
+  expect(request.mock.calls.map(([url]) => url).sort()).toEqual([
+    '/v1/fallback/issues?project_id=scopes',
+    '/v1/fallback/issues?project_id=scopes&scope=all',
+  ]);
+  archiveSubscription.unsubscribe();
+  request.mockClear();
+  const transaction = active.update('a', (row) => {
+    row.title = 'after';
+  });
+  await transaction.isPersisted.promise;
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    '/v1/issues/a',
+    '/v1/fallback/issues?project_id=scopes',
+  ]);
+  activeSubscription.unsubscribe();
+  otherSubscription.unsubscribe();
 });

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { getIssueDetail } from '@/shared/lib/remoteApi';
 import { FileApiProvider } from '@/features/workspace-files/model/FileApiProvider';
 import {
   WorkspaceFilePreviewPanel,
@@ -77,9 +78,8 @@ function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
       removeIssue: (id) => {
         removeIssue(id);
       },
-      duplicateIssue: (issueId) => {
-        const issue = getIssue(issueId);
-        if (!issue) return;
+      duplicateIssue: async (issueId) => {
+        const issue = await getIssueDetail(issueId);
 
         const currentIssues = issuesRef.current;
         const statusIssues = currentIssues.filter(

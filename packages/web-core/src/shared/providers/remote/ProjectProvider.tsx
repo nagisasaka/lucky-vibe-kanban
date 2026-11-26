@@ -1,4 +1,5 @@
-import { useMemo, useCallback, type ReactNode } from 'react';
+import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
+import { useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useShape } from '@/shared/integrations/electric/hooks';
 import {
   PROJECT_ISSUES_SHAPE,
@@ -18,7 +19,7 @@ import {
   ISSUE_RELATIONSHIP_MUTATION,
   type PullRequest,
   type PullRequestIssue,
-  type Issue,
+  type IssueSummary as Issue,
   type ProjectStatus,
   type Tag,
 } from 'shared/remote-types';
@@ -36,17 +37,45 @@ const getPullRequestsForIssue: ProjectContextValue['getPullRequestsForIssue'] =
 interface ProjectProviderProps {
   projectId: string;
   children: ReactNode;
+  includeArchived?: boolean;
 }
 
-export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
+export function ProjectProvider({
+  projectId,
+  children,
+  includeArchived = false,
+}: ProjectProviderProps) {
   const params = useMemo(() => ({ project_id: projectId }), [projectId]);
   const enabled = Boolean(projectId);
 
+  const boardIssueParams = useProjectIssueParams(projectId);
+  const issueParams = useMemo(
+    () =>
+      includeArchived
+        ? { project_id: projectId, scope: 'all' }
+        : boardIssueParams,
+    [includeArchived, projectId, boardIssueParams]
+  );
+
   // Shape subscriptions (with mutations where needed)
-  const issuesResult = useShape(PROJECT_ISSUES_SHAPE, params, {
+  const nextIssuesResult = useShape(PROJECT_ISSUES_SHAPE, issueParams, {
     enabled,
     mutation: ISSUE_MUTATION,
   });
+  // Preserve metadata and mutation targets while changing list scope. The
+  // selected version editor must not unmount just because the board refetches.
+  const previousIssues = useRef<{
+    projectId: string;
+    result: typeof nextIssuesResult;
+  } | null>(null);
+  if (!nextIssuesResult.isLoading && !nextIssuesResult.error) {
+    previousIssues.current = { projectId, result: nextIssuesResult };
+  }
+  const issuesResult =
+    (nextIssuesResult.isLoading || nextIssuesResult.error) &&
+    previousIssues.current?.projectId === projectId
+      ? previousIssues.current.result
+      : nextIssuesResult;
   const statusesResult = useShape(PROJECT_PROJECT_STATUSES_SHAPE, params, {
     enabled,
     mutation: PROJECT_STATUS_MUTATION,
@@ -78,11 +107,11 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
 
   // Board readiness depends on core kanban data only.
   // Other project-scoped shapes hydrate opportunistically after render.
-  const isLoading = issuesResult.isLoading || statusesResult.isLoading;
+  const isLoading = nextIssuesResult.isLoading || statusesResult.isLoading;
 
   // First error found
   const error =
-    issuesResult.error ||
+    nextIssuesResult.error ||
     statusesResult.error ||
     tagsResult.error ||
     issueAssigneesResult.error ||
@@ -94,7 +123,7 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
 
   // Combined retry
   const retry = useCallback(() => {
-    issuesResult.retry();
+    nextIssuesResult.retry();
     statusesResult.retry();
     tagsResult.retry();
     issueAssigneesResult.retry();
@@ -103,7 +132,7 @@ export function ProjectProvider({ projectId, children }: ProjectProviderProps) {
     issueRelationshipsResult.retry();
     workspacesResult.retry();
   }, [
-    issuesResult,
+    nextIssuesResult,
     statusesResult,
     tagsResult,
     issueAssigneesResult,

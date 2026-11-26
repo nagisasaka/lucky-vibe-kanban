@@ -77,7 +77,7 @@ function formatKanbanDescriptionPreview(
   }
 ): string {
   return markdown
-    .replace(/```[\s\S]*?```/g, options.codeBlockLabel)
+    .replace(/```[\s\S]*?(?:```|$)/g, options.codeBlockLabel)
     .replace(
       /!\[([^\]]*)\]\(([^)]+)\)/g,
       (_match, altText: string, url: string) => {

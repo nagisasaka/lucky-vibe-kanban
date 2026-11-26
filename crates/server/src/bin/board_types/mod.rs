@@ -3,12 +3,13 @@ use api_types::{
     CreateIssueFollowerRequest, CreateIssueRelationshipRequest, CreateIssueRequest,
     CreateIssueTagRequest, CreateProjectRequest, CreateProjectStatusRequest, CreateTagRequest,
     Issue, IssueAssignee, IssueComment, IssueCommentReaction, IssueFollower, IssuePriority,
-    IssueRelationship, IssueRelationshipType, IssueSortField, IssueTag, ListIssuesQuery,
-    ListIssuesResponse, MemberRole, Notification, NotificationGroupKind, NotificationPayload,
-    NotificationType, OrganizationMember, Project, ProjectStatus, PullRequest, PullRequestIssue,
-    PullRequestStatus, SearchIssuesRequest, SortDirection, Tag, UpdateIssueCommentReactionRequest,
-    UpdateIssueCommentRequest, UpdateIssueRequest, UpdateProjectRequest,
-    UpdateProjectStatusRequest, UpdateTagRequest, User, UserData, Workspace, saved_filter::*,
+    IssueRelationship, IssueRelationshipType, IssueSortField, IssueSummary, IssueTag,
+    ListIssuesQuery, ListIssuesResponse, MemberRole, Notification, NotificationGroupKind,
+    NotificationPayload, NotificationType, OrganizationMember, Project, ProjectStatus, PullRequest,
+    PullRequestIssue, PullRequestStatus, SearchIssuesRequest, SortDirection, Tag,
+    UpdateIssueCommentReactionRequest, UpdateIssueCommentRequest, UpdateIssueRequest,
+    UpdateProjectRequest, UpdateProjectStatusRequest, UpdateTagRequest, User, UserData, Workspace,
+    saved_filter::*,
 };
 mod contracts;
 use contracts::{all_mutation_definitions, all_shape_routes};
@@ -53,6 +54,7 @@ pub fn export_shapes() -> String {
         ProjectStatus::decl(),
         Tag::decl(),
         Issue::decl(),
+        IssueSummary::decl(),
         IssueAssignee::decl(),
         IssueFollower::decl(),
         IssueTag::decl(),

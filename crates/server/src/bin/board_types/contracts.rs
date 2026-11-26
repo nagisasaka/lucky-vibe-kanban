@@ -74,7 +74,7 @@ pub fn all_shape_routes() -> Vec<ShapeRoute> {
             &["project_id"],
             "/fallback/project_statuses",
         ),
-        shape::<Issue>(
+        shape::<IssueSummary>(
             "PROJECT_ISSUES_SHAPE",
             "issues",
             &["project_id"],

@@ -1,6 +1,9 @@
 import { errorDiagnostic } from '@/shared/lib/errorDiagnostic';
 import i18n from '@/i18n/config';
-import { isLocalRemoteApiEnabled } from '@/shared/lib/remoteApi';
+import {
+  getIssueDetail,
+  isLocalRemoteApiEnabled,
+} from '@/shared/lib/remoteApi';
 import { useMemo, useCallback } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -143,7 +146,7 @@ export function IssueWorkspacesSectionContainer({
       return;
     }
 
-    const issue = getIssue(issueId);
+    const issue = await getIssueDetail(issueId);
     const initialPrompt = buildWorkspaceCreatePrompt(
       issue?.title ?? null,
       issue?.description ?? null

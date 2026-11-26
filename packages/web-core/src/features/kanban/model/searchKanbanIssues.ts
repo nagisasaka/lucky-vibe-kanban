@@ -1,4 +1,7 @@
-import type { Issue, IssueRelationship } from 'shared/remote-types';
+import type {
+  IssueSummary as Issue,
+  IssueRelationship,
+} from 'shared/remote-types';
 
 // Only the authorised issue collection may supply graph vertices. Never fetch
 // missing endpoints: they may be outside the project or the actor's access.

@@ -73,7 +73,11 @@ export function SavedFiltersSettingsSection({
       </label>
       {orgId && projects.data.some((project) => project.id === projectId) && (
         <OrgProvider organizationId={orgId}>
-          <ProjectProvider key={projectId} projectId={projectId}>
+          <ProjectProvider
+            key={projectId}
+            projectId={projectId}
+            includeArchived
+          >
             <SavedFiltersManager />
           </ProjectProvider>
         </OrgProvider>

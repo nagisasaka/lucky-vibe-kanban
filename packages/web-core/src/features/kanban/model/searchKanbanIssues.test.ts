@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Issue, IssueRelationship } from 'shared/remote-types';
+import type {
+  IssueSummary as Issue,
+  IssueRelationship,
+} from 'shared/remote-types';
 import { searchKanbanIssues } from './searchKanbanIssues';
 import { useKanbanFilters } from './hooks/useKanbanFilters';
 import { DEFAULT_KANBAN_FILTER_STATE } from '@/shared/stores/useUiPreferencesStore';

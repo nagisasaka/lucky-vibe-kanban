@@ -63,8 +63,11 @@ export function useActionVisibilityContext(
     !!effectiveProjectId && effectiveIssueIds.length === 1;
 
   const projectIssuesParams = useMemo(
-    () => ({ project_id: effectiveProjectId ?? '' }),
-    [effectiveProjectId]
+    () => ({
+      project_id: effectiveProjectId ?? '',
+      selected_issue_id: effectiveIssueIds[0] ?? '',
+    }),
+    [effectiveProjectId, effectiveIssueIds]
   );
   const { data: projectIssues } = useShape(
     PROJECT_ISSUES_SHAPE,
