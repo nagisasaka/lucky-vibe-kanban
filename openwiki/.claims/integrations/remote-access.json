@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cdceae66b744185e11984d4a135221da14c5c3a843e888b107c1edb714b30191",
+  "pageVersion": "sha256:ed29fed20d45ffc04ee5ed7994bdcbcb3c7f9a259cad5bfed43d8b31c775736d",
   "claims": [
     {
       "id": "claim_bed538bcf8c240c58bd6aaec32bb2894",
@@ -113,10 +113,52 @@
           "version": "repo-file-v1:sha256:b94e37c8f8f49f102a6d8092300f5097d94d34933fa0b1a795783c20268224af"
         }
       ]
+    },
+    {
+      "id": "claim_379f13990138412abd18e59dd1f9714d",
+      "statement": "get_codex_usage は認可された単一 Workspace の明示 Run に限定し、他 Workspace の Run と重複 ID を拒否し、監査フレーム本文を返さない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L220-L249",
+          "version": "repo-lines-v1:sha256:9f4b4302c45a4ce6f2a702b7c219203769a7fcf29d036a11d85e4637dc3b63b2:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyZWYxODBkYjZhZjk3MGY0M2E1NjNhZTk3ZWJkZGU4N2MxYjdhNzRmOWQ1NzIxNjQwZDc4YjE3ZmVmYWFjYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyNTQzODY1OGE5N2MyYjRjN2QxZTQ5ZTU0MDFmMDU5MTlkYzc1OTJlOGMwY2RhMGY0ODYwYjRlY2I2MGM5ZTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImViMGFmZjJlZGE2MjdjM2YxNzgyMWNkYjM1N2M5YTU3ZWFhNzFlOWYxZmQ3NThhNjViYjU1MGJhMTUxOTY0OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQxNDc5N2Y3NzE1ZjAxMGZhMjBiY2U0ZTk0Zjc5ODgzNDA4YjNkN2FlMGJlNDBjOTUxNWFkMWM5MDMyMTQ3NGIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L391-L397",
+          "version": "repo-lines-v1:sha256:d8ee5293743f1831c9f4ad95b8870b021f1483c2f69403e88963f70d3605c856:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjhkZTY1OGVhNjM0NmI1MDI1MTgxNDdkM2NhNTY3NGNjZjY3NzZiODBmZGRhZjNhMjZjMDlmYTJjMTc0NDE3MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzBjMWYxODhmMTQyZWQ3YTgyNDY4MGIyMDcxNzJjNTUxOWJjNjE0YTQ4ZmRhN2NmMTY3ZWRiOGRkZjc5OTU2YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGQ3ZjU5NWZhNWM0MmFhODdkODkxYzU3M2UxMGI0MThhOGRhNjUxNzk4OThmNzkzNTRlOTBjNmQ0YmYyMTdmZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTUyMTYwNGIzNWZjNDBhZjAwY2JhNGVlYTJmZDVlMmMzYWYxODYzYjM5MTE4NWQ3YmY0YmIwOWU3MmQwYzhiMyJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_748f52038a8e470b8cd8446a952f0923",
+      "statement": "Codex 使用量は初回累計を除いた部分的な差分で、重複の可能性があるストリームを除外し、欠損を報告する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L249-L286",
+          "version": "repo-lines-v1:sha256:890513960393c197077d8c84d42f490044e19a18e4799174b1c97601853c0b09:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyNTQzODY1OGE5N2MyYjRjN2QxZTQ5ZTU0MDFmMDU5MTlkYzc1OTJlOGMwY2RhMGY0ODYwYjRlY2I2MGM5ZTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1MmI0YjU3OTZhMDBjNTdmNWNiN2NhZDI5ZjRlMGJkZWYxNmU3MDFmYjc1NmIwNGIzN2I0MWI0YWQ3YTQyNjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3YWM4NTAwZGMyNjc5ZTQzNjE4MTZhNGIxN2Q5ZTI5M2Y4MjZiMzc3MjA0NjY3MTViNTc0MDUyOGMzZDI4NjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkNmJkYmEzZDQ0MzllODMyZWUyZGNlMTE5Y2JmYzBjZmY4ZWFkMjljNGVjOTQ0ZDRkYjFlN2ZkYTI2MjU4OGIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L328-L397",
+          "version": "repo-lines-v1:sha256:130bac9c0de194585ee7b4eb732fd0eeb6ee4afc9da28e884c537cb8e23db02c:eyJzZWxlY3RlZExpbmVDb3VudCI6NzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU5NjBkMzMxMGQ1ODM1NDQyYmRiZjAyYTI1NDk3MTU1N2NjODVmNDJlZDhhNmViNGE0MmE0NDBlZjI1YzNkMjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNmMjgzZGJjMjJlZmJlMzU3NTU1OTEyY2I4MGJlNzkxYzQ2MmY4ZmFkYjJmOTk3OTdlOTI2MTg1ZmFiYzdlOGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_8916321293dd457fb05c1c0a7109f1fe",
+      "statement": "クレジットは観測されたモデルと tier に対応する版付き料金の参考推計であり、過去への適用と実請求は未検証である。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_data/codex-rates.json",
+          "version": "repo-file-v1:sha256:1fe62400a448c5ca203289836d550211aff1e02294351cb1291de5e07ec06c77"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/usage_read.rs#L346-L397",
+          "version": "repo-lines-v1:sha256:bc29bc2da80ae3d99b075037221c32b799067e0b683ad8f65d22aefa58a579bf:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyZGE3N2U3N2UxOGNiM2U0ODFhOGQ1Y2QzZGZjZmZiMjM1NjZhOTg0YjVlZTI0NTIzYjcyOTYwNWZiNWQ2MzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMwYzFmMTg4ZjE0MmVkN2E4MjQ2ODBiMjA3MTcyYzU1MTliYzYxNGE0OGZkYTdjZjE2N2VkYjhkZGY3OTk1NmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcwZmY0OWQ4ZTYwZWE2YTUzNGVmNmUwNGM4NjEyZTAzZThjY2MyYThjZGUzNmQ3ZjA0ZDk5Y2JjODE5Y2Q3YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T02:54:42.940Z"
+    "at": "2026-11-26T04:42:12.694Z"
   }
 }

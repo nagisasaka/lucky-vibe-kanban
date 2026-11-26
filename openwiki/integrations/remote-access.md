@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T02:54:42.940Z
+    at: 2026-11-26T04:42:12.694Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -21,13 +21,17 @@ sources:
     resource: repo://crates/server/src/remote_mcp/saved_filters.rs
   - id: openwiki-source-ab70a43b3f61734a8322478b
     resource: repo://crates/server/src/remote_mcp/stdio.rs
+  - id: openwiki-source-3e10746e7646244b6706f132
+    resource: repo://crates/server/src/remote_mcp/usage_data/codex-rates.json
+  - id: openwiki-source-f4e793ca65b71be5eaa36af9
+    resource: repo://crates/server/src/remote_mcp/usage_read.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-24T02:54:42.940Z" }
+generated: { by: "codex", at: "2026-11-26T04:42:12.694Z" }
 ---
 
 # 外部アクセス・MCP
@@ -91,3 +95,13 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 結果取得はAIを起動せず、evaluateはサーバー側の推論を起動し得る。受付後は `get_operation` と結果のstate・staleを確認し、未評価や失敗を完了した0件と扱わない。結果の次ページは評価revisionを固定し、競合なら先頭から読み直す。リンクは安定した定義IDを選択するURLであり、利用者の開いている画面を遠隔変更しない。
 
 [正本Skillの保存フィルター参照](../../skills/lvk-orchestration/references/saved-filters.md)と[Claude配布用参照](../../plugins/lvk-orchestration/claude/skills/lvk-orchestration/references/saved-filters.md)は、保存・評価の依頼範囲、request IDとrevision、再送・結果確認を案内する。リポジトリ内の同期と、接続先への配備・登録済みplugin更新は別である。実際に接続したcatalogとschemaで利用可能性を確かめる。
+
+## Codex の使用量を読む
+
+外部 MCP の `get_codex_usage` は、認可された一つの Workspace で明示された 1〜10 件の [Run](../concepts/session-and-agent-run.md) を対象に、既存 Native Audit から親・子スレッドの使用量を部分集計する。各 Run の所属を確認し、重複 ID や別 Workspace の Run は拒否する。監査フレーム本文は返さない。[登録](../../crates/server/src/remote_mcp/runtime_read.rs)・[集計](../../crates/server/src/remote_mcp/usage_read.rs)
+
+各スレッドの最初の累計は基準値として除き、その後に観測できた差分を集計する。欠損や完全性に問題がある監査は理由を返し、複数ストリームに現れるスレッドや同時実行の重複が疑われる区間は除外する。返却値は常に部分的であり、別々の問い合わせ結果は範囲の重複を除かずに合算できない。
+
+クレジットは観測されたモデルと service tier が十分に特定でき、版付き料金表に一致する部分だけの参考推計である。要求モデルを実モデルとして補完せず、初期値以後に初めて得たモデル証跡や設定変更がある場合も推計を控える。料金表の過去への適用、プランと実請求は未検証で、不明はゼロではない。[料金表](../../crates/server/src/remote_mcp/usage_data/codex-rates.json)
+
+対象テストは匿名化 fixture、累計・重複・遅着、欠損、認可範囲と換算例を検証するが、実請求との照合や稼働環境の MCP 通信を証明しない。[テスト](../../crates/server/src/remote_mcp/usage_read.rs)

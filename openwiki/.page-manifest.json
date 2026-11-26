@@ -2,25 +2,25 @@
   "schemaVersion": 1,
   "pages": {
     "/openwiki/architecture/agent-runtime.md": {
+      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
+      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d",
       "pageVersion": "sha256:93ea291a5d8c920e214bc6aae49ab6113c8ac64a061acefd4e20a8adf05e0d3c",
       "completedBy": "codex",
-      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545",
-      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
-      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d"
+      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545"
     },
     "/openwiki/architecture/system.md": {
+      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
+      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d",
       "pageVersion": "sha256:8542260ad55d59c722661340943ec9927af3c988ad24ce4bde2bf6fdb1443518",
       "completedBy": "codex",
-      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545",
-      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
-      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d"
+      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545"
     },
     "/openwiki/architecture/web-and-sync.md": {
+      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
+      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d",
       "pageVersion": "sha256:7a94639fec672ebef23921940b32d7336d5f57afb02f3cd0837f2eb275e6961c",
       "completedBy": "codex",
-      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545",
-      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
-      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d"
+      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545"
     },
     "/openwiki/architecture/workflow-runtime.md": {
       "gitHead": "d3c0c505f142a77994f66063b436e1c2c3d76daf",
@@ -275,11 +275,11 @@
       "completedRunId": "2c68adf3-4dd7-47ae-bb16-e15c4f09ae7a"
     },
     "/openwiki/integrations/remote-access.md": {
-      "gitHead": "9bf0e275be9215f718e5f06e779d7c1afc0c6d8f",
-      "sourceFingerprint": "sha256:87a2d00d52f89b54260aabb22e1d9b62778b6ccecf9f0262b4954134d1bc5d9b",
-      "pageVersion": "sha256:cdceae66b744185e11984d4a135221da14c5c3a843e888b107c1edb714b30191",
+      "pageVersion": "sha256:ed29fed20d45ffc04ee5ed7994bdcbcb3c7f9a259cad5bfed43d8b31c775736d",
       "completedBy": "codex",
-      "completedRunId": "baf34fd2-d163-403f-bcb7-e7ab22d313d0"
+      "completedRunId": "24433b87-4c00-4696-8a0b-b385d5cb26db",
+      "gitHead": "b1927c2c57d5c3f8251fa98916040cf32c0ccb0c",
+      "sourceFingerprint": "sha256:863c28305fdf6499d2c710c396705d70eb3c0ba34549ede0c8b810b1f21f2d5e"
     },
     "/openwiki/integrations/web-push.md": {
       "gitHead": "d3c0c505f142a77994f66063b436e1c2c3d76daf",
@@ -289,11 +289,11 @@
       "completedRunId": "2c68adf3-4dd7-47ae-bb16-e15c4f09ae7a"
     },
     "/openwiki/operations/development.md": {
+      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
+      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d",
       "pageVersion": "sha256:dc592e91f142c753880cc328690f4eaad8b815096b972fc433abfad274de9933",
       "completedBy": "codex",
-      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545",
-      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
-      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d"
+      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545"
     },
     "/openwiki/operations/openwiki-maintenance.md": {
       "gitHead": "52ce513e8338a8fcbd60d0ac451ff94699b09b1b",
@@ -303,11 +303,11 @@
       "completedRunId": "6320f8e8-cb54-4bd2-a212-4b02ada24217"
     },
     "/openwiki/operations/server-container.md": {
+      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
+      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d",
       "pageVersion": "sha256:f22bc319fee04b6b7e706417b1b98e7cd6bb9877b70b92d2ad80d74c94c45e89",
       "completedBy": "codex",
-      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545",
-      "gitHead": "acb2ed595d34852453991b4d28c98bf1f977fcce",
-      "sourceFingerprint": "sha256:fce049dc7f532dde86c5f3fed7fb42ec87872b1c876360220058147fac66ce2d"
+      "completedRunId": "b6e74b55-b6f0-4766-8279-87a777ef4545"
     },
     "/openwiki/operations/workspace-inspection.md": {
       "gitHead": "efdb633db3f8f733289190a10e238eec836323ae",
