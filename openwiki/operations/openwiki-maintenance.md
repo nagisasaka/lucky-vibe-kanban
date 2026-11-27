@@ -5,8 +5,10 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T14:42:21.548Z
+    at: 2026-11-27T05:51:38.413Z
 sources:
+  - id: openwiki-source-73a2f1e62857401883667045
+    resource: repo://assets/openwiki-instructions.md
   - id: openwiki-source-231241ac3c842dcd67525890
     resource: repo://crates/server/src/routes/openwiki.rs
   - id: openwiki-source-251033c862e5156391353c53
@@ -15,7 +17,11 @@ sources:
     resource: repo://crates/services/src/services/openwiki/bootstrap.rs
   - id: openwiki-source-fa966dc92e5b940e2e3155e3
     resource: repo://crates/services/src/services/openwiki/completion.rs
-generated: { by: "codex", at: "2026-11-25T14:42:21.548Z" }
+  - id: openwiki-source-0cd94f38cc1a16e284fe2b1c
+    resource: repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx
+  - id: openwiki-source-e43fc86a21c713666db8bb2b
+    resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
+generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -33,6 +39,10 @@ Generate は writer 操作の監査された完了を必要とする。Refine �
 共通の既定指示は、主要概念を正規名の個別ページで見つけやすくし、概念間の関係をリンクで説明する方針を示す。小さな話題は節で扱え、すべての用語にページを強制しない。ホストは lifecycle、完了証跡、根拠の検証と managed index の契約を引き続き担う。設定画面に保存された指示は既定テンプレートに代わって使われる。リポジトリ内の旧指示ファイルは自動採用されない。[既定指示](../../assets/openwiki-instructions.md)・[writer 契約](../../crates/services/src/services/openwiki/bootstrap.rs)
 
 対象 branch に旧 `openwiki/INSTRUCTIONS.md` がある場合、設定画面から内容を編集欄へ取り込める。未保存の編集がある間は取り込みできず、取り込みだけでは DB に保存されない。保存・解除は Git や公開 Wiki を変更しない。適用と自動マージの選択は [指示設定の境界](../concepts/repository-memory.md#保存先と回復) を参照する。[設定 API](../../crates/server/src/routes/openwiki/management.rs)・[設定画面](../../packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx)
+
+既定テンプレートは、構成、処理順序、データフローなどが伝わりやすくなる場合に、統合済みソースで裏付けた GitHub 互換の `mermaid` フェンスを勧める。Workspace の Wiki 本文では Markdown プレビューが Mermaid フェンスを[共通レンダラ](../concepts/issue.md#文書での-mermaid-表示)に渡し、他のコードブロックは通常のコード表示を使う。[既定作図指示](../../assets/openwiki-instructions.md)・[Markdown プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
+
+保存済み個別指示を使用する Repository では、アプリ同梱の既定テンプレート更新だけで作図方針が追加されることはない。単独 Sync の「未反映の変更」では、固定した有効指示の digest が適用済みの値と異なる場合に強制更新へ切り替わり得る。初回から適用済み digest が不明で個別指示が保存されている場合も同じ判定を行う。[指示の選択と同期判定](../../crates/server/src/routes/openwiki.rs)
 
 ## 受付・実行・公開・鮮度
 

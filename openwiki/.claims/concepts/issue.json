@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1c080a864ab49837420e4dc91ef84997382c80356ee539c39184dcc34c8ac248",
+  "pageVersion": "sha256:48e5f057f816fe9bf72df18f3ca476dcc63ad7f0c2d8101e6292f3b16246593f",
   "claims": [
     {
       "id": "claim_0d1803fc9efa48e7ad1c346925da8e70",
@@ -21,10 +21,70 @@
           "version": "repo-lines-v1:sha256:879339d3b9c33783974ac1d94f27c5ad3eb4daa616ad986799114de38aa4a0f6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3NDAxNTc3YTE4M2VlNjE4ZWFmZDkyMWFkYzk5MmU0YmNkYzdiMTY4MzExZDgzYWU5YmY5NzJjNjczYWE1MmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3MmRkYzQxZGYzNjhiMTYyZmQzNDNmZjc1OTVlMDg0OGUyMWYzZmY4MDIyMzFiMzEyOTlmYmY1NDEwZWUwMWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFkYjg3NjAxYTY0NzljMWYwYjMwNjEzMWU5ODIyYjAxYjQ2NjEyNDRlOGE4NWU4NTg5MmRmODNjZWE3MDU3Y2UifQ"
         }
       ]
+    },
+    {
+      "id": "claim_e1bf22d2897a43beba60ccab75bbf265",
+      "statement": "Issue 本文版・Issue コメント・ワークスペースのレビューコメントは、閲覧時の Mermaid 表示を明示的に有効化する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx#L354-L369",
+          "version": "repo-lines-v1:sha256:fc4a10e9b849e90a3c780cc180bd06b04dfa59004d4c694a23befd5c5f12a854:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiY2EzN2IyYWY3MTc1ZTdiM2VkNWFmY2E0YTg5YjQ5YTBmNzhjOWM1MjU4MDkzMGI1MTdjNTBlMTgxOTBkZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MjE2ZThlOWMwYTFhNjhkMDZjMmZiYWE1ZmQyMTM5NDgyYjhlZmQwYTE5MzE1YjkxNWU2Y2NlODQ5ZDg5ZGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhM2I1YzYyZWQzYzFmNmNlODc4NmNkMjQ1MDFmNzM1ZmM2NDA0MjY1NWMxZmFhYTM1YTBhZDcwOTM0YTA5NjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5ZjY5ZmJhZDFkZTk4NjcyYmJkZGFlMmZmMmFmZTlmMmU3MDE5OGRlZjAyNzc1ZDZiZjAzYWI4N2M1Njg4YTkifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L343-L355",
+          "version": "repo-lines-v1:sha256:8a11afbdda767518f3a8d21440cae8207e83cb2a08894ab027a73ade45f87262:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxMzAwNDg0N2UwNGQ4ODQxMmY5NGVhYjZiMDU2NDlkNjJiMDQyM2QwNDliYjRiMzI3YTgxNjMxNmQ2NDQzY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIwNWUzOTJmN2VmZGU4ZjIzYjYxMjRhYjZhODIwNGVkNTJiMjBlZWIwMzlhNDAzNWFjYzU5YzgzMTgwYWIwMjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/workspaces/ReviewCommentRenderer.tsx#L74-L82",
+          "version": "repo-lines-v1:sha256:81900cc0487154cb01743d218b453472a6ae3f30de723989f7fdf85fb50a967b:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGMyZWI2NmViODgxY2ZlNDFlOWU4YjFhYTFhNmU0ZmM3NGRkMGI3MDkyYTdjZWVkYzExMmRkZTJlMmViNDhiMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWVmMGY0ZDRiYTQ3MDAxNWU0YzU4NTgyYjI0NDBlMTM4M2Y3ZmFjOTU3MjlmNDM1OWZkY2M1ZWZhMjVjNmYyZCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzkwY2Q3ZWRkYzU4YWY0ZjFmYjgwMmZlMDg1ZGJiM2U4MTMzNmQ3NTYwNzQwYTNlODliMDc0MDQzYWFkYTIyNiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTE1NzBiMGU1NWQ1YjBmZWJmYmIzYmNmMGYzNjg0YWYyY2ZlODViYzZiMTgxZTY2ZjI4NDFmNzIxZTM4MzMzMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c04b9e3827314728b7213c7352c20025",
+      "statement": "Lexical の Mermaid プレビューはコードノードに原文を保持しながら表示だけを加え、Issue 本文のコピーと保存は Markdown 原文を使う。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/components/LexicalMermaidPreview.tsx#L17-L39",
+          "version": "repo-lines-v1:sha256:42b73f918b78fc2e00f9b8cd010ccb21003c40556da2c43371584cd9c0bf4fa9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5OGRjMGE2MGNiNDg5ZmVlYWMxMTVjZmEwNGQ1NDA4YWVmYzI2MDIwN2MzNDFlZDBlYTUwYWZlNGNkNTViNjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkYzJkZmViZjNlZmVlOWNhNDE5NzlkMmYyOTQwZDFmNmFjYjQzNWYyOWJiYjkyNzc3NjYyZTc5YmUwNDkyNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU0MTk1ZDBiMWJlNzZiMjUzMmY2NWNhOTBjYzQ5ZWIxNTYyNWIwZWFlYzkyM2UxNTRjNTE0ODk1YTdlNzhmMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY2N2Q5M2Y0NGU5OTYwOGQwYzhlYWZmMzQ4MGViY2IwNDRhNDNkYThjODc3MWUyMmRlMjUxMWQ2NGEzMmNkMTAifQ"
+        },
+        {
+          "resource": "repo://tests/issue-versions/browser.mjs#L405-L453",
+          "version": "repo-lines-v1:sha256:41ad071f99d6be05d1b97e5a54385f75a43ea4f68f34c60361c654b3c20d532f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxZTBlMjg5OGFjODgxMmZmNmFjZTRmOTY5MGUyNjlmZjg4MjYyZmQ2ODY1NGJkNDBmYzRkN2JkOTk2YjQ4OGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmNDVmOGZmMjU1YWFlOGUwYzRiYTg5ZTY5ZTc0YTQ5MTY2ZGU2ZDRmMmMzYTBjNzA3YjI0MWQ3Zjk0ZWViZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmYjUyY2JhN2E1NTJmMGVhY2JiODlmMjQwN2M2ZGJkYWZjYTU5ODhjZjZjYWE4MmJjMDRhNjM2OTc1ZDMxNTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhYzY5MzQ5NzY4NzY4YTgzZTU1ZmE3MzU0YjJlOWM1M2YzOTk4ZGQzMmE5ZmVmYjkyMTFiNjk4NmU0OTFjYzYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_38d4f3d92718411a9afbc7535fd5b874",
+      "statement": "共有エディターの Mermaid 表示は既定無効で、転送済みまたは確認前の Project の Issue 本文は原文表示を維持する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/components/ProjectIssueEditor.tsx#L14-L35",
+          "version": "repo-lines-v1:sha256:c282ab8128b35c6d8620cb0e21809f6143020a0857472547c5e9271d15e6ed9d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3MTY4N2FiOGY4YzZjN2YwZWM1NGJjMWJmM2JmZWVlY2NmYjFmNWQ5MGI2YjNmOWQzN2ZkOGVhMDU2ODA4NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxOGRjMTc5NDBkZmY1OWYxZWI2ZThhMjA5ZDBiNDBlZTYxMGQxN2E2ZmNkZTAzZDkyZDdhNjQxYzc3MWVkZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA5ZjY3YThhZjQ3MzQyYzFjYmIyZDZkNjMzNjc3NWE0MTRjMmYzNmQwNjllZTY5N2U2NWJjOThhNDY1ZDhjOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFlMDkzYWRhMjljZDIyNWQwNDQ2NmFkYjY2MzA5MTI3ZmJjZWUyZjcwZjAzYTgwYzQ2YTE5NTI5ZTYzYjM5M2MifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx#L333-L345",
+          "version": "repo-lines-v1:sha256:98d8ef0e3060a58e1582407d14b296f99cbe9cf0a4f36cc7b538c6271834375c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkZjQyZjUxODMxNTUyNDZlMzI0OTMzMjk1OTMwYTY4OTMyMDIxN2NlYzU2ZmMyNDlhNWNkYTkxYmU2MWVlM2YiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1NjJkYmVlY2UwNTJjOTk3NWZjN2YxOTNlYTgxNzE5NzBmOTQzYzhlNWQxOWE2Yjg1NjYyODNhM2I4NTAxOWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwYzEyNGE2YjU0ZmIwODhiYWI2NTlkNDMyNmU5NTA4OGIxMzgzMTJhOTdmYWNiYmI0ZTk2OGQ1Y2JmNDlkNTUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx#L751-L759",
+          "version": "repo-lines-v1:sha256:c7fdd371ed909f36777a727fcf36c89c1e3f6bf7431fde344c2f1f58f8cec2d2:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTg5ZjkwYmE0ZTNmNGYwMjA3ZmQyNTQ4ZTY1ZDgwMzRlNDgxYTg1ODQwOGM4YWEzMmYzYzNhMTJjMWYyMzI3OSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDk1NWMwMWQyY2JhOTdjZmJmNmEwYjIyYjRlZTViZWJmNGFkMjI3NzFjNWQxZDk5Y2ZhMGYwM2JhZGNhZDYwMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2Q1NTk4NmRmMzI5MmIwNWRjZGNhOGNkODI5ZDBlNGNmNjcwMDgxMmIwZDdkNmY5MWFiNzAxMDliYjNiODljOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDBlOWRlYmJjMjczYTI0YjU2OWMzYjI4OTI5MDUwN2FhYWYzOWU4NjIyMWVlZmM4M2E2N2MyOWZlZjNkYjQ1MSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_a171ed47219b433ebbfcb9c983c0430b",
+      "statement": "共通 Mermaid レンダラは明暗テーマと strict 設定で描画し、描画失敗時はその図のエラーと原文を表示する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/shared/components/MermaidDiagram.tsx#L30-L84",
+          "version": "repo-lines-v1:sha256:dd4af67da0cce14ad52bb623f1b729ac3f8fbf1386263d0827b420d0b4ebd7d4:eyJzZWxlY3RlZExpbmVDb3VudCI6NTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiNmVmNmJlZTlhMmZhZjE3YmEwYTc0ODM1Yjg1YTRjODQ4ODUwZGExMTM5ZGY1Yjg4OTIzMTEzYmFhMWE3NmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkZWQyYjJkNGMzMjc1MTM5NGNhOTlhOGMzOGZkYTI1MGM4NDJjMWE0OWRkZjdmYWEwODQ1MWE1NzYxMzkzMmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU5ZjkxZjgzYWJhMzM4YjZmMzY3NjRlZDhkYjE0ZTVjNWM1NGQxMTZmOWZhODcyYzczZWU2MDI4NWZlYjM0ZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0MjkwMmU4MzY5MzNjYWIyYWI4YzM1YTBhZWE1ZTQxYzg2YzAyZjQyNmJmZGMzZjVhNTJjYmU2ODEyNWVmYmQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-27T05:51:38.413Z"
   }
 }

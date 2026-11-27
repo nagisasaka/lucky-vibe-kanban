@@ -1,20 +1,34 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:de883ef1eacef7c4589058c341721aba2bdb871b36115e415d7b20f131e357a0",
+  "pageVersion": "sha256:88e41def0bf3158f1ca2f8b24329f5b8d3bf08d18d44a8853ce702e30a4a2e35",
   "claims": [
     {
       "id": "claim_f00ebae85edf4208a33499f323bab7c8",
       "statement": "外部 MCP は Issue、実行、統合、状態読取などの tool を公開する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/mod.rs#L465-L509",
+          "resource": "repo://crates/server/src/remote_mcp/mod.rs#L467-L511",
           "version": "repo-lines-v1:sha256:46fc6c9450f1f20d8d337b5277b999cf6d84b8e967b268b53b81a855582999fb:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyMDg2YjYwYTc0ZDYzZjA0MjVhZDAxZjA4ZmY4OGFjZDAzMzMyNmY0NTk4NzM2NDM3MjM3YzQyZjAwNjNiMjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1OWI2MjJmY2E2OTI2M2ViNDNlMmZlMTU0YjAwMGQxNWI3ZjFjNjA0NjIxNWVjY2RiOWE5ZDUwNDBlMTk3ODgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2Y2NiMWZkMjY2Mzg2M2Y0NmVhZTBkMDlkY2YzYzI0MDJjYTYxYzE3YTViYTM2ZDQ3MDMzNGM1MWVmZmZmNzgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_396380be23684a069e941c0d9695d8f8",
+      "statement": "ChatGPT と Claude の既存 Skill は、Issue・Notes・レビューに GitHub 互換の Mermaid を必要に応じて使い、必須制約を本文にも記すよう案内する。",
+      "evidence": [
+        {
+          "resource": "repo://plugins/lvk-orchestration/claude/skills/lvk-orchestration/SKILL.md#L33-L40",
+          "version": "repo-lines-v1:sha256:1ac6d199f9c7ce1c15e846b5874a9d29c2bec77cb5039888f39dc8ae06bfb33c:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjdhNDM3ZjMzZjQzYTIwNzgyZjc2ODU2MmZkZjhmNGRmNWNmYTYwNjIyMzNhMmNiMzk4NDBhYTEzYWViNDc5YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmNkNjU2ZTUzYjhiNDMxZmYxNDZlYTc1OTg1NmFlOWMzYTUwOTA0ZTQxNjJjYjBjN2E2OWMyYTg4ODQ0ZTY0NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWQyN2FhMTY4MGFmNmE0MzUzM2NiZGJjMGY3NDNhMDQxMTg0MWExODVmODBmNWU0OGQ2ZTUyMDVjNmNhNmE3YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWEzMThjOTdhYjYyMTE5YTkwOWExOTIxNjA3ZDhkNDgxODFhNjA5NmY1MjM3MjBmY2ZkYmNhNzE4NmQ4ZTQxZiJ9"
+        },
+        {
+          "resource": "repo://plugins/lvk/skills/lvk-work/SKILL.md#L86-L93",
+          "version": "repo-lines-v1:sha256:1ac6d199f9c7ce1c15e846b5874a9d29c2bec77cb5039888f39dc8ae06bfb33c:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMjdhNDM3ZjMzZjQzYTIwNzgyZjc2ODU2MmZkZjhmNGRmNWNmYTYwNjIyMzNhMmNiMzk4NDBhYTEzYWViNDc5YSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmNkNjU2ZTUzYjhiNDMxZmYxNDZlYTc1OTg1NmFlOWMzYTUwOTA0ZTQxNjJjYjBjN2E2OWMyYTg4ODQ0ZTY0NyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTZiNzNiYzU0ZTY2NzY5MjNmOTk2NjYzMDkwMmM5ZTA1ZWQxZmNjNjBjYzVmNzcwODI5NjA5ODY1NmY2OTYwYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTBmOTkyYjc0NmNmYmJlNWY0MDJmZDdhMDg0NWJkNmE0NDM2OWNiOGZjMDhhZTdjMzQ2NWQyNTgyMjVkNGVhMSJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T02:54:42.940Z"
+    "at": "2026-11-27T05:51:38.413Z"
   }
 }

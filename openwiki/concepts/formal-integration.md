@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-27T05:51:38.413Z
 sources:
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
@@ -33,7 +33,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -100,6 +100,8 @@ Git 保存用の整形は、LVK 上でのリンク利用を維持しつつ接続
 直書き URL は既存の `LVK_PUBLIC_URL` と解析済みオリジン（スキーム・ホスト・ポート）が一致するものだけを「LVK 内部リンク」に置き換える。外部の直書き URL と山括弧 URL は保持する。ラベル中の内部 URL も置換し、ホスト接頭辞の一致やリクエストの Host ヘッダーでは判定しない。オリジンは受付時に payload へ固定するので、再試行時の環境設定変更で保存計画は変わらない。未設定・解析不能ならオリジン照合のみ省略し、Markdown リンクの整形は行う。[受付](../../crates/server/src/routes/integrations/admission.rs)・[照合](../../crates/server/src/routes/integrations/issue_archive_body.rs)
 
 注意点として、HTML タグやコード中のリンク構文は Markdown リンク除去の対象ではなく、外部 URL を含むリテラルを保持する。ただし、その中の直書き内部 URL には同じオリジン置換を適用する。一般本文、名前、絶対パスや汎用の秘密検知を扱うフィルターではない。既存の Git 控えを遡って整形する機能でもない。[境界の試験](../../crates/server/src/routes/integrations/issue_archive_body.rs)
+
+Issue Archive は `mermaid` フェンスと図のソースを Markdown に保持する。図中の直書き内部 URL にも既存のオリジン置換を適用する。GitHub での閲覧には、GitHub が対応する Mermaid 構文を使う。[アーカイブ整形の試験](../../crates/server/src/routes/integrations/issue_archive_body.rs)・[作図方針](coordinating-ai.md#lvk-文書の図解)
 
 保存計画は固定候補の `docs/changes/` にある YAML フロントマターの `issue_id` UUID で同一 Issue を探す。本文中の ID や表示番号では照合しない。現在の blob が Git 祖先履歴で導入された順序を辿り、直近の控えの本文と採用 snapshot の原文の両方に、同じ固定オリジンで `body::project` を適用して比較する。旧控えが未整形でも、整形後に等価なら元の blob をそのまま再利用する。フィルター導入だけを本文変更として追記しない。日付・タイトル・版などメタデータだけの差は追加保存の理由にならない。同一 commit で複数の候補が導入され直近を決められない場合は拒否する。[比較と履歴](../../crates/server/src/routes/integrations/issue_archive.rs)
 

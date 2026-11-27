@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b173db30ede9f86453ee2ee12ff920d6c7ad4a44ee03ab4e948d82fec0e563c2",
+  "pageVersion": "sha256:cc09c65de4ea8c6617a141a361f453725cd16cb89b32e1be3c58b637e0c9ca77",
   "claims": [
     {
       "id": "claim_f7012827ca6b4ddb989940e8b32a50c8",
@@ -175,10 +175,20 @@
           "version": "repo-lines-v1:sha256:a47fd38ad44131699e36b8bc3fecbdbc27d85ec934edea67f5a132e6dc883071:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM2LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwMTA4NzRhYjljMmNjMjBlMzk4NDcyNzRlMjg5MTdkOTVlODZhZmIwMDk1M2Y3NWQ4NGE4MDhhZDg0NGEwNjJmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1NTAzMmU5NjRkMDkzMjM1MWU1ZDE4NTI2OTI4MWIxNzFhM2EwOWIwOGIyODZlNjYxZWE0NzAzMjNjODJlYjRkIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJhYmZiOGE2ZDgzM2UyZGVmNzg2MDU1MjhlNDhjZjU2YmJkZWIwOGNjYTQ2OWVjMGY1ZDE0ZWEyNWM0NmExNGFkIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiIyYjMyMDE3NzY5ZGM1MjI3YWNhNmUyZTEwMzQ1N2IxNWU0NDkwZTg4ZTM5NTVjYjI1ZGY3MzAyNWVmZmU3OGNkIn0"
         }
       ]
+    },
+    {
+      "id": "claim_35d985500c23468b9531efcf7f4343bd",
+      "statement": "Issue Archive は Mermaid フェンスと図の原文を保持し、フェンス内の直書き内部 URL に既存のオリジン置換を適用する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/integrations/issue_archive_body.rs#L192-L199",
+          "version": "repo-lines-v1:sha256:06447cba7b353ead2629f4b1b7cfe5131cc64997cd316e6ee0e2ae32335b2cc7:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTJiNWVkZjU5NDljZmVhNjc4MjJjZjY5MTEzMjM2M2Q2OGQ2ZjFlMTY5ZjVlMGQ0ZjdjMTRlNWZhMWU2ZDRlNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWU3NWM3MGQ5NDYzNjI1ZTEwNzlmZDhmYzhlZTYyYWQyZTkyYzQyYmVhYWJmZDg1Yjc4ZDhlMGE0OTc5Yjk0YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmRmZTRhNTNlZjhkZjU2MmMxYTU1NzM3MWVkMzZmOWE4YjZhZTg1MWUyZDRiMjI3NWEyMjdhNmE0NGMxOWQyOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTAwZGIwNDBmMjkwOWJmOTc4ZmYwYTk1NmE1NWU4M2M2NTM0MThkZTZiYjY4ZjgwNDFkYTk3NmY4ZDNkMjI3MCJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T21:03:53.391Z"
+    "at": "2026-11-27T05:51:38.413Z"
   }
 }

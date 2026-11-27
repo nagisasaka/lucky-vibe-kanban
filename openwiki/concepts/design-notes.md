@@ -5,11 +5,15 @@ description: Project の設計意図、本文と独立追記の寿命。
 tags: [design-notes, project, history, provenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-27T05:51:38.413Z
 sources:
   - id: openwiki-source-830e28055c4ae6f5464df312
     resource: repo://crates/db/src/models/design_note.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+  - id: openwiki-source-9fba069b7c8bc13326ad6d2a
+    resource: repo://packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx
+  - id: openwiki-source-73a5bd0edbaa761e30d263e4
+    resource: repo://tests/issue-versions/browser.mjs
+generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
 ---
 
 # Notes の本文と独立追記
@@ -35,6 +39,8 @@ Notes（設計メモ）は [Project](project-and-issue.md) の目的、設計意
 書込みと receipt は同じ transaction に入り、キーは Project・actor・request ID である。同じ ID と同じ入力の再送は元の確定結果を返す。同じ ID に異なる入力を使うと競合する。revision 競合時は draft を保持して現在版を読み、比較して明示的に再適用する。[書込み](../../crates/db/src/models/design_note.rs)・[UI](../../packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx)
 
 本文と追記は Markdown 生テキストとして編集し、プレビュー切替だけでは保存しない。本文は空でもよいが、追記内容は空白のみを拒否する。本文・追記は最大100,000 Unicode 文字、title・heading は300文字である。編集途中の React state はページ再読込を越える永続 draft の保証ではない。[検証](../../crates/db/src/models/design_note.rs)・[編集](../../packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx)
+
+本文、追記、編集プレビューでは共通の Markdown 表示が `mermaid` フェンスを描画する。編集欄と保存データには図の Markdown 原文が残る。描画と原文の往復は、API を模擬した [Chromium fixture](../../tests/issue-versions/browser.mjs) が確認する。[Notes の表示と編集](../../packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx)・[文書での Mermaid 表示](issue.md#文書での-mermaid-表示)
 
 MCP の意味上の契約では、メモを命令ではなく出典付きの文脈として扱う。AI の提案と人間の判断を区別し、本文の update・restore・integrate は明示的な本文編集の意図を要する。自然言語の承認を DB が判定する仕組みではない。[MCP](../../crates/server/src/remote_mcp/design_notes.rs)
 

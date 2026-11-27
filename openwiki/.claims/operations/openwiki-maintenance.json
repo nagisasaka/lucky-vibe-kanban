@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:17b4227f3190f45ccb33eae60ce85dd34aabcb9ab7e0bdbaf74a38b1d269f6db",
+  "pageVersion": "sha256:f7f8d8a3d7e954334e25638281503a831c9868126672cef7801fce9aa4e48a97",
   "claims": [
     {
       "id": "claim_ed2e72d0acc64a53a57a187e4d5e8e26",
@@ -21,7 +21,7 @@
       "statement": "外部 MCP の sync は固定 branch と source を検査し、暗黙の初期生成を行わない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L309-L325",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L306-L322",
           "version": "repo-lines-v1:sha256:d6823400844b3f2f077dfd3efca5355c6fb39491da0ef8bbf8228c7d6ed197c9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1NTgxNjE4NTA2MDZlNzdmYmViNTM1YTI2ZjA1YmNiZDFkOTRhZDdiMjY1ZDhjODZhZjNjOGMwMWY2MTY5M2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjN2U1NjQ2MjA1Mjk3ZDA1OWE3ZTljYWM2Y2I3YmRmMjBhZTgyOTQxMjhiNmU2MTg4MTk3Mjk2YzRjOTU0MmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQyNDA2ZjAxYmQxOWMwMWE4OTZhZGU1ODkxYTNlY2E4ZjdmMzQ3ZDgzMjllOWM4NGZlOTBkOGQyYjg0Yjg4ODgifQ"
         }
       ]
@@ -53,10 +53,48 @@
           "version": "repo-lines-v1:sha256:7ab47f3fa1d9c26d651fd256896fbdccc393268ffefa6ce06d84d9d77556a44a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyNDM3MGNkOGY1YjVhMGE4NGU3ZjRiYTk5ZDU0MWQ2NGMyN2U4ZmU1NDE4YmMzMWIzZTgzMTcwMzRmMzFiYjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzODI5MDkwYmM5YzBjOTg3YjVhYzczMjg0MzQ1MGFhMmNhYTZkZjliZDVlMzYyMzIyODE1YWY3M2YxOTMyYWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4ODJhNDlkOWI3MzJlZDQzMjI3YzAzOTQyYTc2ZDMzYmU0MzAyOTQ0NjViYTE0ZjE3Y2I0MmQxMDhmNTMyOGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg1MWU1MTc4NDBiZTcyOGExMGM2MjI2YTVkYmY4YjdmZDRiZjZiYTg3OWQ3YWUzODIyNDUyZWFhMWZkMDZjNmIifQ"
         }
       ]
+    },
+    {
+      "id": "claim_b11f1c873c034be8a632826ee4ad7f1b",
+      "statement": "OpenWiki の既定指示は、統合済みソースに基づく図で説明が明確になる場合に GitHub 互換の Mermaid フェンスを勧める。",
+      "evidence": [
+        {
+          "resource": "repo://assets/openwiki-instructions.md#L47-L52",
+          "version": "repo-lines-v1:sha256:c23e28e066ea16235c9d949a37d098f5b1db1beb932df10527a3adebc99682d5:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTY2N2MyYzYwOGEwYzQxOWFmOGYxNzZhZWUyMmQ0ODNhNmRiZWRkYWNmNWNjYmNhYzkxZmI1MTY5OWI1NmYwYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTU0MzIzYWQ5Zjk2YWYxNTY3ZGY3MGM2NzkyOGVhNzU5NzY1NDRkY2E4YjQxZWVmMDIyNzM0NDQ1ODY2YTE5YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNzY3YjE4ZjJhYTI1NTgzMGE3NTJiOTQ0YzRlZDQ4MDJmNGFiNzU1NGRjMTMyYjBkZDNmMDA3YzRlMGFjMTEyMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2MyYzhlNmIwNDFiZDYxNjIwOWJjYzQ0YjUwN2JjN2QxZWZiY2ExMzlkMTVlZmM5YWM2ZmQ2NmJiMzFjZGRlYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_da6a68297dcb4abaaba6a453c556bf22",
+      "statement": "Workspace Wiki の Markdown プレビューは Mermaid フェンスを共通レンダラに渡し、他のコードブロックはコードとして描画する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx#L355-L365",
+          "version": "repo-lines-v1:sha256:e19b23b66547ecc67571533232e0d0d91ae8d70958881ad57cfc2dd3cdf62db1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwNTI0ZTBlODdmYTIyOTU2ZTI3NjMyYTk4Y2VlYTFmYWU1MWMzODY0NmE5ODdjMzNhMmFmYjBjMmYwNTQ0MGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5Y2FiYTA2ZmIwYTZmYWE5ZWJkZjdjYTJjMjk1MTczN2YzNmMzZGFiMmQxMGNhNWNmN2YxZTJmYzIyZTBiZWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRjZDgwZmQ2ZTdmMzUxNjdjNDViYjlkYTIwM2Y5ZTY0M2Y2ODQxNGVlNzY5ZGViMWI4NThhZjYzYmUzNmMwYjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyZDEzNzkzNTQ2OTFlZTA3NDNkNzg0NmFkMDdiZWJiNzNiMjkxYjE0N2Q5NzM3NTU5N2FkOGNmYTM3MTg4YTUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/components/MarkdownPreview.tsx#L78-L102",
+          "version": "repo-lines-v1:sha256:89b2f02af367b8bc70f0405c69f4d5ddd6f99d76faed60378c5299eb8e11accb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5MjRhOGRiNDBmMGFmZWQyN2M0NDMwMWE0NTY1NGQwYzU5M2ViNTgzNzcyNzljNDExYjYxM2YxZDI5MmVmYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhYzhhNzZiNjlhZGJiN2Y5MzBmZjQ1YjkyYzE1MTNhMmEzZDE1NDlhNzFiZGZhYTkwYjdlNzFlZTFiZWM2Y2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMDkwNWQxMGNiZmU4ZmMxYWUxNDE3MmEwODRiNTNiYWRhODkyZTY4NTE3ZWU3NDgyZjU3YTRlMmE2Yjg0MWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYyMjU5ZmM0ZTYwNGNiOTgzY2M3NWZlMGUzOGQyOTc4YzkzM2U0NDc1OGY5ZGJjZGM3MTllOTMzYzM3ZmU2YTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_004baeda7db64573ae7abb3f3ea93d5e",
+      "statement": "単独 OpenWiki Sync の未反映の変更モードは、固定した有効指示が適用済み digest と異なるとき、または適用済み digest が不明で保存済み個別指示があるとき、強制同期に切り替わる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L632-L650",
+          "version": "repo-lines-v1:sha256:1d41f9dc5fb4cf4927c19a60507868e16d792ade5f2fc46ad8e066e86f261c50:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2Y2ZkMDliNmRhMDFkYzdiYjU2NTllYjk5YjBhY2UwOGJkNzUzYTRkYzNiOGQ0ZjUxMDVkMDViYjA4MzFhNzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiZjJjNzAwNThkZjRlYjc0NjRlOWU4MGU5MjVlNzRlMzcwOTNkNDkzNWFlNGIwNGQ0MDc2OTc1ODVkZDMyNzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRiMTkwMjNiNWNjMzY3YWI2OTRhZmE5ZDI5OTRhM2IxZGFmMWNlNjBhYWIxZTFjYTJmYjI0NzJmZjIyMWU1ZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRjYzk3MjQ5MDc0NzExOGNkMDJmOThmMjc0ZWU3OTVhNmM3OGM5MTg0NWQ3ZDkwNjQyODZlYTY2ZTM3NGJjNWEifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L76-L112",
+          "version": "repo-lines-v1:sha256:b36647c10bc3cb1b18c789c2f1b522c7071f0469cd9c073283385ea3a1e003b3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmMzFmNTJjOTVhMTc4YzNmYWUwZjU4MjAwZjg5ZmY1ODc2YjhjMTAxYTA5NDEyMjYzNGJmYTEzODU5YjkwNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkMWNjZmU3OTljNDMxM2UxOGExZjNhMGZmYzk0ZTU4YWJkNGZlMjQ4MGE3ZDNjODIyY2E1ZjA1MDQxODE1YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzNjZkMTY2OTVmZTM1N2JkYmM3MTgwYmVlYzU5NDRiYzFhNDI2M2JjMGQ2NDlmM2NkZTYwODBlNTA1MDA2YjUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T14:42:21.548Z"
+    "at": "2026-11-27T05:51:38.413Z"
   }
 }
