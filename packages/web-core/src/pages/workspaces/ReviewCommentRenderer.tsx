@@ -74,6 +74,7 @@ export const ReviewCommentRenderer = memo(function ReviewCommentRenderer({
       <WYSIWYGEditor
         value={comment.text}
         disabled={true}
+        renderMermaid
         className="text-sm"
         onEdit={handleEdit}
         onDelete={handleDelete}

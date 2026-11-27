@@ -30,6 +30,15 @@ Minimal writing examples (preserve the user's language and actual stated intent)
 > 人間が実際に述べた目的と理由を記す。
 ```
 
+## Diagrams in LVK documents
+
+In Issue bodies, Design Notes and review comments, use fenced `mermaid` blocks
+when a concise diagram clarifies structures, relationships, sequences, states,
+data flows or design trade-offs. Use syntax supported by GitHub so Issue
+Archives can render the same source. Keep essential requirements and constraints
+explicit in prose, align diagrams with that prose and label unresolved designs.
+Skip diagrams for simple changes and short specifications when prose is clear.
+
 ## Read when needed
 
 Read only the references relevant to the user's intent and planned operation; each is bundled with this Skill.

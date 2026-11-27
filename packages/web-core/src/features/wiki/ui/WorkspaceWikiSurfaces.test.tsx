@@ -7,6 +7,7 @@ import { createElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Workspace, WorkspaceWikiSnapshot } from 'shared/types';
+import { MarkdownPreview } from '@/shared/components/MarkdownPreview';
 import { createWikiViewerController } from '../model/wikiViewerController';
 import {
   WorkspaceWikiArticle,
@@ -149,6 +150,22 @@ describe('split Wiki navigation and article surfaces', () => {
     expect(article).toContain('aria-label="Reload Wiki files"');
     expect(article).not.toContain('aria-label="Wiki pages"');
     expect(article).not.toContain('Wiki output language');
+  });
+
+  it('renders only Mermaid fenced code as diagrams', () => {
+    const article = renderToStaticMarkup(
+      createElement(MarkdownPreview, {
+        theme: 'light',
+        content: [
+          '~~~mermaid\ngraph TD; A-->B\n~~~',
+          '```mermaid-other\nOther code\n```',
+          '<pre><code class="language-mermaid">HTML code</code></pre>',
+        ].join('\n\n'),
+      })
+    );
+    expect(article.match(/data-mermaid="true"/g)).toHaveLength(1);
+    expect(article).toContain('Other code');
+    expect(article).toContain('HTML code');
   });
 
   it('shares link navigation, search, directory expansion and reload without duplicating fetches', async () => {

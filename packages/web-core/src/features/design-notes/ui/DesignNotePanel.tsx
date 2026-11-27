@@ -34,6 +34,7 @@ function Markdown({ value }: { value: string }) {
     <WYSIWYGEditor
       value={value}
       disabled
+      renderMermaid
       readingStyle="document"
       outline
       className="break-words p-base"

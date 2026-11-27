@@ -4,7 +4,7 @@ import {
   type ComponentProps,
   type ComponentPropsWithoutRef,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -66,19 +66,25 @@ export function MarkdownPreview({
       ),
       img: (props: ComponentPropsWithoutRef<'img'>) =>
         disableImages ? null : <img {...props} alt={props.alt ?? ''} />,
-      pre: ({ children, ...props }: ComponentPropsWithoutRef<'pre'>) => {
-        // When a mermaid code block is rendered, the code component returns
-        // <MermaidDiagram> but react-markdown still wraps it in <pre>.
-        // Detect this and render a plain wrapper instead.
+      pre: ({
+        children,
+        node,
+        ...props
+      }: ComponentPropsWithoutRef<'pre'> & ExtraProps) => {
         const child = Array.isArray(children) ? children[0] : children;
+        const offset = node?.position?.start.offset;
         if (
+          offset !== undefined &&
+          /^(?:`{3,}|~{3,})[ \t]*mermaid(?=[ \t\r\n]|$)/.test(
+            content.slice(offset)
+          ) &&
           child &&
           typeof child === 'object' &&
           'props' in child &&
-          child.props?.className &&
-          /language-mermaid/.test(child.props.className)
+          child.props?.className === 'language-mermaid'
         ) {
-          return <>{children}</>;
+          const chart = String(child.props.children).replace(/\n$/, '');
+          return <MermaidDiagram chart={chart} theme={theme} />;
         }
         return (
           <pre className="markdown-code-block" {...props}>
@@ -93,13 +99,6 @@ export function MarkdownPreview({
       }: ComponentPropsWithoutRef<'code'>) => {
         const match = /language-(\w+)/.exec(codeClassName || '');
         const language = match?.[1];
-        const codeString = String(children).replace(/\n$/, '');
-
-        // Mermaid diagrams
-        if (language === 'mermaid') {
-          return <MermaidDiagram chart={codeString} theme={theme} />;
-        }
-
         // All code elements: fenced blocks get styling from the <pre> wrapper,
         // inline code gets styling via the wrapper div's CSS selector.
         return (
@@ -125,7 +124,7 @@ export function MarkdownPreview({
         return <input type={type} checked={checked} {...props} />;
       },
     }),
-    [theme, disableImages]
+    [content, theme, disableImages]
   );
 
   return (

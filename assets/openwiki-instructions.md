@@ -44,6 +44,13 @@ point per paragraph and one claim per sentence. Use lists for conditions and
 ordered lists for procedures. Brevity must not remove exceptions, constraints or
 operational information.
 
+Use fenced `mermaid` blocks with GitHub-compatible syntax when a concise diagram
+clarifies architectural boundaries, component relationships, data flows,
+interaction sequences, state transitions or other non-obvious structures.
+Base each diagram on integrated source, tests or configuration and keep
+essential constraints explicit in prose. Skip diagrams that only repeat prose
+or add decoration.
+
 Collect cautions and easily confused distinctions in a short "Cautions" list at the
 end of the section they belong to. Keep a warning next to a procedure step when
 the step is unsafe without it. When a page cites tests or fixtures, state their

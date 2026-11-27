@@ -83,6 +83,15 @@ LVK. Copy only the agreement needed for implementation. If access or scopes are
 missing, use the supported connection/authorisation flow; do not request secrets
 in chat or bypass the host's confirmation controls.
 
+## Diagrams in LVK documents
+
+In Issue bodies, Design Notes and review comments, use fenced `mermaid` blocks
+when a concise diagram clarifies structures, relationships, sequences, states,
+data flows or design trade-offs. Use syntax supported by GitHub so Issue
+Archives can render the same source. Keep essential requirements and constraints
+explicit in prose, align diagrams with that prose and label unresolved designs.
+Skip diagrams for simple changes and short specifications when prose is clear.
+
 ## Issue deletion
 
 `delete_issue` physically deletes the Issue and related database records using

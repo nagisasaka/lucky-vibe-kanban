@@ -1557,6 +1557,16 @@ html {
 .markdown-body .markdown-code-block > code {
   font-size: inherit;
 }
+.markdown-body .markdown-code-block:has(> [data-mermaid-preview]) {
+  background: none;
+  padding: 0;
+  white-space: normal;
+  font: inherit;
+}
+.markdown-body .markdown-code-block:has(> [data-mermaid-preview])
+  > :not([data-mermaid-preview]) {
+  display: none;
+}
 .markdown-body--github .markdown-code-block {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

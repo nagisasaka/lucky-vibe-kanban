@@ -15,9 +15,15 @@ it('uses literal read and edit surfaces for imported or unverified project text'
   vi.mocked(useImportedProject).mockReturnValue({
     keepTextInert: true,
   } as ReturnType<typeof useImportedProject>);
-  const body = '<img src="/old/secret"> ![file](attachment://old)';
+  const body =
+    '<img src="/old/secret"> ![file](attachment://old)\n\n```mermaid\ngraph TD; A-->B\n```';
   const read = renderToStaticMarkup(
-    <ProjectIssueEditor projectId="imported" value={body} disabled />
+    <ProjectIssueEditor
+      projectId="imported"
+      value={body}
+      disabled
+      renderMermaid
+    />
   );
   const edit = renderToStaticMarkup(
     <ProjectIssueEditor projectId="imported" value={body} />
@@ -25,6 +31,7 @@ it('uses literal read and edit surfaces for imported or unverified project text'
   expect(read).not.toContain('data-rich-editor');
   expect(read).not.toMatch(/<(?:a|img|iframe)\b/);
   expect(read).toContain('attachment://old');
+  expect(read).toContain('graph TD; A--&gt;B');
   expect(edit).toContain('<textarea');
   expect(edit).toContain('&lt;img');
   expect(edit).not.toContain('data-rich-editor');
