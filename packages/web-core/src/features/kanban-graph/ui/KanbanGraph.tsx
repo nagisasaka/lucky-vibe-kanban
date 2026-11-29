@@ -277,6 +277,7 @@ export function KanbanGraph({
             }
             mode={mode}
             rawPoints={rawPoints}
+            timeline={result.layout.timeline}
             nodes={nodes}
             edges={edges}
             issueLabels={issueLabels}

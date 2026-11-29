@@ -2,7 +2,8 @@ import { cosineDistance } from './graphVectors';
 import {
   compareIds,
   GRAPH_NODE_HEIGHT,
-  GRAPH_NODE_WIDTH,
+  LINEAGE_COLUMN_WIDTH,
+  type LineageDateColumn,
   type GraphEdge,
   type GraphEndpoints,
   type GraphInput,
@@ -10,7 +11,6 @@ import {
   type GraphNode,
 } from './types';
 
-const COLUMN_WIDTH = GRAPH_NODE_WIDTH + 64;
 const ROW_HEIGHT = GRAPH_NODE_HEIGHT + 18;
 const MAX_SIMILAR_NEIGHBORS = 5;
 
@@ -18,9 +18,56 @@ function chronologicalIssues(issues: GraphIssue[]) {
   return issues
     .map((issue) => ({
       ...issue,
-      time: Date.parse(issue.created_at) || 0,
+      time: Date.parse(issue.created_at),
     }))
-    .sort((a, b) => a.time - b.time || compareIds(a.id, b.id));
+    .sort(
+      (a, b) =>
+        (Number.isFinite(a.time) ? a.time : Infinity) -
+          (Number.isFinite(b.time) ? b.time : Infinity) ||
+        compareIds(a.id, b.id)
+    );
+}
+
+function dateColumns(
+  issues: ReturnType<typeof chronologicalIssues>,
+  timeZone: string
+) {
+  const formatter = new Intl.DateTimeFormat('en', {
+    calendar: 'iso8601',
+    numberingSystem: 'latn',
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const timeByDay = new Map<string | null, number | null>();
+  const dayById = new Map<string, string | null>();
+  for (const { id, time } of issues) {
+    let day: string | null = null;
+    if (Number.isFinite(time)) {
+      const parts = formatter.formatToParts(time);
+      day = ['year', 'month', 'day']
+        .map((key) => parts.find(({ type }) => type === key)?.value)
+        .join('-');
+    }
+    if (!timeByDay.has(day)) timeByDay.set(day, day === null ? null : time);
+    dayById.set(id, day);
+  }
+  const days = [...timeByDay.keys()].sort((a, b) => {
+    if (a === null) return 1;
+    if (b === null) return -1;
+    return compareIds(a, b);
+  });
+  const columnByDay = new Map(days.map((day, index) => [day, index]));
+  const columns: LineageDateColumn[] = days.map((day, index) => ({
+    day,
+    time: timeByDay.get(day)!,
+    x: index * LINEAGE_COLUMN_WIDTH,
+  }));
+  const columnById = new Map(
+    [...dayById].map(([id, day]) => [id, columnByDay.get(day)!])
+  );
+  return { columns, columnById };
 }
 
 function resolveRoots(issues: GraphIssue[], parents: Map<string, string>) {
@@ -125,27 +172,18 @@ function connectedComponents(
   return components;
 }
 
-function familyNodes(
-  root: string,
-  column: number,
-  row: number,
-  children: ReadonlyMap<string, string[]>
-) {
-  const stack = [{ id: root, depth: 0 }];
-  const nodes: GraphNode[] = [];
+function familyIds(root: string, children: ReadonlyMap<string, string[]>) {
+  const stack = [root];
+  const family: string[] = [];
   while (stack.length) {
-    const { id, depth } = stack.pop()!;
-    nodes.push({
-      id,
-      x: column * COLUMN_WIDTH + Math.min(depth, 3) * 16,
-      y: (row + nodes.length) * ROW_HEIGHT,
-    });
+    const id = stack.pop()!;
+    family.push(id);
     const descendants = children.get(id) ?? [];
     for (let index = descendants.length - 1; index >= 0; index--) {
-      stack.push({ id: descendants[index], depth: depth + 1 });
+      stack.push(descendants[index]);
     }
   }
-  return nodes;
+  return family;
 }
 
 type ColumnInterval = { first: number; last: number };
@@ -180,51 +218,61 @@ function componentLane(
 function placeComponents(
   roots: string[],
   neighbors: ReadonlyMap<string, Set<string>>,
-  children: ReadonlyMap<string, string[]>
+  children: ReadonlyMap<string, string[]>,
+  columnById: ReadonlyMap<string, number>
 ) {
   const order = new Map(roots.map((id, index) => [id, index]));
   const components = connectedComponents(roots, neighbors, order);
-  const columns = Math.min(
-    roots.length,
-    Math.ceil(1.5 * Math.sqrt(roots.length))
-  );
-  // Use the same chronological buckets for every component. Related
-  // families are aligned vertically without moving past unrelated roots.
-  const columnFor = (id: string) =>
-    Math.floor((order.get(id)! * columns) / roots.length);
   const occupied: ColumnInterval[][] = [];
   const nodes: GraphNode[] = [];
 
   for (const component of components) {
-    const interval = {
-      first: columnFor(component[0]),
-      last: columnFor(component[component.length - 1]),
-    };
-    const nextByColumn = new Map<number, number>();
+    const occupiedRows = new Map<number, Set<number>>();
     const rowByRoot = new Map<string, number>();
     const componentNodes: GraphNode[] = [];
+    let first = Infinity;
+    let last = -Infinity;
     let height = 0;
 
     for (const id of component) {
-      const column = columnFor(id);
+      const family = familyIds(id, children).map((member) => ({
+        id: member,
+        column: columnById.get(member)!,
+      }));
       const neighborRows = [...(neighbors.get(id) ?? [])]
         .map((neighbor) => rowByRoot.get(neighbor))
         .filter((row): row is number => row !== undefined);
-      const alignedRow = neighborRows.length
+      let row = neighborRows.length
         ? Math.round(
-            neighborRows.reduce((sum, row) => sum + row, 0) /
+            neighborRows.reduce((sum, value) => sum + value, 0) /
               neighborRows.length
           )
         : 0;
-      const row = Math.max(nextByColumn.get(column) ?? 0, alignedRow);
-      const family = familyNodes(id, column, row, children);
+      // Keep the family together while resolving conflicts only on the y axis.
+      while (
+        family.some(({ column }, offset) =>
+          occupiedRows.get(column)?.has(row + offset)
+        )
+      ) {
+        row++;
+      }
       rowByRoot.set(id, row);
-      nextByColumn.set(column, row + family.length);
       height = Math.max(height, row + family.length);
-      componentNodes.push(...family);
+      family.forEach(({ id, column }, offset) => {
+        const rows = occupiedRows.get(column) ?? new Set<number>();
+        rows.add(row + offset);
+        occupiedRows.set(column, rows);
+        first = Math.min(first, column);
+        last = Math.max(last, column);
+        componentNodes.push({
+          id,
+          x: column * LINEAGE_COLUMN_WIDTH,
+          y: (row + offset) * ROW_HEIGHT,
+        });
+      });
     }
 
-    const lane = componentLane(occupied, interval, height);
+    const lane = componentLane(occupied, { first, last }, height);
     for (const node of componentNodes) {
       nodes.push({ ...node, y: node.y + lane * ROW_HEIGHT });
     }
@@ -274,9 +322,11 @@ function similarityEdges(
 
 export function lineageLayout(
   input: GraphInput,
-  vectors: ReadonlyMap<string, number[]>
+  vectors: ReadonlyMap<string, number[]>,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 ) {
   const issues = chronologicalIssues(input.issues);
+  const { columns, columnById } = dateColumns(issues, timeZone);
   const issueIds = new Set(issues.map(({ id }) => id));
   const parents = new Map<string, string>();
   for (const { id, parent_issue_id } of issues) {
@@ -313,7 +363,8 @@ export function lineageLayout(
     .filter(({ id }) => !layoutParents.has(id))
     .map(({ id }) => id);
   return {
-    nodes: placeComponents(roots, neighbors, children),
+    nodes: placeComponents(roots, neighbors, children, columnById),
+    timeline: { timeZone, columns },
     edges: [
       ...edges,
       ...external,

@@ -47,7 +47,8 @@ function generateLayout(
   mode: GraphMode,
   input: GraphInput,
   signal: AbortSignal,
-  experiment?: SemanticParameters
+  experiment?: SemanticParameters,
+  lineageTimeZone?: string
 ) {
   signal.throwIfAborted();
   return new Promise<GraphLayout>((resolve, reject) => {
@@ -78,7 +79,7 @@ function generateLayout(
       reject(new Error('Kanban graph worker failed'));
     };
     try {
-      worker.postMessage({ mode, input, experiment });
+      worker.postMessage({ mode, input, experiment, lineageTimeZone });
     } catch (error) {
       cleanup();
       reject(error);
@@ -119,13 +120,17 @@ export function useKanbanGraph(
   const snapshot =
     status.isFetchedAfterMount && !status.isError ? status.data : undefined;
 
+  const lineageTimeZone =
+    mode === 'lineage'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : undefined;
   const revision = snapshot?.revision;
   const generated = useQuery({
     queryKey: experiment
       ? [...scope, 'semantic-experiment-v1', revision, experiment]
       : mode === 'semantic'
         ? [...scope, mode, 'linear-v1']
-        : [...scope, mode],
+        : [...scope, mode, 'creation-day-v1', lineageTimeZone],
     queryFn: async ({ signal }): Promise<GeneratedGraph> => {
       const source = experiment
         ? await client.fetchQuery({
@@ -150,7 +155,7 @@ export function useKanbanGraph(
       // board collections. Refresh them before displaying newly generated nodes.
       const params = { project_id: projectId };
       const [layout] = await Promise.all([
-        generateLayout(mode, source.input, signal, experiment),
+        generateLayout(mode, source.input, signal, experiment, lineageTimeZone),
         refreshShapeFallback(PROJECT_ISSUES_SHAPE, params),
         refreshShapeFallback(PROJECT_ISSUE_RELATIONSHIPS_SHAPE, params),
         refreshShapeFallback(PROJECT_PROJECT_STATUSES_SHAPE, params),

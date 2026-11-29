@@ -5,6 +5,7 @@ import {
   DEFAULT_SEMANTIC_PARAMETERS,
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
+  LINEAGE_COLUMN_WIDTH,
   type GraphInput,
   type GraphIssue,
   type GraphNode,
@@ -255,6 +256,44 @@ describe('semantic map', () => {
 });
 
 describe('lineage', () => {
+  it('uses each issue’s local creation day and skips days with no issues', () => {
+    const input = {
+      issues: [
+        { ...issue('parent'), created_at: '2026-11-01T14:59:00Z' },
+        { ...issue('child', 'parent'), created_at: '2026-11-01T15:01:00Z' },
+        { ...issue('same-day'), created_at: '2026-11-02T13:00:00Z' },
+        { ...issue('grandchild', 'child'), created_at: '2026-11-10T15:02:00Z' },
+      ],
+      relationships: [],
+      vectors: {},
+    };
+    const layout = createGraphLayout({
+      input,
+      mode: 'lineage',
+      lineageTimeZone: 'Asia/Tokyo',
+    });
+    expect(layout.timeline?.columns.map(({ day, x }) => [day, x])).toEqual([
+      ['2026-11-01', 0],
+      ['2026-11-02', LINEAGE_COLUMN_WIDTH],
+      ['2026-11-11', LINEAGE_COLUMN_WIDTH * 2],
+    ]);
+    const columns = Object.fromEntries(
+      layout.nodes.map(({ id, x }) => [id, x])
+    );
+    expect(columns).toEqual({
+      parent: 0,
+      child: LINEAGE_COLUMN_WIDTH,
+      'same-day': LINEAGE_COLUMN_WIDTH,
+      grandchild: LINEAGE_COLUMN_WIDTH * 2,
+    });
+    expectNoOverlaps(layout.nodes);
+    expect(
+      createGraphLayout({ input, mode: 'lineage', lineageTimeZone: 'UTC' })
+        .nodes.filter(({ id }) => id === 'parent' || id === 'child')
+        .map(({ x }) => x)
+    ).toEqual([0, 0]);
+  });
+
   it('keeps root columns chronological across interleaved components', () => {
     const roots = Array.from({ length: 40 }, (_, index) => ({
       ...issue(String(index)),

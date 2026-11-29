@@ -7,6 +7,8 @@ import type {
 export const GRAPH_NODE_WIDTH = 184;
 export const GRAPH_NODE_HEIGHT = 52;
 
+export const LINEAGE_COLUMN_WIDTH = GRAPH_NODE_WIDTH + 64;
+
 export type GraphMode = 'semantic' | 'lineage';
 
 export type GraphIssue = KanbanGraphIssue;
@@ -44,10 +46,17 @@ export const DEFAULT_SEMANTIC_PARAMETERS: SemanticParameters = {
 export const MIN_SEMANTIC_NEIGHBORS = 2;
 export const MAX_SEMANTIC_MIN_DIST = 1;
 
+export interface LineageDateColumn {
+  day: string | null;
+  time: number | null;
+  x: number;
+}
+
 export interface GraphLayout {
   nodes: GraphNode[];
   edges: GraphEdge[];
   indexedIds: string[];
+  timeline?: { timeZone: string; columns: LineageDateColumn[] };
   projection?: { points: GraphNode[]; applied: SemanticParameters };
 }
 
@@ -55,6 +64,7 @@ export interface GraphLayoutRequest {
   mode: GraphMode;
   input: GraphInput;
   experiment?: SemanticParameters;
+  lineageTimeZone?: string;
 }
 
 export type GraphLayoutResponse = { layout: GraphLayout } | { error: string };

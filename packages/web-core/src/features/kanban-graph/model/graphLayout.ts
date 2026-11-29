@@ -7,12 +7,13 @@ export function createGraphLayout({
   input,
   mode,
   experiment,
+  lineageTimeZone,
 }: GraphLayoutRequest): GraphLayout {
   const vectors = decodeGraphVectors(input);
   const indexedIds = [...vectors.keys()];
   const layout =
     mode === 'semantic'
       ? { ...semanticLayout(vectors, experiment), edges: [] }
-      : lineageLayout(input, vectors);
+      : lineageLayout(input, vectors, lineageTimeZone);
   return { ...layout, indexedIds };
 }

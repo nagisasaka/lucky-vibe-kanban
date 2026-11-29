@@ -15,6 +15,7 @@ import {
   ViewportPortal,
   getNodesBounds,
   getViewportForBounds,
+  useStore,
   type Node,
   type NodeProps,
   type ReactFlowInstance,
@@ -30,6 +31,8 @@ import { colorThemeAttribute } from '@/shared/lib/theme';
 import {
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
+  LINEAGE_COLUMN_WIDTH,
+  type GraphLayout,
   type GraphEdge,
   type GraphMode,
 } from '../model/types';
@@ -48,6 +51,7 @@ export type GraphCanvasNode = {
 type GraphCanvasProps = {
   mode: GraphMode;
   rawPoints?: boolean;
+  timeline?: GraphLayout['timeline'];
   nodes: readonly GraphCanvasNode[];
   edges: readonly GraphEdge[];
   issueLabels: ReadonlyMap<string, string>;
@@ -165,9 +169,73 @@ function endpointText(source: string, target: string, kind: GraphEdge['kind']) {
   return `${source} ${direction} ${target}`;
 }
 
+function LineageDateAxis({
+  timeline,
+  locale,
+}: {
+  timeline: NonNullable<GraphLayout['timeline']>;
+  locale: string;
+}) {
+  const x = useStore((state) => state.transform[0]);
+  const zoom = useStore((state) => state.transform[2]);
+  const width = useStore((state) => state.width);
+  const format = useMemo(
+    () =>
+      new Intl.DateTimeFormat(locale, {
+        timeZone: timeline.timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }),
+    [locale, timeline.timeZone]
+  );
+  const step = LINEAGE_COLUMN_WIDTH * zoom;
+  // Keep labels readable at overview zoom while retaining a tick per date.
+  const stride = Math.max(1, Math.ceil(96 / step));
+  const first = Math.max(0, Math.floor(-x / step));
+  const end = Math.min(
+    timeline.columns.length,
+    Math.max(0, Math.ceil((width - x) / step) + 1)
+  );
+
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-6 overflow-hidden border-b border-border bg-primary text-xs tabular-nums text-normal">
+      {timeline.columns.slice(first, end).map((column, offset) => {
+        const label = column.time === null ? '—' : format.format(column.time);
+        return (
+          <div
+            key={column.x}
+            title={label}
+            className="pointer-events-auto absolute inset-y-0 border-l border-border"
+            style={{
+              left:
+                x +
+                (column.x - (LINEAGE_COLUMN_WIDTH - GRAPH_NODE_WIDTH) / 2) *
+                  zoom,
+              width: step,
+            }}
+          >
+            <time
+              dateTime={column.day ?? undefined}
+              className={
+                (first + offset) % stride === 0
+                  ? 'absolute left-1/2 top-1 -translate-x-1/2 whitespace-nowrap'
+                  : 'sr-only'
+              }
+            >
+              {label}
+            </time>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function GraphCanvas({
   mode,
   rawPoints = false,
+  timeline,
   nodes,
   edges,
   issueLabels,
@@ -458,6 +526,12 @@ export function GraphCanvas({
               avoids recomputing each edge's visibility on every pointer move. */}
           {relationships.length > 0 && (
             <ViewportPortal>{relationshipLayer}</ViewportPortal>
+          )}
+          {timeline && timeline.columns.length > 0 && (
+            <LineageDateAxis
+              timeline={timeline}
+              locale={i18n.resolvedLanguage || i18n.language}
+            />
           )}
           <Background color="hsl(var(--text-low) / 0.22)" gap={20} size={1} />
           <Controls
