@@ -245,7 +245,7 @@ impl Fixture {
             .await
             .unwrap();
         db::models::project_status::seed_default_statuses(
-            &mut *self.pool.acquire().await.unwrap(),
+            &mut self.pool.acquire().await.unwrap(),
             project,
         )
         .await

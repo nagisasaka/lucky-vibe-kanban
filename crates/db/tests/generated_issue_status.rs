@@ -66,7 +66,7 @@ impl Fixture {
             }
         } else {
             db::models::project_status::seed_default_statuses(
-                &mut *f.pool.acquire().await.unwrap(),
+                &mut f.pool.acquire().await.unwrap(),
                 f.project,
             )
             .await

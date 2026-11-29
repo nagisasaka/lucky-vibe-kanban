@@ -3705,7 +3705,7 @@ mod tests {
             assert!(super::delete_local_status(&pool, status.id).await.is_err());
             assert!(
                 super::update_local_status(
-                    &mut *pool.acquire().await.unwrap(),
+                    &mut pool.acquire().await.unwrap(),
                     status.id,
                     changes(serde_json::json!({"name":"Other"}))
                 )
@@ -3721,7 +3721,7 @@ mod tests {
                 .is_err()
             );
             let changed = super::update_local_status(
-                &mut *pool.acquire().await.unwrap(),
+                &mut pool.acquire().await.unwrap(),
                 status.id,
                 changes(serde_json::json!({"color":"green","hidden":true,"sort_order":900})),
             )
@@ -3741,7 +3741,7 @@ mod tests {
             .unwrap();
         assert!(custom.kind.is_none());
         let renamed = super::update_local_status(
-            &mut *pool.acquire().await.unwrap(),
+            &mut pool.acquire().await.unwrap(),
             custom.id,
             changes(serde_json::json!({"name":"Parking lot"})),
         )
@@ -3750,7 +3750,7 @@ mod tests {
         assert_eq!(renamed.name, "Parking lot");
         assert!(
             super::update_local_status(
-                &mut *pool.acquire().await.unwrap(),
+                &mut pool.acquire().await.unwrap(),
                 custom.id,
                 changes(serde_json::json!({"name":" DoNe "}))
             )
