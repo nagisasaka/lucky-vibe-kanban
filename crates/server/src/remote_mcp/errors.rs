@@ -153,6 +153,22 @@ pub(crate) fn database_category(error: &sqlx::Error) -> utils::mcp_error::Catego
     }
 }
 
+pub(super) fn is_todo_run_rejection(error: &crate::error::ApiError) -> bool {
+    matches!(error, crate::error::ApiError::BadRequest(message)
+        if message == db::models::agent_runtime::TODO_RUN_REJECTION)
+}
+
+pub(super) fn todo_run_rejection() -> (&'static str, serde_json::Value) {
+    (
+        "failed",
+        serde_json::json!({
+            "code": "todo_requires_review",
+            "message": db::models::agent_runtime::TODO_RUN_REJECTION,
+            "execution_accepted": false
+        }),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,20 +191,4 @@ mod tests {
             "Run changed; refresh before acting"
         );
     }
-}
-
-pub(super) fn is_todo_run_rejection(error: &crate::error::ApiError) -> bool {
-    matches!(error, crate::error::ApiError::BadRequest(message)
-        if message == db::models::agent_runtime::TODO_RUN_REJECTION)
-}
-
-pub(super) fn todo_run_rejection() -> (&'static str, serde_json::Value) {
-    (
-        "failed",
-        serde_json::json!({
-            "code": "todo_requires_review",
-            "message": db::models::agent_runtime::TODO_RUN_REJECTION,
-            "execution_accepted": false
-        }),
-    )
 }
