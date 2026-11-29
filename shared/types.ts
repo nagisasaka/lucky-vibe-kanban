@@ -1493,6 +1493,10 @@ export type AgentEventCursor = { run_attempt_number: number, sequence: bigint, }
 
 export type AgentRunSummary = { agent_run_id: string, session_id: string, turn_id: string, state: RunState,
 /**
+ * Admitted Run mode, including inherited preset defaults when known.
+ */
+execution_mode?: ExecutionMode,
+/**
  * Persisted terminal time of the current attempt; never a projection update time.
  */
 completed_at?: string, created_at: string, updated_at: string, };

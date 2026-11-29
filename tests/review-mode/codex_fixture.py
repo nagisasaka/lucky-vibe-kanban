@@ -13,9 +13,10 @@ root = Path(__file__).resolve().parents[2]
 start = json.loads((root / 'crates/executors/fixtures/codex-app-server-0.163.0.json').read_text())['start']
 thread = start['thread']['id']
 turn = str(uuid.uuid4())
-trace_dir = os.environ.get('LVK_REVIEW_FIXTURE_TRACE')
-trace = open(Path(trace_dir) / f'{os.getpid()}.jsonl', 'a', buffering=1) if trace_dir else None
+trace_dir = Path(os.environ['LVK_REVIEW_FIXTURE_TRACE'])
+trace = (trace_dir / f'{os.getpid()}.jsonl').open('a', buffering=1)
 review = False
+goal = None
 
 
 def send(value):
@@ -26,6 +27,12 @@ def notify(method, params):
     send({'method': method, 'params': {'threadId': thread, **params}})
 
 
+def complete_turn(text):
+    notify('item/completed', {'turnId': turn, 'item': {
+        'type': 'agentMessage', 'id': f'final-{turn}', 'phase': 'final_answer', 'text': text}})
+    notify('turn/completed', {'turn': {'id': turn, 'items': [], 'status': 'completed', 'error': None}})
+
+
 for line in sys.stdin:
     value = json.loads(line)
     method = value.get('method')
@@ -33,11 +40,11 @@ for line in sys.stdin:
         continue
     params = value.get('params', {})
     review_requested = 'LVK REVIEW mode applies to this Run only:' in params.get('developerInstructions', '')
-    if trace:
-        # Never record inherited credentials, full prompts or developer context.
-        trace.write(json.dumps({'method': method, 'review': review_requested,
-                                'approval': params.get('approvalPolicy'), 'sandbox': params.get('sandbox'),
-                                'collaboration_mode': params.get('collaborationMode', {}).get('mode')}) + '\n')
+    input_text = next((item['text'] for item in params.get('input', []) if item['type'] == 'text'), '')
+    # Never record inherited credentials, full prompts or developer context.
+    trace.write(json.dumps({'method': method, 'review': review_requested,
+                            'approval': params.get('approvalPolicy'), 'sandbox': params.get('sandbox'),
+                            'collaboration_mode': params.get('collaborationMode', {}).get('mode')}) + '\n')
     if method == 'initialize':
         result = {'userAgent': 'codex/0.163.0', 'codexHome': '/tmp/review-fixture', 'platformFamily': 'unix', 'platformOs': 'linux'}
     elif method == 'config/read':
@@ -53,6 +60,8 @@ for line in sys.stdin:
         start['thread']['id'] = thread
         review = review_requested
         result = start
+        goal_path = trace_dir.parent / f'{uuid.UUID(thread)}.goal.json'
+        goal = json.loads(goal_path.read_text()) if goal_path.exists() else None
     elif method == 'thread/inject_items':
         result = {}
     elif method == 'thread/read':
@@ -62,6 +71,21 @@ for line in sys.stdin:
     elif method == 'turn/start':
         turn = str(uuid.uuid4())
         result = {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}}
+    elif method == 'thread/goal/set':
+        starting_goal = goal is None or params.get('objective') is not None
+        if starting_goal:
+            goal = {'threadId': thread, 'objective': 'Steering fixture goal',
+                    'tokenBudget': None, 'tokensUsed': 0, 'timeUsedSeconds': 0,
+                    'createdAt': 1, 'updatedAt': 2}
+        goal['status'] = params['status']
+        goal_path.write_text(json.dumps(goal))
+        result = {'goal': goal}
+    elif method == 'turn/steer':
+        assert params['threadId'] == thread and params['expectedTurnId'] == turn
+        if input_text == 'STEERING_REJECTED':
+            send({'id': value['id'], 'error': {'code': -32602, 'message': 'Fixture rejected steering'}})
+            continue
+        result = {'turnId': turn}
     else:
         raise RuntimeError(f'Unsupported REVIEW fixture method: {method}')
     send({'id': value['id'], 'result': result})
@@ -69,6 +93,19 @@ for line in sys.stdin:
         notify('thread/started', {'thread': start['thread']})
     if method == 'turn/start':
         notify('turn/started', {'turn': result['turn']})
-        text = 'REVIEW fixture findings: report and stop.' if review else 'CODE fixture complete.'
-        notify('item/completed', {'turnId': turn, 'item': {'type': 'agentMessage', 'id': 'final', 'text': text}})
-        notify('turn/completed', {'turn': {'id': turn, 'items': [], 'status': 'completed', 'error': None}})
+        if goal is not None:
+            notify('thread/goal/updated', {'goal': goal})
+        if not input_text.startswith('Hold CODE for steering'):
+            text = 'REVIEW fixture findings: report and stop.' if review else 'CODE fixture complete.'
+            complete_turn(text)
+    if method == 'thread/goal/set':
+        notify('thread/goal/updated', {'goal': goal})
+        if starting_goal:
+            turn = str(uuid.uuid4())
+            notify('turn/started', {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}})
+    if method == 'turn/steer':
+        if goal is not None and goal['status'] == 'active':
+            goal['status'] = 'complete'
+            goal_path.write_text(json.dumps(goal))
+            notify('thread/goal/updated', {'goal': goal})
+        complete_turn(f'Fixture steered: {input_text}')
