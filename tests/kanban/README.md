@@ -161,3 +161,18 @@ requests. The 30s fallback timer is recorded but not fired, so counts stay
 exact. `RUN_OBSERVATION_BEFORE_FIX=1` replaces the hook with a no-op and fails
 at the first card move. Mocked endpoints, speech and visibility events do not
 prove real AgentRun timing or physical tab suspension.
+
+### Kanban Graph
+
+Build the local web package and the debug server. Run the browser walkthrough
+with a read-only source database containing a project with archived issues and
+representative embeddings.
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=/opt/lvk-browsers node tests/kanban/graph.mjs \
+  target/debug/server /path/to/authorized-fixture.sqlite PROJECT_UUID /path/to/output
+```
+
+The walkthrough copies just that project's graph inputs into a disposable
+database. It also creates a second fixture project for board and isolation
+checks. Screenshots and measurements stay in the specified output directory.

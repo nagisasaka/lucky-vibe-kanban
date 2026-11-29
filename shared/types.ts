@@ -8,6 +8,18 @@ export type EmbeddingState = "initializing" | "indexing" | "ready" | "error" | "
 
 export type EmbeddingStatus = { totalIssues: number, indexedIssues: number, state: EmbeddingState, error: string | null, };
 
+export type KanbanGraphSnapshot = { revision: string, issue_ids: Array<string>, index_state: EmbeddingState, indexed_count: number, input?: KanbanGraphInput, };
+
+export type KanbanGraphInput = { issues: Array<KanbanGraphIssue>, relationships: Array<KanbanGraphRelationship>,
+/**
+ * One representative per indexed Issue, Base64-encoded little-endian float32.
+ */
+vectors: Record<string, string>, };
+
+export type KanbanGraphIssue = { id: string, created_at: string, parent_issue_id: string | null, };
+
+export type KanbanGraphRelationship = { source: string, target: string, kind: "blocking" | "related" | "has_duplicate", };
+
 export type SharedStorageKind = "cache";
 
 export type SharedStorageSize = { bytes: number | null, error: string | null, };

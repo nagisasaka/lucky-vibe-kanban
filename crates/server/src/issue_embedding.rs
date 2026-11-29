@@ -1,7 +1,10 @@
 mod model;
 
 use std::{
-    sync::{Arc, LazyLock, OnceLock},
+    sync::{
+        Arc, LazyLock, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -28,6 +31,17 @@ const MAX_RETRY: Duration = Duration::from_secs(300);
 const QUERY_CAPACITY: usize = 8;
 
 static SERVICE: OnceLock<IssueEmbedding> = OnceLock::new();
+static INDEX_GENERATION: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) use model::DIMENSIONS;
+
+pub(crate) fn index_generation() -> u64 {
+    INDEX_GENERATION.load(Ordering::Acquire)
+}
+
+pub(crate) fn graph_index_state(complete: bool) -> EmbeddingState {
+    get().map_or(EmbeddingState::Error, |service| service.state(complete).0)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum EmbeddingError {
@@ -239,20 +253,24 @@ impl IssueEmbedding {
         pool: &SqlitePool,
     ) -> Result<EmbeddingStatus, EmbeddingError> {
         let (total_issues, indexed_issues) = index::counts(pool, fingerprint()).await?;
-        let (state, error) = match &*self.activity.borrow() {
-            Activity::Initializing => (EmbeddingState::Initializing, None),
-            Activity::Available if total_issues == indexed_issues => (EmbeddingState::Ready, None),
-            Activity::Available => (EmbeddingState::Indexing, None),
-            Activity::Regenerating => (EmbeddingState::Regenerating, None),
-            Activity::IndexError => (EmbeddingState::Error, Some("indexing_failed".into())),
-            Activity::Failed(_) => (EmbeddingState::Error, Some("initialization_failed".into())),
-        };
+        let (state, error) = self.state(total_issues == indexed_issues);
         Ok(EmbeddingStatus {
             total_issues,
             indexed_issues,
             state,
-            error,
+            error: error.map(str::to_owned),
         })
+    }
+
+    fn state(&self, complete: bool) -> (EmbeddingState, Option<&'static str>) {
+        match &*self.activity.borrow() {
+            Activity::Initializing => (EmbeddingState::Initializing, None),
+            Activity::Available if complete => (EmbeddingState::Ready, None),
+            Activity::Available => (EmbeddingState::Indexing, None),
+            Activity::Regenerating => (EmbeddingState::Regenerating, None),
+            Activity::IndexError => (EmbeddingState::Error, Some("indexing_failed")),
+            Activity::Failed(_) => (EmbeddingState::Error, Some("initialization_failed")),
+        }
     }
 
     pub(crate) async fn regenerate(&self) -> Result<(), EmbeddingError> {
@@ -372,6 +390,9 @@ async fn reset(
     }
     .await;
     if result.is_ok() {
+        // A reader can miss the empty index if the same inputs are reindexed
+        // between polls. Advance its revision even when the final hashes match.
+        INDEX_GENERATION.fetch_add(1, Ordering::Release);
         activity.send_replace(Activity::Available);
     } else {
         activity.send_replace(previous);

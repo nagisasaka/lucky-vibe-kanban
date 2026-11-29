@@ -20,6 +20,8 @@ import { DesignNotePanel } from '@/features/design-notes/ui/DesignNotePanel';
 import { TodoPanel } from '@/features/todos/ui/TodoPanel';
 import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
 import {
+  lazy,
+  Suspense,
   useMemo,
   useCallback,
   useState,
@@ -85,7 +87,10 @@ import {
 } from '@vibe/ui/components/IssueWorkflowAttemptCard';
 import { resolveRelationshipsForIssue } from '@/shared/lib/resolveRelationships';
 import { KanbanFilterBar } from '@vibe/ui/components/KanbanFilterBar';
-import { ViewNavTabs } from '@vibe/ui/components/ViewNavTabs';
+import {
+  ViewNavTabs,
+  type IssueArchiveScope,
+} from '@vibe/ui/components/ViewNavTabs';
 import { IssueListView } from '@vibe/ui/components/IssueListView';
 import { CommandBarDialog } from '@/shared/dialogs/command-bar/CommandBarDialog';
 import { KanbanFiltersDialog } from '@/shared/dialogs/kanban/KanbanFiltersDialog';
@@ -106,6 +111,13 @@ import {
   workflowAttemptStatusLabel,
   workflowAttemptStatusTone,
 } from '@/features/workflow/model/taskAttempt';
+
+const KanbanGraph = lazy(async () => {
+  const { KanbanGraph } = await import(
+    '@/features/kanban-graph/ui/KanbanGraph'
+  );
+  return { default: KanbanGraph };
+});
 
 const areStringSetsEqual = (left: string[], right: string[]): boolean => {
   if (left.length !== right.length) {
@@ -210,6 +222,15 @@ export function KanbanContainer() {
     (s) => s.projectViews[projectId] ?? 'kanban'
   );
   const setProjectView = useTodoViewStore((s) => s.setProjectView);
+  const graphVisible = projectView === 'kanban-graph';
+  const issueViewVisible = graphVisible || projectView === 'kanban';
+  const [graphArchiveScope, setGraphArchiveScope] =
+    useState<IssueArchiveScope>('all');
+  const [graphShowsSubIssues, setGraphShowsSubIssues] = useState(true);
+  useEffect(() => {
+    setGraphArchiveScope('all');
+    setGraphShowsSubIssues(true);
+  }, [projectId]);
   // Get project name by finding the project matching current projectId
   const projectName = projects.find((p) => p.id === projectId)?.name ?? '';
 
@@ -266,7 +287,12 @@ export function KanbanContainer() {
 
   const savedFilter = useSavedFilter();
   useEffect(() => {
-    if (savedFilter.selected) setProjectView(projectId, 'kanban');
+    if (
+      savedFilter.selected &&
+      useTodoViewStore.getState().projectViews[projectId] !== 'kanban-graph'
+    ) {
+      setProjectView(projectId, 'kanban');
+    }
   }, [savedFilter.id, savedFilter.selected, projectId, setProjectView]);
 
   const projectViewSelection = useUiPreferencesStore(
@@ -365,11 +391,12 @@ export function KanbanContainer() {
     issuesById,
     doneStatusIds,
     filters: kanbanFilters,
-    showSubIssues,
+    showSubIssues: graphVisible ? graphShowsSubIssues : showSubIssues,
     hideBlocked,
     currentUserId: userId,
   });
 
+  const issueArchiveScope = graphVisible ? graphArchiveScope : archiveScope;
   const filteredIssues = useMemo(
     () =>
       savedFilter.selected
@@ -378,16 +405,18 @@ export function KanbanContainer() {
           : []
         : matchingIssues.filter(
             (issue) =>
-              statuses.some(
-                (status) => status.id === issue.status_id && !status.hidden
-              ) &&
-              (archiveScope === 'all' ||
-                issue.archived === (archiveScope === 'archived'))
+              (graphVisible ||
+                statuses.some(
+                  (status) => status.id === issue.status_id && !status.hidden
+                )) &&
+              (issueArchiveScope === 'all' ||
+                issue.archived === (issueArchiveScope === 'archived'))
           ),
     [
       matchingIssues,
       statuses,
-      archiveScope,
+      graphVisible,
+      issueArchiveScope,
       issues,
       savedFilter.selected,
       savedFilter.ready,
@@ -470,6 +499,12 @@ export function KanbanContainer() {
   const clearKanbanFilters = useCallback(() => {
     clearKanbanProjectViewPreferences(projectId, activeViewId);
   }, [activeViewId, clearKanbanProjectViewPreferences, projectId]);
+
+  const clearGraphFilters = () => {
+    clearKanbanFilters();
+    setGraphArchiveScope('all');
+    setGraphShowsSubIssues(true);
+  };
 
   const handleKanbanProjectViewChange = useCallback(
     (viewId: string) => {
@@ -923,6 +958,7 @@ export function KanbanContainer() {
     setOrderedIssueIds(orderedIssueIds);
     if (
       !projectLoading &&
+      (!graphVisible || !issuesById.has(selectedKanbanIssueId ?? '')) &&
       (!savedFilter.selected || savedFilter.ready) &&
       selectedKanbanIssueId &&
       !filteredIssues.some((issue) => issue.id === selectedKanbanIssueId)
@@ -936,6 +972,8 @@ export function KanbanContainer() {
     appNavigation,
     projectId,
     projectLoading,
+    graphVisible,
+    issuesById,
     filteredIssues,
     savedFilter.selected,
     savedFilter.ready,
@@ -944,7 +982,7 @@ export function KanbanContainer() {
   // Clear multi-selection when project or view mode changes
   useEffect(() => {
     clearSelection();
-  }, [projectId, kanbanViewMode, clearSelection]);
+  }, [projectId, kanbanViewMode, projectView, clearSelection]);
 
   // Keep anchor in sync with the currently opened issue (e.g. from URL on
   // page load) so Shift/Cmd+Click on another issue includes it.
@@ -1104,24 +1142,28 @@ export function KanbanContainer() {
             role="group"
             aria-label={t('kanban.projectDisplay')}
           >
-            {(['kanban', 'todos', 'design-notes'] as const).map((view) => (
-              <button
-                type="button"
-                key={view}
-                aria-pressed={projectView === view}
-                onClick={() => setProjectView(projectId, view)}
-                className={cn(
-                  'rounded-sm px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-brand',
-                  projectView === view
-                    ? 'bg-panel text-high'
-                    : 'text-low hover:text-normal'
-                )}
-              >
-                {view === 'design-notes'
-                  ? t('designNotes.title')
-                  : t(view === 'kanban' ? 'todo.board' : 'todo.title')}
-              </button>
-            ))}
+            {(['kanban', 'kanban-graph', 'todos', 'design-notes'] as const).map(
+              (view) => (
+                <button
+                  type="button"
+                  key={view}
+                  aria-pressed={projectView === view}
+                  onClick={() => setProjectView(projectId, view)}
+                  className={cn(
+                    'rounded-sm px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-brand',
+                    projectView === view
+                      ? 'bg-panel text-high'
+                      : 'text-low hover:text-normal'
+                  )}
+                >
+                  {view === 'design-notes'
+                    ? t('designNotes.title')
+                    : view === 'kanban-graph'
+                      ? t('kanbanGraph.title')
+                      : t(view === 'kanban' ? 'todo.board' : 'todo.title')}
+                </button>
+              )
+            )}
           </div>
           {isLocalRemoteApiEnabled() && !routeState.hostId && (
             <IntegrationPanel
@@ -1165,10 +1207,10 @@ export function KanbanContainer() {
           </DropdownMenu>
         </div>
 
-        {projectView === 'kanban' && (
+        {issueViewVisible && (
           <SavedFilterBar view={savedFilter} count={filteredIssues.length} />
         )}
-        {projectView === 'kanban' && !savedFilter.selected && (
+        {issueViewVisible && !savedFilter.selected && (
           <div
             className={cn(
               'flex gap-base',
@@ -1178,14 +1220,16 @@ export function KanbanContainer() {
             )}
           >
             <ViewNavTabs
-              scope={archiveScope}
-              onScopeChange={setArchiveScope}
+              scope={issueArchiveScope}
+              onScopeChange={
+                graphVisible ? setGraphArchiveScope : setArchiveScope
+              }
               className={isMobile ? undefined : 'shrink-0'}
             />
             <KanbanFilterBar
               className={isMobile ? undefined : 'min-w-0 flex-1'}
               viewMode={kanbanViewMode}
-              onToggleView={toggleKanbanView}
+              onToggleView={graphVisible ? undefined : toggleKanbanView}
               isFiltersDialogOpen={isFiltersDialogOpen}
               onFiltersDialogOpenChange={setIsFiltersDialogOpen}
               tags={tags}
@@ -1196,9 +1240,13 @@ export function KanbanContainer() {
               projectId={projectId}
               currentUserId={userId}
               filters={kanbanFilters}
-              showSubIssues={showSubIssues}
+              showSubIssues={graphVisible ? graphShowsSubIssues : showSubIssues}
               showWorkspaces={showWorkspaces}
-              hasActiveFilters={hasActiveFilters}
+              hasActiveFilters={
+                hasActiveFilters ||
+                (graphVisible &&
+                  (!graphShowsSubIssues || graphArchiveScope !== 'all'))
+              }
               includeRelatedIssues={includeRelatedIssues}
               onIncludeRelatedIssuesChange={setIncludeRelatedIssues}
               onSearchQueryChange={setKanbanSearchQuery}
@@ -1206,15 +1254,19 @@ export function KanbanContainer() {
               onAssigneesChange={setKanbanAssignees}
               onTagsChange={setKanbanTags}
               onSortChange={setKanbanSort}
-              onShowSubIssuesChange={setShowSubIssues}
+              onShowSubIssuesChange={
+                graphVisible ? setGraphShowsSubIssues : setShowSubIssues
+              }
               onShowWorkspacesChange={setShowWorkspaces}
               hideBlocked={hideBlocked}
               onHideBlockedChange={setHideBlocked}
-              onClearFilters={clearKanbanFilters}
-              onCreateIssue={handleAddTask}
+              onClearFilters={
+                graphVisible ? clearGraphFilters : clearKanbanFilters
+              }
+              onCreateIssue={graphVisible ? undefined : handleAddTask}
               shouldAnimateCreateButton={shouldAnimateCreateButton}
               renderFiltersDialog={(props) => (
-                <KanbanFiltersDialog {...props} />
+                <KanbanFiltersDialog {...props} graph={graphVisible} />
               )}
               isMobile={isMobile}
             />
@@ -1222,7 +1274,7 @@ export function KanbanContainer() {
         )}
       </div>
 
-      {dropNotice && (
+      {!graphVisible && dropNotice && (
         <div role="alert" className="px-double text-error">
           {t(
             (
@@ -1250,7 +1302,20 @@ export function KanbanContainer() {
           </button>
         </div>
       )}
-      {projectView === 'design-notes' ? (
+      {graphVisible ? (
+        <Suspense fallback={<LoadingState />}>
+          <KanbanGraph
+            key={JSON.stringify([projectId, userId])}
+            projectId={projectId}
+            userId={userId}
+            issues={issuesById}
+            filteredIssues={filteredIssues}
+            filterReady={!savedFilter.selected || savedFilter.ready}
+            statuses={statuses}
+            onOpenIssue={openIssue}
+          />
+        </Suspense>
+      ) : projectView === 'design-notes' ? (
         <div className="flex-1 min-h-0">
           <DesignNotePanel key={projectId} projectId={projectId} />
         </div>

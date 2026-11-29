@@ -15,6 +15,10 @@ fn generate_types_content() -> String {
     let decls: Vec<String> = vec![
         server::issue_embedding::EmbeddingState::decl(),
         server::issue_embedding::EmbeddingStatus::decl(),
+        server::routes::kanban_graph::KanbanGraphSnapshot::decl(),
+        server::routes::kanban_graph::KanbanGraphInput::decl(),
+        server::routes::kanban_graph::KanbanGraphIssue::decl(),
+        server::routes::kanban_graph::KanbanGraphRelationship::decl(),
         utils::shared_storage::SharedStorageKind::decl(),
         utils::shared_storage::SharedStorageSize::decl(),
         utils::shared_storage::SharedStorageUsage::decl(),

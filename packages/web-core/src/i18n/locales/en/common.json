@@ -1021,6 +1021,48 @@
       }
     }
   },
+  "kanbanGraph": {
+    "title": "Kanban Graph",
+    "mode": "Graph layout",
+    "semantic": "Semantic Map",
+    "lineage": "Lineage",
+    "retry": "Retry",
+    "unknownStatus": "Unknown status",
+    "distanceThreshold": "Maximum cosine distance (smaller is closer)",
+    "counts": "{{shown}} shown / {{total}} issues · {{indexed}} indexed · {{unindexed}} unindexed · {{unplaced}} unplaced",
+    "failed": "The graph could not be loaded. Retry to check for updates.",
+    "loading": "Generating graph…",
+    "checking": "Checking graph access…",
+    "stale": "Graph inputs changed. Regenerate to update the layout.",
+    "indexError": "The embedding index is unavailable. Existing valid embeddings can still be displayed.",
+    "indexing": "The embedding index is being prepared. Regenerate when indexing finishes.",
+    "semanticHint": "Nearby points suggest similar issue content. Axes and long distances have no fixed interpretation.",
+    "noIssues": "There are no issues in this project.",
+    "noPlacement": "No issues can be placed yet.",
+    "noMatches": "No placed issues match the current filters.",
+    "waitingFilter": "Waiting for saved filter results.",
+    "filtersDescription": "Choose which issues to display in the graph.",
+    "regenerate": "Regenerate",
+    "canvas": {
+      "label": "Issue graph",
+      "controls": "Graph controls",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Fit all visible issues",
+      "keyboard": "Use arrow keys to pan, + or − to zoom, and Home to fit.",
+      "edgeKeyboard": "Press Enter to inspect the relationship.",
+      "explicit": "Recorded relationships",
+      "similarity": "Embedding proximity",
+      "older": "Older",
+      "newer": "Newer",
+      "parent": "Parent → child",
+      "related": "Related",
+      "blocking": "Blocks",
+      "duplicate": "Duplicate of",
+      "distance": "Cosine distance {{value}}",
+      "recordedOn": "Recorded on"
+    }
+  },
   "kanban": {
     "includeRelatedIssues": "Include related issues",
     "compact": {
