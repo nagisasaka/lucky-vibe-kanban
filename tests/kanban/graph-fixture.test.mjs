@@ -6,11 +6,12 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { seedGraphFixture } from "./graph-fixture.mjs";
 
-const projectId = "11111111-1111-4111-8111-111111111111";
+// Synthetic rows with the IDs explicitly recognized by the status migration.
+const projectId = "2e066b19-db27-4b8a-943e-ea097aa601c3";
 const uuid = (id) => Buffer.from(id.replaceAll("-", ""), "hex");
 const project = uuid(projectId);
-const done = Buffer.alloc(16, 2);
-const cancelled = Buffer.alloc(16, 3);
+const done = uuid("07ebedbd-0153-4745-8433-616c5612835e");
+const cancelled = uuid("e07a3c96-db2f-40e7-9c50-e8f671524573");
 const custom = Buffer.alloc(16, 4);
 
 function database(path, migrated) {
@@ -85,7 +86,7 @@ function verify({ source, target }, expectedKinds, migrationPath) {
   try {
     const rows = output
       .prepare(
-        "SELECT hex(id) id, hidden, kind FROM local_project_statuses ORDER BY kind",
+        "SELECT lower(hex(id)) id, hidden, kind FROM local_project_statuses ORDER BY kind",
       )
       .all();
     assert.deepEqual(
@@ -108,6 +109,11 @@ function verify({ source, target }, expectedKinds, migrationPath) {
     assert.equal(
       output.prepare("SELECT archived FROM local_issues").get().archived,
       1,
+    );
+    assert.equal(
+      output.prepare("SELECT lower(hex(status_id)) AS id FROM local_issues").get()
+        .id,
+      cancelled.toString("hex"),
     );
   } finally {
     output.close();

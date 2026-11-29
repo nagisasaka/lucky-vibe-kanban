@@ -19,10 +19,17 @@ function adoptLegacyStatuses(output, migrationPath) {
   const migration = readFileSync(migrationPath, "utf8");
   // The fixture target already has the schema. Use the production migration's
   // status data changes on the copied rows, excluding its Run migration.
-  const start = migration.indexOf("WITH adoption(");
+  const view = "CREATE VIEW confirmed_legacy_project_statuses";
+  const viewStart = migration.indexOf(view);
+  const start = viewStart >= 0 ? viewStart : migration.indexOf("WITH adoption(");
   const end = migration.indexOf("ALTER TABLE agent_runs ADD COLUMN");
   assert.ok(start >= 0 && end > start, "Fixed-status migration changed");
-  output.exec(migration.slice(start, end));
+  output.exec(
+    migration.slice(start, end).replace(
+      view,
+      "CREATE VIEW IF NOT EXISTS confirmed_legacy_project_statuses",
+    ),
+  );
 }
 
 export function seedGraphFixture(
