@@ -7,13 +7,7 @@ import {
   PROJECT_PROJECT_STATUSES_SHAPE,
 } from 'shared/remote-types';
 import type { KanbanGraphSnapshot } from 'shared/types';
-import type {
-  GraphInput,
-  GraphLayout,
-  GraphLayoutResponse,
-  GraphMode,
-  SemanticParameters,
-} from './types';
+import type { GraphInput, GraphLayout, GraphLayoutResponse } from './types';
 
 class GraphRequestError extends Error {
   constructor(readonly status: number) {
@@ -44,10 +38,8 @@ async function readSnapshot(
 }
 
 function generateLayout(
-  mode: GraphMode,
   input: GraphInput,
   signal: AbortSignal,
-  experiment?: SemanticParameters,
   lineageTimeZone?: string
 ) {
   signal.throwIfAborted();
@@ -79,7 +71,7 @@ function generateLayout(
       reject(new Error('Kanban graph worker failed'));
     };
     try {
-      worker.postMessage({ mode, input, experiment, lineageTimeZone });
+      worker.postMessage({ input, lineageTimeZone });
     } catch (error) {
       cleanup();
       reject(error);
@@ -97,12 +89,7 @@ function defaultThreshold(layout: GraphLayout): number {
   return cutoff === undefined ? 0 : Math.ceil(cutoff * 1000) / 1000;
 }
 
-export function useKanbanGraph(
-  projectId: string,
-  userId: string | null,
-  mode: GraphMode,
-  experiment?: SemanticParameters
-) {
+export function useKanbanGraph(projectId: string, userId: string | null) {
   const client = useQueryClient();
   // Old layouts include system Issues in geometry and candidate selection.
   const scope = ['kanban-graph-v2', projectId, userId] as const;
@@ -120,42 +107,17 @@ export function useKanbanGraph(
   const snapshot =
     status.isFetchedAfterMount && !status.isError ? status.data : undefined;
 
-  const lineageTimeZone =
-    mode === 'lineage'
-      ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : undefined;
-  const revision = snapshot?.revision;
+  const lineageTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const generated = useQuery({
-    queryKey: experiment
-      ? [...scope, 'semantic-experiment-v1', revision, experiment]
-      : mode === 'semantic'
-        ? [...scope, mode, 'linear-v1']
-        : [...scope, mode, 'creation-day-v1', lineageTimeZone],
+    queryKey: [...scope, 'lineage-exploration-v1', lineageTimeZone],
     queryFn: async ({ signal }): Promise<GeneratedGraph> => {
-      const source = experiment
-        ? await client.fetchQuery({
-            queryKey: [...scope, 'semantic-experiment-input', revision],
-            queryFn: async ({ signal }) => {
-              const source = await readSnapshot(projectId, signal, true);
-              if (source.revision !== revision) {
-                await client.invalidateQueries({
-                  queryKey: statusKey,
-                  exact: true,
-                });
-                throw new Error('UMAP experiment input changed');
-              }
-              return source;
-            },
-            staleTime: Infinity,
-            gcTime: 5 * 60 * 1000,
-          })
-        : await readSnapshot(projectId, signal, true);
+      const source = await readSnapshot(projectId, signal, true);
       if (!source.input) throw new Error('Kanban graph input is missing');
       // The layout uses snapshot IDs, while cards and blocker filters read the
       // board collections. Refresh them before displaying newly generated nodes.
       const params = { project_id: projectId };
       const [layout] = await Promise.all([
-        generateLayout(mode, source.input, signal, experiment, lineageTimeZone),
+        generateLayout(source.input, signal, lineageTimeZone),
         refreshShapeFallback(PROJECT_ISSUES_SHAPE, params),
         refreshShapeFallback(PROJECT_ISSUE_RELATIONSHIPS_SHAPE, params),
         refreshShapeFallback(PROJECT_PROJECT_STATUSES_SHAPE, params),
@@ -175,7 +137,7 @@ export function useKanbanGraph(
     },
     enabled: snapshot !== undefined,
     staleTime: Infinity,
-    gcTime: (experiment ? 5 : 30) * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
     retry: false,
     structuralSharing: false,
   });

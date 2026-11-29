@@ -65,3 +65,21 @@
   stroke: hsl(var(--brand-text));
   stroke-width: 2.5;
 }
+
+.graph-relationships .react-flow__edge {
+  transition: opacity 150ms ease;
+}
+
+.graph-relationships .graph-hidden {
+  opacity: 0;
+}
+
+.graph-relationships .graph-hidden .graph-relationship-hit {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .graph-relationships .react-flow__edge {
+    transition: none;
+  }
+}

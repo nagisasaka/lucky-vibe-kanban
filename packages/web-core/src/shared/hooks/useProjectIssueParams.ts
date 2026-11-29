@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
 import { useRouterState } from '@tanstack/react-router';
 import { useCurrentKanbanRouteState } from './useCurrentKanbanRouteState';
 import { useKanbanDisplayStore } from '@/shared/stores/useKanbanDisplayStore';
@@ -27,9 +26,7 @@ export function useProjectIssueParams(projectId: string) {
         ?.filters ?? state.filters
     ).searchQuery;
   });
-  const graphVisible = useTodoViewStore(
-    (s) => s.projectViews[projectId] === 'kanban-graph'
-  );
+  const graphVisible = route.view === 'graph';
   const scope =
     graphVisible ||
     archiveScope !== 'active' ||

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createGraphLayout } from './graphLayout';
-import { fitSemanticCards } from './semanticLayout';
 import {
-  DEFAULT_SEMANTIC_PARAMETERS,
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
   LINEAGE_COLUMN_WIDTH,
@@ -54,207 +52,6 @@ function expectNoOverlaps(nodes: GraphNode[]) {
   }
 }
 
-describe('semantic map', () => {
-  it('omits missing, zero and malformed vectors and handles zero to two valid vectors', () => {
-    const semantic = (input: GraphInput) =>
-      createGraphLayout({ input, mode: 'semantic' });
-    const base = {
-      issues: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => issue(id)),
-      relationships: [],
-      vectors: {
-        b: vector(0, 0),
-        c: vector(NaN),
-        d: vector(Infinity),
-        e: 'AQID',
-        f: '#',
-        unknown: vector(1),
-      },
-    };
-    expect(semantic(base)).toEqual({ nodes: [], edges: [], indexedIds: [] });
-    expect(
-      semantic({ ...base, vectors: { ...base.vectors, a: vector(1) } })
-    ).toEqual({
-      nodes: [{ id: 'a', x: 0, y: 0 }],
-      edges: [],
-      indexedIds: ['a'],
-    });
-    const pair = semantic({
-      ...base,
-      vectors: { ...base.vectors, a: vector(1), b: vector(1) },
-    });
-    expect(pair.indexedIds).toEqual(['a', 'b']);
-    expectNoOverlaps(pair.nodes);
-  });
-
-  it('uses stable input ordering and seed and separates cards even for identical input vectors', () => {
-    for (const size of [3, 16]) {
-      const ids = Array.from({ length: size }, (_, index) => String(index));
-      const input = {
-        issues: ids.map((id) => issue(id)),
-        relationships: [],
-        vectors: Object.fromEntries(ids.map((id) => [id, vector(1, 0, 0)])),
-      };
-      const layout = createGraphLayout({ input, mode: 'semantic' });
-      expect(layout.nodes).toHaveLength(size);
-      expect(layout.edges).toEqual([]);
-      expect(layout.nodes.every(({ x, y }) => Number.isFinite(x + y))).toBe(
-        true
-      );
-      expectNoOverlaps(layout.nodes);
-      expect(
-        createGraphLayout({
-          input: { ...input, issues: [...input.issues].reverse() },
-          mode: 'semantic',
-        })
-      ).toEqual(layout);
-    }
-  });
-
-  it('preserves a strong neighborhood signal through projection and collision avoidance', () => {
-    const topics = 3;
-    const ids = Array.from({ length: 36 }, (_, index) => ({
-      id: `issue-${index}`,
-      topic: index % topics,
-    }));
-    const input = {
-      issues: ids.map(({ id }) => issue(id)),
-      relationships: [],
-      vectors: Object.fromEntries(
-        ids.map(({ id, topic }, index) => [
-          id,
-          vector(
-            ...Array.from({ length: topics }, (_, dimension) =>
-              dimension === topic ? 1 : 0
-            ),
-            Math.sin(index) * 0.05,
-            Math.cos(index) * 0.05
-          ),
-        ])
-      ),
-    };
-    const result = createGraphLayout({ input, mode: 'semantic' });
-    const topicById = new Map(ids.map(({ id, topic }) => [id, topic]));
-    const sameTopicNeighbor = result.nodes.filter((origin) => {
-      const nearest = result.nodes
-        .filter((node) => node.id !== origin.id)
-        .sort(
-          (a, b) =>
-            Math.hypot(a.x - origin.x, a.y - origin.y) -
-            Math.hypot(b.x - origin.x, b.y - origin.y)
-        )[0];
-      return topicById.get(nearest.id) === topicById.get(origin.id);
-    });
-    expect(sameTopicNeighbor.length).toBeGreaterThan(30);
-  });
-
-  it('shares one raw UMAP projection between experimental points and cards', () => {
-    const ids = Array.from({ length: 9 }, (_, index) => String(index));
-    const input = {
-      issues: ids.map((id) => issue(id)),
-      relationships: [],
-      vectors: Object.fromEntries(
-        ids.map((id, index) => [
-          id,
-          vector(Math.sin(index), Math.cos(index), 1),
-        ])
-      ),
-    };
-    const product = createGraphLayout({ mode: 'semantic', input });
-    const defaults = createGraphLayout({
-      mode: 'semantic',
-      input,
-      experiment: DEFAULT_SEMANTIC_PARAMETERS,
-    });
-    expect(product.projection).toBeUndefined();
-    expect(defaults.nodes).toEqual(product.nodes);
-    expect(defaults.projection?.applied).toEqual({
-      nNeighbors: 8,
-      minDist: 0.1,
-    });
-
-    for (const experiment of [
-      { nNeighbors: 2, minDist: 0 },
-      { nNeighbors: 8, minDist: 1 },
-    ]) {
-      const request = { mode: 'semantic' as const, input, experiment };
-      const layout = createGraphLayout(request);
-      const projection = layout.projection!;
-      expect(projection.applied).toEqual(experiment);
-      expect(projection.points.map(({ id }) => id)).toEqual(layout.indexedIds);
-      expect(projection.points).not.toEqual(defaults.projection?.points);
-      expect(layout.nodes).toEqual(fitSemanticCards(projection.points));
-      expectNoOverlaps(layout.nodes);
-      expect(createGraphLayout(request)).toEqual(layout);
-    }
-
-    expect(() =>
-      createGraphLayout({
-        mode: 'semantic',
-        input,
-        experiment: { nNeighbors: 1, minDist: 1.01 },
-      })
-    ).toThrow('Invalid UMAP parameters');
-    expect(
-      createGraphLayout({
-        mode: 'semantic',
-        input: { ...input, issues: input.issues.slice(0, 2) },
-        experiment: DEFAULT_SEMANTIC_PARAMETERS,
-      }).projection
-    ).toBeUndefined();
-  });
-
-  it('uses twice the core scale across the full projection before snapping to cells', () => {
-    const points = [-12, -4, 0, 4, 24].map((x, index) => ({
-      id: String(index),
-      x,
-      y: 0,
-    }));
-    const columnWidth = GRAPH_NODE_WIDTH + 12;
-
-    expect(fitSemanticCards(points)).toEqual(
-      [-2, -1, 0, 1, 4].map((column, index) => ({
-        id: String(index),
-        x: column * columnWidth,
-        y: 0,
-      }))
-    );
-  });
-
-  it('spreads a crowded projection in both axes without losing its two neighborhoods', () => {
-    const projected = [
-      ...Array.from({ length: 240 }, (_, index) => ({
-        id: `main-${index}`,
-        x: Math.sin(index) * 0.9,
-        y: Math.cos(index / 2) * 1.3,
-      })),
-      ...Array.from({ length: 84 }, (_, index) => ({
-        id: `duplicate-${index}`,
-        x: 8 + Math.sin(index) / 100,
-        y: 2 + Math.cos(index) / 100,
-      })),
-      { id: 'outlier', x: -1200, y: 600 },
-    ];
-    const nodes = fitSemanticCards(projected);
-    const duplicate = nodes.filter(({ id }) => id.startsWith('duplicate-'));
-    const main = nodes.filter(({ id }) => id.startsWith('main-'));
-    const span = (group: GraphNode[], axis: 'x' | 'y') => {
-      const coordinates = group.map((node) => node[axis]);
-      return Math.max(...coordinates) - Math.min(...coordinates);
-    };
-
-    expect(nodes).toHaveLength(projected.length);
-    expectNoOverlaps(nodes);
-    expect(duplicate).toHaveLength(84);
-    expect(new Set(duplicate.map(({ x }) => x)).size).toBeGreaterThanOrEqual(4);
-    expect(new Set(duplicate.map(({ y }) => y)).size).toBeGreaterThanOrEqual(4);
-    expect(span(duplicate, 'y')).toBeLessThan(3 * span(duplicate, 'x'));
-    expect(Math.max(...main.map(({ x }) => x))).toBeLessThan(
-      Math.min(...duplicate.map(({ x }) => x))
-    );
-    expect(fitSemanticCards([...projected].reverse())).toEqual(nodes);
-  });
-});
-
 describe('lineage', () => {
   it('uses each issue’s local creation day and skips days with no issues', () => {
     const input = {
@@ -269,7 +66,6 @@ describe('lineage', () => {
     };
     const layout = createGraphLayout({
       input,
-      mode: 'lineage',
       lineageTimeZone: 'Asia/Tokyo',
     });
     expect(layout.timeline?.columns.map(({ day, x }) => [day, x])).toEqual([
@@ -288,7 +84,7 @@ describe('lineage', () => {
     });
     expectNoOverlaps(layout.nodes);
     expect(
-      createGraphLayout({ input, mode: 'lineage', lineageTimeZone: 'UTC' })
+      createGraphLayout({ input, lineageTimeZone: 'UTC' })
         .nodes.filter(({ id }) => id === 'parent' || id === 'child')
         .map(({ x }) => x)
     ).toEqual([0, 0]);
@@ -316,7 +112,6 @@ describe('lineage', () => {
     expectNoOverlaps(layout.nodes);
     expect(
       createGraphLayout({
-        mode: 'lineage',
         input: {
           ...input,
           issues: [...issues].reverse(),
@@ -400,7 +195,6 @@ describe('lineage', () => {
     expectNoOverlaps(layout.nodes);
     expect(
       createGraphLayout({
-        mode: 'lineage',
         input: {
           ...input,
           issues: [...input.issues].reverse(),
@@ -443,8 +237,7 @@ describe('lineage', () => {
     expect(inferred[3].distance).toBe(1);
     expect(inferred[4].distance).toBe(1);
     expect(
-      createGraphLayout({ mode: 'lineage', input: { ...input, vectors: {} } })
-        .nodes
+      createGraphLayout({ input: { ...input, vectors: {} } }).nodes
     ).toEqual(lineage.nodes);
   });
 
@@ -462,7 +255,6 @@ describe('lineage', () => {
       true
     );
     const second = createGraphLayout({
-      mode: 'lineage',
       input: {
         ...input,
         issues: [...input.issues, issue('a-child', 'a')],
@@ -484,7 +276,6 @@ describe('lineage', () => {
       issue(String(index), index ? String(index - 1) : null)
     );
     const layout = createGraphLayout({
-      mode: 'lineage',
       input: { issues, relationships: [], vectors: {} },
     });
     expect(layout.nodes).toHaveLength(1500);
@@ -494,7 +285,6 @@ describe('lineage', () => {
 
   it('retains a corrupt self-parent in the layout without inventing a link', () => {
     const layout = createGraphLayout({
-      mode: 'lineage',
       input: {
         issues: [issue('a', 'a'), issue('b')],
         relationships: [relationship('a', 'a')],

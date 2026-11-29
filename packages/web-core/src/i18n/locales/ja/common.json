@@ -438,21 +438,8 @@
     }
   },
   "kanbanGraph": {
-    "experiment": {
-      "title": "UMAP 実験",
-      "view": "表示",
-      "cards": "カード",
-      "points": "生の UMAP 座標",
-      "apply": "適用",
-      "reset": "既定値に戻す",
-      "applied": "適用中 nNeighbors {{nNeighbors}}（上限 {{maxNeighbors}}）、minDist {{minDist}}",
-      "insufficient": "生の UMAP 座標には有効ベクトルが3件以上必要です。"
-    },
     "population": "システム生成 Issue はグラフの対象外です。",
     "title": "カンバングラフ",
-    "mode": "グラフの表示方式",
-    "semantic": "意味空間型",
-    "lineage": "家系図型",
     "retry": "再試行",
     "unknownStatus": "状態不明",
     "distanceThreshold": "コサイン距離の上限（小さいほど近い）",
@@ -466,7 +453,6 @@
     "stale": "グラフの元データが変わりました。再生成で配置を更新できます。",
     "indexError": "Embedding の索引を利用できません。登録済みの有効な Embedding は引き続き表示できます。",
     "indexing": "Embedding の索引を準備しています。索引作成後に再生成できます。",
-    "semanticHint": "近いノードは内容が似ている可能性があります。軸や離れたノード間の距離に決まった意味はありません。",
     "noIssues": "このプロジェクトには Issue がありません。",
     "noPlacement": "配置できる Issue がまだありません。",
     "noMatches": "フィルターに一致する配置済みの Issue がありません。",
@@ -491,7 +477,18 @@
       "duplicate": "重複元",
       "distance": "コサイン距離 {{value}}",
       "recordedOn": "実際の関係"
-    }
+    },
+    "selectedCount": "選出 {{count}} 件",
+    "selectionScope": "グラフの表示対象",
+    "wholeGraph": "全体",
+    "focusHeading": "{{id}} とその周辺・{{count}} 件",
+    "selectionHeading": "選出された Issue・{{count}} 件",
+    "filtersPaused": "この表示ではフィルターを一時停止中",
+    "selectionUnavailable": "指定のうち {{count}} 件を表示できません",
+    "focusLegend": "カードのツールチップで直接関係と意味候補を確認できます。",
+    "directCandidate": "直接の関係",
+    "semanticCandidate": "意味的な候補",
+    "features": "共通の特徴語 {{terms}}"
   },
   "kanban": {
     "includeRelatedIssues": "関連イシューを含む",

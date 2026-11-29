@@ -1,3 +1,4 @@
+import { useLocation } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useCurrentAppDestination } from '@/shared/hooks/useCurrentAppDestination';
 import {
@@ -9,12 +10,33 @@ import {
   useKanbanIssueComposer,
 } from '@/shared/stores/useKanbanIssueComposerStore';
 
-export function useCurrentKanbanRouteState(): KanbanRouteState {
+export function useCurrentKanbanRouteState(): KanbanRouteState & {
+  view?: 'board' | 'graph';
+} {
   const destination = useCurrentAppDestination();
-  const routeState = useMemo(
-    () => resolveKanbanRouteState(destination),
-    [destination]
+  const location = useLocation();
+  const view = destination?.kind === 'project' ? destination.view : undefined;
+  const search = useMemo(
+    () => new URLSearchParams(location.searchStr),
+    [location.searchStr]
   );
+  const requested = view ? search.get('issue') : null;
+  const issue =
+    requested &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requested)
+      ? requested.toLowerCase()
+      : null;
+  const routeState = useMemo(() => {
+    const base = resolveKanbanRouteState(destination);
+    return issue
+      ? {
+          ...base,
+          issueId: issue,
+          sidebarMode: 'issue' as const,
+          isPanelOpen: true,
+        }
+      : base;
+  }, [destination, issue]);
   const issueComposerKey = useMemo(() => {
     if (!routeState.projectId) {
       return null;
@@ -28,9 +50,10 @@ export function useCurrentKanbanRouteState(): KanbanRouteState {
   return useMemo(
     () => ({
       ...routeState,
+      view,
       isCreateMode,
       isPanelOpen: routeState.isPanelOpen || isCreateMode,
     }),
-    [routeState, isCreateMode]
+    [routeState, isCreateMode, view]
   );
 }

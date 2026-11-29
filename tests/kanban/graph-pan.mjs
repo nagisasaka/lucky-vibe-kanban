@@ -6,8 +6,10 @@ function median(times) {
 }
 
 export async function measureGraphPan(page, fit, threshold, expected) {
-  const edges = page.locator(".react-flow__edge");
-  const inferred = page.locator(".react-flow__edge.graph-similarity");
+  const edges = page.locator(".react-flow__edge:not(.graph-hidden)");
+  const inferred = page.locator(
+    ".react-flow__edge.graph-similarity:not(.graph-hidden)",
+  );
   const pane = page.locator(".react-flow__pane");
   const viewport = page.locator(".react-flow__viewport");
   const readTransform = () =>

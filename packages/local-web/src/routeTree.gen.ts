@@ -20,6 +20,8 @@ import { Route as AppWorkspacesWorkspaceIdRouteImport } from './routes/_app.work
 import { Route as AppProjectsProjectIdRouteImport } from './routes/_app.projects.$projectId'
 import { Route as AppWorkspacesWorkspaceIdWorkflowRouteImport } from './routes/_app.workspaces_.$workspaceId_.workflow'
 import { Route as AppProjectsProjectIdWorkflowsRouteImport } from './routes/_app.projects.$projectId_.workflows'
+import { Route as AppProjectsProjectIdGraphRouteImport } from './routes/_app.projects.$projectId.graph'
+import { Route as AppProjectsProjectIdBoardRouteImport } from './routes/_app.projects.$projectId.board'
 import { Route as AppProjectsProjectIdWorkflowRunsRunIdRouteImport } from './routes/_app.projects.$projectId_.workflow-runs.$runId'
 import { Route as AppProjectsProjectIdIssuesIssueIdRouteImport } from './routes/_app.projects.$projectId_.issues.$issueId'
 import { Route as AppProjectsProjectIdWorkspacesCreateDraftIdRouteImport } from './routes/_app.projects.$projectId_.workspaces.create.$draftId'
@@ -85,6 +87,18 @@ const AppProjectsProjectIdWorkflowsRoute =
     path: '/projects/$projectId/workflows',
     getParentRoute: () => AppRoute,
   } as any)
+const AppProjectsProjectIdGraphRoute =
+  AppProjectsProjectIdGraphRouteImport.update({
+    id: '/graph',
+    path: '/graph',
+    getParentRoute: () => AppProjectsProjectIdRoute,
+  } as any)
+const AppProjectsProjectIdBoardRoute =
+  AppProjectsProjectIdBoardRouteImport.update({
+    id: '/board',
+    path: '/board',
+    getParentRoute: () => AppProjectsProjectIdRoute,
+  } as any)
 const AppProjectsProjectIdWorkflowRunsRunIdRoute =
   AppProjectsProjectIdWorkflowRunsRunIdRouteImport.update({
     id: '/projects/$projectId_/workflow-runs/$runId',
@@ -127,10 +141,12 @@ export interface FileRoutesByFullPath {
   '/onboarding': typeof OnboardingRoute
   '/notifications': typeof AppNotificationsRoute
   '/workspaces': typeof AppWorkspacesRoute
-  '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/projects/$projectId': typeof AppProjectsProjectIdRouteWithChildren
   '/workspaces/$workspaceId': typeof AppWorkspacesWorkspaceIdRoute
   '/workspaces/create': typeof AppWorkspacesCreateRoute
   '/workspaces/$workspaceId/vscode': typeof WorkspacesWorkspaceIdVscodeRoute
+  '/projects/$projectId/board': typeof AppProjectsProjectIdBoardRoute
+  '/projects/$projectId/graph': typeof AppProjectsProjectIdGraphRoute
   '/projects/$projectId/workflows': typeof AppProjectsProjectIdWorkflowsRoute
   '/workspaces/$workspaceId/workflow': typeof AppWorkspacesWorkspaceIdWorkflowRoute
   '/projects/$projectId/issues/$issueId': typeof AppProjectsProjectIdIssuesIssueIdRoute
@@ -145,10 +161,12 @@ export interface FileRoutesByTo {
   '/onboarding': typeof OnboardingRoute
   '/notifications': typeof AppNotificationsRoute
   '/workspaces': typeof AppWorkspacesRoute
-  '/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/projects/$projectId': typeof AppProjectsProjectIdRouteWithChildren
   '/workspaces/$workspaceId': typeof AppWorkspacesWorkspaceIdRoute
   '/workspaces/create': typeof AppWorkspacesCreateRoute
   '/workspaces/$workspaceId/vscode': typeof WorkspacesWorkspaceIdVscodeRoute
+  '/projects/$projectId/board': typeof AppProjectsProjectIdBoardRoute
+  '/projects/$projectId/graph': typeof AppProjectsProjectIdGraphRoute
   '/projects/$projectId/workflows': typeof AppProjectsProjectIdWorkflowsRoute
   '/workspaces/$workspaceId/workflow': typeof AppWorkspacesWorkspaceIdWorkflowRoute
   '/projects/$projectId/issues/$issueId': typeof AppProjectsProjectIdIssuesIssueIdRoute
@@ -165,10 +183,12 @@ export interface FileRoutesById {
   '/onboarding': typeof OnboardingRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/workspaces': typeof AppWorkspacesRoute
-  '/_app/projects/$projectId': typeof AppProjectsProjectIdRoute
+  '/_app/projects/$projectId': typeof AppProjectsProjectIdRouteWithChildren
   '/_app/workspaces_/$workspaceId': typeof AppWorkspacesWorkspaceIdRoute
   '/_app/workspaces_/create': typeof AppWorkspacesCreateRoute
   '/workspaces/$workspaceId/vscode': typeof WorkspacesWorkspaceIdVscodeRoute
+  '/_app/projects/$projectId/board': typeof AppProjectsProjectIdBoardRoute
+  '/_app/projects/$projectId/graph': typeof AppProjectsProjectIdGraphRoute
   '/_app/projects/$projectId_/workflows': typeof AppProjectsProjectIdWorkflowsRoute
   '/_app/workspaces_/$workspaceId_/workflow': typeof AppWorkspacesWorkspaceIdWorkflowRoute
   '/_app/projects/$projectId_/issues/$issueId': typeof AppProjectsProjectIdIssuesIssueIdRoute
@@ -189,6 +209,8 @@ export interface FileRouteTypes {
     | '/workspaces/$workspaceId'
     | '/workspaces/create'
     | '/workspaces/$workspaceId/vscode'
+    | '/projects/$projectId/board'
+    | '/projects/$projectId/graph'
     | '/projects/$projectId/workflows'
     | '/workspaces/$workspaceId/workflow'
     | '/projects/$projectId/issues/$issueId'
@@ -207,6 +229,8 @@ export interface FileRouteTypes {
     | '/workspaces/$workspaceId'
     | '/workspaces/create'
     | '/workspaces/$workspaceId/vscode'
+    | '/projects/$projectId/board'
+    | '/projects/$projectId/graph'
     | '/projects/$projectId/workflows'
     | '/workspaces/$workspaceId/workflow'
     | '/projects/$projectId/issues/$issueId'
@@ -226,6 +250,8 @@ export interface FileRouteTypes {
     | '/_app/workspaces_/$workspaceId'
     | '/_app/workspaces_/create'
     | '/workspaces/$workspaceId/vscode'
+    | '/_app/projects/$projectId/board'
+    | '/_app/projects/$projectId/graph'
     | '/_app/projects/$projectId_/workflows'
     | '/_app/workspaces_/$workspaceId_/workflow'
     | '/_app/projects/$projectId_/issues/$issueId'
@@ -322,6 +348,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppProjectsProjectIdWorkflowsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/projects/$projectId/graph': {
+      id: '/_app/projects/$projectId/graph'
+      path: '/graph'
+      fullPath: '/projects/$projectId/graph'
+      preLoaderRoute: typeof AppProjectsProjectIdGraphRouteImport
+      parentRoute: typeof AppProjectsProjectIdRoute
+    }
+    '/_app/projects/$projectId/board': {
+      id: '/_app/projects/$projectId/board'
+      path: '/board'
+      fullPath: '/projects/$projectId/board'
+      preLoaderRoute: typeof AppProjectsProjectIdBoardRouteImport
+      parentRoute: typeof AppProjectsProjectIdRoute
+    }
     '/_app/projects/$projectId_/workflow-runs/$runId': {
       id: '/_app/projects/$projectId_/workflow-runs/$runId'
       path: '/projects/$projectId/workflow-runs/$runId'
@@ -367,10 +407,23 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppProjectsProjectIdRouteChildren {
+  AppProjectsProjectIdBoardRoute: typeof AppProjectsProjectIdBoardRoute
+  AppProjectsProjectIdGraphRoute: typeof AppProjectsProjectIdGraphRoute
+}
+
+const AppProjectsProjectIdRouteChildren: AppProjectsProjectIdRouteChildren = {
+  AppProjectsProjectIdBoardRoute: AppProjectsProjectIdBoardRoute,
+  AppProjectsProjectIdGraphRoute: AppProjectsProjectIdGraphRoute,
+}
+
+const AppProjectsProjectIdRouteWithChildren =
+  AppProjectsProjectIdRoute._addFileChildren(AppProjectsProjectIdRouteChildren)
+
 interface AppRouteChildren {
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppWorkspacesRoute: typeof AppWorkspacesRoute
-  AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
+  AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRouteWithChildren
   AppWorkspacesWorkspaceIdRoute: typeof AppWorkspacesWorkspaceIdRoute
   AppWorkspacesCreateRoute: typeof AppWorkspacesCreateRoute
   AppProjectsProjectIdWorkflowsRoute: typeof AppProjectsProjectIdWorkflowsRoute
@@ -386,7 +439,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppNotificationsRoute: AppNotificationsRoute,
   AppWorkspacesRoute: AppWorkspacesRoute,
-  AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
+  AppProjectsProjectIdRoute: AppProjectsProjectIdRouteWithChildren,
   AppWorkspacesWorkspaceIdRoute: AppWorkspacesWorkspaceIdRoute,
   AppWorkspacesCreateRoute: AppWorkspacesCreateRoute,
   AppProjectsProjectIdWorkflowsRoute: AppProjectsProjectIdWorkflowsRoute,

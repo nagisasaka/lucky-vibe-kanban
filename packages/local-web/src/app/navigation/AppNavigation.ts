@@ -56,9 +56,16 @@ function resolveLocalDestinationFromPath(path: string): AppDestination | null {
       return workspaceId ? { kind: 'workspace-vscode', workspaceId } : null;
     }
 
+    case '/_app/projects/$projectId/board':
+    case '/_app/projects/$projectId/graph':
     case '/_app/projects/$projectId': {
       const projectId = getPathParam(routeParams, 'projectId');
-      return projectId ? { kind: 'project', projectId } : null;
+      const view = foundRoute.id.endsWith('/graph')
+        ? 'graph'
+        : foundRoute.id.endsWith('/board')
+          ? 'board'
+          : undefined;
+      return projectId ? { kind: 'project', projectId, view } : null;
     }
     case '/_app/projects/$projectId_/workflows': {
       const projectId = getPathParam(routeParams, 'projectId');
@@ -165,7 +172,12 @@ function destinationToLocalTarget(
       throw new Error('Cloud export is no longer available');
     case 'project':
       return {
-        to: '/projects/$projectId',
+        to:
+          destination.view === 'graph'
+            ? '/projects/$projectId/graph'
+            : destination.view === 'board'
+              ? '/projects/$projectId/board'
+              : '/projects/$projectId',
         params: { projectId: destination.projectId },
       } as const;
     case 'project-workflows':
@@ -255,6 +267,43 @@ export function createLocalAppNavigation(): AppNavigation {
     });
   };
 
+  const projectView = (projectId: string) => {
+    const current = resolveLocalDestinationFromPath(
+      router.state.location.pathname
+    );
+    return current?.kind === 'project' && current.projectId === projectId
+      ? current.view
+      : undefined;
+  };
+  const graphVisits = new Map<
+    string,
+    {
+      search: Record<string, unknown>;
+      graphEntry: string;
+      graphFocusFiltered?: boolean;
+    }
+  >();
+  const updateGraph = (
+    projectId: string,
+    search: (previous: Record<string, unknown>) => Record<string, unknown>,
+    transition?: NavigationTransition,
+    clicked = false
+  ) => {
+    void router.navigate({
+      to: '/projects/$projectId/graph',
+      params: { projectId },
+      search,
+      replace: transition?.replace,
+      state: (previous) => ({
+        ...previous,
+        graphEntry:
+          (previous as typeof previous & { graphEntry?: string }).graphEntry ??
+          previous.__TSR_key,
+        graphFocusFiltered: clicked,
+      }),
+    });
+  };
+
   const navigation: AppNavigation = {
     resolveFromPath: (path) => resolveLocalDestinationFromPath(path),
     goToRoot: (transition) => navigateTo({ kind: 'root' }, transition),
@@ -279,6 +328,18 @@ export function createLocalAppNavigation(): AppNavigation {
         current && 'projectId' in current && current.projectId === projectId
           ? current
           : { kind: 'project', projectId };
+      if (destination.kind === 'project' && destination.view === 'graph') {
+        const state = router.state.location.state as {
+          graphFocusFiltered?: boolean;
+        };
+        updateGraph(
+          projectId,
+          (previous) => ({ ...previous, savedFilter }),
+          undefined,
+          state.graphFocusFiltered
+        );
+        return;
+      }
       void router.navigate({
         ...destinationToLocalTarget(destination, {
           currentHostId: parseLocalHostIdFromPathname(
@@ -288,8 +349,59 @@ export function createLocalAppNavigation(): AppNavigation {
         search: (previous) => ({ ...previous, savedFilter }),
       });
     },
-    goToProject: (projectId, transition) =>
-      navigateTo({ kind: 'project', projectId }, transition),
+    goToProjectView: (projectId, view, viewerId) => {
+      const key = viewerId ? JSON.stringify([viewerId, projectId]) : null;
+      const location = router.state.location;
+      if (key && projectView(projectId) === 'graph') {
+        const state = location.state as typeof location.state & {
+          graphEntry?: string;
+          graphFocusFiltered?: boolean;
+        };
+        const graphEntry = state.graphEntry ?? state.__TSR_key;
+        if (graphEntry) {
+          graphVisits.delete(key);
+          graphVisits.set(key, {
+            search: location.search,
+            graphEntry,
+            graphFocusFiltered: state.graphFocusFiltered,
+          });
+          if (graphVisits.size > 30)
+            graphVisits.delete(graphVisits.keys().next().value!);
+        }
+      }
+      const saved = key && view === 'graph' ? graphVisits.get(key) : undefined;
+      if (saved) {
+        void router.navigate({
+          to: '/projects/$projectId/graph',
+          params: { projectId },
+          search: saved.search,
+          state: (previous) => ({
+            ...previous,
+            graphEntry: saved.graphEntry,
+            graphFocusFiltered: saved.graphFocusFiltered,
+          }),
+        });
+      } else {
+        navigateTo({ kind: 'project', projectId, view });
+      }
+    },
+    setGraphScope: (projectId, all) =>
+      updateGraph(projectId, (previous) => ({
+        ...previous,
+        issue: undefined,
+        scope: all ? 'all' : undefined,
+      })),
+    goToProject: (projectId, transition) => {
+      if (projectView(projectId) === 'graph') {
+        updateGraph(
+          projectId,
+          (previous) => ({ ...previous, issue: undefined }),
+          transition
+        );
+      } else {
+        navigateTo({ kind: 'project', projectId, view: 'board' }, transition);
+      }
+    },
     goToProjectWorkflows: (projectId, transition) =>
       navigateTo({ kind: 'project-workflows', projectId }, transition),
     goToProjectWorkflowEdit: (projectId, workflowId, transition) =>
@@ -302,8 +414,35 @@ export function createLocalAppNavigation(): AppNavigation {
         { kind: 'project-workflow-run', projectId, runId },
         transition
       ),
-    goToProjectIssue: (projectId, issueId, transition) =>
-      navigateTo({ kind: 'project-issue', projectId, issueId }, transition),
+    goToProjectIssue: (projectId, issueId, transition) => {
+      if (projectView(projectId) === 'graph') {
+        updateGraph(
+          projectId,
+          (previous) => ({ ...previous, issue: issueId }),
+          transition,
+          true
+        );
+      } else {
+        void router.navigate({
+          to: '/projects/$projectId/board',
+          params: { projectId },
+          search: {
+            issue: issueId,
+            savedFilter: (() => {
+              const current = resolveLocalDestinationFromPath(
+                router.state.location.pathname
+              );
+              return current &&
+                'projectId' in current &&
+                current.projectId === projectId
+                ? router.state.location.search.savedFilter
+                : undefined;
+            })(),
+          },
+          replace: transition?.replace,
+        });
+      }
+    },
     goToProjectIssueWorkspace: (projectId, issueId, workspaceId, transition) =>
       navigateTo(
         { kind: 'project-issue-workspace', projectId, issueId, workspaceId },

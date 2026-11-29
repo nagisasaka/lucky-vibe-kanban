@@ -20,6 +20,7 @@ import {
   type NodeProps,
   type ReactFlowInstance,
   type XYPosition,
+  type Viewport,
 } from '@xyflow/react';
 import { ArrowRightIcon, ArrowsOutIcon, XIcon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +35,6 @@ import {
   LINEAGE_COLUMN_WIDTH,
   type GraphLayout,
   type GraphEdge,
-  type GraphMode,
 } from '../model/types';
 import './GraphCanvas.css';
 
@@ -49,8 +49,17 @@ export type GraphCanvasNode = {
 };
 
 type GraphCanvasProps = {
-  mode: GraphMode;
-  rawPoints?: boolean;
+  visible: ReadonlySet<string>;
+  threshold: number;
+  viewportScope: string;
+  entryKey: string;
+  initialIssue: string | null;
+  initialReady: boolean;
+  initialSelection: ReadonlySet<string> | null;
+  focusId: string | null;
+  direct?: ReadonlySet<string>;
+  semantic?: ReadonlySet<string>;
+  onBackground: () => void;
   timeline?: GraphLayout['timeline'];
   nodes: readonly GraphCanvasNode[];
   edges: readonly GraphEdge[];
@@ -61,15 +70,59 @@ type GraphCanvasProps = {
 type IssueNode = Node<
   {
     issue: GraphCanvasNode;
-    rawPoint: boolean;
+    active: boolean;
+    focused: boolean;
+    reason?: string;
     onOpenIssue: GraphCanvasProps['onOpenIssue'];
   },
   'issue'
 >;
 
-const RAW_POINT_SIZE = 10;
-// Convert UMAP units to canvas units before React Flow's uniform viewport fit.
-const RAW_POINT_SCALE = 64;
+const viewports = new Map<string, Viewport>();
+const viewportStorageKey = 'kanban-graph-viewports-v3';
+
+function readViewport(key: string) {
+  if (viewports.has(key)) return viewports.get(key);
+  try {
+    const viewport: Viewport | undefined = JSON.parse(
+      sessionStorage.getItem(viewportStorageKey) ?? '{}'
+    )[key];
+    return viewport &&
+      Number.isFinite(viewport.x) &&
+      Number.isFinite(viewport.y) &&
+      viewport.zoom >= MIN_ZOOM &&
+      viewport.zoom <= MAX_ZOOM
+      ? viewport
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveViewport(key: string, viewport: Viewport) {
+  viewports.delete(key);
+  viewports.set(key, viewport);
+  if (viewports.size > 40) viewports.delete(viewports.keys().next().value!);
+}
+
+function persistViewports() {
+  try {
+    const previous = JSON.parse(
+      sessionStorage.getItem(viewportStorageKey) ?? '{}'
+    );
+    const entries = new Map<string, Viewport>(Object.entries(previous));
+    for (const [key, viewport] of viewports) {
+      entries.delete(key);
+      entries.set(key, viewport);
+    }
+    sessionStorage.setItem(
+      viewportStorageKey,
+      JSON.stringify(Object.fromEntries([...entries].slice(-40)))
+    );
+  } catch {
+    // The in-memory viewport remains available if browser storage is unavailable.
+  }
+}
 const FIT_PADDING = 0.16;
 const FIT_MAX_ZOOM = 1.2;
 const MIN_ZOOM = 0.01;
@@ -83,33 +136,31 @@ const EDGE_KIND_LABEL = {
 } as const satisfies Record<GraphEdge['kind'], string>;
 
 function IssueCard({
-  data: { issue, onOpenIssue, rawPoint },
+  data: { issue, onOpenIssue, active, focused, reason },
 }: NodeProps<IssueNode>) {
-  const label = `${issue.simpleId} ${issue.title} (${issue.statusName})`;
-  if (rawPoint) {
-    return (
-      <button
-        type="button"
-        onClick={() => onOpenIssue(issue.id)}
-        title={label}
-        aria-label={label}
-        className="nopan pointer-events-auto block h-full w-full rounded-full bg-brand hover:ring-2 hover:ring-brand focus-visible:ring-2 focus-visible:ring-brand"
-      />
-    );
-  }
+  const label = [
+    `${issue.simpleId} ${issue.title} (${issue.statusName})`,
+    reason,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return (
     <button
       type="button"
+      disabled={!active}
+      aria-hidden={!active || undefined}
+      aria-pressed={focused}
+      aria-label={label}
       onClick={() => onOpenIssue(issue.id)}
       title={label}
-      className="nopan pointer-events-auto relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border border-border bg-primary px-2 text-left text-high shadow-sm hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+      className={`nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left text-high shadow-sm transition-opacity duration-150 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused ? 'border-brand' : 'border-border'}`}
     >
       <span className="flex w-full items-center gap-1.5 text-xs leading-tight text-low">
         <span className="shrink-0">{issue.simpleId}</span>
         {issue.statusColor && <StatusDot color={issue.statusColor} />}
         <span className="truncate">{issue.statusName}</span>
       </span>
-      <span className="w-full truncate text-sm font-medium leading-tight">
+      <span className="line-clamp-3 w-full text-sm font-medium leading-tight">
         {issue.title}
       </span>
     </button>
@@ -233,8 +284,17 @@ function LineageDateAxis({
 }
 
 export function GraphCanvas({
-  mode,
-  rawPoints = false,
+  visible,
+  threshold,
+  viewportScope,
+  entryKey,
+  initialIssue,
+  initialReady,
+  initialSelection,
+  focusId,
+  direct,
+  semantic,
+  onBackground,
   timeline,
   nodes,
   edges,
@@ -265,31 +325,39 @@ export function GraphCanvas({
     [i18n.resolvedLanguage]
   );
 
+  const viewportKey = JSON.stringify([viewportScope, entryKey]);
+  const normalKey = JSON.stringify([viewportScope, 'normal']);
+  const normalEntry = useRef(!initialIssue && initialSelection === null);
+  const pointer = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const flowNodes = useMemo<IssueNode[]>(
     () =>
       nodes.map((issue) => ({
         id: issue.id,
         type: 'issue',
-        position: rawPoints
-          ? {
-              x: issue.x * RAW_POINT_SCALE - RAW_POINT_SIZE / 2,
-              y: issue.y * RAW_POINT_SCALE - RAW_POINT_SIZE / 2,
-            }
-          : { x: issue.x, y: issue.y },
-        width: rawPoints ? RAW_POINT_SIZE : GRAPH_NODE_WIDTH,
-        height: rawPoints ? RAW_POINT_SIZE : GRAPH_NODE_HEIGHT,
-        data: { issue, onOpenIssue, rawPoint: rawPoints },
+        position: { x: issue.x, y: issue.y },
+        width: GRAPH_NODE_WIDTH,
+        height: GRAPH_NODE_HEIGHT,
+        data: {
+          issue,
+          onOpenIssue,
+          active: visible.has(issue.id),
+          focused: focusId === issue.id,
+          reason:
+            direct?.has(issue.id) && focusId !== issue.id
+              ? t('kanbanGraph.directCandidate')
+              : semantic?.has(issue.id)
+                ? t('kanbanGraph.semanticCandidate')
+                : undefined,
+        },
       })),
-    [nodes, onOpenIssue, rawPoints]
+    [nodes, onOpenIssue, visible, focusId, direct, semantic, t]
   );
   const fitAll = useCallback(() => {
     const width = surface.current?.clientWidth ?? 0;
     const height = surface.current?.clientHeight ?? 0;
-    if (!flow.current || !width || !height || flowNodes.length === 0) return;
-
-    // React Flow's fitView uses measured DOM nodes. The full layout has
-    // known card dimensions, including cards culled outside the viewport.
-    const bounds = getNodesBounds(flowNodes);
+    const targets = flowNodes.filter((node) => visible.has(node.id));
+    if (!flow.current || !width || !height || !targets.length) return;
+    const bounds = getNodesBounds(targets);
     const viewport = getViewportForBounds(
       bounds,
       width,
@@ -299,12 +367,62 @@ export function GraphCanvas({
       FIT_PADDING
     );
     void flow.current.setViewport(viewport);
-    fitted.current = true;
-  }, [flowNodes]);
+  }, [flowNodes, visible]);
 
   useEffect(() => {
-    if (ready && !fitted.current) fitAll();
-  }, [ready, fitAll]);
+    const width = surface.current?.clientWidth ?? 0;
+    if (
+      !ready ||
+      !initialReady ||
+      !flow.current ||
+      fitted.current ||
+      !nodes.length ||
+      !width
+    )
+      return;
+    const restored =
+      readViewport(viewportKey) ??
+      (normalEntry.current ? readViewport(normalKey) : undefined);
+    if (restored) {
+      fitted.current = true;
+      void flow.current.setViewport(restored);
+      return;
+    }
+    const picked = initialIssue
+      ? nodes.find((node) => node.id === initialIssue)
+      : undefined;
+    const selection = initialSelection
+      ? nodes.filter((node) => initialSelection.has(node.id))
+      : nodes.filter((node) => visible.has(node.id));
+    const targets = selection.length ? selection : nodes;
+    const latest = Math.max(...targets.map((node) => node.x));
+    const top = Math.min(
+      ...targets
+        .filter((node) => node.x >= latest - 4 * LINEAGE_COLUMN_WIDTH)
+        .map((node) => node.y)
+    );
+    const zoom = Math.min(
+      1.15,
+      Math.max(0.7, width / (5 * LINEAGE_COLUMN_WIDTH))
+    );
+    fitted.current = true;
+    void flow.current.setViewport({
+      zoom,
+      x: picked
+        ? width / 2 - (picked.x + GRAPH_NODE_WIDTH / 2) * zoom
+        : width - (latest + GRAPH_NODE_WIDTH + 24) * zoom,
+      y: 68 - (picked?.y ?? top) * zoom,
+    });
+  }, [
+    ready,
+    initialReady,
+    nodes,
+    viewportKey,
+    normalKey,
+    initialIssue,
+    initialSelection,
+    visible,
+  ]);
 
   const relationships = useMemo(() => {
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
@@ -360,6 +478,9 @@ export function GraphCanvas({
           id,
           path: relationshipPath(source, target, offset),
           inferred,
+          source: edge.source,
+          target: edge.target,
+          edgeDistance: edge.distance,
           directed,
           description,
           label,
@@ -370,7 +491,22 @@ export function GraphCanvas({
       })
     );
   }, [nodes, edges, issueLabels, distanceNumber, t]);
-  const selected = relationships.find(({ id }) => id === selectedId);
+  const activeEdges = useMemo(
+    () =>
+      new Set(
+        relationships.flatMap((edge) =>
+          visible.has(edge.source) &&
+          visible.has(edge.target) &&
+          (edge.edgeDistance === undefined || edge.edgeDistance <= threshold)
+            ? [edge.id]
+            : []
+        )
+      ),
+    [relationships, visible, threshold]
+  );
+  const selected = relationships.find(
+    ({ id }) => id === selectedId && activeEdges.has(id)
+  );
   const relationshipLayer = useMemo(
     () => (
       <svg className="graph-relationships" width="1" height="1">
@@ -393,11 +529,12 @@ export function GraphCanvas({
             key={id}
             data-id={id}
             role="button"
-            tabIndex={0}
+            tabIndex={activeEdges.has(id) ? 0 : -1}
+            aria-hidden={!activeEdges.has(id) || undefined}
             aria-label={description}
             aria-pressed={selectedId === id}
             aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
-            className={`react-flow__edge nopan${inferred ? ' graph-similarity' : ''}${selectedId === id ? ' selected' : ''}`}
+            className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${inferred ? ' graph-similarity' : ''}${selectedId === id ? ' selected' : ''}`}
             onClick={() => setSelectedId(id)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
@@ -423,7 +560,7 @@ export function GraphCanvas({
         ))}
       </svg>
     ),
-    [relationships, arrowId, selectedId, t]
+    [relationships, activeEdges, arrowId, selectedId, t]
   );
 
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
@@ -465,29 +602,45 @@ export function GraphCanvas({
 
   return (
     <div className="kanban-graph flex min-h-48 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border border-border">
-      {mode === 'lineage' && (
-        <div className="flex flex-wrap items-center justify-between gap-x-base gap-y-half border-b border-border bg-primary px-base py-half text-xs text-low">
-          <div className="flex flex-wrap items-center gap-x-base gap-y-1">
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="w-5 border-t border-low" />
-              {t('kanbanGraph.canvas.explicit')}
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span
-                aria-hidden
-                className="w-5 border-t border-dotted border-brand"
-              />
-              {t('kanbanGraph.canvas.similarity')}
-            </span>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-base gap-y-half border-b border-border bg-primary px-base py-half text-xs text-low">
+        <div className="flex flex-wrap items-center gap-x-base gap-y-1">
           <span className="inline-flex items-center gap-1.5">
-            {t('kanbanGraph.canvas.older')}
-            <ArrowRightIcon aria-hidden />
-            {t('kanbanGraph.canvas.newer')}
+            <span aria-hidden className="w-5 border-t border-low" />
+            {t('kanbanGraph.canvas.explicit')}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="w-5 border-t border-dotted border-brand"
+            />
+            {t('kanbanGraph.canvas.similarity')}
           </span>
         </div>
-      )}
-      <div ref={surface} className="relative min-h-0 flex-1 bg-secondary">
+        <span className="inline-flex items-center gap-1.5">
+          {t('kanbanGraph.canvas.older')}
+          <ArrowRightIcon aria-hidden />
+          {t('kanbanGraph.canvas.newer')}
+        </span>
+      </div>
+      <div
+        ref={surface}
+        className="relative min-h-0 flex-1 bg-secondary"
+        onPointerDownCapture={(event) => {
+          pointer.current = {
+            x: event.clientX,
+            y: event.clientY,
+            moved: false,
+          };
+        }}
+        onPointerMoveCapture={(event) => {
+          const start = pointer.current;
+          if (
+            start &&
+            Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5
+          )
+            start.moved = true;
+        }}
+      >
         <ReactFlow<IssueNode>
           nodes={flowNodes}
           nodeTypes={nodeTypes}
@@ -496,7 +649,19 @@ export function GraphCanvas({
             setReady(true);
           }}
           onKeyDown={handleKeyboard}
-          onPaneClick={() => setSelectedId(null)}
+          onPaneClick={() => {
+            if (pointer.current?.moved) return;
+            setSelectedId(null);
+            onBackground();
+          }}
+          onMove={(_, viewport) => {
+            if (!fitted.current) return;
+            saveViewport(viewportKey, viewport);
+            if (normalEntry.current) saveViewport(normalKey, viewport);
+          }}
+          onMoveEnd={() => {
+            if (fitted.current) persistViewports();
+          }}
           aria-label={t('kanbanGraph.canvas.label')}
           aria-description={t('kanbanGraph.canvas.keyboard')}
           ariaLabelConfig={{
@@ -543,7 +708,7 @@ export function GraphCanvas({
               title={t('kanbanGraph.canvas.fit')}
               aria-label={t('kanbanGraph.canvas.fit')}
               onClick={fitAll}
-              disabled={flowNodes.length === 0}
+              disabled={visible.size === 0}
             >
               <ArrowsOutIcon />
             </ControlButton>

@@ -7,7 +7,7 @@ export type AppDestination =
   | { kind: 'workspace'; workspaceId: string; hostId?: string }
   | { kind: 'workspace-vscode'; workspaceId: string; hostId?: string }
   | { kind: 'export' }
-  | { kind: 'project'; projectId: string }
+  | { kind: 'project'; projectId: string; view?: 'board' | 'graph' }
   | { kind: 'project-workflows'; projectId: string }
   | { kind: 'project-workflow-edit'; projectId: string; workflowId: string }
   | { kind: 'project-workflow-run'; projectId: string; runId: string }
@@ -58,6 +58,12 @@ export interface AppNavigation {
     projectId: string,
     savedFilter: string | undefined
   ): void;
+  goToProjectView(
+    projectId: string,
+    view?: 'board' | 'graph',
+    viewerId?: string | null
+  ): void;
+  setGraphScope(projectId: string, all: boolean): void;
   goToProject(projectId: string, transition?: NavigationTransition): void;
   goToProjectWorkflows(
     projectId: string,

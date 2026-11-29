@@ -213,7 +213,7 @@ function ProjectKanbanPanes({
   projectName: string;
   utilityBody: ReactNode;
 }) {
-  const { issueId, isPanelOpen } = useCurrentKanbanRouteState();
+  const { issueId, isPanelOpen, view } = useCurrentKanbanRouteState();
   const isMobile = useIsMobile();
   const { getIssue, projectId } = useProjectContext();
   const todoVisible = useTodoViewStore(
@@ -227,7 +227,8 @@ function ProjectKanbanPanes({
   );
 
   const isRightPanelOpen =
-    Boolean(utilityBody) || (isPanelOpen && !todoVisible);
+    Boolean(utilityBody) ||
+    (isPanelOpen && (view !== undefined || !todoVisible));
 
   if (isMobile && utilityBody) {
     return (
@@ -236,6 +237,18 @@ function ProjectKanbanPanes({
           <ProjectKanbanBoard />
         </div>
         <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
+      </div>
+    );
+  }
+  if (isMobile && view === 'graph') {
+    return (
+      <div className="relative h-full w-full overflow-hidden">
+        <ProjectKanbanBoard />
+        {isRightPanelOpen && (
+          <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
+            <ProjectRightSidebarContainer />
+          </div>
+        )}
       </div>
     );
   }

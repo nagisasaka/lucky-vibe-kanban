@@ -1,19 +1,18 @@
-import { cn } from '@/shared/lib/utils';
-import { useLayoutEffect, useMemo, useState } from 'react';
+import {
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
-import { ButtonGroup } from '@vibe/ui/components/IconButtonGroup';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
-import {
-  DEFAULT_SEMANTIC_PARAMETERS,
-  type GraphMode,
-  type SemanticParameters,
-} from '../model/types';
+import { exploreIssue } from '../model/graphExploration';
+import { graphTerms, prepareGraphTerms } from '../model/graphTerms';
 import { GraphCanvas } from './GraphCanvas';
-import { SemanticExperimentPanel } from './SemanticExperimentPanel';
-
-const MODES = ['semantic', 'lineage'] as const;
 
 interface KanbanGraphProps {
   projectId: string;
@@ -21,10 +20,20 @@ interface KanbanGraphProps {
   issues: ReadonlyMap<string, IssueSummary>;
   filteredIssues: IssueSummary[];
   filterReady: boolean;
+  bypassFilters: boolean;
   statuses: ProjectStatus[];
+  selection: string | null;
+  selectionOnly: boolean;
+  title?: string;
+  issueId: string | null;
+  entryKey: string;
   onOpenIssue: (id: string) => void;
+  onClearIssue: () => void;
+  onScopeChange: (all: boolean) => void;
   onPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
 }
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function KanbanGraph({
   projectId,
@@ -32,38 +41,67 @@ export function KanbanGraph({
   issues,
   filteredIssues,
   filterReady,
+  bypassFilters,
   statuses,
+  selection,
+  selectionOnly,
+  title,
+  issueId,
+  entryKey,
   onOpenIssue,
+  onClearIssue,
+  onScopeChange,
   onPopulationChange,
 }: KanbanGraphProps) {
   const { t, i18n } = useTranslation('common');
-  const [mode, setMode] = useState<GraphMode>('semantic');
   const [manualThreshold, setManualThreshold] = useState<number>();
-  const [parameters, setParameters] = useState(DEFAULT_SEMANTIC_PARAMETERS);
-  const [showRaw, setShowRaw] = useState(false);
-  const experiment = import.meta.env.DEV && mode === 'semantic';
-  const { snapshot, result, checking, loading, failed, regenerate } =
-    useKanbanGraph(
-      projectId,
-      userId,
-      mode,
-      experiment ? parameters : undefined
-    );
-  const projection = experiment ? result?.layout.projection : undefined;
-  const rawPoints = showRaw && projection !== undefined;
-  const layoutNodes = rawPoints ? projection.points : result?.layout.nodes;
-  const applyParameters = (next: SemanticParameters) => {
-    if (
-      next.nNeighbors === parameters.nNeighbors &&
-      next.minDist === parameters.minDist
-    ) {
-      regenerate();
-    } else {
-      setParameters(next);
+  const [intent, setIntent] = useState<{ issueId: string | null }>();
+  const navigationFrame = useRef<number>();
+  const cancelNavigation = () => {
+    if (navigationFrame.current !== undefined) {
+      window.cancelAnimationFrame(navigationFrame.current);
+      navigationFrame.current = undefined;
     }
   };
+  useEffect(() => () => cancelNavigation(), []);
+  const focusThenNavigate = (id: string | null, navigate: () => void) => {
+    cancelNavigation();
+    setIntent({ issueId: id });
+    // Let the graph paint its new focus before rendering the full detail pane.
+    navigationFrame.current = window.requestAnimationFrame(() => {
+      navigationFrame.current = window.requestAnimationFrame(() => {
+        navigationFrame.current = undefined;
+        startTransition(navigate);
+      });
+    });
+  };
+  const changeScope = (all: boolean) => {
+    cancelNavigation();
+    setIntent(undefined);
+    onScopeChange(all);
+  };
+  const focusId = intent ? intent.issueId : issueId;
+  const filtersPaused = intent ? selectionOnly : bypassFilters;
+  useEffect(() => {
+    if (!intent) return;
+    if (intent.issueId === issueId) {
+      setIntent(undefined);
+      return;
+    }
+    const cancel = () => {
+      cancelNavigation();
+      setIntent(undefined);
+    };
+    const timeout = window.setTimeout(cancel, 1500);
+    window.addEventListener('popstate', cancel);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener('popstate', cancel);
+    };
+  }, [issueId, intent]);
+  const { snapshot, result, checking, loading, failed, regenerate } =
+    useKanbanGraph(projectId, userId);
   const threshold = manualThreshold ?? result?.defaultThreshold ?? 0;
-
   const currentIds = useMemo(
     () => new Set(snapshot?.issue_ids),
     [snapshot?.issue_ids]
@@ -73,175 +111,231 @@ export function KanbanGraph({
     onPopulationChange(hasSnapshot ? currentIds : undefined);
     return () => onPopulationChange(undefined);
   }, [currentIds, hasSnapshot, onPopulationChange]);
-  const filteredIds = useMemo(
-    () => new Set(filteredIssues.map((issue) => issue.id)),
-    [filteredIssues]
-  );
   const statusById = useMemo(
     () => new Map(statuses.map((status) => [status.id, status])),
     [statuses]
   );
-  const issueLabels = useMemo(() => {
-    const labels = new Map<string, string>();
-    for (const id of currentIds) {
-      const issue = issues.get(id);
-      if (issue) labels.set(id, `${issue.simple_id} ${issue.title}`);
-    }
-    return labels;
-  }, [currentIds, issues]);
-
+  const layout = result?.layout;
   const nodes = useMemo(
     () =>
-      filterReady
-        ? (layoutNodes?.flatMap((node) => {
-            if (!currentIds.has(node.id) || !filteredIds.has(node.id))
-              return [];
-            const issue = issues.get(node.id);
-            if (!issue) return [];
-            const status = statusById.get(issue.status_id);
-            return [
-              {
-                ...node,
-                title: issue.title,
-                simpleId: issue.simple_id,
-                statusName: status?.name ?? t('kanbanGraph.unknownStatus'),
-                statusColor: status?.color ?? '',
-              },
-            ];
-          }) ?? [])
-        : [],
-    [filterReady, layoutNodes, currentIds, filteredIds, issues, statusById, t]
+      layout?.nodes.flatMap((node) => {
+        const issue = currentIds.has(node.id) ? issues.get(node.id) : undefined;
+        if (!issue) return [];
+        const status = statusById.get(issue.status_id);
+        return [
+          {
+            ...node,
+            title: issue.title,
+            simpleId: issue.simple_id,
+            statusName: status?.name ?? t('kanbanGraph.unknownStatus'),
+            statusColor: status?.color ?? '',
+          },
+        ];
+      }) ?? [],
+    [layout, currentIds, issues, statusById, t]
   );
-  const edges = useMemo(() => {
-    const visible = new Set(nodes.map(({ id }) => id));
-    return (
-      result?.layout.edges.flatMap((edge) => {
-        if (!visible.has(edge.source) || !visible.has(edge.target)) return [];
-        if (edge.distance !== undefined && edge.distance > threshold) return [];
+  const issueLabels = useMemo(
+    () =>
+      new Map(nodes.map((node) => [node.id, `${node.simpleId} ${node.title}`])),
+    [nodes]
+  );
+  const selectedSet = useMemo(() => {
+    if (selection === null) return null;
+    return new Set(
+      selection
+        .split(',')
+        .map((id) => id.trim().toLowerCase())
+        .filter(Boolean)
+    );
+  }, [selection]);
+  const selectedPlaced = useMemo(
+    () =>
+      new Set(
+        nodes.filter((node) => selectedSet?.has(node.id)).map((node) => node.id)
+      ),
+    [nodes, selectedSet]
+  );
+  const exploration = useMemo(
+    () =>
+      focusId && layout
+        ? exploreIssue(layout.exploration, focusId, threshold, currentIds)
+        : undefined,
+    [focusId, layout, threshold, currentIds]
+  );
+  const pairs = useMemo(
+    () => new Set(filteredIssues.map((issue) => issue.id)),
+    [filteredIssues]
+  );
+  const visible = useMemo(
+    () =>
+      new Set(
+        nodes.flatMap(({ id }) => {
+          if (!filterReady || (!filtersPaused && !pairs.has(id))) return [];
+          if (exploration)
+            return exploration.direct.has(id) || exploration.semantic.has(id)
+              ? [id]
+              : [];
+          return !selectionOnly || selectedPlaced.has(id) ? [id] : [];
+        })
+      ),
+    [
+      nodes,
+      filterReady,
+      filtersPaused,
+      pairs,
+      exploration,
+      selectionOnly,
+      selectedPlaced,
+    ]
+  );
+  const edges = useMemo(
+    () =>
+      layout?.edges.flatMap((edge) => {
         if (!edge.origins) return [edge];
         const origins = edge.origins.filter(
           ({ source, target }) =>
             currentIds.has(source) && currentIds.has(target)
         );
         return origins.length ? [{ ...edge, origins }] : [];
-      }) ?? []
+      }) ?? [],
+    [layout, currentIds]
+  );
+
+  const locale = i18n.resolvedLanguage || i18n.language;
+  const termInput = useMemo(
+    () =>
+      [...currentIds].flatMap((id): [string, string][] => {
+        const issue = issues.get(id);
+        return issue ? [[id, issue.title]] : [];
+      }),
+    [currentIds, issues]
+  );
+  const [termCache, setTermCache] = useState<{
+    source: typeof termInput;
+    locale: string;
+    index: ReturnType<typeof prepareGraphTerms>;
+  }>();
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () =>
+        setTermCache({
+          source: termInput,
+          locale,
+          index: prepareGraphTerms(termInput, locale),
+        }),
+      0
     );
-  }, [nodes, result, threshold, currentIds]);
+    return () => window.clearTimeout(timer);
+  }, [termInput, locale]);
+  const terms = useMemo(
+    () =>
+      termCache?.source === termInput &&
+      termCache.locale === locale &&
+      (focusId || selectionOnly)
+        ? graphTerms(termCache.index, visible)
+        : [],
+    [termCache, termInput, locale, focusId, selectionOnly, visible]
+  );
 
   const total = snapshot?.issue_ids.length ?? 0;
-  const validLayoutVectors =
-    result?.layout.indexedIds.filter((id) => currentIds.has(id)).length ?? 0;
-  const placed =
-    result?.layout.nodes.filter(({ id }) => currentIds.has(id)).length ?? 0;
+  const registered = snapshot?.registered_issue_count ?? 0;
+  const valid =
+    layout?.indexedIds.filter((id) => currentIds.has(id)).length ?? 0;
   const stale = result && snapshot && result.revision !== snapshot.revision;
-
-  let message: string | undefined;
-  if (failed) message = t('kanbanGraph.failed');
-  else if (checking) message = t('kanbanGraph.checking');
-  else if (loading) message = t('kanbanGraph.loading');
-  else if (stale) message = t('kanbanGraph.stale');
-  const indexMessage =
-    snapshot?.index_state === 'error'
-      ? t('kanbanGraph.indexError')
-      : snapshot && snapshot.index_state !== 'ready'
-        ? t('kanbanGraph.indexing')
-        : undefined;
-
-  const empty = !filterReady
-    ? t('kanbanGraph.waitingFilter')
-    : total === 0
-      ? t('kanbanGraph.noIssues')
-      : placed === 0
-        ? t('kanbanGraph.noPlacement')
-        : t('kanbanGraph.noMatches');
+  const focus =
+    focusId && currentIds.has(focusId) ? issues.get(focusId) : undefined;
+  const viewportScope = JSON.stringify([projectId, userId]);
+  const invalidCount = selectedSet
+    ? [...selectedSet].filter((id) => !UUID.test(id) || !selectedPlaced.has(id))
+        .length
+    : 0;
+  const heading = focus
+    ? t('kanbanGraph.focusHeading', {
+        id: focus.simple_id,
+        count: visible.size,
+      })
+    : selectedSet && selectionOnly
+      ? title || t('kanbanGraph.selectionHeading', { count: visible.size })
+      : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
       <div className="flex flex-wrap items-center gap-x-base gap-y-half">
-        <div role="group" aria-label={t('kanbanGraph.mode')}>
-          <ButtonGroup>
-            {MODES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                className={cn(
-                  'px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand',
-                  mode === value
-                    ? 'bg-panel text-high'
-                    : 'text-low hover:text-normal'
-                )}
-                onClick={() => setMode(value)}
-              >
-                {value === 'semantic'
-                  ? t('kanbanGraph.semantic')
-                  : t('kanbanGraph.lineage')}
-              </button>
-            ))}
-          </ButtonGroup>
-        </div>
         <PrimaryButton
           variant="tertiary"
           disabled={checking || loading}
           onClick={regenerate}
           value={t(failed ? 'kanbanGraph.retry' : 'kanbanGraph.regenerate')}
         />
-        {mode === 'lineage' && (
-          <label className="flex flex-wrap items-center gap-half text-sm text-normal">
-            <span>{t('kanbanGraph.distanceThreshold')}</span>
-            <input
-              className="w-28 accent-brand"
-              type="range"
-              min={0}
-              max={2}
-              step={0.001}
-              value={threshold}
-              disabled={!result}
-              onChange={(event) =>
-                setManualThreshold(event.target.valueAsNumber)
-              }
-              aria-valuetext={threshold.toFixed(3)}
-            />
-            <output className="w-12 text-right tabular-nums">
-              {new Intl.NumberFormat(i18n.language, {
-                minimumFractionDigits: 3,
-                maximumFractionDigits: 3,
-              }).format(threshold)}
-            </output>
-          </label>
+        <label className="flex flex-wrap items-center gap-half text-sm text-normal">
+          <span>{t('kanbanGraph.distanceThreshold')}</span>
+          <input
+            className="w-28 accent-brand"
+            type="range"
+            min={0}
+            max={2}
+            step={0.001}
+            value={threshold}
+            disabled={!result}
+            onChange={(event) => setManualThreshold(event.target.valueAsNumber)}
+            aria-valuetext={threshold.toFixed(3)}
+          />
+          <output className="tabular-nums">{threshold.toFixed(3)}</output>
+        </label>
+        {selectedSet && (
+          <div
+            role="group"
+            aria-label={t('kanbanGraph.selectionScope')}
+            className="flex gap-2 text-sm"
+          >
+            <button
+              type="button"
+              aria-pressed={selectionOnly}
+              onClick={() => changeScope(false)}
+              className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+            >
+              {t('kanbanGraph.selectedCount', { count: selectedPlaced.size })}
+            </button>
+            <button
+              type="button"
+              aria-pressed={!selectionOnly}
+              onClick={() => changeScope(true)}
+              className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+            >
+              {t('kanbanGraph.wholeGraph')}
+            </button>
+          </div>
         )}
       </div>
-      {experiment && (
-        <SemanticExperimentPanel
-          parameters={parameters}
-          applied={projection?.applied}
-          count={result?.layout.indexedIds.length}
-          loading={checking || loading}
-          failed={failed}
-          showRaw={showRaw}
-          onShowRaw={setShowRaw}
-          onApply={applyParameters}
-        />
+      {(heading || (selectedSet && title)) && (
+        <h3 className="truncate text-sm font-medium" title={heading || title}>
+          {heading || title}
+        </h3>
       )}
       <div
-        className="flex flex-wrap items-baseline gap-x-base text-xs text-low"
+        className="flex flex-wrap gap-x-base text-xs text-low"
         aria-live="polite"
       >
         {snapshot && (
+          <span>{t('kanbanGraph.counts', { shown: visible.size, total })}</span>
+        )}
+        {filtersPaused && <span>{t('kanbanGraph.filtersPaused')}</span>}
+        {result && selectedSet && invalidCount > 0 && (
           <span>
-            {t('kanbanGraph.counts', {
-              shown: nodes.length,
-              total,
-            })}
+            {t('kanbanGraph.selectionUnavailable', { count: invalidCount })}
           </span>
+        )}
+        {exploration && <span>{t('kanbanGraph.focusLegend')}</span>}
+        {terms.length > 0 && (
+          <span>{t('kanbanGraph.features', { terms: terms.join(' · ') })}</span>
         )}
         <span>{t('kanbanGraph.population')}</span>
         {snapshot && (
           <span>
             {t('kanbanGraph.registrationCounts', {
-              issues: snapshot.registered_issue_count,
+              issues: registered,
               chunks: snapshot.registered_chunk_count,
-              remaining: total - snapshot.registered_issue_count,
+              remaining: total - registered,
             })}
           </span>
         )}
@@ -251,50 +345,63 @@ export function KanbanGraph({
               stale
                 ? 'kanbanGraph.previousLayoutCounts'
                 : 'kanbanGraph.layoutCounts',
-              {
-                valid: validLayoutVectors,
-                placed,
-                unplaced: total - placed,
-              }
+              { valid, placed: nodes.length, unplaced: total - nodes.length }
             )}
           </span>
         )}
-        {message && (
-          <span className={failed ? 'text-error' : undefined}>{message}</span>
+        {failed && (
+          <span className="text-error">{t('kanbanGraph.failed')}</span>
         )}
-        {indexMessage && <span>{indexMessage}</span>}
-        {!message && mode === 'semantic' && result && (
-          <span>{t('kanbanGraph.semanticHint')}</span>
+        {checking && <span>{t('kanbanGraph.checking')}</span>}
+        {loading && <span>{t('kanbanGraph.loading')}</span>}
+        {stale && <span>{t('kanbanGraph.stale')}</span>}
+        {snapshot && snapshot.index_state !== 'ready' && (
+          <span>
+            {t(
+              snapshot.index_state === 'error'
+                ? 'kanbanGraph.indexError'
+                : 'kanbanGraph.indexing'
+            )}
+          </span>
         )}
       </div>
       <div className="relative flex min-h-36 flex-1 flex-col">
-        {result && (
+        {layout && (
           <GraphCanvas
-            key={
-              projection
-                ? `${mode}:${rawPoints}:${projection.applied.nNeighbors}:${projection.applied.minDist}`
-                : mode
-            }
-            mode={mode}
-            rawPoints={rawPoints}
-            timeline={result.layout.timeline}
+            key={entryKey}
+            timeline={layout.timeline}
             nodes={nodes}
             edges={edges}
+            visible={visible}
+            threshold={threshold}
             issueLabels={issueLabels}
-            onOpenIssue={onOpenIssue}
+            onOpenIssue={(id) => focusThenNavigate(id, () => onOpenIssue(id))}
+            viewportScope={viewportScope}
+            entryKey={entryKey}
+            initialIssue={issueId}
+            initialReady={filterReady}
+            initialSelection={selectionOnly ? selectedPlaced : null}
+            direct={exploration?.direct}
+            semantic={exploration?.semantic}
+            focusId={focusId}
+            onBackground={() => {
+              if (focusId) focusThenNavigate(null, onClearIssue);
+              else if (selectionOnly) changeScope(true);
+            }}
           />
         )}
-        {nodes.length === 0 && (
-          <div
-            className={cn(
-              'pointer-events-none grid flex-1 place-items-center p-base text-center text-sm text-low',
-              result
-                ? 'absolute inset-0'
-                : 'rounded-sm border border-border bg-secondary'
+        {!visible.size && !checking && !loading && !failed && (
+          <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-low">
+            {t(
+              !filterReady
+                ? 'kanbanGraph.waitingFilter'
+                : !total
+                  ? 'kanbanGraph.noIssues'
+                  : !layout?.nodes.length
+                    ? 'kanbanGraph.noPlacement'
+                    : 'kanbanGraph.noMatches'
             )}
-          >
-            {!checking && !failed && !loading && <p>{empty}</p>}
-          </div>
+          </p>
         )}
       </div>
     </div>

@@ -1022,21 +1022,8 @@
     }
   },
   "kanbanGraph": {
-    "experiment": {
-      "title": "UMAP experiment",
-      "view": "Display",
-      "cards": "Cards",
-      "points": "Raw UMAP points",
-      "apply": "Apply",
-      "reset": "Reset defaults",
-      "applied": "Applied nNeighbors {{nNeighbors}} (max {{maxNeighbors}}), minDist {{minDist}}",
-      "insufficient": "Raw UMAP requires at least three valid vectors."
-    },
     "population": "System-generated issues are excluded from the graph.",
     "title": "Kanban Graph",
-    "mode": "Graph layout",
-    "semantic": "Semantic Map",
-    "lineage": "Lineage",
     "retry": "Retry",
     "unknownStatus": "Unknown status",
     "distanceThreshold": "Maximum cosine distance (smaller is closer)",
@@ -1050,7 +1037,6 @@
     "stale": "Graph inputs changed. Regenerate to update the layout.",
     "indexError": "The embedding index is unavailable. Existing valid embeddings can still be displayed.",
     "indexing": "The embedding index is being prepared. Regenerate when indexing finishes.",
-    "semanticHint": "Nearby points suggest similar issue content. Axes and long distances have no fixed interpretation.",
     "noIssues": "There are no issues in this project.",
     "noPlacement": "No issues can be placed yet.",
     "noMatches": "No placed issues match the current filters.",
@@ -1075,7 +1061,18 @@
       "duplicate": "Duplicate of",
       "distance": "Cosine distance {{value}}",
       "recordedOn": "Recorded on"
-    }
+    },
+    "selectedCount": "Selected {{count}}",
+    "selectionScope": "Graph scope",
+    "wholeGraph": "Whole graph",
+    "focusHeading": "{{id}} and its neighborhood · {{count}} issues",
+    "selectionHeading": "Selected issues · {{count}}",
+    "filtersPaused": "Filters paused for this view",
+    "selectionUnavailable": "{{count}} requested issues could not be displayed",
+    "focusLegend": "Card tooltips distinguish direct links and semantic candidates.",
+    "directCandidate": "Direct relation",
+    "semanticCandidate": "Semantic candidate",
+    "features": "Shared terms: {{terms}}"
   },
   "kanban": {
     "includeRelatedIssues": "Include related issues",

@@ -74,7 +74,6 @@ export async function verifyGraphFixedStatuses({
     db.close();
   }
 
-  await page.getByRole("button", { name: "Lineage", exact: true }).click();
   // Ensure the graph's status poll has seen the additions before regenerating.
   await expect(
     page.getByText("Graph inputs changed.", { exact: false }),
@@ -89,7 +88,7 @@ export async function verifyGraphFixedStatuses({
   ).toBeVisible();
   await page.getByRole("button", { name: "Fit all visible issues" }).click();
   const node = (title) =>
-    page.locator(".react-flow__node button").filter({ hasText: title });
+    page.locator(".react-flow__node button:enabled").filter({ hasText: title });
   await expect(node("Archived graph history")).toHaveCount(1);
   await expect(node("Blocker in Cancelled")).toHaveCount(1);
   await expect(node("Blocker in Hidden non-terminal")).toHaveCount(1);
