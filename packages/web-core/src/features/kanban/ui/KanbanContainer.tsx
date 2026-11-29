@@ -223,6 +223,7 @@ export function KanbanContainer() {
   );
   const setProjectView = useTodoViewStore((s) => s.setProjectView);
   const graphVisible = projectView === 'kanban-graph';
+  const [graphPopulation, setGraphPopulation] = useState<ReadonlySet<string>>();
   const issueViewVisible = graphVisible || projectView === 'kanban';
   const [graphArchiveScope, setGraphArchiveScope] =
     useState<IssueArchiveScope>('all');
@@ -375,12 +376,20 @@ export function KanbanContainer() {
   );
   const [includeRelatedIssues, setIncludeRelatedIssues] = useState(true);
   const setArchiveScope = useKanbanDisplayStore((s) => s.setScope);
+  const graphFilterIssues = useMemo(
+    () =>
+      graphVisible
+        ? issues.filter(({ id }) => graphPopulation?.has(id))
+        : issues,
+    [graphVisible, graphPopulation, issues]
+  );
   const { filteredIssues: matchingIssues } = useKanbanFilters({
     includeRelatedIssues,
-    issues,
+    issues: graphFilterIssues,
     issueAssignees,
     issueTags,
     issueRelationships,
+    graphPopulation: graphVisible ? graphPopulation : undefined,
     issuesById,
     doneStatusIds,
     filters: kanbanFilters,
@@ -394,7 +403,9 @@ export function KanbanContainer() {
     () =>
       savedFilter.selected
         ? savedFilter.ready
-          ? issues.filter((issue) => savedFilter.issueIds?.has(issue.id))
+          ? graphFilterIssues.filter((issue) =>
+              savedFilter.issueIds?.has(issue.id)
+            )
           : []
         : matchingIssues.filter(
             (issue) =>
@@ -410,7 +421,7 @@ export function KanbanContainer() {
       statuses,
       graphVisible,
       issueArchiveScope,
-      issues,
+      graphFilterIssues,
       savedFilter.selected,
       savedFilter.ready,
       savedFilter.issueIds,
@@ -960,7 +971,9 @@ export function KanbanContainer() {
         savedFilter.ready &&
         !savedFilter.stale &&
         !savedFilter.issueIds?.has(selectedKanbanIssueId);
-      if (deleted || excludedBySavedFilter) {
+      const excludedFromGraph =
+        graphPopulation && !graphPopulation.has(selectedKanbanIssueId);
+      if (deleted || excludedFromGraph || excludedBySavedFilter) {
         appNavigation.goToProject(projectId, { replace: true });
       }
     } else if (
@@ -975,6 +988,7 @@ export function KanbanContainer() {
     projectId,
     projectLoading,
     graphVisible,
+    graphPopulation,
     issuesById,
     filteredIssues,
     savedFilter.selected,
@@ -1317,6 +1331,7 @@ export function KanbanContainer() {
             filterReady={!savedFilter.selected || savedFilter.ready}
             statuses={statuses}
             onOpenIssue={openIssue}
+            onPopulationChange={setGraphPopulation}
           />
         </Suspense>
       ) : projectView === 'design-notes' ? (

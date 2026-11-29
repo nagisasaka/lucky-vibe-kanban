@@ -100,7 +100,8 @@ export function useKanbanGraph(
   mode: GraphMode
 ) {
   const client = useQueryClient();
-  const scope = ['kanban-graph', projectId, userId] as const;
+  // Old layouts include system Issues in geometry and candidate selection.
+  const scope = ['kanban-graph-v2', projectId, userId] as const;
   const statusKey = [...scope, 'status'];
   const status = useQuery({
     queryKey: statusKey,

@@ -335,3 +335,96 @@ async fn kanban_graph_http_requires_an_active_web_session_and_keeps_body_uncache
     // An inactive membership invalidates the cookie as web authentication.
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn kanban_graph_excludes_system_population_before_lifting_or_counting() {
+    let pool = memory_pool().await;
+    db::run_migrations(&pool).await.unwrap();
+    let board = project(&pool, "GRAPH").await;
+    let grandparent = issue(&pool, board, 1, None, true).await;
+    let integration = issue(&pool, board, 2, Some(grandparent), false).await;
+    let child = issue(&pool, board, 3, Some(integration), true).await;
+    let grandchild = issue(&pool, board, 4, Some(child), false).await;
+    let wiki = issue(&pool, board, 5, None, true).await;
+
+    let fingerprint = issue_embedding::fingerprint();
+    for id in [child, grandchild, wiki] {
+        insert_index(&pool, id, fingerprint, &[chunk(0, &[1.0])]).await;
+    }
+    insert_index(
+        &pool,
+        integration,
+        fingerprint,
+        &[chunk(0, &[1.0]), chunk(1, &[0.0, 1.0])],
+    )
+    .await;
+    insert_edge(&pool, child, grandchild, "related").await;
+    insert_edge(&pool, grandparent, integration, "related").await;
+    insert_edge(&pool, integration, child, "blocking").await;
+    insert_edge(&pool, wiki, child, "has_duplicate").await;
+    let before = snapshot(&pool, board.0, false).await.unwrap();
+    assert_eq!(before.issue_ids.len(), 5);
+
+    let mut conn = pool.acquire().await.unwrap();
+    for id in [integration, wiki] {
+        board_tag::attach_system(&mut conn, board.0, id)
+            .await
+            .unwrap();
+    }
+    drop(conn);
+
+    let light = snapshot(&pool, board.0, false).await.unwrap();
+    let full = snapshot(&pool, board.0, true).await.unwrap();
+    assert_ne!(light.revision, before.revision);
+    assert_eq!(light.revision, full.revision);
+    for view in [&light, &full] {
+        assert_eq!(view.issue_ids, [grandparent, child, grandchild]);
+        assert_eq!(view.registered_issue_count, 2);
+        assert_eq!(view.registered_chunk_count, 2);
+    }
+    assert!(light.input.is_none());
+    assert_eq!(full.valid_vector_count, Some(2));
+    let input = full.input.unwrap();
+    assert_eq!(
+        input
+            .issues
+            .iter()
+            .map(|i| (i.id, i.parent_issue_id))
+            .collect::<Vec<_>>(),
+        [
+            (grandparent, None),
+            (child, None),
+            (grandchild, Some(child))
+        ]
+    );
+    assert_eq!(
+        input.vectors.keys().copied().collect::<Vec<_>>(),
+        [child, grandchild]
+    );
+    assert_eq!(input.relationships.len(), 1);
+    assert_eq!(input.relationships[0].source, child);
+    assert_eq!(input.relationships[0].target, grandchild);
+
+    // The graph reads leave the board rows, relationships and index intact.
+    for (query, count) in [
+        ("SELECT count(*) FROM local_issues", 5),
+        ("SELECT count(*) FROM local_issue_relationships", 4),
+        ("SELECT count(*) FROM issue_embedding_chunks", 5),
+    ] {
+        let actual: i64 = sqlx::query_scalar(query).fetch_one(&pool).await.unwrap();
+        assert_eq!(actual, count, "{query}");
+    }
+
+    // Excluded body edits can invalidate their own index rows while leaving
+    // the graph revision and eligible counts unchanged.
+    sqlx::query("UPDATE local_issues SET description='System body edit' WHERE id=?")
+        .bind(integration)
+        .execute(&pool)
+        .await
+        .unwrap();
+    insert_edge(&pool, child, wiki, "related").await;
+    assert_eq!(
+        snapshot(&pool, board.0, false).await.unwrap().revision,
+        light.revision
+    );
+}

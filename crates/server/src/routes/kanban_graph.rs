@@ -11,6 +11,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Utc};
+use db::models::board_tag;
 use serde::{Deserialize, Serialize};
 use server_access::{Lease, Principal};
 use sha2::{Digest, Sha256};
@@ -137,44 +138,71 @@ async fn snapshot(
     if !exists {
         return Err(ApiError::BadRequest("Project not found".into()));
     }
-    // The registration transaction writes a full chunk set atomically. Checking
-    // for a nonempty, dense sequence here also excludes damaged registrations
-    // from progress reports, without transferring vector BLOBs on status polls.
-    let issues: Vec<IssueRevision> = sqlx::query_as(
+    let tags: Vec<(String, String)> =
+        sqlx::query_as("SELECT hex(id), name FROM local_tags WHERE project_id=?")
+            .bind(project_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    let system_tag_ids = serde_json::json!(
+        tags.into_iter()
+            .filter_map(|(id, name)| board_tag::is_system(&name).then_some(id))
+            .collect::<Vec<_>>()
+    )
+    .to_string();
+    // Apply the same population before resolving parents, relationships and
+    // index records. A child of an excluded Issue becomes a graph root.
+    macro_rules! graph_query {
+        ($query:literal $(,)?) => {
+            concat!(
+                "WITH eligible AS (
+                    SELECT i.id FROM local_issues i WHERE i.project_id=?1 AND NOT EXISTS (
+                        SELECT 1 FROM local_issue_tags t WHERE t.issue_id=i.id
+                        AND hex(t.tag_id) IN (SELECT value FROM json_each(?2))
+                    )
+                ) ",
+                $query
+            )
+        };
+    }
+    // Registrations can be checked without transferring vector BLOBs on polls.
+    let issues: Vec<IssueRevision> = sqlx::query_as(graph_query!(
         "SELECT i.id, i.created_at, p.id AS parent_issue_id,
                 i.current_version_id, i.current_version_revision, v.revision AS version_revision,
                 e.content_hash, CASE WHEN e.issue_id IS NULL THEN i.description END AS unindexed_description,
                 (SELECT count(*) FROM issue_embedding_chunks c WHERE c.issue_id=e.issue_id) AS chunk_count,
                 (SELECT max(chunk_index) FROM issue_embedding_chunks c WHERE c.issue_id=e.issue_id) AS last_chunk
-         FROM local_issues i
-         LEFT JOIN local_issues p ON p.id=i.parent_issue_id AND p.project_id=i.project_id
+         FROM eligible ids JOIN local_issues i ON i.id=ids.id
+         LEFT JOIN eligible p ON p.id=i.parent_issue_id
          LEFT JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id
-         LEFT JOIN issue_embedding_index e ON e.issue_id=i.id AND e.model_fingerprint=?
-         WHERE i.project_id=? ORDER BY i.id",
-    )
-    .bind(fingerprint)
+         LEFT JOIN issue_embedding_index e ON e.issue_id=i.id AND e.model_fingerprint=?3
+         ORDER BY i.id",
+    ))
     .bind(project_id)
+    .bind(&system_tag_ids)
+    .bind(fingerprint)
     .fetch_all(&mut *tx)
     .await?;
-    let relationships: Vec<KanbanGraphRelationship> = sqlx::query_as(
+    let relationships: Vec<KanbanGraphRelationship> = sqlx::query_as(graph_query!(
         "SELECT DISTINCT r.issue_id AS source, r.related_issue_id AS target, r.relationship_type AS kind
-         FROM local_issues i JOIN local_issue_relationships r ON r.issue_id=i.id
-         JOIN local_issues j ON j.id=r.related_issue_id AND j.project_id=i.project_id
-         WHERE i.project_id=? ORDER BY source,target,kind",
-    )
+         FROM eligible i JOIN local_issue_relationships r ON r.issue_id=i.id
+         JOIN eligible j ON j.id=r.related_issue_id
+         ORDER BY source,target,kind",
+    ))
     .bind(project_id)
+    .bind(&system_tag_ids)
     .fetch_all(&mut *tx)
     .await?;
     let chunks = if include_vectors {
         Some(
-            sqlx::query_as::<_, Chunk>(
+            sqlx::query_as::<_, Chunk>(graph_query!(
                 "SELECT c.issue_id,c.chunk_index,c.embedding
-                 FROM local_issues i JOIN issue_embedding_index e ON e.issue_id=i.id
+                 FROM eligible i JOIN issue_embedding_index e ON e.issue_id=i.id
                  JOIN issue_embedding_chunks c ON c.issue_id=e.issue_id
-                 WHERE i.project_id=? AND e.model_fingerprint=?
+                 WHERE e.model_fingerprint=?3
                  ORDER BY c.issue_id,c.chunk_index",
-            )
+            ))
             .bind(project_id)
+            .bind(&system_tag_ids)
             .bind(fingerprint)
             .fetch_all(&mut *tx)
             .await?,
@@ -234,7 +262,7 @@ fn revision(
     relationships: &[KanbanGraphRelationship],
 ) -> String {
     let mut digest = Sha256::new();
-    digest.update(b"kanban-graph-v1");
+    digest.update(b"kanban-graph-v2");
     digest.update(project_id.as_bytes());
     digest.update((fingerprint.len() as u64).to_le_bytes());
     digest.update(fingerprint);

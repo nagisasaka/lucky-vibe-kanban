@@ -438,6 +438,7 @@
     }
   },
   "kanbanGraph": {
+    "population": "システム生成 Issue はグラフの対象外です。",
     "title": "カンバングラフ",
     "mode": "グラフの表示方式",
     "semantic": "意味空間型",

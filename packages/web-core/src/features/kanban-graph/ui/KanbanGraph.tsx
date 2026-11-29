@@ -1,5 +1,5 @@
 import { cn } from '@/shared/lib/utils';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
 import { ButtonGroup } from '@vibe/ui/components/IconButtonGroup';
@@ -18,6 +18,7 @@ interface KanbanGraphProps {
   filterReady: boolean;
   statuses: ProjectStatus[];
   onOpenIssue: (id: string) => void;
+  onPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
 }
 
 export function KanbanGraph({
@@ -28,6 +29,7 @@ export function KanbanGraph({
   filterReady,
   statuses,
   onOpenIssue,
+  onPopulationChange,
 }: KanbanGraphProps) {
   const { t, i18n } = useTranslation('common');
   const [mode, setMode] = useState<GraphMode>('semantic');
@@ -40,6 +42,11 @@ export function KanbanGraph({
     () => new Set(snapshot?.issue_ids),
     [snapshot?.issue_ids]
   );
+  const hasSnapshot = snapshot !== undefined;
+  useLayoutEffect(() => {
+    onPopulationChange(hasSnapshot ? currentIds : undefined);
+    return () => onPopulationChange(undefined);
+  }, [currentIds, hasSnapshot, onPopulationChange]);
   const filteredIds = useMemo(
     () => new Set(filteredIssues.map((issue) => issue.id)),
     [filteredIssues]
@@ -190,6 +197,7 @@ export function KanbanGraph({
             })}
           </span>
         )}
+        <span>{t('kanbanGraph.population')}</span>
         {snapshot && (
           <span>
             {t('kanbanGraph.registrationCounts', {
