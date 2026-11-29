@@ -161,3 +161,31 @@ requests. The 30s fallback timer is recorded but not fired, so counts stay
 exact. `RUN_OBSERVATION_BEFORE_FIX=1` replaces the hook with a no-op and fails
 at the first card move. Mocked endpoints, speech and visibility events do not
 prove real AgentRun timing or physical tab suspension.
+
+### Kanban Graph
+
+Build the local web package and the debug server. Run the browser walkthrough
+with a read-only source database containing a project with archived issues and
+representative embeddings.
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=/opt/lvk-browsers node tests/kanban/graph.mjs \
+  target/debug/server /path/to/authorized-fixture.sqlite PROJECT_UUID /path/to/output
+```
+
+The walkthrough copies just that project's graph inputs into a disposable
+database. It also creates a second fixture project for board and isolation
+checks. Screenshots and measurements stay in the specified output directory.
+
+Set `LVK_GRAPH_PAN_ONLY=1` for a read-only walkthrough that measures three
+actual pointer drags at each of the default and maximum thresholds. Use the
+same fixture snapshot and viewport for both revisions. The report records the
+frontend source SHA, the server's build identity, the asserted line counts and
+the frame samples. Set `LVK_GRAPH_CPU_PROFILE=1` to capture a separate Chromium
+CPU profile for the default threshold.
+
+Run the snapshot copier's regression cases with
+`node --test tests/kanban/graph-fixture.test.mjs`. On a checkout before the
+fixed-status migration, supply the pinned migration file through
+`LVK_GRAPH_STATUS_MIGRATION`. The full walkthrough also checks the blocker
+rules and archived/hidden history when fixed status kinds are available.

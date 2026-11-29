@@ -31,6 +31,7 @@ pub mod frontend;
 pub mod health;
 pub mod integration_validation;
 pub mod integrations;
+pub mod kanban_graph;
 pub mod local_remote;
 pub mod openwiki;
 pub mod parallel_context;
@@ -77,6 +78,7 @@ pub fn router(
         .merge(todos::router())
         .merge(design_notes::router())
         .merge(saved_filters::router())
+        .merge(kanban_graph::router(deployment.db().pool.clone()))
         .merge(filesystem::router())
         .merge(repo::router())
         .merge(integrations::router())

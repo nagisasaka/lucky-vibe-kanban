@@ -38,6 +38,7 @@ import {
 
 interface KanbanFiltersDialogProps {
   open: boolean;
+  graph?: boolean;
   onOpenChange: (open: boolean) => void;
   projectId: string;
   currentUserId: string | null;
@@ -61,6 +62,7 @@ interface KanbanFiltersDialogProps {
 
 export function KanbanFiltersDialog({
   open,
+  graph = false,
   onOpenChange,
   projectId,
   currentUserId,
@@ -207,10 +209,12 @@ export function KanbanFiltersDialog({
           <DialogHeader className="space-y-half">
             <DialogTitle>{t('kanban.filters', 'Filters')}</DialogTitle>
             <DialogDescription>
-              {t(
-                'kanban.filtersDescription',
-                'Adjust filters and sorting for this board view.'
-              )}
+              {graph
+                ? t('kanbanGraph.filtersDescription')
+                : t(
+                    'kanban.filtersDescription',
+                    'Adjust filters and sorting for this board view.'
+                  )}
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -249,38 +253,44 @@ export function KanbanFiltersDialog({
               />
             )}
 
-            <PropertyDropdown
-              modal={false}
-              value={filters.sortField}
-              options={sortOptions}
-              onChange={(field) => onSortChange(field, filters.sortDirection)}
-              icon={
-                filters.sortDirection === 'asc'
-                  ? SortAscendingIcon
-                  : SortDescendingIcon
-              }
-              label={t('kanban.sortBy', 'Sort')}
-            />
+            {!graph && (
+              <>
+                <PropertyDropdown
+                  modal={false}
+                  value={filters.sortField}
+                  options={sortOptions}
+                  onChange={(field) =>
+                    onSortChange(field, filters.sortDirection)
+                  }
+                  icon={
+                    filters.sortDirection === 'asc'
+                      ? SortAscendingIcon
+                      : SortDescendingIcon
+                  }
+                  label={t('kanban.sortBy', 'Sort')}
+                />
 
-            <button
-              type="button"
-              onClick={toggleSortDirection}
-              className={cn(
-                'flex items-center justify-center rounded-sm p-half',
-                'text-normal transition-colors hover:bg-secondary'
-              )}
-              title={
-                filters.sortDirection === 'asc'
-                  ? t('kanban.sortAscending', 'Ascending')
-                  : t('kanban.sortDescending', 'Descending')
-              }
-            >
-              {filters.sortDirection === 'asc' ? (
-                <SortAscendingIcon className="size-icon-base" />
-              ) : (
-                <SortDescendingIcon className="size-icon-base" />
-              )}
-            </button>
+                <button
+                  type="button"
+                  onClick={toggleSortDirection}
+                  className={cn(
+                    'flex items-center justify-center rounded-sm p-half',
+                    'text-normal transition-colors hover:bg-secondary'
+                  )}
+                  title={
+                    filters.sortDirection === 'asc'
+                      ? t('kanban.sortAscending', 'Ascending')
+                      : t('kanban.sortDescending', 'Descending')
+                  }
+                >
+                  {filters.sortDirection === 'asc' ? (
+                    <SortAscendingIcon className="size-icon-base" />
+                  ) : (
+                    <SortDescendingIcon className="size-icon-base" />
+                  )}
+                </button>
+              </>
+            )}
 
             <div className="flex items-center gap-half rounded-sm bg-panel px-base py-half">
               <span className="whitespace-nowrap text-sm text-normal">
@@ -292,15 +302,17 @@ export function KanbanFiltersDialog({
               />
             </div>
 
-            <div className="flex items-center gap-half rounded-sm bg-panel px-base py-half">
-              <span className="whitespace-nowrap text-sm text-normal">
-                {t('kanban.workspacesFilterLabel', 'Workspaces')}
-              </span>
-              <Switch
-                checked={showWorkspaces}
-                onCheckedChange={onShowWorkspacesChange}
-              />
-            </div>
+            {!graph && (
+              <div className="flex items-center gap-half rounded-sm bg-panel px-base py-half">
+                <span className="whitespace-nowrap text-sm text-normal">
+                  {t('kanban.workspacesFilterLabel', 'Workspaces')}
+                </span>
+                <Switch
+                  checked={showWorkspaces}
+                  onCheckedChange={onShowWorkspacesChange}
+                />
+              </div>
+            )}
 
             <div className="flex items-center gap-half rounded-sm bg-panel px-base py-half">
               <span className="whitespace-nowrap text-sm text-normal">

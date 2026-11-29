@@ -104,7 +104,7 @@ interface KanbanFilterBarProps<
   hideBlocked: boolean;
   onHideBlockedChange: (hide: boolean) => void;
   onClearFilters: () => void;
-  onCreateIssue: () => void;
+  onCreateIssue?: () => void;
   shouldAnimateCreateButton: boolean;
   isMobile?: boolean;
   className?: string;
@@ -304,30 +304,31 @@ export function KanbanFilterBar<
             )}
           </div>
 
-          {isMobile ? (
-            <button
-              type="button"
-              onClick={() => onCreateIssue()}
-              className={cn(
-                'shrink-0 rounded-sm p-half bg-brand hover:bg-brand-hover text-on-brand transition-colors',
-                shouldAnimateCreateButton && 'create-issue-attention'
-              )}
-              aria-label={t('kanban.newIssue', 'New issue')}
-            >
-              <PlusIcon className="size-icon-sm" weight="bold" />
-            </button>
-          ) : (
-            <PrimaryButton
-              variant="secondary"
-              value={t('kanban.newIssue', 'New issue')}
-              actionIcon={PlusIcon}
-              onClick={() => onCreateIssue()}
-              className={cn(
-                'shrink-0 whitespace-nowrap',
-                shouldAnimateCreateButton && 'create-issue-attention'
-              )}
-            />
-          )}
+          {onCreateIssue &&
+            (isMobile ? (
+              <button
+                type="button"
+                onClick={onCreateIssue}
+                className={cn(
+                  'shrink-0 rounded-sm p-half bg-brand hover:bg-brand-hover text-on-brand transition-colors',
+                  shouldAnimateCreateButton && 'create-issue-attention'
+                )}
+                aria-label={t('kanban.newIssue', 'New issue')}
+              >
+                <PlusIcon className="size-icon-sm" weight="bold" />
+              </button>
+            ) : (
+              <PrimaryButton
+                variant="secondary"
+                value={t('kanban.newIssue', 'New issue')}
+                actionIcon={PlusIcon}
+                onClick={() => onCreateIssue()}
+                className={cn(
+                  'shrink-0 whitespace-nowrap',
+                  shouldAnimateCreateButton && 'create-issue-attention'
+                )}
+              />
+            ))}
         </div>
       )}
 

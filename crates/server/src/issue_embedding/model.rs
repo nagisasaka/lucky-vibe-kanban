@@ -18,7 +18,7 @@ use super::EmbeddingError;
 
 const MAX_TOKENS: usize = 2048;
 const OVERLAP: usize = 128;
-const DIMENSIONS: usize = 384;
+pub(crate) const DIMENSIONS: usize = 384;
 const MODEL_FILE: &str = "onnx/model_quint8_avx2.onnx";
 const PINS: &str = include_str!("../../../../assets/issue-embedding.json");
 

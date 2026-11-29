@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 
+type ProjectView = 'kanban' | 'kanban-graph' | 'todos' | 'design-notes';
 type Draft = { id: string; body: string; category: string };
 interface TodoViewState {
-  projectViews: Record<string, 'kanban' | 'todos' | 'design-notes'>;
+  projectViews: Record<string, ProjectView>;
   integrationProject: string | null;
   integrationSelection: {
     projectId: string;
@@ -17,10 +18,7 @@ interface TodoViewState {
   clearIntegrationSelection: () => void;
   drafts: Record<string, Draft>;
   workspaceProjects: Record<string, string>;
-  setProjectView: (
-    project: string,
-    view: 'kanban' | 'todos' | 'design-notes'
-  ) => void;
+  setProjectView: (project: string, view: ProjectView) => void;
   setIntegrationProject: (project: string | null) => void;
   setDraft: (project: string, draft: Draft) => void;
   clearDraft: (project: string) => void;

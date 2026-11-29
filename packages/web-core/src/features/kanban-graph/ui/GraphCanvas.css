@@ -1,0 +1,67 @@
+.kanban-graph .react-flow {
+  --xy-controls-button-background-color: hsl(var(--bg-primary));
+  --xy-controls-button-background-color-hover: hsl(var(--bg-secondary));
+  --xy-controls-button-color: hsl(var(--text-normal));
+  --xy-controls-button-color-hover: hsl(var(--text-high));
+  --xy-controls-button-border-color: hsl(var(--border));
+}
+
+.kanban-graph .react-flow__controls {
+  border: 1px solid hsl(var(--border));
+  border-radius: 4px;
+}
+
+.kanban-graph .react-flow__controls-button {
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+}
+
+.kanban-graph .react-flow__controls-button:focus-visible {
+  outline: 2px solid hsl(var(--brand-text));
+  outline-offset: -2px;
+}
+
+.kanban-graph .react-flow__viewport-portal {
+  z-index: -1;
+}
+
+.graph-relationships {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.graph-relationships .react-flow__edge {
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.graph-relationship-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+}
+
+.graph-relationship-arrow {
+  fill: hsl(var(--text-low) / 0.7);
+}
+
+.kanban-graph .react-flow__edge-path {
+  stroke: hsl(var(--text-low) / 0.7);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+}
+
+.kanban-graph .graph-similarity .react-flow__edge-path {
+  stroke: hsl(var(--brand-text) / 0.75);
+  stroke-dasharray: 2 5;
+}
+
+.kanban-graph .react-flow__edge.selected .react-flow__edge-path,
+.kanban-graph .react-flow__edge:focus-visible .react-flow__edge-path {
+  stroke: hsl(var(--brand-text));
+  stroke-width: 2.5;
+}
