@@ -8,7 +8,7 @@ export type EmbeddingState = "initializing" | "indexing" | "ready" | "error" | "
 
 export type EmbeddingStatus = { totalIssues: number, indexedIssues: number, state: EmbeddingState, error: string | null, };
 
-export type KanbanGraphSnapshot = { revision: string, issue_ids: Array<string>, index_state: EmbeddingState, indexed_count: number, input?: KanbanGraphInput, };
+export type KanbanGraphSnapshot = { revision: string, issue_ids: Array<string>, index_state: EmbeddingState, registered_issue_count: number, registered_chunk_count: number, valid_vector_count?: number, input?: KanbanGraphInput, };
 
 export type KanbanGraphInput = { issues: Array<KanbanGraphIssue>, relationships: Array<KanbanGraphRelationship>,
 /**

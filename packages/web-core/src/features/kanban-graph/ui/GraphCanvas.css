@@ -22,8 +22,30 @@
   outline-offset: -2px;
 }
 
-.kanban-graph .react-flow__edge {
+.kanban-graph .react-flow__viewport-portal {
+  z-index: -1;
+}
+
+.graph-relationships {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.graph-relationships .react-flow__edge {
   cursor: pointer;
+  pointer-events: none;
+}
+
+.graph-relationship-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+  pointer-events: stroke;
+}
+
+.graph-relationship-arrow {
+  fill: hsl(var(--text-low) / 0.7);
 }
 
 .kanban-graph .react-flow__edge-path {

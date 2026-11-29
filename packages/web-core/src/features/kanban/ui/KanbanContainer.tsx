@@ -953,21 +953,30 @@ export function KanbanContainer() {
     return statusOrder.flatMap((status) => items[status.id] ?? []);
   }, [kanbanViewMode, visibleStatuses, listViewStatuses, items]);
 
-  // Keep the store's ordered IDs in sync
   useEffect(() => {
     setOrderedIssueIds(orderedIssueIds);
-    if (
-      !projectLoading &&
-      (!graphVisible || !issuesById.has(selectedKanbanIssueId ?? '')) &&
+  }, [orderedIssueIds, setOrderedIssueIds]);
+
+  useEffect(() => {
+    if (!selectedKanbanIssueId || projectLoading) return;
+
+    if (graphVisible) {
+      const deleted = !issuesById.has(selectedKanbanIssueId);
+      const excludedBySavedFilter =
+        savedFilter.selected &&
+        savedFilter.ready &&
+        !savedFilter.stale &&
+        !savedFilter.issueIds?.has(selectedKanbanIssueId);
+      if (deleted || excludedBySavedFilter) {
+        appNavigation.goToProject(projectId, { replace: true });
+      }
+    } else if (
       (!savedFilter.selected || savedFilter.ready) &&
-      selectedKanbanIssueId &&
       !filteredIssues.some((issue) => issue.id === selectedKanbanIssueId)
     ) {
       appNavigation.goToProject(projectId);
     }
   }, [
-    orderedIssueIds,
-    setOrderedIssueIds,
     selectedKanbanIssueId,
     appNavigation,
     projectId,
@@ -977,6 +986,8 @@ export function KanbanContainer() {
     filteredIssues,
     savedFilter.selected,
     savedFilter.ready,
+    savedFilter.stale,
+    savedFilter.issueIds,
   ]);
 
   // Clear multi-selection when project or view mode changes

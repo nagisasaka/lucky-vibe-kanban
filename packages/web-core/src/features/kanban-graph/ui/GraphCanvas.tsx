@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -8,17 +9,12 @@ import {
 } from 'react';
 import {
   Background,
-  BaseEdge,
   ControlButton,
   Controls,
-  Handle,
-  MarkerType,
-  Position,
   ReactFlow,
+  ViewportPortal,
   getNodesBounds,
   getViewportForBounds,
-  type Edge,
-  type EdgeProps,
   type Node,
   type NodeProps,
   type ReactFlowInstance,
@@ -65,19 +61,10 @@ type IssueNode = Node<
   'issue'
 >;
 
-type IssueEdge = Edge<
-  {
-    path: string;
-    description: string;
-  },
-  'relationship'
->;
-
 const FIT_PADDING = 0.16;
 const FIT_MAX_ZOOM = 1.2;
 const MIN_ZOOM = 0.01;
 const MAX_ZOOM = 2.5;
-const RECORDED_COLOR = 'hsl(var(--text-low) / 0.7)';
 const EDGE_KIND_LABEL = {
   parent: 'kanbanGraph.canvas.parent',
   related: 'kanbanGraph.canvas.related',
@@ -85,11 +72,6 @@ const EDGE_KIND_LABEL = {
   has_duplicate: 'kanbanGraph.canvas.duplicate',
   similarity: 'kanbanGraph.canvas.similarity',
 } as const satisfies Record<GraphEdge['kind'], string>;
-
-const DECLARED_HANDLES = [
-  { type: 'source', position: Position.Right, x: GRAPH_NODE_WIDTH, y: 0 },
-  { type: 'target', position: Position.Left, x: 0, y: 0 },
-] satisfies NonNullable<IssueNode['handles']>;
 
 function IssueCard({ data: { issue, onOpenIssue } }: NodeProps<IssueNode>) {
   return (
@@ -107,35 +89,11 @@ function IssueCard({ data: { issue, onOpenIssue } }: NodeProps<IssueNode>) {
       <span className="w-full truncate text-sm font-medium leading-tight">
         {issue.title}
       </span>
-      <Handle
-        type="target"
-        position={Position.Left}
-        className="invisible"
-        isConnectable={false}
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        className="invisible"
-        isConnectable={false}
-      />
     </button>
   );
 }
 
-function RelationshipLine({ data, markerEnd }: EdgeProps<IssueEdge>) {
-  if (!data) return null;
-
-  return (
-    <g>
-      <title>{data.description}</title>
-      <BaseEdge path={data.path} markerEnd={markerEnd} interactionWidth={12} />
-    </g>
-  );
-}
-
 const nodeTypes = { issue: IssueCard };
-const edgeTypes = { relationship: RelationshipLine };
 
 function cardCenter(position: XYPosition) {
   return {
@@ -204,11 +162,12 @@ export function GraphCanvas({
     colorThemes.light,
     colorThemes.dark
   );
-  const flow = useRef<ReactFlowInstance<IssueNode, IssueEdge> | null>(null);
+  const flow = useRef<ReactFlowInstance<IssueNode> | null>(null);
   const surface = useRef<HTMLDivElement | null>(null);
   const fitted = useRef(false);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const arrowId = useId();
   const distanceNumber = useMemo(
     () =>
       new Intl.NumberFormat(i18n.resolvedLanguage, {
@@ -226,7 +185,6 @@ export function GraphCanvas({
         position: { x: issue.x, y: issue.y },
         width: GRAPH_NODE_WIDTH,
         height: GRAPH_NODE_HEIGHT,
-        handles: DECLARED_HANDLES,
         data: { issue, onOpenIssue },
       })),
     [nodes, onOpenIssue]
@@ -305,46 +263,74 @@ export function GraphCanvas({
           .join(' · ');
         const sign = edge.source < edge.target ? 1 : -1;
         const offset = (index - (group.length - 1) / 2) * 36 * sign;
-        const flowEdge: IssueEdge = {
+        return {
           id,
-          type: 'relationship',
-          source: edge.source,
-          target: edge.target,
-          data: { path: relationshipPath(source, target, offset), description },
-          ariaLabel: description,
-          ariaRole: 'button',
-          className: inferred ? 'graph-similarity' : undefined,
-          markerEnd: directed
-            ? {
-                type: MarkerType.ArrowClosed,
-                width: 15,
-                height: 15,
-              }
-            : undefined,
-          domAttributes: {
-            onKeyDown: (event) => {
+          path: relationshipPath(source, target, offset),
+          inferred,
+          directed,
+          description,
+          label,
+          endpoints,
+          distance,
+          origins,
+        };
+      })
+    );
+  }, [nodes, edges, issueLabels, distanceNumber, t]);
+  const selected = relationships.find(({ id }) => id === selectedId);
+  const relationshipLayer = useMemo(
+    () => (
+      <svg className="graph-relationships" width="1" height="1">
+        <defs>
+          <marker
+            id={arrowId}
+            viewBox="0 0 12 12"
+            refX="11"
+            refY="6"
+            markerWidth="15"
+            markerHeight="15"
+            orient="auto"
+            markerUnits="userSpaceOnUse"
+          >
+            <path className="graph-relationship-arrow" d="M1 1 L11 6 L1 11 Z" />
+          </marker>
+        </defs>
+        {relationships.map(({ id, path, description, inferred, directed }) => (
+          <g
+            key={id}
+            data-id={id}
+            role="button"
+            tabIndex={0}
+            aria-label={description}
+            aria-pressed={selectedId === id}
+            aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
+            className={`react-flow__edge nopan${inferred ? ' graph-similarity' : ''}${selectedId === id ? ' selected' : ''}`}
+            onClick={() => setSelectedId(id)}
+            onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
                 setSelectedId(id);
               } else if (event.key === 'Escape') {
                 setSelectedId(null);
               }
-            },
-          },
-        };
-        return { flowEdge, label, endpoints, distance, origins };
-      })
-    );
-  }, [nodes, edges, issueLabels, distanceNumber, t]);
-  const selected = relationships.find(
-    ({ flowEdge }) => flowEdge.id === selectedId
-  );
-  const flowEdges = useMemo(
-    () =>
-      relationships.map(({ flowEdge }) =>
-        flowEdge.id === selectedId ? { ...flowEdge, selected: true } : flowEdge
-      ),
-    [relationships, selectedId]
+            }}
+          >
+            <title>{description}</title>
+            <path
+              className="react-flow__edge-path"
+              d={path}
+              markerEnd={directed ? `url(#${arrowId})` : undefined}
+            />
+            <path
+              className="graph-relationship-hit"
+              d={path}
+              aria-hidden="true"
+            />
+          </g>
+        ))}
+      </svg>
+    ),
+    [relationships, arrowId, selectedId, t]
   );
 
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
@@ -409,17 +395,14 @@ export function GraphCanvas({
         </div>
       )}
       <div ref={surface} className="relative min-h-0 flex-1 bg-secondary">
-        <ReactFlow<IssueNode, IssueEdge>
+        <ReactFlow<IssueNode>
           nodes={flowNodes}
-          edges={flowEdges}
           nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
           onInit={(instance) => {
             flow.current = instance;
             setReady(true);
           }}
           onKeyDown={handleKeyboard}
-          onEdgeClick={(_, edge) => setSelectedId(edge.id)}
           onPaneClick={() => setSelectedId(null)}
           aria-label={t('kanbanGraph.canvas.label')}
           aria-description={t('kanbanGraph.canvas.keyboard')}
@@ -428,9 +411,6 @@ export function GraphCanvas({
             'controls.zoomIn.ariaLabel': t('kanbanGraph.canvas.zoomIn'),
             'controls.zoomOut.ariaLabel': t('kanbanGraph.canvas.zoomOut'),
             'node.a11yDescription.default': '',
-            'edge.a11yDescription.default': t(
-              'kanbanGraph.canvas.edgeKeyboard'
-            ),
           }}
           tabIndex={0}
           colorMode={resolvedTheme}
@@ -438,7 +418,6 @@ export function GraphCanvas({
           className="focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand"
           minZoom={MIN_ZOOM}
           maxZoom={MAX_ZOOM}
-          defaultMarkerColor={RECORDED_COLOR}
           onlyRenderVisibleElements
           nodesDraggable={false}
           nodesConnectable={false}
@@ -450,6 +429,11 @@ export function GraphCanvas({
           zoomOnDoubleClick={false}
           proOptions={{ hideAttribution: true }}
         >
+          {/* The viewport transforms the entire static edge layer. SVG clipping
+              avoids recomputing each edge's visibility on every pointer move. */}
+          {relationships.length > 0 && (
+            <ViewportPortal>{relationshipLayer}</ViewportPortal>
+          )}
           <Background color="hsl(var(--text-low) / 0.22)" gap={20} size={1} />
           <Controls
             showInteractive={false}

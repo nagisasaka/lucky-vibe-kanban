@@ -1,12 +1,17 @@
 // Real HTTP and browser integration on a disposable database. The
 // source DB connection is read-only and only graph fixture rows are copied.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
+
+import { DatabaseSync, backup } from "node:sqlite";
+import { verifyGraphFixedStatuses } from "./graph-fixed-statuses.mjs";
+import { measureGraphPan } from "./graph-pan.mjs";
 import { seedGraphFixture } from "./graph-fixture.mjs";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
 
@@ -42,7 +47,7 @@ for (const stream of [server.stdout, server.stderr]) {
 let browser;
 let base;
 const json = (data) => JSON.stringify(data);
-const counts = (shown, total, indexed, unplaced) =>
+let counts = (shown, total, indexed, unplaced) =>
   `${shown} shown / ${total} issues · ${indexed} indexed · ${total - indexed} unindexed · ${unplaced} unplaced`;
 async function api(path, method = "GET", body) {
   const response = await fetch(base + path, {
@@ -79,7 +84,7 @@ function quantiles(numbers) {
   );
 }
 
-try {
+run: try {
   for (let i = 0; i < 120; i++) {
     assert.equal(server.exitCode, null, logs);
     try {
@@ -100,6 +105,16 @@ try {
     resolve(instance, "data/db.v2.sqlite"),
     project,
   );
+  if (process.env.LVK_GRAPH_FREEZE_SOURCE) {
+    const db = new DatabaseSync(resolve(instance, "data/db.v2.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      await backup(db, process.env.LVK_GRAPH_FREEZE_SOURCE);
+    } finally {
+      db.close();
+    }
+  }
   const { total, recorded, registered } = fixture;
   assert.ok(total > 0 && registered > 3);
 
@@ -181,7 +196,12 @@ try {
   const apiMs = performance.now() - start;
   assert.equal(fullResponse.status, 200, bytes.slice(0, 400));
   const snapshot = JSON.parse(bytes).data;
-  const indexed = snapshot.indexed_count;
+  const indexed = snapshot.valid_vector_count ?? snapshot.indexed_count;
+  if (snapshot.registered_issue_count !== undefined) {
+    counts = (shown, total) => `${shown} shown / ${total} issues`;
+    assert.equal(snapshot.registered_issue_count, registered);
+    assert.equal(snapshot.registered_chunk_count, fixture.chunks);
+  }
   assert.equal(snapshot.issue_ids.length, total);
   assert.equal(snapshot.input.relationships.length, recorded);
   const lightStart = performance.now();
@@ -189,7 +209,13 @@ try {
   const lightBytes = await lightResponse.text();
   const statusMs = performance.now() - lightStart;
   assert.equal(lightResponse.status, 200);
-  assert.equal(JSON.parse(lightBytes).data.input, undefined);
+  const light = JSON.parse(lightBytes).data;
+  assert.equal(light.input, undefined);
+  if (light.registered_issue_count !== undefined) {
+    assert.equal(light.registered_issue_count, registered);
+    assert.equal(light.registered_chunk_count, fixture.chunks);
+    assert.equal(light.valid_vector_count, undefined);
+  }
   assert.equal(indexed, registered);
   const vectorById = snapshot.input.vectors;
   const known = snapshot.input.relationships.flatMap(({ source, target }) =>
@@ -313,6 +339,66 @@ try {
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
 
   const savedSelect = page.getByRole("combobox", { name: "Saved filter" });
+  if (!process.env.LVK_GRAPH_PAN_ONLY) {
+    await fit.click();
+    const excluded = renderedNodes
+      .locator(`[title^="${issueNumber} "]`)
+      .first();
+    const other =
+      issueNumber === retainedIssue.simple_id
+        ? renderedNodes
+            .locator(`button:not([title^="${retainedIssue.simple_id} "])`)
+            .first()
+        : excluded;
+    const detailId = await other.locator("..").getAttribute("data-id");
+    const savedPosition = initialPositions.get(retainedIssue.id);
+    await other.click();
+    await expect(page).toHaveURL(new RegExp(`/issues/${detailId}`));
+    const closeDetail = page.getByRole("button", {
+      name: "Close panel",
+      exact: true,
+    });
+    await expect(closeDetail).toBeVisible();
+    let releaseEvaluation;
+    const evaluationGate = new Promise((resolve) => {
+      releaseEvaluation = resolve;
+    });
+    const evaluationUrl = "**/saved-filters/*/evaluate";
+    let evaluationStarted = false;
+    await page.route(evaluationUrl, async (route) => {
+      evaluationStarted = true;
+      await evaluationGate;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await savedSelect.selectOption(saved.id);
+      await expect.poll(() => evaluationStarted).toBe(true);
+      await expect(page).toHaveURL(new RegExp(`/issues/${detailId}`));
+    } finally {
+      releaseEvaluation();
+    }
+    await expect
+      .poll(() => new URL(page.url()).pathname)
+      .toBe(`/projects/${project}`);
+    assert.equal(new URL(page.url()).searchParams.get("savedFilter"), saved.id);
+    await expect(closeDetail).toHaveCount(0);
+    await expect(
+      renderedNodes.locator(`[title^="${titleById.get(detailId).simple_id} "]`),
+    ).toHaveCount(0);
+    await page.unroute(evaluationUrl);
+    await fit.click();
+    const kept = renderedNodes.locator(
+      `button[title^="${retainedIssue.simple_id} "]`,
+    );
+    await expect(kept).toBeVisible();
+    await expect
+      .poll(() => kept.locator("..").evaluate((node) => node.style.transform))
+      .toBe(savedPosition);
+    assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
+    await savedSelect.selectOption("__none__");
+    await fit.click();
+  }
+
   await savedSelect.selectOption(saved.id);
   await expect(
     page.getByText(counts(1, total, indexed, total - indexed)),
@@ -364,12 +450,75 @@ try {
     });
     await page.getByRole("button", { name: "Close", exact: true }).click();
   }
+  if (snapshot.registered_issue_count !== undefined) {
+    const hit = await page
+      .locator(".graph-relationship-hit")
+      .evaluateAll((paths) => {
+        for (const path of paths) {
+          const point = path
+            .getPointAtLength(path.getTotalLength() / 2)
+            .matrixTransform(path.getScreenCTM());
+          if (document.elementFromPoint(point.x, point.y) === path)
+            return {
+              x: point.x,
+              y: point.y,
+              label: path.parentElement.getAttribute("aria-label"),
+            };
+        }
+      });
+    assert.ok(hit, "Expected a relationship that can be selected by pointer");
+    await page.mouse.click(hit.x, hit.y);
+    await expect(
+      page.getByRole("button", { name: hit.label, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+  }
   const candidates = lineage.layout.edges.filter(
     ({ kind }) => kind === "similarity",
   );
   const explicit = lineage.layout.edges.length - candidates.length;
   const range = page.getByRole("slider");
   const defaultThreshold = Number(await range.inputValue());
+  if (process.env.LVK_GRAPH_PAN_ONLY) {
+    const sourceSha = execFileSync("git", ["rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+    const measure = async (name, value) => {
+      await range.fill(String(value));
+      await expect(range).toHaveValue(String(value));
+      const inferred = candidates.filter(
+        ({ distance }) => distance <= value,
+      ).length;
+      const result = await measureGraphPan(page, fit, name, {
+        total: explicit + inferred,
+        inferred,
+      });
+      if (result.profile) {
+        await writeFile(
+          resolve(artifacts, `${name}.cpuprofile`),
+          JSON.stringify(result.profile),
+        );
+        delete result.profile;
+      }
+      return result;
+    };
+    const result = {
+      sourceSha,
+      build: info.build_info,
+      fixture,
+      nodes: lineage.layout.nodes.length,
+      defaultThreshold,
+      defaultPan: await measure("default", defaultThreshold),
+      maximumPan: await measure("maximum", 2),
+    };
+    await writeFile(
+      resolve(artifacts, "pan.json"),
+      JSON.stringify(result, null, 2),
+    );
+    console.log(JSON.stringify(result, null, 2));
+    break run;
+  }
+
   await page.screenshot({
     path: resolve(artifacts, "lineage-desktop-dark.png"),
   });
@@ -422,36 +571,22 @@ try {
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
-  const measurePan = () =>
-    page.evaluate(async () => {
-      const pane = document.querySelector(".react-flow");
-      pane.focus();
-      const times = [];
-      let last = performance.now();
-      for (let i = 0; i < 20; i++) {
-        pane.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: i % 2 ? "ArrowLeft" : "ArrowRight",
-            bubbles: true,
-          }),
-        );
-        const now = await new Promise(requestAnimationFrame);
-        times.push(now - last);
-        last = now;
-      }
-      return times;
-    });
-  const maximumThresholdFrames = await measurePan();
+  const maximumThresholdFrames = await measureGraphPan(page, fit, "maximum", {
+    total: explicit + candidates.length,
+    inferred: candidates.length,
+  });
   await range.fill(String(defaultThreshold));
-  await expect(range).toHaveValue(String(defaultThreshold));
-  await fit.click();
-  const defaultThresholdFrames = await measurePan();
+  const defaultInferred = candidates.filter(
+    ({ distance }) => distance <= defaultThreshold,
+  ).length;
+  const defaultThresholdFrames = await measureGraphPan(page, fit, "default", {
+    total: explicit + defaultInferred,
+    inferred: defaultInferred,
+  });
   const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
   for (let i = 0; i < 8; i++) await zoomIn.click();
   const zoomedNodeCount = await renderedNodes.count();
-  const zoomedEdgeCount = await renderedEdges.count();
   assert.ok(zoomedNodeCount > 0 && zoomedNodeCount < total);
-  const focusedFrames = await measurePan();
   const heap = (await cdp.send("Performance.getMetrics")).metrics.find(
     ({ name }) => name === "JSHeapUsedSize",
   )?.value;
@@ -600,7 +735,71 @@ try {
   await lineageButton.click();
   await expect(page.getByText(counts(2, 2, 0, 0))).toBeVisible();
   await expect(renderedNodes).toHaveCount(2);
+  if (snapshot.registered_issue_count !== undefined) {
+    await page
+      .getByRole("button", { name: "Semantic Map", exact: true })
+      .click();
+    await expect(
+      page.getByText("Layout: 0 valid vectors, 0 placed, 2 unplaced"),
+    ).toBeVisible();
+    const db = new DatabaseSync(resolve(instance, "data/db.v2.sqlite"));
+    try {
+      const index = db
+        .prepare("SELECT model_fingerprint FROM issue_embedding_index LIMIT 1")
+        .get();
+      const id = Buffer.from(movableIssue.id.replaceAll("-", ""), "hex");
+      const title = Buffer.from(movableIssue.title);
+      const length = Buffer.alloc(8);
+      length.writeBigUInt64LE(BigInt(title.length));
+      const hash = createHash("sha256")
+        .update(length)
+        .update(title)
+        .update(Buffer.of(0))
+        .digest();
+      db.exec("BEGIN IMMEDIATE");
+      db.prepare("INSERT INTO issue_embedding_index VALUES (?, ?, ?)").run(
+        id,
+        hash,
+        index.model_fingerprint,
+      );
+      db.prepare("INSERT INTO issue_embedding_chunks VALUES (?, 0, ?)").run(
+        id,
+        Buffer.from(Object.values(vectorById)[0], "base64"),
+      );
+      db.exec("COMMIT");
+    } finally {
+      db.close();
+    }
+    await expect(
+      page.getByText(
+        "Current index: 1 complete issue registrations, 1 chunks, 1 issues awaiting registration",
+      ),
+    ).toBeVisible({ timeout: 15000 });
+    await expect(
+      page.getByText(
+        "Previous layout: 0 valid vectors, 0 placed, 2 currently unplaced",
+      ),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Regenerate", exact: true }).click();
+    await expect(
+      page.getByText("Layout: 1 valid vectors, 1 placed, 1 unplaced"),
+    ).toBeVisible();
+  }
 
+  assert.equal(
+    await page.evaluate(() => window.graphRuns.length),
+    snapshot.registered_issue_count === undefined ? 7 : 8,
+  );
+  const fixedStatusesVerified = await verifyGraphFixedStatuses({
+    page,
+    api,
+    project: otherProject.id,
+    database: resolve(instance, "data/db.v2.sqlite"),
+    createIssue: createBoardIssue,
+  });
+  const launchesBeforeReturn = await page.evaluate(
+    () => window.graphRuns.length,
+  );
   await page.getByLabel("Lucky Vibe Kanban", { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(project));
   await expect(
@@ -608,7 +807,10 @@ try {
       counts(indexed - 1, total - 1, indexed - 1, total - indexed),
     ),
   ).toBeVisible();
-  assert.equal(await page.evaluate(() => window.graphRuns.length), 7);
+  assert.equal(
+    await page.evaluate(() => window.graphRuns.length),
+    launchesBeforeReturn,
+  );
 
   await api("/api/config", "PUT", {
     ...config,
@@ -664,6 +866,7 @@ try {
   ).catch(() => "");
   const report = {
     build: info.build_info,
+    fixedStatusesVerified,
     fixture,
     api: {
       generationInput: { bytes: Buffer.byteLength(bytes), ms: apiMs },
@@ -699,11 +902,9 @@ try {
     },
     heapBytes: heap,
     frameMs: {
-      maximumThreshold: quantiles(maximumThresholdFrames),
-      defaultThreshold: quantiles(defaultThresholdFrames),
-      focused: quantiles(focusedFrames),
+      maximumThreshold: maximumThresholdFrames,
+      defaultThreshold: defaultThresholdFrames,
       zoomedNodeCount,
-      zoomedEdgeCount,
     },
   };
   await writeFile(

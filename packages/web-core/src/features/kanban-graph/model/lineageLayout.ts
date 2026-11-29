@@ -188,16 +188,14 @@ function placeComponents(
     roots.length,
     Math.ceil(1.5 * Math.sqrt(roots.length))
   );
-  const timeColumn = (id: string) => (order.get(id)! * columns) / roots.length;
+  // Use the same chronological buckets for every component. Related
+  // families are aligned vertically without moving past unrelated roots.
+  const columnFor = (id: string) =>
+    Math.floor((order.get(id)! * columns) / roots.length);
   const occupied: ColumnInterval[][] = [];
   const nodes: GraphNode[] = [];
 
   for (const component of components) {
-    const center = timeColumn(component[Math.floor(component.length / 2)]);
-    // Pull related roots toward the center of their time range while keeping
-    // their relative chronological order within the connected component.
-    const columnFor = (id: string) =>
-      Math.floor(center + (timeColumn(id) - center) * 0.72);
     const interval = {
       first: columnFor(component[0]),
       last: columnFor(component[component.length - 1]),

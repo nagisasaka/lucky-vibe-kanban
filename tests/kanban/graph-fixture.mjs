@@ -1,9 +1,36 @@
 import assert from "node:assert/strict";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-export function seedGraphFixture(sourcePath, targetPath, projectId) {
+const fixedStatusMigration = new URL(
+  "../../crates/db/migrations/20261129000000_fixed_project_statuses.sql",
+  import.meta.url,
+);
+
+function hasStatusKind(db) {
+  return db
+    .prepare("PRAGMA table_info(local_project_statuses)")
+    .all()
+    .some(({ name }) => name === "kind");
+}
+
+function adoptLegacyStatuses(output, migrationPath) {
+  const migration = readFileSync(migrationPath, "utf8");
+  // The fixture target already has the schema. Use the production migration's
+  // status data changes on the copied rows, excluding its Run migration.
+  const start = migration.indexOf("WITH adoption(");
+  const end = migration.indexOf("ALTER TABLE agent_runs ADD COLUMN");
+  assert.ok(start >= 0 && end > start, "Fixed-status migration changed");
+  output.exec(migration.slice(start, end));
+}
+
+export function seedGraphFixture(
+  sourcePath,
+  targetPath,
+  projectId,
+  migrationPath = fixedStatusMigration,
+) {
   const source = realpathSync(sourcePath);
   const target = realpathSync(targetPath);
   assert.notEqual(source, target);
@@ -35,12 +62,21 @@ export function seedGraphFixture(sourcePath, targetPath, projectId) {
       copy("projects", "id,name,key,issue_number_high_water", "id=?", project),
       1,
     );
+    const sourceHasKind = hasStatusKind(input);
+    const targetHasKind = hasStatusKind(output);
+    assert.ok(
+      !sourceHasKind || targetHasKind,
+      "A migrated graph source requires a target that can preserve status kinds",
+    );
     copy(
       "local_project_statuses",
-      "id,project_id,name,color,sort_order,hidden,created_at",
+      "id,project_id,name,color,sort_order,hidden,created_at" +
+        (sourceHasKind ? ",kind" : ""),
       "project_id=?",
       project,
     );
+    if (targetHasKind && !sourceHasKind)
+      adoptLegacyStatuses(output, migrationPath);
     const total = copy(
       "local_issues",
       "id,project_id,issue_number,simple_id,status_id,title,description," +

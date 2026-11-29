@@ -185,6 +185,38 @@ describe('semantic map', () => {
 });
 
 describe('lineage', () => {
+  it('keeps root columns chronological across interleaved components', () => {
+    const roots = Array.from({ length: 40 }, (_, index) => ({
+      ...issue(String(index)),
+      created_at: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
+    }));
+    const issues = [
+      ...roots,
+      issue('child', '0'),
+      issue('grandchild', 'child'),
+    ];
+    const relationships = [
+      ...roots.slice(-5).map(({ id }) => relationship('grandchild', id)),
+      relationship('1', '3'),
+    ];
+    const input = { issues, relationships, vectors: {} };
+    const layout = createGraphLayout({ input, mode: 'lineage' });
+    const positions = new Map(layout.nodes.map(({ id, x }) => [id, x]));
+    const columns = roots.map(({ id }) => positions.get(id));
+    expect(columns).toEqual([...columns].sort((a, b) => a! - b!));
+    expectNoOverlaps(layout.nodes);
+    expect(
+      createGraphLayout({
+        mode: 'lineage',
+        input: {
+          ...input,
+          issues: [...issues].reverse(),
+          relationships: [...relationships].reverse(),
+        },
+      })
+    ).toEqual(layout);
+  });
+
   it('keeps hierarchy, collapses related links, preserves blocking direction and handles cycles without an index', () => {
     const input: GraphInput = {
       issues: [

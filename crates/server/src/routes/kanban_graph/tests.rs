@@ -179,14 +179,19 @@ async fn kanban_graph_snapshot_is_read_only_scoped_and_tracks_inputs() {
 
     let light = snapshot(&pool, main.0, false).await.unwrap();
     assert!(light.input.is_none());
-    assert_eq!(light.indexed_count, 2);
+    assert_eq!(light.registered_issue_count, 2);
+    assert_eq!(light.registered_chunk_count, 3);
+    assert_eq!(light.valid_vector_count, None);
     let full = snapshot(&pool, main.0, true).await.unwrap();
     assert_eq!(full.revision, light.revision);
     assert_eq!(
         full.issue_ids,
         [first, child, malformed, incomplete, no_index]
     );
-    assert_eq!(full.indexed_count, 1);
+    assert_eq!(full.registered_issue_count, light.registered_issue_count);
+    assert_eq!(full.registered_chunk_count, light.registered_chunk_count);
+    assert_eq!(full.index_state, light.index_state);
+    assert_eq!(full.valid_vector_count, Some(1));
     let input = full.input.unwrap();
     assert_eq!(input.issues[0].parent_issue_id, None);
     assert_eq!(input.issues[1].parent_issue_id, Some(first));
@@ -248,7 +253,11 @@ async fn kanban_graph_snapshot_is_read_only_scoped_and_tracks_inputs() {
         .unwrap();
     let cleared = snapshot(&pool, main.0, true).await.unwrap();
     assert_ne!(cleared.revision, related);
-    assert_eq!(cleared.indexed_count, 0);
+    // The malformed issue is still fully registered, and the incomplete
+    // issue's surviving chunk contributes to the raw registration count.
+    assert_eq!(cleared.registered_issue_count, 1);
+    assert_eq!(cleared.registered_chunk_count, 2);
+    assert_eq!(cleared.valid_vector_count, Some(0));
     assert_eq!(cleared.input.unwrap().relationships.len(), 2);
     sqlx::query("DELETE FROM local_issues WHERE id=?")
         .bind(child)
@@ -313,7 +322,9 @@ async fn kanban_graph_http_requires_an_active_web_session_and_keeps_body_uncache
     let body: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), 16 * 1024).await.unwrap()).unwrap();
     assert_eq!(body["data"]["issue_ids"], json!([first]));
-    assert_eq!(body["data"]["indexed_count"], 1);
+    assert_eq!(body["data"]["registered_issue_count"], 1);
+    assert_eq!(body["data"]["registered_chunk_count"], 1);
+    assert_eq!(body["data"]["valid_vector_count"], 1);
     assert!(body["data"]["input"]["vectors"][first.to_string()].is_string());
     assert!(!body.to_string().contains("Graph body"));
     sqlx::query("UPDATE access_members SET state='disabled'")

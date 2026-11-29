@@ -44,7 +44,11 @@ pub struct KanbanGraphSnapshot {
     revision: String,
     issue_ids: Vec<Uuid>,
     index_state: EmbeddingState,
-    indexed_count: usize,
+    registered_issue_count: usize,
+    registered_chunk_count: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    valid_vector_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     input: Option<KanbanGraphInput>,
@@ -182,10 +186,11 @@ async fn snapshot(
 
     let revision = revision(project_id, fingerprint, generation, &issues, &relationships);
     let issue_ids: Vec<_> = issues.iter().map(|row| row.issue.id).collect();
-    let mut indexed_count = issues
+    let registered_issue_count = issues
         .iter()
         .filter(|row| row.last_chunk == Some(row.chunk_count - 1))
         .count();
+    let registered_chunk_count = issues.iter().map(|row| row.chunk_count as usize).sum();
     let input = if let Some(chunks) = chunks {
         // Keep numerical work off the request executor and release the DB
         // snapshot before validating and averaging the vectors.
@@ -200,7 +205,6 @@ async fn snapshot(
             tracing::error!(%error, "Kanban graph vector calculation did not complete");
             ApiError::BadGateway("Kanban graph vector calculation did not complete".into())
         })?;
-        indexed_count = vectors.len();
         Some(KanbanGraphInput {
             issues: issues.into_iter().map(|row| row.issue).collect(),
             relationships,
@@ -209,12 +213,15 @@ async fn snapshot(
     } else {
         None
     };
-    let index_state = issue_embedding::graph_index_state(issue_ids.len() == indexed_count);
+    let valid_vector_count = input.as_ref().map(|input| input.vectors.len());
+    let index_state = issue_embedding::graph_index_state(issue_ids.len() == registered_issue_count);
     Ok(KanbanGraphSnapshot {
         revision,
         issue_ids,
         index_state,
-        indexed_count,
+        registered_issue_count,
+        registered_chunk_count,
+        valid_vector_count,
         input,
     })
 }

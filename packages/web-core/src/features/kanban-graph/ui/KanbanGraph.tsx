@@ -96,9 +96,8 @@ export function KanbanGraph({
   }, [nodes, result, threshold, currentIds]);
 
   const total = snapshot?.issue_ids.length ?? 0;
-  const indexed = result
-    ? result.layout.indexedIds.filter((id) => currentIds.has(id)).length
-    : (snapshot?.indexed_count ?? 0);
+  const validLayoutVectors =
+    result?.layout.indexedIds.filter((id) => currentIds.has(id)).length ?? 0;
   const placed =
     result?.layout.nodes.filter(({ id }) => currentIds.has(id)).length ?? 0;
   const stale = result && snapshot && result.revision !== snapshot.revision;
@@ -188,10 +187,30 @@ export function KanbanGraph({
             {t('kanbanGraph.counts', {
               shown: nodes.length,
               total,
-              indexed,
-              unindexed: total - indexed,
-              unplaced: total - placed,
             })}
+          </span>
+        )}
+        {snapshot && (
+          <span>
+            {t('kanbanGraph.registrationCounts', {
+              issues: snapshot.registered_issue_count,
+              chunks: snapshot.registered_chunk_count,
+              remaining: total - snapshot.registered_issue_count,
+            })}
+          </span>
+        )}
+        {result && (
+          <span>
+            {t(
+              stale
+                ? 'kanbanGraph.previousLayoutCounts'
+                : 'kanbanGraph.layoutCounts',
+              {
+                valid: validLayoutVectors,
+                placed,
+                unplaced: total - placed,
+              }
+            )}
           </span>
         )}
         {message && (
