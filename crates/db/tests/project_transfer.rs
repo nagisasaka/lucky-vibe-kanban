@@ -936,17 +936,19 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
     )
     .await
     .unwrap();
-    let rows: Vec<(
-        Uuid,
-        Option<String>,
-        String,
-        String,
-        bool,
-        String,
-        String,
-        bool,
-    )> = sqlx::query_as(
-        "SELECT s.id,s.kind,s.name,s.color,s.hidden,i.description,i.priority,i.archived
+    #[derive(sqlx::FromRow)]
+    struct ImportedIssue {
+        status_id: Uuid,
+        kind: Option<String>,
+        name: String,
+        color: String,
+        hidden: bool,
+        description: String,
+        priority: String,
+        archived: bool,
+    }
+    let rows: Vec<ImportedIssue> = sqlx::query_as(
+        "SELECT s.id AS status_id,s.kind,s.name,s.color,s.hidden,i.description,i.priority,i.archived
          FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id
          WHERE i.project_id=? ORDER BY i.issue_number",
     )
@@ -964,11 +966,18 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
             (None, manual_label.as_str()),
         ]))
     {
-        assert_ne!(row.0, source_status);
-        assert_eq!(row.1.as_deref(), kind);
-        assert_eq!((&*row.2, &*row.3, row.4), (name, color, hidden));
+        assert_ne!(row.status_id, source_status);
+        assert_eq!(row.kind.as_deref(), kind);
         assert_eq!(
-            (&*row.5, &*row.6, row.7),
+            (row.name.as_str(), row.color.as_str(), row.hidden),
+            (name, color, hidden)
+        );
+        assert_eq!(
+            (
+                row.description.as_str(),
+                row.priority.as_str(),
+                row.archived
+            ),
             ("legacy body", "low", source_status == manual)
         );
     }
