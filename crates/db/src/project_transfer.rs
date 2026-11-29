@@ -71,7 +71,8 @@ record!(Status {
     name: String,
     color: String,
     sort_order: i64,
-    hidden: bool
+    hidden: bool,
+    kind: Option<api_types::ProjectStatusKind>
 });
 record!(Issue {
     id: Uuid, issue_number: i64, status_id: Uuid, title: String,
@@ -179,7 +180,7 @@ async fn snapshot(pool: &SqlitePool, project_id: Uuid, include_history: bool) ->
     .await?;
     let statuses = rows!(
         Status,
-        "SELECT id,name,color,sort_order,hidden FROM local_project_statuses WHERE project_id=? ORDER BY id"
+        "SELECT id,name,color,sort_order,hidden,kind FROM local_project_statuses WHERE project_id=? ORDER BY id"
     );
     let mut issues = rows!(
         Issue,
@@ -611,8 +612,9 @@ pub async fn import_project(
     sqlx::query("INSERT INTO projects(id,name,key,issue_number_high_water,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(project_id).bind(&data.project.name).bind(key).bind(data.project.issue_number_high_water).bind(data.project.created_at).bind(data.project.updated_at).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO local_project_metadata(project_id,organization_id,color,sort_order) VALUES(?,?,?,?)").bind(project_id).bind(organization).bind(data.metadata.as_ref().map(|m|m.color.as_str()).unwrap_or("210 80% 52%")).bind(data.metadata.as_ref().map(|m|m.sort_order).unwrap_or(0)).execute(&mut *tx).await?;
     for r in &data.statuses {
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,?,?,?,?)").bind(id(r.id)).bind(project_id).bind(&r.name).bind(&r.color).bind(r.sort_order).bind(r.hidden).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden,kind) VALUES(?,?,?,?,?,?,?)").bind(id(r.id)).bind(project_id).bind(r.kind.map(|kind| kind.name()).unwrap_or(&r.name)).bind(&r.color).bind(r.sort_order).bind(r.hidden).bind(r.kind).execute(&mut *tx).await?;
     }
+    crate::models::project_status::seed_default_statuses(&mut tx, project_id).await?;
     for r in &data.issues {
         let issue_id = id(r.id);
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,priority,start_date,target_date,completed_at,sort_order,parent_issue_id,parent_issue_sort_order,created_at,updated_at,archived) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")

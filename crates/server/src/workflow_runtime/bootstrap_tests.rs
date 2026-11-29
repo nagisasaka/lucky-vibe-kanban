@@ -244,10 +244,12 @@ impl Fixture {
             .execute(&self.pool)
             .await
             .unwrap();
-        for name in ["In Progress", "In Review", "Done"] {
-            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,?,'blue',0)")
-                .bind(Uuid::new_v4()).bind(project).bind(name).execute(&self.pool).await.unwrap();
-        }
+        db::models::project_status::seed_default_statuses(
+            &mut *self.pool.acquire().await.unwrap(),
+            project,
+        )
+        .await
+        .unwrap();
         let workspace = Workspace::find_by_id(&self.pool, self.workspace_id)
             .await
             .unwrap()

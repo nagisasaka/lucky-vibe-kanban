@@ -15,8 +15,8 @@ use api_types::{
     IssuePriority, IssueRelationship, IssueRelationshipType, IssueSummary, IssueTag,
     ListMembersResponse, ListOrganizationsResponse, MemberRole, MutationResponse,
     OrganizationMember, OrganizationMemberWithProfile, OrganizationWithRole, Project,
-    ProjectStatus, Tag, UpdateIssueCommentRequest, UpdateIssueRequest, UpdateProjectRequest,
-    UpdateProjectStatusRequest, UpdateTagRequest, User, Workspace,
+    ProjectStatus, ProjectStatusKind, Tag, UpdateIssueCommentRequest, UpdateIssueRequest,
+    UpdateProjectRequest, UpdateProjectStatusRequest, UpdateTagRequest, User, Workspace,
 };
 use axum::{
     Router,
@@ -35,14 +35,6 @@ use uuid::Uuid;
 use crate::{DeploymentImpl, error::ApiError, routes::workflows};
 
 const LOCAL_PROJECT_COLOR: &str = "210 80% 52%";
-
-const DEFAULT_STATUSES: [(&str, &str, i32, bool); 5] = [
-    ("Not Started", "210 80% 52%", 100, false),
-    ("In Progress", "38 92% 50%", 200, false),
-    ("In Review", "265 70% 62%", 300, false),
-    ("Done", "145 63% 42%", 400, false),
-    ("Cancelled", "0 0% 50%", 500, true),
-];
 
 const DEFAULT_TAGS: [(&str, &str); 4] = [
     ("bug", "355 65% 53%"),
@@ -100,10 +92,23 @@ struct BulkUpdateProjectsRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(try_from = "Value")]
 struct BulkUpdateProjectStatusItem {
     id: Uuid,
-    #[serde(flatten)]
     changes: UpdateProjectStatusRequest,
+}
+
+impl TryFrom<Value> for BulkUpdateProjectStatusItem {
+    type Error = serde_json::Error;
+
+    fn try_from(value: Value) -> Result<Self, Self::Error> {
+        let Value::Object(mut fields) = value else {
+            return Err(serde::de::Error::custom("Expected a status update object"));
+        };
+        let id = serde_json::from_value(fields.remove("id").unwrap_or_default())?;
+        let changes = serde_json::from_value(Value::Object(fields))?;
+        Ok(Self { id, changes })
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -470,7 +475,7 @@ async fn create_local_project(
     .execute(&mut *tx)
     .await?;
 
-    seed_default_statuses(&mut tx, project_id).await?;
+    db::models::project_status::seed_default_statuses(&mut tx, project_id).await?;
     seed_default_tags(&mut tx, project_id).await?;
     tx.commit().await?;
     get_local_project(pool, project_id).await
@@ -517,6 +522,7 @@ fn status_from_row(row: &SqliteRow) -> Result<ProjectStatus, sqlx::Error> {
         id: row.try_get("id")?,
         project_id: row.try_get("project_id")?,
         name: row.try_get("name")?,
+        kind: row.try_get("kind")?,
         color: row.try_get("color")?,
         sort_order: row.try_get("sort_order")?,
         hidden: row.try_get("hidden")?,
@@ -530,7 +536,7 @@ pub(crate) async fn list_project_statuses(
 ) -> Result<Vec<ProjectStatus>, ApiError> {
     let rows = sqlx::query(
         r#"
-        SELECT id, project_id, name, color, sort_order, hidden, created_at
+        SELECT id, project_id, name, kind, color, sort_order, hidden, created_at
         FROM local_project_statuses
         WHERE project_id = ?
         ORDER BY sort_order ASC
@@ -546,16 +552,19 @@ pub(crate) async fn list_project_statuses(
         .map_err(ApiError::from)
 }
 
-async fn get_project_status(pool: &SqlitePool, status_id: Uuid) -> Result<ProjectStatus, ApiError> {
+async fn get_project_status<'a>(
+    executor: impl sqlx::Executor<'a, Database = sqlx::Sqlite>,
+    status_id: Uuid,
+) -> Result<ProjectStatus, ApiError> {
     let row = sqlx::query(
         r#"
-        SELECT id, project_id, name, color, sort_order, hidden, created_at
+        SELECT id, project_id, name, kind, color, sort_order, hidden, created_at
         FROM local_project_statuses
         WHERE id = ?
         "#,
     )
     .bind(status_id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?
     .ok_or_else(|| ApiError::BadRequest("Project status not found".to_string()))?;
 
@@ -570,41 +579,30 @@ pub(crate) async fn ensure_default_statuses(
         return Ok(Vec::new());
     }
 
-    seed_default_statuses(&mut *pool.acquire().await?, project_id).await?;
-
+    let statuses = list_project_statuses(pool, project_id).await?;
+    if statuses
+        .iter()
+        .filter(|status| status.kind.is_some())
+        .count()
+        == ProjectStatusKind::DEFAULTS.len()
+    {
+        return Ok(statuses);
+    }
+    let mut tx = pool.begin().await?;
+    db::models::project_status::seed_default_statuses(&mut tx, project_id).await?;
+    tx.commit().await?;
     list_project_statuses(pool, project_id).await
 }
 
-async fn seed_default_statuses(
-    connection: &mut sqlx::SqliteConnection,
-    project_id: Uuid,
-) -> Result<(), ApiError> {
-    let count: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM local_project_statuses WHERE project_id = ?")
-            .bind(project_id)
-            .fetch_one(&mut *connection)
-            .await?;
-
-    if count == 0 {
-        for (name, color, sort_order, hidden) in DEFAULT_STATUSES {
-            sqlx::query(
-                r#"
-                INSERT INTO local_project_statuses
-                    (id, project_id, name, color, sort_order, hidden)
-                VALUES (?, ?, ?, ?, ?, ?)
-                "#,
-            )
-            .bind(Uuid::new_v4())
-            .bind(project_id)
-            .bind(name)
-            .bind(color)
-            .bind(sort_order)
-            .bind(hidden)
-            .execute(&mut *connection)
-            .await?;
-        }
+fn validate_custom_status_name(name: &str) -> Result<(), ApiError> {
+    if name.trim().is_empty() {
+        return Err(ApiError::BadRequest("Column name must not be empty".into()));
     }
-
+    if ProjectStatusKind::is_reserved_name(name) {
+        return Err(ApiError::BadRequest(
+            "Column name is reserved for a system status".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -612,6 +610,7 @@ async fn create_local_status(
     pool: &SqlitePool,
     request: CreateProjectStatusRequest,
 ) -> Result<ProjectStatus, ApiError> {
+    validate_custom_status_name(&request.name)?;
     let id = request.id.unwrap_or_else(Uuid::new_v4);
     sqlx::query(
         r#"
@@ -622,7 +621,7 @@ async fn create_local_status(
     )
     .bind(id)
     .bind(request.project_id)
-    .bind(request.name)
+    .bind(request.name.trim())
     .bind(request.color)
     .bind(request.sort_order)
     .bind(request.hidden)
@@ -633,11 +632,21 @@ async fn create_local_status(
 }
 
 async fn update_local_status(
-    pool: &SqlitePool,
+    connection: &mut sqlx::SqliteConnection,
     status_id: Uuid,
     changes: UpdateProjectStatusRequest,
 ) -> Result<ProjectStatus, ApiError> {
-    let existing = get_project_status(pool, status_id).await?;
+    let existing = get_project_status(&mut *connection, status_id).await?;
+    if let Some(name) = &changes.name
+        && name != &existing.name
+    {
+        if existing.kind.is_some() {
+            return Err(ApiError::BadRequest(
+                "System statuses cannot be renamed".into(),
+            ));
+        }
+        validate_custom_status_name(name)?;
+    }
 
     sqlx::query(
         r#"
@@ -646,15 +655,21 @@ async fn update_local_status(
         WHERE id = ?
         "#,
     )
-    .bind(changes.name.unwrap_or(existing.name))
+    .bind(
+        changes
+            .name
+            .as_deref()
+            .map(str::trim)
+            .unwrap_or(&existing.name),
+    )
     .bind(changes.color.unwrap_or(existing.color))
     .bind(changes.sort_order.unwrap_or(existing.sort_order))
     .bind(changes.hidden.unwrap_or(existing.hidden))
     .bind(status_id)
-    .execute(pool)
+    .execute(&mut *connection)
     .await?;
 
-    get_project_status(pool, status_id).await
+    get_project_status(connection, status_id).await
 }
 
 fn issue_from_row(row: &SqliteRow) -> Result<Issue, sqlx::Error> {
@@ -1896,7 +1911,9 @@ async fn update_project_status(
     Path(status_id): Path<Uuid>,
     Json(changes): Json<UpdateProjectStatusRequest>,
 ) -> Result<ResponseJson<MutationResponse<ProjectStatus>>, ApiError> {
-    let data = update_local_status(&deployment.db().pool, status_id, changes).await?;
+    let mut tx = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
+    let data = update_local_status(&mut tx, status_id, changes).await?;
+    tx.commit().await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
 }
 
@@ -1904,21 +1921,46 @@ async fn bulk_update_project_statuses(
     State(deployment): State<DeploymentImpl>,
     Json(request): Json<BulkUpdateProjectStatusesRequest>,
 ) -> Result<ResponseJson<DeleteResponse>, ApiError> {
+    let mut tx = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
     for update in request.updates {
-        update_local_status(&deployment.db().pool, update.id, update.changes).await?;
+        update_local_status(&mut tx, update.id, update.changes).await?;
     }
-
+    tx.commit().await?;
     Ok(ResponseJson(DeleteResponse { txid: txid() }))
+}
+
+async fn delete_local_status(pool: &SqlitePool, status_id: Uuid) -> Result<(), ApiError> {
+    let result = sqlx::query(
+        "DELETE FROM local_project_statuses WHERE id=? AND kind IS NULL
+         AND NOT EXISTS (SELECT 1 FROM local_issues WHERE status_id=?)",
+    )
+    .bind(status_id)
+    .bind(status_id)
+    .execute(pool)
+    .await?;
+    if result.rows_affected() == 0 {
+        let kind: Option<Option<ProjectStatusKind>> =
+            sqlx::query_scalar("SELECT kind FROM local_project_statuses WHERE id=?")
+                .bind(status_id)
+                .fetch_optional(pool)
+                .await?;
+        if let Some(kind) = kind {
+            let message = if kind.is_some() {
+                "System statuses cannot be deleted"
+            } else {
+                "Move all Issues out of the column before deleting it"
+            };
+            return Err(ApiError::BadRequest(message.into()));
+        }
+    }
+    Ok(())
 }
 
 async fn delete_project_status(
     State(deployment): State<DeploymentImpl>,
     Path(status_id): Path<Uuid>,
 ) -> Result<ResponseJson<DeleteResponse>, ApiError> {
-    sqlx::query("DELETE FROM local_project_statuses WHERE id = ?")
-        .bind(status_id)
-        .execute(&deployment.db().pool)
-        .await?;
+    delete_local_status(&deployment.db().pool, status_id).await?;
 
     Ok(ResponseJson(DeleteResponse { txid: txid() }))
 }
@@ -2986,8 +3028,12 @@ mod tests {
                 color TEXT NOT NULL,
                 sort_order INTEGER NOT NULL,
                 hidden INTEGER NOT NULL DEFAULT 0,
+                kind TEXT,
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec'))
             )
+            "#,
+            r#"
+            CREATE UNIQUE INDEX idx_local_project_statuses_kind ON local_project_statuses(project_id,kind) WHERE kind IS NOT NULL;
             "#,
             r#"
             CREATE TABLE local_issues (
@@ -3610,9 +3656,137 @@ mod tests {
         );
     }
 
+    async fn migrated_status_test_pool() -> SqlitePool {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
+        pool
+    }
+
+    #[tokio::test]
+    async fn system_columns_are_protected_and_custom_columns_require_empty_deletion() {
+        use api_types::{CreateProjectStatusRequest, UpdateProjectStatusRequest};
+        let pool = migrated_status_test_pool().await;
+        let project = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects(id,name) VALUES(?,'Fixture')")
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let bulk: super::BulkUpdateProjectStatusesRequest = serde_json::from_value(
+            serde_json::json!({"updates":[{"id":Uuid::new_v4(),"sort_order":42,"hidden":true}]}),
+        )
+        .unwrap();
+        assert_eq!(bulk.updates[0].changes.sort_order, Some(42));
+        assert_eq!(bulk.updates[0].changes.hidden, Some(true));
+        assert!(
+            serde_json::from_value::<super::BulkUpdateProjectStatusesRequest>(
+                serde_json::json!({"updates":[{"id":Uuid::new_v4(),"kind":"done"}]}),
+            )
+            .is_err()
+        );
+
+        let statuses = super::ensure_default_statuses(&pool, project)
+            .await
+            .unwrap();
+        let changes = |value| serde_json::from_value::<UpdateProjectStatusRequest>(value).unwrap();
+        let create = |name: &str| CreateProjectStatusRequest {
+            id: None,
+            project_id: project,
+            name: name.into(),
+            color: "blue".into(),
+            sort_order: 700,
+            hidden: false,
+        };
+        for status in &statuses {
+            assert!(super::delete_local_status(&pool, status.id).await.is_err());
+            assert!(
+                super::update_local_status(
+                    &mut *pool.acquire().await.unwrap(),
+                    status.id,
+                    changes(serde_json::json!({"name":"Other"}))
+                )
+                .await
+                .is_err()
+            );
+            assert!(
+                super::create_local_status(
+                    &pool,
+                    create(&format!(" \t{} ", status.name.to_lowercase()))
+                )
+                .await
+                .is_err()
+            );
+            let changed = super::update_local_status(
+                &mut *pool.acquire().await.unwrap(),
+                status.id,
+                changes(serde_json::json!({"color":"green","hidden":true,"sort_order":900})),
+            )
+            .await
+            .unwrap();
+            assert_eq!(changed.kind, status.kind);
+            assert_eq!(changed.name, status.name);
+        }
+        assert!(
+            serde_json::from_value::<UpdateProjectStatusRequest>(
+                serde_json::json!({"kind":"done"})
+            )
+            .is_err()
+        );
+        let custom = super::create_local_status(&pool, create("Manual"))
+            .await
+            .unwrap();
+        assert!(custom.kind.is_none());
+        let renamed = super::update_local_status(
+            &mut *pool.acquire().await.unwrap(),
+            custom.id,
+            changes(serde_json::json!({"name":"Parking lot"})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(renamed.name, "Parking lot");
+        assert!(
+            super::update_local_status(
+                &mut *pool.acquire().await.unwrap(),
+                custom.id,
+                changes(serde_json::json!({"name":" DoNe "}))
+            )
+            .await
+            .is_err()
+        );
+        let issue = super::create_local_issue(&pool, issue_request(project, custom.id))
+            .await
+            .unwrap();
+        assert!(super::delete_local_status(&pool, custom.id).await.is_err());
+        assert_eq!(
+            super::get_local_issue(&pool, issue.id)
+                .await
+                .unwrap()
+                .status_id,
+            custom.id
+        );
+        sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
+            .bind(statuses[0].id)
+            .bind(issue.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        super::delete_local_status(&pool, custom.id).await.unwrap();
+        assert_eq!(
+            super::ensure_default_statuses(&pool, project)
+                .await
+                .unwrap()
+                .len(),
+            6
+        );
+    }
+
     #[tokio::test]
     async fn local_issue_create_seeds_default_statuses_and_simple_id() {
-        let pool = setup_pool().await;
+        let pool = migrated_status_test_pool().await;
         let project_id = Uuid::new_v4();
 
         sqlx::query("INSERT INTO projects (id, name) VALUES (?, ?)")
@@ -3626,10 +3800,19 @@ mod tests {
             .await
             .expect("seed statuses");
 
-        assert_eq!(statuses.len(), 5);
-        assert_eq!(statuses[0].name, "Not Started");
-        assert_eq!(statuses[4].name, "Cancelled");
-        assert!(statuses[4].hidden);
+        assert_eq!(
+            statuses.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+            [
+                "TODO",
+                "Ready",
+                "In Progress",
+                "In Review",
+                "Done",
+                "Cancelled"
+            ]
+        );
+        assert!(statuses[..5].iter().all(|s| !s.hidden));
+        assert!(statuses[5].hidden);
 
         let issue = super::create_local_issue(
             &pool,

@@ -199,8 +199,22 @@ async fn resume_queue(
         None,
     )
     .await;
+    let reason = db::models::agent_runtime::TODO_RUN_REJECTION;
+    let result = result.and_then(|run| {
+        if run
+            .state
+            .last_error
+            .is_some_and(|error| error.message.contains(reason))
+        {
+            return Err(ApiError::BadRequest(reason.into()));
+        }
+        Ok(())
+    });
     if let Err(error) = result {
-        service.restore_and_pause(message);
+        service.restore_and_pause(
+            message,
+            error.to_string().contains(reason).then(|| reason.into()),
+        );
         return Err(error);
     }
     Ok(ResponseJson(ApiResponse::success(service.get_status(id))))

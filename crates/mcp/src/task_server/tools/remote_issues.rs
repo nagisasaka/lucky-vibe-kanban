@@ -63,6 +63,12 @@ struct McpVersionSelect {
     expected_version_revision: i64,
 }
 
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct McpProjectStatusesRequest {
+    /// Optional when the current Workspace is linked to a Project.
+    project_id: Option<Uuid>,
+}
+
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 struct McpCreateIssueRequest {
     /// Stable caller ID enables same-principal durable replay protection. Omitted: no replay guarantee.
@@ -71,6 +77,8 @@ struct McpCreateIssueRequest {
         description = "The ID of the project to create the issue in. Optional if running inside a workspace linked to a remote project."
     )]
     project_id: Option<Uuid>,
+    /// Required Project status ID. Choose TODO for a candidate or investigation, or Ready for agreed implementation.
+    status_id: Uuid,
     #[schemars(description = "The title of the issue")]
     title: String,
     #[schemars(description = "Optional description of the issue")]
@@ -318,7 +326,26 @@ impl McpServer {
         }
     }
     #[tool(
-        description = "Create an Issue. Optional request_id gives durable same-principal deduplication; omission gives no replay guarantee. Read get_operation after response loss. Create a new issue in a project. `project_id` is optional if running inside a workspace linked to a remote project."
+        description = "List the Project's Issue columns and their IDs. Use a returned ID as create_issue.status_id. Choose TODO for investigation, or Ready for agreed implementation."
+    )]
+    async fn list_project_statuses(
+        &self,
+        Parameters(args): Parameters<McpProjectStatusesRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project_id = match self.resolve_project_id(args.project_id) {
+            Ok(id) => id,
+            Err(error) => return Ok(Self::tool_error(error)),
+        };
+        match self.fetch_project_statuses(project_id).await {
+            Ok(statuses) => Self::success(&api_types::ListProjectStatusesResponse {
+                project_statuses: statuses,
+            }),
+            Err(error) => Ok(Self::tool_error(error)),
+        }
+    }
+
+    #[tool(
+        description = "Create an Issue with an explicit status_id from the Project. Use TODO for investigation and Ready for implementation. Optional request_id gives durable same-principal deduplication; omission gives no replay guarantee. Read get_operation after response loss. Create a new issue in a project. `project_id` is optional if running inside a workspace linked to a remote project."
     )]
     async fn create_issue(
         &self,

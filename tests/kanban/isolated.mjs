@@ -120,9 +120,9 @@ try {
   ).project_statuses
     .filter((s) => !s.hidden)
     .sort((a, b) => a.sort_order - b.sort_order);
-  assert.equal(statuses.length, 4);
+  assert.deepEqual(statuses.map(({ name }) => name), ['TODO', 'Ready', 'In Progress', 'In Review', 'Done']);
   const issues = [];
-  for (const [column, status] of statuses.entries()) {
+  for (const [column, status] of statuses.slice(0, 4).entries()) {
     for (let i = 0; i < (column === 3 ? 0 : 10); i++)
       issues.push(
         (

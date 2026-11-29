@@ -59,6 +59,7 @@ import {
   PROJECT_STATUS_MUTATION,
   PROJECT_ISSUES_SHAPE,
   type Project,
+  type ProjectStatusKind,
 } from 'shared/remote-types';
 import { getRandomPresetColor, PRESET_COLORS } from '@/shared/lib/colors';
 import { InlineColorPicker } from '@vibe/ui/components/ColorPicker';
@@ -107,6 +108,7 @@ interface StatusItem {
   hidden: boolean;
   sort_order: number;
   isNew: boolean;
+  kind?: ProjectStatusKind;
 }
 
 interface StatusRowCloneProps {
@@ -179,7 +181,8 @@ function StatusRow({
   const isEditing = editingId === status.id;
   const isEditingColor = editingColorId === status.id;
   const isLastVisible = !status.hidden && visibleCount === 1;
-  const canDelete = issueCount === 0;
+  const isSystemStatus = status.kind !== undefined;
+  const canDelete = !isSystemStatus && issueCount === 0;
 
   useEffect(() => {
     setLocalName(status.name);
@@ -283,8 +286,13 @@ function StatusRow({
               />
             ) : (
               <span
-                className="text-sm text-high cursor-pointer"
-                onClick={() => onStartEditing(status.id)}
+                className={cn(
+                  'text-sm text-high',
+                  !isSystemStatus && 'cursor-pointer'
+                )}
+                onClick={
+                  isSystemStatus ? undefined : () => onStartEditing(status.id)
+                }
               >
                 {status.name}
               </span>
@@ -295,8 +303,13 @@ function StatusRow({
             <button
               type="button"
               onClick={() => onStartEditing(status.id)}
-              className="flex items-center justify-center size-icon-sm text-low hover:text-normal"
-              title={t('kanban.editName', 'Edit name')}
+              disabled={isSystemStatus}
+              className="flex items-center justify-center size-icon-sm text-low hover:text-normal disabled:opacity-50"
+              title={
+                isSystemStatus
+                  ? t('kanban.fixedStatus')
+                  : t('kanban.editName', 'Edit name')
+              }
             >
               <PencilSimpleLineIcon className="size-icon-xs" weight="bold" />
             </button>
@@ -310,9 +323,11 @@ function StatusRow({
                   : 'text-low opacity-50 cursor-not-allowed'
               )}
               title={
-                canDelete
-                  ? t('kanban.deleteStatus', 'Delete status')
-                  : t('kanban.cannotDeleteWithIssues', 'Move issues first')
+                isSystemStatus
+                  ? t('kanban.fixedStatus')
+                  : canDelete
+                    ? t('kanban.deleteStatus', 'Delete status')
+                    : t('kanban.cannotDeleteWithIssues', 'Move issues first')
               }
               disabled={!canDelete}
             >
@@ -502,6 +517,7 @@ export function RemoteProjectsSettingsSection({
           hidden: status.hidden,
           sort_order: status.sort_order,
           isNew: false,
+          kind: status.kind,
         }))
       );
     }
@@ -1021,6 +1037,7 @@ export function RemoteProjectsSettingsSection({
         hidden: status.hidden,
         sort_order: status.sort_order,
         isNew: false,
+        kind: status.kind,
       }))
     );
     setHasStatusChanges(false);

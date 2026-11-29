@@ -122,10 +122,11 @@ impl McpServer {
             }
         };
 
-        if execution_mode == Some(ExecutionMode::Review)
-            && base_executor != executors::executors::BaseCodingAgent::Codex
-        {
-            return Self::err("REVIEW execution mode requires CODEX", None::<&str>);
+        if execution_mode.is_some_and(|mode| !mode.supported_by(base_executor)) {
+            return Self::err(
+                "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW.",
+                None::<&str>,
+            );
         }
 
         let variant = variant.and_then(|v| {

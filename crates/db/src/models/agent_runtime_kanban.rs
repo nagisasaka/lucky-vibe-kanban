@@ -10,6 +10,17 @@ pub(super) async fn sync_kanban_lifecycle(
     event: &AgentEventEnvelope,
     previous: &(AgentRunStatus, Option<Uuid>),
 ) -> Result<(), sqlx::Error> {
+    if !matches!(event.payload, AgentEventPayload::LifecycleChanged { .. }) {
+        return Ok(());
+    }
+    let review: bool =
+        sqlx::query_scalar("SELECT execution_mode='review' FROM agent_runs WHERE id=?")
+            .bind(event.agent_run_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if review {
+        return Ok(());
+    }
     sync_status(tx, event, previous).await?;
     if matches!(event.payload, AgentEventPayload::LifecycleChanged { status } if status.is_terminal() && (!previous.0.is_terminal() || previous.1 != Some(event.run_attempt_id)))
     {
@@ -72,6 +83,7 @@ async fn sync_status(
         JOIN agent_runs r ON r.id = a.agent_run_id
         JOIN local_workspace_links l ON l.workspace_id = r.workspace_id
         WHERE l.issue_id = ? AND p.process_started_at IS NOT NULL
+          AND r.execution_mode!='review'
     "#,
     )
     .bind(issue_id)
@@ -83,10 +95,14 @@ async fn sync_status(
     if starting && latest_attempt != event.run_attempt_id {
         return Ok(());
     }
-    let target = if starting { "In Progress" } else { "In Review" };
+    let target = if starting { "in_progress" } else { "in_review" };
     let target_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM local_project_statuses WHERE project_id = ? AND name = ? AND hidden = 0 ORDER BY sort_order LIMIT 1",
-    ).bind(project_id).bind(target).fetch_optional(&mut **tx).await?;
+        "SELECT id FROM local_project_statuses WHERE project_id = ? AND kind = ?",
+    )
+    .bind(project_id)
+    .bind(target)
+    .fetch_optional(&mut **tx)
+    .await?;
     let Some(target_id) = target_id else {
         return Ok(());
     };
@@ -96,7 +112,7 @@ async fn sync_status(
             UPDATE local_issues SET status_id = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', MAX(julianday('now'), COALESCE(julianday(updated_at), 0) + 0.001 / 86400.0))
             WHERE id = ? AND status_id IN (
                 SELECT id FROM local_project_statuses WHERE project_id = ?
-                AND name IN ('Not Started', 'In Progress', 'In Review', 'Done') AND hidden = 0
+                AND kind IN ('ready','in_progress','in_review','done')
             )
         "#,
         )
@@ -115,11 +131,12 @@ async fn sync_status(
                 AND ((a.id = ? AND ? = 'succeeded') OR (a.id != ? AND a.status = 'succeeded' AND a.projection_status = 'current'))
                 AND a.id = ?
             )
-            AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id = ? AND name = 'In Progress' AND hidden = 0)
+            AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id = ? AND kind = 'in_progress')
             AND NOT EXISTS (
                 SELECT 1 FROM agent_runs r JOIN local_workspace_links l ON l.workspace_id = r.workspace_id
                 WHERE l.issue_id = local_issues.id AND r.id != ?
                 AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')
+                AND r.execution_mode!='review'
             )
         "#).bind(target_id).bind(issue_id).bind(event.run_attempt_id).bind(status).bind(event.run_attempt_id).bind(latest_attempt).bind(project_id)
             .bind(event.agent_run_id).execute(&mut **tx).await?

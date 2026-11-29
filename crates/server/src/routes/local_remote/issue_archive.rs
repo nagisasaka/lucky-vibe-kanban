@@ -528,10 +528,10 @@ where
             _ => false,
         };
         if !successful { return Err(failure("Generated product has no matching success")); }
-        let cancelled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND lower(s.name) IN ('cancelled','canceled'))")
+        let cancelled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='cancelled')")
             .bind(issue).fetch_one(&mut *tx).await?;
         if cancelled { return Err(failure("Issue was cancelled by operator; automatic archive refused")); }
-        let status_pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generated_issue_status t JOIN local_issues i ON i.id=? JOIN local_project_statuses s ON s.id=i.status_id WHERE t.workspace_id=? AND (t.projected_status IS NOT 'done' OR lower(s.name)!='done'))")
+        let status_pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generated_issue_status t JOIN local_issues i ON i.id=? JOIN local_project_statuses s ON s.id=i.status_id WHERE t.workspace_id=? AND (t.projected_status IS NOT 'done' OR s.kind IS NOT 'done'))")
             .bind(issue).bind(ws.id).fetch_one(&mut *tx).await?;
         if status_pending { return Err(failure("Generated Issue has not reached Done; automatic archive refused")); }
         archive::check_idle(&mut tx, ws.id).await?;

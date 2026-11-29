@@ -85,7 +85,7 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)")
+            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'Ready','blue',0,'ready')")
                 .bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
         }
         // A newly configured Project need not have any Issue or project_repos row.
@@ -231,7 +231,7 @@ mod tests {
                 expected
             );
         }
-        // Missing visible statuses retain the existing best-effort behaviour.
+        // A hidden Ready column is still a valid execution Issue destination.
         sqlx::query("UPDATE local_project_statuses SET hidden=1 WHERE project_id=?")
             .bind(other)
             .execute(&pool)
@@ -261,7 +261,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap(),
-            0
+            1
         );
     }
 

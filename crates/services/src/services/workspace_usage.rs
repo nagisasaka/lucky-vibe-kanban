@@ -1119,7 +1119,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)")
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'Ready','blue',0,'ready')")
             .bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
         let ws = workspace(
             &pool,
@@ -1249,7 +1249,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Ready','blue',0)")
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'Ready','blue',0,'ready')")
             .bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
         for expected in [1, 2] {
             let ws = workspace(
@@ -1292,7 +1292,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Ready','blue',0)").bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'Ready','blue',0,'ready')").bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
         let ws = workspace(
             &pool,
             &repo,

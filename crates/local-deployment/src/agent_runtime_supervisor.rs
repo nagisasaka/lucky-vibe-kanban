@@ -252,7 +252,9 @@ fn runtime_error(
 
 fn launch_phase_for_executor_error(error: &ExecutorError) -> AgentRuntimeLaunchPhase {
     match error {
-        ExecutorError::CommandBuild(_) => AgentRuntimeLaunchPhase::CommandBuild,
+        ExecutorError::CommandBuild(_) | ExecutorError::InvalidInput(_) => {
+            AgentRuntimeLaunchPhase::CommandBuild
+        }
         ExecutorError::ExecutorApprovalError(approval_error) => {
             launch_phase_for_approval_error(approval_error)
         }

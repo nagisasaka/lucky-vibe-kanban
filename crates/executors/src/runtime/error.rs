@@ -88,6 +88,7 @@ pub fn classify_executor_error(error: &ExecutorError) -> AgentRuntimeErrorKind {
         | ExecutorError::SpawnError(_)
         | ExecutorError::TomlSerialize(_)
         | ExecutorError::TomlDeserialize(_) => AgentRuntimeErrorKind::StartupFailed,
+        ExecutorError::InvalidInput(_) => AgentRuntimeErrorKind::StartupFailed,
         ExecutorError::Io(_) => AgentRuntimeErrorKind::Unknown,
     }
 }

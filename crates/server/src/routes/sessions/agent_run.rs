@@ -196,6 +196,43 @@ fn native_adoption_profile_fingerprint(profile_context: &Value) -> String {
     )
 }
 
+fn adopted_review_code_handoff_allowed(
+    stored_fingerprint: Option<&str>,
+    stored_context: Option<&Value>,
+    config: &ExecutorConfig,
+    selected_skills: Option<&Vec<SelectedSkill>>,
+) -> bool {
+    use executors::executors::provider_adapter::resolve_execution_mode;
+
+    let Some(stored_context) = stored_context else {
+        return false;
+    };
+    if stored_fingerprint != Some(native_adoption_profile_fingerprint(stored_context).as_str()) {
+        return false;
+    }
+    let Some(stored_config) = stored_context
+        .get("executor_config")
+        .and_then(|config| serde_json::from_value::<ExecutorConfig>(config.clone()).ok())
+    else {
+        return false;
+    };
+    if !matches!(
+        (
+            resolve_execution_mode(&stored_config),
+            resolve_execution_mode(config)
+        ),
+        (
+            ExecutionMode::Review | ExecutionMode::Code,
+            ExecutionMode::Review | ExecutionMode::Code
+        )
+    ) {
+        return false;
+    }
+    let mut original_mode = config.clone();
+    original_mode.execution_mode = stored_config.execution_mode;
+    &native_adoption_profile_context(&original_mode, selected_skills) == stored_context
+}
+
 fn provider_session_source(reference: &ProviderSessionReference) -> Option<&str> {
     reference
         .metadata
@@ -314,7 +351,17 @@ pub(super) async fn validate_session_provider_binding(
             }
             let actual_context = native_adoption_profile_context(&bound_config, selected_skills);
             let actual = native_adoption_profile_fingerprint(&actual_context);
-            if expected != Some(actual.as_str()) {
+            if expected != Some(actual.as_str())
+                && !adopted_review_code_handoff_allowed(
+                    expected,
+                    existing
+                        .metadata
+                        .as_ref()
+                        .and_then(|metadata| metadata.get("profile_context")),
+                    &bound_config,
+                    selected_skills,
+                )
+            {
                 return Err(ApiError::BadRequest(
                     "Native session runtime profile changed; create a new VK session".to_string(),
                 ));
@@ -512,6 +559,15 @@ fn validate_execution_config(
     config: &ExecutorConfig,
     snapshot: &CapabilitySnapshot,
 ) -> Result<(), ApiError> {
+    if config
+        .execution_mode
+        .is_some_and(|mode| !mode.supported_by(config.executor))
+    {
+        return Err(ApiError::BadRequest(
+            "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."
+                .into(),
+        ));
+    }
     let mode = config.execution_mode.unwrap_or_else(|| {
         if config.permission_policy == Some(executors::model_selector::PermissionPolicy::Plan) {
             ExecutionMode::Plan
@@ -705,6 +761,44 @@ mod tests {
         assert!(metadata["profile_fingerprint"].as_str().is_some());
         assert_eq!(metadata["scope_path"], "C:\\workspace");
         assert_eq!(metadata["native_source_scope_path"], "C:\\source");
+    }
+
+    #[test]
+    fn native_adopted_session_allows_only_the_mode_change_for_review_code_handoff() {
+        use super::{ExecutionMode, adopted_review_code_handoff_allowed};
+        let mut original = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
+        original.execution_mode = Some(ExecutionMode::Review);
+        let context = native_adoption_profile_context(&original, None);
+        let fingerprint = native_adoption_profile_fingerprint(&context);
+        let mut code = original.clone();
+        code.execution_mode = Some(ExecutionMode::Code);
+        assert!(adopted_review_code_handoff_allowed(
+            Some(&fingerprint),
+            Some(&context),
+            &code,
+            None,
+        ));
+        let inherited = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
+        let inherited_context = native_adoption_profile_context(&inherited, None);
+        assert!(adopted_review_code_handoff_allowed(
+            Some(&native_adoption_profile_fingerprint(&inherited_context)),
+            Some(&inherited_context),
+            &code,
+            None,
+        ));
+        code.model_id = Some("different".into());
+        assert!(!adopted_review_code_handoff_allowed(
+            Some(&fingerprint),
+            Some(&context),
+            &code,
+            None,
+        ));
+        assert!(!adopted_review_code_handoff_allowed(
+            Some("invalid"),
+            Some(&context),
+            &original,
+            None,
+        ));
     }
 
     #[test]

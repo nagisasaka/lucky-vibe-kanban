@@ -80,7 +80,7 @@ const js = await build({
     : [],
 });
 const statuses = {
-  todo: "Not Started",
+  todo: "Ready",
   progress: "In Progress",
   review: "In Review",
 };

@@ -7,6 +7,7 @@ import { queueApi } from '@/shared/lib/api';
 type Props = {
   messages: QueuedMessage[];
   paused: boolean;
+  pauseReason?: string;
   busy: boolean;
   running: boolean;
   error?: string;
@@ -17,6 +18,7 @@ type Props = {
 export function FollowUpQueue({
   messages,
   paused,
+  pauseReason,
   busy,
   running,
   error,
@@ -155,7 +157,12 @@ export function FollowUpQueue({
           </li>
         ))}
       </ol>
-      {error && (
+      {pauseReason && (
+        <p role="alert" className="mt-2 text-error">
+          {pauseReason}
+        </p>
+      )}
+      {error && !pauseReason && (
         <p role="alert" className="mt-2 text-error">
           {t('followUpQueue.updateUnconfirmed')} {error}
         </p>

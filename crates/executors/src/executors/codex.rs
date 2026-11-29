@@ -1,5 +1,5 @@
-const REVIEW_INSTRUCTIONS: &str = concat!(
-    "LVK REVIEW mode: review and investigate the requested target and scope, using the user's requested report content. ",
+pub(super) const REVIEW_INSTRUCTIONS: &str = concat!(
+    "LVK REVIEW mode applies to this Run only: review and investigate the requested target and scope, using the user's requested report content. ",
     "If essential scope is missing, clarify it. Return findings, evidence, risks and verification limits in the normal conversation, then stop. ",
     "Do not automatically implement findings or enter PLAN approval-to-implementation or Goal continuation. Product implementation requires a separate explicit instruction. ",
     "Workspace-local reproduction code, scripts, fixtures and tests are allowed when needed for the investigation; distinguish temporary investigation artifacts from proposed product changes. ",
@@ -1228,6 +1228,20 @@ impl Codex {
                 .get_or_insert_with(HashMap::new)
                 .extend(crate::source_protection::codex_inference_config());
         }
+        if self.effective_execution_mode() == ExecutionMode::Code
+            && env.get("LVK_REVIEW_CODE_HANDOFF").is_some()
+        {
+            // Explicitly supersede the transient developer instruction on a
+            // resumed thread, including when there was no preset instruction.
+            let instructions = params
+                .developer_instructions
+                .get_or_insert_with(String::new);
+            if !instructions.is_empty() {
+                instructions.push_str("\n\n");
+            }
+            instructions.push_str(super::provider_adapter::REVIEW_CODE_HANDOFF);
+        }
+
         params
     }
 
@@ -2504,6 +2518,29 @@ mod tests {
                     code.developer_instructions
                 );
             }
+        }
+    }
+
+    #[test]
+    fn code_handoff_replaces_temporary_review_instructions_when_resuming() {
+        let mut executor = test_executor();
+        let path = Path::new("/workspace");
+        let mut env = crate::env::ExecutionEnv::new(crate::env::RepoContext::new(
+            path.to_path_buf(),
+            Vec::new(),
+        ));
+        env.insert("LVK_REVIEW_CODE_HANDOFF", "1");
+        for instructions in [None, Some("Existing project instructions".to_string())] {
+            executor.developer_instructions = instructions.clone();
+            let params = executor.build_thread_start_params_with_resources(path, &env);
+            let resumed = super::resume_params_from("same-thread".into(), params);
+            let delivered = resumed.developer_instructions.unwrap();
+            if let Some(instructions) = instructions {
+                assert!(delivered.starts_with(&instructions));
+            }
+            assert!(delivered.contains(super::super::provider_adapter::REVIEW_CODE_HANDOFF));
+            assert!(!delivered.contains(super::REVIEW_INSTRUCTIONS));
+            assert_eq!(resumed.thread_id, "same-thread");
         }
     }
 

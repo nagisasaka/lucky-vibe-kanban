@@ -195,10 +195,20 @@ impl FrozenDirectProviderLaunchSpec {
                 },
             );
         }
+        let input = if provider == DirectProvider::ClaudeCode
+            && env.get("LVK_REVIEW_CODE_HANDOFF").is_some()
+            && !request.input.content.trim_start().starts_with('/')
+        {
+            format!(
+                "{}\n\n{}",
+                executors::executors::provider_adapter::REVIEW_CODE_HANDOFF,
+                request.input.content
+            )
+        } else {
+            request.input.content.clone()
+        };
         let prompt = executors::executors::provider_adapter::prompt_with_repository_memory(
-            provider,
-            &request.input.content,
-            &env,
+            provider, &input, &env,
         );
         if provider != DirectProvider::Codex
             && !request.input.content.trim_start().starts_with('/')
@@ -1192,6 +1202,26 @@ impl LocalAgentRunPort {
             PathBuf::from(&request.workspace.path),
             repo_names,
         ));
+        if attempt.provider_session.is_some() && attempt.reset_to_message_id.is_none() {
+            let handoff: bool = sqlx::query_scalar(
+                "SELECT COALESCE(r.execution_mode='code' AND
+                   (SELECT p.execution_mode FROM agent_runs p WHERE p.session_id=r.session_id
+                    AND p.rowid<r.rowid AND EXISTS (
+                        SELECT 1 FROM agent_run_attempts a JOIN agent_process_registry h ON h.run_attempt_id=a.id
+                        WHERE a.agent_run_id=p.id AND h.process_started_at IS NOT NULL
+                    ) ORDER BY p.rowid DESC LIMIT 1)='review',0)
+                 FROM agent_runs r WHERE r.id=?",
+            )
+            .bind(request.agent_run_id)
+            .fetch_optional(&self.db.pool)
+            .await
+            .map_err(port_database)?
+            .unwrap_or(false);
+            if handoff {
+                env.insert("LVK_REVIEW_CODE_HANDOFF", "1");
+            }
+        }
+
         if openwiki_reviewer {
             env.repo_context.workspace_root =
                 services::services::openwiki::bootstrap::review_workspace(
@@ -1605,6 +1635,20 @@ impl LocalAgentRunPort {
                 }
             },
         };
+        // Host bootstrapping can take time. Recheck just before sending the first
+        // launch command to this fresh host. Reattachment never rechecks a Run
+        // that may already be executing.
+        let admission = async {
+            let mut connection = self.db.pool.acquire().await?;
+            AgentRunRecord::check_pending_launch_issue(&mut connection, attempt.run_attempt_id)
+                .await
+        }
+        .await;
+        if let Err(error) = admission {
+            self.cleanup_failed_process_host_launch(attempt.run_attempt_id, Some(&mut child))
+                .await;
+            return Err(AgentRunPortError::Rejected(error.to_string()));
+        }
         let response = send_host_command(
             &ready.endpoint,
             &auth_token,
@@ -2841,11 +2885,42 @@ impl LocalAgentRunPort {
                 return;
             }
         };
-        let env = match self
-            .execution_env(&request, &attempt, &workspace, provider)
-            .await
-        {
-            Ok(env) => env,
+        let launch = async {
+            let mut launch_attempt = attempt.clone();
+            if launch_attempt.executor_config.execution_mode.is_none() {
+                let mode: String =
+                    sqlx::query_scalar("SELECT execution_mode FROM agent_runs WHERE id=?")
+                        .bind(request.agent_run_id)
+                        .fetch_one(&self.db.pool)
+                        .await
+                        .map_err(port_database)?;
+                let mode = serde_json::from_value::<executors::profile::ExecutionMode>(
+                    serde_json::Value::String(mode),
+                )
+                .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
+                // Preserve the admitted classification if a preset changed before dispatch.
+                if request.intent == AgentRunIntent::Review
+                    || mode
+                        != executors::executors::provider_adapter::resolve_execution_mode(
+                            &launch_attempt.executor_config,
+                        )
+                {
+                    launch_attempt.executor_config.execution_mode = Some(mode);
+                }
+            }
+            let env = self
+                .execution_env(&request, &launch_attempt, &workspace, provider)
+                .await?;
+            Ok::<_, AgentRunPortError>(FrozenDirectProviderLaunchSpec::new(
+                &request,
+                &launch_attempt,
+                provider,
+                env,
+            ))
+        }
+        .await;
+        let launch = match launch {
+            Ok(launch) => launch,
             Err(error) => {
                 self.terminalize_failure(
                     &request,
@@ -2858,7 +2933,6 @@ impl LocalAgentRunPort {
                 return;
             }
         };
-        let launch = FrozenDirectProviderLaunchSpec::new(&request, &attempt, provider, env);
 
         if let Err(error) = self
             .launch_process_host(&request, &attempt, provider, &launch)
@@ -4331,9 +4405,10 @@ mod tests {
         .await
         .expect("unstarted reservation terminal migration");
         sqlx::raw_sql(r#"
-            CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER);
+            CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER, kind TEXT);
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB, updated_at TEXT);
             CREATE TABLE local_workspace_links (workspace_id BLOB, issue_id BLOB);
+            ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'code';
             CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
             CREATE TABLE generated_issue_status (workspace_id BLOB PRIMARY KEY);
         "#).execute(&pool).await.unwrap();

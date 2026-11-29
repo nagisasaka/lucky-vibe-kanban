@@ -82,7 +82,9 @@ export type NotificationType = "issue_comment_added" | "issue_status_changed" | 
 
 export type Workspace = { id: string, project_id: string, owner_user_id: string, issue_id: string | null, issue_simple_id: string | null, local_workspace_id: string | null, name: string | null, archived: boolean, files_changed: number | null, lines_added: number | null, lines_removed: number | null, created_at: string, updated_at: string, };
 
-export type ProjectStatus = { id: string, project_id: string, name: string, color: string, sort_order: number, hidden: boolean, created_at: string, };
+export type ProjectStatusKind = "todo" | "ready" | "in_progress" | "in_review" | "done" | "cancelled";
+
+export type ProjectStatus = { id: string, project_id: string, name: string, kind?: ProjectStatusKind, color: string, sort_order: number, hidden: boolean, created_at: string, };
 
 export type Tag = { id: string, project_id: string, name: string, color: string, };
 

@@ -302,10 +302,6 @@ impl McpServer {
         Ok(response.project_statuses)
     }
 
-    // Resolves a status name to status_id.
-
-    // Gets the default status_id for a project (first non-hidden status by sort_order).
-
     // Resolves a status_id to its display name. Falls back to UUID string if lookup fails.
     async fn resolve_status_name(&self, project_id: Uuid, status_id: Uuid) -> String {
         match self.fetch_project_statuses(project_id).await {

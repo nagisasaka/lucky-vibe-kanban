@@ -77,7 +77,7 @@ pub(super) fn tools() -> Vec<Tool> {
     let mut tools = vec![
         definition::<CreateArgs>(
             "create_issue",
-            "Create a normal Issue containing agreed requirements; does not create a Workspace or start implementation. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Use one stable request_id and inspect get_operation after a lost response.",
+            "Create an Issue with an explicit status_id from the Project. Choose TODO for candidates or investigation and Ready for agreed implementation. Creating an Issue alone does not start a Run. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Use one stable request_id and inspect get_operation after a lost response.",
         ),
         definition::<DeleteArgs>(
             "delete_issue",

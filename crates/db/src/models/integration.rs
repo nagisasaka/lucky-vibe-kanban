@@ -251,8 +251,12 @@ impl IntegrationRun {
             .strip_prefix("refs/heads/")
             .unwrap_or(&self.target_ref);
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-        let status: Uuid = sqlx::query_scalar("SELECT id FROM local_project_statuses WHERE project_id=? AND hidden=0 ORDER BY (lower(name)='in progress') DESC,sort_order,id LIMIT 1")
-        .bind(self.project_id).fetch_one(&mut *tx).await?;
+        let status: Uuid = sqlx::query_scalar(
+            "SELECT id FROM local_project_statuses WHERE project_id=? AND kind='in_progress'",
+        )
+        .bind(self.project_id)
+        .fetch_one(&mut *tx)
+        .await?;
         let (number, simple_id) =
             crate::models::issue_number::next_issue_number(&mut tx, self.project_id).await?;
         let description = self
@@ -398,8 +402,12 @@ impl IntegrationRun {
                 "Cannot update Cards before confirmed Git publication".into(),
             ));
         }
-        let done:Option<Uuid>=sqlx::query_scalar("SELECT id FROM local_project_statuses WHERE project_id=? AND hidden=0 ORDER BY (lower(name)='done') DESC,sort_order DESC,id LIMIT 1")
-            .bind(run.project_id).fetch_optional(&mut *tx).await?;
+        let done: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM local_project_statuses WHERE project_id=? AND kind='done'",
+        )
+        .bind(run.project_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         for source in &mut run.payload.sources {
             if source.done_result.is_some() {
                 continue;
@@ -413,7 +421,7 @@ impl IntegrationRun {
             }
             sqlx::query("DELETE FROM integration_reservations WHERE run_id=? AND resource_kind='card' AND resource_key=?")
                 .bind(id).bind(resource_key(source.selection.card_id)).execute(&mut *tx).await?;
-            let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE workspace_id=? AND status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed'))")
+            let active: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs r WHERE workspace_id=? AND status NOT IN ('succeeded','failed','cancelled','crashed','audit_failed') AND r.execution_mode!='review')")
                 .bind(source.selection.workspace_id).fetch_one(&mut *tx).await?;
             let Some(head) = source_heads.get(&source.selection.workspace_id) else {
                 source.done_result = Some("not changed: source HEAD unavailable".into());
@@ -432,7 +440,7 @@ impl IntegrationRun {
                 continue;
             }
             let count = if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=?")
+                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
                     .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
             } else {
                 0
@@ -455,10 +463,10 @@ impl IntegrationRun {
             let projected: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM generated_issue_status s JOIN generated_issue_workspaces g ON g.workspace_id=s.workspace_id WHERE g.issue_id=? AND g.owner_run_id=?)")
                 .bind(card).bind(id.to_string()).fetch_one(&mut *tx).await?;
             let count = if projected {
-                sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND lower(s.name)='done'")
+                sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='done'")
                     .bind(card).fetch_one(&mut *tx).await? as u64
             } else if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id NOT IN (SELECT id FROM local_project_statuses WHERE lower(name) IN ('cancelled','canceled'))")
+                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
                     .bind(done).bind(card).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
             } else {
                 0
@@ -511,8 +519,8 @@ pub(crate) mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        for (id, name) in [(todo, "In Progress"), (done, "Done")] {
-            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,?,'blue',0)").bind(id).bind(project).bind(name).execute(&pool).await.unwrap();
+        for (id, name, kind) in [(todo, "In Progress", "in_progress"), (done, "Done", "done")] {
+            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,?,'blue',0,?)").bind(id).bind(project).bind(name).bind(kind).execute(&pool).await.unwrap();
         }
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'TEST-1',?,'request',0)").bind(card).bind(project).bind(todo).execute(&pool).await.unwrap();
         let ws = Workspace::create(

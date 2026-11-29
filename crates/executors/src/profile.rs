@@ -38,6 +38,17 @@ pub enum ExecutionMode {
     PlanWithGoal,
 }
 
+impl ExecutionMode {
+    pub fn supported_by(self, executor: BaseCodingAgent) -> bool {
+        match executor {
+            BaseCodingAgent::Codex => true,
+            BaseCodingAgent::ClaudeCode => matches!(self, Self::Code | Self::Review),
+            #[cfg(feature = "qa-mode")]
+            BaseCodingAgent::QaMock => self == Self::Code,
+        }
+    }
+}
+
 /// A next-run override. Reset removes the saved override and uses the preset/provider default.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]

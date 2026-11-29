@@ -287,7 +287,7 @@ impl RuntimeActions for ExistingRuntime {
                 .ok_or_else(|| ApiError::Conflict("Session missing".into()))?;
             sessions::validate_queued_follow_up_profile(pool, &session, &config, None)
                 .await.map_err(|_| ApiError::BadRequest(
-                    "Session provider/runtime profile or native_adopted fingerprint is fixed; use a new Session for this configuration change".into()
+                    "The Session provider and runtime profile are fixed. A native-adopted Session supports mode-only CODE and REVIEW changes; use a new Session to change other bound settings.".into()
                 ))?;
             return Ok(Change::PreparedContinue(config));
         }
@@ -668,6 +668,7 @@ pub(super) async fn call(
             }
             match dispatch.change(args.target,operation,prompt,kind).await {
                 Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
+                Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
                 Err(_error)=>dispatch_failure(),
             }
         }).await?

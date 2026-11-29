@@ -933,7 +933,7 @@ export type GitBranch = { name: string, is_current: boolean, is_remote: boolean,
 
 export type QueuedMessage = { id: string, session_id: string, data: DraftFollowUpData, queued_at: string, };
 
-export type QueueStatus = { "status": "empty" } | { "status": "queued", message: QueuedMessage, messages: Array<QueuedMessage>, paused: boolean, };
+export type QueueStatus = { "status": "empty" } | { "status": "queued", message: QueuedMessage, messages: Array<QueuedMessage>, paused: boolean, pause_reason?: string, };
 
 export type ConflictOp = "rebase" | "merge" | "cherry_pick" | "revert";
 
