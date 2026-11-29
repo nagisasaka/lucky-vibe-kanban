@@ -117,7 +117,8 @@ export function useKanbanGraph(
     status.isFetchedAfterMount && !status.isError ? status.data : undefined;
 
   const generated = useQuery({
-    queryKey: [...scope, mode],
+    queryKey:
+      mode === 'semantic' ? [...scope, mode, 'linear-v1'] : [...scope, mode],
     queryFn: async ({ signal }): Promise<GeneratedGraph> => {
       const source = await readSnapshot(projectId, signal, true);
       if (!source.input) throw new Error('Kanban graph input is missing');

@@ -145,6 +145,23 @@ describe('semantic map', () => {
     expect(sameTopicNeighbor.length).toBeGreaterThan(30);
   });
 
+  it('uses twice the core scale across the full projection before snapping to cells', () => {
+    const points = [-12, -4, 0, 4, 24].map((x, index) => ({
+      id: String(index),
+      x,
+      y: 0,
+    }));
+    const columnWidth = GRAPH_NODE_WIDTH + 12;
+
+    expect(fitSemanticCards(points)).toEqual(
+      [-2, -1, 0, 1, 4].map((column, index) => ({
+        id: String(index),
+        x: column * columnWidth,
+        y: 0,
+      }))
+    );
+  });
+
   it('spreads a crowded projection in both axes without losing its two neighborhoods', () => {
     const projected = [
       ...Array.from({ length: 240 }, (_, index) => ({
@@ -176,10 +193,6 @@ describe('semantic map', () => {
     expect(Math.max(...main.map(({ x }) => x))).toBeLessThan(
       Math.min(...duplicate.map(({ x }) => x))
     );
-    const packedSide = Math.sqrt(
-      nodes.length * GRAPH_NODE_WIDTH * GRAPH_NODE_HEIGHT
-    );
-    expect(span(nodes, 'x')).toBeLessThan(3 * packedSide);
     expect(fitSemanticCards([...projected].reverse())).toEqual(nodes);
   });
 });

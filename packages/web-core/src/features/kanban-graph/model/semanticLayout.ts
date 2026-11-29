@@ -8,6 +8,7 @@ import {
 } from './types';
 
 const MAX_NEIGHBORS = 15;
+const LINEAR_SPREAD = 2;
 const CARD_GAP = 12;
 const COLUMN_WIDTH = GRAPH_NODE_WIDTH + CARD_GAP;
 const ROW_HEIGHT = GRAPH_NODE_HEIGHT + CARD_GAP;
@@ -47,18 +48,11 @@ function scaleProjection(points: GraphNode[]) {
   if (!coreRadius) {
     return points;
   }
-  // The UMAP extremes have no fixed distance interpretation. Ease the outer
-  // radius toward twice the core radius so a remote point cannot shrink the
-  // map's core to a few cells. The core keeps its original aspect and scale.
+  // Keep the core radius as the size reference. Doubling the old core scale
+  // leaves more space per card while preserving relative projection distances.
   const coreArea = points.length * 0.75 * COLUMN_WIDTH * ROW_HEIGHT * 2;
-  const scale = Math.sqrt(coreArea / Math.PI) / coreRadius;
-  return centered.map(({ id, x, y, radius }) => {
-    const factor =
-      radius > coreRadius
-        ? (coreRadius / radius) * (2 - coreRadius / radius)
-        : 1;
-    return { id, x: x * factor * scale, y: y * factor * scale };
-  });
+  const scale = (LINEAR_SPREAD * Math.sqrt(coreArea / Math.PI)) / coreRadius;
+  return centered.map(({ id, x, y }) => ({ id, x: x * scale, y: y * scale }));
 }
 
 function nearestFreeColumn(x: number, occupied?: ReadonlySet<number>) {
