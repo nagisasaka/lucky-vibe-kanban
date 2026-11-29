@@ -171,13 +171,14 @@ function ProjectKanbanLayout({ projectName }: { projectName: string }) {
         projectId={projectId}
         mainRepos={info.isError ? [] : info.data?.repos}
       >
-        <div className="relative flex h-full min-w-0">
+        <div className="relative flex h-full min-w-0" data-kanban-graph-region>
           <div className="flex-1 min-w-0 h-full">
             <ProjectKanbanPanes projectName={projectName} utilityBody={body} />
           </div>
           {
             <div
               hidden={!visible}
+              data-kanban-graph-occlusion
               className={`${!visible ? 'hidden' : ''} absolute right-0 inset-y-0 z-30 w-[min(320px,100%)] xl:relative xl:w-80 shrink-0 shadow-lg xl:shadow-none`}
             >
               <ProjectUtilities
@@ -230,7 +231,7 @@ function ProjectKanbanPanes({
     Boolean(utilityBody) ||
     (isPanelOpen && (view !== undefined || !todoVisible));
 
-  if (isMobile && utilityBody) {
+  if (isMobile && utilityBody && view !== 'graph') {
     return (
       <div className="h-full flex flex-col">
         <div className="min-h-0 flex-1">
@@ -240,19 +241,7 @@ function ProjectKanbanPanes({
       </div>
     );
   }
-  if (isMobile && view === 'graph') {
-    return (
-      <div className="relative h-full w-full overflow-hidden">
-        <ProjectKanbanBoard />
-        {isRightPanelOpen && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
-            <ProjectRightSidebarContainer />
-          </div>
-        )}
-      </div>
-    );
-  }
-  if (isMobile) {
+  if (isMobile && view !== 'graph') {
     return isRightPanelOpen ? (
       <div className="h-full w-full overflow-hidden bg-secondary">
         <ProjectRightSidebarContainer />
@@ -264,6 +253,7 @@ function ProjectKanbanPanes({
     );
   }
 
+  const split = isRightPanelOpen && !isMobile;
   const clampedKanbanLeftPanelSize =
     getClampedKanbanLeftPanelSize(kanbanLeftPanelSize);
 
@@ -275,7 +265,7 @@ function ProjectKanbanPanes({
   const onKanbanLayoutChange = (layout: Layout) => {
     const nextKanbanLeftPanelSize = layout['kanban-left'];
 
-    if (isRightPanelOpen) {
+    if (split) {
       setKanbanLeftPanelSize(
         getClampedKanbanLeftPanelSize(nextKanbanLeftPanelSize)
       );
@@ -283,37 +273,46 @@ function ProjectKanbanPanes({
   };
 
   return (
-    <Group
-      orientation="horizontal"
-      className="flex-1 min-w-0 h-full"
-      defaultLayout={kanbanDefaultLayout}
-      onLayoutChange={onKanbanLayoutChange}
-    >
-      <Panel
-        id="kanban-left"
-        minSize={KANBAN_BOARD_MIN_SIZE}
-        className="min-w-0 h-full overflow-hidden bg-primary"
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
+      <Group
+        orientation="horizontal"
+        className="min-h-0 min-w-0 flex-1"
+        defaultLayout={kanbanDefaultLayout}
+        onLayoutChange={onKanbanLayoutChange}
       >
-        <ProjectKanbanBoard />
-      </Panel>
-
-      {isRightPanelOpen && (
-        <Separator
-          id="kanban-separator"
-          className="w-1 bg-panel outline-none hover:bg-brand/50 transition-colors cursor-col-resize"
-        />
-      )}
-
-      {isRightPanelOpen && (
         <Panel
-          id="kanban-right"
-          minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
-          className="min-w-0 h-full overflow-hidden bg-secondary"
+          id="kanban-left"
+          minSize={KANBAN_BOARD_MIN_SIZE}
+          className="h-full min-w-0 overflow-hidden bg-primary"
         >
-          {utilityBody ?? <ProjectRightSidebarContainer />}
+          <ProjectKanbanBoard />
         </Panel>
+
+        {split && (
+          <>
+            <Separator
+              id="kanban-separator"
+              className="w-1 bg-panel outline-none hover:bg-brand/50 transition-colors cursor-col-resize"
+            />
+            <Panel
+              id="kanban-right"
+              minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
+              className="h-full min-w-0 overflow-hidden bg-secondary"
+            >
+              {utilityBody ?? <ProjectRightSidebarContainer />}
+            </Panel>
+          </>
+        )}
+      </Group>
+      {isMobile && utilityBody && (
+        <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       )}
-    </Group>
+      {isMobile && !utilityBody && isRightPanelOpen && (
+        <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
+          <ProjectRightSidebarContainer />
+        </div>
+      )}
+    </div>
   );
 }
 

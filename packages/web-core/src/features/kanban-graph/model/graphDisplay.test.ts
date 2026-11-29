@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   initialGraphViewport,
+  keepGraphNeighborhoodVisible,
   projectDateColumns,
   rebaseDateViewport,
 } from './graphDisplay';
-import { LINEAGE_COLUMN_WIDTH as step } from './types';
+import {
+  GRAPH_NODE_HEIGHT,
+  GRAPH_NODE_WIDTH,
+  GRAPH_ROW_HEIGHT,
+  LINEAGE_COLUMN_WIDTH as step,
+} from './types';
 
 const columns = [1, 2, 9, 20].map((day, index) => ({
   day: `2026-11-${String(day).padStart(2, '0')}`,
@@ -69,5 +75,56 @@ describe('displaying occupied graph dates', () => {
     expect(
       rebaseDateViewport(viewport, next.columnsByX, new Map(), 3 * step)
     ).toBe(viewport);
+  });
+});
+
+describe('displaying the neighborhood', () => {
+  it('packs occupied rows in order and keeps same-row cards together across dates', () => {
+    const sameRow = { id: 'same-row', x: step * 2, y: nodes[0].y };
+    const display = projectDateColumns(
+      columns,
+      [...nodes, sameRow],
+      new Set(['parent', 'same-row', 'peer', 'latest']),
+      true
+    );
+    expect(display.byId.get('parent')).toMatchObject({ x: 8, y: 0 });
+    expect(display.byId.get('same-row')).toMatchObject({ x: step, y: 0 });
+    expect(display.byId.get('peer')).toMatchObject({
+      x: step + 15,
+      y: GRAPH_ROW_HEIGHT,
+    });
+    expect(display.byId.get('latest')).toMatchObject({
+      x: step * 2,
+      y: GRAPH_ROW_HEIGHT * 2,
+    });
+    expect(GRAPH_ROW_HEIGHT).toBeGreaterThan(GRAPH_NODE_HEIGHT);
+    expect(nodes[4].y).toBe(1100);
+  });
+
+  it('moves the camera only enough to show the card in the available pane at the same zoom', () => {
+    const card = { id: 'right-card', x: 5 * step, y: 0 };
+    const area = { width: 760, height: 580 };
+    const camera = { x: -200, y: -13, zoom: 0.72 };
+    const result = keepGraphNeighborhoodVisible(camera, card, area);
+    expect(result.zoom).toBe(camera.zoom);
+    expect(result.x + (card.x + GRAPH_NODE_WIDTH) * result.zoom).toBeCloseTo(
+      752
+    );
+    expect(result.y).toBe(32);
+    expect(keepGraphNeighborhoodVisible(result, card, area)).toEqual(result);
+  });
+  it('keeps nearby rows in view even when the neighborhood is too wide', () => {
+    const focus = { id: 'focus', x: step * 2, y: GRAPH_ROW_HEIGHT };
+    const other = { id: 'other', x: 0, y: 0 };
+    const viewport = { x: -step, y: -80, zoom: 1 };
+    const result = keepGraphNeighborhoodVisible(
+      viewport,
+      focus,
+      { width: 520, height: 340 },
+      [other]
+    );
+    expect(result.x).toBe(viewport.x);
+    expect(result.y).toBe(32);
+    expect(result.zoom).toBe(1);
   });
 });

@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import '@xyflow/react/dist/style.css';
 
 import { StatusDot } from '@vibe/ui/components/StatusDot';
+import { isMobileViewport } from '@/shared/hooks/useIsMobile';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { colorThemeAttribute } from '@/shared/lib/theme';
 import {
@@ -35,7 +36,9 @@ import {
   type GraphEdge,
 } from '../model/types';
 import {
+  GRAPH_DATE_AXIS_HEIGHT,
   initialGraphViewport,
+  keepGraphNeighborhoodVisible,
   projectDateColumns,
   rebaseDateViewport,
 } from '../model/graphDisplay';
@@ -59,6 +62,7 @@ type GraphCanvasProps = {
   initialReady: boolean;
   selectionOnly: boolean;
   focusId: string | null;
+  committedFocusId: string | null;
   direct?: ReadonlySet<string>;
   semantic?: ReadonlySet<string>;
   onBackground: () => void;
@@ -151,6 +155,37 @@ function restoreViewport(
   return saved
     ? rebaseDateViewport(saved.viewport, new Map(saved.dates), columns, width)
     : undefined;
+}
+
+function graphSurfaceArea(element: HTMLElement, occlusion: Element | null) {
+  const { left, top, right, bottom, width, height } =
+    element.getBoundingClientRect();
+  // The mobile overlay covers the graph while open. Keep the underlying
+  // camera in the full canvas so it is usable as soon as the overlay closes.
+  const sidebar = isMobileViewport()
+    ? undefined
+    : occlusion?.getBoundingClientRect();
+  const overlap =
+    sidebar &&
+    sidebar.right > left &&
+    sidebar.left < right &&
+    sidebar.top < bottom &&
+    sidebar.bottom > top &&
+    sidebar.width > 0;
+  return {
+    left,
+    top,
+    width: overlap ? Math.max(0, sidebar.left - left) : width,
+    height,
+  };
+}
+
+function graphOcclusion(element: HTMLElement) {
+  return (
+    element
+      .closest('[data-kanban-graph-region]')
+      ?.querySelector('[data-kanban-graph-occlusion]') ?? null
+  );
 }
 
 function IssueCard({
@@ -269,7 +304,10 @@ function LineageDateAxis({
   );
 
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-6 overflow-hidden border-b border-border bg-primary text-xs tabular-nums text-normal">
+    <div
+      className="pointer-events-none absolute inset-x-0 top-0 z-[5] overflow-hidden border-b border-border bg-primary text-xs tabular-nums text-normal"
+      style={{ height: GRAPH_DATE_AXIS_HEIGHT }}
+    >
       {timeline.columns.slice(first, end).map((column, offset) => {
         const label = column.time === null ? '—' : format.format(column.time);
         return (
@@ -307,6 +345,7 @@ export function GraphCanvas({
   initialReady,
   selectionOnly,
   focusId,
+  committedFocusId,
   direct,
   semantic,
   onBackground,
@@ -333,11 +372,10 @@ export function GraphCanvas({
     baseKey: string;
     dates: SavedViewport['dates'];
     display: ReturnType<typeof projectDateColumns>;
-    left: number;
-    top: number;
+    area: ReturnType<typeof graphSurfaceArea>;
   }>();
   const origin = useRef<{ key: string; saved: SavedViewport }>();
-  const returnFade = useRef<Animation>();
+  const lastCommittedFocus = useRef(committedFocusId);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
@@ -354,10 +392,18 @@ export function GraphCanvas({
   const normalKey = selectionOnly
     ? undefined
     : JSON.stringify([viewportScope, 'normal']);
-  const viewportKey = focusId ? JSON.stringify([baseKey, focusId]) : baseKey;
+  const viewportKey = focusId
+    ? JSON.stringify([baseKey, focusId, 'compact-rows'])
+    : baseKey;
   const display = useMemo(
-    () => projectDateColumns(timeline?.columns ?? [], nodes, visible),
-    [timeline, nodes, visible]
+    () =>
+      projectDateColumns(
+        timeline?.columns ?? [],
+        nodes,
+        visible,
+        focusId !== null
+      ),
+    [timeline, nodes, visible, focusId]
   );
   const dates = useMemo(() => [...display.columnsByX], [display]);
   const remember = useCallback(
@@ -376,7 +422,7 @@ export function GraphCanvas({
       nodes.map((issue) => ({
         id: issue.id,
         type: 'issue',
-        position: { x: display.byId.get(issue.id)?.x ?? issue.x, y: issue.y },
+        position: display.byId.get(issue.id) ?? issue,
         width: GRAPH_NODE_WIDTH,
         height: GRAPH_NODE_HEIGHT,
         data: {
@@ -395,20 +441,25 @@ export function GraphCanvas({
     [nodes, display, onOpenIssue, visible, focusId, direct, semantic, t]
   );
   const resetView = () => {
-    const view = initialGraphViewport(
-      display.nodes,
-      surface.current?.clientWidth ?? 0,
-      focusId ? display.byId.get(focusId) : undefined
-    );
-    if (view) void flow.current?.setViewport(view);
+    const element = surface.current;
+    if (!element) return;
+    const area = graphSurfaceArea(element, graphOcclusion(element));
+    const focus = focusId ? display.byId.get(focusId) : undefined;
+    const view = initialGraphViewport(display.nodes, area.width, focus);
+    if (view)
+      void flow.current?.setViewport(
+        focus
+          ? keepGraphNeighborhoodVisible(view, focus, area, display.nodes)
+          : view
+      );
   };
 
   useLayoutEffect(() => {
     const instance = flow.current;
     const element = surface.current;
-    if (!ready || !initialReady || !instance || !element?.clientWidth) return;
-    const { left, top } = element.getBoundingClientRect();
-    const width = element.clientWidth;
+    if (!ready || !initialReady || !instance || !element) return;
+    const area = graphSurfaceArea(element, graphOcclusion(element));
+    if (!area.width || !area.height) return;
     const previous = scene.current;
     if (!previous && !display.nodes.length) return;
     scene.current = {
@@ -417,17 +468,21 @@ export function GraphCanvas({
       baseKey,
       display,
       dates,
-      left,
-      top,
+      area,
     };
-    if (previous && !previous.focusId && focusId) {
+    const current = instance.getViewport();
+    const changedFocus = previous !== undefined && previous.focusId !== focusId;
+    if (changedFocus && !previous.focusId && focusId) {
       origin.current = {
         key: previous.baseKey,
-        saved: { viewport: instance.getViewport(), dates: previous.dates },
+        saved: { viewport: current, dates: previous.dates },
       };
     }
     const restored = (saved: SavedViewport | undefined) =>
-      restoreViewport(saved, display.columnsByX, width);
+      restoreViewport(saved, display.columnsByX, area.width);
+    const after = focusId ? display.byId.get(focusId) : undefined;
+    const initial = () =>
+      initialGraphViewport(display.nodes, area.width, after);
 
     let viewport: Viewport | undefined;
     if (!previous) {
@@ -436,62 +491,58 @@ export function GraphCanvas({
         (!focusId && normalKey
           ? restored(readViewport(normalKey))
           : undefined) ??
-        initialGraphViewport(
-          display.nodes,
-          width,
-          focusId ? display.byId.get(focusId) : undefined
-        );
-    } else if (previous.focusId && !focusId) {
+        initial();
+    } else if (changedFocus && !focusId) {
       const saved =
         origin.current?.key === baseKey
           ? origin.current.saved
           : readViewport(baseKey);
       origin.current = undefined;
-      viewport = restored(saved) ?? initialGraphViewport(display.nodes, width);
-      returnFade.current?.cancel();
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        returnFade.current = element.animate(
-          [{ opacity: 0.78 }, { opacity: 1 }],
-          { duration: 150, easing: 'ease-out' }
-        );
-      }
-    } else if (
-      previous.display !== display ||
-      previous.key !== viewportKey ||
-      (focusId && (left !== previous.left || top !== previous.top))
-    ) {
-      const current = instance.getViewport();
+      viewport = restored(saved) ?? initial();
+    } else {
       const before = focusId ? previous.display.byId.get(focusId) : undefined;
-      const after = focusId ? display.byId.get(focusId) : undefined;
-      if (focusId && previous.focusId !== focusId) returnFade.current?.cancel();
-      if (before && after) {
+      const dx = previous.area.left - area.left;
+      const dy = previous.area.top - area.top;
+      const resized =
+        area.width !== previous.area.width ||
+        area.height !== previous.area.height;
+      if (
+        before &&
+        after &&
+        (changedFocus ||
+          resized ||
+          dx ||
+          dy ||
+          before.x !== after.x ||
+          before.y !== after.y)
+      ) {
         viewport = {
           ...current,
-          x:
-            current.x +
-            (before.x - after.x) * current.zoom +
-            previous.left -
-            left,
-          y: current.y + previous.top - top,
+          x: current.x + (before.x - after.x) * current.zoom + dx,
+          y: current.y + (before.y - after.y) * current.zoom + dy,
         };
       } else if (
-        (after && previous.focusId !== focusId) ||
+        (after && changedFocus) ||
         (!previous.dates.length && dates.length)
       ) {
-        viewport =
-          restored(readViewport(viewportKey)) ??
-          initialGraphViewport(display.nodes, width, after);
-      } else {
+        viewport = restored(readViewport(viewportKey)) ?? initial();
+      } else if (!focusId && previous.display !== display) {
         viewport = rebaseDateViewport(
           current,
           previous.display.columnsByX,
           display.columnsByX,
-          width
+          area.width
         );
       }
     }
-
     if (viewport) {
+      if (after)
+        viewport = keepGraphNeighborhoodVisible(
+          viewport,
+          after,
+          area,
+          display.nodes
+        );
       void instance.setViewport(viewport);
       remember(viewport);
       persistViewports();
@@ -499,29 +550,79 @@ export function GraphCanvas({
   });
 
   useLayoutEffect(() => {
+    const previous = lastCommittedFocus.current;
+    lastCommittedFocus.current = committedFocusId;
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (
+      committedFocusId !== focusId ||
+      previous === committedFocusId ||
+      preference.matches
+    )
+      return;
+    // Wait for the detail pane commit so its initial render does not consume
+    // the animation. The shared card/edge layer moves below the fixed date axis.
+    let motion: Animation | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      const layer = surface.current?.querySelector('.react-flow__viewport');
+      motion = layer?.animate(
+        [
+          { translate: committedFocusId ? '0 18px' : '0 -18px', opacity: 0.48 },
+          { translate: '0 0', opacity: 1 },
+        ],
+        { duration: 250, easing: 'ease-out' }
+      );
+    });
+    const cancel = () => {
+      window.cancelAnimationFrame(frame);
+      motion?.cancel();
+    };
+    const onPreferenceChange = () => {
+      if (preference.matches) cancel();
+    };
+    preference.addEventListener('change', onPreferenceChange);
+    return () => {
+      preference.removeEventListener('change', onPreferenceChange);
+      cancel();
+    };
+  }, [committedFocusId, focusId]);
+
+  useLayoutEffect(() => {
     const element = surface.current;
     if (!element) return;
-    // Opening the detail pane can reflow the toolbar after the focus commit.
-    // Compensate for the surface moving, separately from the date projection.
+    const occlusion = graphOcclusion(element);
+    // The split and utility overlay can resize outside the graph's React commit.
     const observer = new ResizeObserver(() => {
       const current = scene.current;
       const instance = flow.current;
       if (!current || !instance) return;
-      const { left, top } = element.getBoundingClientRect();
-      const dx = current.left - left;
-      const dy = current.top - top;
-      current.left = left;
-      current.top = top;
-      if (current.focusId && (dx || dy)) {
+      const area = graphSurfaceArea(element, occlusion);
+      const dx = current.area.left - area.left;
+      const dy = current.area.top - area.top;
+      const resized =
+        current.area.width !== area.width ||
+        current.area.height !== area.height;
+      current.area = area;
+      const card = current.focusId
+        ? current.display.byId.get(current.focusId)
+        : undefined;
+      if (card && (dx || dy || resized)) {
         const viewport = instance.getViewport();
-        void instance.setViewport({
-          ...viewport,
-          x: viewport.x + dx,
-          y: viewport.y + dy,
-        });
+        void instance.setViewport(
+          keepGraphNeighborhoodVisible(
+            {
+              ...viewport,
+              x: viewport.x + dx,
+              y: viewport.y + dy,
+            },
+            card,
+            area,
+            current.display.nodes
+          )
+        );
       }
     });
     observer.observe(element);
+    if (occlusion) observer.observe(occlusion);
     return () => observer.disconnect();
   }, []);
 

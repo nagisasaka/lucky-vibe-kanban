@@ -341,6 +341,76 @@ run: try {
   await expect(page.getByText(counts(total, total))).toBeVisible();
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
 
+  if (!process.env.LVK_GRAPH_PAN_ONLY) {
+    await reset.click();
+    const original = await viewport.evaluate(
+      (element) => element.style.transform,
+    );
+    const target = await renderedNodes.evaluateAll((nodes) => {
+      const area = document
+        .querySelector(".react-flow")
+        .getBoundingClientRect();
+      return nodes
+        .flatMap((node) => {
+          const box = node.querySelector("button").getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          const y = box.top + box.height / 2;
+          return x > area.left &&
+            x < area.right &&
+            y > area.top + 24 &&
+            y < area.bottom &&
+            node.contains(document.elementFromPoint(x, y))
+            ? [{ id: node.dataset.id, x, y }]
+            : [];
+        })
+        .sort((a, b) => b.x - a.x)[0];
+    });
+    assert.ok(
+      target,
+      "Expected a clickable rightmost card in the initial view",
+    );
+    await page.mouse.click(target.x, target.y);
+    const close = page.getByRole("button", {
+      name: "Close panel",
+      exact: true,
+    });
+    await expect(close).toBeVisible();
+    const selected = page.locator(
+      `.react-flow__node[data-id="${target.id}"] button:enabled`,
+    );
+    await expect
+      .poll(async () => {
+        const box = (await selected.count())
+          ? await selected.boundingBox()
+          : null;
+        const area = await graph.boundingBox();
+        return Boolean(
+          box &&
+            area &&
+            box.x >= area.x - 1 &&
+            box.x + box.width <= area.x + area.width + 1 &&
+            box.y >= area.y + 23 &&
+            box.y + box.height <= area.y + area.height + 1,
+        );
+      })
+      .toBe(true);
+    const canvas = await graph.elementHandle();
+    for (const width of [740, 1440]) {
+      await page.setViewportSize({ width, height: 960 });
+      await expect(close).toBeVisible();
+      assert.equal(
+        await canvas.evaluate((element) => element.isConnected),
+        true,
+      );
+    }
+    await canvas.dispose();
+    await close.click();
+    await expect(page.getByText(counts(total, total))).toBeVisible();
+    await expect
+      .poll(() => viewport.evaluate((element) => element.style.transform))
+      .toBe(original);
+  }
+
   const savedSelect = page.getByRole("combobox", { name: "Saved filter" });
   if (!process.env.LVK_GRAPH_PAN_ONLY) {
     await reset.click();

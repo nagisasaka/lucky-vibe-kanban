@@ -263,84 +263,75 @@ export function SharedAppLayout() {
         className={cn(
           'bg-primary',
           isMobile
-            ? 'flex fixed inset-x-0 top-0 pb-[env(safe-area-inset-bottom)]'
+            ? 'fixed inset-x-0 top-0 flex min-w-0 flex-col pb-[env(safe-area-inset-bottom)]'
             : 'grid grid-cols-[auto_1fr] h-screen grid-rows-[auto_1fr]'
         )}
         style={isMobile ? { height: 'var(--app-vh, 100dvh)' } : undefined}
       >
+        {!isMobile && <div className="bg-secondary" />}
+        <NavbarContainer
+          mobileMode={isMobile}
+          onOpenDrawer={() => setIsDrawerOpen(true)}
+        />
         {!isMobile && (
-          <>
-            {/* Desktop corner spacer. */}
-            <div className="bg-secondary" />
-            {/* Desktop navbar. */}
-            <NavbarContainer onOpenDrawer={() => setIsDrawerOpen(true)} />
-            {/* Desktop AppBar sidebar. */}
-            <AppBar
-              projects={orderedProjects}
-              onCreateProject={handleCreateProject}
-              onWorkspacesClick={handleWorkspacesClick}
-              onProjectClick={handleProjectClick}
-              onProjectsDragEnd={handleProjectsDragEnd}
-              isSavingProjectOrder={isSavingProjectOrder}
-              isWorkspacesActive={isWorkspacesActive}
-              activeProjectId={activeProjectId}
-              isLoadingProjects={isLoading}
-              onHoverStart={() => setIsAppBarHovered(true)}
-              onHoverEnd={() => setIsAppBarHovered(false)}
-              notificationBell={<AppBarNotificationBellContainer />}
-              userPopover={<AppBarUserPopoverContainer />}
-              starCount={starCount}
-              buildInfo={buildInfo}
-              updateVersion={updateVersion}
-              onUpdateClick={restartForUpdate ?? undefined}
-              githubIconPath={siGithub.path}
-            />
-            {/* Desktop content. */}
-            <div className="relative min-h-0 overflow-hidden">
-              {isWorkspaceSidebarPreviewEnabled && (
-                <div className="absolute inset-y-0 left-0 z-20 flex items-center">
-                  <WorkspacesSidebarReopenTag
-                    active={sidebarPreview.isPreviewOpen}
-                    onHoverStart={sidebarPreview.handleHandleHoverStart}
-                    onHoverEnd={sidebarPreview.handleHandleHoverEnd}
-                    ariaLabel="Workspaces"
-                  />
-                </div>
-              )}
-
-              {isWorkspaceSidebarPreviewEnabled && (
-                <div
-                  className={cn(
-                    'absolute left-0 top-0 z-30 h-full w-[300px] transition-transform duration-150 ease-out',
-                    sidebarPreview.isPreviewOpen
-                      ? 'translate-x-0 pointer-events-auto'
-                      : '-translate-x-full pointer-events-none'
-                  )}
-                  onMouseEnter={sidebarPreview.handlePreviewHoverStart}
-                  onMouseLeave={sidebarPreview.handlePreviewHoverEnd}
-                >
-                  <div className="h-full w-full overflow-hidden border-r border-border bg-secondary shadow-lg">
-                    <WorkspacesSidebarContainer />
-                  </div>
-                </div>
-              )}
-
-              <Outlet />
-            </div>
-          </>
+          <AppBar
+            projects={orderedProjects}
+            onCreateProject={handleCreateProject}
+            onWorkspacesClick={handleWorkspacesClick}
+            onProjectClick={handleProjectClick}
+            onProjectsDragEnd={handleProjectsDragEnd}
+            isSavingProjectOrder={isSavingProjectOrder}
+            isWorkspacesActive={isWorkspacesActive}
+            activeProjectId={activeProjectId}
+            isLoadingProjects={isLoading}
+            onHoverStart={() => setIsAppBarHovered(true)}
+            onHoverEnd={() => setIsAppBarHovered(false)}
+            notificationBell={<AppBarNotificationBellContainer />}
+            userPopover={<AppBarUserPopoverContainer />}
+            starCount={starCount}
+            buildInfo={buildInfo}
+            updateVersion={updateVersion}
+            onUpdateClick={restartForUpdate ?? undefined}
+            githubIconPath={siGithub.path}
+          />
         )}
-
-        {isMobile && (
-          <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-            <NavbarContainer
-              mobileMode={isMobile}
-              onOpenDrawer={() => setIsDrawerOpen(true)}
-            />
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <Outlet />
+        {/* Keep one route tree when the shell crosses its mobile breakpoint. */}
+        <div
+          className={cn(
+            'relative min-h-0 overflow-hidden',
+            isMobile && 'min-w-0 flex-1'
+          )}
+        >
+          {isWorkspaceSidebarPreviewEnabled && (
+            <div className="absolute inset-y-0 left-0 z-20 flex items-center">
+              <WorkspacesSidebarReopenTag
+                active={sidebarPreview.isPreviewOpen}
+                onHoverStart={sidebarPreview.handleHandleHoverStart}
+                onHoverEnd={sidebarPreview.handleHandleHoverEnd}
+                ariaLabel="Workspaces"
+              />
             </div>
-          </div>
-        )}
+          )}
+
+          {isWorkspaceSidebarPreviewEnabled && (
+            <div
+              className={cn(
+                'absolute left-0 top-0 z-30 h-full w-[300px] transition-transform duration-150 ease-out',
+                sidebarPreview.isPreviewOpen
+                  ? 'translate-x-0 pointer-events-auto'
+                  : '-translate-x-full pointer-events-none'
+              )}
+              onMouseEnter={sidebarPreview.handlePreviewHoverStart}
+              onMouseLeave={sidebarPreview.handlePreviewHoverEnd}
+            >
+              <div className="h-full w-full overflow-hidden border-r border-border bg-secondary shadow-lg">
+                <WorkspacesSidebarContainer />
+              </div>
+            </div>
+          )}
+
+          <Outlet />
+        </div>
 
         {/* Mobile project navigation drawer */}
         <MobileDrawer

@@ -1,9 +1,13 @@
 import {
+  GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
+  GRAPH_ROW_HEIGHT,
   LINEAGE_COLUMN_WIDTH,
   type GraphNode,
   type LineageDateColumn,
 } from './types';
+
+export const GRAPH_DATE_AXIS_HEIGHT = 24;
 
 type GraphViewport = { x: number; y: number; zoom: number };
 
@@ -14,7 +18,8 @@ function columnStart(x: number) {
 export function projectDateColumns(
   columns: readonly LineageDateColumn[],
   nodes: readonly GraphNode[],
-  visible: ReadonlySet<string>
+  visible: ReadonlySet<string>,
+  compactRows = false
 ) {
   const targets = nodes.filter(({ id }) => visible.has(id));
   const occupied = new Set(targets.map(({ x }) => columnStart(x)));
@@ -25,9 +30,19 @@ export function projectDateColumns(
     columnsByX.set(column.x, x);
     return [{ ...column, x }];
   });
+  const rows = compactRows
+    ? [...new Set(targets.map(({ y }) => y))].sort((a, b) => a - b)
+    : [];
+  const rowsByY = new Map(
+    rows.map((y, index) => [y, index * GRAPH_ROW_HEIGHT])
+  );
   const displayNodes = targets.map((node) => {
     const start = columnStart(node.x);
-    return { ...node, x: (columnsByX.get(start) ?? start) + (node.x - start) };
+    return {
+      ...node,
+      x: (columnsByX.get(start) ?? start) + (node.x - start),
+      y: rowsByY.get(node.y) ?? node.y,
+    };
   });
   return {
     columns: displayColumns,
@@ -94,4 +109,51 @@ export function rebaseDateViewport(
       width / 2 - (latestX + GRAPH_NODE_WIDTH / 2) * viewport.zoom - viewport.x;
   }
   return { ...viewport, x: viewport.x + offset };
+}
+
+export function keepGraphNeighborhoodVisible(
+  viewport: GraphViewport,
+  card: GraphNode,
+  { width, height }: { width: number; height: number },
+  neighbors: readonly GraphNode[] = []
+): GraphViewport {
+  if (width <= 0 || height <= GRAPH_DATE_AXIS_HEIGHT) return viewport;
+  const margin = 8;
+  const offset = (
+    axis: 'x' | 'y',
+    position: number,
+    cardSize: number,
+    min: number,
+    max: number
+  ) => {
+    let first = card[axis];
+    let last = first;
+    for (const neighbor of neighbors) {
+      first = Math.min(first, neighbor[axis]);
+      last = Math.max(last, neighbor[axis]);
+    }
+    const room = max - min;
+    let size = (last - first + cardSize) * viewport.zoom;
+    if (size > room) {
+      first = card[axis];
+      size = cardSize * viewport.zoom;
+    }
+    const start = position + first * viewport.zoom;
+    if (size > room) return (min + max - size) / 2 - start;
+    return Math.max(min, Math.min(start, max - size)) - start;
+  };
+  const { x, y, zoom } = viewport;
+  return {
+    x: x + offset('x', x, GRAPH_NODE_WIDTH, margin, width - margin),
+    y:
+      y +
+      offset(
+        'y',
+        y,
+        GRAPH_NODE_HEIGHT,
+        GRAPH_DATE_AXIS_HEIGHT + margin,
+        height - margin
+      ),
+    zoom,
+  };
 }

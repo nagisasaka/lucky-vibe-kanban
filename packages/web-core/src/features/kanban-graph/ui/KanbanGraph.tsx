@@ -1,5 +1,6 @@
 import {
   startTransition,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -57,15 +58,34 @@ export function KanbanGraph({
   const [manualThreshold, setManualThreshold] = useState<number>();
   const [intent, setIntent] = useState<{ issueId: string | null }>();
   const navigationFrame = useRef<number>();
-  const cancelNavigation = () => {
+  const cancelNavigation = useCallback(() => {
     if (navigationFrame.current !== undefined) {
       window.cancelAnimationFrame(navigationFrame.current);
       navigationFrame.current = undefined;
     }
-  };
-  useEffect(() => () => cancelNavigation(), []);
-  const focusThenNavigate = (id: string | null, navigate: () => void) => {
+  }, []);
+  const cancelIntent = useCallback(() => {
     cancelNavigation();
+    setIntent(undefined);
+  }, [cancelNavigation]);
+  useEffect(() => {
+    window.addEventListener('popstate', cancelIntent);
+    return () => {
+      window.removeEventListener('popstate', cancelIntent);
+      cancelNavigation();
+    };
+  }, [cancelIntent, cancelNavigation]);
+  const previousIssue = useRef(issueId);
+  useLayoutEffect(() => {
+    if (previousIssue.current && !issueId) cancelIntent();
+    previousIssue.current = issueId;
+  }, [issueId, cancelIntent]);
+  const focusThenNavigate = (id: string, navigate: () => void) => {
+    cancelNavigation();
+    if (id === issueId) {
+      setIntent(undefined);
+      return;
+    }
     setIntent({ issueId: id });
     // Let the graph paint its new focus before rendering the full detail pane.
     navigationFrame.current = window.requestAnimationFrame(() => {
@@ -88,17 +108,9 @@ export function KanbanGraph({
       setIntent(undefined);
       return;
     }
-    const cancel = () => {
-      cancelNavigation();
-      setIntent(undefined);
-    };
-    const timeout = window.setTimeout(cancel, 1500);
-    window.addEventListener('popstate', cancel);
-    return () => {
-      window.clearTimeout(timeout);
-      window.removeEventListener('popstate', cancel);
-    };
-  }, [issueId, intent]);
+    const timeout = window.setTimeout(cancelIntent, 1500);
+    return () => window.clearTimeout(timeout);
+  }, [issueId, intent, cancelIntent]);
   const { snapshot, result, checking, loading, failed, regenerate } =
     useKanbanGraph(projectId, userId);
   const threshold = manualThreshold ?? result?.defaultThreshold ?? 0;
@@ -389,10 +401,10 @@ export function KanbanGraph({
             direct={exploration?.direct}
             semantic={exploration?.semantic}
             focusId={focusId}
+            committedFocusId={issueId}
             onBackground={() => {
-              if (focusId) {
-                cancelNavigation();
-                setIntent(undefined);
+              if (focusId || navigationFrame.current !== undefined) {
+                cancelIntent();
                 if (issueId) onClearIssue();
               } else if (selectionOnly) changeScope(true);
             }}

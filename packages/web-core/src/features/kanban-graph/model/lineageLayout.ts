@@ -1,7 +1,7 @@
 import { cosineDistance } from './graphVectors';
 import {
   compareIds,
-  GRAPH_NODE_HEIGHT,
+  GRAPH_ROW_HEIGHT,
   LINEAGE_COLUMN_WIDTH,
   type LineageDateColumn,
   type GraphEdge,
@@ -11,7 +11,6 @@ import {
   type GraphNode,
 } from './types';
 
-const ROW_HEIGHT = GRAPH_NODE_HEIGHT + 18;
 const MAX_SIMILAR_NEIGHBORS = 5;
 
 function chronologicalIssues(issues: GraphIssue[]) {
@@ -267,14 +266,14 @@ function placeComponents(
         componentNodes.push({
           id,
           x: column * LINEAGE_COLUMN_WIDTH,
-          y: (row + offset) * ROW_HEIGHT,
+          y: (row + offset) * GRAPH_ROW_HEIGHT,
         });
       });
     }
 
     const lane = componentLane(occupied, { first, last }, height);
     for (const node of componentNodes) {
-      nodes.push({ ...node, y: node.y + lane * ROW_HEIGHT });
+      nodes.push({ ...node, y: node.y + lane * GRAPH_ROW_HEIGHT });
     }
   }
   return nodes;
