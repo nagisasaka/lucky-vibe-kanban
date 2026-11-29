@@ -64,16 +64,6 @@ pub async fn run_agent_setup(
         _ => return Err(ApiError::Executor(ExecutorError::SetupHelperNotSupported)),
     }
 
-    deployment
-        .track_if_analytics_allowed(
-            "agent_setup_script_executed",
-            serde_json::json!({
-                "executor_profile_id": executor_profile_id.to_string(),
-                "workspace_id": workspace.id.to_string(),
-            }),
-        )
-        .await;
-
     Ok(ResponseJson(ApiResponse::success(RunAgentSetupResponse {})))
 }
 
@@ -160,20 +150,9 @@ pub async fn gh_cli_setup_handler(
     State(deployment): State<DeploymentImpl>,
 ) -> Result<ResponseJson<ApiResponse<ExecutionProcessView, GhCliSetupError>>, ApiError> {
     match super::gh_cli_setup::run_gh_cli_setup(&deployment, &workspace).await {
-        Ok(execution_process) => {
-            deployment
-                .track_if_analytics_allowed(
-                    "gh_cli_setup_executed",
-                    serde_json::json!({
-                        "workspace_id": workspace.id.to_string(),
-                    }),
-                )
-                .await;
-
-            Ok(ResponseJson(ApiResponse::success(
-                ExecutionProcessView::from_process(execution_process),
-            )))
-        }
+        Ok(execution_process) => Ok(ResponseJson(ApiResponse::success(
+            ExecutionProcessView::from_process(execution_process),
+        ))),
         Err(ApiError::Executor(executors::executors::ExecutorError::ExecutableNotFound {
             program,
         })) if program == "brew" => Ok(ResponseJson(ApiResponse::error_with_data(

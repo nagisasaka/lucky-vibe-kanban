@@ -22,6 +22,10 @@ This is for a trusted team, not an unrestricted public agent service. Provider a
 application authentication are separate from LVK login. Persistent data does not
 promise automatic resumption of interrupted processes.
 
+LVK does not automatically send usage statistics or crash reports. Diagnostic
+logs are available on your instance. If you report a problem, you decide what to
+share in [GitHub Issues](https://github.com/nagisasaka/lucky-vibe-kanban/issues).
+
 ## Guides
 
 - [Server setup, certificates, backups and restoration](openwiki/operations/server-container.md)

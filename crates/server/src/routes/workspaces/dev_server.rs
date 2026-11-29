@@ -124,15 +124,6 @@ async fn start_managed_observed(
         execution_processes.push(execution_process);
     }
 
-    deployment
-        .track_if_analytics_allowed(
-            "dev_server_started",
-            serde_json::json!({
-                "workspace_id": workspace.id.to_string(),
-            }),
-        )
-        .await;
-
     Ok(utils::response::ApiResponse::success(
         execution_processes
             .into_iter()

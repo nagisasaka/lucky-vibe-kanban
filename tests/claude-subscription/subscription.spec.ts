@@ -61,7 +61,6 @@ test("subscription preflight, real runtime lifecycle and browser output", async 
       disclaimer_acknowledged: true,
       onboarding_acknowledged: true,
       language: "EN",
-      analytics_enabled: false,
       show_release_notes: false,
       showcases: { seen_features: ["workspaces-guide"] },
     },

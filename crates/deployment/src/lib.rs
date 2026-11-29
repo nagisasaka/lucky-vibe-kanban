@@ -8,9 +8,7 @@ use db::{DBService, models::workspace::WorkspaceError};
 use executors::executors::ExecutorError;
 use futures::{StreamExt, TryStreamExt};
 use git::{GitService, GitServiceError};
-use serde_json::Value;
 use services::services::{
-    analytics::AnalyticsService,
     approvals::Approvals,
     config::{Config, ConfigError},
     container::{ContainerError, ContainerService},
@@ -26,7 +24,6 @@ use sqlx::Error as SqlxError;
 use thiserror::Error;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
-use utils::sentry as sentry_utils;
 use worktree_manager::WorktreeError;
 
 #[derive(Debug, Error)]
@@ -63,13 +60,9 @@ pub enum DeploymentError {
 pub trait Deployment: Clone + Send + Sync + 'static {
     async fn new(shutdown: CancellationToken) -> Result<Self, DeploymentError>;
 
-    fn user_id(&self) -> &str;
-
     fn config(&self) -> &Arc<RwLock<Config>>;
 
     fn db(&self) -> &DBService;
-
-    fn analytics(&self) -> &Option<AnalyticsService>;
 
     fn container(&self) -> &impl ContainerService;
 
@@ -90,24 +83,6 @@ pub trait Deployment: Clone + Send + Sync + 'static {
     fn queued_message_service(&self) -> &QueuedMessageService;
 
     fn client_info(&self) -> &ClientInfo;
-
-    async fn update_sentry_scope(&self) -> Result<(), DeploymentError> {
-        let user_id = self.user_id();
-        let config = self.config().read().await;
-        let username = config.github.username.as_deref();
-        let email = config.github.primary_email.as_deref();
-        sentry_utils::configure_user_scope(user_id, username, email);
-
-        Ok(())
-    }
-
-    async fn track_if_analytics_allowed(&self, event_name: &str, properties: Value) {
-        let analytics_enabled = self.config().read().await.analytics_enabled;
-        // Track events unless user has explicitly opted out
-        if analytics_enabled && let Some(analytics) = self.analytics() {
-            analytics.track_event(self.user_id(), event_name, Some(properties.clone()));
-        }
-    }
 
     async fn stream_events(
         &self,

@@ -6,8 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use strum_macros::EnumString;
 use ts_rs::TS;
 pub use v8::{
-    EditorConfig, GitHubConfig, NotificationConfig, SendMessageShortcut, ShowcaseState, SoundFile,
-    ThemeMode, UiLanguage,
+    EditorConfig, NotificationConfig, SendMessageShortcut, ShowcaseState, SoundFile, ThemeMode,
+    UiLanguage,
 };
 
 use crate::services::config::versions::v8;
@@ -67,6 +67,29 @@ where
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct GitHubConfig {
+    pub pat: Option<String>,
+    pub oauth_token: Option<String>,
+    pub default_pr_base: Option<String>,
+}
+
+impl From<v8::GitHubConfig> for GitHubConfig {
+    fn from(old: v8::GitHubConfig) -> Self {
+        Self {
+            pat: old.pat,
+            oauth_token: old.oauth_token,
+            default_pr_base: old.default_pr_base,
+        }
+    }
+}
+
+impl Default for GitHubConfig {
+    fn default() -> Self {
+        Self::from(v8::GitHubConfig::default())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct Config {
     pub config_version: String,
     pub theme: ThemeMode,
@@ -82,7 +105,6 @@ pub struct Config {
     pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
-    pub analytics_enabled: bool,
     pub workspace_dir: Option<String>,
     pub last_app_version: Option<String>,
     pub show_release_notes: bool,
@@ -147,8 +169,7 @@ impl Config {
             onboarding_acknowledged: old_config.onboarding_acknowledged,
             notifications: old_config.notifications,
             editor: old_config.editor,
-            github: old_config.github,
-            analytics_enabled: old_config.analytics_enabled,
+            github: old_config.github.into(),
             workspace_dir: old_config.workspace_dir,
             last_app_version: old_config.last_app_version,
             show_release_notes: old_config.show_release_notes,
@@ -209,7 +230,6 @@ impl Default for Config {
             notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
-            analytics_enabled: true,
             workspace_dir: None,
             last_app_version: None,
             show_release_notes: false,
@@ -293,7 +313,6 @@ mod tests {
             .unwrap();
             value["git_branch_prefix"] = serde_json::json!("retained");
             value["workspace_dir"] = serde_json::json!("/custom/workspaces");
-            value["analytics_enabled"] = serde_json::json!(false);
             value["editor"] = serde_json::json!({"editor_type":"FUTURE_IDE","custom_command":"never execute", "remote_ssh_host":"old"});
             let migrated = Config::from(value.to_string());
             // Verify the existing v6→v9 migration path and the current format.
@@ -302,7 +321,6 @@ mod tests {
                 Some("/custom/workspaces"),
                 "{version}"
             );
-            assert!(!migrated.analytics_enabled, "{version}");
             assert!(migrated.editor.entries.is_none());
         }
         let mut value = serde_json::to_value(Config::default()).unwrap();

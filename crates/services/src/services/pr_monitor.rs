@@ -6,13 +6,10 @@ use db::{
     models::{merge::MergeStatus, pull_request::PullRequest, workspace::WorkspaceError},
 };
 use git_host::{GitHostError, GitHostProvider, GitHostService};
-use serde_json::json;
 use sqlx::error::Error as SqlxError;
 use thiserror::Error;
 use tokio::{sync::Notify, time::interval};
 use tracing::{debug, error, info, warn};
-
-use crate::services::{analytics::AnalyticsContext, container::ContainerService};
 
 #[derive(Debug, Error)]
 enum PrMonitorError {
@@ -36,26 +33,17 @@ impl PrMonitorError {
 }
 
 /// Service to monitor PRs and update task status when they are merged
-pub struct PrMonitorService<C: ContainerService> {
+pub struct PrMonitorService {
     db: DBService,
     poll_interval: Duration,
-    analytics: Option<AnalyticsContext>,
-    _container: C,
     sync_notify: Arc<Notify>,
 }
 
-impl<C: ContainerService + Send + Sync + 'static> PrMonitorService<C> {
-    pub async fn spawn(
-        db: DBService,
-        analytics: Option<AnalyticsContext>,
-        container: C,
-        sync_notify: Arc<Notify>,
-    ) -> tokio::task::JoinHandle<()> {
+impl PrMonitorService {
+    pub async fn spawn(db: DBService, sync_notify: Arc<Notify>) -> tokio::task::JoinHandle<()> {
         let service = Self {
             db,
             poll_interval: Duration::from_secs(60),
-            analytics,
-            _container: container,
             sync_notify,
         };
         tokio::spawn(async move {
@@ -139,18 +127,6 @@ impl<C: ContainerService + Send + Sync + 'static> PrMonitorService<C> {
             status.merge_commit_sha.clone(),
         )
         .await?;
-
-        if matches!(&status.status, MergeStatus::Merged)
-            && let Some(workspace_id) = pr.workspace_id
-            && let Some(analytics) = &self.analytics
-            && PullRequest::count_open_for_workspace(&self.db.pool, workspace_id).await? == 0
-        {
-            analytics.analytics_service.track_event(
-                &analytics.user_id,
-                "pr_merged",
-                Some(json!({ "workspace_id": workspace_id.to_string() })),
-            );
-        }
 
         info!("PR #{} status changed to {:?}", pr.pr_number, status.status);
 

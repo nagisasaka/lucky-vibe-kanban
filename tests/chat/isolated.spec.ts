@@ -35,7 +35,6 @@ async function configure(request: APIRequestContext) {
       disclaimer_acknowledged: true,
       onboarding_acknowledged: true,
       remote_onboarding_acknowledged: true,
-      analytics_enabled: false,
       showcases: { seen_features: ["workspaces-guide"] },
       language: "EN",
       send_message_shortcut: "Enter",

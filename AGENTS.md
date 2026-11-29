@@ -66,11 +66,13 @@ Run commands from the repository root. Use the toolchain in `rust-toolchain.toml
   The pinned Cargo 1.93.0-nightly supports this setting without `-Z`.
 - The development entry uses nightly `-Z checksum-freshness` for compilation
   commands to detect equal-mtime content changes across checkouts. Cargo still
-  uses mtimes for build-script file inputs: the server's small build script is
-  deliberately re-evaluated each invocation, including explicit-identity builds.
-  Expect extra checksum reads and possible server rebuilds. This is not a safety
-  guarantee for external build scripts or compile-time source/asset paths; retain
-  debug asset source paths and their archive deletion protection. See the
+  uses mtimes for build-script file inputs. The development entry supplies the
+  checkout path. The server tracks it, explicit build identity and frontend dist
+  as build inputs. The entry prepares a missing frontend dist before Cargo
+  begins. Direct Cargo builds may reuse stale Git fallback identity.
+  External build scripts and compile-time paths may have their own freshness
+  constraints. Retain debug asset source paths and their archive deletion
+  protection. See the
   [freshness guardrails](openwiki/operations/development.md#保存先と-runtime-の境界).
 - Cargo locks both output directories; concurrent builds sharing an intermediate
   directory may wait on its normal build lock. Waiting is expected and does not

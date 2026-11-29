@@ -112,7 +112,7 @@ def main():
         b.health(fixture.old, selected)
         if args.browser_output:
             config = s.get('/api/info')['data']['config']
-            config.update(onboarding_acknowledged=True, disclaimer_acknowledged=True, show_release_notes=False, analytics_enabled=False)
+            config.update(onboarding_acknowledged=True, disclaimer_acknowledged=True, show_release_notes=False)
             request = urllib.request.Request(f'http://127.0.0.1:{fixture.port}/api/config',
                 data=json.dumps(config).encode(), method='PUT',
                 headers={'Content-Type': 'application/json', 'X-LVK-Internal-Token': token.read_text()})

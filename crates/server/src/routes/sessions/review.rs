@@ -130,19 +130,6 @@ pub(crate) async fn launch_review(
     )
     .await?;
 
-    deployment
-        .track_if_analytics_allowed(
-            "review_started",
-            serde_json::json!({
-                "workspace_id": workspace.id.to_string(),
-                "session_id": session.id.to_string(),
-                "executor": payload.executor_config.executor.to_string(),
-                "variant": payload.executor_config.variant,
-                "resumed_session": resumed_session,
-            }),
-        )
-        .await;
-
     Ok(ResponseJson(ApiResponse::success(agent_run)))
 }
 

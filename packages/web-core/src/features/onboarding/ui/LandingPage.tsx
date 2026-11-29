@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { notificationSoundLabel } from '@/shared/lib/notificationSoundLabel';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpenIcon,
   BirdIcon,
@@ -16,7 +16,6 @@ import {
   WaveformIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { usePostHog } from 'posthog-js/react';
 import { LVK_GITHUB_URL } from '@vibe/ui/lib/repository';
 import {
   BaseCodingAgent,
@@ -87,13 +86,6 @@ const SOCIAL_LINKS = [
   },
 ];
 
-const REMOTE_ONBOARDING_EVENTS = {
-  STAGE_VIEWED: 'remote_onboarding_ui_stage_viewed',
-  STAGE_SUBMITTED: 'remote_onboarding_ui_stage_submitted',
-  STAGE_COMPLETED: 'remote_onboarding_ui_stage_completed',
-  STAGE_FAILED: 'remote_onboarding_ui_stage_failed',
-} as const;
-
 function randomDefaultSoundFile(): SoundFile {
   const randomIndex = Math.floor(Math.random() * SOUND_OPTIONS.length);
   return SOUND_OPTIONS[randomIndex]?.value ?? SoundFile.COW_MOOING;
@@ -113,7 +105,6 @@ export function LandingPage() {
   const appNavigation = useAppNavigation();
   const { theme } = useTheme();
   const { config, profiles, updateAndSaveConfig, loading } = useUserSystem();
-  const posthog = usePostHog();
 
   const [initialized, setInitialized] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -126,19 +117,7 @@ export function LandingPage() {
   });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [soundFile, setSoundFile] = useState<SoundFile>(randomDefaultSoundFile);
-  const hasTrackedStageViewRef = useRef(false);
   const hasRedirectedToRootRef = useRef(false);
-
-  const trackRemoteOnboardingEvent = useCallback(
-    (eventName: string, properties: Record<string, unknown> = {}) => {
-      posthog?.capture(eventName, {
-        ...properties,
-        flow: 'remote_onboarding_ui',
-        source: 'frontend',
-      });
-    },
-    [posthog]
-  );
 
   const logoSrc =
     resolveTheme(theme) === 'dark' ? '/lvk-logo-dark.svg' : '/lvk-logo.svg';
@@ -150,15 +129,6 @@ export function LandingPage() {
     setEditorConfig(config.editor);
     setInitialized(true);
   }, [config, initialized]);
-
-  useEffect(() => {
-    if (!config || !initialized || hasTrackedStageViewRef.current) return;
-
-    trackRemoteOnboardingEvent(REMOTE_ONBOARDING_EVENTS.STAGE_VIEWED, {
-      stage: 'landing',
-    });
-    hasTrackedStageViewRef.current = true;
-  }, [config, initialized, trackRemoteOnboardingEvent]);
 
   useEffect(() => {
     if (!config?.onboarding_acknowledged || hasRedirectedToRootRef.current) {
@@ -224,14 +194,6 @@ export function LandingPage() {
   const handleContinue = async () => {
     if (!config || !canContinue) return;
 
-    trackRemoteOnboardingEvent(REMOTE_ONBOARDING_EVENTS.STAGE_SUBMITTED, {
-      stage: 'landing',
-      method: 'continue',
-      selected_agent: selectedAgent,
-      sound_enabled: soundEnabled,
-      sound_file: soundEnabled ? soundFile : null,
-    });
-
     setSaveError(null);
     setSaving(true);
     const success = await updateAndSaveConfig(
@@ -254,20 +216,10 @@ export function LandingPage() {
     setSaving(false);
 
     if (success) {
-      trackRemoteOnboardingEvent(REMOTE_ONBOARDING_EVENTS.STAGE_COMPLETED, {
-        stage: 'landing',
-        destination: '/',
-      });
       appNavigation.goToRoot({
         replace: true,
       });
-      return;
     }
-
-    trackRemoteOnboardingEvent(REMOTE_ONBOARDING_EVENTS.STAGE_FAILED, {
-      stage: 'landing',
-      reason: 'config_save_failed',
-    });
   };
 
   if (loading || !config || !initialized) {
@@ -462,28 +414,7 @@ export function LandingPage() {
         </div>
 
         {/* Footer */}
-        <div className="shrink-0 border-t border-border p-double pt-base flex flex-wrap items-center justify-between gap-base">
-          <p className="text-xs text-low">
-            {t('onboarding.termsBefore')}{' '}
-            <a
-              href="https://www.vibekanban.com/terms"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-brand hover:underline"
-            >
-              {t('onboarding.terms')}
-            </a>{' '}
-            {t('onboarding.termsAnd')}{' '}
-            <a
-              href="https://www.vibekanban.com/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-brand hover:underline"
-            >
-              {t('onboarding.privacy')}
-            </a>
-            {t('onboarding.termsAfter')}
-          </p>
+        <div className="shrink-0 border-t border-border p-double pt-base flex justify-end">
           <PrimaryButton
             value={saving ? t('onboarding.saving') : t('onboarding.continue')}
             onClick={handleContinue}

@@ -633,7 +633,7 @@ export type BuildInfo = { revision: string,
  */
 frontend_revision?: string, kind: string | null, release_tag: string | null, dirty: boolean | null, };
 
-export type UserSystemInfo = { version: string, build_info?: BuildInfo, config: Config, machine_id: string, login_status: LoginStatus, environment: Environment,
+export type UserSystemInfo = { version: string, build_info?: BuildInfo, config: Config, login_status: LoginStatus, environment: Environment,
 /**
  * Capabilities supported per executor (e.g., { "CLAUDE_CODE": ["SESSION_FORK"] })
  */
@@ -891,7 +891,7 @@ light_color_theme: LightColorTheme,
 /**
  * Instance-wide colour theme for the dark appearance.
  */
-dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, notifications: NotificationConfig, editor: EditorConfig, github: GitHubConfig, analytics_enabled: boolean, workspace_dir: string | null, last_app_version: string | null, show_release_notes: boolean, language: UiLanguage,
+dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, notifications: NotificationConfig, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, last_app_version: string | null, show_release_notes: boolean, language: UiLanguage,
 /**
  * Last browser locale supplied with an explicit server-wide config save.
  * This is a notification hint, not a user preference or UI language override.
@@ -931,7 +931,7 @@ export type EditorLink = { name: string, url: string | null, unavailable_reason:
 
 export type EditorOpenError = { message: string, };
 
-export type GitHubConfig = { pat: string | null, oauth_token: string | null, username: string | null, primary_email: string | null, default_pr_base: string | null, };
+export type GitHubConfig = { pat: string | null, oauth_token: string | null, default_pr_base: string | null, };
 
 export enum SoundFile { ABSTRACT_SOUND1 = "ABSTRACT_SOUND1", ABSTRACT_SOUND2 = "ABSTRACT_SOUND2", ABSTRACT_SOUND3 = "ABSTRACT_SOUND3", ABSTRACT_SOUND4 = "ABSTRACT_SOUND4", COW_MOOING = "COW_MOOING", FAHHHHH = "FAHHHHH", PHONE_VIBRATION = "PHONE_VIBRATION", ROOSTER = "ROOSTER" }
 

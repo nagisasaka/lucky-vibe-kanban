@@ -20,11 +20,7 @@ use strip_ansi_escapes::strip;
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::{EnvFilter, prelude::*};
-use utils::{
-    assets::asset_dir,
-    port_file::write_port_file,
-    sentry::{self as sentry_utils, SentrySource, sentry_layer},
-};
+use utils::{assets::asset_dir, port_file::write_port_file};
 
 #[derive(Debug, Error)]
 pub enum VibeKanbanError {
@@ -69,7 +65,6 @@ async fn main() -> Result<(), VibeKanbanError> {
         println!("{token}");
         return Ok(());
     }
-    sentry_utils::init_once(SentrySource::Backend);
 
     let log_level = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".to_string());
     let filter_string = format!(
@@ -79,7 +74,6 @@ async fn main() -> Result<(), VibeKanbanError> {
     let env_filter = EnvFilter::try_new(filter_string).expect("Failed to create tracing filter");
     tracing_subscriber::registry()
         .with(tracing_subscriber::fmt::layer().with_filter(env_filter))
-        .with(sentry_layer())
         .init();
 
     // Create asset directory if it doesn't exist
@@ -121,7 +115,6 @@ async fn main() -> Result<(), VibeKanbanError> {
             () = search_shutdown.cancelled() => {},
         }
     });
-    deployment.update_sentry_scope().await?;
     server::issue_embedding::start(deployment.db().pool.clone(), shutdown_token.clone());
     // Deployment construction reconciles the durable process owner before
     // returning. Replay commands only after that attachment pass completes;
@@ -173,9 +166,6 @@ async fn main() -> Result<(), VibeKanbanError> {
         .backfill_repo_names()
         .await
         .map_err(DeploymentError::from)?;
-    deployment
-        .track_if_analytics_allowed("session_start", serde_json::json!({}))
-        .await;
     // Preload global executor options cache for all executors with DEFAULT presets
     tokio::spawn(async move {
         executors::executors::utils::preload_global_executor_options_cache().await;

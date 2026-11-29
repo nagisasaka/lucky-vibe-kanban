@@ -325,7 +325,6 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     std::fs::create_dir_all(instance.join("data"))?;
     let config = Config {
         onboarding_acknowledged: true,
-        analytics_enabled: false,
         workspace_dir: Some(instance.join("workspaces").to_string_lossy().into()),
         ..Default::default()
     };

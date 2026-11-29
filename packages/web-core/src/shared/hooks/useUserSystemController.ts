@@ -52,7 +52,6 @@ export function useUserSystemController({
   const buildInfo = userSystemInfo?.build_info ?? null;
   const appVersion = userSystemInfo?.version || null;
   const environment = userSystemInfo?.environment || null;
-  const machineId = userSystemInfo?.machine_id || null;
   const loginStatus = userSystemInfo?.login_status || null;
   const profiles =
     (userSystemInfo?.executors as Record<string, ExecutorProfile> | null) ||
@@ -164,7 +163,6 @@ export function useUserSystemController({
         environment,
         profiles,
         capabilities,
-        machineId,
         loginStatus,
       },
       appVersion,
@@ -173,7 +171,6 @@ export function useUserSystemController({
       environment,
       profiles,
       capabilities,
-      machineId,
       loginStatus,
       updateConfig,
       saveConfig,
@@ -185,7 +182,6 @@ export function useUserSystemController({
       loading,
     }),
     [
-      machineId,
       appVersion,
       buildInfo,
       capabilities,
