@@ -5,13 +5,13 @@ description: 会話、実行依頼、試行と継続の境界。
 tags: [session, agent-run, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T15:56:00.583Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-3e5425718d87b437a12edd60
     resource: repo://crates/db/src/models/session.rs
   - id: openwiki-source-351583963abfe37bbf137f7e
     resource: repo://crates/executors/src/runtime/contracts.rs
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Session・Agent Run・Attempt
@@ -21,6 +21,12 @@ generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
 依頼は Session、Run、turn、相関 ID、冪等キー、provider/profile、Workspace と入力を保持する。Attempt はさらに試行番号、transport、capability snapshot、設定、選択 Skill、provider session を固定する。検証はこれらの identity と実行環境の整合性を要求し、Review intent の selected Skills や Follow-up 以外の reset を拒否する。起動・永続化と投影の仕組みは [Agent Runtime](../architecture/agent-runtime.md) を参照する。
 
 ## 継続と再試行
+
+| 操作 | 選ぶ単位 |
+| --- | --- |
+| Follow-up | 同じ Session へ次の依頼を送る |
+| Retry / Resume | 終端 Run に試行を足し、対応する provider session から続ける |
+| Retry / Restart | 終端 Run に試行を足し、provider session の参照を引き継がず開始する |
 
 Follow-up は同じ Session に新しい Run を作り、provider binding があればその会話を継続する。Retry は終端 Run の同じ turn に新しい attempt を作る。Resume は対応能力と provider session を必要とし、Restart はその参照を引き継がない。通常の follow-up は非終端 Run があると拒否されるため、実行中の入力には queue や steer の適切な経路を使う。応答不明時の冪等要求は同じ request ID と同じ入力で確認し、別 ID で重複起動しない。[Session 経路](../../crates/server/src/routes/sessions/mod.rs)・[実行 host](../../crates/local-deployment/src/agent_run_port.rs)
 

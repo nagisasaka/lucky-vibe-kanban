@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T15:56:00.583Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -17,14 +17,14 @@ sources:
     resource: repo://crates/server/src/routes/config.rs
   - id: openwiki-source-65cd4bfb8846cf29de08f4b3
     resource: repo://crates/server/src/routes/dev_frontend.rs
+  - id: openwiki-source-be34c69fae8ed4bac51e242c
+    resource: repo://crates/server/src/routes/events.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
   - id: openwiki-source-aefdcbd63774b51cc0942dda
     resource: repo://crates/services/src/services/events/sse.rs
   - id: openwiki-source-107fe9a2c7b3ba6b34968c0c
     resource: repo://crates/services/src/services/events/streams.rs
-  - id: openwiki-source-242397ee8799952aff2294c4
-    resource: repo://deploy/SQLITE.md
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
   - id: openwiki-source-38ac4aed2e999e223dc98b99
@@ -35,12 +35,20 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Web の実行環境と同期
 
 Local Web はブラウザーの shell と共有画面を組み合わせ、[Project と Issue](../concepts/project-and-issue.md) や [Session](../concepts/session-and-agent-run.md) を表示する。画面の取得、保存、実行状態を変更するときに、各データ経路の鮮度と所有者を区別する。受付から内容受入までの区別は[操作の段階](../quickstart.md#操作の段階)を参照する。
+
+## 同期経路の選び方
+
+| 調べる状態 | 読み直す経路 |
+| --- | --- |
+| カードの順位・本文の鮮度 | Board のサマリーと Issue 詳細クエリ |
+| Workspace・ExecutionProcess・Scratch | commit 後の差分、SSE 再接続時の初期 snapshot |
+| エージェントのメッセージ・終端 | Agent Run の永続 cursor と state |
 
 ## Shell と認証
 
@@ -78,7 +86,7 @@ Kanban の drag 保存は `KanbanDropSync` が直列化する。HTTP 成功は�
 
 ## commit後のUI投影とSSE
 
-Workspace・ExecutionProcess・Scratchの同期は、書込みtransactionの所有者がcommitを完了した後に同じpoolへ再読取を通知する。WALではcommit前のhookから別接続を読むと旧snapshotになり得るため、LOCAL-497で旧hook駆動配信を置き換えた。汎用outboxや常駐publisherは追加せず、接続ごとに最後に配信した状態を持つ。[通知](../../crates/db/src/ui_changes.rs)・[EventService](../../crates/services/src/services/events.rs)・[採用Issue](../../docs/changes/2026-11-25-LOCAL-497-402295e3.md)
+Workspace・ExecutionProcess・Scratchの同期は、書込みtransactionの所有者がcommitを完了した後に同じpoolへ再読取を通知する。WALではcommit前のhookから別接続を読むと旧snapshotになり得るため、LOCAL-497で旧hook駆動配信を置き換えた。汎用outboxや常駐publisherは追加せず、接続ごとに最後に配信した状態を持つ。[通知](../../crates/db/src/ui_changes.rs)・[EventService](../../crates/services/src/services/events.rs)
 
 commit開始前のDML取消はrollbackし、commit開始後は呼出元が取消されても完了taskがcommitと通知を続ける。commitエラーでも確定状態を再読取するため、通知自体は成功や未commit行を表さない。`RETURNING` を使うWorkspace/Scratch作成は結果を最後まで消費してからcommitする。[モデル](../../crates/db/src/models/workspace.rs)・[Scratch](../../crates/db/src/models/scratch.rs)
 

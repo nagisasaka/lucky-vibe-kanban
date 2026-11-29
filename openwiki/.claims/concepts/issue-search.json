@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c44e2cd1745d940bb6fea45d835b9888aa874e6eb6908d95f6e0a167384cdd7c",
+  "pageVersion": "sha256:695dbea8bce60d6c240e85549ba07ee2de1c1e1e0c96fa6df67b20b3b28deb60",
   "claims": [
     {
-      "id": "claim_7bd74a67ca8048c490eb97ed92c808fa",
+      "id": "claim_5514f54452a0429f9e640381c6b453e3",
       "statement": "一覧の既定は未アーカイブのみで、キーワードと意味検索は既定でアーカイブ済みを含む。両 MCP は同じ検索処理を使う。",
       "evidence": [
         {
@@ -21,7 +21,7 @@
       ]
     },
     {
-      "id": "claim_a67260e6501a4670922cc87d35485083",
+      "id": "claim_fa6a4a484ff54af68f7465a696d59175",
       "statement": "キーワード検索は正規化後に各語2コードポイント以上の連続部分一致を要求し、ANDまたはORで語を結合する。意味検索は非空で最大2048モデルトークンのクエリを受ける。",
       "evidence": [
         {
@@ -39,7 +39,7 @@
       ]
     },
     {
-      "id": "claim_9c5d5b47ba4e46b2a055f5d6e7ba9885",
+      "id": "claim_32e148c30bb14c55bded8a4149e4f9ad",
       "statement": "一覧・検索は既定50件・最大200件の条件付きcursorを使い、検索ではcursor前の一致件数と絞り込み後の索引coverageを単一ページのスナップショットで返す。",
       "evidence": [
         {
@@ -57,7 +57,7 @@
       ]
     },
     {
-      "id": "claim_2c92b917e6a04b4a934cd8ab86085131",
+      "id": "claim_fb001435dea949529cccada5c8c758bb",
       "statement": "FTS5はIssue UUIDに対応する永続整数キーを使い、タイトル・本文の実変更とキーの削除で古い索引を無効化する。",
       "evidence": [
         {
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "id": "claim_c96bd7bd6cfa4356aa99be4df925d575",
+      "id": "claim_03227ed86db84e8b9c864d217a00d824",
       "statement": "通常変更はFTS索引と同時に確定し、未索引はバックフィルが現在の内容とキーを照合して補完する。",
       "evidence": [
         {
@@ -81,7 +81,7 @@
       ]
     },
     {
-      "id": "claim_2e5b43d7ba8344909cf089581f39a993",
+      "id": "claim_1050720f99e64e4ab7ee39c1df3817d7",
       "statement": "意味検索は現在のモデルの索引だけを使って、機械条件で絞った母集団内の最小分割距離をIssueごとに求める。",
       "evidence": [
         {
@@ -95,7 +95,7 @@
       ]
     },
     {
-      "id": "claim_f630d148b59f44bf8376ce72874bacbb",
+      "id": "claim_5fb8bdf151b8466a863048e373e6cb22",
       "statement": "ベクトル索引はタイトル・本文の実変更で失効し、推論後に内容を再照合して全分割を同時に保存する。FTSは独立した経路で動く。",
       "evidence": [
         {
@@ -117,7 +117,7 @@
       ]
     },
     {
-      "id": "claim_34c239bc60914635ae3bc39dd88eb0c9",
+      "id": "claim_939122c738ed4c01b62fc5be0b1dca7f",
       "statement": "システム設定のベクトル検索は全Projectの索引状態を表示し、再生成を要求できる。",
       "evidence": [
         {
@@ -129,10 +129,24 @@
           "version": "repo-file-v1:sha256:a592d2b09c695140cf95e511be1adb5eabaf2a10ab131ebd7cd7f30659f73609"
         }
       ]
+    },
+    {
+      "id": "claim_f8cd5591b5e64c50b0141aa0da0a55d4",
+      "statement": "MCP の機械条件は AND で評価し、タグ ID と名前を併用すると同じタグへの解決を要求する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/api-types/src/issue_search_mcp.rs#L73-L89",
+          "version": "repo-lines-v1:sha256:d4cf18f34d4e2fb9d6901be12c868f41f8fe177db1c92740ed0a2d9d945dd6f8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxZmM2NjFlNTUwYjQyNDc5MTJkZDNjMTE5MTc4NjEwZjdmYTJhYWQyM2JkODc2NmJhYTU2MTM3NDJiZGZiNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4NjM4ZmViZGIyZjQ3YmZmNjdiOWVjMTY5YWJkZTM0OWIyZTkzMzBiNTRiMmMzZjc3M2QyMmZhMDIxYTM3NDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3OWFmYjBmNWQ5MzM5MDRmMTk2MDA2ZTBhMmYzODA2ZGZlMGQ1NjQ1NDE2ZTVhNzE2YjJhYmNkZTExMjk4ZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkNGJmNGI3OTg5N2I2OTlkMjI3MGNhNGY2Y2Q0NGIyMGYzODg1MTNiOTdhZmMwMzU3M2I0MWI2MjUyYTVkOGYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/issue_search.rs",
+          "version": "repo-file-v1:sha256:7d791a9e686f32a7aa4ff2eae185503bfdddad089e271420345411a69dc5199e"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

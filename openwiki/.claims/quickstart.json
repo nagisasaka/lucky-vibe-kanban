@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a725e28dd7e72f1c011138f7d3b4d5086ed9aa2331b8041b2f0ee5221bdac9d0",
+  "pageVersion": "sha256:36fd3544542a89298a6420259a16c51c6702000c889d1ca325fb569da77771d1",
   "claims": [
     {
-      "id": "claim_c601391949a2435db349e4eb0c479394",
+      "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
       "statement": "LVK は Kanban で仕事を計画し coding agent を実行して変更をレビューする self-hosted 開発環境である。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_90cee912fff349ba83de7f822f910f74",
+      "id": "claim_c79c4ab5144a432ab914d9bd9b2ee80c",
       "statement": "公開配置は HTTPS と Basic または Auth0 を使い、初期状態は locked である。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_ecc9806524f6458cbc57afb8e4ea1e9f",
+      "id": "claim_302e61acb09743598b93489ee0ff4ae4",
       "statement": "保存フィルターの共有条件は設定の専用セクションから管理する。",
       "evidence": [
         {
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "id": "claim_a1d4a786180d4f8080b3053078285454",
+      "id": "claim_355d3a651a964496942ce33f7ed29c4f",
       "statement": "設定の「ベクトル検索」は全Projectの索引進捗と再生成の入口である。",
       "evidence": [
         {
@@ -49,6 +49,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

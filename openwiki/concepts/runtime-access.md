@@ -5,13 +5,13 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-076036ed7bdac82d628d39d1
     resource: repo://crates/server/src/remote_mcp/environment_process.rs
   - id: openwiki-source-0801a7e5bbcc064c12effc80
     resource: repo://crates/server/src/remote_mcp/environment.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # 実行環境へのアクセス
@@ -19,6 +19,14 @@ generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
 Runtime Access は認証された外部 MCP client が LVK の OS user 権限でファイルを扱い、既存 program を直接起動・観測・停止する機能である。Agent Run を作らず、OS sandbox でもない。出力は参照データであり、操作の認可や成功の証明ではない。[API](../../crates/server/src/remote_mcp/environment.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## 設定と権限
+
+| 確認する項目 | 適用範囲 |
+| --- | --- |
+| ファイルの有効化と許可 root | 直接ファイル API の対象 |
+| 実行の有効化と execute scope | プロセス操作の受付 |
+| OS の実行ユーザーと環境 | 起動したプログラムが実際に利用できる資源 |
+
+実行を許す接続の保守では、ファイル設定と実行設定を個別に確認する。
 
 `files_enabled` と `execution_enabled` は独立し、既定は両方 ON、直接 file API の roots は `/` である。roots は1〜64個の絶対 directory とし、保存時に canonicalize する。**file roots は直接 file API の範囲であり、起動した program のアクセスを閉じ込めない。** File を OFF にしても program の OS 書込みは禁止されない。[設定](../../crates/server/src/remote_mcp/environment.rs)
 

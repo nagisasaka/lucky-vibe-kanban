@@ -5,18 +5,24 @@ description: Run の意味記録、Git、Wiki と回復 artifact の境界。
 tags: [repository-memory, manifest, openwiki, reconciliation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Change Manifest・Run 完了と Wiki
 
 [Change Manifest](change-manifest.md) は coding Run の目的、変更と判断を伝える記録であり、[Wiki](wiki.md) は統合済み source についての知識である。Session の私的な会話、Git の実際の変更、記録された意図は異なる。現行動作は source・tests・設定で確かめ、Manifest や Notes の理由を裏付けのない実装契約にしない。[型](../../crates/utils/src/repository_memory.rs)・[操作の段階](../quickstart.md#操作の段階)
+
+| 確かめたい事実 | 正本 |
+| --- | --- |
+| Run が何を変更したか | 固定した Git commit と changed paths |
+| 何を意図して変更したか | Run の Change Manifest と採用時の Issue |
+| 何を公開したか | 対象 branch、Wiki publication と receipt |
 
 ## Run から確定記録へ
 

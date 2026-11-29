@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:99271be300c528b53b17d82c2566bd7cfbe5ccaa2f73a21fd1ccfaf740e876aa",
+  "pageVersion": "sha256:d4f23d599ebde7e69da34adf2417a81c2ee9528a84cc1deaaae93962667de187",
   "claims": [
     {
-      "id": "claim_b23abeecbbfa4e3eba815150affe2021",
+      "id": "claim_9122f1660700429ebae861bfce936065",
       "statement": "LVK は Kanban で作業を計画し、coding agent を実行して変更をレビューする self-hosted 環境である。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_b565b6b1d8e545dfb2c389df244f46a8",
+      "id": "claim_2d34a4f4c87e4c758c3da6d92651b535",
       "statement": "Session は Workspace に属し、Run は Session と試行を持つ。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_25781bcd35b84a938a9e3a0c2430cd37",
+      "id": "claim_11b8df4acf8e4fbbbf13213f9ef61118",
       "statement": "保存フィルターはProjectに属する安定ID付き条件で、対象Issue集合は評価結果として導出する。",
       "evidence": [
         {
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "id": "claim_0115a6c0f3ce48099ed7187ffb19e479",
+      "id": "claim_dfe6ce37df3e481a87af318431a8bbd2",
       "statement": "現行の標準共有はProject単位のpersistent/cacheで、Workspace localは同じWorkspaceのSession間だけで使い、管理Workspaceの物理削除で消える。共有tmpはない。",
       "evidence": [
         {
@@ -57,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

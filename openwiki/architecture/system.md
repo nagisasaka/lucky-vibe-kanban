@@ -5,16 +5,22 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T03:08:05.831Z
 sources:
+  - id: openwiki-source-b50ba7975e31fb9a56845b2c
+    resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
   - id: openwiki-source-10d17e1bff4912c80336fdf4
     resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
+  - id: openwiki-source-92a1ceb146fe14016a595480
+    resource: repo://crates/db/tests/retire_project_chat.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
+  - id: openwiki-source-65c0f36670a161dc05040e69
+    resource: repo://crates/server/src/routes/mod.rs
   - id: openwiki-source-ed8c84278dba8a1f45af40e9
     resource: repo://crates/server/src/startup.rs
   - id: openwiki-source-eb873d94d8055fac8e86afb4
@@ -23,12 +29,14 @@ sources:
     resource: repo://crates/services/src/services/execution_process.rs
   - id: openwiki-source-242397ee8799952aff2294c4
     resource: repo://deploy/SQLITE.md
-generated: { by: "codex", at: "2026-11-26T16:01:45.866Z" }
+  - id: openwiki-source-4da1fcbefae4945006795406
+    resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
+generated: { by: "codex", at: "2026-11-29T03:08:05.831Z" }
 ---
 
 # システム境界と起動順序
 
-LVK は [Kanban board](../concepts/project-and-issue.md) で仕事を管理し、ホスト上の Git と coding agent を使って実行する self-hosted 製品である。システムを横断する変更や起動障害の調査時に、所有者と保存先を区別するための入口である。[README](../../README.md)・[操作の段階](../quickstart.md#操作の段階)
+LVK は [Kanban board](../concepts/kanban-board.md) で仕事を管理し、ホスト上の Git と coding agent を使って実行する self-hosted 製品である。システムを横断する変更や起動障害の調査時に、所有者と保存先を区別するための入口である。[README](../../README.md)・[操作の段階](../quickstart.md#操作の段階)
 
 ```mermaid
 flowchart LR
@@ -73,6 +81,14 @@ Standalone とライブラリーの起動経路は共通の local deployment を
 
 旧 ExecutionProcess の孤児処理は、新しい Agent Run の生存中 host を誤判定し得るため、この回復には流用しない。Standalone とライブラリーの両入口を変更時に確認し、片方の monitor 配線を他方にもあると仮定しない。[embedded 起動](../../crates/server/src/startup.rs)・[standalone 起動](../../crates/server/src/main.rs)
 
+## 旧 Project Chat のデータ
+
+内蔵 Astra / Project Chat の `discuss` と `operate`、専用モデル設定、サーバー内の専用会話 worker は廃止された。現在の Project 画面はカンバンを表示する。[Project 画面](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[ルーター](../../crates/server/src/routes/mod.rs)・[サーバー起動](../../crates/server/src/main.rs)
+
+内蔵 Astra / Project Chat の専用通知 trigger と `project_chat_operations`、`project_chat_messages`、`project_chat_events`、`project_conversations` は前進 migration で削除される。Project、Issue、Workspace、Session と質問回答の共有状態は存続する。質問回答に残る `Astra operation` marker は配送済み receipt の互換情報である。旧履歴が必要なら移行前の保全コピーを確認する。[移行](../../crates/db/migrations/20261016000000_remove_project_chat.sql)・[移行テスト](../../crates/db/tests/retire_project_chat.rs)・[質問回答](../../crates/server/src/routes/sessions/questions.rs)
+
+現在の会話からの操作は[外部 MCP](../integrations/remote-access.md)、製品の質問は[対話ヘルプ](../concepts/interactive-help.md)を使う。
+
 ## 変更時の境界
 
 公開サーバーの HTTPS、認証、永続 volume は[サーバー運用](../operations/server-container.md)で扱う。認証の状態と provider のログインは別である。[サーバー認証](../concepts/server-access.md)・[provider](../integrations/agent-providers.md)
@@ -81,4 +97,4 @@ Rust の公開型は TypeScript に生成されるため、API の変更は Web 
 
 Project の SQLite 移送は選択した Project データの追加 import であり、インスタンス全体のバックアップや Git・worktree の移送ではない。[Project 移送](../concepts/project-transfer.md)
 
-DB 起動 fixture は migration と schema の回帰を検査するが、実サーバーの復元や外部 provider の受入を証明しない。[起動テスト](../../crates/db/tests/startup.rs)
+DB fixture の対象は起動時の migration と schema、旧 Project Chat の専用表の削除と共有状態の保持である。実サーバーの復元、旧設定ファイルの消去、外部 provider の受入は別途確認する。[起動テスト](../../crates/db/tests/startup.rs)

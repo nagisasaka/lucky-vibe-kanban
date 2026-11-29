@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ca5d24d471e360cd2cc50bb483d1f018318d3c463b6dbe56bfb1a48034d5b380",
+  "pageVersion": "sha256:2ba3039c1db2dc7b112491940b0851064b50e4b16e4d8441bb18c706ac9c25cf",
   "claims": [
     {
-      "id": "claim_54b401f276584739902f4108cced4349",
+      "id": "claim_498d69d2d8784e0aa9a7ebe5abec474a",
       "statement": "Issue の現在版切替は current revision と対象版 revision の両方を検査する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_18265452e2674edfa31461bfbd6a3850",
+      "id": "claim_bc03d45ade7341d98b845dbfad6b6648",
       "statement": "通常 Issue の自動状態同期は実開始の証拠と所有者を用い、終端成功時に他の活動中 Run がないことを確認する。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_92578ceddd064fa899d0a495097053c4",
+      "id": "claim_b03e4c495e0d4bd58988654277aa8e49",
       "statement": "現在版の本文が変わる場合は同じトランザクションでキーワード索引を同期する。",
       "evidence": [
         {
@@ -39,6 +39,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -5,16 +5,16 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-d40201a53108a0c612f229ef
     resource: repo://crates/server/src/routes/help.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # 稼働版に基づく対話ヘルプ
 
-対話ヘルプは稼働版に対応する公開 source、Wiki と履歴を参照して LVK の一般的な使い方を説明する。既存 UI と外部 MCP は同じサービスを使う。質問から開発を自動開始せず、変更が必要なら通常の [Project・Issue・Workspace](project-and-issue.md) の流れへ進む。[help service](../../crates/server/src/routes/help.rs)・[操作の段階](../quickstart.md#操作の段階)
+対話ヘルプは稼働版に対応する公開 source、Wiki と履歴を参照して LVK の一般的な使い方を説明する。既存 UI と外部 MCP は同じサービスを使う。質問から開発を自動開始せず、変更が必要なら通常の [Issue から統合まで](../workflows/task-to-integration.md)の流れへ進む。[help service](../../crates/server/src/routes/help.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## 質問と会話
 
@@ -24,7 +24,7 @@ UI のガイドから質問を送ると、既定 coding agent の認証・利用
 
 REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資料の調査・説明に限定し、質問だけで実装、build、deploy、再起動や新 Project 作成を始めない。利用者の Repo や秘密への包括許可にもならない。[help prompt](../../crates/server/src/routes/help.rs)
 
-## 直接 source を読む
+## 質問せずに source を確認する
 
 調査箇所が分かるときは外部 MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target 省略時は配布 commit、履歴は commit を明示する。任意 host path や Workspace mode を対象にする機能ではない。一般質問には `ask_help` を使い、返された Session を `get_help_conversation` で確認する。`ask_help` は冪等ではないため、結果不明時に盲目的に再送しない。[repository reader](../../crates/server/src/repository_read.rs)・[help tools](../../crates/server/src/remote_mcp/help.rs)・[外部アクセス](../integrations/remote-access.md)
 

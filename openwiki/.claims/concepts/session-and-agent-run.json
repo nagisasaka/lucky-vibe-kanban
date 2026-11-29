@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6eda4359c2920c55fe262698475a14cc245435b740f66cf90969a644a6b1a9c3",
+  "pageVersion": "sha256:c19f97455511ee5e7c1be95ae2a92b7fc94244acefe1c1b8b812f022c53b3a09",
   "claims": [
     {
-      "id": "claim_d15b532f3d084adda4fd59378abd2dcb",
+      "id": "claim_18f5caf3e83c4e38bf889fae67ab0861",
       "statement": "Run request と Attempt request は Session、Run、turn 等の identity を照合し、Attempt は試行番号と実行設定を持つ。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_b95f0ec44e1d4f068104ae06c7de6327",
+      "id": "claim_fd5b97e9006545ffbc38fe02dc281a2b",
       "statement": "Agent Run は待機・実行・入力や承認待ち・取消と、成功・失敗等の終端状態を持つ。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_c35a92c06f904ffbbf13610fa87c8877",
+      "id": "claim_5f35a7c73d3e4009b5a23a57192bb74e",
       "statement": "Session 一覧と latest は指定 Workspace の Session のみを選び、canonical Run と対象の旧プロセス履歴の最終作成時刻で並べる。有効な時刻がなければ Session 作成時刻を使い、同時刻の順序は規定しない。",
       "evidence": [
         {
@@ -39,6 +39,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

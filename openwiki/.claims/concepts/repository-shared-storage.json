@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:81ca0fb5cbc8ce316fe3a37c20c08ee34d58e9a24c84222abb3e53c69c6fd8c2",
+  "pageVersion": "sha256:12a415cbef30eb377c31890127d4c4d83873a45f6b42abe106c17d3fc93825bb",
   "claims": [
     {
-      "id": "claim_688bfcb7f5b44385bfb8dbcca0109808",
+      "id": "claim_326cc15363984e7ba1b2c4b3ebf658a1",
       "statement": "標準共有はProject UUID単位のpersistent/cacheで、Workspace共通rootからリンクし、選択Repositoryに依存せずWorkspace削除後も残る。localはWorkspace内の通常ディレクトリで共有tmpは作らない。",
       "evidence": [
         {
@@ -21,21 +21,21 @@
       ]
     },
     {
-      "id": "claim_69e7048eb0344090900675a893be170a",
+      "id": "claim_b9c1c8e5e5a041cab77592c654cb24b2",
       "statement": "Project共有の文脈は保存済みWorkspace関連付けとIntegrationから一意に解決し、不明・競合は共有なしとする。External/DirectFolderは管理rootの配置生成対象外である。",
       "evidence": [
         {
           "resource": "repo://crates/db/src/models/workspace.rs#L152-L167",
-          "version": "repo-lines-v1:sha256:b2650876bae444b90a0be14eed39b1202d2c9b4714e38dfe428245ef8e1ba6db:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhOWVkN2YwNjgyOTY5MWFjM2Q5ODQ5Y2YyMTc0MzQwNDNhZDFkODFkMWNlNWI1MGYzY2RiNDAyZjA5OGJjZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3MTI0ODVlZTBmMmEyZmY3NDQ5YmQ3NmI2ZjI2ZDE3YzUzOGI2MzEzNjE3YzI1Yzg3NWRhMzMyNmM4OTFiMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3OTFiNDgzY2ZjNjA3NWNhYWFjMTE1Nzc4OWVlOWRhYWY3NTI4NjNjOTY5NTgxNDMyMTNkMWM4NDgxNzEwZmYifQ"
+          "version": "repo-lines-v1:sha256:fd79b2b86a2a3a9086f8ca39eef6a70dd8063650d51c91823108bc601166f41c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhYzNmMDBkYjAzNzEzMjEyZjY2ZTE2NjQwNDY2MmJlY2U1ZTZmNzJmNmUyZDFhM2FiMGQ3ZmRiOTljMGU5MmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5NGE3OThlYjliNzcyYzYyOTM1OWNhMzhjZTIwNmFlNTI1ZDJjY2NmZDMxOWViNjJmMTYzYzlmYjEyNjA5YWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkMTAxYTMxZWZmMzBlZTFmYzNhNTA0ODBlNTYwODM5ZjgzMmUxYzA3YWZlMmRiNjE4OTUyNWZlZjI4YzNmY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0NmMyNWMyZTYzM2IwYzhiODUyM2E4NzY2MzRhOGIxMGEzM2NkMDk3MDFkMzZkODliZTYzY2EyMWM4NjM0YjYifQ"
         },
         {
           "resource": "repo://crates/local-deployment/src/container.rs#L1000-L1039",
-          "version": "repo-lines-v1:sha256:e545894093a1b7c7e2ef40e1f2621b7a91a3545e08b5b8ccd15557329c999a40:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwY2FmODY5NTJmODhhNTZkNGFlOTRjMjkzYWQwNmY1ZTc4OGM2N2RmZDgxMjgyZmM4YzJhZWMxMWVhYjY1NTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwNGU0ZTg0OWE1OGM4NTZkMDcwODEzZTU5NDY1MjVjZDc1MzA3MTdkMmMxZmNlNjg3MjIxNDk1YTU0MDEwNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYzNzJiZWMwNzIzZmY3MTQyYzJiMGQwNTQzMDViOWQyYmZmNzZlNmE4MzIwOWRhMDQyYWZiYmM2MWY1MDVjMTIifQ"
+          "version": "repo-lines-v1:sha256:bc1d0c2a544e3744ef891845719f6ac67e217f660732d6481435f57d466cb187:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1YTA0MDMzOGQ3ZTgxMGI3NDc2NDliZWEyNjcwMjgzYjhjZTljMjE5Zjg2ZTY2ZTM3MTNlODFmMzBjNzJiZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkNmI2MGJiNGM5ODg0NmE5MzE3NzJlM2ZhNzM5YjI5YmQxYTU4Mjc2NjhjODFjYTkzMzVjNTRmYjkwZGE2ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlMDM5MjI1MzVjYTQxNmYzOGIzM2I5MjNlODU1MjI1N2U3NzRhMmFiYmZhN2FmMjYzODIzZWI5NWJlMzk4NjUifQ"
         }
       ]
     },
     {
-      "id": "claim_7fa910538760447d84c389fb8ba82d3d",
+      "id": "claim_904b8843a3b44a54a6f1b92d7a6537e2",
       "statement": "旧Repository共有の既知生成リンクだけを解除し、旧共有実体と利用者設定は自動削除しない。",
       "evidence": [
         {
@@ -49,7 +49,7 @@
       ]
     },
     {
-      "id": "claim_481b7da1cc41424f9a4eea2d118ad07b",
+      "id": "claim_ff0716c8665e4e949f55df7c876f1fe0",
       "statement": "Project共有の容量・削除APIはcacheのみを扱い、活動中Run・未収束process・Wiki保守があれば拒否するが、後続起動や外部ツールとの排他を保証しない。",
       "evidence": [
         {
@@ -67,12 +67,12 @@
       ]
     },
     {
-      "id": "claim_d795c34b4c714bab96824e215c8a82b9",
+      "id": "claim_3afefa6a2bb44ad5b41f45711b06d359",
       "statement": "Workspace localはRunやSession終了・通常再起動では消さず管理Workspaceの物理削除で消える。書込み許可条件付きの案内でありreadonly権限を広げない。",
       "evidence": [
         {
           "resource": "repo://crates/local-deployment/src/container.rs#L1000-L1023",
-          "version": "repo-lines-v1:sha256:040d250170256641210a3ac934308941ee8540be5db9d18efa7751adea2afaf5:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwY2FmODY5NTJmODhhNTZkNGFlOTRjMjkzYWQwNmY1ZTc4OGM2N2RmZDgxMjgyZmM4YzJhZWMxMWVhYjY1NTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRjODA0Y2JiODBiNmYyNjZkYTdiMmQxMGE1MjRhNjkwNzU0MmNhNzczNTcwMzYyMjU2YzYyZWNkMWQyYmViOWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhYTk2NmJlY2M2ZDNjZWY3MzgwZDQxZjFjYTAyZTM1MmY5MTJlZGRjM2Y5MmUyMDljMGVlNDk2MjI3ZmNlNDIifQ"
+          "version": "repo-lines-v1:sha256:395cb54e353b59b604638ec89cc00bddea3ef6e4f34df4f304dba622be0ee4ab:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkNmI2MGJiNGM5ODg0NmE5MzE3NzJlM2ZhNzM5YjI5YmQxYTU4Mjc2NjhjODFjYTkzMzVjNTRmYjkwZGE2ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwYTQ4NjViM2NkNWI4ODE1OGZhYWY0ZmJhOGM4MDkwOGFkOWUzNmJjOWI2M2MxNmNhYjEyMDk3ZDEzZTRmZGQifQ"
         },
         {
           "resource": "repo://crates/utils/src/path.rs#L38-L40",
@@ -83,6 +83,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T21:03:53.391Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

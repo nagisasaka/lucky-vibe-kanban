@@ -5,7 +5,7 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-71c7c94338c94576d4db90b5
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx
@@ -13,16 +13,18 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # クイックスタートと調査案内
 
-Lucky Vibe Kanban（LVK）は Kanban で仕事を計画し、coding agent を実行し、その変更をレビューする self-hosted 開発環境である。複数 Session、Git worktree、Workflow、local Integration と OpenWiki を備える。[README](../README.md)・[システム構成](architecture/system.md)
+Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす開発作業基盤である。[Kanban board](concepts/kanban-board.md) で仕事を選び、[coding agent](concepts/coding-agent.md) に依頼し、変更をレビューできる。導入、最初の依頼、運用やコードの調査を始めるときに読む。複数 Session、Git worktree、Workflow、local Integration と OpenWiki を備える。[README](../README.md)・[システム構成](architecture/system.md)
 
-まず [サーバー配置と復元](operations/server-container.md) と [初回認証](concepts/server-access.md) を確認し、同じ実行環境で [provider を準備](integrations/agent-providers.md)する。source 開発は [開発と検証](operations/development.md) を参照する。
+## 最初の仕事を始める
 
-[Project と Issue](concepts/project-and-issue.md) は要求と整理、[Workspace](concepts/workspace.md) は作業場所、[Session と Agent Run](concepts/session-and-agent-run.md) は会話と実行の単位である。通常は単一 Agent を開始し、複数工程には [Workflow preset](concepts/workflow-attempt.md) を選ぶ。順序は [Issue から統合まで](workflows/task-to-integration.md) にある。
+1. 管理者は[サーバー配置](operations/server-container.md)と[初回認証](concepts/server-access.md#初回設定)を行い、サーバーの実行アカウントに [provider を準備](integrations/agent-providers.md)する。ソースから LVK を開発する場合は[開発と検証](operations/development.md)を使う。
+2. [Project](concepts/project.md) を開き、[Issue](concepts/issue.md) に目的と受入条件を書く。使用する Repository と branch を選び、[Workspace](concepts/workspace.md) を準備する。
+3. [Session](concepts/session.md) で一つの [Agent Run](concepts/agent-run.md) を開始する。複数工程が必要なら [Workflow preset](concepts/workflow-attempt.md) を使う。実行後は差分と検証を確認し、採用する変更を統合する。[Issue から統合まで](workflows/task-to-integration.md)
 
 ## 操作の段階
 

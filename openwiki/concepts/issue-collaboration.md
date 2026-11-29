@@ -5,18 +5,18 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
   - id: openwiki-source-03dd6dd9ecb241eb669cb49c
     resource: repo://crates/server/src/routes/local_remote/issue_relations.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
 
-[Issue](project-and-issue.md) には担当者、Follower、コメントと reaction を関連付けられる。共同レビューやコメントの取得・編集を変更するときは、意見の記録と要求の変更、通知の配送を区別する。[local API](../../crates/server/src/routes/local_remote.rs)・[操作の段階](../quickstart.md#操作の段階)
+[Issue](issue.md) には担当者、Follower、コメントと reaction を関連付けられる。共同レビューやコメントの取得・編集を変更するときは、意見の記録と要求の変更、通知の配送を区別する。[local API](../../crates/server/src/routes/local_remote.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## コメントと共有レビュー
 
@@ -28,7 +28,7 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 
 コメントは Issue 全体に属し、名前付き本文版へ移し替えない。現在仕様を切り替えても保存済み review target を現在版へ付け替えない。[本文版](project-and-issue.md)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
-## 読取・編集・再送
+## コメントの全文を読み、編集する
 
 一覧は時系列の preview を最大50件、各256 Unicode scalar まで返す。全文は `get_issue_comment` の offset 0 から取得し、後続ページに初回の `comment_revision` と `next_offset` を渡す。不一致なら0から読み直す。offset は bytes や UTF-16 units ではなく Unicode scalar である。preview を全文ページへ前置しない。複数 request の一覧全体は固定 snapshot ではない。[tool contract](../../crates/server/src/remote_mcp/issue_comments.rs)・[text decoder](../../crates/server/src/remote_mcp/issue_comment_text.rs)
 

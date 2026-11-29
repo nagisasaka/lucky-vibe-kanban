@@ -5,7 +5,7 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
@@ -35,12 +35,12 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Issue 検索
 
-[Issue](project-and-issue.md) の一覧は現在の盤面を把握するために使う。検索は現在のタイトルと選択中の本文から、アーカイブ済みの判断や関連する作業も見つけるために使う。検索で見つけた候補の本文は `get_issue` で読む。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)
+[Issue](issue.md) の一覧は現在の盤面を把握するために使う。検索は現在のタイトルと選択中の本文から、アーカイブ済みの判断や関連する作業も見つけるために使う。検索で見つけた候補の本文は `get_issue` で読む。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## MCP から検索する
 
@@ -52,7 +52,11 @@ generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 
 `archived: true` はアーカイブ済みだけ、`false` は未アーカイブだけ、`"all"` は両方を対象とする。remote MCP は Project ID と対象 Project への読み取り権限を使い、stdio MCP は連携 Workspace の Project を既定にできる。両者は同じ検索処理を通る。キーワードは NFC 正規化と小文字化後に各語が 2 コードポイント以上必要で、空白・記号も文字として扱う。短すぎる語が一つでもあれば呼び出し全体が失敗する。全角と半角は区別する。[入力型](../../crates/api-types/src/issue_search_mcp.rs)・[stdio 経路](../../crates/server/src/remote_mcp/stdio.rs)
 
+機械条件は AND で結合する。`simple_id` は大文字小文字を区別しない完全一致、`status` は UUID または同様に完全一致する名前で指定する。`priority`、`parent_issue_id`、`assignee_user_id`、`tag_id` と `tag_name` も指定できる。タグ ID とタグ名を併用するときは同じタグを選ぶ。旧 `list_issues` の文字列検索は、必要なら `archived: false` を明示した `search_issues` の `keyword` へ移す。[入力型](../../crates/api-types/src/issue_search_mcp.rs)・[旧呼び出しからの移行案内](../../plugins/lvk/skills/lvk-work/references/issue-discovery.md)
+
 一覧と検索は既定 50 件、最大 200 件を返す。同じ Project・条件・検索モード・入力で `next_cursor` を続けて使う。一覧とキーワードは作成時刻と Issue ID の降順、意味検索はコサイン距離と Issue ID の昇順で並ぶ。件数は cursor 適用前の一致件数であり、検索の `coverage` は機械条件とアーカイブ範囲で絞った母集団のうち有効な索引を持つ件数を示す。件数と結果はページ内で同じ SQLite スナップショットから取得し、次ページは取得時点の状態を読む。[ページングと集計](../../crates/server/src/remote_mcp/issue_search.rs)
+
+`coverage.complete` が偽なら索引済み部分だけの結果であり、0 件で判断を終えず索引状態を調べる。`complete` が真でも、意味上の関連性は候補の本文を確認して判断する。
 
 ## 索引の同期と復旧
 

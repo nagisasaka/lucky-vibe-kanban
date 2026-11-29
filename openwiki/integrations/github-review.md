@@ -5,11 +5,11 @@ description: Repository 資格情報、push、PR と観測の境界。
 tags: [github, pull-request, credentials]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-27c2433bab843f01a51418b1
     resource: repo://crates/server/src/routes/workspaces/pr.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # GitHub 認証・PR とレビュー
@@ -23,6 +23,8 @@ Settings → Repositories で登録 Repo の remote／push URL に対応する G
 PR には実行環境に `gh` が必要である。対象 token が未登録なら同じ実行 account の system 認証を使う。登録 token が壊れている場合や認証拒否時に別 account に黙って fallback しない。LVK の Git／gh wrapper による対象限定の注入は任意の agent shell に配布する契約ではない。[Git wrapper](../../crates/git/src/cli.rs)・[gh wrapper](../../crates/git-host/src/github/cli.rs)
 
 ## Push、PR、観測
+
+PR 作成の結果が不明な場合は、同じ branch の GitHub 側の状態と LVK 側の記録を照合する。確認する対象は branch の push、PR の作成、LVK の保存の三つである。
 
 PR 作成は source と Wiki の必要条件を確認し、branch を push して remote PR を作り、local record を保存する。これらは一つの transaction ではない。応答や local 保存が失敗した場合、重複作成前に remote の既存 PR と branch を確認する。push URL と PR base の remote は異なり得る。[処理](../../crates/server/src/routes/workspaces/pr.rs)・[Memory](../concepts/repository-memory.md)
 

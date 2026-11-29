@@ -5,7 +5,7 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-27T05:51:38.413Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-73a2f1e62857401883667045
     resource: repo://assets/openwiki-instructions.md
@@ -17,16 +17,24 @@ sources:
     resource: repo://crates/services/src/services/openwiki/bootstrap.rs
   - id: openwiki-source-fa966dc92e5b940e2e3155e3
     resource: repo://crates/services/src/services/openwiki/completion.rs
+  - id: openwiki-source-6587baa3a468f41830b5e420
+    resource: repo://crates/services/src/services/openwiki/inventory.rs
   - id: openwiki-source-0cd94f38cc1a16e284fe2b1c
     resource: repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx
   - id: openwiki-source-e43fc86a21c713666db8bb2b
     resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
-generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # OpenWiki の生成・同期・回復
 
 OpenWiki は統合済み source を対象とする repository memory である。[Change Manifest と source checkpoint](../concepts/repository-memory.md) は意味の手掛かりであり、現在の実装は source、tests、設定で検証する。[操作の段階](../quickstart.md#操作の段階)を区別する。単独保守は明示要求で開始し、pending event や再起動だけから新しい writer を自動生成しない。[受付](../../crates/server/src/routes/openwiki.rs)
+
+| 目的 | 入口 |
+| --- | --- |
+| 既存 Wiki を最新の source に合わせる | 対象 branch を固定して Sync する |
+| 初期生成または既存 Wiki を全面再構成する | Bootstrap の Generate と独立 Review を使う |
+| 統合する変更に Wiki を含める | Auto-merge の候補上でコード検証の後に更新する |
 
 ## 開始と所有
 
@@ -43,6 +51,8 @@ Generate は writer 操作の監査された完了を必要とする。Refine �
 既定テンプレートは、構成、処理順序、データフローなどが伝わりやすくなる場合に、統合済みソースで裏付けた GitHub 互換の `mermaid` フェンスを勧める。Workspace の Wiki 本文では Markdown プレビューが Mermaid フェンスを[共通レンダラ](../concepts/issue.md#文書での-mermaid-表示)に渡し、他のコードブロックは通常のコード表示を使う。[既定作図指示](../../assets/openwiki-instructions.md)・[Markdown プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
 
 保存済み個別指示を使用する Repository では、アプリ同梱の既定テンプレート更新だけで作図方針が追加されることはない。単独 Sync の「未反映の変更」では、固定した有効指示の digest が適用済みの値と異なる場合に強制更新へ切り替わり得る。初回から適用済み digest が不明で個別指示が保存されている場合も同じ判定を行う。[指示の選択と同期判定](../../crates/server/src/routes/openwiki.rs)
+
+全面再構成の Generate では旧版を固定 commit から読み、既存の指示と ignore を引き継いで `update` の強制実行を完了する。対象ページの計画、作成、提出、finish は登録済み lifecycle で進める。ホストが提供する文書索引は探索の手掛かりであり、実装や内容網羅性を証明しない。[全面再構成と索引](../../crates/services/src/services/openwiki/bootstrap.rs)・[索引の形式](../../crates/services/src/services/openwiki/inventory.rs)
 
 ## 受付・実行・公開・鮮度
 

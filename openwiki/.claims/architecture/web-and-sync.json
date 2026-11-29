@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b4bb0b1b2c96d6d5d53428f5b56d0911399706694e87a4e4cbdddeb4654a0d9e",
+  "pageVersion": "sha256:b1ef33e33e58b9e00231f6d158c0b12b2d4383175b3d09254fdfb978070db8aa",
   "claims": [
     {
-      "id": "claim_2cac9a17980644eaa29f32d49f55dda1",
+      "id": "claim_5e07756eceaf45d4bbd321fb5e83c7f0",
       "statement": "Agent Run stream は永続履歴の replay 前に Live を購読し、Live 更新で耐久 cursor を進めない。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_8acac2e7bcac462f8d48678d9ef50ec6",
+      "id": "claim_b41a1caff7274ba881f5d08494fae07d",
       "statement": "Board のローカル collection はキャッシュを無効化し、実行中の取得を待ってから新しい snapshot を取得する。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_9f6f3bc3e5fe4d0388f02a27454641c7",
+      "id": "claim_80eeea4bc8394c9fbb462878aa3baed9",
       "statement": "developer-runtimeと明示的な外部frontend設定で同じRust配信入口がcurrent.jsonのdistを選び、破損時に埋め込みへfallbackしない。",
       "evidence": [
         {
@@ -37,7 +37,7 @@
       ]
     },
     {
-      "id": "claim_11e4a90aa39b44b2b3a77a52df30a933",
+      "id": "claim_c42c2f50cfb945ae8d80e9c29dd45f98",
       "statement": "世代付きURLは保持済み旧chunkのhashを確認して配信し、未知アセットをSPAにせず404とする。",
       "evidence": [
         {
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "id": "claim_5fd565c1bdd7416b87c6915dc21dc678",
+      "id": "claim_152bdfa8a02d4e97b89738cc859760a5",
       "statement": "build_info.revisionはbackend SHAで、選択済みfrontend_revisionを任意追加しUI詳細で両SHAを表示する。",
       "evidence": [
         {
@@ -61,17 +61,17 @@
       ]
     },
     {
-      "id": "claim_be00f971419a4213bf91fc9369a324e9",
+      "id": "claim_3b9425d2655b4577aa9730c28b8ea1e5",
       "statement": "UIの三投影はpool所有transactionのcommit完了後に再読取し、commit開始後の呼出元取消やcommitエラーでも確定状態へのrefreshを継続する。",
       "evidence": [
         {
           "resource": "repo://crates/db/src/ui_changes.rs#L116-L137",
-          "version": "repo-lines-v1:sha256:c858f40c1168a723e13359c608af22ae6f031da8d5f55d6365e465dcc218704e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4NGE3NmM5OTM1MTYyMWI5OWM2ZWUwMmNhZTgyMmFmOTNhYzllODAyN2Q4ZjQ5Y2JhMmJkOGJjYjEzNDA2Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxZDViNmJhMjcxZGM5OWY4M2UwYzA5NmRjODgzNDJjMGEzNDFkNmE3MDgyM2NhNDY2NGE2MWJmOTg5YzA4YTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzOTYzZTI4NjcwOWI3YWU3ZWM4YTBhZmExMGQxYjY0NGVlMmI2M2M4ZjcxNjk5ZTA3MGM3OTZjNzcyOTAzNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3YzdkZTYwYThjZGM1OTY3OGZlZWQ3OTdjMDdjOThlNzY1MTMxOGZhY2RjYTI4ZTVkMGJiZGI5ZGIyYmRlODUifQ"
+          "version": "repo-lines-v1:sha256:d749e51f48e62ba2fbc461bf351844b608c99bfeb2ae6d9424cf3169b6880e05:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZjgzMzFhYTk4YzYwYjA4MzBiMzdmNzQxNGI4N2E5NTlmYzcwNTNjNTVkZmFhY2I1YmYxMzdjNTE0MmEzODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlMGFmM2ZkNGE0YzNhMWQ0N2M3ZjQ3MGVkMGQ4NmQ5MGQ5ZGUyMTBhNWViMTQ1NWZiZDk0NDgyYTQ3NjViNzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmODljMjM3NTY1MzJlZTQ3NzdmZGYwYzkyOGY3Njc1ZjVlZDVkZjI0OTAyYzY4NzRmMjQ5MzEyMWQ4MmZkNTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0ZmZlNDZkZGVkZTUxZThjNzMyZmU0MjhhZGYxN2FiZTAzZmZlN2MwN2M5MzJiZDZkNmU0Nzk2NTA3ZWQ5NDYifQ"
         }
       ]
     },
     {
-      "id": "claim_b7e73bb785ac445a89b7a661432e3aa1",
+      "id": "claim_cf891c9e34e346009997467408d6db9e",
       "statement": "WebSocketはsnapshot前に購読し、接続ごとの前回配信と直列再読取の差分で削除やcascadeを反映し、読取失敗を削除と扱わない。",
       "evidence": [
         {
@@ -81,30 +81,12 @@
       ]
     },
     {
-      "id": "claim_46dbe200f64748caac93ca3e024c6a41",
-      "statement": "SSEは各接続でreset、現在行patch、Ready、commit後差分の順に送り、Last-Event-IDの履歴再生や全中間更新は保証しない。",
-      "evidence": [
-        {
-          "resource": "repo://crates/deployment/src/lib.rs#L112-L132",
-          "version": "repo-lines-v1:sha256:517c92bcac8d90b464501a4cd736e984e0e1451bdd04cc099d94bd9e8a311e14:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZWE1M2VlYmFmYjQ2YThlZWFkMzdlNjI0ZmE5MTZkZDhhZGFiNzVhNjgxZmFiNmI1OWFmZGU2NjlhYTE0NDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        },
-        {
-          "resource": "repo://crates/services/src/services/events/sse.rs#L136-L195",
-          "version": "repo-lines-v1:sha256:945e79f33d0234a3b6889dc0c1519c6543f2f101470513bde58df7f5ae9f8b48:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhiMTMyODE2NWUyZWJhNjI3ZGY1OThhMWRiNjBkNmRkOTM5N2VlNjcxZDgwZGFlMWQxMjhmNTYxNTIzNjA3ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        },
-        {
-          "resource": "repo://deploy/SQLITE.md#L50-L74",
-          "version": "repo-lines-v1:sha256:3448ffa4f923bb8b44edefad2133e92d730a512b2ead89708a31ea950d921c0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyY2ViYTMyNGJiODg0Mzc5YThiMWNmYzg3ODE5NDY4NjA3YWQxNDkxM2UzOTJmMzRkZGFmMjgyMDZhYmNhY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxMzQ2ODY0NzQyMTU0ZDk0YTIxYWYyYWZhMGI3MjIyZDkxMWNiMzI3MzZmNTM4ZjU5MzU3NWI3ODI5NTVlYjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhODBkOTIxYzFkZmZmMzE3OGU2NTczZDQwZTQyODZiNGVjMmYwMjAwMTlkNzE0NzQ5MGE2NzA5M2JmNmRhMWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_dddae2a7e83b4182b9018187756b8f33",
+      "id": "claim_e865fdf167584a27bc50960c3244661c",
       "statement": "SSEの各集合は別snapshotで読み、read前の通知既読化によりread中のcommitを次のrefreshへ残す。読取失敗時は接続を閉じて再接続で再同期する。",
       "evidence": [
         {
           "resource": "repo://crates/services/src/services/events/sse.rs#L136-L195",
-          "version": "repo-lines-v1:sha256:945e79f33d0234a3b6889dc0c1519c6543f2f101470513bde58df7f5ae9f8b48:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhiMTMyODE2NWUyZWJhNjI3ZGY1OThhMWRiNjBkNmRkOTM5N2VlNjcxZDgwZGFlMWQxMjhmNTYxNTIzNjA3ZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "version": "repo-lines-v1:sha256:14ef65cfd145ff12a6bb603f0d8a1ac8b5ac5d43840272a675bd890bac2f420b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjNzQ1YTgzZTRjMTI1N2ZjZjk5MjFhMDBiYmRkN2UyMjQyMjZmNzAxNmQ2ZDE0ZTdhYTY2OTU5MWYwNDEyNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkM2EwN2QxNGQ5ZTAyN2MwOWQzYWIzMjVlYTAxZTlkMmUxZjY2MmRmMmI5ZWNlMDJjMDNmYjg3OTRkMDhmYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiN2JlY2ZiOWJhOWIyZGFlZmUyZTA1ZDk1Y2EwYzQzMGU5ZjkzZDI5YTA2NjEzMWIwYmQ1NzU2MWU2MmEyODMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0MWRlY2IwNzNjMjM0ZjdiY2FhNDhlMjVmN2NhYzUzMzBiNmQ3YzliMGU3MWI4Mjc2Njc4OGZlMGE5OTZlYjQifQ"
         },
         {
           "resource": "repo://crates/services/src/services/events/sse.rs#L38-L43",
@@ -113,7 +95,7 @@
       ]
     },
     {
-      "id": "claim_73d30d0f86f941cface0a05f4fe2d310",
+      "id": "claim_2b21270dfc414865a34f118a1080bdb5",
       "statement": "Issue 一覧のキャッシュは Project と要求パラメーターで区別し、Project 単位の再取得は購読中のスコープに伝播する。",
       "evidence": [
         {
@@ -127,7 +109,7 @@
       ]
     },
     {
-      "id": "claim_8f4c4e4ffcdd4f199f29568513969fac",
+      "id": "claim_8af81236eea540f8981cac6ab0823585",
       "statement": "開いている Issue の詳細は ID ごとのクエリで取得し、サマリーの更新時刻の変化で再取得して以前の本文と版編集の入力を保持する。",
       "evidence": [
         {
@@ -139,10 +121,28 @@
           "version": "repo-file-v1:sha256:1148c603e1d788a50fc325b8e6e88c17a42a2fa4f49e34098c82902727c46850"
         }
       ]
+    },
+    {
+      "id": "claim_f680b3558e224c4b863b11550717b0c7",
+      "statement": "GET /api/events の SSE は接続ごとに reset、現在行の patch、ready、commit 後の差分を送る。",
+      "evidence": [
+        {
+          "resource": "repo://crates/deployment/src/lib.rs#L112-L132",
+          "version": "repo-lines-v1:sha256:517c92bcac8d90b464501a4cd736e984e0e1451bdd04cc099d94bd9e8a311e14:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZWE1M2VlYmFmYjQ2YThlZWFkMzdlNjI0ZmE5MTZkZDhhZGFiNzVhNjgxZmFiNmI1OWFmZGU2NjlhYTE0NDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/events.rs#L15-L30",
+          "version": "repo-lines-v1:sha256:f86022873169d6479c61a6fb890b8325d351c22b30d845d6e266f8ddd9268edb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0MWI2MDU5ZmM2NGI2ZDExZDA4YTU3MjA3OWYyYjY2MGFmMzU5OWUyNTQ0NGE0ZjRkZmIxYjQ1MTIzZGQ5YjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0MmEzOTI3YWUyMmIwN2JlOWY2OTc3YjJkZmI5Mzk2YTkyODQwMDQwMGIyNGJlMzJlMTJjY2QyODE4NzRkYmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ3OWM1YzY5Nzg0NzQ0Y2QzNDc2MjRjOWRmZjI5YjlkZjc5ZjA5N2Q3YTA5Y2FiYzJiYzc3YjU3ZTUxMDZhZWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://crates/services/src/services/events/sse.rs#L136-L195",
+          "version": "repo-lines-v1:sha256:14ef65cfd145ff12a6bb603f0d8a1ac8b5ac5d43840272a675bd890bac2f420b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjNzQ1YTgzZTRjMTI1N2ZjZjk5MjFhMDBiYmRkN2UyMjQyMjZmNzAxNmQ2ZDE0ZTdhYTY2OTU5MWYwNDEyNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkM2EwN2QxNGQ5ZTAyN2MwOWQzYWIzMjVlYTAxZTlkMmUxZjY2MmRmMmI5ZWNlMDJjMDNmYjg3OTRkMDhmYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiN2JlY2ZiOWJhOWIyZGFlZmUyZTA1ZDk1Y2EwYzQzMGU5ZjkzZDI5YTA2NjEzMWIwYmQ1NzU2MWU2MmEyODMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0MWRlY2IwNzNjMjM0ZjdiY2FhNDhlMjVmN2NhYzUzMzBiNmQ3YzliMGU3MWI4Mjc2Njc4OGZlMGE5OTZlYjQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

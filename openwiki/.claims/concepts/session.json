@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6dbc6aceba1bd83c7162d11db16bd02d9e36d6b10a2420e67038ff6a3e91f123",
+  "pageVersion": "sha256:b0b80e59d93bce49f7832ef12021a1a1ac61e639e5077f3959047c3742b5887d",
   "claims": [
     {
-      "id": "claim_d108886cc275411e92c3be0cf0a55d39",
+      "id": "claim_f6ba2fa9110d417e9ea45d977f13cd70",
       "statement": "Session は Workspace に属し、Workspace ごとに複数の Session を一覧できる。",
       "evidence": [
         {
@@ -19,6 +19,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

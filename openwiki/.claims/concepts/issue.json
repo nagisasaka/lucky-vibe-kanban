@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:48e5f057f816fe9bf72df18f3ca476dcc63ad7f0c2d8101e6292f3b16246593f",
+  "pageVersion": "sha256:265d90467344b1326ed0764ec7a49df5b9bcc978dd5b327638f1b4bcb5183920",
   "claims": [
     {
-      "id": "claim_0d1803fc9efa48e7ad1c346925da8e70",
+      "id": "claim_d2f4eebc51114e16859cf2736a7e4a92",
       "statement": "Issue 番号は Project の高水位から transaction 内で割り当て、commit 済み番号は削除で解放されない。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_ef1ce70902ee493aa37b5cddc70ceb4e",
+      "id": "claim_83bbd920584a4831b9e0e2b25be4fc5b",
       "statement": "Issue は名前付き本文版と現在版を持ち、現在版は同じ Issue に属する必要がある。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_e1bf22d2897a43beba60ccab75bbf265",
+      "id": "claim_699a85177c4f4b469bdd31dd81049629",
       "statement": "Issue 本文版・Issue コメント・ワークスペースのレビューコメントは、閲覧時の Mermaid 表示を明示的に有効化する。",
       "evidence": [
         {
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "id": "claim_c04b9e3827314728b7213c7352c20025",
+      "id": "claim_6e2e96b9c9a94284aa4e9e68bba25d72",
       "statement": "Lexical の Mermaid プレビューはコードノードに原文を保持しながら表示だけを加え、Issue 本文のコピーと保存は Markdown 原文を使う。",
       "evidence": [
         {
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "claim_38d4f3d92718411a9afbc7535fd5b874",
+      "id": "claim_be3fb353e1bf4b8b9a286351ebbb98c8",
       "statement": "共有エディターの Mermaid 表示は既定無効で、転送済みまたは確認前の Project の Issue 本文は原文表示を維持する。",
       "evidence": [
         {
@@ -73,7 +73,7 @@
       ]
     },
     {
-      "id": "claim_a171ed47219b433ebbfcb9c983c0430b",
+      "id": "claim_5f1a6064b77f4cf1951cbdff9a2e1a73",
       "statement": "共通 Mermaid レンダラは明暗テーマと strict 設定で描画し、描画失敗時はその図のエラーと原文を表示する。",
       "evidence": [
         {
@@ -85,6 +85,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-27T05:51:38.413Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

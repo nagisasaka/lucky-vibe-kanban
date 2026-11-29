@@ -5,7 +5,7 @@ description: Project の仕事、本文版と実施の関係。
 tags: [issue, project, kanban]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-27T05:51:38.413Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-9bf50baebc6a9d4f59193172
     resource: repo://crates/db/migrations/20261111220000_issue_versions.sql
@@ -27,7 +27,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx
   - id: openwiki-source-73a5bd0edbaa761e30d263e4
     resource: repo://tests/issue-versions/browser.mjs
-generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Issue
@@ -40,10 +40,12 @@ Issue は UUID を持ち、表示番号は Project key と高水位番号から�
 
 ## 文書での Mermaid 表示
 
+図を変更する場合は、閲覧時の描画と Markdown 原文の保存を別々に確認する。図を読めないときも判断に必要な制約は本文で読めるようにする。[作図の案内](coordinating-ai.md#lvk-文書の図解)
+
 Issue の本文版、コメント、ワークスペースのレビューコメントでは、閲覧時に `mermaid` フェンスを図として表示する。Lexical はフェンスを既存のコードノードに保持し、表示層だけが図を追加する。Issue 本文の編集、保存、版切替、コピーでは Markdown 原文を使う。[版エディター](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[コメント](../../packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx)・[レビュー](../../packages/web-core/src/pages/workspaces/ReviewCommentRenderer.tsx)・[表示層](../../packages/web-core/src/shared/components/LexicalMermaidPreview.tsx)
 
 共通エディターでは Mermaid は既定無効で、呼び出し側が閲覧表示に明示的に有効化する。転送された Project の Issue 本文は引き続き原文を表示する。[共通エディター](../../packages/web-core/src/shared/components/WYSIWYGEditor.tsx)・[転送本文の表示](../../packages/web-core/src/shared/components/ProjectIssueEditor.tsx)
 
-[Notes](design-notes.md) と [Wiki](../operations/openwiki-maintenance.md) でも同じレンダラを使う。レンダラは明暗のテーマを反映し、`strict` で描画する。構文エラーなどで描画できない場合は、その図のエラーと原文を表示する。[レンダラ](../../packages/web-core/src/shared/components/MermaidDiagram.tsx)・[Issue Archive の保存](formal-integration.md#任意の-issue-本文アーカイブと回復)
+[Notes](design-notes.md) と [Wiki](wiki.md) でも同じレンダラを使う。レンダラは明暗のテーマを反映し、`strict` で描画する。構文エラーなどで描画できない場合は、その図のエラーと原文を表示する。[レンダラ](../../packages/web-core/src/shared/components/MermaidDiagram.tsx)・[Issue Archive の保存](formal-integration.md#任意の-issue-本文アーカイブと回復)
 
 [Chromium fixture](../../tests/issue-versions/browser.mjs) は Issue 本文と Notes の描画・編集・原文保持、Wiki プレビューと表示境界を模擬 API で確認する。稼働環境の Issue やレビュー画面全体の受入はこの試験の範囲外である。

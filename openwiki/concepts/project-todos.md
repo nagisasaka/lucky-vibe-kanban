@@ -5,16 +5,16 @@ description: Project 内の共有メモ、番号、競合と再送。
 tags: [todos, project, persistence, mcp, concurrency]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-77fa2216e4e605d16556c5db
     resource: repo://crates/db/src/models/todo.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Project TODO list の共有メモ
 
-[TODO list](glossary.md) は Project 内で共有する本文、任意カテゴリーと明示的な完了状態を持つメモである。[Issue](project-and-issue.md)、Board の列、旧 Task や agent の実行計画とは別であり、作成や完了によって Card や Run を自動生成しない。本文は参照データである。[モデル](../../crates/db/src/models/todo.rs)・[操作の段階](../quickstart.md#操作の段階)
+[TODO list](glossary.md) は Project 内で共有する本文、任意カテゴリーと明示的な完了状態を持つメモである。[Issue](issue.md)、Board の列、旧 Task や agent の実行計画とは別であり、作成や完了によって Card や Run を自動生成しない。本文は参照データである。[モデル](../../crates/db/src/models/todo.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## 所属と番号
 
@@ -23,6 +23,8 @@ Todo は同じ Project の Issue を任意に参照できるが、変換では�
 Todo は UUID に加え Project ごとの不変番号と `TODO-N` の表示 ID を持つ。番号は挿入と同じ SQLite transaction で counter を進め、削除後も再利用しない。同じ UUID・同じ内容の作成再送は元の番号を返す。REST と両 MCP は Project 内で UUID または正規形の `TODO-N` を解決し、先頭ゼロ、小文字、ゼロや範囲外を拒否する。[採番と解決](../../crates/db/src/models/todo.rs)・[migration](../../crates/db/migrations/20261030000000_todo_numbers.sql)
 
 ## 作成経路と変更
+
+同じ操作を再送するときは項目の識別子と入力を保持する。既存項目の編集で競合した場合は最新 revision を読み直し、変更を比較してから送る。
 
 `creation_source` は保存された入口の `ui`、`mcp`、`unknown` であり、著作者、人間か AI か、権限の証明ではない。信頼された server 入口が決め、caller の mutation DTO から自己申告できない。既存行は `unknown` とし、同じ作成の再送や後の編集で初回の経路を変えない。[モデル](../../crates/db/src/models/todo.rs)・[入口](../../crates/server/src/routes/todos.rs)・[migration](../../crates/db/migrations/20261024000000_todo_creation_source.sql)
 

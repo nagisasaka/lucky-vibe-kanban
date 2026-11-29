@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e6033193e05675c87efa0648cb1face92ecf26fe85adba359c4dec5f9e486e04",
+  "pageVersion": "sha256:2af143dc435374c4fc3d55dc7cd96c904c02df284677c777f73fc6df9b54508b",
   "claims": [
     {
-      "id": "claim_e8a095585ec74d52b8f2b5f00702254e",
+      "id": "claim_0d3979a4210c422bbc57d3af7de9f0e4",
       "statement": "Notes の書込みは Project・actor・request ID の receipt と transaction で結び付き、revision を照合する。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_0b1ce23a04cb46f1a3bbe642dafedddc",
+      "id": "claim_10f0bd37463441d9b3c273e7e9a2e319",
       "statement": "追記の引用は参照した本文版に含まれることを検査する。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_0cd5e390d5b64828aeb51c7cde9ea235",
+      "id": "claim_89430cbcd74c4454876a374d1b02da47",
       "statement": "Notes の本文、追記と編集プレビューは Mermaid を描画し、編集と保存には Markdown 原文を使う。",
       "evidence": [
         {
@@ -43,6 +43,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-27T05:51:38.413Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

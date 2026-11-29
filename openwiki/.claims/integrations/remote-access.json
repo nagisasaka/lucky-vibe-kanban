@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6c33d01de5f735a05f48b8f7f31561230428c9a3f9290d921ce1bd7fcbd2820c",
+  "pageVersion": "sha256:9ebea5dcbf1fcc496fddf264c30ca80ecd60379c5b5c89d192d8a3aaea4a51e5",
   "claims": [
     {
-      "id": "claim_bed538bcf8c240c58bd6aaec32bb2894",
+      "id": "claim_53edfaf3816d4369a949c7b37c7abe6f",
       "statement": "外部 MCP operation は principal、request ID と入力 fingerprint に結び付き、異なる入力の再送を拒否する。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_a00c6ef2935f46fe8aa562dfb26d8f1f",
+      "id": "claim_2c7fc79800fd426ebd3a4b183836eda3",
       "statement": "結果不明の operation は uncertain として保持し、自動 replay しない。",
       "evidence": [
         {
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "id": "claim_008c601a2e794648acaf6b79610ff4d9",
+      "id": "claim_700b6cffcc56433da9440e9759c6e686",
       "statement": "remoteのstart_workspace/start_sessionとstdioのstart_workspace/新Sessionの最初のrun_session_promptはmodel_idとreasoning_idを受け、省略/nullは既存の既定を保ち空文字・前後空白は拒否する。",
       "evidence": [
         {
@@ -53,7 +53,7 @@
       ]
     },
     {
-      "id": "claim_c14053cabca0467ea0acbaed70f528e6",
+      "id": "claim_d48ad762e19b47fdb02e113213d07d6a",
       "statement": "明示された初回設定はprofile/provider既定と組み合わせて実Workspaceでdiscovery検証し、確認不能・非対応を拒否する一方、両方省略の従来起動には新しいdiscoveryを必須にしない。",
       "evidence": [
         {
@@ -67,7 +67,7 @@
       ]
     },
     {
-      "id": "claim_ac9a9a1bf24241c786541807fe2fb0f2",
+      "id": "claim_0523ec32baf3497a84311bb2aab12596",
       "statement": "stdio初回Session実行は既存Sessionロック下でキューとRunを再確認し、保存設定に明示値を適用して検証・起動する。",
       "evidence": [
         {
@@ -77,7 +77,7 @@
       ]
     },
     {
-      "id": "claim_1335dc7bf7284c25bde4c9a8cbd1035e",
+      "id": "claim_fa930511af31435dbb2c08ad34f84fc4",
       "statement": "起動前の候補確認はremote list_execution_modelsまたはstdio get_initial_model_capabilitiesで行い、Session/Runを作らずディレクトリ依存のprovider設定を参照する。",
       "evidence": [
         {
@@ -91,7 +91,7 @@
       ]
     },
     {
-      "id": "claim_c9225c946d2240d6b73b14a9f7a4268d",
+      "id": "claim_dd0741ebef7a47e9a4b458bba6d8bc02",
       "statement": "remoteとstdioの保存フィルター8操作は共通契約を使い、Projectアクセスとread/write権限を区別する。",
       "evidence": [
         {
@@ -105,7 +105,7 @@
       ]
     },
     {
-      "id": "claim_73dc2318b63548048d9c406f716d117e",
+      "id": "claim_972b6903d60947b3905b91bfc8b8ea73",
       "statement": "保存フィルターSkillは接続先catalogの確認と保存・推論の依頼範囲、receipt・評価結果の区別を要求する。",
       "evidence": [
         {
@@ -115,7 +115,7 @@
       ]
     },
     {
-      "id": "claim_379f13990138412abd18e59dd1f9714d",
+      "id": "claim_810ed2b37fe843e0adb80d4ca9976695",
       "statement": "get_codex_usage は認可された単一 Workspace の明示 Run 1〜10件に限定し、他 Workspace の Run と重複 ID を拒否し、監査フレーム本文を返さない。",
       "evidence": [
         {
@@ -129,7 +129,7 @@
       ]
     },
     {
-      "id": "claim_748f52038a8e470b8cd8446a952f0923",
+      "id": "claim_09bde743a1b248768016ecc296a87108",
       "statement": "Codex 使用量は新規作成が確認されたスレッドの初回累計を含み、継続スレッドは限定された直前監査との境界を照合し、矛盾や重複、欠損を保守的に扱う部分集計である。",
       "evidence": [
         {
@@ -147,7 +147,7 @@
       ]
     },
     {
-      "id": "claim_688ed325d8b34e5496a2f232537ff2a0",
+      "id": "claim_dfaca6d43146414ba8598a6b9a84bbf6",
       "statement": "不正な使用量または子スレッド識別の観測は、使用量集計の欠損理由として返す。",
       "evidence": [
         {
@@ -157,7 +157,7 @@
       ]
     },
     {
-      "id": "claim_1f257dfa81954d5fb39f0290fc479b41",
+      "id": "claim_748e1c27890646c5b2fdd34502a11818",
       "statement": "外部 MCP の使用量出力は親子・モデル別の観測トークンと欠損理由を扱い、旧クレジット換算を含めない。",
       "evidence": [
         {
@@ -167,7 +167,7 @@
       ]
     },
     {
-      "id": "claim_4e06a74cd75e42a3a893ec00d4cea310",
+      "id": "claim_815f877d99994095872103de848bed43",
       "statement": "外部MCPは盤面の一覧、キーワードと意味による探索、本文取得を別のIssue参照操作として公開する。",
       "evidence": [
         {
@@ -179,6 +179,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -5,7 +5,7 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-27T05:51:38.413Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
@@ -13,7 +13,7 @@ sources:
     resource: repo://plugins/lvk-orchestration/claude/skills/lvk-orchestration/SKILL.md
   - id: openwiki-source-a6112f33b0e8d6ebc86d6702
     resource: repo://plugins/lvk/skills/lvk-work/SKILL.md
-generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # 上位AI
@@ -24,4 +24,4 @@ MCP の受付は実行や公開の成功ではない。対象の状態と receip
 
 ## LVK 文書の図解
 
-ChatGPT 向け `lvk-work` と Claude 向け `lvk-orchestration` は、[Issue](issue.md)、[Notes](design-notes.md)、レビューコメントで構造や手順が伝わりやすくなる場合に、GitHub 互換構文の `mermaid` フェンスを使うよう案内する。必須の制約は本文にも明記し、未確定の設計にはその旨を記す。簡単な仕様は文章だけで伝えられる。利用中の Skill に適用される時点は各配信経路に依存する。[ChatGPT 向け Skill](../../plugins/lvk/skills/lvk-work/SKILL.md)・[Claude 向け Skill](../../plugins/lvk-orchestration/claude/skills/lvk-orchestration/SKILL.md)
+ChatGPT 向け `lvk-work` と Claude 向け `lvk-orchestration` は、[Issue](issue.md)、[Notes](design-notes.md)、レビューコメントで構造や手順が伝わりやすくなる場合に、GitHub 互換構文の `mermaid` フェンスを使うよう案内する。必須の制約は本文にも明記し、未確定の設計にはその旨を記す。簡単な仕様は文章だけで伝えられる。利用中の Skill に適用される時点は各配信経路に依存する。[ChatGPT 向け Skill](../../plugins/lvk/skills/lvk-work/SKILL.md)・[Claude 向け Skill の正本](../../skills/lvk-orchestration/SKILL.md)・[配布手順](../../README.ja.md#claude-webからskillとmcp接続先を導入する)

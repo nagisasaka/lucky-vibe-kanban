@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5ca40a3561a6eccbe26d66c5b7ec8c903bacac8a43a359a74e48edf05f9d8ef9",
+  "pageVersion": "sha256:11f3850fcae76c86932f1b590648472b918b532c9ce4c19ac316ede1db81e5ac",
   "claims": [
     {
-      "id": "claim_56c711ea42fe4edba05403566a12ed51",
+      "id": "claim_1edd5ed31a114174a87e7f7cc83aeddd",
       "statement": "Agent Run は状態と試行番号を持ち、試行ごとに識別される。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_8d73b8787c3f4c4d9f07348f1716f5c0",
+      "id": "claim_1bc4d8b8431849b19a923c2fb3b302e3",
       "statement": "Run入力欄は継承値と項目別の明示上書きを色と出典で区別し、表示用のモデル・推論深さ・承認値を読むだけでは起動overrideへコピーしない。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_85c7459c7bd44701a367063ea3e079c6",
+      "id": "claim_d143cc62aa25449eb6ddf3e703185c3e",
       "statement": "継承値と同値の選択はoverrideを解除し、異なるモデルへの変更は旧推論深さを解除するが、実効モデルが同じ冗長なoverride解除では独立した明示effortを保持する。",
       "evidence": [
         {
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "id": "claim_99596fb8ac30461485d6c0eee07e334f",
+      "id": "claim_688833ecf57045318a65696f42335070",
       "statement": "再開Sessionのdiscoveryは次Runのモデル・推論深さを保持し、未観測の承認値だけを隠す。",
       "evidence": [
         {
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "id": "claim_a61d9dd5cf4a48c4a5117ffb21d84f7f",
+      "id": "claim_aee43a74e35b4bd09c0fbf7ead5e13a0",
       "statement": "UIはproviderが明示した推論深さ非対応と未確認を区別し、非対応モデルの推論深さ表示を隠す。",
       "evidence": [
         {
@@ -65,7 +65,7 @@
       ]
     },
     {
-      "id": "claim_50dca5a914484c1c84bdc11c0821807a",
+      "id": "claim_a7463ed81e134a55a243e1fc1f615b3c",
       "statement": "Claudeの追加モデル照会は継承モデルと異なる明示選択時だけ行い、基準の継承値と別streamで結果を扱う。",
       "evidence": [
         {
@@ -81,6 +81,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-24T14:16:53.361Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

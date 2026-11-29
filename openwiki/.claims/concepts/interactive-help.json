@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e1b2b7e9b04513fad9320cb272edc56070d03239fe894c00ec0e8e7504b77b4d",
+  "pageVersion": "sha256:8857ffb643a82d8de8e89f36e65715e347302939712f594f928be4c54c2d7328",
   "claims": [
     {
-      "id": "claim_b0e099673fc8499f9dc684fbe802478d",
+      "id": "claim_b4f7067ec5264cd29ae7514dc58b09eb",
       "statement": "対話ヘルプは版を固定した公開 source を参照し、通常の Workspace、Session、Review 実行を用いる。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_ab43e838f2bf440da462f2223123d07b",
+      "id": "claim_a16034e2363f4d9680bda54e740d8cd4",
       "statement": "活動中のヘルプ Run がある会話は削除前に取消が必要である。",
       "evidence": [
         {
@@ -29,6 +29,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

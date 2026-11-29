@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ecb20f3e4d573430c6b1e154a98e90883e1eda5490db1eb53e7f06ff88876a3a",
+  "pageVersion": "sha256:7381831540f6fdbcab5f98de843ee2d21693ad2d4c1905d5e2b0c4ef7c38a98b",
   "claims": [
     {
-      "id": "claim_4522b58785eb4241aeed6376534d0b9e",
+      "id": "claim_2083e94acfeb4dbf85f4139c60604190",
       "statement": "Workspace は kind、container ownership、usage、execution owner と archive 状態を別々に持つ。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_1b034b61944e4804a731120026daef08",
+      "id": "claim_c5cd11effddb4b64868f3bc22b9baff6",
       "statement": "Workspace lifecycle の writer 判定は Run、process、integration reservation と workflow を考慮する。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_ee0a9f50cec94d1ea9559ac7c6a8ac19",
+      "id": "claim_32b4a5e7a54f41a0b929e0206d75113a",
       "statement": "管理共通rootのAGENTS v2は旧生成v1を更新し、利用者独自指示書・symlink・子Repository指示書を上書きせず、子AGENTSの有無に応じた参照とRepositoryごとの指示スコープを維持する。",
       "evidence": [
         {
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "id": "claim_2a33fadd6362461188e64131c861373c",
+      "id": "claim_03150815bc6240f58107d5153d1e51e3",
       "statement": "Project文脈が一意に決まらないWorkspaceは共有なしとし、管理rootにはlocalを用意する。External/DirectFolderはこの準備対象から外す。",
       "evidence": [
         {
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "id": "claim_90b1da6544154bb1bd26bde9ab6e2051",
+      "id": "claim_469c65fa6b71415e9efe1faf09274cb3",
       "statement": "Workspace の Codex 累積は全 Run の検証済み監査から親子スレッドを合算し、継続スレッドの基準や再通知を照合して重複を除く。監査の読取りは変更のないファイルの集計を再利用する。",
       "evidence": [
         {
@@ -69,7 +69,7 @@
       ]
     },
     {
-      "id": "claim_e40e7a7ab22a48778561d8e3061d0853",
+      "id": "claim_77755427716f4ff5bbbf0555db5d43f5",
       "statement": "Workspace のトークン表示は観測合計と取得状態を1行目に保ち、取得不能と読取エラーを区別する。推論欠損は明細へ表示し、観測済みの入力・出力を残す。",
       "evidence": [
         {
@@ -85,6 +85,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T14:16:53.361Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -19,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/modelSelector.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-24T14:16:53.361Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Agent Run
@@ -33,6 +33,8 @@ Run は待機、起動、実行、入力・承認待ち、取消を経て終端�
 [状態契約](../../crates/executors/src/runtime/contracts.rs)・[永続モデル](../../crates/db/src/models/agent_runtime.rs)
 
 ## 次の Run の設定を読む・変更する
+
+実行前は変更したい項目だけを指定する。開始済み Run の調査では、その Run の状態と Attempt 番号を確認してから設定画面の表示と照合する。
 
 入力欄のモデル・推論深さ・Codex の承認表示は、継承した値と今回の明示上書きを分ける。継承値は通常色、継承値と異なる明示上書きはその項目だけアクセント色で表示する。ツールチップとアクセシブル名にも出典を付ける。表示した値を見ただけでは Run の明示 override に変換しない。[入力欄](../../packages/web-core/src/shared/components/ModelSelectorContainer.tsx)・[送信値の解決](../../packages/web-core/src/shared/lib/executorOverrides.ts)
 

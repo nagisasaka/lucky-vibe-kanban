@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T08:19:31.399Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
@@ -17,12 +17,18 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-11-24T08:19:31.399Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Workspace の閲覧と操作
 
 一覧で名前、branch、Issue 番号を使って対象 [Workspace](../concepts/workspace.md) を探す。番号は部分一致で、複数 Project や Workspace に同じ候補があり得る。Project、branch、用途と履歴を確認する。[操作の段階](../quickstart.md#操作の段階)も区別する。[検索](../../packages/web-core/src/pages/workspaces/workspaceSearch.ts)
+
+| 確認したい情報 | 参照する場所 |
+| --- | --- |
+| 実行の所有者、完了、公開 | 実行専用 Workspace の inspection |
+| 現在の作業木と未公開 Wiki | 対象 Repo を選んだファイル・Wiki パネル |
+| 起動済みの Preview と readiness | DevServer の状態・ログ |
 
 ## 実行専用 Workspace の確認
 

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c3c77b4c252baf25a2fb4de2a2c7bb1003c7c66912f141e70dba143ecdf66c09",
+  "pageVersion": "sha256:55a5f61f229725f3cd926255e10001d890079505acb73f109ffc91df3aaf2cbd",
   "claims": [
     {
-      "id": "claim_594c17a2993b475aa3b1005b094692ab",
+      "id": "claim_e9539633c6b74b55b6595f7ec783cbe6",
       "statement": "Web Push subscription は owner と Project に結び付き、登録情報を封印して保存する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_67ae95e6f77e4fe7a00a8b8be4d5e89b",
+      "id": "claim_7aefce0782584361b6ebb86a2fd064c2",
       "statement": "通知 mask を無効にすると対象の未完了配送は終了扱いになる。",
       "evidence": [
         {
@@ -25,6 +25,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f7f8d8a3d7e954334e25638281503a831c9868126672cef7801fce9aa4e48a97",
+  "pageVersion": "sha256:13910b9cd6f70afd9388938e2828a00ec8a9bfe87906d99471bb3769f60a1907",
   "claims": [
     {
-      "id": "claim_ed2e72d0acc64a53a57a187e4d5e8e26",
+      "id": "claim_ae0b63b6ec3744b0ba2e907f5fe44c62",
       "statement": "開始した OpenWiki writer operation は同じ所有 run を再開し、source drift のない complete finish が必要である。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_5442870a30a54d6982b802a22aa03faf",
+      "id": "claim_89c8dd08dee548869f2a3859f695a70b",
       "statement": "外部 MCP の sync は固定 branch と source を検査し、暗黙の初期生成を行わない。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_45cf6eab378748d9b776ea0938baf9f5",
+      "id": "claim_726d4d58c45c45eeb0ec58e5819b3022",
       "statement": "BootstrapのDocumentation evidence補助指示はGenerate専用であり、ReviewとRefineへの不在をrunner fixtureが検査する。",
       "evidence": [
         {
@@ -45,7 +45,7 @@
       ]
     },
     {
-      "id": "claim_540815025a9e46059558ef81b1ef1680",
+      "id": "claim_4647d73a9b6649eb99670010fe06455a",
       "statement": "Bootstrap公開fixtureは公開が一度だけで、生成index.mdだけが変更パスとなり、一時INSTRUCTIONS.mdを公開しないことを検査する。",
       "evidence": [
         {
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "claim_b11f1c873c034be8a632826ee4ad7f1b",
+      "id": "claim_a08b15e572b6447d95ab397da771905f",
       "statement": "OpenWiki の既定指示は、統合済みソースに基づく図で説明が明確になる場合に GitHub 互換の Mermaid フェンスを勧める。",
       "evidence": [
         {
@@ -65,7 +65,7 @@
       ]
     },
     {
-      "id": "claim_da6a68297dcb4abaaba6a453c556bf22",
+      "id": "claim_8b0348f881554d68af2b894f858bbb93",
       "statement": "Workspace Wiki の Markdown プレビューは Mermaid フェンスを共通レンダラに渡し、他のコードブロックはコードとして描画する。",
       "evidence": [
         {
@@ -79,7 +79,7 @@
       ]
     },
     {
-      "id": "claim_004baeda7db64573ae7abb3f3ea93d5e",
+      "id": "claim_7e3aab40d03248f6bb654e3636cfec7f",
       "statement": "単独 OpenWiki Sync の未反映の変更モードは、固定した有効指示が適用済み digest と異なるとき、または適用済み digest が不明で保存済み個別指示があるとき、強制同期に切り替わる。",
       "evidence": [
         {
@@ -91,10 +91,30 @@
           "version": "repo-lines-v1:sha256:b36647c10bc3cb1b18c789c2f1b522c7071f0469cd9c073283385ea3a1e003b3:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmMzFmNTJjOTVhMTc4YzNmYWUwZjU4MjAwZjg5ZmY1ODc2YjhjMTAxYTA5NDEyMjYzNGJmYTEzODU5YjkwNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkMWNjZmU3OTljNDMxM2UxOGExZjNhMGZmYzk0ZTU4YWJkNGZlMjQ4MGE3ZDNjODIyY2E1ZjA1MDQxODE1YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQzNjZkMTY2OTVmZTM1N2JkYmM3MTgwYmVlYzU5NDRiYzFhNDI2M2JjMGQ2NDlmM2NkZTYwODBlNTA1MDA2YjUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_af88563cf2a74e5fa136e06d2ab61933",
+      "statement": "既存 Wiki の全面再構成では固定旧版を参照し、指示と設定を保持する強制 update を使う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/openwiki/bootstrap.rs#L578-L587",
+          "version": "repo-lines-v1:sha256:26de352865561d75b99270e98fedecf0a5e95fbbf5492bcb5c44b91e1ec03415:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmNzMwMzE1ZjI2NGU0YjIxNDdiYThmN2VkY2ExMDI0YTNmOTdkN2RhMTExYzgzZjQ4NWQ2ZWEzZGRkYzUyNWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyZWM3ODczMjVmNTE3OTQzZDAzMzBhNGY5MDAxZWNkNTVkZDBjZWU5ZTdhYWEzYmZjOTVlMjQyNWFlY2Y3NmEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3aa1ccefe0394aadb2e6023832a5f98c",
+      "statement": "ホストの文書索引は固定 Git 入力の文書位置と見出しを提供する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/openwiki/inventory.rs",
+          "version": "repo-file-v1:sha256:a136a69d40e0196f0e926330d0f897804ef6b93101b91fc3ed29fa8fa0b836a9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-27T05:51:38.413Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

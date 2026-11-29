@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T15:56:00.583Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
@@ -55,7 +55,7 @@ sources:
     resource: repo://tests/saved-filters/navigation.spec.ts
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Kanban board
@@ -66,11 +66,18 @@ Kanban board は [Project](project.md) の [Issue](issue.md) を [Column](column
 
 Project の route は Kanban 画面を開き、Board API はその Project の Issue と status を取得する。[画面入口](../../packages/local-web/src/routes/_app.projects.$projectId.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
+| したいこと | 入口 |
+| --- | --- |
+| 普段の仕事を開く | Issue 一覧から Card を選び、詳細で現在の本文を読む |
+| 共有の条件で仕事を絞る | 保存フィルターを選択する |
+| 実行や人からの回答待ちを確認する | Card の Workspace 行と Run 観測を見る |
+| 画面を見ずに進捗を受け取る | スピーカーをオンにする |
+
 ## Issue 一覧と詳細の取得
 
 通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。アーカイブ表示、ボード検索、保存フィルターでは全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
 
-詳細パネルと複製は Issue ID から正本の本文を取得する。MCP の一覧・検索は既存の Board API の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
+詳細パネルと複製は Issue ID から正本の本文を取得する。MCP からタイトル・現在本文や意味を検索するときは、一覧と別の [Issue 検索](issue-search.md) の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
 ## 保存条件で仕事を絞り込む
 

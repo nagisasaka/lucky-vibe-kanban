@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:80bad41c3c45cbf5f14f245b84f65c3e699fcbc973d13ab9d5400bcf5742b69a",
+  "pageVersion": "sha256:d1d20535492e23547249fe56b4fe1093da520f84d25ba00d4fb09f059c2abfa1",
   "claims": [
     {
-      "id": "claim_1a6d88726058414c92b9cfb935586afd",
+      "id": "claim_961932a1854840988e257ee3764c8574",
       "statement": "確定 Manifest は repository と event identity を検証し、同じ identity の異なる内容を拒否する。",
       "evidence": [
         {
@@ -15,10 +15,20 @@
           "version": "repo-lines-v1:sha256:6298cf99b8f4da0b0a0f726274d4360ab45e415086b61244ceeaf96c5bd204cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmNDE5NmZmNzUwODA1MzY0ODcxMTlmNWJkZmVmNTI4YzcyYTQxMGExYTcwNWJkM2IyMTRiNGM2NTE0YzJmMmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUwNzFjNmU5MjJkNjRlM2MyZDEyZDFiNDAwODRjMzFjYzRlNzgwN2ZiNDJlN2Y3MjI5Y2M4ODYwNWU3ZmM4YjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE3N2RiOGU5ZDNmNjZjY2Y2YjMxZGJmYjBmMWNlN2I5OTgzMjU5Yzk0YzJmMjJjYzdiMzZlYzhjZjUxOTNhNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhYTY3NmFiMTBiMmEzZmRiYzdjMWRjNDdjZTk3YTI4ZWExODdlMjQyOGQ3YWQ2NmM3MzJhMGNkMjJmOTU0NGQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_8f2195ebbbfc46e7afa43cd63061d3a7",
+      "statement": "変更が空なら Manifest を作らず、draft が不正または欠落している場合は意図を補わない Git-only checkpoint を残す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/repository_memory.rs#L270-L330",
+          "version": "repo-lines-v1:sha256:a99e751ec34bb370f20a142c60965bd6d9faa54de539808671f6beb2f4fb66d1:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiM2I4ODhhY2JjODI1ODNhM2NhODE5MzU5OTkxZTBmNjA1Yzk2ZmE0MWQ5YTY3ZjI2NjQ2OTJhMzhjYWJmMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0MzNkMGVhOWVjZjJmMzljOWE1MDQwNzM5NWVlNDExNzJmZTY4MmM5Yzg4NWEzNTA4Zjc1YmRlZTE1MWVmZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFjNTE3ZmJhM2VjZWIwNjNmY2I5ODYzNjE1M2E0M2VmMTExNDk5NGRjNTg0MmMzZDhkNDYyMzZjMjlkODNmMDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlNDAyNGQxNTFmOWU0MjJmMjg3MzBhYzVmYmZiMGQ4ODg2YTQ5ZmM3MzMzZjY4NDIwZjg1OTdjZWQwZjkyMGEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

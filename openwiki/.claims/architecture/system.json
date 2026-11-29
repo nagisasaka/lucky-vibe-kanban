@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d7fe29330634d90b3c6209d9ca63b4fbdb67689626faaaaf6627caff2ca58955",
+  "pageVersion": "sha256:c7e0d690731cff2c92ba8594b58a013bddb689498b80801b9610618a11291b07",
   "claims": [
     {
-      "id": "claim_b9d2d75d6d9c44879fcb5165bacbe063",
+      "id": "claim_34ec1b1190ca4f54997ee5ac12b8b575",
       "statement": "サーバーは process owner の再照合後に永続 command、setup gate、orchestration と Workflow の回復を行い、製品 monitor を起動する。",
       "evidence": [
         {
           "resource": "repo://crates/server/src/main.rs#L126-L169",
-          "version": "repo-lines-v1:sha256:58e0a25e5252999192b4ab448db4ec735f20e83afc3a3bea0a65c505a8d9e53b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxOTI1OTI4MTZjZjU3NDJjYTFmOGIzNGM2ZWU2OTQ0ZjQ4YjI1ZGU3OTg5NDc1ZDY3NmQwZWZjOTU0OGQ5NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyYzNlM2U3YjNiZDhiY2MzMGE4NWJmY2E5MTljNzFjMjEwNjQ1M2M2OTA0NDJiOGNlNmU3NGZlN2VhYzA4ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFmMzUxYzc5NDUwZTcyZGQ3NzUyZjJmZDZkZjA4ODZkZmQyM2U2MThhNTQxNDcyNGJiNzc0YWJlMTE4MzAxYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVhYTNhYzMzMjU1Mjg2ZDM2YWFlYTk5YmFhNGMzYzNmN2Y0ZDQwMGJhNWFjZWZhNTE2NGEzMDA0YjFiMTc3ZTkifQ"
+          "version": "repo-lines-v1:sha256:58e0a25e5252999192b4ab448db4ec735f20e83afc3a3bea0a65c505a8d9e53b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxOTI1OTI4MTZjZjU3NDJjYTFmOGIzNGM2ZWU2OTQ0ZjQ4YjI1ZGU3OTg5NDc1ZDY3NmQwZWZjOTU0OGQ5NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyYzNlM2U3YjNiZDhiY2MzMGE4NWJmY2E5MTljNzFjMjEwNjQ1M2M2OTA0NDJiOGNlNmU3NGZlN2VhYzA4ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3M2VjYzhlOTJjZTg2YTc4MDkxYjY5MjRmMTA1YTljNTk5ZGVkZWY0NGI1MzJlZTU3N2Y5OThlMWJmNDRkMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVhYTNhYzMzMjU1Mjg2ZDM2YWFlYTk5YmFhNGMzYzNmN2Y0ZDQwMGJhNWFjZWZhNTE2NGEzMDA0YjFiMTc3ZTkifQ"
         },
         {
           "resource": "repo://crates/server/src/startup.rs",
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_c3ee60e3e9f449d7b779352b43b55e3f",
+      "id": "claim_7e04a0a11b5f432dabfdb3dd88295dc2",
       "statement": "SQLite 初期化は migration を実行し、通常接続に 5 秒の busy timeout を適用する。",
       "evidence": [
         {
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "id": "claim_6587881f6fe04ff9ad78ca3cd657c098",
+      "id": "claim_2f3e7bd2e1ff4ae39c8978119410fae9",
       "statement": "主DBの通常・migration用・after-connect付きpoolはWALとsynchronous=FULLを使い、既存のbusy timeoutを維持する。",
       "evidence": [
         {
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "id": "claim_fa291fc2de8e4692bc450be3f948f301",
+      "id": "claim_369ecd8bac0547d5a9a957d58df823cd",
       "statement": "Workspace・ExecutionProcess・ScratchのUI同期は同一pool内のcommit後通知と確定状態再読取を使い、旧SQLite hook駆動の行配信を置き換える。",
       "evidence": [
         {
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "claim_a3b4b3b645de4255a719bfea692b2bd1",
+      "id": "claim_aaf14599dfab49bea961c5c2b6a9995c",
       "statement": "WALのDBとsidecarは同一ホストのローカルfilesystemを前提とし、同時writerは1つである。",
       "evidence": [
         {
@@ -65,7 +65,7 @@
       ]
     },
     {
-      "id": "claim_a911b7104a5b45dd9907e1ac5f816ca5",
+      "id": "claim_efc0f1324c1447acafc9cb65c4e48fdc",
       "statement": "現行 ExecutionProcess のログ本体は Session 配下のファイルであり、退役 DB ログの参照は終了した。canonical Agent Run イベントと Native Audit は各々の保管先を維持する。",
       "evidence": [
         {
@@ -81,10 +81,60 @@
           "version": "repo-lines-v1:sha256:94a4d636d49bbfae3f140ef5674eb773ba4159e046d9ccd3e5023350b24224d3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NzZlMDQyMTYzOWQyNTE2MTAxYWUyYTU2ODc1ZThmNmEyYjE2OWI1OTY4M2ZhMDVlYmI1ZjNiNTQ2MjE0YmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllYmE3MWVhNTViZjViM2I5OWFkNzI4ODcwYzkwNGUzZTdhNjI5N2E4OTE2ZDdhMWY2OWQwMmM4OTkwNDYwOTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI2NzhiOGY0ZTIzNmVkYWM4MWEzZWUwOGE1NGU5MTAzMWE1ZTljZjRiNzkxMTQ5NDM1YjU4NjRmYjRiYjA4ZmEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_09fbe7961cf04a9283264def774d44ad",
+      "statement": "Project Chat の前進 migration は専用 trigger と表を削除し、テストは共有の Project と実行データが残ることを確認する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261016000000_remove_project_chat.sql",
+          "version": "repo-file-v1:sha256:c876ee2b499164e284e3b962e092a44c8f8174585898b193058ed5928ec9802a"
+        },
+        {
+          "resource": "repo://crates/db/tests/retire_project_chat.rs",
+          "version": "repo-file-v1:sha256:b2bcf683c978d560ff04a71ebfb20adf471b38277e11069b76aa604c3bc03849"
+        }
+      ]
+    },
+    {
+      "id": "claim_49873c6e3db9490b9155aad925a7ffdb",
+      "statement": "内蔵 Astra / Project Chat の discuss / operate と専用モデル設定のルートは廃止され、現在の Project 画面はカンバンを表示する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261016000000_remove_project_chat.sql#L1-L15",
+          "version": "repo-lines-v1:sha256:c876ee2b499164e284e3b962e092a44c8f8174585898b193058ed5928ec9802a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0M2E4ZDE2MThlNTMxMTUyM2FlNjZmZjkwNGI4MzRhNTVhYzZiMzFlZWY1OTBmMmM1ZWJmNTQ2Y2NhZTlhZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjMjQ1MzE1ZjFjZGU1YWFlYzMxYmIyNzk4ZGMyZDQzOWEwN2NkMDQ1YjNkN2JhY2ZhYzcyYjhiZWM3YWNjN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/mod.rs#L54-L118",
+          "version": "repo-lines-v1:sha256:b212c964ab70cda0a677f41c1eff71aaf603c701c185c48a8f9d3a4c2ccaa6ad:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlYTQxM2Y4ZTA2ODNkMDA4ZDY0MDMyM2NiOWI5Yjc2NTBlZWYxYjkzZDk1NGEzMjI4MTE2YzUxMjNlMTVkYTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4ZTBlZTE0MzI4NTFkNTkxMDBjZTc1YmQ5OWFmNTI1MTgxZmM3ZjM3YmYxYTc1ZjBiNjc1MjJlZWMzYzY4MTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEwMDRlMjQ2NjUzOTgwZTU5ODU5OGQ3YWE5OWM3ODMyZjEyYWM2YzExNWQ5NTc2NmM3NjI5M2EwMGJiMmRhZDkifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L228-L288",
+          "version": "repo-lines-v1:sha256:61006a600596b5005952459ad13e1118ba45a1bbb41f3110bcf510aac66fc0f6:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwNDAxN2Y4YzRmOGM2NGQ1YTkxNDI2YWYxZmE0YzU1OGNkZmM1MDQxN2VmZTk1YjA2YTMyMTliZTU3MWYxMjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjMTIxODM2ZjI2OTQ4YmQ3NDljMmNhNTM5ZGU4ZTkwYmVhMWNkNGU0MDBmYjRjZWVlYTExMTA1OWIyNWE3OTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyZWY0NDg2MDIzZTcyNjBmMGNiYzU1NTU5YWY5NTAzOWZmNDc3MTRiZjM4ZGRiMTAwNzFkODU5NDQ4MTdiYmUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_751b31a8fb274b81ba60aa02c0ec2384",
+      "statement": "サーバー起動時に内蔵 Astra / Project Chat の専用会話 worker は起動されない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261016000000_remove_project_chat.sql#L1-L15",
+          "version": "repo-lines-v1:sha256:c876ee2b499164e284e3b962e092a44c8f8174585898b193058ed5928ec9802a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0M2E4ZDE2MThlNTMxMTUyM2FlNjZmZjkwNGI4MzRhNTVhYzZiMzFlZWY1OTBmMmM1ZWJmNTQ2Y2NhZTlhZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjMjQ1MzE1ZjFjZGU1YWFlYzMxYmIyNzk4ZGMyZDQzOWEwN2NkMDQ1YjNkN2JhY2ZhYzcyYjhiZWM3YWNjN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/main.rs",
+          "version": "repo-file-v1:sha256:8d1e001f5b7e858ef58c9631f231394bb6904fcc0d1a88ffd8329fc76287f813"
+        },
+        {
+          "resource": "repo://crates/server/src/startup.rs",
+          "version": "repo-file-v1:sha256:bd5adf65cb2189736c90289c6074b53c949b74950da4e005e00bc502780c1b29"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T03:08:05.831Z"
   }
 }

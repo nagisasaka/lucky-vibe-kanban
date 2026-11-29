@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:88e41def0bf3158f1ca2f8b24329f5b8d3bf08d18d44a8853ce702e30a4a2e35",
+  "pageVersion": "sha256:c2eb08f3400e43813cb3ca94ad50da2105c77a2b0a6fd65faedcf8891eb255d9",
   "claims": [
     {
-      "id": "claim_f00ebae85edf4208a33499f323bab7c8",
+      "id": "claim_5368a2043403431c8481d6dd6a6126bb",
       "statement": "外部 MCP は Issue、実行、統合、状態読取などの tool を公開する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_396380be23684a069e941c0d9695d8f8",
+      "id": "claim_93e11f85f7d3488397fad70c3bc14474",
       "statement": "ChatGPT と Claude の既存 Skill は、Issue・Notes・レビューに GitHub 互換の Mermaid を必要に応じて使い、必須制約を本文にも記すよう案内する。",
       "evidence": [
         {
@@ -29,6 +29,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-27T05:51:38.413Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

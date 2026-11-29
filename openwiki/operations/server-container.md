@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -27,24 +27,33 @@ sources:
     resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-353b77936aed6c3d486f5cb9
     resource: repo://deploy/developer/updater.py
+  - id: openwiki-source-394060232279d0ae0be019c2
+    resource: repo://deploy/server/compose.acme.yaml
   - id: openwiki-source-df6b7819295f53fc2381f23d
     resource: repo://deploy/server/compose.yaml
   - id: openwiki-source-b62c808fd8e21e00434e716d
     resource: repo://deploy/server/ffmpeg-smoke.sh
   - id: openwiki-source-62c18d078e22dc3ceaf8bd8e
     resource: repo://deploy/server/FFMPEG.md
+  - id: openwiki-source-89d0fb22262f0a0ac1df7d1e
+    resource: repo://deploy/server/server.mjs
   - id: openwiki-source-242397ee8799952aff2294c4
     resource: repo://deploy/SQLITE.md
   - id: openwiki-source-bb1ebe868e35e9e500714501
     resource: repo://Dockerfile
-  - id: openwiki-source-ef37b53f9e3030caf4e3bc84
-    resource: repo://docs/changes/2026-11-25-LOCAL-501-0fd246f8.md
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # サーバーコンテナー運用
 
 標準 server image は local LVK、agent と nginx をサーバーで動かし、browser に HTTPS を提供する。認証は利用者ごとの OS 隔離ではなく、agent と server は同じ実行 user を使う。read-only secret mount は上書きを防ぐが同じ user による読取を防がない。[操作の段階](../quickstart.md#操作の段階)を区別する。[Dockerfile](../../Dockerfile)・[Compose](../../deploy/server/compose.yaml)
+
+| 作業 | 入口 |
+| --- | --- |
+| 新規配置 | 下の公開配置と証明書の手順、続いて初回認証 |
+| 既存の更新 | 停止時に採った整合バックアップと候補の版を確認 |
+| 認証が閉鎖された | [認証回復](../concepts/server-access.md#閉鎖と回復) |
+| 新版から復帰する | 独立復元で旧版とデータの対応を検証 |
 
 ## 公開配置と永続化
 
@@ -53,6 +62,12 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 配置 directory で `LVK_IMAGE` に版固定 image、`LVK_HOST` と `LVK_PUBLIC_URL` に公開先を設定し、`secrets` に対応する証明書と鍵を用意する。Compose project と既存 volume を確認し、`docker compose up -d` で起動する。`docker compose ps` と logs、HTTPS を確認してから初回認証へ進む。設定や証明書に問題があれば修正して再確認し、空 volume で代用しない。
 
 三つの named volume は home `/home/appuser`（DB、設定、認証）、repos `/repos`（元 Repo）、work `/var/tmp`（worktree と run 関連）を保持する。Compose project 名変更は別 volume の選択になる。custom mount は別途保護し、再起動が実行中 process を復元すると仮定しない。[Compose](../../deploy/server/compose.yaml)
+
+### TLS 証明書の準備と更新
+
+- 持ち込み証明書は `secrets/tls/fullchain.pem` と `secrets/tls/privkey.pem` に配置し、コンテナーの実行ユーザーが読める権限にする。証明書は `LVK_HOST` と構成済み preview ホストを覆い、鍵と一致する必要がある。
+- 自動取得を使う場合は同じ配置に `compose.acme.yaml`、`acme.py` と `secrets/tls/` を準備する。ACME の条件と規約を確認して `LVK_ACME_AGREE_TOS=yes` を設定し、必要なら `LVK_ACME_EMAIL` を指定する。検証用 HTTP 80 と HTTPS 443 の到達性を確認し、`docker compose -f compose.yaml -f compose.acme.yaml up -d` を使う。証明書サービスの health を待って LVK が起動する。以後の Compose 操作にも同じファイル指定を使う。
+- 更新後は HTTPS で現在の証明書を確認する。サーバーは更新した証明書と鍵を検査して nginx に反映し、バックエンドや Agent を再起動せずに適用する。期限切れ・鍵の不一致・検証失敗時は、既存の対応する組を保全したうえで発行と配備のログを確認する。[ACME Compose](../../deploy/server/compose.acme.yaml)・[発行と更新](../../deploy/server/acme.py)・[検査と再読込](../../deploy/server/server.mjs)
 
 ## 配布イメージの SQLite と補助ツール
 
@@ -78,7 +93,7 @@ server image は `Dockerfile` の `CODEX_VERSION` で Codex CLI を指定し、�
 
 ## FFmpeg による媒体変換と候補の検証
 
-`server` は Debian の公式 `ffmpeg` パッケージを `server-tools` の既存 apt 経路で導入する。利用者が録画の切り出しや形式変換に使う汎用 CLI としての同梱で、LVK 本体の動画 API/UI の追加ではない。別 target の `runtime` と dev バンドルはこの変更の対象外である。[Dockerfile](../../Dockerfile)・[LOCAL-501 の採用時仕様](../../docs/changes/2026-11-25-LOCAL-501-0fd246f8.md)
+`server` は Debian の公式 `ffmpeg` パッケージを `server-tools` の既存 apt 経路で導入する。利用者が録画の切り出しや形式変換に使う汎用 CLI としての同梱で、LVK 本体の動画 API/UI の追加ではない。別 target の `runtime` と dev バンドルはこの変更の対象外である。[Dockerfile](../../Dockerfile)
 
 候補を検証する場合は、Docker を使える隔離環境と候補 image ID を用意する。LOCAL-495 の比較 image と既存 builder/cache を保持し、dev の重いビルドと重ねない。通常の稼働環境や永続 volume を検査に使わない。
 
@@ -95,7 +110,7 @@ docker run --rm -i --network none --read-only \
 
 4. [smoke](../../deploy/server/ffmpeg-smoke.sh) は appuser/UID 10001、ffmpeg/ffprobe の実行、人工 2 秒 FFV1 素材から 1 秒 MPEG-4/MP4 への変換、寸法・長さ・サイズ、全出力の再デコードと SHA-256 読取を確認する。全段階 exit 0 と image ID・ログを対応付ける。失敗時はログを保持して稼働環境へ適用せず、終了した検査の一時素材だけを片付ける。
 
-2026-11-25 の統合依頼では、対象 SHA `3f4d8297127bff5516d2a63ac886c55821c901df` の VPS 隔離実行で appuser の変換・probe・再デコードが成功し、同条件 A/B 増分は **301.13 MiB** と報告された。これは依頼者提供の実測情報であり、この Wiki 更新時に再実行した結果ではない。候補の Dockerfile・smoke・手順が対象 SHA と同一であることを確認して Docker 再実行を省略した。[実装時の記録](../../deploy/server/FFMPEG.md)にある「未実施」は元の coding Workspace 時点の履歴である。
+2026-11-25 の統合依頼では、対象 SHA `3f4d8297127bff5516d2a63ac886c55821c901df` の VPS 隔離実行で appuser の変換・probe・再デコードが成功し、同条件 A/B 増分は **301.13 MiB** と報告された。これは依頼者提供の実測情報であり、この Wiki 更新時に再実行した結果ではない。同条件差と実行記録は旧 Wiki から引き継いだ申告値であり、現行候補の測定値としては扱わない。[実装時の記録](../../deploy/server/FFMPEG.md)にある「未実施」は元の coding Workspace 時点の履歴である。
 
 外部配布前には、候補に入る実版の全依存、著作権・ライセンス表示、対応ソースの保存と提供経路・維持責任を別ゲートで確認する。[配布確認項目](../../deploy/server/FFMPEG.md)は未解決事項を含み、CLI の実行成功やローカル main への統合は配布条件の充足を証明しない。
 
@@ -103,7 +118,7 @@ docker run --rm -i --network none --read-only \
 
 - apt 解決版は Dockerfile で固定されていないため、後日の build が同じ package set や容量になるとは限らない。
 - この smoke は全 codec、GPU、音声、NewsRoom ワークフローを検証しない。
-- source 作業時の `server:check` は 34 passed / 1 failed / 8 skipped と記録されている。今回の統合では再実行せず、差分とシェル構文のみを確認した。過去の失敗・未実施を pass に読み替えない。
+- source 作業時の `server:check` は 34 passed / 1 failed / 8 skipped と記録されている。この記録は当時の試験結果である。過去の失敗・未実施を pass に読み替えない。
 
 ## Provider の実行アカウントを準備する
 
@@ -114,7 +129,7 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 1. Agent を完了または停止し、Goal とコンテナー外の実 process を確認してから LVK を停止する。停止の要求だけを終了の証拠にしない。
 2. 同じ停止期間に home、repos、work の全 volume と custom mount を保全する。SQLite 本体と存在する WAL／SHM、Git repository／worktree metadata、native session と journal を含める。配置 `.env`、Compose、TLS 等の secrets、ACME volume、access key／marker、provider／Git credentials も対応する組として保存する。秘密を含むため private な暗号化先を使う。[volume](../../deploy/server/compose.yaml)
 3. 各 archive の成功、読取・展開可能性と checksum を検証し、Compose project／volume 名、内部 path、image digest、source identity と DB 版を記録する。失敗した archive を復元可能な backup としない。
-4. 停止して backup した後は、同じ配置を起動し health、HTTPS、認証、既存データを確認してから通常操作を再開する。更新する場合は選択した image を起動後、ログと小さい agent 実行も確認する。
+4. 停止して backup した後は、同じ配置と Compose オプションで `docker compose start` を行う。`docker compose ps` とログ、`docker compose exec lvk node /opt/lvk-server/healthcheck.mjs`、HTTPS、認証、既存データを確認してから通常操作を再開する。更新する場合は選択した image を起動後、ログと小さい agent 実行も確認する。
 5. 復元／rollback は対応する旧 image と同時点の全 volume・設定を、同じ内部 path を持つ隔離 recovery deployment へ戻す。元 volume を同時に別 writer に mount しない。DB 整合性、認証、Repo／worktree、会話と小さな agent 実行を確認してから切り替える。migration 済み DB に互換性未確認の旧 binary だけを向けず、確認まで元環境と backup を保持する。[updater の保存と復元](../../deploy/developer/updater.py)
 
 自動 host updater の maintenance gate と rollback は別の管理 transaction である。中断や不明状態はその記録と実環境を確認し、再起動だけで所有権や Goal が解決したと扱わない。[updater](../../deploy/developer/updater.py)

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:416fb8a231c501efe93c5d26eb2a60aa0b27d20f46668dbd15b58bb72ba31df4",
+  "pageVersion": "sha256:25eab599226ec5652e52f42b7c11377fdbece3325596a2caa9b62f02f4076478",
   "claims": [
     {
-      "id": "claim_f6b649991cc04dffbd14b8a9bb36dd26",
+      "id": "claim_0ec2243b6127466cba4cd87d0dff61e2",
       "statement": "LVK は Kanban board で仕事を計画する。",
       "evidence": [
         {
@@ -15,6 +15,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

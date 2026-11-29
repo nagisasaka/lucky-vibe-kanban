@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:254cdb6987de3147d9483d17afc7d7ade8f195bccc54ffe0518224d8765bbc7c",
+  "pageVersion": "sha256:ff10c7386f96122267ee70fa1bee5f32b086c8070e3b1f1cdb1045ec8c1407ad",
   "claims": [
     {
-      "id": "claim_6d5800a31e794a72a49c3eebc61eb898",
+      "id": "claim_8f3baa2d5c424f07955e407c8bc147b2",
       "statement": "Workflow planner は pending node の依存関係を評価し、wait_for_all の合流では全入力の成功を待つ。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_1a2d3f25cce74524aac5b664a8d5b590",
+      "id": "claim_8639f2445a6a4ffb893e5592ca52a31a",
       "statement": "Workflow の回復は接続不能を子 Agent Run の終端とみなさず、子の状態を照合する。",
       "evidence": [
         {
@@ -29,10 +29,38 @@
           "version": "repo-lines-v1:sha256:cc0a7ac1452b92e9bc1d4828415210f9b847dd5299a56e0e28606bf77cb77cff:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0ZDg3YTA2MDBkMDZmZWZkZWI0OWYxODBkOTkyYjk4YTk0ZGZlOWQxNzJmMzJmMTViMzViMTU0MDQ2ZjNhN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc5YmE0ZGZmZTY0MmFlNjIyMGIwNjU2ZDBmYjY4YWI1NTZhNDdlMzQ2NTc5YTk3MjgzZGY4MjFmNzkwY2ZjNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0NTMyOTdjNTljNmQxZjJmN2NiYzAzZDVkNGVlNDdhM2Y0ZGY0ZDdjNzMyYzk2NmFkYTgxNzcwMjQ5ZDgxNWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2OWE3ZWQ2YTVmZTFmYTlhN2FhMTM4YzUxZTcwNDE2NGE5NmM5ZWUyN2U0NGE1ZmU3MmFmOTA5NmQ1YzJmZTUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_629bd2ed4da04a1bb9215d89486affb1",
+      "statement": "Arena の退役により専用 orchestration を削除し、Workflow Run、Workflow Attempt、NodeExecution の各テーブルの awaiting_arena を failed に変換する。Agent Run と canonical event は保持する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql",
+          "version": "repo-file-v1:sha256:fdf8745cd5b13b19f33c07608bf9fab8796947b2e1c08b2f41f5598ae8c8a40e"
+        },
+        {
+          "resource": "repo://crates/db/tests/retire_upstream_schema.rs",
+          "version": "repo-file-v1:sha256:22c2aca3c4bfa053fffbbb9b60c4640267eba6d021c089a9a561b55180eae42d"
+        }
+      ]
+    },
+    {
+      "id": "claim_c0b4228000b14959bf541c35a7b8da90",
+      "statement": "Workflow の outbox は Create 配送時に親状態を再確認し、取消済みの実行で子の作成を進めない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/orchestration.rs",
+          "version": "repo-file-v1:sha256:8b33b99e55ab1df110a2c5470a0b2dc75c023d3755fc64ec349b1b6efd5f59dd"
+        },
+        {
+          "resource": "repo://crates/services/src/services/orchestration_dispatch_tests.rs",
+          "version": "repo-file-v1:sha256:2383d892f9cddd999a18c4c8ea85175921e78e962766ba88b0d6cf9fd0dcdbd6"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T03:08:05.831Z"
   }
 }

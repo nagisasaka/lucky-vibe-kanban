@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cc09c65de4ea8c6617a141a361f453725cd16cb89b32e1be3c58b637e0c9ca77",
+  "pageVersion": "sha256:281cddefa84035221167e8e7db0ce1511d0b6d88b003f5706c2e215651f6b7f1",
   "claims": [
     {
-      "id": "claim_f7012827ca6b4ddb989940e8b32a50c8",
+      "id": "claim_f8ce84c922ae44f099065a9e050b4472",
       "statement": "Auto-merge の受付は対象 Workspace の Repo・target branch と期待 commit を検査し、DirectFolder を拒否する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_59c5db16d72a48b1b57489fb70872ddf",
+      "id": "claim_1ce0e73afc7a4bbe840164c26e6a7d2d",
       "statement": "Wiki 有効時の公開要求は code と Wiki の候補 identity を照合して記録され、要求受付と実際の Git 適用は別である。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_596f844d50d04cf1b1df09978baa3b05",
+      "id": "claim_06f1f00fe3624b17982fd9c97be85e89",
       "statement": "Issue控えはYAML issue_id UUIDとGit祖先履歴で直近を選び、旧本文と採用原文の両方を固定originで整形して比較する。メタデータ差だけでは追加しない。",
       "evidence": [
         {
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "id": "claim_a763201d179f4330a71425f0d29dede0",
+      "id": "claim_249bc074214e44fc94f22f4a762abd22",
       "statement": "整形後に等価なら未整形旧blobもそのまま検証・再利用し、追加commitを省く。異なる本文は同日でもIntegration UUID付き別パスへ整形済み本文を追記し、旧控えを変更しない。",
       "evidence": [
         {
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "id": "claim_35562264d4d14e319dc09810772b902e",
+      "id": "claim_d474c3600e804637a0d5d1c438bf68fc",
       "statement": "同じIntegrationの保存計画は固定snapshot・固定originと保存済み親SHAから復元し、既存blob/mode/ancestryとtree/commit receiptを検証して再試行する。",
       "evidence": [
         {
@@ -57,7 +57,7 @@
       ]
     },
     {
-      "id": "claim_12e55520f332483db9a01fbde1aa95ac",
+      "id": "claim_4096d37c7569491ea83cb5d174360c9f",
       "statement": "Git用本文だけでMarkdownリンク先・参照定義と画像埋め込みを除きラベル・代替文字を残す。採用snapshot原文とWiki入力は変更しない。",
       "evidence": [
         {
@@ -75,7 +75,7 @@
       ]
     },
     {
-      "id": "claim_cdace67d977c4933b2efa46ba1d931c6",
+      "id": "claim_0215b22fb8c542538d883364469c31ae",
       "statement": "LVK_PUBLIC_URLの正規化originを受付時に固定し、同一originの直書きURLだけを置換する。外部裸URLは残し、未設定・解析不能ならorigin照合のみ省略する。",
       "evidence": [
         {
@@ -89,7 +89,7 @@
       ]
     },
     {
-      "id": "claim_5c8405227f8348de8684845c07b93fe5",
+      "id": "claim_005ab432cc884e709acda660b12d22cc",
       "statement": "HTMLタグとコード中の外部リンク構文はリテラルとして保持し、その中の直書き内部URLにはorigin置換を適用する。",
       "evidence": [
         {
@@ -103,7 +103,7 @@
       ]
     },
     {
-      "id": "claim_74a51cd11cbd4e9a836349fb47ecb12b",
+      "id": "claim_6068a220430c4ca3861d1fdc7f38ccd2",
       "statement": "参考検証コマンドはRepositoryごとの単一DB設定であり、checkoutやbranchに依存せず、保存・取得だけではコマンド実行やGit操作を起こさない。",
       "evidence": [
         {
@@ -117,7 +117,7 @@
       ]
     },
     {
-      "id": "claim_a1e84b6015884dfe88758e24a12a6a6e",
+      "id": "claim_17485797488441fe95d591a2169d31d6",
       "statement": "新規受付はDBのコマンドとrevisionを同一読取りからpayloadへ固定し、skip_validationとは独立して扱う。旧payloadとGit形式evidenceは保持する。",
       "evidence": [
         {
@@ -135,7 +135,7 @@
       ]
     },
     {
-      "id": "claim_2fdbdaef49e041b5af188a9ac62fdf4d",
+      "id": "claim_33cd484e487a41e199f99a4b7bb0d86b",
       "statement": "未保存の設定はrevision 0とnull contentであり、保存はUUID revisionによる条件付き更新で競合を409として拒否する。解除後も新しいrevisionを保持し古い編集を拒否する。",
       "evidence": [
         {
@@ -149,7 +149,7 @@
       ]
     },
     {
-      "id": "claim_be15313222e84b2e9ccc17f0d77ef99d",
+      "id": "claim_1f6d95ba3ecb449b883809e819faf206",
       "statement": "設定のmigrationは空テーブルを作るだけで旧ファイルを自動探索・移行せず、一度限りの取込みは採用元照合と初期revisionの確認後に通常APIで行う。",
       "evidence": [
         {
@@ -163,7 +163,7 @@
       ]
     },
     {
-      "id": "claim_3cdc09129e2f44808278c679b45eb64d",
+      "id": "claim_72f7b207463c4f2bbce49e7f82dafbf4",
       "statement": "Project cache削除後もRepositoryの参考検証DB設定・revisionと受付時に固定された参考値は保持される。",
       "evidence": [
         {
@@ -177,7 +177,7 @@
       ]
     },
     {
-      "id": "claim_35d985500c23468b9531efcf7f4343bd",
+      "id": "claim_70795653625b4baf8ff9d7b8ab3f1880",
       "statement": "Issue Archive は Mermaid フェンスと図の原文を保持し、フェンス内の直書き内部 URL に既存のオリジン置換を適用する。",
       "evidence": [
         {
@@ -189,6 +189,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-27T05:51:38.413Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

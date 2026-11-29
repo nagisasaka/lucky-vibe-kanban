@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ed6bba518d6025da53b074cf16c2730ee09659992edb4379d14f4e1bbe3aeee4",
+  "pageVersion": "sha256:38d075b7f424774026555aeb169631f8dfcf2e8e3c375f000487f224e86bd7a6",
   "claims": [
     {
-      "id": "claim_5c5cafb813a54aa3922eda868f179364",
+      "id": "claim_d88d2a4c445a4f5a8e6a4237d6e46824",
       "statement": "新しい Auth0 identity は issuer と subject の組で保存され、pending member として作成される。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_cdfbb5d9ebb34cd6ac31ef5377b4398d",
+      "id": "claim_0e613b76616c4e4da82c8bba0504770e",
       "statement": "Browser session は active membership と revision に結び付く。",
       "evidence": [
         {
@@ -25,6 +25,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -5,18 +5,26 @@ description: グラフの実行、耐久配送、回復と取消。
 tags: [workflow, orchestration, recovery, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T15:56:00.583Z
+    at: 2026-11-29T03:08:05.831Z
 sources:
+  - id: openwiki-source-10d17e1bff4912c80336fdf4
+    resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql
+  - id: openwiki-source-aedbfc456ce90f354cc07d19
+    resource: repo://crates/db/tests/retire_upstream_schema.rs
   - id: openwiki-source-6f2595571056199f0f83415c
     resource: repo://crates/server/src/workflow_runtime/runner.rs
+  - id: openwiki-source-121b98c6561fe94a6783b777
+    resource: repo://crates/services/src/services/orchestration_dispatch_tests.rs
+  - id: openwiki-source-b19d02455156008b43c210c8
+    resource: repo://crates/services/src/services/orchestration.rs
   - id: openwiki-source-5bd46b87a60accbf6cd6da13
     resource: repo://crates/workflow/src/planner.rs
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-29T03:08:05.831Z" }
 ---
 
 # Workflow の実行と耐久オーケストレーション
 
-Workflow runtime は [Workflow Attempt](../concepts/workflow-attempt.md) のグラフを実行し、各工程と Agent Run の状態を結び付ける。グラフの意味、実際の副作用、製品固有の成果検証を変更するときに読む。受付、実行、完了、公開、内容受入は[別の段階](../quickstart.md#操作の段階)である。
+Workflow runtime は [Workflow](../concepts/workflow-attempt.md) のグラフを実行し、各工程と Agent Run の状態を結び付ける。グラフの意味、実際の副作用、製品固有の成果検証を変更するときに読む。受付、実行、完了、公開、内容受入は[別の段階](../quickstart.md#操作の段階)である。
 
 ## 計画と作業場所
 
@@ -25,6 +33,16 @@ Workflow runtime は [Workflow Attempt](../concepts/workflow-attempt.md) のグ�
 Workspace row の存在は物理 worktree の準備完了を意味しない。通常の Agent dispatch は Session の所属を確認し、予約 guard を通して作業場所を準備する。`execution_only` は所有者が準備した inspection root を使い、欠落時に通常 container を勝手に再作成しない。閲覧や graph 編集は作業木作成の契機ではない。[作業場所](../../crates/server/src/workflow_runtime/workspace.rs)・[Workspace の所有権](../concepts/workspace.md)
 
 新規 Workflow Workspace の Repo は Project の作成プリセットと base branch を検査する。既存 Workspace の再利用はその構成を保つ。各 Repo の対象 branch は新規 Workspace の作成前に検査する。[作業場所の解決](../../crates/server/src/workflow_runtime/workspace.rs)
+
+## 永続記録をたどる
+
+```mermaid
+flowchart LR
+  Plan[固定した計画] --> Dispatch[Outbox 配送]
+  Dispatch --> Run[Agent Run]
+  Run --> Inbox[Inbox の確定イベント]
+  Inbox --> Advance[工程の結果と次の Ready 判定]
+```
 
 ## 耐久配送と回復
 
@@ -60,5 +78,9 @@ Repository scope の OpenWiki Bootstrap は専用 Workspace の owner と Workfl
 Bootstrap の Review は host が JSON と evidence を検証し、完全な report を管理領域へ保存する。下流には identity、digest、判定と件数の参照を渡し、再読込時に照合する。これは任意ファイルを prompt に挿入する汎用機構ではない。[report](../../crates/services/src/services/openwiki/bootstrap/reports.rs)
 
 [Auto-merge](../concepts/formal-integration.md) は製品固有の検証と monitor を持つ。通常 Workflow watcher や Wiki Bootstrap と同一の lifecycle として扱わない。
+
+## 旧 Arena の移行
+
+Arena は一つの Issue の複数 Workspace を候補として比較した旧機能である。前進 migration は Arena 専用 orchestration と候補属性・表を削除する。Workflow Run（`workflow_runs`）、Workflow Attempt（`workflow_attempts`）、NodeExecution（`node_executions`）の各テーブルで、`awaiting_arena` を `failed` に変換する。Agent Run と canonical 監査イベント、通常の Issue と Workspace は残る。現行の複数工程の開始は [Workflow preset](../concepts/workflow-attempt.md) を使う。[移行 SQL](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[移行と検証](../operations/development.md#廃止スキーマを含むdbの更新検証)
 
 Outbox・lease の回復、重複配送、親取消、router の不正出力、製品 validation はそれぞれ別の境界で試験する。隔離 DB や mock の試験は実 provider での全 preset 完走を証明しない。[配送試験](../../crates/services/src/services/orchestration_dispatch_tests.rs)・[router tests](../../crates/server/src/workflow_runtime/condition_router.rs)

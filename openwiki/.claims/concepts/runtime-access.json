@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:99416bec2efa2e64257679914adb6bdf11e15f3a4bb0f586ca152047b552fc1d",
+  "pageVersion": "sha256:cae60378693f14963e85e559fb0293d6be61db7a32759ccd137b81623ee851d4",
   "claims": [
     {
-      "id": "claim_efdff15794ff4637bcd820f6a10a27ba",
+      "id": "claim_d70e1026e0214311a376328cd279d200",
       "statement": "直接 file と実行の許可は独立し、既定は双方 ON、file roots は / であり、起動 program を sandbox 化しない。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_51239b38e4cb48e1ae7e834b12f2a2cf",
+      "id": "claim_c54648e34ab146b68bcb45632c8802f5",
       "statement": "直接 process は環境を消去して固定 PATH と LANG を設定して起動する。",
       "evidence": [
         {
@@ -29,6 +29,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

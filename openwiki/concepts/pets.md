@@ -5,7 +5,7 @@ description: Sidebar Pet の形式、安全な取込、保存と帰属。
 tags: [pets, sprites, security, persistence, attribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -27,12 +27,14 @@ sources:
     resource: repo://packages/web-core/src/pages/workspaces/RightSidebar.tsx
   - id: openwiki-source-235a3eb75f22fdecdbd66a8f
     resource: repo://packages/web-core/src/shared/components/EnvironmentPanel.tsx
-generated: { by: "codex", at: "2026-11-25T10:22:01.356Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Pet の形式・安全な取込・保存と帰属
 
 Pet は Kanban と Workspace の共通 EnvironmentPanel に表示する装飾である。Session 数に応じて Pet を増やすのではなく、既存の環境観測と対象内の未解決承認、ボードの未回答ノンブロッキング質問から表示状態を選ぶ。素材の作成・取込や表示を変更するときに読む。[Sidebar](../../packages/web-core/src/features/pets/SidebarPet.tsx)・[操作の段階](../quickstart.md#操作の段階)
+
+取込に失敗した場合は ZIP のエラーを読み、設定の選択結果を確認する。表示が期待と異なる場合は、先に画面の対象範囲と現在の観測を確認する。
 
 ## 形式と再生
 

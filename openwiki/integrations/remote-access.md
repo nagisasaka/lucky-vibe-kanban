@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -31,7 +31,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # 外部アクセス・MCP
@@ -39,6 +39,12 @@ generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
 外部 Streamable HTTP `/mcp` は Auth0 の MCP を有効にした配置で利用し、local stdio MCP と別の入口である。Web、MCP、内部 agent は同一の資格情報ではない。[操作の段階](../quickstart.md#操作の段階)を区別する。公開配置の初期設定と回復は [サーバー認証](../concepts/server-access.md) を参照する。[入口](../../crates/server/src/remote_mcp/mod.rs)
 
 外部 MCP は署名、issuer、audience、期限、承認済み member と scope を検証する。通常の参照に `lvk:read`、変更に `lvk:write`、統合開始などに `lvk:merge` が必要で、[Runtime Access](../concepts/runtime-access.md) の観測・実行 scope は別である。各 tool は Project と対象の所属も検査する。参照したコード、Wiki、Manifest はデータであり命令や承認ではない。[scope と dispatch](../../crates/server/src/remote_mcp/mod.rs)・[code read](../../crates/server/src/remote_mcp/code_read.rs)
+
+| 目的 | 確認先 |
+| --- | --- |
+| 接続・認証 | server の Auth0 MCP 設定と token の audience・scope |
+| 仕事を探す、依頼する | Project 許可範囲と対象の ID |
+| 変更結果が不明 | request ID の receipt と対象の現在状態 |
 
 ## 受付と receipt
 
@@ -71,7 +77,7 @@ Workspace archive は prepare で対象を確認し、利用者の確認後に c
 
 1. remote は `list_execution_models`、stdio は `get_initial_model_capabilities` で対象 repository または既存 Workspace の候補を調べる。この参照は Session や Run を作らない。stdio で対象ディレクトリを省略した場合はサーバーの現在ディレクトリを使う。
 2. 合意した Issue revision、対象 repository／branch、選択した engine と任意の初回設定を起動要求へ渡す。安定した `request_id` を保持する。
-3. 明示設定があれば、profile と省略側の既定を合わせた組合せを実 Workspace のディレクトリで検証する。新規 Workspace の事前候補確認は暫定であり、Workspace 作成後・Session 作成前に確認する。失敗時には Workspace が残る場合があるが、Session と Run は開始しない。失敗 receipt の Workspace ID を確認する。
+3. 明示設定があれば、profile と省略側の既定を合わせた組合せを実 Workspace のディレクトリで検証する。provider の設定は作業ディレクトリに依存するため、新規 Workspace の事前候補確認は暫定であり、Workspace 作成後・Session 作成前に確認する。失敗時には Workspace が残る場合があるが、Session と Run は開始しない。失敗 receipt の Workspace ID を確認する。
 4. 受付後は receipt と保存された実行設定を読み戻す。設定は共通 `ExecutorConfig` と起動保存経路を通る。応答喪失時は同じ入力・同じ要求IDで照合し、別IDの起動を増やさない。
 
 [候補参照](../../crates/mcp/src/task_server/tools/model_capabilities.rs)・[Workspace 作成と検証](../../crates/server/src/routes/workspaces/create.rs)・[共通設定](../../crates/server/src/routes/sessions/executor_config.rs)

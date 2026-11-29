@@ -5,8 +5,12 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T15:56:00.583Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
+  - id: openwiki-source-cf8b58730bbd6b4986a47c09
+    resource: repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql
+  - id: openwiki-source-706d3e4ab2b931252207b0e2
+    resource: repo://crates/db/src/models/agent_runtime_reservation_tests.rs
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-1392831d3cfae4a595949bb7
@@ -17,18 +21,26 @@ sources:
     resource: repo://crates/executors/src/executors/codex/normalize_logs.rs
   - id: openwiki-source-1a19abe716ab0ea22c6fccd3
     resource: repo://crates/executors/src/instruction_delivery.rs
+  - id: openwiki-source-b78d584817b29baaeb046464
+    resource: repo://crates/local-deployment/src/agent_runtime_supervisor.rs
   - id: openwiki-source-8fd7f4fe2d73e778cc63c256
     resource: repo://crates/local-deployment/src/process_host.rs
+  - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
+    resource: repo://crates/server/src/main.rs
   - id: openwiki-source-162bcfe1ee47c1047ccf7d52
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-11-26T15:56:00.583Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
-# Agent Runtime の監査・投影・回復
+# Agent Runtime の起動・観測・回復
 
 Agent Runtime は [Session 内の Agent Run](../concepts/session-and-agent-run.md) を実行し、その観測を製品の状態へ変換する。実行中の接続断、画面表示、プロセスの終了は別の事実である。実行や回復の変更時にこのページを読む。操作の受付から内容受入までの区別は[クイックスタート](../quickstart.md#操作の段階)を参照する。
+
+## 再起動時の入口
+
+サーバーは永続化されたプロセスの所有者を再接続で調べてから、直接実行コマンドを照合する。次に Setup 待機、オーケストレーションの配送と lease、Workflow の順に回復し、製品固有の監視を起動する。起動時に画面やメモリ上の監視がない場合は、所有者の登録と再接続結果から調べる。[起動時の順序](../../crates/server/src/main.rs)
 
 ## 起動と所有者
 

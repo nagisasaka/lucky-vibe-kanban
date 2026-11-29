@@ -5,7 +5,7 @@ description: 保存本文、並列参照と固定 source の境界。
 tags: [issue, context, parallel-work, repository-memory]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -15,14 +15,16 @@ sources:
     resource: repo://crates/server/src/routes/parallel_context.rs
   - id: openwiki-source-19419edea1d312cc9f07ef2d
     resource: repo://crates/utils/src/path.rs
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # 保存済み本文と並列作業の参照
 
-[Issue](project-and-issue.md) の本文は人間の要求を保存する通常のテキストである。旧 Card Context と Pipeline の専用 UI・供給経路は退役している。保存文、起動時のガイド、他 Workspace の公開情報を変更するとき、それぞれの境界を区別する。[操作の段階](../quickstart.md#操作の段階)
+[Issue](issue.md) の本文は人間の要求を保存する通常のテキストである。旧 Card Context と Pipeline の専用 UI・供給経路は退役している。保存文、起動時のガイド、他 Workspace の公開情報を変更するとき、それぞれの境界を区別する。[操作の段階](../quickstart.md#操作の段階)
 
 ## 保存本文と送信
+
+意図した本文が届いていないように見える場合は、保存した本文、送信用 prompt、画面の Markdown 表示を順に確認する。
 
 専用欄や hidden 部分の再結合を前提にせず、独自文、編集済み文、未知の Pipeline は通常本文として扱う。旧設定や本文を一括削除・移行する契約ではない。会話の表示も本文全体を通常 renderer へ渡し、Markdown の HTML comment が画面に見えることまでは保証しない。[Issue editor](../../packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx)・[会話表示](../architecture/web-and-sync.md)
 

@@ -5,7 +5,7 @@ description: Project共有persistent/cacheとWorkspace localの配置、所有�
 tags: [project, storage, workspace, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
@@ -19,7 +19,7 @@ sources:
     resource: repo://crates/utils/src/shared_storage.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Project shared storage
@@ -27,6 +27,8 @@ generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
 Project shared storage は同じ [Project](project.md) の [Workspace](workspace.md) 間で使う Git 外の保持領域である。成果物の保存先、一時生成物の寿命、cache の整理や旧配置からの移行を判断するときに読む。[操作の段階](../quickstart.md#操作の段階)
 
 LOCAL-426 は、同じ Repository を別 Project に登録したときの意図しない共有を避けるため、共有の所有者を Project にそろえた。一時生成物は Workspace の寿命に合わせるため local に分離した。Project 間 cache 共有、多段の共有設定、新しい掃除サービスは導入していない。[採用時の意図](../../docs/changes/2026-11-25-LOCAL-426-083a63dc.md)
+
+一時ファイル、再生成可能な中間物、保持すべき成果物の順に、必要な寿命を判断してから置き場所を選ぶ。
 
 ## 配置と寿命
 

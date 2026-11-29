@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:708dcf51352157372a7d36eb1b53fd6bced673d46820840cc972aa2b1acc06f6",
+  "pageVersion": "sha256:41efd05eb757115d2347f031caf1e397325e804120f23b56499993da34ccc903",
   "claims": [
     {
-      "id": "claim_4bdef33492f94722b6f69b63f288d0cf",
+      "id": "claim_2fad98ce982d4ce19b2d751cbe980618",
       "statement": "Auto-merge は Issue の現在版、選択 Workspace の Repo と target を検査し、期待した source commit を固定する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_d11b542cb31c4f02b3788202b168ed78",
+      "id": "claim_5f020153bf334cdfa6089a9ce7ca1f86",
       "statement": "統合対象 Workspace に活動中または未確認の writer や未完了 script があれば受付を拒否する。",
       "evidence": [
         {
@@ -25,6 +25,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

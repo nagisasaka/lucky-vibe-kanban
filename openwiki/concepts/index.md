@@ -1,7 +1,6 @@
 # ファイル
 
 - [Agent Run](agent-run.md) - Session 内の実行依頼と試行、状態の関係。
-- [Arena](arena.md) - 廃止された比較機能 Arena と、旧 DB 更新時の扱い。
 - [Card context と LLM Wiki](card-context-and-llm-wiki.md) - 保存本文、並列参照と固定 source の境界。
 - [Card](card.md) - Kanban board 上の Issue と表示状態。
 - [Change Manifest](change-manifest.md) - Run の目的と判断を Git の実際の変更に結び付ける記録。
@@ -20,7 +19,6 @@
 - [組織とメンバー](organization-and-membership.md) - local Board の組織、認証主体とメンバーの境界。
 - [Pet](pets.md) - Sidebar Pet の形式、安全な取込、保存と帰属。
 - [Project と Issue](project-and-issue.md) - 仕事の識別、本文版、Board 状態と archive。
-- [Project chat](project-chat.md) - 旧内蔵会話の廃止と残る外部 MCP・対話ヘルプ。
 - [TODO list](project-todos.md) - Project 内の共有メモ、番号、競合と再送。
 - [Project transfer](project-transfer.md) - SQLite 移送の対象、手順、原子性と履歴の限界。
 - [Project](project.md) - LVK の開発作業、状態と Repository を整理する単位。

@@ -5,12 +5,14 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T03:08:05.831Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
   - id: openwiki-source-16e6e7418602542c69565bde
     resource: repo://Cargo.lock
+  - id: openwiki-source-0b9481a1d0ac80453d40dbec
+    resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
   - id: openwiki-source-10d17e1bff4912c80336fdf4
     resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql
   - id: openwiki-source-8ff026416c1ccba314848fa7
@@ -67,14 +69,23 @@ sources:
     resource: repo://scripts/ui4-preview.py
   - id: openwiki-source-9fd4c837532f131cfd6055af
     resource: repo://scripts/ui4-preview.vite.config.mjs
+  - id: openwiki-source-b820c5131475718dff8a9627
+    resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T03:08:05.831Z" }
 ---
 
 # 開発と検証
 
 [操作の段階](../quickstart.md#操作の段階)を区別し、[README](../../README.md) を開発の入口とする。実行対象は [package.json](../../package.json)、[Cargo workspace](../../Cargo.toml)、各試験の README で確認する。Node は 20 以上、pnpm は 10.13.1 が指定され、Rust は [toolchain](../../rust-toolchain.toml) に固定される。`pnpm run dev` はローカル Web と backend を起動し、backend watch は server と agent-process-host を扱う。
+
+| 作業 | 入口 |
+| --- | --- |
+| 新しい checkout で開発を始める | [README の導入](../../README.md#develop-lvk)を確認し、固定 toolchain で依存を入れる |
+| 変更の回帰を確かめる | 下の検証選択と Cargo test の隔離を使う |
+| 候補を他環境で動かす | [隔離 instance と staging](../../deploy/developer/STAGING.md)の手順を使う |
+| 既存データを新版へ切り替える | DB の更新検証と[停止バックアップ](server-container.md#更新前のバックアップと復元検証)を確認する |
 
 ## 検証の選択
 
@@ -104,7 +115,7 @@ Cargoの `[env] force=true` も上書きできるよう、同じ値をコマン�
 
 標準 `pnpm run lint` は ESLint と Clippy に続いて `check-unused-i18n-keys.mjs` を実行する。この検査は英語 locale の末端キーと TypeScript／React・schema metadata の参照を照合し、未使用候補があれば失敗する。`node scripts/check-unused-i18n-keys.mjs --list` は調査用で、候補があっても exit 0 になるため lint 成功の代用にはしない。[検査](../../scripts/check-unused-i18n-keys.mjs)・[実行順序](../../package.json)
 
-動的 prefix、複数形、shortcut などの参照を許容する保守的な検査であり、到達可能性の完全な証明ではない。削除前に参照を確認し、対応する locale 間の整合を保つ。LOCAL-507 は未使用キー7件を英語・日本語から削除し、検査や設定は緩和していない。[Issue 原文](../../docs/changes/2026-11-25-LOCAL-507-f6b0350b.md)
+動的 prefix、複数形、shortcut などの参照を許容する保守的な検査であり、到達可能性の完全な証明ではない。削除前に参照を確認し、対応する locale 間の整合を保つ。
 
 OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイド・公開契約に照合する。テスト成功は実 provider やライブ Wiki の受入を証明しない。[provider の検証境界](../integrations/agent-providers.md#openwiki-の独立-reviewer)・[Wiki 保守](openwiki-maintenance.md)
 
@@ -126,7 +137,7 @@ launcherは専用instanceと固定preview認証・接続設定を子へ渡す。
 
 ## 共有 dev の分離ビルドと切替
 
-共有 dev は変更していない側の再ビルド・再起動を避けるため、Vite dist と Rust backend を別々に更新できる。[Issue 原文](../../docs/changes/2026-11-24-LOCAL-477-2f87d09e.md)はこの意図を記録し、現在の配信契約は[Web と同期](../architecture/web-and-sync.md#共有-dev-の配信世代と稼働-sha)にある。安定版の埋め込み配布と preview2 の HMR は別経路である。
+共有 dev は変更していない側の再ビルド・再起動を避けるため、Vite dist と Rust backend を別々に更新できる。現在の配信契約は[Web と同期](../architecture/web-and-sync.md#共有-dev-の配信世代と稼働-sha)にある。安定版の埋め込み配布と preview2 の HMR は別経路である。
 
 前提は、レビュー済みのクリーンな固定 checkout、locked dependencies、指定 toolchain、隔離環境での互換性検証と、次節の初回移行である。成果物は [Workspace](../concepts/workspace.md) ルートの `.lvk/local/` に置く。共有環境への切替は別途認可された運用であり、ビルド成功だけでは切替承認にならない。
 
@@ -197,21 +208,25 @@ built preview は実行中の backend に接続する frontend のビルド結�
 
 ## 廃止スキーマを含むDBの更新検証
 
-通常起動と明示移行は同じ正規の migration 入口を使う。旧 DB では `20261126010000` が退役した Preview、上流 Task、旧 DB ログ、[Arena](../concepts/arena.md) と scheduler を除去する。続く `20261126020000` が存続テーブルの完全重複索引5本を削除し、同じキー・照合・順序の UNIQUE 索引を残す。`20261126030000` は [Run 観測](../concepts/kanban-board.md#canonical-イベントからの取得)用の部分索引を追加する。[退役](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[重複索引](../../crates/db/migrations/20261126020000_remove_duplicate_indexes.sql)・[観測索引](../../crates/db/migrations/20261126030000_board_run_observation_indexes.sql)
+通常起動と明示移行は同じ正規の migration 入口を使う。旧 DB では `20261126010000` が退役した Preview、上流 Task、旧 DB ログ、[Arena](../architecture/workflow-runtime.md#旧-arena-の移行) と scheduler を除去する。続く `20261126020000` が存続テーブルの完全重複索引5本を削除し、同じキー・照合・順序の UNIQUE 索引を残す。`20261126030000` は [Run 観測](../concepts/kanban-board.md#canonical-イベントからの取得)用の部分索引を追加する。[退役](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[重複索引](../../crates/db/migrations/20261126020000_remove_duplicate_indexes.sql)・[観測索引](../../crates/db/migrations/20261126030000_board_run_observation_indexes.sql)
 
 退役移行は外部キーで参照される表の必要な列だけを置き換え、参照元のない `node_executions` を再構築する。SQLite では表の削除で CASCADE と SET NULL が働くため、参照される表を残すことが有効データを守る。SQLx は外部キーの整合を確認した変更と適用台帳を同じトランザクションで確定する。[退役 SQL](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)・[台帳失敗の回帰](../../crates/db/tests/retire_upstream_schema.rs)
 
-1. 対象候補の `migrate_compat` をビルドし、認可済みの整合バックアップを隔離先に用意する。検証スクリプトへはそのコピーのパスを渡す。
+1. 対象候補の `migrate_compat` をビルドし、認可済みの整合バックアップを隔離先に用意する。入力は退役移行 `20261126010000` の直前（`20261125110000`）までの移行が適用済みのスナップショットとし、そのコピーのパスを渡す。検証器は入力の適用台帳全体を移行後の `20261126010000` 未満の台帳と照合する。[台帳の照合](../../tests/schema-retirement/verify_snapshot.py)
 2. `python3 tests/schema-retirement/verify_snapshot.py --snapshot <隔離snapshot> --directory <空の隔離先> --migrator target/debug/migrate_compat` を実行する。スクリプトは snapshot のコピーと新規 DB の両方を移行し、schema・現行行の指紋・台帳・FK・整合性を照合する。
 3. `node scripts/dev-cargo.mjs test -p db --test retire_upstream_schema --test duplicate_indexes` で、台帳書込失敗後のロールバックと再適用、UNIQUE、FK と索引の利用を確認する。失敗時は旧版と一致するバックアップを保全し、適用済み台帳を手編集する前提で進めない。
+
+注意
+
+- 行指紋の比較には `status` が含まれる。入力に `awaiting_arena` があると、[規定どおりの `failed` への変換](../architecture/workflow-runtime.md#旧-arena-の移行)でも `current data changed: <テーブル名>` で検証器が失敗する。このメッセージだけではデータ破損を判定できない。隔離コピーの移行前後で、期待した状態変換とそれ以外の差分を確認する。[行指紋の照合](../../tests/schema-retirement/verify_snapshot.py)
 
 [スナップショット検証器](../../tests/schema-retirement/verify_snapshot.py)と[索引・移行テスト](../../crates/db/tests/duplicate_indexes.rs)は隔離データを検査する。稼働 DB の切替や長期負荷は別の確認を要する。
 
 ## SQLite と SQLx の更新・互換性検証
 
-LOCAL-495 は SQLite 自体を更新するため、SQLx 0.9.1 と libsqlite3-sys 0.40.0 を [Cargo.lock](../../Cargo.lock) に固定した。サーバーが使用する同梱 SQLite の期待値は 3.54.1 で、FTS5・preupdate hook・unlock notify は [runtime 試験](../../crates/db/tests/sqlite_runtime.rs)で検査する。検索機能や WAL 化はこの変更に含めない。[Issue 原文](../../docs/changes/2026-11-25-LOCAL-495-b65b381b.md)
+LOCAL-495 は SQLite 自体を更新するため、SQLx 0.9.1 と libsqlite3-sys 0.40.0 を [Cargo.lock](../../Cargo.lock) に固定した。サーバーが使用する同梱 SQLite の期待値は 3.54.1 で、FTS5・preupdate hook・unlock notify は [runtime 試験](../../crates/db/tests/sqlite_runtime.rs)で検査する。検索機能や WAL 化はこの変更に含めない。[SQLite の検証入口](../../crates/db/tests/sqlite_runtime.rs)
 
-Rust は `nightly-2026-03-06`、CI の sqlx-cli は 0.9.1 を使う。依存を更新する際は [toolchain](../../rust-toolchain.toml)、[Dockerfile](../../Dockerfile)、[CI setup](../../.github/actions/cargo-checks-common-setup/action.yml)を一組として確認する。SQL query metadata は `pnpm run prepare-db` で生成し、`pnpm run prepare-db:check` で照合する。既存の metadata を手で調整して型差分を隠さない。
+Rust は `nightly-2026-03-06`、CI の sqlx-cli は 0.9.1 を使う。依存を更新する際は [toolchain](../../rust-toolchain.toml)、[Dockerfile](../../Dockerfile)を一組として確認する。SQL query metadata は `pnpm run prepare-db` で生成し、`pnpm run prepare-db:check` で照合する。既存の metadata を手で調整して型差分を隠さない。
 
 SQLx 0.9 の動的 SQL は、識別子の allowlist・引用と値の bind を維持して `AssertSqlSafe` を適用する。この型は入力を自動的に無害化する仕組みではない。[動的 query](../../crates/db/src/models/design_note_read.rs)を変更するときも、SQL の生成元を確認する。migration の API 追従は埋め込み SQL と LF/CRLF の既知 checksum を選択する既存境界を維持する。[互換 migration](../../crates/db/src/migration_compat.rs)
 

@@ -5,13 +5,13 @@ description: 初回認証、閉鎖状態と限定された operator 回復。
 tags: [authentication, authorization, sessions, security, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-23T00:23:16.293Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-9d15c737f5e087237387893e
     resource: repo://crates/server-access/src/store.rs
   - id: openwiki-source-a6cad3d930b299ebbbd793a3
     resource: repo://crates/server-access/src/tests.rs
-generated: { by: "codex", at: "2026-11-23T00:23:16.293Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # サーバー認証・設定・回復
@@ -33,6 +33,8 @@ Web cookie は HttpOnly、SameSite=Lax、公開配置では Secure で、session
 
 ## 初回設定
 
+新規配置で設定履歴がない場合はこの手順を使う。設定済み環境で認証が使えない場合は[閉鎖と回復](#閉鎖と回復)へ進む。
+
 1. 対象 deployment と同じ data directory、公開 HTTPS、operator 権限を確認する。独立 instance では CLI と server に同じ `LVK_INSTANCE_DIR` を指定する。
 2. 標準 Compose では `docker compose exec lvk server setup-token` を発行し、HTTPS の設定画面で15分以内に一度だけ交換する。キーを URL、チャットや通常ログへ残さない。CLI は listener や agent を起動しない。
 3. Basic はユーザー名と12〜1024 byte の password を設定し、切替後に再ログインする。Auth0 は discovery の後、実ログイン試験と本人確認を経て activate する。MCP client と Web client は分け、resource と audience を一致させる。
@@ -45,6 +47,12 @@ Auth0 作成支援は Preview と Apply を別にし、確認後に外部 plan �
 設定と OIDC 中間情報は AES-256-GCM で暗号化され、32 byte の `access.key` は DB と分離する。Unix の鍵は owner-only、通常 file である必要がある。`access.configured` は設定履歴の marker である。**DB、鍵、marker を同時点の整合した組として保全する。** 鍵欠損や破損設定、marker があるのに設定 row がない状態を未設定 Local へ戻さず、閉鎖する。[鍵と load](../../crates/server-access/src/store.rs)
 
 回復 session は認証設定の修正専用であり、Kanban、file、member 一覧や MCP を無条件に開かない。元の鍵がなければ旧暗号化設定や同じ鍵で暗号化された secret は復号できず、再登録が必要である。[回復 tests](../../crates/server-access/src/tests.rs)・[ChatGPT secret](../../crates/server-access/src/chatgpt.rs)
+
+| 状況 | 照合する対象 |
+| --- | --- |
+| 対応する元の DB・鍵・marker がある | 同じ時点の組を隔離先で復元して検証する |
+| 元鍵を失った | 現在の組を退避して認証を再設定し、旧鍵に依存する資格情報を再登録する |
+| どの配置やデータが正しいか不明 | 状態を保全し、対応が分かるまで鍵を変更しない |
 
 ### Operator の回復手順
 

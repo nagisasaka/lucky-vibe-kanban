@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e8cd7be086552de231b8389007c9ab03f25359ecfef8ca573a6e5b2641f60056",
+  "pageVersion": "sha256:bbdd11cb7a9da2955c23677131ef093ed414cc9aaa76c8c115415c098301b55d",
   "claims": [
     {
-      "id": "claim_374d1579678d469b8869090068080455",
+      "id": "claim_23698c3d32d04fc89a91b1d526ff1478",
       "statement": "Project transfer は検証した単一 SQLite を immutable・query-only で読み、ファイルと JSON のサイズを制限する。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_da963ec188d9435290052c3f27419767",
+      "id": "claim_b83c78c719a24636a410a4a79379153e",
       "statement": "Import は BEGIN IMMEDIATE transaction 内で重複 receipt を確認して新規データと receipt を保存する。",
       "evidence": [
         {
@@ -31,7 +31,7 @@
       ]
     },
     {
-      "id": "claim_e073dc97dbea409ca5207789363f9366",
+      "id": "claim_be436bf5636e45a2afaa9f0a2688768a",
       "statement": "Project移送はプロジェクト設定の既存パネルに集約され、export/履歴には選択Projectを使うがimportにはProject選択を要求しない。",
       "evidence": [
         {
@@ -45,7 +45,7 @@
       ]
     },
     {
-      "id": "claim_56713e656585415e89b459be6a85ef12",
+      "id": "claim_82570a4a429048b9acb19a2acd751cfc",
       "statement": "設定のProject選択が変わるとkeyにより移送パネルを再生成し、選択ファイル・preview・履歴などのローカル状態をリセットする。",
       "evidence": [
         {
@@ -59,7 +59,7 @@
       ]
     },
     {
-      "id": "claim_94445fd6909c4431b01795b022f866c0",
+      "id": "claim_a99d00a60a8f4f38b97c2b653c54c078",
       "statement": "ImportはIssueとそのキーワード索引を同じトランザクションで作り、意味検索索引を移送先で生成する。",
       "evidence": [
         {
@@ -75,6 +75,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

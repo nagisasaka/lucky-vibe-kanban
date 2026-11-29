@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ab231ea3656d822a1813219b0cc995c426337cc0234d837fd3d30f51b7da8107",
+  "pageVersion": "sha256:0b0fbe074563999f07059c0f4228d81d7f1d1ac9b1bf5e5f213d47b856c07795",
   "claims": [
     {
-      "id": "claim_410d7ecd76c840bd906a575b212c0e27",
+      "id": "claim_c5c1e50c0c2b48e8b89f3bd7d2afeabd",
       "statement": "Host 観測の canonical event と cursor は同じ transaction で保存され、後続の照合や投影が失敗すると共に rollback する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_92301e1c2739445d8d5795f681c69d26",
+      "id": "claim_5d0e3090109a4c89b88388a02fab224d",
       "statement": "再試行不能の投影失敗は劣化状態と失敗記録と cursor を同じ transaction で保存する。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_6de7f193a7cd404999b2a35c9200269a",
+      "id": "claim_14e5e39aa8534b548a932e0a4bfbf7c7",
       "statement": "Linuxの所有プロセス走査はstat読取またはpidfd捕捉でENOENT/ESRCHとなった非アンカーPIDだけを終了済みとして除外し、アンカー消滅・権限・その他エラーは失敗として扱う。",
       "evidence": [
         {
@@ -33,7 +33,7 @@
       ]
     },
     {
-      "id": "claim_cbc54a1d09e646c39f2a30431182913c",
+      "id": "claim_cee5fcae4cb743b9b48b89313e85c90d",
       "statement": "回収は走査前後のアンカー検証、捕捉時の開始時刻・group・session照合、およびpidfd経由のsignalによりPID再利用保護を維持する。",
       "evidence": [
         {
@@ -43,7 +43,7 @@
       ]
     },
     {
-      "id": "claim_5c73868a37a944b89382bd8455313ab0",
+      "id": "claim_da11cc93a77c44b6a5402b3bfbc37f14",
       "statement": "Workspace表示のcommit完了通知は呼出元取消後も完了taskが継続し、Agent Runtimeのbroadcast hintとは別に確定状態の再読取を促す。",
       "evidence": [
         {
@@ -52,12 +52,12 @@
         },
         {
           "resource": "repo://crates/db/src/ui_changes.rs#L116-L137",
-          "version": "repo-lines-v1:sha256:c858f40c1168a723e13359c608af22ae6f031da8d5f55d6365e465dcc218704e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4NGE3NmM5OTM1MTYyMWI5OWM2ZWUwMmNhZTgyMmFmOTNhYzllODAyN2Q4ZjQ5Y2JhMmJkOGJjYjEzNDA2Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxZDViNmJhMjcxZGM5OWY4M2UwYzA5NmRjODgzNDJjMGEzNDFkNmE3MDgyM2NhNDY2NGE2MWJmOTg5YzA4YTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzOTYzZTI4NjcwOWI3YWU3ZWM4YTBhZmExMGQxYjY0NGVlMmI2M2M4ZjcxNjk5ZTA3MGM3OTZjNzcyOTAzNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3YzdkZTYwYThjZGM1OTY3OGZlZWQ3OTdjMDdjOThlNzY1MTMxOGZhY2RjYTI4ZTVkMGJiZGI5ZGIyYmRlODUifQ"
+          "version": "repo-lines-v1:sha256:d749e51f48e62ba2fbc461bf351844b608c99bfeb2ae6d9424cf3169b6880e05:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0ZjgzMzFhYTk4YzYwYjA4MzBiMzdmNzQxNGI4N2E5NTlmYzcwNTNjNTVkZmFhY2I1YmYxMzdjNTE0MmEzODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlMGFmM2ZkNGE0YzNhMWQ0N2M3ZjQ3MGVkMGQ4NmQ5MGQ5ZGUyMTBhNWViMTQ1NWZiZDk0NDgyYTQ3NjViNzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmODljMjM3NTY1MzJlZTQ3NzdmZGYwYzkyOGY3Njc1ZjVlZDVkZjI0OTAyYzY4NzRmMjQ5MzEyMWQ4MmZkNTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0ZmZlNDZkZGVkZTUxZThjNzMyZmU0MjhhZGYxN2FiZTAzZmZlN2MwN2M5MzJiZDZkNmU0Nzk2NTA3ZWQ5NDYifQ"
         }
       ]
     },
     {
-      "id": "claim_3c5ba6869d0b470093c336813c4b295f",
+      "id": "claim_b647c257508a47a090725da6772cfc34",
       "statement": "Agent Run streamは5秒pollとdurable cursor replayで永続状態を再読取し、一時Live通知とは別に回復する。",
       "evidence": [
         {
@@ -71,7 +71,7 @@
       ]
     },
     {
-      "id": "claim_70af8b8fa24849cebad961f33a1908fc",
+      "id": "claim_f36dbedc36a74e4e97a323142ebc4265",
       "statement": "Codex の指示縮約は実行 CLI の版ではなく、同一 thread と受付 receipt および契約の一致に依存する。",
       "evidence": [
         {
@@ -85,7 +85,7 @@
       ]
     },
     {
-      "id": "claim_d8b2999d41404545bd96480688954550",
+      "id": "claim_24ec0e3e1fae42b1abc44b7900af842e",
       "statement": "Codex の重要通知のデコード失敗はメソッド名で警告され、未知または不正な server request はエラーとなる。",
       "evidence": [
         {
@@ -99,7 +99,7 @@
       ]
     },
     {
-      "id": "claim_9d31c460d7a5404f9581f7ec8fa73315",
+      "id": "claim_f480547620c84c1cb6dd9efb9d99390e",
       "statement": "Codex の通常ターンでは、現在の親 thread と turn に対応する正式な完了通知の結果を採用し、子の活動や未確定通知で成功を覆すガードを設けない。",
       "evidence": [
         {
@@ -113,7 +113,7 @@
       ]
     },
     {
-      "id": "claim_8a2932933b2f4dfd9a60071991d4b978",
+      "id": "claim_5aa8a23848c74338baa9947b962a5248",
       "statement": "親 Run の終端と子の観測を分離し、遅着した子の活動や重複終端を受けても確定済みの親状態や host の終端記録を改めない。",
       "evidence": [
         {
@@ -125,10 +125,52 @@
           "version": "repo-lines-v1:sha256:fdccde309be43b2b438a7117f3ae4b20c2cb00b8846960e91b8671bf6676b537:eyJzZWxlY3RlZExpbmVDb3VudCI6NzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkNGZiNDUzOWFlNDEyM2I0ZTgyODE0MjA3NWJhOTM4OGY5NGUxMmU0YmI2YWZmMGIzM2Y0ZGE0MWZlNDk1MDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyODA1NzlhNGY1MDc5Nzk0YzMwOWM0YmZiZDY3MjdkNDIwMzMzYzI5ZGY1OTNmMGUxNzY1YzA3MjJlNjcxMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNiNDk1MWFlMWIyM2U4ZTUyNWM1OGZhYjliOTVhMmJhZGZkNjhjN2M1MTdhMDQxZDliZTg4MjRmZDk4M2YyZGQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_f80d65ad86274c6fbcae0d05ec5e0d17",
+      "statement": "サーバー起動時はプロセスの再接続後に直接実行コマンドと Setup 待機を照合し、汎用のオーケストレーションと Workflow を回復してから製品固有の監視を開始する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/local-deployment/src/agent_runtime_supervisor.rs#L517-L531",
+          "version": "repo-lines-v1:sha256:6e70e7f012b6b90fadc31be908d3a27dbc10a82e0d8dc6b4591eaae4e2ba3c76:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOTIyMTQzMDFiZTE5MTUxMjVkNzRkODUzOWQ3ZjdkZDYyZjIxZmI3ZDBkY2MzOWE0MmFhNGNlODZkNzQ4MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwMGRiMDQwZjI5MDliZjk3OGZmMGE5NTZhNTVlODNjNjUzNDE4ZGU2YmI2OGY4MDQxZGE5NzZmOGQzZDIyNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyMmFhZGM4NDRkMDZjNWM3ODI1ZWJjNmU3YmNiOWU0M2ViNzM2OTVmMmU3MmFiYmRiNGE3NGMzNTFlNWZiNDAifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/main.rs#L120-L164",
+          "version": "repo-lines-v1:sha256:c8c2f739c08b5dc1e952893ceb6df69df191b3f1ed144feeface42f766b94558:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2MDg2M2FmNWRjNDBhODliZWQ0Mjg3NGZjYjZjZjEzNWU1ZDIzNTZhOTQzMTYwY2EzMzlhNjU0ZmU2ZWM1MjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1NDI5ZDVjNTkxMTc0MzZmYzFmZDNlNTU3NDU1YjE0MzBlMDU0Zjc4ZDQ0MTY3MGVkMTAzZTY3YTJhN2ZkZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkNzBjNTA5MzY5MmUzNDNhNDdlOTlhOGJmNGM3MDdjMjNiYjczMmMyNTQ0Mzc2NWVhMjlhZGJkMjAxMjQxMGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_bdf41d0c08c24bb6bc12eb3badd435fd",
+      "statement": "未起動を証明できる予約だけを terminal 投影と同じトランザクションで not_started として解放する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql",
+          "version": "repo-file-v1:sha256:384f0faf46b752d0e33c195543b669b74afb76d8853a301e38b5268289fb8641"
+        },
+        {
+          "resource": "repo://crates/db/src/models/agent_runtime_reservation_tests.rs#L82-L169",
+          "version": "repo-lines-v1:sha256:05f3d3e9c202cd8fd24a40ec52befdbac3543bf75fbe6e112bc5abd07f096c4d:eyJzZWxlY3RlZExpbmVDb3VudCI6ODgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkYzM1NmFjMDJiNGFhYzNmZmZkOWI4N2I4Njk0ZDlkZmFkNjFkMjFlNjgxMjExZTFiZTZhZWUyMWM2N2FlZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxOTQ4NGVlZGYzNjRmYjhjMTJmMWViOThmYmY2YTliNGY2NTBmNDI3ODc0YThkNzM1OTAxMGFhZGU0MzFiYzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3NzJlOTI3NWNiNmEyNGZmYTg5NTJjY2E3N2U2YTRhNWEyYWRlNjNjZWQ0MzUxYzZiYzU4NjBhYWZlNTIyZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyY2JlYzdjNjMzMjAxMWM0ZjIzOTg2ODIyMmU3YzM2YjIyYTg3NjNjNWViODY1YzNiNzg1ZWM1NTE2YzM5OWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_272d123be83e4812aa531b5d71ea83ee",
+      "statement": "agent-process-host が provider と Native Audit を所有し、サーバーは再接続して永続 cursor 以降の観測を取り込む。",
+      "evidence": [
+        {
+          "resource": "repo://crates/local-deployment/src/agent_runtime_supervisor.rs#L517-L531",
+          "version": "repo-lines-v1:sha256:6e70e7f012b6b90fadc31be908d3a27dbc10a82e0d8dc6b4591eaae4e2ba3c76:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOTIyMTQzMDFiZTE5MTUxMjVkNzRkODUzOWQ3ZjdkZDYyZjIxZmI3ZDBkY2MzOWE0MmFhNGNlODZkNzQ4MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwMGRiMDQwZjI5MDliZjk3OGZmMGE5NTZhNTVlODNjNjUzNDE4ZGU2YmI2OGY4MDQxZGE5NzZmOGQzZDIyNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyMmFhZGM4NDRkMDZjNWM3ODI1ZWJjNmU3YmNiOWU0M2ViNzM2OTVmMmU3MmFiYmRiNGE3NGMzNTFlNWZiNDAifQ"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/process_host.rs",
+          "version": "repo-file-v1:sha256:7c30d1236dcb3e8cfb5b8dc1a7ff507a64040c272520d966851a7ec4c92c591e"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

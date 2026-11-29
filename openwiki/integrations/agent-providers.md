@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-25T21:03:53.391Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -31,12 +31,19 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-25T21:03:53.391Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
 
 LVK は Codex と Claude Code の native 通信を adapter で共通 [Agent Run](../concepts/session-and-agent-run.md) に変換する。profile は provider の保存済み variant、実行 override はその Run の選択であり、mode と permission も別である。capability snapshot は LVK の実行経路での能力を表し、provider 全体の機能や実際の成功を保証しない。[操作の段階](../quickstart.md#操作の段階)を区別する。[provider](../../crates/executors/src/executors/mod.rs)・[契約](../../crates/executors/src/runtime/contracts.rs)・[既定 profile](../../crates/executors/default_profiles.json)
+
+| 順序 | 確認すること |
+| --- | --- |
+| 1. CLI と設定 | 実行 account から CLI と設定 directory を読める |
+| 2. Discovery | 対象の作業位置、profile と取得できた既定値を確認する |
+| 3. 起動準備 | 明示 override、権限と認証が今回の起動に適用できる |
+| 4. 実行 | Agent Run の観測で provider の応答と終端を確認する |
 
 ## 実行 account と認証
 

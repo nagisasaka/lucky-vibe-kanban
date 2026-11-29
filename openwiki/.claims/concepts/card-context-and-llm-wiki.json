@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3025fdaa1175e29021700b5da6f0d8d2942c424b825324b885c5800025d855f4",
+  "pageVersion": "sha256:a62e4acbe464728271c2724787cf16ec785e83ba019b194b36ca0e776d018cac",
   "claims": [
     {
-      "id": "claim_500bfa3850a6464d8c0ff4ae1b66df0d",
+      "id": "claim_8591a6756bec409586fb81ccc3044a30",
       "statement": "固定 snapshot は指定 commit の通常ファイルだけを読み、symlink と submodule を辿らず、本文を UTF-8 の 128 KiB 以下に制限する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_406e2e2a4b264331adaba822f966671b",
+      "id": "claim_31640115ed1c40a0b565187cd11582b3",
       "statement": "組合せ preview は固定 commit を確認し detached worktree を作成するが、元の source や Card を変更しない。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_f63e9a55deab4132a90b037897103cbd",
+      "id": "claim_664d1f8e082244559681b4145aa87281",
       "statement": "共通rootの生成AGENTS v2がある実行では共有/local案内の重複注入を抑え、ない場合はhostのlocal・Project共有フラグに応じて案内する。案内自体は書込権限を付与しない。",
       "evidence": [
         {
@@ -43,6 +43,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T21:03:53.391Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-27T05:51:38.413Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
@@ -33,14 +33,21 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Auto-merge の選択・検証・公開
 
-Auto-merge は一つの Repository の local target に、採用した複数の [Card](project-and-issue.md) と [Workspace](workspace.md) の commit を統合する操作である。専用 Issue・Workspace・Session を作り、同じ Codex 会話が候補作成、競合修復、検証判断と有効な Wiki 更新を担当する。Host は証拠、writer の収束と Git 公開を確認する。[受付](../../crates/server/src/routes/integrations/admission.rs)・[実行](../../crates/server/src/routes/integrations/conversation.rs)
+Auto-merge は一つの Repository の local target に、採用した複数の [Card](card.md) と [Workspace](workspace.md) の commit を統合する操作である。専用 Issue・Workspace・Session を作り、同じ Codex 会話が候補作成、競合修復、検証判断と有効な Wiki 更新を担当する。Host は証拠、writer の収束と Git 公開を確認する。[受付](../../crates/server/src/routes/integrations/admission.rs)・[実行](../../crates/server/src/routes/integrations/conversation.rs)
 
 受付、実行、完了、公開と内容受入は[別の段階](../quickstart.md#操作の段階)である。通常の作業からの操作順は[Issue から統合まで](../workflows/task-to-integration.md)を参照する。
+
+## 進め方
+
+1. 採用したい Workspace の commit と統合先を確認して受け付ける。
+2. 専用の候補を作り、固定 SHA に結び付けて検証する。
+3. 有効な Wiki の保守を完了し、公開直前に writer と実 target を照合する。
+4. Git への適用と receipt を確認してから、Card や専用環境の結果を確認する。
 
 ## 採用するものと受付
 
@@ -77,7 +84,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 稼働環境への取込みは、承認された切替・バックアップと migration 適用後に一度行う。採用元 commit・blob・SHA-256 を照合し、GET が revision `0` かつ content null の場合だけ条件付き PUT で取り込む。既存 revision があれば上書きせず切替記録と照合する。GET と設定 UI で読戻し、採用元、返却 revision、時刻と実行者を記録する。具体的な採用元と手順は[LOCAL-503 切替手順](../../deploy/developer/integration-validation-db-cutover.md)を参照する。この手順の存在は稼働 DB への取込み完了を意味しない。
 
-設定は DB のバックアップ・移送に含める。ほかの利用者 Repository の旧ファイルや Git 履歴は変更しない。LOCAL-426 は共有領域を [Project 単位](repository-shared-storage.md)へ変更し、preview 開発設定を `scripts/ui4-preview.vite.config.mjs` へ移した。参考検証設定の所有者は引き続き Repository であり、Project cache の削除は DB 設定や受付済み revision を変更しない。[切替範囲](../../deploy/developer/integration-validation-db-cutover.md)
+設定はインスタンス DB の保全対象である。Project の可搬 package は Repo 設定を保持しない。ほかの利用者 Repository の旧ファイルや Git 履歴は変更しない。LOCAL-426 は共有領域を [Project 単位](repository-shared-storage.md)へ変更し、preview 開発設定を `scripts/ui4-preview.vite.config.mjs` へ移した。参考検証設定の所有者は引き続き Repository であり、Project cache の削除は DB 設定や受付済み revision を変更しない。[切替範囲](../../deploy/developer/integration-validation-db-cutover.md)
 
 ## Wiki と公開
 

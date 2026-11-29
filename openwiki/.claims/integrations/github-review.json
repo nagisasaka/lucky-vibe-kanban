@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:832418f65953315f24cbca84ea5cb54f09887f11c9bb8452a9a9f38b1577a94b",
+  "pageVersion": "sha256:f65981a15fce5499198918e35c914aaadefe629a54f4df5906c220d226a06f0d",
   "claims": [
     {
-      "id": "claim_f77d0fe910554a609160a64284b99cb0",
+      "id": "claim_9c77bbb390214d2db1fa59193ca3296d",
       "statement": "PR 作成は branch の push、remote PR 作成、local record 保存を順に行う。",
       "evidence": [
         {
@@ -19,6 +19,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

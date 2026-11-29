@@ -5,7 +5,7 @@ description: Project共有の機械条件・自然文条件を管理し、現行
 tags: [kanban, saved-filters, evaluation, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-24T02:54:42.940Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-197f7022bc1d59dbb53ead2d
     resource: repo://crates/api-types/src/saved_filter.rs
@@ -27,12 +27,12 @@ sources:
     resource: repo://crates/server/src/saved_filter_semantics/engine.rs
   - id: openwiki-source-f7410fb786e9a362721ca134
     resource: repo://packages/local-web/src/app/navigation/AppNavigation.ts
-generated: { by: "codex", at: "2026-11-24T02:54:42.940Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # 保存フィルター
 
-保存フィルターはProjectで共有する名前付き条件である。対象Issueを固定保存するのではなく、機械条件と任意の自然文・補足contextから現行の対象集合を導出する。安定IDは名前や条件を編集しても変わらず、定義のrevisionが増える。[型と契約](../../crates/api-types/src/saved_filter.rs)
+保存フィルターはProjectで共有する名前付き条件である。対象Issueを固定保存するのではなく、機械条件と任意の自然文・補足contextから現行の対象集合を導出する。安定IDは名前や条件を編集しても変わらず、定義のrevisionが増える。[型と契約](../../crates/api-types/src/saved_filter.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## 画面で使う
 
@@ -68,6 +68,8 @@ generated: { by: "codex", at: "2026-11-24T02:54:42.940Z" }
 `stale` は別の属性であり、前回結果を表示している場合などに付く。未評価・初回評価中・失敗の空配列を、完了した0件として扱わない。Issue本体を読み込めていない間も確定一覧にしない。[表示状態](../../packages/web-core/src/shared/components/saved-filters/SavedFilterStatus.tsx)・[hook](../../packages/web-core/src/shared/hooks/useSavedFilter.ts)
 
 結果GETはAIを起動せず、evaluateが起動を許す。同一入力の失敗をpollで無限再試行せず、明示的な `retry_failed` で再試行する。永続予約後にRunが見つからない状態は自動再送せず、120秒超で起動中断の失敗にする。通常のReviewとは異なる推論専用の権限制約は[provider境界](../integrations/agent-providers.md)を参照する。
+
+評価の状況を調べるときは、定義 revision と評価 revision を確認してから結果をページングする。条件の編集と、同じ条件に対する評価結果の更新では、確認する revision が異なる。
 
 ## HTTPとMCP
 

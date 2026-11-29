@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:74b30b2ab945b85caa96291664eccfd522e3c3dde97c15f0043720a77e3e95ab",
+  "pageVersion": "sha256:edc6671cc247cb86bf50a4c58ae7c453b1ea200256a3204e30708ee689d808bc",
   "claims": [
     {
-      "id": "claim_625a2942e9e646aab640baf76f348af5",
+      "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
       "statement": "Project の route は Kanban 画面を開き、Board API は Project の Issue と status を読む。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_164a9ce0eabf4c3b89dfe324fe39a9e2",
+      "id": "claim_afdc31820ec14199b15b7cb8ac0933e9",
       "statement": "ボード音声は既定オフでProject全体の新着Runを対象とする。共有観測のベースラインに参加してオンになり、オフでは発話とキューを即時停止する。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_6947a6a3e6e54fd6b79ba36b7174726e",
+      "id": "claim_0939795265d847358594f3254d160cb6",
       "statement": "音声キューは回答待ち・終端、開始、中間の順に優先し、中間はRunごとに最新一件を保ち、終了済みや回答済みの古い未再生分を除去する。",
       "evidence": [
         {
@@ -37,7 +37,7 @@
       ]
     },
     {
-      "id": "claim_2e181be125d24397a9f49f56885f42d0",
+      "id": "claim_69b13bf7bae3424d887134dc02bcd90d",
       "statement": "Run観測APIはProjectに属するcanonicalイベントを取得し、after省略時は最新位置を基準にする。ポーリングは接続エラー後に基準を取り直し切断中の履歴を再生しない。",
       "evidence": [
         {
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "id": "claim_1a733ce32e794f458d533b055193b523",
+      "id": "claim_79757dc4343543909bedba2d723df2a7",
       "statement": "音声は明示的なcommentaryだけを対象とし、Claudeの未確定本文は対応する確定通知まで保留して思考・ツール出力・最終応答を除外する。",
       "evidence": [
         {
@@ -65,7 +65,7 @@
       ]
     },
     {
-      "id": "claim_c6f1299a02224cf89c3f744b5fb1eec0",
+      "id": "claim_2b1d8b01ddb34c58b8b48335c7d8f757",
       "statement": "RunSpeechProviderはProjectをkeyとするSharedAppLayoutで購読とキューを所有し、同じボード内の詳細・幅・loading・ページ再マウントでオンを維持するが別Projectや新規ボードはオフになる。",
       "evidence": [
         {
@@ -83,7 +83,7 @@
       ]
     },
     {
-      "id": "claim_a939f081e42a4ac997b08752bc2e266d",
+      "id": "claim_f2004a70087b474abb0504bd8d70fa90",
       "statement": "音声・速度・内容モードはブラウザ単位に保存し、発話ごとに最新選好を読む。一件の候補は自動使用し、複数候補では保存値に一致する音声を使う。それ以外は保存値を消さずブラウザ既定へ戻す。速度の初期値は1.0倍、内容はすべて。",
       "evidence": [
         {
@@ -97,7 +97,7 @@
       ]
     },
     {
-      "id": "claim_c7dbf8e4fec141cc998d74e32d6cdb2e",
+      "id": "claim_22ebc4d7909b429ba518d08d66265c16",
       "statement": "結果と要対応だけのモードは状態更新・重複排除を保ちながら待機中の開始/中間報告を除外し、非同期確認後も発話直前に再判定する。除外済みイベントはモードを戻しても再生しない。",
       "evidence": [
         {
@@ -106,12 +106,12 @@
         },
         {
           "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx#L68-L78",
-          "version": "repo-lines-v1:sha256:6cd8ad17913d25874d9e215329e26e61e777e065bf8372e830db45a71849771b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4MGZmMGJlNWVhNjI1YjUyYmY2ZDhkODQwOTBmMzc3MmI3YzgwYzA3ZDFlMGM0ZTFiMjAwZWIwNWVmMTRhMTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5NzhlMjUwM2I4Y2YzN2EwNmY3ZDZmMGEzYTZiNmZlMzU2OTFmYmNhYjUwYjg3NzVjYWI2ZmFiYzcxYzU5MmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1MjM1M2VlNDIzZTNlNjY1MzA5ODQwYzNmMDZlZmU2MzZhMjQ4ZDgwMDcwMDAzNGIwOGJjMGNiNDBjYjI2Y2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhZjg3ZjE3YTU1OTZlODE0Y2UyZDg2MjQyMmU0MGI3Njc1NzJiY2RjMmFiZTdkOThkOGJkOThmODJkYzE3NWMifQ"
+          "version": "repo-lines-v1:sha256:6cd8ad17913d25874d9e215329e26e61e777e065bf8372e830db45a71849771b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4MGZmMGJlNWVhNjI1YjUyYmY2ZDhkODQwOTBmMzc3MmI3YzgwYzA3ZDFlMGM0ZTFiMjAwZWIwNWVmMTRhMTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI5NzhlMjUwM2I4Y2YzN2EwNmY3ZDZmMGEzYTZiNmZlMzU2OTFmYmNhYjUwYjg3NzVjYWI2ZmFiYzcxYzU5MmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmNTUyZjBjZWE2MDRkNjVjOTAxNjZiMjhmY2NhMjFkYjIyNWY3ZWY1NWU1YzU1NGJlYmY3MzQ0YTkyNGQ2NmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlhZjg3ZjE3YTU1OTZlODE0Y2UyZDg2MjQyMmU0MGI3Njc1NzJiY2RjMmFiZTdkOThkOGJkOThmODJkYzE3NWMifQ"
         }
       ]
     },
     {
-      "id": "claim_745d6421d1b04ecc980821b130205aa7",
+      "id": "claim_b3795188b57d42ff87fea1c0f6a74a4d",
       "statement": "設定の試聴は現在の選好でブラウザ発話列へ追加し、ボードのオン状態・待ち行列を変更せず、設定画面を閉じてもglobal speechをcancelしない。",
       "evidence": [
         {
@@ -129,7 +129,7 @@
       ]
     },
     {
-      "id": "claim_9c4ad06989084b4a8b7fb1ab02f27756",
+      "id": "claim_948f2c72dbb3429bb03ad485eee6b9a9",
       "statement": "音声候補はnavigator.languagesに続いてnavigator.languageから最初の有効な言語を選び、基本言語が一致する公開音声を残す。ja_JPなどの下線をハイフンへ正規化する。",
       "evidence": [
         {
@@ -139,7 +139,7 @@
       ]
     },
     {
-      "id": "claim_2f9e7507bdb64f049552d895fd6938da",
+      "id": "claim_431d7dbbc32546d18d72708ca057c0b4",
       "statement": "設定は複数候補では選択欄、一件では名前、ゼロ件では候補なしを表示し、voiceschangedとlanguagechangeで一覧を更新する。",
       "evidence": [
         {
@@ -153,7 +153,7 @@
       ]
     },
     {
-      "id": "claim_2292f624d3fb4cc59b8f29aad8255a14",
+      "id": "claim_f7cfd5456c8240ca9c01e9d55a09495f",
       "statement": "試聴とボードは共通の発話生成を使い、言語は解決音声、ブラウザ優先言語、呼出側指定の順に決まる。最後の指定は試聴がアプリ表示言語、ボードがja-JPである。",
       "evidence": [
         {
@@ -171,7 +171,7 @@
       ]
     },
     {
-      "id": "claim_475a3ecd92854da68946eb6a68d28b9d",
+      "id": "claim_6cfd58be5e824ac6b24f7f3990934c5c",
       "statement": "保存フィルター選択中は通常の一時絞り込みより保存結果を優先し、hidden列のIssueを含めて表示する。",
       "evidence": [
         {
@@ -185,7 +185,7 @@
       ]
     },
     {
-      "id": "claim_6413d6526a564ebda21b6d166dd3e955",
+      "id": "claim_b21d4cd3cf034ff3b7024c204b876dc4",
       "statement": "保存フィルター選択・解除は現在のProject内のdestinationとsearchを保持してURLを更新する。",
       "evidence": [
         {
@@ -199,7 +199,7 @@
       ]
     },
     {
-      "id": "claim_aff6a504a6a142a6bce5060a33bdd94b",
+      "id": "claim_9efb141f17dc4747afac53b278ba8487",
       "statement": "読み上げの Session 番号は Workspace 内の初回 canonical 開始または開始前の終端順から導出し、終了済み Session を順位に残す。他の活動 Session は同一 Workspace で本人を除き重複を除いて数える。",
       "evidence": [
         {
@@ -209,7 +209,7 @@
       ]
     },
     {
-      "id": "claim_fabc43982e834c639a8259687b9f8860",
+      "id": "claim_5eb543ac52a34fe992ad09946710eb9f",
       "statement": "開始発話はSession番号とagent名を必ず含み、中間と終了は他の活動Sessionがある場合だけ番号を含む。失敗・停止は別の終了文を保つ。",
       "evidence": [
         {
@@ -219,7 +219,7 @@
       ]
     },
     {
-      "id": "claim_efe0e86f6be14ce7b1b5d91063f04473",
+      "id": "claim_5893897aef87404392a04a600f3c76b9",
       "statement": "発話生成はMarkdownを解析して平文にしてから発話元prefixを付け、コード内の演算子やリテラル記号を保ち、保存/表示本文を変更しない。",
       "evidence": [
         {
@@ -233,7 +233,7 @@
       ]
     },
     {
-      "id": "claim_e81cc486cedd48ce874692628718441a",
+      "id": "claim_bdcbfad4bd244973800e8ca172775a43",
       "statement": "表示中ボードのカード更新と音声はProjectごとのRunObservationHubで単一カーソル購読を共有する。非表示ではカード購読を外し、最後の購読者が外れると観測を停止する。",
       "evidence": [
         {
@@ -247,7 +247,7 @@
       ]
     },
     {
-      "id": "claim_007b251d32ff4b77bb90155bbe17d7ca",
+      "id": "claim_35b62505269b4fc595573cb11a53c20e",
       "statement": "カード更新は running または終了イベントを含むページごとに最大1回一覧を再取得し、初回は再取得せず再接続・可視化復帰では再取得する。購読中の一覧スコープを30秒周期でも更新する。",
       "evidence": [
         {
@@ -265,7 +265,7 @@
       ]
     },
     {
-      "id": "claim_9212ecb383e9441a8f0b14df2811a44b",
+      "id": "claim_dd38ce636a4d451cbc23398724808f5a",
       "statement": "未回答で回答可能な非同期質問があるWorkspace行のみ4秒周期で背景が明滅し、低モーションでは静的背景になる。既存の実行中・掌表示とは独立する。",
       "evidence": [
         {
@@ -274,12 +274,12 @@
         },
         {
           "resource": "repo://packages/web-core/src/app/styles/new/index.css#L1755-L1777",
-          "version": "repo-lines-v1:sha256:a95f5e054a5f431e6e383abaf2a00390130f456f91a97b42fe0cb9f0237bd116:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3MjgwZTk2YmRkNDAwM2UzMmZjZjBkMDY4ZjZhZTEyNWEzNGZmNmQxNGQ5ZDVmNzkxNWJmZjNjZWEyZDYwNGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzMGFjY2E2ZDA1Mjk0ZTMyZDUzM2NlMjAxMDc3NjBhODNjYzM5YmFjMTdlNmY5Y2YwZjc2N2Q3NjhkM2M1MGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "version": "repo-lines-v1:sha256:169b8179f54570af8b49ebaa079344564e2a9d616a7ed9e0682086cb81ee4257:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1Y2Y0N2ViZjkwNGVjMzQ0YWE1NzY0Y2Y3NDY0YTQyNTVjNjgxMDZkMWVmNzVlNmQ5MTkzZGQyMzNmN2FjZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwOTI4MjhiZmZiOGUxMGViMTI3NWRiYzY5NjVhZTNlYWY4ZmMxNTFjNTYwMDBjMWU3YTgxMzc4NTgzNzk2OTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiYjc0ODE2NDgwMDA4MmE2ODIzYmZmZDcyMTFmOTIxMjU4ZWE2ZDI2NDUxM2MwMGJmMjQyOTdlYmVlM2I0ZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzOGNlMGRkNGM1OWEwZDAwNmUzOWUzOTJlNDEyMjU1ZTljM2Y3MjQ5NzM4NmZiZjJhM2YxOGQ0ZjU5YTI5ZjUifQ"
         }
       ]
     },
     {
-      "id": "claim_3335fbc5032145d09757a42978c0506a",
+      "id": "claim_a53d1f438d564d2eab4ea2b858c57dfe",
       "statement": "非同期質問の視覚表示はRun観測のpending snapshotのneeds_async_answerとworkspace_idを集約し、既存Hubを受動購読するため新たなポーリングや音声キューを正本にしない。",
       "evidence": [
         {
@@ -293,7 +293,7 @@
       ]
     },
     {
-      "id": "claim_f100d8893cc84774995a675c2c863921",
+      "id": "claim_ea868713a653449ba8ebb8cd56872915",
       "statement": "非同期質問の回答可能性はProject、活動中Runと最新Attempt、schema version 1と質問形式、回答記録および旧形式回答の不在で判定される。",
       "evidence": [
         {
@@ -303,7 +303,7 @@
       ]
     },
     {
-      "id": "claim_e86f73e356f546a39fa4ff57d18b6d28",
+      "id": "claim_52d9f2cfc4b94c3595daee60b5941c28",
       "statement": "通常の Issue 一覧は非アーカイブ、選択済みと直接関連のサマリーを返し、全スコープでもカード本文を512文字に制限する。詳細と複製は ID で正本の本文を取得する。",
       "evidence": [
         {
@@ -321,7 +321,7 @@
       ]
     },
     {
-      "id": "claim_9bf4e17fa8194802ab77ac38fc5ccd5b",
+      "id": "claim_e292ffe74198402cab8654b1040fee0b",
       "statement": "Run 観測は cursor が基準位置以上ならイベント SQL を発行せず、活動中と未回答の snapshot を返す。イベントがあるページは rowid と対象 Workspace に処理を絞り、読み切り時は基準位置に進む。",
       "evidence": [
         {
@@ -341,6 +341,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

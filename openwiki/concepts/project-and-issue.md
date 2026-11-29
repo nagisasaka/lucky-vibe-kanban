@@ -5,16 +5,16 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
-# Project・Issue と Kanban
+# Issue の識別・本文・状態
 
 [Project](project.md) は関連する仕事、状態列、分類を集める単位である。[Issue](issue.md) は達成したい仕事で、Board の Card として表示する。作業場所は [Workspace](workspace.md)、会話と実行は [Session・Agent Run](session-and-agent-run.md) が持ち、一つの Issue に複数の実施を関連付けられる。[schema](../../crates/db/migrations/20260427000000_local_kanban.sql)・[操作の段階](../quickstart.md#操作の段階)
 
@@ -27,6 +27,8 @@ Issue の永続 identity は UUID である。表示用 `simple_id` は Project 
 Priority、Tag、担当者、Follower と親子・関連・blocking は別の情報である。親は同じ Project に属し、自己参照と親子循環を拒否する。`related` は逆向き重複を同一関係として扱い、`blocking` は方向を持ち循環を許す。これらは [Workflow の制御 edge](workflow-attempt.md) と同じものではない。[関係](../../crates/server/src/routes/local_remote/issue_relations.rs)・[共同作業](issue-collaboration.md)
 
 ## 本文版と現在仕様
+
+Issue を開いたら、いま閲覧している版と起動や統合に使う現在版を確認する。過去の依頼を調べるときはその時点で固定した入力を読む。
 
 `issue_versions` は名前付きで編集可能な本文版を保存する。明示的なコピーまたは空版作成で版を増やし、通常保存は同じ版を更新する。閲覧タブと `current_version_id` は別で、現在版は今後の起動入力や統合受付に使う仕様を示す。`local_issues.description` は現在版の互換コピーである。[版 schema](../../crates/db/migrations/20261111220000_issue_versions.sql)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 

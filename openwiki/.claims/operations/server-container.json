@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7569dcc041123fb6f93af72e3562df9db3f86354c4ad14d3acbc80d827c968b2",
+  "pageVersion": "sha256:c315f48eeec1d7c423c022062fb7034a0e676071825ef642f273e4851d23a4c4",
   "claims": [
     {
-      "id": "claim_c37f1211b5944a1d99635e047beae57d",
+      "id": "claim_e330f3e6b77843228bc2b3a6cdb327c5",
       "statement": "標準 Compose は public access を設定し、host 443 を container 8443 に公開し、home、repos、work を別 volume に保存する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_f211fb567faa46ffadf2475e65517057",
+      "id": "claim_9b3326bf4d2c4c35be16b9c2a998cb74",
       "statement": "隔離 staging の schema 更新後の rollback は対応するデータ snapshot を必要とする。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_3658de861dea4c889263fd912580bef4",
+      "id": "claim_ce9c2907bcb942db9e1919b4291430e6",
       "statement": "セルフホストserverはserver-tools/server-browser経由でnanoを含み、最終USERはappuserである。",
       "evidence": [
         {
@@ -37,7 +37,7 @@
       ]
     },
     {
-      "id": "claim_ddb60833167f4ed0874fcf040a4fd0e8",
+      "id": "claim_61eb705d034049308d5f214ce2701166",
       "statement": "サーバー起動は実際のDB poolからSQLite版とFTS5/preupdate hook/unlock notifyのcompile optionsを取得してログへ記録する。",
       "evidence": [
         {
@@ -47,21 +47,7 @@
       ]
     },
     {
-      "id": "claim_5c6ca35c55644980ac38e3bc71a53529",
-      "statement": "serverは既存server-toolsのapt経路でDebian ffmpegを同梱し、汎用媒体変換CLIとして提供する。別runtime targetやLVK動画API/UIの追加ではない。",
-      "evidence": [
-        {
-          "resource": "repo://Dockerfile#L168-L189",
-          "version": "repo-lines-v1:sha256:c8884fe81c40593442dc09730a2ac481c79f066cd2cbe544b7a2751c87356608:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljMTkyYmYyYWRkNzNmNDJjMGRiYjdjMTkwOWIzN2RjMmVlOGQ3NzUxOWZlMzgzMjU4YWE5YTMwOGQ0MzBiYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyNGQ2YzE3NTE3YzAyNWI5YWI4MzQzOWJkYzQ1YjY1NDQ1MTBiZTkxNzQwOGU2Y2RiZjQ4NGNiOTVjZmIxYTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMjVjNjQxNDYxZmEzNDUzZjViM2FjMDNlNWEyODRmNmExZjU5MTA2M2U2MGYxN2JkNmRkMTRmZTcxNDVmNDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkZmRmM2UyODBhNWY2YjUzMjc2ZmUzNGEwMTU2NDc3MzU4YjFhYjY0ZmZkM2ZlZmFlNGNiZmZmNmMxNWJhZGIifQ"
-        },
-        {
-          "resource": "repo://docs/changes/2026-11-25-LOCAL-501-0fd246f8.md",
-          "version": "repo-file-v1:sha256:6694465a9873989e0bdd7d9565828792ed61b455bc574ec2a6104c8ec21b3ddb"
-        }
-      ]
-    },
-    {
-      "id": "claim_995250fed26545fab2bba7afe5fb0b48",
+      "id": "claim_ced1af51c06f4cdaa0c3e367c9d37a31",
       "statement": "ffmpeg-smoke.shはappuser UID 10001で人工FFV1素材をMPEG-4へ変換し、ffprobeで寸法・長さ・サイズを確認し、再デコードとSHA-256読取を行う。",
       "evidence": [
         {
@@ -71,7 +57,7 @@
       ]
     },
     {
-      "id": "claim_838934528aee481cb3d52a32bb2e2139",
+      "id": "claim_617b10d83c7c42b19e398a172bb9aa42",
       "statement": "FFmpeg検証手順は同条件before/afterのimageサイズとパッケージ差分を照合し、外部配布前の全依存表示・対応ソース提供を未完了の別確認として扱う。",
       "evidence": [
         {
@@ -85,7 +71,7 @@
       ]
     },
     {
-      "id": "claim_b878176fcfa64aeca5b6bac62dfa1a7c",
+      "id": "claim_abc48648079241c191ba34181b7fb4da",
       "statement": "WAL主DBとsidecarは同一ホストのローカルfilesystemへ配置し、旧DELETE processとの並走や稼働sidecar削除を避ける。",
       "evidence": [
         {
@@ -95,7 +81,7 @@
       ]
     },
     {
-      "id": "claim_855b2bd7fbd54be4b726a107bd69b8b9",
+      "id": "claim_eea87cccee2c458994d13ae4b85b4ab3",
       "statement": "Python Backup APIによる開発版backupはWAL中のcommitを単独DELETE DBへ取り込み、integrity/FKを検証する。",
       "evidence": [
         {
@@ -109,7 +95,7 @@
       ]
     },
     {
-      "id": "claim_0f1dba616c5b4c389be247700c3d4a36",
+      "id": "claim_24d2d800641746a4b00036acaee54276",
       "statement": "標準updaterはnamed volumeと設定を保存するが、rollbackの設定復元は元の.envでありconfiguration.tar全体の自動復元ではない。",
       "evidence": [
         {
@@ -123,7 +109,7 @@
       ]
     },
     {
-      "id": "claim_df46e57dad19450b905e8bc725b56fcd",
+      "id": "claim_3381cfa1c4c4412287186c9af351b26e",
       "statement": "旧版復帰は互換schemaの切替前backupを独立復元して検証し、journalをDELETEに変更してもschema互換は回復しない。",
       "evidence": [
         {
@@ -133,7 +119,7 @@
       ]
     },
     {
-      "id": "claim_054a60938df84eaca8dc27cf6ec64a5a",
+      "id": "claim_31d8fbb472c74aab8d4b48b21d256f87",
       "statement": "server image の Codex CLI は Dockerfile の CODEX_VERSION で指定され、共有 dev launcher の PATH による CLI 選択とは別である。",
       "evidence": [
         {
@@ -147,7 +133,7 @@
       ]
     },
     {
-      "id": "claim_a5cbc00efdc9416e903d78f800717e37",
+      "id": "claim_ea8f715483ca4d41b344fd07dc18cdeb",
       "statement": "Dockerはハッシュ検証済みの固定CPUモデルとONNX Runtimeを同梱し、配布CIは候補imageでネットワークを遮断して実推論を検査する。",
       "evidence": [
         {
@@ -169,7 +155,7 @@
       ]
     },
     {
-      "id": "claim_839dd4e9e6ee42b99aae929839205a41",
+      "id": "claim_66985fe788c64e27b74df237a81b3ddb",
       "statement": "検索索引を含むDBの復元では、固定kitの物理整合性検査に加え、対応SQLiteでFTS5実体と復元版で両MCP検索を確認する。",
       "evidence": [
         {
@@ -185,10 +171,66 @@
           "version": "repo-lines-v1:sha256:456e1e079309d580a58662048c7d07e9725f53fe18c02d84766c13d5497cc02c:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1ZjU0YjFkNjk0NTg0NGM2NjI0OWRjYjQ4ODA4YWZmOTJiOWU3YWQ0NjlhNzhkOTFlY2EyNTk5ZjBkOWQ1NzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjZjllNDYwNWIzZDEyZjBlNjAzNmZlN2MxMDhmOGU4Y2FkN2U3NzA5NGU1OTAwNmMzNzI5MDAzZmU4NjEyZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyZTUwYzI0ZjA1YzdjYmU1YzdiMDcwODE1MTEyNmJkYjljMjI1MWU2YjhiMzVmNmZmZjExYWE4NGNjNGNlZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
+    },
+    {
+      "id": "claim_f6dff35846994fec9360b8f324422523",
+      "statement": "標準 TLS 構成は secrets/tls 配下の fullchain.pem と privkey.pem を読み、対象ホスト・有効期間・鍵の一致を検査する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/server/server.mjs#L277-L297",
+          "version": "repo-lines-v1:sha256:92794d1876f631318dec0e3de826c277d91e0a87dddc5dea28c105f5c9e33837:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJmODFjYjM3OWJjODkyODM1OWE5NjgwZDJlNDc0Yjc5NGVmZjdmMTQ4ZmJkOGJmNDgzMzc0OTJmYWMwMjQ2MDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRmYTQwMGQzYzc1NTBkNWNmOTMzNDk2NzcyOTNkNmQzMTRmZjBhZjVjNDZiNDgzMGU5ZWEwYmRiNzc4MWM4NDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1MmRjZWJlMTFhODA3ODNjOTUyYTkxYTdlYWRmZTdkNWJhMjY0MzU1MjU5ODllZTlmOWJiZGRkMTMyNGFiZjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjZWYxYzZmMjIyOTA5ZjI2NzZlMzg1YzgyMGE0YTJhNzg3MmYxOTg4MWMzNjFhODYyYjkyMDcxMjBlMjAyNmEifQ"
+        },
+        {
+          "resource": "repo://deploy/server/server.mjs#L435-L451",
+          "version": "repo-lines-v1:sha256:808f7062cf1972d2caa1fe52bbe72c4f336c3d5204bd1dcc943dc16318ae6875:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzYTk0ZTVkYzVlMjliOWQ3ZWIwMjYwNTNiOTk1YzIzYzVjMTJmZjljNjc0MmI1Mjk4NzYyMWNmYjk0OWNlYTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU4MzY3NjdhY2EzMGI4MmU5ZDYxYTA2NzQ3OTM2MDY5Y2EwZDI4NzUzZGRiMTQ0ZGFhODk2ZTg2NTYyNDRlNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlYjI0NThhNGY1YWE4OGVlZDNjYzBlMzg5NmQ0ZGNlMzg3ZmY4YmFlNTkzYzRiNDBhOTZkMDljM2VjMGRlMTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_525c87393e64412e807e34b62b587e1f",
+      "statement": "ACME 構成は証明書サービスの健康判定を LVK 起動の条件とし、証明書の更新は検証後にバックエンドを再起動せず適用する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/server/compose.acme.yaml",
+          "version": "repo-file-v1:sha256:9106c2fac3613de003348232a7295d0bf577f3547f16a2bb20ad3dc053cdc136"
+        },
+        {
+          "resource": "repo://deploy/server/server.mjs#L329-L350",
+          "version": "repo-lines-v1:sha256:b5662219f9387172bd9ceba22b9d171e7c83b3f95f3bf5c6ccfab24d23de5daa:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhMzkwODVlM2YyOTJhZTQ1YzExOTllNWFlNGMzMmY1NTJiOWU0YTlmOTkzZDRiNjIzZDkxOTI2NmU4ZTVkODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMDQwZTA5NWE5NGUyYWRhNzRlNDIxZjM3MTg3NTFhOTFhODEwYmZkNjZmNDhmNGU5MzljN2I3NDgwZWI2NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRmMmRlZDc2ODQ2NjU5M2I4ZjU4OWQ4MGYyNzU1Zjc0NjlmODk5Njg3ZWUyZjUwMWU0YmE0MWM5MmIwYmZjMzYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cc20384f741f43debb4f2e5a9c44655f",
+      "statement": "標準 server image は server-tools の apt で Debian の ffmpeg を同梱する。",
+      "evidence": [
+        {
+          "resource": "repo://Dockerfile#L168-L189",
+          "version": "repo-lines-v1:sha256:c8884fe81c40593442dc09730a2ac481c79f066cd2cbe544b7a2751c87356608:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjljMTkyYmYyYWRkNzNmNDJjMGRiYjdjMTkwOWIzN2RjMmVlOGQ3NzUxOWZlMzgzMjU4YWE5YTMwOGQ0MzBiYjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUyNGQ2YzE3NTE3YzAyNWI5YWI4MzQzOWJkYzQ1YjY1NDQ1MTBiZTkxNzQwOGU2Y2RiZjQ4NGNiOTVjZmIxYTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMjVjNjQxNDYxZmEzNDUzZjViM2FjMDNlNWEyODRmNmExZjU5MTA2M2U2MGYxN2JkNmRkMTRmZTcxNDVmNDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkZmRmM2UyODBhNWY2YjUzMjc2ZmUzNGEwMTU2NDc3MzU4YjFhYjY0ZmZkM2ZlZmFlNGNiZmZmNmMxNWJhZGIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_46d7e78be3d04a768888553bc3f3d0dd",
+      "statement": "標準コンテナーの全体バックアップでは named volume の同時点の状態と設定アーカイブを保全する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/SQLITE.md#L27-L37",
+          "version": "repo-lines-v1:sha256:814d17546e7b4910d7f18f8490653cdf37db3b1db9e1b5571be7a8d61196e251:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjMTQ2M2Q5ODVjMDgxYjE5MWMyOWRiOWI2ODIxYmVlNGJkMWZmNzZmZmQxNWZmNjBmYjdkMzU1M2RmMTU0ZWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmYWI1YTk5NGVmOWFkZTY5OTczMTUyZjk5ODZkYzVmNjAwOTdjN2M5N2JiOTViODU1YWFiMWI1NzY4NmQ3MDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkN2ZhZGZhYWRmMzdlZGMxOWYwMmY4YmU0OGQyOTNjZjRlNTNlYzFhZjE2ZWQ4YTY3NDE0OWE2MWMwN2MxMTAifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/updater.py#L239-L259",
+          "version": "repo-lines-v1:sha256:9864ad10f9b815e936a2ecfa838612fe92ff3875984d9cac3b220fc37b7b938d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmOTI4NjkwNDkwODM5ZWVmMzAwN2JjNWRiZTQ1N2RmN2FkMmZiN2E1NmNhOWUyYTNmYTI3N2M2M2E4NWIzMTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwNzhhYWYyMWQ0ZTU1NDY4ZTQxMmFhOWRiY2E4ODNiMDlhM2U1ZjE1MGQxN2E0ODZiMmEyODRlNTk1YmFkNzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjNGU3ZTU1ZTM5MzNmNzA0MGM3YmM1ODM0NzlhOWU5OTRhYjA4M2Y3YzQ4Y2Y5OTVjYjZlMWQ3ODAyM2EzZTIifQ"
+        },
+        {
+          "resource": "repo://deploy/server/compose.yaml",
+          "version": "repo-file-v1:sha256:7a76715643f13463692105c518f5cfda155584da6c9de756c574910eddebdae6"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T21:00:09.432Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6ca818996bd58bcd7ffbf4bb6654acbee79f068b87d5cad5eb9c536fce1847d0",
+  "pageVersion": "sha256:c3fe6e6511ef2ebbe3ab26e03073c23d18d889aafcf3e840d0fc70c22fb28125",
   "claims": [
     {
-      "id": "claim_760b48106c0f4ae5859c29fe948cac08",
+      "id": "claim_705ad1d021d34e96ba4bf859c50c1380",
       "statement": "Pet atlas の幅は 1536 pixel で、v1 は高さ 1872、v2 は高さ 2288 である。",
       "evidence": [
         {
@@ -17,7 +17,7 @@
       ]
     },
     {
-      "id": "claim_17dee9cf5741471eadaeda81f03cc91a",
+      "id": "claim_8f7ca4c17a6c4bb295954dbe1576ef31",
       "statement": "Pet ZIP のサイズと展開量には上限があり、entry 数も制限される。",
       "evidence": [
         {
@@ -27,7 +27,7 @@
       ]
     },
     {
-      "id": "claim_966dda08e88045248144be1c18b6045d",
+      "id": "claim_db2fdca14f7845be820db2c20f014c88",
       "statement": "Petの承認待ちはKanbanで表示Projectに属するWorkspace、Workspace画面で表示Workspaceに限定し、既存summaryのhasPendingRunApprovalを使用する。",
       "evidence": [
         {
@@ -45,12 +45,12 @@
       ]
     },
     {
-      "id": "claim_3269364b1cb44b8185ddbe416bc8a711",
+      "id": "claim_e124b08e5f65448890cf4d72e8e0ec35",
       "statement": "操作可能な承認summaryは最新Run/Attemptの活動中かつcurrent投影にあるapproval_requestedから、同じ承認の解決イベントまたは解決コマンドがあるものを除く。",
       "evidence": [
         {
           "resource": "repo://crates/db/src/models/agent_runtime.rs#L361-L408",
-          "version": "repo-lines-v1:sha256:20f2f5a9ad6d56ed9a7aee508c038cd0d60edf3eb2f198d4462c68e7bb91ec22:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiOGU5NzgwMDUwMmY5ZDUwYTY1OWI0M2ZjZGZhNTdmODM3M2E3ODllMTg2YmZiMWFhMTY1Njk3MmFiYjcyY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIwZDgyMWRjMGI5ODZlN2JiZWI3ZjNiOTM5ODg2NTIzNjAyZmY3MjIxZGU3Yjg4N2ZkYTVlNWVhN2U0MjQ4ZDYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiYmJlMzU2YjY5Mjc1ODYzNTM5NTgyOGNhZDVlZWYyZmZmYWQ5YWI1M2JjOTA5MDIzNTM1Y2VmOWFlNmY0NjMifQ"
+          "version": "repo-lines-v1:sha256:544af81ee7e07a7d14a481f59a90eaa2b09c12fb3e73064f1fe3050176716c8b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhY2UyYjM3YjgwMzJjM2Q4Yzg5NjMyM2I4MWNjZmVkMzUyZTNlZDczNzExNzM3ZjA3YzhiOWY4YTYzZTRlM2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2MGY2MmU0ZGU2ZDljOWRlMDc2MDBkZmVkZDFiMDFlZGUzZDc0YjM4MWNiZDMxNmYzNDZiNjQ5Zjg0NDAyOWMifQ"
         },
         {
           "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L125-L134",
@@ -59,7 +59,7 @@
       ]
     },
     {
-      "id": "claim_ae125f8b1cc94367b991d19e4324d4f6",
+      "id": "claim_e3622161390147e9bfb0099f192e4b63",
       "statement": "Petは確認済みfailedを承認待ちwavingより優先し、failed/waving中のクリック反応・視線追従は表示を上書きしない。",
       "evidence": [
         {
@@ -77,7 +77,7 @@
       ]
     },
     {
-      "id": "claim_6470b0135b6547a69d047e1ed39ee67e",
+      "id": "claim_94fb5288992b412a966574e9748ebbb2",
       "statement": "v2 Petの視線追従は表示中でロード済みかつreduced motionでないidle/waiting時、本体へのmouse進入から10秒間だけ有効になり、移動だけでは延長せず再進入で再開する。",
       "evidence": [
         {
@@ -91,7 +91,7 @@
       ]
     },
     {
-      "id": "claim_d63c82e6d2c54cb39068e0a2674204e1",
+      "id": "claim_e104351974fa4268a32e131bed27f71c",
       "statement": "ボードのPetは同一Projectの回答可能な未回答非同期質問と既存承認待ちのOR条件で手振りし、質問集約はWorkspace画面のスコープには追加しない。",
       "evidence": [
         {
@@ -107,6 +107,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-25T21:03:53.391Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

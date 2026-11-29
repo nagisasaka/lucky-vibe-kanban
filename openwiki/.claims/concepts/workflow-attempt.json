@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:cab3362e9312d3e596f91bfd63bcab2f22fd8e02d80fa8931fccb937e86df970",
+  "pageVersion": "sha256:9eb9c266e59bf0c306d60021e6bcbe0fa30acec8268dc0bc058ce9b6952b5a59",
   "claims": [
     {
-      "id": "claim_41980f7f05074ad2bebb6890d34e68ef",
+      "id": "claim_a0ee3ec3b21740bf828a058dbf14fe90",
       "statement": "新規 Workflow の開始は固定 preset を利用する。旧 scheduler と Arena の互換実行を撤去し、共通 Workflow の実行・履歴は維持する。",
       "evidence": [
         {
@@ -21,7 +21,7 @@
       ]
     },
     {
-      "id": "claim_0bbbe438f9fd4394897d17b11d2073af",
+      "id": "claim_f921238c21164c5e83ebc1e058e8c165",
       "statement": "多角調査と棚卸しの preset は調査や提案を行い、採用・実装・公開を自動で行わない。",
       "evidence": [
         {
@@ -33,6 +33,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-26T15:56:00.583Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

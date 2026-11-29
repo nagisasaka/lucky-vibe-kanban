@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3af2c91986601abf51880febbdf7dbe664539c78ed4f84af3a21efa1b4808a93",
+  "pageVersion": "sha256:ec8c49aad3a1bd8c0cbf92adb760b84d45407c530f6c4df002e09657cb411aca",
   "claims": [
     {
-      "id": "claim_66e210c78b1f4658b80be7ff8ac044a1",
+      "id": "claim_349564e7929f471e87b0eaeeb48836e7",
       "statement": "認証鍵は owner-only の通常 file で 32 byte を要求し、既存の不正鍵は上書きしない。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_75a3789ec62f42f39ee3a7a84fe63651",
+      "id": "claim_7ad6dddc83e44ce69dcfe43faf8896cb",
       "statement": "設定 row がなくても configured marker があれば Local mode に戻らず、暗号化設定が復号できなければ閉鎖する。",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_c4115ec679094e389f08d01cc802a70a",
+      "id": "claim_3a886158848946e78c30e657bd595b6f",
       "statement": "Recovery session は認証設定を読めるが Project や member の一覧を許可しない。",
       "evidence": [
         {
@@ -31,10 +31,20 @@
           "version": "repo-lines-v1:sha256:82ae4a35ccb62cfc1bba5d372d597ac45fde752d5575dac7f45f3e548338feb1:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMDI4NzNkNGZlYzA1NTc5NTViY2NlMzU1OTI3ZDQ1NmQ0YmVkM2M3ZTAwN2NhMDhhMDhhOWEzOTg3M2NlODAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA4MzBiNDM3YTc0NDcyMDc1M2JlYmUzNjgyNWZkMGMwNTEzNzcwOGYwZDIyZjA3MjEyZTcwNDQ0YWQxMWIwMzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA4MzBiNDM3YTc0NDcyMDc1M2JlYmUzNjgyNWZkMGMwNTEzNzcwOGYwZDIyZjA3MjEyZTcwNDQ0YWQxMWIwMzEifQ"
         }
       ]
+    },
+    {
+      "id": "claim_88ca7c16a9214e0aae904daa9250d496",
+      "statement": "認証の設定切替は現在の revision と有効な session を再照合し、設定の更新に伴って旧 session と確認情報を無効にする。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server-access/src/store.rs#L311-L373",
+          "version": "repo-lines-v1:sha256:7c0eb7a249609a5cdbfb75e07c61256a8d631d33d236459fa98bfe0937d08f09:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxNzNmYTU5ZWVhMDJlZTI1ZGU5NGNjNjllYjE5NWU4YjhlNWQ3ZTFjYzQyNGJkYWYwZTVjMzFlMDE4NWUyNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1NzE1OTBjZjIxMDQ2MWNhMWE1OTMyMWM4NmNmMTA2N2FhZmJiZTNjNmZkNWZhMjk5ZWZkMGYyY2JiOTExYzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNjRhYzg2Mzk5NDI3NDdlN2VkMmJiYWE3ZGVmY2Y0ZDk0ODU2M2RiMDc2YjY4ZDI4ZTM5ZmI3ZjJlYjAwZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA0ZDczNWNjMmMzMjU0MzdhMjNlYWJjMjdjZWM5YjNkZjViMDAzNDFiYzU4ODYzMzEyYmMyOTJkZDNmNjUwYzIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

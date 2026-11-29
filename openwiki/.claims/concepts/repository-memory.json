@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:c4255abce76c354e5bb6bd238a4155f677fc1d230c07afcaddbea03ffcdb1269",
+  "pageVersion": "sha256:49e390e3de331fefb2d47d3d1d8f02a5beb19ed9755f47441f31aea5d8c5b2a1",
   "claims": [
     {
-      "id": "claim_bd2d959e5c1c4efa9107d29204f1e729",
+      "id": "claim_59470348278745c0bcfb2f33ceafce29",
       "statement": "変更のない Run は Manifest を作らず、欠落または不正な semantic draft は意図や検証を不明とする Git-only checkpoint に縮退する。",
       "evidence": [
         {
           "resource": "repo://crates/services/src/services/repository_memory.rs#L275-L315",
-          "version": "repo-lines-v1:sha256:961f576a6fd6debe07367015655286ebf62d8ee442a40a279e47d1e74146f932:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwNDY1ZmNkODE3YzM4OGRlZjI2YjRlMjEyMGQzNGE5ZWNjYjI5ZjhkY2RmOGRkMmIwODUyMGJjYmU4NmU4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk5ZWQxY2EyOWM5ZGZhNWI4ODRlMTQyYWNkNDc2YmJjYzgyMGIzZWZiMjJlZTk2M2UzNWQwNzA2YWFjMzdiZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUyMzk3ZDg1YTRmNGNhYjM1MmU1NTYzNjQ3YmY0OWNjNDMxNjliZDZmNzMyZDk2MGQ0M2QyYThiODMzMTk4MGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNjNWI3MjBhMjhmNzc5ZmJhMzRiMzI0NDAyODFjMTAwNTRkNWJhOWM4MTkwMjUyNjYxMGNiMDliYjFiMTViZjYifQ"
+          "version": "repo-lines-v1:sha256:579ee600f5f1b6c629df5076a6d732ea6e763306c796cca70ed9b7cb43a6e4ed:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2M2Q5OWQ1ZTBjZTYyZmQzZjViZDNhNjg0NDUwZGM5MGJjN2FmMTJlNWVkZWMwMzc1NWY2MmQ1NzBlZmIwZjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0MDlmOGUwY2VkYjEzMTZlMTgyMGZjYWU2ODE4OWYwMTYxOWY0M2YwOGRlMWZiYjIyMjg3ZjI1MjkyMTBkMDYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhlNzY3NjUzNTc4MjU1MjRmYWYyNTliNDAyZGU2ODBhYmM0MzllYTg2YTA4YzBmNjYxNmEyYWRmYzkxZGY3YTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmMjJkMWJjMWYxZjUxMDI1NzVkZGQ2YzMzODBhZmExYWU3YzdiOGE4ZDUwYzg1NTJlODVkZTE1NzM1ZWFkY2QifQ"
         }
       ]
     },
     {
-      "id": "claim_ed21b288b7a840c1a1eab086459d0c2a",
+      "id": "claim_38db71ab1f034f5dadddde5adf620966",
       "statement": "確定 Manifest は同じ内容の再送を許すが、同じ identity の異なる内容を拒否する。",
       "evidence": [
         {
@@ -25,6 +25,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

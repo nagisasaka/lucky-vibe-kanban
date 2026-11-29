@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8b04c09c2c72f179ad9db13d49e72dca10fdab3b111f040748d066adbaefc436",
+  "pageVersion": "sha256:d5ccc0a1bc35c5e752fb1ff362bfe31d335c4fe06ddc3eed730d306f265048ad",
   "claims": [
     {
-      "id": "claim_b1b4c4bb39534c3c997dcb48e0e53e68",
+      "id": "claim_d6ab651a333c4adfb20804e6bd69ea6b",
       "statement": "TODO は同じ Project の Issue を任意に参照し、異なる Project の Issue は拒否する。",
       "evidence": [
         {
@@ -13,7 +13,7 @@
       ]
     },
     {
-      "id": "claim_b41eb5b1b74b438fa0c5199222425590",
+      "id": "claim_a5eadbd178fc4004a57a1bdc30c7c81c",
       "statement": "TODO の作成は Project 内の番号を transaction で割り当て、同じ内容の再送で番号を消費しない。",
       "evidence": [
         {
@@ -25,6 +25,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-23T00:23:16.293Z"
+    "at": "2026-11-29T02:55:02.126Z"
   }
 }

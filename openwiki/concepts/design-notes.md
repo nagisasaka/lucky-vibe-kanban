@@ -5,7 +5,7 @@ description: Project の設計意図、本文と独立追記の寿命。
 tags: [design-notes, project, history, provenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-27T05:51:38.413Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-830e28055c4ae6f5464df312
     resource: repo://crates/db/src/models/design_note.rs
@@ -13,12 +13,12 @@ sources:
     resource: repo://packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx
   - id: openwiki-source-73a5bd0edbaa761e30d263e4
     resource: repo://tests/issue-versions/browser.mjs
-generated: { by: "codex", at: "2026-11-27T05:51:38.413Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Notes の本文と独立追記
 
-Notes（設計メモ）は [Project](project-and-issue.md) の目的、設計意図、判断や未決事項を記録する。実施要求の Issue や共有メモの [TODO list](project-todos.md) と用途が異なる。初版はそのメモの最初の記録であり、Project 創始時の意図とは限らない。記録を編集・参照するときは[操作の段階](../quickstart.md#操作の段階)も区別する。[画面](../../packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx)
+Notes（設計メモ）は [Project](project.md) の目的、設計意図、判断や未決事項を記録する。実施要求の Issue や共有メモの [TODO list](project-todos.md) と用途が異なる。初版はそのメモの最初の記録であり、Project 創始時の意図とは限らない。記録を編集・参照するときは[操作の段階](../quickstart.md#操作の段階)も区別する。[画面](../../packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx)
 
 ## 本文と追記の寿命
 
@@ -34,7 +34,9 @@ Notes（設計メモ）は [Project](project-and-issue.md) の目的、設計意
 
 非表示は削除や秘匿ではない。隠れた追記は統合できず、統合済み追記自体や過去版は残る。別 request による同一追記の再統合を自動 no-op と仮定しない。[変更処理](../../crates/db/src/models/design_note.rs)
 
-## 競合、再送、編集
+## 保存に失敗したとき
+
+まず request ID と対象 revision を確認する。受付の応答だけを失った場合と、実際に revision が競合した場合では、再送時の入力が異なる。
 
 書込みと receipt は同じ transaction に入り、キーは Project・actor・request ID である。同じ ID と同じ入力の再送は元の確定結果を返す。同じ ID に異なる入力を使うと競合する。revision 競合時は draft を保持して現在版を読み、比較して明示的に再適用する。[書込み](../../crates/db/src/models/design_note.rs)・[UI](../../packages/web-core/src/features/design-notes/ui/DesignNotePanel.tsx)
 

@@ -5,7 +5,7 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-26T21:00:09.432Z
+    at: 2026-11-29T02:55:02.126Z
 sources:
   - id: openwiki-source-eec300ba0fd0bf7307068218
     resource: repo://crates/db/src/project_transfer.rs
@@ -15,12 +15,14 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-26T21:00:09.432Z" }
+generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 ---
 
 # Project の SQLite 移送
 
-Project 移送は [Project と Issue](project-and-issue.md) の一部の LVK 所有記録を単一 SQLite に export し、別配置へ新しい Project として追加する機能である。インスタンス全体の backup、Git の移送、実行中 process や native Session の再開ではない。既存 Project・Issue・Repo 設定を上書きしない。[DB core](../../crates/db/src/project_transfer.rs)・[操作の段階](../quickstart.md#操作の段階)
+Project 移送は [Project](project.md) の一部の LVK 所有記録を単一 SQLite に export し、別配置へ新しい Project として追加する機能である。インスタンス全体の backup、Git の移送、実行中 process や native Session の再開ではない。既存 Project・Issue・Repo 設定を上書きしない。[DB core](../../crates/db/src/project_transfer.rs)・[操作の段階](../quickstart.md#操作の段階)
+
+移送する前に必要なデータが下の対象範囲にあるか確認する。インスタンス障害への備えは[バックアップと復元](../operations/server-container.md#整合backupと独立復元)を参照する。
 
 ## 対象と除外
 
