@@ -1,5 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { refreshShapeFallback } from '@/shared/lib/electric/collections';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
+import {
+  PROJECT_ISSUES_SHAPE,
+  PROJECT_ISSUE_RELATIONSHIPS_SHAPE,
+  PROJECT_PROJECT_STATUSES_SHAPE,
+} from 'shared/remote-types';
 import type { KanbanGraphSnapshot } from 'shared/types';
 import type {
   GraphInput,
@@ -114,7 +120,15 @@ export function useKanbanGraph(
     queryFn: async ({ signal }): Promise<GeneratedGraph> => {
       const source = await readSnapshot(projectId, signal, true);
       if (!source.input) throw new Error('Kanban graph input is missing');
-      const layout = await generateLayout(mode, source.input, signal);
+      // The layout uses snapshot IDs, while cards and blocker filters read the
+      // board collections. Refresh them before displaying newly generated nodes.
+      const params = { project_id: projectId };
+      const [layout] = await Promise.all([
+        generateLayout(mode, source.input, signal),
+        refreshShapeFallback(PROJECT_ISSUES_SHAPE, params),
+        refreshShapeFallback(PROJECT_ISSUE_RELATIONSHIPS_SHAPE, params),
+        refreshShapeFallback(PROJECT_PROJECT_STATUSES_SHAPE, params),
+      ]);
       // The worker could finish after a deletion or an access change. The
       // latest authorized membership governs visibility, including during retry.
       await client.invalidateQueries(

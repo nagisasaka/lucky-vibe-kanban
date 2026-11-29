@@ -32,9 +32,10 @@ for line in sys.stdin:
     if not method or 'id' not in value:
         continue
     params = value.get('params', {})
+    review_requested = 'LVK REVIEW mode applies to this Run only:' in params.get('developerInstructions', '')
     if trace:
         # Never record inherited credentials, full prompts or developer context.
-        trace.write(json.dumps({'method': method, 'review': 'LVK REVIEW mode:' in params.get('developerInstructions', ''),
+        trace.write(json.dumps({'method': method, 'review': review_requested,
                                 'approval': params.get('approvalPolicy'), 'sandbox': params.get('sandbox'),
                                 'collaboration_mode': params.get('collaborationMode', {}).get('mode')}) + '\n')
     if method == 'initialize':
@@ -50,7 +51,7 @@ for line in sys.stdin:
     elif method in ('thread/start', 'thread/resume'):
         thread = str(uuid.uuid4()) if method == 'thread/start' else params['threadId']
         start['thread']['id'] = thread
-        review = 'LVK REVIEW mode:' in params.get('developerInstructions', '')
+        review = review_requested
         result = start
     elif method == 'thread/inject_items':
         result = {}
