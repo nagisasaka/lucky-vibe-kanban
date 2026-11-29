@@ -86,12 +86,24 @@ export async function verifyGraphFixedStatuses({
       exact: true,
     }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Fit all visible issues" }).click();
+  const search = page.getByPlaceholder("Search issues...");
+  const reset = page.getByRole("button", { name: "Reset to initial view" });
+  await page
+    .getByRole("checkbox", { name: "Include related issues" })
+    .uncheck();
   const node = (title) =>
     page.locator(".react-flow__node button:enabled").filter({ hasText: title });
-  await expect(node("Archived graph history")).toHaveCount(1);
-  await expect(node("Blocker in Cancelled")).toHaveCount(1);
-  await expect(node("Blocker in Hidden non-terminal")).toHaveCount(1);
+  for (const title of [
+    "Archived graph history",
+    "Blocker in Cancelled",
+    "Blocker in Hidden non-terminal",
+  ]) {
+    await search.fill(title);
+    await expect(reset).toBeEnabled();
+    await reset.click();
+    await expect(node(title)).toHaveCount(1);
+  }
+  await search.clear();
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page
     .getByText("Hide blocked", { exact: true })
@@ -99,7 +111,16 @@ export async function verifyGraphFixedStatuses({
     .getByRole("switch")
     .click();
   await page.keyboard.press("Escape");
-  for (const { name, resolved } of cases)
-    await expect(node(name)).toHaveCount(resolved ? 1 : 0);
+  for (const { name, resolved } of cases) {
+    await search.fill(name);
+    await expect(
+      page.getByText(`${resolved ? 1 : 0} shown / ${issueCount} issues`),
+    ).toBeVisible();
+    if (resolved) {
+      await reset.click();
+      await expect(node(name)).toHaveCount(1);
+    }
+  }
+  await search.clear();
   return true;
 }

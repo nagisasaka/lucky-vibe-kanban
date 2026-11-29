@@ -166,27 +166,33 @@ export function KanbanGraph({
     () => new Set(filteredIssues.map((issue) => issue.id)),
     [filteredIssues]
   );
-  const visible = useMemo(
+  const baseVisible = useMemo(
     () =>
       new Set(
-        nodes.flatMap(({ id }) => {
-          if (!filterReady || (!filtersPaused && !pairs.has(id))) return [];
-          if (exploration)
-            return exploration.direct.has(id) || exploration.semantic.has(id)
-              ? [id]
-              : [];
-          return !selectionOnly || selectedPlaced.has(id) ? [id] : [];
-        })
+        nodes
+          .filter(({ id }) =>
+            selectionOnly ? selectedPlaced.has(id) : pairs.has(id)
+          )
+          .map(({ id }) => id)
       ),
-    [
-      nodes,
-      filterReady,
-      filtersPaused,
-      pairs,
-      exploration,
-      selectionOnly,
-      selectedPlaced,
-    ]
+    [nodes, pairs, selectionOnly, selectedPlaced]
+  );
+  const visible = useMemo(
+    () =>
+      !filterReady
+        ? new Set<string>()
+        : exploration
+          ? new Set(
+              nodes
+                .filter(
+                  ({ id }) =>
+                    (filtersPaused || pairs.has(id)) &&
+                    (exploration.direct.has(id) || exploration.semantic.has(id))
+                )
+                .map(({ id }) => id)
+            )
+          : baseVisible,
+    [baseVisible, nodes, filterReady, filtersPaused, pairs, exploration]
   );
   const edges = useMemo(
     () =>
@@ -378,15 +384,17 @@ export function KanbanGraph({
             onOpenIssue={(id) => focusThenNavigate(id, () => onOpenIssue(id))}
             viewportScope={viewportScope}
             entryKey={entryKey}
-            initialIssue={issueId}
             initialReady={filterReady}
-            initialSelection={selectionOnly ? selectedPlaced : null}
+            selectionOnly={selectionOnly}
             direct={exploration?.direct}
             semantic={exploration?.semantic}
             focusId={focusId}
             onBackground={() => {
-              if (focusId) focusThenNavigate(null, onClearIssue);
-              else if (selectionOnly) changeScope(true);
+              if (focusId) {
+                cancelNavigation();
+                setIntent(undefined);
+                if (issueId) onClearIssue();
+              } else if (selectionOnly) changeScope(true);
             }}
           />
         )}

@@ -1,7 +1,7 @@
 import {
   useCallback,
-  useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -13,8 +13,6 @@ import {
   Controls,
   ReactFlow,
   ViewportPortal,
-  getNodesBounds,
-  getViewportForBounds,
   useStore,
   type Node,
   type NodeProps,
@@ -22,7 +20,7 @@ import {
   type XYPosition,
   type Viewport,
 } from '@xyflow/react';
-import { ArrowRightIcon, ArrowsOutIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, HouseIcon, XIcon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import '@xyflow/react/dist/style.css';
 
@@ -36,6 +34,11 @@ import {
   type GraphLayout,
   type GraphEdge,
 } from '../model/types';
+import {
+  initialGraphViewport,
+  projectDateColumns,
+  rebaseDateViewport,
+} from '../model/graphDisplay';
 import './GraphCanvas.css';
 
 export type GraphCanvasNode = {
@@ -53,9 +56,8 @@ type GraphCanvasProps = {
   threshold: number;
   viewportScope: string;
   entryKey: string;
-  initialIssue: string | null;
   initialReady: boolean;
-  initialSelection: ReadonlySet<string> | null;
+  selectionOnly: boolean;
   focusId: string | null;
   direct?: ReadonlySet<string>;
   semantic?: ReadonlySet<string>;
@@ -78,28 +80,36 @@ type IssueNode = Node<
   'issue'
 >;
 
-const viewports = new Map<string, Viewport>();
-const viewportStorageKey = 'kanban-graph-viewports-v3';
+type SavedViewport = {
+  viewport: Viewport;
+  dates: [number, number][];
+};
+
+const viewports = new Map<string, SavedViewport>();
+const viewportStorageKey = 'kanban-graph-viewports-v4';
 
 function readViewport(key: string) {
   if (viewports.has(key)) return viewports.get(key);
   try {
-    const viewport: Viewport | undefined = JSON.parse(
+    const saved: SavedViewport | undefined = JSON.parse(
       sessionStorage.getItem(viewportStorageKey) ?? '{}'
     )[key];
-    return viewport &&
+    const viewport = saved?.viewport;
+    return saved &&
+      viewport &&
+      Array.isArray(saved.dates) &&
       Number.isFinite(viewport.x) &&
       Number.isFinite(viewport.y) &&
       viewport.zoom >= MIN_ZOOM &&
       viewport.zoom <= MAX_ZOOM
-      ? viewport
+      ? saved
       : undefined;
   } catch {
     return undefined;
   }
 }
 
-function saveViewport(key: string, viewport: Viewport) {
+function saveViewport(key: string, viewport: SavedViewport) {
   viewports.delete(key);
   viewports.set(key, viewport);
   if (viewports.size > 40) viewports.delete(viewports.keys().next().value!);
@@ -110,7 +120,7 @@ function persistViewports() {
     const previous = JSON.parse(
       sessionStorage.getItem(viewportStorageKey) ?? '{}'
     );
-    const entries = new Map<string, Viewport>(Object.entries(previous));
+    const entries = new Map<string, SavedViewport>(Object.entries(previous));
     for (const [key, viewport] of viewports) {
       entries.delete(key);
       entries.set(key, viewport);
@@ -123,8 +133,6 @@ function persistViewports() {
     // The in-memory viewport remains available if browser storage is unavailable.
   }
 }
-const FIT_PADDING = 0.16;
-const FIT_MAX_ZOOM = 1.2;
 const MIN_ZOOM = 0.01;
 const MAX_ZOOM = 2.5;
 const EDGE_KIND_LABEL = {
@@ -134,6 +142,16 @@ const EDGE_KIND_LABEL = {
   has_duplicate: 'kanbanGraph.canvas.duplicate',
   similarity: 'kanbanGraph.canvas.similarity',
 } as const satisfies Record<GraphEdge['kind'], string>;
+
+function restoreViewport(
+  saved: SavedViewport | undefined,
+  columns: ReadonlyMap<number, number>,
+  width: number
+) {
+  return saved
+    ? rebaseDateViewport(saved.viewport, new Map(saved.dates), columns, width)
+    : undefined;
+}
 
 function IssueCard({
   data: { issue, onOpenIssue, active, focused, reason },
@@ -243,10 +261,11 @@ function LineageDateAxis({
   const step = LINEAGE_COLUMN_WIDTH * zoom;
   // Keep labels readable at overview zoom while retaining a tick per date.
   const stride = Math.max(1, Math.ceil(96 / step));
-  const first = Math.max(0, Math.floor(-x / step));
+  const columnLeft = x - ((LINEAGE_COLUMN_WIDTH - GRAPH_NODE_WIDTH) / 2) * zoom;
+  const first = Math.max(0, Math.floor(-columnLeft / step));
   const end = Math.min(
     timeline.columns.length,
-    Math.max(0, Math.ceil((width - x) / step) + 1)
+    Math.max(0, Math.ceil((width - columnLeft) / step))
   );
 
   return (
@@ -255,14 +274,11 @@ function LineageDateAxis({
         const label = column.time === null ? '—' : format.format(column.time);
         return (
           <div
-            key={column.x}
+            key={column.day ?? 'undated'}
             title={label}
             className="pointer-events-auto absolute inset-y-0 border-l border-border"
             style={{
-              left:
-                x +
-                (column.x - (LINEAGE_COLUMN_WIDTH - GRAPH_NODE_WIDTH) / 2) *
-                  zoom,
+              left: columnLeft + column.x * zoom,
               width: step,
             }}
           >
@@ -288,9 +304,8 @@ export function GraphCanvas({
   threshold,
   viewportScope,
   entryKey,
-  initialIssue,
   initialReady,
-  initialSelection,
+  selectionOnly,
   focusId,
   direct,
   semantic,
@@ -312,7 +327,17 @@ export function GraphCanvas({
   );
   const flow = useRef<ReactFlowInstance<IssueNode> | null>(null);
   const surface = useRef<HTMLDivElement | null>(null);
-  const fitted = useRef(false);
+  const scene = useRef<{
+    focusId: string | null;
+    key: string;
+    baseKey: string;
+    dates: SavedViewport['dates'];
+    display: ReturnType<typeof projectDateColumns>;
+    left: number;
+    top: number;
+  }>();
+  const origin = useRef<{ key: string; saved: SavedViewport }>();
+  const returnFade = useRef<Animation>();
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
@@ -325,16 +350,33 @@ export function GraphCanvas({
     [i18n.resolvedLanguage]
   );
 
-  const viewportKey = JSON.stringify([viewportScope, entryKey]);
-  const normalKey = JSON.stringify([viewportScope, 'normal']);
-  const normalEntry = useRef(!initialIssue && initialSelection === null);
+  const baseKey = JSON.stringify([viewportScope, entryKey, selectionOnly]);
+  const normalKey = selectionOnly
+    ? undefined
+    : JSON.stringify([viewportScope, 'normal']);
+  const viewportKey = focusId ? JSON.stringify([baseKey, focusId]) : baseKey;
+  const display = useMemo(
+    () => projectDateColumns(timeline?.columns ?? [], nodes, visible),
+    [timeline, nodes, visible]
+  );
+  const dates = useMemo(() => [...display.columnsByX], [display]);
+  const remember = useCallback(
+    (viewport: Viewport) => {
+      const current = scene.current;
+      if (!current?.dates.length) return;
+      const saved = { viewport, dates: current.dates };
+      saveViewport(current.key, saved);
+      if (!current.focusId && normalKey) saveViewport(normalKey, saved);
+    },
+    [normalKey]
+  );
   const pointer = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const flowNodes = useMemo<IssueNode[]>(
     () =>
       nodes.map((issue) => ({
         id: issue.id,
         type: 'issue',
-        position: { x: issue.x, y: issue.y },
+        position: { x: display.byId.get(issue.id)?.x ?? issue.x, y: issue.y },
         width: GRAPH_NODE_WIDTH,
         height: GRAPH_NODE_HEIGHT,
         data: {
@@ -350,79 +392,138 @@ export function GraphCanvas({
                 : undefined,
         },
       })),
-    [nodes, onOpenIssue, visible, focusId, direct, semantic, t]
+    [nodes, display, onOpenIssue, visible, focusId, direct, semantic, t]
   );
-  const fitAll = useCallback(() => {
-    const width = surface.current?.clientWidth ?? 0;
-    const height = surface.current?.clientHeight ?? 0;
-    const targets = flowNodes.filter((node) => visible.has(node.id));
-    if (!flow.current || !width || !height || !targets.length) return;
-    const bounds = getNodesBounds(targets);
-    const viewport = getViewportForBounds(
-      bounds,
-      width,
-      height,
-      MIN_ZOOM,
-      FIT_MAX_ZOOM,
-      FIT_PADDING
+  const resetView = () => {
+    const view = initialGraphViewport(
+      display.nodes,
+      surface.current?.clientWidth ?? 0,
+      focusId ? display.byId.get(focusId) : undefined
     );
-    void flow.current.setViewport(viewport);
-  }, [flowNodes, visible]);
+    if (view) void flow.current?.setViewport(view);
+  };
 
-  useEffect(() => {
-    const width = surface.current?.clientWidth ?? 0;
-    if (
-      !ready ||
-      !initialReady ||
-      !flow.current ||
-      fitted.current ||
-      !nodes.length ||
-      !width
-    )
-      return;
-    const restored =
-      readViewport(viewportKey) ??
-      (normalEntry.current ? readViewport(normalKey) : undefined);
-    if (restored) {
-      fitted.current = true;
-      void flow.current.setViewport(restored);
-      return;
+  useLayoutEffect(() => {
+    const instance = flow.current;
+    const element = surface.current;
+    if (!ready || !initialReady || !instance || !element?.clientWidth) return;
+    const { left, top } = element.getBoundingClientRect();
+    const width = element.clientWidth;
+    const previous = scene.current;
+    if (!previous && !display.nodes.length) return;
+    scene.current = {
+      focusId,
+      key: viewportKey,
+      baseKey,
+      display,
+      dates,
+      left,
+      top,
+    };
+    if (previous && !previous.focusId && focusId) {
+      origin.current = {
+        key: previous.baseKey,
+        saved: { viewport: instance.getViewport(), dates: previous.dates },
+      };
     }
-    const picked = initialIssue
-      ? nodes.find((node) => node.id === initialIssue)
-      : undefined;
-    const selection = initialSelection
-      ? nodes.filter((node) => initialSelection.has(node.id))
-      : nodes.filter((node) => visible.has(node.id));
-    const targets = selection.length ? selection : nodes;
-    const latest = Math.max(...targets.map((node) => node.x));
-    const top = Math.min(
-      ...targets
-        .filter((node) => node.x >= latest - 4 * LINEAGE_COLUMN_WIDTH)
-        .map((node) => node.y)
-    );
-    const zoom = Math.min(
-      1.15,
-      Math.max(0.7, width / (5 * LINEAGE_COLUMN_WIDTH))
-    );
-    fitted.current = true;
-    void flow.current.setViewport({
-      zoom,
-      x: picked
-        ? width / 2 - (picked.x + GRAPH_NODE_WIDTH / 2) * zoom
-        : width - (latest + GRAPH_NODE_WIDTH + 24) * zoom,
-      y: 68 - (picked?.y ?? top) * zoom,
+    const restored = (saved: SavedViewport | undefined) =>
+      restoreViewport(saved, display.columnsByX, width);
+
+    let viewport: Viewport | undefined;
+    if (!previous) {
+      viewport =
+        restored(readViewport(viewportKey)) ??
+        (!focusId && normalKey
+          ? restored(readViewport(normalKey))
+          : undefined) ??
+        initialGraphViewport(
+          display.nodes,
+          width,
+          focusId ? display.byId.get(focusId) : undefined
+        );
+    } else if (previous.focusId && !focusId) {
+      const saved =
+        origin.current?.key === baseKey
+          ? origin.current.saved
+          : readViewport(baseKey);
+      origin.current = undefined;
+      viewport = restored(saved) ?? initialGraphViewport(display.nodes, width);
+      returnFade.current?.cancel();
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        returnFade.current = element.animate(
+          [{ opacity: 0.78 }, { opacity: 1 }],
+          { duration: 150, easing: 'ease-out' }
+        );
+      }
+    } else if (
+      previous.display !== display ||
+      previous.key !== viewportKey ||
+      (focusId && (left !== previous.left || top !== previous.top))
+    ) {
+      const current = instance.getViewport();
+      const before = focusId ? previous.display.byId.get(focusId) : undefined;
+      const after = focusId ? display.byId.get(focusId) : undefined;
+      if (focusId && previous.focusId !== focusId) returnFade.current?.cancel();
+      if (before && after) {
+        viewport = {
+          ...current,
+          x:
+            current.x +
+            (before.x - after.x) * current.zoom +
+            previous.left -
+            left,
+          y: current.y + previous.top - top,
+        };
+      } else if (
+        (after && previous.focusId !== focusId) ||
+        (!previous.dates.length && dates.length)
+      ) {
+        viewport =
+          restored(readViewport(viewportKey)) ??
+          initialGraphViewport(display.nodes, width, after);
+      } else {
+        viewport = rebaseDateViewport(
+          current,
+          previous.display.columnsByX,
+          display.columnsByX,
+          width
+        );
+      }
+    }
+
+    if (viewport) {
+      void instance.setViewport(viewport);
+      remember(viewport);
+      persistViewports();
+    }
+  });
+
+  useLayoutEffect(() => {
+    const element = surface.current;
+    if (!element) return;
+    // Opening the detail pane can reflow the toolbar after the focus commit.
+    // Compensate for the surface moving, separately from the date projection.
+    const observer = new ResizeObserver(() => {
+      const current = scene.current;
+      const instance = flow.current;
+      if (!current || !instance) return;
+      const { left, top } = element.getBoundingClientRect();
+      const dx = current.left - left;
+      const dy = current.top - top;
+      current.left = left;
+      current.top = top;
+      if (current.focusId && (dx || dy)) {
+        const viewport = instance.getViewport();
+        void instance.setViewport({
+          ...viewport,
+          x: viewport.x + dx,
+          y: viewport.y + dy,
+        });
+      }
     });
-  }, [
-    ready,
-    initialReady,
-    nodes,
-    viewportKey,
-    normalKey,
-    initialIssue,
-    initialSelection,
-    visible,
-  ]);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const relationships = useMemo(() => {
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
@@ -476,7 +577,11 @@ export function GraphCanvas({
         const offset = (index - (group.length - 1) / 2) * 36 * sign;
         return {
           id,
-          path: relationshipPath(source, target, offset),
+          path: relationshipPath(
+            display.byId.get(source.id) ?? source,
+            display.byId.get(target.id) ?? target,
+            offset
+          ),
           inferred,
           source: edge.source,
           target: edge.target,
@@ -490,7 +595,7 @@ export function GraphCanvas({
         };
       })
     );
-  }, [nodes, edges, issueLabels, distanceNumber, t]);
+  }, [nodes, display, edges, issueLabels, distanceNumber, t]);
   const activeEdges = useMemo(
     () =>
       new Set(
@@ -589,7 +694,7 @@ export function GraphCanvas({
         void flow.current.zoomOut();
         break;
       case 'Home':
-        fitAll();
+        resetView();
         break;
       case 'Escape':
         setSelectedId(null);
@@ -654,14 +759,8 @@ export function GraphCanvas({
             setSelectedId(null);
             onBackground();
           }}
-          onMove={(_, viewport) => {
-            if (!fitted.current) return;
-            saveViewport(viewportKey, viewport);
-            if (normalEntry.current) saveViewport(normalKey, viewport);
-          }}
-          onMoveEnd={() => {
-            if (fitted.current) persistViewports();
-          }}
+          onMove={(_, viewport) => remember(viewport)}
+          onMoveEnd={() => persistViewports()}
           aria-label={t('kanbanGraph.canvas.label')}
           aria-description={t('kanbanGraph.canvas.keyboard')}
           ariaLabelConfig={{
@@ -692,9 +791,9 @@ export function GraphCanvas({
           {relationships.length > 0 && (
             <ViewportPortal>{relationshipLayer}</ViewportPortal>
           )}
-          {timeline && timeline.columns.length > 0 && (
+          {timeline && display.columns.length > 0 && (
             <LineageDateAxis
-              timeline={timeline}
+              timeline={{ ...timeline, columns: display.columns }}
               locale={i18n.resolvedLanguage || i18n.language}
             />
           )}
@@ -705,12 +804,12 @@ export function GraphCanvas({
             orientation="horizontal"
           >
             <ControlButton
-              title={t('kanbanGraph.canvas.fit')}
-              aria-label={t('kanbanGraph.canvas.fit')}
-              onClick={fitAll}
+              title={t('kanbanGraph.canvas.initialView')}
+              aria-label={t('kanbanGraph.canvas.initialView')}
+              onClick={resetView}
               disabled={visible.size === 0}
             >
-              <ArrowsOutIcon />
+              <HouseIcon />
             </ControlButton>
           </Controls>
         </ReactFlow>

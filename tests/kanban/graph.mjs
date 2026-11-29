@@ -278,11 +278,11 @@ run: try {
       return [theme, theme];
     }),
   );
-  const fit = page.getByRole("button", { name: "Fit all visible issues" });
+  const reset = page.getByRole("button", { name: "Reset to initial view" });
   await page.screenshot({
     path: resolve(artifacts, "lineage-initial-desktop-dark.png"),
   });
-  await fit.click();
+  await reset.click();
   const initial = await viewport.evaluate((el) => el.style.transform);
   await page.getByRole("button", { name: "Zoom in" }).click();
   await expect
@@ -296,7 +296,9 @@ run: try {
     .poll(() => viewport.evaluate((el) => el.style.transform))
     .not.toBe(zoomed);
   await page.keyboard.press("Home");
-  await fit.click();
+  await expect
+    .poll(() => viewport.evaluate((el) => el.style.transform))
+    .toBe(initial);
 
   const lineage = await page.evaluate(() => window.graphRuns[0]);
   const placedIds = new Set(lineage.layout.nodes.map(({ id }) => id));
@@ -309,23 +311,26 @@ run: try {
     await renderedNodes.first().getAttribute("data-id"),
   );
   assert.ok(label.includes(shownFromServer.title));
-  const initialPositions = new Map(
-    await renderedNodes.evaluateAll((nodes) =>
-      nodes.map((node) => [node.dataset.id, node.style.transform]),
-    ),
-  );
+  const visibleDates = page.locator(".react-flow time");
+  const cardPosition = (node) =>
+    node.evaluate((element) => {
+      const { e, f } = new DOMMatrix(element.style.transform);
+      return { x: e, y: f };
+    });
+  const baseById = new Map(lineage.layout.nodes.map((node) => [node.id, node]));
   const checkbox = page.getByRole("checkbox", {
     name: "Include related issues",
   });
   await checkbox.uncheck();
-  await search.fill(issueNumber);
+  await search.fill(shownFromServer.title);
   await expect(renderedNodes).toHaveCount(1);
   const chosen = renderedNodes.first();
   const chosenId = await chosen.getAttribute("data-id");
-  assert.equal(
-    await chosen.evaluate((node) => node.style.transform),
-    initialPositions.get(chosenId),
-  );
+  await expect(visibleDates).toHaveCount(1);
+  assert.deepEqual(await cardPosition(chosen), {
+    x: 0,
+    y: baseById.get(chosenId).y,
+  });
   await chosen.locator("button").click();
   await expect
     .poll(() => new URL(page.url()).searchParams.get("issue"))
@@ -338,7 +343,7 @@ run: try {
 
   const savedSelect = page.getByRole("combobox", { name: "Saved filter" });
   if (!process.env.LVK_GRAPH_PAN_ONLY) {
-    await fit.click();
+    await reset.click();
     const excluded = renderedNodes
       .locator(`[title^="${issueNumber} "]`)
       .first();
@@ -349,7 +354,6 @@ run: try {
             .first()
         : excluded;
     const detailId = await other.locator("..").getAttribute("data-id");
-    const savedPosition = initialPositions.get(retainedIssue.id);
     await other.click();
     await expect
       .poll(() => new URL(page.url()).searchParams.get("issue"))
@@ -391,22 +395,24 @@ run: try {
       renderedNodes.locator(`[title^="${titleById.get(detailId).simple_id} "]`),
     ).toHaveCount(0);
     await page.unroute(evaluationUrl);
-    await fit.click();
+    await reset.click();
     const kept = renderedNodes.locator(
       `button[title^="${retainedIssue.simple_id} "]`,
     );
     await expect(kept).toBeVisible();
-    await expect
-      .poll(() => kept.locator("..").evaluate((node) => node.style.transform))
-      .toBe(savedPosition);
+    await expect(visibleDates).toHaveCount(1);
+    assert.deepEqual(await cardPosition(kept.locator("..")), {
+      x: 0,
+      y: baseById.get(retainedIssue.id).y,
+    });
     assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
     await savedSelect.selectOption("__none__");
-    await fit.click();
+    await reset.click();
   }
 
   await savedSelect.selectOption(saved.id);
   await expect(page.getByText(counts(1, total))).toBeVisible();
-  await fit.click();
+  await reset.click();
   await expect(renderedNodes).toHaveCount(1);
   await expect(renderedNodes.first()).toHaveAttribute(
     "data-id",
@@ -417,7 +423,7 @@ run: try {
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
 
   await expect(renderedEdges.first()).toBeAttached();
-  await fit.click();
+  await reset.click();
   const exampleEdge = lineage.layout.edges.find(
     ({ kind, origins }) =>
       kind !== "similarity" &&
@@ -479,7 +485,7 @@ run: try {
       const inferred = candidates.filter(
         ({ distance }) => distance <= value,
       ).length;
-      const result = await measureGraphPan(page, fit, name, {
+      const result = await measureGraphPan(page, reset, name, {
         total: explicit + inferred,
         inferred,
       });
@@ -525,19 +531,18 @@ run: try {
     await expect(
       page.getByText(counts(runnerIssues.length, total)),
     ).toBeVisible();
-    await fit.click();
-    for (const { id } of runnerIssues)
-      await expect(
-        renderedNodes.filter({
-          has: page.locator(`button[title^="${titleById.get(id).simple_id} "]`),
-        }),
-      ).toBeVisible();
+    await reset.click();
+    await expect(renderedNodes.first()).toBeVisible();
+    const renderedIds = await renderedNodes.evaluateAll((nodes) =>
+      nodes.map((node) => node.dataset.id),
+    );
+    assert.ok(renderedIds.every((id) => runnerIds.has(id)));
     await page.screenshot({
       path: resolve(artifacts, "lineage-runner-filter.png"),
     });
     await search.clear();
     await expect(page.getByText(counts(total, total))).toBeVisible();
-    await fit.click();
+    await reset.click();
   }
   const lineageTransform = await viewport.evaluate((el) => el.style.transform);
   await range.focus();
@@ -561,7 +566,7 @@ run: try {
 
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Performance.enable");
-  const maximumThresholdFrames = await measureGraphPan(page, fit, "maximum", {
+  const maximumThresholdFrames = await measureGraphPan(page, reset, "maximum", {
     total: explicit + candidates.length,
     inferred: candidates.length,
   });
@@ -569,12 +574,12 @@ run: try {
   const defaultInferred = candidates.filter(
     ({ distance }) => distance <= defaultThreshold,
   ).length;
-  const defaultThresholdFrames = await measureGraphPan(page, fit, "default", {
+  const defaultThresholdFrames = await measureGraphPan(page, reset, "default", {
     total: explicit + defaultInferred,
     inferred: defaultInferred,
   });
   const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
-  for (let i = 0; i < 8; i++) await zoomIn.click();
+  await zoomIn.click();
   const zoomedNodeCount = await renderedNodes.count();
   assert.ok(zoomedNodeCount > 0 && zoomedNodeCount < total);
   const heap = (await cdp.send("Performance.getMetrics")).metrics.find(
@@ -822,7 +827,7 @@ run: try {
     page.getByText(new RegExp(`表示 ${total - 1} / 全 ${total - 1} 件`)),
   ).toBeVisible({ timeout: 30000 });
   await expect(renderedNodes.first()).toBeVisible();
-  await page.getByRole("button", { name: "表示中の Issue を全体表示" }).click();
+  await page.getByRole("button", { name: "初期ビューに戻す" }).click();
   await page.screenshot({
     path: resolve(artifacts, "lineage-mobile-light-ja.png"),
   });
