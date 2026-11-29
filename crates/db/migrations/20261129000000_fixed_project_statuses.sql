@@ -4,9 +4,11 @@ ALTER TABLE local_project_statuses ADD COLUMN kind TEXT
 CREATE UNIQUE INDEX idx_local_project_statuses_kind
     ON local_project_statuses(project_id,kind) WHERE kind IS NOT NULL;
 
--- One-time adoption of the six confirmed rows in the Lucky Vibe Kanban Project.
--- Preserve the IDs, including the trial To Do column and all referencing Issues.
-WITH adoption(id, kind, name) AS (VALUES
+-- The old schema generated random status IDs and kept no immutable seed marker.
+-- These reviewed Project/status pairs are the only untyped rows with known provenance.
+-- Use the same evidence when importing old Project packages, before remapping IDs.
+CREATE VIEW confirmed_legacy_project_statuses AS
+WITH adoption(status_id, kind, name) AS (VALUES
     (X'a5e9a3f79ea545e1a6a79ca39d0a5078', 'todo', 'TODO'),
     (X'a5c46ad088774a4092b16cf0da2ca939', 'ready', 'Ready'),
     (X'b0192391f9414a3cb40b6fa76b7c83e1', 'in_progress', 'In Progress'),
@@ -14,30 +16,12 @@ WITH adoption(id, kind, name) AS (VALUES
     (X'07ebedbd015347458433616c5612835e', 'done', 'Done'),
     (X'e07a3c96db2f40e79c50e8f671524573', 'cancelled', 'Cancelled')
 )
-UPDATE local_project_statuses AS s SET (kind,name) = (a.kind,a.name)
-FROM adoption a WHERE s.id=a.id AND s.project_id=X'2e066b19db274b8a943eea097aa601c3';
+SELECT X'2e066b19db274b8a943eea097aa601c3' AS project_id, status_id, kind, name
+FROM adoption;
 
--- Older schemas had no kind. Adopt only unambiguous matches to the old seed
--- (exact name and seed color), ignoring mutable ordering and visibility.
--- If a seed cannot be identified, retain existing columns and add the missing kind.
-WITH legacy(kind, old_name, name, color) AS (VALUES
-    ('ready', 'Not Started', 'Ready', '210 80% 52%'),
-    ('ready', 'Todo', 'Ready', '210 80% 52%'),
-    ('in_progress', 'In Progress', 'In Progress', '38 92% 50%'),
-    ('in_review', 'In Review', 'In Review', '265 70% 62%'),
-    ('done', 'Done', 'Done', '145 63% 42%'),
-    ('cancelled', 'Cancelled', 'Cancelled', '0 0% 50%')
-), candidates AS (
-    SELECT s.id, l.kind, l.name,
-           count(*) OVER (PARTITION BY s.project_id,l.kind) AS matches
-    FROM local_project_statuses s
-    JOIN legacy l ON s.name=l.old_name AND s.color=l.color
-    WHERE s.kind IS NULL AND NOT EXISTS (
-        SELECT 1 FROM local_project_statuses k WHERE k.project_id=s.project_id AND k.kind=l.kind
-    )
-)
-UPDATE local_project_statuses AS s SET (kind,name)=(c.kind,c.name)
-FROM candidates c WHERE s.id=c.id AND c.matches=1;
+UPDATE local_project_statuses AS s SET (kind,name) = (a.kind,a.name)
+FROM confirmed_legacy_project_statuses a
+WHERE s.project_id=a.project_id AND s.id=a.status_id;
 
 WITH defaults(kind,name,color,sort_order,hidden) AS (VALUES
     ('todo','TODO','17 88% 40%',0,0),
@@ -58,28 +42,65 @@ WHERE NOT EXISTS (SELECT 1 FROM local_project_statuses s WHERE s.project_id=p.id
 
 -- Preserve ambiguous/custom rows and their Issue links while keeping the six
 -- reserved names unambiguous after upgrade.
-UPDATE local_project_statuses
-SET name=trim(name) || ' (custom ' || lower(hex(id)) || ')'
-WHERE kind IS NULL AND lower(trim(name,char(9,10,11,12,13,32)))
-    IN ('todo','ready','in progress','in review','done','cancelled');
+WITH manual_names AS (
+    SELECT id,trim(name,char(
+        9,10,11,12,13,32,133,160,5760,8192,8193,8194,8195,8196,8197,8198,
+        8199,8200,8201,8202,8232,8233,8239,8287,12288
+    )) AS name
+    FROM local_project_statuses WHERE kind IS NULL
+)
+UPDATE local_project_statuses AS s
+SET name=m.name || ' (custom ' || lower(hex(s.id)) || ')'
+FROM manual_names m
+WHERE s.id=m.id AND lower(m.name) IN ('todo','ready','in progress','in review','done','cancelled');
 
--- Only the immutable attempt and canonical intent are evidence for a historical Run.
-ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'code'
+-- An absent mode in the request meant inheritance. The mutable preset
+-- cannot explain a historic Run. Recover accepted Codex REVIEW instructions
+-- from canonical adapter evidence before falling back to the recorded intent
+-- and explicit mode. Leave the remainder NULL (unknown).
+ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT
     CHECK (execution_mode IN ('code','review','plan','goal','plan_with_goal'));
 WITH historical_modes AS (
-    SELECT r.id,
+    SELECT r.id, r.provider_id,
            CASE WHEN json_valid(r.request_envelope) THEN json_extract(r.request_envelope,'$.intent') END AS intent,
            (SELECT CASE WHEN json_valid(a.request_envelope)
                         THEN json_extract(a.request_envelope,'$.executor_config.execution_mode') END
             FROM agent_run_attempts a WHERE a.agent_run_id=r.id ORDER BY a.attempt_number LIMIT 1) AS mode
     FROM agent_runs r
+), delivered_review AS (
+    SELECT DISTINCT e.agent_run_id
+    FROM agent_events e JOIN agent_runs r ON r.id=e.agent_run_id AND r.provider_id='codex'
+    JOIN agent_run_attempts a ON a.id=e.run_attempt_id AND a.agent_run_id=r.id AND a.attempt_number=1
+    WHERE json_extract(e.event_envelope,'$.payload.type')='provider_extension'
+      AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='lvk'
+      AND json_extract(e.event_envelope,'$.payload.data.provider_event')='instruction_delivery'
+      AND json_extract(e.event_envelope,'$.payload.data.payload.role')='developer'
+      AND json_extract(e.event_envelope,'$.payload.data.payload.status')='accepted'
+      AND json_extract(e.event_envelope,'$.payload.data.payload.route') IN
+          ('thread/start.developerInstructions','thread/resume.developerInstructions')
+      AND (
+          instr(json_extract(e.event_envelope,'$.payload.data.payload.content'),
+                'LVK REVIEW mode: review and investigate the requested target and scope') > 0
+          OR instr(json_extract(e.event_envelope,'$.payload.data.payload.content'),
+                   'LVK REVIEW mode applies to this Run only: review and investigate the requested target and scope') > 0
+      )
+      AND instr(json_extract(e.event_envelope,'$.payload.data.payload.content'),
+                'Product implementation requires a separate explicit instruction.') > 0
 )
 UPDATE agent_runs AS r SET execution_mode=CASE
-    WHEN h.intent='review' THEN 'review'
-    WHEN h.mode IN ('review','plan','goal','plan_with_goal') THEN h.mode
-    ELSE 'code'
+    WHEN d.agent_run_id IS NOT NULL THEN 'review'
+    WHEN h.intent='review' AND h.provider_id='codex' THEN 'review'
+    WHEN h.mode IN ('code','review','plan','goal','plan_with_goal') THEN h.mode
 END
-FROM historical_modes h WHERE h.id=r.id;
+FROM historical_modes h LEFT JOIN delivered_review d ON d.agent_run_id=h.id
+WHERE h.id=r.id;
+
+UPDATE local_issues
+SET agent_status_owner=NULL
+WHERE agent_status_owner IN (
+    SELECT a.id FROM agent_run_attempts a JOIN agent_runs r ON r.id=a.agent_run_id
+    WHERE r.execution_mode IS NULL OR r.execution_mode='review'
+);
 
 -- Keep the projection receipt even when the current column suppresses its board effect.
 DROP TRIGGER generated_issue_status_apply;
@@ -102,7 +123,7 @@ SELECT g.workspace_id, g.issue_id, g.project_id,
   WHEN g.owner_kind='integration' THEN
    CASE WHEN json_extract(i.payload,'$.published')=1 THEN 'done'
         WHEN i.status IN ('blocked','failed','cancelled','recovery_required','succeeded') THEN 'in review'
-        WHEN i.status='integrating'
+        WHEN i.status='integrating' AND a.execution_mode!='review'
          AND a.status IN ('awaiting_input','awaiting_approval','failed','cancelled','crashed','audit_failed') THEN 'in review'
         ELSE 'in progress' END
   WHEN g.owner_kind='openwiki_sync' AND a.id IS NOT NULL
@@ -116,7 +137,7 @@ SELECT g.workspace_id, g.issue_id, g.project_id,
                       AND child.workspace_id=w.id
                       AND child.status IN ('awaiting_input','awaiting_approval')) THEN 'in review'
         ELSE 'in progress' END
-  WHEN a.status IN ('awaiting_input','awaiting_approval','failed','cancelled','crashed','audit_failed') THEN 'in review'
+  WHEN a.execution_mode!='review' AND a.status IN ('awaiting_input','awaiting_approval','failed','cancelled','crashed','audit_failed') THEN 'in review'
   ELSE 'in progress'
  END AS desired_status
 FROM generated_issue_workspaces g
@@ -129,7 +150,6 @@ LEFT JOIN integration_runs i ON lower(hex(i.id))=replace(g.owner_run_id,'-','')
 LEFT JOIN workflow_runs f ON lower(hex(f.id))=replace(g.owner_run_id,'-','')
  AND f.workspace_id=w.id AND f.repository_id=g.repository_id AND f.trigger_source='openwiki_bootstrap'
 LEFT JOIN agent_runs a ON a.workspace_id=w.id AND
- a.execution_mode!='review' AND
  ((g.owner_kind='openwiki_sync' AND lower(hex(a.id))=replace(g.owner_run_id,'-',''))
   OR (g.owner_kind='integration' AND a.id=i.agent_run_id))
 WHERE g.owner_kind=json_extract(w.execution_owner,'$.kind')

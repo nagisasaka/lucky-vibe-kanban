@@ -13,12 +13,13 @@ pub(super) async fn sync_kanban_lifecycle(
     if !matches!(event.payload, AgentEventPayload::LifecycleChanged { .. }) {
         return Ok(());
     }
-    let review: bool =
-        sqlx::query_scalar("SELECT execution_mode='review' FROM agent_runs WHERE id=?")
-            .bind(event.agent_run_id)
-            .fetch_one(&mut **tx)
-            .await?;
-    if review {
+    let drives_kanban: bool = sqlx::query_scalar(
+        "SELECT execution_mode IS NOT NULL AND execution_mode!='review' FROM agent_runs WHERE id=?",
+    )
+    .bind(event.agent_run_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if !drives_kanban {
         return Ok(());
     }
     sync_status(tx, event, previous).await?;

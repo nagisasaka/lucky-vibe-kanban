@@ -302,16 +302,27 @@ mod tests {
             .await
             .unwrap();
         // Later sessions/runs cannot overwrite the observed run's review intent.
+        let unknown = Uuid::new_v4();
         insert_run(
             &remote.pool,
             target.session_id,
             target.workspace_id,
-            Uuid::new_v4(),
+            unknown,
         )
         .await;
-        let detail = call(&remote, "get_execution", json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id,"section":"input"})).await.unwrap();
-        assert_eq!(detail["execution_mode"], "review");
-        assert_eq!(detail["is_current_run"], false);
+        sqlx::query("UPDATE agent_runs SET execution_mode=NULL WHERE id=?")
+            .bind(unknown)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        for (run, mode, is_current) in [
+            (target.agent_run_id, json!("review"), false),
+            (unknown, serde_json::Value::Null, true),
+        ] {
+            let detail = call(&remote, "get_execution", json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":run,"section":"input"})).await.unwrap();
+            assert_eq!(detail.get("execution_mode"), Some(&mode));
+            assert_eq!(detail["is_current_run"], is_current);
+        }
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
-use uuid::Uuid;
+use uuid::{Uuid, uuid};
 
 async fn database(path: &Path) -> SqlitePool {
     let pool = SqlitePoolOptions::new()
@@ -862,4 +862,116 @@ async fn portable_history_rejects_untrusted_closure_and_preserves_v1_duplicate_r
             .is_err()
     );
     assert_eq!(count(&dest, "projects").await, 1);
+}
+
+#[tokio::test]
+async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual_column() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = database(&temp.path().join("source.sqlite")).await;
+    let destination = database(&temp.path().join("destination.sqlite")).await;
+    let project = uuid!("2e066b19-db27-4b8a-943e-ea097aa601c3");
+    sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Legacy LVK','LVK')")
+        .bind(project)
+        .execute(&source)
+        .await
+        .unwrap();
+
+    let manual = Uuid::new_v4();
+    let columns = [
+        (
+            uuid!("a5c46ad0-8877-4a40-92b1-6cf0da2ca939"),
+            "Not Started",
+            "blue",
+            false,
+        ),
+        (
+            uuid!("a5e9a3f7-9ea5-45e1-a6a7-9ca39d0a5078"),
+            "To Do",
+            "orange",
+            false,
+        ),
+        (
+            uuid!("07ebedbd-0153-4745-8433-616c5612835e"),
+            "Done",
+            "recolored",
+            false,
+        ),
+        (
+            uuid!("e07a3c96-db2f-40e7-9c50-e8f671524573"),
+            "Cancelled",
+            "gray",
+            true,
+        ),
+        (manual, "Done", "145 63% 42%", true),
+    ];
+    for (index, (status, name, color, hidden)) in columns.into_iter().enumerate() {
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,?,?,?,?)")
+            .bind(status).bind(project).bind(name).bind(color).bind(index as i32).bind(hidden)
+            .execute(&source).await.unwrap();
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,priority,sort_order,archived) VALUES(?,?,?,?,?,?,'legacy body','low',0,?)")
+            .bind(Uuid::new_v4()).bind(project).bind(index as i32 + 1)
+            .bind(format!("LVK-{}", index + 1)).bind(status).bind(format!("Issue {index}"))
+            .bind(status == manual).execute(&source).await.unwrap();
+    }
+
+    let package = temp.path().join("legacy.sqlite");
+    export_project(&source, project, &package).await.unwrap();
+    let edit = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().filename(&package))
+        .await
+        .unwrap();
+    sqlx::query("UPDATE package SET payload=json_set(payload,'$.version',1)")
+        .execute(&edit)
+        .await
+        .unwrap();
+    edit.close().await;
+
+    let report = import_project(
+        &destination,
+        &package,
+        "COPY",
+        Uuid::new_v4(),
+        &BTreeMap::new(),
+    )
+    .await
+    .unwrap();
+    let rows: Vec<(
+        Uuid,
+        Option<String>,
+        String,
+        String,
+        bool,
+        String,
+        String,
+        bool,
+    )> = sqlx::query_as(
+        "SELECT s.id,s.kind,s.name,s.color,s.hidden,i.description,i.priority,i.archived
+         FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id
+         WHERE i.project_id=? ORDER BY i.issue_number",
+    )
+    .bind(report.project_id)
+    .fetch_all(&destination)
+    .await
+    .unwrap();
+    let manual_label = format!("Done (custom {})", manual.simple());
+    for (row, ((source_status, _, color, hidden), (kind, name))) in
+        rows.iter().zip(columns.into_iter().zip([
+            (Some("ready"), "Ready"),
+            (Some("todo"), "TODO"),
+            (Some("done"), "Done"),
+            (Some("cancelled"), "Cancelled"),
+            (None, manual_label.as_str()),
+        ]))
+    {
+        assert_ne!(row.0, source_status);
+        assert_eq!(row.1.as_deref(), kind);
+        assert_eq!((&*row.2, &*row.3, row.4), (name, color, hidden));
+        assert_eq!(
+            (&*row.5, &*row.6, row.7),
+            ("legacy body", "low", source_status == manual)
+        );
+    }
+    assert_eq!(rows.len(), columns.len());
+    assert_eq!(count(&destination, "local_project_statuses").await, 7);
 }

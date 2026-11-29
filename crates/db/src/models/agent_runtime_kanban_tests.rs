@@ -1129,3 +1129,59 @@ async fn todo_rejects_new_runs_and_rechecks_deferred_process_reservation() {
     }
     assert_eq!(board_status(&pool, issue).await, "TODO");
 }
+
+#[tokio::test]
+async fn unknown_historical_run_cannot_drive_or_hold_board_transitions() {
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let (code, code_attempt) = requests(session, workspace, "known-code");
+    AgentRunRecord::persist_identity_before_launch(&pool, &code, &code_attempt).await.unwrap();
+    let (unknown, unknown_attempt) = requests(session, workspace, "historical-unknown");
+    AgentRunRecord::persist_identity_before_launch(&pool, &unknown, &unknown_attempt).await.unwrap();
+    sqlx::query("UPDATE agent_runs SET execution_mode=NULL WHERE id=?")
+        .bind(unknown.agent_run_id).execute(&pool).await.unwrap();
+    let now = Utc::now();
+    record_start(&pool, &code_attempt, now).await;
+    record_start(&pool, &unknown_attempt, now + chrono::Duration::seconds(1)).await;
+    lifecycle(&pool, &unknown, &unknown_attempt, 1, AgentRunStatus::Running, true).await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    lifecycle(&pool, &code, &code_attempt, 1, AgentRunStatus::Running, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(&pool, &code, &code_attempt, 2, AgentRunStatus::Succeeded, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+    lifecycle(&pool, &unknown, &unknown_attempt, 2, AgentRunStatus::Succeeded, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+}
+
+#[tokio::test]
+async fn dedicated_claude_review_conflict_is_rejected_before_identity_persistence() {
+    use executors::{executors::{BaseCodingAgent, provider_adapter::DirectProvider}, profile::{ExecutionMode, ExecutorConfig}};
+
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    manual_status(&pool, issue, "TODO").await;
+    for (key, mode) in [("conflict", Some(ExecutionMode::Code)), ("omitted", None), ("explicit", Some(ExecutionMode::Review))] {
+        let (mut request, mut attempt) = requests(session, workspace, key);
+        request.intent = AgentRunIntent::Review;
+        request.provider_id = DirectProvider::ClaudeCode.id().into();
+        attempt.executor_config = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
+        attempt.executor_config.execution_mode = mode;
+        request.runtime_profile_id = attempt.executor_config.profile_id().cache_key();
+        attempt.provider_id = request.provider_id.clone();
+        attempt.runtime_profile_id = request.runtime_profile_id.clone();
+        attempt.capability_snapshot = DirectProvider::ClaudeCode.capabilities(&request.runtime_profile_id);
+        let admission = AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt).await;
+        if mode == Some(ExecutionMode::Code) {
+            assert!(matches!(admission, Err(AgentRuntimePersistenceError::InvalidReviewMode(_))));
+            assert!(AgentRunRecord::find(&pool, request.agent_run_id).await.unwrap().is_none());
+        } else {
+            admission.unwrap();
+            let mode: String = sqlx::query_scalar("SELECT execution_mode FROM agent_runs WHERE id=?")
+                .bind(request.agent_run_id).fetch_one(&pool).await.unwrap();
+            assert_eq!(mode, "review");
+        }
+    }
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+}

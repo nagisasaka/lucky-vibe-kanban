@@ -45,7 +45,7 @@ fn invalid(message: &str) -> TransferError {
 /// Must be shown by UI/API callers. Free text is intentionally preserved;
 /// it can contain sensitive text and is not claimed to be sanitized.
 pub fn coverage() -> &'static str {
-    "Includes Project/Issue bodies, versions, comments, internal relationships and uniquely Project-owned DB-confirmed semantic Manifests. Completed canonical user messages and assistant final answers require explicit opt-in. Free text can contain sensitive information; it is not fully sanitized. Excludes provider raw events, thinking, tool I/O, auth, structured secrets, environment, native sessions/memory, legacy logs, execution/queue/locks, Design Notes, Todos, Workflow definitions, assignees/followers/reactions, all nonallowlisted Project data, Git and attachment bytes. Attachment summaries indicate missing files. Imported history is read-only, with no native resume. Legacy logs and unsupported/ambiguous records are omitted."
+    "Includes Project/Issue bodies, versions, comments, internal relationships and uniquely Project-owned DB-confirmed semantic Manifests. Completed canonical user messages and assistant final answers require explicit opt-in. Free text can contain sensitive information; it is not fully sanitized. Excludes provider raw events, thinking, tool I/O, auth, structured secrets, environment, native sessions/memory, legacy logs, execution/queue/locks, Design Notes, Todos, Workflow definitions, assignees/followers/reactions, all nonallowlisted Project data, Git and attachment bytes. Attachment summaries indicate missing files. Imported history is read-only, with no native resume. Legacy logs and unsupported/ambiguous history are omitted. Legacy columns without confirmed provenance stay manual, with disambiguated labels where a fixed name is reserved."
 }
 
 macro_rules! record {
@@ -66,14 +66,17 @@ record!(Metadata {
     color: String,
     sort_order: i64
 });
-record!(Status {
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(deny_unknown_fields)]
+struct Status {
     id: Uuid,
     name: String,
     color: String,
     sort_order: i64,
     hidden: bool,
-    kind: Option<api_types::ProjectStatusKind>
-});
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<api_types::ProjectStatusKind>,
+}
 record!(Issue {
     id: Uuid, issue_number: i64, status_id: Uuid, title: String,
     description: Option<String>, priority: Option<String>, start_date: Option<DateTime<Utc>>,
@@ -611,8 +614,27 @@ pub async fn import_project(
     let optional = |source: Option<Uuid>| source.map(id);
     sqlx::query("INSERT INTO projects(id,name,key,issue_number_high_water,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(project_id).bind(&data.project.name).bind(key).bind(data.project.issue_number_high_water).bind(data.project.created_at).bind(data.project.updated_at).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO local_project_metadata(project_id,organization_id,color,sort_order) VALUES(?,?,?,?)").bind(project_id).bind(organization).bind(data.metadata.as_ref().map(|m|m.color.as_str()).unwrap_or("210 80% 52%")).bind(data.metadata.as_ref().map(|m|m.sort_order).unwrap_or(0)).execute(&mut *tx).await?;
+    // Resolve legacy provenance using source identities, before this copy gets new IDs.
+    let confirmed_kinds: BTreeMap<Uuid, api_types::ProjectStatusKind> = sqlx::query_as(
+        "SELECT status_id,kind FROM confirmed_legacy_project_statuses WHERE project_id=?",
+    )
+    .bind(data.project.id)
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
     for r in &data.statuses {
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden,kind) VALUES(?,?,?,?,?,?,?)").bind(id(r.id)).bind(project_id).bind(r.kind.map(|kind| kind.name()).unwrap_or(&r.name)).bind(&r.color).bind(r.sort_order).bind(r.hidden).bind(r.kind).execute(&mut *tx).await?;
+        let kind = r.kind.or_else(|| confirmed_kinds.get(&r.id).copied());
+        let name = match kind {
+            Some(kind) => std::borrow::Cow::Borrowed(kind.name()),
+            None if api_types::ProjectStatusKind::is_reserved_name(&r.name) => {
+                format!("{} (custom {})", r.name.trim(), r.id.simple()).into()
+            }
+            None => std::borrow::Cow::Borrowed(r.name.as_str()),
+        };
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden,kind) VALUES(?,?,?,?,?,?,?)")
+            .bind(id(r.id)).bind(project_id).bind(name.as_ref()).bind(&r.color)
+            .bind(r.sort_order).bind(r.hidden).bind(kind).execute(&mut *tx).await?;
     }
     crate::models::project_status::seed_default_statuses(&mut tx, project_id).await?;
     for r in &data.issues {

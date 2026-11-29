@@ -576,12 +576,13 @@ where
 
 #[cfg(test)]
 mod tests {
+    use api_types::ProjectStatusKind;
     use db::models::workspace::CreateWorkspace;
 
     use super::*;
     use crate::routes::workspaces::archive::tests::fixture;
 
-    async fn issue(pool: &SqlitePool, status_index: usize) -> (Uuid, Uuid, Uuid) {
+    async fn issue(pool: &SqlitePool, kind: ProjectStatusKind) -> (Uuid, Uuid, Uuid) {
         let project = Uuid::new_v4();
         sqlx::query("INSERT INTO projects(id,name,key) SELECT ?,'Issue archive fixture','ARC'||(count(*)+1) FROM projects")
             .bind(project)
@@ -592,7 +593,11 @@ mod tests {
             .await
             .unwrap();
         let id = Uuid::new_v4();
-        let status = statuses[status_index].id;
+        let status = statuses
+            .iter()
+            .find(|status| status.kind == Some(kind))
+            .unwrap()
+            .id;
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'LOCAL-1',?,'archive fixture',0)").bind(id).bind(project).bind(status).execute(pool).await.unwrap();
         (project, id, status)
     }
@@ -634,7 +639,7 @@ mod tests {
     }
     async fn generated_fixture() -> (tempfile::TempDir, SqlitePool, Workspace, Uuid, Uuid, Uuid) {
         let (root, pool, ws, repo, _) = fixture().await;
-        let (project, id, _) = issue(&pool, 0).await;
+        let (project, id, _) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
         let run = Uuid::new_v4();
         let owner = db::models::workspace_usage::WorkspaceExecutionOwner::new(
@@ -653,7 +658,7 @@ mod tests {
             .bind(serde_json::to_string(&db::models::integration::IntegrationPayload { published: true, card_id: Some(id), ..Default::default() }).unwrap()).execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO generated_issue_workspaces(workspace_id,issue_id,project_id,owner_kind,repository_id,owner_run_id) VALUES(?,?,?,'integration',?,?)")
             .bind(ws.id).bind(id).bind(project).bind(repo.id).bind(run.to_string()).execute(&pool).await.unwrap();
-        let status: Uuid = sqlx::query_scalar("SELECT i.status_id FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.name='Done'")
+        let status: Uuid = sqlx::query_scalar("SELECT i.status_id FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='done'")
             .bind(id).fetch_one(&pool).await.unwrap();
         let released = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         (root, pool, released, project, id, status)
@@ -820,7 +825,7 @@ mod tests {
                 .await
                 .unwrap();
             let run = owner.run_id.unwrap();
-            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'fixture','codex','isolated_worktree','/fixture','succeeded','{}')")
+            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'fixture','codex','isolated_worktree','/fixture','succeeded','{}','code')")
                 .bind(run).bind(session).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string()).bind(run).execute(&pool).await.unwrap();
             sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
                 .bind(sqlx::types::Json(&owner))
@@ -1047,8 +1052,8 @@ mod tests {
     #[tokio::test]
     async fn issue_archive_zero_targets_all_statuses_preserve_status_and_unarchive_only_issue() {
         let (_root, pool, ws, _repo, _session) = fixture().await;
-        for index in [0, 3, 4] {
-            let (project, id, status) = issue(&pool, index).await;
+        for (kind, ..) in ProjectStatusKind::DEFAULTS {
+            let (project, id, status) = issue(&pool, kind).await;
             assert_issue(&pool, id, status, false).await;
             let request = prepare(&pool, project, id, true).await;
             let result = archive_scoped(&pool, id, &request, ConfirmationScope::Local, |_| async {
@@ -1073,7 +1078,7 @@ mod tests {
     #[tokio::test]
     async fn issue_archive_checkbox_off_allows_busy_workspace_and_retains_everything() {
         let (_root, pool, ws, _repo, session) = fixture().await;
-        let (project, id, status) = issue(&pool, 0).await;
+        let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
         sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(?,?,'devserver','running')").bind(Uuid::new_v4()).bind(session.id).execute(&pool).await.unwrap();
         assert!(
@@ -1109,18 +1114,23 @@ mod tests {
         let statuses = super::super::ensure_default_statuses(&pool, project)
             .await
             .unwrap();
+        let in_progress = statuses
+            .iter()
+            .find(|status| status.kind == Some(ProjectStatusKind::InProgress))
+            .unwrap()
+            .id;
         sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
-            .bind(statuses[1].id)
+            .bind(in_progress)
             .bind(id)
             .execute(&pool)
             .await
             .unwrap();
-        assert_issue(&pool, id, statuses[1].id, true).await;
+        assert_issue(&pool, id, in_progress, true).await;
     }
     #[tokio::test]
     async fn issue_archive_multiple_targets_busy_one_rejects_all_before_mutation() {
         let (_root, pool, ws, _repo, _session) = fixture().await;
-        let (project, id, status) = issue(&pool, 3).await;
+        let (project, id, status) = issue(&pool, ProjectStatusKind::Done).await;
         link(&pool, ws.id, project, id).await;
         let second = Workspace::create(
             &pool,
@@ -1182,7 +1192,7 @@ mod tests {
     #[tokio::test]
     async fn issue_archive_link_aba_and_changed_path_require_confirmation_again() {
         let (_root, pool, ws, _repo, _session) = fixture().await;
-        let (project, id, status) = issue(&pool, 0).await;
+        let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
         let request = prepare(&pool, project, id, true).await;
         sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
@@ -1219,7 +1229,7 @@ mod tests {
      {
         for crash in [false, true] {
             let (root, pool, ws, _repo, _session) = fixture().await;
-            let (project, id, status) = issue(&pool, 0).await;
+            let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
             link(&pool, ws.id, project, id).await;
             if crash {
                 let second = Workspace::create(
@@ -1272,7 +1282,7 @@ mod tests {
     #[tokio::test]
     async fn issue_archive_refuses_new_links_preserves_existing_links_and_checks_token_scope() {
         let (_root, pool, ws, _repo, _session) = fixture().await;
-        let (project, id, status) = issue(&pool, 0).await;
+        let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
         link(&pool, ws.id, project, id).await;
         let request = prepare(&pool, project, id, false).await;
         assert!(

@@ -618,7 +618,15 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn done_is_held_only_for_adopted_head_or_active_run() {
-        for (changed, active) in [(true, false), (false, true), (true, true), (false, false)] {
+        for (changed, running, mode) in [
+            (true, false, None),
+            (false, true, Some("code")),
+            (true, true, Some("code")),
+            (false, false, None),
+            (false, true, Some("review")),
+            (false, true, None),
+        ] {
+            let active = running && mode == Some("code");
             let (pool, mut run, done) = fixture().await;
             let source = run.payload.sources[0].clone();
             run.payload.published = true;
@@ -628,7 +636,7 @@ pub(crate) mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            if active {
+            if running {
                 let session = Session::create(
                     &pool,
                     &CreateSession {
@@ -641,8 +649,8 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
                 let agent = Uuid::new_v4();
-                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
-                    .bind(agent).bind(session.id).bind(source.selection.workspace_id).bind(Uuid::new_v4()).bind(agent.to_string()).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}',?)")
+                    .bind(agent).bind(session.id).bind(source.selection.workspace_id).bind(Uuid::new_v4()).bind(agent.to_string()).bind(Uuid::new_v4()).bind(mode).execute(&pool).await.unwrap();
             }
             // Text/revision changes are irrelevant, including alongside both negative checks.
             sqlx::query("UPDATE local_issues SET title='recorded decision',description='new text' WHERE id=?").bind(source.selection.card_id).execute(&pool).await.unwrap();
@@ -718,7 +726,7 @@ pub(crate) mod tests {
         .await
         .unwrap();
         let agent = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
+        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}','code')")
             .bind(agent).bind(session.id).bind(peer.id).bind(Uuid::new_v4()).bind(agent.to_string()).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
         run.workspace_id = Some(peer.id); // Even the Auto-merge Workspace is outside Done eligibility.
         run.payload.published = true;

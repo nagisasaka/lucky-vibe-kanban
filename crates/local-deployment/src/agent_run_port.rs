@@ -2886,28 +2886,7 @@ impl LocalAgentRunPort {
             }
         };
         let launch = async {
-            let mut launch_attempt = attempt.clone();
-            if launch_attempt.executor_config.execution_mode.is_none() {
-                let mode: String =
-                    sqlx::query_scalar("SELECT execution_mode FROM agent_runs WHERE id=?")
-                        .bind(request.agent_run_id)
-                        .fetch_one(&self.db.pool)
-                        .await
-                        .map_err(port_database)?;
-                let mode = serde_json::from_value::<executors::profile::ExecutionMode>(
-                    serde_json::Value::String(mode),
-                )
-                .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
-                // Preserve the admitted classification if a preset changed before dispatch.
-                if request.intent == AgentRunIntent::Review
-                    || mode
-                        != executors::executors::provider_adapter::resolve_execution_mode(
-                            &launch_attempt.executor_config,
-                        )
-                {
-                    launch_attempt.executor_config.execution_mode = Some(mode);
-                }
-            }
+            let launch_attempt = launch_attempt_with_admitted_mode(&self.db.pool, &attempt).await?;
             let env = self
                 .execution_env(&request, &launch_attempt, &workspace, provider)
                 .await?;
@@ -4245,6 +4224,32 @@ fn resolve_process_host_executable() -> Result<PathBuf, AgentRunPortError> {
     )))
 }
 
+// Always send the admitted mode explicitly. The process host resolves its own
+// provider preset and may see settings different from those at admission.
+async fn launch_attempt_with_admitted_mode(
+    pool: &sqlx::SqlitePool,
+    attempt: &RunAttemptRequest,
+) -> Result<RunAttemptRequest, AgentRunPortError> {
+    let mode =
+        sqlx::query_scalar::<_, Option<String>>("SELECT execution_mode FROM agent_runs WHERE id=?")
+            .bind(attempt.agent_run_id)
+            .fetch_one(pool)
+            .await
+            .map_err(port_database)?
+            .ok_or_else(|| {
+                AgentRunPortError::Rejected(
+                    db::models::agent_runtime::AgentRuntimePersistenceError::UnknownLaunchMode
+                        .to_string(),
+                )
+            })?;
+    let mut launch_attempt = attempt.clone();
+    launch_attempt.executor_config.execution_mode = Some(
+        serde_json::from_value(serde_json::Value::String(mode))
+            .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?,
+    );
+    Ok(launch_attempt)
+}
+
 fn port_database(error: sqlx::Error) -> AgentRunPortError {
     AgentRunPortError::Unavailable(error.to_string())
 }
@@ -4422,6 +4427,13 @@ mod tests {
     }
 
     async fn persisted_codex_run(db: &DBService) -> (AgentRunRequestEnvelope, RunAttemptRequest) {
+        persisted_codex_run_for_issue(db, None).await
+    }
+
+    async fn persisted_codex_run_for_issue(
+        db: &DBService,
+        todo_workspace: Option<&Path>,
+    ) -> (AgentRunRequestEnvelope, RunAttemptRequest) {
         let workspace_id = Uuid::new_v4();
         let session_id = Uuid::new_v4();
         sqlx::query("INSERT INTO workspaces (id) VALUES (?)")
@@ -4436,11 +4448,38 @@ mod tests {
             .await
             .expect("insert session");
 
+        if todo_workspace.is_some() {
+            let project = Uuid::new_v4();
+            let status = Uuid::new_v4();
+            let issue = Uuid::new_v4();
+            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,kind) VALUES(?,?,'TODO','todo')")
+                .bind(status).bind(project).execute(&db.pool).await.unwrap();
+            sqlx::query("INSERT INTO local_issues(id,project_id,status_id) VALUES(?,?,?)")
+                .bind(issue)
+                .bind(project)
+                .bind(status)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO local_workspace_links(workspace_id,issue_id) VALUES(?,?)")
+                .bind(workspace_id)
+                .bind(issue)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+        }
+
+        let variant = if todo_workspace.is_some() {
+            "DEFAULT"
+        } else {
+            "default"
+        };
         let now = Utc::now();
         let workspace = WorkspaceReference {
             workspace_id,
             mode: WorkspaceMode::SharedWorkspace,
-            path: "C:/workspace".to_string(),
+            path: todo_workspace
+                .map_or_else(|| "C:/workspace".into(), |path| path.display().to_string()),
         };
         let request = AgentRunRequestEnvelope {
             schema_version: AGENT_REQUEST_SCHEMA_VERSION,
@@ -4452,13 +4491,17 @@ mod tests {
             turn_id: Uuid::new_v4(),
             correlation_id: Uuid::new_v4(),
             intent: AgentRunIntent::Initial,
-            runtime_profile_id: "CODEX:default".to_string(),
+            runtime_profile_id: format!("CODEX:{variant}"),
             provider_id: "codex".to_string(),
             workspace: workspace.clone(),
             input: CanonicalMessage {
                 message_id: Uuid::new_v4(),
                 role: AgentRuntimeMessageRole::User,
-                content: "cancel me".to_string(),
+                content: if todo_workspace.is_some() {
+                    "User feedback: fixture for inherited REVIEW".into()
+                } else {
+                    "cancel me".into()
+                },
             },
             created_at: now,
         };
@@ -4478,10 +4521,10 @@ mod tests {
             runtime_profile_id: request.runtime_profile_id.clone(),
             provider_id: request.provider_id.clone(),
             workspace,
-            capability_snapshot: DirectProvider::Codex.capabilities("CODEX:default"),
+            capability_snapshot: DirectProvider::Codex.capabilities(&request.runtime_profile_id),
             executor_config: executors::profile::ExecutorConfig {
                 executor: executors::executors::BaseCodingAgent::Codex,
-                variant: Some("default".to_string()),
+                variant: Some(variant.into()),
                 model_id: None,
                 agent_id: None,
                 reasoning_id: None,
@@ -6084,6 +6127,149 @@ mod tests {
             let suffix = launch.env.get("LVK_DELIVERED_USER_SUFFIX").unwrap();
             assert_eq!(launch.prompt, format!("{human}{suffix}"));
         }
+    }
+
+    #[test]
+    fn inherited_review_survives_host_preset_reload() {
+        let instance = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "agent_run_port::tests::inherited_review_host_worker",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("LVK_INSTANCE_DIR", instance.path())
+            .env("LVK_REVIEW_HOST_TEST", "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "invoked with an isolated instance by inherited_review_survives_host_preset_reload"]
+    async fn inherited_review_host_worker() {
+        use executors::{
+            executors::provider_adapter::{launch_direct_provider, resolve_execution_mode},
+            profile::{ExecutionMode, ExecutorConfigs},
+        };
+
+        assert_eq!(std::env::var("LVK_REVIEW_HOST_TEST").as_deref(), Ok("1"));
+        let instance = PathBuf::from(std::env::var_os("LVK_INSTANCE_DIR").unwrap());
+        let data = instance.join("data");
+        std::fs::create_dir(&data).unwrap();
+        let profiles = data.join("profiles.json");
+        std::fs::write(
+            &profiles,
+            r#"{"executors":{"CODEX":{"DEFAULT":{"CODEX":{"execution_mode":"review"}}}}}"#,
+        )
+        .unwrap();
+
+        let db = setup_runtime_db().await;
+        let (request, attempt) = persisted_codex_run_for_issue(&db, Some(&instance)).await;
+        assert_eq!(attempt.executor_config.execution_mode, None);
+        AgentRunRecord::check_pending_launch_issue(
+            &mut db.pool.acquire().await.unwrap(),
+            attempt.run_attempt_id,
+        )
+        .await
+        .unwrap();
+
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/supervised/codex_fixture.py");
+        let home = instance.join("codex-home");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(
+            &profiles,
+            serde_json::json!({
+                "executors": {"CODEX": {"DEFAULT": {"CODEX": {
+                    "execution_mode": "code",
+                    "base_command_override": format!("python3 '{}'", fixture.display()),
+                    "env": {"CODEX_HOME": home},
+                }}}}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        ExecutorConfigs::reload();
+        assert_eq!(
+            resolve_execution_mode(&attempt.executor_config),
+            ExecutionMode::Code
+        );
+
+        let admitted = launch_attempt_with_admitted_mode(&db.pool, &attempt)
+            .await
+            .unwrap();
+        let mut expected = attempt.executor_config.clone();
+        expected.execution_mode = Some(ExecutionMode::Review);
+        assert_eq!(admitted.executor_config, expected);
+        let launch = FrozenDirectProviderLaunchSpec::new(
+            &request,
+            &admitted,
+            DirectProvider::Codex,
+            test_execution_env(&attempt.workspace.path),
+        );
+        let wire: serde_json::Value =
+            serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
+        let host_config: executors::profile::ExecutorConfig =
+            serde_json::from_value(wire["executor_config"].clone()).unwrap();
+        assert_eq!(host_config, expected);
+        assert_eq!(resolve_execution_mode(&host_config), ExecutionMode::Review);
+
+        // Exercise the same adapter that the host invokes and inspect its acceptance receipt.
+        let mut direct = launch.launch_request();
+        direct.executor_config = &host_config;
+        let mut spawned = launch_direct_provider(direct).await.unwrap();
+        let mut owner =
+            utils::process::OwnedProcessGroup::capture(&mut spawned.child, "codex-review-fixture")
+                .unwrap();
+        let stdout = spawned.child.inner().stdout.take().unwrap();
+        let receipt = tokio::time::timeout(Duration::from_secs(10), async {
+            use tokio::io::AsyncBufReadExt;
+            let mut lines = tokio::io::BufReader::new(stdout).lines();
+            while let Some(line) = lines.next_line().await.unwrap() {
+                if let Ok(frame) = serde_json::from_str::<serde_json::Value>(&line) {
+                    let delivery = &frame["lvk_instruction_delivery"];
+                    if delivery["route"] == "thread/start.developerInstructions"
+                        && delivery["status"] == "accepted"
+                    {
+                        return delivery["content"].as_str().map(str::to_owned);
+                    }
+                }
+            }
+            None
+        })
+        .await;
+        owner.terminate(&mut spawned.child).await.unwrap();
+        let receipt = receipt
+            .unwrap()
+            .expect("Codex accepted developer instructions");
+        assert!(receipt.contains("LVK REVIEW mode applies to this Run only"));
+        assert!(
+            receipt.contains("Product implementation requires a separate explicit instruction")
+        );
+
+        let port = LocalAgentRunPort::new(db);
+        port.append_lifecycle(&request, &attempt, AgentRunStatus::Running)
+            .await
+            .unwrap();
+        port.append_lifecycle(&request, &attempt, AgentRunStatus::Succeeded)
+            .await
+            .unwrap();
+        let kind: String = sqlx::query_scalar(
+            "SELECT s.kind FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id
+             JOIN local_project_statuses s ON s.id=i.status_id WHERE l.workspace_id=?",
+        )
+        .bind(request.workspace.workspace_id)
+        .fetch_one(&port.db.pool)
+        .await
+        .unwrap();
+        assert_eq!(kind, "todo");
     }
 
     #[tokio::test]

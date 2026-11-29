@@ -747,6 +747,12 @@ pub enum AgentRuntimePersistenceError {
     TodoRequiresReview,
     #[error("Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW.")]
     UnsupportedExecutionMode,
+    #[error("{0}")]
+    InvalidReviewMode(&'static str),
+    #[error(
+        "The historical Run has no recorded effective execution mode. Start a new Run with an explicit mode."
+    )]
+    UnknownLaunchMode,
     #[error("create commands must use AgentRunPort::create")]
     InvalidDirectCommand,
 }
@@ -930,13 +936,14 @@ impl AgentRunRecord {
         connection: &mut SqliteConnection,
         run_attempt_id: Uuid,
     ) -> Result<(), AgentRuntimePersistenceError> {
-        let (workspace_id, mode): (Uuid, String) = sqlx::query_as(
+        let (workspace_id, mode): (Uuid, Option<String>) = sqlx::query_as(
             "SELECT r.workspace_id,r.execution_mode FROM agent_runs r
              JOIN agent_run_attempts a ON a.agent_run_id=r.id WHERE a.id=?",
         )
         .bind(run_attempt_id)
         .fetch_one(&mut *connection)
         .await?;
+        let mode = mode.ok_or(AgentRuntimePersistenceError::UnknownLaunchMode)?;
         if mode != "review" {
             check_issue_run_mode(
                 connection,
@@ -1140,7 +1147,10 @@ impl AgentRunRecord {
         }
 
         let execution_mode = if request.intent == executors::runtime::AgentRunIntent::Review {
-            executors::profile::ExecutionMode::Review
+            executors::profile::ExecutionMode::for_review_request(
+                attempt.executor_config.execution_mode,
+            )
+            .map_err(AgentRuntimePersistenceError::InvalidReviewMode)?
         } else {
             executors::executors::provider_adapter::resolve_execution_mode(&attempt.executor_config)
         };
@@ -1338,11 +1348,13 @@ impl AgentRunRecord {
             });
         }
 
-        let execution_mode: String =
-            sqlx::query_scalar("SELECT execution_mode FROM agent_runs WHERE id=?")
-                .bind(request.agent_run_id)
-                .fetch_one(&mut *transaction)
-                .await?;
+        let execution_mode: String = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT execution_mode FROM agent_runs WHERE id=?",
+        )
+        .bind(request.agent_run_id)
+        .fetch_one(&mut *transaction)
+        .await?
+        .ok_or(AgentRuntimePersistenceError::UnknownLaunchMode)?;
         if execution_mode != "review" {
             check_issue_run_mode(
                 &mut transaction,
@@ -2529,7 +2541,7 @@ mod tests {
             CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER, kind TEXT);
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB, updated_at TEXT, sort_order REAL NOT NULL DEFAULT 0);
             CREATE TABLE local_workspace_links (workspace_id BLOB, issue_id BLOB);
-            ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'code';
+            ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT;
             CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
             CREATE TABLE generated_issue_status (workspace_id BLOB PRIMARY KEY);
         "#).execute(pool).await.unwrap();

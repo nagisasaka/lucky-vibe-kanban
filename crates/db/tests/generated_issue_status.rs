@@ -1,7 +1,7 @@
 //! Isolated SQLite regression tests for the durable generated-Issue projection.
 use serde_json::json;
 use sqlx::SqlitePool;
-use uuid::Uuid;
+use uuid::{Uuid, uuid};
 
 struct Fixture {
     pool: SqlitePool,
@@ -36,7 +36,11 @@ impl Fixture {
         migrations.run(&pool).await.unwrap();
         let f = Self {
             pool,
-            project: Uuid::new_v4(),
+            project: if historical {
+                uuid!("2e066b19-db27-4b8a-943e-ea097aa601c3")
+            } else {
+                Uuid::new_v4()
+            },
             issue: Uuid::new_v4(),
             workspace: Uuid::new_v4(),
             repo: Uuid::new_v4(),
@@ -50,14 +54,15 @@ impl Fixture {
             .await
             .unwrap();
         if historical {
-            for (kind, color, _, _) in api_types::ProjectStatusKind::DEFAULTS {
-                let name = match kind {
-                    api_types::ProjectStatusKind::Todo => continue,
-                    api_types::ProjectStatusKind::Ready => "Not Started",
-                    _ => kind.name(),
-                };
-                sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,?,?,0)")
-                    .bind(Uuid::new_v4()).bind(f.project).bind(name).bind(color).execute(&f.pool).await.unwrap();
+            for (id, name) in [
+                (uuid!("a5c46ad0-8877-4a40-92b1-6cf0da2ca939"), "Not Started"),
+                (uuid!("b0192391-f941-4a3c-b40b-6fa76b7c83e1"), "In Progress"),
+                (uuid!("6815243e-a734-467f-9d6c-08ed3b16b943"), "In Review"),
+                (uuid!("07ebedbd-0153-4745-8433-616c5612835e"), "Done"),
+                (uuid!("e07a3c96-db2f-40e7-9c50-e8f671524573"), "Cancelled"),
+            ] {
+                sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,?,'fixture',0,?)")
+                    .bind(id).bind(f.project).bind(name).bind(name == "Cancelled").execute(&f.pool).await.unwrap();
             }
         } else {
             db::models::project_status::seed_default_statuses(
@@ -99,7 +104,13 @@ impl Fixture {
                 .bind(f.run).bind(f.run.to_string()).bind(f.project).bind(f.repo).bind(f.workspace).bind(f.session)
                 .bind(serde_json::to_string(&db::models::integration::IntegrationPayload { card_id: Some(f.issue), ..Default::default() }).unwrap()).execute(&f.pool).await.unwrap();
         } else if kind == "openwiki_sync" {
-            f.agent(f.run).await;
+            if historical {
+                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
+                    .bind(f.run).bind(f.session).bind(f.workspace).bind(Uuid::new_v4()).bind(f.run.to_string())
+                    .bind(f.run).execute(&f.pool).await.unwrap();
+            } else {
+                f.agent(f.run).await;
+            }
         } else {
             let workflow = Uuid::new_v4();
             sqlx::query("INSERT INTO workflows(id,name,source,graph_json) VALUES(?,'fixture','system','{}')")
@@ -116,7 +127,7 @@ impl Fixture {
             .bind(self.run.to_string()).execute(&self.pool).await.unwrap();
     }
     async fn agent(&self, run: Uuid) {
-        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
+        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}','code')")
             .bind(run).bind(self.session).bind(self.workspace).bind(Uuid::new_v4()).bind(run.to_string())
             .bind(self.run).execute(&self.pool).await.unwrap();
     }
@@ -432,16 +443,28 @@ async fn generated_status_is_independent_of_manual_issue_archive() {
 
 #[tokio::test]
 async fn generated_status_upgrade_enrols_active_owner_without_bulk_status_repair() {
-    for agent_status in ["running", "succeeded"] {
+    for (agent_status, known_mode) in [("running", true), ("running", false), ("succeeded", true)] {
         let f = Fixture::new_at("openwiki_sync", true).await;
+        if known_mode {
+            let turn = Uuid::new_v4();
+            let attempt = Uuid::new_v4();
+            sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')")
+                .bind(turn).bind(f.run).bind(Uuid::new_v4()).execute(&f.pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope) VALUES(?,?,?,?,?,1,'launch','app_server_jsonrpc',1,1,'{}',?)")
+                .bind(attempt).bind(f.run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string())
+                .bind(json!({"executor_config": {"execution_mode": "code"}}).to_string())
+                .execute(&f.pool).await.unwrap();
+        }
         f.agent_status(f.run, agent_status).await;
         sqlx::migrate!("./migrations").run(&f.pool).await.unwrap();
         f.assert_status("Ready").await;
         if agent_status == "running" {
             f.agent_status(f.run, "awaiting_approval").await;
-            f.assert_status("In Review").await;
+            f.assert_status(if known_mode { "In Review" } else { "Ready" })
+                .await;
             f.agent_status(f.run, "running").await;
-            f.assert_status("In Progress").await;
+            f.assert_status(if known_mode { "In Progress" } else { "Ready" })
+                .await;
         }
         f.result("succeeded").await;
         f.assert_status("Done").await;
