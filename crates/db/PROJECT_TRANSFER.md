@@ -23,6 +23,15 @@ copied. External relationship/parent/reply/tag references are removed and counte
 remaining invalid closure fails validation. All imported internal identities are
 new. Issue numbers survive; `simple_id` uses the explicitly selected new key.
 
+Packages with fixed column kinds preserve those kinds. For packages predating
+kinds, LVK recognizes the reviewed legacy Lucky Vibe Kanban Project/status ID
+pairs before remapping IDs. Other legacy columns have no immutable seed marker
+and remain manual, even if they match an old seed's label and color. A manual
+column using a reserved label receives a `(custom <source status ID>)` suffix.
+The import creates any missing fixed columns and keeps Issues attached to their
+original columns through the ID mapping. The in-place database migration uses
+the same provenance rule and keeps existing IDs, including local TODO-list links.
+
 Conversation export is **off by default**. `export_project` retains that default;
 `export_project_with_options(..., include_history)` requires an explicit opt-in.
 Eligible source Runs have a matching Project–Issue–Workspace link and Session,

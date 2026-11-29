@@ -428,7 +428,7 @@ impl LocalContainerService {
             ),
             Err(error) => {
                 self.queued_message_service
-                    .restore_and_pause(queued_message);
+                    .restore_and_pause(queued_message, todo_queue_pause_reason(&error.to_string()));
                 tracing::error!(
                     agent_run_id = %event.agent_run_id,
                     session_id = %event.session_id,
@@ -1234,11 +1234,26 @@ impl LocalContainerService {
         )
         .map_err(|error| ContainerError::Other(anyhow!(error)))?;
 
-        self.agent_run_port
+        let run_id = self
+            .agent_run_port
             .create(request, attempt)
             .await
-            .map_err(|error| ContainerError::Other(anyhow!(error)))
+            .map_err(|error| ContainerError::Other(anyhow!(error)))?;
+        // Admission and host reservation both check the current Issue. Preserve
+        // the submitted message if it was rejected after durable acceptance.
+        if let Ok(snapshot) = self.agent_run_port.query(run_id).await
+            && let Some(error) = snapshot.state.last_error
+            && let Some(reason) = todo_queue_pause_reason(&error.message)
+        {
+            return Err(ContainerError::Other(anyhow!(reason)));
+        }
+        Ok(run_id)
     }
+}
+
+fn todo_queue_pause_reason(error: &str) -> Option<String> {
+    let reason = db::models::agent_runtime::TODO_RUN_REJECTION;
+    error.contains(reason).then(|| reason.to_owned())
 }
 
 fn build_queued_agent_run_requests(

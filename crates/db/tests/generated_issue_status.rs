@@ -1,7 +1,7 @@
 //! Isolated SQLite regression tests for the durable generated-Issue projection.
 use serde_json::json;
 use sqlx::SqlitePool;
-use uuid::Uuid;
+use uuid::{Uuid, uuid};
 
 struct Fixture {
     pool: SqlitePool,
@@ -36,7 +36,11 @@ impl Fixture {
         migrations.run(&pool).await.unwrap();
         let f = Self {
             pool,
-            project: Uuid::new_v4(),
+            project: if historical {
+                uuid!("2e066b19-db27-4b8a-943e-ea097aa601c3")
+            } else {
+                Uuid::new_v4()
+            },
             issue: Uuid::new_v4(),
             workspace: Uuid::new_v4(),
             repo: Uuid::new_v4(),
@@ -49,9 +53,24 @@ impl Fixture {
             .execute(&f.pool)
             .await
             .unwrap();
-        for name in ["Todo", "In Progress", "In Review", "Done", "Cancelled"] {
-            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,?,'blue',0)")
-                .bind(Uuid::new_v4()).bind(f.project).bind(name).execute(&f.pool).await.unwrap();
+        if historical {
+            for (id, name) in [
+                (uuid!("a5c46ad0-8877-4a40-92b1-6cf0da2ca939"), "Not Started"),
+                (uuid!("b0192391-f941-4a3c-b40b-6fa76b7c83e1"), "In Progress"),
+                (uuid!("6815243e-a734-467f-9d6c-08ed3b16b943"), "In Review"),
+                (uuid!("07ebedbd-0153-4745-8433-616c5612835e"), "Done"),
+                (uuid!("e07a3c96-db2f-40e7-9c50-e8f671524573"), "Cancelled"),
+            ] {
+                sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,?,'fixture',0,?)")
+                    .bind(id).bind(f.project).bind(name).bind(name == "Cancelled").execute(&f.pool).await.unwrap();
+            }
+        } else {
+            db::models::project_status::seed_default_statuses(
+                &mut *f.pool.acquire().await.unwrap(),
+                f.project,
+            )
+            .await
+            .unwrap();
         }
         sqlx::query(
             "INSERT INTO repos(id,path,name,display_name) VALUES(?,'/fixture','fixture','fixture')",
@@ -69,8 +88,8 @@ impl Fixture {
             .execute(&f.pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) SELECT ?,?,1,'TEST-1',id,'system',0 FROM local_project_statuses WHERE project_id=? AND name='Todo'")
-            .bind(f.issue).bind(f.project).bind(f.project).execute(&f.pool).await.unwrap();
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) SELECT ?,?,1,'TEST-1',id,'system',0 FROM local_project_statuses WHERE project_id=? AND name=?")
+            .bind(f.issue).bind(f.project).bind(f.project).bind(if historical { "Not Started" } else { "Ready" }).execute(&f.pool).await.unwrap();
         sqlx::query(
             "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
         )
@@ -85,7 +104,13 @@ impl Fixture {
                 .bind(f.run).bind(f.run.to_string()).bind(f.project).bind(f.repo).bind(f.workspace).bind(f.session)
                 .bind(serde_json::to_string(&db::models::integration::IntegrationPayload { card_id: Some(f.issue), ..Default::default() }).unwrap()).execute(&f.pool).await.unwrap();
         } else if kind == "openwiki_sync" {
-            f.agent(f.run).await;
+            if historical {
+                sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
+                    .bind(f.run).bind(f.session).bind(f.workspace).bind(Uuid::new_v4()).bind(f.run.to_string())
+                    .bind(f.run).execute(&f.pool).await.unwrap();
+            } else {
+                f.agent(f.run).await;
+            }
         } else {
             let workflow = Uuid::new_v4();
             sqlx::query("INSERT INTO workflows(id,name,source,graph_json) VALUES(?,'fixture','system','{}')")
@@ -102,7 +127,7 @@ impl Fixture {
             .bind(self.run.to_string()).execute(&self.pool).await.unwrap();
     }
     async fn agent(&self, run: Uuid) {
-        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}')")
+        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope,execution_mode) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/fixture','running','{}','code')")
             .bind(run).bind(self.session).bind(self.workspace).bind(Uuid::new_v4()).bind(run.to_string())
             .bind(self.run).execute(&self.pool).await.unwrap();
     }
@@ -331,10 +356,10 @@ async fn generated_status_migration_does_not_opt_in_or_repair_existing_issues() 
         .execute(&f.pool)
         .await
         .unwrap();
-    f.assert_status("Todo").await;
+    f.assert_status("Not Started").await;
     sqlx::migrate!("./migrations").run(&f.pool).await.unwrap();
     f.result("succeeded").await;
-    f.assert_status("Todo").await;
+    f.assert_status("Ready").await;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM generated_issue_status")
         .fetch_one(&f.pool)
         .await
@@ -418,16 +443,28 @@ async fn generated_status_is_independent_of_manual_issue_archive() {
 
 #[tokio::test]
 async fn generated_status_upgrade_enrols_active_owner_without_bulk_status_repair() {
-    for agent_status in ["running", "succeeded"] {
+    for (agent_status, known_mode) in [("running", true), ("running", false), ("succeeded", true)] {
         let f = Fixture::new_at("openwiki_sync", true).await;
+        if known_mode {
+            let turn = Uuid::new_v4();
+            let attempt = Uuid::new_v4();
+            sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')")
+                .bind(turn).bind(f.run).bind(Uuid::new_v4()).execute(&f.pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope) VALUES(?,?,?,?,?,1,'launch','app_server_jsonrpc',1,1,'{}',?)")
+                .bind(attempt).bind(f.run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string())
+                .bind(json!({"executor_config": {"execution_mode": "code"}}).to_string())
+                .execute(&f.pool).await.unwrap();
+        }
         f.agent_status(f.run, agent_status).await;
         sqlx::migrate!("./migrations").run(&f.pool).await.unwrap();
-        f.assert_status("Todo").await;
+        f.assert_status("Ready").await;
         if agent_status == "running" {
             f.agent_status(f.run, "awaiting_approval").await;
-            f.assert_status("In Review").await;
+            f.assert_status(if known_mode { "In Review" } else { "Ready" })
+                .await;
             f.agent_status(f.run, "running").await;
-            f.assert_status("In Progress").await;
+            f.assert_status(if known_mode { "In Progress" } else { "Ready" })
+                .await;
         }
         f.result("succeeded").await;
         f.assert_status("Done").await;
@@ -462,4 +499,47 @@ async fn generated_status_legacy_dedicated_card_preserves_whole_issue_cancellati
         .await
         .unwrap();
     f.assert_status("Cancelled").await;
+}
+
+#[tokio::test]
+async fn generated_completion_consumes_publication_while_issue_is_in_manual_column() {
+    for kind in ["openwiki_sync", "integration", "openwiki_bootstrap"] {
+        let f = Fixture::new(kind).await;
+        let custom = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,'Shipped','blue',1000,1)")
+            .bind(custom).bind(f.project).execute(&f.pool).await.unwrap();
+        sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
+            .bind(custom)
+            .bind(f.issue)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        let complete = || async {
+            match kind {
+                "openwiki_sync" => f.result("succeeded").await,
+                "openwiki_bootstrap" => f.product_status("succeeded").await,
+                _ => {
+                    sqlx::query("UPDATE integration_runs SET payload=json_set(payload,'$.published',json('true')) WHERE id=?")
+                        .bind(f.run).execute(&f.pool).await.unwrap();
+                }
+            }
+        };
+        complete().await;
+        f.assert_status("Shipped").await;
+        let recorded: (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT s.projected_status,i.completed_at FROM generated_issue_status s
+             JOIN generated_issue_workspaces g ON g.workspace_id=s.workspace_id
+             JOIN local_issues i ON i.id=g.issue_id WHERE s.workspace_id=?",
+        )
+        .bind(f.workspace)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+        assert_eq!(recorded, (Some("done".into()), None));
+
+        sqlx::query("UPDATE local_issues SET status_id=(SELECT id FROM local_project_statuses WHERE project_id=? AND kind='ready') WHERE id=?")
+            .bind(f.project).bind(f.issue).execute(&f.pool).await.unwrap();
+        complete().await;
+        f.assert_status("Ready").await;
+    }
 }

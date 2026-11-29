@@ -86,10 +86,10 @@ impl Remote {
                 )
             );
         }
-        let rows = sqlx::query("SELECT s.id,substr(s.name,1,100) AS name,length(s.name)>100 AS name_truncated,s.hidden,count(i.id) AS issue_count FROM local_project_statuses s LEFT JOIN local_issues i ON i.status_id=s.id AND i.project_id=s.project_id WHERE s.project_id=? AND (? IS NULL OR s.id>?) GROUP BY s.id ORDER BY s.id LIMIT ?")
+        let rows = sqlx::query("SELECT s.id,substr(s.name,1,100) AS name,length(s.name)>100 AS name_truncated,s.hidden,s.kind,count(i.id) AS issue_count FROM local_project_statuses s LEFT JOIN local_issues i ON i.status_id=s.id AND i.project_id=s.project_id WHERE s.project_id=? AND (? IS NULL OR s.id>?) GROUP BY s.id ORDER BY s.id LIMIT ?")
             .bind(args.project_id).bind(args.cursor).bind(args.cursor).bind(args.limit+1).fetch_all(&self.pool).await?;
         let items = rows.into_iter().map(|row| -> anyhow::Result<Value> {
-            Ok(json!({"id":row.try_get::<Uuid,_>("id")?,"name":row.try_get::<String,_>("name")?,"name_truncated":row.try_get::<bool,_>("name_truncated")?,"hidden":row.try_get::<bool,_>("hidden")?,"issue_count":row.try_get::<i64,_>("issue_count")?,"url":self.config.project_url(args.project_id)}))
+            Ok(json!({"id":row.try_get::<Uuid,_>("id")?,"name":row.try_get::<String,_>("name")?,"name_truncated":row.try_get::<bool,_>("name_truncated")?,"hidden":row.try_get::<bool,_>("hidden")?,"kind":row.try_get::<Option<String>,_>("kind")?,"issue_count":row.try_get::<i64,_>("issue_count")?,"url":self.config.project_url(args.project_id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, args.limit))
     }

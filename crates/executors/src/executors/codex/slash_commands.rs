@@ -458,6 +458,16 @@ impl Codex {
         env: &ExecutionEnv,
     ) -> Result<SpawnedChild, ExecutorError> {
         if let Some(command) = CodexSlashCommand::parse(prompt) {
+            if self.effective_execution_mode() == crate::profile::ExecutionMode::Review
+                && matches!(
+                    command,
+                    CodexSlashCommand::Init | CodexSlashCommand::Goal(_)
+                )
+            {
+                return Err(ExecutorError::InvalidInput(
+                    "This command requires a Run outside REVIEW mode".into(),
+                ));
+            }
             return match command {
                 CodexSlashCommand::Init => {
                     let init_target = current_dir.join(DEFAULT_PROJECT_DOC_FILENAME);

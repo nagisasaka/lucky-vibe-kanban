@@ -77,6 +77,7 @@ import {
   type ExecutionStatus,
   type SessionChatBoxEditorRenderProps,
 } from '@vibe/ui/components/SessionChatBox';
+import { ProjectContext } from '@/shared/hooks/useProjectContext';
 import { ModelSelectorContainer } from '@/shared/components/ModelSelectorContainer';
 import {
   AgentSessionResumeChip,
@@ -260,9 +261,19 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   const sessionId = session?.id;
   const userContext = useContext(UserContext);
-  const approvalProjectId = userContext?.workspaces.find(
+  const linkedWorkspace = userContext?.workspaces.find(
     (w) => w.local_workspace_id === workspaceId
-  )?.project_id;
+  );
+  const approvalProjectId = linkedWorkspace?.project_id;
+  const project = useContext(ProjectContext);
+  const linkedIssueStatus =
+    linkedWorkspace?.issue_id &&
+    project?.projectId === linkedWorkspace.project_id
+      ? project.getIssue(linkedWorkspace.issue_id)?.status_id
+      : undefined;
+  const reviewOnly =
+    !!linkedIssueStatus &&
+    project?.getStatus(linkedIssueStatus)?.kind === 'todo';
   const queryClient = useQueryClient();
   const hostId = useHostId();
 
@@ -646,6 +657,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     isQueued,
     messages: queuedMessages,
     paused: queuePaused,
+    pauseReason: queuePauseReason,
     editQueue,
     resumeQueue,
     queueError,
@@ -1398,6 +1410,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           <ModelSelectorContainer
             discovery={discovery}
             agent={effectiveExecutor}
+            reviewOnly={reviewOnly}
             workspaceId={workspaceId}
             sessionId={sessionId}
             onAdvancedSettings={handleCustomise}
@@ -1570,6 +1583,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         key={JSON.stringify([hostId, sessionId])}
         messages={queuedMessages}
         paused={queuePaused}
+        pauseReason={queuePauseReason}
         busy={isQueueLoading}
         running={isAgentRunActive || isStandaloneScriptActive}
         error={queueError}

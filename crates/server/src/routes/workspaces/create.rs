@@ -185,6 +185,29 @@ pub(crate) async fn create_and_start_workspace_checked(
         attachment_ids,
     } = payload;
 
+    if let Some(issue) = &linked_issue {
+        use db::models::agent_runtime::{
+            AgentRuntimePersistenceError, RunIssue, check_issue_run_mode,
+        };
+        use executors::executors::provider_adapter::resolve_execution_mode;
+        check_issue_run_mode(
+            &mut *deployment.db().pool.acquire().await?,
+            RunIssue::Explicit {
+                project_id: issue.remote_project_id,
+                issue_id: issue.issue_id,
+            },
+            resolve_execution_mode(&executor_config),
+        )
+        .await
+        .map_err(|error| match error {
+            AgentRuntimePersistenceError::TodoRequiresReview => {
+                ApiError::BadRequest(error.to_string())
+            }
+            AgentRuntimePersistenceError::Database(error) => ApiError::Database(error),
+            other => ApiError::BadRequest(other.to_string()),
+        })?;
+    }
+
     if let Some(ids) = attachment_ids.as_ref() {
         for id in ids {
             if db::models::file::File::find_by_id(&deployment.db().pool, *id)

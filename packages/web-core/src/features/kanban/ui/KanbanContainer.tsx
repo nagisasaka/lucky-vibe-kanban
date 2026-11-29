@@ -334,22 +334,15 @@ export function KanbanContainer() {
   );
   const shouldAnimateCreateButton = issues.length === 0;
 
-  // Compute resolved status IDs for the blocked filter.
-  // A blocking issue is considered resolved when it's in:
-  // - The last visible status (rightmost kanban column, e.g. "Done")
-  // - Any hidden status (terminal states like "Cancelled" that don't appear as columns)
-  const doneStatusIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const s of statuses) {
-      if (s.hidden) ids.add(s.id);
-    }
-    const sorted = statuses
-      .filter((s) => !s.hidden)
-      .sort((a, b) => a.sort_order - b.sort_order);
-    const lastVisible = sorted[sorted.length - 1];
-    if (lastVisible) ids.add(lastVisible.id);
-    return ids;
-  }, [statuses]);
+  const doneStatusIds = useMemo(
+    () =>
+      new Set(
+        statuses
+          .filter(({ kind }) => kind === 'done' || kind === 'cancelled')
+          .map(({ id }) => id)
+      ),
+    [statuses]
+  );
 
   const archiveScope = useKanbanDisplayStore((s) =>
     s.projectId === projectId ? s.scope : 'active'
@@ -1316,7 +1309,20 @@ export function KanbanContainer() {
                               }}
                             />
                             <p className="m-0 flex min-w-0 items-center gap-1 text-sm">
-                              <span className="truncate" title={status.name}>
+                              <span
+                                className="truncate"
+                                title={
+                                  status.kind === 'todo'
+                                    ? t('kanban.todoColumnHint', {
+                                        ns: 'common',
+                                      })
+                                    : status.kind === 'ready'
+                                      ? t('kanban.readyColumnHint', {
+                                          ns: 'common',
+                                        })
+                                      : status.name
+                                }
+                              >
                                 {status.name}
                               </span>
                               <span className="shrink-0">

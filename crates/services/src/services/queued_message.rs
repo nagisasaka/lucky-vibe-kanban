@@ -25,6 +25,9 @@ pub enum QueueStatus {
         message: Box<QueuedMessage>,
         messages: Vec<QueuedMessage>,
         paused: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        pause_reason: Option<String>,
     },
 }
 
@@ -32,6 +35,7 @@ pub enum QueueStatus {
 struct SessionQueue {
     messages: VecDeque<QueuedMessage>,
     paused: bool,
+    pause_reason: Option<String>,
 }
 
 /// Session-local FIFO. Drafts are independent of submitted messages.
@@ -63,6 +67,7 @@ impl QueuedMessageService {
         let mut queue = self.queue.entry(session_id).or_default();
         if queue.messages.is_empty() {
             queue.paused = false;
+            queue.pause_reason = None;
         }
         queue.messages.push_back(queued.clone());
         queued
@@ -87,6 +92,7 @@ impl QueuedMessageService {
     pub fn resume(&self, session_id: Uuid) {
         if let Some(mut queue) = self.queue.get_mut(&session_id) {
             queue.paused = false;
+            queue.pause_reason = None;
         }
     }
 
@@ -98,10 +104,11 @@ impl QueuedMessageService {
         queue.messages.pop_front()
     }
 
-    pub fn restore_and_pause(&self, message: QueuedMessage) {
+    pub fn restore_and_pause(&self, message: QueuedMessage, reason: Option<String>) {
         let mut queue = self.queue.entry(message.session_id).or_default();
         queue.messages.push_front(message);
         queue.paused = true;
+        queue.pause_reason = reason;
     }
 
     pub fn edit(&self, session_id: Uuid, id: Uuid, message: String) -> bool {
@@ -158,6 +165,7 @@ impl QueuedMessageService {
                 message: Box::new(message.clone()),
                 messages: queue.messages.iter().cloned().collect(),
                 paused: queue.paused,
+                pause_reason: queue.pause_reason.clone(),
             },
             None => QueueStatus::Empty,
         }
@@ -190,7 +198,10 @@ mod tests {
         let dispatched = queue.take_queued(session).unwrap();
         assert_eq!(dispatched.id, first.id);
         // A launch failure returns the same message to the front and stops.
-        queue.restore_and_pause(dispatched);
+        queue.restore_and_pause(dispatched, Some("Issue moved to TODO".into()));
+        assert!(
+            matches!(queue.get_status(session), QueueStatus::Queued { pause_reason: Some(reason), .. } if reason == "Issue moved to TODO")
+        );
         assert!(queue.take_queued(session).is_none());
         queue.resume(session);
         assert_eq!(queue.take_queued(session).unwrap().id, first.id);

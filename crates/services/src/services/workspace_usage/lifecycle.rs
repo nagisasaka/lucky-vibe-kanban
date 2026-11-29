@@ -98,8 +98,12 @@ pub async fn ensure_wiki_board_link_for_project(
     let [project_id] = projects.as_slice() else {
         return Ok(());
     };
-    let status: Option<Uuid> = sqlx::query_scalar("SELECT id FROM local_project_statuses WHERE project_id=? AND hidden=0 ORDER BY sort_order,id LIMIT 1")
-        .bind(project_id).fetch_optional(&mut *tx).await?;
+    let status: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM local_project_statuses WHERE project_id=? AND kind='ready'",
+    )
+    .bind(project_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some(status) = status else {
         return Ok(());
     };

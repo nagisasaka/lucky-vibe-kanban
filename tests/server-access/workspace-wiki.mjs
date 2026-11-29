@@ -332,7 +332,7 @@ try {
     page.getByRole('button', { name: 'Files · main repository', exact: true })
   ).toBeVisible();
   await expect(
-    page.getByText('Not Started', { exact: true }).first()
+    page.getByText('Ready', { exact: true }).first()
   ).toBeVisible();
   const separator = page.locator('#kanban-separator');
   const grip = await separator.boundingBox();
@@ -358,7 +358,7 @@ try {
     page.getByText('Main file preview', { exact: true }).first()
   ).toBeVisible();
   await expect(
-    page.getByText('Not Started', { exact: true }).first()
+    page.getByText('Ready', { exact: true }).first()
   ).toBeVisible();
   check('Main file reuses preview while keeping board');
   async function terminalLifecycle(view) {
@@ -747,7 +747,7 @@ try {
   await nav.getByRole('button', { name: 'second', exact: true }).click();
   await expect(article).toContainText('Wiki E2E Second');
   await expect(
-    page.getByText('Not Started', { exact: true }).first()
+    page.getByText('Ready', { exact: true }).first()
   ).toBeVisible();
   assert.ok(
     await page.evaluate(

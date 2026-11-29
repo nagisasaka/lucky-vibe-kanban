@@ -10,7 +10,7 @@ use deployment::Deployment;
 use executors::{
     actions::review::RepoReviewContext as ExecutorRepoReviewContext,
     executors::build_review_prompt,
-    profile::ExecutorConfig,
+    profile::{ExecutionMode, ExecutorConfig},
     runtime::{AgentRunIntent, AgentRunPortSnapshot, RunAttemptMode},
 };
 use serde::{Deserialize, Serialize};
@@ -49,9 +49,10 @@ pub async fn start_review(
 pub(crate) async fn launch_review(
     deployment: DeploymentImpl,
     session: Session,
-    payload: StartReviewRequest,
+    mut payload: StartReviewRequest,
     purpose_prompt: Option<String>,
 ) -> Result<ResponseJson<ApiResponse<AgentRunPortSnapshot, ReviewError>>, ApiError> {
+    normalize_review_config(&mut payload.executor_config)?;
     let pool = &deployment.db().pool;
 
     let workspace = Workspace::find_by_id(pool, session.workspace_id)
@@ -145,6 +146,11 @@ pub(crate) async fn launch_review(
     Ok(ResponseJson(ApiResponse::success(agent_run)))
 }
 
+fn normalize_review_config(config: &mut ExecutorConfig) -> Result<(), ApiError> {
+    config.execution_mode = Some(ExecutionMode::for_review_request(config.execution_mode)?);
+    Ok(())
+}
+
 fn run_intent(purpose_help: bool, resumed: bool) -> AgentRunIntent {
     if purpose_help {
         if resumed {
@@ -159,6 +165,27 @@ fn run_intent(purpose_help: bool, resumed: bool) -> AgentRunIntent {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dedicated_claude_review_normalizes_omissions_and_rejects_conflicts() {
+        let mut config = ExecutorConfig::new(executors::executors::BaseCodingAgent::ClaudeCode);
+        for mode in [None, Some(ExecutionMode::Review)] {
+            config.execution_mode = mode;
+            normalize_review_config(&mut config).unwrap();
+            assert_eq!(config.execution_mode, Some(ExecutionMode::Review));
+        }
+        for mode in [
+            ExecutionMode::Code,
+            ExecutionMode::Plan,
+            ExecutionMode::Goal,
+            ExecutionMode::PlanWithGoal,
+        ] {
+            config.execution_mode = Some(mode);
+            let error = normalize_review_config(&mut config).unwrap_err();
+            assert!(
+                matches!(error, ApiError::BadRequest(message) if message.contains("requires execution_mode REVIEW"))
+            );
+        }
+    }
     #[test]
     fn help_uses_conversational_review_mode_without_native_code_review() {
         assert_eq!(run_intent(true, false), AgentRunIntent::Initial);

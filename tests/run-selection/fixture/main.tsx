@@ -144,6 +144,7 @@ function Fixture() {
         <div className="flex flex-wrap gap-base" data-testid="picker">
           <ModelSelectorContainer
             agent={agent}
+            reviewOnly={params.get("todo") === "1"}
             workspaceId="fixture"
             sessionId={sessionId}
             discovery={currentDiscovery as never}

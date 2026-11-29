@@ -82,16 +82,14 @@ fn apply_mode(
     execution_mode: Option<ExecutionMode>,
     goal_token_budget: Option<u32>,
 ) -> anyhow::Result<()> {
-    if execution_mode.is_some() {
+    if let Some(mode) = execution_mode {
         ensure!(
-            executor.executor == executors::executors::BaseCodingAgent::Codex,
+            mode.supported_by(executor.executor),
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::Validation,
-                "Explicit execution_mode requires CODEX; Claude Code does not support these modes"
+                "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."
             )
         );
-    }
-    if let Some(mode) = execution_mode {
         executor.execution_mode = Some(mode);
         if !matches!(mode, ExecutionMode::Goal | ExecutionMode::PlanWithGoal) {
             executor.goal_token_budget = None;
@@ -160,7 +158,7 @@ struct StartArgs {
     reasoning_id: Option<String>,
     #[schemars(length(min = 1, max = 10))]
     repositories: Vec<RepositorySelection>,
-    /// Omit to preserve the default mode. Codex review uses Code execution for bounded review/investigation: include target, scope and expected findings in the Issue. Report in conversation and stop; implementation requires a separate explicit instruction. Existing permissions still apply. Goal uses native controls.
+    /// Omit to preserve the default mode. Codex and Claude Code REVIEW use the existing execution path for bounded review/investigation: include target, scope and expected findings in the Issue. Report in conversation and stop; implementation requires a separate explicit instruction. Existing permissions still apply. Goal uses native controls.
     execution_mode: Option<ExecutionMode>,
     #[schemars(range(min = 1))]
     goal_token_budget: Option<u32>,
@@ -479,7 +477,7 @@ fn commit(value: &str) -> anyhow::Result<()> {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Start agreed Issue requirements in a new Worktree Workspace using the configured default executor profile unless engine is explicit. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_execution_models to inspect provider options. This is distinct from changing the next Run of an existing Session. Engine selection starts a new Session and native conversation. Pin the Issue revision and explicit repositories/branches from its current Project preset; historical linked repositories do not extend creation choices. Review uses the Code path to investigate the Issue scope, report in conversation and stop; separate explicit instructions are required for product implementation and existing permissions still apply. Goal uses native execution_mode. Returns existing execution admission IDs, not completion; use the original request_id after disconnection.")).unwrap();
+    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Start an Issue in a new Worktree Workspace. TODO allows REVIEW only; choose Ready for agreed implementation. Uses the configured default executor profile unless engine is explicit. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_execution_models to inspect provider options. This is distinct from changing the next Run of an existing Session. Engine selection starts a new Session and native conversation. Pin the Issue revision and explicit repositories/branches from its current Project preset; historical linked repositories do not extend creation choices. Codex and Claude Code can run REVIEW to investigate the Issue scope, report and stop. REVIEW leaves the Issue in its current column. Goal uses native execution_mode. Returns existing execution admission IDs, not completion; use the original request_id after disconnection.")).unwrap();
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -490,7 +488,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         serde_json::from_value(start).unwrap(),
         {
-            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session in the specified existing Workspace using its current code. Optional engine selects CODEX or CLAUDE_CODE; omitted uses configured defaults. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_execution_models to inspect provider options. execution_mode can select supported Goal mode. This is distinct from changing the next Run of an existing Session. Include purpose, decisions and remaining work in prompt. This starts a new native conversation; it does not migrate or continue another Session. Returns admission IDs, not completion. Reuse request_id after disconnection.")).unwrap();
+            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session in the specified existing Workspace using its current code. Optional engine selects CODEX or CLAUDE_CODE; omitted uses configured defaults. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_execution_models to inspect provider options. TODO allows REVIEW only. Claude Code supports CODE and REVIEW. Codex also supports PLAN and GOAL. This is distinct from changing the next Run of an existing Session. Include purpose, decisions and remaining work in prompt. This starts a new native conversation; it does not migrate or continue another Session. Returns admission IDs, not completion. Reuse request_id after disconnection.")).unwrap();
             tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
             tool["_meta"] =
                 json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -934,6 +932,7 @@ pub(super) async fn call(
                 let url=owned.config.workspace_url(args.project_id,issue,args.workspace_id);
                 match launch.start_session(args.workspace_id,args.prompt,config).await {
                     Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
+                    Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
                     Err(_)=>("uncertain",json!({"workspace_id":args.workspace_id,"url":url,"message":"Inspect Workspace Sessions and runs before any new start request; Session creation or execution may have completed"})),
                 }
             }).await?
@@ -952,6 +951,7 @@ pub(super) async fn call(
                 let url=owned.config.workspace_url(args.project_id,args.issue_id,operation);
                 match launch.start_validated(request,operation,args.model_id.is_some() || args.reasoning_id.is_some()).await {
                     Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
+                    Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
                     Err(ApiError::InitialConfigurationRejected(message)) => ("failed",json!({"code":"configuration_rejected","message":message,"workspace_id":operation,"execution_accepted":false})),
                     Err(_)=>("uncertain",json!({"workspace_id":operation,"url":url,"message":"Inspect this Workspace and its runs before any new start request"})),
                 }

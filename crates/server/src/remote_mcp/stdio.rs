@@ -30,6 +30,7 @@ struct IssueArgs {
     title: Option<String>,
     description: Option<String>,
     status: Option<String>,
+    status_id: Option<Uuid>,
     priority: Option<String>,
     parent_issue_id: Option<Uuid>,
     clear_parent: Option<bool>,
@@ -186,7 +187,21 @@ async fn prepare(
         None
     };
     if name == "create_issue" {
-        let status: Uuid = sqlx::query_scalar("SELECT id FROM local_project_statuses WHERE project_id=? AND hidden=0 ORDER BY sort_order LIMIT 1").bind(project).fetch_one(pool).await?;
+        let status = a.status_id.ok_or_else(|| {
+            ApiError::BadRequest("status_id is required to create an Issue".into())
+        })?;
+        let valid: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM local_project_statuses WHERE id=? AND project_id=?)",
+        )
+        .bind(status)
+        .bind(project)
+        .fetch_one(pool)
+        .await?;
+        if !valid {
+            return Err(ApiError::BadRequest(
+                "status_id does not identify a column in this Project".into(),
+            ));
+        }
         let request = api_types::CreateIssueRequest {
             id: None,
             project_id: project,
@@ -463,8 +478,9 @@ async fn start_workspace(
         d.config().read().await.executor_profile.clone().into();
     let requested = args.request.executor_config;
     let explicit_settings = requested.model_id.is_some() || requested.reasoning_id.is_some();
-    let invalid_mode = requested.execution_mode.is_some()
-        && requested.executor != executors::executors::BaseCodingAgent::Codex;
+    let invalid_mode = requested
+        .execution_mode
+        .is_some_and(|mode| !mode.supported_by(requested.executor));
     let mut config = if requested.executor == defaults.executor {
         defaults
     } else {
@@ -547,7 +563,7 @@ async fn start_workspace(
         if invalid_mode {
             return (
                 "failed",
-                json!({"code":"configuration_rejected", "message":"Explicit execution_mode requires CODEX"}),
+                json!({"code":"configuration_rejected", "message":"Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."}),
             );
         }
         let mut request = args.request;
@@ -566,6 +582,9 @@ async fn start_workspace(
             .await
         {
             Ok(value) => ("succeeded", value),
+            Err(error) if super::errors::is_todo_run_rejection(&error) => {
+                super::errors::todo_run_rejection()
+            }
             Err(ApiError::InitialConfigurationRejected(message)) => (
                 "failed",
                 json!({"code":"configuration_rejected", "message":message, "workspace_id":id, "execution_accepted":false}),
@@ -817,6 +836,9 @@ async fn continue_session(
             }
             match runtime.change(target, operation, prompt, kind).await {
                 Ok(value) => ("succeeded", value),
+                Err(error) if super::errors::is_todo_run_rejection(&error) => {
+                    super::errors::todo_run_rejection()
+                }
                 Err(_) => ("uncertain", json!({"code":"delivery_unconfirmed"})),
             }
         } else {
@@ -880,12 +902,13 @@ async fn continue_session(
                 }
             };
             let explicit_settings = args.model_id.is_some() || args.reasoning_id.is_some();
-            if args.execution_mode.is_some()
-                && config.executor != executors::executors::BaseCodingAgent::Codex
+            if args
+                .execution_mode
+                .is_some_and(|mode| !mode.supported_by(config.executor))
             {
                 return (
                     "failed",
-                    json!({"code":"configuration_rejected","message":"Explicit execution_mode requires CODEX"}),
+                    json!({"code":"configuration_rejected","message":"Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."}),
                 );
             }
             if let Some(model) = args.model_id {
@@ -946,6 +969,9 @@ async fn continue_session(
                     "succeeded",
                     json!({"agent_run_id":run.agent_run_id,"execution_accepted":true,"implementation_complete":false}),
                 ),
+                Err(error) if super::errors::is_todo_run_rejection(&error) => {
+                    super::errors::todo_run_rejection()
+                }
                 Err(_) => ("uncertain", json!({"code":"initial_execution_unconfirmed"})),
             }
         }
@@ -1092,6 +1118,28 @@ async fn saved_filters(
 mod tests {
     use super::*;
     #[tokio::test]
+    async fn create_issue_requires_an_explicit_status_in_the_project() {
+        let (remote, _, _, target, _) = super::super::runtime_write_tests::fixture().await;
+        let mut input = json!({"project_id":target.project_id,"title":"Create fixture"});
+        for status in [None, Some(Uuid::new_v4())] {
+            if let Some(status) = status {
+                input["status_id"] = json!(status);
+            }
+            let response = issue_write(
+                remote.operations(),
+                "internal-owner".into(),
+                "create_issue".into(),
+                input.clone(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(response["status"], "failed");
+            assert_eq!(response["result"]["code"], "invalid_status_id");
+            assert!(response["result"].to_string().contains("status_id"));
+        }
+    }
+
+    #[tokio::test]
     async fn optional_guarantees_replay_conflict_and_deleted_target_receipt() {
         let (remote, _, _, target, issue) = super::super::runtime_write_tests::fixture().await;
         let store = remote.operations();
@@ -1156,8 +1204,12 @@ mod tests {
         assert_eq!(stale["status"], "failed");
         assert_eq!(stale["result"]["error"]["category"], "conflict");
         let key = Uuid::new_v4();
-        let create =
-            json!({"project_id":target.project_id,"request_id":key,"title":"deduplicated"});
+        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
+            .bind(issue)
+            .fetch_one(&remote.pool)
+            .await
+            .unwrap();
+        let create = json!({"project_id":target.project_id,"status_id":status,"request_id":key,"title":"deduplicated"});
         let (a, b) = tokio::join!(
             issue_write(
                 store.clone(),
@@ -1353,11 +1405,16 @@ mod tests {
                 }
             );
         }
+        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
+            .bind(issue)
+            .fetch_one(&remote.pool)
+            .await
+            .unwrap();
         let created = issue_write(
             remote.operations(),
             "internal-owner".into(),
             "create_issue".into(),
-            json!({"project_id":target.project_id,"title":"default priority"}),
+            json!({"project_id":target.project_id,"status_id":status,"title":"default priority"}),
         )
         .await
         .unwrap();

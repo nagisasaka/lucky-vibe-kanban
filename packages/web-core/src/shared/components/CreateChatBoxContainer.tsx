@@ -1,4 +1,11 @@
-import { useMemo, useCallback, useState, useEffect, useRef } from 'react';
+import {
+  useContext,
+  useMemo,
+  useCallback,
+  useState,
+  useEffect,
+  useRef,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDropzone } from 'react-dropzone';
 import { FolderOpenIcon } from '@phosphor-icons/react';
@@ -30,6 +37,7 @@ import {
   WorkspaceTargetDialog,
   type WorkspaceTargetMode,
 } from '@/shared/dialogs/shared/WorkspaceTargetDialog';
+import { ProjectContext } from '@/shared/hooks/useProjectContext';
 import { ModelSelectorContainer } from '@/shared/components/ModelSelectorContainer';
 import {
   AgentSessionResumeChip,
@@ -83,6 +91,14 @@ export function CreateChatBoxContainer({
     setAttachments: setDraftAttachments,
   } = useCreateMode();
 
+  const project = useContext(ProjectContext);
+  const linkedIssueStatus =
+    linkedIssue && project?.projectId === linkedIssue.remoteProjectId
+      ? project.getIssue(linkedIssue.issueId)?.status_id
+      : undefined;
+  const reviewOnly =
+    !!linkedIssueStatus &&
+    project?.getStatus(linkedIssueStatus)?.kind === 'todo';
   const { createWorkspace } = useCreateWorkspace();
   const destination = useCurrentAppDestination();
   const hostId = useMemo(
@@ -327,6 +343,7 @@ export function CreateChatBoxContainer({
         {effectiveExecutor && (
           <ModelSelectorContainer
             agent={effectiveExecutor}
+            reviewOnly={reviewOnly}
             workspaceId={undefined}
             repoId={workspaceMode === 'worktree' ? repoId : undefined}
             onAdvancedSettings={handleCustomise}

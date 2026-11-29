@@ -141,12 +141,12 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             .bind(format!("FIX{index}"))
             .execute(pool)
             .await?;
-        for (id, name, order) in [
-            (status, "Done", 0),
-            (Uuid::new_v4(), "In Progress", 1),
-            (Uuid::new_v4(), "In Review", 2),
+        for (id, name, order, kind) in [
+            (status, "Done", 0, "done"),
+            (Uuid::new_v4(), "In Progress", 1, "in_progress"),
+            (Uuid::new_v4(), "In Review", 2, "in_review"),
         ] {
-            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,?,'blue',?)").bind(id).bind(project).bind(name).bind(order).execute(pool).await?;
+            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,?,'blue',?,?)").bind(id).bind(project).bind(name).bind(order).bind(kind).execute(pool).await?;
         }
         let source_workspace = frozen_source_workspace(
             pool,

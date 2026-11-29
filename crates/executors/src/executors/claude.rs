@@ -158,6 +158,9 @@ pub struct ClaudeCode {
     #[serde(skip)]
     #[ts(skip)]
     unsupported_permission_policy: bool,
+    #[serde(skip)]
+    #[ts(skip)]
+    review_mode: bool,
 }
 
 impl ClaudeCode {
@@ -187,6 +190,8 @@ impl ClaudeCode {
     }
 
     pub(crate) fn apply_direct_overrides(&mut self, executor_config: &ExecutorConfig) {
+        self.review_mode =
+            executor_config.execution_mode == Some(crate::profile::ExecutionMode::Review);
         if let Some(model_id) = &executor_config.model_id {
             if self.model.as_ref() != Some(model_id) && executor_config.reasoning_id.is_none() {
                 self.effort = None;
@@ -839,6 +844,17 @@ impl StandardCodingAgentExecutor for ClaudeCode {
 }
 
 impl ClaudeCode {
+    fn build_run_prompt(&self, prompt: &str) -> String {
+        if self.review_mode {
+            self.append_prompt.combine_prompt(&format!(
+                "{}\n\n{prompt}",
+                super::codex::REVIEW_INSTRUCTIONS
+            ))
+        } else {
+            self.append_prompt.combine_prompt(prompt)
+        }
+    }
+
     async fn spawn_internal(
         &self,
         current_dir: &Path,
@@ -863,7 +879,7 @@ impl ClaudeCode {
         }
         self.check_subscription_login(current_dir, env).await?;
         let (program_path, args) = command_parts.into_resolved().await?;
-        let mut combined_prompt = self.append_prompt.combine_prompt(prompt);
+        let mut combined_prompt = self.build_run_prompt(prompt);
         let memory = env.get("LVK_DELIVERED_USER_SUFFIX").cloned();
         let mut additional_instructions = format!(
             "{}{}",
@@ -910,7 +926,8 @@ impl ClaudeCode {
             false
         };
         let mut instruction_state = None;
-        if env.get("LVK_CLAUDE_NORMAL_CODE").is_some_and(|v| v == "1")
+        if !self.review_mode
+            && env.get("LVK_CLAUDE_NORMAL_CODE").is_some_and(|v| v == "1")
             && !self.plan.unwrap_or(false)
             && self.agent.is_none()
             && !self.claude_code_router.unwrap_or(false)
@@ -3304,9 +3321,39 @@ mod tests {
             cmd: crate::command::CmdOverrides::default(),
             approvals_service: None,
             unsupported_permission_policy: false,
+            review_mode: false,
             disable_api_key: None,
             require_subscription_login: None,
         }
+    }
+
+    #[test]
+    fn review_instructions_are_scoped_to_the_current_prompt() {
+        use crate::profile::ExecutionMode;
+
+        let mut agent = test_executor(None);
+        let mut config = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
+        config.model_id = Some("claude-test".into());
+        config.reasoning_id = Some("high".into());
+        config.permission_policy = Some(PermissionPolicy::Supervised);
+        config.execution_mode = Some(ExecutionMode::Review);
+        agent.apply_direct_overrides(&config);
+        let review = agent.build_run_prompt("Investigate the failing test.");
+        assert!(review.contains(super::super::codex::REVIEW_INSTRUCTIONS));
+        assert!(review.contains("Investigate the failing test."));
+        let permission = agent.get_preset_options().permission_policy;
+        let model = agent.model.clone();
+        let effort = agent.effort.clone();
+
+        config.execution_mode = Some(ExecutionMode::Code);
+        agent.apply_direct_overrides(&config);
+        assert_eq!(
+            agent.build_run_prompt("Implement the agreed fix."),
+            "Implement the agreed fix."
+        );
+        assert_eq!(agent.get_preset_options().permission_policy, permission);
+        assert_eq!(agent.model, model);
+        assert_eq!(agent.effort, effort);
     }
 
     #[test]
@@ -3912,6 +3959,7 @@ mod tests {
             },
             approvals_service: None,
             unsupported_permission_policy: false,
+            review_mode: false,
             disable_api_key: None,
             require_subscription_login: None,
         };

@@ -54,6 +54,7 @@ interface ModelSelectorContainerProps {
   workspaceId: string | undefined;
   sessionId?: string;
   repoId?: string;
+  reviewOnly?: boolean;
   onAdvancedSettings: () => void;
   presets: string[];
   selectedPreset: string | null;
@@ -75,6 +76,7 @@ export function ModelSelectorContainer({
   workspaceId,
   sessionId,
   repoId,
+  reviewOnly = false,
   onAdvancedSettings,
   presets,
   selectedPreset,
@@ -528,10 +530,12 @@ export function ModelSelectorContainer({
   const permissionTitle = sourceLabel(permissionOverridden, permissionSource);
   const permissionIcon = permissionMeta?.icon ?? HandIcon;
   const isCodex = agent === BaseCodingAgent.CODEX;
+  const supportsExecutionMode =
+    isCodex || agent === BaseCodingAgent.CLAUDE_CODE;
   const savedExecutionMode =
     executorConfig?.execution_mode ??
     presetOptions?.execution_mode ??
-    (permissionPolicy === PermissionPolicy.PLAN
+    (isCodex && permissionPolicy === PermissionPolicy.PLAN
       ? ExecutionMode.plan
       : ExecutionMode.code);
   const executionMode =
@@ -543,14 +547,18 @@ export function ModelSelectorContainer({
   const executionModeOptions = [
     { value: ExecutionMode.code, label: t('modelSelector.modeCode') },
     { value: ExecutionMode.review, label: t('modelSelector.modeReview') },
-    { value: ExecutionMode.plan, label: t('modelSelector.modePlan') },
-    { value: ExecutionMode.goal, label: t('modelSelector.modeGoal') },
+    ...(isCodex
+      ? [
+          { value: ExecutionMode.plan, label: t('modelSelector.modePlan') },
+          { value: ExecutionMode.goal, label: t('modelSelector.modeGoal') },
+        ]
+      : []),
   ];
   const handleExecutionModeChange = (nextMode: ExecutionMode) => {
     const usesGoalOptions = nextMode === ExecutionMode.goal;
     onOverrideChange({
       execution_mode: nextMode,
-      ...(permissionPolicy === PermissionPolicy.PLAN
+      ...(isCodex && permissionPolicy === PermissionPolicy.PLAN
         ? { permission_policy: PermissionPolicy.SUPERVISED }
         : {}),
       ...(!usesGoalOptions
@@ -643,7 +651,12 @@ export function ModelSelectorContainer({
         </span>
       )}
 
-      {isCodex && (
+      {reviewOnly && supportsExecutionMode && (
+        <span className="text-xs text-low">
+          {t('modelSelector.todoRunHint')}
+        </span>
+      )}
+      {supportsExecutionMode && (
         <DropdownMenu>
           <DropdownMenuTriggerButton
             title={
@@ -670,15 +683,19 @@ export function ModelSelectorContainer({
             <DropdownMenuLabel>
               {t('modelSelector.executionMode')}
             </DropdownMenuLabel>
-            {executionModeOptions.map(({ value, label }) => (
-              <DropdownMenuItem
-                key={value}
-                icon={executionMode === value ? CheckIcon : undefined}
-                onClick={() => handleExecutionModeChange(value)}
-              >
-                {label}
-              </DropdownMenuItem>
-            ))}
+            {executionModeOptions
+              .filter(
+                ({ value }) => !reviewOnly || value === ExecutionMode.review
+              )
+              .map(({ value, label }) => (
+                <DropdownMenuItem
+                  key={value}
+                  icon={executionMode === value ? CheckIcon : undefined}
+                  onClick={() => handleExecutionModeChange(value)}
+                >
+                  {label}
+                </DropdownMenuItem>
+              ))}
           </DropdownMenuContent>
         </DropdownMenu>
       )}

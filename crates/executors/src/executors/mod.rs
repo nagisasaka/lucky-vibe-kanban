@@ -84,6 +84,8 @@ pub enum BaseAgentCapability {
 
 #[derive(Debug, Error)]
 pub enum ExecutorError {
+    #[error("{0}")]
+    InvalidInput(String),
     #[error("Follow-up is not supported: {0}")]
     FollowUpNotSupported(String),
     #[error("Reset to a specific message is not supported: {0}")]

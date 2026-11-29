@@ -185,6 +185,23 @@ pub(super) fn domain_failure(error: local_remote::IssueMutationError) -> (&'stat
                 ApiError::BadRequest(ref message) if message == "Issue not found" => {
                     (Category::NotFound, "not_found", "Issue was not found.")
                 }
+                ApiError::BadRequest(ref message)
+                    if matches!(
+                        message.as_str(),
+                        "status_id is required to create an Issue"
+                            | "status_id does not identify a column in this Project"
+                    ) =>
+                {
+                    (
+                        Category::Validation,
+                        "invalid_status_id",
+                        if message.starts_with("status_id is required") {
+                            "status_id is required to create an Issue"
+                        } else {
+                            "status_id does not identify a column in this Project"
+                        },
+                    )
+                }
                 ApiError::BadRequest(_) | ApiError::PayloadTooLarge => (
                     Category::Validation,
                     "validation_failed",

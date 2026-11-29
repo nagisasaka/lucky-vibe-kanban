@@ -36,11 +36,19 @@ within the permissions enforced by LVK and the conversation host.
 - To recall earlier work or check for duplicates, use [Issue discovery](references/issue-discovery.md).
 - “Create an Issue” authorises `create_issue`, not implementation. Use the
   [Issue template](references/issue-template.md) for self-contained agreements.
+  Both MCP transports require the Project's explicit `status_id`. Choose **TODO**
+  for creation-only requests, candidates and specification research. Choose
+  **Ready** when the agreed Issue is being handed off for implementation.
+  These choices apply equally to child Issues. The independent Todo list uses
+  its own tools.
   Before `update_issue`, read `get_issue` and preserve omitted requirements.
 - “Implement” authorises the agreed Issue and execution. Inspect
   `get_execution_defaults`, `list_project_repositories` and
   `list_repository_branches`, then use `start_workspace` with the current Issue
-  revision. Preserve the configured executor and native execution mode; do not
+  revision. Move a TODO Issue to Ready when implementation is authorized. A TODO
+  Issue can start a REVIEW Run with Codex or Claude Code. REVIEW leaves every
+  Issue in its current column. Additional columns are manually managed.
+  Preserve the configured executor and native execution mode; do not
   force a model or simulate Goal by adding `/goal` to a prompt.
 - To change existing work, refresh its exact Workspace, Session and run. Use
   `steer_execution` for a live run or `continue_execution` for a terminal run.
@@ -276,7 +284,10 @@ without the user's intent.
 Read `get_issue` and all `list_issue_relationships` pages before changing a
 relationship. A failed or incomplete read does not mean no relationship exists.
 `get_issue.parent_issue_id: null` means no parent after a successful read.
-`create_issue(parent_issue_id=...)` creates a child; `update_issue` with
+For B-type child-Issue delegation, use `create_issue(parent_issue_id=..., status_id=...)`.
+Use TODO for a child recorded for later work. Use Ready for an agreed child
+that will be delegated, or move it to Ready before starting CODE. The child
+keeps its own Run history and lifecycle. For an existing child, `update_issue` with
 `parent_issue_id` sets/replaces the parent and `clear_parent:true` explicitly
 removes only that link. Omitted/null parent IDs preserve an existing parent;
 never combine a parent ID with clear_parent. Parent cycles are rejected.

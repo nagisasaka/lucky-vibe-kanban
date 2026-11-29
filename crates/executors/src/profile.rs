@@ -38,6 +38,25 @@ pub enum ExecutionMode {
     PlanWithGoal,
 }
 
+impl ExecutionMode {
+    /// The dedicated review operation has its own intent, independent of presets.
+    pub fn for_review_request(requested: Option<Self>) -> Result<Self, &'static str> {
+        match requested {
+            None | Some(Self::Review) => Ok(Self::Review),
+            Some(_) => Err("The review endpoint requires execution_mode REVIEW."),
+        }
+    }
+
+    pub fn supported_by(self, executor: BaseCodingAgent) -> bool {
+        match executor {
+            BaseCodingAgent::Codex => true,
+            BaseCodingAgent::ClaudeCode => matches!(self, Self::Code | Self::Review),
+            #[cfg(feature = "qa-mode")]
+            BaseCodingAgent::QaMock => self == Self::Code,
+        }
+    }
+}
+
 /// A next-run override. Reset removes the saved override and uses the preset/provider default.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]

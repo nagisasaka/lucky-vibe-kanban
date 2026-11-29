@@ -315,6 +315,7 @@ pub(super) async fn call(
         }
         match runtime.goal(args.target,operation,action,args.expected_revision).await {
             Ok(value)=>("succeeded",value),
+            Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
             Err(_)=>("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_goal before a new request; delivery may already have occurred"})),
         }
     }).await?;

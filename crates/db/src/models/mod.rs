@@ -7,6 +7,7 @@ pub mod integration;
 pub mod merge;
 pub mod orchestration;
 pub mod project;
+pub mod project_status;
 pub mod pull_request;
 pub mod repo;
 pub mod requests;

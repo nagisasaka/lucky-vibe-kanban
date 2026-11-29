@@ -77,6 +77,7 @@ export function useSessionQueueInteraction({
     paused: status.status === 'queued' && status.paused,
     isQueueLoading: mutation.isPending,
     queueError: mutation.error?.message,
+    pauseReason: status.status === 'queued' ? status.pause_reason : undefined,
     queueMessage: (
       message: string,
       executorConfig: ExecutorConfig,

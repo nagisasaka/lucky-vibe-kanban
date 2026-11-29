@@ -743,8 +743,67 @@ pub enum AgentRuntimePersistenceError {
     MissingState(Uuid),
     #[error("agent run launch gate was not found for run {0}")]
     MissingLaunchGate(Uuid),
+    #[error("{TODO_RUN_REJECTION}")]
+    TodoRequiresReview,
+    #[error("Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW.")]
+    UnsupportedExecutionMode,
+    #[error("{0}")]
+    InvalidReviewMode(&'static str),
+    #[error(
+        "The historical Run has no recorded effective execution mode. Start a new Run with an explicit mode."
+    )]
+    UnknownLaunchMode,
     #[error("create commands must use AgentRunPort::create")]
     InvalidDirectCommand,
+}
+
+pub const TODO_RUN_REJECTION: &str = "TODO Issues can start only REVIEW Runs. Select REVIEW to investigate, or move the Issue to Ready before starting implementation.";
+
+pub enum RunIssue {
+    LinkedWorkspace(Uuid),
+    Explicit { project_id: Uuid, issue_id: Uuid },
+}
+
+pub async fn check_issue_run_mode(
+    connection: &mut sqlx::SqliteConnection,
+    issue: RunIssue,
+    mode: executors::profile::ExecutionMode,
+) -> Result<(), AgentRuntimePersistenceError> {
+    if mode == executors::profile::ExecutionMode::Review {
+        return Ok(());
+    }
+    let mut query = sqlx::QueryBuilder::new(
+        "SELECT EXISTS(SELECT 1 FROM local_issues i
+         JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id
+         WHERE s.kind='todo' AND ",
+    );
+    match issue {
+        RunIssue::LinkedWorkspace(id) => {
+            query
+                .push("i.id=(SELECT issue_id FROM local_workspace_links WHERE workspace_id=")
+                .push_bind(id)
+                .push(")");
+        }
+        RunIssue::Explicit {
+            project_id,
+            issue_id,
+        } => {
+            query
+                .push("i.id=")
+                .push_bind(issue_id)
+                .push(" AND i.project_id=")
+                .push_bind(project_id);
+        }
+    }
+    let is_todo: bool = query
+        .push(")")
+        .build_query_scalar()
+        .fetch_one(connection)
+        .await?;
+    if is_todo {
+        return Err(AgentRuntimePersistenceError::TodoRequiresReview);
+    }
+    Ok(())
 }
 
 impl AgentRunCommandRecord {
@@ -873,6 +932,29 @@ impl AgentRunCommandRecord {
 }
 
 impl AgentRunRecord {
+    pub async fn check_pending_launch_issue(
+        connection: &mut SqliteConnection,
+        run_attempt_id: Uuid,
+    ) -> Result<(), AgentRuntimePersistenceError> {
+        let (workspace_id, mode): (Uuid, Option<String>) = sqlx::query_as(
+            "SELECT r.workspace_id,r.execution_mode FROM agent_runs r
+             JOIN agent_run_attempts a ON a.agent_run_id=r.id WHERE a.id=?",
+        )
+        .bind(run_attempt_id)
+        .fetch_one(&mut *connection)
+        .await?;
+        let mode = mode.ok_or(AgentRuntimePersistenceError::UnknownLaunchMode)?;
+        if mode != "review" {
+            check_issue_run_mode(
+                connection,
+                RunIssue::LinkedWorkspace(workspace_id),
+                executors::profile::ExecutionMode::Code,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     pub async fn reserve_process_host(
         pool: &SqlitePool,
         run_attempt_id: Uuid,
@@ -880,6 +962,8 @@ impl AgentRunRecord {
         token: &str,
         host_instance_id: Uuid,
     ) -> Result<(), AgentRuntimePersistenceError> {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        Self::check_pending_launch_issue(&mut tx, run_attempt_id).await?;
         let result = sqlx::query(
             r#"
             UPDATE agent_process_registry
@@ -900,7 +984,7 @@ impl AgentRunRecord {
         .bind(host_instance_id.to_string())
         .bind(Utc::now())
         .bind(run_attempt_id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
         if result.rows_affected() != 1 {
             return Err(AgentRuntimePersistenceError::IdentityConflict {
@@ -908,6 +992,7 @@ impl AgentRunRecord {
                 key: run_attempt_id.to_string(),
             });
         }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -1061,6 +1146,24 @@ impl AgentRunRecord {
             return Ok(existing.into());
         }
 
+        let execution_mode = if request.intent == executors::runtime::AgentRunIntent::Review {
+            executors::profile::ExecutionMode::for_review_request(
+                attempt.executor_config.execution_mode,
+            )
+            .map_err(AgentRuntimePersistenceError::InvalidReviewMode)?
+        } else {
+            executors::executors::provider_adapter::resolve_execution_mode(&attempt.executor_config)
+        };
+        if !execution_mode.supported_by(attempt.executor_config.executor) {
+            return Err(AgentRuntimePersistenceError::UnsupportedExecutionMode);
+        }
+        check_issue_run_mode(
+            &mut transaction,
+            RunIssue::LinkedWorkspace(request.workspace.workspace_id),
+            execution_mode,
+        )
+        .await?;
+        let execution_mode = enum_string("execution_mode", execution_mode)?;
         let workspace_mode = enum_string("workspace_mode", request.workspace.mode)?;
         let intent = enum_string("agent_run_intent", request.intent)?;
         let attempt_mode = enum_string("run_attempt_mode", attempt.mode)?;
@@ -1079,8 +1182,8 @@ impl AgentRunRecord {
                 id, session_id, workspace_id, request_id, idempotency_key,
                 correlation_id, schema_version, payload_version,
                 runtime_profile_id, provider_id, workspace_mode, workspace_path,
-                status, projection_status, request_envelope
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                status, projection_status, request_envelope, execution_mode
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(request.agent_run_id)
@@ -1098,6 +1201,7 @@ impl AgentRunRecord {
         .bind(AgentRunStatus::Pending)
         .bind(ProjectionStatus::Current)
         .bind(request_json)
+        .bind(execution_mode)
         .execute(&mut *transaction)
         .await?;
 
@@ -1244,6 +1348,21 @@ impl AgentRunRecord {
             });
         }
 
+        let execution_mode: String = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT execution_mode FROM agent_runs WHERE id=?",
+        )
+        .bind(request.agent_run_id)
+        .fetch_one(&mut *transaction)
+        .await?
+        .ok_or(AgentRuntimePersistenceError::UnknownLaunchMode)?;
+        if execution_mode != "review" {
+            check_issue_run_mode(
+                &mut transaction,
+                RunIssue::LinkedWorkspace(request.workspace.workspace_id),
+                executors::profile::ExecutionMode::Code,
+            )
+            .await?;
+        }
         let attempt_mode = enum_string("run_attempt_mode", attempt.mode)?;
         let transport = enum_string("agent_transport_kind", attempt.transport)?;
         let attempt_json = serde_json::to_string(attempt)?;
@@ -2419,9 +2538,10 @@ mod tests {
         .unwrap();
         sqlx::raw_sql(r#"
             CREATE TABLE scratch (id BLOB, scratch_type TEXT, payload TEXT);
-            CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER);
+            CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER, kind TEXT);
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB, updated_at TEXT, sort_order REAL NOT NULL DEFAULT 0);
             CREATE TABLE local_workspace_links (workspace_id BLOB, issue_id BLOB);
+            ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT;
             CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
             CREATE TABLE generated_issue_status (workspace_id BLOB PRIMARY KEY);
         "#).execute(pool).await.unwrap();

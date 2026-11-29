@@ -276,9 +276,10 @@ export function KanbanIssuePanelContainer({
     [statuses]
   );
 
-  // Default status: use kanbanCreateDefaultStatusId if set, otherwise first by sort order
   const defaultStatusId =
-    kanbanCreateDefaultStatusId ?? sortedStatuses[0]?.id ?? '';
+    kanbanCreateDefaultStatusId ??
+    sortedStatuses.find((status) => status.kind === 'todo')?.id ??
+    '';
 
   // Default create form values for the current create-default state + project context
   const createModeDefaults = useMemo<IssueFormData>(
@@ -896,7 +897,11 @@ export function KanbanIssuePanelContainer({
               onCurrentDescription={handleCurrentVersionDescription}
             />
           ) : (
-            <ProjectIssueEditor {...props} projectId={projectId} renderMermaid />
+            <ProjectIssueEditor
+              {...props}
+              projectId={projectId}
+              renderMermaid
+            />
           )
         }
         renderProjectWorkspaceContext={

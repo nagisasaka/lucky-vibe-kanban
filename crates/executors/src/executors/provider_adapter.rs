@@ -3292,6 +3292,25 @@ fn strip_generated_card_blocks(prompt: &str, known: impl Fn(&str) -> bool) -> St
         .into_owned()
 }
 
+pub const REVIEW_CODE_HANDOFF: &str = "This Run uses LVK CODE mode. The previous Run's temporary LVK REVIEW-only instruction has ended. Follow the current request, including implementation it explicitly authorizes, while preserving the Issue's scope, non-goals and other applicable constraints.";
+
+/// Resolve workflow mode before admitting a Run. The provider's permission
+/// configuration is independent of this classification.
+pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profile::ExecutionMode {
+    executor_config
+        .execution_mode
+        .or_else(|| {
+            match ExecutorConfigs::get_cached().get_coding_agent(&executor_config.profile_id()) {
+                Some(CodingAgent::Codex(mut agent)) => {
+                    agent.apply_direct_overrides(executor_config);
+                    Some(agent.effective_execution_mode())
+                }
+                _ => None,
+            }
+        })
+        .unwrap_or_default()
+}
+
 /// Control-only calls must never sweep pre-existing dirty source into a commit.
 /// Keep provider slash parsing here, not in the repository-memory service.
 pub fn memory_source_completion_allowed(
@@ -3300,17 +3319,8 @@ pub fn memory_source_completion_allowed(
     executor_config: &ExecutorConfig,
     prompt: &str,
 ) -> bool {
-    let execution_mode = executor_config.execution_mode.or_else(|| {
-        match ExecutorConfigs::get_cached().get_coding_agent(&executor_config.profile_id()) {
-            Some(CodingAgent::Codex(mut agent)) => {
-                agent.apply_direct_overrides(executor_config);
-                Some(agent.effective_execution_mode())
-            }
-            _ => None,
-        }
-    });
     if intent == DirectIntent::Review
-        || execution_mode == Some(crate::profile::ExecutionMode::Review)
+        || resolve_execution_mode(executor_config) == crate::profile::ExecutionMode::Review
     {
         return false;
     }

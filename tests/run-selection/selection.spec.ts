@@ -247,3 +247,35 @@ test("Claude effort override and reset remain per-field across completion", asyn
   await expect(picker.locator(".text-brand")).toHaveCount(0);
   await expect(picker).toContainText("High");
 });
+
+test("Claude Code can switch between bounded review and implementation", async ({
+  page,
+}) => {
+  await page.goto("/?scenario=claude-configured");
+  const picker = page.getByTestId("picker");
+  await picker.getByRole("button", { name: "実装", exact: true }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["実装", "レビュー"]);
+  await page.getByRole("menuitem", { name: "レビュー", exact: true }).click();
+  await page.getByText("送信値を確認").click();
+  const review = JSON.parse(await page.getByTestId("sent").innerText());
+  expect(review.execution_mode).toBe("review");
+  await picker.getByRole("button", { name: "レビュー", exact: true }).click();
+  await page.getByRole("menuitem", { name: "実装", exact: true }).click();
+  await page.getByText("送信値を確認").click();
+  const code = JSON.parse(await page.getByTestId("sent").innerText());
+  expect(code).toEqual({ ...review, execution_mode: "code" });
+});
+
+test("TODO highlights the review choice without replacing a saved mode", async ({
+  page,
+}) => {
+  await page.goto("/?scenario=configured&todo=1");
+  const picker = page.getByTestId("picker");
+  await expect(picker).toContainText("TODO ではレビューを開始できます");
+  await picker.getByRole("button", { name: "実装", exact: true }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["レビュー"]);
+  await page.getByRole("menuitem", { name: "レビュー", exact: true }).click();
+  await page.getByText("送信値を確認").click();
+  const review = JSON.parse(await page.getByTestId("sent").innerText());
+  expect(review.execution_mode).toBe("review");
+});

@@ -1,24 +1,25 @@
 async fn board_fixture(pool: &SqlitePool, workspace: Uuid) -> Uuid {
     let project = Uuid::new_v4();
     let issue = Uuid::new_v4();
-    for (name, color, order) in [
-        ("Not Started", "210 80% 52%", 100),
-        ("In Progress", "38 92% 50%", 200),
-        ("In Review", "265 70% 62%", 300),
-        ("Done", "145 63% 42%", 400),
-        ("Custom", "x", 600),
+    for (name, kind, hidden) in [
+        ("TODO", Some("todo"), false),
+        ("Ready", Some("ready"), false),
+        ("In Progress", Some("in_progress"), false),
+        ("In Review", Some("in_review"), false),
+        ("Done", Some("done"), false),
+        ("Cancelled", Some("cancelled"), true),
+        ("Custom", None, false),
     ] {
-        sqlx::query("INSERT INTO local_project_statuses VALUES(?,?,?,?,?,0)")
-            .bind(Uuid::new_v4())
-            .bind(project)
-            .bind(name)
-            .bind(color)
-            .bind(order)
-            .execute(pool)
-            .await
-            .unwrap();
+        let (color, order) = match kind {
+            Some("ready") => ("210 80% 52%", 100),
+            None => ("x", 600),
+            _ => ("blue", 0),
+        };
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden,kind) VALUES(?,?,?,?,?,?,?)")
+            .bind(Uuid::new_v4()).bind(project).bind(name).bind(color).bind(order).bind(hidden).bind(kind)
+            .execute(pool).await.unwrap();
     }
-    sqlx::query("INSERT INTO local_issues(id,project_id,status_id) SELECT ?,project_id,id FROM local_project_statuses WHERE project_id=? AND name='Not Started'")
+    sqlx::query("INSERT INTO local_issues(id,project_id,status_id) SELECT ?,project_id,id FROM local_project_statuses WHERE project_id=? AND name='Ready'")
         .bind(issue).bind(project).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
         .bind(workspace)
@@ -83,7 +84,7 @@ async fn kanban_start_success_followup_and_replay_use_both_persistence_paths() {
         let pool = setup_pool().await;
         let (session, workspace) = insert_anchors(&pool).await;
         let issue = board_fixture(&pool, workspace).await;
-        assert_eq!(board_status(&pool, issue).await, "Not Started");
+        assert_eq!(board_status(&pool, issue).await, "Ready");
         for turn in 0..2 {
             let (request, attempt) = requests(session, workspace, &format!("turn-{turn}"));
             AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
@@ -92,11 +93,7 @@ async fn kanban_start_success_followup_and_replay_use_both_persistence_paths() {
             lifecycle(&pool, &request, &attempt, 1, AgentRunStatus::Starting, host).await;
             assert_eq!(
                 board_status(&pool, issue).await,
-                if turn == 0 {
-                    "Not Started"
-                } else {
-                    "In Review"
-                }
+                if turn == 0 { "Ready" } else { "In Review" }
             );
             lifecycle(&pool, &request, &attempt, 2, AgentRunStatus::Running, host).await;
             assert_eq!(board_status(&pool, issue).await, "In Progress");
@@ -110,7 +107,7 @@ async fn kanban_start_success_followup_and_replay_use_both_persistence_paths() {
             )
             .await;
             assert_eq!(board_status(&pool, issue).await, "In Review");
-            manual_status(&pool, issue, "Not Started").await;
+            manual_status(&pool, issue, "Ready").await;
             lifecycle(&pool, &request, &attempt, 4, AgentRunStatus::Running, host).await;
             lifecycle(
                 &pool,
@@ -121,7 +118,7 @@ async fn kanban_start_success_followup_and_replay_use_both_persistence_paths() {
                 host,
             )
             .await;
-            assert_eq!(board_status(&pool, issue).await, "Not Started");
+            assert_eq!(board_status(&pool, issue).await, "Ready");
             manual_status(&pool, issue, "In Review").await;
         }
     }
@@ -158,18 +155,21 @@ async fn kanban_failures_never_claim_success_or_change_unstarted_cards() {
             lifecycle(&pool, &request, &attempt, 2, terminal, true).await;
             assert_eq!(
                 board_status(&pool, issue).await,
-                if started {
-                    "In Progress"
-                } else {
-                    "Not Started"
-                }
+                if started { "In Progress" } else { "Ready" }
             );
         }
     }
 }
 #[tokio::test]
 async fn kanban_manual_changes_custom_columns_and_done_survive_completion() {
-    for name in ["Not Started", "In Progress", "Custom", "Done"] {
+    for name in [
+        "Ready",
+        "In Progress",
+        "Custom",
+        "Done",
+        "TODO",
+        "Cancelled",
+    ] {
         let pool = setup_pool().await;
         let (session, workspace) = insert_anchors(&pool).await;
         let issue = board_fixture(&pool, workspace).await;
@@ -350,7 +350,7 @@ async fn kanban_host_batch_and_board_effects_roll_back_together() {
         .await
         .is_err()
     );
-    assert_eq!(board_status(&pool, issue).await, "Not Started");
+    assert_eq!(board_status(&pool, issue).await, "Ready");
     sqlx::query("DROP TRIGGER fail_cursor")
         .execute(&pool)
         .await
@@ -366,7 +366,7 @@ async fn kanban_host_batch_and_board_effects_roll_back_together() {
     .await
     .unwrap();
     assert_eq!(board_status(&pool, issue).await, "In Review");
-    manual_status(&pool, issue, "Not Started").await;
+    manual_status(&pool, issue, "Ready").await;
     AgentEventRecord::append_and_project_host_batch(
         &pool,
         &events,
@@ -377,7 +377,7 @@ async fn kanban_host_batch_and_board_effects_roll_back_together() {
     )
     .await
     .unwrap();
-    assert_eq!(board_status(&pool, issue).await, "Not Started");
+    assert_eq!(board_status(&pool, issue).await, "Ready");
 }
 
 #[tokio::test]
@@ -463,7 +463,7 @@ async fn kanban_unstarted_newer_failure_does_not_block_older_actual_start() {
         .unwrap();
     lifecycle(&pool, &b, &ba, 1, AgentRunStatus::Starting, true).await;
     lifecycle(&pool, &b, &ba, 2, AgentRunStatus::Failed, true).await;
-    assert_eq!(board_status(&pool, issue).await, "Not Started");
+    assert_eq!(board_status(&pool, issue).await, "Ready");
     lifecycle(&pool, &a, &aa, 1, AgentRunStatus::Running, true).await;
     assert_eq!(board_status(&pool, issue).await, "In Progress");
     lifecycle(&pool, &a, &aa, 2, AgentRunStatus::Succeeded, true).await;
@@ -542,9 +542,9 @@ async fn kanban_actual_start_order_ignores_admission_delivery_and_completion_ord
                         }
                     );
                 }
-                manual_status(&pool, issue, "Not Started").await;
+                manual_status(&pool, issue, "Ready").await;
                 lifecycle(&pool, &b, &ba, 3, AgentRunStatus::Succeeded, true).await;
-                assert_eq!(board_status(&pool, issue).await, "Not Started");
+                assert_eq!(board_status(&pool, issue).await, "Ready");
             }
         }
     }
@@ -571,7 +571,7 @@ async fn kanban_missing_start_evidence_does_not_substitute_event_arrival_time() 
         false,
     )
     .await;
-    assert_eq!(board_status(&pool, issue).await, "Not Started");
+    assert_eq!(board_status(&pool, issue).await, "Ready");
 }
 
 #[tokio::test]
@@ -590,7 +590,7 @@ async fn kanban_done_followup_and_integration_receipts_use_shared_lifecycle() {
             .fetch_one(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'In Review','blue',300)")
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'In Review','blue',300,'in_review')")
             .bind(Uuid::new_v4()).bind(integration.project_id).execute(&pool).await.unwrap();
         // Model the previous Integration's settled workspace release.
         sqlx::query("DELETE FROM integration_reservations WHERE run_id=?")
@@ -928,4 +928,260 @@ async fn kanban_generated_issue_uses_product_publication_on_both_event_paths() {
         .await;
         assert_eq!(board_status(&pool, issue).await, "Done");
     }
+}
+
+#[tokio::test]
+async fn review_preserves_every_column_without_blocking_implementation() {
+    use executors::profile::ExecutionMode;
+
+    for column in [
+        "TODO",
+        "Ready",
+        "In Progress",
+        "In Review",
+        "Done",
+        "Cancelled",
+        "Custom",
+    ] {
+        let pool = setup_pool().await;
+        let (session, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        manual_status(&pool, issue, column).await;
+        for (index, terminal) in [
+            AgentRunStatus::Succeeded,
+            AgentRunStatus::Failed,
+            AgentRunStatus::Cancelled,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let (request, mut attempt) = requests(session, workspace, &format!("review-{index}"));
+            attempt.executor_config.execution_mode = Some(ExecutionMode::Review);
+            AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
+                .await
+                .unwrap();
+            lifecycle(&pool, &request, &attempt, 1, AgentRunStatus::Running, false).await;
+            assert_eq!(board_status(&pool, issue).await, column);
+            lifecycle(&pool, &request, &attempt, 2, terminal, false).await;
+            assert_eq!(board_status(&pool, issue).await, column);
+            let run = AgentRunRecord::find(&pool, request.agent_run_id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(run.status, terminal);
+        }
+    }
+
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let (review_session, review_workspace) = insert_anchors(&pool).await;
+    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+        .bind(review_workspace)
+        .bind(issue)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (code, code_attempt) = requests(session, workspace, "implementation");
+    AgentRunRecord::persist_identity_before_launch(&pool, &code, &code_attempt)
+        .await
+        .unwrap();
+    let (review, mut review_attempt) =
+        requests(review_session, review_workspace, "parallel-review");
+    review_attempt.executor_config.execution_mode = Some(ExecutionMode::Review);
+    AgentRunRecord::persist_identity_before_launch(&pool, &review, &review_attempt)
+        .await
+        .unwrap();
+    let now = Utc::now();
+    record_start(&pool, &code_attempt, now).await;
+    record_start(&pool, &review_attempt, now + chrono::Duration::seconds(1)).await;
+    lifecycle(
+        &pool,
+        &review,
+        &review_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    // The CODE start arrives after the later REVIEW start. Hide both standard
+    // destinations to establish that visibility is independent of transitions.
+    sqlx::query(
+        "UPDATE local_project_statuses SET hidden=1 WHERE kind IN ('in_progress','in_review')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    lifecycle(
+        &pool,
+        &code,
+        &code_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(
+        &pool,
+        &code,
+        &code_attempt,
+        2,
+        AgentRunStatus::Succeeded,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+    lifecycle(
+        &pool,
+        &review,
+        &review_attempt,
+        2,
+        AgentRunStatus::Succeeded,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+}
+
+#[tokio::test]
+async fn todo_rejects_new_runs_and_rechecks_deferred_process_reservation() {
+    use executors::{executors::BaseCodingAgent, profile::ExecutionMode};
+
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let (request, mut attempt) = requests(session, workspace, "deferred-code");
+    attempt.executor_config.execution_mode = Some(ExecutionMode::Code);
+    AgentRunRecord::persist_identity_with_launch(&pool, &request, &attempt, true)
+        .await
+        .unwrap();
+    lifecycle(
+        &pool,
+        &request,
+        &attempt,
+        1,
+        AgentRunStatus::Starting,
+        false,
+    )
+    .await;
+    manual_status(&pool, issue, "TODO").await;
+
+    let reserved = AgentRunRecord::reserve_process_host(
+        &pool,
+        attempt.run_attempt_id,
+        "fixture",
+        "fixture",
+        Uuid::new_v4(),
+    )
+    .await;
+    assert!(matches!(
+        reserved,
+        Err(AgentRuntimePersistenceError::TodoRequiresReview)
+    ));
+    let endpoint: Option<String> = sqlx::query_scalar(
+        "SELECT host_endpoint FROM agent_process_registry WHERE run_attempt_id=?",
+    )
+    .bind(attempt.run_attempt_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(endpoint.is_none());
+
+    for (index, mode) in [
+        None,
+        Some(ExecutionMode::Code),
+        Some(ExecutionMode::Plan),
+        Some(ExecutionMode::Goal),
+        Some(ExecutionMode::PlanWithGoal),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (request, mut attempt) = requests(session, workspace, &format!("new-{index}"));
+        attempt.executor_config.execution_mode = mode;
+        assert!(matches!(
+            AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt).await,
+            Err(AgentRuntimePersistenceError::TodoRequiresReview)
+        ));
+    }
+    for engine in [BaseCodingAgent::Codex, BaseCodingAgent::ClaudeCode] {
+        let (mut request, mut attempt) = requests(session, workspace, &format!("review-{engine}"));
+        attempt.executor_config.executor = engine;
+        attempt.executor_config.execution_mode = Some(ExecutionMode::Review);
+        request.provider_id = engine.to_string().to_ascii_lowercase();
+        request.runtime_profile_id = attempt.executor_config.profile_id().cache_key();
+        attempt
+            .runtime_profile_id
+            .clone_from(&request.runtime_profile_id);
+        attempt.provider_id.clone_from(&request.provider_id);
+        attempt
+            .capability_snapshot
+            .provider_id
+            .clone_from(&request.provider_id);
+        attempt
+            .capability_snapshot
+            .runtime_profile_id
+            .clone_from(&request.runtime_profile_id);
+        AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
+            .await
+            .unwrap();
+    }
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+}
+
+#[tokio::test]
+async fn unknown_historical_run_cannot_drive_or_hold_board_transitions() {
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let (code, code_attempt) = requests(session, workspace, "known-code");
+    AgentRunRecord::persist_identity_before_launch(&pool, &code, &code_attempt).await.unwrap();
+    let (unknown, unknown_attempt) = requests(session, workspace, "historical-unknown");
+    AgentRunRecord::persist_identity_before_launch(&pool, &unknown, &unknown_attempt).await.unwrap();
+    sqlx::query("UPDATE agent_runs SET execution_mode=NULL WHERE id=?")
+        .bind(unknown.agent_run_id).execute(&pool).await.unwrap();
+    let now = Utc::now();
+    record_start(&pool, &code_attempt, now).await;
+    record_start(&pool, &unknown_attempt, now + chrono::Duration::seconds(1)).await;
+    lifecycle(&pool, &unknown, &unknown_attempt, 1, AgentRunStatus::Running, true).await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    lifecycle(&pool, &code, &code_attempt, 1, AgentRunStatus::Running, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(&pool, &code, &code_attempt, 2, AgentRunStatus::Succeeded, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+    lifecycle(&pool, &unknown, &unknown_attempt, 2, AgentRunStatus::Succeeded, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+}
+
+#[tokio::test]
+async fn dedicated_claude_review_conflict_is_rejected_before_identity_persistence() {
+    use executors::{executors::{BaseCodingAgent, provider_adapter::DirectProvider}, profile::{ExecutionMode, ExecutorConfig}};
+
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    manual_status(&pool, issue, "TODO").await;
+    for (key, mode) in [("conflict", Some(ExecutionMode::Code)), ("omitted", None), ("explicit", Some(ExecutionMode::Review))] {
+        let (mut request, mut attempt) = requests(session, workspace, key);
+        request.intent = AgentRunIntent::Review;
+        request.provider_id = DirectProvider::ClaudeCode.id().into();
+        attempt.executor_config = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
+        attempt.executor_config.execution_mode = mode;
+        request.runtime_profile_id = attempt.executor_config.profile_id().cache_key();
+        attempt.provider_id = request.provider_id.clone();
+        attempt.runtime_profile_id = request.runtime_profile_id.clone();
+        attempt.capability_snapshot = DirectProvider::ClaudeCode.capabilities(&request.runtime_profile_id);
+        let admission = AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt).await;
+        if mode == Some(ExecutionMode::Code) {
+            assert!(matches!(admission, Err(AgentRuntimePersistenceError::InvalidReviewMode(_))));
+            assert!(AgentRunRecord::find(&pool, request.agent_run_id).await.unwrap().is_none());
+        } else {
+            admission.unwrap();
+            let mode: String = sqlx::query_scalar("SELECT execution_mode FROM agent_runs WHERE id=?")
+                .bind(request.agent_run_id).fetch_one(&pool).await.unwrap();
+            assert_eq!(mode, "review");
+        }
+    }
+    assert_eq!(board_status(&pool, issue).await, "TODO");
 }
