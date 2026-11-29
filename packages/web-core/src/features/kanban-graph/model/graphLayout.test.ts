@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createGraphLayout } from './graphLayout';
 import { fitSemanticCards } from './semanticLayout';
 import {
+  DEFAULT_SEMANTIC_PARAMETERS,
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
   type GraphInput,
@@ -143,6 +144,62 @@ describe('semantic map', () => {
       return topicById.get(nearest.id) === topicById.get(origin.id);
     });
     expect(sameTopicNeighbor.length).toBeGreaterThan(30);
+  });
+
+  it('shares one raw UMAP projection between experimental points and cards', () => {
+    const ids = Array.from({ length: 9 }, (_, index) => String(index));
+    const input = {
+      issues: ids.map((id) => issue(id)),
+      relationships: [],
+      vectors: Object.fromEntries(
+        ids.map((id, index) => [
+          id,
+          vector(Math.sin(index), Math.cos(index), 1),
+        ])
+      ),
+    };
+    const product = createGraphLayout({ mode: 'semantic', input });
+    const defaults = createGraphLayout({
+      mode: 'semantic',
+      input,
+      experiment: DEFAULT_SEMANTIC_PARAMETERS,
+    });
+    expect(product.projection).toBeUndefined();
+    expect(defaults.nodes).toEqual(product.nodes);
+    expect(defaults.projection?.applied).toEqual({
+      nNeighbors: 8,
+      minDist: 0.1,
+    });
+
+    for (const experiment of [
+      { nNeighbors: 2, minDist: 0 },
+      { nNeighbors: 8, minDist: 1 },
+    ]) {
+      const request = { mode: 'semantic' as const, input, experiment };
+      const layout = createGraphLayout(request);
+      const projection = layout.projection!;
+      expect(projection.applied).toEqual(experiment);
+      expect(projection.points.map(({ id }) => id)).toEqual(layout.indexedIds);
+      expect(projection.points).not.toEqual(defaults.projection?.points);
+      expect(layout.nodes).toEqual(fitSemanticCards(projection.points));
+      expectNoOverlaps(layout.nodes);
+      expect(createGraphLayout(request)).toEqual(layout);
+    }
+
+    expect(() =>
+      createGraphLayout({
+        mode: 'semantic',
+        input,
+        experiment: { nNeighbors: 1, minDist: 1.01 },
+      })
+    ).toThrow('Invalid UMAP parameters');
+    expect(
+      createGraphLayout({
+        mode: 'semantic',
+        input: { ...input, issues: input.issues.slice(0, 2) },
+        experiment: DEFAULT_SEMANTIC_PARAMETERS,
+      }).projection
+    ).toBeUndefined();
   });
 
   it('uses twice the core scale across the full projection before snapping to cells', () => {

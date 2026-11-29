@@ -438,6 +438,16 @@
     }
   },
   "kanbanGraph": {
+    "experiment": {
+      "title": "UMAP 実験",
+      "view": "表示",
+      "cards": "カード",
+      "points": "生の UMAP 座標",
+      "apply": "適用",
+      "reset": "既定値に戻す",
+      "applied": "適用中 nNeighbors {{nNeighbors}}（上限 {{maxNeighbors}}）、minDist {{minDist}}",
+      "insufficient": "生の UMAP 座標には有効ベクトルが3件以上必要です。"
+    },
     "population": "システム生成 Issue はグラフの対象外です。",
     "title": "カンバングラフ",
     "mode": "グラフの表示方式",

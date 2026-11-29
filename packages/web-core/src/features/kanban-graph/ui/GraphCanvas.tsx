@@ -47,6 +47,7 @@ export type GraphCanvasNode = {
 
 type GraphCanvasProps = {
   mode: GraphMode;
+  rawPoints?: boolean;
   nodes: readonly GraphCanvasNode[];
   edges: readonly GraphEdge[];
   issueLabels: ReadonlyMap<string, string>;
@@ -56,11 +57,15 @@ type GraphCanvasProps = {
 type IssueNode = Node<
   {
     issue: GraphCanvasNode;
+    rawPoint: boolean;
     onOpenIssue: GraphCanvasProps['onOpenIssue'];
   },
   'issue'
 >;
 
+const RAW_POINT_SIZE = 10;
+// Convert UMAP units to canvas units before React Flow's uniform viewport fit.
+const RAW_POINT_SCALE = 64;
 const FIT_PADDING = 0.16;
 const FIT_MAX_ZOOM = 1.2;
 const MIN_ZOOM = 0.01;
@@ -73,12 +78,26 @@ const EDGE_KIND_LABEL = {
   similarity: 'kanbanGraph.canvas.similarity',
 } as const satisfies Record<GraphEdge['kind'], string>;
 
-function IssueCard({ data: { issue, onOpenIssue } }: NodeProps<IssueNode>) {
+function IssueCard({
+  data: { issue, onOpenIssue, rawPoint },
+}: NodeProps<IssueNode>) {
+  const label = `${issue.simpleId} ${issue.title} (${issue.statusName})`;
+  if (rawPoint) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenIssue(issue.id)}
+        title={label}
+        aria-label={label}
+        className="nopan pointer-events-auto block h-full w-full rounded-full bg-brand hover:ring-2 hover:ring-brand focus-visible:ring-2 focus-visible:ring-brand"
+      />
+    );
+  }
   return (
     <button
       type="button"
       onClick={() => onOpenIssue(issue.id)}
-      title={`${issue.simpleId} ${issue.title} (${issue.statusName})`}
+      title={label}
       className="nopan pointer-events-auto relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border border-border bg-primary px-2 text-left text-high shadow-sm hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
     >
       <span className="flex w-full items-center gap-1.5 text-xs leading-tight text-low">
@@ -148,6 +167,7 @@ function endpointText(source: string, target: string, kind: GraphEdge['kind']) {
 
 export function GraphCanvas({
   mode,
+  rawPoints = false,
   nodes,
   edges,
   issueLabels,
@@ -182,12 +202,17 @@ export function GraphCanvas({
       nodes.map((issue) => ({
         id: issue.id,
         type: 'issue',
-        position: { x: issue.x, y: issue.y },
-        width: GRAPH_NODE_WIDTH,
-        height: GRAPH_NODE_HEIGHT,
-        data: { issue, onOpenIssue },
+        position: rawPoints
+          ? {
+              x: issue.x * RAW_POINT_SCALE - RAW_POINT_SIZE / 2,
+              y: issue.y * RAW_POINT_SCALE - RAW_POINT_SIZE / 2,
+            }
+          : { x: issue.x, y: issue.y },
+        width: rawPoints ? RAW_POINT_SIZE : GRAPH_NODE_WIDTH,
+        height: rawPoints ? RAW_POINT_SIZE : GRAPH_NODE_HEIGHT,
+        data: { issue, onOpenIssue, rawPoint: rawPoints },
       })),
-    [nodes, onOpenIssue]
+    [nodes, onOpenIssue, rawPoints]
   );
   const fitAll = useCallback(() => {
     const width = surface.current?.clientWidth ?? 0;

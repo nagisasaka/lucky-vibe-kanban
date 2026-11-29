@@ -1022,6 +1022,16 @@
     }
   },
   "kanbanGraph": {
+    "experiment": {
+      "title": "UMAP experiment",
+      "view": "Display",
+      "cards": "Cards",
+      "points": "Raw UMAP points",
+      "apply": "Apply",
+      "reset": "Reset defaults",
+      "applied": "Applied nNeighbors {{nNeighbors}} (max {{maxNeighbors}}), minDist {{minDist}}",
+      "insufficient": "Raw UMAP requires at least three valid vectors."
+    },
     "population": "System-generated issues are excluded from the graph.",
     "title": "Kanban Graph",
     "mode": "Graph layout",

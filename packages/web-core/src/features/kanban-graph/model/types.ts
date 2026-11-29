@@ -31,15 +31,30 @@ export interface GraphEdge extends GraphEndpoints {
   origins?: GraphEndpoints[];
 }
 
+export interface SemanticParameters {
+  nNeighbors: number;
+  minDist: number;
+}
+
+// umap-js 1.4 defaults include spread=1.
+export const DEFAULT_SEMANTIC_PARAMETERS: SemanticParameters = {
+  nNeighbors: 15,
+  minDist: 0.1,
+};
+export const MIN_SEMANTIC_NEIGHBORS = 2;
+export const MAX_SEMANTIC_MIN_DIST = 1;
+
 export interface GraphLayout {
   nodes: GraphNode[];
   edges: GraphEdge[];
   indexedIds: string[];
+  projection?: { points: GraphNode[]; applied: SemanticParameters };
 }
 
 export interface GraphLayoutRequest {
   mode: GraphMode;
   input: GraphInput;
+  experiment?: SemanticParameters;
 }
 
 export type GraphLayoutResponse = { layout: GraphLayout } | { error: string };

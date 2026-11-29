@@ -5,8 +5,13 @@ import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
 import { ButtonGroup } from '@vibe/ui/components/IconButtonGroup';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
-import type { GraphMode } from '../model/types';
+import {
+  DEFAULT_SEMANTIC_PARAMETERS,
+  type GraphMode,
+  type SemanticParameters,
+} from '../model/types';
 import { GraphCanvas } from './GraphCanvas';
+import { SemanticExperimentPanel } from './SemanticExperimentPanel';
 
 const MODES = ['semantic', 'lineage'] as const;
 
@@ -34,8 +39,29 @@ export function KanbanGraph({
   const { t, i18n } = useTranslation('common');
   const [mode, setMode] = useState<GraphMode>('semantic');
   const [manualThreshold, setManualThreshold] = useState<number>();
+  const [parameters, setParameters] = useState(DEFAULT_SEMANTIC_PARAMETERS);
+  const [showRaw, setShowRaw] = useState(false);
+  const experiment = import.meta.env.DEV && mode === 'semantic';
   const { snapshot, result, checking, loading, failed, regenerate } =
-    useKanbanGraph(projectId, userId, mode);
+    useKanbanGraph(
+      projectId,
+      userId,
+      mode,
+      experiment ? parameters : undefined
+    );
+  const projection = experiment ? result?.layout.projection : undefined;
+  const rawPoints = showRaw && projection !== undefined;
+  const layoutNodes = rawPoints ? projection.points : result?.layout.nodes;
+  const applyParameters = (next: SemanticParameters) => {
+    if (
+      next.nNeighbors === parameters.nNeighbors &&
+      next.minDist === parameters.minDist
+    ) {
+      regenerate();
+    } else {
+      setParameters(next);
+    }
+  };
   const threshold = manualThreshold ?? result?.defaultThreshold ?? 0;
 
   const currentIds = useMemo(
@@ -67,7 +93,7 @@ export function KanbanGraph({
   const nodes = useMemo(
     () =>
       filterReady
-        ? (result?.layout.nodes.flatMap((node) => {
+        ? (layoutNodes?.flatMap((node) => {
             if (!currentIds.has(node.id) || !filteredIds.has(node.id))
               return [];
             const issue = issues.get(node.id);
@@ -84,7 +110,7 @@ export function KanbanGraph({
             ];
           }) ?? [])
         : [],
-    [filterReady, result, currentIds, filteredIds, issues, statusById, t]
+    [filterReady, layoutNodes, currentIds, filteredIds, issues, statusById, t]
   );
   const edges = useMemo(() => {
     const visible = new Set(nodes.map(({ id }) => id));
@@ -185,6 +211,18 @@ export function KanbanGraph({
           </label>
         )}
       </div>
+      {experiment && (
+        <SemanticExperimentPanel
+          parameters={parameters}
+          applied={projection?.applied}
+          count={result?.layout.indexedIds.length}
+          loading={checking || loading}
+          failed={failed}
+          showRaw={showRaw}
+          onShowRaw={setShowRaw}
+          onApply={applyParameters}
+        />
+      )}
       <div
         className="flex flex-wrap items-baseline gap-x-base text-xs text-low"
         aria-live="polite"
@@ -232,8 +270,13 @@ export function KanbanGraph({
       <div className="relative flex min-h-36 flex-1 flex-col">
         {result && (
           <GraphCanvas
-            key={mode}
+            key={
+              projection
+                ? `${mode}:${rawPoints}:${projection.applied.nNeighbors}:${projection.applied.minDist}`
+                : mode
+            }
             mode={mode}
+            rawPoints={rawPoints}
             nodes={nodes}
             edges={edges}
             issueLabels={issueLabels}

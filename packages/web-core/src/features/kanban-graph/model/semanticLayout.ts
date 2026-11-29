@@ -2,12 +2,15 @@ import { UMAP } from 'umap-js';
 import { cosineDistance } from './graphVectors';
 import {
   compareIds,
+  DEFAULT_SEMANTIC_PARAMETERS,
+  MAX_SEMANTIC_MIN_DIST,
+  MIN_SEMANTIC_NEIGHBORS,
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
   type GraphNode,
+  type SemanticParameters,
 } from './types';
 
-const MAX_NEIGHBORS = 15;
 const LINEAR_SPREAD = 2;
 const CARD_GAP = 12;
 const COLUMN_WIDTH = GRAPH_NODE_WIDTH + CARD_GAP;
@@ -135,19 +138,34 @@ export function fitSemanticCards(points: GraphNode[]) {
   return placed.sort((a, b) => compareIds(a.id, b.id));
 }
 
-export function semanticNodes(vectors: ReadonlyMap<string, number[]>) {
+export function semanticLayout(
+  vectors: ReadonlyMap<string, number[]>,
+  experiment?: SemanticParameters
+) {
   const ids = [...vectors.keys()];
   if (ids.length <= 2) {
     // A pair defines no relative neighborhood. Place the valid points apart.
-    return ids.map((id, index) => ({
-      id,
-      x: index * COLUMN_WIDTH,
-      y: 0,
-    }));
+    return {
+      nodes: ids.map((id, index) => ({ id, x: index * COLUMN_WIDTH, y: 0 })),
+    };
   }
+  const requested = experiment ?? DEFAULT_SEMANTIC_PARAMETERS;
+  if (
+    !Number.isInteger(requested.nNeighbors) ||
+    requested.nNeighbors < MIN_SEMANTIC_NEIGHBORS ||
+    !Number.isFinite(requested.minDist) ||
+    requested.minDist < 0 ||
+    requested.minDist > MAX_SEMANTIC_MIN_DIST
+  ) {
+    throw new Error('Invalid UMAP parameters');
+  }
+  const applied = {
+    nNeighbors: Math.min(requested.nNeighbors, ids.length - 1),
+    minDist: requested.minDist,
+  };
   const umap = new UMAP({
     nComponents: 2,
-    nNeighbors: Math.min(MAX_NEIGHBORS, ids.length - 1),
+    ...applied,
     distanceFn: cosineDistance,
     random: seededRandom(),
   });
@@ -157,7 +175,9 @@ export function semanticNodes(vectors: ReadonlyMap<string, number[]>) {
       throw new Error('UMAP produced a non-finite coordinate');
     }
   }
-  return fitSemanticCards(
-    points.map(([x, y], index) => ({ id: ids[index], x, y }))
-  );
+  const raw = points.map(([x, y], index) => ({ id: ids[index], x, y }));
+  return {
+    nodes: fitSemanticCards(raw),
+    ...(experiment ? { projection: { points: raw, applied } } : {}),
+  };
 }
