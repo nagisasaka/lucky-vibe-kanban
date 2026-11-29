@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:11f3850fcae76c86932f1b590648472b918b532c9ce4c19ac316ede1db81e5ac",
+  "pageVersion": "sha256:3d31a4cdad61e535934a94d5b887e09fd852cfd13d0bae478e7e6cfbc08ceae3",
   "claims": [
     {
       "id": "claim_1edd5ed31a114174a87e7f7cc83aeddd",
@@ -17,7 +17,7 @@
       "statement": "Run入力欄は継承値と項目別の明示上書きを色と出典で区別し、表示用のモデル・推論深さ・承認値を読むだけでは起動overrideへコピーしない。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L452-L516",
+          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L454-L518",
           "version": "repo-lines-v1:sha256:8c85f041aed10a10a712c5e498e66d10e7cf83d50de1d2134ff918c1c5a8d3f2:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjYmQ1ZDY4NGNhOTRmMWY0NGQwOGZkMDJkMjA5Y2FhNTIzY2M4NmFhZjU0MWRlMjY2YTIzMmYwYzM1ZDFjNWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2YWY0Y2I5MmI3ZWQ5N2Y2YjUwNzJmYjI3ZmRiMDRhMmI2MWRkZjZjZTFmYzk3NTlhNjMyZjA1Njc4ZTZkNDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1YmFiM2UzODJlZTk3OTA4OTJjOGZjOWZmNzhkNTJlZmE4ZjM5YTEwYWJjNjQ1MjFkYzg5NmFmMzIyNTM2OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxODU0MmMzNTk5MzIwMmU2Y2RiMmYwZGNkM2I0M2VkMTU4ZjkwYzU0YTM1YzAzMzQzMDczMWU2ZjJiN2VjZWMifQ"
         },
         {
@@ -31,7 +31,7 @@
       "statement": "継承値と同値の選択はoverrideを解除し、異なるモデルへの変更は旧推論深さを解除するが、実効モデルが同じ冗長なoverride解除では独立した明示effortを保持する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L319-L372",
+          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L321-L374",
           "version": "repo-lines-v1:sha256:3f2da88ecfe263fb06574eb2901ba5a835cc542eaa8812bc77754f721c95f2a7:eyJzZWxlY3RlZExpbmVDb3VudCI6NTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmOWRiYzdmMmYyNGI1Mjg0MzU3Zjk4NjMwNmZlZjA0MTdjYzZmODFhODNhMDJiZjgxNTBmNzExMmY4ODNiMDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NjZmYmZhODg5OThkYTc0NjU2YzUwMTk0OTU2YzI1ZjA4NDk0NTc2NjBjMDA5ZmU2M2QxZTlmYTlkYzkzMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFjYjBlNTNmYTM0ZGEyOTFmMDljYmFlMzUwYmExODdlMTg2NDdiODNlYjBmOGVlZmYyYzA1MGNhMmUyYzZhZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIwYTQxYmVkODIwM2JiYmRmZjY4ZDgyNjVlZWZkMWRkZjgzMDUyYmJmYjM4YzQ5Zjc0N2FlMWUwOGIwMTU4YmQifQ"
         },
         {
@@ -55,7 +55,7 @@
       "statement": "UIはproviderが明示した推論深さ非対応と未確認を区別し、非対応モデルの推論深さ表示を隠す。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L491-L513",
+          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L493-L515",
           "version": "repo-lines-v1:sha256:d5440430c3964f953cd53c45e60366ebbc49db6322d5e17a57b7706db40fb23b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3ODVlMzE5ZWM4MTFkNTc3ZTY1MWU0NmE3ZGU1YWM0ZmYyNGUyN2E5ZGMzZjRmZTY0Y2YwZDgxMjQ3YjU3OTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY3YmZlZGEzNjQyMjQ4ZmI5MjI4ZjU4ZGMxODY5ZTA1ZTVlZDBjZmM2MTJhMTc4Y2RmOTE0NWYzODc4Y2M2MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwYjJhNmQ2MTkzYTIwMTdmNjQ5OTNjYWRhZmY0YmNkZTc5ODJmNDY4NWQ2ZjIxZmE0NTViNzcyZDdlZGVmODQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE1ODQzMTRkZDcxNWJlZTMxM2VjNDI4YmE4M2MxZWVhZGE1MDM2OTA1NjIyMGI1OTdmZmYwZjNkYzRjZDM4Y2MifQ"
         },
         {
@@ -69,7 +69,7 @@
       "statement": "Claudeの追加モデル照会は継承モデルと異なる明示選択時だけ行い、基準の継承値と別streamで結果を扱う。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L151-L214",
+          "resource": "repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx#L153-L216",
           "version": "repo-lines-v1:sha256:eec2813c3b8190c9b2d363c99d18c2c09ba5f2e9eb052564838ef23f70a8f23d:eyJzZWxlY3RlZExpbmVDb3VudCI6NjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlZTQ4YzJmYmRiNjgwYmRlZGUyMjU4ODRkMGFlMWI1OWY5OWY2OWQxYzlhNjkzYTE2NDE3M2I3ZTk1MzViY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmMjJlMmQwMjFmZGFmMjNjOTBjOWY0NWExZGEwNTg5NDExMjcwNWZiNzdlYjA5ODM0NmRkNzNmNjFmZTI4ZWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVhMWQ1MWVhOTk3ZjRhOGM1NjM2NjlmNGJmMTAxNWY0MTllNDAzYTViY2QzNDZhZjQ3M2UzNmU3NDgwOGVkNWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUwYWJkNWJlODFmOThhZTZhMGEwNjliZDI4NTE1MGI3NzE3NTI1MzQyNDIyOGMyNzk4YmQzZDg5MDEyZDFlODIifQ"
         },
         {
@@ -77,10 +77,56 @@
           "version": "repo-file-v1:sha256:997c826d18c817db6b11570f11608d36d3adf17aecb644c13fe0f60b31ed5f6a"
         }
       ]
+    },
+    {
+      "id": "claim_d7d6dfd7cd594711b61995af2ac316b1",
+      "statement": "TODO の新規 Run は実効 REVIEW だけ受け付け、遅延起動でも保存モードと現在の列を照合する。ホストは保存モードで起動する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L1150-L1170",
+          "version": "repo-lines-v1:sha256:743280bb9cc3f15def8713e99895e9feb1a57efcf0e9f96e06883d34d18c2e88:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZDJkNjViMjAxOGEzOWNhMzc0NzU2NjEzN2NhYmMzMGZkYjFlYzZhOTc5ZDA1NmU2ODYwMGY5MTA5OWQ0NzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3OGYxMWM3ZmIyYWIxZjU1NjMzOTI3MGYwYTk0ZDNlMzczMDQ2Zjk5NWYzZjQ4MDY5ZGI1YjVlZDA1NjVlYzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhjNTdiMTA4Nzk3OGVhMWNjMjc4NTE5Yjc5YWFhOTVmNGYyMzI4MjRkN2FjOGViZTZiYjZjN2FhMTdiNGQxNjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJhNzM2YzU2YTFmNzU4MTViNGYwNzNjMzUwNDE3ZjIxZmRmN2M2MWRiYWVlYmJkYmFkMzA1ZDY5N2NjMmFmNzgifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L934-L957",
+          "version": "repo-lines-v1:sha256:6331c4951537faf171d349340180a60298404afb3534720efec7a64f9e845ccb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlMWQ0NGYwYWUyNjI5Y2IzZGU1MDQ2MTM5YmM5OGRkOTM5Nzc3MGRjNmM0Mzc0Yzk5ZTc5NjlmNTQ4OTNiOTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY3OGZkNzExMWE1ODcwYWE4ZTRhNmU3ZGY0ZGY0ZjY0ZmY0ODEzNjU2ZTIwNzU4ZDFjYjI3NzZjZjc2ZTRjZmEifQ"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L4227-L4251",
+          "version": "repo-lines-v1:sha256:ee11bd4fcba01db255545ad1c95154521e243790b1686089661847ce472f14be:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwZTkwYzc1YTM5OTQzOWEzOWU3NjMyMGFlMmJhMzk0OGM3NjJjZTNlODIxNDJiOWMxMjYzMjMwNDdkNDg4MTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmZGNmNjA0NTQ2YjcwYjM4ZjQzOTg0NzQ0ZjVmZDljMzYxZTUwNTk5ZDc3YTdhYWY2OGUyZTk0ZGY5YWU2ZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkNTZkYjQ1N2M1NDk0NjNkYTkyM2U5YzM4NTZhNzZjMzQ4NjQyNzY1NTQ4YTRmYzkxODVlMDA1OTFmMTkxYmQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3b08a4b18b1a4943ab4495853ad73eb6",
+      "statement": "Claude Code の REVIEW は今回の Run に調査と報告を指示する。専用レビューはモード省略を REVIEW として扱い、矛盾する明示モードを拒否する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/claude.rs#L846-L856",
+          "version": "repo-lines-v1:sha256:74388b767b76916da78e7d783d33f0a13e74f8537f3927f12d8063004038a11d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YmVmNGEwNTU0NGQ1MjQ5Mzk5YTY4YTQzZGZkOGFjOGVjODVhMGVkMzhlYmJhMGIzYmMwZTBjNDA5YzQ5NDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljOGE5NTNkMGFmYTlhNzk3ZTA3YmU0ZmU4ZjIyZDQzMzY0YzczYTY4Mjg1MDQzMmFiNzQ0MTI2MmU5OGJmMWYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/sessions/review.rs#L145-L186",
+          "version": "repo-lines-v1:sha256:e78a9e73f23296d29d5e4933d05fd4bdfe93294459af1dd2603608fd2ec5aaac:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkzYjA1OTc4OTYyMWM0YjJhYTk2NTk3ZGJkNTQ0MWY1MjEwNmU0OWY1YmZiN2FiZjVlNzdjODlhNDQ0M2VjMDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4YzdkNmUxOWM5YWM2MDFkMTMzNDFmYWJjNGUzODc4NmUxNjlmNjM3OTE0NDQzZGYxMGU3MmQ1MmNiMWFiZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY0MWU0Y2UwNzAyOTJkMGRjMTEzODYxY2NhZDZlZjA0MzhlYmEzYWUzZDU1OTA2OTIzOWY1ODA3YjFjM2MxZGMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_787cdf2801c341539f32c685b7ee62b4",
+      "statement": "同じ Session の REVIEW から CODE への引き渡しは前回の一時指示を終了し、今回の依頼と Issue の有効な制約を保持する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/executors/provider_adapter.rs#L3293-L3296",
+          "version": "repo-lines-v1:sha256:7e4b4a24d645b2c1a37eed7cde378e39133a786c06d06d66e88e540ff4bb7b46:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDI3NzgwY2Q4ZDJmNTgyNDg2MjZlNjlmZWE3NWIzNDdjZDU2Y2FkYmQ0OWZhNDYyYzU4MGYyODM1OTJjYmY5NyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZDAyNDQwOTk4MWVkN2VmMTU4MmRkOTUzYWU0ZTUyNmU0YTczMWIwNTAzNzkwZDVkOGE1ZDIzYjZhOTU2Yjk0YyJ9"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L1207-L1225",
+          "version": "repo-lines-v1:sha256:fe093975f10842e549374aac5fe17bf5993c317e7fa263291bb20f0807772b6c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmZTUyZDZlNWU2ZjFkNTYyMTgyNjVjMjg4YWZiODIxYjNkODQ3M2U1NjI3NDdmZTQwMTQ0MmFlMzM1ZWVjZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMjJhMmViMGZiOThmODgzMWUwNWUxMGY2ZjZkN2NhMTRhOGVlZWZiNGU0YzQyMmE0MzNkY2IzYzI4MjI4MTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0NmYyYjhhNGE2MzI0MTM3YWNkNGU3MWZmMGM1MTE5OWI1NTVjN2U1MmRiNzUyZWNmY2UyNWI4ZDYxYmIwZDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjMzOTk5ZWMzNDgyZDY2MTAzYjIxYzY3Nzg5MzExYjNiYmQ0NjVlMzI1N2FhMjkxMzM5YjFjNTA1MjI0ODk4OGMifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-29T08:19:23.984Z"
   }
 }

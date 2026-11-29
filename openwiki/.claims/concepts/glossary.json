@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d4f23d599ebde7e69da34adf2417a81c2ee9528a84cc1deaaae93962667de187",
+  "pageVersion": "sha256:4006cccbbad0dd7dfafff913034ecfd7d7c27ca2665b0c8d6c6b1e5492efd852",
   "claims": [
     {
       "id": "claim_9122f1660700429ebae861bfce936065",
@@ -53,10 +53,24 @@
           "version": "repo-lines-v1:sha256:d280b63e766031e03ba8782492ea3aedd96759ee4989684e2ece5a2e5e8c4daa:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjg1MjA5OTVlMTk2YTk5MDA0YzM5ZWIxMGJjNDc5ZGUzMjIwY2NmZDJjZmI3ODRiYzU1NGY1NGQ3NGZhN2NkNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGJlMTFjZmU2YzJkN2M5OTY0YzEzOWM1OWE2OGM1YmRkYjdkYjc3ODFiZDFlNjcyZmY1ZTkxYmM1ZDkwNzU4ZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjllMzVhMzkwOWY4NjEyOWE1ZGU4MTM1Yjg5MzEzZjNkNmNkMjljNzY4YTkwZDdiMWNmMDk1MDc4OTNhNjNhZCJ9"
         }
       ]
+    },
+    {
+      "id": "claim_9396a4f8297d413186a70cbc5d216f7c",
+      "statement": "カンバングラフは Project の Issue を意味空間型と家系図型で閲覧するビューである。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L124-L150",
+          "version": "repo-lines-v1:sha256:2061895224a9c01b8b24c609d6582a3a05d87628007077a7e634f3c00ca60169:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzMzgwZjM2NDdiNTA2YTFjZGFhODgzZmZjOGU5YzVkM2U5ODMwZmZmZGU4MGZhYjkzNmMwOGViMTZlNDMwNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjIwNWVjOTVkYTczODcwY2NlN2EwOTU0OGRlNTQ0ZGE0ODlmZTRhNGE2YTEwNjY0MDkzMzcwZWNjNzk2NzU2OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU1ZDhlNzljM2Q1NjNiMmUyNDE4MGNiNGY5YmNlZWQ5ZTM4OTBmZGY2YTc2MDQyMTgyOGIxN2U5ODdhNzUyZjAifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1147-L1169",
+          "version": "repo-lines-v1:sha256:946c61b770ed30ec0de4ddc0ffbf090bc0d9462f3d9203d486f5c7f3879b054a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4Yzc5Y2E1MGVhZmEzY2NkZjdmYTk5MTczNTMxMThlNzRmODRlNTBhM2ViMWZjNTkzOTQ2MTUwODAzZTA0MzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkNGZjMzFkMzc1MWQ3NTM0Mzc0NTdhODFmN2NlNTYyZjI4NmQwMWIwZGMyMGFlNmNmNThmZWQ2YTkwZGJjYWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmMTQ0NGUxYzEzYjc0NTFiZDY1NzJmMTZmYzM2MTA3M2RhMjM2MDJiMzc1ZDUwOGM1NjRlMGJkNzA3N2I3ZWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0OWU2OTI0MzdhNGFlMTMyYjBlZDU2MDJiMDYxMWY3MzkzNWI1NTgyMzJlYTM1YTAxNTkwNGQyOTlmMmNmMTgifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-29T08:19:23.984Z"
   }
 }

@@ -5,14 +5,18 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-29T08:19:23.984Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
+  - id: openwiki-source-76ee1cbc168765e2b335674d
+    resource: repo://crates/mcp/src/task_server/tools/remote_issues.rs
   - id: openwiki-source-15800b1548293b5a66707572
     resource: repo://crates/mcp/src/task_server/tools/saved_filters.rs
   - id: openwiki-source-c6b92f5dd86f9cc046935fa4
     resource: repo://crates/mcp/src/task_server/tools/sessions.rs
+  - id: openwiki-source-2a590025825dbc1cf1ae93fb
+    resource: repo://crates/server/src/remote_mcp/issue_mutations.rs
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
     resource: repo://crates/server/src/remote_mcp/launch.rs
   - id: openwiki-source-6adda10f98b079272f82a4cc
@@ -31,7 +35,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
 ---
 
 # 外部アクセス・MCP
@@ -93,6 +97,10 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 - 通常起動の追加入力は、Wiki や Auto-merge の専用起動設定を一括で変更するものではない。
 
 [remote 受付試験](../../crates/server/src/remote_mcp/launch_tests.rs)、[設定の保存・読戻し試験](../../crates/server/src/routes/sessions/executor_config.rs)、[stdio 転送試験](../../crates/mcp/src/task_server/tools/sessions.rs)と [Codex 起動入力試験](../../crates/executors/src/executors/codex.rs)は入力・拒否・要求同一性・保存を扱う。実 provider の採用値、隔離 remote MCP 実機 E2E、実サーバーでの stdio 同時初回起動は別途確認が必要であり、これらの試験から実施済みとは扱わない。
+
+## Issue の起票と実行モード
+
+remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` に要求する。起票前に列一覧で ID を確認する。調査段階なら TODO、仕様が合意済みなら Ready を指定する。TODO の Issue で新しい Run を開始する場合は REVIEW を使う。[起票の schema](../../crates/mcp/src/task_server/tools/remote_issues.rs)・[列の契約](../concepts/column.md)・[Run の受付](../concepts/agent-run.md#todo-の調査と実装への引き渡し)
 
 ## Issue を探す
 

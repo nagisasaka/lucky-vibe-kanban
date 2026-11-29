@@ -5,15 +5,17 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-29T08:19:23.984Z
 sources:
+  - id: openwiki-source-e0c2de9e01617a8949b78360
+    resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
   - id: openwiki-source-71c7c94338c94576d4db90b5
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
 ---
 
 # クイックスタートと調査案内
@@ -23,8 +25,8 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 ## 最初の仕事を始める
 
 1. 管理者は[サーバー配置](operations/server-container.md)と[初回認証](concepts/server-access.md#初回設定)を行い、サーバーの実行アカウントに [provider を準備](integrations/agent-providers.md)する。ソースから LVK を開発する場合は[開発と検証](operations/development.md)を使う。
-2. [Project](concepts/project.md) を開き、[Issue](concepts/issue.md) に目的と受入条件を書く。使用する Repository と branch を選び、[Workspace](concepts/workspace.md) を準備する。
-3. [Session](concepts/session.md) で一つの [Agent Run](concepts/agent-run.md) を開始する。複数工程が必要なら [Workflow preset](concepts/workflow-attempt.md) を使う。実行後は差分と検証を確認し、採用する変更を統合する。[Issue から統合まで](workflows/task-to-integration.md)
+2. [Project](concepts/project.md) を開き、[Issue](concepts/issue.md) に目的と受入条件を書く。通常の起票は TODO に入り、仕様が合意済みなら Ready を選べる。使用する Repository と branch を選び、[Workspace](concepts/workspace.md) を準備する。
+3. [Session](concepts/session.md) で一つの [Agent Run](concepts/agent-run.md) を開始する。TODO の Issue を調査するときは REVIEW を選ぶ。複数工程が必要なら [Workflow preset](concepts/workflow-attempt.md) を使う。実行後は差分と検証を確認し、採用する変更を統合する。[Issue から統合まで](workflows/task-to-integration.md)
 
 ## 操作の段階
 
@@ -37,6 +39,8 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 | 内容受入 | 成果や Wiki が目的と根拠を満たすかの判断。receipt や公開だけでは保証されない |
 
 ## 調査先
+
+- 同じ Project の履歴やつながりを閲覧するには [カンバングラフ](concepts/kanban-graph.md) を開く。列の種類と移行後の名前は [Column](concepts/column.md) にある。
 
 - 保持成果物と一時ファイルの保存先は [Project共有とWorkspace local](concepts/repository-shared-storage.md) を読む。共通root、所有者、寿命、cache削除、旧配置との境界を扱う。テストDBの隔離は [開発と検証](operations/development.md#cargo-testのdb隔離) を参照する。
 

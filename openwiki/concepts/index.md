@@ -15,6 +15,7 @@
 - [Issue 検索](issue-search.md) - MCP で盤面の一覧と過去の判断の探索を使い分ける。キーワード・意味検索の入力、索引の同期と復旧を扱う。
 - [Issue](issue.md) - Project の仕事、本文版と実施の関係。
 - [Kanban board](kanban-board.md) - Project の Issue を状態別に表示し、Run 観測をカード更新と音声で共有するボード。
+- [カンバングラフ](kanban-graph.md) - Project の Issue 履歴を意味空間と家系図で閲覧する。表示条件、座標、索引、再生成の関係を説明する。
 - [Kanban](kanban.md) - 仕事の流れを可視化して管理する方法。
 - [組織とメンバー](organization-and-membership.md) - local Board の組織、認証主体とメンバーの境界。
 - [Pet](pets.md) - Sidebar Pet の形式、安全な取込、保存と帰属。

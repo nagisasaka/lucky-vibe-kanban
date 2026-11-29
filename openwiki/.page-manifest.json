@@ -9,11 +9,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/architecture/system.md": {
-      "pageVersion": "sha256:c7e0d690731cff2c92ba8594b58a013bddb689498b80801b9610618a11291b07",
+      "pageVersion": "sha256:ccceb5c3d6d6d3eb3126e8816fb9c5be5d38ac765213bf8382b74108808e306c",
       "completedBy": "codex",
-      "completedRunId": "1aebd3c7-4216-46a5-90c9-916ffb29aa2f",
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/architecture/web-and-sync.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -23,18 +23,18 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/architecture/workflow-runtime.md": {
-      "pageVersion": "sha256:ff10c7386f96122267ee70fa1bee5f32b086c8070e3b1f1cdb1045ec8c1407ad",
-      "completedBy": "codex",
-      "completedRunId": "1aebd3c7-4216-46a5-90c9-916ffb29aa2f",
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57"
-    },
-    "/openwiki/concepts/agent-run.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
       "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:11f3850fcae76c86932f1b590648472b918b532c9ce4c19ac316ede1db81e5ac",
+      "pageVersion": "sha256:ff10c7386f96122267ee70fa1bee5f32b086c8070e3b1f1cdb1045ec8c1407ad",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "1aebd3c7-4216-46a5-90c9-916ffb29aa2f"
+    },
+    "/openwiki/concepts/agent-run.md": {
+      "pageVersion": "sha256:3d31a4cdad61e535934a94d5b887e09fd852cfd13d0bae478e7e6cfbc08ceae3",
+      "completedBy": "codex",
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/card-context-and-llm-wiki.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -65,11 +65,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/concepts/column.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:f7c2b77066dcc49730f9b4de3a90e6bf9a7c94835990ba9bbc41b5d38414fb35",
+      "pageVersion": "sha256:44ea97858e6c84be9eddad15076e4cab10784ceca16bcfa2888c0f448e953fb5",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/coordinating-ai.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -93,11 +93,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/concepts/glossary.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:d4f23d599ebde7e69da34adf2417a81c2ee9528a84cc1deaaae93962667de187",
+      "pageVersion": "sha256:4006cccbbad0dd7dfafff913034ecfd7d7c27ca2665b0c8d6c6b1e5492efd852",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/interactive-help.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -114,11 +114,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/concepts/issue-search.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:695dbea8bce60d6c240e85549ba07ee2de1c1e1e0c96fa6df67b20b3b28deb60",
+      "pageVersion": "sha256:a3c5571f89f69fbd60e72046ff1bbe12efd3a1b284a41f2e43b546e4101132aa",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/issue.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -128,11 +128,18 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/concepts/kanban-board.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:edc6671cc247cb86bf50a4c58ae7c453b1ea200256a3204e30708ee689d808bc",
+      "pageVersion": "sha256:5739f1887b9713cf89da505fb8ec1ffa8b2dbe5fbbdad1f265877810cb0955c5",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
+    },
+    "/openwiki/concepts/kanban-graph.md": {
+      "pageVersion": "sha256:f938875749778e6fb1303f74e926415a18b158b126be5127ab1dfcf9c0bd7c8f",
+      "completedBy": "codex",
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/kanban.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -156,11 +163,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/concepts/project-and-issue.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:2ba3039c1db2dc7b112491940b0851064b50e4b16e4d8441bb18c706ac9c25cf",
+      "pageVersion": "sha256:d64346ecb04e409ab5da807e2571ddbf532b68d82be0272836e504aa664eee15",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/project-todos.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -170,11 +177,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/concepts/project-transfer.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:bbdd11cb7a9da2955c23677131ef093ed414cc9aaa76c8c115415c098301b55d",
+      "pageVersion": "sha256:5c7e9622389c8308cff240603178c03eccffd041d8e0eff565542d65fa603246",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/concepts/project.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -254,11 +261,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/integrations/agent-providers.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:1e0bc195e666103b600ff9325777c2df03a71c45586232a30e786b4c1e5848b2",
+      "pageVersion": "sha256:f9b5e6872f1d75245cbb037c5f7abc25e98d35a39fbec887b51e471fbb397cd6",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/integrations/github-review.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -268,11 +275,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/integrations/remote-access.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:9ebea5dcbf1fcc496fddf264c30ca80ecd60379c5b5c89d192d8a3aaea4a51e5",
+      "pageVersion": "sha256:d453b9045c66118ff0ab0c8689d8d3311985b94edbcae8a3529ea664180e2f50",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/integrations/web-push.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -282,11 +289,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/operations/development.md": {
+      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
+      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
       "pageVersion": "sha256:f10ff04e75d47ef3073d660a2d2768abe2f6514025ec9dadd5e67e742ada3167",
       "completedBy": "codex",
-      "completedRunId": "1aebd3c7-4216-46a5-90c9-916ffb29aa2f",
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57"
+      "completedRunId": "1aebd3c7-4216-46a5-90c9-916ffb29aa2f"
     },
     "/openwiki/operations/openwiki-maintenance.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
@@ -310,11 +317,11 @@
       "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
     },
     "/openwiki/quickstart.md": {
-      "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",
-      "sourceFingerprint": "sha256:33c255bb2219dd3791e9351b11938451418b70d330454171abd9f0f066478a57",
-      "pageVersion": "sha256:36fd3544542a89298a6420259a16c51c6702000c889d1ca325fb569da77771d1",
+      "pageVersion": "sha256:caf5071a62c6c2cb9c3d74703db1d467d61d5c92143df8c2c2d634c4a51d081c",
       "completedBy": "codex",
-      "completedRunId": "40e9ae11-fc9e-4a11-acf1-2e87e0fcaa04"
+      "completedRunId": "7473ef9d-284b-4511-831c-2a35b79bf732",
+      "gitHead": "e4ee9cb362d2c096c9bb2b1fac86fdb54cb1beec",
+      "sourceFingerprint": "sha256:295828a4a69cac70ef59879e5e965b1ab29c6efdae1fa36831cd005d27a23829"
     },
     "/openwiki/workflows/task-to-integration.md": {
       "gitHead": "2c9ffcc6bc51aeca59076b0bdbdea3202a8cc75c",

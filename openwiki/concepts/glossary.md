@@ -5,7 +5,7 @@ description: 仕事、作業場所、会話、統合と記憶の用語。
 tags: [glossary, concepts, terminology]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-29T08:19:23.984Z
 sources:
   - id: openwiki-source-197f7022bc1d59dbb53ead2d
     resource: repo://crates/api-types/src/saved_filter.rs
@@ -19,9 +19,13 @@ sources:
     resource: repo://crates/utils/src/path.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs
+  - id: openwiki-source-d9b3af5c92b23af806a2a8b1
+    resource: repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx
+  - id: openwiki-source-e0c2de9e01617a8949b78360
+    resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
 ---
 
 # LVK 用語集
@@ -32,6 +36,7 @@ generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 | --- | --- |
 | Kanban | 仕事の流れを可視化して管理する方法。[Kanban](kanban.md) |
 | Kanban board | 各 Project の仕事を列に並べる主画面。[Kanban board](kanban-board.md) |
+| カンバングラフ | 同じ Project の Issue 履歴を意味空間型と家系図型で閲覧する画面。[カンバングラフ](kanban-graph.md) |
 | Card (Kanban card) | Issue が Board 上に現れた項目。[Card](card.md) |
 | Column (lane) | Board を状態ごとに分ける列。Project ごとに変更できる。[Column](column.md) |
 | Issue | 実際の仕事。本文に仕様と人間の意図を記録する。[Issue](issue.md) |

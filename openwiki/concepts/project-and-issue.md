@@ -5,13 +5,21 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-29T08:19:23.984Z
 sources:
+  - id: openwiki-source-4b22159fbec6b4c6f06daedb
+    resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
+  - id: openwiki-source-c01fa644be961cb7ee12d2b5
+    resource: repo://crates/db/src/models/integration.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-36bc16e51274306c238a63a2
+    resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
+  - id: openwiki-source-e0c2de9e01617a8949b78360
+    resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
+generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -38,13 +46,13 @@ Issue を開いたら、いま閲覧している版と起動や統合に使う�
 
 ## Board の状態と実行
 
-Status は Project の列であり、process の状態ではない。通常 Issue は、実開始の証拠を持つ最新 Attempt が Running になったとき標準可視列から In Progress に進む。開始前の失敗や Workspace の作成だけでは進まない。成功後は所有 token を保ち、他の関連 Run が活動していなければ In Review へ進む。Agent の成功だけで Done にしない。[同期](../../crates/db/src/models/agent_runtime_kanban.rs)
+[Column](column.md) の固定種別が Issue の自動更新を決める。通常 Issue の適格な Run は、実プロセスの開始確認で In Progress、所有する実行の成功で In Review へ進める。正式な統合完了は対象の列を Done にできる。現在の列が Ready・In Progress・In Review・Done の場合に適用する。TODO・Cancelled・手動列の所属をライフサイクルは変えない。[通常 Run](../../crates/db/src/models/agent_runtime_kanban.rs)・[統合完了](../../crates/db/src/models/integration.rs)
 
-最新は関連 Workspace の実 process 開始時刻で選び、同時刻の UUID は決定的 tie-break である。手動 status 指定は自動同期の owner を解除し、旧 event の再送で手動変更を戻さない。新しい実開始は再び owner を得られる。独自名や hidden 列、必要な可視移動先がない場合は推測して移動しない。[同期と owner](../../crates/db/src/models/agent_runtime_kanban.rs)・[手動変更](../../crates/db/migrations/20261020190000_kanban_lifecycle.sql)
+最新 Attempt は実プロセス開始時刻で選び、同時刻の UUID は決定的 tie-break に使う。手動移動で自動同期の所有権が解除される。成功時は所有者と他の活動中 Run を照合する。REVIEW は列を動かさず、最新 Attempt と並行実行の判定からも除く。固定種別で移動先を選ぶので、色・表示順・非表示の設定は同期規則を変えない。[同期と所有権](../../crates/db/src/models/agent_runtime_kanban.rs)・[手動変更](../../crates/db/migrations/20261020190000_kanban_lifecycle.sql)・[REVIEW](agent-run.md#todo-の調査と実装への引き渡し)
 
-Auto-merge や OpenWiki が生成する専用 Issue は通常 Agent 同期から除外し、生成 provenance と製品の状態 receipt から投影する。Agent 成功だけで公開済みとはならない。公開、Card Done と専用 Workspace の archive は別の結果である。[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)・[Auto-merge](formal-integration.md)
+Auto-merge や OpenWiki の専用 Issue は、生成時の由来と製品の結果記録から状態を更新する。手動列等では状態移動だけを省略し、製品の記録は保存する。[生成状態](../../crates/db/migrations/20261129000000_fixed_project_statuses.sql)・[Auto-merge](formal-integration.md)
 
-Team / Personal は同じ Issue 集合に対する表示 preset であり、権限境界ではない。検索・filter・表示 sort は view 設定で、手動並べ替えや列間移動は共有 Issue の rank/status を変更する。`hideBlocked` は blocker が最後の可視列または hidden 列にあるかを使うため、列順と非表示設定は表示上の解決判定にも影響する。[view](../../packages/web-core/src/shared/stores/useUiPreferencesStore.ts)・[filter](../../packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts)
+Team / Personal は同じ Issue 集合に対する表示 preset であり、権限境界ではない。検索・filter・表示 sort は view 設定で、手動並べ替えや列間移動は共有 Issue の rank/status を変更する。「ブロック中を隠す」は、固定の Done または Cancelled にいる blocker を解決済みとして扱う。非表示の手動列や右端の手動列でもブロックは続く。[view](../../packages/web-core/src/shared/stores/useUiPreferencesStore.ts)・[固定終端の選択](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)・[filter](../../packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts)
 
 検索の直接一致は title・simple ID・番号で行う。関連展開は読み込み済み同一 Project の `related` を双方向にたどり、親子や blocking を勝手に展開せず、欠落端点を追加取得しない。[検索](../../packages/web-core/src/features/kanban/model/searchKanbanIssues.ts)
 

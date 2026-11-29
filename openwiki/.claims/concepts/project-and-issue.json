@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:2ba3039c1db2dc7b112491940b0851064b50e4b16e4d8441bb18c706ac9c25cf",
+  "pageVersion": "sha256:d64346ecb04e409ab5da807e2571ddbf532b68d82be0272836e504aa664eee15",
   "claims": [
     {
       "id": "claim_498d69d2d8784e0aa9a7ebe5abec474a",
@@ -14,11 +14,15 @@
     },
     {
       "id": "claim_bc03d45ade7341d98b845dbfad6b6648",
-      "statement": "通常 Issue の自動状態同期は実開始の証拠と所有者を用い、終端成功時に他の活動中 Run がないことを確認する。",
+      "statement": "通常 Issue の自動同期は現在の固定種別、実開始と所有者を用い、成功時は他の活動中 Run を確認する。REVIEW は移動、最新 Attempt、活動中 Run の判定から除外する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L26-L128",
-          "version": "repo-lines-v1:sha256:b36409f7c3643585e837c9aa7e2e3935d0668292089472e25470cbf88a5e711e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAzLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5ODUwN2I1MGJjM2E2ZmVmY2Y3ZGMyMTMyZDMzZjhmNDhlYWZjZTVhMGUyOGY0NzNmNDVhZjMyMzA1NDdjMTc4IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1YWI0NzQ3YmQ1MDE2MjYyNjI2YzEwZTY3NjA5MmRmYWU2ZDZiZDQ4MmExOGU1N2FhOTc5NzZmYjQ0OGJiZWY0IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzNWY2ZjQ2NmU1OWNmYzMwNzAzYzQ1ZjcyYWY2NWRlNTRhYzM2M2QzNTRjYzFhMzMzMDM1MGFjZDQ1MjQzNGM0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJkNzA0ZGVlZmNiOTg1YTM0ZWJmOGZmNzA1ZjIzZGVjN2FmYzVmYjAzMWQ5NWFkNmEwY2U1MTNjZDY1YTRkNTZjIn0"
+          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L13-L27",
+          "version": "repo-lines-v1:sha256:60745007bf3cff343418ce026f691d01b8d3a26e5848cd29a6abc2b073e056ac:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1YzhmYzBmYTZiZmIxNTVmMjRkOWNkZjFiMjVlZTYwNTVhMWNkYzA4NTFmYmM4OGY2NTBjZTQ4ODU1OGQ4YmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2E4OTFiZmY3YWMxZjdjZWFhZTQwZWYwNTEwNjZiZTllZmU0N2I0ZTQyODFlODZjMzE5YmUyYzU1ZWJjZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmYTEyMWU4Y2NhMzNhMmNlOTdlZjViMDI0NmMzZGM1YTM1OGFjZDRiMmQ3NDczMTJlMGQ4NGMxYmJjODM3MGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdlODRhOWI0Yzk3NmM1ZTY1MDhjMDcxNGJjYzFlZTVkY2ZmNGI5NThiOGIzMzQwM2I3NDc5YTkxNTc5NzQ5M2YifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/models/agent_runtime_kanban.rs#L74-L153",
+          "version": "repo-lines-v1:sha256:2932dcf82b5bced98c57c48770e637278c1eeaf3b0600f6d9f2c17043207dd43:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkOWUxMjU0NjQyNTU3NmQzZGVhZThjOWI5ZGJmMTI4ZDVkNmRkYWY1ZDdmZTg1NzkzNDkyN2RlZmZhM2I5ZGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzN2JmZGY3NzQ4ZWRlODNiYTk2NTM1NjhkZGQxNDg2ZmEyNTgyYzg5NjkxMTJlYTM3MmQ2OWFkMzQyN2M3NDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         }
       ]
     },
@@ -35,10 +39,38 @@
           "version": "repo-lines-v1:sha256:dba0b6e7a9a393bbc6f83c3abc812a9b3baa1869ddfa3a17233c89ed34c7200c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMzY0NGRlMTc3YzA4MzQ2MTliZGM3YTI2YzM2ODg2NzU4MWVmYWIwNmU5OTdiMDUwMGM3NzhiMDhkNjBlZmYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg4ODcxZTEwOGJiMTVhODk3NDVkMzAxYTUyOTc3NjhiOGM0YjAwNTQ5ZjhhNDk0MjFmMzdhZThjMGI4Y2RiYzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwZTczODJmNTQxODk0ZGRhZjMyYzcyNTkzNTQ3ZmJlYzM0MGUwNmE5OTc3OGJjZjQxMzJhOTA3ZDc0YzM4NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZlN2E3MTE4YjNkMzY0YTU4NGI2ZDFmZGJmODAxMTY5MjQ0YTM0ZGEzMDcwNjgwNzY2ODllZjIzMjU0NjIyNjgifQ"
         }
       ]
+    },
+    {
+      "id": "claim_efc4bd166b714a3a8e298f117e5abd9f",
+      "statement": "正式統合と生成 Issue 同期は現在が TODO、Cancelled または手動列なら列を移動せず、製品側の完了記録を扱う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql#L147-L172",
+          "version": "repo-lines-v1:sha256:41bd31b78bc05132b11421bd64a820b5fdf06c5ae292cfa8d265922ca11f5923:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZTE3YjJmN2E5NDAzMGI5MjkyMDI1Y2VlYzkxMDVmY2NkNjM2OGU3N2VmNmZkODMyZTI1MTJlMWMzMTEzMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjNzgyZTQ4MGQ0NDNlMzM5ODk3NzljNjJjOTQ4Njg0OTliYTU2MmRhYTI5NzdiNWQ4ZWJkMmE0N2JmOGM0MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjZWI1MDY3NDhlZmY4ZGJmZjQ0ZDE0YjNlODExZmIyNzJiMzAzMmE0YmZlMmE2MDBlMTFiNzk0MTc4YTE0YzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2ZjdlNmM5ZWMyN2VlZjkwODBmNzc3YWM4Nzg1ZjMxZGU4MTczMzEzNDg2ZWI5NTQyZGI4OTRjZWU1OTRlNjIifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/models/integration.rs#L402-L476",
+          "version": "repo-lines-v1:sha256:4b0690ddcb4124cb319bc9139f71eda41ceabe7d76a52f192afc6db6f8556e77:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjYTJlOTIwNWMyYjgzOGVhY2FlMDEyZDA1ODNmNzNiZTZmZjY2ODI0OTRjMWQ3N2JiM2Q5ODRhZDkzZDc1OTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2N2ZiYTRmYjJlYzNhMDAzZTVmOWQwOTc0ODMwNDkyY2ZkODU1M2U1ZjBhNGIyZmQ0YTFlNDY0OWM3NzliMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExZDI4ZjU2NGRjMmQxNzFlNTMxMTNmMzZiZmFhNDMxM2YxNTY4NjkzM2ExZDAyZTE1Y2VkMDlhMWFjMDllNzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxM2JiMGE1NmQyNmYwMDg5YzcwMmY3NWI5OWYyNjQ3NmRkYmI0ZmIyZGQwN2IyYzNlNGRmZjMwY2IxYTI2NjAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c479a8ebc6e94090b7573a133f0ec103",
+      "statement": "ブロック中の Issue を隠す場合、固定 Done と Cancelled の blocker だけを解決済みとして見る。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts",
+          "version": "repo-file-v1:sha256:979d69c0762bfa06959aa277d6d4cc127967cce96f7290a4b95b8a6164405496"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L363-L386",
+          "version": "repo-lines-v1:sha256:37187333ccb057e8985f0d595f8c7202ffaa298f3006c2980377af9a3c12ded6:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjYzRkM2YwYTUyMDcwYWU2NGM5NzhjYjM1N2E4MzBkOTUyZGNkYjJiZTgzYWYxNGI3MmRjNmYyZTE0ODI3NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0MWYwNDJlNmQ0Mjg0Y2JiOGFhYTY3ZjE2NDAxMTk3Mjg0NWVjOGNiNGNmNzhkZjkzYjA2MDIwYTk1Nzk1MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4MTA4MjRjOWY1NjAzOGZiMGIzNTJlYjg4ODZlYTFlOGZiNDIyNjllZmVhNjhhMjIzMGUwZTViOGVhMzQ2YWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOTUxZDJiODAwN2M2YzY0OWFiODVmZDEzNzFjMWZhZGM5ODZmNWExNTNhOGU5MGU4ZDZkM2JjM2Q2NmIzNDAifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-29T08:19:23.984Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:edc6671cc247cb86bf50a4c58ae7c453b1ea200256a3204e30708ee689d808bc",
+  "pageVersion": "sha256:5739f1887b9713cf89da505fb8ec1ffa8b2dbe5fbbdad1f265877810cb0955c5",
   "claims": [
     {
       "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
@@ -175,11 +175,11 @@
       "statement": "保存フィルター選択中は通常の一時絞り込みより保存結果を優先し、hidden列のIssueを含めて表示する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L373-L399",
-          "version": "repo-lines-v1:sha256:bbb261d330fb1e34db131677051a61495221311db94b48979fb137b2eb639cea:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxY2Y1Njg2OWQyODkwMjUyY2I1YWMxZWYxNmIxYzhkYTEzMGE0M2FkMzU4MmI0YTg5OTE5Y2ZmM2Y4ZGI0ODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0NjExMGU0ZDM3YzkxNjZmYmRhOTViOWQ1YTYxM2NmMDFlYmFjYjVhZDc2MjkwNTNhODBjZjg2ODc1MjgzZGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwYmI3ZTk3YjdmYjU2OWI1OTBlNWM0YjEzY2QwZTRjNDhmNjZjMDAxYjU4NTlkOTU2NDljZTZmN2JkMTU5MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljMWZiZjFjNTZiNjI4ODdhZDVhYjNhMWJhOTM4OTE4NWVmZjFiNWNmYjA4NjlmYjIzN2RjZjlhODhhMmRiMTcifQ"
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L392-L421",
+          "version": "repo-lines-v1:sha256:ddbb68f4fff952cbd74f5b502d032493cedf5f205527224aa5ef61500dc4d145:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyMDkwZjA2MzUwNzMzZWQwZmFmNDNlOWQ0Y2MxZDljZGRjMTUwNDIwNDRkNjViZWM4NjcyNmQ0MzA2NTI1ZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0NjExMGU0ZDM3YzkxNjZmYmRhOTViOWQ1YTYxM2NmMDFlYmFjYjVhZDc2MjkwNTNhODBjZjg2ODc1MjgzZGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwYmI3ZTk3YjdmYjU2OWI1OTBlNWM0YjEzY2QwZTRjNDhmNjZjMDAxYjU4NTlkOTU2NDljZTZmN2JkMTU5MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljMWZiZjFjNTZiNjI4ODdhZDVhYjNhMWJhOTM4OTE4NWVmZjFiNWNmYjA4NjlmYjIzN2RjZjlhODhhMmRiMTcifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L547-L558",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L575-L586",
           "version": "repo-lines-v1:sha256:9b57916d224ba53572415823e1387fbb38d2f724718f9a947ce7ff8c84fdfc83:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkMzg1ZGQwY2E4MTdmYzY3ZjcwMWNiMzBmNmE5MmYxZjNkYzU1OWNmNzM0OWVjODk5ODJlNzQ0MzU2ZGQ2ZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NjZmYmZhODg5OThkYTc0NjU2YzUwMTk0OTU2YzI1ZjA4NDk0NTc2NjBjMDA5ZmU2M2QxZTlmYTlkYzkzMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwMzNkMDIxN2ViOGIzMGFjMDM0MDQyNDhlYzBiNTI5NTE4MTQ2OGYwNTFmYTY0MGRjOWJlMWIzMTkwNWYwYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3ZjFiYmM2NWFiY2I1MWZkYzQ4NjUxZDdiN2MwOWIyMmZmYTBiNjVjMWM3NjNjZDBhMmVhOWIxMWQ2ZThkODcifQ"
         }
       ]
@@ -307,7 +307,7 @@
       "statement": "通常の Issue 一覧は非アーカイブ、選択済みと直接関連のサマリーを返し、全スコープでもカード本文を512文字に制限する。詳細と複製は ID で正本の本文を取得する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L720-L760",
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L735-L775",
           "version": "repo-lines-v1:sha256:0131a0f3eabbd1b9c40af85c922b901a088de3b78b5610a06246240a348c0a83:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwOTRlYTlmMjU0ZTA0OWFhNjQzZDc0NGRiOGQ1ZGIwZDI1NWM4ZTdmMmU0ZDU4NjEzZWQ4MjVmMDdjYzYzMmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5ZThlNzc0OTgyYWJjNmI0YWNjNDFmNzFiMWM0NTgwZjI1YTM5MGZhYTUzODU5NDc1NDA0Njk3NmNlNmE1MDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwNjNjNGQxYWY4Y2Q4OWJiMGJkZDc2NTdmZmNiZjY4MDZhNjEwZDc5ZDZjOGQ0YzMwN2MyNDFkZjM5MDA1MjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkYzAxYWVmMWU5ZWE4ZDllMzI4YzhmYWY0NDY1MjBmOTM2NDVhMTA0ZmVjNTIzNmE2YmEyZjI0ZWZiMzRkOGUifQ"
         },
         {
@@ -316,7 +316,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts",
-          "version": "repo-file-v1:sha256:8d83e3681971e6a2b3fd9467ae88ac3f3d359b221c0980d390c6655447245114"
+          "version": "repo-file-v1:sha256:52d62b3b77068999d560d3942f27b6b6cc4516f4f681c2a8c754bf6164487cc1"
         }
       ]
     },
@@ -337,10 +337,24 @@
           "version": "repo-lines-v1:sha256:d6e473ce6cc1bcf90cdd82c15b5f7dac26beb61faddfa49051969e7cbd5864cd:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4NzliODFiOWRiZDk0OTFiYmVlYzFkMmM4MDAxNzQzN2FkMWFiNzM4ODc3OGM0YzI0MWM0YjU1NTIxYjEwMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1ZDI3ODk3ODk5YTc1MGY1MjlkMWI2MTc3YWE4MDFkZDJiMzc0MzM1OWYxNjEyZjYwZThjNjUyM2I4YzhiNjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFkMjdmMGFmNDk3OTVmM2JlYTUwMTUxZGVlM2RiY2QzZTIzMWJiZTQ3ODJlNjY3MWFhYTQ2YmVmMDA0NmQ3N2IifQ"
         }
       ]
+    },
+    {
+      "id": "claim_015f1a9090fc4980baf89058f353047f",
+      "statement": "Project のビュー切り替えで閲覧用グラフと通常の操作用ボードを選ぶ。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1147-L1169",
+          "version": "repo-lines-v1:sha256:946c61b770ed30ec0de4ddc0ffbf090bc0d9462f3d9203d486f5c7f3879b054a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI4Yzc5Y2E1MGVhZmEzY2NkZjdmYTk5MTczNTMxMThlNzRmODRlNTBhM2ViMWZjNTkzOTQ2MTUwODAzZTA0MzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkNGZjMzFkMzc1MWQ3NTM0Mzc0NTdhODFmN2NlNTYyZjI4NmQwMWIwZGMyMGFlNmNmNThmZWQ2YTkwZGJjYWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmMTQ0NGUxYzEzYjc0NTFiZDY1NzJmMTZmYzM2MTA3M2RhMjM2MDJiMzc1ZDUwOGM1NjRlMGJkNzA3N2I3ZWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0OWU2OTI0MzdhNGFlMTMyYjBlZDU2MDJiMDYxMWY3MzkzNWI1NTgyMzJlYTM1YTAxNTkwNGQyOTlmMmNmMTgifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1303-L1353",
+          "version": "repo-lines-v1:sha256:165e483f4333510ee3656ce6dfb5b0cb7640589ea74af1ef48d360251da69659:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEyNGMwZThiZmMyYmE4OGU3MmNlMzk4YTI1YzBlZjRmN2Q1ZmY3OTk4NDc5YjdmMzY0MTBkMzZjNzgxMDQ3NWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyMThjMDg4NTc4YzVhZTYxMmU4YmRiNmUyZDBkYjBlZjhlMmZjZjI4ZDM2YjVkYzdiOWIxNzZjODBkYzhhYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM0MzYzMmNhM2U1ZmVjZjA4MGM1NzlmYTk4YjJmMWM2MTkzZTNkOTBiNWQ0ZDY0OGY0MTNhMzVjNDUzZTk5YmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY1NTkxMTE4NjA2MjYxNDgzZWZkYWU4MzgyMzQ0Njk3YjNhZDI1N2UwMjk2MGE1YTI3MmU1N2RkMDM1YzUxYmEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-29T08:19:23.984Z"
   }
 }

@@ -5,10 +5,18 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-29T08:19:23.984Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
+  - id: openwiki-source-bfcf08b9feacd16360e862a4
+    resource: repo://crates/executors/src/executors/claude.rs
+  - id: openwiki-source-f4e0f9b2ce513d3f8b8b070e
+    resource: repo://crates/executors/src/executors/provider_adapter.rs
+  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
+    resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-2b4c7ad36a9b595e1991b189
+    resource: repo://crates/server/src/routes/sessions/review.rs
   - id: openwiki-source-379c8cd3e1e9932f9adda9ee
     resource: repo://crates/services/src/services/container.rs
   - id: openwiki-source-f2fdb07edb2a73ea40538a98
@@ -19,7 +27,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/modelSelector.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
 ---
 
 # Agent Run
@@ -31,6 +39,14 @@ Run の各試行は Attempt として識別される。Retry は同じ Run の�
 Run は待機、起動、実行、入力・承認待ち、取消を経て終端状態に至る。終端表示だけでは実プロセスの終了や成果の統合を証明しない。永続イベント、監査と回復の経路は [Agent Runtime](../architecture/agent-runtime.md) にある。
 
 [状態契約](../../crates/executors/src/runtime/contracts.rs)・[永続モデル](../../crates/db/src/models/agent_runtime.rs)
+
+## TODO の調査と実装への引き渡し
+
+[TODO 列](column.md) の Issue で新しく開始できるのは REVIEW である。初回 Workspace や継続 Run の受付では継承と上書きを解決し、保存した実効モードを遅延起動の直前にも照合する。待機中に Issue を TODO へ戻した場合、待機していた実装 Run は起動しない。プロセスホストも保存済みモードで起動する。[Run の受付と起動](../../crates/db/src/models/agent_runtime.rs)・[ホストへの引き渡し](../../crates/local-deployment/src/agent_run_port.rs)
+
+Codex と Claude Code の REVIEW は、その Run の調査と報告を指示する。Claude 専用レビューでモードを省略すると REVIEW になり、CODE などの矛盾する指定は拒否される。[Claude のプロンプト](../../crates/executors/src/executors/claude.rs)・[専用レビューの受付](../../crates/server/src/routes/sessions/review.rs)
+
+実装へ移るときは Issue を Ready 等に置き、同じ Session から CODE と今回の実装指示を送る。REVIEW の一時指示が終わったことを伝える引き渡しも、Issue の範囲と有効な制約を保つ。列の自動更新規則は [Board の状態と実行](project-and-issue.md#board-の状態と実行) にある。[引き渡し指示](../../crates/executors/src/executors/provider_adapter.rs)
 
 ## 次の Run の設定を読む・変更する
 

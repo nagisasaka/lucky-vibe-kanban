@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1e0bc195e666103b600ff9325777c2df03a71c45586232a30e786b4c1e5848b2",
+  "pageVersion": "sha256:f9b5e6872f1d75245cbb037c5f7abc25e98d35a39fbec887b51e471fbb397cd6",
   "claims": [
     {
       "id": "claim_437d0468ecb443e4a2cf098fadcd1517",
@@ -17,7 +17,7 @@
       "statement": "Claude subscription profile は実行前に CLI の subscription login を検査する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude.rs#L864-L864",
+          "resource": "repo://crates/executors/src/executors/claude.rs#L880-L880",
           "version": "repo-lines-v1:sha256:f5f0f7a01b5bac9a496ba4bf11050544b37948e66e53be2dfbcf01016dcf58fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjVmMGY3YTAxYjViYWM5YTQ5NmJhNGJmMTEwNTA1NDRiMzc5NDhlNjZlNTNiZTJkZmJjZjAxMDE2ZGNmNThmYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjVmMGY3YTAxYjViYWM5YTQ5NmJhNGJmMTEwNTA1NDRiMzc5NDhlNjZlNTNiZTJkZmJjZjAxMDE2ZGNmNThmYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTI2MjY3OWU4ZTdjZDMxZGNjZDIyMjVkNTRjYjU2NzBlMTdlYjA0MTdiMjBiMzBjZDdjZTFmNDVmZDI4OGUzMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZmQ0Y2RhNThlYzdkNjIzNzMxNTIzM2Y1NjFjMDNiMTExZDRlNWM4Y2MzMzM5N2NlYzMyZTY4ZDg5MzlhOTcyMSJ9"
         },
         {
@@ -32,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://crates/local-deployment/src/agent_run_port.rs",
-          "version": "repo-file-v1:sha256:ecc0c76f4f23122d3b2c5acf6d75bc3b62f0f5fe2eeea09a7a61ef92a2812277"
+          "version": "repo-file-v1:sha256:98446f0dbc302eb75a58eec6d23153a111efc90b5dc25d37b000ff15e7b0edf6"
         }
       ]
     },
@@ -41,12 +41,12 @@
       "statement": "推論専用実行はCodexとClaudeの工具・MCP・hook等を制限し、profile overrideによる迂回を拒否する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude.rs#L981-L1011",
+          "resource": "repo://crates/executors/src/executors/claude.rs#L998-L1028",
           "version": "repo-lines-v1:sha256:0dca58e61f0043dd955c5c4e9f42daac8e4376eb89893d30e151d72f22963660:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiNmMyYjg3ODI5NDgyMjQwMjQxNGU1YjBlNjZlN2I1MWQ3ZTc5ZDAxZmZiYTIwYzVhZmFiOGIwNjRmNmUxMzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhZDUzOTU1MDMwMmM3ODZmMTkzNjBjMDNlMTVlODM0NDVlOGY4YTQzNTM3Y2FiNzNjNjk2ZmExNmJlZTVmNGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBjZDA4Nzc3NTExZjAyNTdlZDQ1N2EyMjY2ZGUyMTYyZmJjYzRlMDNiZThiNTEzOGM1Yjc5NmYyZDdiNWM5NTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ2YjIyOTRkZDI1ZjdlMjc4YmQ0NTU1NzUwNzU0ZmFjM2E2ODhkYjBkMWQ3NWY0YzZjYTlhMDkwNGM3MmQ2NmUifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1217-L1231",
-          "version": "repo-lines-v1:sha256:62e6003952e2785bc1378da77b27c8aa45b8890a719288353f71f76cf18ba0c8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4MzRkYzRmY2I1MTlmMTZhZTNmYzBkYWFiZGVmZDdmOGY5NDZjOWU2Yzg1OGQzOTkwNWNlMjBlMTI4NDllMzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzODg1NzJiM2I3YmEyODZkMDVhODAyMWE3M2VkNTZjNWY1MzVkNGU3MDNhYjQzN2U5MDNiNzJhZjg3OTA3N2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1NTkyZGQzY2Y3YjJkZThiMTVmMjM0ZTg1YzI3NzFmODllZGJmNjY4NTA0NDYzNTNmYmFmZDMyMDdmYWI4ZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1NjJkNjZiMGI3YjhkYmVkNjkyMWY1YTNlYWZkMjljZDI4NGMwZTU2MDdkNjRiYjU2NzJkNjUyMWM4MTg4ZmIifQ"
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1217-L1245",
+          "version": "repo-lines-v1:sha256:0e2ae0ed8ae7480c03d6b4fde33d261bc105124cc530a4707dd2d9f088f33bae:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4MzRkYzRmY2I1MTlmMTZhZTNmYzBkYWFiZGVmZDdmOGY5NDZjOWU2Yzg1OGQzOTkwNWNlMjBlMTI4NDllMzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzODg1NzJiM2I3YmEyODZkMDVhODAyMWE3M2VkNTZjNWY1MzVkNGU3MDNhYjQzN2U5MDNiNzJhZjg3OTA3N2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1NTkyZGQzY2Y3YjJkZThiMTVmMjM0ZTg1YzI3NzFmODllZGJmNjY4NTA0NDYzNTNmYmFmZDMyMDdmYWI4ZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1NjJkNjZiMGI3YjhkYmVkNjkyMWY1YTNlYWZkMjljZDI4NGMwZTU2MDdkNjRiYjU2NzJkNjUyMWM4MTg4ZmIifQ"
         },
         {
           "resource": "repo://crates/executors/src/source_protection.rs",
@@ -59,7 +59,7 @@
       "statement": "Codexの次Run resolverはconfig/readとmodel/listを各4秒の期限で独立に読み、設定読取失敗時はcatalogだけからdefaultsを推測しない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1739-L1768",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1753-L1782",
           "version": "repo-lines-v1:sha256:8b3b53bba2f8fa3469e071d104591b5461129d807033626de471cfbd6b8902a5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkNmVlYjBkZjQ5MjdkZGNhYzhhNzlhYWRlZGZjYWUxNTUxNDJkZDBmYTE2ZTA3N2Q1YzUyZjA3NTA3YWIxMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlYzg4NTdhMmM0MTJlZGQ3ZTFiMTEzM2ViZTE5Yjk1NDBlMDJmMjY0NzllMmQ4ZTQ0NDI5NjI3MWU0MGFkNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljZGQ2MjhiNTJjYjIyMWQyMzI5YzE0NDEyMzIyNTVmYjYwNjU2NDdiNzBhZmUwZDBlNTVkNzJjNzM3MzA1NjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlYmNiN2JjZjAxYzMxMTBlM2VjZGI0YmI2NjNlZTk3NDNlZDQ4YmE0OTgxODg2NGJiZWUwMzhhZjczZGQ5YjUifQ"
         }
       ]
@@ -69,11 +69,11 @@
       "statement": "Codexの承認未指定はthread start/resumeでも未指定のまま保たれ、明示のnever/on-request/untrustedは区別される。未指定をツール自動許可の根拠にしない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1237-L1249",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1251-L1263",
           "version": "repo-lines-v1:sha256:9533df4311408ed14f4eb3785988579d920e42409b6c563617b35a431cab894a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyMzE2MDIwN2MzZjE0NGJkMzU4NzNmZmU4ZjJiNTBjNTFlZTE2MjcwM2EwMTE5YzRjZmQ0MjRlN2JhZTYxNGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4MGQ4M2FiMDJhY2NjN2YyY2JkYWUxMDZlMGJhMDMyZDU0YjQ4YTI5MTQzNmM3NmU4YTNhYmQ1YzIzOWUyZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1ZTI5ZTAyODExMzc5NzA5YWM5NjAxNjM1YzUwNWMxOWQ2ZDZiODQwYWNjNjMzYWRlNDhiY2U4MzdkMjA2ZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI2NzI1MjUxMDVhZjBlMWRhZmJmOTE3ZmYzZmMxNTljNzIzODMyYmIzYmZhM2M2YzVhYWZiZTQ4YjY5MmEyOGMifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L2330-L2398",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L2344-L2412",
           "version": "repo-lines-v1:sha256:423bcf2e36c936e4a893e60232e44f7ea0d198e36020a1bf6b6af86ea2f27fc9:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyYjVlZGY1OTQ5Y2ZlYTY3ODIyY2Y2OTExMzIzNjNkNjhkNmYxZTE2OWY1ZTBkNGY3YzE0ZTVmYTFlNmQ0ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyZDgyOGEwMzdhYzFjODE1MzViMWQ1NTAwODMyMzIzYmZiYjg2NmEzYTNmODdlN2E2OGMxM2EyYmFlNTZmZmYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwZDUwMWZjNzI1Y2I4YWZlNWRjZTBkYjg1MTY0ZDAzNTcxZmJlYzY0NjVlMGI4YTJhMGJjZDUwOGQ2MGZhNWMifQ"
         },
         {
@@ -87,7 +87,7 @@
       "statement": "Codex discoveryは候補外モデル、独自effort、特殊approvalを既知値へ丸めず表示用情報として保持する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1795-L1873",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1809-L1887",
           "version": "repo-lines-v1:sha256:1249025b80392c908b915eb48e0f29f3f49d2d471ac069149ba887bd440bcf9a:eyJzZWxlY3RlZExpbmVDb3VudCI6NzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE2OTEwZmNjYjk1YTU2ODFiOTFiNjIwYjNjODFjYzgxY2U1OTdiOTM5NWZiYjc4NzY2NThiMWM1NGM3YTEwMmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlMDM0OWM3YzQzMWFmZmJhYTg3MzZhNzFiYmE0Y2I2YjBiYjkyOTFiODE1MmRhYzczODZkZmQxNjM2YzE0OWIifQ"
         }
       ]
@@ -97,8 +97,8 @@
       "statement": "Claudeは未観測のRun defaultsを補完せず、Codex専用OnRequest permissionを拒否する。両adapterはモデル変更時に旧reasoningを解除し、同時指定の明示reasoningを保持する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude.rs#L189-L215",
-          "version": "repo-lines-v1:sha256:0ed4a2e8426193d8602319aa5bb43bea4c1ef832f4d3922b58f9a8c89d2d3f48:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhYmQ1YWFhZmU5MDg1MTQzMzNhOGZmNTllZTA3YTc3MDhjYjNlOTA1Y2MwNWU4M2U1M2YzOTY1Mjg2YWVhOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiZGRlOTJmNzBiMGNlNDZiZjAxMjIwZjk0Y2Y4NDk2YjExZGQwMDZhMmQxYjg2NmQxZTBkZGU3MmMyYTNhZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmMmUzNzk2MjA2Y2E3MTg1NjFkNGQ5MzIxZGI2ZTBkMTZmYmFiOTQ3ZjQ4MWUyYjliNjhjMThmNzE0ZDE2ZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5MWE0NDk1NjMyMmJiYzJhNTVhYmUzZmFkODljNGZhZTkzZjM5OTRmODM4YjgxNDcyMTMxMmIwYWFmMWUxMzMifQ"
+          "resource": "repo://crates/executors/src/executors/claude.rs#L192-L220",
+          "version": "repo-lines-v1:sha256:8d52b2f664130cb282e69ba16a0ba4bf9593cf11b3c409cf96cf4324b2b2279a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhYmQ1YWFhZmU5MDg1MTQzMzNhOGZmNTllZTA3YTc3MDhjYjNlOTA1Y2MwNWU4M2U1M2YzOTY1Mjg2YWVhOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiZGRlOTJmNzBiMGNlNDZiZjAxMjIwZjk0Y2Y4NDk2YjExZGQwMDZhMmQxYjg2NmQxZTBkZGU3MmMyYTNhZjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlmMmUzNzk2MjA2Y2E3MTg1NjFkNGQ5MzIxZGI2ZTBkMTZmYmFiOTQ3ZjQ4MWUyYjliNjhjMThmNzE0ZDE2ZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc5MWE0NDk1NjMyMmJiYzJhNTVhYmUzZmFkODljNGZhZTkzZjM5OTRmODM4YjgxNDcyMTMxMmIwYWFmMWUxMzMifQ"
         },
         {
           "resource": "repo://crates/executors/src/executors/claude/run_defaults.rs#L25-L133",
@@ -139,7 +139,7 @@
       "statement": "通常起動ではresolverが解決したモデル・effortを未指定の一時パラメータへ適用し、保存profileを書き換えず継続にも使用する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude.rs#L972-L978",
+          "resource": "repo://crates/executors/src/executors/claude.rs#L989-L995",
           "version": "repo-lines-v1:sha256:c502e51e42bc1bf3faec23aee920cc58b380f514780ee1ba2bcdf8ed7fa6bd6f:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNzNiMWIyNGU5ZTk1NGE0NzA5NTZjOTVkZGIzZDU3MTc5Njg0YjA3Mjg4ZGZjMjYyMzI4NjA1OWVmNGFlNTBlMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTZiMDQ0OTE0Njk3MjJlODM2M2E5NGU0MDQ0NTM4ZTAxM2EyYTIxN2UzNmIxZTU2OGJhNjBhY2I3YjRjOGYyZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjBjNDFmOTAwYzJkN2NmMGU5NDUwNDU5Yzc2MzdkOGRjZmRiMGM3N2QzZjE3ZDQ2N2QwN2E3NGIzZmZkMmE4YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTQ4NGEyNTllZDQ1MDRjNTc4ZTJmOTZlMjY4NDVkZmZkZmQ0OWJmMDk0MDBiODIwMzBjYTEyZGMxOGI1MzBmNCJ9"
         },
         {
@@ -147,11 +147,11 @@
           "version": "repo-lines-v1:sha256:1c6c0133ef4e11d6c1753d1033e47986b38e93b5ece76967947a6620e3ea2a1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1NDdkN2MzYmRmNmUyYmU1MDlkZDYwNDA1NjdlNGQ3ZDQxM2UzOWU3YTIzZTE3YzFkYzA3MGMyYmRmNTI4MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI3M2IzNzQ1OTdiM2IwYzZkNDA4MmNjNGE2ZjQ4N2EzYjQ4NzU2NWM4Mjc1MGIyMzEwYzIxNjc3MDQ5MWNiNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjExOTUwODE3MGMwZGExY2VhYWNjZWJkZDcxMjMwNjcxZGI1MzcyMWQ4NTc0MzE5MTcxN2RhNTI1MWZmYTNkYjUifQ"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1437-L1443",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1451-L1457",
           "version": "repo-lines-v1:sha256:4978f379f371715dca15f99d5b7bc78d254eb9359ba91c019aac5c88e33c5a30:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGJiMWNhMDQ2ZmJiOTJkM2FjZmE1MTQxZGI0NzFiMmRhMWQ0NzE3YzhhNzNmYWE4ODg2MDU4MjQ1ZWE3Y2U2MyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZWU5MDkwNWIwOTM3MzFmZWY5YzE2NDM4NGFhNGUxNTk3YTE5YTQ2YzkyNzJlNGEzOTI5YWU5OTczZWM2N2Q1YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTI3ZDFhNTE4ZDhiMjYwMjZhYWY5NDQyNDI5ZmE5NDhkZDViZWRjZjczOWNiODBhOGYyMWFhYWI3MjUzNjYxMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYmM4ZjY2MzQxNjI0YTgzNDQ2NDc2OTEwMTFhMDkxZWFkMmU3MjY1MGY5MmJlYmExNzRmYjFlOTk4MzgzN2VmMiJ9"
         },
         {
-          "resource": "repo://crates/executors/src/executors/codex.rs#L1771-L1793",
+          "resource": "repo://crates/executors/src/executors/codex.rs#L1785-L1807",
           "version": "repo-lines-v1:sha256:93e3d7f05bb55506625a8a506437c6fede66377b8e5fe1291c0c6023b6ba058e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5MjhiNTMyYWU3NzI2NGNmZjIyMzIzOTM2OTI4MzdkYmJhZmUzNTQ1MjA1YjlhMGUyNjNiY2U1NzdmNWYzNWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ2Mzc1ZjQxZTQ0OWI0Y2M0ZjQ5ODNjODc5OWI4MmJkODA2ODM2NWQ1ZWMzNzM1NWY3M2FjYTI1NzQyYjkyMDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkYzZhZTZiNjM3MWZhZTU4ZTk3ZGY3N2M5NjFhMWIzN2I0OGFkOTdmYzFhMDM1YjQ2YTg0ZDY3MGI4ZTRlMGIifQ"
         }
       ]
@@ -179,7 +179,7 @@
       "statement": "Claudeの初回discoveryは未選択モデルの既定値を照会せず、選択モデルの追加照会だけが旧effortを外したcopyで実行される。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/executors/claude.rs#L589-L605",
+          "resource": "repo://crates/executors/src/executors/claude.rs#L594-L610",
           "version": "repo-lines-v1:sha256:4664a0c67a0e4ea3a5f57691be2cc8515152bf61cccc8eb49370717479e5ba78:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkZDczOTM3NWU4YjdjMTFhZDkwOWIyNTRjODY0OTU5OTZjY2Q5MGJkNjUwYTE3YzZlYTVjNWI1ZmIwN2RjMTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxYmI2MmY3ZGU5ODgwMDYxMWUxNDJkYTA4YzhmZWZhMzY0Y2NmMGIwZmIxMDA3Y2VmY2RkZjdiZGI5ZTdmYTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZmZjdkM2M4ZTliMDg2MWExNTZkNDVlYjgwM2FiZTJhMmViZTI3NjhmODI5OWYwY2Y3ZmJmMzMwYjQyY2FmYmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhNDc2ZDAxM2RjMDliODVlMjA5NDc3NjVlYmY0MWViOTdiY2QxMGFlN2ZhNDI1Y2U5ZDBmOTgzNDdiN2Y5NDkifQ"
         },
         {
@@ -201,7 +201,7 @@
           "version": "repo-lines-v1:sha256:0e7abad07b78f107a2f00ae2ef70f572654b73b213ad3cdbfbde24010a968369:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlZWZiNWRiNGQyMzBlMTA5NWJkODc3YjhlNGFmNTA1MWE1YjYxMDM1MDRmYWQyYmQxMmEyNDRjNGZlNWNjZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MDM5Njc2NTdiYTAwMjFiNWI5MTkxNDhjNjMzODRhNjNmZGM2MzhhZGRhYmMxZmE3ZDI2MWQzMDM0YmRlOGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyZmMxMDc2ZjZhNTAwODZlZTFkYmI3MTRiNjI1MjUyZWE2NjdhNjM4NDQyY2U3ZjE1Yjk2YjkyZjQ2OTA5N2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5YWJjZmUxYWYwMzI4ZmVjY2JlZWRlZGY4YTkwZjU3MGI0OTZjN2ExNDQ2MmY2NTE3MjdhOWNhMjI0YjYzNzMifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L215-L227",
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L225-L237",
           "version": "repo-lines-v1:sha256:ccf0224376818b8d7840aec611f6a5e618869ab9dd18f3ca926d8b3b663b8418:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1MjUzODc1NDE4YTM0YjY2ZGEzN2VkOTZlZDZhMTViZWY3YmE5ZGRiMzE0NzUzZmNkMmUxOGVlMDMxZDg4MTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhMmQzMzM2MDU5ZjIyMDk2ZjFlOWNlODBjYTY5Mjc4MTVjMzU5YzhhMDA2YmRkYTM4Mjc3YmZjZjY1NDk5ZmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdmN2VkZjMwNWEwNWJhOTc4NzgyMTIwZWRmNDljMjgwOGNmZmU2ZTU4NWM2Y2EzZTY4YTUwOGE3NWUwYTU5MzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgifQ"
         }
       ]
@@ -225,7 +225,7 @@
           "version": "repo-lines-v1:sha256:9c037dbc97a717d330f1ef5a4ad8ee6ca58e66f610b9a83d51c81360020e2fbf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkZTUxNzJkZTdkNTc4OTVjNzNiMGZhMDY2YjcyMGI4MTk1MjkxZTlhNWI1NGZjODFhYzdmOWRkMTNlZDZlMTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkMjU5OWQ5MjI4YWViNDNmNzQxOTAyZGZkODJiY2RkYzY3ZWE1YWVkYmNmYzZjYjYwNDE5MWYwNjRlODdkZGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlNzA3NmE5MDg5NGE3MjQwYTcwZWQ3ZmY5ZWJiNGUwYWIzYjI2ZmJkNTNiNzE5OGIyOWM3MjM5ODc1YTJjMDkifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L894-L943",
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L904-L953",
           "version": "repo-lines-v1:sha256:bb55bab77744a6edd082252b11abd53b5ef77c72cb49c77bf27a2eb92d0f24d9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiNzcwYWU5Y2MyM2FkNmU2ZWRkZjIzZmU5YjRhZmIzZmUwMjVkODUxY2U0M2NkOGRjYjE4NzAyNjY4YzU1M2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZkZjY1NTYxNDg1NTczY2NkMDMxMTFmODlhMjcxY2U2NzEyYWEyN2NlZDJhZDY0NTk5ZDdiZDJhNzg5ODQ1ZmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0MTE5ODdmY2U5ZThmODk4NzljMjY2NDI2NWQ2NWI4OGI2ZWVkMGFiZDE3MmNhZDkwNDhmZTE4YTFkMjlhZjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY4ZWNmMzI2ZTZmOGM4NGRhNWM3ZDA3ZDE4ODE4MzcxZTc3ZWEwNDIwZmM1MzQ0ZWIwOTA2MzY3YTc3ZTJlMmEifQ"
         }
       ]
@@ -233,6 +233,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-29T08:19:23.984Z"
   }
 }

@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-29T08:19:23.984Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
@@ -55,7 +55,7 @@ sources:
     resource: repo://tests/saved-filters/navigation.spec.ts
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
 ---
 
 # Kanban board
@@ -72,6 +72,8 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 | 共有の条件で仕事を絞る | 保存フィルターを選択する |
 | 実行や人からの回答待ちを確認する | Card の Workspace 行と Run 観測を見る |
 | 画面を見ずに進捗を受け取る | スピーカーをオンにする |
+
+履歴を広く閲覧するときは同じ Project のカンバングラフへ切り替える。状態や並び順を操作するときはボードを使う。[カンバングラフ](kanban-graph.md)
 
 ## Issue 一覧と詳細の取得
 

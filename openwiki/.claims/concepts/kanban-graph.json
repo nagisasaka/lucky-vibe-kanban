@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:f938875749778e6fb1303f74e926415a18b158b126be5127ab1dfcf9c0bd7c8f",
+  "claims": [
+    {
+      "id": "claim_ee2ff15cc0f34880b267dd2d02823f66",
+      "statement": "カンバングラフの初期閲覧対象は Project 全体であり、アーカイブ済み、非表示列、子 Issue も含む。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L222-L233",
+          "version": "repo-lines-v1:sha256:a68570985a2db16e7eb33cdc1d446ce2b94a8f3e18b91cdaed92bc9804edc11d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMTJiZjgxMThmY2IxZjgxZmI3NjJjY2Y3ZWRjOGQyYTI0NjQwODZjZjUwNzFlMTE0ZjBmZThkZWNjYjkxNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0OTg0MmIxMWQ3ZGVmM2ZkNTVhNzk2MDBhZWY0MGQzMTkwYjAzMTI2NjU5ODRiNzNjZjY4YzZjYTAwN2E3NTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyZGJlN2VlZWExYjJiNTdiZGQ3YTlmZDE5MzA0NDA3ZTJjNWMzZGEzYThhMTljYWVlNWExMDRjNDQyY2ZiZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1NzQwOGIwNGMxNTZiMTYwMzEyOTQ3ZDI0MzQ1MGY2MmMzYzczZDY3NjM3NzBkYmVhY2U1NTVlNjMxZjNiNWEifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L385-L417",
+          "version": "repo-lines-v1:sha256:7974995330eaf1a1070abaabc54186a7a527f458c32fb69a275be62bf547ce53:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhN2RmZWNiOGI1MzcxNDYxNWY2MWE0Y2FhYmZiNjVkZWVmOGQ5ZjAyM2Q1OGQ2N2M2OTMyZGQwZDFlNWQ2N2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkZDI0NDU4MmI2ZmIwM2QyM2I4NDE1YWJlY2QzNDZiMGM5ZjQ2NmI2Zjc1MmIwNjgxODljZTdlOWEyZGMzNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI5ODFlMWYwMDIyMzllYmQyMDYxNTgyMDg5MTNlOGE4MmI1OTQzM2VmZDdmOWQ3ZmFmNzk1YjU0NzEzZThmODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyM2JkNTliOTgwZTIyZDhlN2NlY2IyMmIyY2UxNDhiYjc5ZGM5ZDMxYjQwNTM5NzEyZWUzMjk5NjQyOTlhZWUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts#L29-L47",
+          "version": "repo-lines-v1:sha256:ef573a886e208f6f907576c4579d2c24c7294d44a2cd073c33b2179f2bd6f04f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhM2U0NmY5NDI3NmI2ZjZmNGVkMWYwMmFmNzhiZWY2YTJlZTFjNDM5ZGQ1NTg0Yjk3Mzk0ODMxMzIxNGQyYjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2MxOTc2NDBmOWRkNjM4YzAwNTlhMWIxMTA1MjliMTc2ZWFlNjgzMmYyNTU5Nzc1YTNkOWE3ZDAwNzRhZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4OTY2NTYzMDJiYzkxMTEzYjg0NjA2ODQwNTdjZTk1NmQ5NzI3MTEzM2QyYzQyNWE3NjA4YWFhNDdjOWI5MjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyZTI1MDlmNDk2MTdlNzM0YjhhZTdjMWI5OTUzMDkxODRkZjVlOWZjMDkyNmZiOGUxOTE2NzY0ZmQ3OTAwZGQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_dcf0e660299b4d3d944b2cc00c0564cd",
+      "statement": "現行索引から有効な chunk の平均を正規化した代表を求め、登録件数と有効な配置ベクトル数を分ける。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L125-L214",
+          "version": "repo-lines-v1:sha256:3b2eb076d5edc1c43323836772d1bb91598d55131d35238a9d4677428dc6099f:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxYTE4Y2JlMmU4YTQ0NGY4ZjJiMDE0YjAxNDY5ZGVkMDI0MzdjZGUyYWQ1OGUwYzZlMTU2ZjUxNzI4NDNjYTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyZWYxODBkYjZhZjk3MGY0M2E1NjNhZTk3ZWJkZGU4N2MxYjdhNzRmOWQ1NzIxNjQwZDc4YjE3ZmVmYWFjYzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3MDBlZWU4ODRjNTg1ZTQwZGNiN2JiZjE1MzUyMWJjMzkyNDBhMzliYTQ5NWZjYmEzOWRiOTVkY2JjODdlNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1ZGY2MTk5Zjk0MDFlN2U0MDRkOTlkNDUwMjJmYjZiNmJkMDA5NWQyNTlhNDAzNjI3ZTgyYzE1OTZjYzBlMDgifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L282-L314",
+          "version": "repo-lines-v1:sha256:9fe1a9d3e08d1f96ff2d9ec1d6d2139c8324361be59691891f6995521fdb8e1e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZTZlYTM4ZDNlYjhmMDZmOTY1Y2FmZTdhMjM3OTI1Zjc2NmYwMWM0ZGFhOGMzYmJmZDVlZDM5NDIyY2NhNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFiZGMwMjAxMDcyMWY0MmNmNTg1MzQ2ZDQzMGRkOGFiODI3MDZiZTI4MWM1ZTAyODgwNDRlMDE0NWY5ZmNjZGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_cdd5d5db4d35434aa65c3a36a6625d0d",
+      "statement": "意味空間型は有効な代表ベクトルを固定 seed の UMAP に入力し、少数点では専用の配置を使い、重なるカードを調整する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/semanticLayout.ts#L109-L169",
+          "version": "repo-lines-v1:sha256:3a826c9ece8523d3f2d7efba2da189c10a5c6223acbf566cd7237457c06d62a8:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjNzZiYzE4MzZiYTlmOTFmNjE5MjgyNzIwNzJmNTY0NzNhNTcxM2IyYjNhOWJjYTkzNDE0ZTNmMmZmNGI0ZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhOTA4OTUzYTIxOTg5Zjc0YjlkMzIzMmE0MDk1Y2FmODkzZmExNWEyNGQ3OTg0MDg5NDlmMGM4YmY0YmNhMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_955a5231e3da456ca33ee7b7dbef3bc3",
+      "statement": "家系図型は親子と記録済み関係を表示し、外部明示関係のない親 Issue にコサイン距離で最大5件の補助候補を作る。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/lineageLayout.ts",
+          "version": "repo-file-v1:sha256:abaa77be12f26f2af0da7910d58a0157a5bea46402d090442983bede4f1551d8"
+        }
+      ]
+    },
+    {
+      "id": "claim_26cb658427a544759af0fd30334178a1",
+      "statement": "表示条件としきい値は既存配置の対象だけを変え、保存フィルターの確定結果から外れた選択は詳細と URL を解除する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L63-L111",
+          "version": "repo-lines-v1:sha256:8f60d7dcf5fc0e70fd24150e3c8deed5322b00588fffd1cee8825a064bedf7b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5ZWEwMWRiN2QyNjZiOTAzNDJkNDFmYWViMDI3ZWY0YmJlOTk3YWM1MjE0ZTVkNzAyY2M1NGY1NzQ4YjIzNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyN2ViNWY1OTQ4MmY0OWM4YjI4ZTk0ZmMzN2I4ZDY3YjM5NTMyYzYzYzQ0ZmUwNzkyZDg1NWMwMjE1N2NmMWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzZDRkNzVjMzM4MzVjMzViZWExOWQ2Y2FiNmRjMTM3N2E2YWQwZjBkOTVjODgxNTYzNzA3ODM4ZTNjYTU2NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlZmJjNDJkNzAzMWVhNTUxNzI3NzI0NzNlOTBkNjA3NDMxOWFiMWFmMmQ2YzIyNDRlMjljMDg5OWZjOTdhNjMifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L590-L650",
+          "version": "repo-lines-v1:sha256:b884b1728bf841baaf8e0c8ecf949b3762f50a83008d5135a6898aaebbd40ea3:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiYTY0ODY5NTU4ZDk1OGM1NjdmMDM1NTI3MGYwYzYzY2NiNWEyZjYzNGY2YWM4N2ZmZmE3ZDg3YWEzOWQ5YzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZjFiYmM2NWFiY2I1MWZkYzQ4NjUxZDdiN2MwOWIyMmZmYTBiNjVjMWM3NjNjZDBhMmVhOWIxMWQ2ZThkODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5YmJhMjc4OTUwMjQzNTBlMDkxNDhhNTc4NjQyM2M3MjAzMGQzYjMwNTYwOGZiOTQ5NjI5YzgxYzdiODljMjQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6428988f0c274f379f2d6290d5db6641",
+      "statement": "グラフは Project・利用者・方式ごとにブラウザーで座標を再利用し、再閲覧時にアクセスを確認する。配置生成時はボードの Issue・関係・列も再取得する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L102-L123",
+          "version": "repo-lines-v1:sha256:5966c3f7f85265129671fdc8c1b25f781080ff6f0d7e7b8b6dd4f8e689cd6f1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxNTkzODZlMjZiYzc3NTE5ZWU2MmU5MGMwYjk2ZWRmNTFlNTgwMDAyNjYyNmRlOTM3MmY0MDMxMjMyODE4ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1MjMwNzNhZjdkNzQ0MzAwZTY1NmIwZTYxMjY0NjM1ZWZjYTA1NjcwZjEzNThmZGI0MmVjZDg3NTdjZGZjODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwZDBmYTA2NjYyOGVkZmQ5MWYwODU3M2JkNTBiYjc2N2JkNzkyMzlkNzU5ZDZiMzVkYzU5ZTA5NDk0MGZlZjcifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts#L98-L166",
+          "version": "repo-lines-v1:sha256:104aefb69760c4fd68e5b43f0354e16ca559de69180a1a161dc3dcb9edc1d6a4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyMTJjNTI5NTEwNjVkODA5MjYzZDgxZWY2MjUyN2I5ZGM1MjRlZDYyZGY4MjNlYWI4MzY4NDljYTMwYzFiOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzM2VjZTBlZmVlNGZjYTQ3NDg4NDZhYTRhZWMwYjU4YmVjOTBmNWEyZWU3OTdhYWM5ZTQxMDUyMWRhOGYyYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.9.0",
+    "at": "2026-11-29T08:19:23.984Z"
+  }
+}
