@@ -11,12 +11,12 @@ import {
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { hasEvaluationResult } from '@/shared/lib/savedFilters';
 
-export function useSavedFilter() {
+export function useSavedFilter(apply = true) {
   const project = useProjectContext();
   const search = useRouterState({
     select: (state) => state.location.search as { savedFilter?: string },
   });
-  const id = search.savedFilter;
+  const id = apply ? search.savedFilter : undefined;
   const navigation = useAppNavigation();
   const selected = id !== undefined;
   const list = useQuery({

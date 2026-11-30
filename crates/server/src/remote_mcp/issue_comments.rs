@@ -197,7 +197,7 @@ pub(super) async fn call(
                     db::models::issue_order::promote(&mut tx, args.issue_id).await?;
                 }
                 commit_started = true;
-                tx.commit().await?;
+                db::issue_search::commit(tx, &owned.pool).await?;
                 Ok(result)
                 }.await;
                 match result {
@@ -251,7 +251,7 @@ async fn edit(remote: &Remote, principal: &Principal, input: Value) -> anyhow::R
                 .execute(&mut *tx).await?.rows_affected();
             ensure!(count == 1, super::errors::rejection_with_message(utils::mcp_error::Category::Conflict, "Comment changed during edit"));
             commit_started = true;
-            tx.commit().await?;
+            db::issue_search::commit(tx, &owned.pool).await?;
             Ok(json!({"comment_id":args.comment_id,"issue_id":args.issue_id,"implementation_started":false}))
         }.await;
         match result {

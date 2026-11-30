@@ -1,4 +1,5 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshShapeFallback } from '@/shared/lib/electric/collections';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
 import {
@@ -7,12 +8,7 @@ import {
   PROJECT_PROJECT_STATUSES_SHAPE,
 } from 'shared/remote-types';
 import type { KanbanGraphSnapshot } from 'shared/types';
-import type {
-  GraphInput,
-  GraphLayout,
-  GraphLayoutResponse,
-  GraphMode,
-} from './types';
+import type { GraphInput, GraphLayout, GraphLayoutResponse } from './types';
 
 class GraphRequestError extends Error {
   constructor(readonly status: number) {
@@ -20,18 +16,32 @@ class GraphRequestError extends Error {
   }
 }
 
+function deniesAccess(error: unknown) {
+  return (
+    error instanceof GraphRequestError && [401, 403, 404].includes(error.status)
+  );
+}
+
 type GeneratedGraph = {
   revision: string;
   layout: GraphLayout;
-  defaultThreshold: number;
+  input: GraphInput;
 };
 
 async function readSnapshot(
   projectId: string,
   signal: AbortSignal,
-  includeVectors = false
+  includeInput = false,
+  refreshHistory = false,
+  legacyInput = false
 ): Promise<KanbanGraphSnapshot> {
-  const query = includeVectors ? '?include_vectors=true' : '';
+  const flags = new URLSearchParams();
+  // The API accepts the legacy flag as an input request. This also keeps
+  // the frontend usable with an existing backend during a staged rollout.
+  if (includeInput)
+    flags.set(legacyInput ? 'include_vectors' : 'include_input', 'true');
+  if (refreshHistory) flags.set('refresh_history', 'true');
+  const query = flags.size ? `?${flags}` : '';
   const response = await makeLocalApiRequest(
     `/api/projects/${encodeURIComponent(projectId)}/kanban-graph${query}`,
     { signal, cache: 'no-store' }
@@ -43,9 +53,9 @@ async function readSnapshot(
 }
 
 function generateLayout(
-  mode: GraphMode,
   input: GraphInput,
-  signal: AbortSignal
+  signal: AbortSignal,
+  lineageTimeZone?: string
 ) {
   signal.throwIfAborted();
   return new Promise<GraphLayout>((resolve, reject) => {
@@ -76,7 +86,7 @@ function generateLayout(
       reject(new Error('Kanban graph worker failed'));
     };
     try {
-      worker.postMessage({ mode, input });
+      worker.postMessage({ input, lineageTimeZone });
     } catch (error) {
       cleanup();
       reject(error);
@@ -84,62 +94,89 @@ function generateLayout(
   });
 }
 
-// The first quartile keeps the default focused on the closest suggestions.
-// Keeping the full candidate set allows the same layout to be explored at 0–2.
-function defaultThreshold(layout: GraphLayout): number {
-  const distances = layout.edges
-    .flatMap((edge) => (edge.distance === undefined ? [] : [edge.distance]))
-    .sort((a, b) => a - b);
-  const cutoff = distances[Math.floor(distances.length / 4)];
-  return cutoff === undefined ? 0 : Math.ceil(cutoff * 1000) / 1000;
-}
-
-export function useKanbanGraph(
-  projectId: string,
-  userId: string | null,
-  mode: GraphMode
-) {
+export function useKanbanGraph(projectId: string, userId: string | null) {
   const client = useQueryClient();
-  const scope = ['kanban-graph', projectId, userId] as const;
+  // The layout cache tracks explicit graph inputs independently of code history.
+  const scope = ['kanban-graph-v5', projectId, userId] as const;
   const statusKey = [...scope, 'status'];
+  const visit = useRef<{
+    projectId: string;
+    userId: string | null;
+    updates: number;
+  }>();
+  if (
+    visit.current?.projectId !== projectId ||
+    visit.current.userId !== userId
+  ) {
+    visit.current = {
+      projectId,
+      userId,
+      updates: client.getQueryState(statusKey)?.dataUpdateCount ?? 0,
+    };
+  }
   const status = useQuery({
     queryKey: statusKey,
-    queryFn: ({ signal }) => readSnapshot(projectId, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await readSnapshot(projectId, signal);
+      } catch (error) {
+        // A denial replaces the authorization decision in the cache. A
+        // subsequent transient error must not bring the previous data back.
+        if (deniesAccess(error)) return null;
+        throw error;
+      }
+    },
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchInterval: 10000,
     retry: false,
   });
 
-  // Revalidate access on each visit before displaying even a cached layout.
-  const snapshot =
-    status.isFetchedAfterMount && !status.isError ? status.data : undefined;
+  // Subscribe to the query's successful update even when structural sharing
+  // keeps its data identical. The update count distinguishes visits.
+  const checkedThisVisit =
+    status.dataUpdatedAt > 0 &&
+    (client.getQueryState(statusKey)?.dataUpdateCount ?? 0) >
+      visit.current.updates;
+  const snapshot = checkedThisVisit ? (status.data ?? undefined) : undefined;
+  const denied = checkedThisVisit && status.data === null;
+  const statusFailed = status.isError || status.isPaused;
 
-  const generated = useQuery({
-    queryKey: [...scope, mode],
+  const lineageTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const generated = useQuery<GeneratedGraph>({
+    queryKey: [...scope, 'layout', lineageTimeZone, snapshot?.revision],
+    placeholderData: (previous) => previous,
     queryFn: async ({ signal }): Promise<GeneratedGraph> => {
-      const source = await readSnapshot(projectId, signal, true);
+      const source = await readSnapshot(
+        projectId,
+        signal,
+        true,
+        false,
+        !snapshot?.code_history
+      ).catch((error: unknown) => {
+        if (!signal.aborted && deniesAccess(error)) {
+          client.setQueryData(statusKey, null);
+        }
+        throw error;
+      });
       if (!source.input) throw new Error('Kanban graph input is missing');
       // The layout uses snapshot IDs, while cards and blocker filters read the
       // board collections. Refresh them before displaying newly generated nodes.
       const params = { project_id: projectId };
       const [layout] = await Promise.all([
-        generateLayout(mode, source.input, signal),
+        generateLayout(source.input, signal, lineageTimeZone),
         refreshShapeFallback(PROJECT_ISSUES_SHAPE, params),
         refreshShapeFallback(PROJECT_ISSUE_RELATIONSHIPS_SHAPE, params),
         refreshShapeFallback(PROJECT_PROJECT_STATUSES_SHAPE, params),
       ]);
       // The worker could finish after a deletion or an access change. The
       // latest authorized membership governs visibility, including during retry.
-      await client.invalidateQueries(
-        { queryKey: statusKey, exact: true },
-        { throwOnError: true }
-      );
+      await client.invalidateQueries({ queryKey: statusKey, exact: true });
       signal.throwIfAborted();
       return {
         revision: source.revision,
         layout,
-        defaultThreshold: defaultThreshold(layout),
+        input: source.input,
       };
     },
     enabled: snapshot !== undefined,
@@ -149,19 +186,40 @@ export function useKanbanGraph(
     structuralSharing: false,
   });
 
-  const accessDenied =
-    generated.error instanceof GraphRequestError &&
-    [401, 403, 404].includes(generated.error.status);
+  const refresh = useMutation({
+    mutationFn: async () => {
+      if (!snapshot) {
+        const result = await status.refetch({
+          cancelRefetch: false,
+          throwOnError: true,
+        });
+        if (!result.data)
+          throw new Error('Graph access could not be confirmed');
+        return;
+      }
+      if (generated.isError) {
+        await generated.refetch({ cancelRefetch: false, throwOnError: true });
+        return;
+      }
+      try {
+        await readSnapshot(projectId, AbortSignal.timeout(10000), false, true);
+      } catch (error) {
+        if (deniesAccess(error)) client.setQueryData(statusKey, null);
+        throw error;
+      } finally {
+        await status.refetch({ cancelRefetch: false });
+      }
+    },
+  });
 
   return {
-    snapshot: accessDenied ? undefined : snapshot,
-    result: snapshot && !accessDenied ? generated.data : undefined,
-    checking: !snapshot && !status.isError,
+    snapshot,
+    result: snapshot ? generated.data : undefined,
+    checking: !snapshot && !denied && !statusFailed,
     loading: snapshot !== undefined && generated.isFetching,
-    failed: status.isError || generated.isError,
-    regenerate: () => {
-      if (snapshot) void generated.refetch({ cancelRefetch: false });
-      else void status.refetch({ cancelRefetch: false });
-    },
+    failed: denied || statusFailed || generated.isError,
+    denied,
+    regenerate: refresh.mutate,
+    regenerateStatus: refresh.status,
   };
 }

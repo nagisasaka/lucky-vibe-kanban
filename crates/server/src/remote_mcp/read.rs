@@ -67,7 +67,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpIssueSearchArgs>(
             "search_issues",
-            "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode takes a query and sorts by cosine distance. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue.",
+            "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, or current comment chunk. match_source identifies that source; use get_issue_version or get_issue_comment when a source ID is returned. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
         ),
         definition::<IssueArgs>(
             "get_issue",

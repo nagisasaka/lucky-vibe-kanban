@@ -1,3 +1,5 @@
+import type { GraphConsultationCapture } from '@/features/kanban-graph/model/graphConsultation';
+import { useLocation } from '@tanstack/react-router';
 import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { usePendingAsyncQuestions } from './usePendingAsyncQuestions';
 import { useSavedFilter } from '@/shared/hooks/useSavedFilter';
@@ -48,6 +50,7 @@ import {
   resolveKanbanProjectState,
   KANBAN_ASSIGNEE_FILTER_VALUES,
   KANBAN_PROJECT_VIEW_IDS,
+  DEFAULT_KANBAN_FILTER_STATE,
   type KanbanFilterState,
   type KanbanSortField,
 } from '@/shared/stores/useUiPreferencesStore';
@@ -56,7 +59,11 @@ import {
   PRIORITY_ORDER,
 } from '../model/hooks/useKanbanFilters';
 import { bulkUpdateIssues, makeRequest } from '@/shared/lib/remoteApi';
-import { PlusIcon, DotsThreeIcon } from '@phosphor-icons/react';
+import {
+  PlusIcon,
+  DotsThreeIcon,
+  SidebarSimpleIcon,
+} from '@phosphor-icons/react';
 import { Actions } from '@/shared/actions';
 import {
   buildKanbanIssueComposerKey,
@@ -182,7 +189,23 @@ function LoadingState() {
  * KanbanContainer displays the kanban board using data from ProjectContext and OrgContext.
  * Must be rendered within both OrgProvider and ProjectProvider.
  */
-export function KanbanContainer() {
+export function KanbanContainer({
+  graphPopulation,
+  onGraphPopulationChange,
+  onConsultationContextChange,
+  graphReference,
+  onOpenGraphPane,
+  onOpenGraphDetails,
+}: {
+  graphReference?: { id: string };
+  onOpenGraphPane?: () => void;
+  onOpenGraphDetails: () => void;
+  onConsultationContextChange: (
+    capture: GraphConsultationCapture | undefined
+  ) => void;
+  graphPopulation?: ReadonlySet<string>;
+  onGraphPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
+}) {
   const isMobile = useIsMobile();
   const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
@@ -218,19 +241,98 @@ export function KanbanContainer() {
   } = useOrgContext();
   const { activeWorkspaces } = useWorkspaceContext();
   const { userId } = useAuth();
-  const projectView = useTodoViewStore(
+  const storedView = useTodoViewStore(
     (s) => s.projectViews[projectId] ?? 'kanban'
   );
   const setProjectView = useTodoViewStore((s) => s.setProjectView);
-  const graphVisible = projectView === 'kanban-graph';
+  const graphVisible = routeState.view === 'graph';
+  const projectView = graphVisible
+    ? 'kanban-graph'
+    : routeState.view === 'board' ||
+        routeState.issueId ||
+        storedView === 'kanban-graph'
+      ? 'kanban'
+      : storedView;
+  const location = useLocation();
+  const parsedGraphQuery = (location.search as Record<string, unknown>).q;
+  const graphSearch = useMemo(
+    () => new URLSearchParams(location.searchStr),
+    [location.searchStr]
+  );
+  const consultationConditions = useMemo(
+    () =>
+      Object.fromEntries(
+        [...graphSearch.entries()]
+          .filter(([key]) =>
+            [
+              'q',
+              'archived',
+              'children',
+              'related',
+              'priority',
+              'assignee',
+              'tag',
+              'savedFilter',
+              'issues',
+              'title',
+              'scope',
+            ].includes(key)
+          )
+          .map(([key, value]) => [
+            key,
+            key === 'q' && typeof parsedGraphQuery === 'string'
+              ? parsedGraphQuery
+              : value,
+          ])
+      ),
+    [graphSearch, parsedGraphQuery]
+  );
+  const graphHistory = location.state as typeof location.state & {
+    graphEntry?: string;
+    graphEnterFrom?: string;
+    graphReleaseFrom?: string;
+  };
+  const selectedIds = graphVisible ? graphSearch.get('issues') : null;
+  const relationAnchor = graphVisible ? graphSearch.get('anchor') : null;
+  const selectionOnly =
+    selectedIds !== null &&
+    !relationAnchor &&
+    graphSearch.get('scope') !== 'all';
+  const bypassGraphFilters =
+    graphVisible && (selectionOnly || !!relationAnchor);
   const issueViewVisible = graphVisible || projectView === 'kanban';
-  const [graphArchiveScope, setGraphArchiveScope] =
-    useState<IssueArchiveScope>('all');
-  const [graphShowsSubIssues, setGraphShowsSubIssues] = useState(true);
-  useEffect(() => {
-    setGraphArchiveScope('all');
-    setGraphShowsSubIssues(true);
-  }, [projectId]);
+  const graphArchive = graphSearch.get('archived');
+  const graphArchiveScope =
+    graphArchive === 'active' || graphArchive === 'archived'
+      ? graphArchive
+      : 'all';
+  const graphShowsSubIssues = graphSearch.get('children') !== 'hidden';
+  const updateGraphFilters = (
+    values: Record<string, string | undefined>,
+    replace = false
+  ) => appNavigation.setGraphFilters(projectId, values, replace);
+  const setGraphArchiveScope = (scope: IssueArchiveScope) =>
+    updateGraphFilters({ archived: scope === 'all' ? undefined : scope });
+  const setGraphShowsSubIssues = (show: boolean) =>
+    updateGraphFilters({ children: show ? undefined : 'hidden' });
+  const graphFilters = useMemo<KanbanFilterState>(() => {
+    const values = (key: string) =>
+      graphSearch.get(key)?.split(',').filter(Boolean) ?? [];
+    return {
+      ...DEFAULT_KANBAN_FILTER_STATE,
+      // TanStack serializes JSON-like strings such as a bare issue number.
+      // Use its decoded string, and retain the spelling of raw numeric links.
+      searchQuery:
+        typeof parsedGraphQuery === 'string'
+          ? parsedGraphQuery
+          : (graphSearch.get('q') ?? ''),
+      priorities: values('priority').filter((value): value is IssuePriority =>
+        Object.hasOwn(PRIORITY_ORDER, value)
+      ),
+      assigneeIds: values('assignee'),
+      tagIds: values('tag'),
+    };
+  }, [graphSearch, parsedGraphQuery]);
   // Get project name by finding the project matching current projectId
   const projectName = projects.find((p) => p.id === projectId)?.name ?? '';
 
@@ -285,15 +387,17 @@ export function KanbanContainer() {
     executeAction(Actions.ProjectsGuide);
   }, [executeAction]);
 
-  const savedFilter = useSavedFilter();
+  const savedFilter = useSavedFilter(!selectionOnly);
   useEffect(() => {
-    if (
-      savedFilter.selected &&
-      useTodoViewStore.getState().projectViews[projectId] !== 'kanban-graph'
-    ) {
+    if (savedFilter.selected && !graphVisible)
       setProjectView(projectId, 'kanban');
-    }
-  }, [savedFilter.id, savedFilter.selected, projectId, setProjectView]);
+  }, [
+    savedFilter.id,
+    savedFilter.selected,
+    projectId,
+    setProjectView,
+    graphVisible,
+  ]);
 
   const projectViewSelection = useUiPreferencesStore(
     (s) => s.kanbanProjectViewSelections[projectId]
@@ -331,12 +435,16 @@ export function KanbanContainer() {
     hideBlocked: defaultHideBlocked,
   } = resolvedProjectState;
   const projectViewPreferences = projectViewPreferencesById?.[activeViewId];
-  const kanbanFilters = projectViewPreferences?.filters ?? defaultKanbanFilters;
+  const kanbanFilters = graphVisible
+    ? graphFilters
+    : (projectViewPreferences?.filters ?? defaultKanbanFilters);
   const showSubIssues =
     projectViewPreferences?.showSubIssues ?? defaultShowSubIssues;
   const showWorkspaces =
     projectViewPreferences?.showWorkspaces ?? defaultShowWorkspaces;
-  const hideBlocked = projectViewPreferences?.hideBlocked ?? defaultHideBlocked;
+  const hideBlocked = graphVisible
+    ? graphSearch.get('blocked') === 'hidden'
+    : (projectViewPreferences?.hideBlocked ?? defaultHideBlocked);
   // Workflow attention states stay visible even when workspace details are hidden.
   const { data: projectWorkflowAttemptData } =
     useProjectWorkflowAttempts(projectId);
@@ -373,14 +481,30 @@ export function KanbanContainer() {
   const archiveScope = useKanbanDisplayStore((s) =>
     s.projectId === projectId ? s.scope : 'active'
   );
-  const [includeRelatedIssues, setIncludeRelatedIssues] = useState(true);
+  const [boardIncludesRelated, setBoardIncludesRelated] = useState(true);
+  const includeRelatedIssues = graphVisible
+    ? graphSearch.get('related') !== 'off'
+    : boardIncludesRelated;
+  const setIncludeRelatedIssues = (include: boolean) => {
+    if (graphVisible)
+      updateGraphFilters({ related: include ? undefined : 'off' });
+    else setBoardIncludesRelated(include);
+  };
   const setArchiveScope = useKanbanDisplayStore((s) => s.setScope);
+  const graphFilterIssues = useMemo(
+    () =>
+      graphVisible
+        ? issues.filter(({ id }) => graphPopulation?.has(id))
+        : issues,
+    [graphVisible, graphPopulation, issues]
+  );
   const { filteredIssues: matchingIssues } = useKanbanFilters({
     includeRelatedIssues,
-    issues,
+    issues: graphFilterIssues,
     issueAssignees,
     issueTags,
     issueRelationships,
+    graphPopulation: graphVisible ? graphPopulation : undefined,
     issuesById,
     doneStatusIds,
     filters: kanbanFilters,
@@ -394,7 +518,13 @@ export function KanbanContainer() {
     () =>
       savedFilter.selected
         ? savedFilter.ready
-          ? issues.filter((issue) => savedFilter.issueIds?.has(issue.id))
+          ? (graphVisible ? matchingIssues : graphFilterIssues).filter(
+              (issue) =>
+                savedFilter.issueIds?.has(issue.id) &&
+                (!graphVisible ||
+                  issueArchiveScope === 'all' ||
+                  issue.archived === (issueArchiveScope === 'archived'))
+            )
           : []
         : matchingIssues.filter(
             (issue) =>
@@ -410,7 +540,7 @@ export function KanbanContainer() {
       statuses,
       graphVisible,
       issueArchiveScope,
-      issues,
+      graphFilterIssues,
       savedFilter.selected,
       savedFilter.ready,
       savedFilter.issueIds,
@@ -419,42 +549,105 @@ export function KanbanContainer() {
 
   const setKanbanSearchQuery = useCallback(
     (searchQuery: string) => {
+      if (graphVisible) {
+        appNavigation.setGraphFilters(
+          projectId,
+          { q: searchQuery || undefined },
+          !!kanbanFilters.searchQuery.trim() &&
+            !!searchQuery.trim() &&
+            !relationAnchor
+        );
+        return;
+      }
       setKanbanProjectViewFilters(projectId, activeViewId, {
         ...kanbanFilters,
         searchQuery,
       });
     },
-    [activeViewId, kanbanFilters, projectId, setKanbanProjectViewFilters]
+    [
+      graphVisible,
+      appNavigation,
+      relationAnchor,
+      activeViewId,
+      kanbanFilters,
+      projectId,
+      setKanbanProjectViewFilters,
+    ]
   );
 
   const setKanbanPriorities = useCallback(
     (priorities: IssuePriority[]) => {
+      if (graphVisible) {
+        appNavigation.setGraphFilters(
+          projectId,
+          { priority: priorities.join(',') || undefined },
+          false
+        );
+        return;
+      }
       setKanbanProjectViewFilters(projectId, activeViewId, {
         ...kanbanFilters,
         priorities,
       });
     },
-    [activeViewId, kanbanFilters, projectId, setKanbanProjectViewFilters]
+    [
+      graphVisible,
+      appNavigation,
+      activeViewId,
+      kanbanFilters,
+      projectId,
+      setKanbanProjectViewFilters,
+    ]
   );
 
   const setKanbanAssignees = useCallback(
     (assigneeIds: string[]) => {
+      if (graphVisible) {
+        appNavigation.setGraphFilters(
+          projectId,
+          { assignee: assigneeIds.join(',') || undefined },
+          false
+        );
+        return;
+      }
       setKanbanProjectViewFilters(projectId, activeViewId, {
         ...kanbanFilters,
         assigneeIds,
       });
     },
-    [activeViewId, kanbanFilters, projectId, setKanbanProjectViewFilters]
+    [
+      graphVisible,
+      appNavigation,
+      activeViewId,
+      kanbanFilters,
+      projectId,
+      setKanbanProjectViewFilters,
+    ]
   );
 
   const setKanbanTags = useCallback(
     (tagIds: string[]) => {
+      if (graphVisible) {
+        appNavigation.setGraphFilters(
+          projectId,
+          { tag: tagIds.join(',') || undefined },
+          false
+        );
+        return;
+      }
       setKanbanProjectViewFilters(projectId, activeViewId, {
         ...kanbanFilters,
         tagIds,
       });
     },
-    [activeViewId, kanbanFilters, projectId, setKanbanProjectViewFilters]
+    [
+      graphVisible,
+      appNavigation,
+      activeViewId,
+      kanbanFilters,
+      projectId,
+      setKanbanProjectViewFilters,
+    ]
   );
 
   const setKanbanSort = useCallback(
@@ -484,9 +677,23 @@ export function KanbanContainer() {
 
   const setHideBlocked = useCallback(
     (hide: boolean) => {
+      if (graphVisible) {
+        appNavigation.setGraphFilters(
+          projectId,
+          { blocked: hide ? 'hidden' : undefined },
+          false
+        );
+        return;
+      }
       setKanbanProjectViewHideBlocked(projectId, activeViewId, hide);
     },
-    [activeViewId, projectId, setKanbanProjectViewHideBlocked]
+    [
+      activeViewId,
+      appNavigation,
+      graphVisible,
+      projectId,
+      setKanbanProjectViewHideBlocked,
+    ]
   );
 
   const clearKanbanFilters = useCallback(() => {
@@ -494,9 +701,17 @@ export function KanbanContainer() {
   }, [activeViewId, clearKanbanProjectViewPreferences, projectId]);
 
   const clearGraphFilters = () => {
-    clearKanbanFilters();
-    setGraphArchiveScope('all');
-    setGraphShowsSubIssues(true);
+    updateGraphFilters({
+      q: undefined,
+      savedFilter: undefined,
+      archived: undefined,
+      children: undefined,
+      priority: undefined,
+      assignee: undefined,
+      tag: undefined,
+      blocked: undefined,
+      related: undefined,
+    });
   };
 
   const handleKanbanProjectViewChange = useCallback(
@@ -959,8 +1174,11 @@ export function KanbanContainer() {
         savedFilter.selected &&
         savedFilter.ready &&
         !savedFilter.stale &&
+        !bypassGraphFilters &&
         !savedFilter.issueIds?.has(selectedKanbanIssueId);
-      if (deleted || excludedBySavedFilter) {
+      const excludedFromGraph =
+        graphPopulation && !graphPopulation.has(selectedKanbanIssueId);
+      if (deleted || excludedFromGraph || excludedBySavedFilter) {
         appNavigation.goToProject(projectId, { replace: true });
       }
     } else if (
@@ -975,6 +1193,8 @@ export function KanbanContainer() {
     projectId,
     projectLoading,
     graphVisible,
+    graphPopulation,
+    bypassGraphFilters,
     issuesById,
     filteredIssues,
     savedFilter.selected,
@@ -1113,7 +1333,9 @@ export function KanbanContainer() {
         <div
           className={cn(
             'min-w-0 items-center gap-half',
-            isMobile ? 'grid grid-cols-[minmax(0,1fr)_auto]' : 'flex flex-wrap'
+            isMobile
+              ? 'grid grid-cols-[minmax(0,1fr)_auto_auto]'
+              : 'flex flex-wrap'
           )}
         >
           <h2
@@ -1133,7 +1355,7 @@ export function KanbanContainer() {
             variant="inline"
             className={cn(
               isMobile
-                ? 'col-span-2 row-start-2 w-full min-w-0 max-w-full'
+                ? 'col-span-full row-start-2 w-full min-w-0 max-w-full'
                 : 'min-w-[12rem] max-w-full flex-1 basis-[20rem] sm:max-w-[min(560px,60vw)]'
             )}
           />
@@ -1141,7 +1363,7 @@ export function KanbanContainer() {
           <div
             className={cn(
               'inline-flex max-w-full flex-wrap shrink-0 rounded-sm border border-border p-half',
-              isMobile && 'col-span-2'
+              isMobile && 'col-span-full'
             )}
             role="group"
             aria-label={t('kanban.projectDisplay')}
@@ -1152,7 +1374,19 @@ export function KanbanContainer() {
                   type="button"
                   key={view}
                   aria-pressed={projectView === view}
-                  onClick={() => setProjectView(projectId, view)}
+                  onClick={() => {
+                    if (view === projectView) return;
+                    setProjectView(projectId, view);
+                    appNavigation.goToProjectView(
+                      projectId,
+                      view === 'kanban-graph'
+                        ? 'graph'
+                        : view === 'kanban'
+                          ? 'board'
+                          : undefined,
+                      userId
+                    );
+                  }}
                   className={cn(
                     'rounded-sm px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-brand',
                     projectView === view
@@ -1179,6 +1413,23 @@ export function KanbanContainer() {
           {projectView === 'kanban' &&
             isLocalRemoteApiEnabled() &&
             !routeState.hostId && <RunSpeechToggle />}
+          {graphVisible && onOpenGraphPane && (
+            <button
+              type="button"
+              aria-label={t('kanbanGraph.canvas.consultation.openPane')}
+              title={t('kanbanGraph.canvas.consultation.openPane')}
+              onClick={onOpenGraphPane}
+              className={cn(
+                'ml-auto grid size-8 shrink-0 place-items-center rounded-sm text-low hover:bg-secondary hover:text-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand',
+                isMobile && 'col-start-2 row-start-1'
+              )}
+            >
+              <SidebarSimpleIcon
+                aria-hidden
+                className="size-icon-sm -scale-x-100"
+              />
+            </button>
+          )}
           <DropdownMenu>
             {/* Remote Board's existing merge/PR routes remain unchanged. */}
             <DropdownMenuTrigger asChild>
@@ -1186,7 +1437,7 @@ export function KanbanContainer() {
                 type="button"
                 className={cn(
                   'p-half rounded-sm text-low hover:text-normal hover:bg-secondary transition-colors',
-                  isMobile && 'col-start-2 row-start-1'
+                  isMobile && 'col-start-3 row-start-1'
                 )}
                 aria-label={t('kanban.projectMenu')}
               >
@@ -1214,7 +1465,7 @@ export function KanbanContainer() {
         {issueViewVisible && (
           <SavedFilterBar view={savedFilter} count={filteredIssues.length} />
         )}
-        {issueViewVisible && !savedFilter.selected && (
+        {issueViewVisible && (graphVisible || !savedFilter.selected) && (
           <div
             className={cn(
               'flex gap-base',
@@ -1314,9 +1565,68 @@ export function KanbanContainer() {
             userId={userId}
             issues={issuesById}
             filteredIssues={filteredIssues}
-            filterReady={!savedFilter.selected || savedFilter.ready}
+            filterReady={
+              bypassGraphFilters ||
+              (!projectLoading && (!savedFilter.selected || savedFilter.ready))
+            }
+            filtersActive={
+              !selectionOnly &&
+              (!!savedFilter.selected ||
+                !!kanbanFilters.searchQuery.trim() ||
+                kanbanFilters.priorities.length > 0 ||
+                kanbanFilters.assigneeIds.length > 0 ||
+                kanbanFilters.tagIds.length > 0 ||
+                hideBlocked ||
+                !graphShowsSubIssues ||
+                graphArchiveScope !== 'all')
+            }
+            filterTitle={
+              [
+                kanbanFilters.searchQuery.trim(),
+                savedFilter.definition.data?.name,
+              ]
+                .filter(Boolean)
+                .join(' · ') || undefined
+            }
+            selection={selectedIds}
+            selectionOnly={selectionOnly}
+            relationAnchor={relationAnchor}
+            explicitScope={
+              graphSearch.has('scope') || graphSearch.has('anchor')
+            }
+            title={graphSearch.get('title')?.slice(0, 160)}
+            issueId={selectedKanbanIssueId}
+            entryKey={
+              graphHistory.graphEntry ?? graphHistory.__TSR_key ?? location.href
+            }
+            cameraAction={
+              graphHistory.graphReleaseFrom
+                ? {
+                    fromEntryKey: graphHistory.graphReleaseFrom,
+                    kind: 'background-release',
+                  }
+                : graphHistory.graphEnterFrom
+                  ? {
+                      fromEntryKey: graphHistory.graphEnterFrom,
+                      kind: 'enter-relation',
+                      anchorId: relationAnchor ?? undefined,
+                    }
+                  : undefined
+            }
+            onOpenDetails={onOpenGraphDetails}
+            onSelectIssue={(id, options) =>
+              appNavigation.selectGraphIssue(projectId, id, options)
+            }
+            onClearIssue={() => appNavigation.clearGraphFocus(projectId)}
+            onClearSelection={() =>
+              appNavigation.clearGraphSelection(projectId)
+            }
+            onScopeChange={(all) => appNavigation.setGraphScope(projectId, all)}
             statuses={statuses}
-            onOpenIssue={openIssue}
+            onPopulationChange={onGraphPopulationChange}
+            consultationConditions={consultationConditions}
+            onConsultationContextChange={onConsultationContextChange}
+            reference={graphReference}
           />
         </Suspense>
       ) : projectView === 'design-notes' ? (

@@ -14,7 +14,13 @@ import {
 } from '../pendingChatMessages';
 import { useHostId } from '@/shared/providers/HostIdProvider';
 
+export type PrepareSessionMessage = (
+  prompt: string,
+  workspaceId?: string
+) => Promise<{ prompt: string; workspaceId: string }>;
+
 interface UseSessionSendOptions {
+  prepareMessage?: PrepareSessionMessage;
   /** Session ID for existing sessions */
   sessionId: string | undefined;
   /** Workspace ID for creating new sessions */
@@ -37,7 +43,7 @@ interface UseSessionSendResult {
       resumeScopePath?: string | null;
       executorConfig?: ExecutorConfig;
     }
-  ) => Promise<{ createdSessionId?: string } | null>;
+  ) => Promise<{ createdSessionId?: string; workspaceId?: string } | null>;
   /** Whether a send operation is in progress */
   isSending: boolean;
   /** Error message if send failed */
@@ -60,6 +66,7 @@ export function useSessionSend({
   workspaceId,
   isNewSessionMode,
   executorConfig,
+  prepareMessage,
 }: UseSessionSendOptions): UseSessionSendResult {
   const { t, i18n } = useTranslation('tasks');
   const hostId = useHostId();
@@ -79,10 +86,13 @@ export function useSessionSend({
   const { mutateAsync: createSession, isPending: isCreatingSession } =
     useCreateSession();
   const [isSendingFollowUp, setIsSendingFollowUp] = useState(false);
+  const [isPreparing, setIsPreparing] = useState(false);
   const [error, setError] = useState<
     | GoalPromptError
     | 'no_executor'
     | 'no_workspace'
+    | 'preparation_failed'
+    | 'submission_rejected'
     | 'submission_unconfirmed'
     | null
   >(null);
@@ -101,10 +111,10 @@ export function useSessionSend({
         resumeScopePath?: string | null;
         executorConfig?: ExecutorConfig;
       } = {}
-    ): Promise<{ createdSessionId?: string } | null> => {
-      const trimmed = message.trim();
+    ): Promise<{ createdSessionId?: string; workspaceId?: string } | null> => {
+      let prompt = message.trim();
       const effectiveConfig = options.executorConfig ?? executorConfig;
-      if (!trimmed) return null;
+      if (!prompt) return null;
       if (!effectiveConfig) {
         setError('no_executor');
         return null;
@@ -112,7 +122,7 @@ export function useSessionSend({
 
       setError(null);
       setErrorDetail(null);
-      const validationError = goalPromptError(trimmed, effectiveConfig);
+      const validationError = goalPromptError(prompt, effectiveConfig);
       if (validationError) {
         setError(validationError);
         return null;
@@ -120,20 +130,37 @@ export function useSessionSend({
 
       if (inFlight.current.has(scope)) return null;
       inFlight.current.add(scope);
-      const pending = usePendingChatMessages.getState();
-      const pendingId = pending.begin(
-        chatMessageScope(
-          hostId,
-          workspaceId,
-          isNewSessionMode ? undefined : sessionId
-        ),
-        trimmed,
-        entriesRef.current
-      );
       try {
+        let targetWorkspace = workspaceId;
+        if (prepareMessage) {
+          setIsPreparing(true);
+          try {
+            const prepared = await prepareMessage(prompt, workspaceId);
+            prompt = prepared.prompt;
+            targetWorkspace = prepared.workspaceId;
+          } catch (error) {
+            if (currentScope.current === scope) {
+              setErrorDetail(errorDiagnostic(error));
+              setError('preparation_failed');
+            }
+            return null;
+          } finally {
+            setIsPreparing(false);
+          }
+        }
+        const pending = usePendingChatMessages.getState();
+        const pendingId = pending.begin(
+          chatMessageScope(
+            hostId,
+            targetWorkspace,
+            isNewSessionMode ? undefined : sessionId
+          ),
+          prompt,
+          entriesRef.current
+        );
         if (isNewSessionMode) {
           // New session flow
-          if (!workspaceId) {
+          if (!targetWorkspace) {
             pending.update(pendingId, {
               state: 'failed',
               error: 'No workspace selected',
@@ -144,8 +171,8 @@ export function useSessionSend({
           try {
             const session = await createSession({
               hostId,
-              workspaceId,
-              prompt: trimmed,
+              workspaceId: targetWorkspace,
+              prompt,
               selectedSkills,
               executorConfig: effectiveConfig,
               resumeSessionId: options.resumeSessionId,
@@ -154,14 +181,22 @@ export function useSessionSend({
             pending.update(pendingId, {
               state: 'accepted',
               runId: session.acceptedRunId,
-              scope: chatMessageScope(hostId, workspaceId, session.id),
+              scope: chatMessageScope(hostId, targetWorkspace, session.id),
             });
-            return { createdSessionId: session.id };
+            return {
+              createdSessionId: session.id,
+              workspaceId: targetWorkspace,
+            };
           } catch (e: unknown) {
-            pending.update(pendingId, deliveryFailure(e));
+            const failure = deliveryFailure(e);
+            pending.update(pendingId, failure);
             if (currentScope.current === scope) {
               setErrorDetail(errorDiagnostic(e));
-              setError('submission_unconfirmed');
+              setError(
+                failure.state === 'failed'
+                  ? 'submission_rejected'
+                  : 'submission_unconfirmed'
+              );
             }
             return null;
           }
@@ -176,7 +211,7 @@ export function useSessionSend({
             const accepted = await sessionsApi.followUp(
               sessionId,
               {
-                prompt: trimmed,
+                prompt,
                 selected_skills: selectedSkills,
                 executor_config: effectiveConfig,
                 resume_session_id: options.resumeSessionId || undefined,
@@ -193,10 +228,15 @@ export function useSessionSend({
             });
             return {};
           } catch (e: unknown) {
-            pending.update(pendingId, deliveryFailure(e));
+            const failure = deliveryFailure(e);
+            pending.update(pendingId, failure);
             if (currentScope.current === scope) {
               setErrorDetail(errorDiagnostic(e));
-              setError('submission_unconfirmed');
+              setError(
+                failure.state === 'failed'
+                  ? 'submission_rejected'
+                  : 'submission_unconfirmed'
+              );
             }
             return null;
           } finally {
@@ -216,6 +256,7 @@ export function useSessionSend({
       hostId,
       queryClient,
       executorConfig,
+      prepareMessage,
     ]
   );
 
@@ -226,7 +267,7 @@ export function useSessionSend({
 
   return {
     send,
-    isSending: isSendingFollowUp || isCreatingSession,
+    isSending: isPreparing || isSendingFollowUp || isCreatingSession,
     error:
       error === null
         ? null
@@ -243,7 +284,13 @@ export function useSessionSend({
             ? t('sessionRuntime.noExecutor')
             : error === 'no_workspace'
               ? t('sessionRuntime.noWorkspace')
-              : `${t('sessionRuntime.submissionUnconfirmed')} ${errorDetail ?? ''}`,
+              : `${t(
+                  error === 'preparation_failed'
+                    ? 'sessionRuntime.preparationFailed'
+                    : error === 'submission_rejected'
+                      ? 'sessionRuntime.submissionRejected'
+                      : 'sessionRuntime.submissionUnconfirmed'
+                )} ${errorDetail ?? ''}`,
     clearError,
   };
 }

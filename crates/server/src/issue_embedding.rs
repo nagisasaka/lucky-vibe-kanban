@@ -1,14 +1,11 @@
 mod model;
 
 use std::{
-    sync::{
-        Arc, LazyLock, OnceLock,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, LazyLock, OnceLock},
     time::Duration,
 };
 
-use db::issue_embedding::{self as index, EmbeddingIssue};
+use db::issue_embedding::{self as index, DocumentSource, EmbeddedDocument, EmbeddingIssue};
 use model::Model;
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -31,17 +28,6 @@ const MAX_RETRY: Duration = Duration::from_secs(300);
 const QUERY_CAPACITY: usize = 8;
 
 static SERVICE: OnceLock<IssueEmbedding> = OnceLock::new();
-static INDEX_GENERATION: AtomicU64 = AtomicU64::new(0);
-
-pub(crate) use model::DIMENSIONS;
-
-pub(crate) fn index_generation() -> u64 {
-    INDEX_GENERATION.load(Ordering::Acquire)
-}
-
-pub(crate) fn graph_index_state(complete: bool) -> EmbeddingState {
-    get().map_or(EmbeddingState::Error, |service| service.state(complete).0)
-}
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum EmbeddingError {
@@ -95,7 +81,10 @@ struct Query {
 }
 
 enum IndexWork {
-    Split(Arc<EmbeddingIssue>, Reply<Vec<String>>),
+    Split(
+        Arc<EmbeddingIssue>,
+        Reply<Vec<(DocumentSource, Vec<String>)>>,
+    ),
     Chunk(String, Reply<Vec<u8>>),
 }
 
@@ -111,21 +100,31 @@ struct IndexInference {
 }
 
 impl IndexInference {
-    async fn vectors(&self, issue: Arc<EmbeddingIssue>) -> Result<Vec<Vec<u8>>, EmbeddingError> {
+    async fn vectors(
+        &self,
+        issue: Arc<EmbeddingIssue>,
+    ) -> Result<Vec<EmbeddedDocument>, EmbeddingError> {
         let (reply, rx) = oneshot::channel();
         self.work
             .send(IndexWork::Split(issue, reply))
             .await
             .map_err(|_| EmbeddingError::Unavailable)?;
-        let chunks = rx.await.map_err(|_| EmbeddingError::Unavailable)??;
-        let mut vectors = Vec::with_capacity(chunks.len());
-        for chunk in chunks {
-            let (reply, rx) = oneshot::channel();
-            self.work
-                .send(IndexWork::Chunk(chunk, reply))
-                .await
-                .map_err(|_| EmbeddingError::Unavailable)?;
-            vectors.push(rx.await.map_err(|_| EmbeddingError::Unavailable)??);
+        let documents = rx.await.map_err(|_| EmbeddingError::Unavailable)??;
+        let mut vectors = Vec::with_capacity(documents.len());
+        for (source, chunks) in documents {
+            let mut embeddings = Vec::with_capacity(chunks.len());
+            for chunk in chunks {
+                let (reply, rx) = oneshot::channel();
+                self.work
+                    .send(IndexWork::Chunk(chunk, reply))
+                    .await
+                    .map_err(|_| EmbeddingError::Unavailable)?;
+                embeddings.push(rx.await.map_err(|_| EmbeddingError::Unavailable)??);
+            }
+            vectors.push(EmbeddedDocument {
+                source,
+                chunks: embeddings,
+            });
         }
         Ok(vectors)
     }
@@ -262,7 +261,7 @@ impl IssueEmbedding {
         })
     }
 
-    fn state(&self, complete: bool) -> (EmbeddingState, Option<&'static str>) {
+    pub(crate) fn state(&self, complete: bool) -> (EmbeddingState, Option<&'static str>) {
         match &*self.activity.borrow() {
             Activity::Initializing => (EmbeddingState::Initializing, None),
             Activity::Available if complete => (EmbeddingState::Ready, None),
@@ -364,7 +363,11 @@ async fn run_inference(
             }
             Some(job) = work.recv() => match job {
                 IndexWork::Split(issue, reply) if !reply.is_closed() => {
-                    let _ = reply.send(model.chunks(&issue.title, issue.description.as_deref().unwrap_or_default()));
+                    let documents = issue
+                        .documents_to_embed()
+                        .map(|doc| model.chunks(&doc.text).map(|chunks| (doc.source, chunks)))
+                        .collect();
+                    let _ = reply.send(documents);
                 }
                 IndexWork::Chunk(text, reply) if !reply.is_closed() => {
                     let _ = reply.send(model.embed(&text));
@@ -390,9 +393,6 @@ async fn reset(
     }
     .await;
     if result.is_ok() {
-        // A reader can miss the empty index if the same inputs are reindexed
-        // between polls. Advance its revision even when the final hashes match.
-        INDEX_GENERATION.fetch_add(1, Ordering::Release);
         activity.send_replace(Activity::Available);
     } else {
         activity.send_replace(previous);
@@ -442,7 +442,6 @@ async fn coordinate(
                 }
             };
             after = Some(issue.id);
-            let content_hash = issue.content_hash();
             let result = tokio::select! {
                 biased;
                 () = shutdown.cancelled() => return,
@@ -456,11 +455,9 @@ async fn coordinate(
             // inference drops the in-flight result, then pauses the model
             // before clearing the DB.
             let result = match result {
-                Ok(vectors) => {
-                    index::save_if_current(&pool, &issue, fingerprint(), &content_hash, &vectors)
-                        .await
-                        .map_err(EmbeddingError::from)
-                }
+                Ok(vectors) => index::save_if_current(&pool, &issue, fingerprint(), &vectors)
+                    .await
+                    .map_err(EmbeddingError::from),
                 Err(error) => Err(error),
             };
             if let Err(error) = result {
@@ -536,17 +533,36 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261111220000_issue_versions.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("CREATE TABLE local_issue_comments (
+            id BLOB PRIMARY KEY, issue_id BLOB NOT NULL REFERENCES local_issues(id) ON DELETE CASCADE,
+            message TEXT NOT NULL
+        )")
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261130000000_issue_embedding_sources.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         let incomplete = Uuid::from_u128(1);
         let complete = Uuid::from_u128(2);
-        sqlx::query("INSERT INTO local_issues VALUES (?,'pending','old text'),(?,'completed','existing vectors')")
+        sqlx::query("INSERT INTO local_issues (id,title,description) VALUES (?,'pending','old text'),(?,'completed','existing vectors')")
             .bind(incomplete).bind(complete).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO issue_embedding_index VALUES (?,zeroblob(32),?)")
+        sqlx::query("INSERT INTO issue_embedding_index (issue_id,content_hash,model_fingerprint) VALUES (?,zeroblob(32),?)")
             .bind(complete)
             .bind(fingerprint())
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO issue_embedding_chunks VALUES (?,0,zeroblob(1536))")
+        sqlx::query("INSERT INTO issue_embedding_chunks (issue_id,chunk_index,embedding) VALUES (?,0,zeroblob(1536))")
             .bind(complete)
             .execute(&pool)
             .await
@@ -570,12 +586,12 @@ mod tests {
                 panic!("expected first Issue");
             };
             assert_eq!(issue.id, incomplete);
-            reply.send(Ok(vec!["old text".into()])).unwrap();
+            reply.send(Ok(vec![(DocumentSource::Title, vec!["pending".into()])])).unwrap();
             let Some(IndexWork::Chunk(_, obsolete)) = jobs.recv().await else {
                 panic!("expected in-flight chunk");
             };
             // The worker owns only the inputs while the write can complete.
-            sqlx::query("UPDATE local_issues SET description='new text' WHERE id=?")
+            sqlx::query("UPDATE issue_versions SET description='new text' WHERE id=(SELECT current_version_id FROM local_issues WHERE id=?)")
                 .bind(incomplete)
                 .execute(&pool)
                 .await
@@ -599,7 +615,7 @@ mod tests {
                 panic!("expected fresh Issue");
             };
             assert_eq!(issue.id, incomplete);
-            assert_eq!(issue.description.as_deref(), Some("new text"));
+            assert!(issue.documents_to_embed().any(|doc| doc.text == "new text"));
         })
         .await
         .unwrap();

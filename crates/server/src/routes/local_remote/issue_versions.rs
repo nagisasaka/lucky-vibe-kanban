@@ -238,15 +238,14 @@ pub(crate) async fn select_outcome(
     {
         return Err(conflict().into());
     }
-    let search_text_changed = if state.current_version_id != request.version_id {
+    let selection_changed = state.current_version_id != request.version_id;
+    if selection_changed {
         sqlx::query("UPDATE local_issues SET current_version_id=?,current_version_revision=current_version_revision+1 WHERE id=? AND current_version_revision=?")
             .bind(request.version_id).bind(issue).bind(request.expected_current_revision).execute(&mut *tx).await?;
-        copy_current_on(&mut tx, issue, version.description.clone()).await?
-    } else {
-        false
-    };
+        copy_current_on(&mut tx, issue, version.description.clone()).await?;
+    }
     let result = state_on(&mut tx, issue).await?;
-    let commit = if search_text_changed {
+    let commit = if selection_changed {
         db::issue_search::commit(tx, pool).await
     } else {
         tx.commit().await

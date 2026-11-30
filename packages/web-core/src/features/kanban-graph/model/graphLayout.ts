@@ -1,17 +1,13 @@
-import { decodeGraphVectors } from './graphVectors';
 import { lineageLayout } from './lineageLayout';
-import { semanticNodes } from './semanticLayout';
+import { prepareExploration } from './graphExploration';
 import type { GraphLayout, GraphLayoutRequest } from './types';
 
 export function createGraphLayout({
   input,
-  mode,
+  lineageTimeZone,
 }: GraphLayoutRequest): GraphLayout {
-  const vectors = decodeGraphVectors(input);
-  const indexedIds = [...vectors.keys()];
-  const layout =
-    mode === 'semantic'
-      ? { nodes: semanticNodes(vectors), edges: [] }
-      : lineageLayout(input, vectors);
-  return { ...layout, indexedIds };
+  return {
+    ...lineageLayout(input, lineageTimeZone),
+    exploration: prepareExploration(input),
+  };
 }

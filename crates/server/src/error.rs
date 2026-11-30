@@ -75,6 +75,8 @@ pub enum ApiError {
     Unauthorized,
     #[error("Bad request: {0}")]
     BadRequest(String),
+    #[error("Configure a Git working location for this Project before asking")]
+    GraphConsultationWorkingLocation,
     #[error("Initial configuration rejected: {0}")]
     InitialConfigurationRejected(String),
     #[error("Conflict: {0}")]
@@ -209,6 +211,13 @@ impl ErrorInfo {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let info = match &self {
+            ApiError::GraphConsultationWorkingLocation => {
+                let response = ApiResponse::<(), _>::error_with_data(serde_json::json!({
+                    "code": "graph_consultation_working_location",
+                    "message": self.to_string(),
+                }));
+                return (StatusCode::BAD_REQUEST, Json(response)).into_response();
+            }
             ApiError::SavedFilter(error) => match error {
                 db::models::saved_filter::SavedFilterError::NotFound => {
                     ErrorInfo::not_found("SavedFilterError", error.to_string())

@@ -21,14 +21,17 @@ function adoptLegacyStatuses(output, migrationPath) {
   // status data changes on the copied rows, excluding its Run migration.
   const view = "CREATE VIEW confirmed_legacy_project_statuses";
   const viewStart = migration.indexOf(view);
-  const start = viewStart >= 0 ? viewStart : migration.indexOf("WITH adoption(");
+  const start =
+    viewStart >= 0 ? viewStart : migration.indexOf("WITH adoption(");
   const end = migration.indexOf("ALTER TABLE agent_runs ADD COLUMN");
   assert.ok(start >= 0 && end > start, "Fixed-status migration changed");
   output.exec(
-    migration.slice(start, end).replace(
-      view,
-      "CREATE VIEW IF NOT EXISTS confirmed_legacy_project_statuses",
-    ),
+    migration
+      .slice(start, end)
+      .replace(
+        view,
+        "CREATE VIEW IF NOT EXISTS confirmed_legacy_project_statuses",
+      ),
   );
 }
 
@@ -100,6 +103,27 @@ export function seedGraphFixture(
       project,
       project,
     );
+    copy("local_tags", "id,project_id,name,color", "project_id=?", project);
+    copy(
+      "local_issue_tags",
+      "id,issue_id,tag_id",
+      `issue_id IN (${membership}) AND tag_id IN (SELECT id FROM local_tags WHERE project_id=?)`,
+      project,
+      project,
+    );
+    const eligibleRows = `SELECT id FROM local_issues i WHERE project_id=? AND NOT EXISTS (
+      SELECT 1 FROM local_issue_tags link JOIN local_tags tag ON tag.id=link.tag_id
+      WHERE link.issue_id=i.id AND tag.project_id=i.project_id AND lower(trim(tag.name))='system'
+    )`;
+    const eligible = output
+      .prepare(`SELECT count(*) AS n FROM (${eligibleRows})`)
+      .get(project).n;
+    const eligibleRelationships = output
+      .prepare(
+        `SELECT count(*) AS n FROM local_issue_relationships
+       WHERE issue_id IN (${eligibleRows}) AND related_issue_id IN (${eligibleRows})`,
+      )
+      .get(project, project).n;
     const registered = copy(
       "issue_embedding_index",
       "issue_id,content_hash,model_fingerprint",
@@ -114,7 +138,14 @@ export function seedGraphFixture(
     );
     assert.equal(output.prepare("PRAGMA foreign_key_check").get(), undefined);
     output.exec("COMMIT");
-    return { total, recorded, registered, chunks };
+    return {
+      total,
+      recorded,
+      registered,
+      chunks,
+      eligible,
+      eligibleRelationships,
+    };
   } finally {
     output.close();
     input.close();

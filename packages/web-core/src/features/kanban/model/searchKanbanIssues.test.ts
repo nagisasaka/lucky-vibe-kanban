@@ -122,3 +122,45 @@ describe('board related issue search', () => {
     expect(result.map((i) => [i.id, i.status_id])).toEqual([['b', 'doing']]);
   });
 });
+
+describe('graph population in board filters', () => {
+  it('keeps roots of excluded parents and scopes related search and blockers', () => {
+    const ordinary = issue('ordinary', 1);
+    const system = issue('system', 2);
+    const lifted = issue('lifted', 3, { parent_issue_id: system.id });
+    const promoted = issue('promoted', 4);
+    const input = [ordinary, system, lifted, promoted];
+    const relationships = [
+      link(ordinary.id, system.id),
+      link(system.id, promoted.id),
+      link(ordinary.id, lifted.id),
+      link(system.id, lifted.id, 'blocking'),
+    ];
+    const graphPopulation = new Set([ordinary.id, lifted.id, promoted.id]);
+    let result: Issue[] = [];
+    function Probe({ graph }: { graph: boolean }) {
+      result = useKanbanFilters({
+        issues: graph ? input.filter((i) => graphPopulation.has(i.id)) : input,
+        issueRelationships: relationships,
+        issuesById: new Map(input.map((i) => [i.id, i])),
+        graphPopulation: graph ? graphPopulation : undefined,
+        issueAssignees: [],
+        issueTags: [],
+        doneStatusIds: new Set(),
+        currentUserId: null,
+        showSubIssues: false,
+        hideBlocked: true,
+        filters: { ...DEFAULT_KANBAN_FILTER_STATE, searchQuery: 'ordinary' },
+      }).filteredIssues;
+      return null;
+    }
+    renderToStaticMarkup(createElement(Probe, { graph: true }));
+    expect(result.map((i) => i.id)).toEqual([ordinary.id, lifted.id]);
+    renderToStaticMarkup(createElement(Probe, { graph: false }));
+    expect(result.map((i) => i.id)).toEqual([
+      ordinary.id,
+      system.id,
+      promoted.id,
+    ]);
+  });
+});

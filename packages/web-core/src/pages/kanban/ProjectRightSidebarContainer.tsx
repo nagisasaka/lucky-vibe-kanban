@@ -1,9 +1,11 @@
+import { createPortal } from 'react-dom';
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -36,7 +38,12 @@ import {
 } from '@/shared/stores/useKanbanIssueComposerStore';
 
 interface WorkspaceSessionPanelProps {
-  workspaceId: string;
+  workspaceId?: string;
+  consultationToolbar?: HTMLElement | null;
+  consultationNotice?: ReactNode;
+  consultation?: ComponentProps<typeof SessionChatBoxContainer>['consultation'];
+  preferredSessionId?: string | null;
+  onSessionSelected?: (id: string) => void;
   onClose: () => void;
 }
 
@@ -135,8 +142,13 @@ function WorkspaceCreatePanel({
   );
 }
 
-function WorkspaceSessionPanel({
+export function WorkspaceSessionPanel({
   workspaceId,
+  consultation,
+  consultationToolbar,
+  consultationNotice,
+  preferredSessionId,
+  onSessionSelected,
   onClose,
 }: WorkspaceSessionPanelProps) {
   const { t } = useTranslation('common');
@@ -159,7 +171,17 @@ function WorkspaceSessionPanel({
     isLoading: isSessionsLoading,
     isNewSessionMode,
     startNewSession,
-  } = useWorkspaceSessions(workspaceId, { enabled: !!workspaceId });
+  } = useWorkspaceSessions(workspaceId, {
+    enabled: !!workspaceId,
+    preferredSessionId,
+  });
+  const chooseSession = useCallback(
+    (id: string) => {
+      selectSession(id);
+      onSessionSelected?.(id);
+    },
+    [selectSession, onSessionSelected]
+  );
 
   const workspaceSummary = useMemo(
     () =>
@@ -197,8 +219,14 @@ function WorkspaceSessionPanel({
   }, [projectId, breadcrumbIssueId, appNavigation, onClose]);
 
   const handleOpenWorkspaceView = useCallback(() => {
-    appNavigation.goToWorkspace(workspaceId);
-  }, [appNavigation, workspaceId]);
+    if (workspaceId) {
+      appNavigation.goToWorkspace(
+        workspaceId,
+        undefined,
+        consultation ? selectedSessionId : undefined
+      );
+    }
+  }, [appNavigation, workspaceId, consultation, selectedSessionId]);
 
   const breadcrumbButtonClass =
     'min-w-0 text-sm text-normal truncate rounded-sm px-1 py-0.5 hover:bg-panel hover:text-high transition-colors';
@@ -243,46 +271,68 @@ function WorkspaceSessionPanel({
         >
           <MessageEditProvider>
             <div className="kanban-workspace-pane relative flex h-full min-w-0 flex-1 flex-col bg-primary">
-              <div className="flex items-center justify-between px-base py-half border-b shrink-0">
-                <div className="flex items-center gap-half min-w-0 font-ibm-plex-mono">
+              {consultation ? (
+                workspaceId &&
+                consultationToolbar &&
+                createPortal(
                   <button
                     type="button"
-                    onClick={handleOpenIssuePanel}
-                    className={`${breadcrumbButtonClass} shrink-0`}
-                    aria-label={t('common:workspaces.openLinkedIssue')}
-                  >
-                    {issueSimpleId ?? 'Issue'}
-                  </button>
-                  <span className="text-low text-sm shrink-0">/</span>
-                  <button
-                    type="button"
+                    title={t('kanbanGraph.canvas.consultation.openWorkspace')}
+                    aria-label={t(
+                      'kanbanGraph.canvas.consultation.openWorkspace'
+                    )}
+                    className="grid size-7 place-items-center rounded-sm text-low hover:bg-panel hover:text-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
                     onClick={handleOpenWorkspaceView}
-                    className={breadcrumbButtonClass}
-                    aria-label={t('common:workspaces.open')}
                   >
-                    {workspaceBranch ?? t('workspaces.fallbackLabel')}
-                  </button>
-                </div>
+                    <ArrowsOutIcon
+                      aria-hidden="true"
+                      className="size-icon-sm"
+                    />
+                  </button>,
+                  consultationToolbar
+                )
+              ) : (
+                <div className="flex items-center justify-between px-base py-half border-b shrink-0">
+                  <div className="flex items-center gap-half min-w-0 font-ibm-plex-mono">
+                    <button
+                      type="button"
+                      onClick={handleOpenIssuePanel}
+                      className={`${breadcrumbButtonClass} shrink-0`}
+                      aria-label={t('common:workspaces.openLinkedIssue')}
+                    >
+                      {issueSimpleId ?? 'Issue'}
+                    </button>
+                    <span className="text-low text-sm shrink-0">/</span>
+                    <button
+                      type="button"
+                      onClick={handleOpenWorkspaceView}
+                      className={breadcrumbButtonClass}
+                      aria-label={t('common:workspaces.open')}
+                    >
+                      {workspaceBranch ?? t('workspaces.fallbackLabel')}
+                    </button>
+                  </div>
 
-                <div className="flex items-center gap-half">
-                  <button
-                    type="button"
-                    onClick={handleOpenWorkspaceView}
-                    className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
-                    aria-label={t('common:workspaces.openView')}
-                  >
-                    <ArrowsOutIcon className="size-icon-sm" weight="bold" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
-                    aria-label={t('common:workspaces.closeConversation')}
-                  >
-                    <XIcon className="size-icon-sm" weight="bold" />
-                  </button>
+                  <div className="flex items-center gap-half">
+                    <button
+                      type="button"
+                      onClick={handleOpenWorkspaceView}
+                      className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
+                      aria-label={t('common:workspaces.openView')}
+                    >
+                      <ArrowsOutIcon className="size-icon-sm" weight="bold" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
+                      aria-label={t('common:workspaces.closeConversation')}
+                    >
+                      <XIcon className="size-icon-sm" weight="bold" />
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {workspaceWithSession ? (
                 <div className="flex flex-1 min-h-0 overflow-hidden justify-center">
@@ -318,6 +368,7 @@ function WorkspaceSessionPanel({
                 </div>
               )}
 
+              {consultationNotice}
               <div className="flex justify-center @container">
                 <SessionChatBoxContainer
                   {...(isSessionsLoading || isWorkspaceLoading
@@ -328,24 +379,25 @@ function WorkspaceSessionPanel({
                       ? {
                           mode: 'new-session' as const,
                           workspaceId,
-                          onSelectSession: selectSession,
+                          onSelectSession: chooseSession,
                         }
                       : selectedSession
                         ? {
                             mode: 'existing-session' as const,
                             session: selectedSession,
-                            onSelectSession: selectSession,
+                            onSelectSession: chooseSession,
                             onStartNewSession: startNewSession,
                           }
                         : {
                             mode: 'placeholder' as const,
                           })}
                   sessions={sessions}
+                  consultation={consultation}
                   filesChanged={workspaceSummary?.filesChanged ?? 0}
                   linesAdded={workspaceSummary?.linesAdded ?? 0}
                   linesRemoved={workspaceSummary?.linesRemoved ?? 0}
                   disableViewCode
-                  showOpenWorkspaceButton
+                  showOpenWorkspaceButton={!consultation}
                   onScrollToPreviousMessage={handleScrollToPreviousMessage}
                   onScrollToBottom={handleScrollToBottom}
                   onScrollToUserMessage={handleScrollToUserMessage}
@@ -360,7 +412,14 @@ function WorkspaceSessionPanel({
   );
 }
 
-export function ProjectRightSidebarContainer() {
+export function ProjectRightSidebarContainer({
+  graphIssueAllowed = true,
+  paneHasCloseButton = false,
+}: {
+  graphIssueAllowed?: boolean;
+  paneHasCloseButton?: boolean;
+}) {
+  const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
   const {
     projectId,
@@ -463,6 +522,9 @@ export function ProjectRightSidebarContainer() {
   ]);
 
   const rightPanelState = useMemo<RightPanelState>(() => {
+    if (!graphIssueAllowed) {
+      return { kind: 'closed' };
+    }
     if (isCreateMode) {
       return { kind: 'create-issue' };
     }
@@ -492,6 +554,7 @@ export function ProjectRightSidebarContainer() {
 
     return { kind: 'closed' };
   }, [
+    graphIssueAllowed,
     isWorkspaceCreateMode,
     draftId,
     issueId,
@@ -564,7 +627,18 @@ export function ProjectRightSidebarContainer() {
   }
 
   if (rightPanelState.kind === 'closed') {
-    return null;
+    return routeState.graphPaneOpen && !paneHasCloseButton ? (
+      <div className="flex shrink-0 justify-end border-b px-base py-half">
+        <button
+          type="button"
+          onClick={closePanel}
+          className="rounded-sm p-half text-low hover:bg-panel hover:text-normal focus-visible:outline focus-visible:outline-brand"
+          aria-label={t('kanban.closePanel')}
+        >
+          <XIcon className="size-icon-sm" weight="bold" />
+        </button>
+      </div>
+    ) : null;
   }
 
   return (
@@ -573,6 +647,7 @@ export function ProjectRightSidebarContainer() {
         rightPanelState.kind === 'issue' ? rightPanelState.resolution : null
       }
       onExpectIssueOpen={markExpectedIssue}
+      hideCloseButton={paneHasCloseButton}
     />
   );
 }

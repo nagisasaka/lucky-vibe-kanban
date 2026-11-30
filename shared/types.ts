@@ -8,13 +8,21 @@ export type EmbeddingState = "initializing" | "indexing" | "ready" | "error" | "
 
 export type EmbeddingStatus = { totalIssues: number, indexedIssues: number, state: EmbeddingState, error: string | null, };
 
-export type KanbanGraphSnapshot = { revision: string, issue_ids: Array<string>, index_state: EmbeddingState, registered_issue_count: number, registered_chunk_count: number, valid_vector_count?: number, input?: KanbanGraphInput, };
+export type CodeHistoryState = "pending" | "updating" | "ready" | "failed";
 
-export type KanbanGraphInput = { issues: Array<KanbanGraphIssue>, relationships: Array<KanbanGraphRelationship>,
-/**
- * One representative per indexed Issue, Base64-encoded little-endian float32.
- */
-vectors: Record<string, string>, };
+export type CodeIssueHistoryState = "no_changes" | "observed" | "partial" | "unavailable";
+
+export type CodeHistoryCoverage = { observed_issues: number, issues_without_changes: number, unavailable_issues: number, partial_issues: number, comparison_units: number, unavailable_units: number, incomparable_files: number, diff_reads: number, diff_hits: number, blame_reads: number, blame_hits: number, weak_candidates: number, accepted_edges: number, git_fetch_ms: number, ranking_ms: number, elapsed_ms: number, };
+
+export type CodeHistoryEvidence = { "kind": "blame", repository_id: string, path: string, old_blob: string, source: string, target: string, lines: number, target_lines: number, } | { "kind": "overlap", repository_id: string, path: string, old_blob: string, lines: number, source_lines: number, target_lines: number, } | { "kind": "path", repository_id: string, path: string, score: number, };
+
+export type CodeHistoryEdge = { source: string, target: string, evidence: Array<CodeHistoryEvidence>, };
+
+export type CodeHistorySnapshot = { state: CodeHistoryState, revision: string, coverage: CodeHistoryCoverage, edges: Array<CodeHistoryEdge>, issue_states: Record<string, CodeIssueHistoryState>, };
+
+export type KanbanGraphSnapshot = { revision: string, issue_ids: Array<string>, code_history: CodeHistorySnapshot, input?: KanbanGraphInput, };
+
+export type KanbanGraphInput = { issues: Array<KanbanGraphIssue>, relationships: Array<KanbanGraphRelationship>, };
 
 export type KanbanGraphIssue = { id: string, created_at: string, parent_issue_id: string | null, };
 

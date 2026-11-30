@@ -1,3 +1,5 @@
+import { errorDiagnostic } from '@/shared/lib/errorDiagnostic';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useExecutorDiscovery } from '@/shared/hooks/useExecutorDiscovery';
 import { getSessionRunStatusLabel } from '@vibe/ui/lib/sessionRuntimeLabels';
 import { ExecutionApprovalDetails } from '@vibe/ui/components/ExecutionApprovalDetails';
@@ -20,6 +22,7 @@ import { useDropzone } from 'react-dropzone';
 import {
   BaseAgentCapability,
   AgentGoalStatus,
+  ExecutionMode,
   type Session,
   type BaseCodingAgent,
   type ExecutorConfig,
@@ -53,7 +56,10 @@ import {
   deliveryFailure,
   usePendingChatMessages,
 } from '../model/pendingChatMessages';
-import { useSessionSend } from '../model/hooks/useSessionSend';
+import {
+  useSessionSend,
+  type PrepareSessionMessage,
+} from '../model/hooks/useSessionSend';
 import { resumeGoalRequest } from '../model/resumeGoal';
 import {
   isSessionDraftSubmissionCurrent,
@@ -158,6 +164,12 @@ interface SharedProps {
   showOpenWorkspaceButton: boolean;
   /** Default executor config supplied by an embedding workflow/node context. */
   preferredExecutorConfig?: ExecutorConfig | null;
+  consultation?: {
+    prepareMessage: PrepareSessionMessage;
+    hasGraphTarget: boolean;
+    draftScopeId: string;
+    onStarted: (workspaceId: string, sessionId: string) => void;
+  };
 }
 
 /** Props for existing session mode */
@@ -175,7 +187,7 @@ interface ExistingSessionProps extends SharedProps {
 interface NewSessionProps extends SharedProps {
   mode: 'new-session';
   /** Workspace ID for creating new sessions */
-  workspaceId: string;
+  workspaceId?: string;
   /** Called when a session is selected */
   onSelectSession: (sessionId: string) => void;
 }
@@ -271,9 +283,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     project?.projectId === linkedWorkspace.project_id
       ? project.getIssue(linkedWorkspace.issue_id)?.status_id
       : undefined;
+  const consultation = props.consultation;
   const reviewOnly =
-    !!linkedIssueStatus &&
-    project?.getStatus(linkedIssueStatus)?.kind === 'todo';
+    Boolean(consultation) ||
+    (!!linkedIssueStatus &&
+      project?.getStatus(linkedIssueStatus)?.kind === 'todo');
   const queryClient = useQueryClient();
   const hostId = useHostId();
 
@@ -392,8 +406,16 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     if (pendingApproval) {
       return pendingApproval.controlId;
     }
-    return isNewSessionMode ? workspaceId : sessionId;
-  }, [pendingApproval, isNewSessionMode, workspaceId, sessionId]);
+    return isNewSessionMode
+      ? (workspaceId ?? consultation?.draftScopeId)
+      : sessionId;
+  }, [
+    pendingApproval,
+    isNewSessionMode,
+    workspaceId,
+    sessionId,
+    consultation?.draftScopeId,
+  ]);
 
   // Get repos for file search
   const { repos } = useWorkspaceRepo(workspaceId);
@@ -679,7 +701,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     isNewSessionMode,
     onSelectSession,
     executorConfig,
+    prepareMessage: consultation?.prepareMessage,
   });
+  const [consultationQueueError, setConsultationQueueError] =
+    useState<string>();
+  const consultationQueuePending = useRef(false);
 
   const handleAsyncAnswer = useCallback(
     async (
@@ -742,9 +768,18 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     [getDraftRevision]
   );
 
+  const isConsultation = Boolean(consultation);
+  const submissionConfig = useMemo(
+    () =>
+      isConsultation && executorConfig
+        ? { ...executorConfig, execution_mode: ExecutionMode.review }
+        : executorConfig,
+    [isConsultation, executorConfig]
+  );
+
   const handleSend = useCallback(async () => {
     if (!isSessionConfigReady) return;
-    if (!executorConfig) return;
+    if (!executorConfig || (consultation && !localMessage.trim())) return;
     const submission = {
       ...currentDraft.current,
       revision: getDraftRevision(),
@@ -753,16 +788,22 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     // Ordered with conditional deletion, including when launch is faster than
     // persistence. Newer edits enqueue after this snapshot and are retained.
     void saveToScratch(localMessage, executorConfig);
-    const { prompt, isSlashCommand } = buildAgentPrompt(localMessage, [
-      reviewMarkdown,
-    ]);
+    const { prompt, isSlashCommand } = consultation
+      ? { prompt: localMessage.trim(), isSlashCommand: false }
+      : buildAgentPrompt(localMessage, [reviewMarkdown]);
 
     onScrollToBottom('auto');
 
     const success = await send(prompt, isSlashCommand ? [] : selectedSkills, {
-      resumeSessionId: stagedResumeSession?.agent_session_id,
-      resumeScopePath: resumeScopePath,
+      executorConfig: submissionConfig ?? undefined,
+      resumeSessionId: consultation
+        ? undefined
+        : stagedResumeSession?.agent_session_id,
+      resumeScopePath: consultation ? undefined : resumeScopePath,
     });
+    if (success?.createdSessionId && success.workspaceId && consultation) {
+      consultation.onStarted(success.workspaceId, success.createdSessionId);
+    }
     if (success && isCurrentSubmission(submission)) {
       cancelDebouncedSave();
       setLocalMessage('');
@@ -778,7 +819,9 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       if (!isSlashCommand) {
         reviewContext?.clearComments();
       }
-      if (success.createdSessionId) onSelectSession?.(success.createdSessionId);
+      if (success.createdSessionId && !consultation) {
+        onSelectSession?.(success.createdSessionId);
+      }
       // Follow intent was enabled at submission. A delayed ACK must not
       // override a subsequent deliberate scroll into history.
     }
@@ -796,11 +839,13 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     selectedSkills,
     stagedResumeSession?.agent_session_id,
     resumeScopePath,
+    submissionConfig,
     cancelDebouncedSave,
     setLocalMessage,
     clearUploadedAttachments,
     clearDraft,
     reviewContext,
+    consultation,
   ]);
 
   // Track canonical run discovery for queue refresh.
@@ -827,9 +872,19 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   // Queue message handler
   const handleRunningMessage = useCallback(
     async (steer: boolean) => {
-      if (!isSessionConfigReady) return;
+      if (
+        !isSessionConfigReady ||
+        (consultation &&
+          (steer || consultationQueuePending.current || !localMessage.trim()))
+      )
+        return;
       // Allow queueing if there's a message OR review comments, and we have a config
-      if ((!localMessage.trim() && !reviewMarkdown) || !executorConfig) return;
+      if (
+        (!localMessage.trim() && !reviewMarkdown) ||
+        !executorConfig ||
+        !submissionConfig
+      )
+        return;
       const submission = {
         ...currentDraft.current,
         revision: getDraftRevision(),
@@ -875,10 +930,36 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         return;
       }
 
+      let queuedPrompt = prompt;
+      if (consultation) {
+        consultationQueuePending.current = true;
+        setConsultationQueueError(undefined);
+        try {
+          queuedPrompt = (
+            await consultation.prepareMessage(prompt, workspaceId)
+          ).prompt;
+        } catch (error) {
+          setConsultationQueueError(
+            `${tasksT('sessionRuntime.preparationFailed')} ${errorDiagnostic(error)}`
+          );
+          consultationQueuePending.current = false;
+          return;
+        }
+      }
       try {
-        await queueMessage(prompt, executorConfig, selectedSkills);
-      } catch {
+        await queueMessage(queuedPrompt, submissionConfig, selectedSkills);
+      } catch (error) {
+        if (consultation)
+          setConsultationQueueError(
+            `${tasksT(
+              deliveryFailure(error).state === 'failed'
+                ? 'sessionRuntime.submissionRejected'
+                : 'sessionRuntime.submissionUnconfirmed'
+            )} ${errorDiagnostic(error)}`
+          );
         return;
+      } finally {
+        consultationQueuePending.current = false;
       }
 
       if (!isCurrentSubmission(submission)) return;
@@ -905,6 +986,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       reviewMarkdown,
       executorConfig,
       queueMessage,
+      submissionConfig,
       cancelDebouncedSave,
       saveToScratch,
       setLocalMessage,
@@ -917,6 +999,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       sessionId,
       entries,
       onScrollToBottom,
+      consultation,
+      tasksT,
     ]
   );
 
@@ -1283,11 +1367,14 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   const hasMessageContent =
     localMessage.trim().length > 0 || reviewMarkdown.length > 0;
+  const canPrepareInitialWorkspace =
+    isNewSessionMode && consultation?.hasGraphTarget === true;
   const runtimeActionPolicy = useMemo(
     () =>
       deriveRuntimeActionPolicy({
         hasContent: hasMessageContent,
         hasWorkspace: !!workspaceId,
+        canPrepareInitialWorkspace,
         hasSession: !!sessionId,
         hasExecutor: !!executorConfig && isSessionConfigReady,
         isNewSessionMode,
@@ -1312,6 +1399,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       }),
     [
       hasMessageContent,
+      canPrepareInitialWorkspace,
       workspaceId,
       sessionId,
       executorConfig,
@@ -1393,7 +1481,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   );
 
   const resumePickerNode =
-    resumeScopePath && effectiveExecutor ? (
+    !consultation && resumeScopePath && effectiveExecutor ? (
       <AgentSessionResumePicker
         scopePath={resumeScopePath}
         executor={effectiveExecutor}
@@ -1404,13 +1492,23 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     ) : undefined;
 
   const modelSelectorNode =
-    effectiveExecutor || stagedResumeSession ? (
+    effectiveExecutor || stagedResumeSession || consultation ? (
       <>
+        {consultation && (
+          <span
+            className="inline-flex items-center gap-half px-half text-xs text-normal"
+            title={t('modelSelector.reviewHint')}
+          >
+            <MagnifyingGlassIcon aria-hidden="true" className="size-icon-xs" />
+            {t('modelSelector.modeReview')}
+          </span>
+        )}
         {effectiveExecutor && (
           <ModelSelectorContainer
             discovery={discovery}
             agent={effectiveExecutor}
             reviewOnly={reviewOnly}
+            fixedReview={Boolean(consultation)}
             workspaceId={workspaceId}
             sessionId={sessionId}
             onAdvancedSettings={handleCustomise}
@@ -1507,7 +1605,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         sendError
       }
       onResumeSaved={
-        !isNewSessionMode && sessionId && session?.executor === 'CODEX'
+        !consultation &&
+        !isNewSessionMode &&
+        sessionId &&
+        session?.executor === 'CODEX'
           ? () => {
               if (
                 !executorConfig ||
@@ -1586,7 +1687,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         pauseReason={queuePauseReason}
         busy={isQueueLoading}
         running={isAgentRunActive || isStandaloneScriptActive}
-        error={queueError}
+        error={consultationQueueError ?? queueError}
         onEdit={editQueue}
         onResume={resumeQueue}
       />
@@ -1668,6 +1769,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             void handleRunningMessage(false);
           },
           onSteer:
+            !consultation &&
             effectiveExecutor === 'CODEX' &&
             (!activeGoal || activeGoal.status === AgentGoalStatus.active) &&
             activeAgentRunState?.status === 'running' &&

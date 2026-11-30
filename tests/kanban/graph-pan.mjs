@@ -5,9 +5,9 @@ function median(times) {
   return [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)];
 }
 
-export async function measureGraphPan(page, fit, threshold, expected) {
-  const edges = page.locator(".react-flow__edge");
-  const inferred = page.locator(".react-flow__edge.graph-similarity");
+export async function measureGraphPan(page, reset, threshold, expected) {
+  const edges = page.locator(".react-flow__edge:not(.graph-hidden)");
+  const code = page.locator(".react-flow__edge.graph-code:not(.graph-hidden)");
   const pane = page.locator(".react-flow__pane");
   const viewport = page.locator(".react-flow__viewport");
   const readTransform = () =>
@@ -25,19 +25,26 @@ export async function measureGraphPan(page, fit, threshold, expected) {
         ({ name, value }) => [name, value],
       ),
     );
-  const counts = async () => [await edges.count(), await inferred.count()];
+  const counts = async () => [await edges.count(), await code.count()];
   const runs = [];
   const drag = async (profileOnly = false) => {
-    await fit.click();
+    await reset.click();
     await expect(edges).toHaveCount(expected.total);
-    await expect(inferred).toHaveCount(expected.inferred);
+    await expect(code).toHaveCount(expected.code);
     const before = await readTransform();
-    const box = await pane.boundingBox();
-    assert.ok(box);
-    // Drag on the empty top margin of the fitted graph. Alternate one screen
-    // pixel path so each move is real and stays within the fit padding.
-    const x = box.x + box.width / 2;
-    const y = box.y + 12;
+    // Find background between the date axis and the first reset-view cards.
+    const startPoint = await pane.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      for (const dx of [0.5, 0.35, 0.65]) {
+        const x = box.x + box.width * dx;
+        for (const dy of [32, 40, 48]) {
+          const y = box.y + dy;
+          if (document.elementFromPoint(x, y) === element) return { x, y };
+        }
+      }
+    });
+    assert.ok(startPoint, "Expected background below the date axis");
+    const { x, y } = startPoint;
     await page.mouse.move(x, y);
     await page.mouse.down();
     const times = [];
@@ -68,7 +75,7 @@ export async function measureGraphPan(page, fit, threshold, expected) {
     assert.ok(Math.abs(after.y - before.y - 8) < 0.1);
     assert.equal(after.scale, before.scale);
     for (const count of measuredCounts)
-      assert.deepEqual(count, [expected.total, expected.inferred]);
+      assert.deepEqual(count, [expected.total, expected.code]);
     return {
       medianMs: median(times),
       times,

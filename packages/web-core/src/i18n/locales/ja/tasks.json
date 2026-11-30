@@ -856,6 +856,8 @@
     "goalObjectiveTooLong": "Codex Goalの目標は{{formattedCount}}文字です。上限は{{maximum}}文字です。指示を短くしてから送信してください。",
     "noExecutor": "送信する前にエージェントを選択してください。",
     "noWorkspace": "送信する前にワークスペースを選択してください。",
+    "preparationFailed": "質問を準備できませんでした。Run は要求されていません。",
+    "submissionRejected": "Run の要求が拒否されました。",
     "submissionUnconfirmed": "メッセージの送信結果を確認できません。セッションと履歴を確認してから再送信してください。",
     "steerUnconfirmed": "指示の送信結果を確認できません。セッションを確認してから再送信してください。",
     "configUnavailable": "セッションの設定を読み込めませんでした。接続を確認して、もう一度お試しください。",

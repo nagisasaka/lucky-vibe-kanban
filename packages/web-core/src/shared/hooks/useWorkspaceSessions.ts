@@ -8,6 +8,7 @@ import { resolveSessionSelection } from './workspaceSessionSelection';
 
 interface UseWorkspaceSessionsOptions {
   enabled?: boolean;
+  preferredSessionId?: string | null;
 }
 
 /** Discriminated union for session selection state */
@@ -50,7 +51,8 @@ export function useWorkspaceSessions(
   );
   const scopeKey = `${hostId ?? 'local'}:${workspaceId ?? ''}`;
   const prevWorkspaceIdRef = useRef(scopeKey);
-  const requestedSessionId = getRequestedSessionId();
+  const requestedSessionId =
+    options.preferredSessionId ?? getRequestedSessionId();
   const prevRequestedSessionRef = useRef(requestedSessionId);
 
   const { data: sessions = [], isLoading } = useQuery<Session[]>({

@@ -859,6 +859,8 @@
     "goalObjectiveTooLong": "The Codex Goal objective contains {{formattedCount}} characters; the maximum is {{maximum}}. Shorten the instructions before sending.",
     "noExecutor": "Select an agent before sending.",
     "noWorkspace": "Select a workspace before sending.",
+    "preparationFailed": "Could not prepare this question. No Run was requested.",
+    "submissionRejected": "The Run request was rejected.",
     "submissionUnconfirmed": "Message delivery could not be confirmed. Check the Session and its history before sending again.",
     "steerUnconfirmed": "Delivery of the instruction could not be confirmed. Check the Session before sending again.",
     "configUnavailable": "The session configuration could not be loaded. Check the connection and try again.",

@@ -2,7 +2,6 @@
 // source DB connection is read-only and only graph fixture rows are copied.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -12,6 +11,8 @@ import { chromium, expect } from "@playwright/test";
 import { DatabaseSync, backup } from "node:sqlite";
 import { verifyGraphFixedStatuses } from "./graph-fixed-statuses.mjs";
 import { measureGraphPan } from "./graph-pan.mjs";
+import { verifyGraphQueryInput } from "./graph-query-input.mjs";
+import { verifyGraphSelectionActions } from "./graph-selection-actions.mjs";
 import { seedGraphFixture } from "./graph-fixture.mjs";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
 
@@ -47,8 +48,7 @@ for (const stream of [server.stdout, server.stderr]) {
 let browser;
 let base;
 const json = (data) => JSON.stringify(data);
-let counts = (shown, total, indexed, unplaced) =>
-  `${shown} shown / ${total} issues · ${indexed} indexed · ${total - indexed} unindexed · ${unplaced} unplaced`;
+const counts = (shown, total) => `${shown} shown / ${total} issues`;
 async function api(path, method = "GET", body) {
   const response = await fetch(base + path, {
     method,
@@ -63,25 +63,6 @@ async function api(path, method = "GET", body) {
   const result = await response.json();
   assert.notEqual(result.success, false, result.message);
   return result.data ?? result;
-}
-
-function vectorDistance(left, right) {
-  const a = Buffer.from(left, "base64");
-  const b = Buffer.from(right, "base64");
-  let product = 0;
-  for (let offset = 0; offset < a.length; offset += 4)
-    product += a.readFloatLE(offset) * b.readFloatLE(offset);
-  return Math.max(0, Math.min(2, 1 - product));
-}
-
-function quantiles(numbers) {
-  const values = numbers.toSorted((a, b) => a - b);
-  return Object.fromEntries(
-    [0, 0.25, 0.5, 0.75, 1].map((q) => [
-      q,
-      values[Math.floor((values.length - 1) * q)]?.toFixed(4) ?? null,
-    ]),
-  );
 }
 
 run: try {
@@ -115,8 +96,8 @@ run: try {
       db.close();
     }
   }
-  const { total, recorded, registered } = fixture;
-  assert.ok(total > 0 && registered > 3);
+  const { eligible: total, eligibleRelationships: recorded } = fixture;
+  assert.ok(total > 0);
 
   const info = await api("/api/info");
   const config = {
@@ -131,15 +112,10 @@ run: try {
     showcases: { seen_features: ["workspaces-guide"] },
   };
   await api("/api/config", "PUT", config);
-  const issueList = await api(
+  const boardIssues = await api(
     `/api/local/v1/fallback/issues?project_id=${project}&scope=all`,
   );
-  const titleById = new Map(issueList.issues.map((issue) => [issue.id, issue]));
-  assert.equal(titleById.size, total);
-  const retainedIssue = issueList.issues.find(
-    ({ id, archived }) => archived && id,
-  );
-  assert.ok(retainedIssue);
+  assert.equal(boardIssues.issues.length, fixture.total);
   const otherProjectName = "Graph board fixture";
   const otherProject = await api("/api/local/v1/projects", "POST", {
     key: "GRAPHQA",
@@ -166,6 +142,22 @@ run: try {
     1024,
   );
   await createBoardIssue("Drop next to this card", otherStatuses[1], 2048);
+  const url = `/api/projects/${project}/kanban-graph`;
+  const start = performance.now();
+  const fullResponse = await fetch(base + url + "?include_input=true");
+  assert.equal(fullResponse.headers.get("cache-control"), "no-store");
+  const bytes = await fullResponse.text();
+  const apiMs = performance.now() - start;
+  assert.equal(fullResponse.status, 200, bytes.slice(0, 400));
+  const snapshot = JSON.parse(bytes).data;
+  const graphIds = new Set(snapshot.issue_ids);
+  const issueList = {
+    issues: boardIssues.issues.filter(({ id }) => graphIds.has(id)),
+  };
+  const titleById = new Map(issueList.issues.map((issue) => [issue.id, issue]));
+  assert.equal(titleById.size, total);
+  const retainedIssue = issueList.issues.find((issue) => issue.archived);
+  assert.ok(retainedIssue);
   const saved = await api(`/api/projects/${project}/saved-filters`, "POST", {
     request_id: crypto.randomUUID(),
     definition: {
@@ -188,41 +180,18 @@ run: try {
       },
     },
   });
-  const url = `/api/projects/${project}/kanban-graph`;
-  const start = performance.now();
-  const fullResponse = await fetch(base + url + "?include_vectors=true");
-  assert.equal(fullResponse.headers.get("cache-control"), "no-store");
-  const bytes = await fullResponse.text();
-  const apiMs = performance.now() - start;
-  assert.equal(fullResponse.status, 200, bytes.slice(0, 400));
-  const snapshot = JSON.parse(bytes).data;
-  const indexed = snapshot.valid_vector_count ?? snapshot.indexed_count;
-  if (snapshot.registered_issue_count !== undefined) {
-    counts = (shown, total) => `${shown} shown / ${total} issues`;
-    assert.equal(snapshot.registered_issue_count, registered);
-    assert.equal(snapshot.registered_chunk_count, fixture.chunks);
-  }
   assert.equal(snapshot.issue_ids.length, total);
   assert.equal(snapshot.input.relationships.length, recorded);
+  assert.equal(snapshot.input.vectors, undefined);
+  assert.ok(snapshot.code_history);
   const lightStart = performance.now();
   const lightResponse = await fetch(base + url);
   const lightBytes = await lightResponse.text();
   const statusMs = performance.now() - lightStart;
-  assert.equal(lightResponse.status, 200);
+  assert.equal(lightResponse.status, 200, lightBytes.slice(0, 400));
   const light = JSON.parse(lightBytes).data;
+  assert.equal(light.revision, snapshot.revision);
   assert.equal(light.input, undefined);
-  if (light.registered_issue_count !== undefined) {
-    assert.equal(light.registered_issue_count, registered);
-    assert.equal(light.registered_chunk_count, fixture.chunks);
-    assert.equal(light.valid_vector_count, undefined);
-  }
-  assert.equal(indexed, registered);
-  const vectorById = snapshot.input.vectors;
-  const known = snapshot.input.relationships.flatMap(({ source, target }) =>
-    vectorById[source] && vectorById[target]
-      ? [vectorDistance(vectorById[source], vectorById[target])]
-      : [],
-  );
 
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   const page = await browser.newPage({
@@ -236,14 +205,13 @@ run: try {
     window.graphRuns = [];
     window.Worker = class extends NativeWorker {
       postMessage(message, options) {
-        if (message.mode && message.input?.vectors) {
+        if (message.input?.issues) {
           const start = performance.now();
           this.addEventListener(
             "message",
             ({ data }) => {
               if (data.layout)
                 window.graphRuns.push({
-                  mode: message.mode,
                   elapsed: performance.now() - start,
                   layout: data.layout,
                 });
@@ -261,12 +229,12 @@ run: try {
     exact: true,
   });
   await graphTab.click();
-  await expect(
-    page.getByText(counts(indexed, total, indexed, total - indexed)),
-  ).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText(counts(total, total))).toBeVisible({
+    timeout: 30000,
+  });
   const viewport = page.locator(".react-flow__viewport");
-  const renderedNodes = page.locator(".react-flow__node");
-  const renderedEdges = page.locator(".react-flow__edge");
+  const renderedNodes = page.locator(".react-flow__node:has(button:enabled)");
+  const renderedEdges = page.locator(".react-flow__edge:not(.graph-hidden)");
   await expect(renderedNodes.first()).toBeVisible();
   assert.deepEqual(
     await page.locator(".react-flow").evaluate((root) => {
@@ -281,11 +249,11 @@ run: try {
       return [theme, theme];
     }),
   );
-  const fit = page.getByRole("button", { name: "Fit all visible issues" });
-  await fit.click();
+  const reset = page.getByRole("button", { name: "Reset to initial view" });
   await page.screenshot({
-    path: resolve(artifacts, "semantic-desktop-dark.png"),
+    path: resolve(artifacts, "lineage-initial-desktop-dark.png"),
   });
+  await reset.click();
   const initial = await viewport.evaluate((el) => el.style.transform);
   await page.getByRole("button", { name: "Zoom in" }).click();
   await expect
@@ -299,10 +267,13 @@ run: try {
     .poll(() => viewport.evaluate((el) => el.style.transform))
     .not.toBe(zoomed);
   await page.keyboard.press("Home");
+  await expect
+    .poll(() => viewport.evaluate((el) => el.style.transform))
+    .toBe(initial);
 
-  const semantic = await page.evaluate(() => window.graphRuns[0]);
-  const semanticIds = new Set(semantic.layout.nodes.map(({ id }) => id));
-  assert.deepEqual(semanticIds, new Set(Object.keys(vectorById)));
+  const lineage = await page.evaluate(() => window.graphRuns[0]);
+  const placedIds = new Set(lineage.layout.nodes.map(({ id }) => id));
+  assert.deepEqual(placedIds, new Set(snapshot.issue_ids));
   const search = page.getByPlaceholder("Search issues...");
   const numberAndTitle = renderedNodes.first().locator("button");
   const label = await numberAndTitle.getAttribute("title");
@@ -311,36 +282,287 @@ run: try {
     await renderedNodes.first().getAttribute("data-id"),
   );
   assert.ok(label.includes(shownFromServer.title));
-  const initialPositions = new Map(
-    await renderedNodes.evaluateAll((nodes) =>
-      nodes.map((node) => [node.dataset.id, node.style.transform]),
-    ),
-  );
+  const visibleDates = page.locator(".react-flow time");
+  const cardPosition = (node) =>
+    node.evaluate((element) => {
+      const { e, f } = new DOMMatrix(element.style.transform);
+      return { x: e, y: f };
+    });
+  const baseById = new Map(lineage.layout.nodes.map((node) => [node.id, node]));
   const checkbox = page.getByRole("checkbox", {
     name: "Include related issues",
   });
+  const expectResultCardsInside = async (expectedIds) => {
+    await expect
+      .poll(() =>
+        renderedNodes.evaluateAll((elements) =>
+          elements.map((element) => element.dataset.id).sort(),
+        ),
+      )
+      .toEqual([...expectedIds].sort());
+    const bounds = await graph.evaluate((root) => {
+      const area = root.getBoundingClientRect();
+      const pane = root
+        .closest("[data-kanban-graph-region]")
+        ?.querySelector("[data-kanban-graph-occlusion]")
+        ?.getBoundingClientRect();
+      return {
+        left: area.left,
+        right:
+          pane?.width && pane.left >= area.left
+            ? Math.min(area.right, pane.left)
+            : area.right,
+        top: area.top + 24, // The date axis occupies the top of the canvas.
+        bottom: area.bottom,
+      };
+    });
+    const cards = await renderedNodes.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        return { id: element.dataset.id, left, top, right, bottom };
+      }),
+    );
+    for (const { id, left, top, right, bottom } of cards) {
+      assert.ok(left >= bounds.left + 23 && top >= bounds.top + 23, id);
+      assert.ok(right <= bounds.right - 23 && bottom <= bounds.bottom - 23, id);
+    }
+  };
   await checkbox.uncheck();
-  await search.fill(issueNumber);
+  if (!process.env.LVK_GRAPH_PAN_ONLY) {
+    const queryPage = await page.context().newPage();
+    try {
+      const numericIssue =
+        issueList.issues.find((issue) => issue.simple_id === "LOCAL-332") ??
+        shownFromServer;
+      await verifyGraphQueryInput(
+        queryPage,
+        base + `/projects/${project}/graph`,
+        numericIssue,
+      );
+      const graphUrl = base + `/projects/${project}/graph`;
+      const child = snapshot.input.issues.find(({ parent_issue_id }) =>
+        graphIds.has(parent_issue_id),
+      );
+      if (child) {
+        const anchor = child.parent_issue_id;
+        await queryPage.goto(
+          `${graphUrl}?scope=all&anchor=${anchor}&issue=${anchor}`,
+        );
+        const action = queryPage.getByRole("button", {
+          name: "Use this card as the starting point",
+        });
+        await expect(action).toHaveCount(0);
+        await queryPage
+          .getByRole("button", { name: "Reset to initial view" })
+          .click();
+        await queryPage
+          .locator(
+            `.react-flow__node[data-id="${child.id}"] > .graph-issue-card`,
+          )
+          .click();
+        await expect(action).toBeVisible();
+        assert.equal(
+          new URL(queryPage.url()).searchParams.get("anchor"),
+          anchor,
+        );
+        await action.focus();
+        await queryPage.keyboard.press("Enter");
+        await expect
+          .poll(() => new URL(queryPage.url()).searchParams.get("anchor"))
+          .toBe(child.id);
+        assert.equal(
+          new URL(queryPage.url()).searchParams.get("issue"),
+          child.id,
+        );
+        await expect(action).toHaveCount(0);
+        await queryPage.goBack();
+        await expect(action).toBeVisible();
+        await verifyGraphSelectionActions(queryPage, {
+          graphUrl,
+          issue: titleById.get(child.id),
+          neighbor: anchor,
+          savedFilter: child.id !== retainedIssue.id ? saved.id : undefined,
+        });
+      }
+      const title = "MCP · 2.0";
+      await queryPage.goto(
+        `${graphUrl}?issues=${numericIssue.id}&title=${encodeURIComponent(title)}`,
+      );
+      await expect(
+        queryPage.getByRole("heading", { name: title + " 1 issue" }),
+      ).toBeVisible();
+    } finally {
+      await queryPage.close();
+    }
+  }
+
+  const archived = issueList.issues.filter((issue) => issue.archived);
+  const archiveTab = page.getByRole("button", {
+    name: "Archived",
+    exact: true,
+  });
+  const allTab = page.getByRole("button", { name: "All", exact: true });
+  await archiveTab.click();
+  await expectResultCardsInside(archived.map(({ id }) => id));
+  await search.fill(retainedIssue.title);
+  await expectResultCardsInside([retainedIssue.id]);
+  await search.clear();
+  await expectResultCardsInside(archived.map(({ id }) => id));
+  await allTab.click();
+  await expect
+    .poll(() => viewport.evaluate((element) => element.style.transform))
+    .toBe(initial);
+  await search.fill(shownFromServer.title);
+  await expectResultCardsInside([shownFromServer.id]);
   await expect(renderedNodes).toHaveCount(1);
   const chosen = renderedNodes.first();
   const chosenId = await chosen.getAttribute("data-id");
-  assert.equal(
-    await chosen.evaluate((node) => node.style.transform),
-    initialPositions.get(chosenId),
-  );
+  await expect(visibleDates).toHaveCount(1);
+  assert.deepEqual(await cardPosition(chosen), {
+    x: 0,
+    y: 0,
+  });
   await chosen.locator("button").click();
-  await expect(page).toHaveURL(new RegExp(`/issues/${chosenId}`));
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("issue"))
+    .toBe(chosenId);
   await page.goBack();
   await expect(search).toBeVisible();
+  await search.fill("LOCAL540 fixture with no matches");
+  await expect(page.getByText(counts(0, total))).toBeVisible();
+  await expect(visibleDates).toHaveCount(0);
+  await expect(renderedNodes).toHaveCount(0);
   await search.clear();
-  await expect(
-    page.getByText(counts(indexed, total, indexed, total - indexed)),
-  ).toBeVisible();
+  await expect(page.getByText(counts(total, total))).toBeVisible();
+  await reset.click();
+  for (const node of await renderedNodes.all()) {
+    const id = await node.getAttribute("data-id");
+    const { x, y } = baseById.get(id);
+    assert.deepEqual(await cardPosition(node), { x, y });
+  }
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
+
+  if (!process.env.LVK_GRAPH_PAN_ONLY) {
+    await reset.click();
+    const clickableCard = (skip) =>
+      renderedNodes.evaluateAll((nodes, skip) => {
+        const area = document
+          .querySelector(".react-flow")
+          .getBoundingClientRect();
+        return nodes
+          .flatMap((node) => {
+            const box = node.querySelector("button").getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            return node.dataset.id !== skip &&
+              x > area.left &&
+              x < area.right &&
+              y > area.top + 24 &&
+              y < area.bottom &&
+              node.contains(document.elementFromPoint(x, y))
+              ? [{ id: node.dataset.id, x, y }]
+              : [];
+          })
+          .sort((a, b) => b.x - a.x)[0];
+      }, skip);
+    const target = await clickableCard(null);
+    assert.ok(
+      target,
+      "Expected a clickable rightmost card in the initial view",
+    );
+    await page.mouse.click(target.x, target.y);
+    const close = page.getByRole("button", {
+      name: "Close panel",
+      exact: true,
+    });
+    await expect(close).toBeVisible();
+    const selected = page.locator(
+      `.react-flow__node[data-id="${target.id}"] button:enabled`,
+    );
+    await expect
+      .poll(async () => {
+        const box = (await selected.count())
+          ? await selected.boundingBox()
+          : null;
+        const area = await graph.boundingBox();
+        return Boolean(
+          box &&
+            area &&
+            box.x >= area.x - 1 &&
+            box.x + box.width <= area.x + area.width + 1 &&
+            box.y >= area.y + 23 &&
+            box.y + box.height <= area.y + area.height + 1,
+        );
+      })
+      .toBe(true);
+    const canvas = await graph.elementHandle();
+    for (const width of [740, 1440]) {
+      await page.setViewportSize({ width, height: 960 });
+      await expect(close).toBeVisible();
+      assert.equal(
+        await canvas.evaluate((element) => element.isConnected),
+        true,
+      );
+    }
+    await expect(page.locator("[data-graph-opening]")).toHaveCount(0);
+    const details = page.locator("#kanban-right");
+    const canvasTop = () =>
+      graph.evaluate((element) => element.getBoundingClientRect().top);
+    const splitTop = await canvasTop();
+    const width = async () => (await details.boundingBox())?.width;
+    const openWidth = await width();
+    const pane = page.locator(".react-flow__pane");
+    const background = await pane.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      for (const x of [12, 32, 56, 94]) {
+        for (const y of [32, 50, 82, 140]) {
+          if (
+            document.elementFromPoint(box.left + x, box.top + y) === element
+          ) {
+            return { x: box.left + x, y: box.top + y };
+          }
+        }
+      }
+    });
+    assert.ok(background, "Expected background inside the narrowed canvas");
+    await page.mouse.click(background.x, background.y);
+    await expect(page.getByText(counts(total, total))).toBeVisible();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBeNull();
+    await expect(details.getByRole("button")).toHaveCount(1);
+    assert.equal(await width(), openWidth);
+
+    assert.equal(await canvasTop(), splitTop);
+    if (total >= 100) {
+      const mounted = await page.locator(".react-flow__node").count();
+      assert.ok(
+        mounted < total,
+        "Graph culling should keep offscreen cards unmounted",
+      );
+    }
+    const next = await clickableCard(target.id);
+    assert.ok(next, "Expected a second clickable card");
+    await page.mouse.click(next.x, next.y);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBe(next.id);
+    assert.equal(await width(), openWidth);
+    assert.equal(await canvasTop(), splitTop);
+    await close.click();
+    await expect(details).toHaveCount(0);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBeNull();
+
+    assert.equal(await canvas.evaluate((element) => element.isConnected), true);
+    await canvas.dispose();
+    assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
+  }
 
   const savedSelect = page.getByRole("combobox", { name: "Saved filter" });
   if (!process.env.LVK_GRAPH_PAN_ONLY) {
-    await fit.click();
+    await reset.click();
     const excluded = renderedNodes
       .locator(`[title^="${issueNumber} "]`)
       .first();
@@ -351,9 +573,10 @@ run: try {
             .first()
         : excluded;
     const detailId = await other.locator("..").getAttribute("data-id");
-    const savedPosition = initialPositions.get(retainedIssue.id);
     await other.click();
-    await expect(page).toHaveURL(new RegExp(`/issues/${detailId}`));
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBe(detailId);
     const closeDetail = page.getByRole("button", {
       name: "Close panel",
       exact: true,
@@ -373,69 +596,59 @@ run: try {
     try {
       await savedSelect.selectOption(saved.id);
       await expect.poll(() => evaluationStarted).toBe(true);
-      await expect(page).toHaveURL(new RegExp(`/issues/${detailId}`));
+      await expect
+        .poll(() => new URL(page.url()).searchParams.get("issue"))
+        .toBe(detailId);
     } finally {
       releaseEvaluation();
     }
     await expect
       .poll(() => new URL(page.url()).pathname)
-      .toBe(`/projects/${project}`);
+      .toBe(`/projects/${project}/graph`);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBeNull();
     assert.equal(new URL(page.url()).searchParams.get("savedFilter"), saved.id);
     await expect(closeDetail).toHaveCount(0);
     await expect(
       renderedNodes.locator(`[title^="${titleById.get(detailId).simple_id} "]`),
     ).toHaveCount(0);
     await page.unroute(evaluationUrl);
-    await fit.click();
+    await reset.click();
     const kept = renderedNodes.locator(
       `button[title^="${retainedIssue.simple_id} "]`,
     );
     await expect(kept).toBeVisible();
-    await expect
-      .poll(() => kept.locator("..").evaluate((node) => node.style.transform))
-      .toBe(savedPosition);
+    await expect(visibleDates).toHaveCount(1);
+    assert.deepEqual(await cardPosition(kept.locator("..")), {
+      x: 0,
+      y: 0,
+    });
     assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
     await savedSelect.selectOption("__none__");
-    await fit.click();
+    await reset.click();
   }
 
   await savedSelect.selectOption(saved.id);
-  await expect(
-    page.getByText(counts(1, total, indexed, total - indexed)),
-  ).toBeVisible();
-  await fit.click();
+  await expect(page.getByText(counts(1, total))).toBeVisible();
+  await reset.click();
   await expect(renderedNodes).toHaveCount(1);
   await expect(renderedNodes.first()).toHaveAttribute(
     "data-id",
     retainedIssue.id,
   );
   await savedSelect.selectOption("__none__");
-  await expect(
-    page.getByText(counts(indexed, total, indexed, total - indexed)),
-  ).toBeVisible();
+  await expect(page.getByText(counts(total, total))).toBeVisible();
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
 
-  const lineageButton = page.getByRole("button", {
-    name: "Lineage",
-    exact: true,
-  });
-  await lineageButton.click();
-  await expect(page.getByText(counts(total, total, indexed, 0))).toBeVisible({
-    timeout: 30000,
-  });
   await expect(renderedEdges.first()).toBeAttached();
-  await fit.click();
-  const lineage = await page.evaluate(() =>
-    window.graphRuns.find(({ mode }) => mode === "lineage"),
-  );
-  const exampleEdge = lineage.layout.edges.find(
-    ({ kind, origins }) =>
-      kind !== "similarity" &&
-      origins?.some(({ source, target }) =>
-        /runner|sqlite/i.test(
-          titleById.get(source).title + titleById.get(target).title,
-        ),
+  await reset.click();
+  const exampleEdge = lineage.layout.edges.find(({ kind, origins }) =>
+    origins?.some(({ source, target }) =>
+      /runner|sqlite/i.test(
+        titleById.get(source).title + titleById.get(target).title,
       ),
+    ),
   );
   if (exampleEdge) {
     const { kind, source, target } = exampleEdge;
@@ -449,8 +662,6 @@ run: try {
       path: resolve(artifacts, "lineage-recorded-relationship.png"),
     });
     await page.getByRole("button", { name: "Close", exact: true }).click();
-  }
-  if (snapshot.registered_issue_count !== undefined) {
     const hit = await page
       .locator(".graph-relationship-hit")
       .evaluateAll((paths) => {
@@ -473,43 +684,32 @@ run: try {
     ).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: "Close", exact: true }).click();
   }
-  const candidates = lineage.layout.edges.filter(
-    ({ kind }) => kind === "similarity",
-  );
-  const explicit = lineage.layout.edges.length - candidates.length;
-  const range = page.getByRole("slider");
-  const defaultThreshold = Number(await range.inputValue());
+  const explicit = lineage.layout.edges.length;
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect(
+    page.locator(".react-flow__edge.graph-code:not(.graph-hidden)"),
+  ).toHaveCount(0);
+  const panFrames = await measureGraphPan(page, reset, "default", {
+    total: explicit,
+    code: 0,
+  });
   if (process.env.LVK_GRAPH_PAN_ONLY) {
     const sourceSha = execFileSync("git", ["rev-parse", "HEAD"], {
       encoding: "utf8",
     }).trim();
-    const measure = async (name, value) => {
-      await range.fill(String(value));
-      await expect(range).toHaveValue(String(value));
-      const inferred = candidates.filter(
-        ({ distance }) => distance <= value,
-      ).length;
-      const result = await measureGraphPan(page, fit, name, {
-        total: explicit + inferred,
-        inferred,
-      });
-      if (result.profile) {
-        await writeFile(
-          resolve(artifacts, `${name}.cpuprofile`),
-          JSON.stringify(result.profile),
-        );
-        delete result.profile;
-      }
-      return result;
-    };
+    if (panFrames.profile) {
+      await writeFile(
+        resolve(artifacts, "default.cpuprofile"),
+        JSON.stringify(panFrames.profile),
+      );
+      delete panFrames.profile;
+    }
     const result = {
       sourceSha,
       build: info.build_info,
       fixture,
       nodes: lineage.layout.nodes.length,
-      defaultThreshold,
-      defaultPan: await measure("default", defaultThreshold),
-      maximumPan: await measure("maximum", 2),
+      pan: panFrames,
     };
     await writeFile(
       resolve(artifacts, "pan.json"),
@@ -519,152 +719,155 @@ run: try {
     break run;
   }
 
-  await page.screenshot({
-    path: resolve(artifacts, "lineage-desktop-dark.png"),
-  });
-  const runnerIssues = issueList.issues.filter(({ title }) =>
-    /runner/i.test(title),
-  );
-  const runnerIds = new Set(runnerIssues.map(({ id }) => id));
-  const runnerRecorded = lineage.layout.edges.filter(
-    ({ source, target, kind }) =>
-      kind !== "similarity" && (runnerIds.has(source) || runnerIds.has(target)),
-  );
-  if (runnerIssues.length > 0) {
-    await search.fill("Runner");
-    await expect(
-      page.getByText(counts(runnerIssues.length, total, indexed, 0)),
-    ).toBeVisible();
-    await fit.click();
-    for (const { id } of runnerIssues)
-      await expect(
-        renderedNodes.filter({
-          has: page.locator(`button[title^="${titleById.get(id).simple_id} "]`),
-        }),
-      ).toBeVisible();
-    await page.screenshot({
-      path: resolve(artifacts, "lineage-runner-filter.png"),
+  await search.fill(shownFromServer.title);
+  await expectResultCardsInside([shownFromServer.id]);
+  const camera = () =>
+    viewport.evaluate((element) => {
+      const { a, e, f } = new DOMMatrix(element.style.transform);
+      return { zoom: a, x: e, y: f };
     });
-    await search.clear();
-    await expect(
-      page.getByText(counts(total, total, indexed, 0)),
-    ).toBeVisible();
-    await fit.click();
-  }
-  const lineageTransform = await viewport.evaluate((el) => el.style.transform);
-  await range.focus();
-  await page.keyboard.press("Home");
-  await expect(range).toHaveValue("0");
-  await expect(page.locator(".react-flow__edge.graph-similarity")).toHaveCount(
-    candidates.filter(({ distance }) => distance === 0).length,
-  );
-  await page.keyboard.press("End");
-  await expect(range).toHaveValue("2");
+  const autoFit = await camera();
+  await graph.focus();
+  await page.keyboard.press("=");
+  await expect
+    .poll(async () => (await camera()).zoom)
+    .toBeGreaterThan(autoFit.zoom);
+  const zoomedResults = await camera();
+  await page.keyboard.press("ArrowRight");
+  await expect
+    .poll(async () => (await camera()).x)
+    .toBeCloseTo(zoomedResults.x - 80);
   await expect(
-    page.locator(".react-flow__edge.graph-similarity").first(),
-  ).toBeAttached();
-  assert.equal(
-    await viewport.evaluate((el) => el.style.transform),
-    lineageTransform,
-  );
-  assert.equal(await page.evaluate(() => window.graphRuns.length), 2);
-
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Performance.enable");
-  const maximumThresholdFrames = await measureGraphPan(page, fit, "maximum", {
-    total: explicit + candidates.length,
-    inferred: candidates.length,
-  });
-  await range.fill(String(defaultThreshold));
-  const defaultInferred = candidates.filter(
-    ({ distance }) => distance <= defaultThreshold,
-  ).length;
-  const defaultThresholdFrames = await measureGraphPan(page, fit, "default", {
-    total: explicit + defaultInferred,
-    inferred: defaultInferred,
-  });
-  const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
-  for (let i = 0; i < 8; i++) await zoomIn.click();
-  const zoomedNodeCount = await renderedNodes.count();
-  assert.ok(zoomedNodeCount > 0 && zoomedNodeCount < total);
-  const heap = (await cdp.send("Performance.getMetrics")).metrics.find(
-    ({ name }) => name === "JSHeapUsedSize",
-  )?.value;
-  await page.getByRole("button", { name: "Semantic Map", exact: true }).click();
+    page.getByRole("button", { name: "Regenerate", exact: true }),
+  ).toHaveCount(0);
   await expect(
-    page.getByText(counts(indexed, total, indexed, total - indexed)),
+    page.getByRole("button", { name: "Conversation", exact: true }),
+  ).toHaveCount(0);
+  const paneOpener = page.getByRole("button", { name: "Open graph side pane" });
+  await paneOpener.click();
+  await expect(
+    page.getByRole("tab", { name: "Conversation", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  assert.equal(new URL(page.url()).searchParams.get("issue"), null);
+  await page
+    .getByRole("button", { name: "Close graph side pane", exact: true })
+    .click();
+  const manualCamera = await camera();
+  await page.getByRole("button", { name: "Project menu", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Edit project settings", exact: true })
+    .click();
+  const settings = page.getByRole("dialog");
+  await settings
+    .getByRole("button", { name: "Kanban Graph", exact: true })
+    .click();
+  const refreshed = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.ok() &&
+      url.pathname.endsWith("/kanban-graph") &&
+      url.searchParams.get("refresh_history") === "true"
+    );
+  });
+  await settings
+    .getByRole("button", { name: "Regenerate", exact: true })
+    .click();
+  await refreshed;
+  await expect(
+    settings.getByText("Graph refresh requested.", { exact: true }),
   ).toBeVisible();
-  await lineageButton.click();
-  await expect(page.getByText(counts(total, total, indexed, 0))).toBeVisible();
-  assert.equal(await page.evaluate(() => window.graphRuns.length), 2);
-
-  const injectFailure = (route) =>
-    route.fulfill({
-      status: 503,
-      json: { success: false, message: "Isolated failure" },
-    });
-  const inputUrl = "**/kanban-graph?include_vectors=true";
-  await page.route(inputUrl, injectFailure);
-  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "Retry", exact: true }),
-  ).toBeEnabled();
-  await expect(renderedNodes.first()).toBeVisible();
-  await page.unroute(inputUrl, injectFailure);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.graphRuns.length)).toBe(3);
-  await expect(
-    page.getByRole("button", { name: "Regenerate", exact: true }),
-  ).toBeEnabled();
-  const repeated = await page.evaluate(() => window.graphRuns.at(-1).layout);
-  assert.deepEqual(repeated, lineage.layout);
-
-  const semanticButton = page.getByRole("button", {
-    name: "Semantic Map",
-    exact: true,
-  });
-  await semanticButton.click();
-  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.graphRuns.length)).toBe(4);
-  await expect(
-    page.getByRole("button", { name: "Regenerate", exact: true }),
-  ).toBeEnabled();
-  assert.deepEqual(
-    await page.evaluate(() => window.graphRuns.at(-1).layout),
-    semantic.layout,
-  );
-
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  assert.deepEqual(await camera(), manualCamera);
+  assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
   const graphStatus = "**/kanban-graph";
-  const reportIndexing = async (route) => {
-    const response = await route.fetch();
-    const payload = await response.json();
-    payload.data.index_state = "indexing";
-    await route.fulfill({ response, json: payload });
-  };
-  await page.route(graphStatus, reportIndexing);
-  await page.getByRole("button", { name: "Kanban board", exact: true }).click();
-  await graphTab.click();
-  await expect(
-    page.getByText("The embedding index is being prepared.", { exact: false }),
-  ).toBeVisible();
-  await expect(renderedNodes.first()).toBeVisible();
-  await page.unroute(graphStatus, reportIndexing);
+  const updateFailure = page.getByText("The graph update failed.", {
+    exact: false,
+  });
+  const canvasBefore = await graph.elementHandle();
+  let pollFailure = 500;
+  await page.route(graphStatus, (route) =>
+    pollFailure
+      ? route.fulfill({ status: pollFailure, json: { success: false } })
+      : route.continue(),
+  );
+  await expect(updateFailure).toBeVisible({ timeout: 20000 });
+  assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
+  assert.deepEqual(await camera(), manualCamera);
+  await expect(page.getByText(counts(1, total))).toBeVisible();
+  pollFailure = 0;
+  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
+  assert.deepEqual(await camera(), manualCamera);
 
-  const denyAccess = (route) =>
-    route.fulfill({ status: 403, json: { success: false } });
-  await page.route(graphStatus, denyAccess);
+  await page.context().setOffline(true);
+  try {
+    await expect(updateFailure).toBeVisible({ timeout: 20000 });
+    assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
+    assert.deepEqual(await camera(), manualCamera);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
+  assert.deepEqual(await camera(), manualCamera);
+
+  pollFailure = 403;
+  const denied = page.waitForResponse(
+    (response) =>
+      response.status() === 403 && response.url().endsWith("/kanban-graph"),
+  );
+  await denied;
+  await expect(graph).toHaveCount(0);
+  pollFailure = 500;
+  const deniedThenTransient = page.waitForResponse(
+    (response) =>
+      response.status() === 500 && response.url().endsWith("/kanban-graph"),
+  );
+  await deniedThenTransient;
+  await expect(graph).toHaveCount(0);
+  await canvasBefore.dispose();
+
+  // A fresh graph detail link must wait for that visit's authorization too.
+  const directLink = await page.context().newPage();
+  try {
+    await directLink.route(graphStatus, (route) =>
+      route.fulfill({ status: 500, json: { success: false } }),
+    );
+    await directLink.goto(
+      base + `/projects/${project}/graph?issue=${shownFromServer.id}`,
+    );
+    await expect(
+      directLink.getByText("The graph could not be loaded.", { exact: false }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(
+      directLink.getByLabel("Issue graph", { exact: true }),
+    ).toHaveCount(0);
+    await expect(directLink.locator("#kanban-right")).not.toContainText(
+      shownFromServer.simple_id,
+    );
+    await directLink.unroute(graphStatus);
+    await expect(
+      directLink.getByLabel("Issue graph", { exact: true }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(directLink.locator("#kanban-right")).toContainText(
+      shownFromServer.simple_id,
+    );
+  } finally {
+    await directLink.close();
+  }
+
+  // A new visit may not reuse the previous authorization on a failed check.
   await page.getByRole("button", { name: "Kanban board", exact: true }).click();
   await graphTab.click();
   await expect(
-    page.getByRole("button", { name: "Retry", exact: true }),
-  ).toBeEnabled();
-  await expect(renderedNodes).toHaveCount(0);
-  await page.unroute(graphStatus, denyAccess);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(
-    page.getByText(counts(indexed, total, indexed, total - indexed)),
+    page.getByText("The graph could not be loaded.", { exact: false }),
   ).toBeVisible();
-  assert.equal(await page.evaluate(() => window.graphRuns.length), 4);
+  await expect(graph).toHaveCount(0);
+  await page.unroute(graphStatus);
+  await expect(page.getByText(counts(1, total))).toBeVisible({
+    timeout: 20000,
+  });
+  await search.clear();
+  await expect(page.getByText(counts(total, total))).toBeVisible();
 
   const relatedIds = new Set(
     snapshot.input.relationships.flatMap(({ source, target }) => [
@@ -680,39 +883,20 @@ run: try {
   );
   assert.ok(disposable);
   await api(`/api/local/v1/issues/${disposable.id}`, "DELETE");
-  await expect(
-    page.getByText("Graph inputs changed.", { exact: false }),
-  ).toBeVisible({ timeout: 15000 });
-  await expect(
-    page.getByText(
-      counts(indexed - 1, total - 1, indexed - 1, total - indexed),
-    ),
-  ).toBeVisible();
-  assert.equal(await page.evaluate(() => window.graphRuns.length), 4);
-  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
-  await expect.poll(() => page.evaluate(() => window.graphRuns.length)).toBe(5);
-  await expect(
-    page.getByText("Graph inputs changed.", { exact: false }),
-  ).toHaveCount(0);
+  await expect(page.getByText(counts(total - 1, total - 1))).toBeVisible({
+    timeout: 15000,
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => window.graphRuns.at(-1)?.layout.nodes.length),
+    )
+    .toBe(total - 1);
   const regenerated = await page.evaluate(() => window.graphRuns.at(-1).layout);
-  assert.equal(regenerated.nodes.length, indexed - 1);
   assert.ok(regenerated.nodes.every(({ id }) => id !== disposable.id));
 
-  // Switch project while a regeneration request is in flight. The old
-  // request may be cancelled by the browser before Playwright can respond.
-  let pendingInput;
-  const holdInput = (route) => {
-    pendingInput = route;
-  };
-  await page.route(inputUrl, holdInput);
-  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
-  await expect.poll(() => Boolean(pendingInput)).toBe(true);
-  await expect(renderedNodes.first()).toBeVisible();
   await page.getByLabel(otherProjectName, { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(otherProject.id));
-  await page.unroute(inputUrl, holdInput);
-  await pendingInput.abort().catch(() => {});
-
+  await page.getByRole("button", { name: "Kanban board", exact: true }).click();
   const boardCard = page.locator(`[data-kanban-card="${movableIssue.id}"]`);
   await expect(boardCard).toBeVisible();
   await boardCard.focus();
@@ -730,66 +914,8 @@ run: try {
     .toBe(otherStatuses[1].id);
 
   await graphTab.click();
-  await expect(page.getByText(counts(0, 2, 0, 2))).toBeVisible();
-  await expect(renderedNodes).toHaveCount(0);
-  await lineageButton.click();
-  await expect(page.getByText(counts(2, 2, 0, 0))).toBeVisible();
+  await expect(page.getByText(counts(2, 2))).toBeVisible();
   await expect(renderedNodes).toHaveCount(2);
-  if (snapshot.registered_issue_count !== undefined) {
-    await page
-      .getByRole("button", { name: "Semantic Map", exact: true })
-      .click();
-    await expect(
-      page.getByText("Layout: 0 valid vectors, 0 placed, 2 unplaced"),
-    ).toBeVisible();
-    const db = new DatabaseSync(resolve(instance, "data/db.v2.sqlite"));
-    try {
-      const index = db
-        .prepare("SELECT model_fingerprint FROM issue_embedding_index LIMIT 1")
-        .get();
-      const id = Buffer.from(movableIssue.id.replaceAll("-", ""), "hex");
-      const title = Buffer.from(movableIssue.title);
-      const length = Buffer.alloc(8);
-      length.writeBigUInt64LE(BigInt(title.length));
-      const hash = createHash("sha256")
-        .update(length)
-        .update(title)
-        .update(Buffer.of(0))
-        .digest();
-      db.exec("BEGIN IMMEDIATE");
-      db.prepare("INSERT INTO issue_embedding_index VALUES (?, ?, ?)").run(
-        id,
-        hash,
-        index.model_fingerprint,
-      );
-      db.prepare("INSERT INTO issue_embedding_chunks VALUES (?, 0, ?)").run(
-        id,
-        Buffer.from(Object.values(vectorById)[0], "base64"),
-      );
-      db.exec("COMMIT");
-    } finally {
-      db.close();
-    }
-    await expect(
-      page.getByText(
-        "Current index: 1 complete issue registrations, 1 chunks, 1 issues awaiting registration",
-      ),
-    ).toBeVisible({ timeout: 15000 });
-    await expect(
-      page.getByText(
-        "Previous layout: 0 valid vectors, 0 placed, 2 currently unplaced",
-      ),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Regenerate", exact: true }).click();
-    await expect(
-      page.getByText("Layout: 1 valid vectors, 1 placed, 1 unplaced"),
-    ).toBeVisible();
-  }
-
-  assert.equal(
-    await page.evaluate(() => window.graphRuns.length),
-    snapshot.registered_issue_count === undefined ? 7 : 8,
-  );
   const fixedStatusesVerified = await verifyGraphFixedStatuses({
     page,
     api,
@@ -802,15 +928,46 @@ run: try {
   );
   await page.getByLabel("Lucky Vibe Kanban", { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(project));
-  await expect(
-    page.getByText(
-      counts(indexed - 1, total - 1, indexed - 1, total - indexed),
-    ),
-  ).toBeVisible();
+  if (!new URL(page.url()).pathname.endsWith("/graph")) await graphTab.click();
+  await expect(page.getByText(counts(total - 1, total - 1))).toBeVisible();
   assert.equal(
     await page.evaluate(() => window.graphRuns.length),
     launchesBeforeReturn,
   );
+
+  const selectedPage = await page.context().newPage();
+  try {
+    const ordered = regenerated.nodes.toSorted((a, b) => a.x - b.x);
+    const selectedIds = [ordered[0].id, ordered.at(-1).id];
+    const selectionQuery = new URLSearchParams({
+      issues: [...selectedIds, selectedIds[0], "invalid"].join(","),
+      title: "Selected across dates",
+    });
+    await selectedPage.goto(
+      base + `/projects/${project}/graph?${selectionQuery}`,
+    );
+    const selectionHeading = selectedPage.getByRole("heading", {
+      name: "Selected across dates",
+    });
+    await expect(selectionHeading).toBeVisible();
+    await expect(selectedPage.getByText(counts(2, total - 1))).toBeVisible();
+    const selectionViewport = () =>
+      selectedPage
+        .locator(".react-flow__viewport")
+        .evaluate((element) => element.style.transform);
+    const selectedPosition = await selectionViewport();
+    await selectedPage.getByRole("button", { name: "Whole graph" }).click();
+    await expect(
+      selectedPage.getByText(counts(total - 1, total - 1)),
+    ).toBeVisible();
+    await selectedPage.getByRole("button", { name: "Selected 2" }).click();
+    await expect(selectionHeading).toBeVisible();
+    await expect(selectedPage.getByText(counts(2, total - 1))).toBeVisible();
+    assert.ok(await selectionViewport());
+    assert.ok(selectedPosition);
+  } finally {
+    await selectedPage.close();
+  }
 
   await api("/api/config", "PUT", {
     ...config,
@@ -823,43 +980,21 @@ run: try {
   await page
     .getByRole("button", { name: "カンバングラフ", exact: true })
     .click();
-  await page.getByRole("button", { name: "家系図型", exact: true }).click();
   await expect(
     page.getByText(new RegExp(`表示 ${total - 1} / 全 ${total - 1} 件`)),
   ).toBeVisible({ timeout: 30000 });
   await expect(renderedNodes.first()).toBeVisible();
-  await page.getByRole("button", { name: "表示中の Issue を全体表示" }).click();
+  await page.getByRole("button", { name: "初期ビューに戻す" }).click();
   await page.screenshot({
     path: resolve(artifacts, "lineage-mobile-light-ja.png"),
   });
   assert.deepEqual(errors, []);
 
-  const distances = candidates.map(({ distance }) => distance);
-  const example = semantic.layout.nodes.find(
-    ({ id }) => titleById.get(id).simple_id === "LOCAL-496",
-  );
-  const semanticExample = example
-    ? {
-        issue: titleById.get(example.id).simple_id,
-        neighbors: semantic.layout.nodes
-          .filter(({ id }) => id !== example.id)
-          .map((node) => [
-            node,
-            Math.hypot(node.x - example.x, node.y - example.y),
-          ])
-          .sort((a, b) => a[1] - b[1])
-          .slice(0, 5)
-          .map(([{ id }, layoutDistance]) => ({
-            issue: titleById.get(id).simple_id,
-            title: titleById.get(id).title,
-            cosineDistance: vectorDistance(
-              vectorById[id],
-              vectorById[example.id],
-            ),
-            layoutDistance,
-          })),
-      }
-    : undefined;
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Performance.enable");
+  const heap = (await cdp.send("Performance.getMetrics")).metrics.find(
+    ({ name }) => name === "JSHeapUsedSize",
+  )?.value;
   const serverMemory = await readFile(
     `/proc/${server.pid}/status`,
     "utf8",
@@ -874,26 +1009,11 @@ run: try {
       serverRssKiB:
         Number(serverMemory.match(/^VmRSS:\s+(\d+)/m)?.[1]) || undefined,
     },
-    semantic: {
-      placed: semantic.layout.nodes.length,
-      workerMs: semantic.elapsed,
-      example: semanticExample,
-    },
     lineage: {
       placed: lineage.layout.nodes.length,
       explicit,
-      candidates: candidates.length,
       workerMs: lineage.elapsed,
-      defaultThreshold,
-      shownByDefault: distances.filter(
-        (distance) => distance <= defaultThreshold,
-      ).length,
-      candidateDistances: quantiles(distances),
-      recordedDistances: quantiles(known),
-      runner: {
-        issues: runnerIssues.map(({ simple_id }) => simple_id),
-        recordedEdges: runnerRecorded.length,
-      },
+      codeHistory: snapshot.code_history.coverage,
       example: exampleEdge?.origins.map(({ source, target }) => ({
         source: titleById.get(source).simple_id,
         target: titleById.get(target).simple_id,
@@ -901,11 +1021,7 @@ run: try {
       })),
     },
     heapBytes: heap,
-    frameMs: {
-      maximumThreshold: maximumThresholdFrames,
-      defaultThreshold: defaultThresholdFrames,
-      zoomedNodeCount,
-    },
+    frameMs: { pan: panFrames },
   };
   await writeFile(
     resolve(artifacts, "metrics.json"),

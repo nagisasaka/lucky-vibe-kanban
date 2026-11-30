@@ -28,6 +28,7 @@ pub mod design_notes;
 pub mod events;
 pub mod execution_processes;
 pub mod frontend;
+mod graph_consultation;
 pub mod health;
 pub mod integration_validation;
 pub mod integrations;
@@ -79,6 +80,7 @@ pub fn router(
         .merge(design_notes::router())
         .merge(saved_filters::router())
         .merge(kanban_graph::router(deployment.db().pool.clone()))
+        .merge(graph_consultation::router())
         .merge(filesystem::router())
         .merge(repo::router())
         .merge(integrations::router())

@@ -4,10 +4,15 @@ export type AppDestination =
   | { kind: 'onboarding-sign-in' }
   | { kind: 'workspaces'; hostId?: string }
   | { kind: 'workspaces-create'; hostId?: string }
-  | { kind: 'workspace'; workspaceId: string; hostId?: string }
+  | {
+      kind: 'workspace';
+      workspaceId: string;
+      hostId?: string;
+      sessionId?: string;
+    }
   | { kind: 'workspace-vscode'; workspaceId: string; hostId?: string }
   | { kind: 'export' }
-  | { kind: 'project'; projectId: string }
+  | { kind: 'project'; projectId: string; view?: 'board' | 'graph' }
   | { kind: 'project-workflows'; projectId: string }
   | { kind: 'project-workflow-edit'; projectId: string; workflowId: string }
   | { kind: 'project-workflow-run'; projectId: string; runId: string }
@@ -48,7 +53,11 @@ export interface AppNavigation {
   goToOnboardingSignIn(transition?: NavigationTransition): void;
   goToWorkspaces(transition?: NavigationTransition): void;
   goToWorkspacesCreate(transition?: NavigationTransition): void;
-  goToWorkspace(workspaceId: string, transition?: NavigationTransition): void;
+  goToWorkspace(
+    workspaceId: string,
+    transition?: NavigationTransition,
+    sessionId?: string
+  ): void;
   goToWorkspaceVsCode(
     workspaceId: string,
     transition?: NavigationTransition
@@ -57,6 +66,24 @@ export interface AppNavigation {
   setProjectSavedFilter(
     projectId: string,
     savedFilter: string | undefined
+  ): void;
+  goToProjectView(
+    projectId: string,
+    view?: 'board' | 'graph',
+    viewerId?: string | null
+  ): void;
+  setGraphScope(projectId: string, all: boolean): void;
+  clearGraphFocus(projectId: string): void;
+  selectGraphIssue(
+    projectId: string,
+    issueId: string,
+    options: { anchor?: string; normalize?: boolean }
+  ): void;
+  clearGraphSelection(projectId: string): void;
+  setGraphFilters(
+    projectId: string,
+    values: Record<string, string | undefined>,
+    replace: boolean
   ): void;
   goToProject(projectId: string, transition?: NavigationTransition): void;
   goToProjectWorkflows(

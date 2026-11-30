@@ -112,6 +112,7 @@ export interface KanbanIssuePanelProps {
 
   // Actions
   onClose: () => void;
+  hideCloseButton?: boolean;
   onSubmit: () => void;
   onCmdEnterSubmit?: () => void;
   onDeleteDraft?: () => void;
@@ -181,6 +182,7 @@ export function KanbanIssuePanel({
   linkedPrs = [],
   onLinkPr,
   onClose,
+  hideCloseButton,
   onSubmit,
   onCmdEnterSubmit,
   onDeleteDraft,
@@ -303,14 +305,16 @@ export function KanbanIssuePanel({
               <DotsThreeIcon className="size-icon-sm" weight="bold" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
-            aria-label={t('kanban.closePanel')}
-          >
-            <XIcon className="size-icon-sm" weight="bold" />
-          </button>
+          {!hideCloseButton && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
+              aria-label={t('kanban.closePanel')}
+            >
+              <XIcon className="size-icon-sm" weight="bold" />
+            </button>
+          )}
         </div>
       </div>
 

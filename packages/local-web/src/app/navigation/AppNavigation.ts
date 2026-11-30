@@ -56,9 +56,16 @@ function resolveLocalDestinationFromPath(path: string): AppDestination | null {
       return workspaceId ? { kind: 'workspace-vscode', workspaceId } : null;
     }
 
+    case '/_app/projects/$projectId/board':
+    case '/_app/projects/$projectId/graph':
     case '/_app/projects/$projectId': {
       const projectId = getPathParam(routeParams, 'projectId');
-      return projectId ? { kind: 'project', projectId } : null;
+      const view = foundRoute.id.endsWith('/graph')
+        ? 'graph'
+        : foundRoute.id.endsWith('/board')
+          ? 'board'
+          : undefined;
+      return projectId ? { kind: 'project', projectId, view } : null;
     }
     case '/_app/projects/$projectId_/workflows': {
       const projectId = getPathParam(routeParams, 'projectId');
@@ -155,6 +162,9 @@ function destinationToLocalTarget(
       return {
         to: '/workspaces/$workspaceId',
         params: { workspaceId: destination.workspaceId },
+        ...(destination.sessionId
+          ? { search: { session_id: destination.sessionId } }
+          : {}),
       } as const;
     case 'workspace-vscode':
       return {
@@ -165,7 +175,12 @@ function destinationToLocalTarget(
       throw new Error('Cloud export is no longer available');
     case 'project':
       return {
-        to: '/projects/$projectId',
+        to:
+          destination.view === 'graph'
+            ? '/projects/$projectId/graph'
+            : destination.view === 'board'
+              ? '/projects/$projectId/board'
+              : '/projects/$projectId',
         params: { projectId: destination.projectId },
       } as const;
     case 'project-workflows':
@@ -255,6 +270,50 @@ export function createLocalAppNavigation(): AppNavigation {
     });
   };
 
+  const projectView = (projectId: string) => {
+    const current = resolveLocalDestinationFromPath(
+      router.state.location.pathname
+    );
+    return current?.kind === 'project' && current.projectId === projectId
+      ? current.view
+      : undefined;
+  };
+  type GraphHistory = {
+    graphEntry?: string;
+    graphReleaseFrom?: string;
+    graphEnterFrom?: string;
+    graphPaneOpen?: boolean;
+  };
+  const graphVisits = new Map<
+    string,
+    GraphHistory & { search: Record<string, unknown>; graphEntry: string }
+  >();
+  const updateGraph = (
+    projectId: string,
+    search: (previous: Record<string, unknown>) => Record<string, unknown>,
+    transition?: NavigationTransition,
+    state: GraphHistory = {}
+  ) => {
+    const previousHref = router.state.location.href;
+    void router.navigate({
+      to: '/projects/$projectId/graph',
+      params: { projectId },
+      search,
+      replace: transition?.replace,
+      resetScroll: false,
+      state: (previous) => ({
+        ...previous,
+        graphEntry:
+          (previous as typeof previous & GraphHistory).graphEntry ??
+          previous.__TSR_key ??
+          previousHref,
+        graphReleaseFrom: undefined,
+        graphEnterFrom: undefined,
+        ...state,
+      }),
+    });
+  };
+
   const navigation: AppNavigation = {
     resolveFromPath: (path) => resolveLocalDestinationFromPath(path),
     goToRoot: (transition) => navigateTo({ kind: 'root' }, transition),
@@ -266,8 +325,8 @@ export function createLocalAppNavigation(): AppNavigation {
       navigateTo({ kind: 'workspaces' }, transition),
     goToWorkspacesCreate: (transition) =>
       navigateTo({ kind: 'workspaces-create' }, transition),
-    goToWorkspace: (workspaceId, transition) =>
-      navigateTo({ kind: 'workspace', workspaceId }, transition),
+    goToWorkspace: (workspaceId, transition, sessionId) =>
+      navigateTo({ kind: 'workspace', workspaceId, sessionId }, transition),
     goToWorkspaceVsCode: (workspaceId, transition) =>
       navigateTo({ kind: 'workspace-vscode', workspaceId }, transition),
     goToExport: (transition) => navigateTo({ kind: 'export' }, transition),
@@ -279,6 +338,20 @@ export function createLocalAppNavigation(): AppNavigation {
         current && 'projectId' in current && current.projectId === projectId
           ? current
           : { kind: 'project', projectId };
+      if (destination.kind === 'project' && destination.view === 'graph') {
+        updateGraph(
+          projectId,
+          (previous) => ({
+            ...previous,
+            savedFilter,
+            anchor: undefined,
+            scope: 'all',
+          }),
+          undefined,
+          { graphEntry: undefined }
+        );
+        return;
+      }
       void router.navigate({
         ...destinationToLocalTarget(destination, {
           currentHostId: parseLocalHostIdFromPathname(
@@ -288,8 +361,119 @@ export function createLocalAppNavigation(): AppNavigation {
         search: (previous) => ({ ...previous, savedFilter }),
       });
     },
-    goToProject: (projectId, transition) =>
-      navigateTo({ kind: 'project', projectId }, transition),
+    goToProjectView: (projectId, view, viewerId) => {
+      const key = viewerId ? JSON.stringify([viewerId, projectId]) : null;
+      const location = router.state.location;
+      if (key && projectView(projectId) === 'graph') {
+        const state = location.state as typeof location.state & GraphHistory;
+        const graphEntry = state.graphEntry ?? state.__TSR_key ?? location.href;
+        if (graphEntry) {
+          graphVisits.delete(key);
+          graphVisits.set(key, {
+            search: location.search,
+            graphEntry,
+            graphPaneOpen: state.graphPaneOpen,
+          });
+          if (graphVisits.size > 30)
+            graphVisits.delete(graphVisits.keys().next().value!);
+        }
+      }
+      const saved = key && view === 'graph' ? graphVisits.get(key) : undefined;
+      if (saved) {
+        void router.navigate({
+          to: '/projects/$projectId/graph',
+          params: { projectId },
+          search: saved.search,
+          state: (previous) => ({
+            ...previous,
+            graphEntry: saved.graphEntry,
+            graphPaneOpen: saved.graphPaneOpen,
+          }),
+        });
+      } else {
+        navigateTo({ kind: 'project', projectId, view });
+      }
+    },
+    setGraphScope: (projectId, all) => {
+      const issue = router.state.location.search.issue;
+      updateGraph(
+        projectId,
+        (previous) => ({
+          issues: previous.issues,
+          title: previous.title,
+          scope: all ? 'all' : undefined,
+        }),
+        undefined,
+        { graphEntry: undefined, ...(issue ? { graphPaneOpen: true } : {}) }
+      );
+    },
+    clearGraphFocus: (projectId) =>
+      updateGraph(
+        projectId,
+        (previous) => ({ ...previous, issue: undefined }),
+        { replace: true },
+        { graphPaneOpen: true }
+      ),
+    selectGraphIssue: (projectId, issueId, { anchor, normalize }) => {
+      const state = router.state.location.state as GraphHistory & {
+        __TSR_key?: string;
+      };
+      updateGraph(
+        projectId,
+        (previous) => ({
+          ...previous,
+          issue: issueId,
+          anchor: anchor ?? previous.anchor,
+          scope: anchor || previous.issues ? previous.scope : 'all',
+        }),
+        { replace: !anchor || !!normalize },
+        {
+          ...(anchor && !normalize
+            ? {
+                graphEntry: undefined,
+                graphEnterFrom:
+                  state.graphEntry ??
+                  state.__TSR_key ??
+                  router.state.location.href,
+              }
+            : {}),
+          graphPaneOpen: true,
+        }
+      );
+    },
+    clearGraphSelection: (projectId) => {
+      const location = router.state.location;
+      const state = location.state as typeof location.state & GraphHistory;
+      updateGraph(projectId, () => ({ scope: 'all' }), undefined, {
+        graphEntry: undefined,
+        graphReleaseFrom: state.graphEntry ?? state.__TSR_key ?? location.href,
+        graphPaneOpen: state.graphPaneOpen ?? !!location.search.issue,
+      });
+    },
+    setGraphFilters: (projectId, values, replace) =>
+      updateGraph(
+        projectId,
+        (previous) => ({
+          ...previous,
+          ...values,
+          anchor: undefined,
+          scope: 'all',
+        }),
+        { replace },
+        replace ? {} : { graphEntry: undefined }
+      ),
+    goToProject: (projectId, transition) => {
+      if (projectView(projectId) === 'graph') {
+        updateGraph(
+          projectId,
+          (previous) => ({ ...previous, issue: undefined }),
+          { ...transition, replace: transition?.replace ?? true },
+          { graphPaneOpen: false }
+        );
+      } else {
+        navigateTo({ kind: 'project', projectId, view: 'board' }, transition);
+      }
+    },
     goToProjectWorkflows: (projectId, transition) =>
       navigateTo({ kind: 'project-workflows', projectId }, transition),
     goToProjectWorkflowEdit: (projectId, workflowId, transition) =>
@@ -302,8 +486,35 @@ export function createLocalAppNavigation(): AppNavigation {
         { kind: 'project-workflow-run', projectId, runId },
         transition
       ),
-    goToProjectIssue: (projectId, issueId, transition) =>
-      navigateTo({ kind: 'project-issue', projectId, issueId }, transition),
+    goToProjectIssue: (projectId, issueId, transition) => {
+      if (projectView(projectId) === 'graph') {
+        updateGraph(
+          projectId,
+          (previous) => ({ ...previous, issue: issueId }),
+          transition,
+          { graphPaneOpen: true }
+        );
+      } else {
+        void router.navigate({
+          to: '/projects/$projectId/board',
+          params: { projectId },
+          search: {
+            issue: issueId,
+            savedFilter: (() => {
+              const current = resolveLocalDestinationFromPath(
+                router.state.location.pathname
+              );
+              return current &&
+                'projectId' in current &&
+                current.projectId === projectId
+                ? router.state.location.search.savedFilter
+                : undefined;
+            })(),
+          },
+          replace: transition?.replace,
+        });
+      }
+    },
     goToProjectIssueWorkspace: (projectId, issueId, workspaceId, transition) =>
       navigateTo(
         { kind: 'project-issue-workspace', projectId, issueId, workspaceId },

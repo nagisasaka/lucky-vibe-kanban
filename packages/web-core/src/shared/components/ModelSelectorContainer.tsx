@@ -55,6 +55,7 @@ interface ModelSelectorContainerProps {
   sessionId?: string;
   repoId?: string;
   reviewOnly?: boolean;
+  fixedReview?: boolean;
   onAdvancedSettings: () => void;
   presets: string[];
   selectedPreset: string | null;
@@ -77,6 +78,7 @@ export function ModelSelectorContainer({
   sessionId,
   repoId,
   reviewOnly = false,
+  fixedReview = false,
   onAdvancedSettings,
   presets,
   selectedPreset,
@@ -538,8 +540,9 @@ export function ModelSelectorContainer({
     (isCodex && permissionPolicy === PermissionPolicy.PLAN
       ? ExecutionMode.plan
       : ExecutionMode.code);
-  const executionMode =
-    savedExecutionMode === ExecutionMode.plan_with_goal
+  const executionMode = fixedReview
+    ? ExecutionMode.review
+    : savedExecutionMode === ExecutionMode.plan_with_goal
       ? ExecutionMode.plan
       : savedExecutionMode;
   const isGoalMode = executionMode === ExecutionMode.goal;
@@ -651,12 +654,12 @@ export function ModelSelectorContainer({
         </span>
       )}
 
-      {reviewOnly && supportsExecutionMode && (
+      {reviewOnly && !fixedReview && supportsExecutionMode && (
         <span className="text-xs text-low">
           {t('modelSelector.todoRunHint')}
         </span>
       )}
-      {supportsExecutionMode && (
+      {supportsExecutionMode && !fixedReview && (
         <DropdownMenu>
           <DropdownMenuTriggerButton
             title={

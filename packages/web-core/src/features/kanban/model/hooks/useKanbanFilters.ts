@@ -19,6 +19,7 @@ type UseKanbanFiltersParams = {
   issueTags: IssueTag[];
   issueRelationships: IssueRelationship[];
   issuesById: Map<string, Issue>;
+  graphPopulation?: ReadonlySet<string>;
   doneStatusIds: Set<string>;
   filters: KanbanFilterState;
   showSubIssues: boolean;
@@ -44,6 +45,7 @@ export function useKanbanFilters({
   issueTags,
   issueRelationships,
   issuesById,
+  graphPopulation,
   doneStatusIds,
   filters,
   showSubIssues,
@@ -73,19 +75,35 @@ export function useKanbanFilters({
     return map;
   }, [issueTags]);
 
+  const relationships = useMemo(
+    () =>
+      graphPopulation
+        ? issueRelationships.filter(
+            ({ issue_id, related_issue_id }) =>
+              graphPopulation.has(issue_id) &&
+              graphPopulation.has(related_issue_id)
+          )
+        : issueRelationships,
+    [graphPopulation, issueRelationships]
+  );
+
   // Filter issues
   const filteredIssues = useMemo(() => {
     let result = issues;
 
     // Filter sub-issues based on per-project preference
     if (!showSubIssues) {
-      result = result.filter((issue) => issue.parent_issue_id === null);
+      result = result.filter(
+        ({ parent_issue_id }) =>
+          parent_issue_id === null ||
+          graphPopulation?.has(parent_issue_id) === false
+      );
     }
 
     // Search all authorised project issues before applying display filters.
     const searchIds = searchKanbanIssues(
       issues,
-      issueRelationships,
+      relationships,
       filters.searchQuery,
       includeRelatedIssues
     );
@@ -142,7 +160,7 @@ export function useKanbanFilters({
     // Hide blocked: filter out issues that are blocked by an unresolved issue
     if (hideBlocked) {
       result = result.filter((issue) => {
-        return !issueRelationships.some((r) => {
+        return !relationships.some((r) => {
           if (r.relationship_type !== 'blocking') return false;
           if (r.related_issue_id !== issue.id) return false;
           const blockingIssue = issuesById.get(r.issue_id);
@@ -165,8 +183,9 @@ export function useKanbanFilters({
     tagsByIssue,
     showSubIssues,
     hideBlocked,
-    issueRelationships,
+    relationships,
     issuesById,
+    graphPopulation,
     doneStatusIds,
     currentUserId,
   ]);

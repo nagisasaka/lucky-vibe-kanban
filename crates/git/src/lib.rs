@@ -12,6 +12,7 @@ use utils::diff::{Diff, DiffChangeKind};
 
 mod cli;
 mod identity;
+pub mod change_history;
 pub mod publication;
 pub mod reference;
 pub mod repository_push;

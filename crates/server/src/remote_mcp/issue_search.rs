@@ -7,6 +7,7 @@ use api_types::{
     },
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use db::issue_embedding::DocumentSource;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -103,6 +104,21 @@ impl Query {
 pub(super) enum Projection<'a> {
     Remote(&'a str),
     Stdio(&'a str),
+}
+
+impl Projection<'_> {
+    fn base_url(&self) -> &str {
+        match self {
+            Self::Remote(url) | Self::Stdio(url) => url,
+        }
+    }
+
+    fn ui_origin(&self) -> Option<&str> {
+        let url = self.base_url();
+        server_access::validate_public_url(url)
+            .is_ok()
+            .then_some(url)
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -228,12 +244,22 @@ async fn read_index(
         }
         Index::Semantic(vector) => {
             select.push(
-                ", matches AS MATERIALIZED (SELECT p.id, min(vec_distance_cosine(c.embedding, ",
+                ", distances AS MATERIALIZED (SELECT p.id, c.source_kind, c.source_id, c.chunk_index,
+                   vec_distance_cosine(c.embedding, ",
             );
             select.push_bind(vector.as_slice());
-            select.push(")) AS distance FROM population p");
+            select.push(") AS distance FROM population p");
             embedding_index_join(&mut select);
-            select.push(" JOIN issue_embedding_chunks c ON c.issue_id=p.id GROUP BY p.id)")
+            select.push(
+                " JOIN issue_embedding_chunks c ON c.issue_id=p.id),
+                  ranked AS (
+                    SELECT id, distance, source_kind, source_id,
+                           row_number() OVER (PARTITION BY id
+                             ORDER BY distance ASC NULLS LAST, source_kind, source_id, chunk_index) AS rank
+                    FROM distances
+                  ),
+                  matches AS (SELECT id, distance, source_kind, source_id FROM ranked WHERE rank=1)",
+            )
         }
     };
     select.push(
@@ -241,7 +267,9 @@ async fn read_index(
          coalesce(i.priority,'medium') AS priority,m.distance,",
     );
     let semantic = matches!(index, Index::Semantic(_));
-    if !semantic {
+    if semantic {
+        select.push("m.source_kind,m.source_id,");
+    } else {
         select.push(CREATED_TIME_KEY).push(" AS created_key,");
     }
     match projection {
@@ -315,12 +343,21 @@ async fn read_index(
         "next_cursor": next,
         "limit": limit,
         "observed_at": chrono::Utc::now(),
+        "ui_origin": projection.ui_origin(),
         "consistency": "live; restart after concurrent edits, additions, deletions, or index changes",
     });
     if let Some((total, indexed)) = coverage {
         result["coverage"] = json!({
             "total_issues":total, "indexed_issues":indexed, "complete":total == indexed
         });
+        if semantic && let Ok(service) = issue_embedding::get() {
+            let state = if total == indexed {
+                issue_embedding::EmbeddingState::Ready
+            } else {
+                service.state(false).0
+            };
+            result["coverage"]["state"] = json!(state);
+        }
     }
     if matches!(projection, Projection::Stdio(_)) {
         result["project_id"] = json!(project);
@@ -374,7 +411,7 @@ fn keyword_matches(select: &mut QueryBuilder<Sqlite>, expression: &str) {
 }
 
 fn embedding_index_join(select: &mut QueryBuilder<Sqlite>) {
-    select.push(" JOIN issue_embedding_index e ON e.issue_id=p.id AND e.model_fingerprint=");
+    select.push(" JOIN issue_embedding_index e ON e.issue_id=p.id AND e.complete=1 AND e.model_fingerprint=");
     select.push_bind(issue_embedding::fingerprint());
 }
 
@@ -400,7 +437,7 @@ async fn counts(
             select.push(
                 " SELECT count(*),count(e.issue_id),count(CASE WHEN p.archived THEN e.issue_id END)
                  FROM population p LEFT JOIN issue_embedding_index e ON e.issue_id=p.id
-                 AND e.model_fingerprint=",
+                 AND e.complete=1 AND e.model_fingerprint=",
             );
             select.push_bind(issue_embedding::fingerprint());
             let (total, indexed, archived): (i64, i64, i64) =
@@ -427,9 +464,7 @@ fn summary(
     semantic: bool,
 ) -> Result<Value, Error> {
     let id: Uuid = row.try_get("id")?;
-    let base_url = match projection {
-        Projection::Remote(url) | Projection::Stdio(url) => url.trim_end_matches('/'),
-    };
+    let base_url = projection.base_url().trim_end_matches('/');
     let mut item = json!({
         "id":id,
         "archived":row.try_get::<bool,_>("archived")?,
@@ -465,6 +500,14 @@ fn summary(
     }
     if semantic {
         item["distance"] = json!(distance(row)?);
+        item["match_source"] = match DocumentSource::from_db(
+            row.try_get("source_kind")?,
+            row.try_get("source_id")?,
+        )? {
+            DocumentSource::Title => json!({"kind":"title"}),
+            DocumentSource::Specification(id) => json!({"kind":"specification","version_id":id}),
+            DocumentSource::Comment(id) => json!({"kind":"comment","comment_id":id}),
+        };
     }
     Ok(item)
 }

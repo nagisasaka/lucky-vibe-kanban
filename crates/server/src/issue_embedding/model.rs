@@ -75,7 +75,7 @@ pub(super) fn fingerprint() -> String {
     // Changing packing or inference behavior requires updating its format
     // version. The file hashes make changing the model or tokenizer automatic.
     fingerprint.update(format!(
-        "last_hidden_state/cls/l2/native-f32/{DIMENSIONS}/{MAX_TOKENS}/{OVERLAP}/dynamic-single-input/format-1"
+        "last_hidden_state/cls/l2/native-f32/{DIMENSIONS}/{MAX_TOKENS}/{OVERLAP}/dynamic-single-input/independent-issue-documents/format-2"
     ));
     fingerprint.update(pins.runtime.version);
     for name in [
@@ -150,12 +150,8 @@ impl Model {
         Ok(Self(model))
     }
 
-    pub(super) fn chunks(
-        &self,
-        title: &str,
-        description: &str,
-    ) -> Result<Vec<String>, EmbeddingError> {
-        chunks(&self.0.tokenizer, title, description)
+    pub(super) fn chunks(&self, text: &str) -> Result<Vec<String>, EmbeddingError> {
+        chunks(&self.0.tokenizer, text)
     }
 
     pub(super) fn query(&mut self, query: &str) -> Result<Vec<u8>, EmbeddingError> {
@@ -238,44 +234,6 @@ fn encode(tokenizer: &Tokenizer, text: &str, special: bool) -> Result<Encoding, 
     tokenizer.encode(text, special).map_err(model_error)
 }
 
-fn combined(title: &str, description: &str) -> String {
-    if title.is_empty() || description.is_empty() {
-        format!("{title}{description}")
-    } else {
-        format!("{title}\n\n{description}")
-    }
-}
-
-fn chunks(
-    tokenizer: &Tokenizer,
-    title: &str,
-    description: &str,
-) -> Result<Vec<String>, EmbeddingError> {
-    let full = combined(title, description);
-    if encode(tokenizer, &full, true)?.len() <= MAX_TOKENS {
-        return Ok(vec![full]);
-    }
-
-    let mut result = Vec::new();
-    let mut prefix = title;
-    let title_tokens = encode(tokenizer, &combined(title, "x"), true)?.len();
-    if title_tokens > MAX_TOKENS - 2 * OVERLAP {
-        // Preserve the whole exceptional title in independent windows. Use
-        // its beginning as context in every body window, leaving room to
-        // advance the body past the overlap.
-        append_windows(tokenizer, "", title, &mut result)?;
-        let offsets = encode(tokenizer, title, false)?;
-        if description.is_empty() {
-            return Ok(result);
-        }
-        prefix = &title[..token_boundary(title, offsets.get_offsets(), MAX_TOKENS / 2)];
-    }
-    if !description.is_empty() {
-        append_windows(tokenizer, prefix, description, &mut result)?;
-    }
-    Ok(result)
-}
-
 fn token_boundary(text: &str, offsets: &[(usize, usize)], index: usize) -> usize {
     let mut byte = offsets.get(index).map_or(text.len(), |&(start, _)| start);
     while !text.is_char_boundary(byte) {
@@ -284,30 +242,29 @@ fn token_boundary(text: &str, offsets: &[(usize, usize)], index: usize) -> usize
     byte
 }
 
-fn append_windows(
-    tokenizer: &Tokenizer,
-    title: &str,
-    text: &str,
-    chunks: &mut Vec<String>,
-) -> Result<(), EmbeddingError> {
+fn chunks(tokenizer: &Tokenizer, text: &str) -> Result<Vec<String>, EmbeddingError> {
+    if encode(tokenizer, text, true)?.len() <= MAX_TOKENS {
+        return Ok(vec![text.to_owned()]);
+    }
     let input = encode(tokenizer, text, false)?;
     let offsets = input.get_offsets();
-    let context_len = encode(tokenizer, &combined(title, "x"), true)?.len() - 1;
-    let window = MAX_TOKENS.saturating_sub(context_len);
+    let special_tokens = encode(tokenizer, "", true)?.len();
+    let window = MAX_TOKENS.saturating_sub(special_tokens);
+    let mut result = Vec::new();
     let mut start_token = 0;
     let mut start_byte = 0;
     loop {
         let mut end_token = (start_token + window).min(offsets.len());
         loop {
             let end_byte = token_boundary(text, offsets, end_token);
-            let chunk = combined(title, &text[start_byte..end_byte]);
-            let len = encode(tokenizer, &chunk, true)?.len();
+            let chunk = &text[start_byte..end_byte];
+            let len = encode(tokenizer, chunk, true)?.len();
             if len <= MAX_TOKENS {
-                chunks.push(chunk);
+                result.push(chunk.to_owned());
                 break;
             }
             // A cut can change BPE segmentation. Re-encode the actual input
-            // with its title and special tokens, shrinking until it fits.
+            // with its special tokens, shrinking until it fits.
             end_token = end_token.saturating_sub(len - MAX_TOKENS);
             if end_token <= start_token + OVERLAP {
                 return Err(model_error(
@@ -316,7 +273,7 @@ fn append_windows(
             }
         }
         if end_token == offsets.len() {
-            return Ok(());
+            return Ok(result);
         }
         start_token = end_token - OVERLAP;
         start_byte = token_boundary(text, offsets, start_token);
@@ -335,7 +292,7 @@ mod tests {
         let short = "日本で一番高い山は何ですか？";
         let long = "The history of databases and the SQLite query planner. ".repeat(64);
         let query = model.query(short).unwrap();
-        let document = model.embed(&model.chunks(short, "").unwrap()[0]).unwrap();
+        let document = model.embed(&model.chunks(short).unwrap()[0]).unwrap();
         assert_eq!(query, document);
         let paired = model.0.embed([short, &long], None).unwrap();
         let paired_bytes: Vec<u8> = paired[0]
@@ -353,18 +310,15 @@ mod tests {
                 .map(|i| format!("{prefix}{i:04}終 👩‍💻\n"))
                 .collect::<String>()
         };
-        let title = format_lines("表題", 400);
-        let description = format_lines("本文", 500);
-        let chunks = model.chunks(&title, &description).unwrap();
-        assert_eq!(model.chunks(&title, &description).unwrap(), chunks);
-        assert!(chunks.len() > 2);
-        for chunk in &chunks {
-            assert!(encode(&model.0.tokenizer, chunk, true).unwrap().len() <= MAX_TOKENS);
-            if chunk.contains("本文") {
-                assert!(chunk.starts_with("表題0000終"));
+        for (prefix, count, excluded) in [("表題", 400, "本文"), ("本文", 500, "表題")] {
+            let text = format_lines(prefix, count);
+            let chunks = model.chunks(&text).unwrap();
+            assert_eq!(model.chunks(&text).unwrap(), chunks);
+            assert!(chunks.len() > 1);
+            for chunk in &chunks {
+                assert!(encode(&model.0.tokenizer, chunk, true).unwrap().len() <= MAX_TOKENS);
+                assert!(!chunk.contains(excluded));
             }
-        }
-        for (prefix, count) in [("表題", 400), ("本文", 500)] {
             for i in 0..count {
                 let marker = format!("{prefix}{i:04}終");
                 assert!(

@@ -1,14 +1,15 @@
-import { cn } from '@/shared/lib/utils';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
-import { ButtonGroup } from '@vibe/ui/components/IconButtonGroup';
-import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
-import type { GraphMode } from '../model/types';
-import { GraphCanvas } from './GraphCanvas';
-
-const MODES = ['semantic', 'lineage'] as const;
+import {
+  captureGraphRelations,
+  type GraphConsultationCapture,
+} from '../model/graphConsultation';
+import { codeEdgeStyle } from '../model/codeEdgeStyle';
+import { exploreIssue } from '../model/graphExploration';
+import type { GraphEdge } from '../model/types';
+import { GraphCanvas, type GraphCameraAction } from './GraphCanvas';
 
 interface KanbanGraphProps {
   projectId: string;
@@ -16,9 +17,35 @@ interface KanbanGraphProps {
   issues: ReadonlyMap<string, IssueSummary>;
   filteredIssues: IssueSummary[];
   filterReady: boolean;
+  filtersActive: boolean;
+  filterTitle?: string;
   statuses: ProjectStatus[];
-  onOpenIssue: (id: string) => void;
+  selection: string | null;
+  selectionOnly: boolean;
+  relationAnchor: string | null;
+  explicitScope: boolean;
+  title?: string;
+  issueId: string | null;
+  entryKey: string;
+  cameraAction?: GraphCameraAction;
+  onOpenDetails: () => void;
+  onSelectIssue: (
+    id: string,
+    options: { anchor?: string; normalize?: boolean }
+  ) => void;
+  onClearIssue: () => void;
+  onClearSelection: () => void;
+  onScopeChange: (all: boolean) => void;
+  reference?: { id: string };
+  consultationConditions: Record<string, string>;
+  onConsultationContextChange: (
+    capture: GraphConsultationCapture | undefined
+  ) => void;
+  onPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
 }
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const noCodeEdges: readonly GraphEdge[] = [];
 
 export function KanbanGraph({
   projectId,
@@ -26,223 +53,537 @@ export function KanbanGraph({
   issues,
   filteredIssues,
   filterReady,
+  filtersActive,
+  filterTitle,
   statuses,
-  onOpenIssue,
+  selection,
+  selectionOnly,
+  relationAnchor,
+  explicitScope,
+  title,
+  issueId,
+  entryKey,
+  cameraAction,
+  onOpenDetails,
+  onSelectIssue,
+  onClearIssue,
+  onClearSelection,
+  onScopeChange,
+  onPopulationChange,
+  consultationConditions,
+  onConsultationContextChange,
+  reference,
 }: KanbanGraphProps) {
-  const { t, i18n } = useTranslation('common');
-  const [mode, setMode] = useState<GraphMode>('semantic');
-  const [manualThreshold, setManualThreshold] = useState<number>();
-  const { snapshot, result, checking, loading, failed, regenerate } =
-    useKanbanGraph(projectId, userId, mode);
-  const threshold = manualThreshold ?? result?.defaultThreshold ?? 0;
-
+  const { t } = useTranslation('common');
+  const { snapshot, result, checking, loading, failed, denied } =
+    useKanbanGraph(projectId, userId);
   const currentIds = useMemo(
     () => new Set(snapshot?.issue_ids),
     [snapshot?.issue_ids]
   );
-  const filteredIds = useMemo(
-    () => new Set(filteredIssues.map((issue) => issue.id)),
-    [filteredIssues]
-  );
+  const hasSnapshot = snapshot !== undefined;
+  useLayoutEffect(() => {
+    onPopulationChange(hasSnapshot ? currentIds : undefined);
+    return () => onPopulationChange(undefined);
+  }, [currentIds, hasSnapshot, onPopulationChange]);
   const statusById = useMemo(
     () => new Map(statuses.map((status) => [status.id, status])),
     [statuses]
   );
-  const issueLabels = useMemo(() => {
-    const labels = new Map<string, string>();
-    for (const id of currentIds) {
-      const issue = issues.get(id);
-      if (issue) labels.set(id, `${issue.simple_id} ${issue.title}`);
-    }
-    return labels;
-  }, [currentIds, issues]);
-
+  const layout = result?.layout;
   const nodes = useMemo(
     () =>
-      filterReady
-        ? (result?.layout.nodes.flatMap((node) => {
-            if (!currentIds.has(node.id) || !filteredIds.has(node.id))
-              return [];
-            const issue = issues.get(node.id);
-            if (!issue) return [];
-            const status = statusById.get(issue.status_id);
-            return [
-              {
-                ...node,
-                title: issue.title,
-                simpleId: issue.simple_id,
-                statusName: status?.name ?? t('kanbanGraph.unknownStatus'),
-                statusColor: status?.color ?? '',
-              },
-            ];
-          }) ?? [])
-        : [],
-    [filterReady, result, currentIds, filteredIds, issues, statusById, t]
+      layout?.nodes.flatMap((node) => {
+        const issue = currentIds.has(node.id) ? issues.get(node.id) : undefined;
+        if (!issue) return [];
+        const status = statusById.get(issue.status_id);
+        return [
+          {
+            ...node,
+            title: issue.title,
+            simpleId: issue.simple_id,
+            statusName: status?.name ?? t('kanbanGraph.unknownStatus'),
+            statusColor: status?.color ?? '',
+          },
+        ];
+      }) ?? [],
+    [layout, currentIds, issues, statusById, t]
   );
+  const placed = useMemo(() => new Set(nodes.map(({ id }) => id)), [nodes]);
+  const selectedSet = useMemo(
+    () =>
+      selection === null
+        ? null
+        : new Set(
+            selection
+              .split(',')
+              .map((id) => id.trim().toLowerCase())
+              .filter(Boolean)
+          ),
+    [selection]
+  );
+  const code = useMemo<readonly GraphEdge[]>(() => {
+    if (!snapshot?.code_history) return noCodeEdges;
+    return snapshot.code_history.edges.map(({ source, target, evidence }) => {
+      return {
+        kind: 'code',
+        source,
+        target,
+        codeStyle: codeEdgeStyle({ source, target, evidence }),
+        codeEvidence: evidence,
+        codeReasons: evidence.map((item) => {
+          const path = { path: item.path, repository: item.repository_id };
+          switch (item.kind) {
+            case 'blame':
+              return t('kanbanGraph.codeBlame', {
+                ...path,
+                source: issues.get(item.source)?.simple_id,
+                target: issues.get(item.target)?.simple_id,
+                lines: item.lines,
+                targetLines: item.target_lines,
+              });
+            case 'overlap':
+              return t('kanbanGraph.codeOverlap', {
+                ...path,
+                lines: item.lines,
+                sourceLines: item.source_lines,
+                targetLines: item.target_lines,
+              });
+            case 'path':
+              return t('kanbanGraph.codePath', {
+                ...path,
+                score: item.score.toFixed(3),
+              });
+          }
+        }),
+      };
+    });
+  }, [snapshot?.code_history, issues, t]);
+  const legacy =
+    issueId && !explicitScope && selectedSet === null && !filtersActive
+      ? issueId
+      : null;
+  const anchor = relationAnchor ?? legacy;
+  const frozen = useRef(
+    new Map<
+      string,
+      {
+        code: readonly GraphEdge[];
+        related?: ReadonlySet<string>;
+        history: { state: string; revision: string };
+      }
+    >()
+  );
+  const filtered = !selectionOnly && !relationAnchor && filtersActive;
+  const firstSelection = !!relationAnchor || selectionOnly || filtered;
+  const collectionKey = JSON.stringify([
+    entryKey,
+    relationAnchor,
+    selectionOnly,
+    filtered,
+    filterTitle,
+  ]);
+  const previous = frozen.current.get(collectionKey);
+  const activeCode = firstSelection ? (previous?.code ?? code) : code;
+  const historyState = snapshot?.code_history?.state ?? 'unavailable';
+  const historyRevision = snapshot?.code_history?.revision ?? '';
+  const activeHistory =
+    firstSelection && previous
+      ? previous.history
+      : { state: historyState, revision: historyRevision };
+  const related = useMemo(
+    () =>
+      previous?.related ??
+      (anchor && layout
+        ? exploreIssue(layout.exploration, activeCode, anchor, placed)
+        : undefined),
+    [previous, anchor, layout, activeCode, placed]
+  );
+  useLayoutEffect(() => {
+    if (!firstSelection || !layout || !filterReady || previous) return;
+    frozen.current.set(collectionKey, {
+      code: activeCode,
+      related,
+      history: { state: historyState, revision: historyRevision },
+    });
+    if (frozen.current.size > 40) {
+      const oldest = frozen.current.keys().next().value;
+      if (oldest !== undefined) frozen.current.delete(oldest);
+    }
+  }, [
+    firstSelection,
+    layout,
+    filterReady,
+    previous,
+    collectionKey,
+    activeCode,
+    related,
+    historyState,
+    historyRevision,
+  ]);
+  const matches = useMemo(
+    () => new Set(filteredIssues.map(({ id }) => id)),
+    [filteredIssues]
+  );
+  const visible = useMemo(() => {
+    if (filtered && !filterReady) return new Set<string>();
+    const subset = relationAnchor
+      ? related
+      : selectionOnly
+        ? selectedSet
+        : filtered
+          ? matches
+          : null;
+    return subset
+      ? new Set([...placed].filter((id) => subset.has(id)))
+      : placed;
+  }, [
+    filtered,
+    filterReady,
+    relationAnchor,
+    related,
+    selectionOnly,
+    selectedSet,
+    matches,
+    placed,
+  ]);
+  const detail = issueId && visible.has(issueId) ? issueId : null;
+  const pendingLegacy = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (
+      !legacy ||
+      !layout ||
+      !issues.has(legacy) ||
+      !placed.has(legacy) ||
+      pendingLegacy.current === legacy
+    )
+      return;
+    pendingLegacy.current = legacy;
+    onSelectIssue(legacy, {
+      anchor: related && related.size > 1 ? legacy : undefined,
+      normalize: true,
+    });
+  }, [legacy, layout, issues, placed, related, onSelectIssue]);
+  useLayoutEffect(() => {
+    if (!issueId) return;
+    if (denied) {
+      onClearIssue();
+      return;
+    }
+    if (!layout || !filterReady || detail || legacy) return;
+    // Snapshot membership is authoritative for access. A board refresh or a
+    // replacement layout can still be preparing a card that remains eligible.
+    if (
+      currentIds.has(issueId) &&
+      (!issues.has(issueId) || result?.revision !== snapshot?.revision)
+    )
+      return;
+    onClearIssue();
+  }, [
+    issueId,
+    denied,
+    layout,
+    filterReady,
+    detail,
+    legacy,
+    currentIds,
+    issues,
+    result?.revision,
+    snapshot?.revision,
+    onClearIssue,
+  ]);
+  const select = (id: string) => {
+    onOpenDetails();
+    if (id === issueId) return;
+    const neighborhood =
+      !firstSelection && layout
+        ? exploreIssue(layout.exploration, code, id, placed)
+        : undefined;
+    onSelectIssue(id, {
+      anchor: neighborhood && neighborhood.size > 1 ? id : undefined,
+    });
+  };
   const edges = useMemo(() => {
-    const visible = new Set(nodes.map(({ id }) => id));
-    return (
-      result?.layout.edges.flatMap((edge) => {
-        if (!visible.has(edge.source) || !visible.has(edge.target)) return [];
-        if (edge.distance !== undefined && edge.distance > threshold) return [];
+    const explicit =
+      layout?.edges.flatMap((edge) => {
+        if (!placed.has(edge.source) || !placed.has(edge.target)) return [];
         if (!edge.origins) return [edge];
         const origins = edge.origins.filter(
           ({ source, target }) =>
             currentIds.has(source) && currentIds.has(target)
         );
         return origins.length ? [{ ...edge, origins }] : [];
-      }) ?? []
-    );
-  }, [nodes, result, threshold, currentIds]);
-
+      }) ?? [];
+    if (!firstSelection) return explicit;
+    return [
+      ...explicit,
+      ...activeCode.filter(
+        ({ source, target }) => visible.has(source) && visible.has(target)
+      ),
+    ];
+  }, [layout, placed, currentIds, firstSelection, activeCode, visible]);
+  const issueLabels = useMemo(
+    () =>
+      new Map(nodes.map((node) => [node.id, `${node.simpleId} ${node.title}`])),
+    [nodes]
+  );
   const total = snapshot?.issue_ids.length ?? 0;
-  const validLayoutVectors =
-    result?.layout.indexedIds.filter((id) => currentIds.has(id)).length ?? 0;
-  const placed =
-    result?.layout.nodes.filter(({ id }) => currentIds.has(id)).length ?? 0;
-  const stale = result && snapshot && result.revision !== snapshot.revision;
-
-  let message: string | undefined;
-  if (failed) message = t('kanbanGraph.failed');
-  else if (checking) message = t('kanbanGraph.checking');
-  else if (loading) message = t('kanbanGraph.loading');
-  else if (stale) message = t('kanbanGraph.stale');
-  const indexMessage =
-    snapshot?.index_state === 'error'
-      ? t('kanbanGraph.indexError')
-      : snapshot && snapshot.index_state !== 'ready'
-        ? t('kanbanGraph.indexing')
+  const selectedPlaced = selectedSet
+    ? [...selectedSet].filter((id) => placed.has(id)).length
+    : 0;
+  const notPlaced = selectedSet
+    ? [...selectedSet].filter((id) => currentIds.has(id) && !placed.has(id))
+        .length
+    : 0;
+  const invalidCount = selectedSet
+    ? [...selectedSet].filter((id) => !UUID.test(id) || !currentIds.has(id))
+        .length
+    : 0;
+  const heading = relationAnchor
+    ? t('kanbanGraph.focusHeading', {
+        id: currentIds.has(relationAnchor)
+          ? issues.get(relationAnchor)?.simple_id
+          : '—',
+      })
+    : selectionOnly
+      ? title || t('kanbanGraph.selectionHeading')
+      : filtered
+        ? filterTitle || t('kanbanGraph.filterLabel')
         : undefined;
+  const headingCount = t('kanbanGraph.headingCount', { count: visible.size });
 
-  const empty = !filterReady
-    ? t('kanbanGraph.waitingFilter')
-    : total === 0
-      ? t('kanbanGraph.noIssues')
-      : placed === 0
-        ? t('kanbanGraph.noPlacement')
-        : t('kanbanGraph.noMatches');
+  const { state: codeHistoryState, revision: codeHistoryRevision } =
+    activeHistory;
+  useLayoutEffect(() => {
+    if (
+      !snapshot ||
+      !result?.input ||
+      (!firstSelection && result.revision !== snapshot.revision) ||
+      (filtered && !filterReady)
+    ) {
+      onConsultationContextChange(undefined);
+      return;
+    }
+    const selected = relationAnchor
+      ? null
+      : selectionOnly
+        ? selectedSet
+        : filtered
+          ? matches
+          : null;
+    const target = selected
+      ? new Set([...selected].filter((id) => currentIds.has(id)))
+      : firstSelection
+        ? visible
+        : currentIds;
+    const consultationHeading = relationAnchor
+      ? t('kanbanGraph.canvas.consultation.neighborhood', {
+          id: issues.get(relationAnchor)?.simple_id ?? '—',
+        })
+      : selectionOnly
+        ? title || t('kanbanGraph.canvas.consultation.selected')
+        : filtered
+          ? filterTitle || t('kanbanGraph.filterLabel')
+          : t('kanbanGraph.canvas.consultation.population');
+    onConsultationContextChange({
+      issue_ids: [...target].sort(),
+      origin: relationAnchor
+        ? 'relationships'
+        : selectionOnly
+          ? 'ai-selection'
+          : filtered
+            ? 'filters'
+            : 'population',
+      heading: consultationHeading,
+      anchor:
+        relationAnchor && target.has(relationAnchor) ? relationAnchor : null,
+      focus: detail,
+      conditions: detail
+        ? {
+            ...consultationConditions,
+            focusLabel: issues.get(detail)?.simple_id ?? detail,
+          }
+        : consultationConditions,
+      relationships: captureGraphRelations(result.input, activeCode, target),
+      graph_revision: result.revision,
+      code_history_state: codeHistoryState,
+      code_history_revision: codeHistoryRevision,
+    });
+    return () => onConsultationContextChange(undefined);
+  }, [
+    snapshot,
+    result,
+    firstSelection,
+    filtered,
+    filterReady,
+    visible,
+    currentIds,
+    relationAnchor,
+    selectionOnly,
+    selectedSet,
+    matches,
+    title,
+    filterTitle,
+    t,
+    detail,
+    consultationConditions,
+    activeCode,
+    codeHistoryState,
+    codeHistoryRevision,
+    onConsultationContextChange,
+    issues,
+  ]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
-      <div className="flex flex-wrap items-center gap-x-base gap-y-half">
-        <div role="group" aria-label={t('kanbanGraph.mode')}>
-          <ButtonGroup>
-            {MODES.map((value) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                className={cn(
-                  'px-base py-half text-sm focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-brand',
-                  mode === value
-                    ? 'bg-panel text-high'
-                    : 'text-low hover:text-normal'
-                )}
-                onClick={() => setMode(value)}
-              >
-                {value === 'semantic'
-                  ? t('kanbanGraph.semantic')
-                  : t('kanbanGraph.lineage')}
-              </button>
-            ))}
-          </ButtonGroup>
+    <div className="kanban-graph flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
+      {selectedSet && (
+        <div
+          role="group"
+          aria-label={t('kanbanGraph.selectionScope')}
+          className="flex gap-2 text-sm"
+        >
+          <button
+            type="button"
+            aria-pressed={selectionOnly}
+            onClick={() => onScopeChange(false)}
+            className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+          >
+            {t('kanbanGraph.selectedCount', { count: selectedPlaced })}
+          </button>
+          <button
+            type="button"
+            aria-pressed={!firstSelection}
+            onClick={() => onScopeChange(true)}
+            className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+          >
+            {t('kanbanGraph.wholeGraph')}
+          </button>
         </div>
-        <PrimaryButton
-          variant="tertiary"
-          disabled={checking || loading}
-          onClick={regenerate}
-          value={t(failed ? 'kanbanGraph.retry' : 'kanbanGraph.regenerate')}
-        />
-        {mode === 'lineage' && (
-          <label className="flex flex-wrap items-center gap-half text-sm text-normal">
-            <span>{t('kanbanGraph.distanceThreshold')}</span>
-            <input
-              className="w-28 accent-brand"
-              type="range"
-              min={0}
-              max={2}
-              step={0.001}
-              value={threshold}
-              disabled={!result}
-              onChange={(event) =>
-                setManualThreshold(event.target.valueAsNumber)
-              }
-              aria-valuetext={threshold.toFixed(3)}
-            />
-            <output className="w-12 text-right tabular-nums">
-              {new Intl.NumberFormat(i18n.language, {
-                minimumFractionDigits: 3,
-                maximumFractionDigits: 3,
-              }).format(threshold)}
-            </output>
-          </label>
+      )}
+      <div className="h-7 min-w-0 shrink-0">
+        {heading && (
+          <h3
+            className="flex min-w-0 items-baseline gap-1 text-[1.375rem] font-bold leading-7 text-high"
+            title={`${heading} ${headingCount}`}
+          >
+            <span className="min-w-0 truncate">{heading}</span>{' '}
+            <span className="shrink-0 tabular-nums">{headingCount}</span>
+          </h3>
         )}
       </div>
       <div
-        className="flex flex-wrap items-baseline gap-x-base text-xs text-low"
+        className="flex min-h-5 min-w-0 shrink-0 flex-wrap items-center gap-x-base gap-y-0.5 text-xs leading-5 text-low tabular-nums"
         aria-live="polite"
       >
         {snapshot && (
+          <span>{t('kanbanGraph.counts', { shown: visible.size, total })}</span>
+        )}
+        {snapshot?.code_history && (
           <span>
-            {t('kanbanGraph.counts', {
-              shown: nodes.length,
-              total,
+            {t('kanbanGraph.codeCount', {
+              count: snapshot.code_history.edges.length,
             })}
           </span>
         )}
-        {snapshot && (
-          <span>
-            {t('kanbanGraph.registrationCounts', {
-              issues: snapshot.registered_issue_count,
-              chunks: snapshot.registered_chunk_count,
-              remaining: total - snapshot.registered_issue_count,
-            })}
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          {t('kanbanGraph.canvas.legend')}
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="w-5 border-t border-low" />
+            {t('kanbanGraph.canvas.explicit')}
+          </span>
+        </span>
+        <span
+          className="inline-flex items-center gap-1.5 whitespace-nowrap"
+          title={t('kanbanGraph.canvas.codeFocusLegend')}
+        >
+          <svg aria-hidden="true" width="20" height="10" viewBox="0 0 20 10">
+            <path
+              className="graph-code-blame react-flow__edge-path"
+              d="M1 1 H8"
+            />
+            <path
+              className="graph-code-blame graph-code-outgoing react-flow__edge-path"
+              d="M12 1 H19"
+            />
+            <path
+              className="graph-code-overlap react-flow__edge-path"
+              d="M1 5 H19"
+            />
+            <path
+              className="graph-code-path react-flow__edge-path"
+              d="M1 9 H19"
+            />
+          </svg>
+          {t('kanbanGraph.canvas.code')}
+          <span className="sr-only">
+            {t('kanbanGraph.canvas.codeFocusLegend')}
+          </span>
+        </span>
+        {failed && (
+          <span className="text-error">
+            {t(snapshot ? 'kanbanGraph.updateFailed' : 'kanbanGraph.failed')}
           </span>
         )}
-        {result && (
-          <span>
-            {t(
-              stale
-                ? 'kanbanGraph.previousLayoutCounts'
-                : 'kanbanGraph.layoutCounts',
-              {
-                valid: validLayoutVectors,
-                placed,
-                unplaced: total - placed,
-              }
-            )}
-          </span>
-        )}
-        {message && (
-          <span className={failed ? 'text-error' : undefined}>{message}</span>
-        )}
-        {indexMessage && <span>{indexMessage}</span>}
-        {!message && mode === 'semantic' && result && (
-          <span>{t('kanbanGraph.semanticHint')}</span>
-        )}
+        {checking && <span>{t('kanbanGraph.checking')}</span>}
+        {loading && <span>{t('kanbanGraph.loading')}</span>}
       </div>
+      {selectionOnly && ((result && invalidCount > 0) || notPlaced > 0) && (
+        <p className="flex flex-wrap gap-x-base text-xs text-low" role="status">
+          {result && invalidCount > 0 && (
+            <span>
+              {t('kanbanGraph.selectionUnavailable', { count: invalidCount })}
+            </span>
+          )}
+          {notPlaced > 0 && (
+            <span>
+              {t('kanbanGraph.selectionUnplaced', { count: notPlaced })}
+            </span>
+          )}
+        </p>
+      )}
       <div className="relative flex min-h-36 flex-1 flex-col">
-        {result && (
+        {layout && (
           <GraphCanvas
-            key={mode}
-            mode={mode}
+            timeline={layout.timeline}
             nodes={nodes}
             edges={edges}
+            visible={visible}
             issueLabels={issueLabels}
-            onOpenIssue={onOpenIssue}
+            onOpenIssue={select}
+            onPromoteFocus={
+              firstSelection && detail && detail !== relationAnchor
+                ? () => onSelectIssue(detail, { anchor: detail })
+                : undefined
+            }
+            viewportScope={JSON.stringify([projectId, userId])}
+            entryKey={entryKey}
+            initialReady={relationAnchor || selectionOnly ? true : filterReady}
+            firstSelection={firstSelection}
+            filterResults={filtered ? visible : undefined}
+            focusId={detail}
+            reference={reference}
+            cameraAction={cameraAction}
+            onBackground={
+              firstSelection
+                ? onClearSelection
+                : detail
+                  ? onClearIssue
+                  : () => {}
+            }
           />
         )}
-        {nodes.length === 0 && (
-          <div
-            className={cn(
-              'pointer-events-none grid flex-1 place-items-center p-base text-center text-sm text-low',
-              result
-                ? 'absolute inset-0'
-                : 'rounded-sm border border-border bg-secondary'
+        {!visible.size && !checking && !loading && !failed && (
+          <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-low">
+            {t(
+              !filterReady && filtered
+                ? 'kanbanGraph.waitingFilter'
+                : !total
+                  ? 'kanbanGraph.noIssues'
+                  : !layout?.nodes.length
+                    ? 'kanbanGraph.noPlacement'
+                    : 'kanbanGraph.noMatches'
             )}
-          >
-            {!checking && !failed && !loading && <p>{empty}</p>}
-          </div>
+          </p>
         )}
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { XIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { getIssueDetail } from '@/shared/lib/remoteApi';
 import { FileApiProvider } from '@/features/workspace-files/model/FileApiProvider';
@@ -15,7 +16,16 @@ import {
 import { ProjectUtilities } from './ProjectUtilities';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Group, type Layout, Panel, Separator } from 'react-resizable-panels';
 import { KanbanContainer } from '@/features/kanban/ui/KanbanContainer';
@@ -42,6 +52,8 @@ import {
   usePaneSize,
 } from '@/shared/stores/useUiPreferencesStore';
 
+import type { GraphConsultationCapture } from '@/features/kanban-graph/model/graphConsultation';
+import { GraphConsultationPanel } from './GraphConsultationPanel';
 import { ProjectRightSidebarContainer } from './ProjectRightSidebarContainer';
 
 const KANBAN_DEFAULT_LEFT_PANEL_SIZE = 75;
@@ -124,10 +136,10 @@ function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function ProjectKanbanBoard() {
+function ProjectKanbanBoard(props: ComponentProps<typeof KanbanContainer>) {
   return (
     <div className="h-full min-h-0 w-full">
-      <KanbanContainer />
+      <KanbanContainer {...props} />
     </div>
   );
 }
@@ -171,13 +183,14 @@ function ProjectKanbanLayout({ projectName }: { projectName: string }) {
         projectId={projectId}
         mainRepos={info.isError ? [] : info.data?.repos}
       >
-        <div className="relative flex h-full min-w-0">
+        <div className="relative flex h-full min-w-0" data-kanban-graph-region>
           <div className="flex-1 min-w-0 h-full">
             <ProjectKanbanPanes projectName={projectName} utilityBody={body} />
           </div>
           {
             <div
               hidden={!visible}
+              data-kanban-graph-occlusion
               className={`${!visible ? 'hidden' : ''} absolute right-0 inset-y-0 z-30 w-[min(320px,100%)] xl:relative xl:w-80 shrink-0 shadow-lg xl:shadow-none`}
             >
               <ProjectUtilities
@@ -213,13 +226,118 @@ function ProjectKanbanPanes({
   projectName: string;
   utilityBody: ReactNode;
 }) {
-  const { issueId, isPanelOpen } = useCurrentKanbanRouteState();
+  const { t } = useTranslation('common');
+  const [consultationOpened, setConsultationOpened] = useState(false);
+  const [consultationVisible, setConsultationVisible] = useState(false);
+  const [graphReference, setGraphReference] = useState<{ id: string }>();
+  const openConversation = useCallback(() => {
+    setConsultationOpened(true);
+    setConsultationVisible(true);
+  }, []);
+  const closeConversation = useCallback(
+    () => setConsultationVisible(false),
+    []
+  );
+  const revealReference = useCallback(
+    (id: string) => setGraphReference({ id }),
+    []
+  );
+  const { issueId, isPanelOpen, view, graphPaneOpen, hasGraphAnchor } =
+    useCurrentKanbanRouteState();
   const isMobile = useIsMobile();
   const { getIssue, projectId } = useProjectContext();
   const todoVisible = useTodoViewStore(
     (s) => s.projectViews[projectId] === 'todos'
   );
-  const issue = issueId ? getIssue(issueId) : undefined;
+  const { userId } = useAuth();
+  const graphScope = useMemo(
+    () => ({ projectId, userId, view }),
+    [projectId, userId, view]
+  );
+  const [authorizedGraph, setAuthorizedGraph] = useState<{
+    scope: typeof graphScope;
+    ids: ReadonlySet<string>;
+  }>();
+  const setGraphPopulation = useCallback(
+    (ids: ReadonlySet<string> | undefined) => {
+      setAuthorizedGraph(ids ? { scope: graphScope, ids } : undefined);
+    },
+    [graphScope]
+  );
+  const graphPopulation =
+    authorizedGraph?.scope === graphScope ? authorizedGraph.ids : undefined;
+  // Both the graph and its URL-driven detail must wait for this visit's
+  // verified membership. Board collections alone do not establish access.
+  const graphIssueAllowed =
+    view !== 'graph' || !issueId || graphPopulation?.has(issueId) === true;
+  const [authorizedCapture, setAuthorizedCapture] = useState<{
+    scope: typeof graphScope;
+    data: GraphConsultationCapture;
+  }>();
+  const publishCapture = useCallback(
+    (data: GraphConsultationCapture | undefined) => {
+      setAuthorizedCapture(data ? { scope: graphScope, data } : undefined);
+    },
+    [graphScope]
+  );
+  const capture =
+    authorizedCapture?.scope === graphScope
+      ? authorizedCapture.data
+      : undefined;
+  const appNavigation = useAppNavigation();
+  const [conversationActions, setConversationActions] =
+    useState<HTMLDivElement | null>(null);
+  const conversationShowing =
+    view === 'graph' && consultationVisible && !utilityBody;
+  const graphPaneShowing =
+    view === 'graph' &&
+    !utilityBody &&
+    (conversationShowing ||
+      (isMobile
+        ? isPanelOpen && graphIssueAllowed
+        : isPanelOpen || graphPaneOpen));
+  // On phones, keep the cards reachable above the details during exploration.
+  const stackedGraphDetails =
+    isMobile && graphPaneShowing && !conversationShowing && hasGraphAnchor;
+  const paneTabs = useRef<HTMLDivElement>(null);
+  const dismissGraphPane = () => {
+    closeConversation();
+    appNavigation.goToProject(projectId);
+  };
+  const rightPane = useRef<HTMLDivElement>(null);
+  const conversationOverlay = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const pane = rightPane.current;
+    const overlay = conversationOverlay.current;
+    if (!pane || !overlay || !graphPaneShowing || isMobile) return;
+    const sync = () => {
+      overlay.style.width = `${pane.getBoundingClientRect().width}px`;
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [graphPaneShowing, isMobile]);
+
+  const rightDetails = (
+    <ProjectRightSidebarContainer
+      graphIssueAllowed={graphIssueAllowed}
+      paneHasCloseButton={view === 'graph'}
+    />
+  );
+  const board = (
+    <ProjectKanbanBoard
+      graphPopulation={graphPopulation}
+      onGraphPopulationChange={setGraphPopulation}
+      onConsultationContextChange={publishCapture}
+      graphReference={graphReference}
+      onOpenGraphPane={
+        graphPaneShowing || utilityBody ? undefined : openConversation
+      }
+      onOpenGraphDetails={closeConversation}
+    />
+  );
+  const issue = issueId && graphIssueAllowed ? getIssue(issueId) : undefined;
   usePageTitle(issue?.title, projectName);
   const [kanbanLeftPanelSize, setKanbanLeftPanelSize] = usePaneSize(
     PERSIST_KEYS.kanbanLeftPanel,
@@ -227,27 +345,45 @@ function ProjectKanbanPanes({
   );
 
   const isRightPanelOpen =
-    Boolean(utilityBody) || (isPanelOpen && !todoVisible);
+    Boolean(utilityBody) ||
+    (isPanelOpen && (view !== undefined || !todoVisible));
 
-  if (isMobile && utilityBody) {
+  const split =
+    !isMobile && (isRightPanelOpen || graphPaneOpen || conversationShowing);
+  const panelGroup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = panelGroup.current;
+    if (
+      view !== 'graph' ||
+      !split ||
+      !element ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return;
+    element.dataset.graphOpening = '';
+    const finish = () => delete element.dataset.graphOpening;
+    const timeout = window.setTimeout(finish, 340);
+    return () => {
+      window.clearTimeout(timeout);
+      finish();
+    };
+  }, [view, split]);
+
+  if (isMobile && utilityBody && view !== 'graph') {
     return (
       <div className="h-full flex flex-col">
-        <div className="min-h-0 flex-1">
-          <ProjectKanbanBoard />
-        </div>
+        <div className="min-h-0 flex-1">{board}</div>
         <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       </div>
     );
   }
-  if (isMobile) {
+  if (isMobile && view !== 'graph') {
     return isRightPanelOpen ? (
       <div className="h-full w-full overflow-hidden bg-secondary">
         <ProjectRightSidebarContainer />
       </div>
     ) : (
-      <div className="h-full w-full overflow-hidden bg-primary">
-        <ProjectKanbanBoard />
-      </div>
+      <div className="h-full w-full overflow-hidden bg-primary">{board}</div>
     );
   }
 
@@ -262,7 +398,7 @@ function ProjectKanbanPanes({
   const onKanbanLayoutChange = (layout: Layout) => {
     const nextKanbanLeftPanelSize = layout['kanban-left'];
 
-    if (isRightPanelOpen) {
+    if (split) {
       setKanbanLeftPanelSize(
         getClampedKanbanLeftPanelSize(nextKanbanLeftPanelSize)
       );
@@ -270,37 +406,140 @@ function ProjectKanbanPanes({
   };
 
   return (
-    <Group
-      orientation="horizontal"
-      className="flex-1 min-w-0 h-full"
-      defaultLayout={kanbanDefaultLayout}
-      onLayoutChange={onKanbanLayoutChange}
-    >
-      <Panel
-        id="kanban-left"
-        minSize={KANBAN_BOARD_MIN_SIZE}
-        className="min-w-0 h-full overflow-hidden bg-primary"
+    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
+      <Group
+        orientation="horizontal"
+        elementRef={panelGroup}
+        className="min-h-0 min-w-0 flex-1"
+        defaultLayout={kanbanDefaultLayout}
+        onLayoutChange={onKanbanLayoutChange}
       >
-        <ProjectKanbanBoard />
-      </Panel>
-
-      {isRightPanelOpen && (
-        <Separator
-          id="kanban-separator"
-          className="w-1 bg-panel outline-none hover:bg-brand/50 transition-colors cursor-col-resize"
-        />
-      )}
-
-      {isRightPanelOpen && (
         <Panel
-          id="kanban-right"
-          minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
-          className="min-w-0 h-full overflow-hidden bg-secondary"
+          id="kanban-left"
+          minSize={KANBAN_BOARD_MIN_SIZE}
+          className="h-full min-w-0 overflow-hidden bg-primary"
         >
-          {utilityBody ?? <ProjectRightSidebarContainer />}
+          {board}
         </Panel>
+
+        {split && (
+          <>
+            <Separator
+              id="kanban-separator"
+              onPointerDown={() => {
+                if (panelGroup.current)
+                  delete panelGroup.current.dataset.graphOpening;
+              }}
+              className="w-1 bg-panel outline-none hover:bg-brand/50 transition-colors cursor-col-resize"
+            />
+            <Panel
+              id="kanban-right"
+              minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
+              className="h-full min-w-0 overflow-hidden bg-secondary"
+            >
+              <div ref={rightPane} className="h-full min-h-0">
+                {utilityBody ?? (view !== 'graph' && rightDetails)}
+              </div>
+            </Panel>
+          </>
+        )}
+      </Group>
+      {isMobile && utilityBody && (
+        <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       )}
-    </Group>
+      {(graphPaneShowing || consultationOpened) && (
+        <div
+          ref={conversationOverlay}
+          className={`z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-secondary ${stackedGraphDetails ? 'relative h-[45%] shrink-0 border-t border-border' : 'absolute inset-y-0 right-0'} ${graphPaneShowing ? '' : 'invisible pointer-events-none'}`}
+          aria-hidden={!graphPaneShowing}
+          style={isMobile ? { width: '100%' } : undefined}
+        >
+          <div className="flex min-h-10 shrink-0 items-center justify-between gap-half border-b border-border px-base py-half">
+            <div
+              ref={paneTabs}
+              role="tablist"
+              aria-label={t('kanbanGraph.canvas.consultation.pane')}
+              className="inline-flex shrink-0 gap-0.5 rounded-sm bg-panel p-0.5"
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+                  return;
+                event.preventDefault();
+                if (conversationShowing) closeConversation();
+                else openConversation();
+                paneTabs.current
+                  ?.querySelectorAll('button')
+                  [conversationShowing ? 0 : 1]?.focus();
+              }}
+            >
+              {(['details', 'conversation'] as const).map((tab) => {
+                const active = (tab === 'conversation') === conversationShowing;
+                return (
+                  <button
+                    key={tab}
+                    id={`graph-tab-${tab}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`graph-panel-${tab}`}
+                    tabIndex={active ? 0 : -1}
+                    onClick={
+                      tab === 'conversation'
+                        ? openConversation
+                        : closeConversation
+                    }
+                    className={`rounded-sm px-base py-0.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'bg-primary font-medium text-high shadow-sm' : 'text-low hover:text-high'}`}
+                  >
+                    {t(`kanbanGraph.canvas.consultation.${tab}`)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex shrink-0 items-center gap-half">
+              <div ref={setConversationActions} />
+              <button
+                type="button"
+                title={t('kanbanGraph.canvas.consultation.close')}
+                aria-label={t('kanbanGraph.canvas.consultation.close')}
+                onClick={dismissGraphPane}
+                className="grid size-7 place-items-center rounded-sm text-low hover:bg-panel hover:text-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+              >
+                <XIcon aria-hidden="true" className="size-icon-sm" />
+              </button>
+            </div>
+          </div>
+          <div className="relative min-h-0 flex-1">
+            <div
+              id="graph-panel-details"
+              role="tabpanel"
+              aria-labelledby="graph-tab-details"
+              hidden={conversationShowing}
+              className="h-full min-h-0"
+            >
+              {graphPaneShowing && !conversationShowing && rightDetails}
+            </div>
+            <div
+              id="graph-panel-conversation"
+              role="tabpanel"
+              aria-labelledby="graph-tab-conversation"
+              aria-hidden={!conversationShowing}
+              className={`absolute inset-0 flex min-h-0 flex-col ${conversationShowing ? '' : 'invisible pointer-events-none'}`}
+            >
+              {consultationOpened && (
+                <GraphConsultationPanel
+                  key={JSON.stringify([projectId, userId])}
+                  projectId={projectId}
+                  viewerId={userId}
+                  capture={capture}
+                  onReference={revealReference}
+                  onClose={dismissGraphPane}
+                  toolbar={conversationShowing ? conversationActions : null}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
