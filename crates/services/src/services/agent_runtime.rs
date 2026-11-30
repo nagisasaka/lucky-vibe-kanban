@@ -4,9 +4,12 @@ use chrono::{DateTime, Utc};
 use db::models::agent_runtime::{
     AgentEventRecord, AgentRunCommandRecord, AgentRunStateRecord, AgentRuntimePersistenceError,
 };
-use executors::runtime::{
-    AgentEventEnvelope, AgentEventPayload, AgentRunPort, AgentRunPortCommandEnvelope,
-    AgentRunPortError, AgentRunStatus, ProjectionStatus, RunState,
+use executors::{
+    profile::ExecutionMode,
+    runtime::{
+        AgentEventEnvelope, AgentEventPayload, AgentRunPort, AgentRunPortCommandEnvelope,
+        AgentRunPortError, AgentRunStatus, ProjectionStatus, RunState,
+    },
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool, types::Json};
@@ -28,6 +31,10 @@ pub struct AgentRunSummary {
     pub session_id: Uuid,
     pub turn_id: Uuid,
     pub state: RunState,
+    /// Admitted Run mode, including inherited preset defaults when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub execution_mode: Option<ExecutionMode>,
     /// Persisted terminal time of the current attempt; never a projection update time.
     #[ts(optional)]
     pub completed_at: Option<DateTime<Utc>>,
@@ -167,6 +174,7 @@ struct AgentRunSummaryRow {
     agent_run_id: Uuid,
     session_id: Uuid,
     turn_id: Uuid,
+    execution_mode: Json<Option<ExecutionMode>>,
     state_json: Json<RunState>,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
@@ -208,6 +216,7 @@ impl<'a> AgentRuntimeReadService<'a> {
                    ar.session_id,
                    at.id AS turn_id,
                    attempt.finished_at AS completed_at,
+                   json_quote(ar.execution_mode) AS execution_mode,
                    state.state_json,
                    ar.created_at,
                    ar.updated_at
@@ -231,6 +240,7 @@ impl<'a> AgentRuntimeReadService<'a> {
                 session_id: row.session_id,
                 turn_id: row.turn_id,
                 state: row.state_json.0,
+                execution_mode: row.execution_mode.0,
                 created_at: row.created_at,
                 updated_at: row.updated_at,
             })

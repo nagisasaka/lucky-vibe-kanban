@@ -663,6 +663,20 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       BaseAgentCapability.CONTEXT_USAGE
     );
 
+  const activeRunMode = activeAgentRun?.summary.execution_mode;
+  const goalAppliesToSteering =
+    activeRunMode === ExecutionMode.goal ||
+    (activeRunMode == null && activeGoal !== null);
+  const steerRunId =
+    !consultation &&
+    session?.executor === 'CODEX' &&
+    activeAgentRun &&
+    activeAgentRunState?.status === 'running' &&
+    activeAgentRunState.projection_status === 'current' &&
+    (!goalAppliesToSteering || activeGoal?.status === AgentGoalStatus.active)
+      ? activeAgentRun.summary.agent_run_id
+      : null;
+
   // Navigate to agent settings to customise variants
   const handleCustomise = () => {
     SettingsDialog.show({ initialSection: 'agents' });
@@ -878,6 +892,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           (steer || consultationQueuePending.current || !localMessage.trim()))
       )
         return;
+      if (steer && !steerRunId) return;
       // Allow queueing if there's a message OR review comments, and we have a config
       if (
         (!localMessage.trim() && !reviewMarkdown) ||
@@ -894,7 +909,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       cancelDebouncedSave();
       void saveToScratch(localMessage, executorConfig);
 
-      if (steer && activeAgentRun) {
+      if (steer && steerRunId) {
         const pending = usePendingChatMessages.getState();
         const pendingId = pending.begin(
           chatMessageScope(hostId, workspaceId, sessionId),
@@ -904,12 +919,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         onScrollToBottom('auto');
         try {
           await steerMutation.mutateAsync({
-            agentRunId: activeAgentRun.summary.agent_run_id,
+            agentRunId: steerRunId,
             content: prompt,
           });
           pending.update(pendingId, {
             state: 'accepted',
-            runId: activeAgentRun.summary.agent_run_id,
+            runId: steerRunId,
           });
         } catch (error) {
           pending.update(pendingId, deliveryFailure(error));
@@ -992,7 +1007,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       setLocalMessage,
       clearUploadedAttachments,
       reviewContext,
-      activeAgentRun,
+      steerRunId,
       steerMutation,
       hostId,
       workspaceId,
@@ -1768,16 +1783,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           onQueue: () => {
             void handleRunningMessage(false);
           },
-          onSteer:
-            !consultation &&
-            effectiveExecutor === 'CODEX' &&
-            (!activeGoal || activeGoal.status === AgentGoalStatus.active) &&
-            activeAgentRunState?.status === 'running' &&
-            activeAgentRunState.projection_status === 'current'
-              ? () => {
-                  void handleRunningMessage(true);
-                }
-              : undefined,
+          onSteer: steerRunId
+            ? () => {
+                void handleRunningMessage(true);
+              }
+            : undefined,
           onCancelQueue: () => {
             void cancelQueue().catch(() => {});
           },
