@@ -69,7 +69,7 @@
 
 .kanban-graph .graph-code-blame {
   --graph-code-stroke: var(--graph-code-blame);
-  --graph-code-width: 2;
+  --graph-code-width: 2px;
 }
 
 .kanban-graph .graph-code-outgoing {
@@ -107,14 +107,14 @@
     .graph-code-path
   ) {
   stroke: var(--graph-code-stroke);
-  stroke-width: var(--graph-code-width, 1);
+  stroke-width: var(--graph-code-width, 1px);
   stroke-dasharray: var(--graph-code-dash, none);
 }
 
 .kanban-graph
   :is(.graph-code-blame, .graph-code-overlap):is(.selected, :focus-visible)
   .react-flow__edge-path {
-  stroke-width: calc(var(--graph-code-width, 1) + 1);
+  stroke-width: calc(var(--graph-code-width, 1px) + 1px);
 }
 
 .graph-relationships .react-flow__edge {

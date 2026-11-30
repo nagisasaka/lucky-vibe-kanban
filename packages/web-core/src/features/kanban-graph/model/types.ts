@@ -28,6 +28,7 @@ export interface GraphNode {
 
 export interface CodeEdgeStyle {
   kind: 'blame' | 'overlap' | 'path';
+  baseWidth?: number;
   arrowStart: boolean;
   arrowEnd: boolean;
 }

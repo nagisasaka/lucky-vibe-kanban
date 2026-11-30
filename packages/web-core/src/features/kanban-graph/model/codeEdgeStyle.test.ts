@@ -76,7 +76,12 @@ describe('code edge style', () => {
   ])('$name', ({ evidence, kind, arrowStart, arrowEnd }) => {
     const style = (items: CodeHistoryEvidence[]) =>
       codeEdgeStyle({ source: 'a', target: 'b', evidence: items });
-    expect(style(evidence)).toEqual({ kind, arrowStart, arrowEnd });
+    expect(style(evidence)).toEqual({
+      kind,
+      arrowStart,
+      arrowEnd,
+      ...(kind === 'path' ? {} : { baseWidth: 1.2 }),
+    });
     expect(style([...evidence].reverse())).toEqual(style(evidence));
   });
 });
@@ -96,5 +101,47 @@ describe('outgoing blame from the open issue', () => {
         focusId !== null && focusId === outgoing
       );
     }
+  });
+});
+
+describe('code edge width', () => {
+  it.each([
+    [0, 1.2],
+    [1, 1.2],
+    [10, 2.1],
+    [100, 3],
+    [1_000, 3.9],
+    [10_000, 4.8],
+    [1_000_000, 6],
+  ])('maps %i lines to %f px', (lines, width) => {
+    const evidence = [{ ...forward, lines }];
+    const edge = { source: 'a', target: 'b', evidence };
+    expect(codeEdgeStyle(edge).baseWidth).toBeCloseTo(width, 10);
+  });
+
+  it('counts only the largest same-region evidence across kinds and directions', () => {
+    const evidence = [
+      { ...forward, lines: 40 },
+      { ...reverse, lines: 60 },
+      { ...overlap, lines: 100 },
+      path,
+    ];
+    const edge = { source: 'a', target: 'b', evidence };
+    expect(codeEdgeStyle(edge).baseWidth).toBeCloseTo(3, 10);
+    expect(
+      codeEdgeStyle({ ...edge, evidence: evidence.reverse() }).baseWidth
+    ).toBeCloseTo(3, 10);
+  });
+
+  it('adds independent files, repositories, and old blobs', () => {
+    const evidence = [
+      { ...forward, lines: 10 },
+      { ...overlap, path: 'other.ts', lines: 20 },
+      { ...overlap, repository_id: 'other', lines: 30 },
+      { ...reverse, old_blob: 'other', lines: 40 },
+    ];
+    expect(
+      codeEdgeStyle({ source: 'a', target: 'b', evidence }).baseWidth
+    ).toBeCloseTo(3, 10);
   });
 });

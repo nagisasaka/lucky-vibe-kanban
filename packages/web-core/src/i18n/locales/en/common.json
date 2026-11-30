@@ -1060,7 +1060,7 @@
       "edgeKeyboard": "Press Enter to inspect the relationship.",
       "explicit": "Recorded relationships",
       "code": "Code changes",
-      "codeFocusLegend": "Amber marks one-way line provenance from the open issue.",
+      "codeFocusLegend": "Solid code lines are thicker when more lines are involved. Amber marks one-way line provenance from the open issue.",
       "codeFromOpenIssue": "Line provenance from the open issue to another issue.",
       "codeEvidence": {
         "blame": "Line provenance",

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -849,6 +850,13 @@ function GraphCanvasContent({
               aria-label={description}
               aria-pressed={selectedId === id}
               aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
+              style={
+                codeStyle?.baseWidth === undefined
+                  ? undefined
+                  : ({
+                      '--graph-code-width': `${codeStyle.baseWidth}px`,
+                    } as CSSProperties)
+              }
               className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${codeStyle ? ` graph-code graph-code-${codeStyle.kind}` : ''}${outgoing ? ' graph-code-outgoing' : ''}${selectedId === id ? ' selected' : ''}`}
               onClick={() => setSelectedId(id)}
               onKeyDown={(event) => {
