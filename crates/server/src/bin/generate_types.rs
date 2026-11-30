@@ -15,6 +15,12 @@ fn generate_types_content() -> String {
     let decls: Vec<String> = vec![
         server::issue_embedding::EmbeddingState::decl(),
         server::issue_embedding::EmbeddingStatus::decl(),
+        services::services::kanban_code_history::CodeHistoryState::decl(),
+        services::services::kanban_code_history::CodeIssueHistoryState::decl(),
+        services::services::kanban_code_history::CodeHistoryCoverage::decl(),
+        services::services::kanban_code_history::CodeHistoryEvidence::decl(),
+        services::services::kanban_code_history::CodeHistoryEdge::decl(),
+        services::services::kanban_code_history::CodeHistorySnapshot::decl(),
         server::routes::kanban_graph::KanbanGraphSnapshot::decl(),
         server::routes::kanban_graph::KanbanGraphInput::decl(),
         server::routes::kanban_graph::KanbanGraphIssue::decl(),

@@ -63,48 +63,6 @@ async fn issue(
     issue_id
 }
 
-fn chunk(index: i64, values: &[f32]) -> Chunk {
-    let mut vector = [0_f32; DIMENSIONS];
-    vector[..values.len()].copy_from_slice(values);
-    Chunk {
-        issue_id: Uuid::from_u128(1),
-        chunk_index: index,
-        embedding: vector.into_iter().flat_map(f32::to_ne_bytes).collect(),
-    }
-}
-
-fn decode(encoded: &str) -> Vec<f32> {
-    STANDARD
-        .decode(encoded)
-        .unwrap()
-        .chunks_exact(4)
-        .map(|bytes| f32::from_le_bytes(bytes.try_into().unwrap()))
-        .collect()
-}
-
-async fn insert_index(pool: &SqlitePool, issue_id: Uuid, fingerprint: &str, chunks: &[Chunk]) {
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query(
-        "INSERT INTO issue_embedding_index(issue_id,content_hash,model_fingerprint)
-         VALUES(?,zeroblob(32),?)",
-    )
-    .bind(issue_id)
-    .bind(fingerprint)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    for chunk in chunks {
-        sqlx::query("INSERT INTO issue_embedding_chunks VALUES(?,?,?)")
-            .bind(issue_id)
-            .bind(chunk.chunk_index)
-            .bind(&chunk.embedding)
-            .execute(&mut *tx)
-            .await
-            .unwrap();
-    }
-    tx.commit().await.unwrap();
-}
-
 async fn insert_edge(pool: &SqlitePool, source: Uuid, target: Uuid, kind: &str) {
     sqlx::query(
         "INSERT INTO local_issue_relationships(id,issue_id,related_issue_id,relationship_type)
@@ -119,154 +77,53 @@ async fn insert_edge(pool: &SqlitePool, source: Uuid, target: Uuid, kind: &str) 
     .unwrap();
 }
 
-#[test]
-fn representative_averages_all_chunks_and_rejects_non_normalizable_inputs() {
-    assert!(representative(&[]).is_none());
-    let single = decode(&representative(&[chunk(0, &[0.6, 0.8])]).unwrap());
-    assert_eq!(single.len(), DIMENSIONS);
-    assert_eq!(&single[..2], [0.6, 0.8]);
-    let average = decode(
-        &representative(&[chunk(0, &[1.0]), chunk(1, &[1.0]), chunk(2, &[0.0, 1.0])]).unwrap(),
-    );
-    assert!((average[0] - 2.0 / 5.0_f32.sqrt()).abs() < 1e-6);
-    assert!((average[1] - 1.0 / 5.0_f32.sqrt()).abs() < 1e-6);
-    assert!(average[2..].iter().all(|&value| value == 0.0));
-
-    for chunks in [
-        vec![chunk(0, &[0.0])],
-        vec![chunk(0, &[f32::NAN])],
-        vec![chunk(0, &[f32::INFINITY])],
-        vec![chunk(0, &[2.0])],
-        vec![chunk(0, &[1.0]), chunk(1, &[-1.0])],
-        vec![chunk(0, &[1.0]), chunk(2, &[0.0, 1.0])],
-    ] {
-        assert!(representative(&chunks).is_none());
-    }
-    let mut truncated = chunk(0, &[1.0]);
-    truncated.embedding.truncate(4);
-    assert!(representative(&[truncated]).is_none());
-}
-
 #[tokio::test]
-async fn kanban_graph_snapshot_is_read_only_scoped_and_tracks_inputs() {
+async fn kanban_graph_revision_depends_only_on_population_dates_and_relationships() {
     let pool = memory_pool().await;
     db::run_migrations(&pool).await.unwrap();
-    let main = project(&pool, "GRAPH").await;
-    let other = project(&pool, "OTHER").await;
-    assert!(
-        snapshot(&pool, main.0, true)
-            .await
-            .unwrap()
-            .issue_ids
-            .is_empty()
-    );
-    let external = issue(&pool, other, 9, None, false).await;
-    let first = issue(&pool, main, 1, Some(external), true).await;
-    let child = issue(&pool, main, 2, Some(first), false).await;
-    let malformed = issue(&pool, main, 3, None, false).await;
-    let incomplete = issue(&pool, main, 4, None, false).await;
-    let no_index = issue(&pool, main, 5, None, false).await;
+    let board = project(&pool, "GRAPH").await;
+    let other_board = project(&pool, "OTHER").await;
+    let external = issue(&pool, other_board, 9, None, false).await;
+    let root = issue(&pool, board, 1, Some(external), true).await;
+    let child = issue(&pool, board, 2, Some(root), false).await;
+    insert_edge(&pool, child, root, "blocking").await;
+    insert_edge(&pool, root, external, "related").await;
 
-    let fingerprint = issue_embedding::fingerprint();
-    insert_index(&pool, first, fingerprint, &[chunk(0, &[1.0])]).await;
-    insert_index(&pool, child, "legacy", &[chunk(0, &[1.0])]).await;
-    insert_index(&pool, malformed, fingerprint, &[chunk(0, &[f32::NAN])]).await;
-    insert_index(&pool, incomplete, fingerprint, &[chunk(2, &[1.0])]).await;
-    insert_index(&pool, external, fingerprint, &[chunk(0, &[1.0])]).await;
-    insert_edge(&pool, child, first, "blocking").await;
-    insert_edge(&pool, first, external, "related").await;
-    insert_edge(&pool, external, child, "related").await;
-
-    let light = snapshot(&pool, main.0, false).await.unwrap();
-    assert!(light.input.is_none());
-    assert_eq!(light.registered_issue_count, 2);
-    assert_eq!(light.registered_chunk_count, 3);
-    assert_eq!(light.valid_vector_count, None);
-    let full = snapshot(&pool, main.0, true).await.unwrap();
-    assert_eq!(full.revision, light.revision);
-    assert_eq!(
-        full.issue_ids,
-        [first, child, malformed, incomplete, no_index]
-    );
-    assert_eq!(full.registered_issue_count, light.registered_issue_count);
-    assert_eq!(full.registered_chunk_count, light.registered_chunk_count);
-    assert_eq!(full.index_state, light.index_state);
-    assert_eq!(full.valid_vector_count, Some(1));
-    let input = full.input.unwrap();
+    let (light_revision, ids, light) = snapshot(&pool, board.0, false).await.unwrap();
+    let (full_revision, full_ids, full) = snapshot(&pool, board.0, true).await.unwrap();
+    assert!(light.is_none());
+    assert_eq!(ids, [root, child]);
+    assert_eq!(ids, full_ids);
+    assert_eq!(light_revision, full_revision);
+    let input = full.unwrap();
     assert_eq!(input.issues[0].parent_issue_id, None);
-    assert_eq!(input.issues[1].parent_issue_id, Some(first));
-    assert_eq!(input.vectors.keys().copied().collect::<Vec<_>>(), [first]);
+    assert_eq!(input.issues[1].parent_issue_id, Some(root));
     assert_eq!(input.relationships.len(), 1);
     assert_eq!(input.relationships[0].source, child);
-    assert_eq!(input.relationships[0].target, first);
+    assert_eq!(input.relationships[0].target, root);
     assert_eq!(input.relationships[0].kind, IssueRelationshipType::Blocking);
 
-    // Status ordering and external data are independent of this layout.
-    sqlx::query("UPDATE local_issues SET archived=0,sort_order=2 WHERE id=?")
-        .bind(first)
+    sqlx::query("UPDATE local_issues SET title='Edit', description='Edit', archived=0 WHERE id=?")
+        .bind(root)
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE local_issues SET title='Other project' WHERE id=?")
-        .bind(external)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let same = snapshot(&pool, main.0, false).await.unwrap().revision;
-    assert_eq!(light.revision, same);
+    assert_eq!(
+        snapshot(&pool, board.0, false).await.unwrap().0,
+        light_revision
+    );
 
-    // An unindexed Issue can have a body change without an embedding record.
-    // Simulate a legacy write that also leaves its current version untouched.
-    sqlx::query("UPDATE local_issues SET description='Graph edit' WHERE id=?")
-        .bind(no_index)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let edited = snapshot(&pool, main.0, false).await.unwrap().revision;
-    assert_ne!(edited, same);
-
-    // Adopt a current version with identical body text on an unindexed issue.
-    let version = Uuid::new_v4();
-    sqlx::query(
-        "INSERT INTO issue_versions(id,issue_id,name,description) VALUES(?,?,'Next','Graph edit')",
-    )
-    .bind(version)
-    .bind(no_index)
-    .execute(&pool)
-    .await
-    .unwrap();
-    sqlx::query("UPDATE local_issues SET current_version_id=?,current_version_revision=current_version_revision+1 WHERE id=?")
-        .bind(version)
-        .bind(no_index)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let adopted = snapshot(&pool, main.0, false).await.unwrap().revision;
-    assert_ne!(adopted, edited);
-    insert_edge(&pool, first, no_index, "related").await;
-    let related = snapshot(&pool, main.0, false).await.unwrap().revision;
-    assert_ne!(related, adopted);
-    sqlx::query("DELETE FROM issue_embedding_index WHERE issue_id=?")
-        .bind(first)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let cleared = snapshot(&pool, main.0, true).await.unwrap();
-    assert_ne!(cleared.revision, related);
-    // The malformed issue is still fully registered, and the incomplete
-    // issue's surviving chunk contributes to the raw registration count.
-    assert_eq!(cleared.registered_issue_count, 1);
-    assert_eq!(cleared.registered_chunk_count, 2);
-    assert_eq!(cleared.valid_vector_count, Some(0));
-    assert_eq!(cleared.input.unwrap().relationships.len(), 2);
+    insert_edge(&pool, child, root, "related").await;
+    let edited = snapshot(&pool, board.0, false).await.unwrap().0;
+    assert_ne!(edited, light_revision);
     sqlx::query("DELETE FROM local_issues WHERE id=?")
         .bind(child)
         .execute(&pool)
         .await
         .unwrap();
-    let deleted = snapshot(&pool, main.0, false).await.unwrap();
-    assert_ne!(deleted.revision, cleared.revision);
-    assert!(!deleted.issue_ids.contains(&child));
+    let (revision, remaining, _) = snapshot(&pool, board.0, false).await.unwrap();
+    assert_ne!(revision, edited);
+    assert_eq!(remaining, [root]);
 }
 
 #[tokio::test]
@@ -275,14 +132,6 @@ async fn kanban_graph_http_requires_an_active_web_session_and_keeps_body_uncache
     db::run_migrations(&pool).await.unwrap();
     let main = project(&pool, "GRAPH").await;
     let first = issue(&pool, main, 1, None, false).await;
-    insert_index(
-        &pool,
-        first,
-        issue_embedding::fingerprint(),
-        &[chunk(0, &[1.0])],
-    )
-    .await;
-
     let auth_pool = memory_pool().await;
     let dir = tempfile::tempdir().unwrap();
     let access = server_access::test_support::access(
@@ -296,7 +145,7 @@ async fn kanban_graph_http_requires_an_active_web_session_and_keeps_body_uncache
     let request = |session: Option<&str>, project: Uuid| {
         let mut builder = Request::builder()
             .uri(format!(
-                "/api/projects/{project}/kanban-graph?include_vectors=true"
+                "/api/projects/{project}/kanban-graph?include_input=true"
             ))
             .header("host", "203.0.113.7:8443");
         if let Some(session) = session {
@@ -322,10 +171,9 @@ async fn kanban_graph_http_requires_an_active_web_session_and_keeps_body_uncache
     let body: Value =
         serde_json::from_slice(&to_bytes(response.into_body(), 16 * 1024).await.unwrap()).unwrap();
     assert_eq!(body["data"]["issue_ids"], json!([first]));
-    assert_eq!(body["data"]["registered_issue_count"], 1);
-    assert_eq!(body["data"]["registered_chunk_count"], 1);
-    assert_eq!(body["data"]["valid_vector_count"], 1);
-    assert!(body["data"]["input"]["vectors"][first.to_string()].is_string());
+    assert_eq!(body["data"]["input"]["issues"][0]["id"], json!(first));
+    assert!(body["data"]["input"].get("vectors").is_none());
+    assert!(body["data"]["code_history"].is_object());
     assert!(!body.to_string().contains("Graph body"));
     sqlx::query("UPDATE access_members SET state='disabled'")
         .execute(&auth_pool)
@@ -347,23 +195,12 @@ async fn kanban_graph_excludes_system_population_before_lifting_or_counting() {
     let grandchild = issue(&pool, board, 4, Some(child), false).await;
     let wiki = issue(&pool, board, 5, None, true).await;
 
-    let fingerprint = issue_embedding::fingerprint();
-    for id in [child, grandchild, wiki] {
-        insert_index(&pool, id, fingerprint, &[chunk(0, &[1.0])]).await;
-    }
-    insert_index(
-        &pool,
-        integration,
-        fingerprint,
-        &[chunk(0, &[1.0]), chunk(1, &[0.0, 1.0])],
-    )
-    .await;
     insert_edge(&pool, child, grandchild, "related").await;
     insert_edge(&pool, grandparent, integration, "related").await;
     insert_edge(&pool, integration, child, "blocking").await;
     insert_edge(&pool, wiki, child, "has_duplicate").await;
     let before = snapshot(&pool, board.0, false).await.unwrap();
-    assert_eq!(before.issue_ids.len(), 5);
+    assert_eq!(before.1.len(), 5);
 
     let mut conn = pool.acquire().await.unwrap();
     for id in [integration, wiki] {
@@ -375,16 +212,12 @@ async fn kanban_graph_excludes_system_population_before_lifting_or_counting() {
 
     let light = snapshot(&pool, board.0, false).await.unwrap();
     let full = snapshot(&pool, board.0, true).await.unwrap();
-    assert_ne!(light.revision, before.revision);
-    assert_eq!(light.revision, full.revision);
-    for view in [&light, &full] {
-        assert_eq!(view.issue_ids, [grandparent, child, grandchild]);
-        assert_eq!(view.registered_issue_count, 2);
-        assert_eq!(view.registered_chunk_count, 2);
-    }
-    assert!(light.input.is_none());
-    assert_eq!(full.valid_vector_count, Some(2));
-    let input = full.input.unwrap();
+    assert_ne!(light.0, before.0);
+    assert_eq!(light.0, full.0);
+    assert_eq!(light.1, [grandparent, child, grandchild]);
+    assert_eq!(full.1, light.1);
+    assert!(light.2.is_none());
+    let input = full.2.unwrap();
     assert_eq!(
         input
             .issues
@@ -397,10 +230,6 @@ async fn kanban_graph_excludes_system_population_before_lifting_or_counting() {
             (grandchild, Some(child))
         ]
     );
-    assert_eq!(
-        input.vectors.keys().copied().collect::<Vec<_>>(),
-        [child, grandchild]
-    );
     assert_eq!(input.relationships.len(), 1);
     assert_eq!(input.relationships[0].source, child);
     assert_eq!(input.relationships[0].target, grandchild);
@@ -409,7 +238,6 @@ async fn kanban_graph_excludes_system_population_before_lifting_or_counting() {
     for (query, count) in [
         ("SELECT count(*) FROM local_issues", 5),
         ("SELECT count(*) FROM local_issue_relationships", 4),
-        ("SELECT count(*) FROM issue_embedding_chunks", 5),
     ] {
         let actual: i64 = sqlx::query_scalar(query).fetch_one(&pool).await.unwrap();
         assert_eq!(actual, count, "{query}");
@@ -423,8 +251,5 @@ async fn kanban_graph_excludes_system_population_before_lifting_or_counting() {
         .await
         .unwrap();
     insert_edge(&pool, child, wiki, "related").await;
-    assert_eq!(
-        snapshot(&pool, board.0, false).await.unwrap().revision,
-        light.revision
-    );
+    assert_eq!(snapshot(&pool, board.0, false).await.unwrap().0, light.0);
 }

@@ -7,9 +7,7 @@ function median(times) {
 
 export async function measureGraphPan(page, reset, threshold, expected) {
   const edges = page.locator(".react-flow__edge:not(.graph-hidden)");
-  const inferred = page.locator(
-    ".react-flow__edge.graph-similarity:not(.graph-hidden)",
-  );
+  const code = page.locator(".react-flow__edge.graph-code:not(.graph-hidden)");
   const pane = page.locator(".react-flow__pane");
   const viewport = page.locator(".react-flow__viewport");
   const readTransform = () =>
@@ -27,12 +25,12 @@ export async function measureGraphPan(page, reset, threshold, expected) {
         ({ name, value }) => [name, value],
       ),
     );
-  const counts = async () => [await edges.count(), await inferred.count()];
+  const counts = async () => [await edges.count(), await code.count()];
   const runs = [];
   const drag = async (profileOnly = false) => {
     await reset.click();
     await expect(edges).toHaveCount(expected.total);
-    await expect(inferred).toHaveCount(expected.inferred);
+    await expect(code).toHaveCount(expected.code);
     const before = await readTransform();
     // Find background between the date axis and the first reset-view cards.
     const startPoint = await pane.evaluate((element) => {
@@ -77,7 +75,7 @@ export async function measureGraphPan(page, reset, threshold, expected) {
     assert.ok(Math.abs(after.y - before.y - 8) < 0.1);
     assert.equal(after.scale, before.scale);
     for (const count of measuredCounts)
-      assert.deepEqual(count, [expected.total, expected.inferred]);
+      assert.deepEqual(count, [expected.total, expected.code]);
     return {
       medianMs: median(times),
       times,

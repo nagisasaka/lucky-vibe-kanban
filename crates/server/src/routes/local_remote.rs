@@ -2257,7 +2257,7 @@ async fn create_issue_comment(
     .await?;
 
     db::models::issue_order::promote(&mut tx, request.issue_id).await?;
-    tx.commit().await?;
+    db::issue_search::commit(tx, &deployment.db().pool).await?;
     let data = get_issue_comment(&deployment.db().pool, id).await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
 }
@@ -2268,6 +2268,7 @@ async fn update_issue_comment(
     Json(changes): Json<UpdateIssueCommentRequest>,
 ) -> Result<ResponseJson<MutationResponse<IssueComment>>, ApiError> {
     let existing = get_issue_comment(&deployment.db().pool, comment_id).await?;
+    let mut tx = deployment.db().pool.begin().await?;
     sqlx::query(
         r#"
         UPDATE local_issue_comments
@@ -2278,8 +2279,9 @@ async fn update_issue_comment(
     .bind(changes.message.unwrap_or(existing.message))
     .bind(changes.parent_id.unwrap_or(existing.parent_id))
     .bind(comment_id)
-    .execute(&deployment.db().pool)
+    .execute(&mut *tx)
     .await?;
+    db::issue_search::commit(tx, &deployment.db().pool).await?;
 
     let data = get_issue_comment(&deployment.db().pool, comment_id).await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
@@ -2289,10 +2291,12 @@ async fn delete_issue_comment(
     State(deployment): State<DeploymentImpl>,
     Path(comment_id): Path<Uuid>,
 ) -> Result<ResponseJson<DeleteResponse>, ApiError> {
+    let mut tx = deployment.db().pool.begin().await?;
     sqlx::query("DELETE FROM local_issue_comments WHERE id = ?")
         .bind(comment_id)
-        .execute(&deployment.db().pool)
+        .execute(&mut *tx)
         .await?;
+    db::issue_search::commit(tx, &deployment.db().pool).await?;
     Ok(ResponseJson(DeleteResponse { txid: txid() }))
 }
 

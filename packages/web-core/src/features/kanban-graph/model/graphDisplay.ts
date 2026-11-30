@@ -17,6 +17,64 @@ function readableGraphZoom(width: number) {
 }
 
 type GraphViewport = { x: number; y: number; zoom: number };
+type GraphArea = { left: number; top: number; width: number; height: number };
+
+export function moveGraphAnchor(
+  viewport: GraphViewport,
+  from: Pick<GraphArea, 'left' | 'top'>,
+  to: Pick<GraphArea, 'left' | 'top'>,
+  previous: Pick<GraphNode, 'x' | 'y'>,
+  next: Pick<GraphNode, 'x' | 'y'>,
+  zoom = viewport.zoom
+): GraphViewport {
+  return {
+    x:
+      viewport.x +
+      from.left -
+      to.left +
+      previous.x * viewport.zoom -
+      next.x * zoom,
+    y:
+      viewport.y +
+      from.top -
+      to.top +
+      previous.y * viewport.zoom -
+      next.y * zoom,
+    zoom,
+  };
+}
+
+export function graphTransitionAnchor(
+  visible: readonly GraphNode[],
+  next: ReadonlyMap<string, GraphNode>,
+  camera: GraphViewport,
+  area: GraphArea,
+  preferredId?: string | null
+): GraphNode | undefined {
+  const centerX = area.width / 2;
+  const centerY = (area.height + GRAPH_DATE_AXIS_HEIGHT) / 2;
+  let nearest: GraphNode | undefined;
+  let best = Infinity;
+  for (const node of visible) {
+    if (!next.has(node.id)) continue;
+    if (node.id === preferredId) return node;
+    const x = (node.x + GRAPH_NODE_WIDTH / 2) * camera.zoom + camera.x;
+    const y = (node.y + GRAPH_NODE_HEIGHT / 2) * camera.zoom + camera.y;
+    if (
+      x < 0 ||
+      x > area.width ||
+      y < GRAPH_DATE_AXIS_HEIGHT ||
+      y > area.height
+    )
+      continue;
+    const distance = (x - centerX) ** 2 + (y - centerY) ** 2;
+    if (distance < best) {
+      best = distance;
+      nearest = node;
+    }
+  }
+  return nearest;
+}
 
 function columnStart(x: number) {
   return Math.floor(x / LINEAGE_COLUMN_WIDTH) * LINEAGE_COLUMN_WIDTH;
@@ -148,11 +206,10 @@ export function fitGraphResultsViewport(
   };
 }
 
-export function keepGraphNeighborhoodVisible(
+export function keepGraphCardVisible(
   viewport: GraphViewport,
   card: GraphNode,
-  { width, height }: { width: number; height: number },
-  neighbors: readonly GraphNode[] = []
+  { width, height }: { width: number; height: number }
 ): GraphViewport {
   if (width <= 0 || height <= GRAPH_DATE_AXIS_HEIGHT) return viewport;
   const margin = 8;
@@ -163,19 +220,9 @@ export function keepGraphNeighborhoodVisible(
     min: number,
     max: number
   ) => {
-    let first = card[axis];
-    let last = first;
-    for (const neighbor of neighbors) {
-      first = Math.min(first, neighbor[axis]);
-      last = Math.max(last, neighbor[axis]);
-    }
     const room = max - min;
-    let size = (last - first + cardSize) * viewport.zoom;
-    if (size > room) {
-      first = card[axis];
-      size = cardSize * viewport.zoom;
-    }
-    const start = position + first * viewport.zoom;
+    const size = cardSize * viewport.zoom;
+    const start = position + card[axis] * viewport.zoom;
     if (size > room) return (min + max - size) / 2 - start;
     return Math.max(min, Math.min(start, max - size)) - start;
   };

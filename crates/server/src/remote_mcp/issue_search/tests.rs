@@ -386,3 +386,170 @@ async fn semantic_filters_and_minimum_chunk_distance_precede_keyset_paging() {
     );
     assert_eq!(ids(&filtered), vec![Uuid::from_u128(12)]);
 }
+
+#[tokio::test]
+async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
+    use db::issue_embedding::{self, DocumentSource, EmbeddedDocument};
+
+    let pool = pool().await;
+    let project = Uuid::from_u128(1);
+    let outside_project = Uuid::from_u128(2);
+    let status = project_with_status(&pool, project, "FIX").await;
+    let outside_status = project_with_status(&pool, outside_project, "OUT").await;
+    let visible = Uuid::from_u128(10);
+    let outside = Uuid::from_u128(20);
+    let comment = Uuid::from_u128(30);
+    let outside_comment = Uuid::from_u128(40);
+    let mut tx = pool.begin().await.unwrap();
+    issue(&mut tx, visible, project, status, false, "high").await;
+    issue(
+        &mut tx,
+        outside,
+        outside_project,
+        outside_status,
+        false,
+        "high",
+    )
+    .await;
+    let specification: Uuid =
+        sqlx::query_scalar("SELECT current_version_id FROM local_issues WHERE id=?")
+            .bind(visible)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE issue_versions SET description='Project-only specification' WHERE id=?")
+        .bind(specification)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO local_issue_comments(id,issue_id,message) VALUES
+            (?,?,'Current comment only'), (?,?,'Outside the project')",
+    )
+    .bind(comment)
+    .bind(visible)
+    .bind(outside_comment)
+    .bind(outside)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let fingerprint = crate::issue_embedding::fingerprint();
+    let mut after = None;
+    while let Some(issue) = issue_embedding::pending(&pool, after, fingerprint)
+        .await
+        .unwrap()
+    {
+        let docs: Vec<_> = issue
+            .documents_to_embed()
+            .map(|doc| EmbeddedDocument {
+                source: doc.source,
+                chunks: vec![match doc.source {
+                    DocumentSource::Title => vector(-1.0, 0.0),
+                    DocumentSource::Specification(_) => vector(0.0, 1.0),
+                    DocumentSource::Comment(_) => vector(1.0, 0.0),
+                }],
+            })
+            .collect();
+        assert!(
+            issue_embedding::save_if_current(&pool, &issue, fingerprint, &docs)
+                .await
+                .unwrap()
+        );
+        after = Some(issue.id);
+    }
+
+    let filters = IssueMechanicalFilters::default();
+    let read_project = |projection, embedding| {
+        read_index(
+            &pool,
+            project,
+            10,
+            IssueArchiveFilter::Scope(AllIssues::All),
+            &filters,
+            [0; 32],
+            None,
+            Index::Semantic(embedding),
+            projection,
+        )
+    };
+    let canonical = "https://board.example:8443";
+    let remote = read_project(Projection::Remote(canonical), vector(1.0, 0.0))
+        .await
+        .unwrap();
+    let stdio = read_project(Projection::Stdio(canonical), vector(1.0, 0.0))
+        .await
+        .unwrap();
+    assert_eq!(remote["ui_origin"], canonical);
+    assert_eq!(stdio["ui_origin"], canonical);
+    assert_eq!(
+        Projection::Remote("https://board.example/unconfirmed").ui_origin(),
+        None
+    );
+    assert_eq!(Projection::Stdio("").ui_origin(), None);
+    let expected_comment = json!({"kind":"comment","comment_id":comment});
+    assert_eq!(remote["total_count"], 1);
+    assert_eq!(remote["items"][0]["match_source"], expected_comment);
+    assert_eq!(stdio["issues"][0]["match_source"], expected_comment);
+    assert_eq!(ids(&remote), [visible]);
+    assert_eq!(remote["items"][0]["distance"], 0.0);
+    assert!(remote["items"][0].get("message").is_none());
+
+    let body = read_project(Projection::Remote(""), vector(0.0, 1.0))
+        .await
+        .unwrap();
+    assert_eq!(
+        body["items"][0]["match_source"],
+        json!({"kind":"specification","version_id":specification})
+    );
+
+    sqlx::query("UPDATE local_issue_comments SET message='Revised only' WHERE id=?")
+        .bind(comment)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let dirty = read_project(Projection::Remote(""), vector(1.0, 0.0))
+        .await
+        .unwrap();
+    assert_eq!(dirty["coverage"]["indexed_issues"], 0);
+    assert_eq!(dirty["items"], json!([]));
+    let issue = issue_embedding::pending(&pool, None, fingerprint)
+        .await
+        .unwrap()
+        .unwrap();
+    let changes: Vec<_> = issue.documents_to_embed().collect();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].source, DocumentSource::Comment(comment));
+    assert_eq!(changes[0].text, "Revised only");
+
+    sqlx::query("DELETE FROM local_issue_comments WHERE id=?")
+        .bind(comment)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        !issue_embedding::save_if_current(&pool, &issue, fingerprint, &[])
+            .await
+            .unwrap()
+    );
+    let fresh = issue_embedding::pending(&pool, None, fingerprint)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(fresh.documents_to_embed().count(), 0);
+    assert!(
+        issue_embedding::save_if_current(&pool, &fresh, fingerprint, &[])
+            .await
+            .unwrap()
+    );
+    let recovered = read_project(Projection::Remote(""), vector(1.0, 0.0))
+        .await
+        .unwrap();
+    assert_eq!(recovered["coverage"]["indexed_issues"], 1);
+    assert_eq!(recovered["items"][0]["distance"], 1.0);
+    assert_eq!(
+        recovered["items"][0]["match_source"],
+        body["items"][0]["match_source"]
+    );
+}

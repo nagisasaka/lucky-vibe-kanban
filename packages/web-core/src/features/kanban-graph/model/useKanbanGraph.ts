@@ -18,15 +18,22 @@ class GraphRequestError extends Error {
 type GeneratedGraph = {
   revision: string;
   layout: GraphLayout;
-  defaultThreshold: number;
 };
 
 async function readSnapshot(
   projectId: string,
   signal: AbortSignal,
-  includeVectors = false
+  includeInput = false,
+  refreshHistory = false,
+  legacyInput = false
 ): Promise<KanbanGraphSnapshot> {
-  const query = includeVectors ? '?include_vectors=true' : '';
+  const flags = new URLSearchParams();
+  // The API accepts the legacy flag as an input request. This also keeps
+  // the frontend usable with an existing backend during a staged rollout.
+  if (includeInput)
+    flags.set(legacyInput ? 'include_vectors' : 'include_input', 'true');
+  if (refreshHistory) flags.set('refresh_history', 'true');
+  const query = flags.size ? `?${flags}` : '';
   const response = await makeLocalApiRequest(
     `/api/projects/${encodeURIComponent(projectId)}/kanban-graph${query}`,
     { signal, cache: 'no-store' }
@@ -79,20 +86,10 @@ function generateLayout(
   });
 }
 
-// The first quartile keeps the default focused on the closest suggestions.
-// Keeping the full candidate set allows the same layout to be explored at 0–2.
-function defaultThreshold(layout: GraphLayout): number {
-  const distances = layout.edges
-    .flatMap((edge) => (edge.distance === undefined ? [] : [edge.distance]))
-    .sort((a, b) => a - b);
-  const cutoff = distances[Math.floor(distances.length / 4)];
-  return cutoff === undefined ? 0 : Math.ceil(cutoff * 1000) / 1000;
-}
-
 export function useKanbanGraph(projectId: string, userId: string | null) {
   const client = useQueryClient();
-  // Old layouts include system Issues in geometry and candidate selection.
-  const scope = ['kanban-graph-v2', projectId, userId] as const;
+  // The layout cache tracks explicit graph inputs independently of code history.
+  const scope = ['kanban-graph-v5', projectId, userId] as const;
   const statusKey = [...scope, 'status'];
   const status = useQuery({
     queryKey: statusKey,
@@ -108,10 +105,17 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
     status.isFetchedAfterMount && !status.isError ? status.data : undefined;
 
   const lineageTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const generated = useQuery({
-    queryKey: [...scope, 'lineage-exploration-v1', lineageTimeZone],
+  const generated = useQuery<GeneratedGraph>({
+    queryKey: [...scope, 'layout', lineageTimeZone, snapshot?.revision],
+    placeholderData: (previous) => previous,
     queryFn: async ({ signal }): Promise<GeneratedGraph> => {
-      const source = await readSnapshot(projectId, signal, true);
+      const source = await readSnapshot(
+        projectId,
+        signal,
+        true,
+        false,
+        !snapshot?.code_history
+      );
       if (!source.input) throw new Error('Kanban graph input is missing');
       // The layout uses snapshot IDs, while cards and blocker filters read the
       // board collections. Refresh them before displaying newly generated nodes.
@@ -132,7 +136,6 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
       return {
         revision: source.revision,
         layout,
-        defaultThreshold: defaultThreshold(layout),
       };
     },
     enabled: snapshot !== undefined,
@@ -153,8 +156,17 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
     loading: snapshot !== undefined && generated.isFetching,
     failed: status.isError || generated.isError,
     regenerate: () => {
-      if (snapshot) void generated.refetch({ cancelRefetch: false });
-      else void status.refetch({ cancelRefetch: false });
+      if (!snapshot) {
+        void status.refetch({ cancelRefetch: false });
+        return;
+      }
+      if (generated.isError) {
+        void generated.refetch({ cancelRefetch: false });
+        return;
+      }
+      void readSnapshot(projectId, AbortSignal.timeout(10000), false, true)
+        .finally(() => status.refetch({ cancelRefetch: false }))
+        .catch(() => {});
     },
   };
 }

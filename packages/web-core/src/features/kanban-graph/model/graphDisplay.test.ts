@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   initialGraphViewport,
-  keepGraphNeighborhoodVisible,
+  keepGraphCardVisible,
   projectDateColumns,
   rebaseDateViewport,
   fitGraphResultsViewport,
+  graphTransitionAnchor,
+  moveGraphAnchor,
   GRAPH_DATE_AXIS_HEIGHT,
   GRAPH_RESULT_MARGIN,
 } from './graphDisplay';
@@ -178,26 +180,68 @@ describe('displaying the neighborhood', () => {
     const card = { id: 'right-card', x: 5 * step, y: 0 };
     const area = { width: 760, height: 580 };
     const camera = { x: -200, y: -13, zoom: 0.72 };
-    const result = keepGraphNeighborhoodVisible(camera, card, area);
+    const result = keepGraphCardVisible(camera, card, area);
     expect(result.zoom).toBe(camera.zoom);
     expect(result.x + (card.x + GRAPH_NODE_WIDTH) * result.zoom).toBeCloseTo(
       752
     );
     expect(result.y).toBe(32);
-    expect(keepGraphNeighborhoodVisible(result, card, area)).toEqual(result);
+    expect(keepGraphCardVisible(result, card, area)).toEqual(result);
   });
-  it('keeps nearby rows in view even when the neighborhood is too wide', () => {
+  it('centers the focused card when its width exceeds the visible pane', () => {
     const focus = { id: 'focus', x: step * 2, y: GRAPH_ROW_HEIGHT };
-    const other = { id: 'other', x: 0, y: 0 };
     const viewport = { x: -step, y: -80, zoom: 1 };
-    const result = keepGraphNeighborhoodVisible(
-      viewport,
-      focus,
-      { width: 520, height: 340 },
-      [other]
-    );
-    expect(result.x).toBe(viewport.x);
-    expect(result.y).toBe(32);
+    const result = keepGraphCardVisible(viewport, focus, {
+      width: 180,
+      height: 340,
+    });
+    expect(result.x + focus.x + GRAPH_NODE_WIDTH / 2).toBe(90);
+    expect(result.y).toBe(viewport.y);
     expect(result.zoom).toBe(1);
+  });
+});
+
+describe('anchoring a selection transition', () => {
+  const area = { width: 760, height: 480, left: 20, top: 80 };
+  const camera = { x: 5, y: 30, zoom: 0.7 };
+  const selected = [
+    { id: 'origin', x: 0, y: 0 },
+    { id: 'read-last', x: step, y: GRAPH_ROW_HEIGHT },
+  ];
+  const full = new Map([
+    ['origin', { id: 'origin', x: step, y: 5 * GRAPH_ROW_HEIGHT }],
+    ['read-last', { id: 'read-last', x: 4 * step, y: 8 * GRAPH_ROW_HEIGHT }],
+  ]);
+
+  it('anchors the last detail rather than the origin and keeps its screen coordinates', () => {
+    const last = graphTransitionAnchor(
+      selected,
+      full,
+      camera,
+      area,
+      'read-last'
+    )!;
+    expect(last.id).toBe('read-last');
+    const after = full.get(last.id)!;
+    const nextArea = { ...area, left: 40, top: 100 };
+    const moved = moveGraphAnchor(camera, area, nextArea, last, after);
+    expect(moved.zoom).toBe(camera.zoom);
+    expect(moved.x + nextArea.left + after.x * moved.zoom).toBeCloseTo(
+      camera.x + area.left + last.x * camera.zoom
+    );
+    expect(moved.y + nextArea.top + after.y * moved.zoom).toBeCloseTo(
+      camera.y + area.top + last.y * camera.zoom
+    );
+  });
+
+  it('falls back to a nearby surviving card and leaves an empty view unanchored', () => {
+    expect(graphTransitionAnchor(selected, full, camera, area)?.id).toBe(
+      'read-last'
+    );
+    const removed = new Map([['origin', full.get('origin')!]]);
+    expect(
+      graphTransitionAnchor(selected, removed, camera, area, 'read-last')?.id
+    ).toBe('origin');
+    expect(graphTransitionAnchor([], full, camera, area)).toBeUndefined();
   });
 });

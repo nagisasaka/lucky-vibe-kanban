@@ -27,8 +27,9 @@ export interface GraphNode {
 }
 
 export interface GraphEdge extends GraphEndpoints {
-  kind: GraphRelationship['kind'] | 'parent' | 'similarity';
-  distance?: number;
+  kind: GraphRelationship['kind'] | 'parent' | 'code';
+  codeReasons?: readonly string[];
+  directed?: boolean;
   origins?: GraphEndpoints[];
 }
 
@@ -41,15 +42,11 @@ export interface LineageDateColumn {
 export interface GraphLayout {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  indexedIds: string[];
   timeline?: { timeZone: string; columns: LineageDateColumn[] };
   exploration: GraphExploration;
 }
 
-export interface GraphExploration {
-  direct: Record<string, string[]>;
-  issues: { id: string; time: number; vector?: number[] }[];
-}
+export type GraphExploration = Record<string, readonly string[]>;
 
 export interface GraphLayoutRequest {
   input: GraphInput;

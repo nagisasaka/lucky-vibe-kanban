@@ -277,7 +277,8 @@ export function createLocalAppNavigation(): AppNavigation {
   };
   type GraphHistory = {
     graphEntry?: string;
-    graphFocusFiltered?: boolean;
+    graphReleaseFrom?: string;
+    graphEnterFrom?: string;
     graphPaneOpen?: boolean;
   };
   const graphVisits = new Map<
@@ -288,8 +289,9 @@ export function createLocalAppNavigation(): AppNavigation {
     projectId: string,
     search: (previous: Record<string, unknown>) => Record<string, unknown>,
     transition?: NavigationTransition,
-    state: Omit<GraphHistory, 'graphEntry'> = {}
+    state: GraphHistory = {}
   ) => {
+    const previousHref = router.state.location.href;
     void router.navigate({
       to: '/projects/$projectId/graph',
       params: { projectId },
@@ -300,7 +302,10 @@ export function createLocalAppNavigation(): AppNavigation {
         ...previous,
         graphEntry:
           (previous as typeof previous & GraphHistory).graphEntry ??
-          previous.__TSR_key,
+          previous.__TSR_key ??
+          previousHref,
+        graphReleaseFrom: undefined,
+        graphEnterFrom: undefined,
         ...state,
       }),
     });
@@ -331,7 +336,17 @@ export function createLocalAppNavigation(): AppNavigation {
           ? current
           : { kind: 'project', projectId };
       if (destination.kind === 'project' && destination.view === 'graph') {
-        updateGraph(projectId, (previous) => ({ ...previous, savedFilter }));
+        updateGraph(
+          projectId,
+          (previous) => ({
+            ...previous,
+            savedFilter,
+            anchor: undefined,
+            scope: 'all',
+          }),
+          undefined,
+          { graphEntry: undefined }
+        );
         return;
       }
       void router.navigate({
@@ -348,13 +363,12 @@ export function createLocalAppNavigation(): AppNavigation {
       const location = router.state.location;
       if (key && projectView(projectId) === 'graph') {
         const state = location.state as typeof location.state & GraphHistory;
-        const graphEntry = state.graphEntry ?? state.__TSR_key;
+        const graphEntry = state.graphEntry ?? state.__TSR_key ?? location.href;
         if (graphEntry) {
           graphVisits.delete(key);
           graphVisits.set(key, {
             search: location.search,
             graphEntry,
-            graphFocusFiltered: state.graphFocusFiltered,
             graphPaneOpen: state.graphPaneOpen,
           });
           if (graphVisits.size > 30)
@@ -370,7 +384,6 @@ export function createLocalAppNavigation(): AppNavigation {
           state: (previous) => ({
             ...previous,
             graphEntry: saved.graphEntry,
-            graphFocusFiltered: saved.graphFocusFiltered,
             graphPaneOpen: saved.graphPaneOpen,
           }),
         });
@@ -383,28 +396,76 @@ export function createLocalAppNavigation(): AppNavigation {
       updateGraph(
         projectId,
         (previous) => ({
-          ...previous,
-          issue: undefined,
+          issues: previous.issues,
+          title: previous.title,
           scope: all ? 'all' : undefined,
         }),
         undefined,
-        { graphFocusFiltered: false, ...(issue ? { graphPaneOpen: true } : {}) }
+        { graphEntry: undefined, ...(issue ? { graphPaneOpen: true } : {}) }
       );
     },
     clearGraphFocus: (projectId) =>
       updateGraph(
         projectId,
         (previous) => ({ ...previous, issue: undefined }),
-        undefined,
-        { graphFocusFiltered: false, graphPaneOpen: true }
+        { replace: true },
+        { graphPaneOpen: true }
+      ),
+    selectGraphIssue: (projectId, issueId, { anchor, normalize }) => {
+      const state = router.state.location.state as GraphHistory & {
+        __TSR_key?: string;
+      };
+      updateGraph(
+        projectId,
+        (previous) => ({
+          ...previous,
+          issue: issueId,
+          anchor: anchor ?? previous.anchor,
+          scope: anchor || previous.issues ? previous.scope : 'all',
+        }),
+        { replace: !anchor || !!normalize },
+        {
+          ...(anchor && !normalize
+            ? {
+                graphEntry: undefined,
+                graphEnterFrom:
+                  state.graphEntry ??
+                  state.__TSR_key ??
+                  router.state.location.href,
+              }
+            : {}),
+          graphPaneOpen: true,
+        }
+      );
+    },
+    clearGraphSelection: (projectId) => {
+      const location = router.state.location;
+      const state = location.state as typeof location.state & GraphHistory;
+      updateGraph(projectId, () => ({ scope: 'all' }), undefined, {
+        graphEntry: undefined,
+        graphReleaseFrom: state.graphEntry ?? state.__TSR_key ?? location.href,
+        graphPaneOpen: state.graphPaneOpen ?? !!location.search.issue,
+      });
+    },
+    setGraphFilters: (projectId, values, replace) =>
+      updateGraph(
+        projectId,
+        (previous) => ({
+          ...previous,
+          ...values,
+          anchor: undefined,
+          scope: 'all',
+        }),
+        { replace },
+        replace ? {} : { graphEntry: undefined }
       ),
     goToProject: (projectId, transition) => {
       if (projectView(projectId) === 'graph') {
         updateGraph(
           projectId,
           (previous) => ({ ...previous, issue: undefined }),
-          transition,
-          { graphFocusFiltered: false, graphPaneOpen: false }
+          { ...transition, replace: transition?.replace ?? true },
+          { graphPaneOpen: false }
         );
       } else {
         navigateTo({ kind: 'project', projectId, view: 'board' }, transition);
@@ -428,7 +489,7 @@ export function createLocalAppNavigation(): AppNavigation {
           projectId,
           (previous) => ({ ...previous, issue: issueId }),
           transition,
-          { graphFocusFiltered: true, graphPaneOpen: true }
+          { graphPaneOpen: true }
         );
       } else {
         void router.navigate({

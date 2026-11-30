@@ -1,18 +1,10 @@
-import {
-  startTransition,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
 import { exploreIssue } from '../model/graphExploration';
-import { graphTerms, prepareGraphTerms } from '../model/graphTerms';
+import type { GraphEdge } from '../model/types';
 import { GraphCanvas } from './GraphCanvas';
 
 interface KanbanGraphProps {
@@ -21,21 +13,33 @@ interface KanbanGraphProps {
   issues: ReadonlyMap<string, IssueSummary>;
   filteredIssues: IssueSummary[];
   filterReady: boolean;
-  bypassFilters: boolean;
   filtersActive: boolean;
+  filterTitle?: string;
   statuses: ProjectStatus[];
   selection: string | null;
   selectionOnly: boolean;
+  relationAnchor: string | null;
+  explicitScope: boolean;
   title?: string;
   issueId: string | null;
   entryKey: string;
-  onOpenIssue: (id: string) => void;
+  cameraAction?: {
+    fromEntryKey: string;
+    kind: 'enter-relation' | 'background-release';
+    anchorId?: string;
+  };
+  onSelectIssue: (
+    id: string,
+    options: { anchor?: string; normalize?: boolean }
+  ) => void;
   onClearIssue: () => void;
+  onClearSelection: () => void;
   onScopeChange: (all: boolean) => void;
   onPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
 }
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const noCodeEdges: readonly GraphEdge[] = [];
 
 export function KanbanGraph({
   projectId,
@@ -43,79 +47,26 @@ export function KanbanGraph({
   issues,
   filteredIssues,
   filterReady,
-  bypassFilters,
   filtersActive,
+  filterTitle,
   statuses,
   selection,
   selectionOnly,
+  relationAnchor,
+  explicitScope,
   title,
   issueId,
   entryKey,
-  onOpenIssue,
+  cameraAction,
+  onSelectIssue,
   onClearIssue,
+  onClearSelection,
   onScopeChange,
   onPopulationChange,
 }: KanbanGraphProps) {
-  const { t, i18n } = useTranslation('common');
-  const [manualThreshold, setManualThreshold] = useState<number>();
-  const [intent, setIntent] = useState<{ issueId: string | null }>();
-  const navigationFrame = useRef<number>();
-  const cancelNavigation = useCallback(() => {
-    if (navigationFrame.current !== undefined) {
-      window.cancelAnimationFrame(navigationFrame.current);
-      navigationFrame.current = undefined;
-    }
-  }, []);
-  const cancelIntent = useCallback(() => {
-    cancelNavigation();
-    setIntent(undefined);
-  }, [cancelNavigation]);
-  useEffect(() => {
-    window.addEventListener('popstate', cancelIntent);
-    return () => {
-      window.removeEventListener('popstate', cancelIntent);
-      cancelNavigation();
-    };
-  }, [cancelIntent, cancelNavigation]);
-  const previousIssue = useRef(issueId);
-  useLayoutEffect(() => {
-    if (previousIssue.current && !issueId) cancelIntent();
-    previousIssue.current = issueId;
-  }, [issueId, cancelIntent]);
-  const focusThenNavigate = (id: string, navigate: () => void) => {
-    cancelNavigation();
-    if (id === issueId) {
-      setIntent(undefined);
-      return;
-    }
-    setIntent({ issueId: id });
-    // Let the graph paint its new focus before rendering the full detail pane.
-    navigationFrame.current = window.requestAnimationFrame(() => {
-      navigationFrame.current = window.requestAnimationFrame(() => {
-        navigationFrame.current = undefined;
-        startTransition(navigate);
-      });
-    });
-  };
-  const changeScope = (all: boolean) => {
-    cancelNavigation();
-    setIntent(undefined);
-    onScopeChange(all);
-  };
-  const focusId = intent ? intent.issueId : issueId;
-  const filtersPaused = intent ? selectionOnly : bypassFilters;
-  useEffect(() => {
-    if (!intent) return;
-    if (intent.issueId === issueId) {
-      setIntent(undefined);
-      return;
-    }
-    const timeout = window.setTimeout(cancelIntent, 1500);
-    return () => window.clearTimeout(timeout);
-  }, [issueId, intent, cancelIntent]);
+  const { t } = useTranslation('common');
   const { snapshot, result, checking, loading, failed, regenerate } =
     useKanbanGraph(projectId, userId);
-  const threshold = manualThreshold ?? result?.defaultThreshold ?? 0;
   const currentIds = useMemo(
     () => new Set(snapshot?.issue_ids),
     [snapshot?.issue_ids]
@@ -148,135 +99,238 @@ export function KanbanGraph({
       }) ?? [],
     [layout, currentIds, issues, statusById, t]
   );
-  const issueLabels = useMemo(
+  const placed = useMemo(() => new Set(nodes.map(({ id }) => id)), [nodes]);
+  const selectedSet = useMemo(
     () =>
-      new Map(nodes.map((node) => [node.id, `${node.simpleId} ${node.title}`])),
-    [nodes]
+      selection === null
+        ? null
+        : new Set(
+            selection
+              .split(',')
+              .map((id) => id.trim().toLowerCase())
+              .filter(Boolean)
+          ),
+    [selection]
   );
-  const selectedSet = useMemo(() => {
-    if (selection === null) return null;
-    return new Set(
-      selection
-        .split(',')
-        .map((id) => id.trim().toLowerCase())
-        .filter(Boolean)
-    );
-  }, [selection]);
-  const selectedPlaced = useMemo(
+  const code = useMemo<readonly GraphEdge[]>(() => {
+    if (!snapshot?.code_history) return noCodeEdges;
+    return snapshot.code_history.edges.map(({ source, target, evidence }) => {
+      const firstEvidence = evidence[0];
+      const directional =
+        firstEvidence?.kind === 'blame' &&
+        evidence.every(
+          (item) =>
+            item.kind === 'blame' &&
+            item.source === firstEvidence.source &&
+            item.target === firstEvidence.target
+        )
+          ? firstEvidence
+          : undefined;
+      return {
+        kind: 'code',
+        source: directional?.source ?? source,
+        target: directional?.target ?? target,
+        directed: !!directional,
+        codeReasons: evidence.map((item) => {
+          const path = { path: item.path, repository: item.repository_id };
+          switch (item.kind) {
+            case 'blame':
+              return t('kanbanGraph.codeBlame', {
+                ...path,
+                source: issues.get(item.source)?.simple_id,
+                target: issues.get(item.target)?.simple_id,
+                lines: item.lines,
+                targetLines: item.target_lines,
+              });
+            case 'overlap':
+              return t('kanbanGraph.codeOverlap', {
+                ...path,
+                lines: item.lines,
+                sourceLines: item.source_lines,
+                targetLines: item.target_lines,
+              });
+            case 'path':
+              return t('kanbanGraph.codePath', {
+                ...path,
+                score: item.score.toFixed(3),
+              });
+          }
+        }),
+      };
+    });
+  }, [snapshot?.code_history, issues, t]);
+  const legacy =
+    issueId && !explicitScope && selectedSet === null && !filtersActive
+      ? issueId
+      : null;
+  const anchor = relationAnchor ?? legacy;
+  const frozen = useRef(
+    new Map<
+      string,
+      { code: readonly GraphEdge[]; related?: ReadonlySet<string> }
+    >()
+  );
+  const filtered = !selectionOnly && !relationAnchor && filtersActive;
+  const firstSelection = !!relationAnchor || selectionOnly || filtered;
+  const collectionKey = JSON.stringify([
+    entryKey,
+    relationAnchor,
+    selectionOnly,
+    filtered,
+    filterTitle,
+  ]);
+  const previous = frozen.current.get(collectionKey);
+  const activeCode = firstSelection ? (previous?.code ?? code) : code;
+  const related = useMemo(
     () =>
-      new Set(
-        nodes.filter((node) => selectedSet?.has(node.id)).map((node) => node.id)
-      ),
-    [nodes, selectedSet]
+      previous?.related ??
+      (anchor && layout
+        ? exploreIssue(layout.exploration, activeCode, anchor, placed)
+        : undefined),
+    [previous, anchor, layout, activeCode, placed]
   );
-  const exploration = useMemo(
-    () =>
-      focusId && layout
-        ? exploreIssue(layout.exploration, focusId, threshold, currentIds)
-        : undefined,
-    [focusId, layout, threshold, currentIds]
-  );
-  const pairs = useMemo(
-    () => new Set(filteredIssues.map((issue) => issue.id)),
+  useLayoutEffect(() => {
+    if (!firstSelection || !layout || !filterReady || previous) return;
+    frozen.current.set(collectionKey, { code: activeCode, related });
+    if (frozen.current.size > 40) {
+      const oldest = frozen.current.keys().next().value;
+      if (oldest !== undefined) frozen.current.delete(oldest);
+    }
+  }, [
+    firstSelection,
+    layout,
+    filterReady,
+    previous,
+    collectionKey,
+    activeCode,
+    related,
+  ]);
+  const matches = useMemo(
+    () => new Set(filteredIssues.map(({ id }) => id)),
     [filteredIssues]
   );
-  const baseVisible = useMemo(
-    () =>
-      new Set(
-        nodes
-          .filter(({ id }) =>
-            selectionOnly ? selectedPlaced.has(id) : pairs.has(id)
-          )
-          .map(({ id }) => id)
-      ),
-    [nodes, pairs, selectionOnly, selectedPlaced]
-  );
-  const visible = useMemo(
-    () =>
-      !filterReady
-        ? new Set<string>()
-        : exploration
-          ? new Set(
-              nodes
-                .filter(
-                  ({ id }) =>
-                    (filtersPaused || pairs.has(id)) &&
-                    (exploration.direct.has(id) || exploration.semantic.has(id))
-                )
-                .map(({ id }) => id)
-            )
-          : baseVisible,
-    [baseVisible, nodes, filterReady, filtersPaused, pairs, exploration]
-  );
-  const edges = useMemo(
-    () =>
+  const visible = useMemo(() => {
+    if (filtered && !filterReady) return new Set<string>();
+    const subset = relationAnchor
+      ? related
+      : selectionOnly
+        ? selectedSet
+        : filtered
+          ? matches
+          : null;
+    return subset
+      ? new Set([...placed].filter((id) => subset.has(id)))
+      : placed;
+  }, [
+    filtered,
+    filterReady,
+    relationAnchor,
+    related,
+    selectionOnly,
+    selectedSet,
+    matches,
+    placed,
+  ]);
+  const detail = issueId && visible.has(issueId) ? issueId : null;
+  const pendingLegacy = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (
+      !legacy ||
+      !layout ||
+      !issues.has(legacy) ||
+      !placed.has(legacy) ||
+      pendingLegacy.current === legacy
+    )
+      return;
+    pendingLegacy.current = legacy;
+    onSelectIssue(legacy, {
+      anchor: related && related.size > 1 ? legacy : undefined,
+      normalize: true,
+    });
+  }, [legacy, layout, issues, placed, related, onSelectIssue]);
+  useLayoutEffect(() => {
+    if (!issueId || !layout || !filterReady || detail || legacy) return;
+    // Snapshot membership is authoritative for access. A board refresh or a
+    // replacement layout can still be preparing a card that remains eligible.
+    if (
+      currentIds.has(issueId) &&
+      (!issues.has(issueId) || result?.revision !== snapshot?.revision)
+    )
+      return;
+    onClearIssue();
+  }, [
+    issueId,
+    layout,
+    filterReady,
+    detail,
+    legacy,
+    currentIds,
+    issues,
+    result?.revision,
+    snapshot?.revision,
+    onClearIssue,
+  ]);
+  const select = (id: string) => {
+    if (id === issueId) return;
+    const neighborhood =
+      !firstSelection && layout
+        ? exploreIssue(layout.exploration, code, id, placed)
+        : undefined;
+    onSelectIssue(id, {
+      anchor: neighborhood && neighborhood.size > 1 ? id : undefined,
+    });
+  };
+  const edges = useMemo(() => {
+    const explicit =
       layout?.edges.flatMap((edge) => {
+        if (!placed.has(edge.source) || !placed.has(edge.target)) return [];
         if (!edge.origins) return [edge];
         const origins = edge.origins.filter(
           ({ source, target }) =>
             currentIds.has(source) && currentIds.has(target)
         );
         return origins.length ? [{ ...edge, origins }] : [];
-      }) ?? [],
-    [layout, currentIds]
-  );
-
-  const locale = i18n.resolvedLanguage || i18n.language;
-  const termInput = useMemo(
+      }) ?? [];
+    if (!firstSelection) return explicit;
+    return [
+      ...explicit,
+      ...activeCode.filter(
+        ({ source, target }) => visible.has(source) && visible.has(target)
+      ),
+    ];
+  }, [layout, placed, currentIds, firstSelection, activeCode, visible]);
+  const issueLabels = useMemo(
     () =>
-      [...currentIds].flatMap((id): [string, string][] => {
-        const issue = issues.get(id);
-        return issue ? [[id, issue.title]] : [];
-      }),
-    [currentIds, issues]
+      new Map(nodes.map((node) => [node.id, `${node.simpleId} ${node.title}`])),
+    [nodes]
   );
-  const [termCache, setTermCache] = useState<{
-    source: typeof termInput;
-    locale: string;
-    index: ReturnType<typeof prepareGraphTerms>;
-  }>();
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () =>
-        setTermCache({
-          source: termInput,
-          locale,
-          index: prepareGraphTerms(termInput, locale),
-        }),
-      0
-    );
-    return () => window.clearTimeout(timer);
-  }, [termInput, locale]);
-  const terms = useMemo(
-    () =>
-      termCache?.source === termInput &&
-      termCache.locale === locale &&
-      (focusId || selectionOnly)
-        ? graphTerms(termCache.index, visible)
-        : [],
-    [termCache, termInput, locale, focusId, selectionOnly, visible]
-  );
-
   const total = snapshot?.issue_ids.length ?? 0;
-  const registered = snapshot?.registered_issue_count ?? 0;
-  const valid =
-    layout?.indexedIds.filter((id) => currentIds.has(id)).length ?? 0;
-  const stale = result && snapshot && result.revision !== snapshot.revision;
-  const focus =
-    focusId && currentIds.has(focusId) ? issues.get(focusId) : undefined;
-  const viewportScope = JSON.stringify([projectId, userId]);
-  const invalidCount = selectedSet
-    ? [...selectedSet].filter((id) => !UUID.test(id) || !selectedPlaced.has(id))
+  const selectedPlaced = selectedSet
+    ? [...selectedSet].filter((id) => placed.has(id)).length
+    : 0;
+  const notPlaced = selectedSet
+    ? [...selectedSet].filter((id) => currentIds.has(id) && !placed.has(id))
         .length
     : 0;
-  const heading = focus
+  const invalidCount = selectedSet
+    ? [...selectedSet].filter((id) => !UUID.test(id) || !currentIds.has(id))
+        .length
+    : 0;
+  const heading = relationAnchor
     ? t('kanbanGraph.focusHeading', {
-        id: focus.simple_id,
+        id: currentIds.has(relationAnchor)
+          ? issues.get(relationAnchor)?.simple_id
+          : '—',
         count: visible.size,
       })
-    : selectedSet && selectionOnly
+    : selectionOnly
       ? title || t('kanbanGraph.selectionHeading', { count: visible.size })
-      : undefined;
+      : filtered
+        ? t('kanbanGraph.filterHeading', {
+            label: filterTitle || t('kanbanGraph.filterLabel'),
+            count: visible.size,
+          })
+        : undefined;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
@@ -285,23 +339,12 @@ export function KanbanGraph({
           variant="tertiary"
           disabled={checking || loading}
           onClick={regenerate}
-          value={t(failed ? 'kanbanGraph.retry' : 'kanbanGraph.regenerate')}
+          value={t(
+            failed || snapshot?.code_history?.state === 'failed'
+              ? 'kanbanGraph.retry'
+              : 'kanbanGraph.regenerate'
+          )}
         />
-        <label className="flex flex-wrap items-center gap-half text-sm text-normal">
-          <span>{t('kanbanGraph.distanceThreshold')}</span>
-          <input
-            className="w-28 accent-brand"
-            type="range"
-            min={0}
-            max={2}
-            step={0.001}
-            value={threshold}
-            disabled={!result}
-            onChange={(event) => setManualThreshold(event.target.valueAsNumber)}
-            aria-valuetext={threshold.toFixed(3)}
-          />
-          <output className="tabular-nums">{threshold.toFixed(3)}</output>
-        </label>
         {selectedSet && (
           <div
             role="group"
@@ -311,15 +354,15 @@ export function KanbanGraph({
             <button
               type="button"
               aria-pressed={selectionOnly}
-              onClick={() => changeScope(false)}
+              onClick={() => onScopeChange(false)}
               className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
             >
-              {t('kanbanGraph.selectedCount', { count: selectedPlaced.size })}
+              {t('kanbanGraph.selectedCount', { count: selectedPlaced })}
             </button>
             <button
               type="button"
-              aria-pressed={!selectionOnly}
-              onClick={() => changeScope(true)}
+              aria-pressed={!firstSelection}
+              onClick={() => onScopeChange(true)}
               className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
             >
               {t('kanbanGraph.wholeGraph')}
@@ -328,9 +371,9 @@ export function KanbanGraph({
         )}
       </div>
       <div className="min-w-0 text-sm leading-5">
-        {heading || (selectedSet && title) ? (
-          <h3 className="truncate font-medium" title={heading || title}>
-            {heading || title}
+        {heading ? (
+          <h3 className="truncate font-medium" title={heading}>
+            {heading}
           </h3>
         ) : (
           <span aria-hidden>&nbsp;</span>
@@ -344,34 +387,32 @@ export function KanbanGraph({
         {snapshot && (
           <span>{t('kanbanGraph.counts', { shown: visible.size, total })}</span>
         )}
-        {filtersPaused && <span>{t('kanbanGraph.filtersPaused')}</span>}
-        {result && selectedSet && invalidCount > 0 && (
+        {result && selectionOnly && invalidCount > 0 && (
           <span>
             {t('kanbanGraph.selectionUnavailable', { count: invalidCount })}
           </span>
         )}
-        {exploration && <span>{t('kanbanGraph.focusLegend')}</span>}
-        {terms.length > 0 && (
-          <span>{t('kanbanGraph.features', { terms: terms.join(' · ') })}</span>
+        {selectionOnly && notPlaced > 0 && (
+          <span>
+            {t('kanbanGraph.selectionUnplaced', { count: notPlaced })}
+          </span>
         )}
         <span>{t('kanbanGraph.population')}</span>
-        {snapshot && (
+        {snapshot?.code_history && (
           <span>
-            {t('kanbanGraph.registrationCounts', {
-              issues: registered,
-              chunks: snapshot.registered_chunk_count,
-              remaining: total - registered,
+            {t(`kanbanGraph.codeState.${snapshot.code_history.state}`, {
+              count: snapshot.code_history.edges.length,
             })}
           </span>
         )}
-        {result && (
+        {snapshot?.code_history?.coverage && (
           <span>
-            {t(
-              stale
-                ? 'kanbanGraph.previousLayoutCounts'
-                : 'kanbanGraph.layoutCounts',
-              { valid, placed: nodes.length, unplaced: total - nodes.length }
-            )}
+            {t('kanbanGraph.codeCoverage', {
+              complete: snapshot.code_history.coverage.observed_issues,
+              noChanges: snapshot.code_history.coverage.issues_without_changes,
+              partial: snapshot.code_history.coverage.partial_issues,
+              unavailable: snapshot.code_history.coverage.unavailable_issues,
+            })}
           </span>
         )}
         {failed && (
@@ -379,56 +420,36 @@ export function KanbanGraph({
         )}
         {checking && <span>{t('kanbanGraph.checking')}</span>}
         {loading && <span>{t('kanbanGraph.loading')}</span>}
-        {stale && <span>{t('kanbanGraph.stale')}</span>}
-        {snapshot && snapshot.index_state !== 'ready' && (
-          <span>
-            {t(
-              snapshot.index_state === 'error'
-                ? 'kanbanGraph.indexError'
-                : 'kanbanGraph.indexing'
-            )}
-          </span>
-        )}
       </div>
       <div className="relative flex min-h-36 flex-1 flex-col">
         {layout && (
           <GraphCanvas
-            key={entryKey}
             timeline={layout.timeline}
             nodes={nodes}
             edges={edges}
             visible={visible}
-            threshold={threshold}
             issueLabels={issueLabels}
-            onOpenIssue={(id) => focusThenNavigate(id, () => onOpenIssue(id))}
-            viewportScope={viewportScope}
+            onOpenIssue={select}
+            viewportScope={JSON.stringify([projectId, userId])}
             entryKey={entryKey}
-            initialReady={filterReady}
-            selectionOnly={selectionOnly}
-            filterResults={
-              filtersActive && !selectionOnly ? baseVisible : undefined
+            initialReady={relationAnchor || selectionOnly ? true : filterReady}
+            firstSelection={firstSelection}
+            filterResults={filtered ? visible : undefined}
+            focusId={detail}
+            cameraAction={cameraAction}
+            onBackground={
+              firstSelection
+                ? onClearSelection
+                : detail
+                  ? onClearIssue
+                  : () => {}
             }
-            direct={exploration?.direct}
-            semantic={exploration?.semantic}
-            focusId={focusId}
-            onBackground={() => {
-              if (focusId || navigationFrame.current !== undefined) {
-                const opening = navigationFrame.current !== undefined;
-                cancelNavigation();
-                if (issueId || (!opening && focusId)) {
-                  setIntent({ issueId: null });
-                  startTransition(onClearIssue);
-                } else {
-                  setIntent(undefined);
-                }
-              } else if (selectionOnly) changeScope(true);
-            }}
           />
         )}
         {!visible.size && !checking && !loading && !failed && (
           <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-low">
             {t(
-              !filterReady
+              !filterReady && filtered
                 ? 'kanbanGraph.waitingFilter'
                 : !total
                   ? 'kanbanGraph.noIssues'

@@ -1,4 +1,3 @@
-import { cosineDistance } from './graphVectors';
 import {
   compareIds,
   GRAPH_ROW_HEIGHT,
@@ -10,8 +9,6 @@ import {
   type GraphIssue,
   type GraphNode,
 } from './types';
-
-const MAX_SIMILAR_NEIGHBORS = 5;
 
 function chronologicalIssues(issues: GraphIssue[]) {
   return issues
@@ -108,6 +105,7 @@ function externalEdges(
   const seenOrigins = new Set<string>();
   for (const relation of relationships) {
     const { kind } = relation;
+    if (kind !== 'related' && kind !== 'blocking') continue;
     let { source, target } = relation;
     let from = roots.get(source);
     let to = roots.get(target);
@@ -279,49 +277,8 @@ function placeComponents(
   return nodes;
 }
 
-function similarityEdges(
-  roots: string[],
-  parents: ReadonlyMap<string, string>,
-  neighbors: ReadonlyMap<string, Set<string>>,
-  vectors: ReadonlyMap<string, number[]>
-) {
-  const indexedRoots = roots.flatMap((id) => {
-    const vector = vectors.get(id);
-    return vector && !parents.has(id) ? [{ id, vector }] : [];
-  });
-  const edges = new Map<string, GraphEdge>();
-  for (const source of indexedRoots) {
-    if (neighbors.has(source.id)) {
-      continue;
-    }
-    const nearest = indexedRoots
-      .filter(({ id }) => id !== source.id)
-      .map(({ id, vector }) => ({
-        id,
-        distance: cosineDistance(source.vector, vector),
-      }))
-      .sort((a, b) => a.distance - b.distance || compareIds(a.id, b.id))
-      .slice(0, MAX_SIMILAR_NEIGHBORS);
-
-    for (const { id, distance } of nearest) {
-      const [from, to] = [source.id, id].sort(compareIds);
-      const edge = {
-        source: from,
-        target: to,
-        kind: 'similarity' as const,
-        distance,
-      };
-      edges.set(edgeKey(edge.kind, edge), edge);
-    }
-  }
-  return [...edges.entries()]
-    .sort(([left], [right]) => compareIds(left, right))
-    .map(([, edge]) => edge);
-}
-
 export function lineageLayout(
   input: GraphInput,
-  vectors: ReadonlyMap<string, number[]>,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 ) {
   const issues = chronologicalIssues(input.issues);
@@ -364,10 +321,6 @@ export function lineageLayout(
   return {
     nodes: placeComponents(roots, neighbors, children, columnById),
     timeline: { timeZone, columns },
-    edges: [
-      ...edges,
-      ...external,
-      ...similarityEdges(roots, parents, neighbors, vectors),
-    ],
+    edges: [...edges, ...external],
   };
 }

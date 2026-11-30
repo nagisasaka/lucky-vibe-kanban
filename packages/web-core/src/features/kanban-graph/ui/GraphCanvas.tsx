@@ -42,8 +42,10 @@ import {
   GRAPH_DATE_AXIS_HEIGHT,
   GRAPH_MIN_ZOOM,
   fitGraphResultsViewport,
+  graphTransitionAnchor,
   initialGraphViewport,
-  keepGraphNeighborhoodVisible,
+  keepGraphCardVisible,
+  moveGraphAnchor,
   projectDateColumns,
   rebaseDateViewport,
 } from '../model/graphDisplay';
@@ -59,17 +61,21 @@ export type GraphCanvasNode = {
   statusColor: string;
 };
 
+export type GraphCameraAction = {
+  fromEntryKey: string;
+  kind: 'enter-relation' | 'background-release';
+  anchorId?: string;
+};
+
 type GraphCanvasProps = {
   visible: ReadonlySet<string>;
-  threshold: number;
   viewportScope: string;
   entryKey: string;
   initialReady: boolean;
-  selectionOnly: boolean;
+  firstSelection: boolean;
+  cameraAction?: GraphCameraAction;
   filterResults?: ReadonlySet<string>;
   focusId: string | null;
-  direct?: ReadonlySet<string>;
-  semantic?: ReadonlySet<string>;
   onBackground: () => void;
   timeline?: GraphLayout['timeline'];
   nodes: readonly GraphCanvasNode[];
@@ -83,7 +89,6 @@ type IssueNode = Node<
     issue: GraphCanvasNode;
     active: boolean;
     focused: boolean;
-    reason?: string;
     onOpenIssue: GraphCanvasProps['onOpenIssue'];
   },
   'issue'
@@ -95,7 +100,7 @@ type SavedViewport = {
 };
 
 const viewports = new Map<string, SavedViewport>();
-const viewportStorageKey = 'kanban-graph-viewports-v4';
+const viewportStorageKey = 'kanban-graph-viewports-v5';
 
 function readViewport(key: string) {
   if (viewports.has(key)) return viewports.get(key);
@@ -148,7 +153,7 @@ const EDGE_KIND_LABEL = {
   related: 'kanbanGraph.canvas.related',
   blocking: 'kanbanGraph.canvas.blocking',
   has_duplicate: 'kanbanGraph.canvas.duplicate',
-  similarity: 'kanbanGraph.canvas.similarity',
+  code: 'kanbanGraph.canvas.code',
 } as const satisfies Record<GraphEdge['kind'], string>;
 
 function restoreViewport(
@@ -193,14 +198,9 @@ function graphOcclusion(element: HTMLElement) {
 }
 
 function IssueCard({
-  data: { issue, onOpenIssue, active, focused, reason },
+  data: { issue, onOpenIssue, active, focused },
 }: NodeProps<IssueNode>) {
-  const label = [
-    `${issue.simpleId} ${issue.title} (${issue.statusName})`,
-    reason,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const label = `${issue.simpleId} ${issue.title} (${issue.statusName})`;
   return (
     <button
       type="button"
@@ -227,6 +227,16 @@ function IssueCard({
 const nodeTypes = { issue: IssueCard };
 const cardDimensions = { width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT };
 const cardHandles: NonNullable<IssueNode['handles']> = [];
+
+function currentCardPosition(
+  position: XYPosition,
+  button: HTMLButtonElement | null
+): XYPosition {
+  const transform = button ? getComputedStyle(button).transform : 'none';
+  if (transform === 'none') return position;
+  const { m41, m42 } = new DOMMatrixReadOnly(transform);
+  return { x: position.x + m41, y: position.y + m42 };
+}
 
 function cardCenter(position: XYPosition) {
   return {
@@ -274,8 +284,8 @@ function edgePair({ source, target }: GraphEdge) {
   return source < target ? `${source}:${target}` : `${target}:${source}`;
 }
 
-function endpointText(source: string, target: string, kind: GraphEdge['kind']) {
-  const direction = kind === 'related' || kind === 'similarity' ? '↔' : '→';
+function endpointText(source: string, target: string, directed: boolean) {
+  const direction = directed ? '→' : '↔';
   return `${source} ${direction} ${target}`;
 }
 
@@ -353,15 +363,13 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
 function GraphCanvasContent({
   visible,
-  threshold,
   viewportScope,
   entryKey,
   initialReady,
-  selectionOnly,
+  firstSelection,
+  cameraAction,
   filterResults,
   focusId,
-  direct,
-  semantic,
   onBackground,
   timeline,
   nodes,
@@ -383,54 +391,53 @@ function GraphCanvasContent({
   const scene = useRef<{
     focusId: string | null;
     key: string;
-    baseKey: string;
+    entryKey: string;
+    firstSelection: boolean;
     filterResults?: ReadonlySet<string>;
     dates: SavedViewport['dates'];
     display: ReturnType<typeof projectDateColumns>;
     area: ReturnType<typeof graphSurfaceArea>;
   }>();
-  const origin = useRef<{
-    key: string;
-    saved: SavedViewport;
-    filterResults?: ReadonlySet<string>;
-  }>();
   const store = useStoreApi<IssueNode>();
-  const cameraMotionCleanup = useRef<() => void>();
-  useLayoutEffect(() => () => cameraMotionCleanup.current?.(), []);
+  const motions = useRef<Animation[]>([]);
+  const cancelMotion = useCallback(() => {
+    for (const motion of motions.current) motion.cancel();
+    motions.current = [];
+  }, []);
+  useLayoutEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const change = () => {
+      if (preference.matches) cancelMotion();
+    };
+    preference.addEventListener('change', change);
+    return () => {
+      preference.removeEventListener('change', change);
+      cancelMotion();
+    };
+  }, [cancelMotion]);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
-  const distanceNumber = useMemo(
-    () =>
-      new Intl.NumberFormat(i18n.resolvedLanguage, {
-        minimumFractionDigits: 3,
-        maximumFractionDigits: 3,
-      }),
-    [i18n.resolvedLanguage]
-  );
-
-  const baseKey = JSON.stringify([viewportScope, entryKey, selectionOnly]);
-  const normalKey = selectionOnly
-    ? undefined
-    : JSON.stringify([viewportScope, 'normal']);
-  const viewportKey = focusId
-    ? JSON.stringify([baseKey, focusId, 'compact-rows'])
-    : baseKey;
-  const filteredResults = !selectionOnly && visible.size < nodes.length;
-  const compactRows = focusId !== null || filteredResults;
+  const normalKey = JSON.stringify([viewportScope, 'normal']);
+  const viewportKey = JSON.stringify([viewportScope, entryKey]);
   const display = useMemo(
     () =>
-      projectDateColumns(timeline?.columns ?? [], nodes, visible, compactRows),
-    [timeline, nodes, visible, compactRows]
+      projectDateColumns(
+        timeline?.columns ?? [],
+        nodes,
+        visible,
+        firstSelection
+      ),
+    [timeline, nodes, visible, firstSelection]
   );
   const dates = useMemo(() => [...display.columnsByX], [display]);
   const remember = useCallback(
     (viewport: Viewport) => {
       const current = scene.current;
-      if (!current?.dates.length) return;
+      if (!current) return;
       const saved = { viewport, dates: current.dates };
       saveViewport(current.key, saved);
-      if (!current.focusId && normalKey) saveViewport(normalKey, saved);
+      if (!current.firstSelection) saveViewport(normalKey, saved);
     },
     [normalKey]
   );
@@ -452,28 +459,20 @@ function GraphCanvasContent({
           onOpenIssue,
           active: visible.has(issue.id),
           focused: focusId === issue.id,
-          reason:
-            direct?.has(issue.id) && focusId !== issue.id
-              ? t('kanbanGraph.directCandidate')
-              : semantic?.has(issue.id)
-                ? t('kanbanGraph.semanticCandidate')
-                : undefined,
         },
       })),
-    [nodes, display, onOpenIssue, visible, focusId, direct, semantic, t]
+    [nodes, display, onOpenIssue, visible, focusId]
   );
   const resetView = () => {
     const element = surface.current;
     if (!element) return;
-    cameraMotionCleanup.current?.();
+    cancelMotion();
     const area = graphSurfaceArea(element, graphOcclusion(element));
     const focus = focusId ? display.byId.get(focusId) : undefined;
     const view = initialGraphViewport(display.nodes, area.width, focus);
     if (view)
       void flow.current?.setViewport(
-        focus
-          ? keepGraphNeighborhoodVisible(view, focus, area, display.nodes)
-          : view
+        focus ? keepGraphCardVisible(view, focus, area) : view
       );
   };
 
@@ -484,46 +483,44 @@ function GraphCanvasContent({
     const area = graphSurfaceArea(element, graphOcclusion(element));
     if (!area.width || !area.height) return;
     const previous = scene.current;
-    if (!previous && !display.nodes.length) return;
+    if (!previous && !display.nodes.length && !firstSelection) return;
+    const current = instance.getViewport();
+    const changedEntry = previous?.key !== viewportKey;
+    const saved = changedEntry ? readViewport(viewportKey) : undefined;
+    if (previous && changedEntry) {
+      saveViewport(previous.key, { viewport: current, dates: previous.dates });
+    }
     scene.current = {
       focusId,
       key: viewportKey,
-      baseKey,
+      entryKey,
+      firstSelection,
       filterResults,
       display,
       dates,
       area,
     };
-    const current = instance.getViewport();
-    const changedFocus = previous !== undefined && previous.focusId !== focusId;
-    if (changedFocus) cameraMotionCleanup.current?.();
-    if (changedFocus && !previous.focusId && focusId) {
-      origin.current = {
-        key: previous.baseKey,
-        filterResults: previous.filterResults,
-        saved: { viewport: current, dates: previous.dates },
-      };
-    }
-    const restored = (saved: SavedViewport | undefined) =>
-      restoreViewport(saved, display.columnsByX, area.width);
+    const action =
+      changedEntry &&
+      previous &&
+      !saved &&
+      cameraAction?.fromEntryKey === previous.entryKey
+        ? cameraAction
+        : undefined;
     const after = focusId ? display.byId.get(focusId) : undefined;
     const initial = () =>
       initialGraphViewport(display.nodes, area.width, after);
-
-    const canFitResults =
-      !focusId && !selectionOnly && (!previous || previous.baseKey === baseKey);
-    const priorResults = changedFocus
-      ? origin.current?.filterResults
-      : previous?.filterResults;
+    const fallback =
+      !firstSelection && !focusId && !previous
+        ? readViewport(normalKey)
+        : undefined;
+    const priorResults = previous?.filterResults;
     const differentResults =
-      canFitResults &&
       filterResults !== priorResults &&
       (filterResults?.size !== priorResults?.size ||
         [...(filterResults ?? [])].some((id) => !priorResults?.has(id)));
     const changedResultPositions =
-      canFitResults &&
       filterResults &&
-      !changedFocus &&
       previous?.display !== display &&
       display.nodes.some(({ id, x, y }) => {
         const old = previous?.display.byId.get(id);
@@ -531,129 +528,142 @@ function GraphCanvasContent({
       });
 
     let viewport: Viewport | undefined;
-    if (filterResults && (differentResults || changedResultPositions)) {
+    if (saved) {
+      viewport = restoreViewport(saved, display.columnsByX, area.width);
+    } else if (action && previous) {
+      const from = graphTransitionAnchor(
+        previous.display.nodes,
+        display.byId,
+        current,
+        previous.area,
+        action.anchorId ?? previous.focusId
+      );
+      viewport = from
+        ? moveGraphAnchor(
+            current,
+            previous.area,
+            area,
+            currentCardPosition(
+              from,
+              element.querySelector<HTMLButtonElement>(
+                `.react-flow__node[data-id="${CSS.escape(from.id)}"] > button`
+              )
+            ),
+            display.byId.get(from.id)!
+          )
+        : current;
+    } else if (filterResults && (differentResults || changedResultPositions)) {
       viewport = fitGraphResultsViewport(display.nodes, area);
-      if (changedFocus) origin.current = undefined;
-    } else if (canFitResults && !filterResults && priorResults) {
+    } else if (!filterResults && priorResults && !firstSelection) {
       viewport = initial();
-      if (changedFocus) origin.current = undefined;
-    } else if (!previous) {
+    } else if (changedEntry) {
       viewport =
-        restored(readViewport(viewportKey)) ??
-        (!focusId && normalKey
-          ? restored(readViewport(normalKey))
-          : undefined) ??
-        initial();
-    } else if (changedFocus && !focusId) {
-      const saved =
-        origin.current?.key === baseKey
-          ? origin.current.saved
-          : readViewport(baseKey);
-      origin.current = undefined;
-      viewport = restored(saved) ?? initial();
-    } else {
-      const before = focusId ? previous.display.byId.get(focusId) : undefined;
-      const dx = previous.area.left - area.left;
-      const dy = previous.area.top - area.top;
-      const resized =
-        area.width !== previous.area.width ||
-        area.height !== previous.area.height;
-      if (
-        before &&
-        after &&
-        (changedFocus ||
-          resized ||
-          dx ||
-          dy ||
-          before.x !== after.x ||
-          before.y !== after.y)
-      ) {
-        viewport = {
-          ...current,
-          x: current.x + (before.x - after.x) * current.zoom + dx,
-          y: current.y + (before.y - after.y) * current.zoom + dy,
-        };
-      } else if (
-        (after && changedFocus) ||
-        (!previous.dates.length && dates.length)
-      ) {
-        viewport = restored(readViewport(viewportKey)) ?? initial();
-      } else if (!focusId && previous.display !== display) {
-        viewport = rebaseDateViewport(
-          current,
-          previous.display.columnsByX,
-          display.columnsByX,
-          area.width
-        );
+        restoreViewport(fallback, display.columnsByX, area.width) ?? initial();
+      if (viewport && after)
+        viewport = keepGraphCardVisible(viewport, after, area);
+    } else if (!filterResults && previous && previous.display !== display) {
+      viewport = rebaseDateViewport(
+        current,
+        previous.display.columnsByX,
+        display.columnsByX,
+        area.width
+      );
+    }
+
+    if (
+      previous &&
+      after &&
+      !changedEntry &&
+      (area.width < previous.area.width || area.height < previous.area.height)
+    ) {
+      viewport = keepGraphCardVisible(viewport ?? current, after, area);
+    }
+    const animate =
+      previous &&
+      previous.display !== display &&
+      !saved &&
+      (action ||
+        differentResults ||
+        previous.firstSelection !== firstSelection) &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (animate) {
+      const nextViewport = viewport ?? current;
+      const from = new Map<string, XYPosition>();
+      const buttons = new Map<string, HTMLButtonElement>();
+      for (const button of element.querySelectorAll<HTMLButtonElement>(
+        '.react-flow__node[data-id] > button'
+      )) {
+        const id = button.parentElement?.dataset.id;
+        if (!id) continue;
+        const node = previous.display.byId.get(id);
+        if (node) {
+          const delta = moveGraphAnchor(
+            current,
+            previous.area,
+            area,
+            currentCardPosition(node, button),
+            { x: 0, y: 0 },
+            nextViewport.zoom
+          );
+          from.set(id, {
+            x: (delta.x - nextViewport.x) / nextViewport.zoom,
+            y: (delta.y - nextViewport.y) / nextViewport.zoom,
+          });
+        }
+        buttons.set(id, button);
       }
+      cancelMotion();
+      const timing = { duration: 300, easing: 'ease-out' };
+      for (const [id, old] of from) {
+        const next = display.byId.get(id) ?? nodesById.get(id);
+        const button = buttons.get(id);
+        if (next && button && (next.x !== old.x || next.y !== old.y)) {
+          motions.current.push(
+            button.animate(
+              [
+                {
+                  transform: `translate(${old.x - next.x}px, ${old.y - next.y}px)`,
+                },
+                { transform: 'translate(0px, 0px)' },
+              ],
+              timing
+            )
+          );
+        }
+      }
+      for (const group of element.querySelectorAll<SVGGElement>(
+        '.graph-relationships g[data-id]:not(.graph-hidden)'
+      )) {
+        const next = relationshipPositions.get(group.dataset.id ?? '');
+        if (!next) continue;
+        const start = from.get(next.source);
+        const end = from.get(next.target);
+        if (!start || !end) continue;
+        const startPath = relationshipPath(start, end, next.offset);
+        if (startPath === next.path) continue;
+        for (const path of group.querySelectorAll('path')) {
+          motions.current.push(
+            path.animate(
+              [{ d: `path("${startPath}")` }, { d: `path("${next.path}")` }],
+              timing
+            )
+          );
+        }
+      }
+    } else if (changedEntry) {
+      cancelMotion();
     }
     if (previous?.display !== display) {
-      // Projection, SVG paths and camera must use the same coordinate basis
-      // before painting. The React Flow prop synchronizer runs after commit.
+      // Positions, SVG and camera use the same projection before painting.
       store.getState().setNodes(flowNodes);
     }
-    if (!viewport) return;
-    if (after)
-      viewport = keepGraphNeighborhoodVisible(
-        viewport,
-        after,
-        area,
-        display.nodes
-      );
-    if (viewport === current) return;
-
-    const moved = (a: Viewport, b: Viewport) =>
-      Math.abs(a.x - b.x) > 0.5 ||
-      Math.abs(a.y - b.y) > 0.5 ||
-      a.zoom !== b.zoom;
-    const anchorId = focusId ?? previous?.focusId;
-    const from = anchorId ? previous?.display.byId.get(anchorId) : undefined;
-    const to = anchorId ? display.byId.get(anchorId) : undefined;
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (changedFocus && from && to && !preference.matches) {
-      const start = {
-        x:
-          current.x +
-          from.x * current.zoom -
-          to.x * viewport.zoom +
-          previous.area.left -
-          area.left,
-        y:
-          current.y +
-          from.y * current.zoom -
-          to.y * viewport.zoom +
-          previous.area.top -
-          area.top,
-        zoom: viewport.zoom,
-      };
-      if (moved(start, viewport)) {
-        void instance.setViewport(start);
-        void instance.setViewport(viewport, {
-          duration: 300,
-          interpolate: 'linear',
-        });
-        const finish = () => {
-          window.clearTimeout(timeout);
-          preference.removeEventListener('change', stop);
-          cameraMotionCleanup.current = undefined;
-        };
-        const stop = () => {
-          if (!preference.matches) return;
-          finish();
-          void instance.setViewport(viewport);
-        };
-        const timeout = window.setTimeout(finish, 320);
-        cameraMotionCleanup.current = finish;
-        preference.addEventListener('change', stop);
-        return;
-      }
-    }
-
-    if (changedFocus || moved(current, viewport)) {
+    if (viewport && viewport !== current) {
       void instance.setViewport(viewport);
+      remember(viewport);
+    } else if (changedEntry) {
+      remember(current);
     }
-    remember(viewport);
-    persistViewports();
+    if (changedEntry) persistViewports();
   });
 
   useLayoutEffect(() => {
@@ -668,25 +678,23 @@ function GraphCanvasContent({
       const area = graphSurfaceArea(element, occlusion);
       const dx = current.area.left - area.left;
       const dy = current.area.top - area.top;
-      const resized =
-        current.area.width !== area.width ||
-        current.area.height !== area.height;
+      const narrowed =
+        area.width < current.area.width || area.height < current.area.height;
       current.area = area;
       const card = current.focusId
         ? current.display.byId.get(current.focusId)
         : undefined;
-      if (card && (dx || dy || resized)) {
+      if (card && (dx || dy || narrowed)) {
         const viewport = instance.getViewport();
         // ResizeObserver runs before paint. Flush the camera and its axis
         // together so the newly narrowed panel cannot clip the focused card
         // for a frame while React still holds the previous viewport.
         flushSync(() => {
           void instance.setViewport(
-            keepGraphNeighborhoodVisible(
+            keepGraphCardVisible(
               { ...viewport, x: viewport.x + dx, y: viewport.y + dy },
               card,
-              area,
-              current.display.nodes
+              area
             )
           );
         });
@@ -697,8 +705,11 @@ function GraphCanvasContent({
     return () => observer.disconnect();
   }, []);
 
+  const nodesById = useMemo(
+    () => new Map(nodes.map((node) => [node.id, node])),
+    [nodes]
+  );
   const relationships = useMemo(() => {
-    const nodesById = new Map(nodes.map((node) => [node.id, node]));
     const groups = new Map<string, GraphEdge[]>();
     for (const edge of edges) {
       if (!nodesById.has(edge.source) || !nodesById.has(edge.target)) continue;
@@ -716,20 +727,14 @@ function GraphCanvasContent({
         const source = nodesById.get(edge.source)!;
         const target = nodesById.get(edge.target)!;
         const id = edgeId(edge);
-        const inferred = edge.kind === 'similarity';
-        const directed = !inferred && edge.kind !== 'related';
+        const code = edge.kind === 'code';
+        const directed = code ? !!edge.directed : edge.kind !== 'related';
         const label = t(EDGE_KIND_LABEL[edge.kind]);
         const endpoints = endpointText(
           source.simpleId,
           target.simpleId,
-          edge.kind
+          directed
         );
-        const distance =
-          edge.distance === undefined
-            ? undefined
-            : t('kanbanGraph.canvas.distance', {
-                value: distanceNumber.format(edge.distance),
-              });
         const origins = (edge.origins ?? []).flatMap((origin) => {
           const from = issueLabels.get(origin.source);
           const to = issueLabels.get(origin.target);
@@ -737,14 +742,12 @@ function GraphCanvasContent({
             ? [
                 {
                   id: `${origin.source}:${origin.target}`,
-                  text: endpointText(from, to, edge.kind),
+                  text: endpointText(from, to, directed),
                 },
               ]
             : [];
         });
-        const description = [label, endpoints, distance]
-          .filter(Boolean)
-          .join(' · ');
+        const description = `${label} · ${endpoints}`;
         const sign = edge.source < edge.target ? 1 : -1;
         const offset = (index - (group.length - 1) / 2) * 36 * sign;
         return {
@@ -754,32 +757,32 @@ function GraphCanvasContent({
             display.byId.get(target.id) ?? target,
             offset
           ),
-          inferred,
+          code,
           source: edge.source,
           target: edge.target,
-          edgeDistance: edge.distance,
+          offset,
           directed,
           description,
           label,
           endpoints,
-          distance,
+          reasons: edge.codeReasons ?? [],
           origins,
         };
       })
     );
-  }, [nodes, display, edges, issueLabels, distanceNumber, t]);
+  }, [nodesById, display, edges, issueLabels, t]);
+  const relationshipPositions = useMemo(
+    () => new Map(relationships.map((edge) => [edge.id, edge])),
+    [relationships]
+  );
   const activeEdges = useMemo(
     () =>
       new Set(
         relationships.flatMap((edge) =>
-          visible.has(edge.source) &&
-          visible.has(edge.target) &&
-          (edge.edgeDistance === undefined || edge.edgeDistance <= threshold)
-            ? [edge.id]
-            : []
+          visible.has(edge.source) && visible.has(edge.target) ? [edge.id] : []
         )
       ),
-    [relationships, visible, threshold]
+    [relationships, visible]
   );
   const selected = relationships.find(
     ({ id }) => id === selectedId && activeEdges.has(id)
@@ -801,7 +804,7 @@ function GraphCanvasContent({
             <path className="graph-relationship-arrow" d="M1 1 L11 6 L1 11 Z" />
           </marker>
         </defs>
-        {relationships.map(({ id, path, description, inferred, directed }) => (
+        {relationships.map(({ id, path, description, code, directed }) => (
           <g
             key={id}
             data-id={id}
@@ -811,7 +814,7 @@ function GraphCanvasContent({
             aria-label={description}
             aria-pressed={selectedId === id}
             aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
-            className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${inferred ? ' graph-similarity' : ''}${selectedId === id ? ' selected' : ''}`}
+            className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${code ? ' graph-code' : ''}${selectedId === id ? ' selected' : ''}`}
             onClick={() => setSelectedId(id)}
             onKeyDown={(event) => {
               if (event.key === 'Enter' || event.key === ' ') {
@@ -843,7 +846,7 @@ function GraphCanvasContent({
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || !flow.current) return;
 
-    cameraMotionCleanup.current?.();
+    cancelMotion();
     const viewport = flow.current.getViewport();
     const step = 80;
     switch (event.key) {
@@ -891,7 +894,7 @@ function GraphCanvasContent({
               aria-hidden
               className="w-5 border-t border-dotted border-brand"
             />
-            {t('kanbanGraph.canvas.similarity')}
+            {t('kanbanGraph.canvas.code')}
           </span>
         </div>
         <span className="inline-flex items-center gap-1.5">
@@ -933,7 +936,7 @@ function GraphCanvasContent({
             onBackground();
           }}
           onMoveStart={(event) => {
-            if (event) cameraMotionCleanup.current?.();
+            if (event) cancelMotion();
           }}
           onMove={(_, viewport) => remember(viewport)}
           onMoveEnd={() => persistViewports()}
@@ -1009,7 +1012,15 @@ function GraphCanvasContent({
                 <XIcon className="size-icon-sm" />
               </button>
             </div>
-            {selected.distance && <div>{selected.distance}</div>}
+            {selected.reasons.length > 0 && (
+              <ul className="mt-half list-none border-t border-border pt-half text-xs">
+                {selected.reasons.map((reason, index) => (
+                  <li key={index} className="break-words">
+                    {reason}
+                  </li>
+                ))}
+              </ul>
+            )}
             {selected.origins.length > 0 && (
               <div className="mt-half border-t border-border pt-half text-xs">
                 <div className="text-low">

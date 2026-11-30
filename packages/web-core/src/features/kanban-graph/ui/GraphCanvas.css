@@ -55,7 +55,7 @@
   stroke-linecap: round;
 }
 
-.kanban-graph .graph-similarity .react-flow__edge-path {
+.kanban-graph .graph-code .react-flow__edge-path {
   stroke: hsl(var(--brand-text) / 0.75);
   stroke-dasharray: 2 5;
 }

@@ -26,6 +26,8 @@ function database(path, migrated) {
       id,project_id,issue_number,simple_id,status_id REFERENCES local_project_statuses(id),
       title,description,priority,sort_order,parent_issue_id,parent_issue_sort_order,created_at,updated_at,archived
     );
+    CREATE TABLE local_tags (id BLOB PRIMARY KEY, project_id, name, color);
+    CREATE TABLE local_issue_tags (id BLOB PRIMARY KEY, issue_id, tag_id);
     CREATE TABLE local_issue_relationships (id,issue_id,related_issue_id,relationship_type,created_at);
     CREATE TABLE issue_embedding_index (issue_id,content_hash,model_fingerprint);
     CREATE TABLE issue_embedding_chunks (issue_id,chunk_index,embedding);
@@ -111,8 +113,9 @@ function verify({ source, target }, expectedKinds, migrationPath) {
       1,
     );
     assert.equal(
-      output.prepare("SELECT lower(hex(status_id)) AS id FROM local_issues").get()
-        .id,
+      output
+        .prepare("SELECT lower(hex(status_id)) AS id FROM local_issues")
+        .get().id,
       cancelled.toString("hex"),
     );
   } finally {
@@ -143,4 +146,33 @@ test("legacy target preserves legacy columns and refuses a lossy migrated copy",
     () => seedGraphFixture(migrated.source, migrated.target, projectId),
     /preserve status kinds/,
   );
+});
+
+test("fixture preserves the system label and counts only eligible graph endpoints", (t) => {
+  const { source, target } = fixture(t, true, true);
+  const input = new DatabaseSync(source);
+  const system = Buffer.alloc(16, 6);
+  const tag = Buffer.alloc(16, 7);
+  input
+    .prepare(
+      "INSERT INTO local_issues (id,project_id,status_id,archived) VALUES (?,?,?,1)",
+    )
+    .run(system, project, done);
+  input
+    .prepare("INSERT INTO local_tags VALUES (?,?,?,?)")
+    .run(tag, project, " SyStEm ", "#888");
+  input
+    .prepare("INSERT INTO local_issue_tags VALUES (?,?,?)")
+    .run(Buffer.alloc(16, 8), system, tag);
+  input
+    .prepare(
+      "INSERT INTO local_issue_relationships (id, issue_id, related_issue_id, relationship_type) VALUES (?, ?, ?, 'related')",
+    )
+    .run(Buffer.alloc(16, 9), system, Buffer.alloc(16, 5));
+  input.close();
+  const result = seedGraphFixture(source, target, projectId);
+  assert.equal(result.total, 2);
+  assert.equal(result.eligible, 1);
+  assert.equal(result.recorded, 1);
+  assert.equal(result.eligibleRelationships, 0);
 });

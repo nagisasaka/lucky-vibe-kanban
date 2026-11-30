@@ -65,6 +65,17 @@ export interface AppNavigation {
   ): void;
   setGraphScope(projectId: string, all: boolean): void;
   clearGraphFocus(projectId: string): void;
+  selectGraphIssue(
+    projectId: string,
+    issueId: string,
+    options: { anchor?: string; normalize?: boolean }
+  ): void;
+  clearGraphSelection(projectId: string): void;
+  setGraphFilters(
+    projectId: string,
+    values: Record<string, string | undefined>,
+    replace: boolean
+  ): void;
   goToProject(projectId: string, transition?: NavigationTransition): void;
   goToProjectWorkflows(
     projectId: string,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { exploreIssue, prepareExploration } from './graphExploration';
-import { graphTerms, prepareGraphTerms } from './graphTerms';
 import type { GraphInput } from './types';
 
 function inputFor(records: [string, number, string?][]): GraphInput {
@@ -11,13 +10,7 @@ function inputFor(records: [string, number, string?][]): GraphInput {
       parent_issue_id: parent ?? null,
     })),
     relationships: [],
-    vectors: {},
   };
-}
-
-function vector(degrees: number) {
-  const radians = (degrees * Math.PI) / 180;
-  return [Math.cos(radians), Math.sin(radians)];
 }
 
 describe('lineage exploration', () => {
@@ -43,10 +36,10 @@ describe('lineage exploration', () => {
     ];
     const eligible = new Set(input.issues.map(({ id }) => id));
     eligible.delete('from');
-    const { direct, semantic } = exploreIssue(
-      prepareExploration(input, new Map()),
+    const direct = exploreIssue(
+      prepareExploration(input),
+      [],
       'focus',
-      1,
       eligible
     );
     expect([...direct].sort()).toEqual([
@@ -56,63 +49,32 @@ describe('lineage exploration', () => {
       'related',
       'to',
     ]);
-    expect(semantic.size).toBe(0);
   });
 
-  it('limits monotone chains to three hops per direction, checks both distances, and breaks ties by ID', () => {
+  it('uses either end of each code edge without following a second hop', () => {
     const input = inputFor([
-      ['origin', 8],
-      ['same-time', 8],
-      ['old1', 7],
-      ['old2', 6],
-      ['old3', 5],
-      ['old4', 4],
-      ['future-a', 9],
-      ['future-z', 9],
-      ['future2', 10],
-      ['drift', 11],
-      ['jump', 11],
-      ['unindexed', 12],
+      ['parent', 1],
+      ['child', 2, 'parent'],
+      ['b', 3],
+      ['c', 4],
+      ['d', 5],
     ]);
-    const vectors = new Map(
-      Object.entries({
-        origin: vector(0),
-        'same-time': vector(0),
-        old1: vector(-5),
-        old2: vector(-10),
-        old3: vector(-15),
-        old4: vector(-20),
-        'future-a': vector(10),
-        'future-z': vector(10),
-        future2: vector(25),
-        drift: vector(35),
-        jump: vector(-25),
-      })
-    );
-    const index = prepareExploration(input, vectors);
-    const eligible = new Set(input.issues.map(({ id }) => id));
-    expect([...exploreIssue(index, 'origin', 0.14, eligible).semantic]).toEqual(
-      ['old1', 'old2', 'old3', 'future-a', 'future2']
-    );
-    expect(exploreIssue(index, 'origin', 0.001, eligible).semantic.size).toBe(
-      0
-    );
-  });
-
-  it('counts distinct titles and omits terms with no cross-issue support', () => {
-    const terms = prepareGraphTerms(
+    const code = [
+      { source: 'child', target: 'b' },
+      { source: 'b', target: 'c' },
+      { source: 'd', target: 'child' },
+    ];
+    const eligible = new Set(['parent', 'child', 'b', 'c', 'd']);
+    expect(
       [
-        ['a', 'SQLite SQLite SQLite 改善'],
-        ['b', 'SQLite の設計'],
-        ['c', 'ブラウザーの設計'],
-        ...Array.from({ length: 10 }, (_, i): [string, string] => [
-          'other' + i,
-          '運用 ドキュメント',
-        ]),
-      ],
-      'ja'
-    );
-    expect(graphTerms(terms, new Set(['a', 'b']))).toEqual(['sqlite']);
-    expect(graphTerms(terms, new Set(['a']))).toEqual([]);
+        ...exploreIssue(prepareExploration(input), code, 'child', eligible),
+      ].sort()
+    ).toEqual(['b', 'child', 'd', 'parent']);
+    eligible.delete('d');
+    expect(
+      [
+        ...exploreIssue(prepareExploration(input), code, 'child', eligible),
+      ].sort()
+    ).toEqual(['b', 'child', 'parent']);
   });
 });

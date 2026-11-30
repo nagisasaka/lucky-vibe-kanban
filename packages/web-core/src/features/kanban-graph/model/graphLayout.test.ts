@@ -22,13 +22,6 @@ function issue(
   };
 }
 
-function vector(...values: number[]) {
-  const bytes = new Uint8Array(384 * 4);
-  const view = new DataView(bytes.buffer);
-  values.forEach((value, i) => view.setFloat32(i * 4, value, true));
-  return btoa(String.fromCharCode(...bytes));
-}
-
 function relationship(
   source: string,
   target: string,
@@ -62,7 +55,6 @@ describe('lineage', () => {
         { ...issue('grandchild', 'child'), created_at: '2026-11-10T15:02:00Z' },
       ],
       relationships: [],
-      vectors: {},
     };
     const layout = createGraphLayout({
       input,
@@ -104,8 +96,8 @@ describe('lineage', () => {
       ...roots.slice(-5).map(({ id }) => relationship('grandchild', id)),
       relationship('1', '3'),
     ];
-    const input = { issues, relationships, vectors: {} };
-    const layout = createGraphLayout({ input, mode: 'lineage' });
+    const input = { issues, relationships };
+    const layout = createGraphLayout({ input });
     const positions = new Map(layout.nodes.map(({ id, x }) => [id, x]));
     const columns = roots.map(({ id }) => positions.get(id));
     expect(columns).toEqual([...columns].sort((a, b) => a! - b!));
@@ -147,10 +139,8 @@ describe('lineage', () => {
         relationship('same-day-z', 'same-day-a', 'has_duplicate'),
         relationship('old', 'different-project', 'blocking'),
       ],
-      vectors: {},
     };
-    const layout = createGraphLayout({ input, mode: 'lineage' });
-    expect(layout.indexedIds).toEqual([]);
+    const layout = createGraphLayout({ input });
     expect(layout.nodes).toHaveLength(input.issues.length);
     expect(layout.edges.filter(({ kind }) => kind === 'parent')).toHaveLength(
       5
@@ -167,12 +157,6 @@ describe('lineage', () => {
         source: 'old',
         target: 'next',
         origins: [{ source: 'nested', target: 'next-child' }],
-      },
-      {
-        kind: 'has_duplicate',
-        source: 'same-day-z',
-        target: 'same-day-a',
-        origins: [{ source: 'same-day-z', target: 'same-day-a' }],
       },
       {
         kind: 'related',
@@ -204,73 +188,6 @@ describe('lineage', () => {
     ).toEqual(layout);
   });
 
-  it('chooses the five closest roots for an isolated parent in stable order without using its children', () => {
-    const candidates = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
-    const input: GraphInput = {
-      issues: [
-        issue('isolated'),
-        issue('child', 'isolated'),
-        issue('unindexed'),
-        ...candidates.map((id) => issue(id)),
-      ],
-      relationships: candidates.map((id) => relationship(id, 'unindexed')),
-      vectors: {
-        isolated: vector(1, 0),
-        child: vector(1, 0),
-        a: vector(1, 0),
-        b: vector(4, 3),
-        c: vector(1, 1),
-        d: vector(0, 1),
-        e: vector(0, 1),
-        f: vector(0, 1),
-        g: vector(-1, 0),
-      },
-    };
-    const lineage = createGraphLayout({ input, mode: 'lineage' });
-    const inferred = lineage.edges.filter(({ kind }) => kind === 'similarity');
-    expect(inferred.map(({ source, target }) => [source, target])).toEqual(
-      ['a', 'b', 'c', 'd', 'e'].map((id) => [id, 'isolated'])
-    );
-    expect(inferred[0].distance).toBe(0);
-    expect(inferred[1].distance).toBeCloseTo(0.2, 12);
-    expect(inferred[2].distance).toBeCloseTo(1 - Math.SQRT1_2, 12);
-    expect(inferred[3].distance).toBe(1);
-    expect(inferred[4].distance).toBe(1);
-    expect(
-      createGraphLayout({ input: { ...input, vectors: {} } }).nodes
-    ).toEqual(lineage.nodes);
-  });
-
-  it('deduplicates reciprocal candidates and excludes a parent connected by its child', () => {
-    const input: GraphInput = {
-      issues: ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => issue(id)),
-      relationships: [],
-      vectors: Object.fromEntries(
-        ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => [id, vector(1)])
-      ),
-    };
-    const first = createGraphLayout({ input, mode: 'lineage' });
-    expect(first.edges).toHaveLength(15);
-    expect(first.edges.every(({ source, target }) => source < target)).toBe(
-      true
-    );
-    const second = createGraphLayout({
-      input: {
-        ...input,
-        issues: [...input.issues, issue('a-child', 'a')],
-        relationships: ['b', 'c', 'd', 'e', 'f'].map((id) =>
-          relationship('a-child', id, 'blocking')
-        ),
-      },
-    });
-    expect(second.edges.filter(({ kind }) => kind === 'similarity')).toEqual(
-      []
-    );
-    expect(second.edges.filter(({ kind }) => kind === 'blocking')).toHaveLength(
-      5
-    );
-  });
-
   it('places a deep hierarchy iteratively', () => {
     const issues = Array.from({ length: 1500 }, (_, index) =>
       issue(String(index), index ? String(index - 1) : null)
@@ -288,7 +205,6 @@ describe('lineage', () => {
       input: {
         issues: [issue('a', 'a'), issue('b')],
         relationships: [relationship('a', 'a')],
-        vectors: { a: vector(1), b: vector(1) },
       },
     });
     expect(layout.nodes).toHaveLength(2);
