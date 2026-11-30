@@ -1,3 +1,6 @@
+import { ApiError } from '@/shared/lib/api';
+import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { SettingsDialog } from '@/shared/dialogs/settings/SettingsDialog';
 import { useCallback, useState, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -15,14 +18,18 @@ export function GraphConsultationPanel({
   capture,
   onReference,
   onClose,
+  toolbar,
 }: {
   projectId: string;
   viewerId: string | null;
   capture?: GraphConsultationCapture;
   onReference: (id: string) => void;
   onClose: () => void;
+  toolbar: HTMLElement | null;
 }) {
   const { t } = useTranslation('common');
+  const { organizationId } = useOrgContext();
+  const [needsWorkingLocation, setNeedsWorkingLocation] = useState(false);
   const queryClient = useQueryClient();
   const queryKey = ['graph-consultation', projectId, viewerId] as const;
   const destination = useQuery({
@@ -59,11 +66,25 @@ export function GraphConsultationPanel({
       // Close over the immutable render snapshot before making any async request.
       if (!capture)
         throw new Error(t('kanbanGraph.canvas.consultation.graphPending'));
+      setNeedsWorkingLocation(false);
       const prepared = await prepareGraphConsultation(
         projectId,
         capture,
         workspaceId
-      );
+      ).catch((error: unknown) => {
+        if (
+          error instanceof ApiError &&
+          (error.error_data as { code?: string } | undefined)?.code ===
+            'graph_consultation_working_location'
+        ) {
+          setNeedsWorkingLocation(true);
+          throw new Error(
+            t('kanbanGraph.canvas.consultation.workingLocationRequired'),
+            { cause: error }
+          );
+        }
+        throw error;
+      });
       return {
         prompt: `Question:\n${prompt}\n\n${prepared.context}`,
         workspaceId: prepared.workspace_id,
@@ -100,21 +121,26 @@ export function GraphConsultationPanel({
       onClickCapture={revealReference}
     >
       <div
-        className="border-b border-border px-base py-half text-sm text-normal"
+        className="flex flex-wrap items-baseline gap-x-base gap-y-0.5 border-b border-border px-base py-half text-xs text-low"
         aria-live="polite"
       >
-        {capture
-          ? t('kanbanGraph.canvas.consultation.target', {
-              heading: capture.heading,
+        <span className="min-w-0 break-words text-sm font-medium text-normal [overflow-wrap:anywhere]">
+          {capture?.heading ??
+            t('kanbanGraph.canvas.consultation.graphPending')}
+        </span>
+        {capture && (
+          <span className="tabular-nums">
+            {t('kanbanGraph.canvas.consultation.count', {
               count: capture.issue_ids.length,
-            })
-          : t('kanbanGraph.canvas.consultation.graphPending')}
+            })}
+          </span>
+        )}
         {capture?.focus && (
-          <div className="break-all text-xs text-low">
+          <span className="min-w-0 [overflow-wrap:anywhere]">
             {t('kanbanGraph.canvas.consultation.focus', {
               id: capture.conditions.focusLabel ?? capture.focus,
             })}
-          </div>
+          </span>
         )}
       </div>
       {destination.isPending ? (
@@ -133,28 +159,41 @@ export function GraphConsultationPanel({
           </button>
         </div>
       ) : (
-        <>
-          {!workspaceId && (
-            <p className="p-base text-sm text-low">
-              {t('kanbanGraph.canvas.consultation.firstQuestion')}
-            </p>
-          )}
-          <WorkspaceSessionPanel
-            workspaceId={workspaceId}
-            preferredSessionId={lastSession}
-            onSessionSelected={selectSession}
-            onClose={onClose}
-            consultation={{
-              prepareMessage,
-              hasGraphTarget: Boolean(capture),
-              draftScopeId: projectId,
-              onStarted: (id, sessionId) => {
-                selectSession(sessionId);
-                queryClient.setQueryData(queryKey, { workspace_id: id });
-              },
-            }}
-          />
-        </>
+        <WorkspaceSessionPanel
+          workspaceId={workspaceId}
+          consultationToolbar={toolbar}
+          consultationNotice={
+            needsWorkingLocation && (
+              <div className="border-t border-border px-base py-half">
+                <button
+                  type="button"
+                  className="rounded-sm text-sm font-medium text-brand underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+                  onClick={() =>
+                    void SettingsDialog.show({
+                      initialSection: 'remote-projects',
+                      initialState: { organizationId, projectId },
+                      initialHostId: 'local',
+                    })
+                  }
+                >
+                  {t('projectWorkspaceDefault.configure')}
+                </button>
+              </div>
+            )
+          }
+          preferredSessionId={lastSession}
+          onSessionSelected={selectSession}
+          onClose={onClose}
+          consultation={{
+            prepareMessage,
+            hasGraphTarget: Boolean(capture),
+            draftScopeId: projectId,
+            onStarted: (id, sessionId) => {
+              selectSession(sessionId);
+              queryClient.setQueryData(queryKey, { workspace_id: id });
+            },
+          }}
+        />
       )}
     </div>
   );

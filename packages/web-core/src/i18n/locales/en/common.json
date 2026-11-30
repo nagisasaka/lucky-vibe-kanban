@@ -1063,13 +1063,17 @@
       "consultation": {
         "details": "Details",
         "conversation": "Conversation",
-        "close": "Close conversation",
+        "close": "Close graph side pane",
+        "pane": "Graph side pane",
+        "neighborhood": "{{id}} and its neighborhood",
+        "selected": "Selected issues",
+        "workingLocationRequired": "Set a Git working location for this project, then send again.",
         "population": "Entire graph",
         "openWorkspace": "Open in Workspace",
-        "target": "{{heading}} · {{count}} issue(s)",
+        "count_one": "{{count}} issue",
+        "count_other": "{{count}} issues",
         "focus": "Focused issue {{id}}",
-        "graphPending": "Waiting for the current graph selection.",
-        "firstQuestion": "Ask what changed across this group, or request an overview. Sending the first question creates the Project consultation Workspace."
+        "graphPending": "Waiting for the current graph selection."
       },
       "codeFocusLegend": "Solid code lines are thicker when more lines are involved. Amber marks one-way line provenance from the open issue.",
       "codeFromOpenIssue": "Line provenance from the open issue to another issue.",

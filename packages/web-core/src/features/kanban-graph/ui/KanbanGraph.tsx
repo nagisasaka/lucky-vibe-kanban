@@ -374,7 +374,27 @@ export function KanbanGraph({
       onConsultationContextChange(undefined);
       return;
     }
-    const target = firstSelection ? visible : currentIds;
+    const selected = relationAnchor
+      ? null
+      : selectionOnly
+        ? selectedSet
+        : filtered
+          ? matches
+          : null;
+    const target = selected
+      ? new Set([...selected].filter((id) => currentIds.has(id)))
+      : firstSelection
+        ? visible
+        : currentIds;
+    const consultationHeading = relationAnchor
+      ? t('kanbanGraph.canvas.consultation.neighborhood', {
+          id: issues.get(relationAnchor)?.simple_id ?? '—',
+        })
+      : selectionOnly
+        ? title || t('kanbanGraph.canvas.consultation.selected')
+        : filtered
+          ? filterTitle || t('kanbanGraph.filterLabel')
+          : t('kanbanGraph.canvas.consultation.population');
     onConsultationContextChange({
       issue_ids: [...target].sort(),
       origin: relationAnchor
@@ -384,7 +404,7 @@ export function KanbanGraph({
           : filtered
             ? 'filters'
             : 'population',
-      heading: heading ?? t('kanbanGraph.canvas.consultation.population'),
+      heading: consultationHeading,
       anchor:
         relationAnchor && target.has(relationAnchor) ? relationAnchor : null,
       focus: detail,
@@ -410,7 +430,10 @@ export function KanbanGraph({
     currentIds,
     relationAnchor,
     selectionOnly,
-    heading,
+    selectedSet,
+    matches,
+    title,
+    filterTitle,
     t,
     detail,
     consultationConditions,

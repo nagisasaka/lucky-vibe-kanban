@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import {
   useCallback,
   useEffect,
@@ -38,6 +39,8 @@ import {
 
 interface WorkspaceSessionPanelProps {
   workspaceId?: string;
+  consultationToolbar?: HTMLElement | null;
+  consultationNotice?: ReactNode;
   consultation?: ComponentProps<typeof SessionChatBoxContainer>['consultation'];
   preferredSessionId?: string | null;
   onSessionSelected?: (id: string) => void;
@@ -142,6 +145,8 @@ function WorkspaceCreatePanel({
 export function WorkspaceSessionPanel({
   workspaceId,
   consultation,
+  consultationToolbar,
+  consultationNotice,
   preferredSessionId,
   onSessionSelected,
   onClose,
@@ -267,16 +272,24 @@ export function WorkspaceSessionPanel({
           <MessageEditProvider>
             <div className="kanban-workspace-pane relative flex h-full min-w-0 flex-1 flex-col bg-primary">
               {consultation ? (
-                workspaceId && (
-                  <div className="flex justify-end border-b px-base py-half">
-                    <button
-                      type="button"
-                      className="text-sm underline"
-                      onClick={handleOpenWorkspaceView}
-                    >
-                      {t('kanbanGraph.canvas.consultation.openWorkspace')}
-                    </button>
-                  </div>
+                workspaceId &&
+                consultationToolbar &&
+                createPortal(
+                  <button
+                    type="button"
+                    title={t('kanbanGraph.canvas.consultation.openWorkspace')}
+                    aria-label={t(
+                      'kanbanGraph.canvas.consultation.openWorkspace'
+                    )}
+                    className="grid size-7 place-items-center rounded-sm text-low hover:bg-panel hover:text-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+                    onClick={handleOpenWorkspaceView}
+                  >
+                    <ArrowsOutIcon
+                      aria-hidden="true"
+                      className="size-icon-sm"
+                    />
+                  </button>,
+                  consultationToolbar
                 )
               ) : (
                 <div className="flex items-center justify-between px-base py-half border-b shrink-0">
@@ -355,6 +368,7 @@ export function WorkspaceSessionPanel({
                 </div>
               )}
 
+              {consultationNotice}
               <div className="flex justify-center @container">
                 <SessionChatBoxContainer
                   {...(isSessionsLoading || isWorkspaceLoading
@@ -400,8 +414,10 @@ export function WorkspaceSessionPanel({
 
 export function ProjectRightSidebarContainer({
   graphIssueAllowed = true,
+  paneHasCloseButton = false,
 }: {
   graphIssueAllowed?: boolean;
+  paneHasCloseButton?: boolean;
 }) {
   const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
@@ -611,7 +627,7 @@ export function ProjectRightSidebarContainer({
   }
 
   if (rightPanelState.kind === 'closed') {
-    return routeState.graphPaneOpen ? (
+    return routeState.graphPaneOpen && !paneHasCloseButton ? (
       <div className="flex shrink-0 justify-end border-b px-base py-half">
         <button
           type="button"
@@ -631,6 +647,7 @@ export function ProjectRightSidebarContainer({
         rightPanelState.kind === 'issue' ? rightPanelState.resolution : null
       }
       onExpectIssueOpen={markExpectedIssue}
+      hideCloseButton={paneHasCloseButton}
     />
   );
 }

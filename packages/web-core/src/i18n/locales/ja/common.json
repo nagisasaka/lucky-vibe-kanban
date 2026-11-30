@@ -479,13 +479,16 @@
       "consultation": {
         "details": "詳細",
         "conversation": "会話",
-        "close": "会話を閉じる",
+        "pane": "グラフのサイドペイン",
+        "neighborhood": "{{id}} とその周辺",
+        "selected": "選出された Issue",
+        "workingLocationRequired": "プロジェクトの Git 作業場所を設定してから、送信してください。",
+        "close": "グラフのサイドペインを閉じる",
         "population": "グラフ全体",
         "openWorkspace": "Workspaceで開く",
-        "target": "{{heading}} · {{count}}件",
+        "count_other": "{{count}}件",
         "focus": "着目Issue {{id}}",
-        "graphPending": "グラフの現在の対象を確認しています。",
-        "firstQuestion": "仕事の変遷や全体像を質問できます。最初の送信でプロジェクト相談用のWorkspaceが作られます。"
+        "graphPending": "グラフの現在の対象を確認しています。"
       },
       "codeFocusLegend": "琥珀色は、詳細を表示中のIssueに由来する一方向の線です。実線の太さは、コード上で関係する行数の目安です。",
       "codeFromOpenIssue": "詳細を表示中のIssueから他のIssueへの行の由来",

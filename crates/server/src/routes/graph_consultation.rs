@@ -211,9 +211,7 @@ async fn repos_for_project(
         });
     }
     if repos.is_empty() {
-        return Err(ApiError::BadRequest(
-            "Configure a repository for this Project before asking".into(),
-        ));
+        return Err(ApiError::GraphConsultationWorkingLocation);
     }
     Ok(repos)
 }

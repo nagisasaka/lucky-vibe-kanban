@@ -62,6 +62,7 @@ import {
 
 interface KanbanIssuePanelContainerProps {
   issueResolution: 'resolving' | 'ready' | 'missing' | null;
+  hideCloseButton?: boolean;
   onExpectIssueOpen: (issueId: string) => void;
 }
 
@@ -73,6 +74,7 @@ interface KanbanIssuePanelContainerProps {
 export function KanbanIssuePanelContainer({
   issueResolution,
   onExpectIssueOpen,
+  hideCloseButton,
 }: KanbanIssuePanelContainerProps) {
   const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
@@ -850,6 +852,7 @@ export function KanbanIssuePanelContainer({
         onRemoveParentIssue={handleRemoveParentIssue}
         linkedPrs={linkedPrs}
         onClose={closeKanbanIssuePanel}
+        hideCloseButton={hideCloseButton}
         onSubmit={handleSubmit}
         onCmdEnterSubmit={handleCmdEnterSubmit}
         onCreateTag={handleCreateTag}

@@ -54,11 +54,11 @@ try {
   const revision = git("rev-parse", "HEAD").trim();
   const db = new DatabaseSync(dbPath);
   try {
-    const repo = uuid(randomUUID());
+    const repoId = randomUUID();
+    const repo = uuid(repoId);
     db.prepare("INSERT INTO repos(id, path, name, display_name, default_target_branch) VALUES (?,?,?,?,?)")
       .run(repo, repository, "example-repo", "Example repo", "main");
-    db.prepare("INSERT INTO project_repos(id, project_id, repo_id) VALUES (?,?,?)")
-      .run(uuid(randomUUID()), uuid(project), repo);
+
     const route = `/api/projects/${project}/graph-consultation`;
     async function api(path, body, status = 200) {
       const response = await fetch(base + path, {
@@ -68,7 +68,7 @@ try {
       });
       const result = await response.json();
       assert.equal(response.status, status, `${path}: ${result.message ?? ""}`);
-      return result.data;
+      return response.ok ? result.data : result.error_data;
     }
     console.log("Backend revision", (await api("/api/info")).build_info?.revision);
     const graph = await api(`/api/projects/${project}/kanban-graph`);
@@ -91,6 +91,17 @@ try {
     };
     await api(route, { capture: { ...capture, focus: randomUUID() } }, 409);
     assert.equal(count("local_issues"), issueCount);
+    const preparationError = await api(route, { capture }, 400);
+    assert.equal(preparationError?.code, "graph_consultation_working_location");
+    assert.equal(count("local_issues"), issueCount);
+    assert.equal(count("workspaces"), 0);
+    assert.equal(count("sessions"), 0);
+    assert.equal(count("agent_runs"), 0);
+    db.prepare("INSERT INTO scratch(id, scratch_type, payload) VALUES (?,?,?)")
+      .run(uuid(project), "PROJECT_REPO_DEFAULTS", JSON.stringify({
+        type: "PROJECT_REPO_DEFAULTS",
+        data: { repos: [{ repo_id: repoId, target_branch: "main" }], directory_path: null },
+      }));
     const [first, duplicate] = await Promise.all([
       api(route, { capture }),
       api(route, { capture }),

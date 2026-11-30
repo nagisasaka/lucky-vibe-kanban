@@ -91,6 +91,8 @@ export function useSessionSend({
     | GoalPromptError
     | 'no_executor'
     | 'no_workspace'
+    | 'preparation_failed'
+    | 'submission_rejected'
     | 'submission_unconfirmed'
     | null
   >(null);
@@ -137,8 +139,10 @@ export function useSessionSend({
             prompt = prepared.prompt;
             targetWorkspace = prepared.workspaceId;
           } catch (error) {
-            setErrorDetail(errorDiagnostic(error));
-            setError('submission_unconfirmed');
+            if (currentScope.current === scope) {
+              setErrorDetail(errorDiagnostic(error));
+              setError('preparation_failed');
+            }
             return null;
           } finally {
             setIsPreparing(false);
@@ -184,10 +188,15 @@ export function useSessionSend({
               workspaceId: targetWorkspace,
             };
           } catch (e: unknown) {
-            pending.update(pendingId, deliveryFailure(e));
+            const failure = deliveryFailure(e);
+            pending.update(pendingId, failure);
             if (currentScope.current === scope) {
               setErrorDetail(errorDiagnostic(e));
-              setError('submission_unconfirmed');
+              setError(
+                failure.state === 'failed'
+                  ? 'submission_rejected'
+                  : 'submission_unconfirmed'
+              );
             }
             return null;
           }
@@ -219,10 +228,15 @@ export function useSessionSend({
             });
             return {};
           } catch (e: unknown) {
-            pending.update(pendingId, deliveryFailure(e));
+            const failure = deliveryFailure(e);
+            pending.update(pendingId, failure);
             if (currentScope.current === scope) {
               setErrorDetail(errorDiagnostic(e));
-              setError('submission_unconfirmed');
+              setError(
+                failure.state === 'failed'
+                  ? 'submission_rejected'
+                  : 'submission_unconfirmed'
+              );
             }
             return null;
           } finally {
@@ -270,7 +284,13 @@ export function useSessionSend({
             ? t('sessionRuntime.noExecutor')
             : error === 'no_workspace'
               ? t('sessionRuntime.noWorkspace')
-              : `${t('sessionRuntime.submissionUnconfirmed')} ${errorDetail ?? ''}`,
+              : `${t(
+                  error === 'preparation_failed'
+                    ? 'sessionRuntime.preparationFailed'
+                    : error === 'submission_rejected'
+                      ? 'sessionRuntime.submissionRejected'
+                      : 'sessionRuntime.submissionUnconfirmed'
+                )} ${errorDetail ?? ''}`,
     clearError,
   };
 }

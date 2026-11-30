@@ -1,4 +1,5 @@
 import type { CodeHistoryEvidence, KanbanGraphInput } from 'shared/types';
+import { ApiError } from '@/shared/lib/api';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
 import type { GraphEdge } from './types';
 
@@ -51,7 +52,12 @@ async function request<T>(
   );
   const body = await response.json().catch(() => undefined);
   if (!response.ok || !body?.success) {
-    throw new Error(body?.message || `HTTP ${response.status}`);
+    throw new ApiError(
+      body?.message || body?.error_data?.message || `HTTP ${response.status}`,
+      response.status,
+      response,
+      body?.error_data
+    );
   }
   return body.data;
 }

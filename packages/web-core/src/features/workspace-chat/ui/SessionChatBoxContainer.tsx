@@ -1,3 +1,5 @@
+import { errorDiagnostic } from '@/shared/lib/errorDiagnostic';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useExecutorDiscovery } from '@/shared/hooks/useExecutorDiscovery';
 import { getSessionRunStatusLabel } from '@vibe/ui/lib/sessionRuntimeLabels';
 import { ExecutionApprovalDetails } from '@vibe/ui/components/ExecutionApprovalDetails';
@@ -766,6 +768,15 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     [getDraftRevision]
   );
 
+  const isConsultation = Boolean(consultation);
+  const submissionConfig = useMemo(
+    () =>
+      isConsultation && executorConfig
+        ? { ...executorConfig, execution_mode: ExecutionMode.review }
+        : executorConfig,
+    [isConsultation, executorConfig]
+  );
+
   const handleSend = useCallback(async () => {
     if (!isSessionConfigReady) return;
     if (!executorConfig || (consultation && !localMessage.trim())) return;
@@ -784,9 +795,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     onScrollToBottom('auto');
 
     const success = await send(prompt, isSlashCommand ? [] : selectedSkills, {
-      executorConfig: consultation
-        ? { ...executorConfig, execution_mode: ExecutionMode.review }
-        : undefined,
+      executorConfig: submissionConfig ?? undefined,
       resumeSessionId: consultation
         ? undefined
         : stagedResumeSession?.agent_session_id,
@@ -830,6 +839,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     selectedSkills,
     stagedResumeSession?.agent_session_id,
     resumeScopePath,
+    submissionConfig,
     cancelDebouncedSave,
     setLocalMessage,
     clearUploadedAttachments,
@@ -869,7 +879,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       )
         return;
       // Allow queueing if there's a message OR review comments, and we have a config
-      if ((!localMessage.trim() && !reviewMarkdown) || !executorConfig) return;
+      if (
+        (!localMessage.trim() && !reviewMarkdown) ||
+        !executorConfig ||
+        !submissionConfig
+      )
+        return;
       const submission = {
         ...currentDraft.current,
         revision: getDraftRevision(),
@@ -915,26 +930,32 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         return;
       }
 
-      try {
-        let queuedPrompt = prompt;
-        if (consultation) {
-          consultationQueuePending.current = true;
-          setConsultationQueueError(undefined);
+      let queuedPrompt = prompt;
+      if (consultation) {
+        consultationQueuePending.current = true;
+        setConsultationQueueError(undefined);
+        try {
           queuedPrompt = (
             await consultation.prepareMessage(prompt, workspaceId)
           ).prompt;
+        } catch (error) {
+          setConsultationQueueError(
+            `${tasksT('sessionRuntime.preparationFailed')} ${errorDiagnostic(error)}`
+          );
+          consultationQueuePending.current = false;
+          return;
         }
-        await queueMessage(
-          queuedPrompt,
-          consultation
-            ? { ...executorConfig, execution_mode: ExecutionMode.review }
-            : executorConfig,
-          selectedSkills
-        );
+      }
+      try {
+        await queueMessage(queuedPrompt, submissionConfig, selectedSkills);
       } catch (error) {
         if (consultation)
           setConsultationQueueError(
-            error instanceof Error ? error.message : String(error)
+            `${tasksT(
+              deliveryFailure(error).state === 'failed'
+                ? 'sessionRuntime.submissionRejected'
+                : 'sessionRuntime.submissionUnconfirmed'
+            )} ${errorDiagnostic(error)}`
           );
         return;
       } finally {
@@ -965,6 +986,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       reviewMarkdown,
       executorConfig,
       queueMessage,
+      submissionConfig,
       cancelDebouncedSave,
       saveToScratch,
       setLocalMessage,
@@ -978,6 +1000,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       entries,
       onScrollToBottom,
       consultation,
+      tasksT,
     ]
   );
 
@@ -1469,13 +1492,23 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     ) : undefined;
 
   const modelSelectorNode =
-    effectiveExecutor || stagedResumeSession ? (
+    effectiveExecutor || stagedResumeSession || consultation ? (
       <>
+        {consultation && (
+          <span
+            className="inline-flex items-center gap-half px-half text-xs text-normal"
+            title={t('modelSelector.reviewHint')}
+          >
+            <MagnifyingGlassIcon aria-hidden="true" className="size-icon-xs" />
+            {t('modelSelector.modeReview')}
+          </span>
+        )}
         {effectiveExecutor && (
           <ModelSelectorContainer
             discovery={discovery}
             agent={effectiveExecutor}
             reviewOnly={reviewOnly}
+            fixedReview={Boolean(consultation)}
             workspaceId={workspaceId}
             sessionId={sessionId}
             onAdvancedSettings={handleCustomise}

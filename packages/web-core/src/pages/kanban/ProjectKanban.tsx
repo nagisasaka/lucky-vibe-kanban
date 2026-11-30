@@ -1,3 +1,4 @@
+import { XIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { getIssueDetail } from '@/shared/lib/remoteApi';
 import { FileApiProvider } from '@/features/workspace-files/model/FileApiProvider';
@@ -283,14 +284,29 @@ function ProjectKanbanPanes({
     authorizedCapture?.scope === graphScope
       ? authorizedCapture.data
       : undefined;
+  const appNavigation = useAppNavigation();
+  const [conversationActions, setConversationActions] =
+    useState<HTMLDivElement | null>(null);
   const conversationShowing =
     view === 'graph' && consultationVisible && !utilityBody;
+  const graphPaneShowing =
+    view === 'graph' &&
+    !utilityBody &&
+    (conversationShowing ||
+      (isMobile
+        ? isPanelOpen && graphIssueAllowed
+        : isPanelOpen || graphPaneOpen));
+  const paneTabs = useRef<HTMLDivElement>(null);
+  const dismissGraphPane = () => {
+    closeConversation();
+    appNavigation.goToProject(projectId);
+  };
   const rightPane = useRef<HTMLDivElement>(null);
   const conversationOverlay = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const pane = rightPane.current;
     const overlay = conversationOverlay.current;
-    if (!pane || !overlay || !conversationShowing || isMobile) return;
+    if (!pane || !overlay || !graphPaneShowing || isMobile) return;
     const sync = () => {
       overlay.style.width = `${pane.getBoundingClientRect().width}px`;
     };
@@ -298,26 +314,13 @@ function ProjectKanbanPanes({
     const observer = new ResizeObserver(sync);
     observer.observe(pane);
     return () => observer.disconnect();
-  }, [conversationShowing, isMobile]);
+  }, [graphPaneShowing, isMobile]);
 
   const rightDetails = (
-    <div className="flex h-full min-h-0 flex-col">
-      {view === 'graph' && (
-        <div className="flex shrink-0 items-center justify-between border-b border-border px-base py-half text-sm">
-          <span>{t('kanbanGraph.canvas.consultation.details')}</span>
-          <button
-            type="button"
-            className="underline"
-            onClick={openConversation}
-          >
-            {t('kanbanGraph.canvas.consultation.conversation')}
-          </button>
-        </div>
-      )}
-      <div className="min-h-0 flex-1">
-        <ProjectRightSidebarContainer graphIssueAllowed={graphIssueAllowed} />
-      </div>
-    </div>
+    <ProjectRightSidebarContainer
+      graphIssueAllowed={graphIssueAllowed}
+      paneHasCloseButton={view === 'graph'}
+    />
   );
   const board = (
     <ProjectKanbanBoard
@@ -430,7 +433,7 @@ function ProjectKanbanPanes({
               className="h-full min-w-0 overflow-hidden bg-secondary"
             >
               <div ref={rightPane} className="h-full min-h-0">
-                {utilityBody ?? (!conversationShowing && rightDetails)}
+                {utilityBody ?? (view !== 'graph' && rightDetails)}
               </div>
             </Panel>
           </>
@@ -439,46 +442,96 @@ function ProjectKanbanPanes({
       {isMobile && utilityBody && (
         <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       )}
-      {isMobile &&
-        !utilityBody &&
-        isRightPanelOpen &&
-        graphIssueAllowed &&
-        !conversationShowing && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
-            {rightDetails}
-          </div>
-        )}
-      {consultationOpened && (
+      {(graphPaneShowing || consultationOpened) && (
         <div
           ref={conversationOverlay}
-          className={`absolute inset-y-0 right-0 z-10 min-h-0 overflow-hidden bg-secondary ${conversationShowing ? 'flex flex-col' : 'hidden'}`}
+          className={`absolute inset-y-0 right-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-secondary ${graphPaneShowing ? '' : 'invisible pointer-events-none'}`}
+          aria-hidden={!graphPaneShowing}
           style={isMobile ? { width: '100%' } : undefined}
         >
-          <div className="flex shrink-0 items-center justify-between gap-base border-b border-border px-base py-half text-sm">
-            <button
-              type="button"
-              className="underline"
-              onClick={closeConversation}
+          <div className="flex min-h-10 shrink-0 items-center justify-between gap-half border-b border-border px-base py-half">
+            <div
+              ref={paneTabs}
+              role="tablist"
+              aria-label={t('kanbanGraph.canvas.consultation.pane')}
+              className="inline-flex shrink-0 gap-0.5 rounded-sm bg-panel p-0.5"
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')
+                  return;
+                event.preventDefault();
+                if (conversationShowing) closeConversation();
+                else openConversation();
+                paneTabs.current
+                  ?.querySelectorAll('button')
+                  [conversationShowing ? 0 : 1]?.focus();
+              }}
             >
-              {t('kanbanGraph.canvas.consultation.details')}
-            </button>
-            <span>{t('kanbanGraph.canvas.consultation.conversation')}</span>
-            <button
-              type="button"
-              className="text-low underline"
-              onClick={closeConversation}
-            >
-              {t('kanbanGraph.canvas.consultation.close')}
-            </button>
+              {(['details', 'conversation'] as const).map((tab) => {
+                const active = (tab === 'conversation') === conversationShowing;
+                return (
+                  <button
+                    key={tab}
+                    id={`graph-tab-${tab}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`graph-panel-${tab}`}
+                    tabIndex={active ? 0 : -1}
+                    onClick={
+                      tab === 'conversation'
+                        ? openConversation
+                        : closeConversation
+                    }
+                    className={`rounded-sm px-base py-0.5 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'bg-primary font-medium text-high shadow-sm' : 'text-low hover:text-high'}`}
+                  >
+                    {t(`kanbanGraph.canvas.consultation.${tab}`)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex shrink-0 items-center gap-half">
+              <div ref={setConversationActions} />
+              <button
+                type="button"
+                title={t('kanbanGraph.canvas.consultation.close')}
+                aria-label={t('kanbanGraph.canvas.consultation.close')}
+                onClick={dismissGraphPane}
+                className="grid size-7 place-items-center rounded-sm text-low hover:bg-panel hover:text-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+              >
+                <XIcon aria-hidden="true" className="size-icon-sm" />
+              </button>
+            </div>
           </div>
-          <GraphConsultationPanel
-            key={JSON.stringify([projectId, userId])}
-            projectId={projectId}
-            viewerId={userId}
-            capture={capture}
-            onReference={revealReference}
-            onClose={closeConversation}
-          />
+          <div className="relative min-h-0 flex-1">
+            <div
+              id="graph-panel-details"
+              role="tabpanel"
+              aria-labelledby="graph-tab-details"
+              hidden={conversationShowing}
+              className="h-full min-h-0"
+            >
+              {graphPaneShowing && !conversationShowing && rightDetails}
+            </div>
+            <div
+              id="graph-panel-conversation"
+              role="tabpanel"
+              aria-labelledby="graph-tab-conversation"
+              aria-hidden={!conversationShowing}
+              className={`absolute inset-0 flex min-h-0 flex-col ${conversationShowing ? '' : 'invisible pointer-events-none'}`}
+            >
+              {consultationOpened && (
+                <GraphConsultationPanel
+                  key={JSON.stringify([projectId, userId])}
+                  projectId={projectId}
+                  viewerId={userId}
+                  capture={capture}
+                  onReference={revealReference}
+                  onClose={dismissGraphPane}
+                  toolbar={conversationShowing ? conversationActions : null}
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>
