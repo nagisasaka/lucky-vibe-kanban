@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-11-30T18:55:30.142Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-92a1ceb146fe14016a595480
     resource: repo://crates/db/tests/retire_project_chat.rs
+  - id: openwiki-source-0a300791bc056c6eee6a577a
+    resource: repo://crates/mcp/src/bin/vibe_kanban_mcp.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-ed8c84278dba8a1f45af40e9
@@ -31,7 +33,9 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx
   - id: openwiki-source-4da1fcbefae4945006795406
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+  - id: openwiki-source-23775c3de52f3ab95a13cb8b
+    resource: repo://README.md
+generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
 ---
 
 # システム境界と起動順序
@@ -66,6 +70,8 @@ WALはreaderとwriterの並行性を改善するが、同時writerは1つであ�
 Workspace・ExecutionProcess・ScratchのUI投影は、commit完了後の通知を受けて確定DBを読み直す。旧update/preupdate hookから行イベントを配信する方式は使用しない。通知は同一pool内で共有され、独立したDB writer間の同期機構ではない。[通知所有者](../../crates/db/src/ui_changes.rs)・[Web同期](web-and-sync.md#commit後のui投影とsse)
 
 Web と stdio MCP は同じローカル Board データを別の応答契約で利用する。歴史的な `local_remote` や `remote-types.ts` という名前は Cloud backend の存在を意味しない。[router](../../crates/server/src/routes/mod.rs)・[Web の同期](web-and-sync.md)
+
+LVK の利用統計と障害の自動送信は廃止された。server はローカルの tracing を出力し、独立 stdio MCP は診断ログを標準エラーへ出力する。利用者は必要に応じて診断内容を選び、GitHub Issues で報告できる。利用者が使う provider の通信と、インスタンス内で参照する監査記録や利用量は引き続き利用できる。[報告方針](../../README.md)・[server のログ](../../crates/server/src/main.rs)・[stdio MCP のログ](../../crates/mcp/src/bin/vibe_kanban_mcp.rs)・[監査と表示](agent-runtime.md#監査と表示の経路)・[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)
 
 ## 起動と回復
 

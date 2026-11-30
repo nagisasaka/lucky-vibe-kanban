@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9b3e6bd42acd1dfc449d4058e53022533b96855688525d8261c5912380fa3394",
+  "pageVersion": "sha256:8175611395ebc255aeff98bbf8a24218d9d6f16e41d6eccdd7db09ace646faf3",
   "claims": [
     {
       "id": "claim_34ec1b1190ca4f54997ee5ac12b8b575",
       "statement": "サーバーは process owner の再照合後に永続 command、setup gate、orchestration と Workflow の回復を行い、製品 monitor を起動する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/main.rs#L126-L169",
+          "resource": "repo://crates/server/src/main.rs#L119-L162",
           "version": "repo-lines-v1:sha256:58e0a25e5252999192b4ab448db4ec735f20e83afc3a3bea0a65c505a8d9e53b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxOTI1OTI4MTZjZjU3NDJjYTFmOGIzNGM2ZWU2OTQ0ZjQ4YjI1ZGU3OTg5NDc1ZDY3NmQwZWZjOTU0OGQ5NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyYzNlM2U3YjNiZDhiY2MzMGE4NWJmY2E5MTljNzFjMjEwNjQ1M2M2OTA0NDJiOGNlNmU3NGZlN2VhYzA4ZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3M2VjYzhlOTJjZTg2YTc4MDkxYjY5MjRmMTA1YTljNTk5ZGVkZWY0NGI1MzJlZTU3N2Y5OThlMWJmNDRkMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVhYTNhYzMzMjU1Mjg2ZDM2YWFlYTk5YmFhNGMzYzNmN2Y0ZDQwMGJhNWFjZWZhNTE2NGEzMDA0YjFiMTc3ZTkifQ"
         },
         {
           "resource": "repo://crates/server/src/startup.rs",
-          "version": "repo-file-v1:sha256:bd5adf65cb2189736c90289c6074b53c949b74950da4e005e00bc502780c1b29"
+          "version": "repo-file-v1:sha256:6ae164a63ddf10c02c7505509e31839efcd483f97aaf50063cfd623bb4c0400b"
         }
       ]
     },
@@ -124,17 +124,35 @@
         },
         {
           "resource": "repo://crates/server/src/main.rs",
-          "version": "repo-file-v1:sha256:8d1e001f5b7e858ef58c9631f231394bb6904fcc0d1a88ffd8329fc76287f813"
+          "version": "repo-file-v1:sha256:d738a0501a96aca7ce63723ad5f561d2e3da50be8b7f23f9c7f92f64f08f27af"
         },
         {
           "resource": "repo://crates/server/src/startup.rs",
-          "version": "repo-file-v1:sha256:bd5adf65cb2189736c90289c6074b53c949b74950da4e005e00bc502780c1b29"
+          "version": "repo-file-v1:sha256:6ae164a63ddf10c02c7505509e31839efcd483f97aaf50063cfd623bb4c0400b"
+        }
+      ]
+    },
+    {
+      "id": "claim_51250e5b8b744ff4ab2efa4155761000",
+      "statement": "LVK は利用統計と障害を自動送信せず、server の tracing と独立 stdio MCP の標準エラーログをローカル診断に使う。",
+      "evidence": [
+        {
+          "resource": "repo://README.md#L25-L27",
+          "version": "repo-lines-v1:sha256:e540de96c977472f603b6bf0e2d05880d9f34574468a022497ecf97f49d057fa:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDRjZmI3NDY4OTE1MTk1ODUwNWJlMDExYTYxZjY0N2IwZWZhMWI0MDBiNDBjNWRjMzk2Mzg3MGZmMDcxZDZmZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTgwOTEyMTk1NGUwOWNiZmMxYzk0ZmQ5Y2U2Y2I2MDgyY2NmZDIzMDY1MGY3ZTY3ZDc5N2JlODViYjA1MTRjMCIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjFlZTNiNWQ4NzMzZjlmODE5NDExMzk5ZGFkOWJjYmRmMjRiMzkxNWU4OWM3YmE5NzE2NjRjMTYxMDdmZjkxYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjBhMmE2YTg3NjI0YjhiYzVjMjI0YTk4ZWRhZDRmN2VmNzNiMzRiMjBlMWVmOGQzN2UxODE2ODFkMzY0OTI2YSJ9"
+        },
+        {
+          "resource": "repo://crates/mcp/src/bin/vibe_kanban_mcp.rs#L148-L159",
+          "version": "repo-lines-v1:sha256:3cf4026b716c28b5d36c7f288008465f58cd3edf4f2886ec5813601f4ff49bb6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczZmU1YjRkMzM5M2I1NGU3YTQ3NmFkZTk1MjdiMWNlMmE4ZWVkZTNkMjJlMDQ2M2Y2ZTdkNTkxYTA2YjdjNDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkYWZjMWY4ZTQzOWI1N2FhMjBhM2NiMGE3ODQ0M2IyZDg0Yjg4Y2M3NjY3NTZmZjNkNjdmOTJmMDdiMDRiNjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEzMjJlODc4N2I1NGUwYzg5MmMxMzExNmFmOTM5ZjY5YTZkM2VjNzE2ZTMzMWY3N2JkN2E3OTFmYzAwMjFhOWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2M2Q1ZDA3MGEwOTQ0MWMyMjVjYWM0Y2E0NDZkZjEzMDkzY2U5YTk0ZWY2ZTc1YzVmZTk3ZWE0N2IyOTkzM2QifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/main.rs#L70-L77",
+          "version": "repo-lines-v1:sha256:0cb36e0a7ebbe0ea694c61ee1c17c619f166acb24f1745e2c7625663477cb409:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODMxMDNhNTQ5NmEwMDM1ODc4MTUyZjhhYzhjMDJlZjVhM2ZhNjEzNWIwYzI0ZDQwODJiNzYyY2FmNmVmOTIwOCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWRhZmMxZjhlNDM5YjU3YWEyMGEzY2IwYTc4NDQzYjJkODRiODhjYzc2Njc1NmZmM2Q2N2Y5MmYwN2IwNGI2NSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMWQ4NGFjZGFlYTY4MzE5NWNlMDdiNDYxMzhhNGI5MGNiNTExNzMwNTJmOWI0M2RkZjM1ODliOWMyNzRkNzUxZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMGFhMjc2ODQ5NWMxNjAzMGRmOGZhMDMxODIxOTMzYmEyMzY0MWJkODQzMGIyYjE0NzdmNzNhM2UyMmI0MDdhOCJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-30T18:29:50.721Z"
+    "at": "2026-11-30T18:55:30.142Z"
   }
 }

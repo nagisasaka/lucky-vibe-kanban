@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b1ef33e33e58b9e00231f6d158c0b12b2d4383175b3d09254fdfb978070db8aa",
+  "pageVersion": "sha256:94ede981b4154217eb125b8a10cc31fc0bb997cab3a2a463f4e3f4cea62aa801",
   "claims": [
     {
       "id": "claim_5e07756eceaf45d4bbd321fb5e83c7f0",
@@ -52,7 +52,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/config.rs",
-          "version": "repo-file-v1:sha256:8da0f6c2d2e6bc2aec9d6f4f11b1d7c974a8b07a8f545df8b8e1663e4c1bfecb"
+          "version": "repo-file-v1:sha256:a97a6cc4639f849f07a41408df69be69d2fa1ff1f56db3ae54bcb08776c34a76"
         },
         {
           "resource": "repo://packages/ui/src/components/BuildInfoLabel.tsx",
@@ -127,7 +127,7 @@
       "statement": "GET /api/events の SSE は接続ごとに reset、現在行の patch、ready、commit 後の差分を送る。",
       "evidence": [
         {
-          "resource": "repo://crates/deployment/src/lib.rs#L112-L132",
+          "resource": "repo://crates/deployment/src/lib.rs#L87-L107",
           "version": "repo-lines-v1:sha256:517c92bcac8d90b464501a4cd736e984e0e1451bdd04cc099d94bd9e8a311e14:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZWE1M2VlYmFmYjQ2YThlZWFkMzdlNjI0ZmE5MTZkZDhhZGFiNzVhNjgxZmFiNmI1OWFmZGU2NjlhYTE0NDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
@@ -139,10 +139,52 @@
           "version": "repo-lines-v1:sha256:14ef65cfd145ff12a6bb603f0d8a1ac8b5ac5d43840272a675bd890bac2f420b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjNzQ1YTgzZTRjMTI1N2ZjZjk5MjFhMDBiYmRkN2UyMjQyMjZmNzAxNmQ2ZDE0ZTdhYTY2OTU5MWYwNDEyNzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkM2EwN2QxNGQ5ZTAyN2MwOWQzYWIzMjVlYTAxZTlkMmUxZjY2MmRmMmI5ZWNlMDJjMDNmYjg3OTRkMDhmYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiN2JlY2ZiOWJhOWIyZGFlZmUyZTA1ZDk1Y2EwYzQzMGU5ZjkzZDI5YTA2NjEzMWIwYmQ1NzU2MWU2MmEyODMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0MWRlY2IwNzNjMjM0ZjdiY2FhNDhlMjVmN2NhYzUzMzBiNmQ3YzliMGU3MWI4Mjc2Njc4OGZlMGE5OTZlYjQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_85a6dd0d9eca44ee948cfc7bb7b97846",
+      "statement": "React Bootstrap のローカル境界は配下の描画例外を console に記録し、CrashScreen にエラーとコンポーネントスタックを渡す。",
+      "evidence": [
+        {
+          "resource": "repo://packages/local-web/src/app/entry/AppErrorBoundary.tsx#L14-L34",
+          "version": "repo-lines-v1:sha256:e20820452a5eb12f9ce79bb2cf8fd0ebc2c6c7bed84cc0bb87e006621bb09843:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjOWFhNzYxYTk0ZjgyYmMzOTljYzk5NWVkZDExZmY5NGNjZTUxNzFmZjRiNmU5Nzc4ZjM3NTRmZWEzYTI5NjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5MTk5ZGI1NzI5MDhkMjZiYzE5Y2E0OTQyNDYxMjBkM2M1OWU2MzVmMDJhYWUwZDBiZWE4Y2NmY2RlYTJkNjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://packages/local-web/src/app/entry/Bootstrap.tsx#L17-L35",
+          "version": "repo-lines-v1:sha256:d07447cb43d96cbd35ec6788f3a70746bfdb596f4fed1a7e3036fa1bf84b0684:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0ZGEwNzMwOTkxZTk2ZjkwYTE4MGE5OGZmODdhYzc2NThlNDE4MGM4YWFmOTkxOWI3NDkyODIwMTZhY2NjNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwNWUxMjBjMGE0MGE2NDNmMDMyMjNhMjg4OTM3YTRlYTQwYWUwZjAzYzViNjFkNDg2ZTY4Y2Y1Nzc0MDFjZTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZlZDMzMTEwMDJhMGU2NWU1NzViNjU1MmVkODAzM2Q2ZTFlODZjNjQ4ZjgwNGM0YWFjOGRjODMzODBiMjczOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ5OTY3ZWMxZWQzODM2ZjhlYjE3YWZmMTcyYjViZmVmN2RlNjA0ODVhNDM5YzZjYTExYzU5MWUxNzU1NzM5YWUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_2bf32f7b2cf2488f98ded6ad049d1679",
+      "statement": "Vite の本番ビルドはローカル診断に使えるソースマップを生成する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/local-web/vite.config.ts#L151-L151",
+          "version": "repo-lines-v1:sha256:3e76baf159f2925a986c6a4f937fe42c0dd63e02d0c3195a5e3bd88dac1f9af6:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2U3NmJhZjE1OWYyOTI1YTk4NmM2YTRmOTM3ZmU0MmMwZGQ2M2UwMmQwYzMxOTVhNWUzYmQ4OGRhYzFmOWFmNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2U3NmJhZjE1OWYyOTI1YTk4NmM2YTRmOTM3ZmU0MmMwZGQ2M2UwMmQwYzMxOTVhNWUzYmQ4OGRhYzFmOWFmNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjgzYmM3M2RhNTgyMzU4MThkYTRhM2VlZWE3MmYwZTBjOTc3N2NmM2E3YjFiNTE3N2NkNzY1YzVkOWFmZGVkZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjZmNWI0MGIxNTg0NTdkMTc4NjRmMjE3OTA3ODZkZDVhMmVjZGI2NGI2NmE2NTFmNzg4ZDRlMjVjZDMzMDNkMiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_f3b9fa307c6c47f081197b7d70043e43",
+      "statement": "現行 /api/info と Config v9 からテレメトリ用の端末識別子と設定スイッチを除去し、利用者の設定保存は PUT /api/config で続ける。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/config.rs#L126-L138",
+          "version": "repo-lines-v1:sha256:c0c3024d84b09f078baf81144fc19ceb30793ce3991edeff4c8f5faa58e0d5df:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZiYmQ3YzBkZDgxNjNkYTQ4NTU1NzA1ODM0OTIwNjdkMTc1NmU5YzczYTM1MGQyMjYwMzllYzUxMTI0NDgwMzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjNmVlMGM2MGRjMzk5MjcwYjgzMjQ0NGJhYzFlZTFjNjJmMDZkYjJiYTYzNjczMDVmMWY1YWZhMTkwN2RjM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5MDEyZjc4MTc2NDg1OWEyOWZhYTIzMjBmNjM4MjNkMWY1OTJhYzlkYWUwYTNhNDAwMjQ4ZDYzMDU2MDZkMDMifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/config.rs#L43-L47",
+          "version": "repo-lines-v1:sha256:1f69200162f93c122e0f2fa6cb434826777380aa235c724b3bcb0f90efcd48c5:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTEyM2E0YjE0NzYxZGI2NzJjYThiZDI1MTA2NTdjMjU1M2NkNjk3Mzk2MGFhZDg2NjhjZDZhMDllMTcyZDRmZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTE2N2I1ZDdkNmYxMThjMmMyYjUxN2JhMzA5ZTBkNGVkYmU2YTUwOGMzMDQ1NTBkOGJjZWEzNDE2OGFjZDA3MiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZGRjY2Q1NTcyMWY1ZDUxZGNlMzcwZTVhMWQwNzRkYzZjYjdlOWRiZDU1Y2E1MjkxYjY3NzQ5ZmJiMGYxZmFiNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDlhOGFjYWMwODIzNjdmNDNhOWRhNDdmMzQ1YjgyMWU4NGFlYjE4OWRhMjVlZTA1MjExZDM2MTA5YTI0ZDQ1NyJ9"
+        },
+        {
+          "resource": "repo://crates/services/src/services/config/versions/v9.rs#L92-L149",
+          "version": "repo-lines-v1:sha256:7d23513de1ed589944f9f5089a346783dfc034cd100ee19f3b84b591165d7484:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjMjVkY2RjODE5YzFlZDgxYmEyMTE5YjU0MzJhNWUyMzY4ZGI1MDBjNTUxYmIxYzFlNjMwZWY1OGVhNDk2NTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0MjhjMmZlY2I0ODNjYWQ1ZmE1MjM1NzBhOTVhMGFmN2IyNzhmYjk2OTU3YjI2NDJhNDhhZGU0Njc2MTZiOWEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-30T18:55:30.142Z"
   }
 }

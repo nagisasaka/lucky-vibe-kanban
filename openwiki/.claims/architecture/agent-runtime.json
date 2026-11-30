@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0b0fbe074563999f07059c0f4228d81d7f1d1ac9b1bf5e5f213d47b856c07795",
+  "pageVersion": "sha256:0182243380fe92a3f27eefe88369420581bb8a51b4d978a97ef0a4055911b600",
   "claims": [
     {
       "id": "claim_c5c1e50c0c2b48e8b89f3bd7d2afeabd",
       "statement": "Host 観測の canonical event と cursor は同じ transaction で保存され、後続の照合や投影が失敗すると共に rollback する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L1674-L1756",
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L1793-L1875",
           "version": "repo-lines-v1:sha256:3136f0f86e0130c6f20c97be5e550cee7f6d54a2b0f6b1930c05be06c230f284:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmYjlhZTYzZGY0ZDY5NzVlMzY2YTk1Yjg0YzBjMzU0NjAxZTk4ZTU1NTI3NTU0ODhiYzZjMzVjY2Q0MjM4YzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVmNzEwYzc5YWVmYzYxNGE4ODMzZGYzNzBkYjc4M2Y2ODI1NTZiNGQzYjQ2MDc0YjRiNWMyZDQzODE2OGFjYjAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRkYjc0YmRkYjQ4YTYyODVlZTA1OGU5OGFlY2U5ZjhjMTRkNWY0ZTZhNzQ5YmQxN2ZiNTgxZjk5ODQwMmMzMzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjNDYxYmEyZjg1Mzk1ZTFkOGNiODNkMjkwM2VmMzBiMDQyYzViNDExNzljZTcyOWQ4NGZiYmY5NGZjZDVlNzAifQ"
         }
       ]
@@ -47,7 +47,7 @@
       "statement": "Workspace表示のcommit完了通知は呼出元取消後も完了taskが継続し、Agent Runtimeのbroadcast hintとは別に確定状態の再読取を促す。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L2022-L2034",
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L2141-L2153",
           "version": "repo-lines-v1:sha256:8ab2e70acaabe0728ab5980cfded7ebb39353febd01422241313666e36e3eecb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmYTk2MDAwZWY3NTljYzY4NjhjZjhkOTM3YjE0NGI2OThhZGE3YTM4NGE0YzA2MmQzNzUzYTcwOTdkOWYwYzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY3MzhiNTJmNDhmMGI0N2ZkMGQ2MjQ3YzAyMzc5MjZjMGFkZTg4YTU4NTdmNDlhMTU4NDk3NWY5NmVmMDUyMDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk4MGYxZDQ0MzYzYjljNmNmOGQ4MTFiYzVlMDFlZGI4NjdkZWVhOTc5NjA5MjAxYzQzOTRlMzlhMTJhMzVlYWQifQ"
         },
         {
@@ -117,7 +117,7 @@
       "statement": "親 Run の終端と子の観測を分離し、遅着した子の活動や重複終端を受けても確定済みの親状態や host の終端記録を改めない。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/agent_runtime.rs#L4127-L4186",
+          "resource": "repo://crates/db/src/models/agent_runtime.rs#L4247-L4306",
           "version": "repo-lines-v1:sha256:aaa78e48b827059122dddc5845aae657a422a6793a208b376c64dfcb15d97a55:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiOTM1NmJkYTJiMGY5Y2VhODY4MmM5NzJiNjEwOGQ2OThiMTM0NzE3MTY0ODBhNWE1N2Y0Mjk3YWU1N2UxZmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlNzVjNzBkOTQ2MzYyNWUxMDc5ZmQ4ZmM4ZWU2MmFkMmU5MmM0MmJlYWFiZmQ4NWI3OGQ4ZTBhNDk3OWI5NGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI4NmIxYzY1NDU2NzI3ZDAwMjQzZmRkNzU3YWMwMDExZWY4YzkyMDUzNzdmZWI3MGU5YWViNzlhOTgwMTc0YzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1YmJmNWQzMjcxZDhmOGE4ZTVlZWRjODhhZmQ1MzNkMTY0YTE2MDQ1MmI4OTI1MjZhZDdhZGNmYTQ4YmUwMTgifQ"
         },
         {
@@ -131,12 +131,12 @@
       "statement": "サーバー起動時はプロセスの再接続後に直接実行コマンドと Setup 待機を照合し、汎用のオーケストレーションと Workflow を回復してから製品固有の監視を開始する。",
       "evidence": [
         {
-          "resource": "repo://crates/local-deployment/src/agent_runtime_supervisor.rs#L517-L531",
+          "resource": "repo://crates/local-deployment/src/agent_runtime_supervisor.rs#L519-L533",
           "version": "repo-lines-v1:sha256:6e70e7f012b6b90fadc31be908d3a27dbc10a82e0d8dc6b4591eaae4e2ba3c76:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOTIyMTQzMDFiZTE5MTUxMjVkNzRkODUzOWQ3ZjdkZDYyZjIxZmI3ZDBkY2MzOWE0MmFhNGNlODZkNzQ4MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwMGRiMDQwZjI5MDliZjk3OGZmMGE5NTZhNTVlODNjNjUzNDE4ZGU2YmI2OGY4MDQxZGE5NzZmOGQzZDIyNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyMmFhZGM4NDRkMDZjNWM3ODI1ZWJjNmU3YmNiOWU0M2ViNzM2OTVmMmU3MmFiYmRiNGE3NGMzNTFlNWZiNDAifQ"
         },
         {
-          "resource": "repo://crates/server/src/main.rs#L120-L164",
-          "version": "repo-lines-v1:sha256:c8c2f739c08b5dc1e952893ceb6df69df191b3f1ed144feeface42f766b94558:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2MDg2M2FmNWRjNDBhODliZWQ0Mjg3NGZjYjZjZjEzNWU1ZDIzNTZhOTQzMTYwY2EzMzlhNjU0ZmU2ZWM1MjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1NDI5ZDVjNTkxMTc0MzZmYzFmZDNlNTU3NDU1YjE0MzBlMDU0Zjc4ZDQ0MTY3MGVkMTAzZTY3YTJhN2ZkZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkNzBjNTA5MzY5MmUzNDNhNDdlOTlhOGJmNGM3MDdjMjNiYjczMmMyNTQ0Mzc2NWVhMjlhZGJkMjAxMjQxMGEifQ"
+          "resource": "repo://crates/server/src/main.rs#L114-L157",
+          "version": "repo-lines-v1:sha256:166138d679f1eedfde75986c65a470fc389daf1b67922e2d4714d547f9d20544:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2MDg2M2FmNWRjNDBhODliZWQ0Mjg3NGZjYjZjZjEzNWU1ZDIzNTZhOTQzMTYwY2EzMzlhNjU0ZmU2ZWM1MjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1NDI5ZDVjNTkxMTc0MzZmYzFmZDNlNTU3NDU1YjE0MzBlMDU0Zjc4ZDQ0MTY3MGVkMTAzZTY3YTJhN2ZkZjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhkNzBjNTA5MzY5MmUzNDNhNDdlOTlhOGJmNGM3MDdjMjNiYjczMmMyNTQ0Mzc2NWVhMjlhZGJkMjAxMjQxMGEifQ"
         }
       ]
     },
@@ -159,7 +159,7 @@
       "statement": "agent-process-host が provider と Native Audit を所有し、サーバーは再接続して永続 cursor 以降の観測を取り込む。",
       "evidence": [
         {
-          "resource": "repo://crates/local-deployment/src/agent_runtime_supervisor.rs#L517-L531",
+          "resource": "repo://crates/local-deployment/src/agent_runtime_supervisor.rs#L519-L533",
           "version": "repo-lines-v1:sha256:6e70e7f012b6b90fadc31be908d3a27dbc10a82e0d8dc6b4591eaae4e2ba3c76:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOTIyMTQzMDFiZTE5MTUxMjVkNzRkODUzOWQ3ZjdkZDYyZjIxZmI3ZDBkY2MzOWE0MmFhNGNlODZkNzQ4MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwMGRiMDQwZjI5MDliZjk3OGZmMGE5NTZhNTVlODNjNjUzNDE4ZGU2YmI2OGY4MDQxZGE5NzZmOGQzZDIyNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyMmFhZGM4NDRkMDZjNWM3ODI1ZWJjNmU3YmNiOWU0M2ViNzM2OTVmMmU3MmFiYmRiNGE3NGMzNTFlNWZiNDAifQ"
         },
         {
@@ -171,6 +171,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-30T18:55:30.142Z"
   }
 }

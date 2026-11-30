@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T03:08:05.831Z
+    at: 2026-11-30T18:55:30.142Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -33,6 +33,10 @@ sources:
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-d4130322a85c68ce2ddc220a
+    resource: repo://crates/server/build_metadata.rs
+  - id: openwiki-source-f72d699e94c301e4e47d097c
+    resource: repo://crates/server/build.rs
   - id: openwiki-source-1da98d53f13225e176263ea5
     resource: repo://crates/services/src/services/events/commit_tests.rs
   - id: openwiki-source-a53e873add0c351084f14f9e
@@ -55,12 +59,16 @@ sources:
     resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-6dc3f97222d590fbb8686593
     resource: repo://deploy/developer/switch/test_split_build.py
+  - id: openwiki-source-bb1ebe868e35e9e500714501
+    resource: repo://Dockerfile
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
     resource: repo://package.json
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
     resource: repo://rust-toolchain.toml
   - id: openwiki-source-4460e7b365a8c7784f4bcfd6
     resource: repo://scripts/check-unused-i18n-keys.mjs
+  - id: openwiki-source-ae4646e3b19ea3f8d3ca0476
+    resource: repo://scripts/dev-cargo-freshness.test.mjs
   - id: openwiki-source-8ea6c46d63953a7104f5dd97
     resource: repo://scripts/dev-cargo.mjs
   - id: openwiki-source-934f1cc67f10f765aeed70ed
@@ -73,7 +81,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-29T03:08:05.831Z" }
+generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
 ---
 
 # 開発と検証
@@ -256,5 +264,15 @@ LOCAL-495時点ではDELETE journalと既存通知hookを維持した。その�
 開発入口の `--purpose` は subcommand より前に置く。既定の `preview` は最適化なしの開発ビルド、`dev` は最適化した開発 server、`stable` は配布向け profile の確認に使う。例えば `node scripts/dev-cargo.mjs --purpose dev build` とする。`dev` と `stable` は compile 操作に release profile を使う。[入口](../../scripts/dev-cargo.mjs)
 
 注意: `--release`、`-r`、`--profile` を直接指定できない。`CARGO_INCREMENTAL`、`CARGO_BUILD_INCREMENTAL`、設定済み `build.incremental` も値にかかわらず拒否される。競合設定を解除して入口を使うか、別の設定を維持する場合は意図的に raw Cargo を使う。
+
+### server の再コンパイルとビルド識別子
+
+server の build script は checkout と明示されたビルド識別子、frontend の `dist` を入力として追跡する。同じ checkout で入力が同じなら Cargo の鮮度判定が働く。作業ツリーの `.env` 読み込みと毎回の再コンパイル用の目印は廃止された。[build script](../../crates/server/build.rs)・[開発入口](../../scripts/dev-cargo.mjs)
+
+隔離 instance の正式ビルドは対象 revision と dirty 状態を明示し、記録した `build.json` とバイナリを対応づける。直接 Cargo を使うと Git の情報は build script の実行時に取得される。Cargo が同じ成果物を再利用すると、表示される Git revision や dirty 状態が以前の値のままになる場合がある。[隔離ビルドの識別情報](../../deploy/developer/STAGING.md)・[識別子の解決](../../crates/server/build_metadata.rs)
+
+開発入口は `dist` が無いとき、Cargo が入力の時刻を記録する前に仮の HTML を配置する。埋め込まれた実アセットを確認するときは、先に `pnpm --dir packages/local-web run build` を実行する。Docker の配布ビルドは frontend stage で生成した `dist` を使う。[仮 HTML の配置](../../scripts/dev-cargo.mjs)・[配布ビルド](../../Dockerfile)
+
+`node --test scripts/dev-cargo-freshness.test.mjs` は、共有 cache で checkout を A → B → A と切り替えた時のアセット、同一入力での `Fresh server`、明示 revision の変更と `dist` の更新を小さな fixture で確認する。実配布イメージの起動は[コンテナの検証](server-container.md#配布用イメージのビルド入力)を参照する。[回帰テスト](../../scripts/dev-cargo-freshness.test.mjs)
 
 試験の記録や fixture は対象の動作を検証するもので、実機・実 provider・配備環境の成功を保証しない。

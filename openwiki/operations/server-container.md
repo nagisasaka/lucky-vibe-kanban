@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-30T18:55:30.142Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -27,6 +27,8 @@ sources:
     resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-353b77936aed6c3d486f5cb9
     resource: repo://deploy/developer/updater.py
+  - id: openwiki-source-83ada096aaf457a8ce0ab3cb
+    resource: repo://deploy/server/bundle-source.sh
   - id: openwiki-source-394060232279d0ae0be019c2
     resource: repo://deploy/server/compose.acme.yaml
   - id: openwiki-source-df6b7819295f53fc2381f23d
@@ -41,7 +43,9 @@ sources:
     resource: repo://deploy/SQLITE.md
   - id: openwiki-source-bb1ebe868e35e9e500714501
     resource: repo://Dockerfile
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-23775c3de52f3ab95a13cb8b
+    resource: repo://README.md
+generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
 ---
 
 # サーバーコンテナー運用
@@ -68,6 +72,12 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 - 持ち込み証明書は `secrets/tls/fullchain.pem` と `secrets/tls/privkey.pem` に配置し、コンテナーの実行ユーザーが読める権限にする。証明書は `LVK_HOST` と構成済み preview ホストを覆い、鍵と一致する必要がある。
 - 自動取得を使う場合は同じ配置に `compose.acme.yaml`、`acme.py` と `secrets/tls/` を準備する。ACME の条件と規約を確認して `LVK_ACME_AGREE_TOS=yes` を設定し、必要なら `LVK_ACME_EMAIL` を指定する。検証用 HTTP 80 と HTTPS 443 の到達性を確認し、`docker compose -f compose.yaml -f compose.acme.yaml up -d` を使う。証明書サービスの health を待って LVK が起動する。以後の Compose 操作にも同じファイル指定を使う。
 - 更新後は HTTPS で現在の証明書を確認する。サーバーは更新した証明書と鍵を検査して nginx に反映し、バックエンドや Agent を再起動せずに適用する。期限切れ・鍵の不一致・検証失敗時は、既存の対応する組を保全したうえで発行と配備のログを確認する。[ACME Compose](../../deploy/server/compose.acme.yaml)・[発行と更新](../../deploy/server/acme.py)・[検査と再読込](../../deploy/server/server.mjs)
+
+## 配布用イメージのビルド入力
+
+配布 CI は `server` target に完全な Git revision、build kind、release tag と dirty 状態をビルド引数として渡す。frontend stage で固定依存から生成した `dist` を server に組み込む。旧 PostHog・Sentry 用の引数と環境変数は撤去され、OpenWiki 用の送信抑止は引き続きイメージに設定する。[配布 CI](../../.github/workflows/publish-server.yml)・[Dockerfile](../../Dockerfile)
+
+`bundled-source` stage は同じ完全 SHA を公開リポジトリから取得し、全祖先を持つ checkout を `/opt/lvk/source` に組み込む。隔離でイメージを確認する前に、対象 SHA とその履歴を公開元から取得できることを確認する。対象が取得できない場合は正規ビルドがそこで失敗する。公開なしで検査する際は、[開発と検証](development.md#server-の再コンパイルとビルド識別子)にあるネイティブの確認範囲と、コンテナーでの起動・health の結果を別々に記録する。[ソース取得処理](../../deploy/server/bundle-source.sh)・[コンテナーの health](../../deploy/server/healthcheck.mjs)
 
 ## 配布イメージの SQLite と補助ツール
 

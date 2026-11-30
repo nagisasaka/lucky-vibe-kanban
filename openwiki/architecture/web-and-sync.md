@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-30T18:55:30.142Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -21,10 +21,18 @@ sources:
     resource: repo://crates/server/src/routes/events.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
+  - id: openwiki-source-ae8c631b5b4385c934e47d60
+    resource: repo://crates/services/src/services/config/versions/v9.rs
   - id: openwiki-source-aefdcbd63774b51cc0942dda
     resource: repo://crates/services/src/services/events/sse.rs
   - id: openwiki-source-107fe9a2c7b3ba6b34968c0c
     resource: repo://crates/services/src/services/events/streams.rs
+  - id: openwiki-source-166ba8564893784a428b28d0
+    resource: repo://packages/local-web/src/app/entry/AppErrorBoundary.tsx
+  - id: openwiki-source-f5c8f8cc45fdf36d98b214ce
+    resource: repo://packages/local-web/src/app/entry/Bootstrap.tsx
+  - id: openwiki-source-3ecddc0be7b037ea6ab24381
+    resource: repo://packages/local-web/vite.config.ts
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
   - id: openwiki-source-38ac4aed2e999e223dc98b99
@@ -35,7 +43,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
 ---
 
 # Web の実行環境と同期
@@ -55,6 +63,10 @@ Local Web はブラウザーの shell と共有画面を組み合わせ、[Proje
 `packages/local-web` は router、設定と認証 gate を組み立て、`packages/web-core` は共有画面と hook、`packages/ui` は再利用部品を持つ。ブラウザーは現行のサーバーへ接続する。旧 native shell や Cloud relay の名前が残っていても、それらが現在の実行環境を意味しない。[App](../../packages/local-web/src/app/entry/App.tsx)・[システム境界](system.md)
 
 Bootstrap は fetch 補助を登録し、製品 App を `ServerAccessGate` の内側で遅延読込する。fetch 補助は同一 origin の `/api/` に対する変更要求だけへ CSRF を付け、業務 API の 401/423 で認証状態の再確認を促す。最終的な認証は backend の責任である。[Bootstrap](../../packages/local-web/src/app/entry/Bootstrap.tsx)・[fetch 補助](../../packages/local-web/src/app/auth/serverAccess.ts)・[サーバー認証](../concepts/server-access.md)
+
+Bootstrap の `AppErrorBoundary` は配下の描画例外をブラウザーの console に記録し、`CrashScreen` にエラーとコンポーネントスタックを渡す。Vite はローカルの調査に使えるソースマップを生成する。障害報告の扱いは[システム構成](system.md#責任と保存先)を参照する。[エラー境界](../../packages/local-web/src/app/entry/AppErrorBoundary.tsx)・[Vite 設定](../../packages/local-web/vite.config.ts)
+
+`GET /api/info` の現行レスポンスには設定とビルド情報が含まれる。旧テレメトリ用の端末識別子と設定スイッチは削除された。設定は引き続き `PUT /api/config` で保存する。[設定 API](../../crates/server/src/routes/config.rs)・[現行の設定型](../../crates/services/src/services/config/versions/v9.rs)
 
 `remoteApi` は歴史的な名前だが、現在は `/api/local/` を使う。local transport は古い remote host 指定を HTTP と WebSocket の送信前に拒否する。未知の `/api` は SPA の HTML 成功応答にせず 404 とし、通常画面の fallback と区別する。[API](../../packages/web-core/src/shared/lib/remoteApi.ts)・[transport](../../packages/web-core/src/shared/lib/localApiTransport.ts)・[fallback](../../crates/server/src/routes/frontend.rs)
 
