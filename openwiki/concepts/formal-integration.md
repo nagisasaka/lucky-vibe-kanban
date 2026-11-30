@@ -5,8 +5,10 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
+  - id: openwiki-source-124913f65e422092e3ffbd4a
+    resource: repo://assets/skills/auto-merge/SKILL.md
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
   - id: openwiki-source-54244fc34a5fffa34c37581d
@@ -33,7 +35,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -64,6 +66,10 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 新規受付は一回の DB 読取りでコマンドと revision を取得し、payload に組として固定する。その後の設定変更や解除は受付済み・再開対象の入力を書き換えない。新しい evidence は `repository:<Repository ID>:validation-settings:<revision>` で出所を識別する。旧 payload の revision 欠落と `<commit>:.lvk/integration-validation.json` 形式の evidence はそのまま保持する。[受付](../../crates/server/src/routes/integrations/admission.rs)・[参考値の読取り](../../crates/server/src/routes/integrations/support.rs)・[履歴保持試験](../../crates/server/src/routes/integration_validation/tests.rs)
 
 `verify` は expected clean SHA に対する管理 script を開始し、request ID、process、command、前後 SHA と結果を残す。同じ ID と同じ入力の再送は新しい process を起動しない。実施と省略を分け、判断者・理由・残リスクを記録する。自己申告は host 実行の代わりにならず、exit 0 も意味的な網羅性の証明ではない。旧 SHA の pass を修復後の候補上の実行と呼ばない。[検証と証拠](../../crates/server/src/routes/integrations/conversation.rs)
+
+組み込みの自動マージ指示では、候補の修復後に試験の入力、依存、fixture、環境と統合境界を比較する。影響する試験を選んで再実行し、影響がないため省く場合は元の SHA、証拠の参照、比較根拠と残リスクを省略記録に残す。競合のない統合でも、採用変更が接する経路を確認する。全 Workspace の check、全ターゲットの厳格 lint、backend:test は原則としてリリース前に行い、影響を局所化できない統合では理由を記録して検証を広げる。[組み込み指示](../../assets/skills/auto-merge/SKILL.md)
+
+候補 SHA に失敗が残る場合、ホストは後続に同じコマンドの成功、または対象をカバーする理由付き省略が記録されていることを確認する。この判定は Wiki 準備と公開の両方で使う。[証拠の照合](../../crates/server/src/routes/integrations/conversation.rs)
 
 ### 設定の編集と競合
 

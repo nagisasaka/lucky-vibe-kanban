@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/mcp/src/task_server/tools/sessions.rs
   - id: openwiki-source-2a590025825dbc1cf1ae93fb
     resource: repo://crates/server/src/remote_mcp/issue_mutations.rs
+  - id: openwiki-source-ecab3f77a6fc6483a134391f
+    resource: repo://crates/server/src/remote_mcp/issue_search.rs
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
     resource: repo://crates/server/src/remote_mcp/launch.rs
   - id: openwiki-source-6adda10f98b079272f82a4cc
@@ -35,7 +37,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-8fa37c0e4986291e7871c7fa
     resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # 外部アクセス・MCP
@@ -105,6 +107,8 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 ## Issue を探す
 
 盤面を機械条件で読むときは `list_issues` を使う。過去の判断や関連作業を探すときは `search_issues` でキーワードまたは意味検索を指定する。`get_issue` で候補の本文を取得する。[Issue 検索の入力・既定値・索引の状態](../concepts/issue-search.md)・[ツール登録](../../crates/server/src/remote_mcp/read.rs)
+
+意味検索の `match_source` が仕様版やコメントの ID を返した場合は、`get_issue_version` または `get_issue_comment` で一致の根拠を読む。選んだ集合は、応答の `ui_origin` がある場合に `/projects/{projectId}/graph?issues={カンマ区切りのIssue UUID}` を付けて共有できる。必要なら URL エンコードした `title` を添える。公開 UI の基準 URL が未設定の場合は `ui_origin` が null になる。[検索ツールの契約](../../crates/server/src/remote_mcp/read.rs)・[グラフの集合](../concepts/kanban-graph.md)
 
 ## 保存フィルターを共有する
 

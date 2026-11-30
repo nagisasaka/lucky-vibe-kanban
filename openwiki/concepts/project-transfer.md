@@ -5,7 +5,7 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-eec300ba0fd0bf7307068218
     resource: repo://crates/db/src/project_transfer.rs
@@ -17,7 +17,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # Project の SQLite 移送
@@ -38,7 +38,7 @@ DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・�
 
 旧 package の列は、元 Project と列の ID の組で固定種別の由来を判定してから再採番する。由来が不明な同名列は手動列として保ち、予約名と重なる場合は識別子を名前に添える。既存の Issue は対応する移送先の列を参照し、不足する固定列を補う。[固定列と旧データ](column.md#既存-project-の移行)・[取込の列変換](../../crates/db/src/project_transfer.rs)
 
-移送先では Issue の取込と同じトランザクションでキーワード索引を作り、ベクトル索引は保存済みのタイトルと現在本文から通常のワーカーが生成する。[取込処理](../../crates/db/src/project_transfer.rs)・[Issue 検索](issue-search.md)
+移送先では Issue の取込と同じトランザクションでキーワード索引を作り、ベクトル索引は保存済みのタイトル、現在仕様と現在のコメントから通常のワーカーが生成する。[取込処理](../../crates/db/src/project_transfer.rs)・[Issue 検索](issue-search.md)
 
 ## 移送する
 

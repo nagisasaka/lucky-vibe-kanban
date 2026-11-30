@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-4b22159fbec6b4c6f06daedb
     resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
@@ -19,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -42,7 +42,7 @@ Issue を開いたら、いま閲覧している版と起動や統合に使う�
 
 版編集は版 revision、現在指定は専用の `current_version_revision` と対象版 revision を照合する。古い更新を別の現在版へ適用しないためである。コメントの review target や統合 revision は別の値である。版操作だけで Run は開始せず、既送信 prompt や受付済み統合 snapshot は書き換えない。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)・[レビュー](issue-collaboration.md)
 
-現在版の本文が変わると、同じトランザクションでキーワード索引も更新する。検索対象と復旧は [Issue 検索](issue-search.md) を参照する。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
+現在版の本文が変わると、同じトランザクションでキーワード索引も更新する。選択した版と現在のコメントを扱う意味索引の更新は [Issue 検索](issue-search.md) を参照する。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 ## Board の状態と実行
 

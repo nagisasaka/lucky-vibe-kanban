@@ -1,90 +1,166 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f938875749778e6fb1303f74e926415a18b158b126be5127ab1dfcf9c0bd7c8f",
+  "pageVersion": "sha256:85a9f91193f9d51b3a56127cf937d4893956bb132c23ddb8a17d44037d767374",
   "claims": [
     {
       "id": "claim_ee2ff15cc0f34880b267dd2d02823f66",
-      "statement": "カンバングラフの初期閲覧対象は Project 全体であり、アーカイブ済み、非表示列、子 Issue も含む。",
+      "statement": "カンバングラフの初期対象にはアーカイブ・非表示列・子 Issue が入り、システムタグ対象が除かれる。対象外の親を持つ通常 Issue はグラフに残る。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L222-L233",
-          "version": "repo-lines-v1:sha256:a68570985a2db16e7eb33cdc1d446ce2b94a8f3e18b91cdaed92bc9804edc11d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlMTJiZjgxMThmY2IxZjgxZmI3NjJjY2Y3ZWRjOGQyYTI0NjQwODZjZjUwNzFlMTE0ZjBmZThkZWNjYjkxNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0OTg0MmIxMWQ3ZGVmM2ZkNTVhNzk2MDBhZWY0MGQzMTkwYjAzMTI2NjU5ODRiNzNjZjY4YzZjYTAwN2E3NTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyZGJlN2VlZWExYjJiNTdiZGQ3YTlmZDE5MzA0NDA3ZTJjNWMzZGEzYThhMTljYWVlNWExMDRjNDQyY2ZiZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA1NzQwOGIwNGMxNTZiMTYwMzEyOTQ3ZDI0MzQ1MGY2MmMzYzczZDY3NjM3NzBkYmVhY2U1NTVlNjMxZjNiNWEifQ"
+          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L119-L177",
+          "version": "repo-lines-v1:sha256:240e4999a5a700755665fab9c2f4307df0a20ddcb93d0e4e89049042ecfeb167:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNGNkODg0ZTg5ZTc4YmFiYjZiODdlNWZlMDhjNTM1OTVjYTFmYjkwYTZhNmI5OGM0MmI4NWFkYzlhZDY1OTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0NjI0MmE5ZDY5M2VhMTVkZmJiY2RkN2I3NmYxYmNhYzNjNGVlMGVlMWY4MWU5YWM2YmExODE5YTQ2ZDQxOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3MDBlZWU4ODRjNTg1ZTQwZGNiN2JiZjE1MzUyMWJjMzkyNDBhMzliYTQ5NWZjYmEzOWRiOTVkY2JjODdlNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlYThjNDEzYmRiZjAyM2IxZDZmYjQyNjU4Y2EyMTBkZDNiMGY5NTVkMDJiZGNjZDIxNmEyMjRmYTQ3ZWVmZWIifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L385-L417",
-          "version": "repo-lines-v1:sha256:7974995330eaf1a1070abaabc54186a7a527f458c32fb69a275be62bf547ce53:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhN2RmZWNiOGI1MzcxNDYxNWY2MWE0Y2FhYmZiNjVkZWVmOGQ5ZjAyM2Q1OGQ2N2M2OTMyZGQwZDFlNWQ2N2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkZDI0NDU4MmI2ZmIwM2QyM2I4NDE1YWJlY2QzNDZiMGM5ZjQ2NmI2Zjc1MmIwNjgxODljZTdlOWEyZGMzNTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI5ODFlMWYwMDIyMzllYmQyMDYxNTgyMDg5MTNlOGE4MmI1OTQzM2VmZDdmOWQ3ZmFmNzk1YjU0NzEzZThmODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyM2JkNTliOTgwZTIyZDhlN2NlY2IyMmIyY2UxNDhiYjc5ZGM5ZDMxYjQwNTM5NzEyZWUzMjk5NjQyOTlhZWUifQ"
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L300-L309",
+          "version": "repo-lines-v1:sha256:2d18ea5ddf52559e2c26865c0c3be030270d14c7740383937f0892b776242c32:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhYzQ2MzcyZmI5YzZhNTRlMDc2ODQ2NDJhNzQ3NTg1OGEwYzNkNGJlMzA0Yjc4MGJmMjE2YTFlYWJlNmRlZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiZmJlZGM3NzNmMGM1MjcxYmRiM2E1ODAzZjZiZTVjNDU2NzFhYTAzMGFkZGYxZTdkZjBmOWNlNzA3MDJiMGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2NGQ5ZDk3NTg2MWNlOGYxZTk4NmM5OTllYjI2MWQxYzBhMzEzZmQ1OWI0Nzc4ZTQxODFiNGUzZjc3Y2I5YzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIyZmZlZTgwM2U0NmM4YzU3OTNiNDNmMDcwZjUxOGZhZmE4ZWM3YWM3ZDBmMjQ5M2MxZDhhYzdmZDk0ZGIxODUifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts#L29-L47",
-          "version": "repo-lines-v1:sha256:ef573a886e208f6f907576c4579d2c24c7294d44a2cd073c33b2179f2bd6f04f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhM2U0NmY5NDI3NmI2ZjZmNGVkMWYwMmFmNzhiZWY2YTJlZTFjNDM5ZGQ1NTg0Yjk3Mzk0ODMxMzIxNGQyYjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2MxOTc2NDBmOWRkNjM4YzAwNTlhMWIxMTA1MjliMTc2ZWFlNjgzMmYyNTU5Nzc1YTNkOWE3ZDAwNzRhZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4OTY2NTYzMDJiYzkxMTEzYjg0NjA2ODQwNTdjZTk1NmQ5NzI3MTEzM2QyYzQyNWE3NjA4YWFhNDdjOWI5MjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyZTI1MDlmNDk2MTdlNzM0YjhhZTdjMWI5OTUzMDkxODRkZjVlOWZjMDkyNmZiOGUxOTE2NzY0ZmQ3OTAwZGQifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_dcf0e660299b4d3d944b2cc00c0564cd",
-      "statement": "現行索引から有効な chunk の平均を正規化した代表を求め、登録件数と有効な配置ベクトル数を分ける。",
-      "evidence": [
-        {
-          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L125-L214",
-          "version": "repo-lines-v1:sha256:3b2eb076d5edc1c43323836772d1bb91598d55131d35238a9d4677428dc6099f:eyJzZWxlY3RlZExpbmVDb3VudCI6OTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxYTE4Y2JlMmU4YTQ0NGY4ZjJiMDE0YjAxNDY5ZGVkMDI0MzdjZGUyYWQ1OGUwYzZlMTU2ZjUxNzI4NDNjYTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyZWYxODBkYjZhZjk3MGY0M2E1NjNhZTk3ZWJkZGU4N2MxYjdhNzRmOWQ1NzIxNjQwZDc4YjE3ZmVmYWFjYzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3MDBlZWU4ODRjNTg1ZTQwZGNiN2JiZjE1MzUyMWJjMzkyNDBhMzliYTQ5NWZjYmEzOWRiOTVkY2JjODdlNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1ZGY2MTk5Zjk0MDFlN2U0MDRkOTlkNDUwMjJmYjZiNmJkMDA5NWQyNTlhNDAzNjI3ZTgyYzE1OTZjYzBlMDgifQ"
-        },
-        {
-          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L282-L314",
-          "version": "repo-lines-v1:sha256:9fe1a9d3e08d1f96ff2d9ec1d6d2139c8324361be59691891f6995521fdb8e1e:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZTZlYTM4ZDNlYjhmMDZmOTY1Y2FmZTdhMjM3OTI1Zjc2NmYwMWM0ZGFhOGMzYmJmZDVlZDM5NDIyY2NhNTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFiZGMwMjAxMDcyMWY0MmNmNTg1MzQ2ZDQzMGRkOGFiODI3MDZiZTI4MWM1ZTAyODgwNDRlMDE0NWY5ZmNjZGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_cdd5d5db4d35434aa65c3a36a6625d0d",
-      "statement": "意味空間型は有効な代表ベクトルを固定 seed の UMAP に入力し、少数点では専用の配置を使い、重なるカードを調整する。",
-      "evidence": [
-        {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/model/semanticLayout.ts#L109-L169",
-          "version": "repo-lines-v1:sha256:3a826c9ece8523d3f2d7efba2da189c10a5c6223acbf566cd7237457c06d62a8:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjNzZiYzE4MzZiYTlmOTFmNjE5MjgyNzIwNzJmNTY0NzNhNTcxM2IyYjNhOWJjYTkzNDE0ZTNmMmZmNGI0ZDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhOTA4OTUzYTIxOTg5Zjc0YjlkMzIzMmE0MDk1Y2FmODkzZmExNWEyNGQ3OTg0MDg5NDlmMGM4YmY0YmNhMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L508-L541",
+          "version": "repo-lines-v1:sha256:a2d0f1a9a2762462fab061631d60faf37f47d16a4f945c72872ccd04e59de213:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2ODRhY2FhMTBhZjY0Nzk2N2FjYTkwZGNiM2M0ZjFhOTU3NTQxMzY4Njk2MGZhOTAyODVkZWYyOGNkMDZkZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmMTExMTliNTY5NmIzMjE3ODdmOTQxMTI1YzEwMTA0ZWY5YWFhNDQ2MTlhNmE4MTJmYjU0ODNlZGZkMDAwYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0ZWM4ZjVjNjZkMDUxODc1OWY2ZjI1MmEzYWYyYTUxZTZiY2YwOTAwMzk3ODNjNWU3Y2EwNmQyZjBjYjcyMTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0ZTY3NTZjNDllNzk3YTE2OTBhYWNmZjdjNmUzMWFkNzMxMDExOGRiOGU5NWJmZjMzYzA4ZGQ2YTM1MTZhODUifQ"
         }
       ]
     },
     {
       "id": "claim_955a5231e3da456ca33ee7b7dbef3bc3",
-      "statement": "家系図型は親子と記録済み関係を表示し、外部明示関係のない親 Issue にコサイン距離で最大5件の補助候補を作る。",
+      "statement": "家系図は起票日を固定列にし、記録済み関係を表示する。第一選択状態では集合内の実 Issue を結ぶコード関係の線も表示する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/model/lineageLayout.ts",
-          "version": "repo-file-v1:sha256:abaa77be12f26f2af0da7910d58a0157a5bea46402d090442983bede4f1551d8"
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/lineageLayout.ts#L332-L384",
+          "version": "repo-lines-v1:sha256:59bb468081c5eb393f30d91506163ef61148273eee7964717ba6cc25096c9aa5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjY2Q1Y2MwNzQ1OGNlNzcyMzc4NzhlZTRkZjE2MDhjMTY5YzE5NzRmZDY3NGJiNjFlZTQyY2M2MjI4ZGEyM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2YWUxNzk0MDc2YzA1ZjQ0MWZmNGM1ZjY2ZDA3M2M3ZWFlNmQ4ZThkMGRiMmU4OGRjNjQxNjFhOWE1NTg4OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L295-L324",
+          "version": "repo-lines-v1:sha256:de5ac297650f2c4066d228d81bb6b918c4ee49f6080cf7d0c3cc73503e2aa787:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhOWIxZjEyNzg1NWMwOTRhMmIyM2QxOGQ1OTliMzM0NTJjOWYxNDQ2YzUxZDA0NjIyMTIzMzcxNDM2YjFiMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkMDhlMDJjZTEzZDBiMzY3ZDdjMTAwM2M1ZTBlOTJmZDY5YTU5YWJkYWYwYWI3ZmQ0MjdkNDk4NWEwNzMzNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkYmY5ZjE3ZjJkYWRjNGVjNGNlYmZjMWEzOGYwOGNjZjlmMTZmZWQyMWQxYWNjNDliZGU5YjhkYWU0NmQ0OGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ2M2FhMDEzNzQyNTdkM2E1ZjdhZjNkYzJhNTc4MGZhZGZkYjI3YTEzYmNiZTU3Yzc5OTkxYTRiYTg5NmY4ODcifQ"
         }
       ]
     },
     {
       "id": "claim_26cb658427a544759af0fd30334178a1",
-      "statement": "表示条件としきい値は既存配置の対象だけを変え、保存フィルターの確定結果から外れた選択は詳細と URL を解除する。",
+      "statement": "検索・保存フィルター・選出集合では既存配置から表示範囲を求め、空いた日付列を詰める。確定対象から外れた詳細は URL とともに解除する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L63-L111",
-          "version": "repo-lines-v1:sha256:8f60d7dcf5fc0e70fd24150e3c8deed5322b00588fffd1cee8825a064bedf7b9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5ZWEwMWRiN2QyNjZiOTAzNDJkNDFmYWViMDI3ZWY0YmJlOTk3YWM1MjE0ZTVkNzAyY2M1NGY1NzQ4YjIzNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyN2ViNWY1OTQ4MmY0OWM4YjI4ZTk0ZmMzN2I4ZDY3YjM5NTMyYzYzYzQ0ZmUwNzkyZDg1NWMwMjE1N2NmMWYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzZDRkNzVjMzM4MzVjMzViZWExOWQ2Y2FiNmRjMTM3N2E2YWQwZjBkOTVjODgxNTYzNzA3ODM4ZTNjYTU2NTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlZmJjNDJkNzAzMWVhNTUxNzI3NzI0NzNlOTBkNjA3NDMxOWFiMWFmMmQ2YzIyNDRlMjljMDg5OWZjOTdhNjMifQ"
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/graphDisplay.ts#L48-L81",
+          "version": "repo-lines-v1:sha256:9d316c430aefa5a6a402740b03e4df41b46638b851d207fb1f1981e58970e1a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MmRkNTA0YzdiZWViNWJhZWUyZTg3Zjk5NDkxNzdmYTkwYTFhZDViNzdiM2UxNTRlZWE3MWY0OWZlYmNjYTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2MDgwMDVjN2M2NGQzNzdiMmMxYzJiMTBiMjhhMTNhZTE0MTY2YmQ0N2Y4ZGE1ZTg4NTUwMzE1ZDVhODI2OGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4MGMwMjYxYzRiNDY4MGQ2Mzk1OWI3OWUyM2E0YjU4NDk2ZWE3YTlhMjhhYjM5YTFhN2ExYTY1MzU5MjU5OGMifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L590-L650",
-          "version": "repo-lines-v1:sha256:b884b1728bf841baaf8e0c8ecf949b3762f50a83008d5135a6898aaebbd40ea3:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiYTY0ODY5NTU4ZDk1OGM1NjdmMDM1NTI3MGYwYzYzY2NiNWEyZjYzNGY2YWM4N2ZmZmE3ZDg3YWEzOWQ5YzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZjFiYmM2NWFiY2I1MWZkYzQ4NjUxZDdiN2MwOWIyMmZmYTBiNjVjMWM3NjNjZDBhMmVhOWIxMWQ2ZThkODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5YmJhMjc4OTUwMjQzNTBlMDkxNDhhNTc4NjQyM2M3MjAzMGQzYjMwNTYwOGZiOTQ5NjI5YzgxYzdiODljMjQifQ"
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L224-L294",
+          "version": "repo-lines-v1:sha256:fe71be6a1a8ffb063ca4013011d6746125946b169d8b69c7c050e8f2d286d759:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRhM2Y0ZTE0NzcxMzA4NTZhMWUzOGJjZTI1YjZlMjM3OTk1ZjkxYzFjNzg1Y2Q3MWFmNzQxZGY1Yjc3MzdkNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmOWRiYzdmMmYyNGI1Mjg0MzU3Zjk4NjMwNmZlZjA0MTdjYzZmODFhODNhMDJiZjgxNTBmNzExMmY4ODNiMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2Y2I0MmE2OTcxZWE0MzY0ZTU3MTViNjQwNDU1ZDE0YWRlN2MzNjYzNjQzMWEwMTE2MjVjYmIwMTljMDc0ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkZWRkNzNhMWMyYThmOTJkN2Y5OTE4ZmRlZmRmOGY0NzczMzBmM2JjNTBlODUyZTgxYjI5OGI5YmRiMmRjY2IifQ"
         }
       ]
     },
     {
       "id": "claim_6428988f0c274f379f2d6290d5db6641",
-      "statement": "グラフは Project・利用者・方式ごとにブラウザーで座標を再利用し、再閲覧時にアクセスを確認する。配置生成時はボードの Issue・関係・列も再取得する。",
+      "statement": "ブラウザーの配置キャッシュは Project・閲覧者・タイムゾーン・revision ごとで、訪問ごとにアクセスと母集団を照合する。新規配置時はボードの Issue・列・関係も再取得する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/kanban_graph.rs#L102-L123",
-          "version": "repo-lines-v1:sha256:5966c3f7f85265129671fdc8c1b25f781080ff6f0d7e7b8b6dd4f8e689cd6f1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYxNTkzODZlMjZiYzc3NTE5ZWU2MmU5MGMwYjk2ZWRmNTFlNTgwMDAyNjYyNmRlOTM3MmY0MDMxMjMyODE4ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1MjMwNzNhZjdkNzQ0MzAwZTY1NmIwZTYxMjY0NjM1ZWZjYTA1NjcwZjEzNThmZGI0MmVjZDg3NTdjZGZjODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMwZDBmYTA2NjYyOGVkZmQ5MWYwODU3M2JkNTBiYjc2N2JkNzkyMzlkNzU5ZDZiMzVkYzU5ZTA5NDk0MGZlZjcifQ"
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts#L97-L187",
+          "version": "repo-lines-v1:sha256:1019514e53796b140db92b841f32790645332dad064a1f318e0d8f89dd2f8dde:eyJzZWxlY3RlZExpbmVDb3VudCI6OTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjViNWNkNzhmM2NhMTM2ODJmZDhiZDBmYjY2YTUwZGM3YTIwODQ0Mzk5NTNhNDQzYjlmOGVmMGQzZDY0ZWE4NGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNhM2U0NmY5NDI3NmI2ZjZmNGVkMWYwMmFmNzhiZWY2YTJlZTFjNDM5ZGQ1NTg0Yjk3Mzk0ODMxMzIxNGQyYjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJkMGYyZDNhM2FhZGEyNzU4NjQ1NzhkMGE0MzkxNTYzOGQ1NDNmZWNhMmM5NDg1OGRiOTQxMjExZTg2Y2VmMmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3MmNkYzhkN2Y0MTVkOTBjZTk0MjE4NDA4YWI4ZTgzYTdkNjVhNjdlMjNkYmRkZWQ4NTJkMzdjODNhNGYwOGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_31ea533a55d04e939677fa24d1530891",
+      "statement": "コード関係は固定 source の帰属と Git の比較から求め、blame、同じ旧 blob の重なり、Repository 内のパスを根拠として保持する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/services/src/services/kanban_code_history/correlate.rs#L36-L174",
+          "version": "repo-lines-v1:sha256:54f4159974511abed65000412be03734c67e6cc9dcb9da9ba962cdf1d0a2ce10:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM5LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJhYzczNTBiOWM5NGQ0Yjc5ZWY5MWNkODc3NzlkNGM5N2M5OWMyZDY3OTA1YTU3Y2M0YzdlMTI0YjljMGE4MWY1IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhODNjNjRlOGYwMmZmMjdkMWYwNmQ5ZjYyYTJlZjNhMWZhZGMxZjIwNDJlNzYwYTAwNjI1NjE5MGZmODUzNmFlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlNjIyNzA2ODA3ODdkMmZiYzAxNzE4ZTFlMTczYjIzMGEzNGY4NTM5MDMzODFhOGQ3MjA3YTI4MTE3MGE4Nzg2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1Yjc0NDU1MjA2NWZkNDQ5NDFhYjZlNThlMWEzNzdiYjY2YTQxOTkwOTcwNjg3ZmJiNWQyMTdjZjk5ODViNzlmIn0"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts#L98-L166",
-          "version": "repo-lines-v1:sha256:104aefb69760c4fd68e5b43f0354e16ca559de69180a1a161dc3dcb9edc1d6a4:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyMTJjNTI5NTEwNjVkODA5MjYzZDgxZWY2MjUyN2I5ZGM1MjRlZDYyZGY4MjNlYWI4MzY4NDljYTMwYzFiOTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzM2VjZTBlZmVlNGZjYTQ3NDg4NDZhYTRhZWMwYjU4YmVjOTBmNWEyZWU3OTdhYWM5ZTQxMDUyMWRhOGYyYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+          "resource": "repo://crates/services/src/services/kanban_code_history/source.rs#L218-L432",
+          "version": "repo-lines-v1:sha256:b850ad77e445f4f2fc7abfb3a24abeb2d4699f1870914e08974afd6f03c6d93a:eyJzZWxlY3RlZExpbmVDb3VudCI6MjE1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyMjk3OWQ3ZjYxNTE1N2FlOTRmOTk2NTNjZjExOTE4YjBkNmRhMDU3YzU5NDQzZWE4NWVkZTE2ZDkzM2ZmMWZhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxOWU3NjM1NWNmMTE5OTQ4MGMzZjk5ODM2YjE0ODZjODQxZDg5MWZhYWQ5MDRjNjA4ZTA5MzAyMmQzNzU3YWVlIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiMTEzYzI3YmU2YzNhOTg3YzgzNDc1MzRjZTdlZGJiYWYzYWQ3OWM5OTM2MTRjYzhhNmRkNTY4NTVlYTUzZDY5In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_9d7cb171130a4cd28f92406ddaaa6cae",
+      "statement": "履歴生成は別の作業として動き、固定 SHA の diff／blame をキャッシュする。閲覧には現在の母集団に絞った前回結果と取得状態を返せる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261130030000_kanban_code_history_cache.sql",
+          "version": "repo-file-v1:sha256:a2977ccba2382715a0094a7dff127fdc316966c24ff0a7d9cab9a2027caf1e6b"
+        },
+        {
+          "resource": "repo://crates/services/src/services/kanban_code_history/mod.rs#L155-L289",
+          "version": "repo-lines-v1:sha256:df4b7b02e8241a52846026145656d5a5cac4000810ab392d32e4d2e8f35c5f7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTM1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIxYThkMDJlYzYyYzBkYjFlOTM4NGY2NjNkZjI4YTJkMjBmNTk3NjNhNTNjNjYyNDI0MjhhNWZhMjQyZDQwM2NmIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlZjcxMjlhMTg2ZTRkZjBmZDdkNDA1MTkzNDFkNTc4YzczMWRhN2MzNjUwODI2NjgyYTlkN2FiNGQ4OGQ5YTM3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2MTE4MDNiZTAxNTRhYWRhMTMwYzIzZDBmZmZmNGZiZTBiYTc1YWM5ZWM2NjNmYTZhOWQ3YjQ1Yjc1ZWQyMTM2IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI5NWVhYzdiNTE2MzI2MTE5ZWYwOGZjMzk5ZTFkOGYyMTQxZDBiYTdkMjIwMWFiY2FkN2QwNmMxMGVlZGM3Mzg1In0"
+        }
+      ]
+    },
+    {
+      "id": "claim_3823178b0110465fba17c3b26b704ff0",
+      "statement": "周辺集合は直接関係から作り、集合内で詳細だけを切り替えられる。初回のカメラ合わせは右ペーンが落ち着いてから行う。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/model/graphExploration.ts",
+          "version": "repo-file-v1:sha256:ab7680687cd66851837ba9f6e4c03dc5ac12c28708e908c7dd117ab1f8ec4ad3"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx#L640-L738",
+          "version": "repo-lines-v1:sha256:ee7c2a5c12198dbccbbda14982527af5c54e77c70867aa14a03802c341a33dd4:eyJzZWxlY3RlZExpbmVDb3VudCI6OTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwNjBjNmE1NDYwNGYyZjIwZjY1ZmFlNDg5OTliNWVjNWMzNDE2NDU5M2Q5MDZkMjk0NDFkNDQ4ZGI5YjQ1ZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxZTk0YzE3OTdmMDhhMThiZjQyNDMwODUwOWIzZTlkMmU4YWU0ZWFiNThmMTEwNjVmMzFkMDgxMDllM2UyNDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhOWY4ZmMyYTc5Njg0M2E0ZDdlYjgzMmI2ZTNkYzczNDVmNTNlYThiNmJjYWViMGRhZDZiMGFhZjc1Yjg3N2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyNGQ2YWIyM2IyOGU5NzZhYjcwMzAxZDcwNzY3MGI4N2Q0OWI4NmY5OGFhNzJiMmRlYjAxMDIzMTUyODU3ZjEifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L177-L223",
+          "version": "repo-lines-v1:sha256:5b968dc475890f10ed2b106fa420336ca3beabb03a4f066579026b919cb44b43:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4MTcxMzcwZWRiOWZjNGExN2FhMzFkYzc1MWZmZGEzYzJkOWMyNzNhNjI2NWMyZDRhOWE2MmE4OTA0NjI0MzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmOWRiYzdmMmYyNGI1Mjg0MzU3Zjk4NjMwNmZlZjA0MTdjYzZmODFhODNhMDJiZjgxNTBmNzExMmY4ODNiMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2NzFlYjIzYWI0NWY0ZTcwZWVkZDNhNjZlMThhMTE0YTI2MDg0ZWQ1N2E0YTFiMjBmNDlkNGU4MjUzZDAxNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ1MTRmNmVhMDlhYjMxODgzNTQ3NDExY2RiYTI3ZTdhNTFlZDJhMjlhNGI3ZmM4NzNlNTQ3NTc2ZmFiMTg1OTAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_a6ca155d1cbc4f169eecf01b662b6ede",
+      "statement": "グラフ相談は初回の明示送信時に Project の通常 Issue と Workspace を整え、以後は保存した ID で再利用する。会話は通常 Session の REVIEW として送信する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L175-L299",
+          "version": "repo-lines-v1:sha256:ce92b31d687e6fef39883f7aa4066e18c3fbca1e35448be797c75a6f475a2b2e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTI1LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI5OGI1MTViMzc3ZjY1ZTk1M2Q4ZDM5YmE3ZTZiOGE1NWQyOTg3ZGQ2MWM2ZDk2MmQyOTJlNzJhYjFmMDI1NTk2IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1ZmI5Yzc0ODIwNzBiNGJkMzE2MWYzMDk1OTQxZDQ4MjFlZThiYzE2MzZhMDM2YmJlN2EyMDNlMzg2NTFmOTdhIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI2Njc2NDAxY2ZkMTg4NWNlNTRiZWE4YzU3NzhkMjJmNjBjNzM1NTQ1YzhjN2MxMzJiMzkxMGUyNjRlNTk5YTliIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJmNTc2MmJhZWI1MjYwYjAwZjJlYjAxOWMzZTU0MGI4ZTYxYmNlODIwODA1OWYyYzgwYjhmZTIzNTgxNjg1MTBkIn0"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L94-L144",
+          "version": "repo-lines-v1:sha256:12d304d344fdb218ffd8018992fe9b750d5ea04b707b916333b98dcb54e57b87:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlMmEzMDdjYzBhY2U2OTc5NDQ0NzU3MTE3NTQ1ZDFjOTZiY2QyYTNjOWMwODM4Zjk0NzMyNjM5NzFmZDNkNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyZTIzMjNlOTdlOGE5MjczMTMwNmU2MGYwMjMzZmNkNGE5NmEyMWMyYmU2ODBlZWRlNjMwMGY5ZWE1OGI5MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzZjOWEwNzQzN2QzNTJlZWRkYTBmMjQzOTllYjIzMDI0NGZkZmU3ZDIxNmVhNWQ2MDgwMjQ3YTNlY2Y0NjMifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L790-L821",
+          "version": "repo-lines-v1:sha256:fafbaf53e62e52637d6646ec4c149095a38064cde1dfb3b46da32696c49076b8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkOTg0YzM0MjlkODk5MzI4OGMyNzVlN2Y5MTE1N2IxNTNhNTA3NGJmODYxZjhiY2NhNWJjMWY0ZDc3YTE0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMjc4ZmViN2Q0ZTEyYTgzODBiYjlmYWMyMDFjZTYyMzlmYTc1ZjQwN2I2ZTBmNzc3Y2VkZWUzMDVjYWFhNzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmYjg4NWE4NWFhN2I3Njg1OTEzMTg2MjM5MzQ2OGY0YWZhYTMxOTcxMzAxNDUzNzMzYjM2NjE1M2FkMzEwZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5NWQ2ZTVkNmEwMDE3YWM4ZmZkNDY4MTllYWIyYzE2MTc1NzE2ZDk3YTcwZDIwMDE0ODE5MmE2YmI1ZjY1ZWIifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L67-L91",
+          "version": "repo-lines-v1:sha256:31d72d8dc8a97b0585d90c22f93f65358121fb3d380887f18d0c508a3058ec68:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkMGM4NTVmM2Q1YzYyMDZiNGMwNzRjZWZmNDg3MmIwMDUwNzhhMmIzZDhlZDM3ODU4ODJmZTU5ZTk2MjBkZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzNkYzczMWU3ZDA3YjFmMGMwNWNmZWJkN2UxOTIyMDIzZTYwNzdiYzBhZTdiYTMwMTQ4ZjUwODMzYTI1YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjZDIxZjkyNzA2YjYzY2RjZTQ2YjIwMTUwOTNiNTgzZTIyNjA4MDYxMWM2NDk3OTZiYWEyZjJjMTdiODA3M2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzZTFmN2Y3OTBjOGQyYTlhYzYxOTIyNDVlNWE5MDBmMmU4MmNlMDQ1YzhjYzM0M2RhNzU2NDE5YWJlODU4ZTIifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_edbd8de8b3c54a85a0bfb9df6ea05d90",
+      "statement": "質問は表示集合の全 ID と関係、参照資料を送信時に固定する。サーバーで権限と集合を再確認し、資料を Workspace 内へ保存して次の送信と区別する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L304-L321",
+          "version": "repo-lines-v1:sha256:b9d7ebc7b32e4f3eb998309d22de2a4baa438a0a4a9d4aff5eeb7bc4cfff977f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxODAwYWI0OTUzN2JhZWFmNmFiMzA0MjRjNGU4MDAyOGY3ODM2MDc0MDViMDNlM2E4ZDkxOGVjYjE2OTU5YmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzZmIyN2QzY2Q1NjJiYjY1MGJmMzQxNjNjN2QyMWFhYzRhMjlmYjk3YWMyZmU3NzMzZjg4MDI0MmE0YzYxNGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5ZWUzYjg4NjU2MzhmYzFkMjM0MzgyYTI4YzQ1MzczZGU3ZWRhNGExNTEyNjZkMjM4MzkwZGQ1MThlMGQwZmYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/graph_consultation.rs#L430-L522",
+          "version": "repo-lines-v1:sha256:9adbe49ede816b870b56507564f1158db25df5c3fc4669e2427363bb644e2900:eyJzZWxlY3RlZExpbmVDb3VudCI6OTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYyZjM0MGI2YmE4M2YyZjU2ZTc3ZjZjNzAwNzFjY2YxZTI3MTM2ZmJiMzczZGNjY2IyOTY0NzE5MDQ3MTBjODIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjQwOWMxYTE2YWY3ZDU0NWQzMzdmYzJkMmQ3ZmFmZThlZWY0MWIzMzIwNWVlNTVkOGVlODY5NGI4ZjY5ODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAwNGRjNTJhZTA0NWM4MjZjNWI2ZWUzZGRhZWU2MjU4OGMxNjllOWZmZTg5YmE3NGNiNTg4MDM2NWE4MjgyMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU5NDRiZjQxMjhmNjVmYTNhMWM5ZWUxZjVmYzI2NzczZTFiNzAwYmNhYzYzODc0ZTM2YTczNTQ2ODI3OTFmZDkifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx#L355-L412",
+          "version": "repo-lines-v1:sha256:9478cf654b96debd1ae82a4161e22ef4fd939e8ed6817560cf234c0625beff16:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4NjU0YjhiZTUxN2UxZDM5ZDQyM2M2ZDU2NTc5YjYwZmMyYmQ4YjJjYWY1Y2VmZjMxZDY2ZDczODhiMmFkN2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ODFiOTU5YjM5ZjExMWE0MjRhZmVjNmQzZGEwYzY3ODE4MGNiMjZlNmQ2OTMzODdhMzlmYjQ2YmRjODEwYmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExNTViMGMwMGQxNGE3MWNiODhhZmYyM2MwMzUyMWYzZjZmOTYyZjdmZmU2Mzg2NzM2NWI1ODNlYTYyMGEyM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2NWQzMTU5ZjliMTAwNWJkNmQ2YTQxZGY4NzkzYTJiMjY4ZTk3ODM3ZjgxMmE0ZTMwMzlkMjE1N2Q4ZGFlYTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_80e6ff2779d346678fd96aa701a2fd09",
+      "statement": "詳細と会話は同じ右ペーンのタブで切り替え、会話は非表示時も維持する。右ペーン内の Issue リンクは現在の対象内に限りグラフへ表示する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L99-L122",
+          "version": "repo-lines-v1:sha256:f3b3b2ae137a9dafda34ede8f9f1359a66b0ec2774d577864ec2bd92c1078603:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4NjI0OWJmZTE2ZTJlODliY2VhMDhhMmNlZWE3ZjhiM2VhOWQzMzQ4YzY0OWIwOWZhNGNlYTBkZTQzYmFmY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5MDZjODEyZWRhMDE3ZWUwMzcwNmNmZjQ0N2NmMjg2YmYzMTlkOGMzYTE4ZTBlNzhlNzI4MmFjNjY3Mzk4MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1MzZkNGJkNzk0ZWE1MWI3ODA1ZjY2ZTIyNTg1Y2ExM2M5ODAzNDFlZTlhNjM4NmVkMmFmOWQ5NTU0MDU1OWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOGNkODMzYWUyZDc5MTFiMTk1YmJjYjg5Nzc4ZDEyYWE1NmY2OTg2M2ZjNmQ0NmU4MzM0MGE4OGUzMGFjNDcifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L449-L535",
+          "version": "repo-lines-v1:sha256:091489251a51b58575b8d2a4fa4538edac0e4ba30d00c8638a6d41456658b562:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxMzAwNDg0N2UwNGQ4ODQxMmY5NGVhYjZiMDU2NDlkNjJiMDQyM2QwNDliYjRiMzI3YTgxNjMxNmQ2NDQzY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzZWM0NDkzNGViYjg2MDUzMmMyMWU1MTRkN2U1ZWQ2ZTA1OWNkMWU4MTRkYmFhMGFkNmUwY2VhODk5OTFjZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1NzI0YjhjNWIwZmMyNDkwMzI3NmYxYWVkZWU3NjhlM2RiNjJhYjE0NjQxMDViNTFiMGMyZTA0NjFhZWUyMTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFmMmU4M2Y2ZDQ1NDM1NDFhMWMxN2VkYzY5M2IyZmVlOGFiMTQwOTE4ZTdmZjAwMDA5Y2E3NjMyOGJiZTI5NjYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T08:19:23.984Z"
+    "at": "2026-11-30T18:29:50.721Z"
   }
 }

@@ -1,48 +1,84 @@
 ---
 type: concept
 title: カンバングラフ
-description: Project の Issue 履歴を意味空間と家系図で閲覧する。表示条件、座標、索引、再生成の関係を説明する。
-tags: [kanban, graph, issues, embeddings]
+description: Project の Issue を起票日でたどる家系図。表示集合、コード履歴による関係、右ペーンの相談を説明する。
+tags: [kanban, graph, issues, git-history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
+  - id: openwiki-source-a6f7dceb18535694753f151f
+    resource: repo://crates/db/migrations/20261130030000_kanban_code_history_cache.sql
+  - id: openwiki-source-7170f2b799d2e06c4380f9bf
+    resource: repo://crates/server/src/routes/graph_consultation.rs
   - id: openwiki-source-1b4d2dc77c790ecba9cb02b4
     resource: repo://crates/server/src/routes/kanban_graph.rs
+  - id: openwiki-source-6128ac853294ef1cd994f886
+    resource: repo://crates/services/src/services/kanban_code_history/correlate.rs
+  - id: openwiki-source-cc85723137747368dc75949f
+    resource: repo://crates/services/src/services/kanban_code_history/mod.rs
+  - id: openwiki-source-9ff837e8918314463caf4cd3
+    resource: repo://crates/services/src/services/kanban_code_history/source.rs
+  - id: openwiki-source-911af2371eb4b2d7a0353a1a
+    resource: repo://packages/web-core/src/features/kanban-graph/model/graphDisplay.ts
+  - id: openwiki-source-37048fc551243992aa89820b
+    resource: repo://packages/web-core/src/features/kanban-graph/model/graphExploration.ts
   - id: openwiki-source-f6d906575e3214c9bd80dad4
     resource: repo://packages/web-core/src/features/kanban-graph/model/lineageLayout.ts
-  - id: openwiki-source-1a046059429a19bdac5c013f
-    resource: repo://packages/web-core/src/features/kanban-graph/model/semanticLayout.ts
   - id: openwiki-source-5600aa5276cb54f2050cdaec
     resource: repo://packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts
+  - id: openwiki-source-0df11174275e099b72608902
+    resource: repo://packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx
   - id: openwiki-source-d9b3af5c92b23af806a2a8b1
     resource: repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-  - id: openwiki-source-0ad0f63c3eed1e5f4164b0ec
-    resource: repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+  - id: openwiki-source-f0616990372eebb94bc69e6f
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx
+  - id: openwiki-source-885dd847089548e8a75b35be
+    resource: repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx
+  - id: openwiki-source-4da1fcbefae4945006795406
+    resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # カンバングラフ
 
-カンバングラフは、同じ Project の Issue 履歴を閲覧するビューである。Project の切り替えメニューから開き、関連する仕事や過去の判断を探すときに使う。初期の対象にはアーカイブ済み、非表示列、子 Issue も入る。カードから Issue 詳細を開ける。状態や順序を変更するときはボードを使う。[ビューの入口](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)・[Kanban board](kanban-board.md)
+カンバングラフは、同じ [Project](project.md) の [Issue](issue.md) を起票日でたどる家系図である。Project のビュー切替から開き、関連した仕事や過去の判断を調べるときに使う。初期の対象にはアーカイブ済み、非表示列、子 Issue が入る。システムタグで識別される Issue は母集団から外れ、その子が対象に残る場合は家系図の起点として表示する。状態や順序は通常のボードで操作する。[対象と明示関係](../../crates/server/src/routes/kanban_graph.rs)・[Kanban board](kanban-board.md)
 
 ## 配置と線
 
-| 表示方式 | 見える情報 |
+横軸は閲覧者のタイムゾーンによる起票日の列で、縦位置は家系のまとまりとカードの間隔で決まる。初期カメラは直近およそ5列を目安に表示する。空の列や余分な縦の隙間を詰めるときも日付の順序と親子関係を保つ。旧版の UMAP とベクトル補助線は廃止された。ベクトルは引き続き [Issue 検索](issue-search.md) に使う。[日付ベースの配置](../../packages/web-core/src/features/kanban-graph/model/lineageLayout.ts)・[初期カメラ](../../packages/web-core/src/features/kanban-graph/model/graphDisplay.ts)
+
+| 線 | 表示の根拠 |
 | --- | --- |
-| 意味空間型 | 有効な代表ベクトルを持つ Issue の近傍を UMAP で二次元に配置する。固定 seed と入力順を使い、重なるカードを移す。 |
-| 家系図型 | 親 Issue を作成時刻で配置し、子 Issue と記録済みの親子・関連・blocking を線で表示する。索引がない Issue も配置する。 |
+| 親子・関連・ブロック | Issue の記録済み関係。必要な外部線を家系の起点に集約し、詳細に実端点と種類を残す |
+| コード変更 | 実 Issue の端点を結ぶ。比較元の blame、同じ旧 blob 上の変更範囲の重なり、同一 Repository のパスを根拠にする |
 
-サーバーは現行索引の完了済み chunk から Issue ごとの平均ベクトルを求めて正規化する。欠落や異常値で代表ベクトルを作れない Issue は意味空間の配置と家系図の補助線から外れる。登録の完了・chunk 数と、配置に使った有効ベクトル数は別に表示する。既存の検索索引を読み、グラフの座標を DB へ保存しない。[スナップショット](../../crates/server/src/routes/kanban_graph.rs)・[意味空間の配置](../../packages/web-core/src/features/kanban-graph/model/semanticLayout.ts)・[Issue Search](issue-search.md)
+全体表示は明示関係を表示する。周辺・検索・選出集合では、集合内に両端があるコード線も表示する。コード線の色と太さは根拠の種類や関連する行数を示し、着目 Issue から出る一方向の blame は琥珀色になる。線は探索の手掛かりであり、仕事の意図や因果は仕様と履歴から確認する。[端点と描画](../../packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx)・[線のスタイル](../../packages/web-core/src/features/kanban-graph/model/codeEdgeStyle.ts)
 
-家系図の補助線は、外部の明示関係を持たない親 Issue からコサイン距離で最大5件を選ぶ。しきい値は候補の第1四分位を初期値にし、0〜2で線を絞る。明示関係と候補は別の線として扱い、しきい値の変更やパンで座標を再生成しない。補助線は探索の手掛かりであり、時系列や近さは因果の根拠にならない。[家系図の配置](../../packages/web-core/src/features/kanban-graph/model/lineageLayout.ts)・[描画](../../packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx)
+### コード履歴の生成
+
+コード履歴は統合済みの固定 source と Git の到達性を照合し、未統合の Workspace や [Change Manifest](change-manifest.md) からも利用できる差分を拾う。同じ Issue の複数の成果を保持し、採用済みと暫定分の重複を避ける。比較には Repository ID、固定した base/source、旧 blob や比較元の行範囲を使う。帰属や比較ができない場合もカードと明示線を閲覧できる。[履歴の解決](../../crates/services/src/services/kanban_code_history/source.rs)・[関係候補と強さ](../../crates/services/src/services/kanban_code_history/correlate.rs)
+
+コード履歴は閲覧の初回、定期ポーリング、設定からの再生成でバックグラウンド更新する。SQLite は固定 Git 事実の diff と blame を再利用できるよう保存する。返す前回の結果は現在の母集団へ絞る。取得状態と、不明・部分的・変更なしの区別はスナップショットに含める。カードを開く操作は生成済みの関係から集合を計算する。[背景生成と取得状態](../../crates/services/src/services/kanban_code_history/mod.rs)・[キャッシュ](../../crates/db/migrations/20261130030000_kanban_code_history_cache.sql)
 
 ## 絞り込みと再生成
 
-通常の条件と保存フィルターは既存ボードの条件を使い、対象外のカードと接続線を隠す。条件を外すと元の座標に戻る。現行の保存フィルター結果で対象外になった選択は詳細と URL を解除する。[表示と選択](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)・[保存フィルター](saved-filters.md)
+全体図でカードを開くと、直接の親子・関連・ブロックと生成済みコード関係を集める。直接の相手がなければ全体図のまま詳細を開く。最初に定めた集合の中では、詳細を切り替えても集合、配置とカメラを保つ。初回の周辺表示では右ペーンの幅が落ち着いてから一度カメラを合わせる。背景で集合を解除するときは、最後に着目したカードの画面位置と倍率を保つ。[周辺探索](../../packages/web-core/src/features/kanban-graph/model/graphExploration.ts)・[カメラ](../../packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx)
 
-配置は Project・閲覧者・表示方式ごとにブラウザーのメモリに保持する。画面を開き直すたびに現在の閲覧権限と Issue 集合を照合し、削除済みのカードは旧配置からも除く。入力の変化が表示されたら「再生成」を押す。Worker の配置生成と既存ボードの Issue・列・関係の再取得が揃った後に再照合する。軽量な状態取得はベクトルを転送せず、生成要求だけがベクトルを取得する。[更新とキャッシュ](../../packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts)・[API と認可](../../crates/server/src/routes/kanban_graph.rs)
+検索、[保存フィルター](saved-filters.md)、URL の `issues` による選出集合でも絞り込める。結果のある日付列を詰め、条件が確定した時点で結果を画面に合わせる。確定した集合から外れた詳細は URL とともに解除する。[選択と表示](../../packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx)・[選出 URL](issue-search.md#mcp-から検索する)
 
-[Chromium の隔離試験](../../tests/kanban/graph.mjs) は既存ベクトルを使い、旧列と移行済み列、絞り込みと座標、Project 切り替え、既存ボード操作、パンを検証する。実モデルの再推論や外部認証サービスを含む試験は別途必要になる。
+配置は Project、閲覧者、タイムゾーン、グラフ revision に基づいてブラウザーのメモリに保持する。再訪時は権限と Issue 集合を照合してから表示する。配置生成時は Worker と並行してボードの Issue・列・関係を再取得する。一時的な更新失敗では同じ訪問で確認済みの表示を保ち、拒否された場合は閉じる。手動のコード履歴再生成は Project 設定の「カンバングラフ」にある。[更新とキャッシュ](../../packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts)・[設定入口](../../packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx)
+
+## 右ペーンで相談する
+
+1. 右ペーンを開いて「会話」を選ぶ。対象の集合名と件数を確認する。対象には画面外のカードも入り、明示的な空集合は空のまま扱う。
+2. 質問を送る。Project の Git 作業先が設定されている場合、初回は通常の「プロジェクト相談」Issue とリンク済み [Workspace](workspace.md) を用意する。表示や選択だけの操作では Run が始まらない。作業先を求められたら Project 設定で Repository と対象 branch を指定して送信し直す。
+3. 相談は REVIEW で実行し、通常の [Session](session.md) に残す。「詳細」と「会話」を切り替えても会話は続く。話題を分けるには新しい会話を使い、「Workspace で開く」で同じ Session に移る。対象内の通常 Issue リンクは会話を開いたままグラフに表示できる。
+
+送信時には、集合と着目先、条件、関係、取得状態、各 Issue の現在の仕様版、利用できる Manifest の参照と Repository の基準 revision を収集する。サーバーは現在の対象集合と権限を照合し、質問の資料を Workspace 内に固定する。大きな集合は全 ID をファイルに持ち、本文への埋め込みは小さい場合に限る。後から表示条件を変えても送信済み質問の資料は変わらない。[相談画面](../../packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx)・[準備と記録](../../crates/server/src/routes/graph_consultation.rs)
+
+相談先は Issue のメタデータに保持した識別子で再利用する。相談 Issue がアーカイブ済みなら復帰が必要で、保存された Workspace が解除・削除された場合はその状態を確認する。相談中の追入力はキューで送信時の対象を準備する。[相談先と受付](../../crates/server/src/routes/graph_consultation.rs)・[相談キュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
+
+[履歴の試験](../../crates/services/src/services/kanban_code_history/tests.rs)は固定 Git 根拠の再利用と隔離履歴を扱い、[相談 API 試験](../../tests/kanban/graph-consultation.mjs)は隔離 DB で相談先と文脈の準備を扱う。実モデルの回答品質と大規模運用時の応答性は別途確認する。

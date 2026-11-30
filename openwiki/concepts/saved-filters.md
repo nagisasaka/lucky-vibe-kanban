@@ -5,7 +5,7 @@ description: Project共有の機械条件・自然文条件を管理し、現行
 tags: [kanban, saved-filters, evaluation, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-197f7022bc1d59dbb53ead2d
     resource: repo://crates/api-types/src/saved_filter.rs
@@ -27,7 +27,9 @@ sources:
     resource: repo://crates/server/src/saved_filter_semantics/engine.rs
   - id: openwiki-source-f7410fb786e9a362721ca134
     resource: repo://packages/local-web/src/app/navigation/AppNavigation.ts
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-e0c2de9e01617a8949b78360
+    resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # 保存フィルター
@@ -38,7 +40,9 @@ generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 
 設定の「カンバンボードのフィルター」でProjectを選んで作成・編集し、ボードの選択欄から適用する。共有リンクは `/projects/{project}?savedFilter={id}` で、同じ定義を参照する。削除済み・参照できない定義は説明を表示し、通常表示へ戻せる。選択と解除は同一Project内のWorkspace・Sessionを維持する。[カンバン](kanban-board.md)・[管理画面](../../packages/web-core/src/shared/components/saved-filters/SavedFiltersManager.tsx)
 
-選択中は一時検索・Team/Personal・タグなどによる追加絞り込みを外し、保存条件の結果を表示する。条件に合うhidden列や子Issueも対象になる。解除すると通常表示へ戻る。保存条件の変更は共有定義の更新であり、Issue本文・関係の編集ではない。[ボード表示](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
+ボードでの選択中は一時検索・Team/Personal・タグなどによる追加絞り込みを外し、保存条件の結果を表示する。条件に合うhidden列や子Issueも対象になる。解除すると通常表示へ戻る。保存条件の変更は共有定義の更新であり、Issue本文・関係の編集ではない。[ボード表示](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
+
+[カンバングラフ](kanban-graph.md) では保存条件の結果と現在のグラフ表示条件の共通部分を表示する。保存フィルターの切替で周辺集合の起点を解除し、結果が確定して対象外になった詳細を閉じる。[ビューの選択](../../packages/local-web/src/app/navigation/AppNavigation.ts)・[グラフへの適用](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
 
 ## 機械条件の意味
 

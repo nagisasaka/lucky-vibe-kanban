@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:281cddefa84035221167e8e7db0ce1511d0b6d88b003f5706c2e215651f6b7f1",
+  "pageVersion": "sha256:5acca91d93cf28d417e47468872916365a57df6c0a8d253d709f0d7bfcdcbfb4",
   "claims": [
     {
       "id": "claim_f8ce84c922ae44f099065a9e050b4472",
@@ -185,10 +185,44 @@
           "version": "repo-lines-v1:sha256:06447cba7b353ead2629f4b1b7cfe5131cc64997cd316e6ee0e2ae32335b2cc7:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTJiNWVkZjU5NDljZmVhNjc4MjJjZjY5MTEzMjM2M2Q2OGQ2ZjFlMTY5ZjVlMGQ0ZjdjMTRlNWZhMWU2ZDRlNSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMWU3NWM3MGQ5NDYzNjI1ZTEwNzlmZDhmYzhlZTYyYWQyZTkyYzQyYmVhYWJmZDg1Yjc4ZDhlMGE0OTc5Yjk0YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYmRmZTRhNTNlZjhkZjU2MmMxYTU1NzM3MWVkMzZmOWE4YjZhZTg1MWUyZDRiMjI3NWEyMjdhNmE0NGMxOWQyOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTAwZGIwNDBmMjkwOWJmOTc4ZmYwYTk1NmE1NWU4M2M2NTM0MThkZTZiYjY4ZjgwNDFkYTk3NmY4ZDNkMjI3MCJ9"
         }
       ]
+    },
+    {
+      "id": "claim_bf2dae8ad066472d94bd4d604bd69101",
+      "statement": "組み込み指示は修復前の pass を実行 SHA に保持し、入力・依存・fixture・環境・統合境界への影響で再試験を選ぶ。影響なしの省略に旧 SHA、参照と比較根拠を残す。",
+      "evidence": [
+        {
+          "resource": "repo://assets/skills/auto-merge/SKILL.md#L9-L10",
+          "version": "repo-lines-v1:sha256:e06fd84c7f301ffb1bd4e5bb2a1d089b00631e92920d328906f37d25000ef475:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOGM4ZjExMjlmNTEzMzI2MWQxOTNmZWRjYzQ1ZGNkNjM2NjBkZWU0NGVjYjM4MGQzN2E3ODg0YTUzYzhlM2FiMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2NhMzg1N2MxMDFiZWY5YmZhZjhiMjk4Yjg1ZDU3OTE5NmE1MGE2ZWM4NWUxYjkxNWMyMGVjOWM1MDIyNjc4ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTI2YjU2MDIxNzgwMmEyZGQzZWY4MDgzYjYyYjdlZWVlMDQwY2VjNzc3NjUyMGY5MmI1NjcxMWFiNzU5YjAxMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWFkZTAyOThkYjczZTJkZDI2MzViMDJiM2I0NGU5ZWY1OWZmZDRiODI0NTY5YTgwMjE1NjNmMjBiMjBmNDRmMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_0fc79ab8676c4540b3d3c8b3616bd01d",
+      "statement": "全 Workspace の check、全ターゲットの厳格 lint、backend:test は組み込み指示で原則リリース前とし、統合の相互作用は対象を絞って検証する。",
+      "evidence": [
+        {
+          "resource": "repo://assets/skills/auto-merge/SKILL.md#L10-L10",
+          "version": "repo-lines-v1:sha256:3ca3857c101bef9bfaf8b298b85d579196a50a6ec85e1b915c20ec9c5022678f:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiM2NhMzg1N2MxMDFiZWY5YmZhZjhiMjk4Yjg1ZDU3OTE5NmE1MGE2ZWM4NWUxYjkxNWMyMGVjOWM1MDIyNjc4ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2NhMzg1N2MxMDFiZWY5YmZhZjhiMjk4Yjg1ZDU3OTE5NmE1MGE2ZWM4NWUxYjkxNWMyMGVjOWM1MDIyNjc4ZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTU2Zjc4YmZkOGU0YmZkZWYyODQ1YTk3OTMzYWFmNGJlNzA3MDFkYThmYzAxNWY3M2Q2NTM4ZTkxYWEyMjgwYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWFkZTAyOThkYjczZTJkZDI2MzViMDJiM2I0NGU5ZWY1OWZmZDRiODI0NTY5YTgwMjE1NjNmMjBiMjBmNDRmMSJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_d2a8f35166484368a228d974ede0a266",
+      "statement": "Wiki 準備と公開の証拠照合では同じ候補 SHA の失敗に、後続の同一コマンドの成功または該当する理由付き省略を求める。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/integrations/conversation.rs#L1194-L1256",
+          "version": "repo-lines-v1:sha256:787612ddc256bdaa8d9dfc160030a8638bfa2a6456f4764371247cd485e1c605:eyJzZWxlY3RlZExpbmVDb3VudCI6NjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwNDY1ZmNkODE3YzM4OGRlZjI2YjRlMjEyMGQzNGE5ZWNjYjI5ZjhkY2RmOGRkMmIwODUyMGJjYmU4NmU4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdiYTBiMzZkZTI3ZWY2N2E4YmNkZDM3OTMwZTFlZjYxYjU3M2I4OGY3ODU3ZDY4YmU1NDU0ZDQwNWFiNDY0NjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNmMzE4MTA2YTNjOGJkNzg2YTJjOTA2NDk1NGJlOGQzYzMxMzNhNjAwMmVmMzJkZWFiNjFhZTljZmZjMTU4MDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5ODkzZDEzNTExOWM2NzAwYzM3MmVkY2U3NTdiYTFmMTA4ZGYzZjkwNmNlYmEwZjk5ODUxZjAyZDU5NzE2NmMifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/integrations/conversation.rs#L722-L737",
+          "version": "repo-lines-v1:sha256:6fdd2b659f421aed5e09b980dee326a26b6ec32fac8f5a906e659de1560a30c4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJjMDFjYjNhYWI2NzUxNzQ1OWFhMjFjOGViNzExZGIzMzhjZGU1ODJkYWIwMGQ3ZTIyYjdlODFiZjcyZDdmZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwYTE1MjhhZDg5ZGFmZjk4Yjg3YTJkOWM5ZmNjYTFmY2EwNjliZjA4NjFlYmFhYTQ2OTU1ODNhNTM4MjFjNmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY0ZDdiMTk3ZTRlMmEzZGQ3Y2JiZDZmYjkzYjQzZGYyZDI4YTRlZjYxOGEzNjM2MDBlMmM1NDJkMjYxMjk5NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZmZDUwZGQyYjA5YmEzMDU3YzYxNDkwZmY0ZGQ4OTY2OTI5MmU4NDhhOWJhMGE4ZmM3NTQwNGI2ZTgzY2M3YTEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-30T18:29:50.721Z"
   }
 }

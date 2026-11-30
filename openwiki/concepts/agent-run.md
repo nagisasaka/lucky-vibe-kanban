@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -17,17 +17,23 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-2b4c7ad36a9b595e1991b189
     resource: repo://crates/server/src/routes/sessions/review.rs
+  - id: openwiki-source-7151ac14cb4570c5c04781dd
+    resource: repo://crates/services/src/services/agent_runtime.rs
   - id: openwiki-source-379c8cd3e1e9932f9adda9ee
     resource: repo://crates/services/src/services/container.rs
+  - id: openwiki-source-f0616990372eebb94bc69e6f
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx
   - id: openwiki-source-f2fdb07edb2a73ea40538a98
     resource: repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx
   - id: openwiki-source-bfcca8eb0acec96215c9bf83
     resource: repo://packages/web-core/src/shared/lib/executorOverrides.ts
   - id: openwiki-source-f66eb76c24833219ccd50c84
     resource: repo://packages/web-core/src/shared/lib/modelSelector.ts
+  - id: openwiki-source-630402d061002575990cdcf9
+    resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # Agent Run
@@ -47,6 +53,12 @@ Run は待機、起動、実行、入力・承認待ち、取消を経て終端�
 Codex と Claude Code の REVIEW は、その Run の調査と報告を指示する。Claude 専用レビューでモードを省略すると REVIEW になり、CODE などの矛盾する指定は拒否される。[Claude のプロンプト](../../crates/executors/src/executors/claude.rs)・[専用レビューの受付](../../crates/server/src/routes/sessions/review.rs)
 
 実装へ移るときは Issue を Ready 等に置き、同じ Session から CODE と今回の実装指示を送る。REVIEW の一時指示が終わったことを伝える引き渡しも、Issue の範囲と有効な制約を保つ。列の自動更新規則は [Board の状態と実行](project-and-issue.md#board-の状態と実行) にある。[引き渡し指示](../../crates/executors/src/executors/provider_adapter.rs)
+
+## 実行中の Run への追加入力
+
+ステアリングは現在実行中の Codex Run へ追加指示を送る。入力欄は Run の投影が current で status が running のとき、受付時に確定して Run 一覧に返された実効モードを使って判定する。同じ [Session](session.md) の Goal が完了した後でも、後続の CODE Run はその Run ID を宛先にできる。[Run の実効モード](../../crates/services/src/services/agent_runtime.rs)・[入力欄](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
+
+現在の Run が Goal の場合は Goal が active のときにステアリングできる。実効モードが欠けた旧レコードでは、Goal があれば同じ状態制約を使う。キューは終了後の指示を明示的に登録する操作で、配信を拒否されたステアリングから自動登録されることはない。[配送先とキュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
 
 ## 次の Run の設定を読む・変更する
 
@@ -69,3 +81,5 @@ Codex と Claude Code の REVIEW は、その Run の調査と報告を指示す
 Claude で継承モデルと異なるモデルを明示選択すると、そのモデルだけを追加照会する。候補一覧を開くだけでは候補ごとの照会を始めない。取得中は未解決の推論深さに loading を表示し、失敗時は未確認とする。解除や別モデルへの変更後に旧応答が到着しても、現在の選択へ適用しない。[選択時照会の回帰](../../tests/run-selection/demand.spec.ts)
 
 [Run-selection ブラウザ fixture](../../tests/run-selection/selection.spec.ts)と[選択単体試験](../../packages/web-core/src/shared/lib/modelSelector.test.ts)は表示・送信分離、同値解除、モデル変更、未確認と非対応を検証する。fixture は実 provider の応答や通常／Goal の end-to-end 成功を証明しない。
+
+[ステアリングのブラウザー試験](../../tests/review-mode/review.spec.ts) は同じ Session の Goal 完了と後続 CODE への配送、Goal 一時停止中の明示キュー、配送拒否時の入力保持を扱う。Codex の応答にはオフライン fixture を使う。

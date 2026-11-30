@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -19,8 +19,6 @@ sources:
     resource: repo://crates/db/tests/retire_project_chat.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
-  - id: openwiki-source-65c0f36670a161dc05040e69
-    resource: repo://crates/server/src/routes/mod.rs
   - id: openwiki-source-ed8c84278dba8a1f45af40e9
     resource: repo://crates/server/src/startup.rs
   - id: openwiki-source-eb873d94d8055fac8e86afb4
@@ -29,9 +27,11 @@ sources:
     resource: repo://crates/services/src/services/execution_process.rs
   - id: openwiki-source-242397ee8799952aff2294c4
     resource: repo://deploy/SQLITE.md
+  - id: openwiki-source-885dd847089548e8a75b35be
+    resource: repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx
   - id: openwiki-source-4da1fcbefae4945006795406
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
-generated: { by: "codex", at: "2026-11-29T03:08:05.831Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # システム境界と起動順序
@@ -83,7 +83,7 @@ Standalone とライブラリーの起動経路は共通の local deployment を
 
 ## 旧 Project Chat のデータ
 
-内蔵 Astra / Project Chat の `discuss` と `operate`、専用モデル設定、サーバー内の専用会話 worker は廃止された。現在の Project 画面はカンバンを表示する。[Project 画面](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[ルーター](../../crates/server/src/routes/mod.rs)・[サーバー起動](../../crates/server/src/main.rs)
+内蔵 Astra / Project Chat の `discuss` と `operate`、専用モデル設定、サーバー内の専用会話 worker は廃止された。現在の Project 画面はボードやカンバングラフを表示する。グラフの会話タブは通常の Workspace と Session を使う。[カンバングラフでの相談](../concepts/kanban-graph.md)[Project 画面](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[ルーター](../../crates/server/src/routes/mod.rs)・[サーバー起動](../../crates/server/src/main.rs)
 
 内蔵 Astra / Project Chat の専用通知 trigger と `project_chat_operations`、`project_chat_messages`、`project_chat_events`、`project_conversations` は前進 migration で削除される。Project、Issue、Workspace、Session と質問回答の共有状態は存続する。質問回答に残る `Astra operation` marker は配送済み receipt の互換情報である。旧履歴が必要なら移行前の保全コピーを確認する。[移行](../../crates/db/migrations/20261016000000_remove_project_chat.sql)・[移行テスト](../../crates/db/tests/retire_project_chat.rs)・[質問回答](../../crates/server/src/routes/sessions/questions.rs)
 

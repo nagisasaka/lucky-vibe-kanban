@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3651cb56974a22d84e87474c59fbc8a029cf8117dd0a377dc899f06920d96e31",
+  "pageVersion": "sha256:6e1a02a39595ba14022eb7cdc6627602f3f9ecd084589ed472ce6c60e652b75a",
   "claims": [
     {
       "id": "claim_5bf53c99a5a5450f85d81ecb0f2be9e9",
@@ -98,13 +98,27 @@
       "evidence": [
         {
           "resource": "repo://packages/local-web/src/app/navigation/AppNavigation.ts",
-          "version": "repo-file-v1:sha256:711eb15c2847afec8f52d2d13c55626822f7acd4ee94e00eb52616472d9b2f34"
+          "version": "repo-file-v1:sha256:c1b5e47af7911b7e0614db98d36ed7559ed304bbfa145f6173d8f4a6b12cddaf"
+        }
+      ]
+    },
+    {
+      "id": "claim_bf8ea80d4f4945b796c6cc5ad2aa1d3c",
+      "statement": "グラフは保存フィルターの結果と現在の表示条件の共通部分を使い、保存フィルターの切替で周辺集合の起点を解除する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/local-web/src/app/navigation/AppNavigation.ts#L333-L353",
+          "version": "repo-lines-v1:sha256:986048d00ad0f8847c305428b183ead28f4d32cb9441dbcc2d94dca7abb0e34d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2MTAwNzcyZDQ4ZTZlMTAyNzM1NmRkNGVjMTdlMmE4ZTUzZmQyNmM1MTRhYjhhN2ZhYTE2M2Y4ODQ1OTk2OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyYjQwNWJhMWE0ZGQyMmNiZDc3OTBjMDczNzJlNDI3YThhMzk0OTJiZmU3NDIyMGQ4MWFiYTIxOWQ3MTZmNGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzMGYyMDc2NGUwYzQzMjViYWUyNjY4ZDQ2MDJkMmFiMTEwZjUzMmVkMDI0MGJhMzJlMGM4MDg5Y2YyNzY4YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyOTdiNWRiNzRiNGJjN2JkMjczNTMwOGZhYmVjZGU0MDEzMDEzZGQ1MjBhYzMzMWM3MmVhZmJmOTlhMTNkNDIifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L503-L541",
+          "version": "repo-lines-v1:sha256:934af6e36c7bded77bebbeb2f777b9be6749d32b878e56c913e76eacab0dcede:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRkZGM2YmJlMjkyMGZlM2FkOTFkZjg4MjIyOWJjYWJmMDM0MjZkODA1MGY3ZjVjMjEyM2Q4OTBiODU0YjA1MjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmMTExMTliNTY5NmIzMjE3ODdmOTQxMTI1YzEwMTA0ZWY5YWFhNDQ2MTlhNmE4MTJmYjU0ODNlZGZkMDAwYzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlN2Y3Zjg2N2E2ZWFiODdhMjJjZjI4NWUzZmRhYWUyOGU1NjRiNDBhZTczYmI1YTQ2YWJhZGJjZDBlNWU4YjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0ZTY3NTZjNDllNzk3YTE2OTBhYWNmZjdjNmUzMWFkNzMxMDExOGRiOGU5NWJmZjMzYzA4ZGQ2YTM1MTZhODUifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-11-30T18:29:50.721Z"
   }
 }

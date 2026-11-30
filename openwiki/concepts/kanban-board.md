@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
@@ -55,7 +55,7 @@ sources:
     resource: repo://tests/saved-filters/navigation.spec.ts
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # Kanban board
@@ -77,7 +77,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 ## Issue 一覧と詳細の取得
 
-通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。アーカイブ表示、ボード検索、保存フィルターでは全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
+通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。カンバングラフ、アーカイブ表示、ボード検索、保存フィルターでは全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
 
 詳細パネルと複製は Issue ID から正本の本文を取得する。MCP からタイトル・現在本文や意味を検索するときは、一覧と別の [Issue 検索](issue-search.md) の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
@@ -89,7 +89,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 未評価・初回評価中・失敗を完了した0件と区別し、前回結果を表示する場合は古い結果であることを示す。評価結果のIssue本体がまだ読み込まれていない間も確定一覧にしない。[状態表示](../../packages/web-core/src/shared/components/saved-filters/SavedFilterStatus.tsx)・[評価hook](../../packages/web-core/src/shared/hooks/useSavedFilter.ts)
 
-保存フィルターの選択と解除は現在のProject内のWorkspace・Sessionを保ってURLを更新する。同じProjectのIssueへ移動するとフィルターを保持し、別Projectへの移動では持ち越さない。[AppNavigation](../../packages/local-web/src/app/navigation/AppNavigation.ts)
+保存フィルターの選択と解除は現在のProject内のWorkspace・Sessionを保ってURLを更新する。同じProjectのIssueへ移動するとフィルターを保持し、別Projectへの移動では持ち越さない。グラフで保存フィルターを切り替えると周辺集合を解除し、新しい条件から表示集合を求める。[AppNavigation](../../packages/local-web/src/app/navigation/AppNavigation.ts)
 
 保存条件の作成・編集は共有定義の変更であり、選択そのものはIssue本文や関係の書換えではない。機械条件の検索と通常のボード検索では対象項目や関連展開が異なるため、[条件の意味](saved-filters.md#機械条件の意味)を確認する。保存フィルター選択は以下のProject単位の音声購読の対象を絞り込まない。
 

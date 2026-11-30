@@ -5,24 +5,20 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-11-30T18:29:50.721Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
   - id: openwiki-source-2a4953612d25c7be2b4903e6
     resource: repo://crates/db/migrations/20261127000000_issue_search_fts.sql
-  - id: openwiki-source-847ad045cf62f1a06e40cc3a
-    resource: repo://crates/db/migrations/20261127000001_issue_embeddings.sql
+  - id: openwiki-source-5c2a9683898e4b24127ab7f6
+    resource: repo://crates/db/migrations/20261130000000_issue_embedding_sources.sql
   - id: openwiki-source-527fb08f80348ec060276d40
     resource: repo://crates/db/src/issue_embedding.rs
   - id: openwiki-source-2539d3f6aace4cdb79bb6f64
     resource: repo://crates/db/src/issue_search.rs
-  - id: openwiki-source-aad1993d3d42d98d7814db89
-    resource: repo://crates/server/src/issue_embedding.rs
   - id: openwiki-source-deff5e2ff51a6dd28b3276e6
     resource: repo://crates/server/src/issue_embedding/model.rs
-  - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
-    resource: repo://crates/server/src/main.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
     resource: repo://crates/server/src/remote_mcp/issue_search.rs
   - id: openwiki-source-ccbefbdb32b7223afc06bb2b
@@ -35,12 +31,12 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 ---
 
 # Issue 検索
 
-[Issue](issue.md) の一覧は現在の盤面を把握するために使う。検索は現在のタイトルと選択中の本文から、アーカイブ済みの判断や関連する作業も見つけるために使う。検索で見つけた候補の本文は `get_issue` で読む。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
+[Issue](issue.md) の一覧は現在の盤面を把握するために使う。キーワード検索はタイトルと選択中の本文を探す。意味検索は現在のコメントも対象にし、アーカイブ済みの判断や関連する作業を見つけるために使う。候補の本文は `get_issue` で読む。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## MCP から検索する
 
@@ -62,9 +58,11 @@ generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 
 キーワード索引は正規化した隣接 2 文字を ASCII トークンへ変換し、タイトルと本文を別々の FTS5 列に登録する。フレーズ照合が各列の中の連続一致を保証する。FTS5 の行 ID は Issue UUID に対応する永続整数キーで、削除時はキーが失われる前に索引行を削除する。[変換と同期](../../crates/db/src/issue_search.rs)・[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)
 
-通常の作成や本文変更は同一トランザクションでキーワード索引を同期する。DB トリガーはタイトル・本文の実変更時に古い FTS 行とベクトルを無効化する。FTS のバックフィルは起動時・更新通知時・定期走査で未索引を拾い、書き込み前に現在の内容とキーを照合する。ベクトル推論が止まっても FTS の同期と補完は続く。[通知と補完](../../crates/db/src/issue_search.rs)・[ベクトル migration](../../crates/db/migrations/20261127000001_issue_embeddings.sql)・[起動](../../crates/server/src/main.rs)
+通常の作成や本文変更ではキーワード索引を同じトランザクションで同期する。DB トリガーはタイトル・本文の変更で古い FTS 行を無効化し、起動時・更新通知・定期走査で未索引分を補完する。FTS はベクトル推論と独立して動く。[通知と補完](../../crates/db/src/issue_search.rs)・[起動](../../crates/server/src/main.rs)
 
-意味検索はローカルの Granite モデルでクエリをベクトル化する。長文の索引はタイトルを添えた重なりのある分割で作る。現在のモデルで索引済みの Issue について、絞り込み後の全文分割の最小コサイン距離を Issue の距離とする。保存時は推論前に読んだ内容を再照合し、全分割を同時に確定する。モデルの初期化失敗時は意味検索が利用不可を返し、一覧とキーワード検索は継続する。[モデル入力](../../crates/server/src/issue_embedding/model.rs)・[推論と保存](../../crates/server/src/issue_embedding.rs)・[集合と距離](../../crates/server/src/remote_mcp/issue_search.rs)
+意味検索はローカルの Granite モデルを使う。タイトル、現在選択されている仕様の本文、現在の各コメントを別々に分割し、各 chunk に出典を付ける。機械条件で絞った母集団のうち、現行の fingerprint と完了状態を満たす Issue を比較する。各 Issue について最小コサイン距離の chunk を採り、`match_source` にタイトル、仕様版 ID またはコメント ID を返す。本文は `get_issue_version` や `get_issue_comment` で照合できる。[索引入力](../../crates/db/src/issue_embedding.rs)・[集合、距離と出典](../../crates/server/src/remote_mcp/issue_search.rs)
+
+タイトル・選択仕様・コメントの変更は該当 Issue を未完了に戻し、変更した出典の古い chunk を除く。索引処理は推論後に原文を再照合し、変更がない出典の chunk を再利用して、必要な出典が揃った時点で完了を記録する。移行直後の旧 chunk は保存されるが、新しい形式の fingerprint が一致するまで現行検索には現れない。初期化失敗時は意味検索が利用不可を返し、一覧とキーワード検索は継続する。[出典と失効の移行](../../crates/db/migrations/20261130000000_issue_embedding_sources.sql)・[fingerprint](../../crates/server/src/issue_embedding/model.rs)・[推論と保存](../../crates/server/src/issue_embedding.rs)
 
 全 Project のベクトル索引の進捗確認と再生成はシステム設定の「ベクトル検索」を使う。パッケージ不備や初期化失敗時はログを確認し、配布物を修復して再起動する。物理バックアップの検証は[サーバー運用](../operations/server-container.md#整合backupと独立復元)を参照する。[設定登録](../../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)・[状態 API](../../crates/server/src/routes/vector_search.rs)
 
