@@ -83,3 +83,15 @@
     transition: none;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-graph-opening] > [data-panel] {
+    transition: flex-grow 300ms ease-out;
+  }
+
+  @starting-style {
+    [data-graph-opening] > #kanban-right {
+      flex-grow: 0 !important;
+    }
+  }
+}

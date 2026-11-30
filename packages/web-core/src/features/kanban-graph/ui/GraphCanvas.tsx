@@ -7,13 +7,16 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Background,
   ControlButton,
   Controls,
   ReactFlow,
+  ReactFlowProvider,
   ViewportPortal,
   useStore,
+  useStoreApi,
   type Node,
   type NodeProps,
   type ReactFlowInstance,
@@ -220,6 +223,8 @@ function IssueCard({
 }
 
 const nodeTypes = { issue: IssueCard };
+const cardDimensions = { width: GRAPH_NODE_WIDTH, height: GRAPH_NODE_HEIGHT };
+const cardHandles: NonNullable<IssueNode['handles']> = [];
 
 function cardCenter(position: XYPosition) {
   return {
@@ -336,7 +341,15 @@ function LineageDateAxis({
   );
 }
 
-export function GraphCanvas({
+export function GraphCanvas(props: GraphCanvasProps) {
+  return (
+    <ReactFlowProvider>
+      <GraphCanvasContent {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function GraphCanvasContent({
   visible,
   threshold,
   viewportScope,
@@ -373,7 +386,9 @@ export function GraphCanvas({
     area: ReturnType<typeof graphSurfaceArea>;
   }>();
   const origin = useRef<{ key: string; saved: SavedViewport }>();
-  const animatedFocus = useRef(focusId);
+  const store = useStoreApi<IssueNode>();
+  const cameraMotionCleanup = useRef<() => void>();
+  useLayoutEffect(() => () => cameraMotionCleanup.current?.(), []);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
@@ -421,8 +436,12 @@ export function GraphCanvas({
         id: issue.id,
         type: 'issue',
         position: display.byId.get(issue.id) ?? issue,
-        width: GRAPH_NODE_WIDTH,
-        height: GRAPH_NODE_HEIGHT,
+        ...cardDimensions,
+        // Fixed-size cards draw relationships in a separate SVG layer.
+        // Supplying their measurements and empty handle list lets React Flow
+        // keep culling when a neighborhood replaces the projected positions.
+        measured: cardDimensions,
+        handles: cardHandles,
         data: {
           issue,
           onOpenIssue,
@@ -441,6 +460,7 @@ export function GraphCanvas({
   const resetView = () => {
     const element = surface.current;
     if (!element) return;
+    cameraMotionCleanup.current?.();
     const area = graphSurfaceArea(element, graphOcclusion(element));
     const focus = focusId ? display.byId.get(focusId) : undefined;
     const view = initialGraphViewport(display.nodes, area.width, focus);
@@ -470,6 +490,7 @@ export function GraphCanvas({
     };
     const current = instance.getViewport();
     const changedFocus = previous !== undefined && previous.focusId !== focusId;
+    if (changedFocus) cameraMotionCleanup.current?.();
     if (changedFocus && !previous.focusId && focusId) {
       origin.current = {
         key: previous.baseKey,
@@ -533,44 +554,74 @@ export function GraphCanvas({
         );
       }
     }
-    if (viewport) {
-      if (after)
-        viewport = keepGraphNeighborhoodVisible(
-          viewport,
-          after,
-          area,
-          display.nodes
-        );
-      void instance.setViewport(viewport);
-      remember(viewport);
-      persistViewports();
+    if (previous?.display !== display) {
+      // Projection, SVG paths and camera must use the same coordinate basis
+      // before painting. The React Flow prop synchronizer runs after commit.
+      store.getState().setNodes(flowNodes);
     }
-  });
+    if (!viewport) return;
+    if (after)
+      viewport = keepGraphNeighborhoodVisible(
+        viewport,
+        after,
+        area,
+        display.nodes
+      );
+    if (viewport === current) return;
 
-  useLayoutEffect(() => {
-    const previous = animatedFocus.current;
-    animatedFocus.current = focusId;
+    const moved = (a: Viewport, b: Viewport) =>
+      Math.abs(a.x - b.x) > 0.5 ||
+      Math.abs(a.y - b.y) > 0.5 ||
+      a.zoom !== b.zoom;
+    const anchorId = focusId ?? previous?.focusId;
+    const from = anchorId ? previous?.display.byId.get(anchorId) : undefined;
+    const to = anchorId ? display.byId.get(anchorId) : undefined;
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (previous === focusId || preference.matches) return;
-    // Cards and edges share this transform. The canvas and application chrome
-    // stay opaque while individual cards and edges fade into or out of view.
-    const layer = surface.current?.querySelector('.react-flow__viewport');
-    const motion = layer?.animate(
-      [{ translate: focusId ? '0 24px' : '0 -24px' }, { translate: '0 0' }],
-      { duration: 300, easing: 'ease-out' }
-    );
-    const cancel = () => {
-      motion?.cancel();
-    };
-    const onPreferenceChange = () => {
-      if (preference.matches) cancel();
-    };
-    preference.addEventListener('change', onPreferenceChange);
-    return () => {
-      preference.removeEventListener('change', onPreferenceChange);
-      cancel();
-    };
-  }, [focusId]);
+    if (changedFocus && from && to && !preference.matches) {
+      const start = {
+        x:
+          current.x +
+          from.x * current.zoom -
+          to.x * viewport.zoom +
+          previous.area.left -
+          area.left,
+        y:
+          current.y +
+          from.y * current.zoom -
+          to.y * viewport.zoom +
+          previous.area.top -
+          area.top,
+        zoom: viewport.zoom,
+      };
+      if (moved(start, viewport)) {
+        void instance.setViewport(start);
+        void instance.setViewport(viewport, {
+          duration: 300,
+          interpolate: 'linear',
+        });
+        const finish = () => {
+          window.clearTimeout(timeout);
+          preference.removeEventListener('change', stop);
+          cameraMotionCleanup.current = undefined;
+        };
+        const stop = () => {
+          if (!preference.matches) return;
+          finish();
+          void instance.setViewport(viewport);
+        };
+        const timeout = window.setTimeout(finish, 320);
+        cameraMotionCleanup.current = finish;
+        preference.addEventListener('change', stop);
+        return;
+      }
+    }
+
+    if (changedFocus || moved(current, viewport)) {
+      void instance.setViewport(viewport);
+    }
+    remember(viewport);
+    persistViewports();
+  });
 
   useLayoutEffect(() => {
     const element = surface.current;
@@ -593,18 +644,19 @@ export function GraphCanvas({
         : undefined;
       if (card && (dx || dy || resized)) {
         const viewport = instance.getViewport();
-        void instance.setViewport(
-          keepGraphNeighborhoodVisible(
-            {
-              ...viewport,
-              x: viewport.x + dx,
-              y: viewport.y + dy,
-            },
-            card,
-            area,
-            current.display.nodes
-          )
-        );
+        // ResizeObserver runs before paint. Flush the camera and its axis
+        // together so the newly narrowed panel cannot clip the focused card
+        // for a frame while React still holds the previous viewport.
+        flushSync(() => {
+          void instance.setViewport(
+            keepGraphNeighborhoodVisible(
+              { ...viewport, x: viewport.x + dx, y: viewport.y + dy },
+              card,
+              area,
+              current.display.nodes
+            )
+          );
+        });
       }
     });
     observer.observe(element);
@@ -758,6 +810,7 @@ export function GraphCanvas({
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || !flow.current) return;
 
+    cameraMotionCleanup.current?.();
     const viewport = flow.current.getViewport();
     const step = 80;
     switch (event.key) {
@@ -845,6 +898,9 @@ export function GraphCanvas({
             if (pointer.current?.moved) return;
             setSelectedId(null);
             onBackground();
+          }}
+          onMoveStart={(event) => {
+            if (event) cameraMotionCleanup.current?.();
           }}
           onMove={(_, viewport) => remember(viewport)}
           onMoveEnd={() => persistViewports()}

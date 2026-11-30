@@ -406,7 +406,11 @@ run: try {
         true,
       );
     }
+    await expect(page.locator("[data-graph-opening]")).toHaveCount(0);
     const details = page.locator("#kanban-right");
+    const canvasTop = () =>
+      graph.evaluate((element) => element.getBoundingClientRect().top);
+    const splitTop = await canvasTop();
     const width = async () => (await details.boundingBox())?.width;
     const openWidth = await width();
     const pane = page.locator(".react-flow__pane");
@@ -431,6 +435,14 @@ run: try {
     await expect(details.getByRole("button")).toHaveCount(1);
     assert.equal(await width(), openWidth);
 
+    assert.equal(await canvasTop(), splitTop);
+    if (total >= 100) {
+      const mounted = await page.locator(".react-flow__node").count();
+      assert.ok(
+        mounted < total,
+        "Graph culling should keep offscreen cards unmounted",
+      );
+    }
     const next = await clickableCard(target.id);
     assert.ok(next, "Expected a second clickable card");
     await page.mouse.click(next.x, next.y);
@@ -438,6 +450,7 @@ run: try {
       .poll(() => new URL(page.url()).searchParams.get("issue"))
       .toBe(next.id);
     assert.equal(await width(), openWidth);
+    assert.equal(await canvasTop(), splitTop);
     await close.click();
     await expect(details).toHaveCount(0);
     await expect(page.getByText(counts(total, total))).toBeVisible();

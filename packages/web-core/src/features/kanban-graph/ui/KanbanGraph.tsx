@@ -325,13 +325,18 @@ export function KanbanGraph({
           </div>
         )}
       </div>
-      {(heading || (selectedSet && title)) && (
-        <h3 className="truncate text-sm font-medium" title={heading || title}>
-          {heading || title}
-        </h3>
-      )}
+      <div className="min-w-0 text-sm leading-5">
+        {heading || (selectedSet && title) ? (
+          <h3 className="truncate font-medium" title={heading || title}>
+            {heading || title}
+          </h3>
+        ) : (
+          <span aria-hidden>&nbsp;</span>
+        )}
+      </div>
       <div
-        className="flex flex-wrap gap-x-base text-xs text-low"
+        className="flex min-w-0 gap-x-base overflow-x-auto whitespace-nowrap text-xs text-low [scrollbar-width:none] [&>span]:shrink-0"
+        tabIndex={0}
         aria-live="polite"
       >
         {snapshot && (

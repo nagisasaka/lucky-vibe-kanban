@@ -15,7 +15,14 @@ import {
 import { ProjectUtilities } from './ProjectUtilities';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Group, type Layout, Panel, Separator } from 'react-resizable-panels';
 import { KanbanContainer } from '@/features/kanban/ui/KanbanContainer';
@@ -232,6 +239,26 @@ function ProjectKanbanPanes({
     Boolean(utilityBody) ||
     (isPanelOpen && (view !== undefined || !todoVisible));
 
+  const split = !isMobile && (isRightPanelOpen || graphPaneOpen);
+  const panelGroup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = panelGroup.current;
+    if (
+      view !== 'graph' ||
+      !split ||
+      !element ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+      return;
+    element.dataset.graphOpening = '';
+    const finish = () => delete element.dataset.graphOpening;
+    const timeout = window.setTimeout(finish, 340);
+    return () => {
+      window.clearTimeout(timeout);
+      finish();
+    };
+  }, [view, split]);
+
   if (isMobile && utilityBody && view !== 'graph') {
     return (
       <div className="h-full flex flex-col">
@@ -254,7 +281,6 @@ function ProjectKanbanPanes({
     );
   }
 
-  const split = !isMobile && (isRightPanelOpen || graphPaneOpen);
   const clampedKanbanLeftPanelSize =
     getClampedKanbanLeftPanelSize(kanbanLeftPanelSize);
 
@@ -277,6 +303,7 @@ function ProjectKanbanPanes({
     <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
       <Group
         orientation="horizontal"
+        elementRef={panelGroup}
         className="min-h-0 min-w-0 flex-1"
         defaultLayout={kanbanDefaultLayout}
         onLayoutChange={onKanbanLayoutChange}
@@ -293,6 +320,10 @@ function ProjectKanbanPanes({
           <>
             <Separator
               id="kanban-separator"
+              onPointerDown={() => {
+                if (panelGroup.current)
+                  delete panelGroup.current.dataset.graphOpening;
+              }}
               className="w-1 bg-panel outline-none hover:bg-brand/50 transition-colors cursor-col-resize"
             />
             <Panel
