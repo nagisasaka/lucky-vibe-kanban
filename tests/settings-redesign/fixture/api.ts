@@ -29,7 +29,6 @@ export function installFixtureApi() {
     },
     editor: { editor_type: "VS_CODE", entries: [] },
     github: {},
-    analytics_enabled: false,
     workspace_dir: null,
     git_branch_prefix: "fixture",
     hidden_agents: [],
@@ -216,7 +215,6 @@ export function installFixtureApi() {
         },
         executors: { CODEX: { DEFAULT: {} } },
         capabilities: {},
-        machine_id: "fixture",
         login_status: { status: "loggedout" },
       });
     if (path === "/api/config" && method === "PUT") {

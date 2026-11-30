@@ -27,7 +27,6 @@ async function configureFixture(request: APIRequestContext) {
       ...info.config,
       disclaimer_acknowledged: true,
       onboarding_acknowledged: true,
-      analytics_enabled: false,
       show_release_notes: false,
       language: "EN",
       showcases: { seen_features: ["workspaces-guide"] },

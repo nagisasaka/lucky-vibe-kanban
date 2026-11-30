@@ -50,15 +50,6 @@ pub async fn stop_workspace_execution(
     }
     deployment.container().try_stop(&workspace, false).await;
 
-    deployment
-        .track_if_analytics_allowed(
-            "task_attempt_stopped",
-            serde_json::json!({
-                "workspace_id": workspace.id.to_string(),
-            }),
-        )
-        .await;
-
     Ok(ResponseJson(ApiResponse::success(())))
 }
 
@@ -118,15 +109,6 @@ pub async fn run_cleanup_script(
         )
         .await?;
 
-    deployment
-        .track_if_analytics_allowed(
-            "cleanup_script_executed",
-            serde_json::json!({
-                "workspace_id": workspace.id.to_string(),
-            }),
-        )
-        .await;
-
     Ok(ResponseJson(ApiResponse::success(
         ExecutionProcessView::from_process(execution_process),
     )))
@@ -184,15 +166,6 @@ pub async fn run_archive_script(
             &ExecutionProcessRunReason::ArchiveScript,
         )
         .await?;
-
-    deployment
-        .track_if_analytics_allowed(
-            "archive_script_executed",
-            serde_json::json!({
-                "workspace_id": workspace.id.to_string(),
-            }),
-        )
-        .await;
 
     Ok(ResponseJson(ApiResponse::success(
         ExecutionProcessView::from_process(execution_process),

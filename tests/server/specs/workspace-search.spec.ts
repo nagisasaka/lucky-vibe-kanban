@@ -42,7 +42,6 @@ test("Issue identifier search preserves filters, pagination and ordinary refresh
           disclaimer_acknowledged: true,
           language: "EN",
           show_release_notes: false,
-          analytics_enabled: false,
           showcases: { seen_features: ["workspaces-guide"] },
         },
       })

@@ -58,7 +58,6 @@ test("real approval UI and backend wait, accept, deny, cancel, and preserve full
       ...info.config,
       disclaimer_acknowledged: true,
       onboarding_acknowledged: true,
-      analytics_enabled: false,
       show_release_notes: false,
     },
     "PUT",

@@ -49,9 +49,8 @@ Its details include the full SHA, development/release identity and dirty state;
 unknown fields remain unknown and an unknown SHA hides the label. Launching the
 binary from another checkout does not change this identity. Instance builds
 embed the same revision/dirty values recorded in `build.json`. Direct Cargo
-builds inspect their source checkout at build time, including untracked files.
-The build script refreshes this inspection on each Cargo invocation to avoid
-stale identity after untracked edits or dirty-to-clean transitions.
+builds inspect their source checkout when Cargo runs the build script. Cargo
+may reuse the previous revision and dirty state when reusing build outputs.
 
 The existing image workflow passes `LVK_BUILD_REVISION`, `LVK_BUILD_KIND`
 (`development` or `release`), `LVK_BUILD_RELEASE_TAG` (the existing `v*` tag for

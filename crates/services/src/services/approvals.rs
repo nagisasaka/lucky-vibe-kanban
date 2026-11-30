@@ -29,12 +29,6 @@ struct PendingApproval {
 
 pub(crate) type ApprovalWaiter = Shared<BoxFuture<'static, ApprovalOutcome>>;
 
-#[derive(Debug)]
-pub struct ToolContext {
-    pub tool_name: String,
-    pub execution_process_id: Uuid,
-}
-
 /// Info about a currently pending approval, sent to the frontend via WebSocket.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct ApprovalInfo {
@@ -148,7 +142,7 @@ impl Approvals {
         &self,
         id: &str,
         req: ApprovalResponse,
-    ) -> Result<(ApprovalOutcome, ToolContext), ApprovalError> {
+    ) -> Result<ApprovalOutcome, ApprovalError> {
         if let dashmap::mapref::entry::Entry::Occupied(entry) = self.pending.entry(id.to_string()) {
             let p = entry.get();
             if p.execution_process_id != req.execution_process_id {
@@ -171,15 +165,10 @@ impl Approvals {
                         id,
                     ));
 
-            let tool_ctx = ToolContext {
-                tool_name: p.tool_name,
-                execution_process_id: p.execution_process_id,
-            };
-
             if expired {
                 Err(ApprovalError::Expired)
             } else {
-                Ok((outcome, tool_ctx))
+                Ok(outcome)
             }
         } else if self.completed.contains_key(id) {
             Err(ApprovalError::AlreadyCompleted)

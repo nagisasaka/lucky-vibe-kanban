@@ -107,8 +107,6 @@ run: try {
     disclaimer_acknowledged: true,
     onboarding_acknowledged: true,
     remote_onboarding_acknowledged: true,
-    telemetry_acknowledged: true,
-    analytics_enabled: false,
     showcases: { seen_features: ["workspaces-guide"] },
   };
   await api("/api/config", "PUT", config);

@@ -42,7 +42,6 @@ use executors::{
 use futures::{FutureExt, TryStreamExt, stream::select};
 use git::GitService;
 use services::services::{
-    analytics::AnalyticsContext,
     approvals::Approvals,
     config::Config,
     container::{ContainerError, ContainerRef, ContainerService},
@@ -131,7 +130,6 @@ impl LocalContainerService {
         config: Arc<RwLock<Config>>,
         git: GitService,
         file_service: FileService,
-        _analytics: Option<AnalyticsContext>,
         _approvals: Approvals,
         queued_message_service: QueuedMessageService,
     ) -> Self {

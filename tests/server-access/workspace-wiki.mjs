@@ -131,8 +131,6 @@ try {
     ...info.config,
     onboarding_acknowledged: true,
     disclaimer_acknowledged: true,
-    telemetry_acknowledged: true,
-    analytics_enabled: false,
     showcases: { seen_features: ['workspaces-guide'] },
     language: 'EN',
   });

@@ -7,7 +7,6 @@ use deployment::{Deployment, DeploymentError};
 use executors::profile::ExecutorConfigs;
 use git::GitService;
 use services::services::{
-    analytics::{AnalyticsConfig, AnalyticsContext, AnalyticsService, generate_user_id},
     approvals::Approvals,
     config::{Config, load_config_from_file, save_config_to_file},
     container::ContainerService,
@@ -40,10 +39,8 @@ mod transport;
 #[derive(Clone)]
 pub struct LocalDeployment {
     config: Arc<RwLock<Config>>,
-    user_id: String,
     db: DBService,
     workspace_manager: WorkspaceManager,
-    analytics: Option<AnalyticsService>,
     container: LocalContainerService,
     agent_run_port: agent_run_port::LocalAgentRunPort,
     git: GitService,
@@ -92,8 +89,6 @@ impl Deployment for LocalDeployment {
         }
 
         let config = Arc::new(RwLock::new(raw_config));
-        let user_id = generate_user_id();
-        let analytics = AnalyticsConfig::new().map(AnalyticsService::new);
         let git = GitService::new();
         let repo = RepoService::new();
         let msg_stores = Arc::new(RwLock::new(HashMap::new()));
@@ -119,12 +114,6 @@ impl Deployment for LocalDeployment {
 
         let client_info = ClientInfo::new();
 
-        // We need to make analytics accessible to the ContainerService
-        // TODO: Handle this more gracefully
-        let analytics_ctx = analytics.as_ref().map(|s| AnalyticsContext {
-            user_id: user_id.clone(),
-            analytics_service: s.clone(),
-        });
         let workspace_manager = WorkspaceManager::new(db.clone());
         let agent_run_port =
             agent_run_port::LocalAgentRunPort::with_config(db.clone(), config.clone());
@@ -135,7 +124,6 @@ impl Deployment for LocalDeployment {
             config.clone(),
             git.clone(),
             file.clone(),
-            analytics_ctx,
             approvals.clone(),
             queued_message_service.clone(),
         )
@@ -148,22 +136,12 @@ impl Deployment for LocalDeployment {
 
         let pty = PtyService::new();
         let pr_sync_notify = Arc::new(Notify::new());
-        {
-            let db = db.clone();
-            let analytics = analytics.as_ref().map(|s| AnalyticsContext {
-                user_id: user_id.clone(),
-                analytics_service: s.clone(),
-            });
-            let container = container.clone();
-            PrMonitorService::spawn(db, analytics, container, pr_sync_notify.clone()).await;
-        }
+        PrMonitorService::spawn(db.clone(), pr_sync_notify.clone()).await;
 
         let deployment = Self {
             config,
-            user_id,
             db,
             workspace_manager,
-            analytics,
             container,
             agent_run_port,
             git,
@@ -182,20 +160,12 @@ impl Deployment for LocalDeployment {
         Ok(deployment)
     }
 
-    fn user_id(&self) -> &str {
-        &self.user_id
-    }
-
     fn config(&self) -> &Arc<RwLock<Config>> {
         &self.config
     }
 
     fn db(&self) -> &DBService {
         &self.db
-    }
-
-    fn analytics(&self) -> &Option<AnalyticsService> {
-        &self.analytics
     }
 
     fn container(&self) -> &impl ContainerService {

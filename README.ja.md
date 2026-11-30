@@ -21,6 +21,9 @@ GHCRを通じてDockerイメージのみを配布し、現在の対象はLinux a
 プロバイダーやアプリの認証はLVKログインとは別です。
 データの永続化は、中断したプロセスの自動再開を保証しません。
 
+LVKは利用統計や障害レポートを自動送信しません。診断ログはご自身のインスタンスで確認できます。
+問題を報告する場合は、共有する情報を選んで[GitHub Issues](https://github.com/nagisasaka/lucky-vibe-kanban/issues)に投稿できます。
+
 ## 利用案内
 
 - [サーバー導入・証明書・バックアップ・復元](openwiki/operations/server-container.md)

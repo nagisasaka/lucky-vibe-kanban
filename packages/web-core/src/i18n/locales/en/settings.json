@@ -31,7 +31,7 @@
     "layout": {
       "nav": {
         "title": "Settings",
-        "general": "Appearance, input and privacy",
+        "general": "Appearance and input",
         "generalDesc": "Theme, notifications, and preferences",
         "projects": "Projects",
         "projectsDesc": "Project repositories and configuration",
@@ -206,14 +206,6 @@
           "label": "Send message with",
           "helper": "Choose the keyboard shortcut to send messages.",
           "enterLabel": "Enter (Shift+Enter for new line)"
-        }
-      },
-      "privacy": {
-        "title": "Privacy",
-        "description": "Help improve Vibe-Kanban by sharing anonymous usage data.",
-        "telemetry": {
-          "label": "Enable Telemetry",
-          "helper": "Enables anonymous usage events tracking to help improve the application. No prompts or project information are collected."
         }
       },
       "taskTemplates": {

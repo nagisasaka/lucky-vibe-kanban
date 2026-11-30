@@ -22,7 +22,6 @@ test("通常遷移・＋・キャンセル・再訪問・サーバーパス選�
       onboarding_acknowledged: true,
       disclaimer_acknowledged: true,
       language: "EN",
-      analytics_enabled: false,
       showcases: { seen_features: ["workspaces-guide"] },
     },
   });

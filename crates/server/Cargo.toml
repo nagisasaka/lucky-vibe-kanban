@@ -46,7 +46,6 @@ uuid = { version = "1.0", features = ["v4", "serde"] }
 ts-rs = { workspace = true }
 tower-http = { workspace = true }
 schemars = { workspace = true }
-sentry = { version = "0.46.2", default-features = false, features = ["anyhow", "backtrace", "panic", "debug-images", "reqwest", "rustls"] }
 reqwest = { workspace = true, features = ["form"] }
 rustls = { workspace = true }
 aws-lc-sys = { workspace = true }
@@ -71,9 +70,6 @@ tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
 
 rmcp = { version = "1.8.0", features = ["server", "transport-streamable-http-server"] }
-
-[build-dependencies]
-dotenv = "0.15"
 
 [features]
 developer-runtime = ["rust-embed/debug-embed", "utils/embedded-assets"]

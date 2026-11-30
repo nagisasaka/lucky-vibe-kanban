@@ -94,7 +94,6 @@ PROJECT.md
 .dev-ports.json
 
 dev_assets
-/packages/web/.env.sentry-build-plugin
 .ssh
 
 vibe-kanban-cloud/

@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // LVK contributor entry point. Never export compiler settings into the server.
-import { existsSync, realpathSync, mkdirSync, mkdtempSync, lstatSync, rmSync } from 'node:fs';
+import {
+  existsSync, realpathSync, mkdirSync, mkdtempSync, lstatSync, rmSync,
+  copyFileSync, renameSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
@@ -143,6 +146,9 @@ if (args[0] === 'watch') {
     fail('inherited Rust flags override opt/debug/strip/split/incremental policy; remove that override.');
   const freshness = !['fmt', 'metadata'].includes(args[0]);
   if (freshness) {
+    // Some server build inputs (embedded assets and their debug path) depend on
+    // the checkout even when Cargo shares intermediates with another worktree.
+    childEnv = { ...(childEnv ?? process.env), LVK_CARGO_CHECKOUT_ROOT: root };
     if (process.env.CARGO_UNSTABLE_CHECKSUM_FRESHNESS !== undefined && process.env.CARGO_UNSTABLE_CHECKSUM_FRESHNESS !== 'true')
       fail('CARGO_UNSTABLE_CHECKSUM_FRESHNESS conflicts with checksum-freshness; unset it.');
     const supported = inspectCargo(['-Z', 'help']);
@@ -183,6 +189,24 @@ if (args[0] === 'watch') {
     fail('explicit configured workspace rustc wrapper: use raw cargo or unset it.');
   if (process.env.RUSTC_WORKSPACE_WRAPPER || process.env.CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER)
     fail('explicit workspace rustc wrapper: use raw cargo or unset it to opt in.');
+  const placeholder = join(root, 'crates/server/frontend-placeholder.html');
+  const dist = join(root, 'packages/local-web/dist');
+  if (freshness && existsSync(placeholder) && !existsSync(dist)) {
+    // Prepare RustEmbed's fallback before Cargo records the input timestamps.
+    mkdirSync(dirname(dist), { recursive: true });
+    const staging = mkdtempSync(join(dirname(dist), '.lvk-frontend-'));
+    try {
+      copyFileSync(placeholder, join(staging, 'index.html'));
+      try {
+        renameSync(staging, dist);
+      } catch (error) {
+        // Another build may have installed the dist directory concurrently.
+        if (!['EEXIST', 'ENOTEMPTY'].includes(error.code) || !existsSync(dist)) throw error;
+      }
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+  }
   const child = spawn('cargo', [...config, ...isolationConfig, ...args], { stdio: 'inherit', ...(childEnv ? { env: childEnv } : {}) });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
   child.on('error', (error) => fail(error.message));

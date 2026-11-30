@@ -211,19 +211,6 @@ impl PullRequest {
         .await
     }
 
-    pub async fn count_open_for_workspace(
-        pool: &SqlitePool,
-        workspace_id: Uuid,
-    ) -> Result<i64, sqlx::Error> {
-        let row = sqlx::query!(
-            r#"SELECT COUNT(1) AS "count!: i64" FROM pull_requests WHERE workspace_id = ? AND pr_status = 'open'"#,
-            workspace_id,
-        )
-        .fetch_one(pool)
-        .await?;
-        Ok(row.count)
-    }
-
     pub async fn get_latest_for_workspaces(
         pool: &SqlitePool,
         archived: bool,

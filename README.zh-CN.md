@@ -18,6 +18,9 @@ LVK仅通过GHCR发布Docker镜像，当前平台为Linux amd64，此分支不�
 这是面向可信团队的环境，不是无限制的公共代理服务。
 提供商和应用认证与LVK登录相互独立。数据持久化不保证中断进程自动恢复执行。
 
+LVK不会自动发送使用统计或崩溃报告。您可以在自己的实例中查看诊断日志。
+如需报告问题，可以自行选择要在[GitHub Issues](https://github.com/nagisasaka/lucky-vibe-kanban/issues)中分享的信息。
+
 ## 使用指南
 
 - [服务器部署、证书、备份和恢复](openwiki/operations/server-container.md)

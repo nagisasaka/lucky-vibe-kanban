@@ -164,8 +164,6 @@ try {
     disclaimer_acknowledged: true,
     onboarding_acknowledged: true,
     remote_onboarding_acknowledged: true,
-    telemetry_acknowledged: true,
-    analytics_enabled: false,
     showcases: { seen_features: ["workspaces-guide"] },
   });
   browser = await chromium.launch({ headless: true });
@@ -174,7 +172,7 @@ try {
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // Block only external social counters/telemetry, never local application APIs.
+  // Block external social counters.
   await page.route("**/*", (route) =>
     new URL(route.request().url()).origin === base
       ? route.continue()
