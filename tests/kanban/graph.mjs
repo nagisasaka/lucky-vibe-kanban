@@ -329,7 +329,7 @@ run: try {
   await expect(visibleDates).toHaveCount(1);
   assert.deepEqual(await cardPosition(chosen), {
     x: 0,
-    y: baseById.get(chosenId).y,
+    y: 0,
   });
   await chosen.locator("button").click();
   await expect
@@ -337,8 +337,18 @@ run: try {
     .toBe(chosenId);
   await page.goBack();
   await expect(search).toBeVisible();
+  await search.fill("LOCAL540 fixture with no matches");
+  await expect(page.getByText(counts(0, total))).toBeVisible();
+  await expect(visibleDates).toHaveCount(0);
+  await expect(renderedNodes).toHaveCount(0);
   await search.clear();
   await expect(page.getByText(counts(total, total))).toBeVisible();
+  await reset.click();
+  for (const node of await renderedNodes.all()) {
+    const id = await node.getAttribute("data-id");
+    const { x, y } = baseById.get(id);
+    assert.deepEqual(await cardPosition(node), { x, y });
+  }
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
 
   if (!process.env.LVK_GRAPH_PAN_ONLY) {
@@ -534,7 +544,7 @@ run: try {
     await expect(visibleDates).toHaveCount(1);
     assert.deepEqual(await cardPosition(kept.locator("..")), {
       x: 0,
-      y: baseById.get(retainedIssue.id).y,
+      y: 0,
     });
     assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
     await savedSelect.selectOption("__none__");

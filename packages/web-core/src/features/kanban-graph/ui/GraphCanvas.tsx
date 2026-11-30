@@ -44,6 +44,7 @@ import {
   keepGraphNeighborhoodVisible,
   projectDateColumns,
   rebaseDateViewport,
+  rebaseGraphResultsViewport,
 } from '../model/graphDisplay';
 import './GraphCanvas.css';
 
@@ -408,15 +409,12 @@ function GraphCanvasContent({
   const viewportKey = focusId
     ? JSON.stringify([baseKey, focusId, 'compact-rows'])
     : baseKey;
+  const filteredResults = !selectionOnly && visible.size < nodes.length;
+  const compactRows = focusId !== null || filteredResults;
   const display = useMemo(
     () =>
-      projectDateColumns(
-        timeline?.columns ?? [],
-        nodes,
-        visible,
-        focusId !== null
-      ),
-    [timeline, nodes, visible, focusId]
+      projectDateColumns(timeline?.columns ?? [], nodes, visible, compactRows),
+    [timeline, nodes, visible, compactRows]
   );
   const dates = useMemo(() => [...display.columnsByX], [display]);
   const remember = useCallback(
@@ -511,6 +509,14 @@ function GraphCanvasContent({
           ? restored(readViewport(normalKey))
           : undefined) ??
         initial();
+      if (viewport && filteredResults && !focusId) {
+        viewport = rebaseGraphResultsViewport(
+          viewport,
+          undefined,
+          display,
+          area
+        );
+      }
     } else if (changedFocus && !focusId) {
       const saved =
         origin.current?.key === baseKey
@@ -545,13 +551,30 @@ function GraphCanvasContent({
         (!previous.dates.length && dates.length)
       ) {
         viewport = restored(readViewport(viewportKey)) ?? initial();
+        if (viewport && !focusId && !selectionOnly) {
+          viewport = rebaseGraphResultsViewport(
+            viewport,
+            undefined,
+            display,
+            area
+          );
+        }
       } else if (!focusId && previous.display !== display) {
-        viewport = rebaseDateViewport(
-          current,
-          previous.display.columnsByX,
-          display.columnsByX,
-          area.width
-        );
+        viewport =
+          !selectionOnly &&
+          (filteredResults || previous.display.nodes.length < nodes.length)
+            ? rebaseGraphResultsViewport(
+                current,
+                previous.display,
+                display,
+                area
+              )
+            : rebaseDateViewport(
+                current,
+                previous.display.columnsByX,
+                display.columnsByX,
+                area.width
+              );
       }
     }
     if (previous?.display !== display) {

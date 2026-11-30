@@ -4,6 +4,7 @@ import {
   keepGraphNeighborhoodVisible,
   projectDateColumns,
   rebaseDateViewport,
+  rebaseGraphResultsViewport,
 } from './graphDisplay';
 import {
   GRAPH_NODE_HEIGHT,
@@ -75,6 +76,78 @@ describe('displaying occupied graph dates', () => {
     expect(
       rebaseDateViewport(viewport, next.columnsByX, new Map(), 3 * step)
     ).toBe(viewport);
+  });
+});
+
+describe('filtering the graph projection', () => {
+  it('closes both gaps for surviving dates and restores the base layout on clear', () => {
+    const baseline = projectDateColumns(
+      columns,
+      nodes,
+      new Set(nodes.map(({ id }) => id))
+    );
+    const results = projectDateColumns(
+      columns,
+      nodes,
+      new Set(['parent', 'latest']),
+      true
+    );
+    expect(results.columns).toEqual([
+      { ...columns[0], x: 0 },
+      { ...columns[3], x: step },
+    ]);
+    expect(results.nodes).toEqual([
+      { id: 'parent', x: 8, y: 0 },
+      { id: 'latest', x: step, y: GRAPH_ROW_HEIGHT },
+    ]);
+
+    const viewport = { x: -3 * step, y: -1250, zoom: 1.2 };
+    const area = { width: 800, height: 480 };
+    const filtered = rebaseGraphResultsViewport(
+      viewport,
+      baseline,
+      results,
+      area
+    );
+    expect(filtered.x + step * filtered.zoom).toBeCloseTo(
+      viewport.x + 3 * step * viewport.zoom
+    );
+    expect(filtered.y + GRAPH_ROW_HEIGHT * filtered.zoom).toBeCloseTo(
+      viewport.y + nodes[4].y * viewport.zoom
+    );
+    expect(filtered.zoom).toBe(viewport.zoom);
+
+    const cleared = projectDateColumns(
+      columns,
+      nodes,
+      new Set(nodes.map(({ id }) => id))
+    );
+    expect(cleared).toEqual(baseline);
+    expect(
+      rebaseGraphResultsViewport(filtered, results, cleared, area)
+    ).toEqual(viewport);
+  });
+
+  it('keeps the zoom through zero results and brings an offscreen result back into view', () => {
+    const area = { width: 760, height: 480 };
+    const viewport = { x: -2000, y: -1750, zoom: 1 };
+    const empty = projectDateColumns(columns, nodes, new Set(), true);
+    expect(empty.columns).toEqual([]);
+    expect(empty.nodes).toEqual([]);
+    expect(rebaseGraphResultsViewport(viewport, undefined, empty, area)).toBe(
+      viewport
+    );
+    const results = projectDateColumns(
+      columns,
+      nodes,
+      new Set(['latest']),
+      true
+    );
+    expect(rebaseGraphResultsViewport(viewport, empty, results, area)).toEqual({
+      x: 270,
+      y: 32,
+      zoom: 1,
+    });
   });
 });
 

@@ -111,6 +111,69 @@ export function rebaseDateViewport(
   return { ...viewport, x: viewport.x + offset };
 }
 
+export function rebaseGraphResultsViewport(
+  viewport: GraphViewport,
+  previous: ReturnType<typeof projectDateColumns> | undefined,
+  next: ReturnType<typeof projectDateColumns>,
+  area: { width: number; height: number }
+): GraphViewport {
+  if (!next.nodes.length) return viewport;
+
+  const centerInView = (node: GraphNode, view: GraphViewport) => {
+    const x = view.x + (node.x + GRAPH_NODE_WIDTH / 2) * view.zoom;
+    const y = view.y + (node.y + GRAPH_NODE_HEIGHT / 2) * view.zoom;
+    return (
+      x >= 0 &&
+      x <= area.width &&
+      y >= GRAPH_DATE_AXIS_HEIGHT &&
+      y <= area.height
+    );
+  };
+
+  if (
+    previous?.nodes.length === next.nodes.length &&
+    next.nodes.every((node) => {
+      const old = previous.byId.get(node.id);
+      return old?.x === node.x && old.y === node.y;
+    })
+  )
+    return viewport;
+
+  // Keep a surviving card in the same place while both lanes and dates move.
+  for (const node of next.nodes) {
+    const old = previous?.byId.get(node.id);
+    if (old && centerInView(old, viewport)) {
+      return {
+        ...viewport,
+        x: viewport.x + (old.x - node.x) * viewport.zoom,
+        y: viewport.y + (old.y - node.y) * viewport.zoom,
+      };
+    }
+  }
+
+  const dated = previous
+    ? rebaseDateViewport(
+        viewport,
+        previous.columnsByX,
+        next.columnsByX,
+        area.width
+      )
+    : viewport;
+  if (next.nodes.some((node) => centerInView(node, dated))) return dated;
+
+  // With no common anchor (including zero results), bring the nearest result
+  // into view without resetting the zoom or fitting the entire graph.
+  const nearest = next.nodes.reduce((best, node) => {
+    const distance = ({ x, y }: GraphNode) =>
+      Math.hypot(
+        dated.x + (x + GRAPH_NODE_WIDTH / 2) * dated.zoom - area.width / 2,
+        dated.y + (y + GRAPH_NODE_HEIGHT / 2) * dated.zoom - area.height / 2
+      );
+    return distance(node) < distance(best) ? node : best;
+  });
+  return keepGraphNeighborhoodVisible(dated, nearest, area);
+}
+
 export function keepGraphNeighborhoodVisible(
   viewport: GraphViewport,
   card: GraphNode,
