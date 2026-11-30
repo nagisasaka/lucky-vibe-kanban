@@ -284,8 +284,11 @@ function edgePair({ source, target }: GraphEdge) {
   return source < target ? `${source}:${target}` : `${target}:${source}`;
 }
 
-function endpointText(source: string, target: string, directed: boolean) {
-  const direction = directed ? '→' : '↔';
+function endpointText(
+  source: string,
+  target: string,
+  direction: '→' | '↔' | '—'
+) {
   return `${source} ${direction} ${target}`;
 }
 
@@ -418,6 +421,7 @@ function GraphCanvasContent({
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
+  const codeArrowId = `${arrowId}-code`;
   const normalKey = JSON.stringify([viewportScope, 'normal']);
   const viewportKey = JSON.stringify([viewportScope, entryKey]);
   const display = useMemo(
@@ -727,13 +731,26 @@ function GraphCanvasContent({
         const source = nodesById.get(edge.source)!;
         const target = nodesById.get(edge.target)!;
         const id = edgeId(edge);
-        const code = edge.kind === 'code';
-        const directed = code ? !!edge.directed : edge.kind !== 'related';
-        const label = t(EDGE_KIND_LABEL[edge.kind]);
+        const codeStyle = edge.codeStyle;
+        const arrowStart = codeStyle?.arrowStart ?? false;
+        const arrowEnd =
+          codeStyle?.arrowEnd ??
+          (edge.kind !== 'related' && edge.kind !== 'code');
+        const markerId = codeStyle ? codeArrowId : arrowId;
+        const label = codeStyle
+          ? `${t(EDGE_KIND_LABEL.code)} · ${t(`kanbanGraph.canvas.codeEvidence.${codeStyle.kind}`)}`
+          : t(EDGE_KIND_LABEL[edge.kind]);
+        const direction =
+          arrowStart === arrowEnd
+            ? arrowStart || !codeStyle
+              ? '↔'
+              : '—'
+            : '→';
+        const reversed = arrowStart && !arrowEnd;
         const endpoints = endpointText(
-          source.simpleId,
-          target.simpleId,
-          directed
+          reversed ? target.simpleId : source.simpleId,
+          reversed ? source.simpleId : target.simpleId,
+          direction
         );
         const origins = (edge.origins ?? []).flatMap((origin) => {
           const from = issueLabels.get(origin.source);
@@ -742,7 +759,7 @@ function GraphCanvasContent({
             ? [
                 {
                   id: `${origin.source}:${origin.target}`,
-                  text: endpointText(from, to, directed),
+                  text: endpointText(from, to, arrowEnd ? '→' : '↔'),
                 },
               ]
             : [];
@@ -757,11 +774,12 @@ function GraphCanvasContent({
             display.byId.get(target.id) ?? target,
             offset
           ),
-          code,
+          codeKind: codeStyle?.kind,
           source: edge.source,
           target: edge.target,
           offset,
-          directed,
+          markerStart: arrowStart ? `url(#${markerId})` : undefined,
+          markerEnd: arrowEnd ? `url(#${markerId})` : undefined,
           description,
           label,
           endpoints,
@@ -770,7 +788,7 @@ function GraphCanvasContent({
         };
       })
     );
-  }, [nodesById, display, edges, issueLabels, t]);
+  }, [nodesById, display, edges, issueLabels, arrowId, codeArrowId, t]);
   const relationshipPositions = useMemo(
     () => new Map(relationships.map((edge) => [edge.id, edge])),
     [relationships]
@@ -791,56 +809,69 @@ function GraphCanvasContent({
     () => (
       <svg className="graph-relationships" width="1" height="1">
         <defs>
-          <marker
-            id={arrowId}
-            viewBox="0 0 12 12"
-            refX="11"
-            refY="6"
-            markerWidth="15"
-            markerHeight="15"
-            orient="auto"
-            markerUnits="userSpaceOnUse"
-          >
-            <path className="graph-relationship-arrow" d="M1 1 L11 6 L1 11 Z" />
-          </marker>
+          {[arrowId, codeArrowId].map((id) => (
+            <marker
+              key={id}
+              id={id}
+              viewBox="0 0 12 12"
+              refX="11"
+              refY="6"
+              markerWidth="15"
+              markerHeight="15"
+              orient={id === codeArrowId ? 'auto-start-reverse' : 'auto'}
+              markerUnits="userSpaceOnUse"
+            >
+              <path
+                className={
+                  id === codeArrowId
+                    ? 'graph-code-arrow'
+                    : 'graph-relationship-arrow'
+                }
+                d="M1 1 L11 6 L1 11 Z"
+              />
+            </marker>
+          ))}
         </defs>
-        {relationships.map(({ id, path, description, code, directed }) => (
-          <g
-            key={id}
-            data-id={id}
-            role="button"
-            tabIndex={activeEdges.has(id) ? 0 : -1}
-            aria-hidden={!activeEdges.has(id) || undefined}
-            aria-label={description}
-            aria-pressed={selectedId === id}
-            aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
-            className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${code ? ' graph-code' : ''}${selectedId === id ? ' selected' : ''}`}
-            onClick={() => setSelectedId(id)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault();
-                setSelectedId(id);
-              } else if (event.key === 'Escape') {
-                setSelectedId(null);
-              }
-            }}
-          >
-            <title>{description}</title>
-            <path
-              className="react-flow__edge-path"
-              d={path}
-              markerEnd={directed ? `url(#${arrowId})` : undefined}
-            />
-            <path
-              className="graph-relationship-hit"
-              d={path}
-              aria-hidden="true"
-            />
-          </g>
-        ))}
+        {relationships.map(
+          ({ id, path, description, codeKind, markerStart, markerEnd }) => (
+            <g
+              key={id}
+              data-id={id}
+              role="button"
+              tabIndex={activeEdges.has(id) ? 0 : -1}
+              aria-hidden={!activeEdges.has(id) || undefined}
+              aria-label={description}
+              aria-pressed={selectedId === id}
+              aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
+              className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${codeKind ? ` graph-code graph-code-${codeKind}` : ''}${selectedId === id ? ' selected' : ''}`}
+              onClick={() => setSelectedId(id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setSelectedId(id);
+                } else if (event.key === 'Escape') {
+                  setSelectedId(null);
+                }
+              }}
+            >
+              <title>{description}</title>
+              <path
+                className="react-flow__edge-path"
+                d={path}
+                markerStart={markerStart}
+                markerEnd={markerEnd}
+              />
+              <path
+                className="graph-relationship-hit"
+                d={path}
+                aria-hidden="true"
+              />
+            </g>
+          )
+        )}
       </svg>
     ),
-    [relationships, activeEdges, arrowId, selectedId, t]
+    [relationships, activeEdges, arrowId, codeArrowId, selectedId, t]
   );
 
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
@@ -890,10 +921,20 @@ function GraphCanvasContent({
             {t('kanbanGraph.canvas.explicit')}
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span
-              aria-hidden
-              className="w-5 border-t border-dotted border-brand"
-            />
+            <svg aria-hidden="true" width="20" height="10" viewBox="0 0 20 10">
+              <path
+                className="graph-code-blame react-flow__edge-path"
+                d="M1 1 H19"
+              />
+              <path
+                className="graph-code-overlap react-flow__edge-path"
+                d="M1 5 H19"
+              />
+              <path
+                className="graph-code-path react-flow__edge-path"
+                d="M1 9 H19"
+              />
+            </svg>
             {t('kanbanGraph.canvas.code')}
           </span>
         </div>

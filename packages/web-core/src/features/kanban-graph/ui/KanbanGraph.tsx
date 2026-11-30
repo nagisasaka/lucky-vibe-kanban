@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
+import { codeEdgeStyle } from '../model/codeEdgeStyle';
 import { exploreIssue } from '../model/graphExploration';
 import type { GraphEdge } from '../model/types';
 import { GraphCanvas } from './GraphCanvas';
@@ -115,22 +116,11 @@ export function KanbanGraph({
   const code = useMemo<readonly GraphEdge[]>(() => {
     if (!snapshot?.code_history) return noCodeEdges;
     return snapshot.code_history.edges.map(({ source, target, evidence }) => {
-      const firstEvidence = evidence[0];
-      const directional =
-        firstEvidence?.kind === 'blame' &&
-        evidence.every(
-          (item) =>
-            item.kind === 'blame' &&
-            item.source === firstEvidence.source &&
-            item.target === firstEvidence.target
-        )
-          ? firstEvidence
-          : undefined;
       return {
         kind: 'code',
-        source: directional?.source ?? source,
-        target: directional?.target ?? target,
-        directed: !!directional,
+        source,
+        target,
+        codeStyle: codeEdgeStyle({ source, target, evidence }),
         codeReasons: evidence.map((item) => {
           const path = { path: item.path, repository: item.repository_id };
           switch (item.kind) {

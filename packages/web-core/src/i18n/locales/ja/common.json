@@ -476,6 +476,11 @@
       "edgeKeyboard": "Enter で関係の詳細を表示します。",
       "explicit": "明示関係",
       "code": "コード変更箇所",
+      "codeEvidence": {
+        "blame": "行の由来",
+        "overlap": "編集範囲の重複",
+        "path": "共通パス"
+      },
       "older": "過去",
       "newer": "現在",
       "parent": "親 → 子",

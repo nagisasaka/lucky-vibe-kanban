@@ -26,10 +26,16 @@ export interface GraphNode {
   y: number;
 }
 
+export interface CodeEdgeStyle {
+  kind: 'blame' | 'overlap' | 'path';
+  arrowStart: boolean;
+  arrowEnd: boolean;
+}
+
 export interface GraphEdge extends GraphEndpoints {
   kind: GraphRelationship['kind'] | 'parent' | 'code';
   codeReasons?: readonly string[];
-  directed?: boolean;
+  codeStyle?: CodeEdgeStyle;
   origins?: GraphEndpoints[];
 }
 
