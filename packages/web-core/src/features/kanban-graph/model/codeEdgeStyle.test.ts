@@ -108,10 +108,10 @@ describe('code edge width', () => {
   it.each([
     [0, 1.2],
     [1, 1.2],
-    [10, 2.1],
-    [100, 3],
-    [1_000, 3.9],
-    [10_000, 4.8],
+    [10, 2.2],
+    [100, 3.2],
+    [1_000, 4.2],
+    [10_000, 5.2],
     [1_000_000, 6],
   ])('maps %i lines to %f px', (lines, width) => {
     const evidence = [{ ...forward, lines }];
@@ -127,10 +127,10 @@ describe('code edge width', () => {
       path,
     ];
     const edge = { source: 'a', target: 'b', evidence };
-    expect(codeEdgeStyle(edge).baseWidth).toBeCloseTo(3, 10);
+    expect(codeEdgeStyle(edge).baseWidth).toBeCloseTo(3.2, 10);
     expect(
       codeEdgeStyle({ ...edge, evidence: evidence.reverse() }).baseWidth
-    ).toBeCloseTo(3, 10);
+    ).toBeCloseTo(3.2, 10);
   });
 
   it('adds independent files, repositories, and old blobs', () => {
@@ -142,6 +142,6 @@ describe('code edge width', () => {
     ];
     expect(
       codeEdgeStyle({ source: 'a', target: 'b', evidence }).baseWidth
-    ).toBeCloseTo(3, 10);
+    ).toBeCloseTo(3.2, 10);
   });
 });

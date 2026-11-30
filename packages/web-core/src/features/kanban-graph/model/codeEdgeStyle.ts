@@ -36,7 +36,7 @@ export function codeEdgeStyle({
     (total, count) => total + count,
     0
   );
-  const baseWidth = Math.min(6, 1.2 + 0.9 * Math.log10(Math.max(1, lines)));
+  const baseWidth = Math.min(6, 1.2 + Math.log10(Math.max(1, lines)));
   return { kind, arrowStart, arrowEnd, baseWidth };
 }
 
