@@ -239,6 +239,7 @@ export function KanbanContainer({
       ? 'kanban'
       : storedView;
   const location = useLocation();
+  const parsedGraphQuery = (location.search as Record<string, unknown>).q;
   const graphSearch = useMemo(
     () => new URLSearchParams(location.searchStr),
     [location.searchStr]
@@ -275,14 +276,19 @@ export function KanbanContainer({
       graphSearch.get(key)?.split(',').filter(Boolean) ?? [];
     return {
       ...DEFAULT_KANBAN_FILTER_STATE,
-      searchQuery: graphSearch.get('q') ?? '',
+      // TanStack serializes JSON-like strings such as a bare issue number.
+      // Use its decoded string, and retain the spelling of raw numeric links.
+      searchQuery:
+        typeof parsedGraphQuery === 'string'
+          ? parsedGraphQuery
+          : (graphSearch.get('q') ?? ''),
       priorities: values('priority').filter((value): value is IssuePriority =>
         Object.hasOwn(PRIORITY_ORDER, value)
       ),
       assigneeIds: values('assignee'),
       tagIds: values('tag'),
     };
-  }, [graphSearch]);
+  }, [graphSearch, parsedGraphQuery]);
   // Get project name by finding the project matching current projectId
   const projectName = projects.find((p) => p.id === projectId)?.name ?? '';
 

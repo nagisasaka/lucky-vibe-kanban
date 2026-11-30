@@ -11,6 +11,7 @@ import { chromium, expect } from "@playwright/test";
 import { DatabaseSync, backup } from "node:sqlite";
 import { verifyGraphFixedStatuses } from "./graph-fixed-statuses.mjs";
 import { measureGraphPan } from "./graph-pan.mjs";
+import { verifyGraphQueryInput } from "./graph-query-input.mjs";
 import { seedGraphFixture } from "./graph-fixture.mjs";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
 
@@ -326,6 +327,22 @@ run: try {
     }
   };
   await checkbox.uncheck();
+  if (!process.env.LVK_GRAPH_PAN_ONLY) {
+    const queryPage = await page.context().newPage();
+    try {
+      const numericIssue =
+        issueList.issues.find((issue) => issue.simple_id === "LOCAL-332") ??
+        shownFromServer;
+      await verifyGraphQueryInput(
+        queryPage,
+        base + `/projects/${project}/graph`,
+        numericIssue,
+      );
+    } finally {
+      await queryPage.close();
+    }
+  }
+
   const archived = issueList.issues.filter((issue) => issue.archived);
   const archiveTab = page.getByRole("button", {
     name: "Archived",
