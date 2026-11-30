@@ -3,6 +3,7 @@ import { createGraphLayout } from './graphLayout';
 import {
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
+  GRAPH_ROW_HEIGHT,
   LINEAGE_COLUMN_WIDTH,
   type GraphInput,
   type GraphIssue,
@@ -80,6 +81,33 @@ describe('lineage', () => {
         .nodes.filter(({ id }) => id === 'parent' || id === 'child')
         .map(({ x }) => x)
     ).toEqual([0, 0]);
+  });
+
+  it('packs each date while reserving only the rows required by a cross-date family', () => {
+    const input = {
+      issues: [
+        issue('a', null, 1),
+        issue('child', 'a', 2),
+        issue('grandchild', 'child', 1),
+        issue('b', null, 1),
+        issue('c', null, 1),
+        issue('d', null, 2),
+        issue('e', null, 2),
+      ],
+      relationships: [],
+    };
+    const layout = createGraphLayout({ input, lineageTimeZone: 'UTC' });
+    const row = (id: string) =>
+      layout.nodes.find((node) => node.id === id)!.y / GRAPH_ROW_HEIGHT;
+    expect(['a', 'grandchild', 'b', 'c'].map(row)).toEqual([0, 2, 3, 4]);
+    expect(['child', 'd', 'e'].map(row)).toEqual([1, 2, 3]);
+    expectNoOverlaps(layout.nodes);
+    expect(
+      createGraphLayout({
+        input: { ...input, issues: [...input.issues].reverse() },
+        lineageTimeZone: 'UTC',
+      })
+    ).toEqual(layout);
   });
 
   it('keeps root columns chronological across interleaved components', () => {

@@ -277,6 +277,62 @@ function placeComponents(
   return nodes;
 }
 
+// Shift each family as a unit. A column's consecutive cards constrain how far
+// its families can move up, even when their other members lie on different days.
+function compactColumns(
+  nodes: GraphNode[],
+  roots: ReadonlyMap<string, string>
+): GraphNode[] {
+  const startByRoot = new Map<string, number>();
+  const columns = new Map<number, GraphNode[]>();
+  for (const node of nodes) {
+    const root = roots.get(node.id)!;
+    startByRoot.set(root, Math.min(startByRoot.get(root) ?? Infinity, node.y));
+    const column = columns.get(node.x) ?? [];
+    column.push(node);
+    columns.set(node.x, column);
+  }
+
+  const offset = (node: GraphNode) =>
+    node.y - startByRoot.get(roots.get(node.id)!)!;
+  const below = new Map<string, { root: string; distance: number }[]>();
+  for (const column of columns.values()) {
+    column.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < column.length; i++) {
+      const upper = column[i - 1];
+      const lower = column[i];
+      const from = roots.get(upper.id)!;
+      const to = roots.get(lower.id)!;
+      if (from === to) continue;
+      const constraints = below.get(from) ?? [];
+      constraints.push({
+        root: to,
+        distance: offset(upper) - offset(lower) + GRAPH_ROW_HEIGHT,
+      });
+      below.set(from, constraints);
+    }
+  }
+
+  // Starting from the top, propagate only required spacing. The original
+  // placement satisfies every bound, including interleaved family constraints.
+  const queue = new Set(startByRoot.keys());
+  const packed = new Map([...queue].map((root) => [root, 0]));
+  for (const root of queue) {
+    queue.delete(root);
+    for (const { root: lower, distance } of below.get(root) ?? []) {
+      const minimum = packed.get(root)! + distance;
+      if (minimum > packed.get(lower)!) {
+        packed.set(lower, minimum);
+        queue.add(lower);
+      }
+    }
+  }
+  return nodes.map((node) => ({
+    ...node,
+    y: packed.get(roots.get(node.id)!)! + offset(node),
+  }));
+}
+
 export function lineageLayout(
   input: GraphInput,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -319,7 +375,10 @@ export function lineageLayout(
     .filter(({ id }) => !layoutParents.has(id))
     .map(({ id }) => id);
   return {
-    nodes: placeComponents(roots, neighbors, children, columnById),
+    nodes: compactColumns(
+      placeComponents(roots, neighbors, children, columnById),
+      rootsByIssue
+    ),
     timeline: { timeZone, columns },
     edges: [...edges, ...external],
   };

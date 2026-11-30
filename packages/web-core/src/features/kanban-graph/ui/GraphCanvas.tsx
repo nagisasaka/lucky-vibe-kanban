@@ -92,6 +92,8 @@ type IssueNode = Node<
     issue: GraphCanvasNode;
     active: boolean;
     focused: boolean;
+    highlightFocus: boolean;
+    lastFocus: boolean;
     referenced: boolean;
     onOpenIssue: GraphCanvasProps['onOpenIssue'];
   },
@@ -202,7 +204,15 @@ function graphOcclusion(element: HTMLElement) {
 }
 
 function IssueCard({
-  data: { issue, onOpenIssue, active, focused, referenced },
+  data: {
+    issue,
+    onOpenIssue,
+    active,
+    focused,
+    highlightFocus,
+    lastFocus,
+    referenced,
+  },
 }: NodeProps<IssueNode>) {
   const label = `${issue.simpleId} ${issue.title} (${issue.statusName})`;
   return (
@@ -211,13 +221,17 @@ function IssueCard({
       disabled={!active}
       aria-hidden={!active || undefined}
       aria-pressed={focused}
+      data-graph-focus-fill={highlightFocus || undefined}
+      data-graph-last-focus={lastFocus || undefined}
       data-graph-reference={referenced || undefined}
       aria-label={label}
       onClick={() => onOpenIssue(issue.id)}
       title={label}
-      className={`nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left text-high shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused || referenced ? 'border-brand' : 'border-border'} ${referenced ? 'ring-2 ring-brand' : ''}`}
+      className={`graph-issue-card nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${highlightFocus ? 'text-on-brand dark:text-high' : 'text-high'} ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused || referenced ? 'border-brand' : 'border-border'} ${referenced ? 'ring-2 ring-brand' : ''}`}
     >
-      <span className="flex w-full items-center gap-1.5 text-xs leading-tight text-low">
+      <span
+        className={`flex w-full items-center gap-1.5 text-xs leading-tight ${highlightFocus ? 'text-on-brand dark:text-low' : 'text-low'}`}
+      >
         <span className="shrink-0">{issue.simpleId}</span>
         {issue.statusColor && <StatusDot color={issue.statusColor} />}
         <span className="truncate">{issue.statusName}</span>
@@ -428,6 +442,19 @@ function GraphCanvasContent({
   }, [cancelMotion]);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [releasedFocus, setReleasedFocus] = useState<{
+    scope: string;
+    entry: string;
+    id: string;
+  }>();
+  const lastFocusId =
+    !firstSelection &&
+    !focusId &&
+    cameraAction?.kind === 'background-release' &&
+    releasedFocus?.scope === viewportScope &&
+    releasedFocus.entry === cameraAction.fromEntryKey
+      ? releasedFocus.id
+      : undefined;
   const arrowId = useId();
   const codeArrowId = `${arrowId}-code`;
   const outgoingArrowId = `${arrowId}-outgoing`;
@@ -480,10 +507,21 @@ function GraphCanvasContent({
           onOpenIssue,
           active: visible.has(issue.id),
           focused: focusId === issue.id,
+          highlightFocus: firstSelection && focusId === issue.id,
+          lastFocus: lastFocusId === issue.id,
           referenced: reference?.id === issue.id,
         },
       })),
-    [nodes, display, onOpenIssue, visible, focusId, reference]
+    [
+      nodes,
+      display,
+      onOpenIssue,
+      visible,
+      focusId,
+      firstSelection,
+      lastFocusId,
+      reference,
+    ]
   );
   const resetView = () => {
     const element = surface.current;
@@ -587,13 +625,43 @@ function GraphCanvasContent({
           target.area = area;
           if (!fitted) return;
           cancelMotion();
-          void instance.setViewport(fitted);
-          remember(fitted);
-          persistViewports();
+          const from = instance.getViewport();
+          const started = performance.now();
+          const preference = window.matchMedia(
+            '(prefers-reduced-motion: reduce)'
+          );
+          const animateFit = (now: number) => {
+            relationFitFrame.current = undefined;
+            if (scene.current?.key !== viewportKey) return;
+            const progress = preference.matches
+              ? 1
+              : Math.min(1, (now - started) / 300);
+            const ease = 1 - (1 - progress) ** 3;
+            const position = (start: number, end: number) =>
+              start + (end - start) * ease;
+            const viewport =
+              progress === 1
+                ? fitted
+                : {
+                    x: position(from.x, fitted.x),
+                    y: position(from.y, fitted.y),
+                    zoom: position(from.zoom, fitted.zoom),
+                  };
+            if (progress < 1)
+              relationFitFrame.current = requestAnimationFrame(animateFit);
+            void instance.setViewport(viewport);
+            if (progress === 1) {
+              remember(fitted);
+              persistViewports();
+            }
+          };
+          if (preference.matches) animateFit(started);
+          else relationFitFrame.current = requestAnimationFrame(animateFit);
         };
         relationFitFrame.current = requestAnimationFrame(fitWhenPaneSettles);
       }
-    } else if (saved) {
+    }
+    if (saved) {
       viewport = restoreViewport(saved, display.columnsByX, area.width);
     } else if (action && previous) {
       const from = graphTransitionAnchor(
@@ -617,6 +685,8 @@ function GraphCanvasContent({
             display.byId.get(from.id)!
           )
         : current;
+    } else if (fitRelationOnOpen || relationFitFrame.current !== undefined) {
+      // A pending or running entry fit owns the camera.
     } else if (filterResults && (differentResults || changedResultPositions)) {
       viewport = fitGraphResultsViewport(display.nodes, area);
     } else if (!filterResults && priorResults && !firstSelection) {
@@ -636,7 +706,7 @@ function GraphCanvasContent({
     }
 
     if (
-      !fitRelationOnOpen &&
+      relationFitFrame.current === undefined &&
       previous &&
       after &&
       !changedEntry &&
@@ -739,7 +809,13 @@ function GraphCanvasContent({
     const instance = flow.current;
     const current = scene.current;
     const card = current?.display.byId.get(reference.id);
-    if (!instance || !current || !card || current.fitRelationOnOpen) return;
+    if (
+      !instance ||
+      !current ||
+      !card ||
+      relationFitFrame.current !== undefined
+    )
+      return;
     const viewport = instance.getViewport();
     const next = keepGraphCardVisible(viewport, card, current.area);
     if (next.x !== viewport.x || next.y !== viewport.y) {
@@ -765,7 +841,11 @@ function GraphCanvasContent({
       const card = current.focusId
         ? current.display.byId.get(current.focusId)
         : undefined;
-      if (card && !current.fitRelationOnOpen && (dx || dy || narrowed)) {
+      if (
+        card &&
+        relationFitFrame.current === undefined &&
+        (dx || dy || narrowed)
+      ) {
         const viewport = instance.getViewport();
         // ResizeObserver runs before paint. Flush the camera and its axis
         // together so the newly narrowed panel cannot clip the focused card
@@ -976,9 +1056,28 @@ function GraphCanvasContent({
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget || !flow.current) return;
 
-    cancelMotion();
+    if (event.key === 'Escape') {
+      setSelectedId(null);
+      event.preventDefault();
+      return;
+    }
     const viewport = flow.current.getViewport();
     const step = 80;
+    if (
+      [
+        'ArrowLeft',
+        'ArrowRight',
+        'ArrowUp',
+        'ArrowDown',
+        '+',
+        '=',
+        '-',
+        'Home',
+      ].includes(event.key)
+    ) {
+      cancelRelationFit();
+      cancelMotion();
+    }
     switch (event.key) {
       case 'ArrowLeft':
         void flow.current.setViewport({ ...viewport, x: viewport.x + step });
@@ -1001,9 +1100,6 @@ function GraphCanvasContent({
         break;
       case 'Home':
         resetView();
-        break;
-      case 'Escape':
-        setSelectedId(null);
         break;
       default:
         return;
@@ -1083,6 +1179,12 @@ function GraphCanvasContent({
           onPaneClick={() => {
             if (pointer.current?.moved) return;
             setSelectedId(null);
+            if (firstSelection && focusId)
+              setReleasedFocus({
+                scope: viewportScope,
+                entry: entryKey,
+                id: focusId,
+              });
             onBackground();
           }}
           onMoveStart={(event) => {
@@ -1091,8 +1193,12 @@ function GraphCanvasContent({
               cancelMotion();
             }
           }}
-          onMove={(_, viewport) => remember(viewport)}
-          onMoveEnd={() => persistViewports()}
+          onMove={(_, viewport) => {
+            if (relationFitFrame.current === undefined) remember(viewport);
+          }}
+          onMoveEnd={() => {
+            if (relationFitFrame.current === undefined) persistViewports();
+          }}
           aria-label={t('kanbanGraph.canvas.label')}
           aria-description={t('kanbanGraph.canvas.keyboard')}
           ariaLabelConfig={{
@@ -1133,6 +1239,8 @@ function GraphCanvasContent({
           <Controls
             showInteractive={false}
             showFitView={false}
+            onZoomIn={cancelRelationFit}
+            onZoomOut={cancelRelationFit}
             orientation="horizontal"
           >
             <ControlButton

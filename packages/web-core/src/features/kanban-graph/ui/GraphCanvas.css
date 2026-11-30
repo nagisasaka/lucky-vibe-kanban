@@ -10,6 +10,22 @@
   --graph-code-overlap: hsl(283 83% 76%);
 }
 
+/* Use the same accent as hover without a visible border seam. */
+.graph-issue-card[data-graph-focus-fill] {
+  background-color: hsl(var(--brand));
+  border-color: hsl(var(--brand));
+}
+
+.graph-issue-card[data-graph-focus-fill]:focus-visible {
+  outline-offset: 2px;
+}
+
+/* A hovered card takes visual priority over the last detail location. */
+.kanban-graph:not(:has(.graph-issue-card:hover))
+  .graph-issue-card[data-graph-last-focus] {
+  border-color: hsl(var(--brand));
+}
+
 .kanban-graph .react-flow {
   --xy-controls-button-background-color: hsl(var(--bg-primary));
   --xy-controls-button-background-color-hover: hsl(var(--bg-secondary));
