@@ -1378,7 +1378,7 @@ export function KanbanContainer() {
             title={graphSearch.get('title')?.slice(0, 160)}
             issueId={selectedKanbanIssueId}
             entryKey={graphHistory.graphEntry ?? graphHistory.__TSR_key ?? ''}
-            onClearIssue={() => appNavigation.goToProject(projectId)}
+            onClearIssue={() => appNavigation.clearGraphFocus(projectId)}
             onScopeChange={(all) => appNavigation.setGraphScope(projectId, all)}
             statuses={statuses}
             onOpenIssue={openIssue}

@@ -62,7 +62,6 @@ type GraphCanvasProps = {
   initialReady: boolean;
   selectionOnly: boolean;
   focusId: string | null;
-  committedFocusId: string | null;
   direct?: ReadonlySet<string>;
   semantic?: ReadonlySet<string>;
   onBackground: () => void;
@@ -206,7 +205,7 @@ function IssueCard({
       aria-label={label}
       onClick={() => onOpenIssue(issue.id)}
       title={label}
-      className={`nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left text-high shadow-sm transition-opacity duration-150 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused ? 'border-brand' : 'border-border'}`}
+      className={`nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left text-high shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused ? 'border-brand' : 'border-border'}`}
     >
       <span className="flex w-full items-center gap-1.5 text-xs leading-tight text-low">
         <span className="shrink-0">{issue.simpleId}</span>
@@ -345,7 +344,6 @@ export function GraphCanvas({
   initialReady,
   selectionOnly,
   focusId,
-  committedFocusId,
   direct,
   semantic,
   onBackground,
@@ -375,7 +373,7 @@ export function GraphCanvas({
     area: ReturnType<typeof graphSurfaceArea>;
   }>();
   const origin = useRef<{ key: string; saved: SavedViewport }>();
-  const lastCommittedFocus = useRef(committedFocusId);
+  const animatedFocus = useRef(focusId);
   const [ready, setReady] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
@@ -550,30 +548,18 @@ export function GraphCanvas({
   });
 
   useLayoutEffect(() => {
-    const previous = lastCommittedFocus.current;
-    lastCommittedFocus.current = committedFocusId;
+    const previous = animatedFocus.current;
+    animatedFocus.current = focusId;
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
-    if (
-      committedFocusId !== focusId ||
-      previous === committedFocusId ||
-      preference.matches
-    )
-      return;
-    // Wait for the detail pane commit so its initial render does not consume
-    // the animation. The shared card/edge layer moves below the fixed date axis.
-    let motion: Animation | undefined;
-    const frame = window.requestAnimationFrame(() => {
-      const layer = surface.current?.querySelector('.react-flow__viewport');
-      motion = layer?.animate(
-        [
-          { translate: committedFocusId ? '0 18px' : '0 -18px', opacity: 0.48 },
-          { translate: '0 0', opacity: 1 },
-        ],
-        { duration: 250, easing: 'ease-out' }
-      );
-    });
+    if (previous === focusId || preference.matches) return;
+    // Cards and edges share this transform. The canvas and application chrome
+    // stay opaque while individual cards and edges fade into or out of view.
+    const layer = surface.current?.querySelector('.react-flow__viewport');
+    const motion = layer?.animate(
+      [{ translate: focusId ? '0 24px' : '0 -24px' }, { translate: '0 0' }],
+      { duration: 300, easing: 'ease-out' }
+    );
     const cancel = () => {
-      window.cancelAnimationFrame(frame);
       motion?.cancel();
     };
     const onPreferenceChange = () => {
@@ -584,7 +570,7 @@ export function GraphCanvas({
       preference.removeEventListener('change', onPreferenceChange);
       cancel();
     };
-  }, [committedFocusId, focusId]);
+  }, [focusId]);
 
   useLayoutEffect(() => {
     const element = surface.current;

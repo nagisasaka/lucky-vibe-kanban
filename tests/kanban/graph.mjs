@@ -346,25 +346,28 @@ run: try {
     const original = await viewport.evaluate(
       (element) => element.style.transform,
     );
-    const target = await renderedNodes.evaluateAll((nodes) => {
-      const area = document
-        .querySelector(".react-flow")
-        .getBoundingClientRect();
-      return nodes
-        .flatMap((node) => {
-          const box = node.querySelector("button").getBoundingClientRect();
-          const x = box.left + box.width / 2;
-          const y = box.top + box.height / 2;
-          return x > area.left &&
-            x < area.right &&
-            y > area.top + 24 &&
-            y < area.bottom &&
-            node.contains(document.elementFromPoint(x, y))
-            ? [{ id: node.dataset.id, x, y }]
-            : [];
-        })
-        .sort((a, b) => b.x - a.x)[0];
-    });
+    const clickableCard = (skip) =>
+      renderedNodes.evaluateAll((nodes, skip) => {
+        const area = document
+          .querySelector(".react-flow")
+          .getBoundingClientRect();
+        return nodes
+          .flatMap((node) => {
+            const box = node.querySelector("button").getBoundingClientRect();
+            const x = box.left + box.width / 2;
+            const y = box.top + box.height / 2;
+            return node.dataset.id !== skip &&
+              x > area.left &&
+              x < area.right &&
+              y > area.top + 24 &&
+              y < area.bottom &&
+              node.contains(document.elementFromPoint(x, y))
+              ? [{ id: node.dataset.id, x, y }]
+              : [];
+          })
+          .sort((a, b) => b.x - a.x)[0];
+      }, skip);
+    const target = await clickableCard(null);
     assert.ok(
       target,
       "Expected a clickable rightmost card in the initial view",
@@ -403,12 +406,57 @@ run: try {
         true,
       );
     }
-    await canvas.dispose();
+    const details = page.locator("#kanban-right");
+    const width = async () => (await details.boundingBox())?.width;
+    const openWidth = await width();
+    const pane = page.locator(".react-flow__pane");
+    const background = await pane.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      for (const x of [12, 32, 56, 94]) {
+        for (const y of [32, 50, 82, 140]) {
+          if (
+            document.elementFromPoint(box.left + x, box.top + y) === element
+          ) {
+            return { x: box.left + x, y: box.top + y };
+          }
+        }
+      }
+    });
+    assert.ok(background, "Expected background inside the narrowed canvas");
+    await page.mouse.click(background.x, background.y);
+    await expect(page.getByText(counts(total, total))).toBeVisible();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBeNull();
+    await expect(details.getByRole("button")).toHaveCount(1);
+    assert.equal(await width(), openWidth);
+
+    const next = await clickableCard(target.id);
+    assert.ok(next, "Expected a second clickable card");
+    await page.mouse.click(next.x, next.y);
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBe(next.id);
+    assert.equal(await width(), openWidth);
     await close.click();
+    await expect(details).toHaveCount(0);
     await expect(page.getByText(counts(total, total))).toBeVisible();
     await expect
       .poll(() => viewport.evaluate((element) => element.style.transform))
       .toBe(original);
+
+    await page.goBack();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("issue"))
+      .toBe(next.id);
+    await page.goBack();
+    await expect(details.getByRole("button")).toHaveCount(1);
+    assert.equal(await width(), openWidth);
+    await close.click();
+    await expect(details).toHaveCount(0);
+    assert.equal(await canvas.evaluate((element) => element.isConnected), true);
+    await canvas.dispose();
+    assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
   }
 
   const savedSelect = page.getByRole("combobox", { name: "Saved filter" });

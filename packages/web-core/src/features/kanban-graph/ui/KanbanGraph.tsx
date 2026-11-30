@@ -401,11 +401,16 @@ export function KanbanGraph({
             direct={exploration?.direct}
             semantic={exploration?.semantic}
             focusId={focusId}
-            committedFocusId={issueId}
             onBackground={() => {
               if (focusId || navigationFrame.current !== undefined) {
-                cancelIntent();
-                if (issueId) onClearIssue();
+                const opening = navigationFrame.current !== undefined;
+                cancelNavigation();
+                if (issueId || (!opening && focusId)) {
+                  setIntent({ issueId: null });
+                  startTransition(onClearIssue);
+                } else {
+                  setIntent(undefined);
+                }
               } else if (selectionOnly) changeScope(true);
             }}
           />

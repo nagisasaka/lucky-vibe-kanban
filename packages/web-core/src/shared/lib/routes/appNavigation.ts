@@ -64,6 +64,7 @@ export interface AppNavigation {
     viewerId?: string | null
   ): void;
   setGraphScope(projectId: string, all: boolean): void;
+  clearGraphFocus(projectId: string): void;
   goToProject(projectId: string, transition?: NavigationTransition): void;
   goToProjectWorkflows(
     projectId: string,

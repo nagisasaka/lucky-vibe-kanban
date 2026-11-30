@@ -214,7 +214,8 @@ function ProjectKanbanPanes({
   projectName: string;
   utilityBody: ReactNode;
 }) {
-  const { issueId, isPanelOpen, view } = useCurrentKanbanRouteState();
+  const { issueId, isPanelOpen, view, graphPaneOpen } =
+    useCurrentKanbanRouteState();
   const isMobile = useIsMobile();
   const { getIssue, projectId } = useProjectContext();
   const todoVisible = useTodoViewStore(
@@ -253,7 +254,7 @@ function ProjectKanbanPanes({
     );
   }
 
-  const split = isRightPanelOpen && !isMobile;
+  const split = !isMobile && (isRightPanelOpen || graphPaneOpen);
   const clampedKanbanLeftPanelSize =
     getClampedKanbanLeftPanelSize(kanbanLeftPanelSize);
 

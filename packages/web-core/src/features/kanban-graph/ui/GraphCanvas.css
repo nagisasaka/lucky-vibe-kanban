@@ -67,7 +67,7 @@
 }
 
 .graph-relationships .react-flow__edge {
-  transition: opacity 150ms ease;
+  transition: opacity 300ms ease;
 }
 
 .graph-relationships .graph-hidden {

@@ -361,6 +361,7 @@ function WorkspaceSessionPanel({
 }
 
 export function ProjectRightSidebarContainer() {
+  const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
   const {
     projectId,
@@ -564,7 +565,18 @@ export function ProjectRightSidebarContainer() {
   }
 
   if (rightPanelState.kind === 'closed') {
-    return null;
+    return routeState.graphPaneOpen ? (
+      <div className="flex shrink-0 justify-end border-b px-base py-half">
+        <button
+          type="button"
+          onClick={closePanel}
+          className="rounded-sm p-half text-low hover:bg-panel hover:text-normal focus-visible:outline focus-visible:outline-brand"
+          aria-label={t('kanban.closePanel')}
+        >
+          <XIcon className="size-icon-sm" weight="bold" />
+        </button>
+      </div>
+    ) : null;
   }
 
   return (
