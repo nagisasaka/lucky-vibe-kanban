@@ -435,7 +435,7 @@ export function KanbanGraph({
   ]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
+    <div className="kanban-graph flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
       {selectedSet && (
         <div
           role="group"
@@ -460,10 +460,10 @@ export function KanbanGraph({
           </button>
         </div>
       )}
-      <div className="h-6 min-w-0 shrink-0">
+      <div className="h-7 min-w-0 shrink-0">
         {heading && (
           <h3
-            className="flex min-w-0 items-baseline gap-1 text-base font-semibold leading-6 text-high"
+            className="flex min-w-0 items-baseline gap-1 text-[1.375rem] font-bold leading-7 text-high"
             title={`${heading} ${headingCount}`}
           >
             <span className="min-w-0 truncate">{heading}</span>{' '}
@@ -472,8 +472,7 @@ export function KanbanGraph({
         )}
       </div>
       <div
-        className="flex h-5 min-w-0 shrink-0 items-center gap-x-base overflow-x-auto whitespace-nowrap text-xs leading-5 text-low tabular-nums [scrollbar-width:none] [&>span]:shrink-0"
-        tabIndex={0}
+        className="flex min-h-5 min-w-0 shrink-0 flex-wrap items-center gap-x-base gap-y-0.5 text-xs leading-5 text-low tabular-nums"
         aria-live="polite"
       >
         {snapshot && (
@@ -486,6 +485,40 @@ export function KanbanGraph({
             })}
           </span>
         )}
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          {t('kanbanGraph.canvas.legend')}
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="w-5 border-t border-low" />
+            {t('kanbanGraph.canvas.explicit')}
+          </span>
+        </span>
+        <span
+          className="inline-flex items-center gap-1.5 whitespace-nowrap"
+          title={t('kanbanGraph.canvas.codeFocusLegend')}
+        >
+          <svg aria-hidden="true" width="20" height="10" viewBox="0 0 20 10">
+            <path
+              className="graph-code-blame react-flow__edge-path"
+              d="M1 1 H8"
+            />
+            <path
+              className="graph-code-blame graph-code-outgoing react-flow__edge-path"
+              d="M12 1 H19"
+            />
+            <path
+              className="graph-code-overlap react-flow__edge-path"
+              d="M1 5 H19"
+            />
+            <path
+              className="graph-code-path react-flow__edge-path"
+              d="M1 9 H19"
+            />
+          </svg>
+          {t('kanbanGraph.canvas.code')}
+          <span className="sr-only">
+            {t('kanbanGraph.canvas.codeFocusLegend')}
+          </span>
+        </span>
         {failed && (
           <span className="text-error">
             {t(snapshot ? 'kanbanGraph.updateFailed' : 'kanbanGraph.failed')}
@@ -518,7 +551,7 @@ export function KanbanGraph({
             issueLabels={issueLabels}
             onOpenIssue={select}
             onPromoteFocus={
-              relationAnchor && detail && detail !== relationAnchor
+              firstSelection && detail && detail !== relationAnchor
                 ? () => onSelectIssue(detail, { anchor: detail })
                 : undefined
             }
@@ -526,7 +559,6 @@ export function KanbanGraph({
             entryKey={entryKey}
             initialReady={relationAnchor || selectionOnly ? true : filterReady}
             firstSelection={firstSelection}
-            hasRelationAnchor={!!relationAnchor}
             filterResults={filtered ? visible : undefined}
             focusId={detail}
             reference={reference}

@@ -1059,6 +1059,7 @@
       "initialView": "Reset to initial view",
       "keyboard": "Use arrow keys to pan, + or − to zoom, and Home to reset to the initial view.",
       "edgeKeyboard": "Press Enter to inspect the relationship.",
+      "legend": "Legend:",
       "explicit": "Recorded relationships",
       "code": "Code changes",
       "consultation": {
@@ -1084,8 +1085,6 @@
         "overlap": "Overlapping edits",
         "path": "Shared path"
       },
-      "older": "Older",
-      "newer": "Newer",
       "parent": "Parent → child",
       "related": "Related",
       "blocking": "Blocks",

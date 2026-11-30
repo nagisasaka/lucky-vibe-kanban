@@ -298,7 +298,8 @@ export function KanbanContainer({
     selectedIds !== null &&
     !relationAnchor &&
     graphSearch.get('scope') !== 'all';
-  const bypassGraphFilters = graphVisible && selectionOnly;
+  const bypassGraphFilters =
+    graphVisible && (selectionOnly || !!relationAnchor);
   const issueViewVisible = graphVisible || projectView === 'kanban';
   const graphArchive = graphSearch.get('archived');
   const graphArchiveScope =

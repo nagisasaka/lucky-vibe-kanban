@@ -1347,7 +1347,6 @@ html {
 
 .issue-detail-content {
   width: 100%;
-  max-width: 64rem;
   margin-inline: auto;
   padding-inline: clamp(1rem, 3cqi, 2rem);
   padding-bottom: 2rem;

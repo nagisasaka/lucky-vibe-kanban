@@ -12,6 +12,7 @@ import { DatabaseSync, backup } from "node:sqlite";
 import { verifyGraphFixedStatuses } from "./graph-fixed-statuses.mjs";
 import { measureGraphPan } from "./graph-pan.mjs";
 import { verifyGraphQueryInput } from "./graph-query-input.mjs";
+import { verifyGraphSelectionActions } from "./graph-selection-actions.mjs";
 import { seedGraphFixture } from "./graph-fixture.mjs";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
 
@@ -376,6 +377,12 @@ run: try {
         await expect(action).toHaveCount(0);
         await queryPage.goBack();
         await expect(action).toBeVisible();
+        await verifyGraphSelectionActions(queryPage, {
+          graphUrl,
+          issue: titleById.get(child.id),
+          neighbor: anchor,
+          savedFilter: child.id !== retainedIssue.id ? saved.id : undefined,
+        });
       }
       const title = "MCP · 2.0";
       await queryPage.goto(

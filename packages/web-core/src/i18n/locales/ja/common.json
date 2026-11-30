@@ -475,6 +475,7 @@
       "initialView": "初期ビューに戻す",
       "keyboard": "矢印キーで移動、＋／−で拡大・縮小、Home で初期ビューに戻ります。",
       "edgeKeyboard": "Enter で関係の詳細を表示します。",
+      "legend": "凡例：",
       "explicit": "明示関係",
       "code": "コード変更箇所",
       "consultation": {
@@ -499,8 +500,6 @@
         "overlap": "編集範囲の重複",
         "path": "共通パス"
       },
-      "older": "過去",
-      "newer": "現在",
       "parent": "親 → 子",
       "related": "関連",
       "blocking": "ブロック",

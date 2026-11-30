@@ -24,12 +24,7 @@ import {
   type XYPosition,
   type Viewport,
 } from '@xyflow/react';
-import {
-  ArrowRightIcon,
-  CrosshairIcon,
-  HouseIcon,
-  XIcon,
-} from '@phosphor-icons/react';
+import { CrosshairIcon, HouseIcon, XIcon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import '@xyflow/react/dist/style.css';
 
@@ -80,7 +75,6 @@ type GraphCanvasProps = {
   entryKey: string;
   initialReady: boolean;
   firstSelection: boolean;
-  hasRelationAnchor: boolean;
   cameraAction?: GraphCameraAction;
   filterResults?: ReadonlySet<string>;
   focusId: string | null;
@@ -429,7 +423,6 @@ function GraphCanvasContent({
   entryKey,
   initialReady,
   firstSelection,
-  hasRelationAnchor,
   cameraAction,
   filterResults,
   focusId,
@@ -610,7 +603,7 @@ function GraphCanvasContent({
     cancelRelationFit();
     cancelMotion();
     const area = graphSurfaceArea(element, graphOcclusion(element));
-    if (hasRelationAnchor && flow.current) {
+    if (firstSelection && flow.current) {
       const fitted = fitGraphResultsViewport(display.nodes, area);
       if (fitted) animateRelationFit(flow.current, fitted);
       return;
@@ -1163,47 +1156,7 @@ function GraphCanvasContent({
   }
 
   return (
-    <div className="kanban-graph flex min-h-48 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border border-border">
-      <div className="flex flex-wrap items-center justify-between gap-x-base gap-y-half border-b border-border bg-primary px-base py-half text-xs text-low">
-        <div className="flex flex-wrap items-center gap-x-base gap-y-1">
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="w-5 border-t border-low" />
-            {t('kanbanGraph.canvas.explicit')}
-          </span>
-          <span
-            className="inline-flex items-center gap-1.5"
-            title={t('kanbanGraph.canvas.codeFocusLegend')}
-          >
-            <svg aria-hidden="true" width="20" height="10" viewBox="0 0 20 10">
-              <path
-                className="graph-code-blame react-flow__edge-path"
-                d="M1 1 H8"
-              />
-              <path
-                className="graph-code-blame graph-code-outgoing react-flow__edge-path"
-                d="M12 1 H19"
-              />
-              <path
-                className="graph-code-overlap react-flow__edge-path"
-                d="M1 5 H19"
-              />
-              <path
-                className="graph-code-path react-flow__edge-path"
-                d="M1 9 H19"
-              />
-            </svg>
-            {t('kanbanGraph.canvas.code')}
-            <span className="sr-only">
-              {t('kanbanGraph.canvas.codeFocusLegend')}
-            </span>
-          </span>
-        </div>
-        <span className="inline-flex items-center gap-1.5">
-          {t('kanbanGraph.canvas.older')}
-          <ArrowRightIcon aria-hidden />
-          {t('kanbanGraph.canvas.newer')}
-        </span>
-      </div>
+    <div className="flex min-h-48 min-w-0 flex-1 flex-col overflow-hidden rounded-sm border border-border">
       <div
         ref={surface}
         className="relative min-h-0 flex-1 bg-secondary"

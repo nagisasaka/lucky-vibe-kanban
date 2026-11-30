@@ -1,4 +1,5 @@
 import { XIcon } from '@phosphor-icons/react';
+import { ISSUE_DETAIL_READING_WIDTH } from '@vibe/ui/components/KanbanIssuePanel';
 import { useQuery } from '@tanstack/react-query';
 import { getIssueDetail } from '@/shared/lib/remoteApi';
 import { FileApiProvider } from '@/features/workspace-files/model/FileApiProvider';
@@ -27,7 +28,13 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Group, type Layout, Panel, Separator } from 'react-resizable-panels';
+import {
+  Group,
+  type Layout,
+  Panel,
+  Separator,
+  type GroupImperativeHandle,
+} from 'react-resizable-panels';
 import { KanbanContainer } from '@/features/kanban/ui/KanbanContainer';
 import { useRunObservationIssueRefresh } from '@/features/kanban/ui/useRunObservationIssueRefresh';
 import { useActions } from '@/shared/hooks/useActions';
@@ -47,10 +54,7 @@ import {
   closeKanbanIssueComposer,
 } from '@/shared/stores/useKanbanIssueComposerStore';
 import { useOrganizationStore } from '@/shared/stores/useOrganizationStore';
-import {
-  PERSIST_KEYS,
-  usePaneSize,
-} from '@/shared/stores/useUiPreferencesStore';
+import { PERSIST_KEYS } from '@/shared/stores/useUiPreferencesStore';
 
 import type { GraphConsultationCapture } from '@/features/kanban-graph/model/graphConsultation';
 import { GraphConsultationPanel } from './GraphConsultationPanel';
@@ -61,7 +65,7 @@ const KANBAN_BOARD_MIN_PERCENT = 35;
 const KANBAN_BOARD_MIN_SIZE = `${KANBAN_BOARD_MIN_PERCENT}%`;
 const KANBAN_RIGHT_PANEL_MIN_SIZE = '25%';
 
-function getClampedKanbanLeftPanelSize(size: number | string) {
+function getClampedKanbanLeftPanelSize(size: number | string | undefined) {
   if (typeof size !== 'number' || !Number.isFinite(size)) {
     return KANBAN_DEFAULT_LEFT_PANEL_SIZE;
   }
@@ -339,10 +343,10 @@ function ProjectKanbanPanes({
   );
   const issue = issueId && graphIssueAllowed ? getIssue(issueId) : undefined;
   usePageTitle(issue?.title, projectName);
-  const [kanbanLeftPanelSize, setKanbanLeftPanelSize] = usePaneSize(
-    PERSIST_KEYS.kanbanLeftPanel,
-    KANBAN_DEFAULT_LEFT_PANEL_SIZE
+  const kanbanLeftPanelSize = useUiPreferencesStore(
+    (state) => state.paneSizes[PERSIST_KEYS.kanbanLeftPanel]
   );
+  const setPaneSize = useUiPreferencesStore((state) => state.setPaneSize);
 
   const isRightPanelOpen =
     Boolean(utilityBody) ||
@@ -351,6 +355,46 @@ function ProjectKanbanPanes({
   const split =
     !isMobile && (isRightPanelOpen || graphPaneOpen || conversationShowing);
   const panelGroup = useRef<HTMLDivElement>(null);
+  const groupLayout = useRef<GroupImperativeHandle | null>(null);
+  const attachGroupLayout = useCallback(
+    (handle: GroupImperativeHandle | null) => {
+      groupLayout.current = handle;
+    },
+    []
+  );
+  const graphResize = useRef<{ start: number; pointerId?: number }>();
+  const finishGraphResize = useCallback(
+    (pointerId?: number) => {
+      const resize = graphResize.current;
+      if (!resize || resize.pointerId !== pointerId) return;
+      graphResize.current = undefined;
+      const left = groupLayout.current?.getLayout()['kanban-left'];
+      if (left !== undefined && left !== resize.start) {
+        setPaneSize(
+          PERSIST_KEYS.kanbanLeftPanel,
+          getClampedKanbanLeftPanelSize(left)
+        );
+      }
+    },
+    [groupLayout, setPaneSize]
+  );
+  const startGraphResize = (pointerId?: number) => {
+    const left = groupLayout.current?.getLayout()['kanban-left'];
+    if (view === 'graph' && left !== undefined) {
+      graphResize.current = { start: left, pointerId };
+    }
+  };
+  useEffect(() => {
+    if (view !== 'graph') return;
+    const finish = (event: PointerEvent) => finishGraphResize(event.pointerId);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    return () => {
+      graphResize.current = undefined;
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+  }, [view, finishGraphResize]);
   useLayoutEffect(() => {
     const element = panelGroup.current;
     if (
@@ -368,6 +412,19 @@ function ProjectKanbanPanes({
       finish();
     };
   }, [view, split]);
+
+  // Preferences can arrive after the graph and its details have mounted.
+  useLayoutEffect(() => {
+    if (view !== 'graph' || !split || kanbanLeftPanelSize === undefined) return;
+    const left = getClampedKanbanLeftPanelSize(kanbanLeftPanelSize);
+    const layout = groupLayout.current?.getLayout();
+    if (layout && Math.abs(layout['kanban-left'] - left) > 0.01) {
+      groupLayout.current?.setLayout({
+        'kanban-left': left,
+        'kanban-right': 100 - left,
+      });
+    }
+  }, [view, split, kanbanLeftPanelSize]);
 
   if (isMobile && utilityBody && view !== 'graph') {
     return (
@@ -390,6 +447,9 @@ function ProjectKanbanPanes({
   const clampedKanbanLeftPanelSize =
     getClampedKanbanLeftPanelSize(kanbanLeftPanelSize);
 
+  // The panel library resolves the shared rem value against the actual group
+  // and applies the existing minimums. Keep an explicitly saved split.
+  const useReadingWidth = graphPaneShowing && kanbanLeftPanelSize === undefined;
   const kanbanDefaultLayout: Layout = {
     'kanban-left': clampedKanbanLeftPanelSize,
     'kanban-right': 100 - clampedKanbanLeftPanelSize,
@@ -398,8 +458,9 @@ function ProjectKanbanPanes({
   const onKanbanLayoutChange = (layout: Layout) => {
     const nextKanbanLeftPanelSize = layout['kanban-left'];
 
-    if (split) {
-      setKanbanLeftPanelSize(
+    if (split && view !== 'graph') {
+      setPaneSize(
+        PERSIST_KEYS.kanbanLeftPanel,
         getClampedKanbanLeftPanelSize(nextKanbanLeftPanelSize)
       );
     }
@@ -410,8 +471,9 @@ function ProjectKanbanPanes({
       <Group
         orientation="horizontal"
         elementRef={panelGroup}
+        groupRef={attachGroupLayout}
         className="min-h-0 min-w-0 flex-1"
-        defaultLayout={kanbanDefaultLayout}
+        defaultLayout={useReadingWidth ? undefined : kanbanDefaultLayout}
         onLayoutChange={onKanbanLayoutChange}
       >
         <Panel
@@ -426,14 +488,28 @@ function ProjectKanbanPanes({
           <>
             <Separator
               id="kanban-separator"
-              onPointerDown={() => {
+              onPointerDown={(event) => {
+                startGraphResize(event.pointerId);
                 if (panelGroup.current)
                   delete panelGroup.current.dataset.graphOpening;
               }}
+              onKeyDownCapture={(event) => {
+                if (
+                  !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(
+                    event.key
+                  )
+                )
+                  return;
+                startGraphResize();
+              }}
+              onKeyUp={() => finishGraphResize()}
               className="w-1 bg-panel outline-none hover:bg-brand/50 transition-colors cursor-col-resize"
             />
             <Panel
               id="kanban-right"
+              defaultSize={
+                useReadingWidth ? ISSUE_DETAIL_READING_WIDTH : undefined
+              }
               minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
               className="h-full min-w-0 overflow-hidden bg-secondary"
             >

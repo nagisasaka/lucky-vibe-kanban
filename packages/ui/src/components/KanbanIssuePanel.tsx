@@ -5,10 +5,10 @@ import {
   useCallback,
   type ReactNode,
   type RefObject,
-} from 'react';
-import { useTranslation } from 'react-i18next';
-import type { LocalAttachmentMetadata } from './WorkspaceContext';
-import { cn } from '../lib/cn';
+} from "react";
+import { useTranslation } from "react-i18next";
+import type { LocalAttachmentMetadata } from "./WorkspaceContext";
+import { cn } from "../lib/cn";
 import {
   XIcon,
   LinkIcon,
@@ -16,36 +16,39 @@ import {
   TrashIcon,
   PaperclipIcon,
   ImageIcon,
-} from '@phosphor-icons/react';
+} from "@phosphor-icons/react";
 import {
   IssueTagsRow,
   type IssueTagBase,
   type IssueTagsRowAddTagControlProps,
   type LinkedPullRequest as IssueTagsLinkedPullRequest,
-} from './IssueTagsRow';
-import { PrimaryButton } from './PrimaryButton';
-import { Toggle } from './Toggle';
+} from "./IssueTagsRow";
+import { PrimaryButton } from "./PrimaryButton";
+import { Toggle } from "./Toggle";
 import {
   IssuePropertyRow,
   type IssuePropertyRowProps,
-} from './IssuePropertyRow';
-import { IconButton } from './IconButton';
-import { AutoResizeTextarea } from './AutoResizeTextarea';
+} from "./IssuePropertyRow";
+import { IconButton } from "./IconButton";
+import { AutoResizeTextarea } from "./AutoResizeTextarea";
 import {
   Tooltip,
   TooltipContent,
   TooltipProvider,
   TooltipTrigger,
-} from './RadixTooltip';
-import { ErrorAlert } from './ErrorAlert';
+} from "./RadixTooltip";
+import { ErrorAlert } from "./ErrorAlert";
 
-export type IssuePanelMode = 'create' | 'edit';
-type IssuePriority = IssuePropertyRowProps['priority'];
-type IssueStatus = IssuePropertyRowProps['statuses'][number];
+// The reading surface includes its responsive inline padding in this width.
+export const ISSUE_DETAIL_READING_WIDTH = "64rem";
+
+export type IssuePanelMode = "create" | "edit";
+type IssuePriority = IssuePropertyRowProps["priority"];
+type IssueStatus = IssuePropertyRowProps["statuses"][number];
 type IssueAssignee = NonNullable<
-  IssuePropertyRowProps['assigneeUsers']
+  IssuePropertyRowProps["assigneeUsers"]
 >[number];
-type IssueCreator = Exclude<IssuePropertyRowProps['creatorUser'], undefined>;
+type IssueCreator = Exclude<IssuePropertyRowProps["creatorUser"], undefined>;
 export interface KanbanIssueTag extends IssueTagBase {
   project_id: string;
 }
@@ -63,7 +66,7 @@ export interface IssueFormData {
 export interface LinkedPullRequest extends IssueTagsLinkedPullRequest {}
 
 export interface KanbanIssueDescriptionEditorProps {
-  readingStyle?: 'document' | 'compact';
+  readingStyle?: "document" | "compact";
   outline?: boolean;
   contentKey?: string;
   placeholder: string;
@@ -76,7 +79,7 @@ export interface KanbanIssueDescriptionEditorProps {
   className?: string;
   localAttachments?: LocalAttachmentMetadata[];
   showStaticToolbar?: boolean;
-  saveStatus?: 'idle' | 'saved';
+  saveStatus?: "idle" | "saved";
   staticToolbarActions?: ReactNode;
   onRequestEdit?: () => void;
   hideActions?: boolean;
@@ -90,7 +93,7 @@ export interface KanbanIssuePanelProps {
   formData: IssueFormData;
   onFormChange: <K extends keyof IssueFormData>(
     field: K,
-    value: IssueFormData[K]
+    value: IssueFormData[K],
   ) => void;
 
   // Options for dropdowns
@@ -120,10 +123,10 @@ export interface KanbanIssuePanelProps {
   // Tag create callback - returns the new tag ID
   onCreateTag?: (data: { name: string; color: string }) => string;
   renderAddTagControl?: (
-    props: IssueTagsRowAddTagControlProps<KanbanIssueTag>
+    props: IssueTagsRowAddTagControlProps<KanbanIssueTag>,
   ) => ReactNode;
   renderDescriptionEditor: (
-    props: KanbanIssueDescriptionEditorProps
+    props: KanbanIssueDescriptionEditorProps,
   ) => ReactNode;
   renderProjectWorkspaceContext?: () => ReactNode;
 
@@ -133,7 +136,7 @@ export interface KanbanIssuePanelProps {
   onDismissSubmitError?: () => void;
 
   // Save status for description field
-  descriptionSaveStatus?: 'idle' | 'saved';
+  descriptionSaveStatus?: "idle" | "saved";
 
   // Ref for title input (created in container)
   titleInputRef: RefObject<HTMLTextAreaElement>;
@@ -210,13 +213,13 @@ export function KanbanIssuePanel({
   renderAttachmentsSection,
   renderCommentsSection,
 }: KanbanIssuePanelProps) {
-  const { t, i18n } = useTranslation('common');
-  const isCreateMode = mode === 'create';
+  const { t, i18n } = useTranslation("common");
+  const isCreateMode = mode === "create";
   const createdDate = createdAt ? new Date(createdAt) : null;
   const showCreatedAt =
     !isCreateMode && createdDate && Number.isFinite(createdDate.getTime());
   const breadcrumbTextClass =
-    'min-w-0 text-sm text-normal truncate rounded-sm px-1 py-0.5 hover:bg-panel hover:text-high transition-colors';
+    "min-w-0 text-sm text-normal truncate rounded-sm px-1 py-0.5 hover:bg-panel hover:text-high transition-colors";
   const creatorName =
     creatorUser?.first_name?.trim() || creatorUser?.username?.trim() || null;
   const showCreator = !isCreateMode && Boolean(creatorName);
@@ -239,11 +242,11 @@ export function KanbanIssuePanel({
   }, [isCreateMode]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') {
+    if (e.key === "Escape") {
       const target = e.target as HTMLElement;
       const isEditable =
-        target.tagName === 'INPUT' ||
-        target.tagName === 'TEXTAREA' ||
+        target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
         target.isContentEditable;
       if (isEditable) {
         // If editing description, exit edit mode first
@@ -264,7 +267,7 @@ export function KanbanIssuePanel({
   };
 
   const handleTitleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
       onCmdEnterSubmit?.();
     }
@@ -273,8 +276,8 @@ export function KanbanIssuePanel({
   return (
     <div
       className={cn(
-        'flex flex-col h-full overflow-hidden outline-none',
-        !isCreateMode && 'issue-detail-pane'
+        "flex flex-col h-full overflow-hidden outline-none",
+        !isCreateMode && "issue-detail-pane",
       )}
       onKeyDown={handleKeyDown}
       tabIndex={-1}
@@ -288,7 +291,7 @@ export function KanbanIssuePanel({
               type="button"
               onClick={onCopyLink}
               className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
-              aria-label={t('kanban.copyLink')}
+              aria-label={t("kanban.copyLink")}
             >
               <LinkIcon className="size-icon-sm" weight="bold" />
             </button>
@@ -300,7 +303,7 @@ export function KanbanIssuePanel({
               type="button"
               onClick={onMoreActions}
               className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
-              aria-label={t('kanban.moreActions')}
+              aria-label={t("kanban.moreActions")}
             >
               <DotsThreeIcon className="size-icon-sm" weight="bold" />
             </button>
@@ -310,7 +313,7 @@ export function KanbanIssuePanel({
               type="button"
               onClick={onClose}
               className="p-half rounded-sm text-low hover:text-normal hover:bg-panel transition-colors"
-              aria-label={t('kanban.closePanel')}
+              aria-label={t("kanban.closePanel")}
             >
               <XIcon className="size-icon-sm" weight="bold" />
             </button>
@@ -320,7 +323,12 @@ export function KanbanIssuePanel({
 
       {/* Scrollable Content */}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className={!isCreateMode ? 'issue-detail-content' : undefined}>
+        <div
+          className={!isCreateMode ? "issue-detail-content" : undefined}
+          style={
+            isCreateMode ? undefined : { maxWidth: ISSUE_DETAIL_READING_WIDTH }
+          }
+        >
           {/* Property Row */}
           <div className="issue-section-inset px-base py-base border-b">
             <IssuePropertyRow
@@ -333,12 +341,12 @@ export function KanbanIssuePanel({
               parentIssue={parentIssue}
               onParentIssueClick={onParentIssueClick}
               onRemoveParentIssue={onRemoveParentIssue}
-              onStatusClick={() => onFormChange('statusId', formData.statusId)}
+              onStatusClick={() => onFormChange("statusId", formData.statusId)}
               onPriorityClick={() =>
-                onFormChange('priority', formData.priority)
+                onFormChange("priority", formData.priority)
               }
               onAssigneeClick={() =>
-                onFormChange('assigneeIds', formData.assigneeIds)
+                onFormChange("assigneeIds", formData.assigneeIds)
               }
               disabled={isSubmitting}
             />
@@ -350,7 +358,7 @@ export function KanbanIssuePanel({
               selectedTagIds={formData.tagIds}
               availableTags={tags}
               linkedPrs={isCreateMode ? [] : linkedPrs}
-              onTagsChange={(tagIds) => onFormChange('tagIds', tagIds)}
+              onTagsChange={(tagIds) => onFormChange("tagIds", tagIds)}
               onCreateTag={onCreateTag}
               renderAddTagControl={renderAddTagControl}
               onLinkPr={!isCreateMode ? onLinkPr : undefined}
@@ -371,29 +379,29 @@ export function KanbanIssuePanel({
               <AutoResizeTextarea
                 ref={titleInputRef}
                 value={formData.title}
-                onChange={(value) => onFormChange('title', value)}
+                onChange={(value) => onFormChange("title", value)}
                 onKeyDown={handleTitleKeyDown}
-                placeholder={t('kanban.issueTitlePlaceholder')}
+                placeholder={t("kanban.issueTitlePlaceholder")}
                 autoFocus={isCreateMode}
-                aria-label={t('kanban.issueTitle')}
+                aria-label={t("kanban.issueTitle")}
                 disabled={isSubmitting}
                 className={cn(
-                  'issue-section-inset px-base text-high',
-                  isCreateMode ? 'text-lg font-medium' : 'issue-detail-title',
-                  'placeholder:text-high/50',
-                  isSubmitting && 'opacity-50 pointer-events-none'
+                  "issue-section-inset px-base text-high",
+                  isCreateMode ? "text-lg font-medium" : "issue-detail-title",
+                  "placeholder:text-high/50",
+                  isSubmitting && "opacity-50 pointer-events-none",
                 )}
               />
 
               <div
                 className={cn(
-                  'pointer-events-none absolute inset-0 px-base',
-                  'text-high/50 font-medium text-lg',
-                  'hidden',
-                  "[[data-empty='true']_+_&]:block" // show placeholder when previous sibling data-empty=true
+                  "pointer-events-none absolute inset-0 px-base",
+                  "text-high/50 font-medium text-lg",
+                  "hidden",
+                  "[[data-empty='true']_+_&]:block", // show placeholder when previous sibling data-empty=true
                 )}
               >
-                {t('kanban.issueTitlePlaceholder')}
+                {t("kanban.issueTitlePlaceholder")}
               </div>
             </div>
 
@@ -405,12 +413,12 @@ export function KanbanIssuePanel({
                 {createdDate.toLocaleString(
                   i18n.resolvedLanguage || i18n.language,
                   {
-                    year: 'numeric',
-                    month: '2-digit',
-                    day: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  }
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  },
                 )}
               </time>
             )}
@@ -420,9 +428,9 @@ export function KanbanIssuePanel({
               ref={descriptionContainerRef}
               {...(isDescriptionEditing ? dropzoneProps?.getRootProps() : {})}
               className={cn(
-                'relative mt-base',
-                !isCreateMode && 'mb-double min-w-0',
-                !isDescriptionEditing && !isCreateMode && 'cursor-text'
+                "relative mt-base",
+                !isCreateMode && "mb-double min-w-0",
+                !isDescriptionEditing && !isCreateMode && "cursor-text",
               )}
               onClick={() => {
                 if (!isDescriptionEditing && !isCreateMode && !isSubmitting) {
@@ -437,7 +445,7 @@ export function KanbanIssuePanel({
                 if (
                   descriptionContainerRef.current &&
                   !descriptionContainerRef.current.contains(
-                    e.relatedTarget as Node
+                    e.relatedTarget as Node,
                   )
                 ) {
                   handleDescriptionBlur();
@@ -451,24 +459,24 @@ export function KanbanIssuePanel({
                 />
               )}
               {renderDescriptionEditor({
-                readingStyle: 'document',
+                readingStyle: "document",
                 outline: !isCreateMode,
                 contentKey: issueId ?? undefined,
                 placeholder: isDescriptionEditing
-                  ? t('kanban.issueDescriptionPlaceholder')
+                  ? t("kanban.issueDescriptionPlaceholder")
                   : formData.description
-                    ? ''
-                    : t('kanban.issueDescriptionPlaceholder'),
-                value: formData.description ?? '',
-                onChange: (value) => onFormChange('description', value || null),
+                    ? ""
+                    : t("kanban.issueDescriptionPlaceholder"),
+                value: formData.description ?? "",
+                onChange: (value) => onFormChange("description", value || null),
                 onCmdEnter: onCmdEnterSubmit,
                 onPasteFiles: isDescriptionEditing ? onPasteFiles : undefined,
                 disabled: !isDescriptionEditing || isSubmitting,
                 autoFocus: false,
                 className: cn(
-                  'issue-section-inset px-base',
-                  isDescriptionEditing ? 'min-h-[100px]' : 'min-h-[2rem]',
-                  !isDescriptionEditing && !formData.description && 'text-low'
+                  "issue-section-inset px-base",
+                  isDescriptionEditing ? "min-h-[100px]" : "min-h-[2rem]",
+                  !isDescriptionEditing && !formData.description && "text-low",
                 ),
                 localAttachments,
                 showStaticToolbar: !isCreateMode || isDescriptionEditing,
@@ -493,18 +501,18 @@ export function KanbanIssuePanel({
                               }}
                               disabled={isSubmitting || isUploading}
                               className={cn(
-                                'p-half rounded-sm transition-colors',
-                                'text-low hover:text-normal hover:bg-panel/50',
-                                'disabled:opacity-50 disabled:cursor-not-allowed'
+                                "p-half rounded-sm transition-colors",
+                                "text-low hover:text-normal hover:bg-panel/50",
+                                "disabled:opacity-50 disabled:cursor-not-allowed",
                               )}
-                              title={t('kanban.attachFile')}
-                              aria-label={t('kanban.attachFile')}
+                              title={t("kanban.attachFile")}
+                              aria-label={t("kanban.attachFile")}
                             >
                               <PaperclipIcon className="size-icon-sm" />
                             </button>
                           </TooltipTrigger>
                           <TooltipContent>
-                            {t('kanban.attachFileHint')}
+                            {t("kanban.attachFileHint")}
                           </TooltipContent>
                         </Tooltip>
                       </TooltipProvider>
@@ -518,7 +526,7 @@ export function KanbanIssuePanel({
                     message={attachmentError}
                     className="mt-half mb-half"
                     onDismiss={onDismissAttachmentError}
-                    dismissLabel={t('buttons.close')}
+                    dismissLabel={t("buttons.close")}
                   />
                 </div>
               )}
@@ -529,10 +537,10 @@ export function KanbanIssuePanel({
                       <ImageIcon className="h-5 w-5 text-brand" />
                     </div>
                     <p className="text-sm font-medium text-high">
-                      {t('kanban.dropFilesHere')}
+                      {t("kanban.dropFilesHere")}
                     </p>
                     <p className="text-xs text-low mt-0.5">
-                      {t('kanban.fileDropHint')}
+                      {t("kanban.fileDropHint")}
                     </p>
                   </div>
                 </div>
@@ -546,10 +554,10 @@ export function KanbanIssuePanel({
               <Toggle
                 checked={formData.createDraftWorkspace}
                 onCheckedChange={(checked) =>
-                  onFormChange('createDraftWorkspace', checked)
+                  onFormChange("createDraftWorkspace", checked)
                 }
-                label={t('kanban.createDraftWorkspaceImmediately')}
-                description={t('kanban.createDraftWorkspaceDescription')}
+                label={t("kanban.createDraftWorkspaceImmediately")}
+                description={t("kanban.createDraftWorkspaceDescription")}
                 disabled={isSubmitting}
               />
             </div>
@@ -563,17 +571,17 @@ export function KanbanIssuePanel({
                   message={submitError}
                   className="mb-base"
                   onDismiss={onDismissSubmitError}
-                  dismissLabel={t('buttons.close')}
+                  dismissLabel={t("buttons.close")}
                 />
               )}
               <div className="flex items-center gap-half">
                 <PrimaryButton
-                  value={t('kanban.createIssue')}
+                  value={t("kanban.createIssue")}
                   onClick={onSubmit}
                   disabled={
                     isSubmitting || isUploading || !formData.title.trim()
                   }
-                  actionIcon={isSubmitting ? 'spinner' : undefined}
+                  actionIcon={isSubmitting ? "spinner" : undefined}
                   variant="default"
                 />
                 {onDeleteDraft && (
@@ -581,8 +589,8 @@ export function KanbanIssuePanel({
                     icon={TrashIcon}
                     onClick={onDeleteDraft}
                     disabled={isSubmitting}
-                    aria-label={t('kanban.deleteDraft')}
-                    title={t('kanban.deleteDraft')}
+                    aria-label={t("kanban.deleteDraft")}
+                    title={t("kanban.deleteDraft")}
                     className="hover:text-error hover:bg-error/10"
                   />
                 )}
