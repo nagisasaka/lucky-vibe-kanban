@@ -360,7 +360,11 @@ function WorkspaceSessionPanel({
   );
 }
 
-export function ProjectRightSidebarContainer() {
+export function ProjectRightSidebarContainer({
+  graphIssueAllowed = true,
+}: {
+  graphIssueAllowed?: boolean;
+}) {
   const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
   const {
@@ -464,6 +468,9 @@ export function ProjectRightSidebarContainer() {
   ]);
 
   const rightPanelState = useMemo<RightPanelState>(() => {
+    if (!graphIssueAllowed) {
+      return { kind: 'closed' };
+    }
     if (isCreateMode) {
       return { kind: 'create-issue' };
     }
@@ -493,6 +500,7 @@ export function ProjectRightSidebarContainer() {
 
     return { kind: 'closed' };
   }, [
+    graphIssueAllowed,
     isWorkspaceCreateMode,
     draftId,
     issueId,

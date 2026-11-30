@@ -675,21 +675,92 @@ run: try {
   await refreshed;
   assert.deepEqual(await camera(), manualCamera);
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
-  await search.clear();
-  await expect(page.getByText(counts(total, total))).toBeVisible();
-
   const graphStatus = "**/kanban-graph";
+  const updateFailure = page.getByText("The graph update failed.", {
+    exact: false,
+  });
+  const canvasBefore = await graph.elementHandle();
+  let pollFailure = 500;
   await page.route(graphStatus, (route) =>
-    route.fulfill({ status: 403, json: { success: false } }),
+    pollFailure
+      ? route.fulfill({ status: pollFailure, json: { success: false } })
+      : route.continue(),
   );
+  await expect(updateFailure).toBeVisible({ timeout: 20000 });
+  assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
+  assert.deepEqual(await camera(), manualCamera);
+  await expect(page.getByText(counts(1, total))).toBeVisible();
+  pollFailure = 0;
+  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
+  assert.deepEqual(await camera(), manualCamera);
+
+  await page.context().setOffline(true);
+  try {
+    await expect(updateFailure).toBeVisible({ timeout: 20000 });
+    assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
+    assert.deepEqual(await camera(), manualCamera);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
+  assert.deepEqual(await camera(), manualCamera);
+
+  pollFailure = 403;
+  const denied = page.waitForResponse(
+    (response) =>
+      response.status() === 403 && response.url().endsWith("/kanban-graph"),
+  );
+  await denied;
+  await expect(graph).toHaveCount(0);
+  pollFailure = 500;
+  const deniedThenTransient = page.waitForResponse(
+    (response) =>
+      response.status() === 500 && response.url().endsWith("/kanban-graph"),
+  );
+  await deniedThenTransient;
+  await expect(graph).toHaveCount(0);
+  await canvasBefore.dispose();
+
+  // A fresh graph detail link must wait for that visit's authorization too.
+  const directLink = await page.context().newPage();
+  try {
+    await directLink.route(graphStatus, (route) =>
+      route.fulfill({ status: 500, json: { success: false } }),
+    );
+    await directLink.goto(
+      base + `/projects/${project}/graph?issue=${shownFromServer.id}`,
+    );
+    await expect(
+      directLink.getByText("The graph could not be loaded.", { exact: false }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(
+      directLink.getByLabel("Issue graph", { exact: true }),
+    ).toHaveCount(0);
+    await expect(directLink.locator("#kanban-right")).not.toContainText(
+      shownFromServer.simple_id,
+    );
+    await directLink.unroute(graphStatus);
+    await expect(
+      directLink.getByLabel("Issue graph", { exact: true }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(directLink.locator("#kanban-right")).toContainText(
+      shownFromServer.simple_id,
+    );
+  } finally {
+    await directLink.close();
+  }
+
+  // A new visit may not reuse the previous authorization on a failed check.
   await page.getByRole("button", { name: "Kanban board", exact: true }).click();
   await graphTab.click();
   await expect(
-    page.getByRole("button", { name: "Retry", exact: true }),
-  ).toBeEnabled();
-  await expect(renderedNodes).toHaveCount(0);
+    page.getByText("The graph could not be loaded.", { exact: false }),
+  ).toBeVisible();
+  await expect(graph).toHaveCount(0);
   await page.unroute(graphStatus);
   await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByText(counts(1, total))).toBeVisible();
+  await search.clear();
   await expect(page.getByText(counts(total, total))).toBeVisible();
 
   const relatedIds = new Set(

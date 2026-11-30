@@ -16,11 +16,13 @@ import { ProjectUtilities } from './ProjectUtilities';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -131,10 +133,10 @@ function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function ProjectKanbanBoard() {
+function ProjectKanbanBoard(props: ComponentProps<typeof KanbanContainer>) {
   return (
     <div className="h-full min-h-0 w-full">
-      <KanbanContainer />
+      <KanbanContainer {...props} />
     </div>
   );
 }
@@ -228,7 +230,34 @@ function ProjectKanbanPanes({
   const todoVisible = useTodoViewStore(
     (s) => s.projectViews[projectId] === 'todos'
   );
-  const issue = issueId ? getIssue(issueId) : undefined;
+  const { userId } = useAuth();
+  const graphScope = useMemo(
+    () => ({ projectId, userId, view }),
+    [projectId, userId, view]
+  );
+  const [authorizedGraph, setAuthorizedGraph] = useState<{
+    scope: typeof graphScope;
+    ids: ReadonlySet<string>;
+  }>();
+  const setGraphPopulation = useCallback(
+    (ids: ReadonlySet<string> | undefined) => {
+      setAuthorizedGraph(ids ? { scope: graphScope, ids } : undefined);
+    },
+    [graphScope]
+  );
+  const graphPopulation =
+    authorizedGraph?.scope === graphScope ? authorizedGraph.ids : undefined;
+  // Both the graph and its URL-driven detail must wait for this visit's
+  // verified membership. Board collections alone do not establish access.
+  const graphIssueAllowed =
+    view !== 'graph' || !issueId || graphPopulation?.has(issueId) === true;
+  const board = (
+    <ProjectKanbanBoard
+      graphPopulation={graphPopulation}
+      onGraphPopulationChange={setGraphPopulation}
+    />
+  );
+  const issue = issueId && graphIssueAllowed ? getIssue(issueId) : undefined;
   usePageTitle(issue?.title, projectName);
   const [kanbanLeftPanelSize, setKanbanLeftPanelSize] = usePaneSize(
     PERSIST_KEYS.kanbanLeftPanel,
@@ -262,9 +291,7 @@ function ProjectKanbanPanes({
   if (isMobile && utilityBody && view !== 'graph') {
     return (
       <div className="h-full flex flex-col">
-        <div className="min-h-0 flex-1">
-          <ProjectKanbanBoard />
-        </div>
+        <div className="min-h-0 flex-1">{board}</div>
         <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       </div>
     );
@@ -275,9 +302,7 @@ function ProjectKanbanPanes({
         <ProjectRightSidebarContainer />
       </div>
     ) : (
-      <div className="h-full w-full overflow-hidden bg-primary">
-        <ProjectKanbanBoard />
-      </div>
+      <div className="h-full w-full overflow-hidden bg-primary">{board}</div>
     );
   }
 
@@ -313,7 +338,7 @@ function ProjectKanbanPanes({
           minSize={KANBAN_BOARD_MIN_SIZE}
           className="h-full min-w-0 overflow-hidden bg-primary"
         >
-          <ProjectKanbanBoard />
+          {board}
         </Panel>
 
         {split && (
@@ -331,7 +356,11 @@ function ProjectKanbanPanes({
               minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
               className="h-full min-w-0 overflow-hidden bg-secondary"
             >
-              {utilityBody ?? <ProjectRightSidebarContainer />}
+              {utilityBody ?? (
+                <ProjectRightSidebarContainer
+                  graphIssueAllowed={graphIssueAllowed}
+                />
+              )}
             </Panel>
           </>
         )}
@@ -339,7 +368,7 @@ function ProjectKanbanPanes({
       {isMobile && utilityBody && (
         <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       )}
-      {isMobile && !utilityBody && isRightPanelOpen && (
+      {isMobile && !utilityBody && isRightPanelOpen && graphIssueAllowed && (
         <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
           <ProjectRightSidebarContainer />
         </div>

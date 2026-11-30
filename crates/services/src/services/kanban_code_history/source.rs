@@ -7,7 +7,8 @@ use std::{
 };
 
 use git::change_history::HistoryRepo;
-use sqlx::{FromRow, SqlitePool};
+use serde::Deserialize;
+use sqlx::{FromRow, SqlitePool, types::Json};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -32,7 +33,7 @@ pub(super) struct Inputs {
     pub unavailable_units: u32,
 }
 
-#[derive(FromRow)]
+#[derive(Deserialize, FromRow)]
 struct Formal {
     repository_id: Uuid,
     repository_path: String,
@@ -44,7 +45,7 @@ struct Formal {
     workspace: String,
 }
 
-#[derive(FromRow)]
+#[derive(Deserialize, FromRow)]
 struct Workspace {
     issue: Uuid,
     workspace: Uuid,
@@ -56,7 +57,7 @@ struct Workspace {
     worktree_name: String,
 }
 
-#[derive(FromRow)]
+#[derive(Deserialize, FromRow)]
 struct ManualPublication {
     repository_id: Uuid,
     repository_path: String,
@@ -68,7 +69,7 @@ struct ManualPublication {
     recorded_at: String,
 }
 
-#[derive(FromRow)]
+#[derive(Deserialize, FromRow)]
 struct Manifest {
     repository_id: Uuid,
     repository_path: String,
@@ -81,6 +82,7 @@ struct Manifest {
     recorded_at: String,
 }
 
+#[derive(Deserialize)]
 pub(super) struct Records {
     formal: Vec<Formal>,
     workspaces: Vec<Workspace>,
@@ -90,6 +92,16 @@ pub(super) struct Records {
 
 pub(super) async fn read(pool: &SqlitePool, project: Uuid) -> sqlx::Result<Records> {
     let mut db = pool.begin().await?;
+    if let Some(Json(imported)) = sqlx::query_scalar::<_, Json<Records>>(
+        "SELECT evidence FROM kanban_code_history_imports WHERE project_id=?",
+    )
+    .bind(project)
+    .fetch_optional(&mut *db)
+    .await?
+    {
+        db.commit().await?;
+        return Ok(imported);
+    }
     let formal = sqlx::query_as(
         "SELECT i.repository_id, r.path AS repository_path, i.target_ref AS target,
                 coalesce(json_extract(i.payload,'$.base_commit'),

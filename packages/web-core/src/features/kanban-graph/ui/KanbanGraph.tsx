@@ -65,7 +65,7 @@ export function KanbanGraph({
   onPopulationChange,
 }: KanbanGraphProps) {
   const { t } = useTranslation('common');
-  const { snapshot, result, checking, loading, failed, regenerate } =
+  const { snapshot, result, checking, loading, failed, denied, regenerate } =
     useKanbanGraph(projectId, userId);
   const currentIds = useMemo(
     () => new Set(snapshot?.issue_ids),
@@ -249,7 +249,12 @@ export function KanbanGraph({
     });
   }, [legacy, layout, issues, placed, related, onSelectIssue]);
   useLayoutEffect(() => {
-    if (!issueId || !layout || !filterReady || detail || legacy) return;
+    if (!issueId) return;
+    if (denied) {
+      onClearIssue();
+      return;
+    }
+    if (!layout || !filterReady || detail || legacy) return;
     // Snapshot membership is authoritative for access. A board refresh or a
     // replacement layout can still be preparing a card that remains eligible.
     if (
@@ -260,6 +265,7 @@ export function KanbanGraph({
     onClearIssue();
   }, [
     issueId,
+    denied,
     layout,
     filterReady,
     detail,
@@ -340,7 +346,7 @@ export function KanbanGraph({
           disabled={checking || loading}
           onClick={regenerate}
           value={t(
-            failed || snapshot?.code_history?.state === 'failed'
+            (failed && !snapshot) || snapshot?.code_history?.state === 'failed'
               ? 'kanbanGraph.retry'
               : 'kanbanGraph.regenerate'
           )}
@@ -380,10 +386,15 @@ export function KanbanGraph({
         )}
       </div>
       <div
-        className="flex min-w-0 gap-x-base overflow-x-auto whitespace-nowrap text-xs text-low [scrollbar-width:none] [&>span]:shrink-0"
+        className="flex h-5 min-w-0 shrink-0 items-center gap-x-base overflow-x-auto whitespace-nowrap text-xs leading-5 text-low [scrollbar-width:none] [&>span]:shrink-0"
         tabIndex={0}
         aria-live="polite"
       >
+        {failed && (
+          <span className="text-error">
+            {t(snapshot ? 'kanbanGraph.updateFailed' : 'kanbanGraph.failed')}
+          </span>
+        )}
         {snapshot && (
           <span>{t('kanbanGraph.counts', { shown: visible.size, total })}</span>
         )}
@@ -414,9 +425,6 @@ export function KanbanGraph({
               unavailable: snapshot.code_history.coverage.unavailable_issues,
             })}
           </span>
-        )}
-        {failed && (
-          <span className="text-error">{t('kanbanGraph.failed')}</span>
         )}
         {checking && <span>{t('kanbanGraph.checking')}</span>}
         {loading && <span>{t('kanbanGraph.loading')}</span>}

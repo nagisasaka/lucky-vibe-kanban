@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use git::change_history::{BlamedLines, Edit, LineRange};
+use git::change_history::{BlamedLines, Change, Edit, LineRange};
 use uuid::Uuid;
 
 use super::{
     CodeHistoryCoverage, CodeHistoryEdge, CodeHistoryEvidence as Evidence, CodeIssueHistoryState,
     cache::{BlameKey, Facts, intersection, normalize},
-    source::{Inputs, Unit},
+    source::{Comparison, Inputs, Unit},
 };
 
 const WEAK_NEIGHBORS: usize = 5;
@@ -41,7 +41,7 @@ pub(super) fn rank(
 ) -> (Vec<CodeHistoryEdge>, BTreeMap<Uuid, CodeIssueHistoryState>) {
     let mut partial = input.unavailable.clone();
     let mut observed = BTreeMap::<Uuid, bool>::new();
-    let (edits, owners) = attributed(input, facts, &mut partial, metrics);
+    let (edits, owners) = attributed(input, &facts.changes, &mut partial, metrics);
     let claims = line_claims(&edits, &owners, facts, &mut partial);
     let mut by_region = BTreeMap::<Region, BTreeMap<Uuid, Vec<LineRange>>>::new();
     let mut blame = BTreeMap::<(Region, Uuid, Uuid), Vec<LineRange>>::new();
@@ -174,9 +174,9 @@ pub(super) fn rank(
     (edges, states)
 }
 
-fn attributed<'a>(
+pub(super) fn attributed<'a>(
     input: &'a Inputs,
-    facts: &'a Facts,
+    changes: &'a BTreeMap<Comparison, Change>,
     partial: &mut BTreeSet<Uuid>,
     metrics: &mut CodeHistoryCoverage,
 ) -> (Edits<'a>, Claims) {
@@ -190,7 +190,7 @@ fn attributed<'a>(
             .push(unit);
     }
     for unit in &input.units {
-        let Some(change) = facts.changes.get(&unit.comparison) else {
+        let Some(change) = changes.get(&unit.comparison) else {
             partial.insert(unit.issue);
             metrics.unavailable_units += 1;
             continue;
@@ -201,7 +201,7 @@ fn attributed<'a>(
         for commit in &change.first_parent_commits {
             if let Some(others) = sources.get(&(unit.comparison.repository, commit)) {
                 for other in others.iter().filter(|other| other.issue != unit.issue) {
-                    if let Some(other_change) = facts.changes.get(&other.comparison) {
+                    if let Some(other_change) = changes.get(&other.comparison) {
                         other_commits.extend(&other_change.first_parent_commits);
                         for file in &other_change.files {
                             excluded.insert(file.path.clone());

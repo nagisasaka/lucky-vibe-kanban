@@ -45,6 +45,7 @@ async fn fixture_schema() -> SqlitePool {
         .unwrap();
     sqlx::raw_sql(
         "CREATE TABLE repos(id BLOB PRIMARY KEY,path TEXT,name TEXT);
+         CREATE TABLE kanban_code_history_imports(project_id BLOB PRIMARY KEY,evidence TEXT);
          CREATE TABLE integration_runs(repository_id BLOB,target_ref TEXT,payload TEXT,project_id BLOB,status TEXT);
          CREATE TABLE merges(repo_id BLOB,workspace_id BLOB,target_branch_name TEXT,merge_commit TEXT,created_at TEXT,merge_type TEXT);
          CREATE TABLE pull_requests(repo_id BLOB,workspace_id BLOB,target_branch_name TEXT,merge_commit_sha TEXT,merged_at TEXT,updated_at TEXT,pr_status TEXT);
@@ -302,4 +303,80 @@ async fn single_parent_publication_requires_a_known_matching_tree_and_does_not_r
             && unit.comparison.base == first_source
             && unit.comparison.source == next_source
     }));
+}
+
+#[tokio::test]
+async fn history_import_preserves_formal_attribution_without_execution_rows() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    git(root, &["init", "--quiet", "-b", "main"]);
+    let before = commit(root, "before", "old\n");
+    let result = commit(root, "source and confirmed result", "changed\n");
+    let pool = fixture_schema().await;
+    let project = Uuid::new_v4();
+    let issue = Uuid::new_v4();
+    let repository = Uuid::new_v4();
+    sqlx::query("INSERT INTO repos VALUES (?,?,'history only')")
+        .bind(repository)
+        .bind(root.to_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let evidence = json!({
+        "formal": [{
+            "repository_id": repository, "repository_path": root,
+            "target": "main", "target_before": before, "result": result,
+            "source": result, "issue": issue, "workspace": Uuid::new_v4()
+        }],
+        "workspaces": [], "manifests": [], "manual": []
+    });
+    sqlx::query("INSERT INTO kanban_code_history_imports VALUES (?,?)")
+        .bind(project)
+        .bind(evidence.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let history = compute(&pool, project, [issue]).await;
+    assert_eq!(history.coverage.observed_issues, 1);
+    assert_eq!(history.coverage.comparison_units, 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM integration_runs")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn blame_batches_disjoint_edits_at_the_same_fixed_revision() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    git(root, &["init", "--quiet", "-b", "main"]);
+    let before = commit(root, "base", "first\nkeep-1\nkeep-2\nkeep-3\nlast\n");
+    let after = commit(
+        root,
+        "edit both ends",
+        "FIRST\nkeep-1\nkeep-2\nkeep-3\nLAST\n",
+    );
+    let pool = fixture_schema().await;
+    let project = Uuid::new_v4();
+    let repository = Uuid::new_v4();
+    sqlx::query("INSERT INTO repos VALUES (?,?,'history batch')")
+        .bind(repository)
+        .bind(root.to_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    git(root, &["branch", "fixture"]);
+    let a = workspace(&pool, project, repository, "fixture").await;
+    published(&pool, project, repository, &a, &before, &after).await;
+
+    let cold = compute(&pool, project, [a.issue]).await;
+    assert_eq!(cold.coverage.blame_reads, 2);
+    let warm = compute(&pool, project, [a.issue]).await;
+    assert_eq!(warm.coverage.blame_reads, 0);
+    assert_eq!(warm.coverage.blame_hits, 2);
+    assert_eq!(cold.revision, warm.revision);
 }

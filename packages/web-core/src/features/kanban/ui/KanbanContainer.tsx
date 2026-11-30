@@ -184,7 +184,13 @@ function LoadingState() {
  * KanbanContainer displays the kanban board using data from ProjectContext and OrgContext.
  * Must be rendered within both OrgProvider and ProjectProvider.
  */
-export function KanbanContainer() {
+export function KanbanContainer({
+  graphPopulation,
+  onGraphPopulationChange,
+}: {
+  graphPopulation?: ReadonlySet<string>;
+  onGraphPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
+}) {
   const isMobile = useIsMobile();
   const { t } = useTranslation('common');
   const appNavigation = useAppNavigation();
@@ -249,7 +255,6 @@ export function KanbanContainer() {
     !relationAnchor &&
     graphSearch.get('scope') !== 'all';
   const bypassGraphFilters = graphVisible && selectionOnly;
-  const [graphPopulation, setGraphPopulation] = useState<ReadonlySet<string>>();
   const issueViewVisible = graphVisible || projectView === 'kanban';
   const graphArchive = graphSearch.get('archived');
   const graphArchiveScope =
@@ -1548,7 +1553,7 @@ export function KanbanContainer() {
             }
             onScopeChange={(all) => appNavigation.setGraphScope(projectId, all)}
             statuses={statuses}
-            onPopulationChange={setGraphPopulation}
+            onPopulationChange={onGraphPopulationChange}
           />
         </Suspense>
       ) : projectView === 'design-notes' ? (

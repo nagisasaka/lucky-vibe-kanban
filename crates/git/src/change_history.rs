@@ -1,11 +1,18 @@
 //! Read-only Git facts for Issue code history. Only fixed objects are used for
-//! diff and blame. No checkout, command, filter or write is involved.
+//! diff and blame. No checkout, external diff or write is involved.
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    process::{Command, Stdio},
+    time::Instant,
+};
 
 use anyhow::Result;
 use git2::{DiffFindOptions, DiffOptions, FileMode, Oid, Patch, Repository, Tree};
 use serde::{Deserialize, Serialize};
+use utils::command_ext::NoWindowExt;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct LineRange {
@@ -51,14 +58,61 @@ pub struct BlamedLines {
     pub range: LineRange,
 }
 
+/// Count fixed-object Git calls in one blocking analysis phase.
+pub type GitCalls = BTreeMap<&'static str, (u64, u128)>;
+
+thread_local! {
+    static CALLS: RefCell<Option<GitCalls>> = const { RefCell::new(None) };
+}
+
+pub fn measure_calls<T>(run: impl FnOnce() -> T) -> (T, GitCalls) {
+    struct Restore(Option<GitCalls>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            CALLS.set(self.0.take());
+        }
+    }
+    let _restore = Restore(CALLS.replace(Some(BTreeMap::new())));
+    let result = run();
+    (result, CALLS.take().unwrap_or_default())
+}
+
+struct GitCall {
+    name: &'static str,
+    start: Instant,
+}
+
+impl GitCall {
+    fn start(name: &'static str) -> Option<Self> {
+        CALLS.with(|slot| slot.borrow().is_some()).then(|| Self {
+            name,
+            start: Instant::now(),
+        })
+    }
+}
+
+impl Drop for GitCall {
+    fn drop(&mut self) {
+        CALLS.with(|slot| {
+            if let Some(calls) = slot.borrow_mut().as_mut() {
+                let (count, microseconds) = calls.entry(self.name).or_default();
+                *count += 1;
+                *microseconds += self.start.elapsed().as_micros();
+            }
+        });
+    }
+}
+
 pub struct HistoryRepo(Repository);
 
 impl HistoryRepo {
     pub fn open(root: &Path) -> Result<Self> {
+        let _call = GitCall::start("open");
         Ok(Self(Repository::open(root)?))
     }
 
     pub fn ref_head(&self, branch: &str) -> Result<String> {
+        let _call = GitCall::start("ref_head");
         // Registered branch names and full local refs are supported; no revision expressions.
         let name = if branch.starts_with("refs/") {
             branch.to_owned()
@@ -74,6 +128,7 @@ impl HistoryRepo {
     }
 
     pub fn workspace_head(&self, root: &Path) -> Result<String> {
+        let _call = GitCall::start("workspace_head");
         let workspace = Repository::open(root)?;
         anyhow::ensure!(
             std::fs::canonicalize(workspace.commondir())?
@@ -84,6 +139,7 @@ impl HistoryRepo {
     }
 
     pub fn ancestor(&self, earlier: &str, later: &str) -> Result<bool> {
+        let _call = GitCall::start("ancestor");
         let earlier = Oid::from_str(earlier)?;
         let later = Oid::from_str(later)?;
         self.0.find_commit(earlier)?;
@@ -92,6 +148,7 @@ impl HistoryRepo {
     }
 
     pub fn parents(&self, commit: &str) -> Result<Vec<String>> {
+        let _call = GitCall::start("parents");
         Ok(self
             .0
             .find_commit(Oid::from_str(commit)?)?
@@ -101,6 +158,7 @@ impl HistoryRepo {
     }
 
     pub fn same_tree(&self, left: &str, right: &str) -> Result<bool> {
+        let _call = GitCall::start("same_tree");
         let tree = |revision| -> Result<Oid> {
             Ok(self.0.find_commit(Oid::from_str(revision)?)?.tree_id())
         };
@@ -108,6 +166,7 @@ impl HistoryRepo {
     }
 
     pub fn merge_base(&self, target: &str, source: &str) -> Result<String> {
+        let _call = GitCall::start("merge_base");
         Ok(self
             .0
             .merge_base(Oid::from_str(target)?, Oid::from_str(source)?)?
@@ -115,32 +174,61 @@ impl HistoryRepo {
     }
 
     pub fn blame(&self, base: &str, path: &str, range: LineRange) -> Result<Vec<BlamedLines>> {
-        let mut opts = git2::BlameOptions::new();
-        opts.newest_commit(Oid::from_str(base)?)
-            .min_line(range.start as usize)
-            .max_line(range.end.saturating_sub(1) as usize);
-        let blame = self.0.blame_file(Path::new(path), Some(&mut opts))?;
-        Ok(blame
-            .iter()
-            .filter_map(|hunk| {
-                let start = u32::try_from(hunk.final_start_line()).ok()?;
-                let lines = u32::try_from(hunk.lines_in_hunk()).ok()?;
-                Some(BlamedLines {
-                    commit: hunk.final_commit_id().to_string(),
-                    path: hunk.path().and_then(Path::to_str).map(str::to_owned),
-                    original_start: u32::try_from(hunk.orig_start_line()).ok()?,
-                    range: LineRange::new(start, lines)?,
-                })
-            })
-            .collect())
+        let _call = GitCall::start("blame");
+        let commit = Oid::from_str(base)?.to_string();
+        let window = format!("{},{}", range.start, range.end.saturating_sub(1));
+        // The incremental output contains only metadata. Pin the object and
+        // disable text conversion, replace refs, and any lazy remote fetch.
+        let mut command = Command::new("git");
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let output = command
+            .no_window()
+            .env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CONFIG_GLOBAL",
+                if cfg!(windows) { "NUL" } else { "/dev/null" },
+            )
+            .args([
+                "--no-pager",
+                "--no-replace-objects",
+                "--literal-pathspecs",
+                "--git-dir",
+            ])
+            .arg(self.0.path())
+            .args([
+                "-c",
+                "blame.ignoreRevsFile=",
+                "blame",
+                "--no-textconv",
+                "--root",
+                "--incremental",
+                "-L",
+                &window,
+                &commit,
+                "--",
+                path,
+            ])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()?;
+        anyhow::ensure!(output.status.success(), "Read-only Git blame failed");
+        parse_blame(&output.stdout, range)
     }
 
     pub fn file_blob(&self, commit: &str, path: &str) -> Result<String> {
+        let _call = GitCall::start("file_blob");
         let tree = self.0.find_commit(Oid::from_str(commit)?)?.tree()?;
         Ok(tree.get_path(Path::new(path))?.id().to_string())
     }
 
     pub fn change(&self, base: &str, source: &str) -> Result<Change> {
+        let _call = GitCall::start("change");
         let base = Oid::from_str(base)?;
         let source = Oid::from_str(source)?;
         let old_tree = self.0.find_commit(base)?.tree()?;
@@ -237,6 +325,87 @@ impl HistoryRepo {
     }
 }
 
+fn parse_blame(output: &[u8], requested: LineRange) -> Result<Vec<BlamedLines>> {
+    let mut lines = Vec::new();
+    let mut header = None;
+    for line in output.split(|byte| *byte == b'\n') {
+        if let Some(filename) = line.strip_prefix(b"filename ") {
+            let (commit, original_start, range) = header
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("Git blame returned a filename without a range"))?;
+            lines.push(BlamedLines {
+                commit,
+                original_start,
+                range,
+                path: String::from_utf8(git_filename(filename)?).ok(),
+            });
+        } else if header.is_none() && !line.is_empty() {
+            let mut fields = std::str::from_utf8(line)?.split_ascii_whitespace();
+            let mut next = || {
+                fields
+                    .next()
+                    .ok_or_else(|| anyhow::anyhow!("Incomplete Git blame range"))
+            };
+            let commit = Oid::from_str(next()?)?.to_string();
+            let original_start = next()?.parse()?;
+            let range = LineRange::new(next()?.parse()?, next()?.parse()?)
+                .ok_or_else(|| anyhow::anyhow!("Empty Git blame range"))?;
+            header = Some((commit, original_start, range));
+        }
+    }
+    lines.sort_unstable_by_key(|line| line.range.start);
+    let mut end = requested.start;
+    for line in &lines {
+        anyhow::ensure!(end == line.range.start, "Discontinuous Git blame range");
+        end = line.range.end;
+    }
+    anyhow::ensure!(
+        header.is_none() && end == requested.end,
+        "Incomplete Git blame result"
+    );
+    Ok(lines)
+}
+
+fn git_filename(value: &[u8]) -> Result<Vec<u8>> {
+    let Some(value) = value.strip_prefix(b"\"") else {
+        return Ok(value.to_vec());
+    };
+    let value = value
+        .strip_suffix(b"\"")
+        .ok_or_else(|| anyhow::anyhow!("Unterminated Git path"))?;
+    let mut decoded = Vec::with_capacity(value.len());
+    let mut bytes = value.iter().copied();
+    while let Some(byte) = bytes.next() {
+        if byte != b'\\' {
+            decoded.push(byte);
+            continue;
+        }
+        let escaped = bytes
+            .next()
+            .ok_or_else(|| anyhow::anyhow!("Incomplete Git path escape"))?;
+        decoded.push(match escaped {
+            b'a' => 7,
+            b'b' => 8,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'v' => 11,
+            b'f' => 12,
+            b'r' => b'\r',
+            b'\\' | b'"' => escaped,
+            b'0'..=b'3' => {
+                let digit = |byte: Option<u8>| -> Result<u8> {
+                    byte.filter(|byte| (b'0'..=b'7').contains(byte))
+                        .map(|byte| byte - b'0')
+                        .ok_or_else(|| anyhow::anyhow!("Invalid Git octal path escape"))
+                };
+                (escaped - b'0') * 64 + digit(bytes.next())? * 8 + digit(bytes.next())?
+            }
+            _ => anyhow::bail!("Invalid Git path escape"),
+        });
+    }
+    Ok(decoded)
+}
+
 #[cfg(test)]
 mod tests {
     use git2::{Signature, TreeBuilder};
@@ -319,6 +488,27 @@ mod tests {
         assert_eq!(blamed[0].commit, a.to_string());
         assert_eq!(blamed[0].original_start, 2);
         assert_eq!(blamed[0].range, LineRange { start: 3, end: 4 });
+    }
+
+    #[test]
+    fn reads_git_blame_in_a_bare_repo_with_quoted_filenames() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = Repository::init_bare(root.path()).unwrap();
+        let history = HistoryRepo::open(root.path()).unwrap();
+        let path = "変更 \tfile";
+        let initial = commit(&repo, "source", None, |tree| {
+            put_text(&repo, tree, path, "alpha\nbeta\n");
+        });
+        let next = commit(&repo, "source", Some(initial), |tree| {
+            put_text(&repo, tree, path, "alpha\ngamma\n");
+        });
+        let blame = history
+            .blame(&next.to_string(), path, LineRange { start: 1, end: 3 })
+            .unwrap();
+        assert_eq!(blame.len(), 2);
+        assert_eq!(blame[0].commit, initial.to_string());
+        assert_eq!(blame[1].commit, next.to_string());
+        assert!(blame.iter().all(|line| line.path.as_deref() == Some(path)));
     }
 
     #[test]

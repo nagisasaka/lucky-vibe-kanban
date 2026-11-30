@@ -272,6 +272,9 @@ impl CodeHistory {
         let started = Instant::now();
         let inputs = resolve(pool, project_id, eligible).await?;
         if previous.as_ref() == Some(&inputs) {
+            tracing::debug!(%project_id, elapsed_ms = elapsed_ms(started),
+                diff_reads = 0, diff_hits = 0, blame_reads = 0, blame_hits = 0,
+                "Kanban code history unchanged");
             return Ok(Generation::Unchanged);
         }
         let mut projects = self.projects.lock().await;
@@ -286,6 +289,7 @@ impl CodeHistory {
             return Ok(Generation::Superseded);
         }
         snapshot.coverage.elapsed_ms = elapsed_ms(started);
+        tracing::debug!(%project_id, coverage = ?snapshot.coverage, "Kanban code history updated");
         Ok(Generation::Updated(inputs, snapshot))
     }
 }
@@ -303,7 +307,15 @@ async fn resolve(
 ) -> anyhow::Result<source::Inputs> {
     let raw = source::read(pool, project_id).await?;
     let eligible = eligible.clone();
-    Ok(tokio::task::spawn_blocking(move || source::resolve(raw, &eligible)).await?)
+    Ok(tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        let (inputs, calls) =
+            git::change_history::measure_calls(|| source::resolve(raw, &eligible));
+        tracing::debug!(%project_id, elapsed_ms = elapsed_ms(started), ?calls,
+            "Kanban Git resolution (count, microseconds)");
+        inputs
+    })
+    .await?)
 }
 
 async fn calculate(
@@ -319,7 +331,10 @@ async fn calculate(
             pool: &pool,
             runtime: &rt,
         };
-        let facts = cache.read(&inputs, &mut coverage)?;
+        let (facts, calls) =
+            git::change_history::measure_calls(|| cache.read(&inputs, &mut coverage));
+        tracing::debug!(?calls, "Kanban Git facts (count, microseconds)");
+        let facts = facts?;
         coverage.git_fetch_ms = elapsed_ms(started);
         let rank_started = Instant::now();
         let (edges, issue_states) = correlate::rank(&eligible, &inputs, &facts, &mut coverage);

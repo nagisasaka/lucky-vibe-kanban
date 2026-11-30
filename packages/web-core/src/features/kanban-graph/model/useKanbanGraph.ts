@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshShapeFallback } from '@/shared/lib/electric/collections';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
@@ -13,6 +14,12 @@ class GraphRequestError extends Error {
   constructor(readonly status: number) {
     super(`HTTP ${status}`);
   }
+}
+
+function deniesAccess(error: unknown) {
+  return (
+    error instanceof GraphRequestError && [401, 403, 404].includes(error.status)
+  );
 }
 
 type GeneratedGraph = {
@@ -91,18 +98,48 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
   // The layout cache tracks explicit graph inputs independently of code history.
   const scope = ['kanban-graph-v5', projectId, userId] as const;
   const statusKey = [...scope, 'status'];
+  const visit = useRef<{
+    projectId: string;
+    userId: string | null;
+    updates: number;
+  }>();
+  if (
+    visit.current?.projectId !== projectId ||
+    visit.current.userId !== userId
+  ) {
+    visit.current = {
+      projectId,
+      userId,
+      updates: client.getQueryState(statusKey)?.dataUpdateCount ?? 0,
+    };
+  }
   const status = useQuery({
     queryKey: statusKey,
-    queryFn: ({ signal }) => readSnapshot(projectId, signal),
+    queryFn: async ({ signal }) => {
+      try {
+        return await readSnapshot(projectId, signal);
+      } catch (error) {
+        // A denial replaces the authorization decision in the cache. A
+        // subsequent transient error must not bring the previous data back.
+        if (deniesAccess(error)) return null;
+        throw error;
+      }
+    },
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
     refetchInterval: 10000,
     retry: false,
   });
 
-  // Revalidate access on each visit before displaying even a cached layout.
-  const snapshot =
-    status.isFetchedAfterMount && !status.isError ? status.data : undefined;
+  // Subscribe to the query's successful update even when structural sharing
+  // keeps its data identical. The update count distinguishes visits.
+  const checkedThisVisit =
+    status.dataUpdatedAt > 0 &&
+    (client.getQueryState(statusKey)?.dataUpdateCount ?? 0) >
+      visit.current.updates;
+  const snapshot = checkedThisVisit ? (status.data ?? undefined) : undefined;
+  const denied = checkedThisVisit && status.data === null;
+  const statusFailed = status.isError || status.isPaused;
 
   const lineageTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const generated = useQuery<GeneratedGraph>({
@@ -115,7 +152,12 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
         true,
         false,
         !snapshot?.code_history
-      );
+      ).catch((error: unknown) => {
+        if (!signal.aborted && deniesAccess(error)) {
+          client.setQueryData(statusKey, null);
+        }
+        throw error;
+      });
       if (!source.input) throw new Error('Kanban graph input is missing');
       // The layout uses snapshot IDs, while cards and blocker filters read the
       // board collections. Refresh them before displaying newly generated nodes.
@@ -128,10 +170,7 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
       ]);
       // The worker could finish after a deletion or an access change. The
       // latest authorized membership governs visibility, including during retry.
-      await client.invalidateQueries(
-        { queryKey: statusKey, exact: true },
-        { throwOnError: true }
-      );
+      await client.invalidateQueries({ queryKey: statusKey, exact: true });
       signal.throwIfAborted();
       return {
         revision: source.revision,
@@ -145,16 +184,13 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
     structuralSharing: false,
   });
 
-  const accessDenied =
-    generated.error instanceof GraphRequestError &&
-    [401, 403, 404].includes(generated.error.status);
-
   return {
-    snapshot: accessDenied ? undefined : snapshot,
-    result: snapshot && !accessDenied ? generated.data : undefined,
-    checking: !snapshot && !status.isError,
+    snapshot,
+    result: snapshot ? generated.data : undefined,
+    checking: !snapshot && !denied && !statusFailed,
     loading: snapshot !== undefined && generated.isFetching,
-    failed: status.isError || generated.isError,
+    failed: denied || statusFailed || generated.isError,
+    denied,
     regenerate: () => {
       if (!snapshot) {
         void status.refetch({ cancelRefetch: false });
@@ -165,6 +201,9 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
         return;
       }
       void readSnapshot(projectId, AbortSignal.timeout(10000), false, true)
+        .catch((error: unknown) => {
+          if (deniesAccess(error)) client.setQueryData(statusKey, null);
+        })
         .finally(() => status.refetch({ cancelRefetch: false }))
         .catch(() => {});
     },

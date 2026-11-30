@@ -7,12 +7,13 @@ use tokio::runtime::Handle;
 use uuid::Uuid;
 
 use super::{
-    CodeHistoryCoverage,
+    CodeHistoryCoverage, correlate,
     source::{Comparison, Inputs},
 };
 
-// Increment after changing diff options, hunk coordinates or blame semantics.
-const POLICY: i64 = 1;
+// Increment after changing the corresponding analysis options or semantics.
+const DIFF_POLICY: i64 = 1;
+const BLAME_POLICY: i64 = 2;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct BlameKey {
@@ -61,8 +62,17 @@ impl Cache<'_> {
         }
 
         let mut ranges = BTreeMap::<BlameKey, Vec<LineRange>>::new();
-        for (comparison, change) in &facts.changes {
-            for file in &change.files {
+        // Plan blame only after applying the exact attribution exclusions
+        // used by ranking. Foreign/merge-only paths cannot produce evidence.
+        let (edits, _) = correlate::attributed(
+            input,
+            &facts.changes,
+            &mut BTreeSet::new(),
+            &mut CodeHistoryCoverage::default(),
+        );
+        for (unit, files) in edits {
+            let comparison = &unit.comparison;
+            for file in files {
                 if let Some(path) = &file.old_path
                     && !file.old_lines.is_empty()
                 {
@@ -144,7 +154,7 @@ impl Cache<'_> {
              WHERE repository_id=? AND policy=? AND base_commit=? AND source_commit=?",
             )
             .bind(comparison.repository)
-            .bind(POLICY)
+            .bind(DIFF_POLICY)
             .bind(&comparison.base)
             .bind(&comparison.source)
             .fetch_optional(self.pool),
@@ -163,7 +173,7 @@ impl Cache<'_> {
              VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET payload=excluded.payload",
         )
         .bind(comparison.repository)
-        .bind(POLICY)
+        .bind(DIFF_POLICY)
         .bind(&comparison.base)
         .bind(&comparison.source)
         .bind(serde_json::to_string(&change)?)
@@ -184,51 +194,79 @@ impl Cache<'_> {
              WHERE repository_id=? AND policy=? AND base_commit=? AND path=?",
             )
             .bind(key.repository)
-            .bind(POLICY)
+            .bind(BLAME_POLICY)
             .bind(&key.base)
             .bind(&key.path)
             .fetch_all(self.pool),
         )?;
-        let mut windows = Vec::new();
-        let mut blamed = Vec::new();
+        let mut cached = Vec::new();
         for (start, end, json) in rows {
             let range = LineRange { start, end };
             if requested.iter().any(|item| intersects(range, *item))
                 && let Ok(lines) = serde_json::from_str::<Vec<BlamedLines>>(&json)
             {
-                windows.push(range);
-                blamed.extend(lines);
-                coverage.blame_hits += 1;
+                cached.push((range, lines));
             }
         }
+        let mut windows: Vec<_> = cached.iter().map(|(range, _)| *range).collect();
         normalize(&mut windows);
         let missing: Vec<_> = requested
             .iter()
             .flat_map(|&range| subtract(range, &windows))
             .collect();
         let mut failed = false;
-        // Adjacent uncovered intervals were coalesced above. Unedited lines
-        // never reach attribution or ranking.
-        for range in missing {
-            coverage.blame_reads += 1;
-            let Ok(lines) = repo.blame(&key.base, &key.path, range) else {
-                failed = true;
-                continue;
+        if let (Some(first), Some(last)) = (missing.first(), missing.last()) {
+            // Git follows the same file history on each invocation. Fetch
+            // the envelope once; ranking still intersects with the actual
+            // edited lines. A cached gap is verified reusable Git output.
+            let envelope = LineRange {
+                start: first.start,
+                end: last.end,
             };
-            self.runtime.block_on(sqlx::query(
-                "INSERT INTO kanban_code_blame(repository_id,policy,base_commit,path,first_line,after_line,payload)
-                 VALUES(?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET payload=excluded.payload",
-            )
-            .bind(key.repository)
-            .bind(POLICY)
-            .bind(&key.base)
-            .bind(&key.path)
-            .bind(range.start)
-            .bind(range.end)
-            .bind(serde_json::to_string(&lines)?)
-            .execute(self.pool))?;
-            blamed.extend(lines);
+            coverage.blame_reads += 1;
+            if let Ok(lines) = repo.blame(&key.base, &key.path, envelope) {
+                self.runtime.block_on(async {
+                    let mut tx = self.pool.begin().await?;
+                    sqlx::query(
+                        "DELETE FROM kanban_code_blame WHERE repository_id=? AND policy=?
+                         AND base_commit=? AND path=? AND first_line>=? AND after_line<=?",
+                    )
+                    .bind(key.repository)
+                    .bind(BLAME_POLICY)
+                    .bind(&key.base)
+                    .bind(&key.path)
+                    .bind(envelope.start)
+                    .bind(envelope.end)
+                    .execute(&mut *tx)
+                    .await?;
+                    sqlx::query(
+                        "INSERT INTO kanban_code_blame(repository_id,policy,base_commit,path,first_line,after_line,payload)
+                         VALUES(?,?,?,?,?,?,?) ON CONFLICT DO UPDATE SET payload=excluded.payload",
+                    )
+                    .bind(key.repository)
+                    .bind(BLAME_POLICY)
+                    .bind(&key.base)
+                    .bind(&key.path)
+                    .bind(envelope.start)
+                    .bind(envelope.end)
+                    .bind(serde_json::to_string(&lines)?)
+                    .execute(&mut *tx)
+                    .await?;
+                    tx.commit().await?;
+                    Ok::<_, anyhow::Error>(())
+                })?;
+                cached
+                    .retain(|(range, _)| range.start < envelope.start || range.end > envelope.end);
+                coverage.blame_hits += cached.len() as u32;
+                cached.push((envelope, lines));
+            } else {
+                failed = true;
+                coverage.blame_hits += cached.len() as u32;
+            }
+        } else {
+            coverage.blame_hits += cached.len() as u32;
         }
+        let blamed = cached.into_iter().flat_map(|(_, lines)| lines).collect();
         Ok((blamed, failed))
     }
 }
