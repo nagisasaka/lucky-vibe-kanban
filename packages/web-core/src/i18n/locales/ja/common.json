@@ -476,6 +476,8 @@
       "edgeKeyboard": "Enter で関係の詳細を表示します。",
       "explicit": "明示関係",
       "code": "コード変更箇所",
+      "codeFocusLegend": "琥珀色は、詳細を表示中のIssueに由来する一方向の線です。",
+      "codeFromOpenIssue": "詳細を表示中のIssueから他のIssueへの行の由来",
       "codeEvidence": {
         "blame": "行の由来",
         "overlap": "編集範囲の重複",

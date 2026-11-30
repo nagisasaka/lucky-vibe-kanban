@@ -1,10 +1,12 @@
 .kanban-graph {
   --graph-code-blame: hsl(216 82% 37%);
+  --graph-code-amber: hsl(39 100% 29%);
   --graph-code-overlap: hsl(278 60% 40%);
 }
 
 .dark .kanban-graph {
   --graph-code-blame: hsl(209 96% 72%);
+  --graph-code-amber: hsl(43 98% 65%);
   --graph-code-overlap: hsl(283 83% 76%);
 }
 
@@ -70,6 +72,10 @@
   --graph-code-width: 2;
 }
 
+.kanban-graph .graph-code-outgoing {
+  --graph-code-stroke: var(--graph-code-amber);
+}
+
 .kanban-graph .graph-code-overlap {
   --graph-code-stroke: var(--graph-code-overlap);
 }
@@ -80,7 +86,7 @@
 }
 
 .kanban-graph .graph-code-arrow {
-  fill: var(--graph-code-blame);
+  fill: var(--graph-code-stroke, var(--graph-code-blame));
 }
 
 .kanban-graph

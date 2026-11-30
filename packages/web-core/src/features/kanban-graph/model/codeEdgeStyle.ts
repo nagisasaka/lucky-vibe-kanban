@@ -1,5 +1,5 @@
 import type { CodeHistoryEdge } from 'shared/types';
-import type { CodeEdgeStyle } from './types';
+import type { CodeEdgeStyle, GraphEndpoints } from './types';
 
 export function codeEdgeStyle({
   source,
@@ -19,4 +19,16 @@ export function codeEdgeStyle({
     }
   }
   return { kind, arrowStart, arrowEnd };
+}
+
+export function isOutgoingBlame(
+  { source, target }: GraphEndpoints,
+  style: CodeEdgeStyle | undefined,
+  focusId: string | null
+): boolean {
+  return (
+    style?.kind === 'blame' &&
+    style.arrowStart !== style.arrowEnd &&
+    focusId === (style.arrowEnd ? source : target)
+  );
 }

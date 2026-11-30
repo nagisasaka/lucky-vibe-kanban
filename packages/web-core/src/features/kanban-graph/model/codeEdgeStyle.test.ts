@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CodeHistoryEvidence } from 'shared/types';
-import { codeEdgeStyle } from './codeEdgeStyle';
+import { codeEdgeStyle, isOutgoingBlame } from './codeEdgeStyle';
 
 const path: CodeHistoryEvidence = {
   kind: 'path',
@@ -78,5 +78,23 @@ describe('code edge style', () => {
       codeEdgeStyle({ source: 'a', target: 'b', evidence: items });
     expect(style(evidence)).toEqual({ kind, arrowStart, arrowEnd });
     expect(style([...evidence].reverse())).toEqual(style(evidence));
+  });
+});
+
+describe('outgoing blame from the open issue', () => {
+  it.each([
+    { evidence: [forward, path], outgoing: 'a' },
+    { evidence: [overlap, reverse], outgoing: 'b' },
+    { evidence: [forward, reverse], outgoing: null },
+    { evidence: [overlap], outgoing: null },
+    { evidence: [path], outgoing: null },
+  ])('$evidence', ({ evidence, outgoing }) => {
+    const edge = { source: 'a', target: 'b', evidence };
+    const style = codeEdgeStyle(edge);
+    for (const focusId of ['a', 'b', 'unrelated', null]) {
+      expect(isOutgoingBlame(edge, style, focusId)).toBe(
+        focusId !== null && focusId === outgoing
+      );
+    }
   });
 });

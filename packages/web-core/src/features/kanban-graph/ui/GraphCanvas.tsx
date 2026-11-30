@@ -49,6 +49,7 @@ import {
   projectDateColumns,
   rebaseDateViewport,
 } from '../model/graphDisplay';
+import { isOutgoingBlame } from '../model/codeEdgeStyle';
 import './GraphCanvas.css';
 
 export type GraphCanvasNode = {
@@ -422,6 +423,7 @@ function GraphCanvasContent({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const arrowId = useId();
   const codeArrowId = `${arrowId}-code`;
+  const outgoingArrowId = `${arrowId}-outgoing`;
   const normalKey = JSON.stringify([viewportScope, 'normal']);
   const viewportKey = JSON.stringify([viewportScope, entryKey]);
   const display = useMemo(
@@ -774,7 +776,7 @@ function GraphCanvasContent({
             display.byId.get(target.id) ?? target,
             offset
           ),
-          codeKind: codeStyle?.kind,
+          codeStyle,
           source: edge.source,
           target: edge.target,
           offset,
@@ -809,7 +811,14 @@ function GraphCanvasContent({
     () => (
       <svg className="graph-relationships" width="1" height="1">
         <defs>
-          {[arrowId, codeArrowId].map((id) => (
+          {[
+            { id: arrowId, className: 'graph-relationship-arrow' },
+            { id: codeArrowId, className: 'graph-code-arrow' },
+            {
+              id: outgoingArrowId,
+              className: 'graph-code-arrow graph-code-outgoing',
+            },
+          ].map(({ id, className }) => (
             <marker
               key={id}
               id={id}
@@ -818,22 +827,19 @@ function GraphCanvasContent({
               refY="6"
               markerWidth="15"
               markerHeight="15"
-              orient={id === codeArrowId ? 'auto-start-reverse' : 'auto'}
+              orient={id === arrowId ? 'auto' : 'auto-start-reverse'}
               markerUnits="userSpaceOnUse"
             >
-              <path
-                className={
-                  id === codeArrowId
-                    ? 'graph-code-arrow'
-                    : 'graph-relationship-arrow'
-                }
-                d="M1 1 L11 6 L1 11 Z"
-              />
+              <path className={className} d="M1 1 L11 6 L1 11 Z" />
             </marker>
           ))}
         </defs>
-        {relationships.map(
-          ({ id, path, description, codeKind, markerStart, markerEnd }) => (
+        {relationships.map((edge) => {
+          const { id, path, description, codeStyle, markerStart, markerEnd } =
+            edge;
+          const outgoing = isOutgoingBlame(edge, codeStyle, focusId);
+          const accentMarker = `url(#${outgoingArrowId})`;
+          return (
             <g
               key={id}
               data-id={id}
@@ -843,7 +849,7 @@ function GraphCanvasContent({
               aria-label={description}
               aria-pressed={selectedId === id}
               aria-description={t('kanbanGraph.canvas.edgeKeyboard')}
-              className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${codeKind ? ` graph-code graph-code-${codeKind}` : ''}${selectedId === id ? ' selected' : ''}`}
+              className={`react-flow__edge nopan${activeEdges.has(id) ? '' : ' graph-hidden'}${codeStyle ? ` graph-code graph-code-${codeStyle.kind}` : ''}${outgoing ? ' graph-code-outgoing' : ''}${selectedId === id ? ' selected' : ''}`}
               onClick={() => setSelectedId(id)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
@@ -858,8 +864,10 @@ function GraphCanvasContent({
               <path
                 className="react-flow__edge-path"
                 d={path}
-                markerStart={markerStart}
-                markerEnd={markerEnd}
+                markerStart={
+                  outgoing && markerStart ? accentMarker : markerStart
+                }
+                markerEnd={outgoing && markerEnd ? accentMarker : markerEnd}
               />
               <path
                 className="graph-relationship-hit"
@@ -867,11 +875,20 @@ function GraphCanvasContent({
                 aria-hidden="true"
               />
             </g>
-          )
-        )}
+          );
+        })}
       </svg>
     ),
-    [relationships, activeEdges, arrowId, codeArrowId, selectedId, t]
+    [
+      relationships,
+      activeEdges,
+      arrowId,
+      codeArrowId,
+      outgoingArrowId,
+      focusId,
+      selectedId,
+      t,
+    ]
   );
 
   function handleKeyboard(event: KeyboardEvent<HTMLDivElement>) {
@@ -920,11 +937,18 @@ function GraphCanvasContent({
             <span aria-hidden className="w-5 border-t border-low" />
             {t('kanbanGraph.canvas.explicit')}
           </span>
-          <span className="inline-flex items-center gap-1.5">
+          <span
+            className="inline-flex items-center gap-1.5"
+            title={t('kanbanGraph.canvas.codeFocusLegend')}
+          >
             <svg aria-hidden="true" width="20" height="10" viewBox="0 0 20 10">
               <path
                 className="graph-code-blame react-flow__edge-path"
-                d="M1 1 H19"
+                d="M1 1 H8"
+              />
+              <path
+                className="graph-code-blame graph-code-outgoing react-flow__edge-path"
+                d="M12 1 H19"
               />
               <path
                 className="graph-code-overlap react-flow__edge-path"
@@ -936,6 +960,9 @@ function GraphCanvasContent({
               />
             </svg>
             {t('kanbanGraph.canvas.code')}
+            <span className="sr-only">
+              {t('kanbanGraph.canvas.codeFocusLegend')}
+            </span>
           </span>
         </div>
         <span className="inline-flex items-center gap-1.5">
@@ -1043,6 +1070,9 @@ function GraphCanvasContent({
               <div className="min-w-0 break-words">
                 <div className="font-medium text-high">{selected.label}</div>
                 <div>{selected.endpoints}</div>
+                {isOutgoingBlame(selected, selected.codeStyle, focusId) && (
+                  <div>{t('kanbanGraph.canvas.codeFromOpenIssue')}</div>
+                )}
               </div>
               <button
                 type="button"
