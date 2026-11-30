@@ -321,8 +321,56 @@ run: try {
   const checkbox = page.getByRole("checkbox", {
     name: "Include related issues",
   });
+  const expectResultCardsInside = async (expectedIds) => {
+    await expect
+      .poll(() =>
+        renderedNodes.evaluateAll((elements) =>
+          elements.map((element) => element.dataset.id).sort(),
+        ),
+      )
+      .toEqual([...expectedIds].sort());
+    const bounds = await graph.evaluate((root) => {
+      const area = root.getBoundingClientRect();
+      const pane = root
+        .closest("[data-kanban-graph-region]")
+        ?.querySelector("[data-kanban-graph-occlusion]")
+        ?.getBoundingClientRect();
+      return {
+        left: area.left,
+        right: pane?.width && pane.left >= area.left
+          ? Math.min(area.right, pane.left)
+          : area.right,
+        top: area.top + 24, // The date axis occupies the top of the canvas.
+        bottom: area.bottom,
+      };
+    });
+    const cards = await renderedNodes.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, top, right, bottom } = element.getBoundingClientRect();
+        return { id: element.dataset.id, left, top, right, bottom };
+      }),
+    );
+    for (const { id, left, top, right, bottom } of cards) {
+      assert.ok(left >= bounds.left + 23 && top >= bounds.top + 23, id);
+      assert.ok(right <= bounds.right - 23 && bottom <= bounds.bottom - 23, id);
+    }
+  };
   await checkbox.uncheck();
+  const archived = issueList.issues.filter((issue) => issue.archived);
+  const archiveTab = page.getByRole("button", { name: "Archived", exact: true });
+  const allTab = page.getByRole("button", { name: "All", exact: true });
+  await archiveTab.click();
+  await expectResultCardsInside(archived.map(({ id }) => id));
+  await search.fill(retainedIssue.title);
+  await expectResultCardsInside([retainedIssue.id]);
+  await search.clear();
+  await expectResultCardsInside(archived.map(({ id }) => id));
+  await allTab.click();
+  await expect
+    .poll(() => viewport.evaluate((element) => element.style.transform))
+    .toBe(initial);
   await search.fill(shownFromServer.title);
+  await expectResultCardsInside([shownFromServer.id]);
   await expect(renderedNodes).toHaveCount(1);
   const chosen = renderedNodes.first();
   const chosenId = await chosen.getAttribute("data-id");
@@ -749,6 +797,21 @@ run: try {
   ).toBeEnabled();
   await expect(renderedNodes.first()).toBeVisible();
   await page.unroute(inputUrl, injectFailure);
+  await search.fill(shownFromServer.title);
+  await expectResultCardsInside([shownFromServer.id]);
+  const camera = () =>
+    viewport.evaluate((el) => {
+      const { a, e, f } = new DOMMatrix(el.style.transform);
+      return { zoom: a, x: e, y: f };
+    });
+  const autoFit = await camera();
+  await graph.focus();
+  await page.keyboard.press("=");
+  await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(autoFit.zoom);
+  const zoomedResults = await camera();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await camera()).x).toBeCloseTo(zoomedResults.x - 80);
+  const manualCamera = await camera();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.graphRuns.length)).toBe(2);
   await expect(
@@ -756,6 +819,9 @@ run: try {
   ).toBeEnabled();
   const repeated = await page.evaluate(() => window.graphRuns.at(-1).layout);
   assert.deepEqual(repeated, lineage.layout);
+  assert.deepEqual(await camera(), manualCamera);
+  await search.clear();
+  await expect(page.getByText(counts(total, total))).toBeVisible();
 
   const graphStatus = "**/kanban-graph";
   const reportIndexing = async (route) => {

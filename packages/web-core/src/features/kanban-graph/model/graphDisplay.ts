@@ -1,3 +1,4 @@
+import { getViewportForBounds } from '@xyflow/react';
 import {
   GRAPH_NODE_HEIGHT,
   GRAPH_NODE_WIDTH,
@@ -8,6 +9,12 @@ import {
 } from './types';
 
 export const GRAPH_DATE_AXIS_HEIGHT = 24;
+export const GRAPH_MIN_ZOOM = 0.01;
+export const GRAPH_RESULT_MARGIN = 24;
+
+function readableGraphZoom(width: number) {
+  return Math.min(1.15, Math.max(0.7, width / (5 * LINEAGE_COLUMN_WIDTH)));
+}
 
 type GraphViewport = { x: number; y: number; zoom: number };
 
@@ -64,10 +71,7 @@ export function initialGraphViewport(
       node.x >= latest - 4 * LINEAGE_COLUMN_WIDTH ? Math.min(y, node.y) : y,
     Infinity
   );
-  const zoom = Math.min(
-    1.15,
-    Math.max(0.7, width / (5 * LINEAGE_COLUMN_WIDTH))
-  );
+  const zoom = readableGraphZoom(width);
   const contentWidth = (latest + GRAPH_NODE_WIDTH) * zoom;
   return {
     x: focus
@@ -111,67 +115,37 @@ export function rebaseDateViewport(
   return { ...viewport, x: viewport.x + offset };
 }
 
-export function rebaseGraphResultsViewport(
-  viewport: GraphViewport,
-  previous: ReturnType<typeof projectDateColumns> | undefined,
-  next: ReturnType<typeof projectDateColumns>,
+export function fitGraphResultsViewport(
+  nodes: readonly GraphNode[],
   area: { width: number; height: number }
-): GraphViewport {
-  if (!next.nodes.length) return viewport;
+): GraphViewport | undefined {
+  const width = area.width - 2 * GRAPH_RESULT_MARGIN;
+  const height = area.height - GRAPH_DATE_AXIS_HEIGHT - 2 * GRAPH_RESULT_MARGIN;
+  if (!nodes.length || width <= 0 || height <= 0) return undefined;
 
-  const centerInView = (node: GraphNode, view: GraphViewport) => {
-    const x = view.x + (node.x + GRAPH_NODE_WIDTH / 2) * view.zoom;
-    const y = view.y + (node.y + GRAPH_NODE_HEIGHT / 2) * view.zoom;
-    return (
-      x >= 0 &&
-      x <= area.width &&
-      y >= GRAPH_DATE_AXIS_HEIGHT &&
-      y <= area.height
-    );
-  };
-
-  if (
-    previous?.nodes.length === next.nodes.length &&
-    next.nodes.every((node) => {
-      const old = previous.byId.get(node.id);
-      return old?.x === node.x && old.y === node.y;
-    })
-  )
-    return viewport;
-
-  // Keep a surviving card in the same place while both lanes and dates move.
-  for (const node of next.nodes) {
-    const old = previous?.byId.get(node.id);
-    if (old && centerInView(old, viewport)) {
-      return {
-        ...viewport,
-        x: viewport.x + (old.x - node.x) * viewport.zoom,
-        y: viewport.y + (old.y - node.y) * viewport.zoom,
-      };
-    }
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const { x, y } of nodes) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + GRAPH_NODE_WIDTH);
+    bottom = Math.max(bottom, y + GRAPH_NODE_HEIGHT);
   }
-
-  const dated = previous
-    ? rebaseDateViewport(
-        viewport,
-        previous.columnsByX,
-        next.columnsByX,
-        area.width
-      )
-    : viewport;
-  if (next.nodes.some((node) => centerInView(node, dated))) return dated;
-
-  // With no common anchor (including zero results), bring the nearest result
-  // into view without resetting the zoom or fitting the entire graph.
-  const nearest = next.nodes.reduce((best, node) => {
-    const distance = ({ x, y }: GraphNode) =>
-      Math.hypot(
-        dated.x + (x + GRAPH_NODE_WIDTH / 2) * dated.zoom - area.width / 2,
-        dated.y + (y + GRAPH_NODE_HEIGHT / 2) * dated.zoom - area.height / 2
-      );
-    return distance(node) < distance(best) ? node : best;
-  });
-  return keepGraphNeighborhoodVisible(dated, nearest, area);
+  const { zoom } = getViewportForBounds(
+    { x: left, y: top, width: right - left, height: bottom - top },
+    width,
+    height,
+    GRAPH_MIN_ZOOM,
+    readableGraphZoom(area.width),
+    0
+  );
+  return {
+    zoom,
+    x: (area.width - (left + right) * zoom) / 2,
+    y: (area.height + GRAPH_DATE_AXIS_HEIGHT - (top + bottom) * zoom) / 2,
+  };
 }
 
 export function keepGraphNeighborhoodVisible(

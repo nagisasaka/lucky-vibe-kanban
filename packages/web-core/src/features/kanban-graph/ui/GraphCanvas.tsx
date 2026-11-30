@@ -40,11 +40,12 @@ import {
 } from '../model/types';
 import {
   GRAPH_DATE_AXIS_HEIGHT,
+  GRAPH_MIN_ZOOM,
+  fitGraphResultsViewport,
   initialGraphViewport,
   keepGraphNeighborhoodVisible,
   projectDateColumns,
   rebaseDateViewport,
-  rebaseGraphResultsViewport,
 } from '../model/graphDisplay';
 import './GraphCanvas.css';
 
@@ -65,6 +66,7 @@ type GraphCanvasProps = {
   entryKey: string;
   initialReady: boolean;
   selectionOnly: boolean;
+  filterResults?: ReadonlySet<string>;
   focusId: string | null;
   direct?: ReadonlySet<string>;
   semantic?: ReadonlySet<string>;
@@ -107,7 +109,7 @@ function readViewport(key: string) {
       Array.isArray(saved.dates) &&
       Number.isFinite(viewport.x) &&
       Number.isFinite(viewport.y) &&
-      viewport.zoom >= MIN_ZOOM &&
+      viewport.zoom >= GRAPH_MIN_ZOOM &&
       viewport.zoom <= MAX_ZOOM
       ? saved
       : undefined;
@@ -140,7 +142,6 @@ function persistViewports() {
     // The in-memory viewport remains available if browser storage is unavailable.
   }
 }
-const MIN_ZOOM = 0.01;
 const MAX_ZOOM = 2.5;
 const EDGE_KIND_LABEL = {
   parent: 'kanbanGraph.canvas.parent',
@@ -357,6 +358,7 @@ function GraphCanvasContent({
   entryKey,
   initialReady,
   selectionOnly,
+  filterResults,
   focusId,
   direct,
   semantic,
@@ -382,11 +384,16 @@ function GraphCanvasContent({
     focusId: string | null;
     key: string;
     baseKey: string;
+    filterResults?: ReadonlySet<string>;
     dates: SavedViewport['dates'];
     display: ReturnType<typeof projectDateColumns>;
     area: ReturnType<typeof graphSurfaceArea>;
   }>();
-  const origin = useRef<{ key: string; saved: SavedViewport }>();
+  const origin = useRef<{
+    key: string;
+    saved: SavedViewport;
+    filterResults?: ReadonlySet<string>;
+  }>();
   const store = useStoreApi<IssueNode>();
   const cameraMotionCleanup = useRef<() => void>();
   useLayoutEffect(() => () => cameraMotionCleanup.current?.(), []);
@@ -482,6 +489,7 @@ function GraphCanvasContent({
       focusId,
       key: viewportKey,
       baseKey,
+      filterResults,
       display,
       dates,
       area,
@@ -492,6 +500,7 @@ function GraphCanvasContent({
     if (changedFocus && !previous.focusId && focusId) {
       origin.current = {
         key: previous.baseKey,
+        filterResults: previous.filterResults,
         saved: { viewport: current, dates: previous.dates },
       };
     }
@@ -501,22 +510,40 @@ function GraphCanvasContent({
     const initial = () =>
       initialGraphViewport(display.nodes, area.width, after);
 
+    const canFitResults =
+      !focusId && !selectionOnly && (!previous || previous.baseKey === baseKey);
+    const priorResults = changedFocus
+      ? origin.current?.filterResults
+      : previous?.filterResults;
+    const differentResults =
+      canFitResults &&
+      filterResults !== priorResults &&
+      (filterResults?.size !== priorResults?.size ||
+        [...(filterResults ?? [])].some((id) => !priorResults?.has(id)));
+    const changedResultPositions =
+      canFitResults &&
+      filterResults &&
+      !changedFocus &&
+      previous?.display !== display &&
+      display.nodes.some(({ id, x, y }) => {
+        const old = previous?.display.byId.get(id);
+        return old?.x !== x || old?.y !== y;
+      });
+
     let viewport: Viewport | undefined;
-    if (!previous) {
+    if (filterResults && (differentResults || changedResultPositions)) {
+      viewport = fitGraphResultsViewport(display.nodes, area);
+      if (changedFocus) origin.current = undefined;
+    } else if (canFitResults && !filterResults && priorResults) {
+      viewport = initial();
+      if (changedFocus) origin.current = undefined;
+    } else if (!previous) {
       viewport =
         restored(readViewport(viewportKey)) ??
         (!focusId && normalKey
           ? restored(readViewport(normalKey))
           : undefined) ??
         initial();
-      if (viewport && filteredResults && !focusId) {
-        viewport = rebaseGraphResultsViewport(
-          viewport,
-          undefined,
-          display,
-          area
-        );
-      }
     } else if (changedFocus && !focusId) {
       const saved =
         origin.current?.key === baseKey
@@ -551,30 +578,13 @@ function GraphCanvasContent({
         (!previous.dates.length && dates.length)
       ) {
         viewport = restored(readViewport(viewportKey)) ?? initial();
-        if (viewport && !focusId && !selectionOnly) {
-          viewport = rebaseGraphResultsViewport(
-            viewport,
-            undefined,
-            display,
-            area
-          );
-        }
       } else if (!focusId && previous.display !== display) {
-        viewport =
-          !selectionOnly &&
-          (filteredResults || previous.display.nodes.length < nodes.length)
-            ? rebaseGraphResultsViewport(
-                current,
-                previous.display,
-                display,
-                area
-              )
-            : rebaseDateViewport(
-                current,
-                previous.display.columnsByX,
-                display.columnsByX,
-                area.width
-              );
+        viewport = rebaseDateViewport(
+          current,
+          previous.display.columnsByX,
+          display.columnsByX,
+          area.width
+        );
       }
     }
     if (previous?.display !== display) {
@@ -939,7 +949,7 @@ function GraphCanvasContent({
           colorMode={resolvedTheme}
           data-color-theme={colorTheme}
           className="focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-brand"
-          minZoom={MIN_ZOOM}
+          minZoom={GRAPH_MIN_ZOOM}
           maxZoom={MAX_ZOOM}
           onlyRenderVisibleElements
           nodesDraggable={false}

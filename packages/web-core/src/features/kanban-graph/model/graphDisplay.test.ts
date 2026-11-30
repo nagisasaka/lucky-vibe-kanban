@@ -4,7 +4,9 @@ import {
   keepGraphNeighborhoodVisible,
   projectDateColumns,
   rebaseDateViewport,
-  rebaseGraphResultsViewport,
+  fitGraphResultsViewport,
+  GRAPH_DATE_AXIS_HEIGHT,
+  GRAPH_RESULT_MARGIN,
 } from './graphDisplay';
 import {
   GRAPH_NODE_HEIGHT,
@@ -101,53 +103,51 @@ describe('filtering the graph projection', () => {
       { id: 'latest', x: step, y: GRAPH_ROW_HEIGHT },
     ]);
 
-    const viewport = { x: -3 * step, y: -1250, zoom: 1.2 };
-    const area = { width: 800, height: 480 };
-    const filtered = rebaseGraphResultsViewport(
-      viewport,
-      baseline,
-      results,
-      area
-    );
-    expect(filtered.x + step * filtered.zoom).toBeCloseTo(
-      viewport.x + 3 * step * viewport.zoom
-    );
-    expect(filtered.y + GRAPH_ROW_HEIGHT * filtered.zoom).toBeCloseTo(
-      viewport.y + nodes[4].y * viewport.zoom
-    );
-    expect(filtered.zoom).toBe(viewport.zoom);
-
     const cleared = projectDateColumns(
       columns,
       nodes,
       new Set(nodes.map(({ id }) => id))
     );
     expect(cleared).toEqual(baseline);
-    expect(
-      rebaseGraphResultsViewport(filtered, results, cleared, area)
-    ).toEqual(viewport);
   });
 
-  it('keeps the zoom through zero results and brings an offscreen result back into view', () => {
-    const area = { width: 760, height: 480 };
-    const viewport = { x: -2000, y: -1750, zoom: 1 };
-    const empty = projectDateColumns(columns, nodes, new Set(), true);
-    expect(empty.columns).toEqual([]);
-    expect(empty.nodes).toEqual([]);
-    expect(rebaseGraphResultsViewport(viewport, undefined, empty, area)).toBe(
-      viewport
-    );
+  it.each([
+    { width: 420, height: 720 },
+    { width: 1250, height: 240 },
+  ])('fits the entire projected cards in the available area %j', (area) => {
     const results = projectDateColumns(
       columns,
       nodes,
-      new Set(['latest']),
+      new Set(['parent', 'child', 'latest']),
       true
     );
-    expect(rebaseGraphResultsViewport(viewport, empty, results, area)).toEqual({
-      x: 270,
-      y: 32,
-      zoom: 1,
-    });
+    const { x, y, zoom } = fitGraphResultsViewport(results.nodes, area)!;
+    for (const card of results.nodes) {
+      expect(x + card.x * zoom).toBeGreaterThanOrEqual(
+        GRAPH_RESULT_MARGIN - 0.1
+      );
+      expect(x + (card.x + GRAPH_NODE_WIDTH) * zoom).toBeLessThanOrEqual(
+        area.width - GRAPH_RESULT_MARGIN + 0.1
+      );
+      expect(y + card.y * zoom).toBeGreaterThanOrEqual(
+        GRAPH_DATE_AXIS_HEIGHT + GRAPH_RESULT_MARGIN - 0.1
+      );
+      expect(y + (card.y + GRAPH_NODE_HEIGHT) * zoom).toBeLessThanOrEqual(
+        area.height - GRAPH_RESULT_MARGIN + 0.1
+      );
+    }
+    expect(zoom).toBeLessThan(
+      initialGraphViewport(results.nodes, area.width)!.zoom
+    );
+  });
+
+  it('avoids fitting empty results and caps the zoom of a single card at the initial scale', () => {
+    const area = { width: 760, height: 480 };
+    expect(fitGraphResultsViewport([], area)).toBeUndefined();
+    const single = [{ id: 'one', x: step, y: GRAPH_ROW_HEIGHT }];
+    expect(fitGraphResultsViewport(single, area)?.zoom).toBe(
+      initialGraphViewport(single, area.width)?.zoom
+    );
   });
 });
 

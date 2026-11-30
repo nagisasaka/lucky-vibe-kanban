@@ -22,6 +22,7 @@ interface KanbanGraphProps {
   filteredIssues: IssueSummary[];
   filterReady: boolean;
   bypassFilters: boolean;
+  filtersActive: boolean;
   statuses: ProjectStatus[];
   selection: string | null;
   selectionOnly: boolean;
@@ -43,6 +44,7 @@ export function KanbanGraph({
   filteredIssues,
   filterReady,
   bypassFilters,
+  filtersActive,
   statuses,
   selection,
   selectionOnly,
@@ -403,6 +405,9 @@ export function KanbanGraph({
             entryKey={entryKey}
             initialReady={filterReady}
             selectionOnly={selectionOnly}
+            filterResults={
+              filtersActive && !selectionOnly ? baseVisible : undefined
+            }
             direct={exploration?.direct}
             semantic={exploration?.semantic}
             focusId={focusId}

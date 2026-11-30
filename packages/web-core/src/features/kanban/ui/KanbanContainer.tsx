@@ -1373,6 +1373,16 @@ export function KanbanContainer() {
               (!projectLoading && (!savedFilter.selected || savedFilter.ready))
             }
             bypassFilters={bypassGraphFilters}
+            filtersActive={
+              !!savedFilter.selected ||
+              !!kanbanFilters.searchQuery.trim() ||
+              kanbanFilters.priorities.length > 0 ||
+              kanbanFilters.assigneeIds.length > 0 ||
+              kanbanFilters.tagIds.length > 0 ||
+              hideBlocked ||
+              !graphShowsSubIssues ||
+              graphArchiveScope !== 'all'
+            }
             selection={selectedIds}
             selectionOnly={selectionOnly}
             title={graphSearch.get('title')?.slice(0, 160)}
