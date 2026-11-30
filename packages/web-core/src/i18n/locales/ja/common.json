@@ -438,20 +438,17 @@
     }
   },
   "kanbanGraph": {
-    "filterHeading": "{{label}}・{{count}}件",
     "filterLabel": "絞り込んだIssue",
     "selectionUnplaced": "選出した{{count}}件はグラフ上に未配置です。",
     "codeBlame": "{{path}}（リポジトリ {{repository}}）で {{target}} が {{source}} 由来の{{lines}}行を変更しました（変更範囲は旧側{{targetLines}}行）。",
     "codeOverlap": "{{path}}（リポジトリ {{repository}}）の旧側で{{lines}}行が重複しています。変更範囲はそれぞれ{{sourceLines}}行・{{targetLines}}行です。",
     "codePath": "{{path}}（リポジトリ {{repository}}）のパスが近接しています。スコア {{score}}。",
-    "codeCoverage": "コード履歴：取得 {{complete}}件、変更なし {{noChanges}}件、一部取得 {{partial}}件、未取得 {{unavailable}}件。",
     "codeState": {
       "pending": "コード関係は生成待ちです。",
       "updating": "コード関係を更新しています。既存の結果を表示します。",
       "ready": "コード関係 {{count}}件。",
       "failed": "コード関係を生成できませんでした。"
     },
-    "population": "システム生成 Issue はグラフの対象外です。",
     "title": "カンバングラフ",
     "retry": "再試行",
     "unknownStatus": "状態不明",
@@ -466,17 +463,22 @@
     "filtersDescription": "グラフに表示する Issue を選択します。",
     "updateFailed": "グラフを更新できませんでした。直前に確認できたグラフを表示しています。",
     "regenerate": "再生成",
+    "recoveryDescription": "更新に失敗したときの復旧用です。グラフは通常、自動で更新されます。",
+    "recoveryRequested": "グラフの更新をリクエストしました。",
+    "recoveryPending": "グラフの更新をリクエストしています…",
     "canvas": {
       "label": "Issue グラフ",
       "controls": "グラフ操作",
       "zoomIn": "拡大",
       "zoomOut": "縮小",
+      "promoteFocus": "このカードを起点に",
       "initialView": "初期ビューに戻す",
       "keyboard": "矢印キーで移動、＋／−で拡大・縮小、Home で初期ビューに戻ります。",
       "edgeKeyboard": "Enter で関係の詳細を表示します。",
       "explicit": "明示関係",
       "code": "コード変更箇所",
       "consultation": {
+        "openPane": "グラフのサイドペインを開く",
         "details": "詳細",
         "conversation": "会話",
         "pane": "グラフのサイドペイン",
@@ -509,8 +511,11 @@
     "selectedCount": "選出 {{count}} 件",
     "selectionScope": "グラフの表示対象",
     "wholeGraph": "全体",
-    "focusHeading": "{{id}} とその周辺・{{count}} 件",
-    "selectionHeading": "選出された Issue・{{count}} 件",
+    "headingCount_one": "{{count}}件",
+    "headingCount_other": "{{count}}件",
+    "codeCount": "コード関係 {{count}} 件",
+    "focusHeading": "{{id}}とその周辺",
+    "selectionHeading": "選出された Issue",
     "selectionUnavailable": "指定のうち {{count}} 件を表示できません"
   },
   "kanban": {

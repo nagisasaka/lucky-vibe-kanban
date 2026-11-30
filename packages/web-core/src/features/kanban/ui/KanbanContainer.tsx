@@ -59,7 +59,11 @@ import {
   PRIORITY_ORDER,
 } from '../model/hooks/useKanbanFilters';
 import { bulkUpdateIssues, makeRequest } from '@/shared/lib/remoteApi';
-import { PlusIcon, DotsThreeIcon } from '@phosphor-icons/react';
+import {
+  PlusIcon,
+  DotsThreeIcon,
+  SidebarSimpleIcon,
+} from '@phosphor-icons/react';
 import { Actions } from '@/shared/actions';
 import {
   buildKanbanIssueComposerKey,
@@ -190,11 +194,11 @@ export function KanbanContainer({
   onGraphPopulationChange,
   onConsultationContextChange,
   graphReference,
-  onOpenGraphConsultation,
+  onOpenGraphPane,
   onOpenGraphDetails,
 }: {
   graphReference?: { id: string };
-  onOpenGraphConsultation: () => void;
+  onOpenGraphPane?: () => void;
   onOpenGraphDetails: () => void;
   onConsultationContextChange: (
     capture: GraphConsultationCapture | undefined
@@ -1328,7 +1332,9 @@ export function KanbanContainer({
         <div
           className={cn(
             'min-w-0 items-center gap-half',
-            isMobile ? 'grid grid-cols-[minmax(0,1fr)_auto]' : 'flex flex-wrap'
+            isMobile
+              ? 'grid grid-cols-[minmax(0,1fr)_auto_auto]'
+              : 'flex flex-wrap'
           )}
         >
           <h2
@@ -1348,7 +1354,7 @@ export function KanbanContainer({
             variant="inline"
             className={cn(
               isMobile
-                ? 'col-span-2 row-start-2 w-full min-w-0 max-w-full'
+                ? 'col-span-full row-start-2 w-full min-w-0 max-w-full'
                 : 'min-w-[12rem] max-w-full flex-1 basis-[20rem] sm:max-w-[min(560px,60vw)]'
             )}
           />
@@ -1356,7 +1362,7 @@ export function KanbanContainer({
           <div
             className={cn(
               'inline-flex max-w-full flex-wrap shrink-0 rounded-sm border border-border p-half',
-              isMobile && 'col-span-2'
+              isMobile && 'col-span-full'
             )}
             role="group"
             aria-label={t('kanban.projectDisplay')}
@@ -1406,6 +1412,23 @@ export function KanbanContainer({
           {projectView === 'kanban' &&
             isLocalRemoteApiEnabled() &&
             !routeState.hostId && <RunSpeechToggle />}
+          {graphVisible && onOpenGraphPane && (
+            <button
+              type="button"
+              aria-label={t('kanbanGraph.canvas.consultation.openPane')}
+              title={t('kanbanGraph.canvas.consultation.openPane')}
+              onClick={onOpenGraphPane}
+              className={cn(
+                'ml-auto grid size-8 shrink-0 place-items-center rounded-sm text-low hover:bg-secondary hover:text-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand',
+                isMobile && 'col-start-2 row-start-1'
+              )}
+            >
+              <SidebarSimpleIcon
+                aria-hidden
+                className="size-icon-sm -scale-x-100"
+              />
+            </button>
+          )}
           <DropdownMenu>
             {/* Remote Board's existing merge/PR routes remain unchanged. */}
             <DropdownMenuTrigger asChild>
@@ -1413,7 +1436,7 @@ export function KanbanContainer({
                 type="button"
                 className={cn(
                   'p-half rounded-sm text-low hover:text-normal hover:bg-secondary transition-colors',
-                  isMobile && 'col-start-2 row-start-1'
+                  isMobile && 'col-start-3 row-start-1'
                 )}
                 aria-label={t('kanban.projectMenu')}
               >
@@ -1603,7 +1626,6 @@ export function KanbanContainer({
             consultationConditions={consultationConditions}
             onConsultationContextChange={onConsultationContextChange}
             reference={graphReference}
-            onOpenConsultation={onOpenGraphConsultation}
           />
         </Suspense>
       ) : projectView === 'design-notes' ? (

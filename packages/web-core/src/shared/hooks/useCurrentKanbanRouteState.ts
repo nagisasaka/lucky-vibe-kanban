@@ -13,6 +13,7 @@ import {
 export function useCurrentKanbanRouteState(): KanbanRouteState & {
   view?: 'board' | 'graph';
   graphPaneOpen: boolean;
+  hasGraphAnchor: boolean;
 } {
   const destination = useCurrentAppDestination();
   const location = useLocation();
@@ -24,6 +25,7 @@ export function useCurrentKanbanRouteState(): KanbanRouteState & {
   const graphPaneOpen =
     view === 'graph' &&
     (location.state as { graphPaneOpen?: boolean }).graphPaneOpen === true;
+  const hasGraphAnchor = view === 'graph' && Boolean(search.get('anchor'));
   const requested = view ? search.get('issue') : null;
   const issue =
     requested &&
@@ -56,9 +58,10 @@ export function useCurrentKanbanRouteState(): KanbanRouteState & {
       ...routeState,
       view,
       graphPaneOpen,
+      hasGraphAnchor,
       isCreateMode,
       isPanelOpen: routeState.isPanelOpen || isCreateMode,
     }),
-    [routeState, isCreateMode, view, graphPaneOpen]
+    [routeState, isCreateMode, view, graphPaneOpen, hasGraphAnchor]
   );
 }

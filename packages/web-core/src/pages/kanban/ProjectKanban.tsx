@@ -242,7 +242,7 @@ function ProjectKanbanPanes({
     (id: string) => setGraphReference({ id }),
     []
   );
-  const { issueId, isPanelOpen, view, graphPaneOpen } =
+  const { issueId, isPanelOpen, view, graphPaneOpen, hasGraphAnchor } =
     useCurrentKanbanRouteState();
   const isMobile = useIsMobile();
   const { getIssue, projectId } = useProjectContext();
@@ -296,6 +296,9 @@ function ProjectKanbanPanes({
       (isMobile
         ? isPanelOpen && graphIssueAllowed
         : isPanelOpen || graphPaneOpen));
+  // On phones, keep the cards reachable above the details during exploration.
+  const stackedGraphDetails =
+    isMobile && graphPaneShowing && !conversationShowing && hasGraphAnchor;
   const paneTabs = useRef<HTMLDivElement>(null);
   const dismissGraphPane = () => {
     closeConversation();
@@ -328,7 +331,9 @@ function ProjectKanbanPanes({
       onGraphPopulationChange={setGraphPopulation}
       onConsultationContextChange={publishCapture}
       graphReference={graphReference}
-      onOpenGraphConsultation={openConversation}
+      onOpenGraphPane={
+        graphPaneShowing || utilityBody ? undefined : openConversation
+      }
       onOpenGraphDetails={closeConversation}
     />
   );
@@ -445,7 +450,7 @@ function ProjectKanbanPanes({
       {(graphPaneShowing || consultationOpened) && (
         <div
           ref={conversationOverlay}
-          className={`absolute inset-y-0 right-0 z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-secondary ${graphPaneShowing ? '' : 'invisible pointer-events-none'}`}
+          className={`z-10 flex min-h-0 min-w-0 flex-col overflow-hidden bg-secondary ${stackedGraphDetails ? 'relative h-[45%] shrink-0 border-t border-border' : 'absolute inset-y-0 right-0'} ${graphPaneShowing ? '' : 'invisible pointer-events-none'}`}
           aria-hidden={!graphPaneShowing}
           style={isMobile ? { width: '100%' } : undefined}
         >

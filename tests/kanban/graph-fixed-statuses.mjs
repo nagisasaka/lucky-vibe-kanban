@@ -74,18 +74,14 @@ export async function verifyGraphFixedStatuses({
     db.close();
   }
 
-  // Ensure the graph's status poll has seen the additions before regenerating.
-  await expect(
-    page.getByText("Graph inputs changed.", { exact: false }),
-  ).toBeVisible({ timeout: 15000 });
-  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
+  // The status poll picks up new inputs without recovery in Settings.
   const current = await api(`/api/projects/${project}/kanban-graph`);
   const issueCount = current.issue_ids.length;
   await expect(
     page.getByText(`${issueCount} shown / ${issueCount} issues`, {
       exact: true,
     }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 20000 });
   const search = page.getByPlaceholder("Search issues...");
   const reset = page.getByRole("button", { name: "Reset to initial view" });
   await page

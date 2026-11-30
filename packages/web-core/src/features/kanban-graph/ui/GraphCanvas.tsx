@@ -24,7 +24,12 @@ import {
   type XYPosition,
   type Viewport,
 } from '@xyflow/react';
-import { ArrowRightIcon, HouseIcon, XIcon } from '@phosphor-icons/react';
+import {
+  ArrowRightIcon,
+  CrosshairIcon,
+  HouseIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import '@xyflow/react/dist/style.css';
 
@@ -75,6 +80,7 @@ type GraphCanvasProps = {
   entryKey: string;
   initialReady: boolean;
   firstSelection: boolean;
+  hasRelationAnchor: boolean;
   cameraAction?: GraphCameraAction;
   filterResults?: ReadonlySet<string>;
   focusId: string | null;
@@ -85,6 +91,7 @@ type GraphCanvasProps = {
   edges: readonly GraphEdge[];
   issueLabels: ReadonlyMap<string, string>;
   onOpenIssue: (id: string) => void;
+  onPromoteFocus?: () => void;
 };
 
 type IssueNode = Node<
@@ -96,6 +103,7 @@ type IssueNode = Node<
     lastFocus: boolean;
     referenced: boolean;
     onOpenIssue: GraphCanvasProps['onOpenIssue'];
+    onPromoteFocus?: GraphCanvasProps['onPromoteFocus'];
   },
   'issue'
 >;
@@ -203,10 +211,39 @@ function graphOcclusion(element: HTMLElement) {
   );
 }
 
+function PromoteFocusButton({ onPromote }: { onPromote: () => void }) {
+  const { t } = useTranslation('common');
+  const zoom = useStore((state) => state.transform[2]);
+  const label = t('kanbanGraph.canvas.promoteFocus');
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className="nodrag nopan pointer-events-auto absolute left-full top-0 z-20 grid size-7 touch-manipulation place-items-center rounded-full border border-border bg-primary text-high shadow-sm hover:bg-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      style={{ transform: `translate(-50%, -50%) scale(${1 / zoom})` }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (event.detail === 0) {
+          event.currentTarget.parentElement
+            ?.querySelector<HTMLButtonElement>('.graph-issue-card')
+            ?.focus({ preventScroll: true });
+        }
+        onPromote();
+      }}
+    >
+      <CrosshairIcon size={16} aria-hidden />
+    </button>
+  );
+}
+
 function IssueCard({
   data: {
     issue,
     onOpenIssue,
+    onPromoteFocus,
     active,
     focused,
     highlightFocus,
@@ -216,30 +253,33 @@ function IssueCard({
 }: NodeProps<IssueNode>) {
   const label = `${issue.simpleId} ${issue.title} (${issue.statusName})`;
   return (
-    <button
-      type="button"
-      disabled={!active}
-      aria-hidden={!active || undefined}
-      aria-pressed={focused}
-      data-graph-focus-fill={highlightFocus || undefined}
-      data-graph-last-focus={lastFocus || undefined}
-      data-graph-reference={referenced || undefined}
-      aria-label={label}
-      onClick={() => onOpenIssue(issue.id)}
-      title={label}
-      className={`graph-issue-card nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${highlightFocus ? 'text-on-brand dark:text-high' : 'text-high'} ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused || referenced ? 'border-brand' : 'border-border'} ${referenced ? 'ring-2 ring-brand' : ''}`}
-    >
-      <span
-        className={`flex w-full items-center gap-1.5 text-xs leading-tight ${highlightFocus ? 'text-on-brand dark:text-low' : 'text-low'}`}
+    <>
+      <button
+        type="button"
+        disabled={!active}
+        aria-hidden={!active || undefined}
+        aria-pressed={focused}
+        data-graph-focus-fill={highlightFocus || undefined}
+        data-graph-last-focus={lastFocus || undefined}
+        data-graph-reference={referenced || undefined}
+        aria-label={label}
+        onClick={() => onOpenIssue(issue.id)}
+        title={label}
+        className={`graph-issue-card nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${highlightFocus ? 'text-on-brand dark:text-high' : 'text-high'} ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused || referenced ? 'border-brand' : 'border-border'} ${referenced ? 'ring-2 ring-brand' : ''}`}
       >
-        <span className="shrink-0">{issue.simpleId}</span>
-        {issue.statusColor && <StatusDot color={issue.statusColor} />}
-        <span className="truncate">{issue.statusName}</span>
-      </span>
-      <span className="line-clamp-3 w-full text-sm font-medium leading-tight">
-        {issue.title}
-      </span>
-    </button>
+        <span
+          className={`flex w-full items-center gap-1.5 text-xs leading-tight ${highlightFocus ? 'text-on-brand dark:text-low' : 'text-low'}`}
+        >
+          <span className="shrink-0">{issue.simpleId}</span>
+          {issue.statusColor && <StatusDot color={issue.statusColor} />}
+          <span className="truncate">{issue.statusName}</span>
+        </span>
+        <span className="line-clamp-3 w-full text-sm font-medium leading-tight">
+          {issue.title}
+        </span>
+      </button>
+      {onPromoteFocus && <PromoteFocusButton onPromote={onPromoteFocus} />}
+    </>
   );
 }
 
@@ -389,6 +429,7 @@ function GraphCanvasContent({
   entryKey,
   initialReady,
   firstSelection,
+  hasRelationAnchor,
   cameraAction,
   filterResults,
   focusId,
@@ -399,6 +440,7 @@ function GraphCanvasContent({
   edges,
   issueLabels,
   onOpenIssue,
+  onPromoteFocus,
 }: GraphCanvasProps) {
   const { t, i18n } = useTranslation('common');
   const { resolvedTheme, colorThemes } = useTheme();
@@ -502,9 +544,11 @@ function GraphCanvasContent({
         // keep culling when a neighborhood replaces the projected positions.
         measured: cardDimensions,
         handles: cardHandles,
+        zIndex: onPromoteFocus && focusId === issue.id ? 1 : undefined,
         data: {
           issue,
           onOpenIssue,
+          onPromoteFocus: focusId === issue.id ? onPromoteFocus : undefined,
           active: visible.has(issue.id),
           focused: focusId === issue.id,
           highlightFocus: firstSelection && focusId === issue.id,
@@ -516,6 +560,7 @@ function GraphCanvasContent({
       nodes,
       display,
       onOpenIssue,
+      onPromoteFocus,
       visible,
       focusId,
       firstSelection,
@@ -523,12 +568,53 @@ function GraphCanvasContent({
       reference,
     ]
   );
+  function animateRelationFit(
+    instance: ReactFlowInstance<IssueNode>,
+    fitted: Viewport
+  ) {
+    const from = instance.getViewport();
+    const started = performance.now();
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const animateFit = (now: number) => {
+      relationFitFrame.current = undefined;
+      if (scene.current?.key !== viewportKey) return;
+      const progress = preference.matches
+        ? 1
+        : Math.min(1, (now - started) / 300);
+      const ease = 1 - (1 - progress) ** 3;
+      const position = (start: number, end: number) =>
+        start + (end - start) * ease;
+      const viewport =
+        progress === 1
+          ? fitted
+          : {
+              x: position(from.x, fitted.x),
+              y: position(from.y, fitted.y),
+              zoom: position(from.zoom, fitted.zoom),
+            };
+      if (progress < 1)
+        relationFitFrame.current = requestAnimationFrame(animateFit);
+      void instance.setViewport(viewport);
+      if (progress === 1) {
+        remember(fitted);
+        persistViewports();
+      }
+    };
+    if (preference.matches) animateFit(started);
+    else relationFitFrame.current = requestAnimationFrame(animateFit);
+  }
+
   const resetView = () => {
     const element = surface.current;
     if (!element) return;
     cancelRelationFit();
     cancelMotion();
     const area = graphSurfaceArea(element, graphOcclusion(element));
+    if (hasRelationAnchor && flow.current) {
+      const fitted = fitGraphResultsViewport(display.nodes, area);
+      if (fitted) animateRelationFit(flow.current, fitted);
+      return;
+    }
     const focus = focusId ? display.byId.get(focusId) : undefined;
     const view = initialGraphViewport(display.nodes, area.width, focus);
     if (view)
@@ -625,38 +711,7 @@ function GraphCanvasContent({
           target.area = area;
           if (!fitted) return;
           cancelMotion();
-          const from = instance.getViewport();
-          const started = performance.now();
-          const preference = window.matchMedia(
-            '(prefers-reduced-motion: reduce)'
-          );
-          const animateFit = (now: number) => {
-            relationFitFrame.current = undefined;
-            if (scene.current?.key !== viewportKey) return;
-            const progress = preference.matches
-              ? 1
-              : Math.min(1, (now - started) / 300);
-            const ease = 1 - (1 - progress) ** 3;
-            const position = (start: number, end: number) =>
-              start + (end - start) * ease;
-            const viewport =
-              progress === 1
-                ? fitted
-                : {
-                    x: position(from.x, fitted.x),
-                    y: position(from.y, fitted.y),
-                    zoom: position(from.zoom, fitted.zoom),
-                  };
-            if (progress < 1)
-              relationFitFrame.current = requestAnimationFrame(animateFit);
-            void instance.setViewport(viewport);
-            if (progress === 1) {
-              remember(fitted);
-              persistViewports();
-            }
-          };
-          if (preference.matches) animateFit(started);
-          else relationFitFrame.current = requestAnimationFrame(animateFit);
+          animateRelationFit(instance, fitted);
         };
         relationFitFrame.current = requestAnimationFrame(fitWhenPaneSettles);
       }
@@ -679,7 +734,7 @@ function GraphCanvasContent({
             currentCardPosition(
               from,
               element.querySelector<HTMLButtonElement>(
-                `.react-flow__node[data-id="${CSS.escape(from.id)}"] > button`
+                `.react-flow__node[data-id="${CSS.escape(from.id)}"] > .graph-issue-card`
               )
             ),
             display.byId.get(from.id)!
@@ -727,7 +782,7 @@ function GraphCanvasContent({
       const from = new Map<string, XYPosition>();
       const buttons = new Map<string, HTMLButtonElement>();
       for (const button of element.querySelectorAll<HTMLButtonElement>(
-        '.react-flow__node[data-id] > button'
+        '.react-flow__node[data-id] > .graph-issue-card'
       )) {
         const id = button.parentElement?.dataset.id;
         if (!id) continue;

@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
-import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
 import {
   captureGraphRelations,
@@ -10,7 +9,7 @@ import {
 import { codeEdgeStyle } from '../model/codeEdgeStyle';
 import { exploreIssue } from '../model/graphExploration';
 import type { GraphEdge } from '../model/types';
-import { GraphCanvas } from './GraphCanvas';
+import { GraphCanvas, type GraphCameraAction } from './GraphCanvas';
 
 interface KanbanGraphProps {
   projectId: string;
@@ -28,11 +27,7 @@ interface KanbanGraphProps {
   title?: string;
   issueId: string | null;
   entryKey: string;
-  cameraAction?: {
-    fromEntryKey: string;
-    kind: 'enter-relation' | 'background-release';
-    anchorId?: string;
-  };
+  cameraAction?: GraphCameraAction;
   onOpenDetails: () => void;
   onSelectIssue: (
     id: string,
@@ -42,7 +37,6 @@ interface KanbanGraphProps {
   onClearSelection: () => void;
   onScopeChange: (all: boolean) => void;
   reference?: { id: string };
-  onOpenConsultation: () => void;
   consultationConditions: Record<string, string>;
   onConsultationContextChange: (
     capture: GraphConsultationCapture | undefined
@@ -79,10 +73,9 @@ export function KanbanGraph({
   consultationConditions,
   onConsultationContextChange,
   reference,
-  onOpenConsultation,
 }: KanbanGraphProps) {
   const { t } = useTranslation('common');
-  const { snapshot, result, checking, loading, failed, denied, regenerate } =
+  const { snapshot, result, checking, loading, failed, denied } =
     useKanbanGraph(projectId, userId);
   const currentIds = useMemo(
     () => new Set(snapshot?.issue_ids),
@@ -351,16 +344,13 @@ export function KanbanGraph({
         id: currentIds.has(relationAnchor)
           ? issues.get(relationAnchor)?.simple_id
           : '—',
-        count: visible.size,
       })
     : selectionOnly
-      ? title || t('kanbanGraph.selectionHeading', { count: visible.size })
+      ? title || t('kanbanGraph.selectionHeading')
       : filtered
-        ? t('kanbanGraph.filterHeading', {
-            label: filterTitle || t('kanbanGraph.filterLabel'),
-            count: visible.size,
-          })
+        ? filterTitle || t('kanbanGraph.filterLabel')
         : undefined;
+  const headingCount = t('kanbanGraph.headingCount', { count: visible.size });
 
   const { state: codeHistoryState, revision: codeHistoryRevision } =
     activeHistory;
@@ -446,100 +436,78 @@ export function KanbanGraph({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
-      <div className="flex flex-wrap items-center gap-x-base gap-y-half">
-        <PrimaryButton
-          variant="tertiary"
-          disabled={checking || loading}
-          onClick={regenerate}
-          value={t(
-            (failed && !snapshot) || snapshot?.code_history?.state === 'failed'
-              ? 'kanbanGraph.retry'
-              : 'kanbanGraph.regenerate'
-          )}
-        />
-        <PrimaryButton
-          variant="tertiary"
-          onClick={onOpenConsultation}
-          value={t('kanbanGraph.canvas.consultation.conversation')}
-        />
-        {selectedSet && (
-          <div
-            role="group"
-            aria-label={t('kanbanGraph.selectionScope')}
-            className="flex gap-2 text-sm"
+      {selectedSet && (
+        <div
+          role="group"
+          aria-label={t('kanbanGraph.selectionScope')}
+          className="flex gap-2 text-sm"
+        >
+          <button
+            type="button"
+            aria-pressed={selectionOnly}
+            onClick={() => onScopeChange(false)}
+            className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
           >
-            <button
-              type="button"
-              aria-pressed={selectionOnly}
-              onClick={() => onScopeChange(false)}
-              className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
-            >
-              {t('kanbanGraph.selectedCount', { count: selectedPlaced })}
-            </button>
-            <button
-              type="button"
-              aria-pressed={!firstSelection}
-              onClick={() => onScopeChange(true)}
-              className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
-            >
-              {t('kanbanGraph.wholeGraph')}
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="min-w-0 text-sm leading-5">
-        {heading ? (
-          <h3 className="truncate font-medium" title={heading}>
-            {heading}
+            {t('kanbanGraph.selectedCount', { count: selectedPlaced })}
+          </button>
+          <button
+            type="button"
+            aria-pressed={!firstSelection}
+            onClick={() => onScopeChange(true)}
+            className="rounded-sm border border-border px-2 aria-pressed:bg-secondary"
+          >
+            {t('kanbanGraph.wholeGraph')}
+          </button>
+        </div>
+      )}
+      <div className="h-6 min-w-0 shrink-0">
+        {heading && (
+          <h3
+            className="flex min-w-0 items-baseline gap-1 text-base font-semibold leading-6 text-high"
+            title={`${heading} ${headingCount}`}
+          >
+            <span className="min-w-0 truncate">{heading}</span>{' '}
+            <span className="shrink-0 tabular-nums">{headingCount}</span>
           </h3>
-        ) : (
-          <span aria-hidden>&nbsp;</span>
         )}
       </div>
       <div
-        className="flex h-5 min-w-0 shrink-0 items-center gap-x-base overflow-x-auto whitespace-nowrap text-xs leading-5 text-low [scrollbar-width:none] [&>span]:shrink-0"
+        className="flex h-5 min-w-0 shrink-0 items-center gap-x-base overflow-x-auto whitespace-nowrap text-xs leading-5 text-low tabular-nums [scrollbar-width:none] [&>span]:shrink-0"
         tabIndex={0}
         aria-live="polite"
       >
+        {snapshot && (
+          <span>{t('kanbanGraph.counts', { shown: visible.size, total })}</span>
+        )}
+        {snapshot?.code_history && (
+          <span>
+            {t('kanbanGraph.codeCount', {
+              count: snapshot.code_history.edges.length,
+            })}
+          </span>
+        )}
         {failed && (
           <span className="text-error">
             {t(snapshot ? 'kanbanGraph.updateFailed' : 'kanbanGraph.failed')}
           </span>
         )}
-        {snapshot && (
-          <span>{t('kanbanGraph.counts', { shown: visible.size, total })}</span>
-        )}
-        {result && selectionOnly && invalidCount > 0 && (
-          <span>
-            {t('kanbanGraph.selectionUnavailable', { count: invalidCount })}
-          </span>
-        )}
-        {selectionOnly && notPlaced > 0 && (
-          <span>
-            {t('kanbanGraph.selectionUnplaced', { count: notPlaced })}
-          </span>
-        )}
-        <span>{t('kanbanGraph.population')}</span>
-        {snapshot?.code_history && (
-          <span>
-            {t(`kanbanGraph.codeState.${snapshot.code_history.state}`, {
-              count: snapshot.code_history.edges.length,
-            })}
-          </span>
-        )}
-        {snapshot?.code_history?.coverage && (
-          <span>
-            {t('kanbanGraph.codeCoverage', {
-              complete: snapshot.code_history.coverage.observed_issues,
-              noChanges: snapshot.code_history.coverage.issues_without_changes,
-              partial: snapshot.code_history.coverage.partial_issues,
-              unavailable: snapshot.code_history.coverage.unavailable_issues,
-            })}
-          </span>
-        )}
         {checking && <span>{t('kanbanGraph.checking')}</span>}
         {loading && <span>{t('kanbanGraph.loading')}</span>}
       </div>
+      {selectionOnly && ((result && invalidCount > 0) || notPlaced > 0) && (
+        <p className="flex flex-wrap gap-x-base text-xs text-low" role="status">
+          {result && invalidCount > 0 && (
+            <span>
+              {t('kanbanGraph.selectionUnavailable', { count: invalidCount })}
+            </span>
+          )}
+          {notPlaced > 0 && (
+            <span>
+              {t('kanbanGraph.selectionUnplaced', { count: notPlaced })}
+            </span>
+          )}
+        </p>
+      )}
       <div className="relative flex min-h-36 flex-1 flex-col">
         {layout && (
           <GraphCanvas
@@ -549,10 +517,16 @@ export function KanbanGraph({
             visible={visible}
             issueLabels={issueLabels}
             onOpenIssue={select}
+            onPromoteFocus={
+              relationAnchor && detail && detail !== relationAnchor
+                ? () => onSelectIssue(detail, { anchor: detail })
+                : undefined
+            }
             viewportScope={JSON.stringify([projectId, userId])}
             entryKey={entryKey}
             initialReady={relationAnchor || selectionOnly ? true : filterReady}
             firstSelection={firstSelection}
+            hasRelationAnchor={!!relationAnchor}
             filterResults={filtered ? visible : undefined}
             focusId={detail}
             reference={reference}

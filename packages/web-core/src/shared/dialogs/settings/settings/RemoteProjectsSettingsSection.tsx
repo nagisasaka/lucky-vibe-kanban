@@ -1,3 +1,4 @@
+import { KanbanGraphRecovery } from '@/features/kanban-graph/ui/KanbanGraphRecovery';
 import { SharedStorageSettings } from './SharedStorageSettings';
 import { ProjectTransferPanel } from '@/shared/components/ProjectTransferPanel';
 import { useEffect, useState, useMemo, useCallback } from 'react';
@@ -1414,6 +1415,25 @@ export function RemoteProjectsSettingsSection({
               </span>
             </button>
           </div>
+        )}
+
+        {selectedProject && selectedHost?.kind === 'local' && (
+          <Accordion type="single" collapsible>
+            <AccordionItem
+              value="kanban-graph"
+              className="overflow-hidden rounded-sm border border-border bg-secondary/50"
+            >
+              <AccordionTrigger className="px-base py-base text-sm font-medium text-normal">
+                {t('common:kanbanGraph.title')}
+              </AccordionTrigger>
+              <AccordionContent className="border-t border-border p-base">
+                <KanbanGraphRecovery
+                  key={selectedProject.id}
+                  projectId={selectedProject.id}
+                />
+              </AccordionContent>
+            </AccordionItem>
+          </Accordion>
         )}
 
         {/* Project status settings (kanban columns) */}

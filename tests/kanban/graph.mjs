@@ -338,6 +338,52 @@ run: try {
         base + `/projects/${project}/graph`,
         numericIssue,
       );
+      const graphUrl = base + `/projects/${project}/graph`;
+      const child = snapshot.input.issues.find(({ parent_issue_id }) =>
+        graphIds.has(parent_issue_id),
+      );
+      if (child) {
+        const anchor = child.parent_issue_id;
+        await queryPage.goto(
+          `${graphUrl}?scope=all&anchor=${anchor}&issue=${anchor}`,
+        );
+        const action = queryPage.getByRole("button", {
+          name: "Use this card as the starting point",
+        });
+        await expect(action).toHaveCount(0);
+        await queryPage
+          .getByRole("button", { name: "Reset to initial view" })
+          .click();
+        await queryPage
+          .locator(
+            `.react-flow__node[data-id="${child.id}"] > .graph-issue-card`,
+          )
+          .click();
+        await expect(action).toBeVisible();
+        assert.equal(
+          new URL(queryPage.url()).searchParams.get("anchor"),
+          anchor,
+        );
+        await action.focus();
+        await queryPage.keyboard.press("Enter");
+        await expect
+          .poll(() => new URL(queryPage.url()).searchParams.get("anchor"))
+          .toBe(child.id);
+        assert.equal(
+          new URL(queryPage.url()).searchParams.get("issue"),
+          child.id,
+        );
+        await expect(action).toHaveCount(0);
+        await queryPage.goBack();
+        await expect(action).toBeVisible();
+      }
+      const title = "MCP · 2.0";
+      await queryPage.goto(
+        `${graphUrl}?issues=${numericIssue.id}&title=${encodeURIComponent(title)}`,
+      );
+      await expect(
+        queryPage.getByRole("heading", { name: title + " 1 issue" }),
+      ).toBeVisible();
     } finally {
       await queryPage.close();
     }
@@ -684,12 +730,47 @@ run: try {
   await expect
     .poll(async () => (await camera()).x)
     .toBeCloseTo(zoomedResults.x - 80);
+  await expect(
+    page.getByRole("button", { name: "Regenerate", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Conversation", exact: true }),
+  ).toHaveCount(0);
+  const paneOpener = page.getByRole("button", { name: "Open graph side pane" });
+  await paneOpener.click();
+  await expect(
+    page.getByRole("tab", { name: "Conversation", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  assert.equal(new URL(page.url()).searchParams.get("issue"), null);
+  await page
+    .getByRole("button", { name: "Close graph side pane", exact: true })
+    .click();
   const manualCamera = await camera();
-  const refreshed = page.waitForResponse(
-    (response) => response.ok() && response.url().endsWith("/kanban-graph"),
-  );
-  await page.getByRole("button", { name: "Regenerate", exact: true }).click();
+  await page.getByRole("button", { name: "Project menu", exact: true }).click();
+  await page
+    .getByRole("menuitem", { name: "Edit project settings", exact: true })
+    .click();
+  const settings = page.getByRole("dialog");
+  await settings
+    .getByRole("button", { name: "Kanban Graph", exact: true })
+    .click();
+  const refreshed = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.ok() &&
+      url.pathname.endsWith("/kanban-graph") &&
+      url.searchParams.get("refresh_history") === "true"
+    );
+  });
+  await settings
+    .getByRole("button", { name: "Regenerate", exact: true })
+    .click();
   await refreshed;
+  await expect(
+    settings.getByText("Graph refresh requested.", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
   assert.deepEqual(await camera(), manualCamera);
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
   const graphStatus = "**/kanban-graph";
@@ -775,8 +856,9 @@ run: try {
   ).toBeVisible();
   await expect(graph).toHaveCount(0);
   await page.unroute(graphStatus);
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
-  await expect(page.getByText(counts(1, total))).toBeVisible();
+  await expect(page.getByText(counts(1, total))).toBeVisible({
+    timeout: 20000,
+  });
   await search.clear();
   await expect(page.getByText(counts(total, total))).toBeVisible();
 

@@ -1022,20 +1022,17 @@
     }
   },
   "kanbanGraph": {
-    "filterHeading": "{{label}} · {{count}} issues",
     "filterLabel": "Filtered issues",
     "selectionUnplaced": "{{count}} selected issues have no graph placement yet.",
     "codeBlame": "{{target}} changed {{lines}} of {{targetLines}} old lines originating from {{source}} in {{path}} (repository {{repository}}).",
     "codeOverlap": "{{path}} (repository {{repository}}): {{lines}} shared old lines out of {{sourceLines}} and {{targetLines}} changed lines.",
     "codePath": "{{path}} (repository {{repository}}): related path, score {{score}}.",
-    "codeCoverage": "Code history: {{complete}} observed, {{noChanges}} unchanged, {{partial}} partial, {{unavailable}} unavailable.",
     "codeState": {
       "pending": "Code relationships are waiting to be generated.",
       "updating": "Updating code relationships. Existing data remains visible.",
       "ready": "{{count}} code relationships available.",
       "failed": "Code relationship generation failed."
     },
-    "population": "System-generated issues are excluded from the graph.",
     "title": "Kanban Graph",
     "retry": "Retry",
     "unknownStatus": "Unknown status",
@@ -1050,17 +1047,22 @@
     "filtersDescription": "Choose which issues to display in the graph.",
     "updateFailed": "The graph update failed. The last verified graph is still shown.",
     "regenerate": "Regenerate",
+    "recoveryDescription": "Use this to recover from a failed graph update. The graph normally updates automatically.",
+    "recoveryRequested": "Graph refresh requested.",
+    "recoveryPending": "Requesting a graph refresh…",
     "canvas": {
       "label": "Issue graph",
       "controls": "Graph controls",
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
+      "promoteFocus": "Use this card as the starting point",
       "initialView": "Reset to initial view",
       "keyboard": "Use arrow keys to pan, + or − to zoom, and Home to reset to the initial view.",
       "edgeKeyboard": "Press Enter to inspect the relationship.",
       "explicit": "Recorded relationships",
       "code": "Code changes",
       "consultation": {
+        "openPane": "Open graph side pane",
         "details": "Details",
         "conversation": "Conversation",
         "close": "Close graph side pane",
@@ -1094,8 +1096,11 @@
     "selectedCount": "Selected {{count}}",
     "selectionScope": "Graph scope",
     "wholeGraph": "Whole graph",
-    "focusHeading": "{{id}} and its neighborhood · {{count}} issues",
-    "selectionHeading": "Selected issues · {{count}}",
+    "headingCount_one": "{{count}} issue",
+    "headingCount_other": "{{count}} issues",
+    "codeCount": "Code relationships {{count}}",
+    "focusHeading": "{{id}} and its neighborhood",
+    "selectionHeading": "Selected issues",
     "selectionUnavailable": "{{count}} requested issues could not be displayed"
   },
   "kanban": {

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { refreshShapeFallback } from '@/shared/lib/electric/collections';
 import { makeLocalApiRequest } from '@/shared/lib/localApiTransport';
 import {
@@ -186,6 +186,32 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
     structuralSharing: false,
   });
 
+  const refresh = useMutation({
+    mutationFn: async () => {
+      if (!snapshot) {
+        const result = await status.refetch({
+          cancelRefetch: false,
+          throwOnError: true,
+        });
+        if (!result.data)
+          throw new Error('Graph access could not be confirmed');
+        return;
+      }
+      if (generated.isError) {
+        await generated.refetch({ cancelRefetch: false, throwOnError: true });
+        return;
+      }
+      try {
+        await readSnapshot(projectId, AbortSignal.timeout(10000), false, true);
+      } catch (error) {
+        if (deniesAccess(error)) client.setQueryData(statusKey, null);
+        throw error;
+      } finally {
+        await status.refetch({ cancelRefetch: false });
+      }
+    },
+  });
+
   return {
     snapshot,
     result: snapshot ? generated.data : undefined,
@@ -193,21 +219,7 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
     loading: snapshot !== undefined && generated.isFetching,
     failed: denied || statusFailed || generated.isError,
     denied,
-    regenerate: () => {
-      if (!snapshot) {
-        void status.refetch({ cancelRefetch: false });
-        return;
-      }
-      if (generated.isError) {
-        void generated.refetch({ cancelRefetch: false });
-        return;
-      }
-      void readSnapshot(projectId, AbortSignal.timeout(10000), false, true)
-        .catch((error: unknown) => {
-          if (deniesAccess(error)) client.setQueryData(statusKey, null);
-        })
-        .finally(() => status.refetch({ cancelRefetch: false }))
-        .catch(() => {});
-    },
+    regenerate: refresh.mutate,
+    regenerateStatus: refresh.status,
   };
 }
