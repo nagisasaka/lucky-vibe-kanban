@@ -7,9 +7,9 @@ import type {
 
 export const GRAPH_NODE_WIDTH = 220;
 export const GRAPH_NODE_HEIGHT = 94;
-export const GRAPH_ROW_HEIGHT = GRAPH_NODE_HEIGHT + 18;
-
-export const LINEAGE_COLUMN_WIDTH = GRAPH_NODE_WIDTH + 64;
+const GRAPH_CARD_GAP = 64;
+export const GRAPH_ROW_HEIGHT = GRAPH_NODE_HEIGHT + GRAPH_CARD_GAP;
+export const LINEAGE_COLUMN_WIDTH = GRAPH_NODE_WIDTH + GRAPH_CARD_GAP;
 
 export type GraphIssue = KanbanGraphIssue;
 export type GraphRelationship = KanbanGraphRelationship;

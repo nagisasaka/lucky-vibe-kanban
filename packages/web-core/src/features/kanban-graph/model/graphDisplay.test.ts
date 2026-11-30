@@ -172,7 +172,7 @@ describe('displaying the neighborhood', () => {
       x: step * 2,
       y: GRAPH_ROW_HEIGHT * 2,
     });
-    expect(GRAPH_ROW_HEIGHT).toBeGreaterThan(GRAPH_NODE_HEIGHT);
+    expect(GRAPH_ROW_HEIGHT - GRAPH_NODE_HEIGHT).toBe(step - GRAPH_NODE_WIDTH);
     expect(nodes[4].y).toBe(1100);
   });
 

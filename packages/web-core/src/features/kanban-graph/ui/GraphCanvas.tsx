@@ -402,11 +402,13 @@ function GraphCanvasContent({
     key: string;
     entryKey: string;
     firstSelection: boolean;
+    fitRelationOnOpen: boolean;
     filterResults?: ReadonlySet<string>;
     dates: SavedViewport['dates'];
     display: ReturnType<typeof projectDateColumns>;
     area: ReturnType<typeof graphSurfaceArea>;
   }>();
+  const relationFitFrame = useRef<number>();
   const store = useStoreApi<IssueNode>();
   const motions = useRef<Animation[]>([]);
   const cancelMotion = useCallback(() => {
@@ -445,13 +447,21 @@ function GraphCanvasContent({
   const remember = useCallback(
     (viewport: Viewport) => {
       const current = scene.current;
-      if (!current) return;
+      if (!current || current.fitRelationOnOpen) return;
       const saved = { viewport, dates: current.dates };
       saveViewport(current.key, saved);
       if (!current.firstSelection) saveViewport(normalKey, saved);
     },
     [normalKey]
   );
+  const cancelRelationFit = useCallback(() => {
+    if (relationFitFrame.current !== undefined) {
+      cancelAnimationFrame(relationFitFrame.current);
+      relationFitFrame.current = undefined;
+    }
+    if (scene.current) scene.current.fitRelationOnOpen = false;
+  }, []);
+  useLayoutEffect(() => cancelRelationFit, [cancelRelationFit]);
   const pointer = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const flowNodes = useMemo<IssueNode[]>(
     () =>
@@ -478,6 +488,7 @@ function GraphCanvasContent({
   const resetView = () => {
     const element = surface.current;
     if (!element) return;
+    cancelRelationFit();
     cancelMotion();
     const area = graphSurfaceArea(element, graphOcclusion(element));
     const focus = focusId ? display.byId.get(focusId) : undefined;
@@ -500,18 +511,13 @@ function GraphCanvasContent({
     const changedEntry = previous?.key !== viewportKey;
     const saved = changedEntry ? readViewport(viewportKey) : undefined;
     if (previous && changedEntry) {
-      saveViewport(previous.key, { viewport: current, dates: previous.dates });
+      if (!previous.fitRelationOnOpen)
+        saveViewport(previous.key, {
+          viewport: current,
+          dates: previous.dates,
+        });
+      cancelRelationFit();
     }
-    scene.current = {
-      focusId,
-      key: viewportKey,
-      entryKey,
-      firstSelection,
-      filterResults,
-      display,
-      dates,
-      area,
-    };
     const action =
       changedEntry &&
       previous &&
@@ -519,6 +525,20 @@ function GraphCanvasContent({
       cameraAction?.fromEntryKey === previous.entryKey
         ? cameraAction
         : undefined;
+    const fitRelationOnOpen = changedEntry
+      ? action?.kind === 'enter-relation'
+      : (previous?.fitRelationOnOpen ?? false);
+    scene.current = {
+      focusId,
+      key: viewportKey,
+      entryKey,
+      firstSelection,
+      fitRelationOnOpen,
+      filterResults,
+      display,
+      dates,
+      area,
+    };
     const after = focusId ? display.byId.get(focusId) : undefined;
     const initial = () =>
       initialGraphViewport(display.nodes, area.width, after);
@@ -540,7 +560,40 @@ function GraphCanvasContent({
       });
 
     let viewport: Viewport | undefined;
-    if (saved) {
+    if (fitRelationOnOpen) {
+      if (relationFitFrame.current === undefined) {
+        let measured: ReturnType<typeof graphSurfaceArea> | undefined;
+        const fitWhenPaneSettles = () => {
+          relationFitFrame.current = undefined;
+          const target = scene.current;
+          if (!target?.fitRelationOnOpen || target.key !== viewportKey) return;
+          // The split can finish resizing a frame after its opening marker
+          // clears. Require a stable visible rectangle before fitting.
+          const area = graphSurfaceArea(element, graphOcclusion(element));
+          const stable =
+            measured &&
+            measured.left === area.left &&
+            measured.top === area.top &&
+            measured.width === area.width &&
+            measured.height === area.height;
+          measured = area;
+          if (!stable || element.closest('[data-graph-opening]')) {
+            relationFitFrame.current =
+              requestAnimationFrame(fitWhenPaneSettles);
+            return;
+          }
+          const fitted = fitGraphResultsViewport(target.display.nodes, area);
+          target.fitRelationOnOpen = false;
+          target.area = area;
+          if (!fitted) return;
+          cancelMotion();
+          void instance.setViewport(fitted);
+          remember(fitted);
+          persistViewports();
+        };
+        relationFitFrame.current = requestAnimationFrame(fitWhenPaneSettles);
+      }
+    } else if (saved) {
       viewport = restoreViewport(saved, display.columnsByX, area.width);
     } else if (action && previous) {
       const from = graphTransitionAnchor(
@@ -583,6 +636,7 @@ function GraphCanvasContent({
     }
 
     if (
+      !fitRelationOnOpen &&
       previous &&
       after &&
       !changedEntry &&
@@ -685,7 +739,7 @@ function GraphCanvasContent({
     const instance = flow.current;
     const current = scene.current;
     const card = current?.display.byId.get(reference.id);
-    if (!instance || !current || !card) return;
+    if (!instance || !current || !card || current.fitRelationOnOpen) return;
     const viewport = instance.getViewport();
     const next = keepGraphCardVisible(viewport, card, current.area);
     if (next.x !== viewport.x || next.y !== viewport.y) {
@@ -711,7 +765,7 @@ function GraphCanvasContent({
       const card = current.focusId
         ? current.display.byId.get(current.focusId)
         : undefined;
-      if (card && (dx || dy || narrowed)) {
+      if (card && !current.fitRelationOnOpen && (dx || dy || narrowed)) {
         const viewport = instance.getViewport();
         // ResizeObserver runs before paint. Flush the camera and its axis
         // together so the newly narrowed panel cannot clip the focused card
@@ -1032,7 +1086,10 @@ function GraphCanvasContent({
             onBackground();
           }}
           onMoveStart={(event) => {
-            if (event) cancelMotion();
+            if (event) {
+              cancelRelationFit();
+              cancelMotion();
+            }
           }}
           onMove={(_, viewport) => remember(viewport)}
           onMoveEnd={() => persistViewports()}
