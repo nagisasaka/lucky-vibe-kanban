@@ -45,6 +45,7 @@ export type RuntimeActionPolicy = Record<RuntimeAction, RuntimeActionDecision>;
 export interface RuntimeActionPolicyInput {
   hasContent: boolean;
   hasWorkspace: boolean;
+  canPrepareInitialWorkspace?: boolean;
   hasSession: boolean;
   hasExecutor: boolean;
   isNewSessionMode: boolean;
@@ -112,7 +113,7 @@ export function deriveRuntimeActionPolicy(
   const ownedInputBlock = ownedInputModeBlockReason(input);
 
   let sendInitial = block('send_initial', 'no_content');
-  if (!input.hasWorkspace) {
+  if (!input.hasWorkspace && !input.canPrepareInitialWorkspace) {
     sendInitial = block('send_initial', 'no_workspace');
   } else if (!input.hasExecutor) {
     sendInitial = block('send_initial', 'no_executor');

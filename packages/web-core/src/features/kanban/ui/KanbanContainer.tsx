@@ -1,3 +1,4 @@
+import type { GraphConsultationCapture } from '@/features/kanban-graph/model/graphConsultation';
 import { useLocation } from '@tanstack/react-router';
 import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { usePendingAsyncQuestions } from './usePendingAsyncQuestions';
@@ -187,7 +188,17 @@ function LoadingState() {
 export function KanbanContainer({
   graphPopulation,
   onGraphPopulationChange,
+  onConsultationContextChange,
+  graphReference,
+  onOpenGraphConsultation,
+  onOpenGraphDetails,
 }: {
+  graphReference?: { id: string };
+  onOpenGraphConsultation: () => void;
+  onOpenGraphDetails: () => void;
+  onConsultationContextChange: (
+    capture: GraphConsultationCapture | undefined
+  ) => void;
   graphPopulation?: ReadonlySet<string>;
   onGraphPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
 }) {
@@ -243,6 +254,34 @@ export function KanbanContainer({
   const graphSearch = useMemo(
     () => new URLSearchParams(location.searchStr),
     [location.searchStr]
+  );
+  const consultationConditions = useMemo(
+    () =>
+      Object.fromEntries(
+        [...graphSearch.entries()]
+          .filter(([key]) =>
+            [
+              'q',
+              'archived',
+              'children',
+              'related',
+              'priority',
+              'assignee',
+              'tag',
+              'savedFilter',
+              'issues',
+              'title',
+              'scope',
+            ].includes(key)
+          )
+          .map(([key, value]) => [
+            key,
+            key === 'q' && typeof parsedGraphQuery === 'string'
+              ? parsedGraphQuery
+              : value,
+          ])
+      ),
+    [graphSearch, parsedGraphQuery]
   );
   const graphHistory = location.state as typeof location.state & {
     graphEntry?: string;
@@ -1550,6 +1589,7 @@ export function KanbanContainer({
                     }
                   : undefined
             }
+            onOpenDetails={onOpenGraphDetails}
             onSelectIssue={(id, options) =>
               appNavigation.selectGraphIssue(projectId, id, options)
             }
@@ -1560,6 +1600,10 @@ export function KanbanContainer({
             onScopeChange={(all) => appNavigation.setGraphScope(projectId, all)}
             statuses={statuses}
             onPopulationChange={onGraphPopulationChange}
+            consultationConditions={consultationConditions}
+            onConsultationContextChange={onConsultationContextChange}
+            reference={graphReference}
+            onOpenConsultation={onOpenGraphConsultation}
           />
         </Suspense>
       ) : projectView === 'design-notes' ? (

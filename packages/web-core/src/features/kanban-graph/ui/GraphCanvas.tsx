@@ -78,6 +78,7 @@ type GraphCanvasProps = {
   cameraAction?: GraphCameraAction;
   filterResults?: ReadonlySet<string>;
   focusId: string | null;
+  reference?: { id: string };
   onBackground: () => void;
   timeline?: GraphLayout['timeline'];
   nodes: readonly GraphCanvasNode[];
@@ -91,6 +92,7 @@ type IssueNode = Node<
     issue: GraphCanvasNode;
     active: boolean;
     focused: boolean;
+    referenced: boolean;
     onOpenIssue: GraphCanvasProps['onOpenIssue'];
   },
   'issue'
@@ -200,7 +202,7 @@ function graphOcclusion(element: HTMLElement) {
 }
 
 function IssueCard({
-  data: { issue, onOpenIssue, active, focused },
+  data: { issue, onOpenIssue, active, focused, referenced },
 }: NodeProps<IssueNode>) {
   const label = `${issue.simpleId} ${issue.title} (${issue.statusName})`;
   return (
@@ -209,10 +211,11 @@ function IssueCard({
       disabled={!active}
       aria-hidden={!active || undefined}
       aria-pressed={focused}
+      data-graph-reference={referenced || undefined}
       aria-label={label}
       onClick={() => onOpenIssue(issue.id)}
       title={label}
-      className={`nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left text-high shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused ? 'border-brand' : 'border-border'}`}
+      className={`nopan relative flex h-full w-full flex-col justify-center gap-0.5 rounded-sm border bg-primary px-2 text-left text-high shadow-sm transition-opacity duration-300 motion-reduce:transition-none hover:border-brand focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand ${active ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'} ${focused || referenced ? 'border-brand' : 'border-border'} ${referenced ? 'ring-2 ring-brand' : ''}`}
     >
       <span className="flex w-full items-center gap-1.5 text-xs leading-tight text-low">
         <span className="shrink-0">{issue.simpleId}</span>
@@ -375,6 +378,7 @@ function GraphCanvasContent({
   cameraAction,
   filterResults,
   focusId,
+  reference,
   onBackground,
   timeline,
   nodes,
@@ -466,9 +470,10 @@ function GraphCanvasContent({
           onOpenIssue,
           active: visible.has(issue.id),
           focused: focusId === issue.id,
+          referenced: reference?.id === issue.id,
         },
       })),
-    [nodes, display, onOpenIssue, visible, focusId]
+    [nodes, display, onOpenIssue, visible, focusId, reference]
   );
   const resetView = () => {
     const element = surface.current;
@@ -672,6 +677,21 @@ function GraphCanvasContent({
     }
     if (changedEntry) persistViewports();
   });
+
+  // An answer link highlights and reveals a card without selecting it or
+  // creating another graph entry.
+  useLayoutEffect(() => {
+    if (!reference || !visible.has(reference.id)) return;
+    const instance = flow.current;
+    const current = scene.current;
+    const card = current?.display.byId.get(reference.id);
+    if (!instance || !current || !card) return;
+    const viewport = instance.getViewport();
+    const next = keepGraphCardVisible(viewport, card, current.area);
+    if (next.x !== viewport.x || next.y !== viewport.y) {
+      void instance.setViewport(next);
+    }
+  }, [reference, visible]);
 
   useLayoutEffect(() => {
     const element = surface.current;

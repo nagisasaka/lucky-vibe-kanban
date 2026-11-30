@@ -4,7 +4,12 @@ export type AppDestination =
   | { kind: 'onboarding-sign-in' }
   | { kind: 'workspaces'; hostId?: string }
   | { kind: 'workspaces-create'; hostId?: string }
-  | { kind: 'workspace'; workspaceId: string; hostId?: string }
+  | {
+      kind: 'workspace';
+      workspaceId: string;
+      hostId?: string;
+      sessionId?: string;
+    }
   | { kind: 'workspace-vscode'; workspaceId: string; hostId?: string }
   | { kind: 'export' }
   | { kind: 'project'; projectId: string; view?: 'board' | 'graph' }
@@ -48,7 +53,11 @@ export interface AppNavigation {
   goToOnboardingSignIn(transition?: NavigationTransition): void;
   goToWorkspaces(transition?: NavigationTransition): void;
   goToWorkspacesCreate(transition?: NavigationTransition): void;
-  goToWorkspace(workspaceId: string, transition?: NavigationTransition): void;
+  goToWorkspace(
+    workspaceId: string,
+    transition?: NavigationTransition,
+    sessionId?: string
+  ): void;
   goToWorkspaceVsCode(
     workspaceId: string,
     transition?: NavigationTransition

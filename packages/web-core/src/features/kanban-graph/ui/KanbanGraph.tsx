@@ -3,6 +3,10 @@ import { useTranslation } from 'react-i18next';
 import type { IssueSummary, ProjectStatus } from 'shared/remote-types';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useKanbanGraph } from '../model/useKanbanGraph';
+import {
+  captureGraphRelations,
+  type GraphConsultationCapture,
+} from '../model/graphConsultation';
 import { codeEdgeStyle } from '../model/codeEdgeStyle';
 import { exploreIssue } from '../model/graphExploration';
 import type { GraphEdge } from '../model/types';
@@ -29,6 +33,7 @@ interface KanbanGraphProps {
     kind: 'enter-relation' | 'background-release';
     anchorId?: string;
   };
+  onOpenDetails: () => void;
   onSelectIssue: (
     id: string,
     options: { anchor?: string; normalize?: boolean }
@@ -36,6 +41,12 @@ interface KanbanGraphProps {
   onClearIssue: () => void;
   onClearSelection: () => void;
   onScopeChange: (all: boolean) => void;
+  reference?: { id: string };
+  onOpenConsultation: () => void;
+  consultationConditions: Record<string, string>;
+  onConsultationContextChange: (
+    capture: GraphConsultationCapture | undefined
+  ) => void;
   onPopulationChange: (ids: ReadonlySet<string> | undefined) => void;
 }
 
@@ -59,11 +70,16 @@ export function KanbanGraph({
   issueId,
   entryKey,
   cameraAction,
+  onOpenDetails,
   onSelectIssue,
   onClearIssue,
   onClearSelection,
   onScopeChange,
   onPopulationChange,
+  consultationConditions,
+  onConsultationContextChange,
+  reference,
+  onOpenConsultation,
 }: KanbanGraphProps) {
   const { t } = useTranslation('common');
   const { snapshot, result, checking, loading, failed, denied, regenerate } =
@@ -121,6 +137,7 @@ export function KanbanGraph({
         source,
         target,
         codeStyle: codeEdgeStyle({ source, target, evidence }),
+        codeEvidence: evidence,
         codeReasons: evidence.map((item) => {
           const path = { path: item.path, repository: item.repository_id };
           switch (item.kind) {
@@ -157,7 +174,11 @@ export function KanbanGraph({
   const frozen = useRef(
     new Map<
       string,
-      { code: readonly GraphEdge[]; related?: ReadonlySet<string> }
+      {
+        code: readonly GraphEdge[];
+        related?: ReadonlySet<string>;
+        history: { state: string; revision: string };
+      }
     >()
   );
   const filtered = !selectionOnly && !relationAnchor && filtersActive;
@@ -171,6 +192,12 @@ export function KanbanGraph({
   ]);
   const previous = frozen.current.get(collectionKey);
   const activeCode = firstSelection ? (previous?.code ?? code) : code;
+  const historyState = snapshot?.code_history?.state ?? 'unavailable';
+  const historyRevision = snapshot?.code_history?.revision ?? '';
+  const activeHistory =
+    firstSelection && previous
+      ? previous.history
+      : { state: historyState, revision: historyRevision };
   const related = useMemo(
     () =>
       previous?.related ??
@@ -181,7 +208,11 @@ export function KanbanGraph({
   );
   useLayoutEffect(() => {
     if (!firstSelection || !layout || !filterReady || previous) return;
-    frozen.current.set(collectionKey, { code: activeCode, related });
+    frozen.current.set(collectionKey, {
+      code: activeCode,
+      related,
+      history: { state: historyState, revision: historyRevision },
+    });
     if (frozen.current.size > 40) {
       const oldest = frozen.current.keys().next().value;
       if (oldest !== undefined) frozen.current.delete(oldest);
@@ -194,6 +225,8 @@ export function KanbanGraph({
     collectionKey,
     activeCode,
     related,
+    historyState,
+    historyRevision,
   ]);
   const matches = useMemo(
     () => new Set(filteredIssues.map(({ id }) => id)),
@@ -267,6 +300,7 @@ export function KanbanGraph({
     onClearIssue,
   ]);
   const select = (id: string) => {
+    onOpenDetails();
     if (id === issueId) return;
     const neighborhood =
       !firstSelection && layout
@@ -328,6 +362,65 @@ export function KanbanGraph({
           })
         : undefined;
 
+  const { state: codeHistoryState, revision: codeHistoryRevision } =
+    activeHistory;
+  useLayoutEffect(() => {
+    if (
+      !snapshot ||
+      !result?.input ||
+      (!firstSelection && result.revision !== snapshot.revision) ||
+      (filtered && !filterReady)
+    ) {
+      onConsultationContextChange(undefined);
+      return;
+    }
+    const target = firstSelection ? visible : currentIds;
+    onConsultationContextChange({
+      issue_ids: [...target].sort(),
+      origin: relationAnchor
+        ? 'relationships'
+        : selectionOnly
+          ? 'ai-selection'
+          : filtered
+            ? 'filters'
+            : 'population',
+      heading: heading ?? t('kanbanGraph.canvas.consultation.population'),
+      anchor:
+        relationAnchor && target.has(relationAnchor) ? relationAnchor : null,
+      focus: detail,
+      conditions: detail
+        ? {
+            ...consultationConditions,
+            focusLabel: issues.get(detail)?.simple_id ?? detail,
+          }
+        : consultationConditions,
+      relationships: captureGraphRelations(result.input, activeCode, target),
+      graph_revision: result.revision,
+      code_history_state: codeHistoryState,
+      code_history_revision: codeHistoryRevision,
+    });
+    return () => onConsultationContextChange(undefined);
+  }, [
+    snapshot,
+    result,
+    firstSelection,
+    filtered,
+    filterReady,
+    visible,
+    currentIds,
+    relationAnchor,
+    selectionOnly,
+    heading,
+    t,
+    detail,
+    consultationConditions,
+    activeCode,
+    codeHistoryState,
+    codeHistoryRevision,
+    onConsultationContextChange,
+    issues,
+  ]);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-half px-base pb-base sm:px-double">
       <div className="flex flex-wrap items-center gap-x-base gap-y-half">
@@ -340,6 +433,11 @@ export function KanbanGraph({
               ? 'kanbanGraph.retry'
               : 'kanbanGraph.regenerate'
           )}
+        />
+        <PrimaryButton
+          variant="tertiary"
+          onClick={onOpenConsultation}
+          value={t('kanbanGraph.canvas.consultation.conversation')}
         />
         {selectedSet && (
           <div
@@ -434,6 +532,7 @@ export function KanbanGraph({
             firstSelection={firstSelection}
             filterResults={filtered ? visible : undefined}
             focusId={detail}
+            reference={reference}
             cameraAction={cameraAction}
             onBackground={
               firstSelection

@@ -116,7 +116,7 @@ async fn read(
         .into_response())
 }
 
-async fn snapshot(
+pub(super) async fn snapshot(
     pool: &SqlitePool,
     project_id: Uuid,
     include_input: bool,

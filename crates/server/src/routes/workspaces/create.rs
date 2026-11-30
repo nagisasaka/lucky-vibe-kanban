@@ -41,7 +41,7 @@ pub(crate) async fn create_workspace_record_with_owner(
     create_workspace_record_with_identity(deployment, name, owner, Uuid::new_v4()).await
 }
 
-async fn create_workspace_record_with_identity(
+pub(crate) async fn create_workspace_record_with_identity(
     deployment: &DeploymentImpl,
     name: Option<String>,
     owner: Option<&WorkspaceExecutionOwner>,

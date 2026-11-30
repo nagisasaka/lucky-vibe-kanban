@@ -25,6 +25,7 @@ function deniesAccess(error: unknown) {
 type GeneratedGraph = {
   revision: string;
   layout: GraphLayout;
+  input: GraphInput;
 };
 
 async function readSnapshot(
@@ -175,6 +176,7 @@ export function useKanbanGraph(projectId: string, userId: string | null) {
       return {
         revision: source.revision,
         layout,
+        input: source.input,
       };
     },
     enabled: snapshot !== undefined,

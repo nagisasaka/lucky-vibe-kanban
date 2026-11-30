@@ -51,6 +51,8 @@ import {
   usePaneSize,
 } from '@/shared/stores/useUiPreferencesStore';
 
+import type { GraphConsultationCapture } from '@/features/kanban-graph/model/graphConsultation';
+import { GraphConsultationPanel } from './GraphConsultationPanel';
 import { ProjectRightSidebarContainer } from './ProjectRightSidebarContainer';
 
 const KANBAN_DEFAULT_LEFT_PANEL_SIZE = 75;
@@ -223,6 +225,22 @@ function ProjectKanbanPanes({
   projectName: string;
   utilityBody: ReactNode;
 }) {
+  const { t } = useTranslation('common');
+  const [consultationOpened, setConsultationOpened] = useState(false);
+  const [consultationVisible, setConsultationVisible] = useState(false);
+  const [graphReference, setGraphReference] = useState<{ id: string }>();
+  const openConversation = useCallback(() => {
+    setConsultationOpened(true);
+    setConsultationVisible(true);
+  }, []);
+  const closeConversation = useCallback(
+    () => setConsultationVisible(false),
+    []
+  );
+  const revealReference = useCallback(
+    (id: string) => setGraphReference({ id }),
+    []
+  );
   const { issueId, isPanelOpen, view, graphPaneOpen } =
     useCurrentKanbanRouteState();
   const isMobile = useIsMobile();
@@ -251,10 +269,64 @@ function ProjectKanbanPanes({
   // verified membership. Board collections alone do not establish access.
   const graphIssueAllowed =
     view !== 'graph' || !issueId || graphPopulation?.has(issueId) === true;
+  const [authorizedCapture, setAuthorizedCapture] = useState<{
+    scope: typeof graphScope;
+    data: GraphConsultationCapture;
+  }>();
+  const publishCapture = useCallback(
+    (data: GraphConsultationCapture | undefined) => {
+      setAuthorizedCapture(data ? { scope: graphScope, data } : undefined);
+    },
+    [graphScope]
+  );
+  const capture =
+    authorizedCapture?.scope === graphScope
+      ? authorizedCapture.data
+      : undefined;
+  const conversationShowing =
+    view === 'graph' && consultationVisible && !utilityBody;
+  const rightPane = useRef<HTMLDivElement>(null);
+  const conversationOverlay = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const pane = rightPane.current;
+    const overlay = conversationOverlay.current;
+    if (!pane || !overlay || !conversationShowing || isMobile) return;
+    const sync = () => {
+      overlay.style.width = `${pane.getBoundingClientRect().width}px`;
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [conversationShowing, isMobile]);
+
+  const rightDetails = (
+    <div className="flex h-full min-h-0 flex-col">
+      {view === 'graph' && (
+        <div className="flex shrink-0 items-center justify-between border-b border-border px-base py-half text-sm">
+          <span>{t('kanbanGraph.canvas.consultation.details')}</span>
+          <button
+            type="button"
+            className="underline"
+            onClick={openConversation}
+          >
+            {t('kanbanGraph.canvas.consultation.conversation')}
+          </button>
+        </div>
+      )}
+      <div className="min-h-0 flex-1">
+        <ProjectRightSidebarContainer graphIssueAllowed={graphIssueAllowed} />
+      </div>
+    </div>
+  );
   const board = (
     <ProjectKanbanBoard
       graphPopulation={graphPopulation}
       onGraphPopulationChange={setGraphPopulation}
+      onConsultationContextChange={publishCapture}
+      graphReference={graphReference}
+      onOpenGraphConsultation={openConversation}
+      onOpenGraphDetails={closeConversation}
     />
   );
   const issue = issueId && graphIssueAllowed ? getIssue(issueId) : undefined;
@@ -268,7 +340,8 @@ function ProjectKanbanPanes({
     Boolean(utilityBody) ||
     (isPanelOpen && (view !== undefined || !todoVisible));
 
-  const split = !isMobile && (isRightPanelOpen || graphPaneOpen);
+  const split =
+    !isMobile && (isRightPanelOpen || graphPaneOpen || conversationShowing);
   const panelGroup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = panelGroup.current;
@@ -356,11 +429,9 @@ function ProjectKanbanPanes({
               minSize={KANBAN_RIGHT_PANEL_MIN_SIZE}
               className="h-full min-w-0 overflow-hidden bg-secondary"
             >
-              {utilityBody ?? (
-                <ProjectRightSidebarContainer
-                  graphIssueAllowed={graphIssueAllowed}
-                />
-              )}
+              <div ref={rightPane} className="h-full min-h-0">
+                {utilityBody ?? (!conversationShowing && rightDetails)}
+              </div>
             </Panel>
           </>
         )}
@@ -368,9 +439,46 @@ function ProjectKanbanPanes({
       {isMobile && utilityBody && (
         <div className="min-h-0 flex-1 border-t">{utilityBody}</div>
       )}
-      {isMobile && !utilityBody && isRightPanelOpen && graphIssueAllowed && (
-        <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
-          <ProjectRightSidebarContainer />
+      {isMobile &&
+        !utilityBody &&
+        isRightPanelOpen &&
+        graphIssueAllowed &&
+        !conversationShowing && (
+          <div className="absolute inset-0 z-10 overflow-hidden bg-secondary">
+            {rightDetails}
+          </div>
+        )}
+      {consultationOpened && (
+        <div
+          ref={conversationOverlay}
+          className={`absolute inset-y-0 right-0 z-10 min-h-0 overflow-hidden bg-secondary ${conversationShowing ? 'flex flex-col' : 'hidden'}`}
+          style={isMobile ? { width: '100%' } : undefined}
+        >
+          <div className="flex shrink-0 items-center justify-between gap-base border-b border-border px-base py-half text-sm">
+            <button
+              type="button"
+              className="underline"
+              onClick={closeConversation}
+            >
+              {t('kanbanGraph.canvas.consultation.details')}
+            </button>
+            <span>{t('kanbanGraph.canvas.consultation.conversation')}</span>
+            <button
+              type="button"
+              className="text-low underline"
+              onClick={closeConversation}
+            >
+              {t('kanbanGraph.canvas.consultation.close')}
+            </button>
+          </div>
+          <GraphConsultationPanel
+            key={JSON.stringify([projectId, userId])}
+            projectId={projectId}
+            viewerId={userId}
+            capture={capture}
+            onReference={revealReference}
+            onClose={closeConversation}
+          />
         </div>
       )}
     </div>

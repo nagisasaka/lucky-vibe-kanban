@@ -96,6 +96,21 @@ describe('runtime action policy', () => {
     expect(followUp.stop.allowed).toBe(false);
   });
 
+  it('allows only an initial send to prepare a missing Workspace', () => {
+    const input = baseInput({
+      hasWorkspace: false,
+      hasSession: false,
+      isNewSessionMode: true,
+    });
+    expect(deriveRuntimeActionPolicy(input).send_initial.allowed).toBe(false);
+    const consultation = deriveRuntimeActionPolicy({
+      ...input,
+      canPrepareInitialWorkspace: true,
+    });
+    expect(consultation.send_initial.allowed).toBe(true);
+    expect(consultation.send_follow_up.allowed).toBe(false);
+  });
+
   it('still allows cancelling an agent while a dev server is running', () => {
     const policy = deriveRuntimeActionPolicy(
       baseInput({

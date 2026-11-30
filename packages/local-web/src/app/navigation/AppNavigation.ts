@@ -162,6 +162,9 @@ function destinationToLocalTarget(
       return {
         to: '/workspaces/$workspaceId',
         params: { workspaceId: destination.workspaceId },
+        ...(destination.sessionId
+          ? { search: { session_id: destination.sessionId } }
+          : {}),
       } as const;
     case 'workspace-vscode':
       return {
@@ -322,8 +325,8 @@ export function createLocalAppNavigation(): AppNavigation {
       navigateTo({ kind: 'workspaces' }, transition),
     goToWorkspacesCreate: (transition) =>
       navigateTo({ kind: 'workspaces-create' }, transition),
-    goToWorkspace: (workspaceId, transition) =>
-      navigateTo({ kind: 'workspace', workspaceId }, transition),
+    goToWorkspace: (workspaceId, transition, sessionId) =>
+      navigateTo({ kind: 'workspace', workspaceId, sessionId }, transition),
     goToWorkspaceVsCode: (workspaceId, transition) =>
       navigateTo({ kind: 'workspace-vscode', workspaceId }, transition),
     goToExport: (transition) => navigateTo({ kind: 'export' }, transition),

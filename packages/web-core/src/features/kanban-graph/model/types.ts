@@ -1,4 +1,5 @@
 import type {
+  CodeHistoryEvidence,
   KanbanGraphInput,
   KanbanGraphIssue,
   KanbanGraphRelationship,
@@ -36,6 +37,7 @@ export interface CodeEdgeStyle {
 export interface GraphEdge extends GraphEndpoints {
   kind: GraphRelationship['kind'] | 'parent' | 'code';
   codeReasons?: readonly string[];
+  codeEvidence?: readonly CodeHistoryEvidence[];
   codeStyle?: CodeEdgeStyle;
   origins?: GraphEndpoints[];
 }
