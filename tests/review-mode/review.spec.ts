@@ -2,7 +2,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 async function configureFixture(request: APIRequestContext) {
@@ -297,32 +297,37 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     name: "Long Issue Goal fixture",
     color: "#008855",
   });
-  const child = spawn(resolve("target/debug/vibe-kanban-mcp"), [], {
-    env: {
-      ...process.env,
-      VIBE_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
-    },
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  child.stderr.resume();
-  const stopped = new Promise<void>((done) =>
-    child.once("close", () => done()),
-  );
-  const lines = createInterface({ input: child.stdout });
-  const replies = lines[Symbol.asyncIterator]();
-  let nextId = 0;
-  const rpc = async (method: string, params: unknown) => {
-    const id = ++nextId;
-    child.stdin.write(
-      JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+  const openStdio = (cwd?: string) => {
+    const child = spawn(resolve("target/debug/vibe-kanban-mcp"), [], {
+      cwd,
+      env: {
+        ...process.env,
+        VIBE_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
+      },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    child.stderr.resume();
+    const stopped = new Promise<void>((done) =>
+      child.once("close", () => done()),
     );
-    const line = await replies.next();
-    expect(line.done).toBe(false);
-    const value = JSON.parse(line.value!);
-    expect(value.id).toBe(id);
-    expect(value.error).toBeUndefined();
-    return value.result;
+    const lines = createInterface({ input: child.stdout });
+    const replies = lines[Symbol.asyncIterator]();
+    let nextId = 0;
+    const rpc = async (method: string, params: unknown) => {
+      const id = ++nextId;
+      child.stdin.write(
+        JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+      );
+      const line = await replies.next();
+      expect(line.done).toBe(false);
+      const value = JSON.parse(line.value!);
+      expect(value.id).toBe(id);
+      expect(value.error).toBeUndefined();
+      return value.result;
+    };
+    return { child, lines, rpc, stopped };
   };
+  const { child, lines, rpc, stopped } = openStdio();
   const tool = async (name: string, args: unknown, expectError = false) => {
     const result = await rpc("tools/call", { name, arguments: args });
     expect(result.isError === true, JSON.stringify(result)).toBe(expectError);
@@ -338,6 +343,21 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
         "\n",
     );
+    const catalog = await rpc("tools/list", {});
+    const uploadTool = catalog.tools.find(
+      (item: { name: string }) => item.name === "upload_issue_attachment",
+    );
+    expect(uploadTool.inputSchema.properties).toHaveProperty("path");
+    expect(uploadTool._meta["openai/fileParams"]).toEqual(["file"]);
+    for (const old of [
+      "upload_attachment",
+      "place_attachments",
+      "get_attachment_operation",
+    ]) {
+      expect(
+        catalog.tools.map((item: { name: string }) => item.name),
+      ).not.toContain(old);
+    }
     const { project_statuses } = await tool("list_project_statuses", {
       project_id: project.id,
     });
@@ -511,6 +531,15 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       `/api/local/projects/${project.id}/issues/${issue.id}/attachments`,
       "goal-issue-fixture.png",
     );
+    const uiImage = await rpc("tools/call", {
+      name: "get_issue_attachment",
+      arguments: { issue_id: issue.id, attachment_id: directAttachment.id },
+    });
+    const image = uiImage.content.find(
+      (content: { type: string }) => content.type === "image",
+    );
+    expect(image.mimeType).toBe("image/png");
+    expect(Buffer.from(image.data, "base64")).toEqual(png);
     const { objective: standardObjective, workspace: standardWorkspace } =
       await startFromBrowser("Create", "");
     expect(standardObjective).toContain(
@@ -530,6 +559,58 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       "goal-chat-fixture.png",
     );
     expect(chatAttachment.issue_id).toBe(issue.id);
+    const root = standardWorkspace.container_ref;
+    const sourcePath = ".lvk/local/stdio-goal-evidence.png";
+    mkdirSync(join(root, ".lvk/local"), { recursive: true });
+    writeFileSync(join(root, sourcePath), png);
+    const scoped = openStdio(root);
+    let mcpAttachment;
+    const priorWorkspaces = (await api("/api/workspaces")).length;
+    try {
+      await scoped.rpc("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: {},
+        clientInfo: { name: "workspace-attachment-fixture", version: "1" },
+      });
+      scoped.child.stdin.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "notifications/initialized",
+        }) + "\n",
+      );
+      const result = await scoped.rpc("tools/call", {
+        name: "upload_issue_attachment",
+        arguments: {
+          issue_id: issue.id,
+          request_id: randomUUID(),
+          path: sourcePath,
+        },
+      });
+      expect(result.isError, JSON.stringify(result)).toBe(false);
+      expect(result.structuredContent).toMatchObject({
+        status: "succeeded",
+        result: { saved: true, placed: false, execution_started: false },
+      });
+      mcpAttachment = result.structuredContent.result.attachment;
+    } finally {
+      scoped.lines.close();
+      scoped.child.stdin.end();
+      await scoped.stopped;
+    }
+    expect(readFileSync(join(root, sourcePath))).toEqual(png);
+    expect(readdirSync(join(root, ".lvk/attachments"))).not.toContain(
+      mcpAttachment.file_path.split("/").at(-1),
+    );
+    expect((await api("/api/workspaces")).length).toBe(priorWorkspaces);
+    const materialPage = await page.context().newPage();
+    try {
+      await materialPage.goto(`/projects/${project.id}/issues/${issue.id}`);
+      await expect(
+        materialPage.getByText(mcpAttachment.original_name, { exact: true }),
+      ).toBeVisible();
+    } finally {
+      await materialPage.close();
+    }
     const explicit = "  実装を分担できる場合も、重い試験は直列で実行する。🌏  ";
     const input = {
       issue_id: issue.id,
@@ -556,6 +637,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     );
     expect(placed(workspace.container_ref, directAttachment)).toEqual(png);
     expect(placed(workspace.container_ref, chatAttachment)).toEqual(png);
+    expect(placed(workspace.container_ref, mcpAttachment)).toEqual(png);
     expect((await tool("start_workspace", input)).result.agent_run_id).toBe(
       runId,
     );
@@ -575,9 +657,10 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       },
       true,
     );
-    expect(JSON.stringify(legacy)).toContain(
-      "MCP attachments are unavailable pending redesign in LOCAL-526.",
-    );
+    expect(legacy.error).toMatchObject({
+      category: "validation",
+      outcome: "failed",
+    });
     expect((await api("/api/workspaces")).length).toBe(workspaces);
     expect(listWorktrees()).toBe(worktrees);
 
@@ -690,7 +773,10 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     );
     await page.reload();
     await chooseWorkspaceAndGoal();
-    const { objective: typedObjective } = await startFromBrowser("Create", typed);
+    const { objective: typedObjective } = await startFromBrowser(
+      "Create",
+      typed,
+    );
     expect(typedObjective).toContain(typed);
     expect(typedObjective).toContain(
       `version_id=${editedCurrent.id}, version revision=1`,

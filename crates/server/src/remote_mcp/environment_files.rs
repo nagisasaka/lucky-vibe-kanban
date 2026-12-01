@@ -56,7 +56,12 @@ fn validate(args: &Value, keys: &[&str]) -> Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
+fn open_with_policy(
+    root: &Path,
+    path: &str,
+    directory: bool,
+    workspace_upload: bool,
+) -> Result<File> {
     use std::{
         ffi::CString,
         os::{
@@ -95,7 +100,11 @@ fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
         "runtime root must be canonical"
     );
     let root_len = root_parts.len();
-    let parts: Vec<_> = root_parts.into_iter().chain(parts).collect();
+    let parts: Vec<_> = if workspace_upload {
+        root_parts
+    } else {
+        root_parts.into_iter().chain(parts).collect()
+    };
     // Walk the configured root too: an ancestor replaced after configuration
     // must not redirect access through a symlink outside the granted region.
     let mut file = fs::OpenOptions::new()
@@ -122,6 +131,34 @@ fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
         }
         file = unsafe { File::from_raw_fd(fd) };
     }
+    if workspace_upload {
+        let name = CString::new(path).context("Workspace path contains NUL")?;
+        let mut how: libc::open_how = unsafe { std::mem::zeroed() };
+        how.flags = (libc::O_PATH | libc::O_CLOEXEC) as u64;
+        how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_SYMLINKS | libc::RESOLVE_NO_XDEV;
+        // Resolve the whole relative path beneath the pinned root, including
+        // across concurrent renames. Bind mounts can alias excluded trees.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_openat2,
+                file.as_raw_fd(),
+                name.as_ptr(),
+                &how,
+                std::mem::size_of_val(&how),
+            )
+        };
+        if fd < 0 {
+            let error = std::io::Error::last_os_error();
+            if matches!(error.raw_os_error(), Some(libc::EXDEV) | Some(libc::EAGAIN)) {
+                return Err(super::errors::rejection_with_message(
+                    Category::Permission,
+                    "Workspace path crosses a mount or changed during resolution",
+                ));
+            }
+            return Err(io_error(error));
+        }
+        file = unsafe { File::from_raw_fd(fd as i32) };
+    }
     let metadata = file.metadata().map_err(io_error)?;
     let mut filesystem = std::mem::MaybeUninit::<libc::statfs>::uninit();
     if unsafe { libc::fstatfs(file.as_raw_fd(), filesystem.as_mut_ptr()) } != 0 {
@@ -147,6 +184,14 @@ fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
         },
         "only regular files/directories are supported"
     );
+    if workspace_upload {
+        use std::os::unix::fs::MetadataExt;
+        preflight!(
+            Category::Permission,
+            metadata.nlink() == 1,
+            "Workspace uploads do not accept hard-linked files"
+        );
+    }
     if directory {
         Ok(file)
     } else {
@@ -157,8 +202,44 @@ fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn open(_root: &Path, _path: &str, _directory: bool) -> Result<File> {
+fn open_with_policy(
+    _root: &Path,
+    _path: &str,
+    _directory: bool,
+    _workspace_upload: bool,
+) -> Result<File> {
     anyhow::bail!("runtime file access requires Linux")
+}
+
+fn open(root: &Path, path: &str, directory: bool) -> Result<File> {
+    open_with_policy(root, path, directory, false)
+}
+
+pub(super) fn read_workspace_upload(root: &Path, path: &str, limit: u64) -> Result<Vec<u8>> {
+    let file = open_with_policy(root, path, false, true)?;
+    let metadata = file.metadata().map_err(io_error)?;
+    preflight!(
+        Category::Validation,
+        metadata.len() <= limit,
+        "Workspace file exceeds 20 MiB"
+    );
+    let mut bytes = Vec::new();
+    (&file)
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    preflight!(
+        Category::Validation,
+        bytes.len() as u64 <= limit,
+        "Workspace file exceeds 20 MiB"
+    );
+    preflight!(
+        Category::Conflict,
+        stamp(&metadata) == stamp(&file.metadata().map_err(io_error)?)
+            && bytes.len() as u64 == metadata.len(),
+        "Workspace file changed during reading"
+    );
+    Ok(bytes)
 }
 
 pub(super) fn open_directory(root: &Path, path: &str) -> Result<File> {

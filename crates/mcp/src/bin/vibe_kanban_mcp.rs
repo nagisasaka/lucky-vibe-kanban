@@ -150,11 +150,12 @@ fn init_process_logging(log_prefix: &str, version: &str) {
         .install_default()
         .expect("Failed to install rustls crypto provider");
 
+    // Keep signed URLs and inline file bytes out of rmcp protocol logs.
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
                 .with_writer(std::io::stderr)
-                .with_filter(EnvFilter::new("debug")),
+                .with_filter(EnvFilter::new("debug,rmcp=warn")),
         )
         .init();
 

@@ -17,7 +17,11 @@ use crate::{
     routes::attachments::{AttachmentResponse, read_upload, serve_file_record},
 };
 
-async fn require_issue(pool: &SqlitePool, project: Uuid, issue: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn require_issue(
+    pool: &SqlitePool,
+    project: Uuid,
+    issue: Uuid,
+) -> Result<(), ApiError> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_issues i JOIN projects p ON p.id=i.project_id WHERE i.id=? AND i.project_id=?)")
         .bind(issue).bind(project).fetch_one(pool).await?;
     if !exists {
@@ -27,28 +31,59 @@ async fn require_issue(pool: &SqlitePool, project: Uuid, issue: Uuid) -> Result<
     }
     Ok(())
 }
-async fn files(pool: &SqlitePool, project: Uuid, issue: Uuid) -> Result<Vec<File>, ApiError> {
+
+pub(crate) async fn files(
+    pool: &SqlitePool,
+    project: Uuid,
+    issue: Uuid,
+    after: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<File>, ApiError> {
     require_issue(pool, project, issue).await?;
-    Ok(sqlx::query_as("SELECT a.*, EXISTS(SELECT 1 FROM attachment_cleanup c WHERE c.id=a.id) AS deletion_pending FROM attachments a JOIN local_issues i ON i.id=a.issue_id WHERE a.issue_id=? AND i.project_id=? ORDER BY a.sequence")
-        .bind(issue).bind(project).fetch_all(pool).await?)
+    let sequence: Option<i64> = match after {
+        Some(id) => Some(find(pool, project, issue, id).await?.sequence),
+        None => None,
+    };
+    Ok(sqlx::query_as(
+        "SELECT a.*, EXISTS(SELECT 1 FROM attachment_cleanup c WHERE c.id=a.id) AS deletion_pending
+         FROM attachments a JOIN local_issues i ON i.id=a.issue_id
+         WHERE a.issue_id=? AND i.project_id=? AND a.sequence>?
+         ORDER BY a.sequence LIMIT ?",
+    )
+    .bind(issue)
+    .bind(project)
+    .bind(sequence.unwrap_or(0))
+    .bind(limit)
+    .fetch_all(pool)
+    .await?)
 }
-async fn find(
+
+pub(crate) async fn find(
     pool: &SqlitePool,
     project: Uuid,
     issue: Uuid,
     attachment: Uuid,
 ) -> Result<File, ApiError> {
     require_issue(pool, project, issue).await?;
-    sqlx::query_as("SELECT a.* FROM attachments a JOIN local_issues i ON i.id=a.issue_id WHERE a.issue_id=? AND a.id=? AND i.project_id=?")
-        .bind(issue).bind(attachment).bind(project).fetch_optional(pool).await?
-        .ok_or_else(|| ApiError::BadRequest("Attachment not found in this Issue".into()))
+    sqlx::query_as(
+        "SELECT a.*, EXISTS(SELECT 1 FROM attachment_cleanup c WHERE c.id=a.id) AS deletion_pending
+         FROM attachments a JOIN local_issues i ON i.id=a.issue_id
+         WHERE a.issue_id=? AND a.id=? AND i.project_id=?",
+    )
+    .bind(issue)
+    .bind(attachment)
+    .bind(project)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| ApiError::BadRequest("Attachment not found in this Issue".into()))
 }
+
 async fn list(
     State(d): State<DeploymentImpl>,
     Path((project, issue)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<ApiResponse<Vec<AttachmentResponse>>>, ApiError> {
     Ok(Json(ApiResponse::success(
-        files(&d.db().pool, project, issue)
+        files(&d.db().pool, project, issue, None, -1)
             .await?
             .into_iter()
             .map(AttachmentResponse::from_file)
@@ -77,7 +112,7 @@ async fn download(
     let record = find(&d.db().pool, project, issue, attachment).await?;
     serve_file_record(&d, record)
 }
-pub(super) fn router() -> Router<DeploymentImpl> {
+pub(crate) fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route(
             "/projects/{project_id}/issues/{issue_id}/attachments",

@@ -542,12 +542,13 @@
     ]
   },
   {
-    "tool": "upload_attachment",
+    "tool": "upload_issue_attachment",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
+      "issue_id": "00000000-0000-0000-0000-000000000002",
       "request_id": "00000000-0000-0000-0000-000000000101",
-      "original_name": "material.svg",
-      "data_base64": "PHN2Zy8+"
+      "original_name": "material.txt",
+      "data_base64": "ZXZpZGVuY2U="
     },
     "scopes": [
       "lvk:read",
@@ -555,19 +556,24 @@
     ]
   },
   {
-    "tool": "place_attachments",
+    "tool": "list_issue_attachments",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "session_id": "00000000-0000-0000-0000-000000000003",
-      "request_id": "00000000-0000-0000-0000-000000000102",
-      "attachment_ids": [
-        "00000000-0000-0000-0000-000000000004"
-      ]
+      "issue_id": "00000000-0000-0000-0000-000000000002"
     },
     "scopes": [
-      "lvk:read",
-      "lvk:write"
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "get_issue_attachment",
+    "arguments": {
+      "project_id": "00000000-0000-0000-0000-000000000001",
+      "issue_id": "00000000-0000-0000-0000-000000000002",
+      "attachment_id": "00000000-0000-0000-0000-000000000004"
+    },
+    "scopes": [
+      "lvk:read"
     ]
   },
   {

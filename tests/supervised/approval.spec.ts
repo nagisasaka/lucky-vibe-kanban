@@ -83,7 +83,6 @@ test("real approval UI and backend wait, accept, deny, cancel, and preserve full
       repos: [],
       directory_path: directory,
       linked_issue: null,
-      attachment_ids: [],
       executor_config: {
         executor: "CODEX",
         execution_mode: "code",

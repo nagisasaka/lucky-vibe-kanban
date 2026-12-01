@@ -1,20 +1,26 @@
 //! Internal stdio authentication/input adapter. Shares mutations and durable
 //! Operations with HTTP MCP; the common internal principal is NOT Run isolation.
-use api_types::issue_search_mcp::{McpIssueListArgs, StdioIssueReadReply};
+use api_types::{
+    issue_attachments_mcp::{Get, List, STDIO_WORKSPACE_HEADER, StdioUpload, Upload},
+    issue_search_mcp::{McpIssueListArgs, StdioIssueReadReply},
+};
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{DefaultBodyLimit, Path, State},
+    http::HeaderMap,
     routing::post,
 };
 use deployment::Deployment;
+use rmcp::model::{CallToolResult, Content};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use services::services::container::ContainerService;
 use sqlx::SqlitePool;
-use utils::response::ApiResponse;
+use utils::{mcp_error::Category, response::ApiResponse};
 use uuid::Uuid;
 
 use super::{
+    attachments, errors,
     issue_mutations::{Mutation, receipt_value},
     issue_search::{self, Projection, Query},
     operations::Operations,
@@ -38,6 +44,10 @@ struct IssueArgs {
 pub(super) fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/mcp-stdio/workflow", post(workflow))
+        .route(
+            "/mcp-stdio/attachments/{operation}",
+            post(attachment).layer(DefaultBodyLimit::max(4 * 1024 * 1024)),
+        )
         .route("/mcp-stdio/issues/{operation}", post(issue))
         .route("/mcp-stdio/operation", post(operation))
         .route("/mcp-stdio/start-workspace", post(start_workspace))
@@ -127,6 +137,128 @@ fn store(deployment: &DeploymentImpl) -> Operations {
         process_instance: *super::PROCESS_INSTANCE.get_or_init(Uuid::new_v4),
     }
 }
+async fn attachment(
+    State(d): State<DeploymentImpl>,
+    Extension(actor): Extension<server_access::Principal>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    Json(input): Json<Value>,
+) -> Result<Json<ApiResponse<CallToolResult>>, ApiError> {
+    let write = name == attachments::UPLOAD;
+    let principal = owner(&actor, write)?;
+    let operations = store(&d);
+    let workspace = headers
+        .get(STDIO_WORKSPACE_HEADER)
+        .and_then(|header| header.to_str().ok())
+        .and_then(|id| id.parse::<Uuid>().ok());
+    let result = serve_attachment(operations, principal, workspace, &name, input).await;
+    let result = match result {
+        Ok(result) => result,
+        Err(error) => {
+            let mut result = CallToolResult::error(vec![Content::text(errors::message(&error))]);
+            result.structured_content = Some(json!({"error":errors::diagnostic(&error, write)}));
+            result
+        }
+    };
+    Ok(Json(ApiResponse::success(result)))
+}
+
+async fn attachment_project(
+    pool: &SqlitePool,
+    supplied: Option<Uuid>,
+    issue: Uuid,
+) -> anyhow::Result<Uuid> {
+    if let Some(project) = supplied {
+        return Ok(project);
+    }
+    sqlx::query_scalar("SELECT project_id FROM local_issues WHERE id=?")
+        .bind(issue)
+        .fetch_optional(pool)
+        .await
+        .map_err(|error| errors::rejection(errors::database_category(&error)))?
+        .ok_or_else(|| errors::rejection_with_message(Category::NotFound, "Issue not found"))
+}
+
+async fn serve_attachment(
+    operations: Operations,
+    principal: String,
+    workspace: Option<Uuid>,
+    name: &str,
+    input: Value,
+) -> anyhow::Result<CallToolResult> {
+    match name {
+        attachments::UPLOAD => {
+            let args: StdioUpload = super::read::arguments(input)?;
+            let project_id =
+                attachment_project(&operations.pool, args.project_id, args.issue_id).await?;
+            let source = if let Some(path) = args.path {
+                let workspace_id = workspace.ok_or_else(|| {
+                    errors::rejection_with_message(
+                        Category::Permission,
+                        "path requires an active stdio Workspace context",
+                    )
+                })?;
+                Some(attachments::WorkspacePath { workspace_id, path })
+            } else {
+                None
+            };
+            let basename = source
+                .as_ref()
+                .map(|source| attachments::workspace_filename(&source.path))
+                .transpose()?;
+            let original_name = args
+                .original_name
+                .or_else(|| basename.map(str::to_owned))
+                .ok_or_else(|| {
+                    errors::rejection_with_message(
+                        Category::Validation,
+                        "original_name is required for Host File or inline uploads",
+                    )
+                })?;
+            let args = Upload {
+                project_id,
+                issue_id: args.issue_id,
+                request_id: args.request_id,
+                original_name,
+                data_base64: args.data_base64,
+                file: args.file,
+                expected_sha256: args.expected_sha256,
+            };
+            attachments::upload(operations, principal, args, source, None, |_| String::new()).await
+        }
+        attachments::LIST => {
+            let args: List<Option<Uuid>> = super::read::arguments(input)?;
+            let project_id =
+                attachment_project(&operations.pool, args.project_id, args.issue_id).await?;
+            attachments::list(
+                &operations.pool,
+                List {
+                    project_id,
+                    issue_id: args.issue_id,
+                    limit: args.limit,
+                    cursor: args.cursor,
+                },
+            )
+            .await
+        }
+        attachments::GET => {
+            let args: Get<Option<Uuid>> = super::read::arguments(input)?;
+            let project_id =
+                attachment_project(&operations.pool, args.project_id, args.issue_id).await?;
+            attachments::get(
+                &operations.pool,
+                Get {
+                    project_id,
+                    issue_id: args.issue_id,
+                    attachment_id: args.attachment_id,
+                },
+            )
+            .await
+        }
+        _ => Err(errors::rejection(Category::Validation)),
+    }
+}
+
 #[derive(Deserialize)]
 struct ReadOperation {
     project_id: Option<Uuid>,
@@ -420,15 +552,8 @@ async fn issue_write(
     Ok(value)
 }
 
-fn attachments_unavailable() -> Json<ApiResponse<Value>> {
-    Json(ApiResponse::success(json!({
-        "status": "failed",
-        "result": {"execution_accepted": false},
-        "error": utils::mcp_error::Diagnostic::attachments_unavailable(),
-    })))
-}
-
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WorkspaceStart {
     goal_objective: Option<String>,
     issue_id: Option<Uuid>,
@@ -446,14 +571,6 @@ async fn start_workspace(
     let principal = owner(&actor, true)?;
     let mut args: WorkspaceStart = serde_json::from_value(input.clone())
         .map_err(|_| ApiError::BadRequest("Invalid Workspace start".into()))?;
-    // Older stdio clients still send the removed field in the nested request.
-    if let Some(ids) = input["request"].get("attachment_ids") {
-        let ids: Option<Vec<Uuid>> = serde_json::from_value(ids.clone())
-            .map_err(|_| ApiError::BadRequest("Invalid attachment IDs".into()))?;
-        if ids.is_some_and(|ids| !ids.is_empty()) {
-            return Ok(attachments_unavailable());
-        }
-    }
     if let Some(id) = args.request_id
         && let Some(receipt) = store(&d)
             .replay(&principal, id, "start_workspace", &input)
@@ -738,14 +855,13 @@ async fn project_for_workspace(
     Ok(linked.or(explicit))
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Continue {
     project_id: Option<Uuid>,
     request_id: Option<Uuid>,
     agent_run_id: Option<Uuid>,
     session_id: Uuid,
     prompt: String,
-    #[serde(default)]
-    attachment_ids: Vec<Uuid>,
     #[serde(default)]
     overrides: executors::profile::NextRunOverrides,
     model_id: Option<String>,
@@ -761,9 +877,7 @@ async fn continue_session(
     let principal = owner(&actor, true)?;
     let args: Continue = serde_json::from_value(input.clone())
         .map_err(|_| ApiError::BadRequest("Invalid continuation".into()))?;
-    if !args.attachment_ids.is_empty() {
-        return Ok(attachments_unavailable());
-    }
+
     if let Some(id) = args.request_id
         && let Some(receipt) = store(&d)
             .replay(&principal, id, "continue_execution", &input)

@@ -135,7 +135,7 @@ def main():
                     (home / "config.toml").write_text((f'approval_policy = "{policy}"\n' if policy else "") + base_config)
                     offline.Responses.issued = False
                     before = wire.stat().st_size if wire.exists() else 0
-                    normal = api("/api/workspaces/start", {"name": "approval fixture", "repos": [{"repo_id": registered["id"], "target_branch": "main"}], "executor_config": {"executor": "CODEX", "variant": variant}, "prompt": "Call get_context once, then finish. Do not modify any file.", "linked_issue": None, "attachment_ids": []})
+                    normal = api("/api/workspaces/start", {"name": "approval fixture", "repos": [{"repo_id": registered["id"], "target_branch": "main"}], "executor_config": {"executor": "CODEX", "variant": variant}, "prompt": "Call get_context once, then finish. Do not modify any file.", "linked_issue": None})
                     agent = normal["agent_run"]["agent_run_id"]
                     state = poll(lambda: read_agent(agent), lambda r: r["status"] in ["succeeded", "failed", "crashed", "cancelled"])
                     assert state["status"] == "succeeded", state["status"]

@@ -43,6 +43,7 @@ pub struct McpServer {
     base_url: String,
     tool_router: ToolRouter<McpServer>,
     context: Option<McpContext>,
+    attachment_workspace_id: Option<Uuid>,
 }
 
 impl McpServer {
@@ -52,6 +53,7 @@ impl McpServer {
             base_url: base_url.to_string(),
             tool_router: Self::global_mode_router(),
             context: None,
+            attachment_workspace_id: None,
         }
     }
 
@@ -64,7 +66,7 @@ impl McpServer {
     }
 
     pub async fn init(mut self) -> anyhow::Result<Self> {
-        let context = self.fetch_context_at_startup().await?;
+        let (context, workspace_id) = self.fetch_context_at_startup().await?;
 
         if context.is_none() {
             self.tool_router.map.remove("get_context");
@@ -74,19 +76,33 @@ impl McpServer {
         }
 
         self.context = context;
+        self.attachment_workspace_id = workspace_id;
         Ok(self)
     }
 
-    async fn fetch_context_at_startup(&self) -> anyhow::Result<Option<McpContext>> {
+    async fn fetch_context_at_startup(&self) -> anyhow::Result<(Option<McpContext>, Option<Uuid>)> {
         let current_dir = std::env::current_dir().context("Failed to resolve current directory")?;
         let canonical_path = current_dir.canonicalize().unwrap_or(current_dir);
         let normalized_path = utils::path::normalize_macos_private_alias(&canonical_path);
 
         match self.try_fetch_attempt_context(&normalized_path).await {
-            Ok(Some(ctx)) => Ok(Some(
-                self.build_mcp_context_from_workspace_context(&ctx).await,
-            )),
-            Ok(None) | Err(_) => Ok(None),
+            Ok(Some(ctx)) => {
+                // Attempt lookup also recognizes a parent of a workspace for
+                // discovery. Only an actual in-Workspace cwd authorizes path input.
+                let workspace_id = ctx
+                    .workspace
+                    .container_ref
+                    .as_deref()
+                    .filter(|root| {
+                        Path::new(root).is_absolute() && normalized_path.starts_with(root)
+                    })
+                    .map(|_| ctx.workspace.id);
+                Ok((
+                    Some(self.build_mcp_context_from_workspace_context(&ctx).await),
+                    workspace_id,
+                ))
+            }
+            Ok(None) | Err(_) => Ok((None, None)),
         }
     }
 
