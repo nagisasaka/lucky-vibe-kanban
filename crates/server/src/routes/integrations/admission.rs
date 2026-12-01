@@ -279,10 +279,11 @@ pub(super) async fn submit_with_expected_target(
     let repo = Repo::find_by_id(pool, request.repository_id)
         .await?
         .context("Repository missing")?;
-    let registered = super::project_repository_ids(pool, request.project_id)
-        .await?
-        .contains(&repo.id);
-    ensure!(registered, "Repository must belong to this local project");
+    let project_repositories = super::project_repository_ids(pool, request.project_id).await?;
+    ensure!(
+        project_repositories.contains(&repo.id),
+        "Repository must belong to this local project"
+    );
     let observed_target = observe_target(deployment.git(), &repo.path, target, expected_target)?;
     let storage = deployment
         .git()
@@ -309,8 +310,19 @@ pub(super) async fn submit_with_expected_target(
         .container()
         .git_branch_from_workspace(&workspace_id, &name)
         .await;
+    let issue_archive_enabled = deployment.config().read().await.issue_archive_enabled;
+    let mut issue_archive_repository_roots = std::collections::BTreeMap::new();
+    if issue_archive_enabled {
+        issue_archive_repository_roots.insert(repo.id, repo.path.clone());
+        for other in Repo::find_by_ids(pool, &project_repositories).await? {
+            issue_archive_repository_roots
+                .entry(other.id)
+                .or_insert(other.path);
+        }
+    }
     let mut payload = IntegrationPayload {
-        issue_archive_enabled: deployment.config().read().await.issue_archive_enabled,
+        issue_archive_enabled,
+        issue_archive_repository_roots,
         issue_archive_public_origin: super::issue_archive::public_origin(
             std::env::var("LVK_PUBLIC_URL").ok().as_deref(),
         ),

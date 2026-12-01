@@ -13,6 +13,8 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use ts_rs::TS;
 use uuid::Uuid;
 
+use crate::git_record_paths::GitRecordPaths;
+
 const MAX_RECORD_BYTES: u64 = 128 * 1024;
 // A setup journal may contain the original, prepared, and restoring copies of
 // a full Wiki instruction. JSON escaping can expand control bytes sixfold.
@@ -160,8 +162,12 @@ impl SemanticChanges {
 
     /// Project the same semantic record to a short human Git message. Never
     /// append a conversation transcript, evidence payload or machine metadata.
-    pub fn commit_message(&self) -> String {
-        self.summary
+    pub fn commit_message(&self, paths: &GitRecordPaths) -> String {
+        Self::subject(&paths.project(&self.summary))
+    }
+
+    fn subject(summary: &str) -> String {
+        summary
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
@@ -171,10 +177,17 @@ impl SemanticChanges {
     }
     /// Only the host's normal source commit uses this projection. The DB
     /// Manifest stays authoritative; Git bodies are never parsed back into it.
-    pub fn source_commit_message(&self, run_id: Uuid, include_manifest: bool) -> String {
-        let mut message = self.commit_message();
+    pub fn source_commit_message(
+        &self,
+        run_id: Uuid,
+        include_manifest: bool,
+        paths: &GitRecordPaths,
+    ) -> String {
+        let summary = paths.project(&self.summary);
+        let mut message = Self::subject(&summary);
         if include_manifest {
-            fn section(message: &mut String, title: &str, entries: Vec<String>) {
+            let show_summary = summary.trim() != message;
+            let section = |message: &mut String, title: &str, entries: Vec<String>| {
                 let entries: Vec<_> = entries
                     .into_iter()
                     .filter(|s| !s.trim().is_empty())
@@ -185,15 +198,15 @@ impl SemanticChanges {
                 message.push_str(&format!("\n\n{title}\n"));
                 for entry in entries {
                     message.push_str("- ");
-                    message.push_str(&entry.replace('\n', "\n  "));
+                    message.push_str(&paths.project(&entry).replace('\n', "\n  "));
                     message.push('\n');
                 }
                 message.pop();
-            }
+            };
             section(&mut message, "Purpose", vec![self.goal.clone()]);
             // The subject has its historical 200-character projection. Preserve
             // the complete semantic summary in the body, including longer intent.
-            if self.summary.trim() != self.commit_message() {
+            if show_summary {
                 section(&mut message, "Summary", vec![self.summary.clone()]);
             }
             section(
@@ -629,7 +642,7 @@ fn source_completion_default() -> bool {
 }
 
 /// Fixed coding contract, delivered once even when a run has several repositories.
-pub const CODING_RUN_INSTRUCTIONS: &str = "For source changes, read the Coding and Manifest section of the LVK on-demand guide file and write a JSON semantic draft at the CURRENT draft_path before finishing. Connect confirmed human goals, constraints and decisions to the implementation; distinguish your choices and never invent rationale. Use the same summary for any source commit. Successful normal coding Runs automatically commit source and bind the Manifest; shared drafts must not be Git committed. With no source changes, write no draft or dedicated verification record; report in the ordinary final response.";
+pub const CODING_RUN_INSTRUCTIONS: &str = "For source changes, read the Coding and Manifest section of the LVK on-demand guide file and write a JSON semantic draft at the CURRENT draft_path before finishing. Connect confirmed human goals, constraints and decisions to the implementation; distinguish your choices and never invent rationale. Use repository-relative paths when referring to repository files in the semantic draft. Use the same summary for any source commit. Successful normal coding Runs automatically commit source and bind the Manifest; shared drafts must not be Git committed. With no source changes, write no draft or dedicated verification record; report in the ordinary final response.";
 
 /// Read on demand through the launch guide file or optional MCP context.
 pub const CODING_RUN_GUIDE: &str = r#"Draft schema: {"goal":"current task intent","summary":"concise human commit message","behavioral_changes":[],"architectural_changes":[],"invariants_affected":[],"decisions":[{"decision":"...","rationale":"..."}],"rejected_alternatives":[{"alternative":"...","reason":"..."}],"unresolved_questions":[],"tests":[{"command":"...","result":"passed|failed|not-run","summary":"..."}]}. Omit empty optional arrays. Preserve confirmed human motivations and meaningful rejected alternatives; approval is authorization, not technical rationale. Tests are short performed/not-performed summaries with reasons, never invented results or logs. Development context stays in the coding Session, not Workspace Memory or another handoff store."#;
@@ -1530,20 +1543,26 @@ mod tests {
             ],
         };
         manifest.validate().unwrap();
-        let short = manifest
-            .semantics
-            .source_commit_message(manifest.event_id, false);
+        let short = manifest.semantics.source_commit_message(
+            manifest.event_id,
+            false,
+            &GitRecordPaths::default(),
+        );
         assert_eq!(
             short,
             format!(
                 "{}\n\nLVK-Memory-Source: {}",
-                manifest.semantics.commit_message(),
+                manifest
+                    .semantics
+                    .commit_message(&GitRecordPaths::default()),
                 manifest.event_id
             )
         );
-        let message = manifest
-            .semantics
-            .source_commit_message(manifest.event_id, true);
+        let message = manifest.semantics.source_commit_message(
+            manifest.event_id,
+            true,
+            &GitRecordPaths::default(),
+        );
         assert_eq!(message.lines().next(), short.lines().next());
         for value in [
             &manifest.semantics.goal,
@@ -1592,7 +1611,7 @@ mod tests {
         let mut a = fixture_event();
         a.validate().unwrap();
         assert_eq!(
-            a.semantics.commit_message(),
+            a.semantics.commit_message(&GitRecordPaths::default()),
             "fix: preserve repository boundaries"
         );
         a.changed_paths.push("../secret".into());

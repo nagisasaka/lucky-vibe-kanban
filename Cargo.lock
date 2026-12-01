@@ -8954,6 +8954,7 @@ dependencies = [
  "futures",
  "json-patch",
  "jsonwebtoken",
+ "linkify",
  "nix 0.29.0",
  "open",
  "regex",
