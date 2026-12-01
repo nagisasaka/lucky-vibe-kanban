@@ -20,7 +20,6 @@
 - [組織とメンバー](organization-and-membership.md) - local Board の組織、認証主体とメンバーの境界。
 - [Pet](pets.md) - Sidebar Pet の形式、安全な取込、保存と帰属。
 - [Project と Issue](project-and-issue.md) - 仕事の識別、本文版、Board 状態と archive。
-- [TODO list](project-todos.md) - Project 内の共有メモ、番号、競合と再送。
 - [Project transfer](project-transfer.md) - SQLite 移送の対象、手順、原子性と履歴の限界。
 - [Project](project.md) - LVK の開発作業、状態と Repository を整理する単位。
 - [Repository Memory](repository-memory.md) - Run の意味記録、Git、Wiki と回復 artifact の境界。

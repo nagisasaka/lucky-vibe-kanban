@@ -5,16 +5,16 @@ description: LVK の開発作業、状態と Repository を整理する単位。
 tags: [project, issue, repository]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
 ---
 
 # Project
 
-Project は LVK で開発作業を整理する大きな単位である。[Issue](issue.md)、[Kanban board](kanban-board.md)、[TODO list](project-todos.md) と [Notes](design-notes.md) を持ち、複数の Git Repository を関連付けられる。[操作の段階](../quickstart.md#操作の段階)
+Project は LVK で開発作業を整理する大きな単位である。[Issue](issue.md)、[Kanban board](kanban-board.md)、[Notes](design-notes.md) を持ち、複数の Git Repository を関連付けられる。[操作の段階](../quickstart.md#操作の段階)
 
 ## Repository と新規 Workspace
 

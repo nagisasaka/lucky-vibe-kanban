@@ -5,7 +5,7 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T18:05:27.440Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
@@ -21,7 +21,9 @@ sources:
     resource: repo://scripts/claude-marketplace.py
   - id: openwiki-source-8dce97867754548fb32565eb
     resource: repo://skills/lvk-orchestration/references/execution.md
-generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
+  - id: openwiki-source-f17e2acfff254661c2f44b19
+    resource: repo://skills/lvk-orchestration/references/records.md
+generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
 ---
 
 # 上位AI
@@ -35,6 +37,8 @@ MCP の受付は実行や公開の成功ではない。対象の状態と receip
 ## TODO と Ready から着手する
 
 上位AI はユーザーの列指定を優先する。着手準備が不明な候補、調査、レビューは TODO を選ぶ。新規の調査は REVIEW を使い、既存 Issue の調査では現在の列を保つ。Ready は目的・範囲・受入条件と前提が揃い、実装を待つ Issue に使う。MCP に送る列 ID は対象 Project の一覧で確認する。[列の契約](column.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
+
+議論で有用な後続作業が見つかったら、判断の区切りで TODO 列の通常 Issue として選択的に提案する。優先度は通常 low とする。起票するのはユーザーが明示的に承認または指示した後である。[ChatGPT 向け Skill](../../plugins/lvk/skills/lvk-work/SKILL.md)・[Claude 向け記録ガイド](../../skills/lvk-orchestration/references/records.md)
 
 Ready への起票や移動は着手許可と分ける。同じ依頼で起票・移動と実装を許可された場合は、準備済みなら追加承認を求めず開始できる。現在本文から期限切れの待機文言を外し、実際の保留、未解決条件、有効な制約と非目標を残す。Code・Review・Plan は初回の文脈として本文を使う。[Codex Goal](agent-run.md#現行-issue-を参照する初回-goal) は短い objective から現行仕様を読む。既存 Session の継続には今回の依頼を prompt と Run モードで渡す。[ChatGPT 向け本文ガイド](../../plugins/lvk/skills/lvk-work/references/issue-template.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
 

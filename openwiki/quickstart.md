@@ -5,7 +5,7 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
@@ -17,7 +17,7 @@ sources:
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
 ---
 
 # クイックスタートと調査案内
@@ -54,5 +54,5 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 
 - 概念の関係は [用語集](concepts/glossary.md)、実行と回復は [Agent Runtime](architecture/agent-runtime.md) を読む。
 - ファイル・差分・実行状態は [Workspace の確認](operations/workspace-inspection.md)、外部接続と receipt は [外部 MCP](integrations/remote-access.md) を参照する。
-- 設計意図は [Notes](concepts/design-notes.md)、共有メモは [TODO list](concepts/project-todos.md)、一般質問は [対話ヘルプ](concepts/interactive-help.md) にある。
+- 設計意図は [Notes](concepts/design-notes.md) に記録する。将来の作業候補や仕様調査は [TODO 列](concepts/column.md) の Issue で管理する。一般質問は [対話ヘルプ](concepts/interactive-help.md) を参照する。
 - 知識の鮮度と保全は [Repository Memory](concepts/repository-memory.md)、[Wiki 保守](operations/openwiki-maintenance.md)、[バックアップ](operations/server-container.md#更新前のバックアップと復元検証)を参照する。worktree の分離だけで実機や DB の排他が成立するわけではない。

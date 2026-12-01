@@ -5,7 +5,7 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T18:05:27.440Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-f5f659b5e0c86d185f07d584
     resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql

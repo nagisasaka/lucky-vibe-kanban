@@ -5,7 +5,7 @@ description: 仕事、作業場所、会話、統合と記憶の用語。
 tags: [glossary, concepts, terminology]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -21,7 +21,7 @@ sources:
     resource: repo://packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
 ---
 
 # LVK 用語集
@@ -47,7 +47,6 @@ generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 | Project shared storage | 同じ Project の Workspace 間で使う Git 外の persistent/cache。入口は共通 root、実体は Workspace 外にあり、Repository の選択に依存しない。[Project shared storage](repository-shared-storage.md) |
 | Workspace local | 共通 root の `.lvk/local/`。同じ Workspace の Session 間で使う作業領域で、管理 Workspace の実体削除と寿命をそろえる。[local と寿命](repository-shared-storage.md#配置と寿命) |
 | Repository shared storage | LOCAL-426 より前の Repository 単位の共有方式。現行の標準共有は Project 単位であり、共有 tmp は廃止した。[移行の境界](repository-shared-storage.md#旧配置からの移行) |
-| TODO list | Project 内で共有するメモ。Issue とは独立し、任意で Issue を参照できる。[TODO](project-todos.md) |
 | Notes (design notes) | Project の目的や設計判断を本文と出典付き追記に記録するもの。[Notes](design-notes.md) |
 | Wiki | 統合済み source に関する知識。OpenWiki で保守し、source・tests・設定を現行動作の根拠にする。[Wiki](wiki.md) |
 

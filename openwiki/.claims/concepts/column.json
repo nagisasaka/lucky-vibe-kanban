@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:44ea97858e6c84be9eddad15076e4cab10784ceca16bcfa2888c0f448e953fb5",
+  "pageVersion": "sha256:d7021ea3b2fdd5d0e56546a66163912a2f233ff7afc51337cacda7b897b802d9",
   "claims": [
     {
       "id": "claim_f4b19fbaa682400b97eb6f7986072fa5",
@@ -31,11 +31,11 @@
       "statement": "固定列は改名と削除から保護され、手動列は予約名を使えず空のとき削除できる。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L1932-L1958",
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L1949-L1975",
           "version": "repo-lines-v1:sha256:4acbcbe5448a6ce0d59c91e4d3fdf2a6e88a786d44dbe3811e75cf696b50d769:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhODNiM2EyZWYwZDI4ZjlhM2VmM2M0ZGIzMmM2ZGExOGRjNGY2NzhjMzAwZWM0ZTViYWRlMjc0ZTMwZDk3YzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyYWE2ZTM0NzUyODEyMTI3YmY2YjNiOGRmNzBkOGNjM2RlNGU3MjgyZDdmOWY1YzgxMmRhODU3N2ExZjY3OTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYTljNzU4M2UzMjI4MzVjYjRmNjc3OWI4OTQ2YTQ3YjgxMWQ2ZTI0NGVhM2I4NzkwZGMyMDI0MDViYmRhODEifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L599-L665",
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L598-L664",
           "version": "repo-lines-v1:sha256:42247191ac446735a866eec844030aa7acbaf54a7b141cd32f1baec0bda30b2c:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNGE5MzQ1YWFkZTFlOTFmY2Y4NTFjNmFmMmJiNmY5MDM1NzgxOGI3NTY5MTcwY2QwZGQ3NjEzNmY1YjQwYTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJhNDMzODNjMTJiMjBjY2Y1ZmNlNmU5N2I0ZjAyNDA3OTFlNGVmMmE1M2U5NTAyNGE0ZmI3NjMxMzZjYWE2ZmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwYTNjODkzZTYyNThhYTFhM2JhNDNmYmI3MGZmYzEyNThmODQ4OTQ3YmZkMWJjMDYzZWIzOTQxMDg2ODk4YjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNlODBiNzMxYzBlNjdkY2QyZjE5MmFhZDIxYTAyOWI1NTZhZGRlNDcxMzUyODVlYzlkNTZiYjk2OTg3YTk2OWMifQ"
         }
       ]
@@ -49,14 +49,24 @@
           "version": "repo-lines-v1:sha256:dce9f88ec3831563b73984e4c3f7c1c53b451bd892a4f1a6bc977345d16fbc9e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MTYwYzNkZDA3ODg2ODY3MTA0Yzg0ZTBiNzhiZDIzYTdiNDMyYjM0OGFjM2Q0ZTI5YzJkYTI3MmQ1YzQwNzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwZDRmZTA5MGI4ZjVlOTc5OGE0Y2RiZTA3OGUzZTk5NzlhZjE1YWU5NTIxZDBkOGU5ZjljNzAwZTQ4NTQyZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJkMmQ5MzE3N2E1ZDg3YThjMDZlYTBmNmE3Njg3NTI2NjgzYWFmMTY4ODk3MmEyM2VmOTg0MjZhZThiMDYyYTYifQ"
         },
         {
-          "resource": "repo://crates/db/src/project_transfer.rs#L617-L645",
+          "resource": "repo://crates/db/src/project_transfer.rs#L623-L651",
           "version": "repo-lines-v1:sha256:a09951bfd152132b06501abec18dc5eb097fd9026aed95e3aa3864055401df78:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMjBiMGVkMzJkMTAwMGMzOTA5YjM0ZWE5ZDg4ZmM0YWUwNTljYjlkZTQ1ZmU1NjIwN2RmNDQzYjcxNmNlYTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzYjMzMmYyNjRhNzY4YTQwMTU1ZWE4NGY4ZGExZjc4N2U4MzI2MTdkYmQzMWMwMWEzNWM0ZmQ2NjdhMjQxNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRlNGJiN2U1MGRjMjQ4ZWFlYjQ3NmY0NTc0NjdhOTFlMGM0YTQ1ZTk1MDIzZjcwYjg1MjNmZGRiZTBiNmMzMGEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_c0e3bcc5333e4fb689bc87141499e033",
+      "statement": "旧 Project TODO リストの廃止 migration は旧項目・採番テーブルと旧専用 MCP 操作レシート3種を永続的に削除する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261202000000_remove_project_todos.sql#L1-L8",
+          "version": "repo-lines-v1:sha256:304c8b13a43ab72d173e1bb1009b4108b6cf8f0b1817d697e7a5575e8649cb83:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQ5MWEyNDMwZDU0N2M0MjgwZTU5NDE2YTBmY2ZkNzRiMjk2ZDhiMjA1NGRmZGRjNGI2ZWJmNzEyNWQ5YmQwOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWM0ZTBkZGYxYjYwOTk3MzUxYTJiMDVmZTJiYzdhNmU2NGZkMjU3OGJiYzM3M2ZmYjRkNGRlYjU5ZjFkYTU0MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T08:19:23.984Z"
+    "at": "2026-12-01T23:56:25.347Z"
   }
 }

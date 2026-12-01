@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3c25e574e48fe5deb59c46007bdc92dd171796a53db3896f57429280971b6ba1",
+  "pageVersion": "sha256:55e2e78b1ea019daf87319b239494ff0b50ab1faa86ac0f4f7c8d10131ad035a",
   "claims": [
     {
       "id": "claim_01a74b603fe74d8a8ea70af9e6aaa66e",
       "statement": "新しい Workspace の選択 Repository は Project の作成プリセットに属する必要があり、既存 Workspace の構成は変更されない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/create.rs#L220-L249",
+          "resource": "repo://crates/server/src/routes/workspaces/create.rs#L241-L270",
           "version": "repo-lines-v1:sha256:f545efa3b246bdc5e93a20f22e666f58db07e1d0488a9a0e032a64975bbfe455:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI0OTFjYWI5M2IyZTJjMWEzNjkwZDRiMzcwYTlmMmUzYTYyZWZiZmFkYzYzYmFkMTYzZTkyNTRmMDIxYzBjMjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiZTg3MjI5MzgwODA3NDdhOGU3NmQxODYxNDE3ODJhZmMxNTdhYmU5OTFiMmMwZjY2Y2MwNTBlY2QzMjI2YTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZiMTU0OWYwMmQ0YTA1MmU3NmEwZDczZmQzNTRhOWU0ZjQ5ZmQ5ODEwYzE4NzljMDgzYjFkNDUxYTllZDAxOTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI1YTYxZDhkOGFiODBjNjlkN2U0MGYxZDZkNjMyNDc3ZmNmZTU2NGRhOWE0OGI1MmU1NTg5MDRhZTU1ZDQ5NWQifQ"
         }
       ]
@@ -15,6 +15,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-01T23:56:25.347Z"
   }
 }

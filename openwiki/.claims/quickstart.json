@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4d1d248264c5f7bc60f1418456edb494e4230b8fd7ff6a4939bfbac784177a4a",
+  "pageVersion": "sha256:f9c12a280a1c4e0a56fe31f201510219dd3ff5c5c0a55603d707ed8c45a78c04",
   "claims": [
     {
       "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
@@ -41,11 +41,11 @@
       "statement": "起票フォームは画面から指定された列を初期値に使い、指定がない場合は固定 TODO を使う。各列の追加ボタンからはその列の ID を渡す。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1191-L1202",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1190-L1201",
           "version": "repo-lines-v1:sha256:0f62cf4d3574eee2395ad0537cb137e89f2bd63ab6e6f2f1043c36c8039193f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMmEyMWY5YWNkYWY3OWJhOGIxNjQzYzM0ZGQ0YWFlMGJjNzU1YmFlNmM2NWNhOWNiYTZhMDFjY2IzZDQzOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMzI4ZTRiNTEwZjUzYWVkMTQ0ZDk0OWIwMTA1ZjZhODk5YjJmMDkxNTNlMDQ1MzlhNGE0Y2UwNWM4NmFhYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0M2Y1Y2QwNDJmOWU1OTE2MzI2OGM0ZDU2ZGU3ZTA3NjM2N2U2ZTk4NjIyZjEwOGY5NTdlZWI2Yzg2ODJmM2MifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1649-L1657",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1644-L1652",
           "version": "repo-lines-v1:sha256:2db3cb4857a1935104e54f6f6cbc98112751d5c228e5054f06bdbfe3ba0cc204:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGIzMGQ0ZjUxNWFhY2MzZGNmM2RlYmNhYTZlNmYxZDI5YjQ3MThkNWMyODNlZDM2MmM1NzQ2ZDFjMDg3OWFlZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTE5OTdmZTUzOTc1YzA3MDIyM2ZjZWU2OGI1MzJiYWJhODI4N2NkY2M1Yzg5OTBkYWFiOTgxMzA3MGJiYTE4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzE3ZWU1ZjY2NTgyYTAyNjU2MzRlYzc2MDI2MWUwOWNhY2M0YjIxZDA4NTc5NjZmZDc3ZjU3ZDU5NTBhYjIzZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGEyNzE0NjIxOTRkMTgzYmJlOTVmZWViY2JmY2RjMDZhYzk1YTQ2NDg3OGJiMzc1MDdjMzE0ODBlOGI5NjkyZiJ9"
         },
         {
@@ -57,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T12:09:18.860Z"
+    "at": "2026-12-01T23:56:25.347Z"
   }
 }

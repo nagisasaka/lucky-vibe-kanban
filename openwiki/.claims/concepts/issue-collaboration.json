@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:ec5d66772e2ddf963591f100b2a890f91cd4721dfddbe36d9adffbeb1c602607",
+  "pageVersion": "sha256:cd9ed573e17dee5d9f0776b709c69ba9a0bcf8b4b65ae64a71bf13392c543960",
   "claims": [
     {
       "id": "claim_6f719af051cd4b39be8eb738b3076a33",
@@ -50,7 +50,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/local_remote/issue_archive.rs#L273-L320",
-          "version": "repo-lines-v1:sha256:0a586e51cbd75bea038e6570860048deb23902381fe298b7cf382b9c8ea683c7:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzZDgyMzUzNTI4NDc0ZjQ2YTZiNWY3ZGJmZTczMzdhNzQyNzY1NGVlMWY3ZTBkZjFkMmRkNWNjMzczNjY3NjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzNzljYzYwNTY3YTZhODA5MTQ2OTU4ZWQzZWE3NzVkZWYyMjU1MjQ2OTNmMzc1ZmZlMjk4NWFlZGJlMGM5M2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE4MThmZTNmNzE3YzUzZjU3MDFkNjM1Zjk2MzAyYjk1OTIyYjRlZTM5ZDY2YWY4OWI5NjgzOTM4OWU3NzEwMTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5NmY4Y2IwODNmYTgwMGE0ZGNkMjk2OTcyMmQ3YjkyNjg2YWRkOWViZTM2NTU0OTJmYTY3MmIxYTdjZWQyNDIifQ"
+          "version": "repo-lines-v1:sha256:0da7bf979f2b65ec2298afd38e3101234d1db13c43a817f8455c3542e504ef9f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzZDgyMzUzNTI4NDc0ZjQ2YTZiNWY3ZGJmZTczMzdhNzQyNzY1NGVlMWY3ZTBkZjFkMmRkNWNjMzczNjY3NjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzNzljYzYwNTY3YTZhODA5MTQ2OTU4ZWQzZWE3NzVkZWYyMjU1MjQ2OTNmMzc1ZmZlMjk4NWFlZGJlMGM5M2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE4MThmZTNmNzE3YzUzZjU3MDFkNjM1Zjk2MzAyYjk1OTIyYjRlZTM5ZDY2YWY4OWI5NjgzOTM4OWU3NzEwMTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5NmY4Y2IwODNmYTgwMGE0ZGNkMjk2OTcyMmQ3YjkyNjg2YWRkOWViZTM2NTU0OTJmYTY3MmIxYTdjZWQyNDIifQ"
         },
         {
           "resource": "repo://crates/server/src/routes/local_remote/issue_delete.rs#L386-L407",
@@ -93,6 +93,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T18:05:27.440Z"
+    "at": "2026-12-01T23:56:25.347Z"
   }
 }

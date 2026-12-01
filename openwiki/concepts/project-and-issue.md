@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-4b22159fbec6b4c6f06daedb
     resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
@@ -19,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -66,6 +66,6 @@ Issue の物理削除は archive と異なり復元操作ではない。単一 I
 
 通常の link は孤立した interactive Workspace を対象とし、既存 link を暗黙に付け替えない。unlink は関連の削除であって作業ファイルの削除ではない。実施から検証・統合までの順序は[作業フロー](../workflows/task-to-integration.md)に置く。[link](../../crates/server/src/routes/workspaces/links.rs)
 
-Project の [TODO list](project-todos.md) と [Notes](design-notes.md) は Issue と独立する。Project 移送はインスタンス全体や Git の backup ではなく、選択した LVK 所有記録の追加 import である。[移送](project-transfer.md)
+Project の [Notes](design-notes.md) は、Issue とは独立して設計判断を記録する。Project 移送はインスタンス全体や Git の backup ではなく、選択した LVK 所有記録の追加 import である。[移送](project-transfer.md)
 
 採番、状態投影、archive の DB・隔離 fixture は対応する競合と回復境界を検査する。稼働 DB、実 provider や物理端末の受入をこの説明から推定しない。[採番 tests](../../crates/db/src/models/issue_number_tests.rs)・[状態 tests](../../crates/db/src/models/agent_runtime_kanban_tests.rs)・[archive tests](../../tests/issue-archive/VALIDATION.md)

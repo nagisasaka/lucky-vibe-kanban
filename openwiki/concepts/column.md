@@ -5,12 +5,14 @@ description: Project の Kanban board を状態ごとに分ける列。
 tags: [kanban, status, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-12-01T23:56:25.347Z
 sources:
   - id: openwiki-source-8065eb94d66949fa0c160022
     resource: repo://crates/api-types/src/project_status.rs
   - id: openwiki-source-4b22159fbec6b4c6f06daedb
     resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
+  - id: openwiki-source-4f9165aa0c6257ef20bc0d0d
+    resource: repo://crates/db/migrations/20261202000000_remove_project_todos.sql
   - id: openwiki-source-bd2368d8ea8ce7f939c4b45c
     resource: repo://crates/db/src/models/project_status.rs
   - id: openwiki-source-eec300ba0fd0bf7307068218
@@ -19,7 +21,7 @@ sources:
     resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-3f1917605488d5ec8c09afc2
     resource: repo://crates/server/src/routes/local_remote/board_api/project_statuses.rs
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
 ---
 
 # Column
@@ -43,10 +45,12 @@ Board API は Project ID を指定して status を取得する。[status API](.
 
 列の固定種別は Project 内で一意であり、名前、色、表示順、非表示とは別に保存する。固定列は改名・削除できず、色・表示順・表示設定は編集できる。手動列は空のとき削除できる。固定名の前後の空白や大文字小文字を変えた名前も予約名に含む。[固定種別](../../crates/api-types/src/project_status.rs)・[列の変更](../../crates/server/src/routes/local_remote.rs)
 
-TODO 列は Issue の所属を表す。共有メモの [TODO list](project-todos.md) は独立して存続する。
+TODO 列は [Issue](issue.md) の所属を表す。将来候補や仕様調査は通常の Issue としてこの列で管理する。
 
 ## 既存 Project の移行
 
 移行は旧 Project と列の由来を確認できる組だけを固定列に割り当てる。対象の既存 LVK Project では Not Started を Ready、To Do を TODO に改名し、列 ID と既存 Issue の参照を保つ。他の固定種別も由来を確認できる列を採用する。判定できない列は手動列のまま残し、予約名と衝突すると識別子を添えた名前へ変更する。足りない固定列を補う。[移行 SQL](../../crates/db/migrations/20261129000000_fixed_project_statuses.sql)
 
-[旧 Project package の import](project-transfer.md) も元の ID で由来を確認してから、移送先の ID へ対応付ける。独立 TODO リストの内容はこの列移行では変わらない。[import 実装](../../crates/db/src/project_transfer.rs)
+[旧 Project package の import](project-transfer.md) も元の ID で由来を確認してから、移送先の ID へ対応付ける。[import 実装](../../crates/db/src/project_transfer.rs)
+
+旧 Project TODO リストは廃止された。廃止 migration を適用すると、旧リストの項目と採番テーブル、旧 MCP の作成・更新・削除の操作レシートが永続的に削除される。[廃止 migration](../../crates/db/migrations/20261202000000_remove_project_todos.sql)

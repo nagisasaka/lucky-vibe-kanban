@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9b9234e4d28327778937d0a8c0b974a1f623196fd9599f4c781690d548e7a123",
+  "pageVersion": "sha256:9468760fc255c93247428cd124ea5bde6ec66bdf4bac62c629d0f860fe145773",
   "claims": [
     {
       "id": "claim_498d69d2d8784e0aa9a7ebe5abec474a",
@@ -49,7 +49,7 @@
           "version": "repo-lines-v1:sha256:41bd31b78bc05132b11421bd64a820b5fdf06c5ae292cfa8d265922ca11f5923:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzZTE3YjJmN2E5NDAzMGI5MjkyMDI1Y2VlYzkxMDVmY2NkNjM2OGU3N2VmNmZkODMyZTI1MTJlMWMzMTEzMDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjNzgyZTQ4MGQ0NDNlMzM5ODk3NzljNjJjOTQ4Njg0OTliYTU2MmRhYTI5NzdiNWQ4ZWJkMmE0N2JmOGM0MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjZWI1MDY3NDhlZmY4ZGJmZjQ0ZDE0YjNlODExZmIyNzJiMzAzMmE0YmZlMmE2MDBlMTFiNzk0MTc4YTE0YzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2ZjdlNmM5ZWMyN2VlZjkwODBmNzc3YWM4Nzg1ZjMxZGU4MTczMzEzNDg2ZWI5NTQyZGI4OTRjZWU1OTRlNjIifQ"
         },
         {
-          "resource": "repo://crates/db/src/models/integration.rs#L402-L476",
+          "resource": "repo://crates/db/src/models/integration.rs#L409-L483",
           "version": "repo-lines-v1:sha256:4b0690ddcb4124cb319bc9139f71eda41ceabe7d76a52f192afc6db6f8556e77:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjYTJlOTIwNWMyYjgzOGVhY2FlMDEyZDA1ODNmNzNiZTZmZjY2ODI0OTRjMWQ3N2JiM2Q5ODRhZDkzZDc1OTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2N2ZiYTRmYjJlYzNhMDAzZTVmOWQwOTc0ODMwNDkyY2ZkODU1M2U1ZjBhNGIyZmQ0YTFlNDY0OWM3NzliMjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExZDI4ZjU2NGRjMmQxNzFlNTMxMTNmMzZiZmFhNDMxM2YxNTY4NjkzM2ExZDAyZTE1Y2VkMDlhMWFjMDllNzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxM2JiMGE1NmQyNmYwMDg5YzcwMmY3NWI5OWYyNjQ3NmRkYmI0ZmIyZGQwN2IyYzNlNGRmZjMwY2IxYTI2NjAifQ"
         }
       ]
@@ -63,7 +63,7 @@
           "version": "repo-file-v1:sha256:ea5c22518bc3f22627de134edd971bf44ba753c17d27939a4ce4a63a13498309"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L471-L510",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L455-L494",
           "version": "repo-lines-v1:sha256:fc797907bc21124a7df85d4bd85fc2c9140ef02b5b6a4612916bebab3ecef05b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjYzRkM2YwYTUyMDcwYWU2NGM5NzhjYjM1N2E4MzBkOTUyZGNkYjJiZTgzYWYxNGI3MmRjNmYyZTE0ODI3NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0MWYwNDJlNmQ0Mjg0Y2JiOGFhYTY3ZjE2NDAxMTk3Mjg0NWVjOGNiNGNmNzhkZjkzYjA2MDIwYTk1Nzk1MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4MTA4MjRjOWY1NjAzOGZiMGIzNTJlYjg4ODZlYTFlOGZiNDIyNjllZmVhNjhhMjIzMGUwZTViOGVhMzQ2YWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOTUxZDJiODAwN2M2YzY0OWFiODVmZDEzNzFjMWZhZGM5ODZmNWExNTNhOGU5MGU4ZDZkM2JjM2Q2NmIzNDAifQ"
         }
       ]
@@ -71,6 +71,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-30T18:29:50.721Z"
+    "at": "2026-12-01T23:56:25.347Z"
   }
 }
