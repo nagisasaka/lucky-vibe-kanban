@@ -88,7 +88,6 @@ export function CreateChatBoxContainer({
     message,
     issuePrefill,
     setMessage,
-    appendAttachmentMarkdown,
     clearDraft,
     hasInitialValue,
     hasResolvedInitialWorkspaceDefaults,

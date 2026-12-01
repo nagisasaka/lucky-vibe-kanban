@@ -23,7 +23,6 @@ export interface CreateModeContextValue {
   message: string;
   issuePrefill?: boolean;
   setMessage: (message: string) => void;
-  appendAttachmentMarkdown: (markdown: string) => void;
   clearDraft: () => Promise<void>;
   /** Whether the initial value has been applied from scratch */
   hasInitialValue: boolean;

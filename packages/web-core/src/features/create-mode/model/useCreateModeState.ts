@@ -58,7 +58,6 @@ type DraftAction =
   | { type: 'SET_TARGET_BRANCH'; repoId: string; branch: string }
   | { type: 'SET_DIRECT_FOLDER_PATH'; path: string }
   | { type: 'SET_MESSAGE'; message: string }
-  | { type: 'APPEND_ATTACHMENT_MARKDOWN'; markdown: string }
   | { type: 'CLEAR_REPOS' }
   | { type: 'CLEAR' }
   | { type: 'CLEAR_LINKED_ISSUE' }
@@ -147,14 +146,6 @@ function draftReducer(state: DraftState, action: DraftAction): DraftState {
       if (action.message === state.message) return state;
       return { ...state, message: action.message, issuePrefill: false };
 
-    case 'APPEND_ATTACHMENT_MARKDOWN':
-      return {
-        ...state,
-        message: state.message.trim()
-          ? `${state.message}\n\n${action.markdown}`
-          : action.markdown,
-      };
-
     case 'CLEAR_REPOS':
       return { ...state, repos: [] };
 
@@ -214,7 +205,6 @@ interface UseCreateModeStateResult {
   linkedIssue: LinkedIssue | null;
   executorConfig: ExecutorConfig | null;
   setMessage: (message: string) => void;
-  appendAttachmentMarkdown: (markdown: string) => void;
   addRepo: (repo: Repo) => void;
   removeRepo: (repoId: string) => void;
   clearRepos: () => void;
@@ -599,10 +589,6 @@ export function useCreateModeState({
     dispatch({ type: 'SET_MESSAGE', message });
   }, []);
 
-  const appendAttachmentMarkdown = useCallback((markdown: string) => {
-    dispatch({ type: 'APPEND_ATTACHMENT_MARKDOWN', markdown });
-  }, []);
-
   const addRepo = useCallback((repo: Repo) => {
     // Branch is always selected manually by the user.
     dispatch({ type: 'ADD_REPO', repo, targetBranch: null });
@@ -654,7 +640,6 @@ export function useCreateModeState({
     linkedIssue: state.linkedIssue,
     executorConfig: state.executorConfig,
     setMessage,
-    appendAttachmentMarkdown,
     addRepo,
     removeRepo,
     clearRepos,
