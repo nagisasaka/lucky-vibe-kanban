@@ -144,6 +144,7 @@ struct McpSubIssueSummary {
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 struct IssueDetails {
+    project_id: Uuid,
     #[schemars(description = "The unique identifier of the issue")]
     id: String,
     #[schemars(description = "The title of the issue")]
@@ -548,7 +549,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Get detailed information about a specific issue. Use `list_issues` or `search_issues` to find issue IDs. `issue_id` is required."
+        description = "Get a specific Issue, including its Project ID and the full current specification. Use `list_issues` or `search_issues` to find issue IDs. `issue_id` is required."
     )]
     async fn get_issue(
         &self,
@@ -719,6 +720,7 @@ impl McpServer {
         let sub_issues = self.fetch_sub_issues(issue.project_id, issue.id).await;
 
         Ok(IssueDetails {
+            project_id: issue.project_id,
             id: issue.id.to_string(),
             title: issue.title.clone(),
             simple_id: issue.simple_id.clone(),

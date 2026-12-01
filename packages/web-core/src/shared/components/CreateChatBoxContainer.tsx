@@ -15,16 +15,20 @@ import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import WYSIWYGEditor from '@/shared/components/WYSIWYGEditor';
 import { useCreateWorkspace } from '@/shared/hooks/useCreateWorkspace';
 import { useCreateAttachments } from '@/shared/hooks/useCreateAttachments';
+import { useIssueDetail } from '@/shared/hooks/useIssueDetail';
 import { useExecutorConfig } from '@/shared/hooks/useExecutorConfig';
 import { useCurrentAppDestination } from '@/shared/hooks/useCurrentAppDestination';
 import { getSortedExecutorVariantKeys } from '@/shared/lib/executor';
 import { getDestinationHostId } from '@/shared/lib/routes/appNavigation';
 import { buildAgentPrompt } from '@/shared/lib/promptMessage';
+import { buildWorkspaceCreatePrompt } from '@/shared/lib/workspaceCreateState';
+import { buildWorkspaceAttachmentMarkdown } from '@/shared/lib/workspaceAttachments';
 import { resolveWorkspaceWorkingDirectory } from '@/shared/lib/workspaceContext';
 import {
   toPrettyCase,
   splitMessageToTitleDescription,
 } from '@/shared/lib/string';
+import { ExecutionMode } from 'shared/types';
 import type {
   BaseCodingAgent,
   Repo,
@@ -92,10 +96,11 @@ export function CreateChatBoxContainer({
   } = useCreateMode();
 
   const project = useContext(ProjectContext);
-  const linkedIssueStatus =
+  const currentIssue =
     linkedIssue && project?.projectId === linkedIssue.remoteProjectId
-      ? project.getIssue(linkedIssue.issueId)?.status_id
+      ? project.getIssue(linkedIssue.issueId)
       : undefined;
+  const linkedIssueStatus = currentIssue?.status_id;
   const reviewOnly =
     !!linkedIssueStatus &&
     project?.getStatus(linkedIssueStatus)?.kind === 'todo';
@@ -219,10 +224,17 @@ export function CreateChatBoxContainer({
     [repos, targetBranches]
   );
 
-  // Determine if we can submit
+  const canUseIssueGoal =
+    !!linkedIssue &&
+    executorConfig?.execution_mode === ExecutionMode.goal &&
+    !stagedResumeSession;
+  const { data: linkedIssueDetail } = useIssueDetail(
+    canUseIssueGoal && draftAttachments.length > 0 ? linkedIssue.issueId : null,
+    currentIssue?.updated_at
+  );
   const canSubmit =
     hasValidWorkspaceTarget &&
-    message.trim().length > 0 &&
+    (message.trim().length > 0 || canUseIssueGoal) &&
     effectiveExecutor !== null;
 
   const openWorkspaceTargetDialog = useCallback(async () => {
@@ -409,11 +421,27 @@ export function CreateChatBoxContainer({
     try {
       const { title } = splitMessageToTitleDescription(message);
       const { prompt, isSlashCommand } = buildAgentPrompt(message, []);
+      const savedIssuePrompt = buildWorkspaceCreatePrompt(
+        linkedIssueDetail?.title,
+        linkedIssueDetail?.description
+      );
+      // Attachment uploads add Markdown to the prefill without editing the
+      // Issue. The server stages the files and supplies a directory reference.
+      const issuePromptWithAttachments = [
+        savedIssuePrompt,
+        ...draftAttachments.map(buildWorkspaceAttachmentMarkdown),
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const useIssueGoal =
+        canUseIssueGoal &&
+        (!prompt.trim() ||
+          (savedIssuePrompt && prompt.trim() === issuePromptWithAttachments));
       const data = {
         mode: workspaceMode,
         executor_config: executorConfig,
-        name: title,
-        prompt,
+        name: title || linkedIssue?.title || null,
+        prompt: useIssueGoal ? '' : prompt,
         repos:
           workspaceMode === 'worktree'
             ? repos.map((repo) => ({
@@ -432,7 +460,7 @@ export function CreateChatBoxContainer({
             }
           : null,
         selected_skills:
-          !isSlashCommand && selectedSkills.length > 0
+          (!isSlashCommand || useIssueGoal) && selectedSkills.length > 0
             ? selectedSkills
             : undefined,
         resume_session_id: stagedResumeSession?.agent_session_id,
@@ -464,6 +492,9 @@ export function CreateChatBoxContainer({
     }
   }, [
     canSubmit,
+    canUseIssueGoal,
+    linkedIssueDetail,
+    draftAttachments,
     executorConfig,
     message,
     selectedSkills,
@@ -577,6 +608,7 @@ export function CreateChatBoxContainer({
                     />
                   }
                   onSend={handleSubmit}
+                  allowEmptyPrompt={canUseIssueGoal}
                   isSending={createWorkspace.isPending}
                   disabled={!hasWorkspaceTarget}
                   executor={{

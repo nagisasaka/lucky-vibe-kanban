@@ -112,11 +112,27 @@ changes, merge, publish or alter permissions; retain the user's authorization sc
 
 For verification reports, use `list_workspace_runs` then `get_execution(section="final_response")` and ordinary conversation reads. Run reports are agent reports, not independent Auto-merge validation evidence. Do not create Workspace Memory or dedicated no-change verification records.
 
+## Start an Issue with Codex Goal
+
+Use the current Issue revision and leave the detailed specification in its
+selected version. Remote and stdio `start_workspace` accept `goal_objective`
+in Codex Goal mode. Omit it or pass null to use the standard objective. Supply
+a short, nonblank objective when the user specifies run-specific criteria or
+constraints. LVK adds the Issue and version identity and checks the final
+4,000 Unicode-character limit before creating the Workspace. In stdio, use
+`goal_objective` or `prompt`. Historical `plan_with_goal` runs Plan.
+
+The coding agent reads the current specification in full through stdio
+`get_issue`. Deliver approved changes to an active Run with `steer_execution`
+and ask it to re-read the current Issue. The version in the objective records
+what was current at launch.
+
 ## Prepare a Ready Issue
 
 When filing in Ready or moving an Issue there, make the current body sufficient
-for an authorized first Run in a new Workspace. Remote `start_workspace` builds
-its initial prompt from the Issue title and body. Use the column to record
+for an authorized first Run in a new Workspace. Code, Review and Plan use the
+Issue as initial prompt context. Codex Goal starts with a short objective
+pointing to the current specification. Use the column to record
 readiness, user instruction or delegation to establish authorization, and Run
 settings to select the mode. Remove boilerplate that requires another start
 approval and temporary investigation-only instructions that have been superseded.

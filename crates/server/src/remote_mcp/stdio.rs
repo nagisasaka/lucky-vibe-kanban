@@ -422,6 +422,7 @@ async fn issue_write(
 
 #[derive(Deserialize)]
 struct WorkspaceStart {
+    goal_objective: Option<String>,
     issue_id: Option<Uuid>,
     request_id: Option<Uuid>,
     project_id: Option<Uuid>,
@@ -456,20 +457,6 @@ async fn start_workspace(
             remote_project_id: issue.project_id,
             issue_id,
         });
-        if args.request.prompt.trim().is_empty() {
-            let title = issue.title.trim();
-            let description = issue.description.as_deref().unwrap_or_default().trim();
-            args.request.prompt = [title, description]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n\n");
-        }
-    }
-    if args.request.prompt.trim().is_empty() {
-        return Err(ApiError::BadRequest(
-            "Prompt or non-empty linked Issue required".into(),
-        ));
     }
 
     // Preserve the same-engine profile defaults, applying only explicit inputs.
@@ -523,20 +510,15 @@ async fn start_workspace(
     let execution = super::launch::ExistingLaunch(d.clone());
     let store = store(&d);
     let execute = move |id| async move {
-        if let Some(link) = &args.request.linked_issue {
-            let current: Result<String, _> = sqlx::query_scalar(
-                "SELECT updated_at FROM local_issues WHERE id=? AND project_id=?",
-            )
-            .bind(link.issue_id)
-            .bind(link.remote_project_id)
-            .fetch_one(&d.db().pool)
-            .await;
-            let Ok(current) = current else {
-                return ("failed", json!({"code":"issue_not_found"}));
+        use crate::routes::issue_goal;
+        let issue = if let Some(link) = &args.request.linked_issue {
+            let issue = match issue_goal::IssueLaunchSpec::read(&d.db().pool, link.issue_id).await {
+                Ok(issue) if issue.project_id == link.remote_project_id => issue,
+                _ => return ("failed", json!({"code":"issue_not_found"})),
             };
             if args.expected_revision.as_ref().is_some_and(|expected| {
                 super::issue_mutations::parse_revision(expected).ok()
-                    != super::issue_mutations::parse_revision(&current).ok()
+                    != super::issue_mutations::parse_revision(&issue.revision).ok()
             }) {
                 return ("failed", json!({"code":"revision_conflict"}));
             }
@@ -550,15 +532,23 @@ async fn start_workspace(
             {
                 return ("failed", json!({"code":"attachments_unavailable"}));
             }
-        } else if args.expected_revision.is_some()
-            || args
-                .request
-                .attachment_ids
-                .as_ref()
-                .is_some_and(|ids| !ids.is_empty())
-        {
-            return ("failed", json!({"code":"linked_issue_required"}));
-        }
+            Some(issue)
+        } else {
+            if args.expected_revision.is_some()
+                || args
+                    .request
+                    .attachment_ids
+                    .as_ref()
+                    .is_some_and(|ids| !ids.is_empty())
+                || args.goal_objective.is_some()
+            {
+                return (
+                    "failed",
+                    json!({"code":"linked_issue_required","message":"A linked Issue is required for goal_objective, expected_revision, or attachments"}),
+                );
+            }
+            None
+        };
         if invalid_mode {
             return (
                 "failed",
@@ -566,15 +556,64 @@ async fn start_workspace(
             );
         }
         let mut request = args.request;
-        for id in request.attachment_ids.as_deref().unwrap_or_default() {
-            let file = match db::models::file::File::find_by_id(&d.db().pool, *id).await {
-                Ok(Some(file)) => file,
-                _ => return ("failed", json!({"code":"attachment_missing"})),
-            };
-            request.prompt.push_str(&format!(
-                "\n\nAttachment: `.lvk/attachments/{}`",
-                file.file_path
+        let supplied = args.goal_objective.as_deref();
+        let reject = super::launch::goal_validation_failure;
+        if let Err(error) = issue_goal::check_explicit_mode(&request.executor_config, supplied) {
+            return reject(error);
+        }
+        if supplied.is_some() && !request.prompt.trim().is_empty() {
+            return reject(ApiError::BadRequest(
+                "Specify goal_objective or prompt, not both".into(),
             ));
+        }
+        let attachments = request.attachment_ids.as_deref().unwrap_or_default();
+        let prepared = match (&issue, supplied) {
+            (Some(issue), Some(supplied)) => issue
+                .objective(
+                    &request.executor_config,
+                    Some(supplied),
+                    Some(id),
+                    !attachments.is_empty(),
+                )
+                .map(Some),
+            (Some(issue), None) => issue.workspace_objective(
+                &request.executor_config,
+                &request.prompt,
+                Some(id),
+                !attachments.is_empty(),
+            ),
+            (None, _) => Ok(None),
+        };
+        match prepared {
+            Ok(Some(prompt)) => request.prompt = prompt,
+            Err(error) => return reject(error),
+            Ok(None) => {
+                if request.prompt.trim().is_empty()
+                    && let Some(issue) = &issue
+                {
+                    request.prompt = issue.saved_prompt();
+                }
+                if request.prompt.trim().is_empty() {
+                    return reject(ApiError::BadRequest(
+                        "Prompt or non-empty linked Issue required".into(),
+                    ));
+                }
+                for id in request.attachment_ids.as_deref().unwrap_or_default() {
+                    let file = match db::models::file::File::find_by_id(&d.db().pool, *id).await {
+                        Ok(Some(file)) => file,
+                        _ => return ("failed", json!({"code":"attachment_missing"})),
+                    };
+                    request.prompt.push_str(&format!(
+                        "\n\nAttachment: `.lvk/attachments/{}`",
+                        file.file_path
+                    ));
+                }
+                if let Err(error) =
+                    issue_goal::preflight(&request.executor_config, request.prompt.trim())
+                {
+                    return reject(error);
+                }
+            }
         }
         match execution
             .start_validated(request, id, explicit_settings)
@@ -926,6 +965,9 @@ async fn continue_session(
                     config.goal_token_budget = None;
                     config.goal_max_concurrent_agents = None;
                 }
+            }
+            if let Err(error) = crate::routes::issue_goal::preflight(&config, &args.prompt) {
+                return super::launch::goal_validation_failure(error);
             }
             let workspace = match db::models::workspace::Workspace::find_by_id(
                 &d.db().pool,

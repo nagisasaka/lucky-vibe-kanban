@@ -15,11 +15,11 @@ The selector fixture uses the real mode selector and executor-config hook, with
 offline discovery and localStorage persistence. Chromium checks 1440px and 390px,
 selection, remount, reload and submitted configuration, including CODE/PLAN/GOAL.
 
-For the full application path, build the workspace's server and process host,
+For the full application path, build the workspace's server, process host and stdio MCP,
 then run the isolated fixture:
 
 ```bash
-CARGO_BUILD_JOBS=4 node scripts/dev-cargo.mjs build --bin server --bin agent-process-host
+CARGO_BUILD_JOBS=4 node scripts/dev-cargo.mjs build --bin server --bin agent-process-host --bin vibe-kanban-mcp
 python3 tests/review-mode/run_isolated.py
 ```
 
@@ -31,8 +31,12 @@ observes API scratch persistence, reloads, submits a real follow-up and reads th
 saved configuration and normal terminal report. Sanitised provider observations
 verify REVIEW instructions on resume, workspace-write sandbox, default
 collaboration mode, exactly two normal turns (initial CODE plus REVIEW) and no
-Goal activation. Cleanup checks owned processes and ports before deleting the
-temporary instance. Small logs remain in `.build/review-mode/` for diagnosis.
+Goal activation in the REVIEW path. The long-Issue test launches the standard
+Goal from the browser and explicit Goals through stdio MCP. It checks full
+Issue readback, active native Goal state, operation replay, the 4,000-character
+boundary and a version edit followed by steering. Cleanup checks owned
+processes and ports before deleting the temporary instance. Small logs remain
+in `.build/review-mode/` for diagnosis.
 
 The Rust regressions cover start/resume instruction and permission parity,
 ordinary completion without PLAN/Goal/commit continuation, source-finalisation

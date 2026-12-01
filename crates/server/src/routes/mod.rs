@@ -32,6 +32,7 @@ mod graph_consultation;
 pub mod health;
 pub mod integration_validation;
 pub mod integrations;
+pub(crate) mod issue_goal;
 pub mod kanban_graph;
 pub mod local_remote;
 pub mod openwiki;

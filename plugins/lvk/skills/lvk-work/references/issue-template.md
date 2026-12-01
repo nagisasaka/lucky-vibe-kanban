@@ -20,8 +20,9 @@ Preserve confirmed intent when updating requirements or sending initial/follow-u
 ## Prepare a Ready Issue
 
 When filing in Ready or moving an Issue there, make the current body sufficient
-for an authorized first Run in a new Workspace. Remote `start_workspace` builds
-its initial prompt from the Issue title and body. Use the column to record
+for an authorized first Run in a new Workspace. Code, Review and Plan use the
+Issue as initial prompt context. Codex Goal starts with a short objective
+pointing to the current specification. Use the column to record
 readiness, user instruction or delegation to establish authorization, and Run
 settings to select the mode. Remove boilerplate that requires another start
 approval and temporary investigation-only instructions that have been superseded.

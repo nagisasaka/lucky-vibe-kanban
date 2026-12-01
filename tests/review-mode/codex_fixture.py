@@ -74,8 +74,10 @@ for line in sys.stdin:
     elif method == 'thread/goal/set':
         starting_goal = goal is None or params.get('objective') is not None
         if starting_goal:
-            goal = {'threadId': thread, 'objective': 'Steering fixture goal',
-                    'tokenBudget': None, 'tokensUsed': 0, 'timeUsedSeconds': 0,
+            objective = params['objective']
+            assert len(objective) <= 4_000
+            goal = {'threadId': thread, 'objective': objective,
+                    'tokenBudget': params.get('tokenBudget'), 'tokensUsed': 0, 'timeUsedSeconds': 0,
                     'createdAt': 1, 'updatedAt': 2}
         goal['status'] = params['status']
         goal_path.write_text(json.dumps(goal))

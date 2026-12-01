@@ -27,9 +27,14 @@ struct StartWorkspaceRequest {
     expected_revision: Option<String>,
     project_id: Option<Uuid>,
     #[schemars(
-        description = "Optional prompt for the first workspace session. If omitted/empty, the linked issue title/description is used."
+        description = "Optional first-session prompt. With a linked Issue, omission uses the saved Issue for Code/Review/Plan or the standard objective for Codex Goal."
     )]
     prompt: Option<String>,
+    #[schemars(
+        description = "Optional objective for a linked Issue in Codex Goal mode. Omit or use null for the standard Goal. LVK adds the Issue reference and checks the final 4,000 Unicode-character limit. Specify this or prompt, and use Goal rather than legacy PlanWithGoal.",
+        length(min = 1)
+    )]
+    goal_objective: Option<String>,
     #[schemars(description = "The coding agent executor to run ('CLAUDE_CODE', 'CODEX')")]
     executor: String,
     #[schemars(
@@ -84,6 +89,7 @@ impl McpServer {
         Parameters(StartWorkspaceRequest {
             name,
             prompt,
+            goal_objective,
             executor,
             variant,
             model_id,
@@ -148,7 +154,7 @@ impl McpServer {
 
         // Resolve mutable linked-Issue data only after the server has checked
         // the durable receipt for this stable caller input.
-        if prompt.is_none() && issue_id.is_none() {
+        if prompt.is_none() && issue_id.is_none() && goal_objective.is_none() {
             return Self::err(
                 "Provide `prompt`, or `issue_id` with a non-empty title/description.",
                 None::<&str>,
@@ -182,6 +188,10 @@ impl McpServer {
 
         let url = self.url("/api/mcp-stdio/start-workspace");
         let body = serde_json::json!({"issue_id":issue_id,"request_id":request_id,"project_id":project_id.or_else(||self.context.as_ref().and_then(|c|c.project_id)),"expected_revision":expected_revision,"request":create_and_start_payload});
+        let mut body = body;
+        if let Some(goal_objective) = goal_objective {
+            body["goal_objective"] = serde_json::Value::String(goal_objective);
+        }
         match self
             .send_json::<serde_json::Value>(self.client.post(url).json(&body))
             .await
@@ -226,7 +236,7 @@ mod review_tests {
         assert!(schema.contains("product implementation requires separate explicit instructions"));
     }
     #[tokio::test]
-    async fn workspace_start_forwards_request_identity_for_both_attachment_branches() {
+    async fn workspace_start_forwards_goal_and_request_identity_with_or_without_attachments() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         for attachments in [vec![], vec![Uuid::new_v4()]] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -262,7 +272,13 @@ mod review_tests {
                 socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
                 text
             });
-            let args:StartWorkspaceRequest=serde_json::from_value(serde_json::json!({"name":"start","executor":"CODEX","model_id":"test-model","reasoning_id":"high","issue_id":issue,"request_id":request_id,"project_id":project,"attachment_ids":attachments,"repositories":[{"repo_id":Uuid::new_v4(),"branch":"main"}]})).unwrap();
+            let explicit = (!attachments.is_empty()).then_some("  仕様に従って実装する。  ");
+            let args: StartWorkspaceRequest = serde_json::from_value(serde_json::json!({
+                "name":"start","executor":"CODEX","execution_mode":"goal",
+                "goal_objective":explicit,"model_id":"test-model","reasoning_id":"high",
+                "issue_id":issue,"request_id":request_id,"project_id":project,
+                "attachment_ids":attachments,"repositories":[{"repo_id":Uuid::new_v4(),"branch":"main"}]
+            })).unwrap();
             let result = McpServer::new_global(&url)
                 .start_workspace(Parameters(args))
                 .await
@@ -275,6 +291,7 @@ mod review_tests {
             assert_eq!(posted["request_id"], request_id.to_string());
             assert_eq!(posted["issue_id"], issue.to_string());
             assert_eq!(posted["request"]["prompt"], "");
+            assert_eq!(posted["goal_objective"].as_str(), explicit);
             assert_eq!(
                 posted["request"]["executor_config"]["model_id"],
                 "test-model"

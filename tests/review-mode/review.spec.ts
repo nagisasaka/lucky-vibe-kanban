@@ -1,7 +1,9 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 async function configureFixture(request: APIRequestContext) {
   const access = await (await request.get("/api/access/status")).json();
@@ -264,4 +266,290 @@ test("browser steers the current Codex Run after a Goal completes in the same Se
   expect((await api(queuePath)).status).toBe("empty");
   await steerAndFinish(code, "STEER_CODE_AFTER_GOAL", "complete");
   expect((await state(goal)).goal.status).toBe("complete");
+});
+
+test("long Issue starts standard and explicit Goals through workspace admission", async ({
+  page,
+  request,
+}) => {
+  const api = await configureFixture(request);
+  const access = await (await request.get("/api/access/status")).json();
+  const headers = {
+    "x-lvk-csrf": access.csrf,
+    Origin: process.env.LVK_E2E_BASE_URL!,
+  };
+  const board = async (path: string, data?: unknown) => {
+    const response = await request.fetch(`/api/local/v1${path}`, {
+      method: data === undefined ? "GET" : "POST",
+      headers,
+      data,
+    });
+    const text = await response.text();
+    expect(response.ok(), text).toBeTruthy();
+    return JSON.parse(text);
+  };
+  const { organizations } = await board("/organizations");
+  const { data: project } = await board("/projects", {
+    organization_id: organizations[0].id,
+    key: "GOAL542",
+    name: "Long Issue Goal fixture",
+    color: "#008855",
+  });
+  const child = spawn(resolve("target/debug/vibe-kanban-mcp"), [], {
+    env: {
+      ...process.env,
+      VIBE_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stderr.resume();
+  const stopped = new Promise<void>((done) =>
+    child.once("close", () => done()),
+  );
+  const lines = createInterface({ input: child.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  let nextId = 0;
+  const rpc = async (method: string, params: unknown) => {
+    const id = ++nextId;
+    child.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+    );
+    const line = await replies.next();
+    expect(line.done).toBe(false);
+    const value = JSON.parse(line.value!);
+    expect(value.id).toBe(id);
+    expect(value.error).toBeUndefined();
+    return value.result;
+  };
+  const tool = async (name: string, args: unknown, expectError = false) => {
+    const result = await rpc("tools/call", { name, arguments: args });
+    expect(result.isError === true, JSON.stringify(result)).toBe(expectError);
+    return result.structuredContent ?? JSON.parse(result.content[0].text);
+  };
+  try {
+    await rpc("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "issue-goal-fixture", version: "1" },
+    });
+    child.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
+        "\n",
+    );
+    const { project_statuses } = await tool("list_project_statuses", {
+      project_id: project.id,
+    });
+    const ready = project_statuses.find(
+      (status: { name: string }) => status.name === "Ready",
+    );
+    const description = "## 合意仕様 🌏\n- Prüfen **النتيجة**.\n".repeat(400);
+    expect([...description].length).toBeGreaterThan(9_253);
+    const { data: issue } = await board("/issues", {
+      project_id: project.id,
+      status_id: ready.id,
+      title: "Long Issue Goal",
+      description,
+      sort_order: 0,
+      extension_metadata: {},
+    });
+    const versionsPath = `/issues/${issue.id}/versions`;
+    const before = await board(versionsPath);
+    const readIssue = async () =>
+      (await tool("get_issue", { issue_id: issue.id })).issue;
+    expect(await readIssue()).toMatchObject({
+      id: issue.id,
+      project_id: project.id,
+      description,
+    });
+
+    const source = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
+    mkdirSync(source);
+    execFileSync("git", ["-C", source, "init", "-b", "main"]);
+    execFileSync("git", [
+      "-C",
+      source,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "initial",
+    ]);
+    const repo = await api("/api/repos", { path: source });
+    await api(
+      `/api/scratch/PROJECT_REPO_DEFAULTS/${project.id}`,
+      {
+        payload: {
+          type: "PROJECT_REPO_DEFAULTS",
+          data: { repos: [{ repo_id: repo.id, target_branch: "main" }] },
+        },
+      },
+      "PUT",
+    );
+    const draftId = randomUUID();
+    await api(
+      `/api/scratch/DRAFT_WORKSPACE/${draftId}`,
+      {
+        payload: {
+          type: "DRAFT_WORKSPACE",
+          data: {
+            message: `${issue.title}\n\n${description}`,
+            repos: [{ repo_id: repo.id, target_branch: "main" }],
+            linked_issue: {
+              issue_id: issue.id,
+              remote_project_id: project.id,
+              title: issue.title,
+              simple_id: issue.simple_id,
+            },
+            executor_config: { executor: "CODEX", execution_mode: "goal" },
+          },
+        },
+      },
+      "PUT",
+    );
+    await page.goto(
+      `/projects/${project.id}/issues/${issue.id}/workspaces/create/${draftId}`,
+    );
+    await page
+      .getByRole("button", { name: "Use this workspace", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Goal", exact: true }),
+    ).toBeVisible();
+    const launch = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/workspaces/start",
+    );
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    const response = await launch;
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const standard = (await response.json()).data;
+    const runState = (id: string) => api(`/api/agent-runs/${id}`);
+    const waitForActive = (id: string) =>
+      expect
+        .poll(async () => {
+          const run = await runState(id);
+          return [run.status, run.goal?.status];
+        })
+        .toEqual(["running", "active"]);
+    const standardId = standard.agent_run.agent_run_id;
+    await waitForActive(standardId);
+    const standardObjective = (await runState(standardId)).goal.objective;
+    expect(standardObjective).toContain(
+      `version_id=${before.current_version_id}`,
+    );
+    expect(standardObjective).toContain("Report the verification evidence");
+    expect(standardObjective).not.toContain("Prüfen");
+
+    const png = readFileSync(resolve("packages/public/favicon.png"));
+    const uploaded = await tool("upload_attachment", {
+      project_id: project.id,
+      request_id: randomUUID(),
+      original_name: "goal-fixture.png",
+      data_base64: png.toString("base64"),
+    });
+    expect(uploaded.status).toBe("succeeded");
+    const attachment = uploaded.result.attachment;
+    const explicit = "  実装を分担できる場合も、重い試験は直列で実行する。🌏  ";
+    const input = {
+      issue_id: issue.id,
+      name: issue.title,
+      request_id: randomUUID(),
+      expected_revision: (await readIssue()).updated_at,
+      executor: "CODEX",
+      execution_mode: "goal",
+      repositories: [{ repo_id: repo.id, branch: "main" }],
+      attachment_ids: [attachment.id],
+      goal_objective: explicit,
+    };
+    const started = await tool("start_workspace", input);
+    expect(started.status, JSON.stringify(started)).toBe("succeeded");
+    const runId = started.result.agent_run_id;
+    await waitForActive(runId);
+    const objective = (await runState(runId)).goal.objective;
+    expect(objective).toContain(explicit);
+    expect(objective).toContain(`LVK MCP operation: ${started.operation_id}`);
+    expect(objective).toContain(`version_id=${before.current_version_id}`);
+    expect(objective).not.toContain("Prüfen");
+    expect(objective).toContain(".lvk/attachments/");
+    const workspace = await api(
+      `/api/workspaces/${started.result.workspace_id}`,
+    );
+    expect(
+      readFileSync(join(workspace.container_ref, attachment.file_path)),
+    ).toEqual(png);
+    expect((await tool("start_workspace", input)).result.agent_run_id).toBe(
+      runId,
+    );
+
+    const workspaces = (await api("/api/workspaces")).length;
+    const listWorktrees = () =>
+      execFileSync("git", ["-C", source, "worktree", "list", "--porcelain"], {
+        encoding: "utf8",
+      });
+    const worktrees = listWorktrees();
+    const maxSupplied = 4_000 - ([...objective].length - [...explicit].length);
+    const rejected = await tool(
+      "start_workspace",
+      {
+        ...input,
+        request_id: randomUUID(),
+        expected_revision: (await readIssue()).updated_at,
+        goal_objective: "🌏".repeat(maxSupplied + 1),
+      },
+      true,
+    );
+    expect(rejected.status).toBe("failed");
+    expect(rejected.result.message).toContain(
+      "4001 characters; maximum is 4000",
+    );
+    expect((await api("/api/workspaces")).length).toBe(workspaces);
+    expect(listWorktrees()).toBe(worktrees);
+
+    const exact = await tool("start_workspace", {
+      ...input,
+      request_id: randomUUID(),
+      expected_revision: (await readIssue()).updated_at,
+      goal_objective: "🌏".repeat(maxSupplied),
+    });
+    expect(exact.status).toBe("succeeded");
+    const exactId = exact.result.agent_run_id;
+    await waitForActive(exactId);
+    expect([...(await runState(exactId)).goal.objective]).toHaveLength(4_000);
+
+    expect(await board(versionsPath)).toEqual(before);
+    expect((await readIssue()).description).toBe(description);
+
+    const current = before.versions.find(
+      (v: { id: string }) => v.id === before.current_version_id,
+    );
+    const changed = `${description}\n## 合意済みの追記`;
+    const updated = await tool("update_issue_version", {
+      project_id: project.id,
+      issue_id: issue.id,
+      request_id: randomUUID(),
+      version_id: current.id,
+      expected_revision: current.revision,
+      description: changed,
+    });
+    expect(updated.status).toBe("succeeded");
+    const command = randomUUID();
+    await api(`/api/agent-runs/${runId}/steer`, {
+      command_id: command,
+      idempotency_key: command,
+      correlation_id: randomUUID(),
+      created_at: new Date().toISOString(),
+      content: "Re-read the approved current specification using get_issue.",
+    });
+    expect((await readIssue()).description).toBe(changed);
+    expect((await runState(runId)).goal.objective).toBe(objective);
+  } finally {
+    lines.close();
+    child.stdin.end();
+    child.kill("SIGTERM");
+    await stopped;
+  }
 });

@@ -63,6 +63,7 @@ interface CreateChatBoxProps<TExecutor extends string = string> {
   onSend: () => void;
   isSending: boolean;
   disabled?: boolean;
+  allowEmptyPrompt?: boolean;
   executor: ExecutorProps<TExecutor>;
   formatExecutorLabel?: (executor: TExecutor) => string;
   emptyExecutorLabel?: string;
@@ -98,6 +99,7 @@ export function CreateChatBox<TExecutor extends string = string>({
   onSend,
   isSending,
   disabled = false,
+  allowEmptyPrompt = false,
   executor,
   formatExecutorLabel = defaultExecutorLabel,
   emptyExecutorLabel = 'Select Executor',
@@ -117,7 +119,8 @@ export function CreateChatBox<TExecutor extends string = string>({
   const { t } = useTranslation(['common', 'tasks']);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isDisabled = disabled || isSending;
-  const canSend = editor.value.trim().length > 0 && !isDisabled;
+  const canSend =
+    (allowEmptyPrompt || editor.value.trim().length > 0) && !isDisabled;
 
   const handleCmdEnter = () => {
     if (canSend) {

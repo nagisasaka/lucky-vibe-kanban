@@ -79,6 +79,7 @@ impl LaunchActions for FixtureLaunch {
     async fn defaults(&self) -> ExecutorConfig {
         let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
         config.variant = Some("SAVED".into());
+        config.goal_max_concurrent_agents = Some(3);
         config
     }
     async fn start(
@@ -465,7 +466,8 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
         let starts = dispatch.starts.lock().await;
         assert_eq!(starts.len(), 1);
         let prompt = starts[0]["prompt"].as_str().unwrap();
-        assert!(prompt.contains("Saved selected specification"));
+        assert!(prompt.contains(&format!("version_id={draft}, version revision=1")));
+        assert!(!prompt.contains("Saved selected specification"));
         assert!(!prompt.contains("Agreed behavior and acceptance criteria"));
         starts[0].clone()
     };
@@ -498,6 +500,155 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
 }
 
 #[tokio::test]
+async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_before_dispatch() {
+    use executors::goal::{CODEX_OBJECTIVE_MAX_CHARS, compose_prompt, validate_codex_objective};
+
+    use crate::routes::local_remote::issue_versions as versions;
+
+    let (_directory, remote, dispatch, principal, target, issue, repo) = fixture(false).await;
+    let current = versions::list(&remote.pool, issue).await.unwrap();
+    let original = current
+        .versions
+        .iter()
+        .find(|v| v.id == current.current_version_id)
+        .unwrap();
+    let description = "## 仕様 🌏\n- Prüfen **باختبار**.\n".repeat(400);
+    assert!(description.chars().count() >= 9_253);
+    let saved = versions::edit(
+        &remote.pool,
+        issue,
+        original.id,
+        versions::EditVersion {
+            expected_revision: original.revision,
+            name: None,
+            description: Some(Some(description.clone())),
+        },
+    )
+    .await
+    .unwrap();
+    let mut first = start_args(&remote, &target, issue, repo).await;
+    first["goal_objective"] = Value::Null;
+    let revision = first["expected_revision"].clone();
+    let read_page = |offset| {
+        super::read::call(
+            &remote,
+            "get_issue",
+            json!({"project_id":target.project_id,"issue_id":issue,"offset":offset,"expected_revision":revision}),
+        )
+    };
+    let page = read_page(0).await.unwrap();
+    let mut restored = page["description_page"].as_str().unwrap().to_owned();
+    let mut next = page["next_offset"].as_u64();
+    assert!(next.is_some());
+    while let Some(offset) = next {
+        let page = read_page(offset).await.unwrap();
+        restored.push_str(page["description_page"].as_str().unwrap());
+        next = page["next_offset"].as_u64();
+    }
+    assert_eq!(restored, description);
+    assert!(validate_codex_objective(&format!("Issue title\n\n{description}")).is_err());
+
+    let standard = launch::call(&remote, &principal, "start_workspace", first)
+        .await
+        .unwrap();
+    assert_eq!(standard["status"], "succeeded");
+    let standard_prompt = dispatch.starts.lock().await[0]["prompt"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(standard_prompt.contains("stdio MCP get_issue"));
+    assert!(!standard_prompt.contains("Prüfen"));
+
+    // Use a one-character explicit objective to measure the actual additions,
+    // including the inherited concurrency constraint and the operation ID.
+    let mut short = start_args(&remote, &target, issue, repo).await;
+    short["goal_objective"] = json!("界");
+    let accepted = launch::call(&remote, &principal, "start_workspace", short.clone())
+        .await
+        .unwrap();
+    assert_eq!(accepted["status"], "succeeded");
+    let short_prompt = dispatch.starts.lock().await[1]["prompt"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let overhead = compose_prompt(&short_prompt, None, Some(3)).chars().count() - 1;
+    assert!(short_prompt.contains("界"));
+    let max_explicit = CODEX_OBJECTIVE_MAX_CHARS - overhead;
+
+    let mut exact = short.clone();
+    exact["request_id"] = json!(Uuid::new_v4());
+    exact["goal_objective"] = json!("🌏".repeat(max_explicit));
+    let receipt = launch::call(&remote, &principal, "start_workspace", exact.clone())
+        .await
+        .unwrap();
+    assert_eq!(receipt["status"], "succeeded");
+    let run_id = Uuid::parse_str(receipt["result"]["agent_run_id"].as_str().unwrap()).unwrap();
+    let run_status: String = sqlx::query_scalar("SELECT status FROM agent_runs WHERE id=?")
+        .bind(run_id)
+        .fetch_one(&remote.pool)
+        .await
+        .unwrap();
+    assert_eq!(run_status, "running");
+    let replay = launch::call(&remote, &principal, "start_workspace", exact.clone())
+        .await
+        .unwrap();
+    assert_eq!(replay["result"], receipt["result"]);
+
+    let counts = || async {
+        sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM workspaces), (SELECT count(*) FROM sessions), (SELECT count(*) FROM agent_runs)"
+        ).fetch_one(&remote.pool).await.unwrap()
+    };
+    let baseline = counts().await;
+    exact["request_id"] = json!(Uuid::new_v4());
+    exact["goal_objective"] = json!("🌏".repeat(max_explicit + 1));
+    let rejected = launch::call(&remote, &principal, "start_workspace", exact)
+        .await
+        .unwrap();
+    assert_eq!(rejected["status"], "failed");
+    let message = rejected["result"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("4001 characters; maximum is 4000"),
+        "{message}"
+    );
+    assert!(message.contains(&format!(
+        "Supplied objective: {} characters",
+        max_explicit + 1
+    )));
+    assert!(message.contains(&format!("LVK additions: {overhead} characters")));
+    assert!(message.contains(&format!(
+        "Maximum supplied objective with these additions: {max_explicit}"
+    )));
+
+    for (mode, objective) in [
+        ("goal", ""),
+        ("goal", "　 "),
+        ("code", "work"),
+        ("plan_with_goal", "work"),
+    ] {
+        let mut invalid = short.clone();
+        invalid["request_id"] = json!(Uuid::new_v4());
+        invalid["execution_mode"] = json!(mode);
+        invalid["goal_objective"] = json!(objective);
+        invalid.as_object_mut().unwrap().remove("goal_token_budget");
+        let rejected = launch::call(&remote, &principal, "start_workspace", invalid)
+            .await
+            .unwrap();
+        assert_eq!(rejected["status"], "failed");
+    }
+    assert_eq!(dispatch.starts.lock().await.len(), 3);
+    assert_eq!(counts().await, baseline);
+    let after = versions::list(&remote.pool, issue).await.unwrap();
+    assert_eq!(after.current_version_id, saved.current_version_id);
+    assert_eq!(after.current_revision, saved.current_revision);
+    assert_eq!(
+        after.versions[0].description.as_deref(),
+        Some(description.as_str())
+    );
+    assert_eq!(after.versions[0].revision, saved.versions[0].revision);
+}
+
+#[tokio::test]
 async fn launch_uses_agreed_revision_native_goal_and_stable_admission_identity() {
     let (_directory, remote, dispatch, principal, target, issue, repo) = fixture(false).await;
     let input = start_args(&remote, &target, issue, repo).await;
@@ -519,13 +670,11 @@ async fn launch_uses_agreed_revision_native_goal_and_stable_admission_identity()
     assert_eq!(starts[0]["executor_config"]["execution_mode"], "goal");
     assert_eq!(starts[0]["executor_config"]["goal_token_budget"], 1234);
     assert!(starts[0]["executor_config"].get("model_id").is_none());
-    assert!(
-        starts[0]["prompt"]
-            .as_str()
-            .unwrap()
-            .contains("Agreed behavior and acceptance criteria")
-    );
-    assert!(!starts[0]["prompt"].as_str().unwrap().contains("/goal"));
+    let prompt = starts[0]["prompt"].as_str().unwrap();
+    assert!(prompt.contains("stdio MCP get_issue"));
+    assert!(prompt.contains("Report the verification evidence"));
+    assert!(!prompt.contains("Agreed behavior and acceptance criteria"));
+    assert!(!prompt.contains("/goal"));
     drop(starts);
     let mut stale = input.clone();
     stale["request_id"] = json!(Uuid::new_v4());
@@ -1115,6 +1264,20 @@ async fn new_session_passes_initial_goal_and_partial_settings() {
     .unwrap();
     let input = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
         "request_id":Uuid::new_v4(),"reasoning_id":"high","execution_mode":"goal","goal_token_budget":1234,"prompt":"Start goal"});
+    let mut too_long = input.clone();
+    too_long["request_id"] = json!(Uuid::new_v4());
+    too_long["prompt"] = json!("🌏".repeat(4_000));
+    let rejected = launch::call(&remote, &principal, "start_session", too_long)
+        .await
+        .unwrap();
+    assert_eq!(rejected["status"], "failed");
+    assert!(
+        rejected["result"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("maximum is 4000")
+    );
+    assert!(dispatch.starts.lock().await.is_empty());
     let receipt = launch::call(&remote, &principal, "start_session", input)
         .await
         .unwrap();

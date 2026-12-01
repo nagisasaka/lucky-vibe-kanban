@@ -136,8 +136,31 @@ async fn create_direct_folder_workspace_record(
 
 pub async fn create_and_start_workspace(
     State(deployment): State<DeploymentImpl>,
-    Json(payload): Json<CreateAndStartWorkspaceRequest>,
+    Json(mut payload): Json<CreateAndStartWorkspaceRequest>,
 ) -> Result<ResponseJson<ApiResponse<CreateAndStartWorkspaceResponse>>, ApiError> {
+    if crate::routes::issue_goal::is_goal(&payload.executor_config)
+        && payload
+            .resume_session_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+        && let Some(link) = &payload.linked_issue
+    {
+        let issue =
+            crate::routes::issue_goal::IssueLaunchSpec::read(&deployment.db().pool, link.issue_id)
+                .await?;
+        issue.require_project(link)?;
+        if let Some(objective) = issue.workspace_objective(
+            &payload.executor_config,
+            &payload.prompt,
+            None,
+            payload
+                .attachment_ids
+                .as_ref()
+                .is_some_and(|ids| !ids.is_empty()),
+        )? {
+            payload.prompt = objective;
+        }
+    }
     create_and_start_workspace_admitted(deployment, payload, None).await
 }
 
@@ -214,6 +237,7 @@ pub(crate) async fn create_and_start_workspace_checked(
             "A workspace prompt is required. Provide a non-empty `prompt`.".to_string(),
         )
     })?;
+    crate::routes::issue_goal::preflight(&executor_config, &workspace_prompt)?;
     let resume_session_id = resume_session_id
         .as_deref()
         .map(str::trim)
