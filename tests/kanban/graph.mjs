@@ -65,6 +65,131 @@ async function api(path, method = "GET", body) {
   return result.data ?? result;
 }
 
+async function expectGraphSearch(page, query, shown, total) {
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe(query);
+  await expect(page.getByPlaceholder("Search issues...")).toHaveValue(
+    query ?? "",
+  );
+  await expect(page.getByText(counts(shown, total), { exact: true })).toBeVisible({
+    timeout: 20000,
+  });
+}
+
+async function verifyGraphAvailability(page, graphUrl, issue, total) {
+  const boardUrl = graphUrl.replace(/\/graph$/, "/board");
+  const initialQuery = new URLSearchParams({ q: issue.title, related: "off" });
+  await page.goto(`${graphUrl}?${initialQuery}`);
+  await expectGraphSearch(page, issue.title, 1, total);
+  const search = page.getByPlaceholder("Search issues...");
+  const graph = page.getByLabel("Issue graph", { exact: true });
+  const graphTab = page.getByRole("button", {
+    name: "Kanban Graph",
+    exact: true,
+  });
+  const camera = () =>
+    graph.locator(".react-flow__viewport").evaluate((el) => el.style.transform);
+  const initialCamera = await camera();
+  await graph.focus();
+  await graph.press("=");
+  await expect.poll(camera).not.toBe(initialCamera);
+  await graph.press("ArrowRight");
+  const manualCamera = await camera();
+  const graphStatus = "**/kanban-graph";
+  const updateFailure = page.getByText("The graph update failed.", {
+    exact: false,
+  });
+  const canvasBefore = await graph.elementHandle();
+  let pollFailure = 500;
+  await page.route(graphStatus, (route) =>
+    pollFailure
+      ? route.fulfill({ status: pollFailure, json: { success: false } })
+      : route.continue(),
+  );
+  await expect(updateFailure).toBeVisible({ timeout: 20000 });
+  assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
+  assert.deepEqual(await camera(), manualCamera);
+  await expectGraphSearch(page, issue.title, 1, total);
+  pollFailure = 0;
+  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
+  await expectGraphSearch(page, issue.title, 1, total);
+  assert.deepEqual(await camera(), manualCamera);
+
+  await page.context().setOffline(true);
+  try {
+    await expect(updateFailure).toBeVisible({ timeout: 20000 });
+    await expectGraphSearch(page, issue.title, 1, total);
+    assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
+    assert.deepEqual(await camera(), manualCamera);
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
+  await expectGraphSearch(page, issue.title, 1, total);
+  assert.deepEqual(await camera(), manualCamera);
+
+  pollFailure = 403;
+  const denied = page.waitForResponse(
+    (response) =>
+      response.status() === 403 && response.url().endsWith("/kanban-graph"),
+  );
+  await denied;
+  await expect(graph).toHaveCount(0);
+  pollFailure = 500;
+  const deniedThenTransient = page.waitForResponse(
+    (response) =>
+      response.status() === 500 && response.url().endsWith("/kanban-graph"),
+  );
+  await deniedThenTransient;
+  await expect(graph).toHaveCount(0);
+  await canvasBefore.dispose();
+
+  // A fresh graph detail link must wait for that visit's authorization too.
+  const directLink = await page.context().newPage();
+  try {
+    await directLink.route(graphStatus, (route) =>
+      route.fulfill({ status: 500, json: { success: false } }),
+    );
+    await directLink.goto(`${graphUrl}?issue=${issue.id}`);
+    await expect(
+      directLink.getByText("The graph could not be loaded.", { exact: false }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(
+      directLink.getByLabel("Issue graph", { exact: true }),
+    ).toHaveCount(0);
+    await expect(directLink.locator("#graph-panel-details")).not.toContainText(
+      issue.simple_id,
+    );
+    await directLink.unroute(graphStatus);
+    await expect(
+      directLink.getByLabel("Issue graph", { exact: true }),
+    ).toBeVisible({ timeout: 20000 });
+    await expect(directLink.locator("#graph-panel-details")).toContainText(
+      issue.simple_id,
+    );
+  } finally {
+    await directLink.close();
+  }
+
+  // A new visit may not reuse the previous authorization on a failed check.
+  await page.getByRole("button", { name: "Kanban board", exact: true }).click();
+  await expect(page).toHaveURL(boardUrl);
+  await graphTab.click();
+  await expect
+    .poll(() => new URL(page.url()).pathname)
+    .toBe(new URL(graphUrl).pathname);
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("q"))
+    .toBe(issue.title);
+  await expect(
+    page.getByText("The graph could not be loaded.", { exact: false }),
+  ).toBeVisible();
+  await expect(graph).toHaveCount(0);
+  await page.unroute(graphStatus);
+  await expectGraphSearch(page, issue.title, 1, total);
+  await search.clear();
+  await expectGraphSearch(page, null, total, total);
+}
+
 run: try {
   for (let i = 0; i < 120; i++) {
     assert.equal(server.exitCode, null, logs);
@@ -677,99 +802,27 @@ run: try {
   await expect(settings).toHaveCount(0);
   assert.deepEqual(await camera(), manualCamera);
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
-  const graphStatus = "**/kanban-graph";
-  const updateFailure = page.getByText("The graph update failed.", {
-    exact: false,
+  // Fault injection starts in its own context. Keep the primary page and its
+  // cache for the ordinary search, deletion and Project navigation sequence.
+  const availability = await browser.newContext({
+    viewport: { width: 1440, height: 960 },
   });
-  const canvasBefore = await graph.elementHandle();
-  let pollFailure = 500;
-  await page.route(graphStatus, (route) =>
-    pollFailure
-      ? route.fulfill({ status: pollFailure, json: { success: false } })
-      : route.continue(),
-  );
-  await expect(updateFailure).toBeVisible({ timeout: 20000 });
-  assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
-  assert.deepEqual(await camera(), manualCamera);
-  await expect(page.getByText(counts(1, total))).toBeVisible();
-  pollFailure = 0;
-  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
-  assert.deepEqual(await camera(), manualCamera);
-
-  await page.context().setOffline(true);
   try {
-    await expect(updateFailure).toBeVisible({ timeout: 20000 });
-    assert.equal(await canvasBefore.evaluate((el) => el.isConnected), true);
-    assert.deepEqual(await camera(), manualCamera);
-  } finally {
-    await page.context().setOffline(false);
-  }
-  await expect(updateFailure).toHaveCount(0, { timeout: 20000 });
-  assert.deepEqual(await camera(), manualCamera);
-
-  pollFailure = 403;
-  const denied = page.waitForResponse(
-    (response) =>
-      response.status() === 403 && response.url().endsWith("/kanban-graph"),
-  );
-  await denied;
-  await expect(graph).toHaveCount(0);
-  pollFailure = 500;
-  const deniedThenTransient = page.waitForResponse(
-    (response) =>
-      response.status() === 500 && response.url().endsWith("/kanban-graph"),
-  );
-  await deniedThenTransient;
-  await expect(graph).toHaveCount(0);
-  await canvasBefore.dispose();
-
-  // A fresh graph detail link must wait for that visit's authorization too.
-  const directLink = await page.context().newPage();
-  try {
-    await directLink.route(graphStatus, (route) =>
-      route.fulfill({ status: 500, json: { success: false } }),
-    );
-    await directLink.goto(
-      base + `/projects/${project}/graph?issue=${shownFromServer.id}`,
-    );
-    await expect(
-      directLink.getByText("The graph could not be loaded.", { exact: false }),
-    ).toBeVisible({ timeout: 20000 });
-    await expect(
-      directLink.getByLabel("Issue graph", { exact: true }),
-    ).toHaveCount(0);
-    await expect(directLink.locator("#graph-panel-details")).not.toContainText(
-      shownFromServer.simple_id,
-    );
-    await directLink.unroute(graphStatus);
-    await expect(
-      directLink.getByLabel("Issue graph", { exact: true }),
-    ).toBeVisible({ timeout: 20000 });
-    await expect(directLink.locator("#graph-panel-details")).toContainText(
-      shownFromServer.simple_id,
+    const availabilityPage = await availability.newPage();
+    availabilityPage.on("pageerror", (error) => errors.push(error.message));
+    await verifyGraphAvailability(
+      availabilityPage,
+      `${base}/projects/${project}/graph`,
+      shownFromServer,
+      total,
     );
   } finally {
-    await directLink.close();
+    await availability.close();
   }
 
-  // A new visit may not reuse the previous authorization on a failed check.
-  await page.getByRole("button", { name: "Kanban board", exact: true }).click();
-  await graphTab.click();
-  await expect(
-    page.getByText("The graph could not be loaded.", { exact: false }),
-  ).toBeVisible();
-  await expect(graph).toHaveCount(0);
-  await page.unroute(graphStatus);
-  await expect(page.getByText(counts(1, total))).toBeVisible({
-    timeout: 20000,
-  });
+  await expectGraphSearch(page, shownFromServer.title, 1, total);
   await search.clear();
-  await expect(page.getByText(counts(total, total))).toBeVisible();
-
-  // Start the deletion and Project-switch checks with a fresh query cache
-  // after the simulated authorization and network failures.
-  await page.reload();
-  await expect(page.getByText(counts(total, total))).toBeVisible();
+  await expectGraphSearch(page, null, total, total);
 
   const relatedIds = new Set(
     snapshot.input.relationships.flatMap(({ source, target }) => [
@@ -785,9 +838,7 @@ run: try {
   );
   assert.ok(disposable);
   await api(`/api/local/v1/issues/${disposable.id}`, "DELETE");
-  await expect(page.getByText(counts(total - 1, total - 1))).toBeVisible({
-    timeout: 15000,
-  });
+  await expectGraphSearch(page, null, total - 1, total - 1);
   await expect
     .poll(() =>
       page.evaluate(() => window.graphRuns.at(-1)?.layout.nodes.length),
@@ -816,7 +867,7 @@ run: try {
     .toBe(otherStatuses[1].id);
 
   await graphTab.click();
-  await expect(page.getByText(counts(2, 2))).toBeVisible();
+  await expectGraphSearch(page, null, 2, 2);
   await expect(renderedNodes).toHaveCount(2);
   const fixedStatusesVerified = await verifyGraphFixedStatuses({
     page,
@@ -831,9 +882,7 @@ run: try {
   await page.getByLabel("Lucky Vibe Kanban", { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(project));
   if (!new URL(page.url()).pathname.endsWith("/graph")) await graphTab.click();
-  await expect(page.getByText(counts(total - 1, total - 1))).toBeVisible({
-    timeout: 15000,
-  });
+  await expectGraphSearch(page, null, total - 1, total - 1);
   assert.equal(
     await page.evaluate(() => window.graphRuns.length),
     launchesBeforeReturn,
