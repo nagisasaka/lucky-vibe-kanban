@@ -193,7 +193,6 @@ def main():
         # These fixtures use the same backend/schema, so DB compatibility is
         # established here; this is not automatic production DB rollback.
         identity = b.observation()
-        s.idle(identity['pid'])
         s.stop(identity, b.current()['manifest']['files']['server'])
         s.stopped()
         b.verify_release(after)
