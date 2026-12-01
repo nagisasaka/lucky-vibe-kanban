@@ -25,6 +25,7 @@ def launch(instance):
     env["LVK_LAUNCH_CONFIG_SHA256"] = hashlib.sha256(launch_bytes).hexdigest()
     env.update(
         LVK_INSTANCE_DIR=str(instance),
+        LVK_REQUIRE_ISOLATED_INSTANCE="1",
         BACKEND_PORT=str(settings["port"]),
         HOST="127.0.0.1",
         VIBE_KANBAN_AGENT_PROCESS_HOST=str(release / "agent-process-host"),

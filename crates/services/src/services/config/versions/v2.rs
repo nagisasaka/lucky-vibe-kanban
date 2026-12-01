@@ -4,7 +4,7 @@ use anyhow::Error;
 use serde::{Deserialize, Serialize};
 use strum_macros::EnumString;
 use ts_rs::TS;
-use utils::{assets::SoundAssets, cache_dir};
+use utils::assets::SoundAssets;
 
 pub use crate::services::config::editor::EditorConfig;
 use crate::services::config::versions::v1;
@@ -231,7 +231,7 @@ impl SoundFile {
         use std::io::Write;
 
         let filename = self.to_filename();
-        let cache_dir = cache_dir();
+        let cache_dir = utils::path::get_vibe_kanban_temp_dir().join("cache");
         let cached_path = cache_dir.join(format!("sound-{filename}"));
 
         // Check if cached file already exists and is valid

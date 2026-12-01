@@ -38,6 +38,7 @@ export function environment(config, build, env = process.env) {
   return {
     ...env,
     LVK_INSTANCE_DIR: config.root,
+    LVK_REQUIRE_ISOLATED_INSTANCE: "1",
     LVK_ACCESS_DEPLOYMENT: config.staging ? "public" : "local",
     LVK_AUTH_MODE: config.staging ? env.LVK_AUTH_MODE || "" : "",
     LVK_PUBLIC_URL: config.staging ? origin : "",

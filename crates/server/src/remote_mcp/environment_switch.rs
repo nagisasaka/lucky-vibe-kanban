@@ -28,7 +28,7 @@ struct Status {
 }
 
 fn configured() -> Result<(PathBuf, PathBuf)> {
-    let instance = utils::instance::instance_dir_read_only()?
+    let instance = utils::instance::explicit_instance_dir_read_only()?
         .ok_or_else(|| anyhow::anyhow!("Developer instance required"))?;
     let engine = instance.join("switch/start_binary.py");
     let config = instance.join("launch.json");

@@ -642,7 +642,7 @@ async fn terminate_os_process_tree(
         if !process.devserver_identity_matches()? {
             return Ok(ProcessTermination::Missing);
         }
-        if let Some(owner) = utils::instance::instance_dir_read_only()?
+        if let Some(owner) = utils::instance::explicit_instance_dir_read_only()?
             && let Some(result) = stop_independent_preview(process, &owner).await?
         {
             return Ok(result);

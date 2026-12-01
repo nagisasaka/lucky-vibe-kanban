@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, cpSync, symlinkSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, cpSync, symlinkSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join, delimiter } from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -136,13 +137,21 @@ test('development policy, shared intermediates, runtime boundary, lock and clean
     assert.equal(devRuntime.stdout, runtime.stdout);
     assert.ok(!existsSync(cacheCalls));
 
-    writeFileSync(join(bin, 'cargo'), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(join(dir, 'watch-args'))}, JSON.stringify({args:process.argv.slice(2), cache:process.env.SCCACHE_DIR}));`, { mode: 0o755 });
-    ok(run(a, ['watch'], cachedEnv));
+    writeFileSync(join(bin, 'cargo'), `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(join(dir, 'watch-args'))}, JSON.stringify({args:process.argv.slice(2), cache:process.env.SCCACHE_DIR, instance:process.env.LVK_INSTANCE_DIR, isolated:process.env.LVK_REQUIRE_ISOLATED_INSTANCE}));`, { mode: 0o755 });
+    const watchEnv = { ...cachedEnv, HOME: dir, LVK_INSTANCE_DIR: join(dir, 'parent-instance') };
+    delete watchEnv.LVK_DEV_INSTANCE_DIR;
+    ok(run(a, ['watch'], watchEnv));
     const watched = JSON.parse(readFileSync(join(dir, 'watch-args'), 'utf8'));
     assert.equal(watched.args.length, 5);
     assert.deepEqual(watched.args.slice(0, 4), ['watch', '-w', 'crates', '-s']);
     assert.match(watched.args[4], /dev-cargo.mjs.*--purpose preview build --bin server --bin agent-process-host && .*dev-cargo.mjs.*run --bin server/);
     assert.equal(watched.cache, undefined);
+    const checkout = createHash('sha256').update(realpathSync(a)).digest('hex');
+    assert.equal(watched.instance, join(dir, '.lvk-dev', checkout));
+    assert.equal(watched.isolated, '1');
+    const override = join(dir, 'other-dev-instance');
+    ok(run(a, ['watch'], { ...watchEnv, LVK_DEV_INSTANCE_DIR: override }));
+    assert.equal(JSON.parse(readFileSync(join(dir, 'watch-args'), 'utf8')).instance, override);
     assert.ok(!existsSync(cacheCalls));
 
     // Cargo owns locking: a sleeping build script holds the shared build lock.

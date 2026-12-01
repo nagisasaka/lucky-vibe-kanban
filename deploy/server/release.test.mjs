@@ -24,13 +24,22 @@ test("release builds the server target before publishing and does not publish ma
   const smoke = steps.findIndex((step) =>
     step.run?.includes("embedding-smoke"),
   );
+  const instance = steps.findIndex((step) =>
+    step.run?.includes("verify-image.sh"),
+  );
   const publish = steps.findIndex((step) => step.run?.includes("docker push"));
   const login = steps.findIndex((step) =>
     step.uses?.startsWith("docker/login-action@"),
   );
   assert(login >= 0 && login < build);
   assert.equal(steps[login].if, undefined);
-  assert(build >= 0 && smoke === build + 1 && publish === smoke + 1);
+  assert(
+    build >= 0 &&
+      smoke === build + 1 &&
+      instance === smoke + 1 &&
+      publish === instance + 1,
+  );
+  assert.equal(steps[instance].env.IMAGE, steps[smoke].env.IMAGE);
   assert.match(
     steps[smoke].run,
     /docker run.*--network none.*--read-only.*embedding-smoke/,

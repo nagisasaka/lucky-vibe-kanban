@@ -103,6 +103,10 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.reference }}
         run: docker run --rm --network none --read-only --cap-drop ALL --entrypoint /usr/local/bin/server "$IMAGE" embedding-smoke
+      - name: Verify the non-root instance volume across restart and recreation
+        env:
+          IMAGE: ${{ steps.image.outputs.reference }}
+        run: bash deploy/developer/verify-image.sh "$IMAGE"
       - name: Publish the built image
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:

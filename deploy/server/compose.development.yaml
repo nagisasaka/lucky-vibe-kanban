@@ -10,6 +10,8 @@ services:
     ports:
       - "${LVK_DEV_HTTPS_PORT:-8443}:8443"
     environment:
+      LVK_INSTANCE_DIR: /lvk
+      LVK_DEV_INSTANCE_DIR: /lvk
       LVK_ACCESS_DEPLOYMENT: public
       LVK_PROXY_AUTH: ${LVK_DEV_PROXY_AUTH:-auto}
       LVK_AUTH_MODE: ${LVK_DEV_AUTH_MODE:-}
@@ -21,6 +23,7 @@ services:
       FRONTEND_MODE: ${LVK_DEV_FRONTEND_MODE:-}
       CARGO_BUILD_JOBS: ${LVK_DEV_BUILD_JOBS:-2}
     volumes:
+      - development-instance:/lvk
       - development-home:/home/appuser
       - repos:/repos
       - development-work:/var/tmp
@@ -50,5 +53,6 @@ services:
         max-size: 10m
         max-file: "3"
 volumes:
+  development-instance:
   development-home:
   development-work:

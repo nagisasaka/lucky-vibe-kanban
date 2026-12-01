@@ -113,19 +113,17 @@ def assert_database_idle(path):
 def database_paths(container):
     mounts = container["info"]["Mounts"]
     env = dict(value.split("=", 1) for value in container["info"]["Config"]["Env"] if "=" in value)
-    if env.get("LVK_INSTANCE_DIR"):
-        raise Busy("Container-wide LVK_INSTANCE_DIR requires a reviewed host updater configuration")
-    if env.get("XDG_DATA_HOME", "/home/appuser/.local/share") != "/home/appuser/.local/share":
-        raise Busy("Custom XDG_DATA_HOME requires a reviewed host updater configuration")
-    if container["service"] == "development":
-        repo = Path(env.get("LVK_DEV_REPO", "/repos/lucky-vibe-kanban"))
-        relative = repo.relative_to("/repos")
-        if ".." in relative.parts:
-            raise Busy("Development checkout is outside the supported repos volume")
-        repos = next(m for m in mounts if m["Destination"] == "/repos")
-        return Path(repos["Source"]) / relative / "dev_assets/db.v2.sqlite", repo / "dev_assets/db.v2.sqlite"
-    home = next(m for m in mounts if m["Destination"] == "/home/appuser")
-    return Path(home["Source"]) / ".local/share/vibe-kanban/db.v2.sqlite", Path("/home/appuser/.local/share/vibe-kanban/db.v2.sqlite")
+    if env.get("LVK_INSTANCE_DIR") != "/lvk":
+        raise Busy("Host updates require the standard /lvk instance mount; see the manual cutover procedure")
+    if container["service"] == "development" and env.get("LVK_DEV_INSTANCE_DIR") != "/lvk":
+        raise Busy("Development watcher must use the development instance volume")
+    instance = next((mount for mount in mounts if mount["Destination"] == "/lvk"), None)
+    if not instance or instance.get("Type") != "volume" or not instance.get("RW"):
+        raise Busy("Expected a writable named instance volume at /lvk")
+    if any(mount["Destination"].startswith("/lvk/") for mount in mounts):
+        raise Busy("Unexpected nested mount in the /lvk instance volume")
+    database = "data/db.v2.sqlite"
+    return Path(instance["Source"]) / database, Path("/lvk") / database
 
 
 class Updater:
@@ -210,7 +208,7 @@ with opener.open(request('http://127.0.0.1:'+sys.argv[2]+'/api/maintenance/ready
         self.command(["docker", "pull", request["image"]], timeout=1800)
         labels = self.inspect(request["image"])["Config"]["Labels"] or {}
         validate_release(run, labels, request, self.config["repository"])
-        self.command(["bash", str(Path(__file__).with_name("verify-image.sh")), request["image"]], timeout=600)
+        self.command(["bash", str(Path(__file__).with_name("verify-image.sh")), request["image"]], timeout=900)
 
     def resume(self, containers):
         for c in containers:

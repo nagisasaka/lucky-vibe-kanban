@@ -158,8 +158,8 @@ impl McpServer {
                 ),
             reject(super::Category::Permission, "Local stdio instance required")
         );
-        let instance =
-            utils::instance::instance_dir_read_only()?.context("Developer instance required")?;
+        let instance = utils::instance::explicit_instance_dir_read_only()?
+            .context("Developer instance required")?;
         let engine = instance.join("switch/start_binary.py");
         ensure!(
             engine.canonicalize()? == engine,

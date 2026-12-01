@@ -7,7 +7,7 @@
 - `packages/web-core/`: Shared frontend features, pages and application services.
 - `packages/ui/`: Reusable UI components and utilities.
 - `shared/`: Generated TypeScript types (`types.ts`, `remote-types.ts`) and agent tool schemas (`schemas/`). Do not edit generated files directly.
-- `assets/`, `dev_assets_seed/`, `dev_assets/`: Packaged and local development assets.
+- `assets/`: Packaged assets. See [instance storage](deploy/INSTANCE.md) for local development state.
 - `scripts/`: Development helpers; `deploy/`: server distribution and contributor tooling; `openwiki/`: repository knowledge.
 
 ### Task-specific guides

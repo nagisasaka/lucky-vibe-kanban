@@ -1,0 +1,131 @@
+# LVK instance storage and manual cutover
+
+An LVK process uses one instance root. Set `LVK_INSTANCE_DIR` to an absolute
+path to select it. Run server commands such as `server setup-token` and
+`vibe-kanban-mcp` with the same root as the server. MCP port discovery reads
+`ports/vibe-kanban.port` in that instance. Use an explicit backend address only
+when it names the intended instance.
+
+| Launch | Default root | Other placement |
+| --- | --- | --- |
+| Native server and CLI, any build profile | Linux `~/.local/share/lucky-vibe-kanban` (or `$XDG_DATA_HOME/lucky-vibe-kanban` with an absolute XDG path), macOS `~/Library/Application Support/com.luckyvibekanban.lucky-vibe-kanban`, Windows `%APPDATA%\luckyvibekanban\lucky-vibe-kanban\data` | Absolute `LVK_INSTANCE_DIR` |
+| Official public or loopback Compose | `instance:/lvk` | Mount a writable directory with the image user’s UID/GID and set `LVK_INSTANCE_DIR` to its container path; the optional host updater supports the standard named volume at `/lvk` |
+| Legacy separate source-development Compose service | `development-instance:/lvk` | The watcher reads the absolute `LVK_DEV_INSTANCE_DIR`; keep it equal to the service root |
+| Checkout `pnpm run dev`, `backend:dev`, `dev:container` | `~/.lvk-dev/<SHA-256 of the canonical checkout path>` | `LVK_DEV_INSTANCE_DIR` selects a dedicated alternate root. The watcher overrides the parent’s `LVK_INSTANCE_DIR`. Direct binary launches use the native row |
+| Contributor card instances and staging | `/var/tmp/lvk-instances/<name>` | `LVK_INSTANCES_ROOT` changes the parent; retain a distinct name and port |
+| Managed shared dev and independent previews | Explicit roots selected by their launch configuration, including `/var/tmp/lvk-instances/dev` for shared dev | Retain the existing instance root when switching binaries; see the [dev switch procedure](developer/switch/README.md) |
+
+The three managed children are `data/` (SQLite, settings, access/control
+credentials and LVK-managed data), `runtime/` (worktrees, Project sharing and
+runtime records) and `ports/` (regenerated on startup). A development override
+may not overlap the native default, including through symlinks. The standard
+Compose image runs as UID/GID 10001 and seeds the new named volume with matching
+ownership. Keep `home:/home/appuser` for agent/provider accounts, `repos:/repos`
+for original repositories and `work:/var/tmp` for optional contributor staging,
+legacy retained paths and other temporary work. A direct `docker run` needs its
+own volume mounted at `/lvk` to retain state on replacement.
+
+Workspace configuration can place new managed worktrees on another disk through
+`workspace_dir`. DirectFolder and External paths keep their original owners and
+lifecycles. A Project’s backing directories are under
+`runtime/project-shared/<project-id>/{persistent,cache}`; managed Workspace links
+are provisioned under `.lvk/shared/`. Preserve Project `persistent/` and any
+needed Workspace `.lvk/local/`. Only the Project `cache/` is intended to be
+reproducible. Repository Memory, execution history and recovery records can also
+live under runtime; inventory them before deciding what to retain. Provider
+session files, credentials and repository storage remain separate.
+
+Select the existing instance and Compose project when updating. When switching
+between the loopback and public Compose files, explicitly keep the existing
+project name and volume selection. Stop the previous service before starting
+the new one against the same volume. The host
+updater backs up the named volumes for image rollback. Backup scope and selective
+retention are separate from the volume layout. For an uninstall that preserves
+state, stop/remove the containers with `docker compose down`. Volume removal
+(`down -v` or `docker volume rm`) is a separate data deletion. Native uninstall
+likewise leaves the instance, external paths and provider accounts available for
+recovery. See [SQLite WAL storage requirements](SQLITE.md).
+
+## Manual cutover from a pre-instance layout
+
+Schedule a maintenance window. The following procedure applies to an explicitly
+approved cutover; regular start, update and install do not run it.
+
+1. Record the exact old image/binary, Compose project, mounts and configuration
+   (including overlays, environment and ports). Inventory installed dev, preview
+   and staging instances separately. With old Linux binaries, the stable DB is
+   normally in `~/.local/share/vibe-kanban` and managed worktrees in
+   `/var/tmp/vibe-kanban/worktrees`; an old source watcher normally used checkout
+   `dev_assets` and `/var/tmp/vibe-kanban-dev`. Confirm actual paths and
+   overrides from the old deployment. An instance already using the standard
+   `data/runtime/ports` layout can retain its root and use its normal switch
+   procedure. Never feed one instance’s DB to another as part of the switch.
+2. Finish active Runs, workflows, previews and queued updates. Preserve dirty and
+   ignored files, unpushed branches and useful `.lvk/local/` files. Complete or
+   integrate work first. Use the existing archive preview and confirmation flow
+   to release disposable managed worktrees. Verify `worktree_deleted` on each
+   released Workspace. Keep needed managed paths at their existing absolute
+   locations, and keep External/DirectFolder paths and original repositories
+   mounted at the same paths with the same ownership. Git worktrees contain
+   absolute references and must not be copied into the new runtime root.
+3. Stop the old application and all other writers to the affected state. Suspend
+   the host updater timer/queue for the window. Make a restricted, verified
+   backup of the stopped DB and its existing WAL/SHM as a set, application data,
+   persistent runtime content, original Git repos/metadata, provider HOME and
+   deployment configuration and secrets. Record checksums and the image digest.
+   Keep the original files and volumes. Check SQLite integrity on a private
+   restored copy before using it.
+4. Prepare a separate destination with the correct owner and permissions. For
+   Compose, create the new named volume in the existing Compose project; copy
+   using an operator-controlled helper with the old volumes mounted read-only
+   and the new volume writable. Make the volume root and its managed directories
+   writable by UID/GID 10001 before starting LVK. Docker copies the image’s
+   directory ownership only when first populating an empty volume. Copy the old
+   data directory’s **contents** to
+   `/lvk/data/` (or `$LVK_INSTANCE_DIR/data/` for native use), retaining modes and
+   ownership. Include DB/sidecars, configuration, encryption keys, access state,
+   conversation and execution logs, and attachments/Pets already stored under
+   `data/attachments` and `data/pets`. The old attachment layout has its own
+   lifecycle. Check Project persistent and required Repository Memory,
+   transaction/audit/recovery records and any path-bearing metadata separately;
+   copy supported retained content at the matching relative path under
+   `runtime/`. Document any path references that must stay available at their
+   old locations. Skip released worktrees, build outputs, caches, temp files,
+   obsolete process state and port discovery. Inventory old Repository shared
+   directories and other caches and leave them in place.
+5. Install the new Compose files or set the new absolute root, keeping the old
+   configuration for rollback. For source development set the watcher override
+   separately. In Compose confirm `/lvk`, the original repo/home mounts, and
+   any retained worktree or external path mounts before creating the service.
+   Start the new binary with the same access policy. Check logs, the selected
+   database, authentication, representative Issue and Session history, Project
+   persistent contents, attachments/Pets where applicable, and instance-specific
+   port discovery. Check that a new managed Workspace lands under
+   `runtime/worktrees` (or its configured override) and that its Project links
+   point to the new backing directories.
+6. Archived Workspace history and retained branches remain available without a
+   physical worktree. Unarchiving an existing Workspace can recreate the
+   worktree at its recorded `container_ref`, which may be in the old
+   `/var/tmp` volume or an external override. Keep that location writable and
+   inspect the resulting Project links when using this path. When retiring the
+   old runtime location, create a new Workspace from the retained branch under
+   the new managed root and keep the old Workspace archived for history. Recheck
+   any retained live Workspace’s generated links before resuming work. Update
+   the optional host updater kit against the supported volume layout after
+   validation and resolve pending jobs before enabling it again.
+
+If validation fails, stop the new service, preserve its DB and logs for
+diagnosis, and restore the old image/binary, deployment configuration, mounts
+and matching old state. If any retained location shared by the two versions was
+modified, restore it from the same pre-cutover backup. Do not run the old binary
+against a newly migrated DB. Recheck access, history and worktrees before
+resuming. Keep writes suspended until the operator decides how to account for
+any data created after the cutover.
+
+The [Linux cutover fixture](developer/test-instance-cutover.py) accepts the old
+server, candidate server and candidate stdio MCP binaries. It creates private
+databases and Git fixtures, tests a cutover and rollback, then deletes those
+fixtures. Run the [image verifier](developer/verify-image.sh) separately on a
+Docker host with the candidate image to check the non-root named volume across
+restart and container recreation. Pass a previous image that already uses
+`/lvk` as the second argument to exercise an image change on the same volume.

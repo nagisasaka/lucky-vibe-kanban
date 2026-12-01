@@ -1,60 +1,97 @@
-//! Optional instance-local state, independent of the Cargo build profile.
-//! With no override the existing desktop/server paths remain unchanged.
-use std::path::{Path, PathBuf};
+//! LVK-owned state shares one root on every launch and build profile.
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
-pub fn instance_dir() -> Option<PathBuf> {
-    std::env::var_os("LVK_INSTANCE_DIR").map(|value| {
-        resolve_instance_dir(Path::new(&value), &crate::assets::prod_asset_dir_path())
-            .expect("LVK_INSTANCE_DIR must be an absolute, isolated data directory")
-    })
+use directories::ProjectDirs;
+
+pub fn default_instance_dir() -> PathBuf {
+    ProjectDirs::from("com", "luckyvibekanban", "lucky-vibe-kanban")
+        .expect("OS didn't give us a home directory")
+        .data_dir()
+        .to_path_buf()
 }
 
-/// Resolve an already-initialised instance without creating any directories.
-pub fn instance_dir_read_only() -> std::io::Result<Option<PathBuf>> {
-    std::env::var_os("LVK_INSTANCE_DIR")
-        .map(|value| {
-            resolve_existing_instance_dir(Path::new(&value), &crate::assets::prod_asset_dir_path())
-        })
+fn configured_override() -> Option<PathBuf> {
+    std::env::var_os("LVK_INSTANCE_DIR").map(PathBuf::from)
+}
+
+/// Pure projection for DB-only observers, which must never access the filesystem.
+pub fn instance_dir_uninitialized() -> PathBuf {
+    configured_override().unwrap_or_else(default_instance_dir)
+}
+
+pub fn instance_dir() -> PathBuf {
+    let root = instance_dir_read_only().expect("Invalid LVK instance directory");
+    std::fs::create_dir_all(&root).expect("Failed to create LVK instance directory");
+    root
+}
+
+/// Resolve the root (including prospective paths) without initialising it.
+pub fn instance_dir_read_only() -> io::Result<PathBuf> {
+    let stable = default_instance_dir();
+    let configured = configured_override();
+    let isolated = std::env::var_os("LVK_REQUIRE_ISOLATED_INSTANCE").is_some();
+    resolve_instance_dir(configured.as_deref(), &stable, isolated)
+}
+
+/// Managed development restart and preview ownership require an explicit root.
+pub fn explicit_instance_dir_read_only() -> io::Result<Option<PathBuf>> {
+    configured_override()
+        .map(|_| instance_dir_read_only()?.canonicalize())
         .transpose()
 }
 
-fn resolve_instance_dir(path: &Path, stable: &Path) -> std::io::Result<PathBuf> {
-    if !path.is_absolute() {
-        return Err(std::io::Error::other("Relative instance directory"));
+fn resolve_instance_dir(
+    configured: Option<&Path>,
+    stable: &Path,
+    isolated: bool,
+) -> io::Result<PathBuf> {
+    let requested = configured.unwrap_or(stable);
+    if !requested.is_absolute() {
+        return Err(io::Error::other("LVK_INSTANCE_DIR must be absolute"));
     }
-    std::fs::create_dir_all(path)?;
-    resolve_existing_instance_dir(path, stable)
-}
-
-fn resolve_existing_instance_dir(path: &Path, stable: &Path) -> std::io::Result<PathBuf> {
-    if !path.is_absolute() {
-        return Err(std::io::Error::other("Relative instance directory"));
-    }
-    let path = path.canonicalize()?;
-    // Canonicalize the nearest existing ancestor so symlink aliases cannot
-    // silently redirect an instance into the default stable data directory.
-    fn resolved(path: &Path) -> std::io::Result<PathBuf> {
-        if path.exists() {
-            path.canonicalize()
-        } else {
-            let parent = path
-                .parent()
-                .ok_or_else(|| std::io::Error::other("Invalid path"))?;
-            Ok(resolved(parent)?.join(path.file_name().unwrap()))
-        }
-    }
-    let stable = resolved(stable)?;
-    let data = resolved(&path.join("data"))?;
-    if path.starts_with(&stable)
-        || stable.starts_with(&path)
-        || data.starts_with(&stable)
-        || stable.starts_with(&data)
+    let root = resolve_missing(requested)?;
+    let resolved_stable = resolve_missing(stable)?;
+    let overlaps = |left: &Path, right: &Path| left.starts_with(right) || right.starts_with(left);
+    if (isolated || (requested != stable && requested != resolved_stable))
+        && overlaps(&root, &resolved_stable)
     {
-        return Err(std::io::Error::other(
-            "Instance overlaps stable data directory",
+        return Err(io::Error::other(
+            "Instance overlaps the default stable instance",
         ));
     }
-    Ok(path)
+    for name in ["data", "runtime", "ports"] {
+        let path = root.join(name);
+        if resolve_missing(&path)? != path {
+            return Err(io::Error::other(format!(
+                "Instance directory {name} resolves outside its expected location"
+            )));
+        }
+    }
+    Ok(root)
+}
+
+// Resolve existing ancestors before appending missing components. Dangling
+// symlinks are errors, so writes cannot create an unexpected symlink target.
+fn resolve_missing(path: &Path) -> io::Result<PathBuf> {
+    match path.symlink_metadata() {
+        Ok(_) => path.canonicalize(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = path.parent().ok_or(error)?;
+            let mut resolved = resolve_missing(parent)?;
+            if let Some(name) = path.file_name() {
+                resolved.push(name);
+            } else if path.ends_with("..") {
+                resolved.pop();
+            } else {
+                return Err(io::Error::other("Invalid instance path"));
+            }
+            Ok(resolved)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 #[cfg(test)]
@@ -62,39 +99,53 @@ mod tests {
     use super::*;
 
     #[test]
-    fn read_only_resolution_never_creates_missing_instance() {
-        let root = tempfile::tempdir().unwrap();
-        let instance = root.path().join("absent");
-        let stable = root.path().join("stable");
-        assert!(resolve_existing_instance_dir(&instance, &stable).is_err());
-        assert!(!instance.exists());
-        assert!(resolve_existing_instance_dir(Path::new("relative"), &stable).is_err());
-        std::fs::create_dir(&instance).unwrap();
-        assert_eq!(
-            resolve_existing_instance_dir(&instance, &stable).unwrap(),
-            instance
-        );
+    fn default_and_explicit_roots_resolve_without_creating_paths() {
+        let fixture = tempfile::tempdir().unwrap();
+        let base = fixture.path().canonicalize().unwrap();
+        let stable = base.join("stable");
+        let dev = base.join("dev");
+        let preview = base.join("preview");
+        for (requested, expected, isolated) in [
+            (None, &stable, false),
+            (Some(stable.as_path()), &stable, false),
+            (Some(dev.as_path()), &dev, true),
+            (Some(preview.as_path()), &preview, true),
+        ] {
+            assert_eq!(
+                resolve_instance_dir(requested, &stable, isolated).unwrap(),
+                *expected
+            );
+            assert!(!expected.exists());
+        }
+        assert!(resolve_instance_dir(Some(&stable), &stable, true).is_err());
+        assert!(resolve_instance_dir(Some(Path::new("relative")), &stable, false).is_err());
+        assert!(resolve_instance_dir(Some(&base), &stable, false).is_err());
+        assert!(resolve_instance_dir(Some(&stable.join("child")), &stable, false).is_err());
         assert!(!stable.exists());
-        assert!(!instance.join("data").exists());
     }
 
+    #[cfg(unix)]
     #[test]
-    fn isolated_paths_reject_stable_aliases_and_relative_paths() {
-        let root = tempfile::tempdir().unwrap();
-        let stable = root.path().join("stable");
+    fn rejects_stable_aliases_and_managed_subdirectory_redirects() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = tempfile::tempdir().unwrap();
+        let base = fixture.path().canonicalize().unwrap();
+        let stable = base.join("stable");
+        let dev = base.join("dev");
         std::fs::create_dir(&stable).unwrap();
-        let instance = root.path().join("staging");
-        assert_eq!(resolve_instance_dir(&instance, &stable).unwrap(), instance);
-        assert!(resolve_instance_dir(Path::new("relative"), &stable).is_err());
-        assert!(resolve_instance_dir(&stable, &stable).is_err());
-        assert!(resolve_instance_dir(root.path(), &stable).is_err());
-        #[cfg(unix)]
-        {
-            let alias = root.path().join("alias");
-            std::os::unix::fs::symlink(&stable, &alias).unwrap();
-            assert!(resolve_instance_dir(&alias, &stable).is_err());
-            std::os::unix::fs::symlink(&stable, instance.join("data")).unwrap();
-            assert!(resolve_instance_dir(&instance, &stable).is_err());
+        std::fs::create_dir(&dev).unwrap();
+        let alias = base.join("alias");
+        symlink(&stable, &alias).unwrap();
+        assert!(resolve_instance_dir(Some(&alias), &stable, false).is_err());
+        assert!(resolve_instance_dir(Some(&alias.join("missing")), &stable, false).is_err());
+        for name in ["data", "runtime", "ports"] {
+            let path = dev.join(name);
+            symlink(&stable, &path).unwrap();
+            assert!(resolve_instance_dir(Some(&dev), &stable, true).is_err());
+            std::fs::remove_file(path).unwrap();
         }
+        symlink(base.join("missing"), dev.join("data")).unwrap();
+        assert!(resolve_instance_dir(Some(&dev), &stable, true).is_err());
     }
 }

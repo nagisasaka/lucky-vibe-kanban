@@ -18,6 +18,7 @@ usage() {
         '  FRONTEND_PORT       Vite port; overrides PORT' \
         '  BACKEND_PORT        API port (default: FRONTEND_PORT + 1)' \
         '  FRONTEND_MODE       dev (hot reload) or preview (built assets); default: dev' \
+        '  LVK_DEV_INSTANCE_DIR  Absolute source development instance override' \
         '  HOST                Bind address (default: 0.0.0.0)' \
         '  VK_ALLOWED_ORIGINS  Comma-separated browser origins' \
         '' \

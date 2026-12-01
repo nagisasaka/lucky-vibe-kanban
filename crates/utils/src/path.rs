@@ -139,42 +139,18 @@ pub fn normalize_macos_private_alias<P: AsRef<Path>>(p: P) -> PathBuf {
     p.to_path_buf()
 }
 
-pub fn get_vibe_kanban_temp_dir() -> std::path::PathBuf {
-    temp_dir_for_instance(crate::instance::instance_dir())
+pub fn get_vibe_kanban_temp_dir() -> PathBuf {
+    crate::instance::instance_dir().join("runtime")
 }
 
 /// Pure path projection for DB-only observers. No stat, mkdir or instance setup.
 pub fn get_vibe_kanban_temp_dir_uninitialized() -> PathBuf {
-    temp_dir_for_instance(std::env::var_os("LVK_INSTANCE_DIR").map(PathBuf::from))
+    crate::instance::instance_dir_uninitialized().join("runtime")
 }
 
 /// Resolve runtime storage without initialising an instance directory.
 pub fn get_vibe_kanban_temp_dir_read_only() -> std::io::Result<PathBuf> {
-    Ok(temp_dir_for_instance(
-        crate::instance::instance_dir_read_only()?,
-    ))
-}
-
-fn temp_dir_for_instance(root: Option<PathBuf>) -> PathBuf {
-    if let Some(root) = root {
-        return root.join("runtime");
-    }
-    let dir_name = if cfg!(debug_assertions) {
-        "vibe-kanban-dev"
-    } else {
-        "vibe-kanban"
-    };
-
-    if cfg!(target_os = "macos") {
-        // macOS already uses /var/folders/... which is persistent storage
-        std::env::temp_dir().join(dir_name)
-    } else if cfg!(target_os = "linux") {
-        // Linux: use /var/tmp instead of /tmp to avoid RAM usage
-        std::path::PathBuf::from("/var/tmp").join(dir_name)
-    } else {
-        // Windows and other platforms: use temp dir with vibe-kanban subdirectory
-        std::env::temp_dir().join(dir_name)
-    }
+    Ok(crate::instance::instance_dir_read_only()?.join("runtime"))
 }
 
 /// Project resources are persisted outside managed Workspace roots. Identity is

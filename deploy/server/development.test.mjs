@@ -16,7 +16,12 @@ test("source development overrides inherited production listeners and origin", (
   assert.equal(env.BACKEND_PORT, "4021");
   assert.equal(env.PREVIEW_PROXY_PORT, undefined);
   assert.equal(env.VK_ALLOWED_ORIGINS, "https://[2001:db8::1]:9443");
-  assert.equal(env.CARGO_INCREMENTAL, "1");
+  for (const key of [
+    "CARGO_INCREMENTAL",
+    "CARGO_PROFILE_DEV_DEBUG",
+    "CARGO_TARGET_DIR",
+  ])
+    assert.equal(env[key], undefined);
   assert.throws(() =>
     developmentEnvironment(
       { LVK_DEV_HTTPS_PORT: "443" },

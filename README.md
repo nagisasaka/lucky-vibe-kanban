@@ -26,6 +26,8 @@ LVK does not automatically send usage statistics or crash reports. Diagnostic
 logs are available on your instance. If you report a problem, you decide what to
 share in [GitHub Issues](https://github.com/nagisasaka/lucky-vibe-kanban/issues).
 
+Standard Compose stores LVK state in one named volume at `/lvk`. See the [instance layout and manual cutover](deploy/INSTANCE.md) before updating an older installation.
+
 ## Guides
 
 - [Server setup, certificates, backups and restoration](openwiki/operations/server-container.md)

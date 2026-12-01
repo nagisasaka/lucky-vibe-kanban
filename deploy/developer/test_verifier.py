@@ -1,4 +1,5 @@
 """The installed host kit must work without a source checkout or a special cwd."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -19,9 +20,11 @@ class InstalledVerifierTests(unittest.TestCase):
             binary = root / "bin"
             binary.mkdir()
             docker = binary / "docker"
-            docker.write_text("""#!/usr/bin/env python3
-import pathlib, sys
+            docker.write_text(r"""#!/usr/bin/env python3
+import json, os, pathlib, sys
 args = sys.argv[1:]
+with open(os.environ["DOCKER_TEST_CALLS"], "a") as log:
+    log.write(json.dumps(args) + "\n")
 if args[0] == 'inspect':
     print('healthy')
 elif args[0] == 'cp':
@@ -32,8 +35,19 @@ elif args[0] == 'run' and '-i' in args:
 """)
             docker.chmod(0o755)
             subprocess.run(
-                ["bash", str(kit / "verify-image.sh"), "example/lvk@sha256:fixture"],
+                ["bash", str(kit / "verify-image.sh"), "candidate:fixture", "previous:fixture"],
                 cwd=root,
-                env={**os.environ, "PATH": str(binary) + os.pathsep + os.environ["PATH"]},
+                env={
+                    **os.environ,
+                    "PATH": str(binary) + os.pathsep + os.environ["PATH"],
+                    "DOCKER_TEST_CALLS": str(root / "calls"),
+                },
                 check=True, capture_output=True, text=True, timeout=15,
             )
+            calls = [json.loads(line) for line in (root / "calls").read_text().splitlines()]
+            launches = [args for args in calls if args[0] == "run"]
+            self.assertEqual([args[-1] for args in launches], ["previous:fixture", "candidate:fixture"])
+            mounts = [[arg for arg in args if arg.endswith(":/lvk")] for args in launches]
+            self.assertEqual(mounts[0], mounts[1])
+            self.assertEqual(len(mounts[0]), 1)
+            self.assertTrue(any(args[0] == "restart" for args in calls))

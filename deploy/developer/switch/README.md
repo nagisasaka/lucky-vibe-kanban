@@ -26,7 +26,8 @@ INSTANCE/
     vibe-kanban-mcp
     issue-embedding/          # 対応する版の固定モデル・CPUランタイム
   data/                       # DB、認証、必要設定・添付等
-  runtime/                    # Workspace、Agentのcwdは各Workspace
+  runtime/                    # Workspace／Project共有、Agentのcwdは各Workspace
+  ports/                      # 起動時の接続発見情報
   switch-operations/UUID/      # 現行または成功の結果、必要な復旧データ
 ```
 

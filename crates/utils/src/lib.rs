@@ -52,6 +52,7 @@ pub fn is_wsl2() -> bool {
     })
 }
 
+/// Legacy attachment cache location. Attachment ownership is managed separately.
 pub fn cache_dir() -> std::path::PathBuf {
     let proj = if cfg!(debug_assertions) {
         ProjectDirs::from("ai", "bloop-dev", env!("CARGO_PKG_NAME"))
@@ -72,7 +73,7 @@ pub async fn get_powershell_script()
 -> Result<std::path::PathBuf, Box<dyn std::error::Error + Send + Sync>> {
     use std::io::Write;
 
-    let cache_dir = cache_dir();
+    let cache_dir = path::get_vibe_kanban_temp_dir().join("cache");
     let script_path = cache_dir.join("toast-notification.ps1");
 
     // Check if cached file already exists and is valid

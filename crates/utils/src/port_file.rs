@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tokio::fs;
@@ -9,9 +9,7 @@ pub struct PortInfo {
 }
 
 pub async fn write_port_file(main_port: u16) -> std::io::Result<PathBuf> {
-    let dir = crate::instance::instance_dir()
-        .map(|root| root.join("ports"))
-        .unwrap_or_else(|| env::temp_dir().join("vibe-kanban"));
+    let dir = crate::instance::instance_dir_read_only()?.join("ports");
     let path = dir.join("vibe-kanban.port");
     let port_info = PortInfo { main_port };
     let content = serde_json::to_string(&port_info)
@@ -27,9 +25,7 @@ pub async fn read_port_file(app_name: &str) -> std::io::Result<u16> {
 }
 
 pub async fn read_port_info(app_name: &str) -> std::io::Result<PortInfo> {
-    let dir = crate::instance::instance_dir()
-        .map(|root| root.join("ports"))
-        .unwrap_or_else(|| env::temp_dir().join(app_name));
+    let dir = crate::instance::instance_dir_read_only()?.join("ports");
     let path = dir.join(format!("{app_name}.port"));
     tracing::debug!("Reading port from {:?}", path);
 
