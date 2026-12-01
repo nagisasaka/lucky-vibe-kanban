@@ -40,6 +40,7 @@ interface DraftState {
   repos: SelectedRepo[];
   directFolderPath: string;
   message: string;
+  issuePrefill?: boolean;
   linkedIssue: LinkedIssue | null;
   executorConfig: ExecutorConfig | null;
 }
@@ -57,6 +58,7 @@ type DraftAction =
   | { type: 'SET_TARGET_BRANCH'; repoId: string; branch: string }
   | { type: 'SET_DIRECT_FOLDER_PATH'; path: string }
   | { type: 'SET_MESSAGE'; message: string }
+  | { type: 'APPEND_ATTACHMENT_MARKDOWN'; markdown: string }
   | { type: 'CLEAR_REPOS' }
   | { type: 'CLEAR' }
   | { type: 'CLEAR_LINKED_ISSUE' }
@@ -142,7 +144,16 @@ function draftReducer(state: DraftState, action: DraftAction): DraftState {
       };
 
     case 'SET_MESSAGE':
-      return { ...state, message: action.message };
+      if (action.message === state.message) return state;
+      return { ...state, message: action.message, issuePrefill: false };
+
+    case 'APPEND_ATTACHMENT_MARKDOWN':
+      return {
+        ...state,
+        message: state.message.trim()
+          ? `${state.message}\n\n${action.markdown}`
+          : action.markdown,
+      };
 
     case 'CLEAR_REPOS':
       return { ...state, repos: [] };
@@ -197,11 +208,13 @@ interface UseCreateModeStateResult {
   hasResolvedInitialWorkspaceDefaults: boolean;
   preferredExecutorConfig: ExecutorConfig | null;
   message: string;
+  issuePrefill?: boolean;
   isLoading: boolean;
   hasInitialValue: boolean;
   linkedIssue: LinkedIssue | null;
   executorConfig: ExecutorConfig | null;
   setMessage: (message: string) => void;
+  appendAttachmentMarkdown: (markdown: string) => void;
   addRepo: (repo: Repo) => void;
   removeRepo: (repoId: string) => void;
   clearRepos: () => void;
@@ -505,6 +518,7 @@ export function useCreateModeState({
 
     debouncedSave({
       message: state.message,
+      issue_prefill: state.issuePrefill,
       repos: state.repos.map((r) => ({
         repo_id: r.repo.id,
         target_branch: r.targetBranch ?? '',
@@ -523,6 +537,7 @@ export function useCreateModeState({
   }, [
     state.phase,
     state.message,
+    state.issuePrefill,
     state.repos,
     state.directFolderPath,
     state.linkedIssue,
@@ -584,6 +599,10 @@ export function useCreateModeState({
     dispatch({ type: 'SET_MESSAGE', message });
   }, []);
 
+  const appendAttachmentMarkdown = useCallback((markdown: string) => {
+    dispatch({ type: 'APPEND_ATTACHMENT_MARKDOWN', markdown });
+  }, []);
+
   const addRepo = useCallback((repo: Repo) => {
     // Branch is always selected manually by the user.
     dispatch({ type: 'ADD_REPO', repo, targetBranch: null });
@@ -629,11 +648,13 @@ export function useCreateModeState({
     hasResolvedInitialWorkspaceDefaults,
     preferredExecutorConfig,
     message: state.message,
+    issuePrefill: state.issuePrefill,
     isLoading: scratchLoading,
     hasInitialValue: state.phase === 'ready',
     linkedIssue: state.linkedIssue,
     executorConfig: state.executorConfig,
     setMessage,
+    appendAttachmentMarkdown,
     addRepo,
     removeRepo,
     clearRepos,

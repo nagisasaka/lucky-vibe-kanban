@@ -24,12 +24,14 @@ import {
   toPrettyCase,
   splitMessageToTitleDescription,
 } from '@/shared/lib/string';
+import { ExecutionMode } from 'shared/types';
 import type {
   BaseCodingAgent,
   Repo,
   ResumableAgentSession,
   SelectedSkill,
 } from 'shared/types';
+import { Button } from '@vibe/ui/components/Button';
 import { CreateChatBox } from '@vibe/ui/components/CreateChatBox';
 import { SettingsDialog } from '@/shared/dialogs/settings/SettingsDialog';
 import {
@@ -84,7 +86,9 @@ export function CreateChatBoxContainer({
     directFolderPath,
     setDirectFolderPath,
     message,
+    issuePrefill,
     setMessage,
+    appendAttachmentMarkdown,
     clearDraft,
     hasInitialValue,
     hasResolvedInitialWorkspaceDefaults,
@@ -96,10 +100,11 @@ export function CreateChatBoxContainer({
   } = useCreateMode();
 
   const project = useContext(ProjectContext);
-  const linkedIssueStatus =
+  const currentIssue =
     linkedIssue && project?.projectId === linkedIssue.remoteProjectId
-      ? project.getIssue(linkedIssue.issueId)?.status_id
+      ? project.getIssue(linkedIssue.issueId)
       : undefined;
+  const linkedIssueStatus = currentIssue?.status_id;
   const reviewOnly =
     !!linkedIssueStatus &&
     project?.getStatus(linkedIssueStatus)?.kind === 'todo';
@@ -189,10 +194,15 @@ export function CreateChatBoxContainer({
     [repos, targetBranches]
   );
 
-  // Determine if we can submit
+  const canUseIssueGoal =
+    !!linkedIssue &&
+    executorConfig?.execution_mode === ExecutionMode.goal &&
+    !stagedResumeSession;
+  const needsGoalChoice =
+    canUseIssueGoal && issuePrefill === undefined && !!message.trim();
   const canSubmit =
     hasValidWorkspaceTarget &&
-    message.trim().length > 0 &&
+    (message.trim().length > 0 || canUseIssueGoal) &&
     effectiveExecutor !== null;
 
   const openWorkspaceTargetDialog = useCallback(async () => {
@@ -372,18 +382,27 @@ export function CreateChatBoxContainer({
 
   // Handle submit
   const submitting = useRef(false);
-  const handleSubmit = useCallback(async () => {
+  const handleSubmit = async (standardGoal = false) => {
     setHasAttemptedSubmit(true);
-    if (!canSubmit || !executorConfig || submitting.current) return;
+    if (
+      !canSubmit ||
+      !executorConfig ||
+      submitting.current ||
+      (needsGoalChoice && !standardGoal)
+    )
+      return;
     submitting.current = true;
     try {
       const { title } = splitMessageToTitleDescription(message);
       const { prompt, isSlashCommand } = buildAgentPrompt(message, []);
+      const useIssueGoal =
+        canUseIssueGoal &&
+        (standardGoal || issuePrefill === true || !prompt.trim());
       const data = {
         mode: workspaceMode,
         executor_config: executorConfig,
-        name: title,
-        prompt,
+        name: title || linkedIssue?.title || null,
+        prompt: useIssueGoal ? '' : prompt,
         repos:
           workspaceMode === 'worktree'
             ? repos.map((repo) => ({
@@ -402,7 +421,7 @@ export function CreateChatBoxContainer({
             }
           : null,
         selected_skills:
-          !isSlashCommand && selectedSkills.length > 0
+          (!isSlashCommand || useIssueGoal) && selectedSkills.length > 0
             ? selectedSkills
             : undefined,
         resume_session_id: stagedResumeSession?.agent_session_id,
@@ -430,22 +449,7 @@ export function CreateChatBoxContainer({
     } finally {
       submitting.current = false;
     }
-  }, [
-    canSubmit,
-    executorConfig,
-    message,
-    selectedSkills,
-    stagedResumeSession?.agent_session_id,
-    workspaceMode,
-    directFolderPath,
-    repos,
-    targetBranches,
-    resumeScopePath,
-    createWorkspace,
-    onWorkspaceCreated,
-    clearDraft,
-    linkedIssue,
-  ]);
+  };
 
   // Determine error to display
   const displayError =
@@ -504,6 +508,21 @@ export function CreateChatBoxContainer({
                 {t('createMode.headings.chatStep')}
               </h2>
 
+              {needsGoalChoice && (
+                <div className="flex flex-wrap items-center gap-base">
+                  <p className="text-sm text-low">
+                    {t('createMode.goalDraft.help')}
+                  </p>
+                  <Button
+                    variant="outline"
+                    disabled={!canSubmit || createWorkspace.isPending}
+                    onClick={() => void handleSubmit(true)}
+                  >
+                    {t('createMode.goalDraft.startStandard')}
+                  </Button>
+                </div>
+              )}
+
               <div className="flex justify-center @container">
                 <CreateChatBox
                   editor={{
@@ -543,7 +562,9 @@ export function CreateChatBoxContainer({
                       className="size-icon-xl"
                     />
                   }
-                  onSend={handleSubmit}
+                  onSend={() => void handleSubmit()}
+                  sendDisabled={needsGoalChoice}
+                  allowEmptyPrompt={canUseIssueGoal}
                   isSending={createWorkspace.isPending}
                   disabled={!hasWorkspaceTarget}
                   executor={{

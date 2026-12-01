@@ -51,12 +51,14 @@ export function buildLinkedIssueCreateState(
 
 export function buildWorkspaceCreateInitialState(args: {
   prompt: string | null;
+  issuePrefill?: boolean;
   defaults?: WorkspaceDefaultsLike | null;
   linkedIssue?: CreateModeInitialState['linkedIssue'];
   executorConfig?: CreateModeInitialState['executorConfig'];
 }): CreateModeInitialState {
   return {
     initialPrompt: args.prompt,
+    issuePrefill: args.issuePrefill ?? false,
     preferredRepos: args.defaults?.preferredRepos ?? null,
     preferredDirectoryPath: args.defaults?.preferredDirectoryPath ?? null,
     project_id: args.defaults?.project_id ?? null,
@@ -80,6 +82,7 @@ export function toDraftWorkspaceData(
 ): DraftWorkspaceData {
   return {
     message: initialState.initialPrompt ?? '',
+    issue_prefill: initialState.issuePrefill ?? false,
     repos:
       initialState.preferredRepos?.map((repo) => ({
         repo_id: repo.repo_id,

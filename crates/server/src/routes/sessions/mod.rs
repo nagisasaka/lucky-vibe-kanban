@@ -343,6 +343,7 @@ async fn prepare_coding_agent_execution_for_session(
     dispatch: agent_run::AgentRunDispatch,
 ) -> Result<AgentRunPortSnapshot, ApiError> {
     let (resume_session_id, resume_scope_path) = resume;
+    crate::routes::issue_goal::preflight(&executor_config, &prompt)?;
     let pool = &deployment.db().pool;
 
     let workspace = Workspace::find_by_id(pool, session.workspace_id)

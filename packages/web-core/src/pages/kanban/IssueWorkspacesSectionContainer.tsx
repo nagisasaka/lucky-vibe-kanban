@@ -164,6 +164,7 @@ export function IssueWorkspacesSectionContainer({
     );
     const createState = buildWorkspaceCreateInitialState({
       prompt: initialPrompt,
+      issuePrefill: true,
       defaults,
       linkedIssue: buildLinkedIssueCreateState(issue, projectId),
     });

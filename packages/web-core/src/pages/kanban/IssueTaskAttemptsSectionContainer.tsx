@@ -218,6 +218,7 @@ export function IssueTaskAttemptsSectionContainer({
         const stage = result.singleStage;
         const state = buildWorkspaceCreateInitialState({
           prompt: buildWorkspaceCreatePrompt(issueTitle, issueDescription),
+          issuePrefill: true,
           defaults: {
             preferredRepos: repos,
             preferredDirectoryPath:

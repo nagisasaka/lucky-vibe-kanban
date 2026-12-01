@@ -9,6 +9,7 @@ export interface LinkedIssue {
 
 export interface CreateModeInitialState {
   initialPrompt?: string | null;
+  issuePrefill?: boolean;
   preferredRepos?: Array<{
     repo_id: string;
     target_branch: string | null;

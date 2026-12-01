@@ -1,7 +1,9 @@
 import { test, expect, type APIRequestContext } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 async function configureFixture(request: APIRequestContext) {
   const access = await (await request.get("/api/access/status")).json();
@@ -49,7 +51,6 @@ test("real UI/SQLite preserves REVIEW through reload and executes a bounded norm
     repos: [],
     directory_path: directory,
     linked_issue: null,
-    attachment_ids: [],
     executor_config: {
       executor: "CODEX",
       execution_mode: "code",
@@ -164,7 +165,6 @@ test("browser steers the current Codex Run after a Goal completes in the same Se
     repos: [],
     directory_path: directory,
     linked_issue: null,
-    attachment_ids: [],
     executor_config: { ...config, execution_mode: "code" },
     prompt: "Hold CODE for steering: regular Run",
   });
@@ -264,4 +264,480 @@ test("browser steers the current Codex Run after a Goal completes in the same Se
   expect((await api(queuePath)).status).toBe("empty");
   await steerAndFinish(code, "STEER_CODE_AFTER_GOAL", "complete");
   expect((await state(goal)).goal.status).toBe("complete");
+});
+
+test("Issue Goal uses current specifications and preserves edited draft text", async ({
+  page,
+  request,
+}) => {
+  const api = await configureFixture(request);
+  const access = await (await request.get("/api/access/status")).json();
+  const headers = {
+    "x-lvk-csrf": access.csrf,
+    Origin: process.env.LVK_E2E_BASE_URL!,
+  };
+  const board = async (
+    path: string,
+    data?: unknown,
+    method = data === undefined ? "GET" : "POST",
+  ) => {
+    const response = await request.fetch(`/api/local/v1${path}`, {
+      method,
+      headers,
+      data,
+    });
+    const text = await response.text();
+    expect(response.ok(), text).toBeTruthy();
+    return JSON.parse(text);
+  };
+  const { organizations } = await board("/organizations");
+  const { data: project } = await board("/projects", {
+    organization_id: organizations[0].id,
+    key: "GOAL542",
+    name: "Long Issue Goal fixture",
+    color: "#008855",
+  });
+  const child = spawn(resolve("target/debug/vibe-kanban-mcp"), [], {
+    env: {
+      ...process.env,
+      VIBE_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
+    },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  child.stderr.resume();
+  const stopped = new Promise<void>((done) =>
+    child.once("close", () => done()),
+  );
+  const lines = createInterface({ input: child.stdout });
+  const replies = lines[Symbol.asyncIterator]();
+  let nextId = 0;
+  const rpc = async (method: string, params: unknown) => {
+    const id = ++nextId;
+    child.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+    );
+    const line = await replies.next();
+    expect(line.done).toBe(false);
+    const value = JSON.parse(line.value!);
+    expect(value.id).toBe(id);
+    expect(value.error).toBeUndefined();
+    return value.result;
+  };
+  const tool = async (name: string, args: unknown, expectError = false) => {
+    const result = await rpc("tools/call", { name, arguments: args });
+    expect(result.isError === true, JSON.stringify(result)).toBe(expectError);
+    return result.structuredContent ?? JSON.parse(result.content[0].text);
+  };
+  try {
+    await rpc("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "issue-goal-fixture", version: "1" },
+    });
+    child.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
+        "\n",
+    );
+    const { project_statuses } = await tool("list_project_statuses", {
+      project_id: project.id,
+    });
+    const ready = project_statuses.find(
+      (status: { name: string }) => status.name === "Ready",
+    );
+    const description = "## 合意仕様 🌏\n- Prüfen **النتيجة**.\n".repeat(400);
+    expect([...description].length).toBeGreaterThan(9_253);
+    const { data: issue } = await board("/issues", {
+      project_id: project.id,
+      status_id: ready.id,
+      title: "Long Issue Goal",
+      description,
+      sort_order: 0,
+      extension_metadata: {},
+    });
+    const versionsPath = `/issues/${issue.id}/versions`;
+    const readIssue = async () =>
+      (await tool("get_issue", { issue_id: issue.id })).issue;
+    expect(await readIssue()).toMatchObject({
+      id: issue.id,
+      project_id: project.id,
+      description,
+    });
+
+    const source = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
+    mkdirSync(source);
+    execFileSync("git", ["-C", source, "init", "-b", "main"]);
+    execFileSync("git", [
+      "-C",
+      source,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "initial",
+    ]);
+    const repo = await api("/api/repos", { path: source });
+    await api(
+      `/api/scratch/PROJECT_REPO_DEFAULTS/${project.id}`,
+      {
+        payload: {
+          type: "PROJECT_REPO_DEFAULTS",
+          data: { repos: [{ repo_id: repo.id, target_branch: "main" }] },
+        },
+      },
+      "PUT",
+    );
+    const repoSelection = { repo_id: repo.id, target_branch: "main" };
+    const createIssue = async (title: string, description: string) =>
+      (
+        await board("/issues", {
+          project_id: project.id,
+          status_id: ready.id,
+          title,
+          description,
+          sort_order: 0,
+          extension_metadata: {},
+        })
+      ).data;
+    const editVersion = (
+      issueId: string,
+      versionId: string,
+      revision: number,
+      description: string,
+    ) =>
+      board(
+        `/issues/${issueId}/versions/${versionId}`,
+        {
+          expected_revision: revision,
+          description,
+        },
+        "PATCH",
+      );
+    const openIssueDraft = async (item: typeof issue, oldBody: string) => {
+      await page.goto(`/projects/${project.id}/issues/${item.id}`);
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" &&
+          response.url().includes("/api/scratch/DRAFT_WORKSPACE/"),
+      );
+      await page.getByRole("button", { name: /^Start work/ }).click();
+      await page
+        .getByRole("combobox", { name: "Agent engine" })
+        .selectOption("CODEX");
+      await page
+        .getByRole("button", { name: "Use this workspace", exact: true })
+        .click();
+      const response = await saved;
+      expect(response.ok(), await response.text()).toBeTruthy();
+      expect(response.request().postDataJSON().payload.data).toMatchObject({
+        issue_prefill: true,
+        message: `${item.title}\n\n${oldBody.trim()}`,
+      });
+      await page.waitForURL(`**/issues/${item.id}/workspaces/create/*`);
+    };
+    const chooseWorkspaceAndGoal = async () => {
+      await page
+        .getByRole("button", { name: "Use this workspace", exact: true })
+        .click();
+      const mode = page.getByRole("button", {
+        name: /^(Code|Review|Plan|Goal)$/,
+      });
+      await expect(mode).toBeVisible();
+      if ((await mode.innerText()).trim() !== "Goal") {
+        await mode.click();
+        await page.getByRole("menuitem", { name: "Goal", exact: true }).click();
+      }
+    };
+    const runState = (id: string) => api(`/api/agent-runs/${id}`);
+    const waitForActive = (id: string) =>
+      expect
+        .poll(async () => {
+          const run = await runState(id);
+          return [run.status, run.goal?.status];
+        })
+        .toEqual(["running", "active"]);
+    const startFromBrowser = async (button: string, expectedPrompt: string) => {
+      const launch = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/workspaces/start",
+      );
+      await page.getByRole("button", { name: button, exact: true }).click();
+      const response = await launch;
+      expect(response.request().postDataJSON().prompt).toBe(expectedPrompt);
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const created = (await response.json()).data;
+      const id = created.agent_run.agent_run_id;
+      await waitForActive(id);
+      return {
+        objective: (await runState(id)).goal.objective as string,
+        workspace: created.workspace,
+      };
+    };
+
+    await openIssueDraft(issue, description);
+    const initial = await board(versionsPath);
+    const createdVersion = await board(versionsPath, {
+      name: "Updated while drafting",
+    });
+    const versionId = createdVersion.created_version_id;
+    const latestDescription = `${description}\n## Latest selected specification`;
+    await editVersion(issue.id, versionId, 0, latestDescription);
+    const before = await board(`${versionsPath}/current`, {
+      expected_current_revision: initial.current_revision,
+      version_id: versionId,
+      expected_version_revision: 1,
+    });
+    expect(before.current_version_id).toBe(versionId);
+    expect((await readIssue()).description).toBe(latestDescription);
+    await page.reload();
+    await chooseWorkspaceAndGoal();
+    const png = readFileSync(resolve("packages/public/favicon.png"));
+    const upload = async (path: string, name: string) => {
+      const response = await request.post(path, {
+        headers,
+        multipart: {
+          image: { name, mimeType: "image/png", buffer: png },
+        },
+      });
+      const body = await response.json();
+      expect(response.ok(), JSON.stringify(body)).toBeTruthy();
+      expect(body.success).toBe(true);
+      return body.data;
+    };
+    const directAttachment = await upload(
+      `/api/local/projects/${project.id}/issues/${issue.id}/attachments`,
+      "goal-issue-fixture.png",
+    );
+    const { objective: standardObjective, workspace: standardWorkspace } =
+      await startFromBrowser("Create", "");
+    expect(standardObjective).toContain(
+      `version_id=${versionId}, version revision=1`,
+    );
+    expect(standardObjective).toContain("Report the verification evidence");
+    expect(standardObjective).not.toContain("Prüfen");
+
+    expect(standardObjective).toContain(".lvk/attachments/");
+    const placed = (workspace: string, attachment: { file_path: string }) =>
+      readFileSync(join(workspace, attachment.file_path));
+    expect(placed(standardWorkspace.container_ref, directAttachment)).toEqual(
+      png,
+    );
+    const chatAttachment = await upload(
+      `/api/workspaces/${standardWorkspace.id}/attachments/upload`,
+      "goal-chat-fixture.png",
+    );
+    expect(chatAttachment.issue_id).toBe(issue.id);
+    const explicit = "  実装を分担できる場合も、重い試験は直列で実行する。🌏  ";
+    const input = {
+      issue_id: issue.id,
+      name: issue.title,
+      request_id: randomUUID(),
+      expected_revision: (await readIssue()).updated_at,
+      executor: "CODEX",
+      execution_mode: "goal",
+      repositories: [{ repo_id: repo.id, branch: "main" }],
+      goal_objective: explicit,
+    };
+    const started = await tool("start_workspace", input);
+    expect(started.status, JSON.stringify(started)).toBe("succeeded");
+    const runId = started.result.agent_run_id;
+    await waitForActive(runId);
+    const objective = (await runState(runId)).goal.objective;
+    expect(objective).toContain(explicit);
+    expect(objective).toContain(`LVK MCP operation: ${started.operation_id}`);
+    expect(objective).toContain(`version_id=${before.current_version_id}`);
+    expect(objective).not.toContain("Prüfen");
+    expect(objective).toContain(".lvk/attachments/");
+    const workspace = await api(
+      `/api/workspaces/${started.result.workspace_id}`,
+    );
+    expect(placed(workspace.container_ref, directAttachment)).toEqual(png);
+    expect(placed(workspace.container_ref, chatAttachment)).toEqual(png);
+    expect((await tool("start_workspace", input)).result.agent_run_id).toBe(
+      runId,
+    );
+
+    const workspaces = (await api("/api/workspaces")).length;
+    const listWorktrees = () =>
+      execFileSync("git", ["-C", source, "worktree", "list", "--porcelain"], {
+        encoding: "utf8",
+      });
+    const worktrees = listWorktrees();
+    const legacy = await tool(
+      "start_workspace",
+      {
+        ...input,
+        request_id: randomUUID(),
+        attachment_ids: [directAttachment.id],
+      },
+      true,
+    );
+    expect(JSON.stringify(legacy)).toContain(
+      "MCP attachments are unavailable pending redesign in LOCAL-526.",
+    );
+    expect((await api("/api/workspaces")).length).toBe(workspaces);
+    expect(listWorktrees()).toBe(worktrees);
+
+    const maxSupplied = 4_000 - ([...objective].length - [...explicit].length);
+    const rejected = await tool(
+      "start_workspace",
+      {
+        ...input,
+        request_id: randomUUID(),
+        expected_revision: (await readIssue()).updated_at,
+        goal_objective: "🌏".repeat(maxSupplied + 1),
+      },
+      true,
+    );
+    expect(rejected.status).toBe("failed");
+    expect(rejected.result.message).toContain(
+      "4001 characters; maximum is 4000",
+    );
+    expect((await api("/api/workspaces")).length).toBe(workspaces);
+    expect(listWorktrees()).toBe(worktrees);
+
+    const exact = await tool("start_workspace", {
+      ...input,
+      request_id: randomUUID(),
+      expected_revision: (await readIssue()).updated_at,
+      goal_objective: "🌏".repeat(maxSupplied),
+    });
+    expect(exact.status).toBe("succeeded");
+    const exactId = exact.result.agent_run_id;
+    await waitForActive(exactId);
+    expect([...(await runState(exactId)).goal.objective]).toHaveLength(4_000);
+
+    expect(await board(versionsPath)).toEqual(before);
+    expect((await readIssue()).description).toBe(latestDescription);
+
+    const current = before.versions.find(
+      (v: { id: string }) => v.id === before.current_version_id,
+    );
+    const changed = `${latestDescription}\n## 合意済みの追記`;
+    const updated = await tool("update_issue_version", {
+      project_id: project.id,
+      issue_id: issue.id,
+      request_id: randomUUID(),
+      version_id: current.id,
+      expected_revision: current.revision,
+      description: changed,
+    });
+    expect(updated.status).toBe("succeeded");
+    const command = randomUUID();
+    await api(`/api/agent-runs/${runId}/steer`, {
+      command_id: command,
+      idempotency_key: command,
+      correlation_id: randomUUID(),
+      created_at: new Date().toISOString(),
+      content: "Re-read the approved current specification using get_issue.",
+    });
+    expect((await readIssue()).description).toBe(changed);
+    expect((await runState(runId)).goal.objective).toBe(objective);
+
+    const shortIssue = await createIssue(
+      "Short Issue Goal",
+      "Superseded short text",
+    );
+    await openIssueDraft(shortIssue, shortIssue.description);
+    const shortVersions = await board(`/issues/${shortIssue.id}/versions`);
+    const shortCurrent = shortVersions.versions.find(
+      (version: { id: string }) =>
+        version.id === shortVersions.current_version_id,
+    );
+    await editVersion(
+      shortIssue.id,
+      shortCurrent.id,
+      shortCurrent.revision,
+      "Current short text",
+    );
+    await page.reload();
+    await chooseWorkspaceAndGoal();
+    const shortObjective = (await startFromBrowser("Create", "")).objective;
+    expect(shortObjective).toContain(
+      `version_id=${shortCurrent.id}, version revision=1`,
+    );
+    expect(shortObjective).not.toContain("Superseded short text");
+
+    const editedIssue = await createIssue(
+      "Goal with an edited draft",
+      "Initial editor content",
+    );
+    await openIssueDraft(editedIssue, editedIssue.description);
+    await chooseWorkspaceAndGoal();
+    const typed = "実装範囲を限定し、検証を直列に実行する。🌏";
+    await page.getByRole("textbox", { name: "Markdown editor" }).fill(typed);
+    const typedPath = new URL(page.url()).pathname;
+    const typedScratch = `/api/scratch/DRAFT_WORKSPACE/${typedPath.split("/").at(-1)}`;
+    await expect
+      .poll(async () => (await api(typedScratch)).payload.data)
+      .toMatchObject({
+        message: typed,
+        issue_prefill: false,
+      });
+    const editedVersions = await board(`/issues/${editedIssue.id}/versions`);
+    const editedCurrent = editedVersions.versions.find(
+      (version: { id: string }) =>
+        version.id === editedVersions.current_version_id,
+    );
+    await editVersion(
+      editedIssue.id,
+      editedCurrent.id,
+      editedCurrent.revision,
+      "Updated after typing",
+    );
+    await page.reload();
+    await chooseWorkspaceAndGoal();
+    const { objective: typedObjective } = await startFromBrowser("Create", typed);
+    expect(typedObjective).toContain(typed);
+    expect(typedObjective).toContain(
+      `version_id=${editedCurrent.id}, version revision=1`,
+    );
+    expect(typedObjective).not.toContain("Initial editor content");
+
+    const legacyId = randomUUID();
+    await api(
+      `/api/scratch/DRAFT_WORKSPACE/${legacyId}`,
+      {
+        payload: {
+          type: "DRAFT_WORKSPACE",
+          data: {
+            message: "Unclassified legacy draft",
+            repos: [repoSelection],
+            linked_issue: {
+              issue_id: editedIssue.id,
+              remote_project_id: project.id,
+              title: editedIssue.title,
+              simple_id: editedIssue.simple_id,
+            },
+            executor_config: { executor: "CODEX", execution_mode: "goal" },
+          },
+        },
+      },
+      "PUT",
+    );
+    await page.goto(
+      `/projects/${project.id}/issues/${editedIssue.id}/workspaces/create/${legacyId}`,
+    );
+    await chooseWorkspaceAndGoal();
+    await expect(
+      page.getByRole("textbox", { name: "Markdown editor" }),
+    ).toHaveText("Unclassified legacy draft");
+    await expect(
+      page.getByRole("button", { name: "Create", exact: true }),
+    ).toBeDisabled();
+    const { objective: recovered } = await startFromBrowser(
+      "Start Goal with current Issue",
+      "",
+    );
+    expect(recovered).toContain("Report the verification evidence");
+    expect(recovered).not.toContain("Unclassified legacy draft");
+  } finally {
+    lines.close();
+    child.stdin.end();
+    child.kill("SIGTERM");
+    await stopped;
+  }
 });

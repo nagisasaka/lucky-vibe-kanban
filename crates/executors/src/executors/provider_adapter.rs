@@ -3311,6 +3311,43 @@ pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profil
         .unwrap_or_default()
 }
 
+/// Check the same profile append and concurrency text the Codex adapter sends.
+pub fn validate_goal_prompt(
+    config: &ExecutorConfig,
+    prompt: &str,
+    supplied: Option<&str>,
+) -> Result<(), ExecutorError> {
+    use crate::{goal, profile::ExecutionMode};
+
+    if config.executor != crate::executors::BaseCodingAgent::Codex
+        || config
+            .execution_mode
+            .is_some_and(|mode| mode != ExecutionMode::Goal)
+        || super::codex::slash_commands::CodexSlashCommand::parse(prompt).is_some()
+    {
+        return Ok(());
+    }
+    let objective = match ExecutorConfigs::get_cached().get_coding_agent(&config.profile_id()) {
+        Some(CodingAgent::Codex(mut agent)) => {
+            agent.apply_direct_overrides(config);
+            if agent.effective_execution_mode() != ExecutionMode::Goal {
+                return Ok(());
+            }
+            agent.prepare_execution_prompt(prompt)
+        }
+        _ if config.execution_mode == Some(ExecutionMode::Goal) => {
+            goal::compose_prompt(prompt, None, config.goal_max_concurrent_agents)
+        }
+        _ => return Ok(()),
+    };
+    goal::validate_objective(
+        "Codex",
+        goal::CODEX_OBJECTIVE_MAX_CHARS,
+        &objective,
+        supplied,
+    )
+}
+
 /// Control-only calls must never sweep pre-existing dirty source into a commit.
 /// Keep provider slash parsing here, not in the repository-memory service.
 pub fn memory_source_completion_allowed(

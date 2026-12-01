@@ -199,6 +199,30 @@ The legacy `upload_attachment` and `place_attachments` MCP tools return
 an unavailable error pending redesign in LOCAL-526. Omit `attachment_ids`
 from MCP execution requests. Use `get_operation` for remote execution receipts.
 
+## Start Codex Goal from an Issue
+
+Leave the agreed body in the current Issue version, regardless of its length.
+`start_workspace` generates a short Goal objective that references the Issue
+and asks for implementation, verification, a commit, and a report. Remote and
+stdio `start_workspace` accept an optional `goal_objective` in Codex Goal mode.
+Omit it or use null for the generated objective. Use a nonblank value for
+task-specific completion criteria and execution constraints. In stdio, provide
+either `goal_objective` or the existing `prompt`. Legacy `plan_with_goal` runs
+Plan. Select `goal` to use `goal_objective`.
+
+The 4,000 Unicode-character budget includes LVK's Issue reference, operation
+ID, and any applicable attachment, profile and concurrency text. If admission
+rejects a long objective, use the reported available length to shorten the
+objective while preserving the Issue specification. A deterministic length
+rejection occurs before Workspace, Session or Run creation.
+
+In the coding Session, use stdio `get_issue` to read the full current
+specification and verify the Issue and Project IDs. Use `get_issue_version` if
+you need to inspect a specific version. The version in the objective records
+what was current at admission. Re-read the current specification after an
+approved steer that changes it. If the full specification is unavailable,
+report the blocker before implementation.
+
 ## Next-Run settings and engine selection
 
 For a new Workspace, pass optional `model_id` and `reasoning_id` to

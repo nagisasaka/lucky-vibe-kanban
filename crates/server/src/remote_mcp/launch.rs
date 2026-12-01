@@ -29,7 +29,7 @@ use super::{
 use crate::{
     DeploymentImpl,
     error::ApiError,
-    routes::{integrations, local_remote, sessions, workspaces},
+    routes::{integrations, issue_goal, local_remote, sessions, workspaces},
 };
 
 /// Engine selection creates a fresh native conversation; it never migrates one.
@@ -162,6 +162,9 @@ struct StartArgs {
     execution_mode: Option<ExecutionMode>,
     #[schemars(range(min = 1))]
     goal_token_budget: Option<u32>,
+    /// Optional objective for Codex Goal. Null or omission uses the standard Issue Goal. LVK adds the live Issue reference and validates the final 4,000 Unicode-character limit. Legacy PlanWithGoal runs Plan and rejects this field.
+    #[schemars(length(min = 1))]
+    goal_objective: Option<String>,
     /// Legacy attachment IDs are rejected until LOCAL-526.
     #[serde(default)]
     attachment_ids: Vec<Uuid>,
@@ -492,27 +495,31 @@ async fn prepare_start(
             "Select 1–10 repositories"
         )
     );
-    let issue = local_remote::get_local_issue(pool, args.issue_id)
+    let issue = issue_goal::IssueLaunchSpec::read(pool, args.issue_id)
         .await
         .map_err(|_| super::errors::rejection(Category::Unavailable))?;
     ensure!(
         issue.project_id == args.project_id,
         super::errors::rejection_with_message(
-            utils::mcp_error::Category::Permission,
+            Category::Permission,
             "Issue is outside this Project"
         )
     );
-    let revision: String = sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
-        .bind(args.issue_id)
-        .fetch_one(pool)
-        .await?;
     ensure!(
-        revision == args.expected_revision,
+        issue.revision == args.expected_revision,
         super::errors::rejection_with_message(
-            utils::mcp_error::Category::Conflict,
+            Category::Conflict,
             "Issue changed; read current requirements before starting"
         )
     );
+    apply_mode(&mut executor, args.execution_mode, args.goal_token_budget)?;
+    let supplied = args.goal_objective.as_deref();
+    issue_goal::check_explicit_mode(&executor, supplied)?;
+    let issue_goal_prompt = if issue_goal::is_goal(&executor) {
+        Some(issue.objective(&executor, supplied, Some(workspace_id))?)
+    } else {
+        None
+    };
     let description = issue.description.as_deref().unwrap_or("");
     ensure!(
         !description.trim().is_empty(),
@@ -522,7 +529,7 @@ async fn prepare_start(
         )
     );
     ensure!(
-        description.len() <= 256000 && issue.title.len() <= 2000,
+        issue_goal_prompt.is_some() || (description.len() <= 256000 && issue.title.len() <= 2000),
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Validation,
             "Issue text exceeds execution admission limit"
@@ -549,26 +556,31 @@ async fn prepare_start(
         .await?
         .map_err(|_| super::errors::rejection(Category::Unavailable))?;
     }
-    apply_mode(&mut executor, args.execution_mode, args.goal_token_budget)?;
-    let prompt = format!(
-        "{}\n\n{}\n\nLVK MCP operation: {workspace_id}",
-        issue.title,
-        if executors::executors::provider_adapter::DirectProvider::from_base_agent(
-            executor.executor
-        )
-        .is_some_and(|provider| {
-            executors::executors::provider_adapter::memory_source_completion_allowed(
-                provider,
-                executors::executors::provider_adapter::DirectIntent::Initial,
-                &executor,
-                description,
+    let prompt = if let Some(prompt) = issue_goal_prompt {
+        prompt
+    } else {
+        format!(
+            "{}\n\n{}\n\nLVK MCP operation: {workspace_id}",
+            issue.title,
+            if executors::executors::provider_adapter::DirectProvider::from_base_agent(
+                executor.executor
             )
-        }) {
-            executors::executors::provider_adapter::saved_issue_description_for_prompt(description)
-        } else {
-            description.to_owned()
-        }
-    );
+            .is_some_and(|provider| {
+                executors::executors::provider_adapter::memory_source_completion_allowed(
+                    provider,
+                    executors::executors::provider_adapter::DirectIntent::Initial,
+                    &executor,
+                    description,
+                )
+            }) {
+                executors::executors::provider_adapter::saved_issue_description_for_prompt(
+                    description,
+                )
+            } else {
+                description.to_owned()
+            }
+        )
+    };
     Ok(CreateAndStartWorkspaceRequest {
         mode: CreateWorkspaceMode::Worktree,
         name: Some(issue.title.clone()),
@@ -723,6 +735,18 @@ impl Remote {
         )
     }
 }
+pub(super) fn goal_validation_failure(error: ApiError) -> (&'static str, Value) {
+    match error {
+        ApiError::BadRequest(message) => (
+            "failed",
+            json!({"code":"admission_validation_failed","message":message,
+                "error":utils::mcp_error::Diagnostic::new(Category::Validation, utils::mcp_error::Outcome::Failed).value()
+            }),
+        ),
+        other => validation_error(other.into()),
+    }
+}
+
 fn validation_error(error: anyhow::Error) -> (&'static str, Value) {
     let message = super::errors::message(&error);
     (
@@ -869,6 +893,9 @@ pub(super) async fn call(
                 let issue = match owned.require_workspace(args.project_id,args.workspace_id).await { Ok(issue)=>issue,Err(error)=>return validation_error(error) };
                 let mut config = select_engine(launch.defaults().await, args.engine);
                 if let Err(error) = apply_initial_settings(&mut config, args.model_id.as_deref(), args.reasoning_id.as_deref()).and_then(|()| apply_mode(&mut config, args.execution_mode, args.goal_token_budget)) { return validation_error(error); }
+                if let Err(error) = issue_goal::preflight(&config, &args.prompt) {
+                    return goal_validation_failure(error);
+                }
                 if args.model_id.is_some() || args.reasoning_id.is_some() {
                     let path = match Workspace::find_by_id(&owned.pool, args.workspace_id).await { Ok(Some(workspace)) => workspace.container_ref, _ => None };
                     let Some(path) = path else { return validation_error(super::errors::rejection_with_message(Category::Unavailable, "Workspace path unavailable for model discovery")); };
@@ -889,7 +916,10 @@ pub(super) async fn call(
             }
             remote.require_issue(args.project_id, args.issue_id).await?;
             remote.operations().submit_and_wait(actor,args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id}),move|operation|async move {
-                let request=match prepare_start(&owned.pool,&args,launch.defaults().await,operation).await {Ok(request)=>request,Err(error)=>return validation_error(error)};
+                let request=match prepare_start(&owned.pool,&args,launch.defaults().await,operation).await {Ok(request)=>request,Err(error)=>return match error.downcast::<ApiError>() {
+                    Ok(error) => goal_validation_failure(error),
+                    Err(error) => validation_error(error),
+                }};
                 let url=owned.config.workspace_url(args.project_id,args.issue_id,operation);
                 match launch.start_validated(request,operation,args.model_id.is_some() || args.reasoning_id.is_some()).await {
                     Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},

@@ -795,6 +795,10 @@
           "emptyRepos": "選択できるリポジトリがありません。Project のプリセットを設定するか、孤立 Workspace で作業対象を選んでください。",
           "repoCount": "Repository {{count}}件"
         },
+        "goalDraft": {
+          "help": "以前の下書きです。現行IssueでGoalを開始するか、入力欄を編集して明示の目標を指定してください。",
+          "startStandard": "現行IssueでGoalを開始"
+        },
         "taskPlaceholder": "タスクの内容を入力…",
         "errors": {
           "workspaceRequired": "作成する前にWorkspaceを選択してください。",

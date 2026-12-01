@@ -11,29 +11,11 @@ pub(super) const REVIEW_INSTRUCTIONS: &str = concat!(
 
 pub mod account_read;
 pub mod client;
-pub const GOAL_OBJECTIVE_MAX_CHARS: usize = 4000;
-
-pub fn goal_concurrency_constraint(limit: Option<u16>) -> String {
-    match limit {
-        Some(0) => {
-            "\n\nExecution constraint: do not spawn or delegate to subagents for this goal.".into()
-        }
-        Some(limit) => format!(
-            "\n\nExecution constraint: when work can be divided safely, use at most {limit} concurrent spawned subagents (excluding the primary agent). Avoid concurrent writes to the same files."
-        ),
-        None => String::new(),
-    }
-}
-
-pub fn validate_goal_objective(objective: &str) -> Result<(), ExecutorError> {
-    let count = objective.chars().count();
-    if count > GOAL_OBJECTIVE_MAX_CHARS {
-        return Err(ExecutorError::Io(std::io::Error::other(format!(
-            "Codex Goal objective is {count} characters; maximum is {GOAL_OBJECTIVE_MAX_CHARS}. Shorten the instructions."
-        ))));
-    }
-    Ok(())
-}
+pub use crate::goal::{
+    CODEX_OBJECTIVE_MAX_CHARS as GOAL_OBJECTIVE_MAX_CHARS,
+    concurrency_constraint as goal_concurrency_constraint,
+    validate_codex_objective as validate_goal_objective,
+};
 
 fn add_goal_skill_context(params: &mut ThreadStartParams, skills: &[SelectedSkill]) {
     if skills.is_empty() {
@@ -622,10 +604,11 @@ impl Codex {
         }
     }
 
-    pub(crate) fn prepare_execution_prompt(&self, prompt: String) -> String {
-        format!(
-            "{prompt}{}",
-            goal_concurrency_constraint(self.goal_max_concurrent_agents)
+    pub(crate) fn prepare_execution_prompt(&self, prompt: &str) -> String {
+        crate::goal::compose_prompt(
+            prompt,
+            self.append_prompt.0.as_deref(),
+            self.goal_max_concurrent_agents,
         )
     }
 
@@ -2549,7 +2532,7 @@ mod tests {
         );
         assert!(
             executor
-                .prepare_execution_prompt("Implement it".to_string())
+                .prepare_execution_prompt("Implement it")
                 .contains("do not spawn or delegate to subagents")
         );
     }
@@ -2561,7 +2544,7 @@ mod tests {
         config.execution_mode = Some(ExecutionMode::PlanWithGoal);
         executor.apply_direct_overrides(&config);
 
-        let prompt = executor.prepare_execution_prompt("Implement it".to_string());
+        let prompt = executor.prepare_execution_prompt("Implement it");
         assert_eq!(executor.effective_execution_mode(), ExecutionMode::Plan);
         assert_eq!(prompt, "Implement it");
     }

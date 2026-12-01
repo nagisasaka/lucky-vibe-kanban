@@ -12,6 +12,7 @@ export interface BootstrapSelectedRepo {
 
 export interface CreateModeBootstrapData {
   message?: string;
+  issuePrefill?: boolean;
   linkedIssue?: LinkedIssue | null;
   repos?: BootstrapSelectedRepo[];
   directFolderPath?: string;
@@ -105,6 +106,7 @@ export async function resolveCreateModeBootstrap({
 
     if (hasLinkedIssue) {
       data.linkedIssue = seedState!.linkedIssue!;
+      data.issuePrefill = seedState?.issuePrefill ?? false;
       appliedSeedState = true;
     }
 
@@ -150,6 +152,10 @@ export async function resolveCreateModeBootstrap({
       isValidProfile(scratchData.executor_config)
     ) {
       data.executorConfig = scratchData.executor_config;
+    }
+
+    if (scratchData.issue_prefill !== undefined) {
+      data.issuePrefill = scratchData.issue_prefill;
     }
 
     if (scratchData.linked_issue) {
