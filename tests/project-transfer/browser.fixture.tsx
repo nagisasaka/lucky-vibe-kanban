@@ -9,9 +9,12 @@ import {
   createRootRoute,
   RouterProvider,
 } from '@tanstack/react-router';
-import common from '../../packages/web-core/src/i18n/locales/ja/common.json';
-import english from '../../packages/web-core/src/i18n/locales/en/common.json';
 import { ProjectTransferPanel } from '../../packages/web-core/src/shared/components/ProjectTransferPanel';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+import enCatalog from '../../packages/web-core/src/i18n/locales/en.json';
+
+const common = jaCatalog.translations.common;
+const english = enCatalog.translations.common;
 i18n.use(initReactI18next).init({
   lng: location.search.includes('english') ? 'en' : 'ja',
   resources: { ja: { common }, en: { common: english } },

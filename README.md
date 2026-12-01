@@ -47,6 +47,8 @@ for the canonical Skill, generated Git snapshot and offline checks.
 
 ## Develop LVK
 
+See [Adding a UI language](CONTRIBUTORS.md#adding-a-ui-language) to contribute a translation.
+
 Use the [development guide](openwiki/operations/development.md) for toolchains,
 setup, builds, validation and recovery, and [AGENTS.md](AGENTS.md) for contributor
 rules. Deployment configuration lives in [deploy/server](deploy/server); image

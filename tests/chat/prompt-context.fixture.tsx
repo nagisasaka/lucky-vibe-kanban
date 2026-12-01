@@ -6,8 +6,10 @@ import { ChatUserMessage } from '../../packages/ui/src/components/ChatUserMessag
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import WYSIWYGEditor from '../../packages/web-core/src/shared/components/WYSIWYGEditor';
 import { KanbanIssuePanel } from '../../packages/ui/src/components/KanbanIssuePanel';
-import common from '../../packages/web-core/src/i18n/locales/ja/common.json';
-import tasks from '../../packages/web-core/src/i18n/locales/ja/tasks.json';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+
+const common = jaCatalog.translations.common;
+const tasks = jaCatalog.translations.tasks;
 
 void i18n.use(initReactI18next).init({
   lng: 'ja',

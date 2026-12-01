@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 const root = process.cwd();
 const require = createRequire(

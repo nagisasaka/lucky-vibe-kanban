@@ -16,6 +16,23 @@ A maintainer must review pull requests before they are merged into any productio
 4. All required CI checks must pass before merging.
 5. Merge only after approval has been granted and CI checks have passed.
 
+## Adding a UI language
+
+1. Install the pinned project dependencies with `pnpm install --frozen-lockfile`.
+2. Use [the English catalog](packages/web-core/src/i18n/locales/en.json) as
+   the reference. Add one JSON file in that directory, named after its
+   canonical BCP 47 tag, such as `pt-BR.json` with `"locale": "pt-BR"`.
+   Set `name` to the language name as its speakers write it.
+3. In `translations`, include the five namespace objects `common`, `settings`,
+   `projects`, `tasks`, and `organization`. Copy the keys you translate from
+   English and preserve interpolation variables such as `{{name}}`.
+   Use the [i18next plural forms](https://www.i18next.com/translation-function/plurals)
+   for your locale. Leave untranslated keys out or use empty strings to display
+   English. English and Japanese catalogs require complete translations.
+4. Run `pnpm run i18n:check` and `pnpm -C packages/local-web build`. Check the
+   new option in **Settings → Appearance and input → Language**. Open a pull request with
+   the catalog file. The build discovers it automatically.
+
 ## Separation of Duties
 
 Development, testing, and deployment of changes shall not be performed by a single individual without approval and oversight. All significant changes require independent review to ensure correctness, security, and alignment with project standards.

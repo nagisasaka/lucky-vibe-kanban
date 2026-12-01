@@ -195,6 +195,7 @@ async fn update_config(
 
     // Get old config state before updating
     let old_config = deployment.config().read().await.clone();
+    new_config.config_version = Config::VERSION.into();
     new_config.capture_browser_notification_language(
         headers
             .get("x-lvk-browser-language")

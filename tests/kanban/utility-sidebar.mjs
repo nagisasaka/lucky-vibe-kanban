@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 const root = process.cwd(),
   out = path.resolve('test-results/utility-sidebar');

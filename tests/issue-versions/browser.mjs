@@ -1,6 +1,6 @@
 // No running backend/dev server or shared data. API responses are deterministic mocks.
 import assert from "node:assert/strict";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { mkdir, readFile } from "node:fs/promises";

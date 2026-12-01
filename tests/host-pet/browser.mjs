@@ -1,6 +1,6 @@
 // Real ProjectUtilities / RightSidebar / UtilitySidebar / EnvironmentPanel; no live LVK backend.
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';

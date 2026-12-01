@@ -4,13 +4,15 @@ import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import common from "@/i18n/locales/ja/common.json";
 import { ModelSelectorContainer } from "@/shared/components/ModelSelectorContainer";
 import { UserSystemContext } from "@/shared/hooks/useUserSystem";
 import { useExecutorConfig } from "@/shared/hooks/useExecutorConfig";
 import { presetOptionsKeys } from "@/shared/hooks/usePresetOptions";
 import { BaseCodingAgent, PermissionPolicy } from "shared/types";
 import "@/app/styles/new/index.css";
+import jaCatalog from "@/i18n/locales/ja.json";
+
+const common = jaCatalog.translations.common;
 
 await i18n.use(initReactI18next).init({
   lng: "ja",

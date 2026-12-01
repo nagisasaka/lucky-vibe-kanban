@@ -1,0 +1,2234 @@
+{
+  "locale": "fr",
+  "name": "Français",
+  "translations": {
+    "common": {
+      "buttons": {
+        "save": "Enregistrer",
+        "cancel": "Annuler",
+        "delete": "Supprimer",
+        "edit": "Modifier",
+        "create": "Créer",
+        "continue": "Continuer",
+        "close": "Fermer",
+        "discard": "Abandonner",
+        "addItem": "Ajouter un élément",
+        "reply": "Répondre",
+        "add": "Ajouter"
+      },
+      "form": {
+        "notSpecified": "Non spécifié",
+        "selectOption": "Sélectionner une option..."
+      },
+      "states": {
+        "loading": "Chargement..."
+      },
+      "language": {
+        "browserDefault": "Par défaut du navigateur"
+      },
+      "conversation": {
+        "plan": "Plan",
+        "output": "Sortie",
+        "deniedByUser": "{{toolName}} refusé par l'utilisateur",
+        "tool": "Outil",
+        "thinking": "Réflexion",
+        "toolSummary": {
+          "read": "Lu {{path}}",
+          "searched": "Recherché \"{{query}}\"",
+          "fetched": "Récupéré {{url}}",
+          "ranCommand": "Commande exécutée",
+          "createdTask": "Tâche créée : {{description}}",
+          "todoOperation": "{{operation}} tâches à faire"
+        },
+        "subagent": {
+          "defaultType": "Sous-agent"
+        },
+        "loadingEarlierMessages": "Chargement des messages précédents",
+        "delivery": {
+          "sending": "Envoi…",
+          "accepted": "Accepté · en attente de l’historique",
+          "failed": "Envoi refusé · brouillon conservé",
+          "unconfirmed": "Réception non confirmée · brouillon conservé"
+        },
+        "planStep": {
+          "pending": "À faire",
+          "inProgress": "En cours",
+          "completed": "Terminé",
+          "empty": "Aucune étape fournie"
+        }
+      },
+      "branchSelector": {
+        "placeholder": "Sélectionner une branche",
+        "searchPlaceholder": "Rechercher des branches...",
+        "empty": "Aucune branche trouvée",
+        "badges": {
+          "current": "actuelle",
+          "remote": "distante"
+        },
+        "currentDisabled": "Impossible de sélectionner la branche actuelle"
+      },
+      "orgSwitcher": {},
+      "ok": "OK",
+      "error": "Erreur",
+      "oauth": {},
+      "toolbar": {
+        "sortBy": "Trier par",
+        "groupBy": "Grouper par"
+      },
+      "sorting": {
+        "ascending": "Croissant",
+        "descending": "Décroissant"
+      },
+      "grouping": {
+        "date": "Date",
+        "assignee": "Assigné",
+        "label": "Libellé"
+      },
+      "workspaces": {
+        "title": "Espaces de travail",
+        "searchPlaceholder": "Rechercher...",
+        "active": "Actif",
+        "archived": "Archivé",
+        "loading": "Chargement...",
+        "notFound": "Espace de travail introuvable",
+        "selectToStart": "Sélectionnez un espace de travail pour commencer",
+        "draft": "Brouillon",
+        "viewArchive": "Voir les archives",
+        "backToActive": "Retour aux actifs",
+        "noArchived": "Aucun espace de travail archivé",
+        "noWorkspaces": "Aucun espace de travail",
+        "newWorkspace": "Nouvel espace de travail",
+        "needsAttention": "Nécessite Attention",
+        "idle": "Inactif",
+        "running": "En Cours",
+        "more": "Plus d'actions",
+        "rename": {
+          "title": "Renommer l'espace de travail",
+          "description": "Saisissez un nouveau nom pour cet espace de travail.",
+          "nameLabel": "Nom",
+          "placeholder": "Saisir le nom de l'espace de travail",
+          "action": "Renommer",
+          "renaming": "Renommage..."
+        },
+        "unlinkFromIssue": "Dissocier du problème",
+        "deleteWorkspace": "Supprimer l'espace de travail",
+        "unlink": "Dissocier",
+        "unlinkConfirmMessage": "Êtes-vous sûr de vouloir dissocier cet espace de travail du problème ? L'espace de travail existera toujours mais ne sera plus associé à ce problème.",
+        "unlinkError": "Échec de la dissociation de l'espace de travail",
+        "deleteError": "Échec de la suppression de l'espace de travail",
+        "filesChanged": "{{count}} fichiers",
+        "deleteDialog": {
+          "title": "Supprimer l'espace de travail",
+          "description": "Êtes-vous sûr de vouloir supprimer cet espace de travail ? Cette action est irréversible.",
+          "deleteBranchLabel": "Supprimer la branche",
+          "cannotDeleteOpenPr": "Impossible de supprimer la branche tant que la PR est ouverte",
+          "unlinkFromIssueLabel": "Également dissocier du ticket"
+        },
+        "linkError": "Failed to link workspace"
+      },
+      "attempts": {
+        "workflowDescription": "Avancez en suivant plusieurs étapes",
+        "singleAgentDescription": "Travaillez avec un agent dans une conversation",
+        "title": "Task Attempts",
+        "loading": "Loading attempts...",
+        "empty": "No task attempts yet.",
+        "newWorkflow": "New workflow attempt",
+        "newSingleAgent": "New single-agent attempt",
+        "workflowFallbackTitle": "Workflow attempt",
+        "singleAgentFallbackTitle": "Single-agent attempt",
+        "draftWorkflow": "Draft workflow attempt",
+        "workflowRun": "Run {{id}}",
+        "workspace": "Workspace {{id}}",
+        "remoteWorkspace": "Remote workspace",
+        "openSession": "Open session",
+        "runWorkflow": "Run workflow attempt",
+        "deleteAttempt": "Delete attempt",
+        "deleteWorkflowTitle": "Delete workflow attempt?",
+        "deleteWorkflowMessage": "This deletes the workflow attempt and run history. This cannot be undone.",
+        "deleteWorkflowError": "Failed to delete workflow attempt.",
+        "status": {
+          "draft": "Draft",
+          "ready": "Ready",
+          "running": "Running",
+          "awaitingHuman": "Waiting for human",
+          "succeeded": "Succeeded",
+          "failed": "Failed",
+          "canceled": "Canceled",
+          "archived": "Archived",
+          "completed": "Completed",
+          "active": "Active"
+        }
+      },
+      "fileTree": {
+        "searchPlaceholder": "Rechercher des fichiers...",
+        "noResults": "Aucun fichier correspondant",
+        "title": "Fichiers",
+        "showGitHubComments": "Afficher les commentaires GitHub",
+        "hideGitHubComments": "Masquer les commentaires GitHub",
+        "prevGitHubComment": "Fichier précédent avec commentaires",
+        "nextGitHubComment": "Fichier suivant avec commentaires"
+      },
+      "sections": {
+        "changes": "Modifications",
+        "workingBranch": "Branche de travail",
+        "terminal": "Terminal",
+        "notes": "Notes"
+      },
+      "notes": {
+        "placeholder": "Ajouter des notes sur cet espace de travail...",
+        "selectWorkspace": "Sélectionnez un espace de travail pour voir les notes"
+      },
+      "actions": {
+        "copyPath": "Copier le chemin",
+        "cancel": "Annuler",
+        "saveChanges": "Enregistrer les modifications",
+        "copied": "Copié",
+        "collapse": "Réduire"
+      },
+      "comments": {
+        "addReviewComment": "Ajouter un commentaire de révision",
+        "addPlaceholder": "Ajouter un commentaire...",
+        "editPlaceholder": "Modifier le commentaire...",
+        "copyToReview": "Copier vers la révision"
+      },
+      "confirm": {
+        "defaultConfirm": "Confirmer",
+        "defaultCancel": "Annuler"
+      },
+      "dialogs": {
+        "selectGitRepository": "Sélectionner un dépôt Git",
+        "chooseExistingRepo": "Choisissez un dépôt existant depuis votre système de fichiers"
+      },
+      "empty": {
+        "noChanges": "Aucune modification à afficher"
+      },
+      "commandBar": {
+        "noResults": "Aucun résultat trouvé.",
+        "back": "Retour",
+        "defaultPlaceholder": "Tapez une commande ou recherchez...",
+        "selectBranch": "Select Branch",
+        "selectBranchFor": "Select Branch for {{repoName}}"
+      },
+      "workspacesGuide": {
+        "welcome": {
+          "title": "Bienvenue",
+          "content": "Bienvenue dans les Espaces de travail, une interface repensée pour Lucky Vibe Kanban. Nous la déployons auprès d'utilisateurs sélectionnés pour recueillir leurs premiers retours. Partagez vos impressions à tout moment en utilisant l'icône de feedback dans la barre de navigation."
+        },
+        "commandBar": {
+          "title": "Barre de commandes",
+          "content": "La barre de commandes est votre hub central de navigation. Ouvrez-la avec CMD+K pour rechercher et accéder à toutes les actions disponibles dans un espace de travail."
+        },
+        "contextBar": {
+          "title": "Barre de contexte",
+          "content": "La barre de contexte vous permet de basculer rapidement entre les panneaux. Faites-la glisser là où cela vous convient le mieux."
+        },
+        "sidebar": {
+          "title": "Barre latérale des espaces de travail",
+          "content": "Visualisez l'état de tous vos espaces de travail d'un coup d'œil. Les notifications mettent en évidence ceux qui nécessitent votre attention. Archivez les espaces de travail fusionnés pour garder votre barre latérale propre."
+        },
+        "multiRepo": {
+          "title": "Support multi-dépôts",
+          "content": "Ajoutez plusieurs dépôts à un seul espace de travail. Référencez le code d'un dépôt tout en travaillant dans un autre, ou implémentez des modifications sur plusieurs dépôts à la fois."
+        },
+        "sessions": {
+          "title": "Sessions multiples",
+          "content": "Créez plusieurs sessions de conversation d'agent au sein d'un même espace de travail, y compris des sessions avec différents agents. Cela vous aide à contourner les limites de conversation ou à lancer des agents de révision dans des fils séparés."
+        },
+        "diffs": {
+          "title": "Diffs et commentaires",
+          "content": "Le panneau de diffs repensé inclut une arborescence de vos modifications. Commentez directement sur les diffs pour donner des retours à l'agent, et visualisez les commentaires GitHub lorsque votre espace de travail est lié à une PR."
+        },
+        "classicUi": {
+          "title": "Retourner à l'interface classique",
+          "content": "Cliquez sur l'icône de sortie à gauche de la barre de navigation pour revenir au tableau kanban classique. Pour désactiver complètement la nouvelle interface, modifiez l'option \"Activer la bêta des espaces de travail\" sous \"Fonctionnalités bêta\" dans les paramètres."
+        }
+      },
+      "logs": {
+        "searchLogs": "Rechercher dans les logs",
+        "selectProcessToView": "Sélectionnez un processus pour voir les logs"
+      },
+      "processes": {
+        "noProcesses": "Aucun processus",
+        "terminal": "Terminal"
+      },
+      "search": {
+        "matchCount": "{{current}} sur {{total}}",
+        "noMatches": "Aucune correspondance"
+      },
+      "contextUsage": {
+        "cumulative": "Tokens cumulés : {{tokens}}",
+        "label": "Utilisation du contexte",
+        "emptyTooltip": "Utilisation du contexte indisponible",
+        "tooltip": "Contexte : {{percentage}}% · {{used}} / {{total}} tokens",
+        "ariaLabel": "Utilisation du contexte : {{percentage}}%"
+      },
+      "shortcuts": {
+        "title": "Raccourcis Clavier",
+        "inWorkspace": "(dans l'espace de travail)",
+        "sequentialHint": "Raccourcis séquentiels : Appuyez sur la première touche, puis sur la seconde en 500ms.",
+        "configurableHint": "Configurable dans Paramètres → Général → Saisie de Message",
+        "groups": {
+          "quickActions": "Actions Rapides",
+          "navigation": "Navigation",
+          "modifiers": "Modificateurs",
+          "goTo": "Aller à (G ...)",
+          "workspace": "Espace de travail (W ...)",
+          "view": "Vue (V ...)",
+          "issues": "Tickets (I ...)",
+          "git": "Git (X ...)",
+          "yank": "Copier (Y ...)",
+          "toggle": "Basculer (T ...)",
+          "run": "Exécuter (R ...)"
+        },
+        "actions": {
+          "showHelp": "Afficher cette aide",
+          "closeCancel": "Fermer/annuler",
+          "createNewTask": "Créer une nouvelle tâche",
+          "deleteSelected": "Supprimer la sélection",
+          "focusSearch": "Aller à la recherche",
+          "moveDown": "Déplacer vers le bas",
+          "moveUp": "Déplacer vers le haut",
+          "moveLeft": "Déplacer vers la gauche",
+          "moveRight": "Déplacer vers la droite",
+          "openCommandBar": "Ouvrir la barre de commandes",
+          "formatInlineCode": "Format inline code",
+          "sendMessage": "Envoyer le message",
+          "settings": "Aller aux Paramètres",
+          "new-workspace": "Aller au Nouvel espace de travail",
+          "duplicate-workspace": "Dupliquer l'espace de travail",
+          "rename-workspace": "Renommer l'espace de travail",
+          "pin-workspace": "Épingler/Désépingler l'espace de travail",
+          "archive-workspace": "Archiver l'espace de travail",
+          "delete-workspace": "Supprimer l'espace de travail",
+          "toggle-changes-mode": "Basculer le panneau Modifications",
+          "toggle-logs-mode": "Basculer le panneau Logs",
+          "toggle-preview-mode": "Basculer le panneau Aperçu",
+          "toggle-left-sidebar": "Basculer la barre latérale gauche",
+          "toggle-left-main-panel": "Basculer le panneau Chat",
+          "create-issue": "Créer un ticket",
+          "change-issue-status": "Changer le statut",
+          "change-issue-priority": "Changer la priorité",
+          "change-assignees": "Changer les assignés",
+          "make-sub-issue-of": "Transformer en sous-ticket de",
+          "add-sub-issue": "Ajouter un sous-ticket",
+          "remove-parent-issue": "Retirer le parent",
+          "link-workspace": "Lier un espace de travail",
+          "duplicate-issue": "Dupliquer le ticket",
+          "delete-issue": "Supprimer le ticket",
+          "git-create-pr": "Créer une Pull Request",
+          "git-merge": "Fusionner la branche",
+          "git-rebase": "Rebaser la branche",
+          "git-push": "Pousser les modifications",
+          "copy-path": "Copier le chemin",
+          "copy-raw-logs": "Copier les logs bruts",
+          "toggle-dev-server": "Basculer le serveur de développement",
+          "toggle-wrap-lines": "Basculer le retour à la ligne",
+          "run-setup-script": "Exécuter le script de configuration",
+          "run-cleanup-script": "Exécuter le script de nettoyage",
+          "run-archive-script": "Exécuter le script d'archivage"
+        }
+      },
+      "typeahead": {
+        "tags": "Tags",
+        "files": "Fichiers",
+        "commands": "Commandes",
+        "chooseRepo": "Choisir un dépôt",
+        "selectedRepo": "Dépôt sélectionné : {{repoName}}",
+        "missingRepo": "Le dépôt sélectionné n'est plus disponible.",
+        "noTagsOrFiles": "Aucun tag ou fichier trouvé",
+        "createTag": "Créer un nouveau tag",
+        "noCommands": "Aucune commande disponible pour cet agent."
+      },
+      "kanban": {
+        "attachments": {
+          "title": "Pièces jointes",
+          "add": "Ajouter un fichier",
+          "empty": "Aucune pièce jointe",
+          "loadFailed": "Impossible de charger les pièces jointes.",
+          "uploadFailed": "Envoi non confirmé. Vérifiez le nom, la taille, le format et les droits, puis actualisez la liste.",
+          "downloadFailed": "Impossible de télécharger la pièce jointe.",
+          "retry": "Actualiser"
+        },
+        "noVisibleStatuses": "Tous les statuts sont masqués. Utilisez les paramètres d'affichage ou changez d'onglet pour voir les problèmes.",
+        "noProjectFound": "Aucun projet trouvé",
+        "unassigned": "Non assigné",
+        "noTagsAvailable": "Aucun tag disponible",
+        "createNewIssue": "Créer un nouveau ticket",
+        "searchTags": "Rechercher des tags...",
+        "selectColorFor": "Sélectionner la couleur pour",
+        "createTag": "Créer",
+        "noPrCreated": "Aucune PR créée",
+        "noCommentsYet": "Aucun commentaire",
+        "createdBy": "Créé par",
+        "comments": "Commentaires",
+        "enterCommentPlaceholder": "Entrez votre commentaire ici...",
+        "attachFile": "Joindre un fichier",
+        "attachFileHint": "Joindre des fichiers (20Mo max par fichier)",
+        "dropFilesHere": "Déposez les fichiers ici",
+        "fileDropHint": "Tout type de fichier jusqu'à 20Mo",
+        "unknownUser": "Utilisateur inconnu",
+        "deletedUser": "Utilisateur supprimé",
+        "replyQuotePrefix": "a écrit :",
+        "moreActions": "Plus d'actions",
+        "closePanel": "Fermer le panneau",
+        "copyLink": "Copier le lien",
+        "issueTitlePlaceholder": "Titre du ticket...",
+        "issueDescriptionPlaceholder": "Entrez la description de la tâche...",
+        "createDraftWorkspaceImmediately": "Créer immédiatement un espace de travail brouillon",
+        "createDraftWorkspaceDescription": "Après la création de l'issue, ouvrir le formulaire de création de workspace pré-rempli avec les détails de l'issue",
+        "createIssue": "Créer la tâche",
+        "newIssue": "Nouveau ticket",
+        "previewCodeBlock": "[Bloc de code]",
+        "previewImage": "[Image]",
+        "previewImageWithName": "[Image : {{name}}]",
+        "previewFile": "[Fichier]",
+        "previewFileWithName": "[Fichier : {{name}}]",
+        "imageAttachmentNameFallback": "Pièce jointe",
+        "removeImage": "Supprimer l'image",
+        "downloadAttachment": "Télécharger la pièce jointe",
+        "subIssues": "Sous-tâches",
+        "noSubIssues": "Aucune sous-tâche",
+        "markIndependentIssue": "Marquer comme problème indépendant",
+        "parentIssue": "Parent",
+        "subIssueIndicator": "↳",
+        "viewTabs": {
+          "active": "Actif",
+          "all": "Tout",
+          "archived": "Archived"
+        },
+        "loginRequired": {},
+        "team": "Team",
+        "personal": "Personal",
+        "searchPlaceholder": "Search issues...",
+        "filters": "Filters",
+        "clearFilters": "Clear filters",
+        "filtersDescription": "Adjust filters and sorting for this board view.",
+        "filterByTag": "Filter by tag",
+        "filterByPriority": "Filter by priority",
+        "tags": "Tags",
+        "sortBy": "Sort",
+        "workspaceSidebar": {
+          "sortDialogTitle": "Sort workspaces",
+          "sortDialogDescription": "Choose how workspaces are ordered in the sidebar.",
+          "sortByLabel": "Sort by",
+          "sortOrderLabel": "Sort order",
+          "sortUpdatedAt": "Updated at",
+          "sortCreatedAt": "Created at",
+          "filterDialogTitle": "Filter workspaces",
+          "filterDialogDescription": "Narrow down workspaces by project and PR state.",
+          "projectFilterLabel": "Project",
+          "prFilterLabel": "PR",
+          "prFilterAll": "All",
+          "prFilterHasPr": "Has PR",
+          "prFilterNoPr": "No PR",
+          "noProject": "No project",
+          "sortButtonTitle": "Sort workspaces",
+          "filterButtonTitle": "Filter workspaces"
+        },
+        "sortAscending": "Ascending",
+        "sortDescending": "Descending",
+        "assignee": "Assignee",
+        "self": "Me",
+        "priority": "Priority",
+        "subIssuesFilterLabel": "Sub-issues",
+        "workspacesFilterLabel": "Workspaces",
+        "selectAssignees": "Select assignees...",
+        "relationships": "Relationships",
+        "noRelationships": "No relationships",
+        "openProjectsGuide": "Projects guide",
+        "editProjectSettings": "Edit project settings",
+        "linkWorkspace": "Link workspace...",
+        "createNewWorkspace": "Create new workspace",
+        "workspaces": "Workspaces",
+        "showingWorkspaces": "Showing {{count}} of {{total}}",
+        "changeColor": "Change color",
+        "editName": "Edit name",
+        "deleteStatus": "Delete status",
+        "cannotDeleteWithIssues": "Move issues first",
+        "lastVisibleStatus": "At least one status must be visible",
+        "showStatus": "Show status",
+        "hideStatus": "Hide status",
+        "newStatus": "New Status",
+        "visibleColumns": "Visible Columns",
+        "dragToRearrange": "Drag to re-arrange",
+        "addColumn": "Add column",
+        "projectsGuide": {
+          "intro": {
+            "title": "Welcome",
+            "content": "Welcome to Lucky Vibe Kanban. Use the help sections in this panel to learn how things work, then create your first issue. You can re-open this help dialog or give feedback anytime from the navbar."
+          },
+          "welcome": {
+            "title": "Projects",
+            "content": "The project page is where you manage issues. You can view your issues as a kanban board, or as a list, and filter by status, tag, assignee and more."
+          },
+          "issues": {
+            "title": "Issues",
+            "content": "Each issue represents a feature or problem to solve. Issues have statuses, priorities, assignees, tags, relationships, comments, sub-issues and more."
+          },
+          "workspaces": {
+            "title": "Workspaces",
+            "content": "To start working on an issue, create a workspace. A single issue can have multiple workspaces. Issues describe the work to be done, workspaces are where the work happens."
+          }
+        },
+        "switchToList": "Switch to list view",
+        "switchToKanban": "Switch to kanban view"
+      },
+      "createMode": {
+        "headings": {
+          "repoStep": "Sur quels dépôts voulez-vous travailler ?",
+          "chatStep": "Sur quoi voulez-vous travailler ?"
+        },
+        "repoPicker": {
+          "actions": {
+            "recent": "Récents",
+            "browse": "Parcourir",
+            "create": "Créer"
+          },
+          "setupHintTitle": "Scripts de Configuration",
+          "setupHint": "Astuce : Configurez les scripts d'installation pour ce dépôt dans Paramètres → Dépôts",
+          "setupHintDismiss": "Fermer",
+          "setupHintLink": "Configure in Settings",
+          "selectBranch": "Select branch",
+          "changeBranch": "Change branch",
+          "removeRepo": "Remove {{name}}",
+          "errors": {
+            "alreadySelected": "Repository is already selected",
+            "noRecentRepositories": "No recently used repositories found. Browse repositories instead.",
+            "loadRepositoriesOrBranches": "Failed to load repositories or branches",
+            "registerRepository": "Failed to register repository",
+            "createRepository": "Failed to create repository",
+            "loadBranches": "Failed to load branches"
+          }
+        }
+      },
+      "modelSelector": {
+        "preset": "Préréglage",
+        "custom": "Personnaliser",
+        "permissions": "Permissions",
+        "permissionAuto": "Auto",
+        "permissionAsk": "Demander",
+        "permissionPlan": "Plan",
+        "agent": "Agent",
+        "default": "Par défaut",
+        "model": "Modèle",
+        "clearOverride": "Clear override",
+        "unverified": "Unverified",
+        "unsupported": "Unsupported",
+        "approvalNever": "Never ask",
+        "approvalOnRequest": "Ask when needed",
+        "approvalUntrusted": "Ask for untrusted operations",
+        "source": {
+          "override": "Explicit override",
+          "profile": "Inherited: explicit profile setting",
+          "configured": "Inherited: configured value",
+          "provider": "Inherited: provider default",
+          "resume": "Inherited: resumed value (unverified)",
+          "unverified": "Inherited value is unverified"
+        }
+      },
+      "crashScreen": {
+        "title": "Une erreur est survenue",
+        "description": "L'application a rencontré une erreur inattendue.",
+        "reload": "Recharger",
+        "showDetails": "Afficher les détails",
+        "hideDetails": "Masquer les détails"
+      },
+      "syncError": {
+        "networkErrors": "Erreurs réseau",
+        "streamsAffected": "{{count}} flux affecté",
+        "streamsAffected_other": "{{count}} flux affectés",
+        "status": "(statut {{status}})",
+        "refreshPage": "Actualiser la page"
+      },
+      "onboardingSignIn": {},
+      "appBar": {
+        "kanban": {}
+      },
+      "personal": "Personal",
+      "askQuestion": {
+        "title": "L'agent pose une question",
+        "selectMultiple": "sélection multiple",
+        "confirmSelection": "Confirmer la sélection",
+        "submitting": "Envoi des réponses...",
+        "answeredCount": "Répondu à {{count}} question",
+        "answeredCount_other": "Répondu à {{count}} questions"
+      },
+      "workflow": {
+        "presets": {
+          "title": "Workflow presets",
+          "method": "How to proceed",
+          "single": "Single agent (default)",
+          "implement_review": "Implement → independent review → stop",
+          "research_synthesize": "Research perspectives → synthesize → stop",
+          "inventory_reduce": "Inventory → reduction proposal → stop",
+          "scope": "Scope",
+          "perspectives": "Perspectives (one per line, 1–8)",
+          "additions": "Additions for this launch",
+          "projectSource": "Project additions and source revision",
+          "projectAdditions": "Project additions (fixed at each launch)",
+          "model": "Model (provider default when empty)",
+          "profile": "Profile (default when empty)",
+          "history": "Historical definitions",
+          "historyNotice": "Saved definitions remain available. Start new work from an Issue using single agent or one of the three presets. Existing Run retry uses its saved graph.",
+          "results": "Open results",
+          "start": "Start work",
+          "startDescription": "Single agent or a fixed Workflow preset",
+          "startAtIssue": "Choose single agent or a preset in the Issue start dialog. Presets return their reports and stop.",
+          "stopContract": "Reports may recommend. Adoption, fixes, deletion, merge and publication require a separate instruction. Reporting phases protect source; unavailable protection stops the phase. Temporary/cache writes needed for supported verification remain separate."
+        },
+        "entry": {
+          "title": "Workflow attempt",
+          "subtitle": "Design the task attempt before running agents",
+          "openCanvas": "Open workflow",
+          "openCanvasAria": "Open workflow attempt"
+        },
+        "draft": {
+          "name": "Workflow attempt for {{title}}",
+          "untitledTask": "Untitled task"
+        },
+        "defaultGraph": {
+          "familiarizeLabel": "Understand project",
+          "agentPrompt": "Review the current project structure, key modules, and task context. Summarize your understanding, risks, and next implementation plan.",
+          "stageTitle": "Stage 1: Understand project",
+          "stageDescription": "Start by understanding the project, then add implementation, review, or test nodes as needed.",
+          "noteTitle": "Note",
+          "noteContent": "Record this stage's goals, constraints, or notes.",
+          "newStageTitle": "New stage",
+          "newStageDescription": "Group related Agent Steps in one stage."
+        },
+        "nodes": {
+          "start": {
+            "label": "Start",
+            "summary": "Entry point"
+          },
+          "end": {
+            "label": "End",
+            "summary": "Exit point"
+          },
+          "agent": {
+            "label": "Agent Step",
+            "summary": "Role: {{role}}"
+          },
+          "condition": {
+            "label": "Condition",
+            "summary": "{{count}} branches"
+          },
+          "humanGate": {
+            "label": "Human Gate",
+            "summary": "Waits for approval"
+          },
+          "transform": {
+            "label": "Transform",
+            "summary": "Mode: {{mode}}"
+          }
+        },
+        "edges": {
+          "default": "Default",
+          "condition": "Condition",
+          "approve": "Approve",
+          "reject": "Reject",
+          "winner": "Winner",
+          "options": {
+            "default": "Continue to the next node.",
+            "condition_branch": "Route through a conditional branch.",
+            "approval": "Continue after a human approval.",
+            "rejection": "Route after a human rejection.",
+            "arena_winner": "Promote the winning arena attempt."
+          }
+        },
+        "metadata": {
+          "trigger": "Trigger",
+          "state": "State",
+          "role": "Role",
+          "branches": "Branches",
+          "branchCount": "Branches",
+          "branchCountValue": "{{count}} branches",
+          "routingMode": "Routing",
+          "action": "Action",
+          "mode": "Mode",
+          "attempts": "Attempts",
+          "attemptCount": "Attempts",
+          "attemptCountValue": "{{count}} attempts",
+          "promote": "Promote",
+          "branch": "Branch {{index}}"
+        },
+        "fields": {
+          "display_name": "Display name",
+          "role_template_id": "Role template ID",
+          "prompt_template": "Prompt template",
+          "routing_mode": "Routing mode",
+          "branches": "Branches",
+          "prompt_to_human": "Prompt to human",
+          "required_action": "Required action",
+          "mode": "Mode",
+          "template": "Template",
+          "regex": "Regex",
+          "max_chars": "Max chars",
+          "attempts": "Attempts"
+        },
+        "fieldOptions": {
+          "routing_mode": {
+            "single": "Single branch",
+            "multi": "Multiple branches"
+          },
+          "required_action": {
+            "approve": "Approve only",
+            "approve_or_reject": "Approve or reject"
+          },
+          "mode": {
+            "template": "Template",
+            "regex_extract": "Regex extract",
+            "truncate": "Truncate"
+          }
+        },
+        "canvasState": {
+          "draft": "Draft",
+          "configured": "Configured",
+          "pending": "Pending",
+          "running": "Running",
+          "succeeded": "Done",
+          "failed": "Failed",
+          "waiting": "Waiting",
+          "skipped": "Skipped"
+        },
+        "errors": {
+          "createDraftFailed": "Failed to create workflow draft.",
+          "notLinkedToAttempt": "This workflow is not linked to a task attempt.",
+          "repositoryRequired": "This workflow needs a workspace with at least one repository. Select at least one repository before starting the run.",
+          "runInputRequired": "Add run input before starting the workflow.",
+          "draftMissing": "This local workflow draft no longer exists. Create a new workflow attempt to continue.",
+          "saveBeforeRun": "Save the workflow attempt before starting a run.",
+          "saveBeforeSession": "Save the workflow attempt before opening an agent session.",
+          "startFailed": "Failed to start workflow run.",
+          "invalidGraph": "Workflow JSON did not contain a valid workflow.",
+          "parseGraphFailed": "Workflow JSON could not be parsed."
+        },
+        "repositoryDialog": {
+          "title": "New workflow attempt",
+          "errors": {
+            "repositoryRequired": "Select at least one repository before creating a workflow.",
+            "branchRequired": "Select a branch for every repository before creating a workflow."
+          }
+        },
+        "runDialog": {
+          "title": "Run workflow attempt",
+          "description": "Start this issue-bound workflow attempt.",
+          "mainWorkspace": "Main workspace",
+          "createWorkflowWorkspace": "Create workflow workspace",
+          "usesExistingWorkspace": "Uses existing workspace.",
+          "usesExistingWorkspaceWithBranch": "Uses existing workspace on {{branch}}.",
+          "createWorkspaceHint": "The backend will create a dedicated workflow workspace for this run.",
+          "runInput": "Run input",
+          "startRun": "Start run"
+        },
+        "editor": {
+          "runAttempt": "Run workflow attempt",
+          "runWorkflow": "Run workflow",
+          "loadFailed": "Failed to load workflow: {{message}}",
+          "backToWorkflows": "Back to workflows",
+          "workflowNamePlaceholder": "Workflow name",
+          "descriptionPlaceholder": "Description",
+          "systemTemplateReadOnly": "System template (read-only)",
+          "addStep": "Add Step",
+          "addWorkflowStep": "Add workflow step",
+          "addAgentStep": "Add Agent Step",
+          "nodePalette": "Node library",
+          "nodePaletteReadOnly": "Copy this template to add or drag steps.",
+          "searchSteps": "Search steps...",
+          "noStepTypesFound": "No step types found",
+          "sections": {
+            "execution": "Execution",
+            "control": "Control",
+            "structure": "Structure"
+          },
+          "tidy": "Tidy",
+          "note": "Note",
+          "stage": "Stage",
+          "validate": "Validate",
+          "validation": "Validation",
+          "graphValid": "Workflow is valid",
+          "validationFound": "Validation found {{count}} issue.",
+          "validationFound_other": "Validation found {{count}} issues.",
+          "openLatestRun": "Open latest run",
+          "copyToProject": "Copy to project",
+          "copyName": "{{name}} (Copy)",
+          "copySuffix": "copy",
+          "deleteAgentStepTitle": "Delete Agent Step",
+          "deleteAgentStepMessage": "This removes the step from the workflow. The existing session history is not copied into another step.",
+          "agentStepActions": "Agent step actions",
+          "nodeActions": "Node actions",
+          "openSession": "Open session",
+          "duplicate": "Duplicate",
+          "runStep": "Run step",
+          "edgeActions": "Edge actions",
+          "insertAgentStep": "Insert Agent Step",
+          "reconnect": "Reconnect",
+          "reconnectSource": "Reconnect source",
+          "reconnectTarget": "Reconnect target",
+          "deleteEdge": "Delete edge",
+          "runWorkflowToExecuteStep": "Run the workflow to execute this step."
+        },
+        "canvas": {
+          "openSession": "Open session",
+          "runStep": "Run step",
+          "runStepUnavailable": "Single-step run is not available yet.",
+          "nodeFallback": "Node",
+          "updatedForNextRunTitle": "Configuration was updated after the latest run and applies to the next run.",
+          "updatedForNextRun": "Updated for next run",
+          "sessionReady": "Session ready",
+          "draftSession": "Draft session",
+          "deleteNote": "Delete note",
+          "notePlaceholder": "Write a note...",
+          "deleteStageGroup": "Delete stage group",
+          "stageDescriptionPlaceholder": "Stage description",
+          "openEdgeActions": "Open edge actions for {{id}}"
+        },
+        "agentEdit": {
+          "title": "Edit Agent Step",
+          "description": "Configure the session prompt and executor for this step.",
+          "close": "Close editor",
+          "runningHint": "This step is currently running. Prompt and agent settings can be edited after it finishes.",
+          "nextRunHint": "Changes apply to the next workflow run or the next trigger of this step.",
+          "stepTitle": "Step title",
+          "defaultTitle": "Agent Step",
+          "defaultPrompt": "Default prompt",
+          "promptPlaceholder": "Describe what this agent step should do...",
+          "executor": "Executor",
+          "selectExecutor": "Select executor",
+          "agent": "Agent",
+          "saveStep": "Save step"
+        },
+        "router": {
+          "toolbar": "Router",
+          "title": "Router agent",
+          "description": "Select the agent that evaluates Condition branches for this workflow.",
+          "close": "Close router settings",
+          "executor": "Agent",
+          "selectExecutor": "Select agent",
+          "agent": "Agent",
+          "save": "Save router"
+        },
+        "inspector": {
+          "selectNode": "Select a node to inspect",
+          "selectEdge": "Select an edge to inspect",
+          "step": "Step",
+          "routerAgent": "Router agent",
+          "routerSharedNote": "Used by all Condition nodes in this workflow.",
+          "configureRouter": "Configure",
+          "routerMissing": "Router agent is not configured.",
+          "branches": "Branches",
+          "noConditionBranches": "No outgoing targets. Connect this Condition to downstream nodes to create branch rows.",
+          "conditionBranchHelp": "Each outgoing line becomes a branch. Describe when the router should choose each target.",
+          "nodeIdTitle": "Node ID: {{nodeId}}",
+          "branchTarget": "Target",
+          "selectTarget": "Select target",
+          "branchCondition": "Route when",
+          "branchConditionPlaceholder": "Example: upstream output mentions UI, layout, style, or interaction changes",
+          "attempts": "Attempts",
+          "attemptLabel": "Attempt {{index}}",
+          "addAttempt": "Add attempt",
+          "removeAttempt": "Remove attempt {{index}}",
+          "promptOverride": "Prompt template override",
+          "edgeProperties": "Edge properties",
+          "source": "Source",
+          "target": "Target",
+          "routeType": "Route type",
+          "edgeId": "Edge ID"
+        },
+        "agentDraft": {
+          "defaultStepName": "Agent step",
+          "promptPlaceholder": "Describe this workflow step...",
+          "selectExecutor": "Select executor",
+          "startRun": "Start run",
+          "starting": "Starting..."
+        },
+        "templates": {
+          "title": "Workflows",
+          "newCanvas": "New workflow",
+          "newWorkflowName": "New workflow",
+          "loadFailed": "Failed to load workflows: {{message}}",
+          "emptyTitle": "No workflows yet",
+          "emptyDescription": "Start from a blank workflow for this project.",
+          "createCanvas": "Create workflow",
+          "untitled": "Untitled",
+          "noDescription": "No description provided.",
+          "updated": "Updated {{date}}",
+          "openCanvas": "Open workflow"
+        },
+        "runPage": {
+          "loadingRun": "Loading run...",
+          "loadFailed": "Failed to load run {{runId}}",
+          "canvas": "Workflow",
+          "dashboard": "Dashboard",
+          "taskAttempt": "Task attempt {{id}}",
+          "workflowRun": "Workflow run {{id}}"
+        },
+        "runCanvas": {
+          "loadingGraph": "Loading workflow...",
+          "loadGraphFailed": "Workflow could not be loaded for this run.",
+          "nodeDetails": "Node details",
+          "notExecutedYet": "Not executed yet",
+          "selectNode": "Select a node",
+          "nodeNotExecuted": "This node has not executed yet.",
+          "selectNodeDetails": "Select a node in the workflow to view its details.",
+          "humanActionRequired": "Human action required",
+          "reviewNodeToProceed": "Review this node to proceed.",
+          "approving": "Approving...",
+          "rejecting": "Rejecting...",
+          "conversationAgentOnly": "Conversation is available for Agent and Condition nodes.",
+          "conditionBranchFailed": "Failed to select condition branch.",
+          "conditionRouterBranches": "Available branches",
+          "continueSelectedBranches": "Continue selected branches",
+          "executionId": "Execution ID",
+          "nodeId": "Node ID",
+          "nodeType": "Node type",
+          "noConditionBranches": "No connected condition branches are available.",
+          "workspaceId": "Workspace ID",
+          "noWorkspace": "No workspace",
+          "started": "Started",
+          "finished": "Finished",
+          "notFinished": "Not finished",
+          "selectConditionBranch": "Select",
+          "selectingConditionBranch": "Selecting..."
+        },
+        "debug": {
+          "noDebugData": "No debug data for this step.",
+          "runInput": "Run input",
+          "noRunInput": "No run input.",
+          "promptTemplate": "Prompt template",
+          "noPromptTemplate": "No prompt template.",
+          "renderedPrompt": "Rendered prompt",
+          "noRenderedPrompt": "No rendered prompt.",
+          "upstreamOutputs": "Upstream outputs",
+          "noUpstreamOutput": "No upstream output.",
+          "noSessionId": "No session ID.",
+          "noProcessId": "No process ID."
+        },
+        "runStatus": {
+          "pending": "Pending",
+          "running": "Running",
+          "awaitingHuman": "Waiting for human",
+          "succeeded": "Succeeded",
+          "failed": "Failed",
+          "canceled": "Canceled"
+        },
+        "nodeStatus": {
+          "pending": "Pending",
+          "running": "Running",
+          "succeeded": "Succeeded",
+          "failed": "Failed",
+          "awaitingHuman": "Waiting for human",
+          "skipped": "Skipped"
+        },
+        "dashboard": {
+          "runDetails": "Run details",
+          "issueId": "Issue ID",
+          "workflow": "Workflow",
+          "runId": "Run ID",
+          "status": "Status",
+          "progress": "Progress",
+          "cancelRun": "Cancel run",
+          "cancelFailed": "Failed to cancel workflow run.",
+          "retryFailed": "Failed to retry workflow step.",
+          "approveFailed": "Failed to approve workflow step.",
+          "rejectFailed": "Failed to reject workflow step.",
+          "stepsSucceeded": "{{completed}} / {{total}} steps succeeded",
+          "runningCount": "{{count}} running",
+          "waitingCount": "{{count}} waiting",
+          "failedCount": "{{count}} failed",
+          "skippedCount": "{{count}} skipped",
+          "stepsTimeline": "Steps timeline",
+          "noStepsExecuted": "No steps executed yet.",
+          "session": "Session",
+          "retryStep": "Retry step",
+          "codeChanges": "Code changes",
+          "openWorkflowWorkspace": "Open workflow workspace",
+          "inspectFiles": "Inspect files",
+          "noCodeChanges": "No code changes associated with this run.",
+          "selectedStep": "Step: {{nodeId}}",
+          "selectStep": "Select a step",
+          "noStepSelected": "No step selected.",
+          "input": "Input",
+          "output": "Output",
+          "noInput": "No input",
+          "noOutput": "No output",
+          "error": "Error",
+          "approve": "Approve",
+          "reject": "Reject",
+          "decisionsMade": "Decisions made",
+          "noDecisionNodes": "No decision nodes in this run.",
+          "conditionMet": "Condition met",
+          "none": "None",
+          "arenaGroup": "Arena group",
+          "pickWinner": "Pick winner",
+          "winner": "Winner",
+          "agentContribution": "Agent contribution",
+          "totalTokens": "Total tokens",
+          "estimatedCost": "Estimated cost",
+          "agentSteps": "Agent steps",
+          "controlSteps": "Control steps",
+          "notStarted": "Not started",
+          "notAvailable": "N/A"
+        },
+        "agentSessions": {
+          "title": "Agent sessions",
+          "none": "This Agent Step has not created a Session in this run yet.",
+          "session": "Session {{id}}",
+          "run": "Run {{id}}",
+          "process": "Process {{id}}",
+          "open": "Open",
+          "noOutputYet": "No output yet"
+        },
+        "nodeSession": {
+          "agentStepSession": "Agent Step Session",
+          "conditionRouterSession": "Condition Router Session",
+          "nodeSession": "Node Session",
+          "sessionNotStarted": "Session not started",
+          "cockpit": "Agent Step Cockpit",
+          "runThisStep": "Run this step",
+          "editConfig": "Edit config",
+          "inspectFiles": "Inspect files",
+          "openWorkspace": "Open workspace",
+          "lastRunFailed": "Last run failed",
+          "failedWithoutMessage": "The agent step failed without a captured error message.",
+          "runningNow": "Running now",
+          "startedDuration": "Started {{started}} / {{duration}}",
+          "agentWorking": "The agent is currently working in this session.",
+          "waitingForDecision": "This step is waiting for a decision before the workflow continues.",
+          "lastRunSucceeded": "Last run succeeded",
+          "finishedDuration": "Finished {{finished}} / {{duration}}",
+          "notStartedYet": "Not started yet",
+          "readyForConversation": "The session is ready for manual conversation or the next workflow run.",
+          "noSessionYet": "This step does not have a session yet.",
+          "technicalDetails": "Technical details",
+          "sessionId": "Session ID",
+          "processId": "Process ID",
+          "conversation": "Conversation",
+          "session": "Session: {{id}}",
+          "noAgentResponse": "No agent response has been captured yet.",
+          "nodePrompt": "Node prompt",
+          "noPrompt": "No prompt has been captured yet.",
+          "rawRouterOutput": "Raw router output"
+        }
+      },
+      "todo": {
+        "expandBody": "Voir plus",
+        "collapseBody": "Voir moins",
+        "creationSource": "Créé via : {{source}}",
+        "creationSourceUnknown": "Inconnu",
+        "creationSourceHint": "Le canal utilisé pour créer ce TODO, pas la personne qui l’a conçu ou rédigé.",
+        "title": "TODO list",
+        "board": "Kanban board",
+        "newBody": "Add a thought or TODO…",
+        "category": "Category",
+        "uncategorized": "Uncategorized",
+        "categoryRequired": "Saisissez une catégorie avant d’ajouter une tâche.",
+        "inputHint": "Entrée pour envoyer/ajouter, Ctrl+Entrée pour un saut de ligne",
+        "add": "Add",
+        "showCompleted": "Show completed",
+        "empty": "No TODOs to show. Add your next thought above.",
+        "editBody": "Edit TODO",
+        "save": "Save",
+        "cancel": "Cancel",
+        "markComplete": "Mark complete: {{body}}",
+        "markIncomplete": "Mark incomplete: {{body}}",
+        "relatedCard": "Related card",
+        "itemActions": "TODO actions",
+        "edit": "Edit",
+        "delete": "Delete",
+        "confirmDelete": "Delete this TODO?",
+        "project": "Project",
+        "chooseProject": "Choose a Project",
+        "integration": "Fusion automatique"
+      },
+      "integrationPanel": {},
+      "markdownReading": {
+        "outline": "Sommaire",
+        "decision": "Décision attendue",
+        "note": "Note",
+        "tip": "Conseil",
+        "important": "Important",
+        "warning": "Avertissement",
+        "caution": "Attention"
+      },
+      "interactiveHelp": {
+        "currentSource": "Current distribution",
+        "answerSource": "Source for this question and answer",
+        "unknownRevision": "Unknown revision",
+        "openWorkspace": "Open input, approvals and execution details",
+        "title": "Ask LVK",
+        "description": "Ask the configured default agent about this version of LVK. It reads bundled public source, documentation and Git history. Existing agent authentication and usage costs apply.",
+        "conversation": "Conversation",
+        "new": "New conversation",
+        "loading": "Loading…",
+        "question": "Your question",
+        "ask": "Ask",
+        "cancel": "Cancel answer",
+        "delete": "Delete conversation",
+        "retention": "Conversations are retained until deleted. Closing help does not cancel an answer. To develop LVK, use a normal Project and Workspace.",
+        "status": {
+          "pending": "Queued",
+          "starting": "Starting",
+          "running": "Investigating…",
+          "awaiting_input": "Waiting for input",
+          "awaiting_approval": "Waiting for approval",
+          "cancelling": "Cancelling…",
+          "succeeded": "Answered",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "crashed": "Agent crashed",
+          "audit_failed": "Audit failed"
+        }
+      },
+      "diffStreamError": "Erreur du flux de diff : {{message}}"
+    },
+    "settings": {
+      "settings": {
+        "common": {
+          "unsavedChanges": "• Vous avez des modifications non enregistrées",
+          "discardChangesConfirm": "Discard unsaved changes?"
+        },
+        "unsavedChanges": {
+          "title": "Modifications non enregistrées",
+          "message": "Vous avez des modifications non enregistrées. Êtes-vous sûr de vouloir fermer sans enregistrer ?",
+          "discard": "Abandonner les modifications",
+          "cancel": "Continuer l'édition"
+        },
+        "layout": {
+          "nav": {
+            "title": "Paramètres",
+            "general": "Général",
+            "generalDesc": "Thème, notifications et préférences",
+            "projects": "Projets",
+            "projectsDesc": "Dépôts de projet et configuration",
+            "repos": "Dépôts",
+            "reposDesc": "Scripts et configuration des dépôts",
+            "agents": "Agents",
+            "agentsDesc": "Configurations des agents de codage",
+            "mcp": "Serveurs MCP",
+            "mcpDesc": "Serveurs Model Context Protocol",
+            "agent-tools": "Agent Tools",
+            "agent-toolsDesc": "Native MCP servers and Skills",
+            "remote-projects": "Projets",
+            "remote-projectsDesc": "Gérer les projets",
+            "mcp-integration": "MCP integration"
+          }
+        },
+        "general": {
+          "loading": "Chargement des paramètres...",
+          "loadError": "Échec du chargement de la configuration.",
+          "save": {
+            "button": "Enregistrer les paramètres",
+            "success": "✓ Paramètres enregistrés avec succès !",
+            "error": "Échec de l'enregistrement de la configuration",
+            "discard": "Abandonner"
+          },
+          "appearance": {
+            "title": "Apparence",
+            "description": "Personnalisez l'apparence de l'application.",
+            "theme": {
+              "label": "Thème",
+              "helper": "Choisissez votre palette de couleurs préférée.",
+              "options": {
+                "system": "Système",
+                "light": "Clair",
+                "dark": "Sombre"
+              }
+            },
+            "colorTheme": {
+              "label": "Thème de couleurs",
+              "helper": "Choisissez les couleurs des modes clair et sombre. Appliqué à l’enregistrement.",
+              "light": "Thème de couleurs clair",
+              "dark": "Thème de couleurs sombre",
+              "systemLight": "Quand le système est en mode clair",
+              "systemDark": "Quand le système est en mode sombre",
+              "names": {
+                "standard": "Standard",
+                "paper": "Paper",
+                "linen": "Linen",
+                "navy": "Navy",
+                "indigo": "Indigo"
+              }
+            },
+            "language": {
+              "label": "Langue",
+              "placeholder": "Sélectionner une langue",
+              "helper": "Choisissez votre langue préférée. Par défaut du navigateur suit la langue de votre système."
+            }
+          },
+          "taskExecution": {
+            "title": "Agent de codage par défaut",
+            "description": "Choisissez l'agent de codage par défaut pour les tâches.",
+            "executor": {
+              "label": "Configuration d'agent par défaut",
+              "placeholder": "Sélectionner un profil",
+              "helper": "Choisissez la configuration d'agent par défaut à utiliser lors de la création d'une tentative de tâche."
+            },
+            "variant": "PAR DÉFAUT",
+            "defaultLabel": "Par défaut"
+          },
+          "github": {
+            "title": "Intégration GitHub"
+          },
+          "git": {
+            "title": "Git",
+            "description": "Configurez les préférences de nommage des branches git",
+            "branchPrefix": {
+              "label": "Préfixe de branche",
+              "placeholder": "vk",
+              "helper": "Préfixe pour les noms de branches auto-générés. Laissez vide pour aucun préfixe.",
+              "preview": "Aperçu :",
+              "previewWithPrefix": "{{prefix}}/1a2b-nom-tache",
+              "previewNoPrefix": "1a2b-nom-tache",
+              "errors": {
+                "slash": "Le préfixe ne peut pas contenir '/'.",
+                "startsWithDot": "Le préfixe ne peut pas commencer par '.'.",
+                "endsWithDot": "Le préfixe ne peut pas se terminer par '.' ou '.lock'.",
+                "invalidSequence": "Contient une séquence invalide (.., @{).",
+                "invalidChars": "Contient des caractères invalides.",
+                "controlChars": "Contient des caractères de contrôle."
+              }
+            },
+            "workspaceDir": {
+              "label": "Répertoire des espaces de travail",
+              "placeholder": "~/",
+              "helper": "Les espaces de travail seront créés dans un sous-répertoire .vibe-kanban-workspaces à l'intérieur de ce chemin. Laissez vide pour utiliser la valeur par défaut du système. Les modifications nécessitent un redémarrage de l'application.",
+              "browse": "Parcourir",
+              "dialogTitle": "Sélectionner le répertoire des espaces de travail",
+              "dialogDescription": "Choisissez un répertoire. Les espaces de travail seront créés dans un sous-répertoire .vibe-kanban-workspaces à l'intérieur."
+            }
+          },
+          "commits": {
+            "title": "Commits de code",
+            "manifestBody": {
+              "label": "Inclure les intentions du Change Manifest dans les messages de commit",
+              "helper": "Ajoute le but, les changements, les décisions de conception et les résumés de vérification aux commits de code ordinaires créés par LVK. Les messages sont partagés par push/clone Git. Le fichier Manifest reste la référence. Les commits existants, de fusion automatique ou de réparation, Wiki et squash sont exclus. Après le début de la publication, les nouvelles tentatives conservent le message figé."
+            }
+          },
+          "pullRequests": {
+            "title": "Pull Requests",
+            "description": "Configurez le comportement de création des PR",
+            "autoDescription": {
+              "label": "Générer automatiquement la description de la PR par défaut",
+              "helper": "Lorsque activé, l'agent IA mettra automatiquement à jour le titre et la description de la PR après sa création."
+            },
+            "customPrompt": {
+              "useCustom": "Utiliser un prompt personnalisé",
+              "helper": "Prompt personnalisé pour l'agent IA lors de la génération des descriptions de PR. Utilisez {pr_number} et {pr_url} comme variables."
+            }
+          },
+          "notifications": {
+            "title": "Notifications",
+            "description": "Contrôlez quand et comment vous recevez des notifications.",
+            "sound": {
+              "label": "Notifications sonores",
+              "helper": "Jouer un son lorsque les tentatives de tâches sont terminées.",
+              "fileLabel": "Son",
+              "filePlaceholder": "Sélectionner un son",
+              "fileHelper": "Choisissez le son à jouer lorsque les tâches sont terminées. Cliquez sur le bouton volume pour prévisualiser."
+            },
+            "push": {
+              "label": "Notifications push",
+              "helper": "Afficher les notifications système lorsque les tentatives de tâches sont terminées."
+            }
+          },
+          "messageInput": {
+            "title": "Saisie des messages",
+            "description": "Configurez comment les messages sont envoyés dans le chat.",
+            "shortcut": {
+              "label": "Envoyer le message avec",
+              "helper": "Choisissez le raccourci clavier pour envoyer des messages.",
+              "enterLabel": "Entrée (Maj+Entrée pour nouvelle ligne)"
+            }
+          },
+          "taskTemplates": {
+            "title": "Tags",
+            "description": "Créez des extraits de texte réutilisables pouvant être insérés dans les descriptions de tâches en utilisant @nom_du_tag."
+          },
+          "tags": {
+            "manager": {
+              "title": "Tags de tâches",
+              "addTag": "Ajouter un tag",
+              "noTags": "Aucun tag pour le moment. Créez des extraits de texte réutilisables pour les descriptions de tâches courantes. Utilisez @nom_du_tag dans n'importe quelle tâche.",
+              "table": {
+                "tagName": "Nom du tag",
+                "content": "Contenu",
+                "actions": "Actions"
+              },
+              "actions": {
+                "editTag": "Modifier le tag",
+                "deleteTag": "Supprimer le tag"
+              },
+              "deleteConfirm": "Êtes-vous sûr de vouloir supprimer le tag \"{{tagName}}\" ?"
+            },
+            "dialog": {
+              "createTitle": "Créer un tag",
+              "editTitle": "Modifier le tag",
+              "tagName": {
+                "label": "Nom du tag",
+                "required": "*",
+                "hint": "Utilisez ce nom avec @ dans les descriptions de tâches : @{{tagName}}",
+                "placeholder": "ex: correction_bug, plan_test, docs_api",
+                "error": "Le nom du tag ne peut pas contenir d'espaces. Utilisez des underscores à la place (ex: mon_tag)"
+              },
+              "content": {
+                "label": "Contenu",
+                "required": "*",
+                "hint": "Texte qui sera inséré lorsque vous utilisez @{{tagName}} dans les descriptions de tâches",
+                "placeholder": "Saisissez le texte qui sera inséré lorsque vous utiliserez ce tag"
+              },
+              "errors": {
+                "nameRequired": "Le nom du tag est requis",
+                "saveFailed": "Échec de l'enregistrement du tag"
+              },
+              "buttons": {
+                "create": "Créer",
+                "update": "Mettre à jour"
+              }
+            }
+          },
+          "safety": {
+            "title": "Sécurité et avertissements",
+            "description": "Réinitialisez les accusés de réception des avertissements de sécurité et de l'intégration.",
+            "disclaimer": {
+              "title": "Accusé de réception de l'avertissement",
+              "description": "Réinitialiser l'avertissement de sécurité.",
+              "button": "Réinitialiser"
+            },
+            "onboarding": {
+              "title": "Intégration",
+              "description": "Réinitialiser le flux d'intégration.",
+              "button": "Réinitialiser"
+            }
+          },
+          "beta": {
+            "title": "Fonctionnalités bêta",
+            "description": "Essayez les fonctionnalités expérimentales avant leur sortie.",
+            "workspaces": {
+              "label": "Activer la bêta des espaces de travail",
+              "helper": "Utiliser la nouvelle interface des espaces de travail lors de la visualisation des tentatives de tâches. Les tâches s'ouvriront d'abord en vue tâche, et les tentatives s'ouvriront dans la nouvelle vue des espaces de travail."
+            }
+          }
+        },
+        "agents": {
+          "title": "Configurations des agents de codage",
+          "description": "Personnalisez le comportement des agents de codage avec différentes configurations.",
+          "loading": "Chargement des configurations d'agents...",
+          "selectAgent": "Sélectionner un agent",
+          "save": {
+            "button": "Enregistrer les configurations d'agents",
+            "success": "✓ Configurations d'exécuteurs enregistrées avec succès !"
+          },
+          "availability": {
+            "checking": "Vérification...",
+            "checkingAvailability": "Vérification de la disponibilité...",
+            "available": "Agent disponible",
+            "notFoundSimple": "Agent non trouvé",
+            "loginDetected": "Utilisation récente détectée",
+            "loginDetectedTooltip": "Identifiants d'authentification récents trouvés pour cet agent",
+            "installationFound": "Utilisation précédente détectée",
+            "installationFoundTooltip": "Configuration d'agent trouvée. Vous devrez peut-être vous connecter pour l'utiliser."
+          },
+          "editor": {
+            "formLabel": "Modifier le JSON",
+            "agentLabel": "Agent",
+            "agentPlaceholder": "Sélectionner le type d'exécuteur",
+            "configLabel": "Configuration",
+            "configPlaceholder": "Sélectionner une configuration",
+            "createNew": "Créer une nouvelle...",
+            "deleteTitle": "Impossible de supprimer la dernière configuration",
+            "deleteButton": "Supprimer {{name}}",
+            "deleteText": "Supprimer",
+            "makeDefault": "Définir par défaut",
+            "isDefault": "Par défaut",
+            "isDisabled": "Désactivé",
+            "enableAgent": "Activer l'agent",
+            "disableAgent": "Désactiver l'agent",
+            "enabledLabel": "Activer cet agent",
+            "enabledDescription": "Les agents désactivés restent configurables, mais sont retirés des nouveaux sélecteurs d'agents.",
+            "advancedConfig": "Configuration avancée",
+            "advancedConfigCount_one": "{{count}} champ",
+            "advancedConfigCount_other": "{{count}} champs",
+            "jsonLabel": "Configuration de l'agent (JSON)",
+            "jsonPlaceholder": "Chargement des profils...",
+            "jsonLoading": "Chargement...",
+            "pathLabel": "Emplacement du fichier de configuration :"
+          },
+          "errors": {
+            "deleteFailed": "Échec de la suppression de la configuration. Veuillez réessayer.",
+            "saveFailed": "Échec de l'enregistrement des configurations d'agents. Veuillez réessayer.",
+            "saveConfigFailed": "Échec de l'enregistrement de la configuration. Veuillez réessayer.",
+            "schemaNotFound": "Schéma non trouvé pour le type d'exécuteur : {{executor}}"
+          },
+          "tree": {
+            "search": "Rechercher des configurations...",
+            "expandAll": "Tout développer",
+            "collapseAll": "Tout réduire",
+            "noResults": "Aucune configuration correspondante",
+            "noConfigs": "Aucune configuration disponible",
+            "selectConfig": "Sélectionnez une configuration dans la barre latérale pour afficher et modifier ses paramètres."
+          },
+          "deleteConfigDialog": {
+            "title": "Supprimer la configuration ?",
+            "description": "Cela supprimera définitivement \"{{configName}}\" de l'exécuteur {{executorType}}. Cette action est irréversible."
+          }
+        },
+        "mcp": {
+          "title": "Configuration des serveurs MCP",
+          "description": "Configurez les serveurs Model Context Protocol pour étendre les capacités des agents de codage avec des outils et ressources personnalisés.",
+          "loading": "Chargement de la configuration MCP...",
+          "applying": "Application de la configuration...",
+          "labels": {
+            "agent": "Agent",
+            "agentPlaceholder": "Sélectionner un exécuteur",
+            "agentHelper": "Choisissez pour quel agent configurer les serveurs MCP.",
+            "serverConfig": "Configuration du serveur (JSON)",
+            "popularServers": "Serveurs populaires",
+            "serverHelper": "Cliquez sur une carte pour insérer ce serveur MCP dans le JSON ci-dessus.",
+            "saveLocation": "Les modifications seront enregistrées dans :"
+          },
+          "loadingStates": {
+            "jsonEditor": "Chargement...",
+            "configuration": "Chargement de la configuration actuelle des serveurs MCP..."
+          },
+          "errors": {
+            "loadFailed": "Échec du chargement de la configuration.",
+            "invalidJson": "Format JSON invalide",
+            "validationError": "Erreur de validation",
+            "saveFailed": "Échec de l'enregistrement des serveurs MCP",
+            "applyFailed": "Échec de l'application de la configuration des serveurs MCP",
+            "addServerFailed": "Échec de l'ajout du serveur préconfiguré",
+            "mcpError": "Erreur de configuration MCP : {{error}}",
+            "notSupported": "MCP non pris en charge",
+            "supportMessage": "Pour utiliser les serveurs MCP, veuillez sélectionner un exécuteur prenant en charge MCP (Claude Code ou Codex) ci-dessus."
+          },
+          "save": {
+            "button": "Enregistrer la configuration MCP",
+            "success": "Paramètres enregistrés !",
+            "successMessage": "✓ Configuration MCP enregistrée avec succès !",
+            "loading": "Chargement de la configuration actuelle des serveurs MCP..."
+          }
+        },
+        "projects": {
+          "title": "Configuration du projet",
+          "description": "Configurez les scripts et paramètres spécifiques au projet.",
+          "loading": "Chargement des projets...",
+          "loadError": "Échec du chargement des projets.",
+          "selector": {
+            "label": "Sélectionner un projet",
+            "placeholder": "Choisir un projet à configurer",
+            "helper": "Sélectionnez un projet pour voir et modifier sa configuration.",
+            "noProjects": "Aucun projet disponible"
+          },
+          "general": {
+            "title": "Paramètres généraux",
+            "description": "Configurez les informations de base du projet.",
+            "name": {
+              "label": "Nom du projet",
+              "placeholder": "Saisir le nom du projet",
+              "helper": "Un nom d'affichage pour ce projet."
+            },
+            "repoPath": {
+              "label": "Chemin du dépôt Git",
+              "placeholder": "/chemin/vers/votre/depot/existant",
+              "helper": "Le chemin absolu vers votre dépôt git sur le disque."
+            }
+          },
+          "save": {
+            "button": "Enregistrer les paramètres du projet",
+            "success": "✓ Paramètres du projet enregistrés avec succès !",
+            "error": "Échec de l'enregistrement des paramètres du projet",
+            "discard": "Abandonner",
+            "confirmSwitch": "Vous avez des modifications non enregistrées. Êtes-vous sûr de vouloir changer de projet ? Vos modifications seront perdues.",
+            "saving": "Saving..."
+          },
+          "repositories": {
+            "title": "Dépôts",
+            "description": "Gérer les dépôts git dans ce projet",
+            "noRepositories": "Aucun dépôt configuré",
+            "addRepository": "Ajouter un dépôt"
+          }
+        },
+        "repos": {
+          "title": "Configuration du dépôt",
+          "description": "Configurez les scripts qui s'exécutent lorsque ce dépôt est utilisé dans les espaces de travail.",
+          "loading": "Chargement des dépôts...",
+          "loadError": "Échec du chargement des dépôts.",
+          "addRepo": {
+            "button": "Ajouter un dépôt",
+            "dialogTitle": "Sélectionner un dépôt Git",
+            "dialogDescription": "Choisissez un dépôt git existant à enregistrer.",
+            "error": "Échec de l'enregistrement du dépôt"
+          },
+          "selector": {
+            "label": "Sélectionner un dépôt",
+            "placeholder": "Choisir un dépôt à configurer",
+            "helper": "Sélectionnez un dépôt pour voir et modifier sa configuration.",
+            "noRepos": "Aucun dépôt disponible"
+          },
+          "general": {
+            "title": "Paramètres généraux",
+            "description": "Configurez les informations de base du dépôt.",
+            "displayName": {
+              "label": "Nom d'affichage",
+              "placeholder": "Saisir le nom d'affichage",
+              "helper": "Un nom convivial pour ce dépôt."
+            },
+            "path": {
+              "label": "Chemin du dépôt"
+            },
+            "defaultWorkingDir": {
+              "label": "Répertoire de travail par défaut",
+              "placeholder": "ex. : packages/frontend",
+              "helper": "Sous-répertoire relatif à la racine du dépôt où l'agent de codage s'exécute pour les espaces de travail à dépôt unique. Défini lors de la création de l'espace de travail. Laissez vide pour utiliser la racine du dépôt."
+            },
+            "defaultTargetBranch": {
+              "label": "Branche cible par défaut",
+              "placeholder": "Sélectionner une branche",
+              "helper": "La branche de base par défaut pour les nouveaux espaces de travail. Les worktrees partent de cette branche et les PRs la cibleront.",
+              "search": "Rechercher des branches",
+              "noBranches": "Aucune branche trouvée",
+              "loading": "Chargement des branches...",
+              "useCurrent": "Utiliser la branche actuelle"
+            }
+          },
+          "scripts": {
+            "title": "Scripts et configuration",
+            "description": "Configurez le serveur de développement, la configuration, le nettoyage et les fichiers à copier pour ce dépôt. Ces scripts s'exécutent chaque fois que le dépôt est utilisé dans un espace de travail.",
+            "setup": {
+              "label": "Script de configuration",
+              "helper": "Ce script s'exécute depuis le worktree après sa création et avant le démarrage de l'agent de codage. Utilisez-le pour les tâches de configuration comme l'installation des dépendances ou la préparation de l'environnement.",
+              "parallelLabel": "Exécuter le script de configuration en parallèle avec l'agent de codage",
+              "parallelHelper": "Lorsque activé, le script de configuration s'exécute simultanément avec l'agent de codage au lieu d'attendre la fin de la configuration."
+            },
+            "cleanup": {
+              "label": "Script de nettoyage",
+              "helper": "Ce script s'exécute depuis le worktree après l'exécution de l'agent de codage, uniquement si des modifications ont été effectuées. Utilisez-le pour les tâches d'assurance qualité comme l'exécution de linters, formateurs, tests ou autres étapes de validation."
+            },
+            "archive": {
+              "label": "Script d'archivage",
+              "helper": "Ce script s'exécute depuis le worktree lorsque l'espace de travail est archivé. Utilisez-le pour les tâches de nettoyage comme l'arrêt des services, la libération des ressources ou la sauvegarde de l'état."
+            },
+            "copyFiles": {
+              "label": "Copier les fichiers",
+              "helper": "Liste de fichiers séparés par des virgules à copier depuis le répertoire du dépôt original vers le worktree. Utile pour les fichiers d'environnement comme .env. Assurez-vous qu'ils sont dans le gitignore !",
+              "placeholder": "Chemins de fichiers ou patterns glob (ex: .env, config/*.json)"
+            },
+            "devServer": {
+              "label": "Script du serveur de développement",
+              "helper": "Démarre un serveur de développement pour ce dépôt. Les scripts s'exécutent depuis le répertoire du worktree du dépôt."
+            }
+          },
+          "linkedProjects": {
+            "title": "Projets liés",
+            "description": "Projets utilisant ce dépôt dans leur configuration d'espace de travail par défaut.",
+            "loading": "Vérification des projets…",
+            "none": "Aucun projet lié"
+          },
+          "remove": {
+            "title": "Retirer le dépôt",
+            "description": "Dissocier ce dépôt de Lucky Vibe Kanban. Les fichiers sur le disque ne seront pas supprimés.",
+            "button": "Retirer",
+            "confirm": "Retirer le dépôt",
+            "dialogTitle": "Retirer « {{name}} » ?",
+            "dialogDescription": "Cela dissociera le dépôt de Lucky Vibe Kanban. Vos fichiers sur le disque ne seront pas affectés. Vous pourrez le rajouter ultérieurement.",
+            "success": "Dépôt retiré avec succès.",
+            "error": "Échec du retrait du dépôt."
+          },
+          "save": {
+            "button": "Enregistrer les paramètres du dépôt",
+            "success": "Paramètres du dépôt enregistrés avec succès !",
+            "error": "Échec de l'enregistrement des paramètres du dépôt",
+            "unsavedChanges": "Vous avez des modifications non enregistrées",
+            "discard": "Abandonner",
+            "confirmSwitch": "Vous avez des modifications non enregistrées. Êtes-vous sûr de vouloir changer de dépôt ? Vos modifications seront perdues."
+          }
+        },
+        "remoteProjects": {
+          "title": "Projets",
+          "description": "Manage cloud-synced projects across organizations.",
+          "loading": "Loading remote projects...",
+          "loadError": "Failed to load organizations",
+          "noProjects": "No projects yet. Create one to get started.",
+          "selectOrg": "Select an organization",
+          "createSuccess": "Project created successfully",
+          "deleteSuccess": "Project deleted successfully",
+          "nameRequired": "Project name is required",
+          "saveSuccess": "Project updated successfully",
+          "saveError": "Failed to update project",
+          "columns": {
+            "organizations": "Organizations",
+            "projects": "Projects"
+          },
+          "actions": {
+            "addProject": "Add Project"
+          },
+          "form": {
+            "name": {
+              "label": "Project Name",
+              "placeholder": "Enter project name"
+            },
+            "color": {
+              "label": "Project Color"
+            },
+            "statuses": {
+              "label": "Project Statuses",
+              "description": "Manage kanban columns for this project."
+            },
+            "defaultRepos": {
+              "label": "Workspace on this device",
+              "description": "The local code directory and base branch this project uses on {{host}}. New executions are prefilled with these values and still require confirmation.",
+              "empty": "No workspace configured on this device",
+              "addButton": "Choose or change",
+              "addNew": "Choose project workspace",
+              "branchLabel": "Branch",
+              "remove": "Remove the current working folder",
+              "executionSettings": "Local execution configuration",
+              "executionSettingsDescription": "Working subdirectory, dev server, setup, cleanup, and Worktree files.",
+              "noBranches": "No branches found for this repository",
+              "fetchError": "Could not load repositories",
+              "saveError": "Failed to save the default working location",
+              "current": "current"
+            }
+          },
+          "loginRequired": {
+            "title": "Sign in required",
+            "description": "Sign in to manage your remote projects.",
+            "action": "Sign in"
+          }
+        },
+        "hostPicker": {
+          "thisMachine": "This machine",
+          "localHost": "Local host",
+          "remoteHost": "Remote host",
+          "noHostAvailable": "No host is available for host-specific settings yet.",
+          "pairMachineHint": "Pair a machine to open machine settings.",
+          "selectMachineHint": "Select a machine to open machine settings."
+        },
+        "repositoryPush": {
+          "commitCount": "Commits non publiés : {{count}}",
+          "title": "Push repository branch",
+          "description": "Publish a local repository branch using the registered GitHub authentication.",
+          "branch": "Local branch",
+          "remote": "Configured remote",
+          "preview": "Review push target",
+          "push": "Push confirmed commit",
+          "recheck": "Check remote result",
+          "confirm": "I confirm this repository, remote, commit and destination. Publish this history, including any Issue archives it contains.",
+          "history": "This publishes the selected commit and its history, which may include archived Issue text.",
+          "source": "Source SHA",
+          "destination": "Destination branch",
+          "remoteSha": "Observed remote SHA",
+          "absent": "Branch does not exist",
+          "error": "The operation could not be confirmed. Check its result before attempting another push.",
+          "unknown": "Result unknown. Use Check remote result; do not repeat the push.",
+          "request": "Request ID",
+          "status": "Status",
+          "choose": "Select…",
+          "noProject": "Open this repository in a linked Project to push.",
+          "published": "The remote branch points to the confirmed source SHA.",
+          "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
+          "newReview": "Review another push"
+        },
+        "scope": {}
+      },
+      "integrations": {
+        "github": {
+          "cliSetup": {
+            "title": "Configuration de GitHub CLI",
+            "description": "L'authentification GitHub CLI est requise pour créer des pull requests et interagir avec les dépôts GitHub.",
+            "setupWillTitle": "Cette configuration va :",
+            "steps": {
+              "checkInstalled": "Vérifier si GitHub CLI (gh) est installé",
+              "installHomebrew": "L'installer via Homebrew si nécessaire (macOS)",
+              "authenticate": "S'authentifier avec GitHub en utilisant OAuth"
+            },
+            "setupNote": "La configuration s'exécutera dans la fenêtre de chat. Vous devrez compléter l'authentification dans votre navigateur.",
+            "runSetup": "Lancer la configuration",
+            "running": "Exécution en cours...",
+            "errors": {
+              "brewMissing": "Homebrew n'est pas installé. Installez-le pour activer la configuration automatique.",
+              "notSupported": "La configuration automatique n'est pas prise en charge sur cette plateforme. Installez GitHub CLI manuellement.",
+              "setupFailed": "Échec de l'exécution de la configuration GitHub CLI."
+            },
+            "help": {
+              "homebrew": {
+                "description": "L'installation automatique nécessite Homebrew. Installez Homebrew depuis",
+                "brewSh": "brew.sh",
+                "manualInstall": "puis relancez la configuration. Alternativement, installez GitHub CLI manuellement avec :",
+                "afterInstall": "Après l'installation, authentifiez-vous avec :"
+              },
+              "manual": {
+                "description": "Installez GitHub CLI depuis la",
+                "officialDocs": "documentation officielle",
+                "andAuthenticate": "puis authentifiez-vous avec votre compte GitHub."
+              }
+            }
+          }
+        }
+      },
+      "runtimeAccess": {
+        "title": "Accès à l’environnement d’exécution",
+        "description": "Autorisez les clients MCP de confiance à manipuler des fichiers et à exécuter des programmes.",
+        "files": "Autoriser la lecture et l’écriture de fichiers via MCP",
+        "execute": "Autoriser l’exécution de programmes via MCP",
+        "restrict": "Restreindre les racines d’accès aux fichiers",
+        "roots": "Racines autorisées (chemins absolus, un par ligne)",
+        "osAuthority": "Ce n’est pas un bac à sable. Lorsque l’exécution est autorisée, les programmes peuvent accéder en dehors de ces racines.",
+        "permissions": "Les deux permissions sont activées initialement ; la racine des fichiers est /. Désactiver les fichiers bloque uniquement les API directes. La lecture des Workspace reste possible, mais les modifications directes et leur utilisation comme cwd au lancement sont refusées. Utilisez la coordination existante pour les ressources partagées.",
+        "revoke": "Désactiver l’exécution ne termine pas les processus actifs ; leur observation, sortie et arrêt sont alors indisponibles. Les délais existants restent en vigueur.",
+        "denied": "Configuration indisponible. Connectez-vous en tant qu’administrateur.",
+        "loading": "Chargement…"
+      },
+      "externalEditors": {
+        "title": "External editor integrations",
+        "description": "These settings are shared by this LVK server. Edit the URI if your PC uses a different SSH host or alias.",
+        "variables": "Use <lvk_workspace_dir> for the workspace/repository directory and <lvk_file_path> for a file. Placeholders are supported in URI paths and query values. Names must be unique (1–80 characters); templates up to 8192 bytes.",
+        "migration": "Previous IDE, command and SSH settings are no longer used. Configure a named URI here.",
+        "name": "Menu name",
+        "template": "URI template",
+        "up": "Move up",
+        "down": "Move down",
+        "remove": "Remove",
+        "add": "Add integration",
+        "open": "Open in external editor",
+        "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
+        "loading": "Resolving links…",
+        "empty": "No external editors configured. Add an integration in Settings."
+      }
+    },
+    "projects": {
+      "createProjectDialog": {
+        "title": "Create Project",
+        "description": "Create a new project in this organization.",
+        "nameLabel": "Project name",
+        "namePlaceholder": "Enter project name",
+        "selectColor": "Select project color",
+        "creating": "Creating...",
+        "createButton": "Create Project",
+        "keyLabel": "Project key",
+        "keyHint": "2–10 letters or digits, starting with a letter. Cannot be changed later.",
+        "keyInvalid": "Use 2–10 ASCII letters or digits, starting with a letter.",
+        "keyDuplicate": "This project key is already in use."
+      },
+      "deleteProjectDialog": {
+        "title": "Delete Project?",
+        "description": "This will permanently delete \"{{name}}\" and all its issues. This action cannot be undone.",
+        "error": "Failed to delete project. Please try again."
+      }
+    },
+    "tasks": {
+      "dropzone": {
+        "dropImagesHere": "Déposez les images ici",
+        "supportedFormats": "PNG, JPG, GIF, WebP, SVG supportés"
+      },
+      "gitPanel": {
+        "advanced": {
+          "placeholder": "ex: Acme Corp"
+        }
+      },
+      "loading": "Chargement des tâches...",
+      "actions": {
+        "addTask": "Ajouter une tâche"
+      },
+      "rebase": {
+        "common": {
+          "action": "Rebaser",
+          "inProgress": "Rebasage en cours..."
+        },
+        "dialog": {
+          "title": "Rebaser la tentative de tâche",
+          "description": "Choisissez une nouvelle branche de base pour rebaser cette tentative de tâche.",
+          "upstreamLabel": "Branche amont",
+          "upstreamPlaceholder": "Sélectionner une branche amont",
+          "targetLabel": "Branche cible",
+          "targetPlaceholder": "Sélectionner une branche cible",
+          "advanced": "Avancé"
+        }
+      },
+      "branches": {
+        "changeTarget": {
+          "dialog": {
+            "title": "Changer la branche cible",
+            "description": "Choisissez une nouvelle branche cible pour la tentative de tâche.",
+            "placeholder": "Sélectionner une branche cible",
+            "action": "Changer de branche",
+            "inProgress": "Changement en cours..."
+          }
+        }
+      },
+      "repos": {
+        "selector": {
+          "placeholder": "Sélectionner un dépôt",
+          "empty": "Aucun dépôt disponible"
+        }
+      },
+      "diff": {
+        "filesChanged_one": "{{count}} fichier modifié",
+        "filesChanged_other": "{{count}} fichiers modifiés"
+      },
+      "processes": {
+        "noLogsAvailable": "Aucun log disponible",
+        "noProcesses": "Aucun processus d'exécution trouvé pour cette tentative."
+      },
+      "followUp": {
+        "queuedMessage": "Message en file d'attente - s'exécutera lorsque l'exécution actuelle sera terminée"
+      },
+      "todoPopup": {
+        "title": "Tâches",
+        "progress": "{{completed}}/{{total}} terminées",
+        "noTasks": "Aucune tâche"
+      },
+      "conversation": {
+        "executors": "Exécuteurs",
+        "saveAsDefault": "Enregistrer par défaut",
+        "you": "Vous",
+        "thinking": "Réflexion",
+        "todo": "À faire",
+        "todos": "À faire",
+        "completed": "terminé",
+        "incomplete": "incomplet",
+        "pending": "en attente",
+        "inProgress": "en cours",
+        "skipped": "ignoré",
+        "error": "Erreur",
+        "retry": "Réessayer",
+        "showMore": "Afficher plus",
+        "showLess": "Afficher moins",
+        "actions": {
+          "cancel": "Annuler",
+          "submitFeedback": "Soumettre le feedback",
+          "stop": "Arrêter",
+          "stopping": "Arrêt en cours",
+          "loading": "Chargement",
+          "send": "Envoyer",
+          "sending": "Envoi en cours",
+          "queue": "File d'attente",
+          "cancelQueue": "Annuler la file",
+          "requestChanges": "Demander des modifications",
+          "approve": "Approuver",
+          "deny": "Refuser",
+          "pendingApproval": "Approbation en attente",
+          "viewApproval": "Voir",
+          "clearReviewComments": "Effacer les commentaires de révision",
+          "edit": "Modifier le message",
+          "scrollToPreviousMessage": "Go to previous message",
+          "reset": "Réinitialiser",
+          "resetTooltip": "Réinitialiser à ce point"
+        },
+        "approval": {
+          "conflictWarning": "Les fichiers en conflit nécessitent une résolution manuelle",
+          "conflicts_one": "{{count}} conflit",
+          "conflicts_other": "{{count}} conflits"
+        },
+        "sessions": {
+          "newSession": "Nouvelle session",
+          "latest": "Plus récent",
+          "previous": "Précédent",
+          "label": "Sessions",
+          "noPreviousSessions": "Aucune session précédente",
+          "rename": "Renommer",
+          "renameTitle": "Renommer la session",
+          "renameDescription": "Entrez un nouveau nom pour cette session.",
+          "renamePlaceholder": "Entrez le nom de la session",
+          "renaming": "Renommage..."
+        },
+        "reviewComments": {
+          "count_one": "{{count}} commentaire de révision sera inclus",
+          "count_other": "{{count}} commentaires de révision seront inclus"
+        },
+        "workspace": {
+          "create": "Créer",
+          "creating": "Création en cours..."
+        },
+        "fileEntry": {
+          "created": "Créé",
+          "modified": "Modifié",
+          "deleted": "Supprimé",
+          "renamed": "Renommé"
+        },
+        "script": {
+          "running": "Exécution en cours...",
+          "exitCode": "Code de sortie : {{code}}",
+          "completedSuccessfully": "Terminé avec succès",
+          "clickToViewLogs": "Cliquer pour voir les logs"
+        },
+        "scriptPlaceholder": {
+          "setupTitle": "Script de configuration",
+          "setupDescription": "Aucun script de configuration. Les scripts de configuration s'exécutent avant le démarrage de l'agent de codage.",
+          "cleanupTitle": "Script de nettoyage",
+          "cleanupDescription": "Aucun script de nettoyage. Les scripts de nettoyage s'exécutent après la fin de l'agent de codage.",
+          "configure": "Configurer"
+        },
+        "updatedTodos": "À faire mis à jour",
+        "viewInChangesPanel": "Voir dans le panneau des modifications",
+        "openFilePreview": "Open file preview",
+        "unableToRenderDiff": "Impossible d'afficher le diff.",
+        "aggregated": {
+          "readFiles_one": "Read {{count}} file",
+          "readFiles_other": "Read {{count}} files",
+          "searches_one": "Searched {{count}} time",
+          "searches_other": "Searched {{count}} times",
+          "fetchedPages_one": "Fetched {{count}} web page",
+          "fetchedPages_other": "Fetched {{count}} web pages",
+          "ranCommands_one": "Ran {{count}} command",
+          "ranCommands_other": "Ran {{count}} commands",
+          "ranReadCommands_one": "Ran {{count}} read command",
+          "ranReadCommands_other": "Ran {{count}} read commands",
+          "ranSearchCommands_one": "Ran {{count}} search command",
+          "ranSearchCommands_other": "Ran {{count}} search commands",
+          "ranEditCommands_one": "Ran {{count}} change command",
+          "ranEditCommands_other": "Ran {{count}} change commands",
+          "ranFetchCommands_one": "Ran {{count}} fetch command",
+          "ranFetchCommands_other": "Ran {{count}} fetch commands",
+          "otherCommandDetail": "Build, test, or other terminal operation",
+          "operationCount_one": "{{count}} operation",
+          "operationCount_other": "{{count}} operations",
+          "toolCallsInProgress": "Appels d'outils en cours",
+          "toolCallsComplete": "Appels d'outils terminés",
+          "changedFiles_one": "Changed {{count}} file",
+          "changedFiles_other": "Changed {{count}} files",
+          "changeCount_one": "{{count}} change",
+          "changeCount_other": "{{count}} changes",
+          "categories": {
+            "read": "Read {{count}}",
+            "search": "Search {{count}}",
+            "edit": "Change {{count}}",
+            "fetch": "Fetch {{count}}",
+            "other": "Other {{count}}"
+          },
+          "actions": {
+            "edit": "Edited",
+            "write": "Created",
+            "delete": "Deleted",
+            "rename": "Renamed",
+            "renameTo": "Renamed -> {{path}}",
+            "change": "Changed"
+          },
+          "changeSummary": {
+            "write_one": "Created {{count}}",
+            "write_other": "Created {{count}}",
+            "edit_one": "Edited {{count}}",
+            "edit_other": "Edited {{count}}",
+            "delete_one": "Deleted {{count}}",
+            "delete_other": "Deleted {{count}}",
+            "rename_one": "Renamed {{count}}",
+            "rename_other": "Renamed {{count}}"
+          }
+        }
+      },
+      "attempt": {
+        "actions": {}
+      },
+      "git": {
+        "labels": {
+          "taskBranch": "Branche de la tâche"
+        },
+        "branch": {
+          "current": "actuelle"
+        },
+        "forcePushDialog": {
+          "title": "Push forcé requis",
+          "description": "La branche distante{{branchLabel}} a divergé de votre branche locale. Un push normal a été rejeté.",
+          "warning": "Le push forcé écrasera les modifications distantes avec vos modifications locales. Cette action ne peut pas être annulée.",
+          "note": "Procédez uniquement si vous êtes certain de vouloir remplacer l'historique de la branche distante.",
+          "error": "Échec du push forcé"
+        },
+        "status": {
+          "commits_one": "commit",
+          "commits_other": "commits",
+          "conflicts": "Conflits",
+          "upToDate": "À jour",
+          "ahead": "en avance",
+          "behind": "en retard"
+        },
+        "states": {
+          "merged": "Fusionné !",
+          "rebasing": "Rebasage en cours...",
+          "rebase": "Rebaser",
+          "pushed": "Poussé !",
+          "pushing": "Push en cours...",
+          "push": "Push",
+          "pushFailed": "Échec",
+          "forcePush": "Push forcé",
+          "forcePushing": "Push forcé en cours...",
+          "createPr": "Créer une PR"
+        },
+        "errors": {
+          "branchStatusUnavailable": "Impossible de récupérer le statut de la branche. Vous pouvez toujours changer la branche cible."
+        },
+        "pr": {
+          "open": "Ouvrir la PR #{{number}}",
+          "number": "PR #{{number}}",
+          "merged": "PR #{{prNumber}} fusionnée"
+        },
+        "actions": {
+          "title": "Actions Git",
+          "changeTarget": "Changer la cible",
+          "prMerged": "La PR #{{number}} est déjà fusionnée"
+        },
+        "createRepo": {
+          "dialog": {
+            "title": "Créer un nouveau dépôt",
+            "description": "Initialiser un nouveau dépôt git"
+          },
+          "form": {
+            "nameLabel": "Nom",
+            "namePlaceholder": "mon-projet",
+            "locationLabel": "Emplacement",
+            "locationPlaceholder": "Répertoire actuel"
+          },
+          "browseDialog": {
+            "title": "Sélectionner le répertoire parent",
+            "description": "Choisissez où créer le nouveau dépôt"
+          },
+          "errors": {
+            "nameRequired": "Le nom du dépôt est requis",
+            "createFailed": "Échec de la création du dépôt"
+          },
+          "buttons": {
+            "createRepository": "Créer le dépôt"
+          },
+          "states": {
+            "creating": "Création en cours..."
+          }
+        }
+      },
+      "repoBranchSelector": {
+        "label": "Branche de base"
+      },
+      "editBranchName": {
+        "dialog": {
+          "title": "Modifier le nom de la branche",
+          "description": "Saisissez un nouveau nom pour la branche. Impossible de renommer s'il existe une PR ouverte.",
+          "branchNameLabel": "Nom de la branche",
+          "placeholder": "ex: feature/ma-branche",
+          "renaming": "Renommage en cours...",
+          "action": "Renommer la branche"
+        }
+      },
+      "startReviewDialog": {
+        "title": "Démarrer la révision",
+        "description": "Demandez à l'agent de codage de réviser vos modifications et de fournir des commentaires.",
+        "additionalInstructions": "Instructions supplémentaires (optionnel)",
+        "reviewComments": "Commentaires de révision ({{count}})",
+        "includeGitContext": "Inclure le contexte git",
+        "includeGitContextDescription": "Indique à l'agent comment voir toutes les modifications effectuées sur cette branche",
+        "newSession": "Nouvelle session",
+        "sessionName": "Révision"
+      },
+      "actionsMenu": {
+        "startReview": "Démarrer la révision",
+        "startingReview": "Démarrage de la révision..."
+      },
+      "resolveConflicts": {
+        "dialog": {
+          "title": "Résoudre les conflits",
+          "description": "Des conflits ont été détectés. Choisissez comment vous voulez que l'agent les résolve.",
+          "newSession": "Démarrer une nouvelle session",
+          "resolve": "Résoudre les conflits",
+          "resolving": "Démarrage...",
+          "filesWithConflicts_one": "{{count}} fichier a des conflits",
+          "filesWithConflicts_other": "{{count}} fichiers ont des conflits",
+          "andMore": "...et {{count}} autres",
+          "sessionName": "Résoudre les conflits"
+        }
+      },
+      "rebaseInProgress": {
+        "dialog": {
+          "title": "Rebase en cours",
+          "description": "Un rebase vers {{targetBranch}} est en cours sans conflits. Choisissez comment procéder.",
+          "hint": "Vous pouvez continuer le rebase pour le terminer, ou abandonner pour revenir à l'état précédent.",
+          "continue": "Continuer le rebase",
+          "continuing": "Continuation...",
+          "abort": "Abandonner le rebase",
+          "aborting": "Abandon...",
+          "continueError": "Échec de la continuation du rebase. Il peut y avoir des conflits non résolus.",
+          "abortError": "Échec de l'abandon du rebase. Veuillez réessayer."
+        }
+      },
+      "createPrDialog": {
+        "title": "Créer une Pull Request",
+        "description": "Créer une pull request pour cette tentative de tâche.",
+        "titleLabel": "Titre",
+        "titlePlaceholder": "Saisir le titre de la PR",
+        "descriptionLabel": "Description (optionnel)",
+        "descriptionPlaceholder": "Saisir la description de la PR",
+        "baseBranchLabel": "Branche de base",
+        "loadingBranches": "Chargement des branches...",
+        "selectBaseBranch": "Sélectionner la branche de base",
+        "draftLabel": "Créer comme brouillon",
+        "autoGenerateLabel": "Générer automatiquement la description de la PR avec l'IA",
+        "creating": "Création en cours...",
+        "createButton": "Créer la PR",
+        "errors": {
+          "gitCliNotLoggedIn": "Git n'est pas authentifié. Exécutez \"gh auth login\" (ou configurez les identifiants Git) et réessayez.",
+          "gitCliNotInstalled": "Git CLI n'est pas installé. Installez Git pour créer une PR.",
+          "targetBranchNotFound": "La branche cible '{{branch}}' n'existe pas sur le dépôt distant. Veuillez vous assurer que la branche existe avant de créer une pull request."
+        }
+      },
+      "prComments": {
+        "dialog": {
+          "title": "Sélectionner les commentaires de la PR",
+          "noComments": "Aucun commentaire trouvé sur cette PR",
+          "selectAll": "Tout sélectionner",
+          "deselectAll": "Tout désélectionner",
+          "add": "Ajouter",
+          "selectedCount": "{{selected}} sur {{total}} sélectionnés"
+        },
+        "card": {
+          "review": "Révision",
+          "tooltip": "Cliquer pour voir, double-cliquer pour modifier"
+        }
+      },
+      "taskFormDialog": {
+        "attachFile": "Joindre un fichier"
+      },
+      "restoreLogsDialog": {
+        "title": "Confirmer la nouvelle tentative",
+        "titleReset": "Confirmer la réinitialisation",
+        "historyChange": {
+          "title": "Changement d'historique",
+          "willDelete": "Supprimera ce processus",
+          "willDeleteProcesses_one": "Supprimera {{count}} processus",
+          "willDeleteProcesses_other": "Supprimera {{count}} processus",
+          "andLaterProcesses_one": "et {{count}} processus ultérieur",
+          "andLaterProcesses_other": "et {{count}} processus ultérieurs",
+          "fromHistory": "de l'historique.",
+          "scriptProcesses_one": "{{count}} processus de script",
+          "scriptProcesses_other": "{{count}} processus de scripts",
+          "setupCleanupBreakdown": "({{setup}} configuration, {{cleanup}} nettoyage)",
+          "permanentWarning": "Cela modifie définitivement l'historique et ne peut pas être annulé."
+        },
+        "uncommittedChanges": {
+          "title": "Modifications non commitées détectées",
+          "description_one": "Vous avez {{count}} modification non commitée",
+          "description_other": "Vous avez {{count}} modifications non commitées",
+          "andUntracked_one": " et {{count}} fichier non suivi",
+          "andUntracked_other": " et {{count}} fichiers non suivis",
+          "acknowledgeLabel": "Je comprends que ces modifications peuvent être affectées"
+        },
+        "resetWorktree": {
+          "title": "Réinitialiser le worktree",
+          "enabled": "Activé",
+          "disabled": "Désactivé",
+          "disabledUncommitted": "Désactivé (modifications non commitées détectées)",
+          "restoreDescription": "Votre worktree sera restauré à ce commit.",
+          "discardChanges_one": "Abandonner {{count}} modification non commitée.",
+          "discardChanges_other": "Abandonner {{count}} modifications non commitées.",
+          "untrackedPresent_one": "{{count}} fichier non suivi présent (non affecté par la réinitialisation).",
+          "untrackedPresent_other": "{{count}} fichiers non suivis présents (non affectés par la réinitialisation).",
+          "forceReset": "Forcer la réinitialisation (abandonner les modifications non commitées)",
+          "uncommittedWillDiscard": "Les modifications non commitées seront abandonnées.",
+          "uncommittedPresentHint": "Modifications non commitées présentes. Activez la réinitialisation forcée ou commitez/stashez pour continuer."
+        },
+        "buttons": {
+          "retry": "Réessayer",
+          "reset": "Réinitialiser"
+        }
+      },
+      "scriptFixer": {
+        "setupScriptTitle": "Corriger le script de configuration",
+        "cleanupScriptTitle": "Corriger le script de nettoyage",
+        "archiveScriptTitle": "Corriger le script d'archivage",
+        "devServerTitle": "Corriger le script du serveur de développement",
+        "scriptLabel": "Script (modifier)",
+        "logsLabel": "Logs de la dernière exécution",
+        "saveButton": "Enregistrer",
+        "saveAndTestButton": "Enregistrer et tester",
+        "noLogs": "Aucun log d'exécution disponible",
+        "selectRepo": "Dépôt",
+        "fixScript": "Corriger le script",
+        "statusRunning": "Exécution en cours...",
+        "statusSuccess": "Terminé avec succès",
+        "statusFailed": "Échec avec le code de sortie {{exitCode}}",
+        "statusKilled": "Le processus a été interrompu"
+      },
+      "createWorkspaceFromPr": {
+        "title": "Créer un espace de travail à partir d'une PR",
+        "description": "Sélectionnez une pull request ouverte pour créer un espace de travail. Une tâche sera créée automatiquement avec le titre de la PR.",
+        "repositoryLabel": "Dépôt",
+        "remoteLabel": "Distant",
+        "pullRequestLabel": "Pull Request",
+        "loadingRepositories": "Chargement des dépôts...",
+        "loadingRemotes": "Chargement des distants...",
+        "noRepositoriesFound": "Aucun dépôt trouvé",
+        "loadingPullRequests": "Chargement des pull requests...",
+        "selectRepositoryFirst": "Sélectionnez d'abord un dépôt",
+        "noPullRequestsFound": "Aucune pull request ouverte trouvée",
+        "runSetupScript": "Exécuter le script de configuration",
+        "creating": "Création...",
+        "createWorkspace": "Créer l'espace de travail",
+        "selectRepository": "Sélectionner un dépôt",
+        "selectRemote": "Sélectionner un distant",
+        "selectPullRequest": "Sélectionner une pull request",
+        "searchPrsPlaceholder": "Rechercher des PRs par numéro ou titre...",
+        "noMatchingPrs": "Aucune pull request correspondante",
+        "default": "par défaut",
+        "openPrInBrowser": "Ouvrir la PR dans le navigateur",
+        "errors": {
+          "cliNotInstalled": "{{provider}} CLI n'est pas installé",
+          "unsupportedProvider": "Fournisseur Git non pris en charge",
+          "failedToLoadPrs": "Échec du chargement des pull requests",
+          "prNotFound": "Pull request non trouvée",
+          "failedToCreateWorkspace": "Échec de la création de l'espace de travail"
+        }
+      },
+      "shareDialog": {
+        "loginRequired": {}
+      },
+      "linkPrToIssue": {
+        "status": {},
+        "errors": {}
+      },
+      "devServer": {
+        "title": "Dev server",
+        "starting": "Starting…",
+        "stopping": "Stopping…",
+        "running": "Running",
+        "stopped": "Stopped",
+        "start": "Start",
+        "stop": "Stop",
+        "editScript": "Edit dev server script",
+        "logs": "Dev server logs",
+        "url": "Application URL",
+        "copyUrl": "Copy URL",
+        "openBrowser": "Open in browser",
+        "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
+        "failed": "Failed"
+      }
+    },
+    "organization": {
+      "createDialog": {},
+      "inviteDialog": {},
+      "roles": {
+        "member": "Membre",
+        "admin": "Administrateur"
+      },
+      "memberList": {
+        "you": "Vous"
+      },
+      "invitationList": {},
+      "settings": {
+        "title": "Paramètres de l'organisation",
+        "description": "Gérez les membres et les permissions de l'organisation",
+        "selectLabel": "Sélectionner une organisation",
+        "selectPlaceholder": "Sélectionner une organisation",
+        "selectHelper": "Choisissez une organisation pour voir et gérer ses membres",
+        "noOrganizations": "Aucune organisation disponible",
+        "loadingOrganizations": "Chargement des organisations...",
+        "loadError": "Échec du chargement des organisations",
+        "dangerZone": "Zone de danger",
+        "dangerZoneDescription": "Actions irréversibles et destructives",
+        "deleteOrganization": "Supprimer l'organisation",
+        "deleteOrganizationDescription": "Supprime définitivement cette organisation et toutes ses données",
+        "confirmDelete": "Êtes-vous sûr de vouloir supprimer {{orgName}} ? Cette action est irréversible.",
+        "deleteSuccess": "Organisation supprimée avec succès",
+        "deleteError": "Échec de la suppression de l'organisation"
+      },
+      "loginRequired": {},
+      "billing": {},
+      "personalOrg": {}
+    }
+  }
+}

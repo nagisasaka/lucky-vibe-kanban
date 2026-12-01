@@ -11,9 +11,11 @@ import {
 } from '../../packages/web-core/src/features/agent-runtime/model/canonicalAgentTimeline';
 import { aggregateConsecutiveEntries } from '../../packages/web-core/src/shared/lib/aggregateEntries';
 import { ChatRunFooter } from '../../packages/ui/src/components/ChatRunFooter';
-import jaTasks from '../../packages/web-core/src/i18n/locales/ja/tasks.json';
-import jaCommon from '../../packages/web-core/src/i18n/locales/ja/common.json';
 import type { AgentEventEnvelope, AgentRunSummary } from '../../shared/types';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+
+const jaTasks = jaCatalog.translations.tasks;
+const jaCommon = jaCatalog.translations.common;
 const stamp = '2026-10-25T10:54:00.000Z';
 const summary: AgentRunSummary = {
   agent_run_id: 'run',

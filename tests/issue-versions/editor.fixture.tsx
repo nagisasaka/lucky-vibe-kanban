@@ -4,12 +4,14 @@ import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import common from "../../packages/web-core/src/i18n/locales/en/common.json";
 import { IssueVersionEditor } from "../../packages/web-core/src/pages/kanban/IssueVersionEditor";
 import { DesignNotePanel } from "../../packages/web-core/src/features/design-notes/ui/DesignNotePanel";
 import { MarkdownPreview } from "../../packages/web-core/src/shared/components/MarkdownPreview";
 import WYSIWYGEditor from "../../packages/web-core/src/shared/components/WYSIWYGEditor";
 import { ThemeProviderContext } from "../../packages/web-core/src/shared/hooks/useTheme";
+import enCatalog from "../../packages/web-core/src/i18n/locales/en.json";
+
+const common = enCatalog.translations.common;
 
 i18n
   .use(initReactI18next)

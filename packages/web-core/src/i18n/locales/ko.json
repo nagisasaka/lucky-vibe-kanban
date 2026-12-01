@@ -1,0 +1,2206 @@
+{
+  "locale": "ko",
+  "name": "한국어",
+  "translations": {
+    "common": {
+      "branchSelector": {
+        "badges": {
+          "current": "현재",
+          "remote": "원격"
+        },
+        "currentDisabled": "현재 브랜치는 선택할 수 없습니다",
+        "empty": "브랜치를 찾을 수 없습니다",
+        "placeholder": "브랜치 선택",
+        "searchPlaceholder": "브랜치 검색..."
+      },
+      "buttons": {
+        "cancel": "취소",
+        "close": "닫기",
+        "continue": "계속",
+        "create": "생성",
+        "delete": "삭제",
+        "discard": "취소",
+        "edit": "편집",
+        "save": "저장",
+        "addItem": "항목 추가",
+        "reply": "답장",
+        "add": "추가"
+      },
+      "form": {
+        "notSpecified": "지정되지 않음",
+        "selectOption": "옵션 선택..."
+      },
+      "conversation": {
+        "deniedByUser": "{{toolName}} 사용자에 의해 거부됨",
+        "output": "출력",
+        "plan": "계획",
+        "tool": "도구",
+        "thinking": "생각 중",
+        "toolSummary": {
+          "read": "{{path}} 읽기",
+          "searched": "\"{{query}}\" 검색",
+          "fetched": "{{url}} 가져오기",
+          "ranCommand": "명령 실행",
+          "createdTask": "작업 생성: {{description}}",
+          "todoOperation": "{{operation}} 할 일"
+        },
+        "subagent": {
+          "defaultType": "서브에이전트"
+        },
+        "loadingEarlierMessages": "이전 메시지 불러오는 중",
+        "delivery": {
+          "sending": "전송 중…",
+          "accepted": "접수됨 · 기록 대기 중",
+          "failed": "전송 거부됨 · 초안 유지",
+          "unconfirmed": "접수 여부 미확인 · 초안 유지"
+        },
+        "planStep": {
+          "pending": "대기",
+          "inProgress": "진행 중",
+          "completed": "완료",
+          "empty": "제공된 계획 항목 없음"
+        }
+      },
+      "language": {
+        "browserDefault": "브라우저 기본값"
+      },
+      "states": {
+        "loading": "로딩 중..."
+      },
+      "orgSwitcher": {},
+      "ok": "확인",
+      "error": "오류",
+      "oauth": {},
+      "toolbar": {
+        "sortBy": "정렬 기준",
+        "groupBy": "그룹화 기준"
+      },
+      "sorting": {
+        "ascending": "오름차순",
+        "descending": "내림차순"
+      },
+      "grouping": {
+        "date": "날짜",
+        "assignee": "담당자",
+        "label": "라벨"
+      },
+      "workspaces": {
+        "title": "워크스페이스",
+        "searchPlaceholder": "검색...",
+        "active": "활성",
+        "archived": "보관됨",
+        "loading": "로딩 중...",
+        "notFound": "워크스페이스를 찾을 수 없음",
+        "selectToStart": "워크스페이스를 선택하여 시작",
+        "draft": "초안",
+        "viewArchive": "보관함 보기",
+        "backToActive": "활성으로 돌아가기",
+        "noArchived": "보관된 워크스페이스 없음",
+        "noWorkspaces": "워크스페이스 없음",
+        "newWorkspace": "새 워크스페이스",
+        "needsAttention": "주의 필요",
+        "idle": "대기 중",
+        "running": "실행 중",
+        "more": "더 많은 작업",
+        "rename": {
+          "title": "워크스페이스 이름 변경",
+          "description": "이 워크스페이스의 새 이름을 입력하세요.",
+          "nameLabel": "이름",
+          "placeholder": "워크스페이스 이름 입력",
+          "action": "이름 변경",
+          "renaming": "이름 변경 중..."
+        },
+        "unlinkFromIssue": "이슈에서 연결 해제",
+        "deleteWorkspace": "워크스페이스 삭제",
+        "unlink": "연결 해제",
+        "unlinkConfirmMessage": "이 워크스페이스를 이슈에서 연결 해제하시겠습니까? 워크스페이스는 그대로 유지되지만 이 이슈와의 연결이 끊어집니다.",
+        "unlinkError": "워크스페이스 연결 해제 실패",
+        "deleteError": "워크스페이스 삭제 실패",
+        "filesChanged": "{{count}}개 파일",
+        "deleteDialog": {
+          "title": "워크스페이스 삭제",
+          "description": "이 워크스페이스를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+          "deleteBranchLabel": "브랜치 삭제",
+          "cannotDeleteOpenPr": "PR이 열려 있는 동안에는 브랜치를 삭제할 수 없습니다",
+          "unlinkFromIssueLabel": "이슈에서도 연결 해제"
+        },
+        "linkError": "Failed to link workspace"
+      },
+      "attempts": {
+        "workflowDescription": "여러 단계를 조합하여 진행",
+        "singleAgentDescription": "한 에이전트와 대화하며 진행",
+        "title": "Task Attempts",
+        "loading": "Loading attempts...",
+        "empty": "No task attempts yet.",
+        "newWorkflow": "New workflow attempt",
+        "newSingleAgent": "New single-agent attempt",
+        "workflowFallbackTitle": "Workflow attempt",
+        "singleAgentFallbackTitle": "Single-agent attempt",
+        "draftWorkflow": "Draft workflow attempt",
+        "workflowRun": "Run {{id}}",
+        "workspace": "Workspace {{id}}",
+        "remoteWorkspace": "Remote workspace",
+        "openSession": "Open session",
+        "runWorkflow": "Run workflow attempt",
+        "deleteAttempt": "Delete attempt",
+        "deleteWorkflowTitle": "Delete workflow attempt?",
+        "deleteWorkflowMessage": "This deletes the workflow attempt and run history. This cannot be undone.",
+        "deleteWorkflowError": "Failed to delete workflow attempt.",
+        "status": {
+          "draft": "Draft",
+          "ready": "Ready",
+          "running": "Running",
+          "awaitingHuman": "Waiting for human",
+          "succeeded": "Succeeded",
+          "failed": "Failed",
+          "canceled": "Canceled",
+          "archived": "Archived",
+          "completed": "Completed",
+          "active": "Active"
+        }
+      },
+      "fileTree": {
+        "searchPlaceholder": "파일 검색...",
+        "noResults": "일치하는 파일 없음",
+        "title": "파일",
+        "showGitHubComments": "GitHub 댓글 표시",
+        "hideGitHubComments": "GitHub 댓글 숨기기",
+        "prevGitHubComment": "이전 댓글 파일",
+        "nextGitHubComment": "다음 댓글 파일"
+      },
+      "sections": {
+        "changes": "변경사항",
+        "workingBranch": "작업 브랜치",
+        "terminal": "터미널",
+        "notes": "노트"
+      },
+      "notes": {
+        "placeholder": "이 워크스페이스에 대한 노트 추가...",
+        "selectWorkspace": "노트를 보려면 워크스페이스를 선택하세요"
+      },
+      "actions": {
+        "copyPath": "워크트리 경로 복사",
+        "cancel": "취소",
+        "saveChanges": "변경사항 저장",
+        "copied": "복사됨",
+        "collapse": "접기"
+      },
+      "comments": {
+        "addReviewComment": "리뷰 코멘트 추가",
+        "addPlaceholder": "코멘트 추가...",
+        "editPlaceholder": "코멘트 편집...",
+        "copyToReview": "리뷰로 복사"
+      },
+      "confirm": {
+        "defaultConfirm": "확인",
+        "defaultCancel": "취소"
+      },
+      "dialogs": {
+        "selectGitRepository": "Git 저장소 선택",
+        "chooseExistingRepo": "파일 시스템에서 기존 저장소를 선택하세요"
+      },
+      "empty": {
+        "noChanges": "표시할 변경사항이 없습니다"
+      },
+      "commandBar": {
+        "noResults": "결과를 찾을 수 없습니다.",
+        "back": "뒤로",
+        "defaultPlaceholder": "명령어를 입력하거나 검색...",
+        "selectBranch": "Select Branch",
+        "selectBranchFor": "Select Branch for {{repoName}}"
+      },
+      "workspacesGuide": {
+        "welcome": {
+          "title": "환영합니다",
+          "content": "Lucky Vibe Kanban의 새롭게 디자인된 UI인 Workspaces에 오신 것을 환영합니다. 초기 피드백을 위해 일부 사용자에게 먼저 공개하고 있습니다. 네비게이션 바의 피드백 아이콘을 통해 언제든지 의견을 공유해 주세요."
+        },
+        "commandBar": {
+          "title": "명령 바",
+          "content": "명령 바는 탐색의 중심 허브입니다. CMD+K로 열어 워크스페이스에서 사용 가능한 모든 작업을 검색하고 접근할 수 있습니다."
+        },
+        "contextBar": {
+          "title": "컨텍스트 바",
+          "content": "컨텍스트 바를 사용하면 패널 간에 빠르게 전환할 수 있습니다. 가장 편한 위치로 드래그하세요."
+        },
+        "sidebar": {
+          "title": "워크스페이스 사이드바",
+          "content": "모든 워크스페이스의 상태를 한눈에 확인할 수 있습니다. 알림은 주의가 필요한 워크스페이스를 강조 표시합니다. 병합된 워크스페이스를 보관하여 사이드바를 깔끔하게 유지하세요."
+        },
+        "multiRepo": {
+          "title": "멀티 저장소 지원",
+          "content": "단일 워크스페이스에 여러 저장소를 추가할 수 있습니다. 다른 저장소에서 작업하면서 한 저장소의 코드를 참조하거나 여러 저장소에 걸쳐 변경 사항을 동시에 구현할 수 있습니다."
+        },
+        "sessions": {
+          "title": "다중 세션",
+          "content": "단일 워크스페이스 내에서 다른 에이전트와의 세션을 포함하여 여러 에이전트 대화 세션을 만들 수 있습니다. 이를 통해 대화 제한을 우회하거나 별도의 스레드에서 검토 에이전트를 시작할 수 있습니다."
+        },
+        "diffs": {
+          "title": "변경 사항 및 코멘트",
+          "content": "새롭게 디자인된 변경 사항 패널에는 변경된 파일 트리가 포함되어 있습니다. 변경 사항에 직접 코멘트하여 에이전트에게 피드백을 제공하고, 워크스페이스가 PR에 연결된 경우 GitHub 코멘트를 볼 수 있습니다."
+        },
+        "classicUi": {
+          "title": "클래식 UI로 돌아가기",
+          "content": "네비게이션 바 왼쪽의 나가기 아이콘을 클릭하면 클래식 칸반 보드로 돌아갑니다. 새 UI를 완전히 비활성화하려면 설정의 \"베타 기능\"에서 \"Workspaces 베타 활성화\" 옵션을 업데이트하세요."
+        }
+      },
+      "logs": {
+        "searchLogs": "로그 검색",
+        "selectProcessToView": "로그를 보려면 프로세스를 선택하세요"
+      },
+      "processes": {
+        "noProcesses": "프로세스 없음",
+        "terminal": "터미널"
+      },
+      "search": {
+        "matchCount": "{{current}} / {{total}}",
+        "noMatches": "일치 항목 없음"
+      },
+      "contextUsage": {
+        "cumulative": "누적 토큰: {{tokens}}",
+        "label": "컨텍스트 사용량",
+        "emptyTooltip": "컨텍스트 사용량을 확인할 수 없습니다",
+        "tooltip": "컨텍스트: {{percentage}}% · {{used}} / {{total}} 토큰",
+        "ariaLabel": "컨텍스트 사용량: {{percentage}}%"
+      },
+      "shortcuts": {
+        "title": "키보드 단축키",
+        "inWorkspace": "(워크스페이스 내)",
+        "sequentialHint": "순차 단축키: 첫 번째 키를 누른 후 500ms 이내에 두 번째 키를 누르세요.",
+        "configurableHint": "설정 → 일반 → 메시지 입력에서 설정 가능",
+        "groups": {
+          "quickActions": "빠른 작업",
+          "navigation": "탐색",
+          "modifiers": "수정 키",
+          "goTo": "이동 (G ...)",
+          "workspace": "워크스페이스 (W ...)",
+          "view": "보기 (V ...)",
+          "issues": "이슈 (I ...)",
+          "git": "Git (X ...)",
+          "yank": "복사 (Y ...)",
+          "toggle": "전환 (T ...)",
+          "run": "실행 (R ...)"
+        },
+        "actions": {
+          "showHelp": "도움말 표시",
+          "closeCancel": "닫기/취소",
+          "createNewTask": "새 작업 만들기",
+          "deleteSelected": "선택 항목 삭제",
+          "focusSearch": "검색에 포커스",
+          "moveDown": "아래로 이동",
+          "moveUp": "위로 이동",
+          "moveLeft": "왼쪽으로 이동",
+          "moveRight": "오른쪽으로 이동",
+          "openCommandBar": "명령 바 열기",
+          "formatInlineCode": "Format inline code",
+          "sendMessage": "메시지 보내기",
+          "settings": "설정으로 이동",
+          "new-workspace": "새 워크스페이스로 이동",
+          "duplicate-workspace": "워크스페이스 복제",
+          "rename-workspace": "워크스페이스 이름 변경",
+          "pin-workspace": "워크스페이스 고정/해제",
+          "archive-workspace": "워크스페이스 보관",
+          "delete-workspace": "워크스페이스 삭제",
+          "toggle-changes-mode": "변경사항 패널 전환",
+          "toggle-logs-mode": "로그 패널 전환",
+          "toggle-preview-mode": "미리보기 패널 전환",
+          "toggle-left-sidebar": "왼쪽 사이드바 전환",
+          "toggle-left-main-panel": "채팅 패널 전환",
+          "create-issue": "이슈 만들기",
+          "change-issue-status": "상태 변경",
+          "change-issue-priority": "우선순위 변경",
+          "change-assignees": "담당자 변경",
+          "make-sub-issue-of": "하위 이슈로 설정",
+          "add-sub-issue": "하위 이슈 추가",
+          "remove-parent-issue": "상위 이슈 해제",
+          "link-workspace": "워크스페이스 연결",
+          "duplicate-issue": "이슈 복제",
+          "delete-issue": "이슈 삭제",
+          "git-create-pr": "Pull Request 만들기",
+          "git-merge": "브랜치 병합",
+          "git-rebase": "브랜치 리베이스",
+          "git-push": "변경사항 푸시",
+          "copy-path": "경로 복사",
+          "copy-raw-logs": "원본 로그 복사",
+          "toggle-dev-server": "개발 서버 전환",
+          "toggle-wrap-lines": "줄 바꿈 전환",
+          "run-setup-script": "설정 스크립트 실행",
+          "run-cleanup-script": "정리 스크립트 실행",
+          "run-archive-script": "보관 스크립트 실행"
+        }
+      },
+      "typeahead": {
+        "tags": "태그",
+        "files": "파일",
+        "commands": "명령어",
+        "chooseRepo": "저장소 선택",
+        "selectedRepo": "선택된 저장소: {{repoName}}",
+        "missingRepo": "선택한 저장소를 더 이상 사용할 수 없습니다.",
+        "noTagsOrFiles": "태그 또는 파일을 찾을 수 없습니다",
+        "createTag": "새 태그 만들기",
+        "noCommands": "이 에이전트에 사용 가능한 명령어가 없습니다."
+      },
+      "kanban": {
+        "attachments": {
+          "title": "첨부 파일",
+          "add": "파일 추가",
+          "empty": "첨부 파일이 없습니다",
+          "loadFailed": "첨부 파일을 불러올 수 없습니다.",
+          "uploadFailed": "업로드를 확인할 수 없습니다. 파일 이름, 크기, 형식 및 접근 권한을 확인하고 목록을 새로 고치세요.",
+          "downloadFailed": "첨부 파일을 다운로드할 수 없습니다.",
+          "retry": "새로 고침"
+        },
+        "noVisibleStatuses": "모든 상태가 숨겨져 있습니다. 표시 설정을 사용하거나 다른 탭으로 전환하여 이슈를 확인하세요.",
+        "noProjectFound": "프로젝트를 찾을 수 없습니다",
+        "unassigned": "미할당",
+        "noTagsAvailable": "사용 가능한 태그 없음",
+        "createNewIssue": "새 이슈 만들기",
+        "searchTags": "태그 검색...",
+        "selectColorFor": "색상 선택:",
+        "createTag": "만들기",
+        "noPrCreated": "PR이 생성되지 않음",
+        "noCommentsYet": "아직 댓글이 없습니다",
+        "createdBy": "작성자",
+        "comments": "댓글",
+        "enterCommentPlaceholder": "댓글을 입력하세요...",
+        "attachFile": "파일 첨부",
+        "attachFileHint": "파일 첨부 (파일당 최대 20MB)",
+        "dropFilesHere": "여기에 파일을 놓으세요",
+        "fileDropHint": "모든 파일 형식, 최대 20MB",
+        "unknownUser": "알 수 없는 사용자",
+        "deletedUser": "삭제된 사용자",
+        "replyQuotePrefix": "님이 작성:",
+        "moreActions": "추가 작업",
+        "closePanel": "패널 닫기",
+        "copyLink": "링크 복사",
+        "issueTitlePlaceholder": "이슈 제목...",
+        "issueDescriptionPlaceholder": "작업 설명을 입력하세요...",
+        "createDraftWorkspaceImmediately": "초안 워크스페이스를 즉시 생성",
+        "createDraftWorkspaceDescription": "이슈를 생성한 후, 이슈 세부 정보가 미리 입력된 워크스페이스 생성 양식을 엽니다",
+        "createIssue": "작업 생성",
+        "newIssue": "새 이슈",
+        "previewCodeBlock": "[코드 블록]",
+        "previewImage": "[이미지]",
+        "previewImageWithName": "[이미지: {{name}}]",
+        "previewFile": "[파일]",
+        "previewFileWithName": "[파일: {{name}}]",
+        "imageAttachmentNameFallback": "첨부파일",
+        "removeImage": "이미지 제거",
+        "downloadAttachment": "첨부파일 다운로드",
+        "subIssues": "하위 이슈",
+        "noSubIssues": "하위 이슈 없음",
+        "markIndependentIssue": "독립 이슈로 표시",
+        "parentIssue": "상위",
+        "subIssueIndicator": "↳",
+        "viewTabs": {
+          "active": "활성",
+          "all": "전체",
+          "archived": "Archived"
+        },
+        "loginRequired": {},
+        "team": "Team",
+        "personal": "Personal",
+        "searchPlaceholder": "Search issues...",
+        "filters": "Filters",
+        "clearFilters": "Clear filters",
+        "filtersDescription": "Adjust filters and sorting for this board view.",
+        "filterByTag": "Filter by tag",
+        "filterByPriority": "Filter by priority",
+        "tags": "Tags",
+        "sortBy": "Sort",
+        "workspaceSidebar": {
+          "sortDialogTitle": "Sort workspaces",
+          "sortDialogDescription": "Choose how workspaces are ordered in the sidebar.",
+          "sortByLabel": "Sort by",
+          "sortOrderLabel": "Sort order",
+          "sortUpdatedAt": "Updated at",
+          "sortCreatedAt": "Created at",
+          "filterDialogTitle": "Filter workspaces",
+          "filterDialogDescription": "Narrow down workspaces by project and PR state.",
+          "projectFilterLabel": "Project",
+          "prFilterLabel": "PR",
+          "prFilterAll": "All",
+          "prFilterHasPr": "Has PR",
+          "prFilterNoPr": "No PR",
+          "noProject": "No project",
+          "sortButtonTitle": "Sort workspaces",
+          "filterButtonTitle": "Filter workspaces"
+        },
+        "sortAscending": "Ascending",
+        "sortDescending": "Descending",
+        "assignee": "Assignee",
+        "self": "Me",
+        "priority": "Priority",
+        "subIssuesFilterLabel": "Sub-issues",
+        "workspacesFilterLabel": "Workspaces",
+        "selectAssignees": "Select assignees...",
+        "relationships": "Relationships",
+        "noRelationships": "No relationships",
+        "openProjectsGuide": "Projects guide",
+        "editProjectSettings": "Edit project settings",
+        "linkWorkspace": "Link workspace...",
+        "createNewWorkspace": "Create new workspace",
+        "workspaces": "Workspaces",
+        "showingWorkspaces": "Showing {{count}} of {{total}}",
+        "changeColor": "Change color",
+        "editName": "Edit name",
+        "deleteStatus": "Delete status",
+        "cannotDeleteWithIssues": "Move issues first",
+        "lastVisibleStatus": "At least one status must be visible",
+        "showStatus": "Show status",
+        "hideStatus": "Hide status",
+        "newStatus": "New Status",
+        "visibleColumns": "Visible Columns",
+        "dragToRearrange": "Drag to re-arrange",
+        "addColumn": "Add column",
+        "projectsGuide": {
+          "intro": {
+            "title": "Welcome",
+            "content": "Welcome to Lucky Vibe Kanban. Use the help sections in this panel to learn how things work, then create your first issue. You can re-open this help dialog or give feedback anytime from the navbar."
+          },
+          "welcome": {
+            "title": "Projects",
+            "content": "The project page is where you manage issues. You can view your issues as a kanban board, or as a list, and filter by status, tag, assignee and more."
+          },
+          "issues": {
+            "title": "Issues",
+            "content": "Each issue represents a feature or problem to solve. Issues have statuses, priorities, assignees, tags, relationships, comments, sub-issues and more."
+          },
+          "workspaces": {
+            "title": "Workspaces",
+            "content": "To start working on an issue, create a workspace. A single issue can have multiple workspaces. Issues describe the work to be done, workspaces are where the work happens."
+          }
+        },
+        "switchToList": "Switch to list view",
+        "switchToKanban": "Switch to kanban view"
+      },
+      "createMode": {
+        "headings": {
+          "repoStep": "어떤 리포지토리에서 작업하시겠어요?",
+          "chatStep": "무엇을 작업하시겠어요?"
+        },
+        "repoPicker": {
+          "actions": {
+            "recent": "최근",
+            "browse": "찾아보기",
+            "create": "생성"
+          },
+          "setupHintTitle": "설정 스크립트",
+          "setupHint": "팁: 이 저장소의 설정 스크립트를 설정 → 저장소에서 구성하세요",
+          "setupHintDismiss": "닫기",
+          "setupHintLink": "Configure in Settings",
+          "selectBranch": "Select branch",
+          "changeBranch": "Change branch",
+          "removeRepo": "Remove {{name}}",
+          "errors": {
+            "alreadySelected": "Repository is already selected",
+            "noRecentRepositories": "No recently used repositories found. Browse repositories instead.",
+            "loadRepositoriesOrBranches": "Failed to load repositories or branches",
+            "registerRepository": "Failed to register repository",
+            "createRepository": "Failed to create repository",
+            "loadBranches": "Failed to load branches"
+          }
+        }
+      },
+      "modelSelector": {
+        "preset": "프리셋",
+        "custom": "사용자 정의",
+        "permissions": "권한",
+        "permissionAuto": "자동",
+        "permissionAsk": "확인",
+        "permissionPlan": "계획",
+        "agent": "에이전트",
+        "default": "기본값",
+        "model": "모델",
+        "clearOverride": "Clear override",
+        "unverified": "Unverified",
+        "unsupported": "Unsupported",
+        "approvalNever": "Never ask",
+        "approvalOnRequest": "Ask when needed",
+        "approvalUntrusted": "Ask for untrusted operations",
+        "source": {
+          "override": "Explicit override",
+          "profile": "Inherited: explicit profile setting",
+          "configured": "Inherited: configured value",
+          "provider": "Inherited: provider default",
+          "resume": "Inherited: resumed value (unverified)",
+          "unverified": "Inherited value is unverified"
+        }
+      },
+      "crashScreen": {
+        "title": "문제가 발생했습니다",
+        "description": "애플리케이션에서 예기치 않은 오류가 발생했습니다.",
+        "reload": "새로고침",
+        "showDetails": "세부정보 표시",
+        "hideDetails": "세부정보 숨기기"
+      },
+      "syncError": {
+        "networkErrors": "네트워크 오류",
+        "streamsAffected": "{{count}}개 스트림이 영향을 받음",
+        "streamsAffected_other": "{{count}}개 스트림이 영향을 받음",
+        "status": "(상태 {{status}})",
+        "refreshPage": "페이지 새로고침"
+      },
+      "onboardingSignIn": {},
+      "appBar": {
+        "kanban": {}
+      },
+      "personal": "Personal",
+      "askQuestion": {
+        "title": "에이전트가 질문하고 있습니다",
+        "selectMultiple": "복수 선택",
+        "confirmSelection": "선택 확인",
+        "submitting": "답변 제출 중...",
+        "answeredCount": "{{count}}개의 질문에 답변함",
+        "answeredCount_other": "{{count}}개의 질문에 답변함"
+      },
+      "workflow": {
+        "presets": {
+          "title": "Workflow presets",
+          "method": "How to proceed",
+          "single": "Single agent (default)",
+          "implement_review": "Implement → independent review → stop",
+          "research_synthesize": "Research perspectives → synthesize → stop",
+          "inventory_reduce": "Inventory → reduction proposal → stop",
+          "scope": "Scope",
+          "perspectives": "Perspectives (one per line, 1–8)",
+          "additions": "Additions for this launch",
+          "projectSource": "Project additions and source revision",
+          "projectAdditions": "Project additions (fixed at each launch)",
+          "model": "Model (provider default when empty)",
+          "profile": "Profile (default when empty)",
+          "history": "Historical definitions",
+          "historyNotice": "Saved definitions remain available. Start new work from an Issue using single agent or one of the three presets. Existing Run retry uses its saved graph.",
+          "results": "Open results",
+          "start": "Start work",
+          "startDescription": "Single agent or a fixed Workflow preset",
+          "startAtIssue": "Choose single agent or a preset in the Issue start dialog. Presets return their reports and stop.",
+          "stopContract": "Reports may recommend. Adoption, fixes, deletion, merge and publication require a separate instruction. Reporting phases protect source; unavailable protection stops the phase. Temporary/cache writes needed for supported verification remain separate."
+        },
+        "entry": {
+          "title": "Workflow attempt",
+          "subtitle": "Design the task attempt before running agents",
+          "openCanvas": "Open workflow",
+          "openCanvasAria": "Open workflow attempt"
+        },
+        "draft": {
+          "name": "Workflow attempt for {{title}}",
+          "untitledTask": "Untitled task"
+        },
+        "defaultGraph": {
+          "familiarizeLabel": "Understand project",
+          "agentPrompt": "Review the current project structure, key modules, and task context. Summarize your understanding, risks, and next implementation plan.",
+          "stageTitle": "Stage 1: Understand project",
+          "stageDescription": "Start by understanding the project, then add implementation, review, or test nodes as needed.",
+          "noteTitle": "Note",
+          "noteContent": "Record this stage's goals, constraints, or notes.",
+          "newStageTitle": "New stage",
+          "newStageDescription": "Group related Agent Steps in one stage."
+        },
+        "nodes": {
+          "start": {
+            "label": "Start",
+            "summary": "Entry point"
+          },
+          "end": {
+            "label": "End",
+            "summary": "Exit point"
+          },
+          "agent": {
+            "label": "Agent Step",
+            "summary": "Role: {{role}}"
+          },
+          "condition": {
+            "label": "Condition",
+            "summary": "{{count}} branches"
+          },
+          "humanGate": {
+            "label": "Human Gate",
+            "summary": "Waits for approval"
+          },
+          "transform": {
+            "label": "Transform",
+            "summary": "Mode: {{mode}}"
+          }
+        },
+        "edges": {
+          "default": "Default",
+          "condition": "Condition",
+          "approve": "Approve",
+          "reject": "Reject",
+          "winner": "Winner",
+          "options": {
+            "default": "Continue to the next node.",
+            "condition_branch": "Route through a conditional branch.",
+            "approval": "Continue after a human approval.",
+            "rejection": "Route after a human rejection.",
+            "arena_winner": "Promote the winning arena attempt."
+          }
+        },
+        "metadata": {
+          "trigger": "Trigger",
+          "state": "State",
+          "role": "Role",
+          "branches": "Branches",
+          "branchCount": "Branches",
+          "branchCountValue": "{{count}} branches",
+          "routingMode": "Routing",
+          "action": "Action",
+          "mode": "Mode",
+          "attempts": "Attempts",
+          "attemptCount": "Attempts",
+          "attemptCountValue": "{{count}} attempts",
+          "promote": "Promote",
+          "branch": "Branch {{index}}"
+        },
+        "fields": {
+          "display_name": "Display name",
+          "role_template_id": "Role template ID",
+          "prompt_template": "Prompt template",
+          "routing_mode": "Routing mode",
+          "branches": "Branches",
+          "prompt_to_human": "Prompt to human",
+          "required_action": "Required action",
+          "mode": "Mode",
+          "template": "Template",
+          "regex": "Regex",
+          "max_chars": "Max chars",
+          "attempts": "Attempts"
+        },
+        "fieldOptions": {
+          "routing_mode": {
+            "single": "Single branch",
+            "multi": "Multiple branches"
+          },
+          "required_action": {
+            "approve": "Approve only",
+            "approve_or_reject": "Approve or reject"
+          },
+          "mode": {
+            "template": "Template",
+            "regex_extract": "Regex extract",
+            "truncate": "Truncate"
+          }
+        },
+        "canvasState": {
+          "draft": "Draft",
+          "configured": "Configured",
+          "pending": "Pending",
+          "running": "Running",
+          "succeeded": "Done",
+          "failed": "Failed",
+          "waiting": "Waiting",
+          "skipped": "Skipped"
+        },
+        "errors": {
+          "createDraftFailed": "Failed to create workflow draft.",
+          "notLinkedToAttempt": "This workflow is not linked to a task attempt.",
+          "repositoryRequired": "This workflow needs a workspace with at least one repository. Select at least one repository before starting the run.",
+          "runInputRequired": "Add run input before starting the workflow.",
+          "draftMissing": "This local workflow draft no longer exists. Create a new workflow attempt to continue.",
+          "saveBeforeRun": "Save the workflow attempt before starting a run.",
+          "saveBeforeSession": "Save the workflow attempt before opening an agent session.",
+          "startFailed": "Failed to start workflow run.",
+          "invalidGraph": "Workflow JSON did not contain a valid workflow.",
+          "parseGraphFailed": "Workflow JSON could not be parsed."
+        },
+        "repositoryDialog": {
+          "title": "New workflow attempt",
+          "errors": {
+            "repositoryRequired": "Select at least one repository before creating a workflow.",
+            "branchRequired": "Select a branch for every repository before creating a workflow."
+          }
+        },
+        "runDialog": {
+          "title": "Run workflow attempt",
+          "description": "Start this issue-bound workflow attempt.",
+          "mainWorkspace": "Main workspace",
+          "createWorkflowWorkspace": "Create workflow workspace",
+          "usesExistingWorkspace": "Uses existing workspace.",
+          "usesExistingWorkspaceWithBranch": "Uses existing workspace on {{branch}}.",
+          "createWorkspaceHint": "The backend will create a dedicated workflow workspace for this run.",
+          "runInput": "Run input",
+          "startRun": "Start run"
+        },
+        "editor": {
+          "runAttempt": "Run workflow attempt",
+          "runWorkflow": "Run workflow",
+          "loadFailed": "Failed to load workflow: {{message}}",
+          "backToWorkflows": "Back to workflows",
+          "workflowNamePlaceholder": "Workflow name",
+          "descriptionPlaceholder": "Description",
+          "systemTemplateReadOnly": "System template (read-only)",
+          "addStep": "Add Step",
+          "addWorkflowStep": "Add workflow step",
+          "addAgentStep": "Add Agent Step",
+          "nodePalette": "Node library",
+          "nodePaletteReadOnly": "Copy this template to add or drag steps.",
+          "searchSteps": "Search steps...",
+          "noStepTypesFound": "No step types found",
+          "sections": {
+            "execution": "Execution",
+            "control": "Control",
+            "structure": "Structure"
+          },
+          "tidy": "Tidy",
+          "note": "Note",
+          "stage": "Stage",
+          "validate": "Validate",
+          "validation": "Validation",
+          "graphValid": "Workflow is valid",
+          "validationFound": "Validation found {{count}} issue.",
+          "validationFound_other": "Validation found {{count}} issues.",
+          "openLatestRun": "Open latest run",
+          "copyToProject": "Copy to project",
+          "copyName": "{{name}} (Copy)",
+          "copySuffix": "copy",
+          "deleteAgentStepTitle": "Delete Agent Step",
+          "deleteAgentStepMessage": "This removes the step from the workflow. The existing session history is not copied into another step.",
+          "agentStepActions": "Agent step actions",
+          "nodeActions": "Node actions",
+          "openSession": "Open session",
+          "duplicate": "Duplicate",
+          "runStep": "Run step",
+          "edgeActions": "Edge actions",
+          "insertAgentStep": "Insert Agent Step",
+          "reconnect": "Reconnect",
+          "reconnectSource": "Reconnect source",
+          "reconnectTarget": "Reconnect target",
+          "deleteEdge": "Delete edge",
+          "runWorkflowToExecuteStep": "Run the workflow to execute this step."
+        },
+        "canvas": {
+          "openSession": "Open session",
+          "runStep": "Run step",
+          "runStepUnavailable": "Single-step run is not available yet.",
+          "nodeFallback": "Node",
+          "updatedForNextRunTitle": "Configuration was updated after the latest run and applies to the next run.",
+          "updatedForNextRun": "Updated for next run",
+          "sessionReady": "Session ready",
+          "draftSession": "Draft session",
+          "deleteNote": "Delete note",
+          "notePlaceholder": "Write a note...",
+          "deleteStageGroup": "Delete stage group",
+          "stageDescriptionPlaceholder": "Stage description",
+          "openEdgeActions": "Open edge actions for {{id}}"
+        },
+        "agentEdit": {
+          "title": "Edit Agent Step",
+          "description": "Configure the session prompt and executor for this step.",
+          "close": "Close editor",
+          "runningHint": "This step is currently running. Prompt and agent settings can be edited after it finishes.",
+          "nextRunHint": "Changes apply to the next workflow run or the next trigger of this step.",
+          "stepTitle": "Step title",
+          "defaultTitle": "Agent Step",
+          "defaultPrompt": "Default prompt",
+          "promptPlaceholder": "Describe what this agent step should do...",
+          "executor": "Executor",
+          "selectExecutor": "Select executor",
+          "agent": "Agent",
+          "saveStep": "Save step"
+        },
+        "router": {
+          "toolbar": "Router",
+          "title": "Router agent",
+          "description": "Select the agent that evaluates Condition branches for this workflow.",
+          "close": "Close router settings",
+          "executor": "Agent",
+          "selectExecutor": "Select agent",
+          "agent": "Agent",
+          "save": "Save router"
+        },
+        "inspector": {
+          "selectNode": "Select a node to inspect",
+          "selectEdge": "Select an edge to inspect",
+          "step": "Step",
+          "routerAgent": "Router agent",
+          "routerSharedNote": "Used by all Condition nodes in this workflow.",
+          "configureRouter": "Configure",
+          "routerMissing": "Router agent is not configured.",
+          "branches": "Branches",
+          "noConditionBranches": "No outgoing targets. Connect this Condition to downstream nodes to create branch rows.",
+          "conditionBranchHelp": "Each outgoing line becomes a branch. Describe when the router should choose each target.",
+          "nodeIdTitle": "Node ID: {{nodeId}}",
+          "branchTarget": "Target",
+          "selectTarget": "Select target",
+          "branchCondition": "Route when",
+          "branchConditionPlaceholder": "Example: upstream output mentions UI, layout, style, or interaction changes",
+          "attempts": "Attempts",
+          "attemptLabel": "Attempt {{index}}",
+          "addAttempt": "Add attempt",
+          "removeAttempt": "Remove attempt {{index}}",
+          "promptOverride": "Prompt template override",
+          "edgeProperties": "Edge properties",
+          "source": "Source",
+          "target": "Target",
+          "routeType": "Route type",
+          "edgeId": "Edge ID"
+        },
+        "agentDraft": {
+          "defaultStepName": "Agent step",
+          "promptPlaceholder": "Describe this workflow step...",
+          "selectExecutor": "Select executor",
+          "startRun": "Start run",
+          "starting": "Starting..."
+        },
+        "templates": {
+          "title": "Workflows",
+          "newCanvas": "New workflow",
+          "newWorkflowName": "New workflow",
+          "loadFailed": "Failed to load workflows: {{message}}",
+          "emptyTitle": "No workflows yet",
+          "emptyDescription": "Start from a blank workflow for this project.",
+          "createCanvas": "Create workflow",
+          "untitled": "Untitled",
+          "noDescription": "No description provided.",
+          "updated": "Updated {{date}}",
+          "openCanvas": "Open workflow"
+        },
+        "runPage": {
+          "loadingRun": "Loading run...",
+          "loadFailed": "Failed to load run {{runId}}",
+          "canvas": "Workflow",
+          "dashboard": "Dashboard",
+          "taskAttempt": "Task attempt {{id}}",
+          "workflowRun": "Workflow run {{id}}"
+        },
+        "runCanvas": {
+          "loadingGraph": "Loading workflow...",
+          "loadGraphFailed": "Workflow could not be loaded for this run.",
+          "nodeDetails": "Node details",
+          "notExecutedYet": "Not executed yet",
+          "selectNode": "Select a node",
+          "nodeNotExecuted": "This node has not executed yet.",
+          "selectNodeDetails": "Select a node in the workflow to view its details.",
+          "humanActionRequired": "Human action required",
+          "reviewNodeToProceed": "Review this node to proceed.",
+          "approving": "Approving...",
+          "rejecting": "Rejecting...",
+          "conversationAgentOnly": "Conversation is available for Agent and Condition nodes.",
+          "conditionBranchFailed": "Failed to select condition branch.",
+          "conditionRouterBranches": "Available branches",
+          "continueSelectedBranches": "Continue selected branches",
+          "executionId": "Execution ID",
+          "nodeId": "Node ID",
+          "nodeType": "Node type",
+          "noConditionBranches": "No connected condition branches are available.",
+          "workspaceId": "Workspace ID",
+          "noWorkspace": "No workspace",
+          "started": "Started",
+          "finished": "Finished",
+          "notFinished": "Not finished",
+          "selectConditionBranch": "Select",
+          "selectingConditionBranch": "Selecting..."
+        },
+        "debug": {
+          "noDebugData": "No debug data for this step.",
+          "runInput": "Run input",
+          "noRunInput": "No run input.",
+          "promptTemplate": "Prompt template",
+          "noPromptTemplate": "No prompt template.",
+          "renderedPrompt": "Rendered prompt",
+          "noRenderedPrompt": "No rendered prompt.",
+          "upstreamOutputs": "Upstream outputs",
+          "noUpstreamOutput": "No upstream output.",
+          "noSessionId": "No session ID.",
+          "noProcessId": "No process ID."
+        },
+        "runStatus": {
+          "pending": "Pending",
+          "running": "Running",
+          "awaitingHuman": "Waiting for human",
+          "succeeded": "Succeeded",
+          "failed": "Failed",
+          "canceled": "Canceled"
+        },
+        "nodeStatus": {
+          "pending": "Pending",
+          "running": "Running",
+          "succeeded": "Succeeded",
+          "failed": "Failed",
+          "awaitingHuman": "Waiting for human",
+          "skipped": "Skipped"
+        },
+        "dashboard": {
+          "runDetails": "Run details",
+          "issueId": "Issue ID",
+          "workflow": "Workflow",
+          "runId": "Run ID",
+          "status": "Status",
+          "progress": "Progress",
+          "cancelRun": "Cancel run",
+          "cancelFailed": "Failed to cancel workflow run.",
+          "retryFailed": "Failed to retry workflow step.",
+          "approveFailed": "Failed to approve workflow step.",
+          "rejectFailed": "Failed to reject workflow step.",
+          "stepsSucceeded": "{{completed}} / {{total}} steps succeeded",
+          "runningCount": "{{count}} running",
+          "waitingCount": "{{count}} waiting",
+          "failedCount": "{{count}} failed",
+          "skippedCount": "{{count}} skipped",
+          "stepsTimeline": "Steps timeline",
+          "noStepsExecuted": "No steps executed yet.",
+          "session": "Session",
+          "retryStep": "Retry step",
+          "codeChanges": "Code changes",
+          "openWorkflowWorkspace": "Open workflow workspace",
+          "inspectFiles": "Inspect files",
+          "noCodeChanges": "No code changes associated with this run.",
+          "selectedStep": "Step: {{nodeId}}",
+          "selectStep": "Select a step",
+          "noStepSelected": "No step selected.",
+          "input": "Input",
+          "output": "Output",
+          "noInput": "No input",
+          "noOutput": "No output",
+          "error": "Error",
+          "approve": "Approve",
+          "reject": "Reject",
+          "decisionsMade": "Decisions made",
+          "noDecisionNodes": "No decision nodes in this run.",
+          "conditionMet": "Condition met",
+          "none": "None",
+          "arenaGroup": "Arena group",
+          "pickWinner": "Pick winner",
+          "winner": "Winner",
+          "agentContribution": "Agent contribution",
+          "totalTokens": "Total tokens",
+          "estimatedCost": "Estimated cost",
+          "agentSteps": "Agent steps",
+          "controlSteps": "Control steps",
+          "notStarted": "Not started",
+          "notAvailable": "N/A"
+        },
+        "agentSessions": {
+          "title": "Agent sessions",
+          "none": "This Agent Step has not created a Session in this run yet.",
+          "session": "Session {{id}}",
+          "run": "Run {{id}}",
+          "process": "Process {{id}}",
+          "open": "Open",
+          "noOutputYet": "No output yet"
+        },
+        "nodeSession": {
+          "agentStepSession": "Agent Step Session",
+          "conditionRouterSession": "Condition Router Session",
+          "nodeSession": "Node Session",
+          "sessionNotStarted": "Session not started",
+          "cockpit": "Agent Step Cockpit",
+          "runThisStep": "Run this step",
+          "editConfig": "Edit config",
+          "inspectFiles": "Inspect files",
+          "openWorkspace": "Open workspace",
+          "lastRunFailed": "Last run failed",
+          "failedWithoutMessage": "The agent step failed without a captured error message.",
+          "runningNow": "Running now",
+          "startedDuration": "Started {{started}} / {{duration}}",
+          "agentWorking": "The agent is currently working in this session.",
+          "waitingForDecision": "This step is waiting for a decision before the workflow continues.",
+          "lastRunSucceeded": "Last run succeeded",
+          "finishedDuration": "Finished {{finished}} / {{duration}}",
+          "notStartedYet": "Not started yet",
+          "readyForConversation": "The session is ready for manual conversation or the next workflow run.",
+          "noSessionYet": "This step does not have a session yet.",
+          "technicalDetails": "Technical details",
+          "sessionId": "Session ID",
+          "processId": "Process ID",
+          "conversation": "Conversation",
+          "session": "Session: {{id}}",
+          "noAgentResponse": "No agent response has been captured yet.",
+          "nodePrompt": "Node prompt",
+          "noPrompt": "No prompt has been captured yet.",
+          "rawRouterOutput": "Raw router output"
+        }
+      },
+      "todo": {
+        "expandBody": "더 보기",
+        "collapseBody": "접기",
+        "creationSource": "생성 경로: {{source}}",
+        "creationSourceUnknown": "알 수 없음",
+        "creationSourceHint": "이 TODO를 생성한 경로이며, 제안자나 작성자를 나타내지 않습니다.",
+        "title": "TODO list",
+        "board": "Kanban board",
+        "newBody": "Add a thought or TODO…",
+        "category": "Category",
+        "uncategorized": "Uncategorized",
+        "categoryRequired": "TODO를 추가하기 전에 카테고리를 입력하세요.",
+        "inputHint": "Enter로 전송/추가, Ctrl+Enter로 줄바꿈",
+        "add": "Add",
+        "showCompleted": "Show completed",
+        "empty": "No TODOs to show. Add your next thought above.",
+        "editBody": "Edit TODO",
+        "save": "Save",
+        "cancel": "Cancel",
+        "markComplete": "Mark complete: {{body}}",
+        "markIncomplete": "Mark incomplete: {{body}}",
+        "relatedCard": "Related card",
+        "itemActions": "TODO actions",
+        "edit": "Edit",
+        "delete": "Delete",
+        "confirmDelete": "Delete this TODO?",
+        "project": "Project",
+        "chooseProject": "Choose a Project",
+        "integration": "자동 병합"
+      },
+      "integrationPanel": {},
+      "markdownReading": {
+        "outline": "목차",
+        "decision": "판단 필요",
+        "note": "참고",
+        "tip": "팁",
+        "important": "중요",
+        "warning": "경고",
+        "caution": "주의"
+      },
+      "interactiveHelp": {
+        "currentSource": "Current distribution",
+        "answerSource": "Source for this question and answer",
+        "unknownRevision": "Unknown revision",
+        "openWorkspace": "Open input, approvals and execution details",
+        "title": "Ask LVK",
+        "description": "Ask the configured default agent about this version of LVK. It reads bundled public source, documentation and Git history. Existing agent authentication and usage costs apply.",
+        "conversation": "Conversation",
+        "new": "New conversation",
+        "loading": "Loading…",
+        "question": "Your question",
+        "ask": "Ask",
+        "cancel": "Cancel answer",
+        "delete": "Delete conversation",
+        "retention": "Conversations are retained until deleted. Closing help does not cancel an answer. To develop LVK, use a normal Project and Workspace.",
+        "status": {
+          "pending": "Queued",
+          "starting": "Starting",
+          "running": "Investigating…",
+          "awaiting_input": "Waiting for input",
+          "awaiting_approval": "Waiting for approval",
+          "cancelling": "Cancelling…",
+          "succeeded": "Answered",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "crashed": "Agent crashed",
+          "audit_failed": "Audit failed"
+        }
+      },
+      "diffStreamError": "Diff 스트림 오류: {{message}}"
+    },
+    "settings": {
+      "settings": {
+        "common": {
+          "unsavedChanges": "• 저장되지 않은 변경 사항이 있습니다",
+          "discardChangesConfirm": "Discard unsaved changes?"
+        },
+        "unsavedChanges": {
+          "title": "저장되지 않은 변경 사항",
+          "message": "저장되지 않은 변경 사항이 있습니다. 저장하지 않고 닫으시겠습니까?",
+          "discard": "변경 사항 삭제",
+          "cancel": "계속 편집"
+        },
+        "layout": {
+          "nav": {
+            "title": "설정",
+            "general": "일반",
+            "generalDesc": "테마, 알림 및 환경설정",
+            "projects": "프로젝트",
+            "projectsDesc": "프로젝트 저장소 및 구성",
+            "repos": "저장소",
+            "reposDesc": "저장소 스크립트 및 구성",
+            "agents": "에이전트",
+            "agentsDesc": "코딩 에이전트 구성",
+            "mcp": "MCP 서버",
+            "mcpDesc": "Model Context Protocol 서버",
+            "agent-tools": "Agent Tools",
+            "agent-toolsDesc": "Native MCP servers and Skills",
+            "remote-projects": "프로젝트",
+            "remote-projectsDesc": "프로젝트 관리",
+            "mcp-integration": "MCP integration"
+          }
+        },
+        "general": {
+          "loading": "설정 로딩 중...",
+          "loadError": "구성을 불러오지 못했습니다.",
+          "save": {
+            "button": "설정 저장",
+            "success": "✓ 설정이 성공적으로 저장되었습니다!",
+            "error": "구성을 저장하지 못했습니다",
+            "discard": "취소"
+          },
+          "appearance": {
+            "title": "외관",
+            "description": "애플리케이션의 모양과 느낌을 사용자 정의하세요.",
+            "theme": {
+              "label": "테마",
+              "helper": "선호하는 색상 구성표를 선택하세요.",
+              "options": {
+                "system": "시스템",
+                "light": "라이트",
+                "dark": "다크"
+              }
+            },
+            "colorTheme": {
+              "label": "색상 테마",
+              "helper": "라이트와 다크에서 사용할 색상을 선택합니다. 저장하면 적용됩니다.",
+              "light": "라이트 색상 테마",
+              "dark": "다크 색상 테마",
+              "systemLight": "OS가 라이트일 때",
+              "systemDark": "OS가 다크일 때",
+              "names": {
+                "standard": "기본",
+                "paper": "Paper",
+                "linen": "Linen",
+                "navy": "Navy",
+                "indigo": "Indigo"
+              }
+            },
+            "language": {
+              "label": "언어",
+              "placeholder": "언어 선택",
+              "helper": "선호하는 언어를 선택하세요. 브라우저 기본값은 시스템 언어를 따릅니다."
+            }
+          },
+          "taskExecution": {
+            "title": "기본 코딩 에이전트",
+            "description": "작업의 기본 코딩 에이전트를 선택하세요.",
+            "executor": {
+              "label": "기본 에이전트 구성",
+              "placeholder": "프로필 선택",
+              "helper": "작업 시도를 생성할 때 사용할 기본 에이전트 구성을 선택하세요."
+            },
+            "variant": "DEFAULT",
+            "defaultLabel": "기본"
+          },
+          "github": {
+            "title": "GitHub 연동"
+          },
+          "git": {
+            "title": "Git",
+            "description": "Git 브랜치 이름 지정 기본 설정 구성",
+            "branchPrefix": {
+              "label": "브랜치 접두사",
+              "placeholder": "vk",
+              "helper": "자동 생성된 브랜치 이름의 접두사입니다. 접두사가 없으려면 비워두세요.",
+              "preview": "미리보기:",
+              "previewWithPrefix": "{{prefix}}/1a2b-task-name",
+              "previewNoPrefix": "1a2b-task-name",
+              "errors": {
+                "slash": "접두사에는 '/'를 포함할 수 없습니다.",
+                "startsWithDot": "접두사는 '.'로 시작할 수 없습니다.",
+                "endsWithDot": "접두사는 '.' 또는 '.lock'으로 끝날 수 없습니다.",
+                "invalidSequence": "유효하지 않은 시퀀스(.., @{)가 포함되어 있습니다.",
+                "invalidChars": "유효하지 않은 문자가 포함되어 있습니다.",
+                "controlChars": "제어 문자가 포함되어 있습니다."
+              }
+            },
+            "workspaceDir": {
+              "label": "워크스페이스 디렉토리",
+              "placeholder": "~/",
+              "helper": "이 경로 내의 .vibe-kanban-workspaces 하위 디렉토리에 워크스페이스가 생성됩니다. 시스템 기본값을 사용하려면 비워두세요. 변경 사항은 앱을 다시 시작해야 적용됩니다.",
+              "browse": "찾아보기",
+              "dialogTitle": "워크스페이스 디렉토리 선택",
+              "dialogDescription": "디렉토리를 선택하세요. 워크스페이스는 해당 디렉토리 내의 .vibe-kanban-workspaces 하위 디렉토리에 생성됩니다."
+            }
+          },
+          "commits": {
+            "title": "소스 커밋",
+            "manifestBody": {
+              "label": "커밋 메시지에 Change Manifest의 의도 포함",
+              "helper": "LVK가 일반 Run에서 생성하는 소스 커밋에 목적, 변경 내용, 설계 결정과 검증 요약 등을 포함합니다. 메시지는 Git push/clone으로 공유됩니다. 파일 Manifest가 원본입니다. 기존 커밋, 자동 병합·복구, Wiki 및 직접 squash는 제외됩니다. 게시가 시작되면 재시도는 고정된 메시지를 유지합니다."
+            }
+          },
+          "pullRequests": {
+            "title": "풀 리퀘스트",
+            "description": "PR 생성 동작 구성",
+            "autoDescription": {
+              "label": "기본적으로 PR 설명 자동 생성",
+              "helper": "활성화하면 AI 에이전트가 PR 생성 후 자동으로 제목과 설명을 업데이트합니다."
+            },
+            "customPrompt": {
+              "useCustom": "사용자 정의 프롬프트 사용",
+              "helper": "PR 설명 생성 시 AI 에이전트용 사용자 정의 프롬프트. {pr_number}와 {pr_url}을 플레이스홀더로 사용하세요."
+            }
+          },
+          "notifications": {
+            "title": "알림",
+            "description": "알림을 받는 시기와 방법을 제어하세요.",
+            "sound": {
+              "label": "소리 알림",
+              "helper": "작업 시도가 완료되면 소리를 재생합니다.",
+              "fileLabel": "소리",
+              "filePlaceholder": "소리 선택",
+              "fileHelper": "작업이 완료될 때 재생할 소리를 선택하세요. 볼륨 버튼을 클릭하여 미리 들을 수 있습니다."
+            },
+            "push": {
+              "label": "푸시 알림",
+              "helper": "작업 시도가 완료되면 시스템 알림을 표시합니다."
+            }
+          },
+          "messageInput": {
+            "title": "메시지 입력",
+            "description": "채팅 입력에서 메시지를 보내는 방법을 구성합니다.",
+            "shortcut": {
+              "label": "메시지 보내기 키",
+              "helper": "메시지를 보내는 키보드 단축키를 선택하세요.",
+              "enterLabel": "Enter (Shift+Enter로 새 줄)"
+            }
+          },
+          "taskTemplates": {
+            "title": "태그",
+            "description": "@tag_name을 사용하여 작업 설명에 삽입할 수 있는 재사용 가능한 텍스트 스니펫을 만드세요."
+          },
+          "tags": {
+            "manager": {
+              "title": "작업 태그",
+              "addTag": "태그 추가",
+              "noTags": "아직 태그가 없습니다. 일반적인 작업 설명을 위한 재사용 가능한 텍스트 스니펫을 만드세요. @tag_name을 사용하세요.",
+              "table": {
+                "tagName": "태그 이름",
+                "content": "내용",
+                "actions": "작업"
+              },
+              "actions": {
+                "editTag": "태그 편집",
+                "deleteTag": "태그 삭제"
+              },
+              "deleteConfirm": "태그 \"{{tagName}}\"를 삭제하시겠습니까?"
+            },
+            "dialog": {
+              "createTitle": "태그 생성",
+              "editTitle": "태그 편집",
+              "tagName": {
+                "label": "태그 이름",
+                "required": "*",
+                "hint": "작업 설명에서 @와 함께 사용: @{{tagName}}",
+                "placeholder": "예: bug_fix, test_plan, api_docs",
+                "error": "태그 이름에는 공백을 포함할 수 없습니다. 밑줄을 사용하세요 (예: my_tag)"
+              },
+              "content": {
+                "label": "내용",
+                "required": "*",
+                "hint": "작업 설명에서 @{{tagName}}을 사용할 때 삽입될 텍스트",
+                "placeholder": "이 태그를 사용할 때 삽입될 텍스트를 입력하세요"
+              },
+              "errors": {
+                "nameRequired": "태그 이름은 필수입니다",
+                "saveFailed": "태그 저장에 실패했습니다"
+              },
+              "buttons": {
+                "create": "생성",
+                "update": "업데이트"
+              }
+            }
+          },
+          "safety": {
+            "title": "안전 및 면책 조항",
+            "description": "안전 경고 및 온보딩에 대한 확인을 재설정하세요.",
+            "disclaimer": {
+              "title": "면책 조항 확인",
+              "description": "안전 면책 조항을 재설정합니다.",
+              "button": "초기화"
+            },
+            "onboarding": {
+              "title": "온보딩",
+              "description": "온보딩 흐름을 재설정합니다.",
+              "button": "초기화"
+            }
+          },
+          "beta": {
+            "title": "베타 기능",
+            "description": "출시 전 실험적인 기능을 체험해보세요.",
+            "workspaces": {
+              "label": "워크스페이스 베타 활성화",
+              "helper": "작업 시도를 볼 때 새로운 워크스페이스 인터페이스를 사용합니다. 작업은 먼저 작업 보기에서 열리고, 시도는 새로운 워크스페이스 보기에서 열립니다."
+            }
+          }
+        },
+        "agents": {
+          "title": "코딩 에이전트 구성",
+          "description": "다양한 구성으로 코딩 에이전트의 동작을 사용자 정의하세요.",
+          "loading": "에이전트 구성 로딩 중...",
+          "selectAgent": "에이전트 선택",
+          "save": {
+            "button": "에이전트 구성 저장",
+            "success": "✓ 실행자 구성이 성공적으로 저장되었습니다!"
+          },
+          "availability": {
+            "checking": "확인 중...",
+            "checkingAvailability": "가용성 확인 중...",
+            "available": "에이전트 사용 가능",
+            "notFoundSimple": "에이전트를 찾을 수 없음",
+            "loginDetected": "최근 사용 감지됨",
+            "loginDetectedTooltip": "이 에이전트에 대한 최근 인증 자격 증명이 발견되었습니다",
+            "installationFound": "이전 사용 감지됨",
+            "installationFoundTooltip": "에이전트 구성이 발견되었습니다. 사용하려면 로그인해야 할 수 있습니다."
+          },
+          "editor": {
+            "formLabel": "JSON 편집",
+            "agentLabel": "에이전트",
+            "agentPlaceholder": "실행자 유형 선택",
+            "configLabel": "구성",
+            "configPlaceholder": "구성 선택",
+            "createNew": "새로 만들기...",
+            "deleteTitle": "마지막 구성은 삭제할 수 없습니다",
+            "deleteButton": "{{name}} 삭제",
+            "deleteText": "삭제",
+            "makeDefault": "기본값으로 설정",
+            "isDefault": "기본값",
+            "isDisabled": "비활성화됨",
+            "enableAgent": "에이전트 활성화",
+            "disableAgent": "에이전트 비활성화",
+            "enabledLabel": "이 에이전트 활성화",
+            "enabledDescription": "비활성화된 에이전트는 설정을 유지하지만 새 에이전트 선택기에 표시되지 않습니다.",
+            "advancedConfig": "고급 설정",
+            "advancedConfigCount_other": "{{count}} fields",
+            "jsonLabel": "에이전트 구성 (JSON)",
+            "jsonPlaceholder": "프로필 로딩 중...",
+            "jsonLoading": "로딩 중...",
+            "pathLabel": "구성 파일 위치:"
+          },
+          "errors": {
+            "deleteFailed": "구성을 삭제하지 못했습니다. 다시 시도해 주세요.",
+            "saveFailed": "에이전트 구성을 저장하지 못했습니다. 다시 시도해 주세요.",
+            "saveConfigFailed": "구성을 저장하지 못했습니다. 다시 시도해 주세요.",
+            "schemaNotFound": "실행자 유형 {{executor}}에 대한 스키마를 찾을 수 없습니다"
+          },
+          "tree": {
+            "search": "구성 검색...",
+            "expandAll": "모두 펼치기",
+            "collapseAll": "모두 접기",
+            "noResults": "일치하는 구성 없음",
+            "noConfigs": "사용 가능한 구성 없음",
+            "selectConfig": "사이드바에서 구성을 선택하여 설정을 보고 편집하세요."
+          },
+          "deleteConfigDialog": {
+            "title": "구성을 삭제하시겠습니까?",
+            "description": "{{executorType}} 실행자에서 \"{{configName}}\"을(를) 영구적으로 삭제합니다. 이 작업은 되돌릴 수 없습니다."
+          }
+        },
+        "mcp": {
+          "title": "MCP 서버 구성",
+          "description": "Model Context Protocol 서버를 구성하여 사용자 정의 도구 및 리소스로 코딩 에이전트 기능을 확장하세요.",
+          "loading": "MCP 구성 로딩 중...",
+          "applying": "구성 적용 중...",
+          "labels": {
+            "agent": "에이전트",
+            "agentPlaceholder": "실행자 선택",
+            "agentHelper": "MCP 서버를 구성할 에이전트를 선택하세요.",
+            "serverConfig": "서버 구성 (JSON)",
+            "popularServers": "인기 서버",
+            "serverHelper": "카드를 클릭하여 위의 JSON에 해당 MCP 서버를 삽입하세요.",
+            "saveLocation": "변경 사항이 저장될 위치:"
+          },
+          "loadingStates": {
+            "jsonEditor": "로딩 중...",
+            "configuration": "현재 MCP 서버 구성 로딩 중..."
+          },
+          "errors": {
+            "loadFailed": "구성을 불러오지 못했습니다.",
+            "invalidJson": "유효하지 않은 JSON 형식",
+            "validationError": "검증 오류",
+            "saveFailed": "MCP 서버를 저장하지 못했습니다",
+            "applyFailed": "MCP 서버 구성을 적용하지 못했습니다",
+            "addServerFailed": "미리 구성된 서버를 추가하지 못했습니다",
+            "mcpError": "MCP 구성 오류: {{error}}",
+            "notSupported": "MCP가 지원되지 않습니다",
+            "supportMessage": "MCP 서버를 사용하려면 위에서 MCP를 지원하는 실행기(Claude Code 또는 Codex)를 선택하세요."
+          },
+          "save": {
+            "button": "MCP 구성 저장",
+            "success": "설정 저장됨!",
+            "successMessage": "✓ MCP 구성이 성공적으로 저장되었습니다!",
+            "loading": "현재 MCP 서버 구성 로딩 중..."
+          }
+        },
+        "projects": {
+          "title": "프로젝트 구성",
+          "description": "프로젝트별 스크립트 및 설정을 구성하세요.",
+          "loading": "프로젝트 로딩 중...",
+          "loadError": "프로젝트를 불러오지 못했습니다.",
+          "selector": {
+            "label": "프로젝트 선택",
+            "placeholder": "구성할 프로젝트를 선택하세요",
+            "helper": "프로젝트를 선택하여 구성을 보고 편집하세요.",
+            "noProjects": "사용 가능한 프로젝트가 없습니다"
+          },
+          "general": {
+            "title": "일반 설정",
+            "description": "기본 프로젝트 정보를 구성하세요.",
+            "name": {
+              "label": "프로젝트 이름",
+              "placeholder": "프로젝트 이름 입력",
+              "helper": "이 프로젝트의 표시 이름입니다."
+            },
+            "repoPath": {
+              "label": "Git 저장소 경로",
+              "placeholder": "/기존/저장소/경로",
+              "helper": "디스크에 있는 git 저장소의 절대 경로입니다."
+            }
+          },
+          "save": {
+            "button": "프로젝트 설정 저장",
+            "success": "✓ 프로젝트 설정이 성공적으로 저장되었습니다!",
+            "error": "프로젝트 설정을 저장하지 못했습니다",
+            "discard": "취소",
+            "confirmSwitch": "저장되지 않은 변경사항이 있습니다. 정말 프로젝트를 전환하시겠습니까? 변경사항이 손실됩니다.",
+            "saving": "Saving..."
+          },
+          "repositories": {
+            "title": "저장소",
+            "description": "이 프로젝트의 Git 저장소 관리",
+            "noRepositories": "구성된 저장소가 없습니다",
+            "addRepository": "저장소 추가"
+          }
+        },
+        "repos": {
+          "title": "저장소 구성",
+          "description": "이 저장소가 워크스페이스에서 사용될 때 실행되는 스크립트를 구성합니다.",
+          "loading": "저장소 로딩 중...",
+          "loadError": "저장소를 불러오지 못했습니다.",
+          "addRepo": {
+            "button": "저장소 추가",
+            "dialogTitle": "Git 저장소 선택",
+            "dialogDescription": "등록할 기존 git 저장소를 선택하세요.",
+            "error": "저장소 등록에 실패했습니다"
+          },
+          "selector": {
+            "label": "저장소 선택",
+            "placeholder": "구성할 저장소를 선택하세요",
+            "helper": "저장소를 선택하여 구성을 보고 편집하세요.",
+            "noRepos": "사용 가능한 저장소가 없습니다"
+          },
+          "general": {
+            "title": "일반 설정",
+            "description": "저장소 기본 정보를 구성합니다.",
+            "displayName": {
+              "label": "표시 이름",
+              "placeholder": "표시 이름 입력",
+              "helper": "이 저장소의 친숙한 이름입니다."
+            },
+            "path": {
+              "label": "저장소 경로"
+            },
+            "defaultWorkingDir": {
+              "label": "기본 작업 디렉터리",
+              "placeholder": "예: packages/frontend",
+              "helper": "단일 저장소 워크스페이스에서 코딩 에이전트가 실행되는 하위 디렉터리입니다. 워크스페이스 생성 시 설정됩니다. 저장소 루트를 사용하려면 비워 두세요."
+            },
+            "defaultTargetBranch": {
+              "label": "기본 대상 브랜치",
+              "placeholder": "브랜치 선택",
+              "helper": "새 워크스페이스의 기본 베이스 브랜치입니다. 워크트리는 이 브랜치에서 분기하고 PR은 이 브랜치를 대상으로 합니다.",
+              "search": "브랜치 검색",
+              "noBranches": "브랜치를 찾을 수 없습니다",
+              "loading": "브랜치 로딩 중...",
+              "useCurrent": "현재 브랜치 사용"
+            }
+          },
+          "scripts": {
+            "title": "스크립트 및 구성",
+            "description": "이 저장소의 설정, 정리 스크립트 및 복사할 파일을 구성합니다. 이러한 스크립트는 저장소가 모든 워크스페이스에서 사용될 때마다 실행됩니다.",
+            "setup": {
+              "label": "설정 스크립트",
+              "helper": "이 스크립트는 워크트리 내부에서 생성 후 코딩 에이전트가 시작되기 전에 실행됩니다. 종속성 설치 또는 환경 준비와 같은 설정 작업에 사용하세요.",
+              "parallelLabel": "설정 스크립트를 코딩 에이전트와 병렬로 실행",
+              "parallelHelper": "활성화되면 설정 스크립트가 설정 완료를 기다리지 않고 코딩 에이전트와 동시에 실행됩니다."
+            },
+            "cleanup": {
+              "label": "정리 스크립트",
+              "helper": "이 스크립트는 워크트리 내부에서 코딩 에이전트 실행 후에 실행됩니다(변경 사항이 있는 경우에만). 린터, 포맷터, 테스트 또는 기타 검증 단계 실행과 같은 품질 보증 작업에 사용하세요."
+            },
+            "archive": {
+              "label": "아카이브 스크립트",
+              "helper": "이 스크립트는 워크스페이스가 아카이브될 때 워크트리 내부에서 실행됩니다. 서비스 중지, 리소스 해제 또는 상태 저장과 같은 정리 작업에 사용하세요."
+            },
+            "copyFiles": {
+              "label": "파일 복사",
+              "helper": "원래 저장소 디렉토리에서 워크트리로 복사할 파일의 쉼표로 구분된 목록입니다. .env와 같은 환경 파일에 유용합니다. gitignore되었는지 확인하세요!",
+              "placeholder": "파일 경로 또는 glob 패턴 (예: .env, config/*.json)"
+            },
+            "devServer": {
+              "label": "개발 서버 스크립트",
+              "helper": "이 저장소의 개발 서버를 시작합니다. 스크립트는 저장소의 워크트리 디렉토리에서 실행됩니다."
+            }
+          },
+          "linkedProjects": {
+            "title": "연결된 프로젝트",
+            "description": "기본 워크스페이스 설정에서 이 저장소를 사용하는 프로젝트입니다.",
+            "loading": "프로젝트 확인 중…",
+            "none": "연결된 프로젝트가 없습니다"
+          },
+          "remove": {
+            "title": "저장소 제거",
+            "description": "이 저장소를 Lucky Vibe Kanban에서 연결 해제합니다. 디스크의 파일은 삭제되지 않습니다.",
+            "button": "제거",
+            "confirm": "저장소 제거",
+            "dialogTitle": "\"{{name}}\"을(를) 제거하시겠습니까?",
+            "dialogDescription": "저장소를 Lucky Vibe Kanban에서 연결 해제합니다. 디스크의 파일은 영향을 받지 않습니다. 나중에 다시 추가할 수 있습니다.",
+            "success": "저장소가 성공적으로 제거되었습니다.",
+            "error": "저장소 제거에 실패했습니다."
+          },
+          "save": {
+            "button": "저장소 설정 저장",
+            "success": "저장소 설정이 성공적으로 저장되었습니다!",
+            "error": "저장소 설정을 저장하지 못했습니다",
+            "unsavedChanges": "저장되지 않은 변경사항이 있습니다",
+            "discard": "취소",
+            "confirmSwitch": "저장되지 않은 변경사항이 있습니다. 정말 저장소를 전환하시겠습니까? 변경사항이 손실됩니다."
+          }
+        },
+        "remoteProjects": {
+          "title": "프로젝트",
+          "description": "Manage cloud-synced projects across organizations.",
+          "loading": "Loading remote projects...",
+          "loadError": "Failed to load organizations",
+          "noProjects": "No projects yet. Create one to get started.",
+          "selectOrg": "Select an organization",
+          "createSuccess": "Project created successfully",
+          "deleteSuccess": "Project deleted successfully",
+          "nameRequired": "Project name is required",
+          "saveSuccess": "Project updated successfully",
+          "saveError": "Failed to update project",
+          "columns": {
+            "organizations": "Organizations",
+            "projects": "Projects"
+          },
+          "actions": {
+            "addProject": "Add Project"
+          },
+          "form": {
+            "name": {
+              "label": "Project Name",
+              "placeholder": "Enter project name"
+            },
+            "color": {
+              "label": "Project Color"
+            },
+            "statuses": {
+              "label": "Project Statuses",
+              "description": "Manage kanban columns for this project."
+            },
+            "defaultRepos": {
+              "label": "Workspace on this device",
+              "description": "The local code directory and base branch this project uses on {{host}}. New executions are prefilled with these values and still require confirmation.",
+              "empty": "No workspace configured on this device",
+              "addButton": "Choose or change",
+              "addNew": "Choose project workspace",
+              "branchLabel": "Branch",
+              "remove": "Remove the current working folder",
+              "executionSettings": "Local execution configuration",
+              "executionSettingsDescription": "Working subdirectory, dev server, setup, cleanup, and Worktree files.",
+              "noBranches": "No branches found for this repository",
+              "fetchError": "Could not load repositories",
+              "saveError": "Failed to save the default working location",
+              "current": "current"
+            }
+          },
+          "loginRequired": {
+            "title": "Sign in required",
+            "description": "Sign in to manage your remote projects.",
+            "action": "Sign in"
+          }
+        },
+        "hostPicker": {
+          "thisMachine": "This machine",
+          "localHost": "Local host",
+          "remoteHost": "Remote host",
+          "noHostAvailable": "No host is available for host-specific settings yet.",
+          "pairMachineHint": "Pair a machine to open machine settings.",
+          "selectMachineHint": "Select a machine to open machine settings."
+        },
+        "repositoryPush": {
+          "commitCount": "미공개 커밋 수: {{count}}",
+          "title": "Push repository branch",
+          "description": "Publish a local repository branch using the registered GitHub authentication.",
+          "branch": "Local branch",
+          "remote": "Configured remote",
+          "preview": "Review push target",
+          "push": "Push confirmed commit",
+          "recheck": "Check remote result",
+          "confirm": "I confirm this repository, remote, commit and destination. Publish this history, including any Issue archives it contains.",
+          "history": "This publishes the selected commit and its history, which may include archived Issue text.",
+          "source": "Source SHA",
+          "destination": "Destination branch",
+          "remoteSha": "Observed remote SHA",
+          "absent": "Branch does not exist",
+          "error": "The operation could not be confirmed. Check its result before attempting another push.",
+          "unknown": "Result unknown. Use Check remote result; do not repeat the push.",
+          "request": "Request ID",
+          "status": "Status",
+          "choose": "Select…",
+          "noProject": "Open this repository in a linked Project to push.",
+          "published": "The remote branch points to the confirmed source SHA.",
+          "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
+          "newReview": "Review another push"
+        },
+        "scope": {}
+      },
+      "integrations": {
+        "github": {
+          "cliSetup": {
+            "title": "GitHub CLI 설정",
+            "description": "풀 리퀘스트를 생성하고 GitHub 리포지토리와 상호작용하려면 GitHub CLI 인증이 필요합니다.",
+            "setupWillTitle": "이 설정은 다음을 수행합니다:",
+            "steps": {
+              "checkInstalled": "GitHub CLI (gh)가 설치되어 있는지 확인",
+              "installHomebrew": "필요한 경우 Homebrew를 통해 설치 (macOS)",
+              "authenticate": "OAuth를 사용하여 GitHub로 인증"
+            },
+            "setupNote": "설정은 채팅 창에서 실행됩니다. 브라우저에서 인증을 완료해야 합니다.",
+            "runSetup": "설정 실행",
+            "running": "실행 중...",
+            "errors": {
+              "brewMissing": "Homebrew가 설치되어 있지 않습니다. 자동 설정을 활성화하려면 설치하세요.",
+              "notSupported": "이 플랫폼에서는 자동 설정이 지원되지 않습니다. GitHub CLI를 수동으로 설치하세요.",
+              "setupFailed": "GitHub CLI 설정 실행에 실패했습니다."
+            },
+            "help": {
+              "homebrew": {
+                "description": "자동 설치에는 Homebrew가 필요합니다. 다음에서 Homebrew를 설치하세요",
+                "brewSh": "brew.sh",
+                "manualInstall": "그런 다음 설정을 다시 실행하세요. 또는 다음 명령으로 GitHub CLI를 수동으로 설치하세요:",
+                "afterInstall": "설치 후 다음 명령으로 인증하세요:"
+              },
+              "manual": {
+                "description": "다음에서 GitHub CLI를 설치하세요",
+                "officialDocs": "공식 문서",
+                "andAuthenticate": "그런 다음 GitHub 계정으로 인증하세요."
+              }
+            }
+          }
+        }
+      },
+      "runtimeAccess": {
+        "title": "실행 환경 접근",
+        "description": "신뢰하는 MCP 클라이언트의 파일 작업과 프로그램 실행을 허용합니다.",
+        "files": "MCP를 통한 파일 읽기 및 쓰기 허용",
+        "execute": "MCP를 통한 프로그램 실행 허용",
+        "restrict": "파일 접근 루트 제한",
+        "roots": "허용 루트 (절대 경로, 한 줄에 하나)",
+        "osAuthority": "샌드박스가 아닙니다. 실행을 허용하면 프로그램은 설정 범위 밖에도 접근할 수 있습니다.",
+        "permissions": "기본값은 모두 ON이며 파일 루트는 /입니다. 파일 OFF는 직접 API만 차단합니다. Workspace 읽기는 가능하지만 직접 변경과 Workspace cwd에서 시작하는 실행은 거부됩니다. 공유 자원은 기존 조정 경로를 사용하세요.",
+        "revoke": "실행을 OFF로 해도 실행 중인 프로세스는 종료되지 않습니다. 관측·출력·중지도 거부되며 기존 제한 시간은 유지됩니다.",
+        "denied": "설정을 가져올 수 없습니다. 관리자로 로그인하세요.",
+        "loading": "불러오는 중…"
+      },
+      "externalEditors": {
+        "title": "External editor integrations",
+        "description": "These settings are shared by this LVK server. Edit the URI if your PC uses a different SSH host or alias.",
+        "variables": "Use <lvk_workspace_dir> for the workspace/repository directory and <lvk_file_path> for a file. Placeholders are supported in URI paths and query values. Names must be unique (1–80 characters); templates up to 8192 bytes.",
+        "migration": "Previous IDE, command and SSH settings are no longer used. Configure a named URI here.",
+        "name": "Menu name",
+        "template": "URI template",
+        "up": "Move up",
+        "down": "Move down",
+        "remove": "Remove",
+        "add": "Add integration",
+        "open": "Open in external editor",
+        "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
+        "loading": "Resolving links…",
+        "empty": "No external editors configured. Add an integration in Settings."
+      }
+    },
+    "projects": {
+      "createProjectDialog": {
+        "title": "Create Project",
+        "description": "Create a new project in this organization.",
+        "nameLabel": "Project name",
+        "namePlaceholder": "Enter project name",
+        "selectColor": "Select project color",
+        "creating": "Creating...",
+        "createButton": "Create Project",
+        "keyLabel": "Project key",
+        "keyHint": "2–10 letters or digits, starting with a letter. Cannot be changed later.",
+        "keyInvalid": "Use 2–10 ASCII letters or digits, starting with a letter.",
+        "keyDuplicate": "This project key is already in use."
+      },
+      "deleteProjectDialog": {
+        "title": "Delete Project?",
+        "description": "This will permanently delete \"{{name}}\" and all its issues. This action cannot be undone.",
+        "error": "Failed to delete project. Please try again."
+      }
+    },
+    "tasks": {
+      "dropzone": {
+        "dropImagesHere": "여기에 이미지를 드롭하세요",
+        "supportedFormats": "PNG, JPG, GIF, WebP, SVG 지원"
+      },
+      "gitPanel": {
+        "advanced": {
+          "placeholder": "예: acme Corp"
+        }
+      },
+      "actions": {
+        "addTask": "작업 추가"
+      },
+      "editBranchName": {
+        "dialog": {
+          "title": "브랜치 이름 편집",
+          "description": "브랜치의 새 이름을 입력하세요. 열려있는 PR이 있으면 이름을 변경할 수 없습니다.",
+          "branchNameLabel": "브랜치 이름",
+          "placeholder": "예: feature/my-branch",
+          "renaming": "이름 변경 중...",
+          "action": "브랜치 이름 변경"
+        }
+      },
+      "startReviewDialog": {
+        "title": "리뷰 시작",
+        "description": "코딩 에이전트에게 변경 사항을 검토하고 피드백을 제공하도록 요청합니다.",
+        "additionalInstructions": "추가 지침 (선택 사항)",
+        "reviewComments": "리뷰 댓글 ({{count}})",
+        "includeGitContext": "Git 컨텍스트 포함",
+        "includeGitContextDescription": "이 브랜치에서 수행된 모든 변경 사항을 확인하는 방법을 에이전트에게 알려줍니다",
+        "newSession": "새 세션",
+        "sessionName": "리뷰"
+      },
+      "actionsMenu": {
+        "startReview": "리뷰 시작",
+        "startingReview": "리뷰 시작 중..."
+      },
+      "attempt": {
+        "actions": {}
+      },
+      "resolveConflicts": {
+        "dialog": {
+          "title": "충돌 해결",
+          "description": "충돌이 감지되었습니다. 에이전트가 어떻게 해결하기를 원하는지 선택하세요.",
+          "newSession": "새 세션",
+          "resolve": "충돌 해결",
+          "resolving": "시작 중...",
+          "filesWithConflicts_other": "{{count}}개 파일에 충돌이 있습니다",
+          "andMore": "...외 {{count}}개",
+          "sessionName": "충돌 해결"
+        }
+      },
+      "rebaseInProgress": {
+        "dialog": {
+          "title": "리베이스 진행 중",
+          "description": "{{targetBranch}}으로의 리베이스가 충돌 없이 진행 중입니다. 진행 방법을 선택하세요.",
+          "hint": "리베이스를 계속하여 완료하거나, 중단하여 이전 상태로 돌아갈 수 있습니다.",
+          "continue": "리베이스 계속",
+          "continuing": "계속 중...",
+          "abort": "리베이스 중단",
+          "aborting": "중단 중...",
+          "continueError": "리베이스를 계속할 수 없습니다. 해결되지 않은 충돌이 있을 수 있습니다.",
+          "abortError": "리베이스 중단에 실패했습니다. 다시 시도해 주세요."
+        }
+      },
+      "createPrDialog": {
+        "title": "Pull Request 생성",
+        "description": "이 작업 시도에 대한 Pull Request를 생성합니다.",
+        "titleLabel": "제목",
+        "titlePlaceholder": "PR 제목 입력",
+        "descriptionLabel": "설명 (선택사항)",
+        "descriptionPlaceholder": "PR 설명 입력",
+        "baseBranchLabel": "기본 브랜치",
+        "loadingBranches": "브랜치 로딩 중...",
+        "selectBaseBranch": "기본 브랜치 선택",
+        "draftLabel": "초안으로 만들기",
+        "autoGenerateLabel": "AI 에이전트에게 더 나은 PR 설명 생성 요청",
+        "creating": "생성 중...",
+        "createButton": "PR 생성",
+        "errors": {
+          "gitCliNotLoggedIn": "Git이 인증되지 않았습니다. \"gh auth login\"을 실행하거나 Git 자격 증명을 설정한 후 다시 시도하세요.",
+          "gitCliNotInstalled": "Git CLI가 설치되어 있지 않습니다. PR을 생성하려면 Git을 설치하세요.",
+          "targetBranchNotFound": "대상 브랜치 '{{branch}}'이(가) 원격에 존재하지 않습니다. 풀 리퀘스트를 생성하기 전에 브랜치가 존재하는지 확인하세요."
+        }
+      },
+      "branches": {
+        "changeTarget": {
+          "dialog": {
+            "action": "브랜치 변경",
+            "description": "작업 시도의 새 대상 브랜치를 선택하세요.",
+            "inProgress": "변경 중...",
+            "placeholder": "대상 브랜치 선택",
+            "title": "대상 브랜치 변경"
+          }
+        }
+      },
+      "repos": {
+        "selector": {
+          "placeholder": "저장소 선택",
+          "empty": "사용 가능한 저장소가 없습니다"
+        }
+      },
+      "repoBranchSelector": {
+        "label": "기본 브랜치"
+      },
+      "diff": {
+        "filesChanged_other": "{{count}} files changed"
+      },
+      "followUp": {
+        "queuedMessage": "메시지가 대기열에 추가됨 - 현재 실행이 완료되면 실행됩니다"
+      },
+      "git": {
+        "labels": {
+          "taskBranch": "작업 브랜치"
+        },
+        "branch": {
+          "current": "현재"
+        },
+        "forcePushDialog": {
+          "title": "강제 푸시가 필요합니다",
+          "description": "원격 브랜치{{branchLabel}}가 로컬 브랜치와 분기되었습니다. 일반 푸시가 거부되었습니다.",
+          "warning": "강제 푸시는 로컬 변경 사항으로 원격 변경을 덮어씁니다. 이 동작은 되돌릴 수 없습니다.",
+          "note": "원격 브랜치 기록을 대체해도 확실한 경우에만 계속하세요.",
+          "error": "강제 푸시에 실패했습니다"
+        },
+        "status": {
+          "commits_other": "커밋",
+          "conflicts": "충돌",
+          "upToDate": "최신 상태",
+          "ahead": "앞서감",
+          "behind": "뒤처짐"
+        },
+        "states": {
+          "merged": "병합됨!",
+          "rebasing": "리베이스 중...",
+          "rebase": "리베이스",
+          "pushed": "푸시됨!",
+          "pushing": "푸시 중...",
+          "push": "푸시",
+          "pushFailed": "실패",
+          "forcePush": "강제 푸시",
+          "forcePushing": "강제 푸시 중...",
+          "createPr": "PR 생성"
+        },
+        "errors": {
+          "branchStatusUnavailable": "브랜치 상태를 가져올 수 없습니다. 대상 브랜치는 여전히 변경할 수 있습니다."
+        },
+        "pr": {
+          "open": "Open PR #{{number}}",
+          "number": "PR #{{number}}",
+          "merged": "병합된 PR #{{prNumber}}"
+        },
+        "actions": {
+          "title": "Git 작업",
+          "changeTarget": "대상 변경",
+          "prMerged": "PR #{{number}}은(는) 이미 병합되었습니다"
+        },
+        "createRepo": {
+          "dialog": {
+            "title": "새 저장소 만들기",
+            "description": "Git으로 추적되는 새 저장소를 만듭니다."
+          },
+          "form": {
+            "nameLabel": "저장소 이름",
+            "namePlaceholder": "my-project",
+            "locationLabel": "위치",
+            "locationPlaceholder": "저장소 위치 선택"
+          },
+          "browseDialog": {
+            "title": "저장소 위치 선택",
+            "description": "새 저장소가 생성될 폴더를 선택하세요."
+          },
+          "errors": {
+            "nameRequired": "저장소 이름을 입력해주세요",
+            "createFailed": "저장소 생성에 실패했습니다"
+          },
+          "buttons": {
+            "createRepository": "리포지토리 생성"
+          },
+          "states": {
+            "creating": "생성 중..."
+          }
+        }
+      },
+      "loading": "작업 로딩 중...",
+      "processes": {
+        "noLogsAvailable": "로그가 없습니다",
+        "noProcesses": "No execution processes found for this attempt."
+      },
+      "rebase": {
+        "common": {
+          "action": "리베이스",
+          "inProgress": "리베이스 중..."
+        },
+        "dialog": {
+          "advanced": "고급",
+          "description": "이 작업 시도를 리베이스할 새 기본 브랜치를 선택하세요.",
+          "targetLabel": "대상 브랜치",
+          "targetPlaceholder": "대상 브랜치 선택",
+          "title": "작업 시도 리베이스",
+          "upstreamLabel": "업스트림 브랜치",
+          "upstreamPlaceholder": "업스트림 브랜치 선택"
+        }
+      },
+      "todoPopup": {
+        "title": "작업",
+        "progress": "{{completed}}/{{total}} 완료",
+        "noTasks": "작업 없음"
+      },
+      "prComments": {
+        "dialog": {
+          "title": "PR 댓글 선택",
+          "noComments": "이 PR에 댓글이 없습니다",
+          "selectAll": "모두 선택",
+          "deselectAll": "모두 선택 해제",
+          "add": "추가",
+          "selectedCount": "{{total}}개 중 {{selected}}개 선택됨"
+        },
+        "card": {
+          "review": "리뷰",
+          "tooltip": "클릭하여 보기, 더블 클릭하여 편집"
+        }
+      },
+      "taskFormDialog": {
+        "attachFile": "파일 첨부"
+      },
+      "restoreLogsDialog": {
+        "title": "재시도 확인",
+        "titleReset": "초기화 확인",
+        "historyChange": {
+          "title": "히스토리 변경",
+          "willDelete": "이 프로세스를 삭제합니다",
+          "willDeleteProcesses_other": "{{count}}개 프로세스를 삭제합니다",
+          "andLaterProcesses_other": "및 이후 {{count}}개 프로세스",
+          "fromHistory": "를 히스토리에서 삭제합니다.",
+          "scriptProcesses_other": "{{count}}개 스크립트 프로세스",
+          "setupCleanupBreakdown": "(설정 {{setup}}개, 정리 {{cleanup}}개)",
+          "permanentWarning": "이 작업은 히스토리를 영구적으로 변경하며 되돌릴 수 없습니다."
+        },
+        "uncommittedChanges": {
+          "title": "커밋되지 않은 변경사항 감지됨",
+          "description_other": "{{count}}개의 커밋되지 않은 변경사항이 있습니다",
+          "andUntracked_other": " 및 {{count}}개의 추적되지 않은 파일",
+          "acknowledgeLabel": "이 변경사항이 영향을 받을 수 있음을 이해합니다"
+        },
+        "resetWorktree": {
+          "title": "워크트리 초기화",
+          "enabled": "활성화",
+          "disabled": "비활성화",
+          "disabledUncommitted": "비활성화 (커밋되지 않은 변경사항 감지됨)",
+          "restoreDescription": "워크트리가 이 커밋으로 복원됩니다.",
+          "discardChanges_other": "{{count}}개의 커밋되지 않은 변경사항을 버립니다.",
+          "untrackedPresent_other": "{{count}}개의 추적되지 않은 파일이 있습니다 (초기화의 영향을 받지 않음).",
+          "forceReset": "강제 초기화 (커밋되지 않은 변경사항 버리기)",
+          "uncommittedWillDiscard": "커밋되지 않은 변경사항이 버려집니다.",
+          "uncommittedPresentHint": "커밋되지 않은 변경사항이 있습니다. 강제 초기화를 켜거나 커밋/스태시한 후 진행하세요."
+        },
+        "buttons": {
+          "retry": "재시도",
+          "reset": "초기화"
+        }
+      },
+      "conversation": {
+        "you": "나",
+        "thinking": "생각 중",
+        "todo": "할 일",
+        "todos": "할 일",
+        "completed": "완료됨",
+        "incomplete": "미완료",
+        "pending": "대기 중",
+        "inProgress": "진행 중",
+        "skipped": "건너뜀",
+        "error": "오류",
+        "retry": "재시도",
+        "showMore": "더 보기",
+        "showLess": "간략히",
+        "actions": {
+          "cancel": "취소",
+          "submitFeedback": "피드백 제출",
+          "stop": "중지",
+          "stopping": "중지 중",
+          "loading": "로딩 중",
+          "send": "보내기",
+          "sending": "보내는 중",
+          "queue": "대기열에 추가",
+          "cancelQueue": "대기열 취소",
+          "requestChanges": "변경 요청",
+          "approve": "승인",
+          "deny": "거부",
+          "pendingApproval": "승인 대기",
+          "viewApproval": "보기",
+          "clearReviewComments": "리뷰 댓글 지우기",
+          "edit": "메시지 편집",
+          "scrollToPreviousMessage": "Go to previous message",
+          "reset": "초기화",
+          "resetTooltip": "이 시점으로 초기화"
+        },
+        "approval": {
+          "conflictWarning": "충돌하는 파일은 수동으로 해결해야 합니다",
+          "conflicts_other": "{{count}}개의 충돌 파일을 수동으로 해결해야 합니다"
+        },
+        "executors": "실행기",
+        "saveAsDefault": "기본값으로 저장",
+        "script": {
+          "clickToViewLogs": "로그를 보려면 클릭하세요",
+          "completedSuccessfully": "성공적으로 완료됨",
+          "exitCode": "종료 코드: {{code}}",
+          "running": "실행 중..."
+        },
+        "scriptPlaceholder": {
+          "setupTitle": "설정 스크립트",
+          "setupDescription": "설정 스크립트가 구성되지 않았습니다. 설정 스크립트는 코딩 에이전트가 시작되기 전에 실행됩니다.",
+          "cleanupTitle": "정리 스크립트",
+          "cleanupDescription": "정리 스크립트가 구성되지 않았습니다. 정리 스크립트는 코딩 에이전트가 완료된 후에 실행됩니다.",
+          "configure": "구성"
+        },
+        "unableToRenderDiff": "차이를 표시할 수 없습니다.",
+        "updatedTodos": "업데이트된 할 일",
+        "viewInChangesPanel": "변경사항 패널에서 보기",
+        "openFilePreview": "Open file preview",
+        "aggregated": {
+          "readFiles_other": "Read {{count}} files",
+          "searches_other": "Searched {{count}} times",
+          "fetchedPages_other": "Fetched {{count}} web pages",
+          "ranCommands_other": "Ran {{count}} commands",
+          "ranReadCommands_other": "Ran {{count}} read commands",
+          "ranSearchCommands_other": "Ran {{count}} search commands",
+          "ranEditCommands_other": "Ran {{count}} change commands",
+          "ranFetchCommands_other": "Ran {{count}} fetch commands",
+          "otherCommandDetail": "Build, test, or other terminal operation",
+          "operationCount_other": "{{count}} operations",
+          "toolCallsInProgress": "도구 호출 중",
+          "toolCallsComplete": "도구 호출 완료",
+          "changedFiles_other": "Changed {{count}} files",
+          "changeCount_other": "{{count}} changes",
+          "categories": {
+            "read": "Read {{count}}",
+            "search": "Search {{count}}",
+            "edit": "Change {{count}}",
+            "fetch": "Fetch {{count}}",
+            "other": "Other {{count}}"
+          },
+          "actions": {
+            "edit": "Edited",
+            "write": "Created",
+            "delete": "Deleted",
+            "rename": "Renamed",
+            "renameTo": "Renamed -> {{path}}",
+            "change": "Changed"
+          },
+          "changeSummary": {
+            "write_other": "Created {{count}}",
+            "edit_other": "Edited {{count}}",
+            "delete_other": "Deleted {{count}}",
+            "rename_other": "Renamed {{count}}"
+          }
+        },
+        "sessions": {
+          "newSession": "새 세션",
+          "latest": "최신",
+          "previous": "이전",
+          "label": "세션",
+          "noPreviousSessions": "이전 세션이 없습니다",
+          "rename": "이름 변경",
+          "renameTitle": "세션 이름 변경",
+          "renameDescription": "이 세션의 새 이름을 입력하세요.",
+          "renamePlaceholder": "세션 이름 입력",
+          "renaming": "이름 변경 중..."
+        },
+        "reviewComments": {
+          "count_other": "{{count}}개의 리뷰 댓글이 포함됩니다"
+        },
+        "workspace": {
+          "create": "만들기",
+          "creating": "만드는 중..."
+        },
+        "fileEntry": {
+          "created": "생성됨",
+          "modified": "수정됨",
+          "deleted": "삭제됨",
+          "renamed": "이름 변경됨"
+        }
+      },
+      "scriptFixer": {
+        "setupScriptTitle": "설정 스크립트 수정",
+        "cleanupScriptTitle": "정리 스크립트 수정",
+        "archiveScriptTitle": "아카이브 스크립트 수정",
+        "devServerTitle": "개발 서버 스크립트 수정",
+        "scriptLabel": "스크립트 (편집)",
+        "logsLabel": "마지막 실행 로그",
+        "saveButton": "저장",
+        "saveAndTestButton": "저장 및 테스트",
+        "noLogs": "실행 로그가 없습니다",
+        "selectRepo": "저장소",
+        "fixScript": "스크립트 수정",
+        "statusRunning": "실행 중...",
+        "statusSuccess": "성공적으로 완료됨",
+        "statusFailed": "종료 코드 {{exitCode}}(으)로 실패함",
+        "statusKilled": "프로세스가 종료되었습니다"
+      },
+      "createWorkspaceFromPr": {
+        "title": "PR에서 워크스페이스 만들기",
+        "description": "열린 풀 리퀘스트를 선택하여 워크스페이스를 만듭니다. PR 제목을 사용하여 태스크가 자동으로 생성됩니다.",
+        "repositoryLabel": "저장소",
+        "remoteLabel": "리모트",
+        "pullRequestLabel": "풀 리퀘스트",
+        "loadingRepositories": "저장소 로드 중...",
+        "loadingRemotes": "리모트 로드 중...",
+        "noRepositoriesFound": "저장소를 찾을 수 없습니다",
+        "loadingPullRequests": "풀 리퀘스트 로드 중...",
+        "selectRepositoryFirst": "먼저 저장소를 선택하세요",
+        "noPullRequestsFound": "열린 풀 리퀘스트가 없습니다",
+        "runSetupScript": "설정 스크립트 실행",
+        "creating": "만드는 중...",
+        "createWorkspace": "워크스페이스 만들기",
+        "selectRepository": "저장소 선택",
+        "selectRemote": "리모트 선택",
+        "selectPullRequest": "풀 리퀘스트 선택",
+        "searchPrsPlaceholder": "번호 또는 제목으로 PR 검색...",
+        "noMatchingPrs": "일치하는 풀 리퀘스트가 없습니다",
+        "default": "기본값",
+        "openPrInBrowser": "브라우저에서 PR 열기",
+        "errors": {
+          "cliNotInstalled": "{{provider}} CLI가 설치되어 있지 않습니다",
+          "unsupportedProvider": "Git 공급자가 지원되지 않습니다",
+          "failedToLoadPrs": "풀 리퀘스트 로드 실패",
+          "prNotFound": "풀 리퀘스트를 찾을 수 없습니다",
+          "failedToCreateWorkspace": "워크스페이스 만들기 실패"
+        }
+      },
+      "shareDialog": {
+        "loginRequired": {}
+      },
+      "linkPrToIssue": {
+        "status": {},
+        "errors": {}
+      },
+      "devServer": {
+        "title": "Dev server",
+        "starting": "Starting…",
+        "stopping": "Stopping…",
+        "running": "Running",
+        "stopped": "Stopped",
+        "start": "Start",
+        "stop": "Stop",
+        "editScript": "Edit dev server script",
+        "logs": "Dev server logs",
+        "url": "Application URL",
+        "copyUrl": "Copy URL",
+        "openBrowser": "Open in browser",
+        "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
+        "failed": "Failed"
+      }
+    },
+    "organization": {
+      "createDialog": {},
+      "inviteDialog": {},
+      "roles": {
+        "member": "Member",
+        "admin": "Admin"
+      },
+      "memberList": {
+        "you": "You"
+      },
+      "invitationList": {},
+      "settings": {
+        "title": "Organization Settings",
+        "description": "Manage organization members and permissions",
+        "selectLabel": "Select Organization",
+        "selectPlaceholder": "Select an organization",
+        "selectHelper": "Choose an organization to view and manage its members",
+        "noOrganizations": "No organizations available",
+        "loadingOrganizations": "Loading organizations...",
+        "loadError": "Failed to load organizations",
+        "dangerZone": "Danger Zone",
+        "dangerZoneDescription": "Irreversible and destructive actions",
+        "deleteOrganization": "Delete Organization",
+        "deleteOrganizationDescription": "Permanently delete this organization and all its data",
+        "confirmDelete": "Are you sure you want to delete {{orgName}}? This action cannot be undone.",
+        "deleteSuccess": "Organization deleted successfully",
+        "deleteError": "Failed to delete organization"
+      },
+      "loginRequired": {},
+      "billing": {},
+      "personalOrg": {}
+    }
+  }
+}

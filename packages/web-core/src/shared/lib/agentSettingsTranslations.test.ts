@@ -1,8 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createInstance } from 'i18next';
 import { describe, expect, it } from 'vitest';
-import en from '@/i18n/locales/en/settings.json';
-import ja from '@/i18n/locales/ja/settings.json';
 import type { SettingDescriptor } from 'shared/types';
 import { parseSettingInput } from './agentSettingsModel';
 import {
@@ -17,6 +15,11 @@ import {
   agentSettingsStateLabels,
   agentSettingValidationMessage,
 } from './agentSettingsTranslations';
+import enCatalog from '@/i18n/locales/en.json';
+import jaCatalog from '@/i18n/locales/ja.json';
+
+const en = enCatalog.translations.settings;
+const ja = jaCatalog.translations.settings;
 
 const descriptor = (
   control: SettingDescriptor['control'],

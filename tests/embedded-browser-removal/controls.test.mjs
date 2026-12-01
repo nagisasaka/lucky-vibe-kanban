@@ -1,7 +1,7 @@
 import { readFile, readdir, mkdir } from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));

@@ -25,103 +25,301 @@ const counts = {
 };
 const add = (kind, file, line, value) =>
   findings.push({ kind, file, line, value });
-const flatten = (value, prefix = "", out = {}) => {
+const namespaces = ["common", "settings", "projects", "tasks", "organization"];
+const requiredLocales = ["en", "ja"];
+const locales = Object.create(null);
+const catalogObjectPaths = new Map();
+const localeDirectory = path.join(root, "packages/web-core/src/i18n/locales");
+const localeFile = (name) =>
+  path.relative(root, path.join(localeDirectory, name));
+const isObject = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+function checkDuplicates(file, content) {
+  const source = ts.parseJsonText(file, content);
+  function visit(node) {
+    if (ts.isObjectLiteralExpression(node)) {
+      const seen = new Set();
+      for (const prop of node.properties) {
+        const name = prop.name?.text;
+        if (seen.has(name))
+          add(
+            "duplicate",
+            file,
+            source.getLineAndCharacterOfPosition(prop.getStart(source)).line +
+              1,
+            name,
+          );
+        seen.add(name);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+}
+
+function flatten(
+  value,
+  file,
+  required,
+  objectPaths,
+  prefix = "",
+  out = Object.create(null),
+) {
   for (const [key, item] of Object.entries(value)) {
     const name = prefix ? `${prefix}.${key}` : key;
-    if (item && typeof item === "object") flatten(item, name, out);
-    else out[name] = item;
+    if (isObject(item)) {
+      objectPaths.add(name);
+      flatten(item, file, required, objectPaths, name, out);
+    } else {
+      if (Object.hasOwn(out, name)) add("duplicate", file, 0, name);
+      if (
+        typeof item !== "string" ||
+        (!item.trim() && (required || item !== ""))
+      )
+        add("empty-or-invalid", file, 0, name);
+      out[name] = item;
+    }
   }
   return out;
-};
-const locales = {};
-const localeDirectory = path.join(root, "packages/web-core/src/i18n/locales");
-// Optional translations may be incomplete; every shipped JSON must stay valid.
-for (const language of fs
-  .readdirSync(localeDirectory, { withFileTypes: true })
-  .filter((entry) => entry.isDirectory())
-  .map((entry) => entry.name)) {
-  locales[language] = {};
-  const dir = path.join(root, "packages/web-core/src/i18n/locales", language);
-  for (const filename of fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith(".json"))) {
-    const file = path.join(dir, filename);
-    const content = fs.readFileSync(file, "utf8");
-    const source = ts.parseJsonText(file, content);
-    function duplicates(node) {
-      if (ts.isObjectLiteralExpression(node)) {
-        const seen = new Set();
-        for (const prop of node.properties) {
-          const name = prop.name?.text;
-          if (seen.has(name))
-            add(
-              "duplicate",
-              path.relative(root, file),
-              source.getLineAndCharacterOfPosition(prop.getStart(source)).line +
-                1,
-              name,
-            );
-          seen.add(name);
-        }
-      }
-      ts.forEachChild(node, duplicates);
-    }
-    duplicates(source);
-    let parsed;
+}
+
+for (const filename of fs
+  .readdirSync(localeDirectory)
+  .filter((name) => name.endsWith(".json"))) {
+  const file = localeFile(filename);
+  const content = fs.readFileSync(path.join(localeDirectory, filename), "utf8");
+  let catalog;
+  try {
+    catalog = JSON.parse(content);
+  } catch {
+    add("invalid-json", file, 0, "Locale file must contain valid JSON");
+    continue;
+  }
+  checkDuplicates(file, content);
+  if (
+    !isObject(catalog) ||
+    !isObject(catalog.translations) ||
+    Object.keys(catalog).length !== 3
+  ) {
+    add("invalid-catalog", file, 0, "Expected locale, name and translations");
+    continue;
+  }
+  const { locale, name, translations } = catalog;
+  let canonical;
+  if (typeof locale === "string") {
     try {
-      parsed = JSON.parse(content);
+      canonical = Intl.getCanonicalLocales(locale)[0];
     } catch {
-      add(
-        "invalid-json",
-        path.relative(root, file),
-        0,
-        "Locale file must contain valid JSON",
-      );
-      continue;
+      // Report malformed tags with the same diagnostic as noncanonical tags.
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      add(
-        "invalid-json",
-        path.relative(root, file),
-        0,
-        "Locale namespace must be a JSON object",
-      );
-      continue;
+  }
+  if (
+    !canonical ||
+    canonical !== locale ||
+    locale === "BROWSER" ||
+    locale.length > 255 ||
+    filename !== `${locale}.json`
+  )
+    add(
+      "invalid-locale",
+      file,
+      0,
+      "Expected a canonical locale matching the filename",
+    );
+  if (typeof name !== "string" || !name.trim())
+    add("invalid-name", file, 0, "Expected a non-empty display name");
+  if (!canonical) continue;
+  const duplicate = Object.hasOwn(locales, canonical);
+  if (duplicate) add("duplicate-locale", file, 0, canonical);
+
+  const required = requiredLocales.includes(canonical);
+  const dictionary = Object.create(null);
+  for (const [ns, value] of Object.entries(translations)) {
+    if (!namespaces.includes(ns)) add("extra-namespace", file, 0, ns);
+    if (!isObject(value)) add("invalid-namespace", file, 0, ns);
+    else {
+      const objectPaths = new Set();
+      dictionary[ns] = flatten(value, `${file}:${ns}`, required, objectPaths);
+      catalogObjectPaths.set(dictionary[ns], objectPaths);
     }
-    locales[language][filename.slice(0, -5)] = flatten(parsed);
+  }
+  for (const ns of namespaces) {
+    if (!Object.hasOwn(translations, ns)) add("missing-namespace", file, 0, ns);
+  }
+  if (!duplicate) locales[canonical] = dictionary;
+}
+
+for (const language of requiredLocales) {
+  if (!locales[language]) {
+    add("missing-locale", localeFile(`${language}.json`), 0, language);
+    locales[language] = {};
   }
 }
+
 const placeholders = (s) =>
-  [...s.matchAll(/{{\s*-?\s*([^},\s]+)(?:[^}]*)}}/g)]
-    .map((m) => m[1])
+  [
+    ...new Set(
+      [...s.matchAll(/{{\s*-?\s*([^},\s]+)(?:[^}]*)}}/g)].map((m) => m[1]),
+    ),
+  ]
     .sort()
     .join(",");
-for (const [ns, english] of Object.entries(locales.en)) {
-  const japanese = locales.ja[ns] || {};
-  for (const [key, value] of Object.entries(english)) {
-    const jaKey = key in japanese ? key : key.replace(/_(one|other)$/, "");
-    if (!(jaKey in japanese)) add("missing-ja", ns, 0, key);
-    if (
-      typeof value === "string" &&
-      typeof japanese[jaKey] === "string" &&
-      placeholders(value) !== placeholders(japanese[jaKey])
-    )
-      add("interpolation", ns, 0, key);
-  }
-  for (const language of ["en", "ja"])
-    for (const [key, value] of Object.entries(locales[language][ns] || {})) {
-      if (typeof value !== "string" || !value.trim())
-        add("empty-or-invalid", `${language}/${ns}`, 0, key);
-    }
-}
-// Locale plural categories may differ, but a Japanese-only base key is stale.
-const pluralBase = (key) => key.replace(/_(zero|one|two|few|many|other)$/, "");
-for (const [ns, japanese] of Object.entries(locales.ja)) {
-  const englishBases = new Set(
-    Object.keys(locales.en[ns] || {}).map(pluralBase),
+const pluralSuffix = /_(ordinal_)?(zero|one|two|few|many|other)$/;
+const translated = (value) => typeof value === "string" && value.trim() !== "";
+// These callsites supply both count and formattedCount, or supply host for
+// translations that mention it. Retain their existing interpolation choices.
+const alternatePlaceholders = {
+  "common:syncError.streamsAffected": "count",
+  "tasks:diff.filesChanged": "count",
+  "tasks:conversation.aggregated.operationCount": "count",
+  "settings:settings.remoteProjects.form.defaultRepos.pickerDescription":
+    "host",
+};
+// These existing English cardinal pairs use the unsuffixed string for one.
+const englishSingularFallbacks = new Set([
+  "common:workflow.editor.validationFound",
+  "common:syncError.streamsAffected",
+  "common:askQuestion.answeredCount",
+  "common:asyncQuestions.pending",
+  "common:notifications.fields",
+  "common:notifications.comments",
+  "common:notifications.times",
+  "common:notifications.issues",
+]);
+const coverage = {};
+for (const [language, dictionary] of Object.entries(locales)) {
+  const categories = Object.fromEntries(
+    ["cardinal", "ordinal"].map((type) => [
+      type,
+      new Intl.PluralRules(language, { type }).resolvedOptions()
+        .pluralCategories,
+    ]),
   );
-  for (const key of Object.keys(japanese))
-    if (!englishBases.has(pluralBase(key))) add("extra-ja", ns, 0, key);
+  let total = 0;
+  let present = 0;
+  for (const [ns, english] of Object.entries(locales.en)) {
+    const translations = dictionary[ns] ?? {};
+    const families = new Map();
+    for (const key of Object.keys(english)) {
+      const suffix = key.match(pluralSuffix);
+      if (!suffix) continue;
+      const family = key.slice(0, suffix.index);
+      const forms = families.get(family) ?? [];
+      forms.push({ key, type: suffix[1] ? "ordinal" : "cardinal" });
+      families.set(family, forms);
+    }
+    // i18next resolves objects before English fallback, including at the
+    // unsuffixed base of a plural family and at locale-specific forms.
+    for (const key of catalogObjectPaths.get(translations) ?? []) {
+      const suffix = key.match(pluralSuffix);
+      const base = suffix ? key.slice(0, suffix.index) : key;
+      // For ordinal lookups i18next can also try the same category
+      // without the ordinal prefix.
+      const ordinalFallback =
+        suffix && !suffix[1] && categories.ordinal.includes(suffix[2]);
+      if (
+        Object.hasOwn(english, key) ||
+        families
+          .get(base)
+          ?.some(
+            (form) =>
+              !suffix ||
+              (suffix[1]
+                ? form.type === "ordinal"
+                : form.type === "cardinal" || ordinalFallback),
+          )
+      )
+        add(
+          "object-at-string-key",
+          localeFile(`${language}.json`) + `:${ns}`,
+          0,
+          key,
+        );
+    }
+    for (const [key, value] of Object.entries(translations)) {
+      const suffix = key.match(pluralSuffix);
+      const base = suffix ? key.slice(0, suffix.index) : key;
+      const type = suffix?.[1] ? "ordinal" : "cardinal";
+      const forms =
+        families.get(base)?.filter((form) => !suffix || form.type === type) ??
+        [];
+      if (
+        suffix &&
+        !categories[type].includes(suffix[2]) &&
+        (type !== "cardinal" || suffix[2] !== "zero")
+      ) {
+        add(
+          "invalid-plural-category",
+          localeFile(`${language}.json`) + `:${ns}`,
+          0,
+          key,
+        );
+        continue;
+      }
+      if (!Object.hasOwn(english, key) && !forms.length) {
+        add(
+          language === "ja" ? "extra-ja" : "extra-key",
+          ns,
+          0,
+          language === "ja" ? key : `${language}:${key}`,
+        );
+        continue;
+      }
+      if (language === "en" || !translated(value)) continue;
+      const originals = Object.hasOwn(english, key)
+        ? [english[key]]
+        : forms.map((form) => english[form.key]);
+      const actual = placeholders(value);
+      if (
+        !originals.some(
+          (original) =>
+            typeof original === "string" && placeholders(original) === actual,
+        ) &&
+        alternatePlaceholders[`${ns}:${base}`] !== actual
+      )
+        add("interpolation", ns, 0, `${language}:${key}`);
+    }
+
+    function checkCoverage(key, fallback) {
+      total++;
+      if (
+        translated(translations[key]) ||
+        (fallback && translated(translations[fallback]))
+      )
+        present++;
+      else if (language === "en") add("missing-en-plural", ns, 0, key);
+      else if (language === "ja" && translations[key] === undefined)
+        add("missing-ja", ns, 0, key);
+    }
+    for (const key of Object.keys(english)) {
+      if (language !== "en" && !pluralSuffix.test(key)) checkCoverage(key);
+    }
+    for (const [base, forms] of families) {
+      for (const type of new Set(forms.map((form) => form.type))) {
+        for (const category of categories[type]) {
+          const key = `${base}_${type === "ordinal" ? "ordinal_" : ""}${category}`;
+          const allowBase =
+            language !== "en" ||
+            (type === "cardinal" &&
+              category === "one" &&
+              englishSingularFallbacks.has(`${ns}:${base}`));
+          checkCoverage(key, allowBase ? base : undefined);
+        }
+      }
+    }
+  }
+  for (const [ns, translations] of Object.entries(dictionary)) {
+    if (!Object.hasOwn(locales.en, ns))
+      for (const key of Object.keys(translations))
+        add(
+          language === "ja" ? "extra-ja" : "extra-key",
+          ns,
+          0,
+          language === "ja" ? key : `${language}:${key}`,
+        );
+  }
+  if (language !== "en") coverage[language] = { present, total };
 }
 
 function walkFiles(dir) {
@@ -352,7 +550,8 @@ for (const [pkg, files] of packageFiles)
               !ns.some(
                 (n) =>
                   locales.en[n]?.[name] !== undefined ||
-                  locales.en[n]?.[`${name}_other`] !== undefined,
+                  locales.en[n]?.[`${name}_other`] !== undefined ||
+                  locales.en[n]?.[`${name}_ordinal_other`] !== undefined,
               )
             )
               add("missing-en", rel, location(node), `${ns.join("|")}:${name}`);
@@ -465,6 +664,7 @@ for (const entry of allowlist) {
 }
 const report = {
   counts,
+  coverage,
   allowlisted,
   summary: Object.fromEntries(
     [...new Set(findings.map((f) => f.kind))].map((k) => [
@@ -478,6 +678,10 @@ if (process.argv.includes("--json"))
   console.log(JSON.stringify(report, null, 2));
 else {
   console.log(JSON.stringify({ counts, summary: report.summary }, null, 2));
+  for (const [locale, { present, total }] of Object.entries(coverage))
+    console.log(
+      `${locale}: ${present}/${total} translated (${total - present} fall back to English)`,
+    );
   for (const f of findings)
     console.log(`${f.kind} ${f.file}:${f.line} ${f.value}`);
 }

@@ -117,7 +117,7 @@ impl NotificationService {
         &self,
         event: NotificationEvent,
         workspace_id: Option<Uuid>,
-        render: impl FnOnce(crate::services::config::UiLanguage) -> (String, String),
+        render: impl FnOnce(text::NotificationLanguage) -> (String, String),
     ) {
         let config = self.config.read().await.notifications.clone();
 
@@ -408,7 +408,6 @@ mod event_tests {
 
     #[tokio::test]
     async fn owned_os_notifications_use_latest_saved_language_and_existing_event_gate() {
-        use crate::services::config::UiLanguage;
         let recorder = Arc::new(TextRecorder::default());
         let config = Arc::new(RwLock::new(Config::default()));
         config.write().await.notifications.sound_enabled = false;
@@ -420,8 +419,8 @@ mod event_tests {
         };
         let workspace = Uuid::new_v4();
         config.write().await.notification_browser_language = Some("ja".into());
-        for language in [UiLanguage::En, UiLanguage::Ja, UiLanguage::Browser] {
-            config.write().await.language = language;
+        for language in ["en", "ja", "BROWSER", "de"] {
+            config.write().await.language = language.into();
             service
                 .notify_owned(
                     text::OwnedNotification::Approval {
@@ -450,6 +449,7 @@ mod event_tests {
             )
         );
         assert_eq!(sent[2], sent[1]);
+        assert_eq!(sent[3], sent[0]);
         drop(sent);
         config.write().await.notifications.push_event_mask = 0;
         service
@@ -461,7 +461,7 @@ mod event_tests {
                 None,
             )
             .await;
-        assert_eq!(recorder.0.lock().await.len(), 3);
+        assert_eq!(recorder.0.lock().await.len(), 4);
     }
 
     struct PausedNotifier {

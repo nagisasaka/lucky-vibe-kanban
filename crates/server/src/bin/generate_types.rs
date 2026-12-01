@@ -313,7 +313,6 @@ fn generate_types_content() -> String {
         services::services::config::EditorOpenError::decl(),
         services::services::config::GitHubConfig::decl(),
         services::services::config::SoundFile::decl(),
-        services::services::config::UiLanguage::decl(),
         services::services::config::ShowcaseState::decl(),
         services::services::config::SendMessageShortcut::decl(),
         git::GitBranch::decl(),

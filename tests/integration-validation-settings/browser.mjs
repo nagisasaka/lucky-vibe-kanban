@@ -1,6 +1,6 @@
 // Product component + mock DB settings API. Never connects to a running LVK instance.
 import assert from "node:assert/strict";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";

@@ -15,8 +15,10 @@ import { ChatCollapsedThinking } from "../../packages/ui/src/components/ChatColl
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { useSessionMessageEditor } from "../../packages/web-core/src/features/workspace-chat/model/hooks/useSessionMessageEditor";
-import common from "../../packages/web-core/src/i18n/locales/ja/common.json";
-import tasks from "../../packages/web-core/src/i18n/locales/ja/tasks.json";
+import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
+
+const common = jaCatalog.translations.common;
+const tasks = jaCatalog.translations.tasks;
 
 const api = window as any;
 const transformers = [];

@@ -3,7 +3,6 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import common from "../../packages/web-core/src/i18n/locales/en/common.json";
 import { WorkspacesLanding } from "../../packages/web-core/src/pages/workspaces/WorkspacesLanding";
 import { Workspaces } from "../../packages/web-core/src/pages/workspaces/Workspaces";
 import { WorkspacesSidebar } from "../../packages/ui/src/components/WorkspacesSidebar";
@@ -11,6 +10,9 @@ import { MobileDrawer } from "../../packages/ui/src/components/MobileDrawer";
 import { Navbar, MOBILE_TABS } from "../../packages/ui/src/components/Navbar";
 import { useMobileActiveTab } from "../../packages/web-core/src/shared/stores/useUiPreferencesStore";
 import { useIsMobile } from "../../packages/web-core/src/shared/hooks/useIsMobile";
+import enCatalog from "../../packages/web-core/src/i18n/locales/en.json";
+
+const common = enCatalog.translations.common;
 
 void i18n
   .use(initReactI18next)

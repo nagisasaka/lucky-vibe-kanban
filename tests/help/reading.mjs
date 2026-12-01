@@ -1,6 +1,6 @@
 // Inert browser fixture: real help UI and transport; synthetic API, no DB/provider.
 import assert from "node:assert/strict";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { readFile, mkdir } from "node:fs/promises";

@@ -1,6 +1,6 @@
 // Actual storage UI with intercepted APIs only. Never accesses a live LVK instance.
 import assert from "node:assert/strict";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";

@@ -1,7 +1,5 @@
 import { createInstance } from 'i18next';
 import { expect, it } from 'vitest';
-import en from '@/i18n/locales/en/common.json';
-import ja from '@/i18n/locales/ja/common.json';
 import { sequentialShortcutLabel } from './labels';
 import {
   sequentialBindings,
@@ -10,6 +8,11 @@ import {
   Action,
   Scope,
 } from './registry';
+import enCatalog from '@/i18n/locales/en.json';
+import jaCatalog from '@/i18n/locales/ja.json';
+
+const en = enCatalog.translations.common;
+const ja = jaCatalog.translations.common;
 
 it('resolves every sequential label in EN/JA without modifying bindings on locale changes', async () => {
   const i18n = createInstance();

@@ -1,5 +1,5 @@
 // Representative creation UI checks against production components and synthetic APIs.
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';

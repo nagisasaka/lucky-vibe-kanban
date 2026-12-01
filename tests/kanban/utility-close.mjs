@@ -5,7 +5,7 @@ import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 const root = process.cwd(),
   output = path.resolve('test-results/kanban-utility-close');
@@ -51,7 +51,8 @@ import {useState,useEffect,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Group,Panel,Separator} from 'react-resizable-panels';
 import i18n from 'i18next';import {initReactI18next,useTranslation} from 'react-i18next';
-import en from './packages/web-core/src/i18n/locales/en/common.json';
+import enCatalog from './packages/web-core/src/i18n/locales/en.json';
+const en = enCatalog.translations.common;
 i18n.use(initReactI18next).init({lng:'en',resources:{en:{common:en}},initImmediate:false});
 import {WorkspaceFilePreviewHeader} from './packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewHeader';
 import {useUiPreferencesStore} from './packages/web-core/src/shared/stores/useUiPreferencesStore';

@@ -4,10 +4,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import type { Repo, RepositoryPushPreview } from "shared/types";
-import settings from "../../packages/web-core/src/i18n/locales/ja/settings.json";
 import type { MachineClient } from "../../packages/web-core/src/shared/lib/machineClient";
 import { ApiError } from "../../packages/web-core/src/shared/lib/api";
 import { RepositoryPushSettings } from "../../packages/web-core/src/shared/dialogs/settings/settings/RepositoryPushSettings";
+import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
+
+const settings = jaCatalog.translations.settings;
 i18n
   .use(initReactI18next)
   .init({ lng: "ja", resources: { ja: { settings } }, initImmediate: false });

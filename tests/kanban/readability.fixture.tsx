@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import common from '../../packages/web-core/src/i18n/locales/en/common.json';
 import { KanbanCardContent } from '../../packages/ui/src/components/KanbanCardContent';
 import {
   IssueWorkspaceCard,
@@ -20,6 +19,9 @@ import {
   KanbanGridCards,
   KanbanGridCard,
 } from '../../packages/web-core/src/features/kanban/ui/KanbanGrid';
+import enCatalog from '../../packages/web-core/src/i18n/locales/en.json';
+
+const common = enCatalog.translations.common;
 
 i18n
   .use(initReactI18next)

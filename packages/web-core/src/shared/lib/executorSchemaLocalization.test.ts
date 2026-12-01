@@ -4,13 +4,16 @@ import validator from '@rjsf/validator-ajv8';
 import type { RJSFSchema } from '@rjsf/utils';
 import codex from '../../../../../shared/schemas/codex.json';
 import claude from '../../../../../shared/schemas/claude_code.json';
-import en from '@/i18n/locales/en/settings.json';
-import ja from '@/i18n/locales/ja/settings.json';
 import {
   localizeExecutorSchema,
   executorSchemaUiOptions,
   localizeSchemaErrors,
 } from './executorSchemaLocalization';
+import enCatalog from '@/i18n/locales/en.json';
+import jaCatalog from '@/i18n/locales/ja.json';
+
+const en = enCatalog.translations.settings;
+const ja = jaCatalog.translations.settings;
 
 async function instance() {
   const i18n = createInstance();

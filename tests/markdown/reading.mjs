@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { checkConversation } from './conversation.mjs';
 import { checkHeadingHierarchy } from './headings.mjs';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
