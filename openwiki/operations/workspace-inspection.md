@@ -5,12 +5,14 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-01T18:05:27.440Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
+    resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
@@ -27,7 +29,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -60,7 +62,9 @@ Wiki panel は現在選択した Workspace の worktree を表示するため、
 
 ## Workspace の添付
 
-原本はインスタンスの `data/attachments/<Issue ID>/` または `data/attachments/_workspace/<Workspace ID>/` に置く。[所有と削除](../concepts/issue-collaboration.md#添付と通知) は追加した入口と紐づけで決まる。Issue 詳細への添付は原本を登録し、チャットへの添付は原本の登録と同時に現在の作業位置へコピーする。Workspace 作成の下書きでは添付を扱わない。[原本とチャット](../../crates/services/src/services/file.rs)・[チャットの起点](../../crates/server/src/routes/workspaces/attachments.rs)
+原本はインスタンスの `data/attachments/<Issue ID>/` または `data/attachments/_workspace/<Workspace ID>/` に置く。[所有と削除](../concepts/issue-collaboration.md#添付と通知) は追加した入口と紐づけで決まる。Issue 詳細と [Issue 添付 MCP](../integrations/remote-access.md#issue-原本を添付参照する) は原本を登録する。現在の作業位置へその場で添付を届けるときは Workspace チャットを使う。チャットへの添付は原本を登録して作業コピーを置く。Workspace 作成の下書きでは添付を扱わない。[原本とチャット](../../crates/services/src/services/file.rs)・[チャットの起点](../../crates/server/src/routes/workspaces/attachments.rs)
+
+Linux の stdio MCP では、現在の Issue に紐づく Workspace の成果物を `path` から原本として登録できる。登録時は元ファイルを読み取り、作業コピーの配置は次の Run の準備で行う。[stdio の入口](../../crates/server/src/remote_mcp/stdio.rs)・[添付の結果](../../crates/server/src/remote_mcp/attachments.rs)
 
 Run の開始直前に、Workspace が所有する添付と、その時点で紐づく Issue が所有する有効な添付を集め、`.lvk/attachments/` にコピーする。配置済みファイルは内容を照合して再利用する。欠損、内容不一致、配置先の異常があれば provider の起動前に止まる。失敗時は対象 Issue と原本・作業先を確認し、異常を解消してから再実行する。[配置対象](../../crates/db/src/models/file.rs)・[起動前の検査](../../crates/local-deployment/src/agent_run_port.rs)
 

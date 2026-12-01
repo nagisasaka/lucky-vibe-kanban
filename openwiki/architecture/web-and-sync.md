@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T17:59:48.855Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -49,7 +49,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
 ---
 
 # Web の実行環境と同期
@@ -88,9 +88,9 @@ OS 通知は明示した日本語、または `BROWSER` で保存済み通知ヒ
 
 共有 dev は `developer-runtime` feature と `LVK_DEV_EXTERNAL_FRONTEND=1` の両方がある場合、既存 Rust router から外部 dist を配信する。別の Vite 常駐 service は追加しない。安定版の埋め込み配信と preview2 の HMR はこの選択に切り替えない。[配信入口](../../crates/server/src/routes/frontend.rs)・[外部 dist](../../crates/server/src/routes/dev_frontend.rs)
 
-選択の正本は `LVK_INSTANCE_DIR/current.json` の `frontend` manifest で、実体は `frontend-releases/SHA/` に置く。読み手は選択 manifest と保存済み manifest、ファイル hash を照合する。無効な外部選択は埋め込み版へ黙って戻さず、起動前検証で拒否し、配信時の検証失敗では 503 を返す。[起動検証](../../crates/server/src/runtime_payload.rs)
+選択の正本は `LVK_INSTANCE_DIR/current.json` の `frontend` manifest で、実体は `frontend-releases/SHA/` に置く。配信時に世代とファイルパスを検査し、無効な外部選択には 503 を返す。起動時と配信時のファイルハッシュ照合は廃止された。[外部 dist の読み込み](../../crates/server/src/routes/dev_frontend.rs)・[配信応答](../../crates/server/src/routes/frontend.rs)
 
-Vite の base は `/__lvk_frontend/SHA/` である。保持済み旧世代の chunk をその URL で読み出すため、切替前のタブも lazy import を続けられる。旧世代の要求は対象 chunk の hash を確認する。世代付きの未知アセットは SPA HTML に変換せず 404 とする。世代付き応答は immutable、通常 URL は no-cache で、応答の `x-lvk-frontend-revision` は配信元を示す。旧 dist の保持と整理、初回移行前のタブの扱いは[開発運用](../operations/development.md#共有-dev-の分離ビルドと切替)を参照する。
+Vite の base は `/__lvk_frontend/SHA/` である。旧タブの lazy import は、保持済み世代の manifest に載る chunk をその URL で読む。世代付きの未知アセットは 404 を返す。世代付き応答は immutable、通常 URL は no-cache で、`x-lvk-frontend-revision` は配信元の世代を示す。旧 dist の保持と切替手順は [開発運用](../operations/development.md#共有-dev-の分離ビルドと切替)を参照する。[世代付きアセット](../../crates/server/src/routes/dev_frontend.rs)・[配信ヘッダー](../../crates/server/src/routes/frontend.rs)
 
 `/api/info` の `build_info.revision` は実 backend binary の SHA を維持する。外部選択を読める場合だけ `frontend_revision` を追加し、UI の詳細表示に両方を出す。短いラベルは backend SHA のままである。両 SHA の相違は frontend 単独更新で正常に生じる。[情報 API](../../crates/server/src/routes/config.rs)・[表示](../../packages/ui/src/components/BuildInfoLabel.tsx)
 

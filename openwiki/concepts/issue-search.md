@@ -5,7 +5,7 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-01T17:59:48.855Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
@@ -31,7 +31,7 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
 ---
 
 # Issue 検索
@@ -64,6 +64,6 @@ generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 
 タイトル・選択仕様・コメントの変更は該当 Issue を未完了に戻し、変更した出典の古い chunk を除く。索引処理は推論後に原文を再照合し、変更がない出典の chunk を再利用して、必要な出典が揃った時点で完了を記録する。移行直後の旧 chunk は保存されるが、新しい形式の fingerprint が一致するまで現行検索には現れない。初期化失敗時は意味検索が利用不可を返し、一覧とキーワード検索は継続する。[出典と失効の移行](../../crates/db/migrations/20261130000000_issue_embedding_sources.sql)・[fingerprint](../../crates/server/src/issue_embedding/model.rs)・[推論と保存](../../crates/server/src/issue_embedding.rs)
 
-全 Project のベクトル索引の進捗確認と再生成はシステム設定の「ベクトル検索」を使う。パッケージ不備や初期化失敗時はログを確認し、配布物を修復して再起動する。物理バックアップの検証は[サーバー運用](../operations/server-container.md#整合backupと独立復元)を参照する。[設定登録](../../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)・[状態 API](../../crates/server/src/routes/vector_search.rs)
+全 Project のベクトル索引の進捗確認と再生成はシステム設定の「ベクトル検索」を使う。パッケージ不備や初期化失敗時はログを確認し、配布物を修復して再起動する。 共有 dev のモデル付き成果物の配置と起動には [共有 dev の手順](../operations/development.md#モデルを含む版への更新)を使う。物理バックアップの検証は[サーバー運用](../operations/server-container.md#整合backupと独立復元)を参照する。[設定登録](../../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)・[状態 API](../../crates/server/src/routes/vector_search.rs)
 
 [FTS テスト](../../crates/db/src/issue_search/tests.rs)と[MCP テスト](../../crates/server/src/remote_mcp/issue_search/tests.rs)は移行・同期と検索契約の回帰を検査する。実配布イメージの推論や外部アカウントの動作は別途検証する。

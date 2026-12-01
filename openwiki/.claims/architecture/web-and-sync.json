@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4ed46ec3ab364d16c749f291da499290f1592df685a102bec7f3f56d61311634",
+  "pageVersion": "sha256:0b686f26bc8905737303ee003f145139417b9778306bbf881b15d2cde5a365d3",
   "claims": [
     {
       "id": "claim_5e07756eceaf45d4bbd321fb5e83c7f0",
@@ -28,7 +28,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/dev_frontend.rs",
-          "version": "repo-file-v1:sha256:73900dc07bc3913c5bd4e7c5247f0505e456769e8c02f0f8bf9c2ba20cdcb28d"
+          "version": "repo-file-v1:sha256:3703ed9208e8925754e4bd9755dbf38221a580dbc64ac560edfd1c0008d1bf2d"
         },
         {
           "resource": "repo://crates/server/src/routes/frontend.rs",
@@ -38,11 +38,15 @@
     },
     {
       "id": "claim_c42c2f50cfb945ae8d80e9c29dd45f98",
-      "statement": "世代付きURLは保持済み旧chunkのhashを確認して配信し、未知アセットをSPAにせず404とする。",
+      "statement": "世代付き URL は保持済み世代の manifest に載るアセットを通常ファイルとして読み、未知アセットには 404 を返す。旧チャンクのファイルハッシュ照合は廃止された。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/dev_frontend.rs",
-          "version": "repo-file-v1:sha256:73900dc07bc3913c5bd4e7c5247f0505e456769e8c02f0f8bf9c2ba20cdcb28d"
+          "resource": "repo://crates/server/src/routes/dev_frontend.rs#L129-L176",
+          "version": "repo-lines-v1:sha256:7f4134196e1fe7e1491ae73c99b5b3bd35bf81d6ff0c3ce5a810fcc7e803a1ee:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1NmFiNzAwZGI1YmZhZGNiN2Y1ZDFlMThhZWI1NGU3MGM5ZTQ4YmU2NzI5MjAxNDJhM2QyMDI3NDBmZWMwZDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5NWU5ZDhjMDZlOGExY2Y1NWFmZWVjNzE1MjU3YjVmMGU4MGRkZWM2OTQzM2Q3ODhiMjY4NWNiYjIzNjBiMDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdjZDgwMWQ0NTZiNjNhMzEwNTMxNDBkNGY1YjY5MzQ4NjZlOTAwYWU3ZDY5YWMyMjA2Mjk5MmQ2Y2MzZmYzMGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4ZGE1OGQwOGIxMDVjZWRkY2IwY2Y0ODYzM2U5MDczNThkMjhjY2FmMmFkOTQxYjhhYzk1Y2I2YjNkNmRiODEifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/frontend.rs#L41-L68",
+          "version": "repo-lines-v1:sha256:31115c0bd0156d24ef190171a58e144e7e39a1ca35140c805c009dbcfe45bc5d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhjZTRhZmQ2NDVkZGRlN2Q4NzQ5OGMwNWQyYTQwMDc0OWE1NDNjOTI5NjZlMDYyNWIzZDI2YmU0OGNhMWFmZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFhMDkyNTNlMDU2YTY2YWNmZTUxOGI5YmMyNGJiNTBlMDdiM2IyNzdhMmViNDZiNzA4MzA5OGQ0OGIwZGYyMGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxODU0MWZkZTIzNjIxMDYzZjVlYTYyNDFmMWY5ZGZlNTFlZDhjMzAyNGE2YjUzZDJhMDIxODY3OGMxNDhkMjQifQ"
         }
       ]
     },
@@ -235,6 +239,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T12:09:18.860Z"
+    "at": "2026-12-01T17:59:48.855Z"
   }
 }

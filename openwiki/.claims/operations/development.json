@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:06e648607555d3e7ecd78de9dabd8405d6bcd7d72d1ae33b393963bc4482b23a",
+  "pageVersion": "sha256:0e2e4930e43295d16a2319f6c040af7a7cd5248a4ef5137f7783ec1d24899a5c",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
@@ -32,49 +32,49 @@
       "evidence": [
         {
           "resource": "repo://deploy/developer/switch/build.py",
-          "version": "repo-file-v1:sha256:3b0c406256530ecaa1443df859cd365c663ebd4c04c111d2494ec2b5c2c18615"
+          "version": "repo-file-v1:sha256:7829e98a581fb07284333e78bc0cad49892c1ce9764af96ea57808caf629b072"
         },
         {
           "resource": "repo://deploy/developer/switch/test_split_build.py",
-          "version": "repo-file-v1:sha256:3467e25f16d962803af38b3feaf9234947aaa56b2ad5104dd1fe664d389d4ea8"
+          "version": "repo-file-v1:sha256:2152b6fd09f6d597bf0150d88df1a45acfe4abbb2fedf65c1239fc1553ed6bec"
         }
       ]
     },
     {
       "id": "claim_af66a961b3154c6c8e5763494603ea92",
-      "statement": "frontend 切替は start.lock 内で current を原子的に選択し、health 失敗時は直前の選択へ戻す。復元を確認できなければ復旧用データを保持する。",
+      "statement": "frontend 単独適用は start.sh --frontend で保持済みまたは新規 dist を選択し、current.json を差し替える。server は稼働を継続する。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/switch/frontend_switch.py#L23-L61",
-          "version": "repo-lines-v1:sha256:6c7c6a66fd24f9311ff9fd9c2d5fc2a08bda88d43066dad403fbf4ce07551a11:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzYTBhMTY1YzEwNzhiYzk5ZTc5YjRjNWFjYjliMTdiMTYwZmJiZTg3NDQyMTIxYmZhNzlmMWJkODc2NjE0MGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxNTg5ZGE4ZjM2M2Y2MjE2YzY4NjQxMjNkYjRjMmUzOTU1NDMxOGE1NmFiNGZjOWJlZDc2M2U1OWEwM2EwYzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNTQ5ZGU5YTdlYjgzYzc0MGNmNTY2OTQ0ZjQzMDRmODBkZGU1N2Q3NWRmYmI4NzAyNDI4MWY4MTVjMzVjMzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyMTQzMDJmNWFlMmI5ZjNiOWMyZDEyNjE2YjQwM2M4MzgxODc0OTEyMGY2MjhmZDY0NGJmY2JmYTM5MTI2ZmUifQ"
+          "resource": "repo://deploy/developer/switch/start.sh#L47-L73",
+          "version": "repo-lines-v1:sha256:95fdf86ec1f5284fbf2ab7524465f081ecfb34998effb7103444c4b07157bac7:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgxOGI3NTdmZjk2NmI0MjllZTRhNjI0MjZkNTUwMWY4YjgxN2EyYzNkNWQ4MzQ0ODJhMTdkY2I5Mjk0MTFlMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlZjgwMDI2MWFmNWQ2NmJiMTc0ODc4M2FmMjY2ZjkyMzkxMzkwZTNmZTAxMGY3ZDc1NDE2MGQyZjA2YzM0ZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2MjAwM2FjMmViYTc0MzJlYzUyYWQ3ZDYyMThjMzVjY2U2NzcwNTA0Mzg2NzFiMmViMjVlOWNkYjk1MGM5MjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4NGRmYTJiYTYzOTJhMTJlZGYwMjE5YjE2MzdhNDczYTBmZThlMmNkZjdjMGFjNmZiYTdhZGQxYTA2NGI2OTkifQ"
         }
       ]
     },
     {
       "id": "claim_d53ced5c30d3474bbbd78ee6af302a82",
-      "statement": "backend-onlyは稼働frontendを保持し、paired bundleでは同じ対象SHAを検証してfrontendも配置する。",
+      "statement": "backend-only bundle は稼働 frontend の選択を保持し、同梱 frontend のある bundle はその dist も配置・選択する。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/switch/start_binary.py",
-          "version": "repo-file-v1:sha256:faa6c7777afdaf00ca58dfbb2e56755509d959e80caa5dd2de9c798b1080192a"
+          "resource": "repo://deploy/developer/switch/EXTERNAL_FRONTEND.md#L7-L12",
+          "version": "repo-lines-v1:sha256:6027611ad0f846ddfb3ecd315f5bc96764f53e8c2775c9472fcf411898ad8dfa:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDUwYmU5MWFjODlmMTE4Y2ExNTlmYzAzZWE1ZDc5MDcwODU3YTczMWQ3ZjY2MWE2ODQzNmEwMDU0MDA3NzQ4NSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTRmMWY4YTEyMWUyZWQ2YTAzNTdmMjljMjYwMjFmYjE4ZTcxNTFjYjU5MDI5ZTI2MGFiMDhkOWMzNWJjZjEwNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTg3OTVlNDVjMGFhYjcxMDc0Y2MyOTI4YmMyYjU3Y2IzOTg1ZDQ0OTI0ZmY0YTI3ZTIyMTI3OTI3N2ZlY2RlOCJ9"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start.sh#L36-L67",
+          "version": "repo-lines-v1:sha256:4a820def9951d30439c60835a5825629046f5ac3e8e551c631a3c702b6785938:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhYThhZDIxNGMwMTdhMDdjMTJiOWU0MGY3M2Y3NTdjMWY2YTNjMjA0YzU4OGMyMDA3ZjgxOGEwMzI2MDNlMzIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1MmM4YTA4YjE1YzU0ZDdlNGU3ZWNhNzY5ZmU1ZTBiOWU4N2Q0ZTU5NzhiZDg2NTFmZDNhNjU0MmRiNTBjYWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAwYWM3NTZmODljNGVmZDBjOWI1OGUyZjZkNTE5ZDdhYWNlZjVkNjUwMzQ4YTFiN2RhZDFkYjVkYjgwOWIxYjQifQ"
         }
       ]
     },
     {
       "id": "claim_8555b29bddd648f79b163eeff226a53e",
-      "statement": "初回外部frontend移行には同一revisionのkit・binary・distと停止・backup・起動設定変更が必要で、稼働中launch.jsonのみの変更はidentity検証で拒否される。",
+      "statement": "外部配信の初回適用は developer-runtime の backend と同梱 dist を用意し、launch.json の LVK_DEV_EXTERNAL_FRONTEND を有効にして start.sh --bundle で起動する。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/switch/EXTERNAL_FRONTEND.md",
-          "version": "repo-file-v1:sha256:ab2344dfcf021f160d8ab9bb0a3f8b1f14ecdf422da3316428b47d16832ea70e"
+          "resource": "repo://deploy/developer/switch/EXTERNAL_FRONTEND.md#L19-L22",
+          "version": "repo-lines-v1:sha256:dae2d9375df0f020340aa3179a6e8d94a1131a6654e759b218d21875270ce2c2:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTAxZmM5YmNkNmI3NjIxMThhMzI5ZTlhMjQ2NjE3NGI5NjZkMThjNmZiMGY5MWZjZGVlMGZhYzcyNjk3NGQxNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjFlM2JiMzc2MTZkODRiNjNlMGZmYWE1M2NmNTcyMTA5ODQ2ZWQzODAzNGIyY2ZiZjE1NjI4MWM3NTE5MGVjZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         },
         {
-          "resource": "repo://deploy/developer/switch/launcher.py",
-          "version": "repo-file-v1:sha256:28e503fc220321ae0205a044f4401d6dec51afcd6d1c381ec8a57db9087c6e99"
-        },
-        {
-          "resource": "repo://deploy/developer/switch/start_binary.py",
-          "version": "repo-file-v1:sha256:faa6c7777afdaf00ca58dfbb2e56755509d959e80caa5dd2de9c798b1080192a"
+          "resource": "repo://deploy/developer/switch/start.sh#L68-L83",
+          "version": "repo-lines-v1:sha256:bb7fbc4a1b142e5ab48c5e7cd7f78ea4de8bed063781a9a9b54d1cc0e1676af5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZWFlZGJlMmJhODJkYTVlYzkzMTI3YjQ5MTA3ZjYzOWJlNWQzYzBlNTVhMzk2MDc5MmM2YTA0MjZhYTBkZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZWI3YzI4MmEzMzgwNmE4ZDc2ZGM0MGFiZmI3NzZlMWFkMGI4NTcwYWNlYjlmNjRiMjEyMzMxZGY1NWFmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3Y2NlNjNhZGVjMTczYTIzZTZmZmI4MmM1YmQ5ODg3MWQ3M2RlMDgxZmZhODg3ZTRlZTk0MzliNjNhMzIyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjlhNTM4MmQ0ZjM5YmRhNzNkZjgxNjBhMWZlMmExYTdlNTA0ODA2NDg5M2JjNGQxOTE3NzU5NDA3NzBiNWMifQ"
         }
       ]
     },
@@ -112,11 +112,11 @@
     },
     {
       "id": "claim_2dcca8bdfa5a417a8e43c1d71cf5db68",
-      "statement": "隔離SQLite upgrade driverは旧3.46.0/新3.54.1の実DB fixtureを使い、双方向データ移送と既存backup_dataによる復元再接続を検査する。",
+      "statement": "隔離 SQLite upgrade driver は旧 3.46.0 と新 3.54.1 の実 DB fixture で双方向データ移送と、Python SQLite Backup API を使用した独立 DELETE 復元後の再接続を検査する。",
       "evidence": [
         {
           "resource": "repo://tests/sqlite-upgrade/run.py",
-          "version": "repo-file-v1:sha256:f27ca6430fed9e57ddbefaa0c440b28842fde62dee2e9c222a64675e87bac848"
+          "version": "repo-file-v1:sha256:f8d8d1464c4eda2cab80dcd1cbbe72e7d1b0b5fe0a4c7d755c22a01390961ef6"
         }
       ]
     },
@@ -201,12 +201,8 @@
       "statement": "previewのVite設定はscripts配下の再利用sourceで、可変データは共通rootのlocalへ置く。launcherはfixture DB・binary hash・source revision・portを照合して子を起動し、終了時に停止と待機を行う。",
       "evidence": [
         {
-          "resource": "repo://scripts/ui4-preview.py#L15-L43",
-          "version": "repo-lines-v1:sha256:d0eecf6e5fad0589d78a5a1b56377bca2c6d0f758689188e5a3704d1127ea877:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2ZGIzMDRhMTdkY2I3ZTViYWFiZmNlYzBhNDUyOTVhMzFiNTU0Y2NmZjhlYzZhNDAwYTBmNDQ4NGQ1YmFiODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEzZWMxM2VjMDYwZDU3NDM4Njg2NWU1OGM4NWNjZGMxMTJhNjEyNDk4MjY0N2M1YTE0MTA0MDVkZTFjOTcxODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3ZjQ2YWJkNDE1MDBlMTQ2YTk3ZWVhOGU2NzBkODM4NzFkMDI3N2ZhMTEyZGQ2MmQ0ZGYyNzhkMThhZWM0NTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExMzZjODg1ODliODBhNWU3YmU1MjdmZjRiZjhjYzU1YTU3M2I4MjIxNmNiMzcwMDY2YzhhNTgxOWMwZDk4N2IifQ"
-        },
-        {
-          "resource": "repo://scripts/ui4-preview.py#L56-L97",
-          "version": "repo-lines-v1:sha256:2f04fa916df15509fd5f4b384f0f4d8466a59bd13b33d754973624910ff9af4f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyZTMxMjU3ZGMwYWUxZDU5MzAzN2MyODBjOWFkNTA4MTliOGE2YzhjZjcyOGJlMDcxNmQwMGEzZWVjYzA0YmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY0NzVlOTRhOTA0YWM0OWIzMTU0ZDQ2NzJhNjZlODYyOWI4NmRhYzc0ZTNlMjkzN2JlNjkyN2FlM2RhMTFjNTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYzMDU1NmQwMDFlZjhmYjEyZWE1YjFmZDdjMjAzOGVjYWY0MTQ2ODllOGNkYzBkYTVlMGEyNTc0ZDgwN2FiODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM5MGY1YmY4NTg0MzRiZmMxZmE5NTRiY2Q3NTgxMDllODljMjM4MTlhZDQ2ZDI4NGU4MDc3ODc0YTNlNDNlZDAifQ"
+          "resource": "repo://scripts/ui4-preview.py#L14-L65",
+          "version": "repo-lines-v1:sha256:ed9edfdcd0be895a30307578bdde4c5bfd24cf553b8ecb6ad38234975adb54a2:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwODQyOTkxNGIyN2U2MzU4OWU0ZWZmYTBjNDAwYzYwZWJmNjc3M2FiZmE0ZjdmMGFmYjFiZmQzMzRjODQyZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI2NWVhMjNiYTVjYWM5NDAxMDlhNGE4NjcyOTNmNWYwMzU1YTdkYTM0ZmRjM2NhYjRiYWQ0ODcwZDY0Yzg2ZmMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhMDAyZWY5YzNjNTE0OTViMjhkYjhkMTg0NDM4MWJkYjQzYTU5MzM3MmRhNDVjY2RhZjY2MjAzMWNhZWYwYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://scripts/ui4-preview.vite.config.mjs#L13-L16",
@@ -220,7 +216,7 @@
       "evidence": [
         {
           "resource": "repo://crates/db/tests/wal_recovery.rs",
-          "version": "repo-file-v1:sha256:3c452c507b66ba965d0abe016964c515018bfc325a7ef2fa071b2bfafe15ca98"
+          "version": "repo-file-v1:sha256:ebe17ab7e04efba96139529aa895f11432549c73fda313512f2ec2eed3ff664d"
         }
       ]
     },
@@ -247,7 +243,7 @@
       "statement": "旧新SQLite比較driverは全行とmigration receiptの一致を要求するため、後続migrationを含む任意の新旧候補の互換性検証にはそのまま使えない。",
       "evidence": [
         {
-          "resource": "repo://tests/sqlite-upgrade/run.py#L72-L87",
+          "resource": "repo://tests/sqlite-upgrade/run.py#L63-L78",
           "version": "repo-lines-v1:sha256:d3306783b27a22cb19efd94bc9bbe9695b8c6ec2d0decdd2a04fe0ea2d9c197b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMjQyNDMxNjVmOWExYWY1OGE0MGUwYjU4Mjc0YWVlOTM1ZDdhNWQ3Y2U2NDU1Y2NhZjYxMmRkNGFhZDMxMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3ZDJhMzVmM2U4ZGE2NTIzMWU1MDJjZDYyODg4Y2YyYTU4YjI5M2M2MjkwMDc2OWYyYTI1YmQ2MTdlMjA3MDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ0ZGU5ZWM3NWQ4YTlhMjk3NDA3MTA1M2ViNDBjNTM4ZmQwNGEyOTczYjNmZGRlZWZlZTJkOTQyNTYwNWY2MTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiZDcyOGNjZjRiOWFlOWQxM2NkNmRmOWI1MzkxNmU5ZTIyODM0NjAwMGNmNzg1M2U3YmU3ZDc1NjMwZTk1ZDMifQ"
         }
       ]
@@ -290,33 +286,33 @@
     },
     {
       "id": "claim_511738e0b27d45a79b52c24a62fe694f",
-      "statement": "固定kitはモデル付きbundleの資材一覧とコピー後のハッシュを検証し、候補実行ファイルのピンと照合する。",
+      "statement": "モデル付き bundle は作成段階でモデル・Tokenizer・CPU ランタイム等の資材と実行ファイルのピンを照合し、start.sh は資材の配置と環境変数を使った起動を行う。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/switch/start_binary.py#L287-L323",
-          "version": "repo-lines-v1:sha256:770723e2e40c3aea5f3ccc67b32d3f8369e012e58a3d5cb94c1064a32c853213:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk4MjBkOWEzMzk0ZWQwYTI5YzNjYzIxMzZhMGE5YTE2MWRjYzFjZDIwNmU1NzU0YzQ3ZThmOGNkMTIxMTc1M2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0Mjg5NDNjOTk5Y2QyM2ZjZmExNjE1NTY3YzI1ZjNlMDQ5NjQ5ZGFiOTE1MmE1Mzc3YWJhMmE4MTRjY2I5ZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2MDFmOTU3MWIxYTA4YTk2ZjQzM2Y2ZGRlNTczZDUyZjcyZjg0M2Q1NjdlN2QwZjM3OGJjYjRiZWRhYzI0MzkifQ"
+          "resource": "repo://deploy/developer/switch/bundle.py#L12-L31",
+          "version": "repo-lines-v1:sha256:08225d88a3655cf3eca751e627e7a30e814e0b717734b9493bb59f19878b8532:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4OTM3ZThiZGVjZDI1MTI1NTE5MjIyOTg3YmUyMTU2Njg0OGJmNDg2YTZjYWQwYjg0NDYzMjA3M2RjYjgxY2MiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4YjUxZjczMDJkOWVmNDU4OWRiMmIyM2Q2NjY2ZjhiMzk5YWIxMzI4NTdjZjliMDM3ODRmMzMxYWRkNmJlNzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkMTczNTNkZjczNWIxNGE0MTZmY2IyYTc0ZjU5ZjEzM2I0MTllM2M1NWViZmZhNzNjY2U3MmNiYTAyNzVkNzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiZTAyYjNjNjExMDZjNTg2Zjc3NGQ5N2Q4ZThhMWFhZGIyNzVhNDEzMTg5ZmU0YjRiZDdiMjY5ODg1ZjMxMDQifQ"
         },
         {
-          "resource": "repo://deploy/developer/switch/start_binary.py#L87-L137",
-          "version": "repo-lines-v1:sha256:7b25fe15c56a33486ad497f027c0cab14b47f255c2121fb2ffc19f292f55fcdb:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIwYThjZjNjNmVjY2U5NzczZjIxZGZlM2VhMjM0MTNkNmU2NjE0MjY2N2I5OTZkMzQ4ZDk4ZDY0Y2VhZDRlYWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlYjY2YTAzODc3N2RhZWM2OGYyNzQwZDUzMDJlNmI4MTI1MGFiZjZjNTA3ZWVkMDE5YmQ0NzA2NTZmNDYyNTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiNzQyMjBmZjA2ZWI4NmI0ZWRiMzc3OGQwZTI5YjM4MWJjZWFmMTczMzk3ZjYyOGUyN2U2YjZjMjkyZWU2NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYTNmMTU1OTQ2N2E5NjQwMzI5MGI5MzAyZDM2YWQ4ZDJkODIyYTNiNzRmZjBjNjBmOWYxNDZiZDFiOTg0NWYifQ"
+          "resource": "repo://deploy/developer/switch/bundle.py#L51-L71",
+          "version": "repo-lines-v1:sha256:0dfa8def59d9c7bd3ba3665e9ab7e35b0b03c3bc3bbc79de746d419d99e634f8:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlZjYwYTQ5MjJiNWEzYjBiZWU3NGVhZTAzMDc3ZTdhYTFmYWUwNWM1OWZkYWY3YjgzNzk4MGUwZTRlNjA4NDIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxNGU1NzEzZTlhZGZmYTQzYmMzMjQ5ODRjZWUzYWZjZWZjNDdiMDQ0YWFhNGE0OTJjN2E1ZTA0ZjQ3M2Y3Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRjNDNmYzZjYjIxYzI5YmMxMTFjZGYwNzg1MzI1ZGRkNmUxNGY1N2MzNGQ3MGVhNjQxMzBmMDZlOWJjMzdkNjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFjMjQwYWNmNjQyNzc1MmUwYzE0MzdhM2Q1MDhiMDcwYzBhYmFkMGI2ODEyMmE0OWNjM2E2ZGM3NjViMTY2YzQifQ"
         },
         {
-          "resource": "repo://deploy/developer/switch/start_support.py",
-          "version": "repo-file-v1:sha256:d441438558763540d1521ffd30d8b0461f1176cda7fd579902a15f0d1da3989f"
+          "resource": "repo://deploy/developer/switch/start.sh#L68-L83",
+          "version": "repo-lines-v1:sha256:bb7fbc4a1b142e5ab48c5e7cd7f78ea4de8bed063781a9a9b54d1cc0e1676af5:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZWFlZGJlMmJhODJkYTVlYzkzMTI3YjQ5MTA3ZjYzOWJlNWQzYzBlNTVhMzk2MDc5MmM2YTA0MjZhYTBkZWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZWI3YzI4MmEzMzgwNmE4ZDc2ZGM0MGFiZmI3NzZlMWFkMGI4NTcwYWNlYjlmNjRiMjEyMzMxZGY1NWFmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3Y2NlNjNhZGVjMTczYTIzZTZmZmI4MmM1YmQ5ODg3MWQ3M2RlMDgxZmZhODg3ZTRlZTk0MzliNjNhMzIyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjlhNTM4MmQ0ZjM5YmRhNzNkZjgxNjBhMWZlMmExYTdlNTA0ODA2NDg5M2JjNGQxOTE3NzU5NDA3NzBiNWMifQ"
         }
       ]
     },
     {
       "id": "claim_40fbaa496a5c47afaad209139f40def0",
-      "statement": "モデル付き版への切替では旧kitを別途控え、旧版復元時は移行前DBと旧kit・旧release・launch/current・distを揃える。",
+      "statement": "共有 dev を旧版へ戻す場合は operator が互換な DB と保持済みの起動設定、旧 release、frontend 選択を揃えて復元する。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/switch/README.md#L217-L230",
-          "version": "repo-lines-v1:sha256:7e05d6c43ceb2ce81f4a078f97b4f09b04e33015eb0e602b47f473ab76077daa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhYmYxOGI3Nzk4NDViYzdhMTk1ZDU2NWI2OWI4NzBmMzUxNTI1ZDVjNzNhNjY1ZTNhMDE0YTA5MDVkOGExZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNDY5NzZhZTFhYWVmMzBlZTk3ZGU3NWYxNjMyNjUwMDM1ODM3MmE1ZGRmOGYxNzE5ZWY5NGU0NmZlZTYxNjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1YmYzNzA4NjkyMDliYzE4NjlhN2MxNDAwZmFlNWQwMzI5YjcxNGY5ODViYzZiNDNjMTdmMzk1YjA4NzM4ZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkMjhjYjg0NThmNmE3YTBjNmE3MTZmM2MwYWIwNTIyOTQzZDEzNzAzMDBjYzFjMWM2OGNkZTVlMzMzYzQxMzkifQ"
+          "resource": "repo://deploy/SQLITE.md#L37-L47",
+          "version": "repo-lines-v1:sha256:97010d5aee0a63fe4361739b87bdf0aaf8d169a8997fe5ea1948a516eb05f490:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjMTQ2M2Q5ODVjMDgxYjE5MWMyOWRiOWI2ODIxYmVlNGJkMWZmNzZmZmQxNWZmNjBmYjdkMzU1M2RmMTU0ZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxYjg1NGM0MmYzZmM4ODhiMzE3ZTAxZWYwNjZjNmU4ZWFkZDE4NzIwZGRlYjEyMDNjNzM4NmI0MzlmMzA0Y2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMjRjMzcyMGY4N2RhNjk2YmJlN2RlYjg4NWJiNzFiZTYxYjBhOWFlNDRmMmYzNDM0MGM0YzhmYjlkNzZjYzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMxMjdiNDViMGQ2NmIzMjRhMzQwNjgyYTEwNDRhYmYxMWYxNmEwM2I2YzU1M2ZlM2U5ZWU5YWY2NjNjNTA5NTkifQ"
         },
         {
-          "resource": "repo://deploy/developer/switch/start_binary.py#L475-L503",
-          "version": "repo-lines-v1:sha256:fda26fa1d6c56270ddca15d736a00cfa557d2738e25afabc7705c44ee7d33b9f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVlODllZDY2Y2U5NjQzMzljMTdlNDUzODEwZjBjNmVhNWIzN2ZjYTUyZTM1NTQ5YzhiNGM2ZjQ1MWNlOGI3Y2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQwMDEwNWUwYTY4NTIxYzNkMzMyNjE1MzkwZTg1OWUzOWNmMjQxMjc0YTdkNzgxZDE5NmEzYWRhMDdiMTBmZDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ3MjIzMTA2ZmQ4NzQyYjcwZWEyMzNmOWRjMzU5ZjRiMDJiYmIwNjliNzI4M2VlZjc2MjQ5OTUxNmJkN2I5YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4NTUzOTlmMWZhNzUxNjVhOWE0YTFmNzBlMTZlNGZlOGY0Mzk3MGViZTliZjlhNjAwNTEzZGFjYTI2Nzc4YjUifQ"
+          "resource": "repo://deploy/developer/switch/README.md#L28-L33",
+          "version": "repo-lines-v1:sha256:93718461efb9553ac9babb049be29a45a6d49c9761a1b995cd454a1cddb62487:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTJjZDIwYzlmNjAxMDM3YWE2MzQ5ZDcyZWQxMDllOTYyNTRkNGJjZTYzZTQxZDlkZWMxNWMwZjI3NGNhMTBkMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTU3ODQ5MTY0ZmNkYzZhOGY2NjYyNzc4YmQ1YmQ5ZjBlOTk3OGZjYzBkMTUxNjlkNGUzMmYwN2VjZTRmYjRhYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2M1YWNlMjkwYjIyNjExN2NhOWFlYTU4MWNjMjVhNmE0N2VlYmJkN2RjMWZlM2EzMDljZDAyMjliODY5OGRhZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
     },
@@ -415,28 +411,6 @@
       ]
     },
     {
-      "id": "claim_6834b2a5811f4f92b3f39cd0adf393cb",
-      "statement": "実切替と管理 preview の exec 区間は共通の start.lock を使う。照合できた独立 preview の子孫は切替の停止対象外で、再起動後も管理記録から確認・停止できる。",
-      "evidence": [
-        {
-          "resource": "repo://crates/local-deployment/src/agent_process_registry.rs",
-          "version": "repo-file-v1:sha256:90afba7b0e16a9a127f50ea54c8679fc37c6e6e3db851aa33b067ef083e04399"
-        },
-        {
-          "resource": "repo://deploy/developer/switch/process_drain.py#L39-L112",
-          "version": "repo-lines-v1:sha256:d9f5cfdee87d1b7546f1fecd0d01149b6732b2bbcd89a55d93e9aeb1c8c0b086:eyJzZWxlY3RlZExpbmVDb3VudCI6NzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxMDA5Y2EyNWVhZGU1ZDJlZDM3ODQ4ZDlkZmM3Y2E0NWQxOTM1NmFmMWYzNmM5N2M0ODRjMDg3MTJhMWU5NzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0NGY5NDNjNmZmNzFmMzRlNTczMDRjOTIyNWJhMDJkZDUwY2Q2NWU4ZjQ0YjkyNjAyNGFjZTZjZGJjYWRiNDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlMjlkYmY3MzUwMTMyZDU4MDAwZDVhYWZiNjQzZTc5ZDVjM2Q2NzM2MTI3YTA3MWUwNDVhZDE1MWNlNjA1MjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJiNThmNzdjMTE0NTU3MmI1YzkwMDU2YjhhZmY3ODQzMzIzMWIzZTUwM2ZhMGQ0ODEwM2EwNzljM2FjYjlmMDcifQ"
-        },
-        {
-          "resource": "repo://deploy/developer/switch/test_switch.py#L955-L1041",
-          "version": "repo-lines-v1:sha256:9c08490459b806be5d6bb898554607fb21810227163b8f3e1d3ee721bfb96725:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU0NWI5YTE4ODc2NDdiMTJiMGIxNmMxZWQwYjhiYzIwNTg1YTVlNzFiNGZjMjE1N2IxNjhjMzJhNDg0ODdlMTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg0MWZhZjFmNGU2YTgzODlkMmUwZmQ1NTJlNjZhMzVjMjRkNDJhZWRhMjkwM2U1YTViMzA5YTA1MjM4ZGJjMTgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViMWM0MmEzMzg4NGQxZjAwODc2MGI4Nzk0M2U5ZmYzZTJiOWMxM2E5ZDMwODg5M2ZhMmYxNjg2MDBhZDNjNWQifQ"
-        },
-        {
-          "resource": "repo://scripts/ui4-preview.py#L98-L120",
-          "version": "repo-lines-v1:sha256:3faeb051a63ebe8af5280d24cff7f4097b4f1dcde53cacbae8375abd4129bdd2:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3Mzk2MWIyMzE3NGViZjY3YjEzZDAyMjZiOGIxMmQzZDgwZDg4NjA3OTA5OTc3M2QwMzNlYWEzZjEwODQzZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmYzg2NzNhYmUyNzVmYzU4ZTA3OTFkYjM4ZTM3Yzk5ZWE3OGE3NmJlYjEwOWU2ZGNkZjUzYmMxYjg5M2ZlMDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ4MzYwZjU5YmNhMjkwZTcwNTllNTMzZjE4MjU5OWVkYzBiZDY5ZDRiZDljZDA4Y2U5MGQ0NDQxMTE4ZjkzZTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwMjY5NzZiOTI4ZmJjYjU3NjJhZDBiZWYyYzM4MTViNDMyNDRiZDlkMDYwZGRkMjhiM2U5NWNjZmIyNTQxYzEifQ"
-        }
-      ]
-    },
-    {
       "id": "claim_d0909c1046c24c9daa9ba706253d0776",
       "statement": "保存フィルターの前進移行は専用 3 表を除去し、Issue などの存続行と FTS の結果を保持する。旧バイナリに戻す際は移行前 DB の復元が必要になる。",
       "evidence": [
@@ -513,10 +487,46 @@
           "version": "repo-lines-v1:sha256:b5a48345f59c00b6561390226ce90e2c6a6ce185aba5aeb4681ad14d0e481a7a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxYmQ3ZmI1NGJhZmU5OWM2M2NlNTNhYzRmMGVkNmMzYjQzMmIyNDA5NmE4NGFiODEyMjJhYzFjZjQyZmE3NTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2MGViNDFmMGRjYjJhOTFlOGZjMmM0OWFjOGNlMTkzZTQ4NjNhZjQwZmFhNDhhNmQ5NGJkMzhiMzYxY2ZlM2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExNmZmYmJiN2FiYmM1YWRmYjBiYjAwOTJmMDgxYmFhYjBkODY5NGE0ODMyMTAwN2I3NGQ2ZjQwNDVlZDM4ODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYzk5YjcwNzk0NGRiNjgyOTUzYWFiNjJhMzE3ODQyNGE1YmYwOGJlN2M0ZTExYzI0ZDg3ODAzYWY2NWQ5ZGYifQ"
         }
       ]
+    },
+    {
+      "id": "claim_82c9d75369494ab2963d2bdaf642b710",
+      "statement": "共有 dev の start.sh は server.pid の PID に TERM を送って終了を待ち、選択した成果物と launch.json で新 server を exec する。通常の startup が DB migration を担う。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/switch/README.md#L17-L27",
+          "version": "repo-lines-v1:sha256:f7cb7f63e601b3cf1b83e7bf6fcc1f0eb42dd2557be79d4aa0ffb2c8d01fb997:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyZWQ4NGEyODZlMTc3MTAyOTYyMjZkMTliNzY1N2Y4NGQzNTU2NzMxZTE5YjQ0MjRjMzU2Y2VkOWFiYzVkMmMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiNDRmY2QyMDkwZWIzMDVkNjNhOWMxYzRiNmE3ZTg0N2Q1MmU5MWJmOWU4ODczYjZjYWUwZDJiYmE0YWM5MzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZlZTM5ZDE1NzQwYWZkNDEyYmVlNjM2YjNhZTJkNDMyMWRhOWE5MTI2NTA1ZmI5MTMzNWFmNjk4MGYyZjM2ZmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYxZjIyYTliMjE0OGIxMmI4NWMwYzhjMGY0ODRmNjQzZWRjNDY1Mjg5MDgwNmEzYmZlZTFjNTNhYjExYjI1MWIifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start.sh#L22-L83",
+          "version": "repo-lines-v1:sha256:856973b1e81a8ae6e2414f0ffdc3f6eed48a871742273ecebbb0cdc10c55d4d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzODU2YmE0NmNkMTFkOWMyOWVkMzE4OWZlYWQ4NzdmMjkxMmJmMzAyZDFiYzhkZjcxMmU5YjRlZTFmNjFkZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZWI3YzI4MmEzMzgwNmE4ZDc2ZGM0MGFiZmI3NzZlMWFkMGI4NTcwYWNlYjlmNjRiMjEyMzMxZGY1NWFmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlN2JkN2FiYzI1NmQ4MWI0YzQ5NDM5MWU3MWNlZGEwZWQ4YThmMzAzZjA3YTVkNzljN2I3MGE2Mjg1MmIwNzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjlhNTM4MmQ0ZjM5YmRhNzNkZjgxNjBhMWZlMmExYTdlNTA0ODA2NDg5M2JjNGQxOTE3NzU5NDA3NzBiNWMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_5bfa5756c3d64893a442805d6ff8c39a",
+      "statement": "共有 dev の旧切替エンジンの事前判定、切替排他、preview 生存保証、切替 receipt、自動 backup と復元は廃止された。通常終了で管理 preview が止まる場合も適用は続く。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/switch/README.md#L28-L33",
+          "version": "repo-lines-v1:sha256:93718461efb9553ac9babb049be29a45a6d49c9761a1b995cd454a1cddb62487:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTJjZDIwYzlmNjAxMDM3YWE2MzQ5ZDcyZWQxMDllOTYyNTRkNGJjZTYzZTQxZDlkZWMxNWMwZjI3NGNhMTBkMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYTU3ODQ5MTY0ZmNkYzZhOGY2NjYyNzc4YmQ1YmQ5ZjBlOTk3OGZjYzBkMTUxNjlkNGUzMmYwN2VjZTRmYjRhYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2M1YWNlMjkwYjIyNjExN2NhOWFlYTU4MWNjMjVhNmE0N2VlYmJkN2RjMWZlM2EzMDljZDAyMjliODY5OGRhZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/README.md#L9-L13",
+          "version": "repo-lines-v1:sha256:9f8f37be7fddb5fe6afca90198517d81a314d6eef9888cc121e88437d10991d9:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTIyODE0NjhkYWU1OTBkMTdjY2RlNjdkZmYzYzE5MGEyMjM1OTY5Y2UwYTk2MDQ0ZGIyNDkwYzYzMTYxOGYwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNThmOTEwOTYwODUxYTkxYjMxZGUyODA4MWRmMGUxNjliM2U3YTE5NDNkMzYyNTAxMDZlY2I0NDQzODY1YTQ3YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMGQ2MDQ2MGU4NTZjMjA0ZjFkNzc2ZGUzYTU1MDBjOGY3NmE4MTg3MTFjYTM3OWMwOWNhMDVkNTA5Mzc3YmI4ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNmVlMzlkMTU3NDBhZmQ0MTJiZWU2MzZiM2FlMmQ0MzIxZGE5YTkxMjY1MDVmYjkxMzM1YWY2OTgwZjJmMzZmYSJ9"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/start.sh#L22-L83",
+          "version": "repo-lines-v1:sha256:856973b1e81a8ae6e2414f0ffdc3f6eed48a871742273ecebbb0cdc10c55d4d0:eyJzZWxlY3RlZExpbmVDb3VudCI6NjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYzODU2YmE0NmNkMTFkOWMyOWVkMzE4OWZlYWQ4NzdmMjkxMmJmMzAyZDFiYzhkZjcxMmU5YjRlZTFmNjFkZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZWI3YzI4MmEzMzgwNmE4ZDc2ZGM0MGFiZmI3NzZlMWFkMGI4NTcwYWNlYjlmNjRiMjEyMzMxZGY1NWFmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJlN2JkN2FiYzI1NmQ4MWI0YzQ5NDM5MWU3MWNlZGEwZWQ4YThmMzAzZjA3YTVkNzljN2I3MGE2Mjg1MmIwNzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjlhNTM4MmQ0ZjM5YmRhNzNkZjgxNjBhMWZlMmExYTdlNTA0ODA2NDg5M2JjNGQxOTE3NzU5NDA3NzBiNWMifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/test_start.py#L49-L76",
+          "version": "repo-lines-v1:sha256:2efb17bf37c8b10faab799647024c3ae9f8e070713f04c58d875c008ff8d6049:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiZmUyNzY5YTdjMGE2NDY4MGJkZjUzZDBjMTc0ZWY1OGE3ZGUxNGFhMTNmYzE0Mzk0YjVjNmQ3MjQzZGNlODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3ZDBjNTRiNWQyMTczZjZhOWE0ZjAwOTJmYzA0Yjk1YzQ0ZDM5ZTIzZTRhMjNjYjMxZjVlYWRlYTJlZDU5MzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhMTRiMDM2MGExMmRjODUzYTNjYmQxZDA1NWMzYWRmZTBkM2U1YjNlYjdjMjJiNjllMWUxOWNlMmY2MzkwNjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2NTE0YjRhMzNmZTkwNzliNDVjNTBjMWQwOTJiNWNmZmZjN2U2MmJjMGNmMjA0MjhkYzk4MDM0YzU4MjA4ZDIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T15:03:07.075Z"
+    "at": "2026-12-01T17:59:48.855Z"
   }
 }

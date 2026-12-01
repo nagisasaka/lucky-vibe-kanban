@@ -5,22 +5,36 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-01T18:05:27.440Z
 sources:
+  - id: openwiki-source-0861e1e97bb98935e53dcbff
+    resource: repo://crates/api-types/src/issue_attachments_mcp.rs
+  - id: openwiki-source-4c00e6ad62d940e70c2ebbb3
+    resource: repo://crates/mcp/src/task_server/tools/mod.rs
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
   - id: openwiki-source-76ee1cbc168765e2b335674d
     resource: repo://crates/mcp/src/task_server/tools/remote_issues.rs
   - id: openwiki-source-c6b92f5dd86f9cc046935fa4
     resource: repo://crates/mcp/src/task_server/tools/sessions.rs
+  - id: openwiki-source-ccf7690609b45d9a3aae8cdf
+    resource: repo://crates/server/src/remote_mcp/attachment_input.rs
   - id: openwiki-source-448d823f6734081b48eb5350
     resource: repo://crates/server/src/remote_mcp/attachment_tests.rs
+  - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
+    resource: repo://crates/server/src/remote_mcp/attachments.rs
+  - id: openwiki-source-8ab39f439cdb152ec09eb06c
+    resource: repo://crates/server/src/remote_mcp/environment_files.rs
   - id: openwiki-source-2a590025825dbc1cf1ae93fb
     resource: repo://crates/server/src/remote_mcp/issue_mutations.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
     resource: repo://crates/server/src/remote_mcp/issue_search.rs
+  - id: openwiki-source-9e15762bf7a432b7605f8466
+    resource: repo://crates/server/src/remote_mcp/issue_write.rs
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
     resource: repo://crates/server/src/remote_mcp/launch.rs
+  - id: openwiki-source-71f837a8aa36443ad9688945
+    resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-6adda10f98b079272f82a4cc
     resource: repo://crates/server/src/remote_mcp/operations.rs
   - id: openwiki-source-ccbefbdb32b7223afc06bb2b
@@ -35,9 +49,9 @@ sources:
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
-  - id: openwiki-source-605a3efdc11efae80ada92b1
-    resource: repo://crates/utils/src/mcp_error.rs
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+  - id: openwiki-source-4294e32943918c50b31813b6
+    resource: repo://crates/services/src/services/file.rs
+generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
 ---
 
 # 外部アクセス・MCP
@@ -79,8 +93,6 @@ Workspace archive は prepare で対象を確認し、利用者の確認後に c
 
 remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任意の `goal_objective` を受け付ける。省略または `null` は標準 Goal を選ぶ。明示する場合は空白以外を含む短い指示を渡し、stdio の `prompt` は空にする。旧 `plan_with_goal` は Plan として実行される。現行仕様の読み方と最終文字数の上限は [初回 Goal](../concepts/agent-run.md#現行-issue-を参照する初回-goal) を参照する。[remote 受付](../../crates/server/src/remote_mcp/launch.rs)・[stdio 受付](../../crates/server/src/remote_mcp/stdio.rs)
 
-旧 MCP 添付操作と、起動や継続時に空でない `attachment_ids` を指定する操作は LOCAL-526 まで固定のエラーを返す。添付は [Issue の画面](../concepts/issue-collaboration.md#添付と通知) または Workspace チャットから追加し、Run 開始時の配置を使う。[エラー契約](../../crates/utils/src/mcp_error.rs)・[旧 ID の受付](../../crates/server/src/remote_mcp/stdio.rs)
-
 ### 候補確認から受付後の確認まで
 
 前提として、対象 provider の CLI と認証をサーバーの実行アカウントで準備する。[provider の設定](agent-providers.md)を参照する。モデル候補は固定表を MCP に追加せず、既存 provider discovery を使う。
@@ -103,6 +115,30 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 - 通常起動の追加入力は、Wiki や Auto-merge の専用起動設定を一括で変更するものではない。
 
 [remote 受付試験](../../crates/server/src/remote_mcp/launch_tests.rs)、[設定の保存・読戻し試験](../../crates/server/src/routes/sessions/executor_config.rs)、[stdio 転送試験](../../crates/mcp/src/task_server/tools/sessions.rs)と [Codex 起動入力試験](../../crates/executors/src/executors/codex.rs)は入力・拒否・要求同一性・保存を扱う。実 provider の採用値、隔離 remote MCP 実機 E2E、実サーバーでの stdio 同時初回起動は別途確認が必要であり、これらの試験から実施済みとは扱わない。
+
+## Issue 原本を添付・参照する
+
+remote と stdio は同じ [Issue の原本](../concepts/issue-collaboration.md#添付と通知)を扱う。`upload_issue_attachment` は原本を保存し、安定した添付 ID とメタデータを返す。作業コピーは [次の Run の開始前](../operations/workspace-inspection.md#workspace-の添付)に配置される。remote は対象 Project のアクセス権と `lvk:read` を要求し、保存には `lvk:write` も必要である。stdio は既存の内部認可を使い、Project ID を省略すると明示した Issue の所属から補う。アーカイブ済み Issue へのアップロードは拒否する。[ツール定義と認可](../../crates/server/src/remote_mcp/attachments.rs)・[stdio 経路](../../crates/server/src/remote_mcp/stdio.rs)
+
+入力は一つ選ぶ。指定した `expected_sha256` は保存前に照合する。
+
+| 入力 | 利用できる入口 | 保存上限 |
+| --- | --- | --- |
+| `file`（Host File） | remote と stdio。クライアントのファイル引き渡し機能が必要 | 20 MiB |
+| `data_base64` | remote と stdio。標準 Base64 | 復号後 2 MiB |
+| `path` | Linux の stdio。現在の Workspace の共通ルートからの相対パス | 20 MiB |
+
+Host File は許可された HTTPS ホストから取得する。サーバーは DNS 解決結果と接続先を確認し、proxy と redirect を無効にする。クライアントがファイルを渡せない場合は Issue 画面で添付してから MCP で参照する。[Host File の取得](../../crates/server/src/remote_mcp/attachment_input.rs)・[入出力の定義](../../crates/api-types/src/issue_attachments_mcp.rs)
+
+`path` は現在の Workspace が紐づく Project と Issue に限る。原本保存時にも Workspace の所属・ルート・archive 状態を再確認する。通常ファイルを読み、`.git`、共有領域、ルート外、symlink 経由を拒否する。管理領域では `.lvk/local/` 配下を使える。`original_name` の省略時は basename を使い、コピー元は保持する。[Workspace の照合](../../crates/server/src/remote_mcp/attachments.rs)・[パスの検査](../../crates/server/src/remote_mcp/environment_files.rs)・[保存時の再照合](../../crates/services/src/services/file.rs)
+
+`request_id` は対象 Project・Issue、元ファイル名、内容の SHA-256 と結び付く。応答を失った場合は `get_operation` で元の receipt を確認する。これにより期限が切れた Host File URL の再取得を避けられる。[保存 receipt](../../crates/server/src/remote_mcp/attachments.rs)
+
+`list_issue_attachments` は原本のメタデータと削除状態を作成順に返す。既定 25 件、最大 50 件で、`next_cursor` から続きを取得できる。`get_issue_attachment` は所属を照合し、原本を検証して返す。PNG・JPEG・GIF・WebP は 4 MiB までを MCP の画像 content、PDF は 2 MiB までを埋め込み resource、UTF-8 の `text/plain` は 2 MiB までを text content で返す。未対応形式と上限超過には認可付きの Issue 添付取得先を案内する。原本が欠損、破損、削除済み、削除処理中の場合は取得が失敗する。[一覧・取得](../../crates/server/src/remote_mcp/attachments.rs)
+
+旧 `upload_attachment`、`place_attachments`、`get_attachment_operation` は廃止した。起動・継続・steer で旧 `attachment_ids` を送ると未知フィールドとして拒否する。[カタログ・旧入力の試験](../../crates/server/src/remote_mcp/attachment_tests.rs)
+
+[隔離 round-trip](../../crates/server/src/remote_mcp/attachment_tests.rs) と [stdio のブラウザー fixture](../../tests/review-mode/review.spec.ts) は原本の相互参照、画像・PDF の応答、次の Run での配置を扱う。ChatGPT と Claude の実際のファイル引き渡しや受信上限はクライアント環境で別途確かめる。
 
 ## Issue の起票と実行モード
 

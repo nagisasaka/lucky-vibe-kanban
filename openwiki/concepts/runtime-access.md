@@ -5,17 +5,19 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T17:59:48.855Z
 sources:
+  - id: openwiki-source-4c00e6ad62d940e70c2ebbb3
+    resource: repo://crates/mcp/src/task_server/tools/mod.rs
   - id: openwiki-source-076036ed7bdac82d628d39d1
     resource: repo://crates/server/src/remote_mcp/environment_process.rs
   - id: openwiki-source-0801a7e5bbcc064c12effc80
     resource: repo://crates/server/src/remote_mcp/environment.rs
-  - id: openwiki-source-9e0cfce0846bb98d2dc47de0
-    resource: repo://deploy/developer/switch/start_binary.py
-  - id: openwiki-source-7ba59bca45212b26aa47e426
-    resource: repo://deploy/developer/switch/test_stdio_restart.py
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+  - id: openwiki-source-9e15762bf7a432b7605f8466
+    resource: repo://crates/server/src/remote_mcp/issue_write.rs
+  - id: openwiki-source-417b2b5ecb26c89c1b06df88
+    resource: repo://deploy/developer/switch/README.md
+generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
 ---
 
 # 実行環境へのアクセス
@@ -54,7 +56,7 @@ Runtime Access は認証された外部 MCP client が LVK の OS user 権限で
 
 起動 receipt は開始受付であり health や test pass ではない。変更後に結果が確定できない場合は `uncertain` / `outcome: unknown` を維持し、同じ request ID・同じ入力の receipt と実状態を確認する。新しい ID で盲目的に再実行しない。[operation](../../crates/server/src/remote_mcp/operations.rs)・[外部 MCP](../integrations/remote-access.md)
 
-開発 instance の `self_restart` は専用 switch engine を使い、一般 `run_process` の代用ではない。受付と cutover 成功を分け、再接続後は元の request ID と受付時の所有者で結果を読む。失敗・中断の結果は次の実切替受付まで照会できる。次の受付後に `not_found` となっても、先行操作の成功を示すものではない。復旧に使う DB や設定は[共有 dev の切替手順](../operations/development.md#共有-dev-の分離ビルドと切替)で確認する。[切替手順](../../deploy/developer/switch/README.md)・[bridge](../../crates/server/src/remote_mcp/environment_switch.rs)
+共有 dev の成果物適用は、operator がホストで [`start.sh` を起動する手順](../operations/development.md#共有-dev-の分離ビルドと切替)に集約された。専用の `self_restart` と `get_self_restart_operation` は公開ツールから廃止された。一般の `get_operation` で保存済み `self_restart` receipt を読む場合は元の principal と Project を照合し、`lvk:runtime:read` を引き続き要求する。[起動スクリプト](../../deploy/developer/switch/start.sh)・[履歴の認可](../../crates/server/src/remote_mcp/issue_write.rs)
 
 Provider の設定発見、profile override、起動準備と実際の成功は別段階である。CLI と設定 directory は実行 account から利用可能でなければならない。[provider の準備](../integrations/agent-providers.md)
 

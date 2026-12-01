@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-01T17:59:48.855Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -19,12 +19,14 @@ sources:
     resource: repo://crates/server/src/issue_embedding/model.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
+  - id: openwiki-source-ecab3f77a6fc6483a134391f
+    resource: repo://crates/server/src/remote_mcp/issue_search.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-417b2b5ecb26c89c1b06df88
     resource: repo://deploy/developer/switch/README.md
-  - id: openwiki-source-67b7631c2182dcc02247e199
-    resource: repo://deploy/developer/switch/start_support.py
+  - id: openwiki-source-2758bb34326b1b28e1aa7e73
+    resource: repo://deploy/developer/switch/start.sh
   - id: openwiki-source-353b77936aed6c3d486f5cb9
     resource: repo://deploy/developer/updater.py
   - id: openwiki-source-72c47715f7c5cb04796dd198
@@ -49,7 +51,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
 ---
 
 # サーバーコンテナー運用
@@ -108,7 +110,7 @@ server image は固定リビジョンの Granite 量子化 ONNX、Tokenizer、�
 
 ## Codex CLI の更新と復帰
 
-server image は `Dockerfile` の `CODEX_VERSION` で Codex CLI を指定し、現在の指定は `0.172.0` である。実行時に観測した版と配布 image の指定版は別であり、稼働中の共有 dev は launcher の PATH から CLI を選ぶため、image や LVK binary の更新だけでは更新されない。[Dockerfile](../../Dockerfile)・[切替手順](../../deploy/developer/switch/README.md)
+server image は `Dockerfile` の `CODEX_VERSION` で Codex CLI を指定し、現在の指定は `0.172.0` である。実行時に観測した版と配布 image の指定版は別であり、稼働中の共有 dev は launcher の PATH から CLI を選ぶため、image や LVK binary の更新だけでは更新されない。[Dockerfile](../../Dockerfile)・[開発版の実行環境](../../deploy/developer/switch/start.sh)
 
 更新時は公式安定版を確定し、旧版と候補版それぞれで `codex app-server generate-json-schema --experimental --out <別々のディレクトリ>` を実行する。利用する要求・通知の差を確認し、必要な修正と対象テストの後、同じ候補版を含む image を隔離検証する。fixture は通信の回帰記録であり配布版との一致条件ではない。[配布テスト](../../deploy/server/release.test.mjs)・[実行基盤](../architecture/agent-runtime.md)
 
@@ -174,16 +176,16 @@ WALでも同時writerは1つで、長いread transactionはcheckpointを妨げ�
 
 ### 整合backupと独立復元
 
-稼働DB本体だけのコピーは、WAL中のcommit済みデータを欠落させる。DB単体の整合snapshotにはSQLite Backup APIを使う。添付や鍵などを含む全体backupは前述の同時点・停止手順に従う。[backup実装](../../deploy/developer/switch/start_support.py)
+稼働DB本体だけのコピーは、WAL中のcommit済みデータを欠落させる。DB単体の整合snapshotにはSQLite Backup APIを使う。添付や鍵などを含む全体backupは前述の同時点・停止手順に従う。[SQLite 運用](../../deploy/SQLITE.md)
 
-開発版切替kitは停止確認後にPython Backup APIで単独DBを作り、DELETE形式、integrity/FKとmanifestを検証する。PythonのSQLiteとRust同梱engineは別なので両者の版と独立復元を確認する。[切替手順](../../deploy/developer/switch/README.md)
+開発版のバックアップと復元確認は operator が別途行う。隔離 WAL fixture は Python SQLite Backup API で WAL 内のコミットを含む単独 DELETE 形式の DB を作り、整合性と外部キーを検査する。復元確認では、バックアップに使う Python SQLite と稼働版に同梱された SQLite の両方の版を確認する。[開発版の起動](../../deploy/developer/switch/README.md)・[WAL fixture](../../crates/db/tests/wal_recovery.rs)
 
 停止volume全体のbackupでは存在するDB sidecarも同時点の組として保存する。標準updaterが収集するnamed volumeと異なり、独自DB bind mountは別の保存・復元手順が必要である。updaterのrollbackはvolume内容と元の `.env` を復元するが、保存した `configuration.tar` 全体を自動復元しない。Compose等の設定復元もoperatorが確認する。[updater](../../deploy/developer/updater.py)
 
 1. 復元先は停止した独立instanceとし、失敗データを先に保全する。backupのcomplete marker・manifestと対応するimage/schemaを確認する。
 2. DB、必要data、認証・暗号鍵、起動設定を同じ組で復元する。単独DBを既存DBへ上書きして古いsidecarを残したり、別時点のsidecarを混ぜたりしない。
 3. 復元コピーの `PRAGMA integrity_check` が `ok`、`PRAGMA foreign_key_check` が空であることを確認し、必要データ・通知・認証・Repo/worktreeを隔離環境で検証する。
-4. 検索機能を持つ版の復元では、停止中の検査用コピーを `contentless_delete` 対応の同梱版相当の SQLite で開き、`INSERT INTO issue_search_fts(issue_search_fts) VALUES('integrity-check');` の成功を確認する。そこから独立 instance を起動し、対応版の MCP の両検索と coverage を確かめる。固定キットの Python SQLite 3.40.1 の検査範囲は物理整合性と外部キーであり、FTS5 の実体検査は同梱版相当の SQLite が担う。[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)・[モデル付き版の復元](../../deploy/developer/switch/README.md)・[Issue 検索](../concepts/issue-search.md)
+4. 検索機能を持つ版の復元では、停止中の検査用コピーを `contentless_delete` 対応の同梱版相当の SQLite で開き、`INSERT INTO issue_search_fts(issue_search_fts) VALUES('integrity-check');` の成功を確認する。そこから独立 instance を起動し、対応版の MCP の両検索と coverage を確かめる。復元コピーの物理整合性・外部キーの確認に加え、同梱版相当の SQLite で FTS5 の実体を検査する。[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)・[モデル付き版の復元](development.md#モデルを含む版への更新)・[Issue 検索](../concepts/issue-search.md)
 5. 旧版へ戻す場合は旧schemaに対応する切替前backupを使う。接続を閉じた独立復元DBで排他的に `PRAGMA journal_mode=DELETE` を実行し、返値と整合性、旧版の隔離読書きを確認してから復帰を判断する。
 
 注意点:

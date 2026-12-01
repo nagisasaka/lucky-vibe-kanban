@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-01T17:59:48.855Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -35,8 +35,6 @@ sources:
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
-  - id: openwiki-source-a12b66a13b2ce47a85d54985
-    resource: repo://crates/local-deployment/src/agent_process_registry.rs
   - id: openwiki-source-d4130322a85c68ce2ddc220a
     resource: repo://crates/server/build_metadata.rs
   - id: openwiki-source-f72d699e94c301e4e47d097c
@@ -57,26 +55,22 @@ sources:
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-be93997623f6f900b78dd099
     resource: repo://deploy/developer/switch/build.py
+  - id: openwiki-source-bf1c49e27a5579a9fdbab2e9
+    resource: repo://deploy/developer/switch/bundle.py
   - id: openwiki-source-6c34da0ea16f48ea0096fb57
     resource: repo://deploy/developer/switch/EXTERNAL_FRONTEND.md
-  - id: openwiki-source-7b357f516273c69d1ac79fb3
-    resource: repo://deploy/developer/switch/frontend_switch.py
-  - id: openwiki-source-a764bf933c082e67ed4b6192
-    resource: repo://deploy/developer/switch/launcher.py
-  - id: openwiki-source-668dcd1cbb12520ab064b910
-    resource: repo://deploy/developer/switch/process_drain.py
   - id: openwiki-source-417b2b5ecb26c89c1b06df88
     resource: repo://deploy/developer/switch/README.md
-  - id: openwiki-source-9e0cfce0846bb98d2dc47de0
-    resource: repo://deploy/developer/switch/start_binary.py
-  - id: openwiki-source-67b7631c2182dcc02247e199
-    resource: repo://deploy/developer/switch/start_support.py
+  - id: openwiki-source-2758bb34326b1b28e1aa7e73
+    resource: repo://deploy/developer/switch/start.sh
   - id: openwiki-source-6dc3f97222d590fbb8686593
     resource: repo://deploy/developer/switch/test_split_build.py
-  - id: openwiki-source-e7008c7df8e6a266da0f493b
-    resource: repo://deploy/developer/switch/test_switch.py
+  - id: openwiki-source-9a2448089c324db117f10024
+    resource: repo://deploy/developer/switch/test_start.py
   - id: openwiki-source-72c47715f7c5cb04796dd198
     resource: repo://deploy/INSTANCE.md
+  - id: openwiki-source-242397ee8799952aff2294c4
+    resource: repo://deploy/SQLITE.md
   - id: openwiki-source-bb1ebe868e35e9e500714501
     resource: repo://Dockerfile
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
@@ -101,7 +95,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
 ---
 
 # 開発と検証
@@ -167,59 +161,41 @@ server と CLI は同じインスタンス root を使う。直接起動では O
 
 `python3 scripts/ui4-preview.py` はLVKの管理DevServerから使う既存の専用preview launcherである。localの `config.json` に `instance`、`binary_sha256`、`backend_source_revision` が必要で、instanceはpreview配下に収まり既存のfixture DBを持つ必要がある。`target/debug/server` のhashとbackend source差分、fixtureの `bin/codex`・`bin/claude`、localhostの18444/18446が空いていることを検査してから起動する。占有processは停止しない。[launcher](../../scripts/ui4-preview.py)
 
-launcher は専用 instance と preview 認証・接続設定を子へ渡す。監督プロセスの明示停止では子 server と Vite に終了を求め、共通 8 秒で残る子の終了も確認する。必要な fixture が用意できない場合は起動しない。
-
-対応 kit の管理 DevServer から起動するときは、wrapper から launcher まで `exec` で PID と独立 group を引き継ぐ。登録済みの preview は起動時の短い exec 区間だけ `start.lock` を共有取得し、ログを Workspace local の `.lvk/local/ui4-preview/preview.log` に出す。切替は独立 instance と group を照合できた preview の子孫を停止対象から外す。新しい管理サーバーは記録を読み直して状態確認と明示停止を行える。旧 manager／launcher で起動した preview2 は、対応 kit と管理サーバーの導入時に一度起動し直す。[停止対象と独立プレビュー](../../deploy/developer/switch/README.md#停止対象と独立プレビュー)・[管理記録](../../crates/local-deployment/src/agent_process_registry.rs)
+launcher は preview 専用の instance と認証・接続設定を server と Vite に渡す。終了時は両方の子に停止を求め、各子を最大 8 秒待った後、残る子を終了させる。共有 dev の通常終了で管理中の preview が止まる場合がある。必要な preview は適用後に通常の入口から起動する。[preview の起動と終了](../../scripts/ui4-preview.py)・[共有 dev の起動手順](../../deploy/developer/switch/README.md)
 
 ## 共有 dev の分離ビルドと切替
 
-共有 dev は変更していない側の再ビルド・再起動を避けるため、Vite dist と Rust backend を別々に更新できる。現在の配信契約は[Web と同期](../architecture/web-and-sync.md#共有-dev-の配信世代と稼働-sha)にある。安定版の埋め込み配布と preview2 の HMR は別経路である。
-
-前提は、レビュー済みのクリーンな固定 checkout、locked dependencies、指定 toolchain、隔離環境での互換性検証と、次節の初回移行である。成果物は [Workspace](../concepts/workspace.md) ルートの `.lvk/local/` に置く。共有環境への切替は別途認可された運用であり、ビルド成功だけでは切替承認にならない。
+共有 dev は Vite dist と Rust backend を別々にビルド・選択できる。外部 dist の配信と稼働 SHA の読み方は [Web と同期](../architecture/web-and-sync.md#共有-dev-の配信世代と稼働-sha)にある。成果物は [Workspace](../concepts/workspace.md) 共通ルートの `.lvk/local/` に置く。
 
 | mode | ビルドと選択 |
 | --- | --- |
-| `frontend` | Vite のみを実行し、server・agent host・stdio MCP を再起動しない。DB・migration・Runを操作しない |
-| `backend` | Rust の3バイナリを対象とし、現在の frontend 選択を保持する。再コンパイル要否は同じ checkout の Cargo 依存グラフ・鮮度判定に委ねる |
-| `both`（既定） | 同一 SHA の backend と dist を一組にする。API・共有型・共有依存の変更や互換性判断が曖昧な場合に使う |
+| `frontend` | Vite dist を生成する。適用時は稼働中の backend を保持する |
+| `backend` | Rust の server・agent-process-host・vibe-kanban-mcp をビルドする。適用時は現在の frontend 選択を保持する |
+| `both`（既定） | 同じ固定 checkout から Rust と Vite dist を生成して一組にする。API や共有型の変更を同時に適用するときに使う |
 
-1. `python3 deploy/developer/switch/build.py --source /absolute/pinned-checkout --output /absolute/Workspace/.lvk/local/candidate --mode frontend --reason '旧SHAと対象SHA、変更入力、互換性判断'` で候補を作る。mode は表に従って選ぶ。成功時だけ完成候補名へ rename する。失敗した `.pending-*` は診断用であり、選択しない。[ビルド実装](../../deploy/developer/switch/build.py)
-2. frontend は固定 kit の `python3 /absolute/INSTANCE/switch/frontend_switch.py --bundle /absolute/Workspace/.lvk/local/candidate/frontend --reason '同じ判断根拠' --dry-run` で検査する。実行権限と対象を確認した後、`--dry-run` を外して切り替える。
-3. backend/both は `/absolute/INSTANCE/switch/start.sh --bundle /absolute/Workspace/.lvk/local/candidate/backend --dry-run` を経て、既存の[停止・backup・切替手順](../../deploy/developer/switch/README.md)の `--request-id UUID` 付き実行へ進む。dry-run の停止候補・除外対象・注意を確認する。実行では対象 PID、listener、データ利用者を照合し、対象を安全に停止してから整合 backup を取る。起動後は health・実 PID・DB を確認する。
-4. frontend 成功結果は `frontend-operations/UUID/`、backend の現行・成功結果は `switch-operations/UUID/` で確認する。非成功の backend／両側切替の段階と理由は[次の実切替受付まで](../concepts/runtime-access.md#process-と結果)に元の request ID で取得する。両 SHA と配信 JS/CSS hash、UI・API・WebSocket・MCP を確認する。frontend 単独なら backend の PID と SHA が不変であることも確認する。
+1. レビュー済みでクリーンな固定 checkout、locked dependencies、指定 toolchain を準備する。`python3 deploy/developer/switch/build.py --source /absolute/pinned-checkout --output /absolute/Workspace/.lvk/local/candidate --mode both --reason "対象 SHA と互換性の判断"` で候補を作る。mode は表に従って選ぶ。成功時に完成候補名へ変更し、失敗した `.pending-*` は診断に使う。[ビルド実装](../../deploy/developer/switch/build.py)
+2. operator は隔離試験と DB 互換性を確認し、適用の承認を得て、必要なデータ・設定・旧成果物を保全する。対象の `server.pid`、`launch.json`、`current.json` を把握し、`deploy/developer/switch/start.sh` を対象の `$INSTANCE/switch/start.sh` に配置する。バックアップ手順は [SQLite の保全と独立復元](server-container.md#整合backupと独立復元)にある。[起動手順](../../deploy/developer/switch/README.md)
+3. 対象 dev から独立したホスト端末またはサービス管理環境で実行する。backend または both では `"$INSTANCE/switch/start.sh" --bundle /absolute/candidate/backend` を使う。スクリプトは `server.pid` のプロセスに TERM を送り、終了を待つ。候補を `releases/` に用意し、同梱 dist があれば一緒に選択し、`launch.json` の環境とポートで server に `exec` する。DB migration は通常の server 起動処理が行う。`--bundle` を省略すると現在の選択で起動する。リポジトリ内のスクリプトを直接使う場合は `--instance "$INSTANCE"` で対象を指定する。[起動スクリプト](../../deploy/developer/switch/start.sh)
+4. 外部配信を有効にした dev の frontend 単独適用には `"$INSTANCE/switch/start.sh" --frontend /absolute/candidate/frontend` を使う。`current.json` の frontend 選択が差し替わり、server の PID は維持される。保持済み dist も同じ方法で選択できる。[外部 frontend 運用](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
+5. 起動と配信を通常のログおよび接続で確認する。対象の backend と frontend の revision、通常の UI・API・WebSocket・MCP を照合する。frontend のみを変えた場合は PID と backend revision も確認する。
 
-frontend bundle は HTML、Vite manifest の静的・動的依存、全ファイル hash と path を確認してから配置する。同じ SHA の別内容は上書きできない。`start.lock` 内で `current.json` 全体を原子的に選択し、HTTP health に失敗すると直前の選択へ戻す。実行中の切替は同じ `start.lock` が排他する。過去の失敗記録は次の切替受付を止めない。frontend 単独切替の復元確認に失敗した場合は、復旧用の前後の選択を保持する。[bundle](../../deploy/developer/switch/frontend_bundle.py)・[切替](../../deploy/developer/switch/frontend_switch.py)
+旧専用エンジンの事前判定・dry-run・切替ロック・receipt・preview 生存保証・自動バックアップと復元は廃止された。通常のファイル操作やプロセス操作が失敗すると、そのエラーが出る。途中まで進んだ場合は operator が PID、ログ、`current.json` と DB の状態を調べ、保全した設定と成果物から手動で復元する。新しい schema を適用済みなら、旧版を起動する前に対応するデータの復元と互換性を隔離環境で確認する。[起動手順と失敗時の扱い](../../deploy/developer/switch/README.md)・[独立復元](server-container.md#整合backupと独立復元)
 
-`build.json` は入力 SHA、判断、コマンド、ビルド時間、実バイナリ hash と補助バイナリの由来を残す。Cargo が再利用した補助バイナリの元コンパイル commit を推測せず、`original_build_revision` は不明として記録する。frontend operation は切替時間も記録する。
+`build.json` は入力 SHA、判断、コマンド、ビルド時間、実バイナリ hash と補助バイナリの由来を残す。Cargo が再利用した補助バイナリの元コンパイル commit は `original_build_revision` に不明として記録する。[ビルド記録](../../deploy/developer/switch/build.py)
 
 ### モデルを含む版への更新
 
-モデル付き backend bundle には固定モデル、Tokenizer、CPU ランタイム、ライセンスとハッシュ一覧が入る。対応 kit は資材の完全性と実行ファイルのピンを確認し、従来の bundle 形式も受理する。旧 kit は追加 payload を拒否する。
+モデル付き backend bundle は固定モデル、Tokenizer、CPU ランタイム、ライセンスを含む。bundle を作る工程で資材と実行ファイルのピンを照合する。`start.sh` はモデル付き bundle を配置し、起動時に `LVK_EMBEDDING_ASSETS_DIR` をその資材に設定する。[bundle の作成](../../deploy/developer/switch/bundle.py)・[起動スクリプト](../../deploy/developer/switch/start.sh)
 
-1. 切替前に旧 kit、旧 release、外部 dist、launch/current を復旧用として保持する。切替 worker が収束した保守時間に、検証済みの同一 revision の固定 kit 一式を配置する。
-2. 新 kit で完成 bundle を dry-run し、通常の停止・backup・切替手順へ進む。受付時点で既に新 kit を置いた場合、operation に保存される kit はその新 kit になる。旧 kit の復旧には更新前の控えを使う。
-3. 起動後に両 SHA、health、DB を照合し、索引生成後に両 MCP 検索の coverage を確認する。[独立復元時の FTS 検査](server-container.md#整合backupと独立復元)も行う。
-4. 新 schema 適用後に旧版へ戻す場合は、移行前の完成済みデータバックアップと旧 kit・旧 release・launch/current・旧 dist を一組として復元する。復元後は旧版の health と実 SHA、DB と旧 MCP 検索を確認する。
-
-[固定キット手順](../../deploy/developer/switch/README.md)・[配布物の照合](../../deploy/developer/switch/start_binary.py)・[Issue 検索](../concepts/issue-search.md)
+適用前に旧 release、外部 dist、`launch.json` と `current.json`、移行前の整合 backup を保全する。起動後は通常の接続と索引生成後の MCP 検索 coverage を確認する。復元する場合は、対応する DB・設定・成果物を一緒に戻し、独立復元上で FTS と検索を確認する。[Issue 検索](../concepts/issue-search.md)・[独立復元時の FTS 検査](server-container.md#整合backupと独立復元)
 
 ### 初回移行と復旧の境界
 
-初回は埋め込み dev の起動設定を変更する外部 operator の保守作業であり、通常の frontend 単独切替ではない。[初回移行の原手順](../../deploy/developer/switch/EXTERNAL_FRONTEND.md#初回移行)と[失敗時の復旧](../../deploy/developer/switch/README.md)を併用する。
+初めて共有 dev の外部配信を使う場合は、`developer-runtime` の backend と同梱 dist を `--mode both` で用意する。起動設定の認証、暗号鍵、instance、port を保持して `launch.json.environment.LVK_DEV_EXTERNAL_FRONTEND` に文字列 `"1"` を設定し、`start.sh --bundle` で適用する。通常の接続で配信を確認し、埋め込み版を開いたままのタブはリロードする。[外部配信の初回設定](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
 
-1. 同じ固定 revision の kit、`developer-runtime` バイナリ、外部 dist を `--mode both` で用意し隔離検証する。旧 release、kit、launch/current と必要な稼働アセットを保持する。
-2. 認可された保守時間に新規作業を停止し、実 PID の確認、安全停止、整合 backup を行う。DB 互換性は切替前に確認する。
-3. 従来5ファイルに `frontend_bundle.py` と `frontend_switch.py` を加えた同一 revision の固定 kit を配置する。実行中 worker の kit は置換せず、source symlink で代用しない。
-4. 検証済み backend release と、`frontend_bundle.install` の検査・copy・fsync 手順に従った `frontend-releases/SHA` を配置する。`current.json.frontend` に対応 manifest を加え、backend と組にする。`launch.json.environment` に `LVK_DEV_EXTERNAL_FRONTEND=1` を加え、認証・暗号鍵参照・instance・port 設定を保全する。
-5. 固定 launcher で起動し、両 SHA、UI、API、WebSocket、Agent host、MCP を確認する。移行前の埋め込みタブは世代URLを持たないためリロードする。
+frontend の復元では保持済み `frontend-releases/OLD_SHA` を `--frontend` に渡す。旧世代 URL を使うタブも同じ dist を参照するため、利用が続く世代と復旧用の世代を保全する。backend の復元では旧版に対応する DB と設定を先に確認する。[保持世代の配信](../architecture/web-and-sync.md#共有-dev-の配信世代と稼働-sha)・[起動手順](../../deploy/developer/switch/README.md)
 
-注意: 稼働中に launch.json だけを変えると identity 検証に拒否される。この拒否を迂回して通常の start.sh や既存 self_restart に split-built backend だけを渡す初回移行は行わない。初回適用には対象環境に合わせた正式な外部 operator 手順が必要であり、今回のコード統合は実機切替を含まない。
-
-frontend rollback は `frontend_switch.py --bundle INSTANCE/frontend-releases/OLD_SHA --reason '復旧理由'` で保持済み dist を再選択する。旧タブの lazy chunk と復旧用 dist は自動削除しない。保持容量を監視し、旧タブも復旧選択も不要と確認できた世代だけを operator が整理する。
-
-backend/both の失敗は停止段階、backup、実プロセス、DBを確認して復旧する。DB migration の自動 rollback はない。旧 backend と互換な DB を確認した上で、直前の frontend と組に戻す。`frontend-operations` の `previous.json` と backend operation の保存済み current を根拠とし、backend bundle の古い frontend 宣言を直前の稼働状態と取り違えない。
-
-`test_frontend_bundle.py`、`test_frontend_switch.py`、`test_split_build.py` は hash・依存グラフ・原子的選択・失敗復元・build dispatch を扱う。Rust `routes::dev_frontend` は配信と認証境界、`test_external_real_server.py` は隔離実serverでの切替と、指定時の実Vite dist・Chromiumを扱う。fixture 成功は実 Auth0、共有環境への初回導入、実機受入を証明しない。
+[start.sh の隔離 smoke](../../deploy/developer/switch/test_start.py) は、旧 server と管理 preview の終了後の起動、旧データの保持、frontend 単独選択時の PID 維持を検証する。実 Auth0 と共有 dev の適用は実環境で別途確認する。
 
 ## モバイル向け built preview
 
@@ -284,8 +260,8 @@ LOCAL-495時点ではDELETE journalと既存通知hookを維持した。その�
 旧版と新版の実 DBService を比較する場合は、稼働 DB ではなく次の隔離 fixture を使う。[fixture 手順](../../tests/sqlite-upgrade/README.md)
 
 1. 旧版・新版の固定 checkout に `tests/sqlite-upgrade/sqlite_upgrade_fixture.rs` を一時的に `crates/db/tests/` へコピーし、それぞれの toolchain で `node scripts/dev-cargo.mjs test -p db --test sqlite_upgrade_fixture --no-run` を実行する。
-2. 生成した二つの実行ファイルを指定し、`python3 -B tests/sqlite-upgrade/run.py --old /absolute/old-test --new /absolute/new-test --repo /absolute/new-checkout` を実行する。driver の期待版は旧3.46.0・新3.54.1であり、任意の旧版を受け付ける汎用ツールではない。
-3. driver の結果、実行ファイル hash と対象 SHA を保存する。旧→新→旧の読み書き、全テーブルと migration receipt、integrity/FK、双方向 Project export/import、既存 Python `backup_data` による backup と復元後の再接続を確認する。Project import は ID を再割当てし、`extension_metadata` を除外する既存契約に従う。
+2. 生成した二つの実行ファイルを指定し、`python3 -B tests/sqlite-upgrade/run.py --old /absolute/old-test --new /absolute/new-test` を実行する。driver の期待版は旧3.46.0・新3.54.1であり、任意の旧版を受け付ける汎用ツールではない。
+3. driver の結果、実行ファイル hash と対象 SHA を保存する。旧→新→旧の読み書き、全テーブルと migration receipt、integrity/FK、双方向 Project export/import、Python SQLite Backup API による独立 DELETE 形式の backup と復元後の再接続を確認する。Project import は ID を再割当てし、`extension_metadata` を除外する既存契約に従う。
 4. 一時コピーした Rust fixture を削除する。driver は一時 instance と package を終了時に掃除する。失敗時は出力を保持し、実 DB の migration 履歴を手修正して試験を通さない。
 
 注意: fixture の存在は実行成功の証明ではない。小規模な代表データの互換性は、全 production データ、添付実体、将来の schema・SQLite 機能や拡張、Docker 配布、実機切替を保証しない。Python の SQLite とサーバーにリンクされた SQLite は別である。配備と rollback は [サーバー配置と復元](server-container.md)の整合 backup と版対応の確認に従う。

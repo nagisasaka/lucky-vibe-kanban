@@ -5,12 +5,14 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-01T18:05:27.440Z
 sources:
   - id: openwiki-source-f5f659b5e0c86d185f07d584
     resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql
   - id: openwiki-source-190ea4aff3773f72dcf4935b
     resource: repo://crates/local-deployment/src/lib.rs
+  - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
+    resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-24838d7108e2888a7fdc2714
     resource: repo://crates/server/src/routes/local_remote/issue_archive.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
@@ -21,7 +23,7 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_relations.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
@@ -49,6 +51,8 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 ## 添付と通知
 
 添付の原本は一つの Issue または Workspace に属する。Issue 詳細の添付と、Issue に紐づいた Workspace のチャット添付は Issue 所有となる。未紐づけ Workspace のチャット添付は Workspace 所有になる。Issue 詳細からの保存・取得では Project と Issue の所属を検査する。後から同じ Project 内で Workspace を紐づけ直しても原本の所有者は変わらない。[Issue 添付](../../crates/server/src/routes/local_remote/issue_attachments.rs)・[所有モデル](../../crates/services/src/services/file.rs)
+
+[Issue 原本の添付 MCP](../integrations/remote-access.md#issue-原本を添付参照する) は Issue 詳細と同じ原本を保存・参照する。MCP のアップロードは原本の登録で完了し、Issue の仕様版と [Run 開始前の作業コピー](../operations/workspace-inspection.md#workspace-の添付) はそれぞれの既存経路で扱う。[共通保存と参照](../../crates/server/src/remote_mcp/attachments.rs)
 
 Issue のみを archive した場合は原本を保持する。Workspace も含めて archive すると、対象 Workspace がゼロ件でも Issue 所有の原本を削除対象にする。Issue の削除でも Issue 所有原本を削除し、同時に削除された Workspace の原本は各 Workspace の所有範囲で処理する。応答の `attachment_cleanup_completed` で原本削除を確認する。削除が一部失敗した原本は cleanup 記録に残り、再試行される。[Issue archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)・[cleanup](../../crates/local-deployment/src/lib.rs)
 
