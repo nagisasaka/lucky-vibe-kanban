@@ -249,16 +249,21 @@ async fn snapshot(pool: &SqlitePool, project_id: Uuid, include_history: bool) ->
     });
     let history =
         history::snapshot(&mut tx, project_id, include_history, &mut repositories).await?;
-    // Selected completed Workspace originals contribute names and sizes only.
-    // Issue-owned originals are outside the attachment summary scope.
+    // Preserve the selected Workspace attachment summaries across ownership models.
+    // Chat origin survives relinking, so scope it by the owner Issue's Project.
     let mut missing_attachments = Vec::new();
     let mut seen_workspaces = HashSet::new();
     for h in &history {
         if seen_workspaces.insert(h.workspace_id) {
             let mut summaries = sqlx::query_as::<_, MissingAttachment>(
-                "SELECT original_name,size_bytes FROM attachments WHERE workspace_id=? ORDER BY id",
+                "SELECT original_name,size_bytes FROM attachments WHERE workspace_id=?1
+                 UNION ALL
+                 SELECT a.original_name,a.size_bytes FROM local_issues i
+                 JOIN attachments a ON a.issue_id=i.id
+                 WHERE i.project_id=?2 AND a.chat_workspace_id=?1",
             )
             .bind(h.workspace_id)
+            .bind(project_id)
             .fetch_all(&mut *tx)
             .await?;
             missing_attachments.append(&mut summaries);

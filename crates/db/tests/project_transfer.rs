@@ -475,17 +475,7 @@ async fn completed_run(
     status: &str,
 ) -> (Uuid, Uuid, Uuid) {
     let w = Uuid::new_v4();
-    let s = Uuid::new_v4();
-    let r = Uuid::new_v4();
-    let t = Uuid::new_v4();
-    let a = Uuid::new_v4();
     sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'fixture')")
-        .bind(w)
-        .execute(pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)")
-        .bind(s)
         .bind(w)
         .execute(pool)
         .await
@@ -508,6 +498,27 @@ async fn completed_run(
     .execute(pool)
     .await
     .unwrap();
+    let (r, s) = record_run(pool, w, issue, repo, status).await;
+    (r, w, s)
+}
+
+async fn record_run(
+    pool: &SqlitePool,
+    w: Uuid,
+    issue: Uuid,
+    repo: Uuid,
+    status: &str,
+) -> (Uuid, Uuid) {
+    let s = Uuid::new_v4();
+    let r = Uuid::new_v4();
+    let t = Uuid::new_v4();
+    let a = Uuid::new_v4();
+    sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)")
+        .bind(s)
+        .bind(w)
+        .execute(pool)
+        .await
+        .unwrap();
     sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'fixture','fixture','shared_workspace','/old/unavailable',?,'{\"auth\":\"fixture-auth-excluded\"}')").bind(r).bind(s).bind(w).bind(Uuid::new_v4()).bind(r.to_string()).bind(Uuid::new_v4()).bind(status).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','fixture-injected-input-excluded')").bind(t).bind(r).bind(Uuid::new_v4()).execute(pool).await.unwrap();
     sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope) VALUES(?,?,?,?,?,1,'launch','in_process',1,1,'{}','{}')").bind(a).bind(r).bind(t).bind(Uuid::new_v4()).bind(a.to_string()).execute(pool).await.unwrap();
@@ -625,7 +636,7 @@ async fn completed_run(
         },
     };
     sqlx::query("INSERT INTO repository_change_manifests(repository_id,id,workspace_id,payload) VALUES(?,?,?,?)").bind(repo).bind(r).bind(w).bind(serde_json::to_string(&manifest).unwrap()).execute(pool).await.unwrap();
-    (r, w, s)
+    (r, s)
 }
 
 #[tokio::test]
@@ -796,6 +807,153 @@ async fn completed_display_history_is_opt_in_read_only_and_reopens_without_old_r
         reexport_preview.missing_attachments[0].name,
         "workspace-only.txt"
     );
+}
+
+#[tokio::test]
+async fn attachment_summaries_follow_selected_chat_origins_after_relink() {
+    use db::project_transfer::{export_project_with_options, inspect_package};
+
+    let temp = tempfile::tempdir().unwrap();
+    let source = database(&temp.path().join("source.sqlite")).await;
+    let (other_project, _, foreign_issue) = project(&source, "OTHER", "foreign source").await;
+    let (project, status, first_issue) = project(&source, "SOURCE", "transfer source").await;
+    let repository = repo(&source, &temp.path().join("git")).await;
+    link(&source, project, repository).await;
+    link(&source, other_project, repository).await;
+    let (_, selected, _) =
+        completed_run(&source, project, first_issue, repository, "succeeded").await;
+    let (_, unselected, _) =
+        completed_run(&source, project, first_issue, repository, "running").await;
+    let (_, foreign, _) = completed_run(
+        &source,
+        other_project,
+        foreign_issue,
+        repository,
+        "succeeded",
+    )
+    .await;
+    let current_issue = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order)
+         VALUES(?,?,2,'SOURCE-2',?,'Current workspace issue',1)",
+    )
+    .bind(current_issue)
+    .bind(project)
+    .bind(status)
+    .execute(&source)
+    .await
+    .unwrap();
+
+    // Record the old chat origin before relinking the Workspace.
+    for (issue, owner, chat_origin, name, size) in [
+        (None, Some(selected), None, "workspace.txt", 14),
+        (
+            Some(first_issue),
+            None,
+            Some(selected),
+            "earlier-chat.txt",
+            31,
+        ),
+        (Some(first_issue), None, None, "direct-issue.txt", 48),
+        (
+            Some(first_issue),
+            None,
+            Some(unselected),
+            "unselected-chat.txt",
+            52,
+        ),
+        (
+            Some(foreign_issue),
+            None,
+            Some(foreign),
+            "foreign-chat.txt",
+            67,
+        ),
+        // An inconsistent provenance row must still be checked against the
+        // owner Issue's Project even when its chat Workspace is selected.
+        (
+            Some(foreign_issue),
+            None,
+            Some(selected),
+            "foreign-owner.txt",
+            81,
+        ),
+    ] {
+        let id = Uuid::new_v4();
+        let path = temp.path().join(format!("{id}-private-attachment-path"));
+        std::fs::write(&path, "fixture-private-attachment-content").unwrap();
+        sqlx::query(
+            "INSERT INTO attachments(id,issue_id,workspace_id,chat_workspace_id,file_path,original_name,size_bytes,hash)
+             VALUES(?,?,?,?,?,?,?,'fixture-private-attachment-hash')",
+        )
+        .bind(id)
+        .bind(issue)
+        .bind(owner)
+        .bind(chat_origin)
+        .bind(path.to_str().unwrap())
+        .bind(name)
+        .bind(size)
+        .execute(&source)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE local_workspace_links SET issue_id=? WHERE workspace_id=?")
+        .bind(current_issue)
+        .bind(selected)
+        .execute(&source)
+        .await
+        .unwrap();
+    // The earlier run carries a Manifest for the old Issue. Without
+    // conversation text, only the two valid current-Issue Manifests select runs.
+    for _ in 0..2 {
+        record_run(&source, selected, current_issue, repository, "succeeded").await;
+    }
+    sqlx::query(
+        "INSERT INTO attachments(id,issue_id,chat_workspace_id,file_path,original_name,size_bytes,hash)
+         VALUES(?,?,?,'https://fixture.invalid/private-attachment-url','current-chat.txt',97,'fixture-private-attachment-hash')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(current_issue)
+    .bind(selected)
+    .execute(&source)
+    .await
+    .unwrap();
+
+    for include_history in [false, true] {
+        let package = temp
+            .path()
+            .join(format!("history-{include_history}.sqlite"));
+        export_project_with_options(&source, project, &package, include_history)
+            .await
+            .unwrap();
+        let preview = inspect_package(&package).await.unwrap();
+        assert_eq!(preview.history_included, include_history);
+        assert_eq!(preview.history_count, if include_history { 3 } else { 2 });
+        let mut summaries: Vec<_> = preview
+            .missing_attachments
+            .iter()
+            .map(|summary| (summary.name.as_str(), summary.size_bytes))
+            .collect();
+        summaries.sort_unstable();
+        assert_eq!(
+            summaries,
+            [
+                ("current-chat.txt", Some(97)),
+                ("earlier-chat.txt", Some(31)),
+                ("workspace.txt", Some(14)),
+            ]
+        );
+        let bytes = std::fs::read(&package).unwrap();
+        let raw = String::from_utf8_lossy(&bytes);
+        for excluded in [
+            "fixture-private-attachment-content",
+            "private-attachment-path",
+            "https://fixture.invalid/private-attachment-url",
+            "fixture-private-attachment-hash",
+        ] {
+            assert!(!raw.contains(excluded), "export leaks {excluded}");
+        }
+    }
 }
 
 #[tokio::test]
