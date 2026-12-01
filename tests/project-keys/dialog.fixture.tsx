@@ -5,9 +5,11 @@ import NiceModal from "@ebay/nice-modal-react";
 import { HotkeysProvider } from "react-hotkeys-hook";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import projects from "../../packages/web-core/src/i18n/locales/ja/projects.json";
-import common from "../../packages/web-core/src/i18n/locales/ja/common.json";
 import { CreateRemoteProjectDialog } from "../../packages/web-core/src/shared/dialogs/org/CreateRemoteProjectDialog";
+import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
+
+const projects = jaCatalog.translations.projects;
+const common = jaCatalog.translations.common;
 
 void i18n.use(initReactI18next).init({
   lng: "ja",

@@ -22,11 +22,12 @@ const ROOT =
     ? path.resolve(__dirname, "..")
     : path.resolve(process.argv[rootIndex + 1]);
 
-const localesDir = path.join(ROOT, "packages/web-core/src/i18n/locales/en");
-const namespaces = fs
-  .readdirSync(localesDir)
-  .filter((name) => name.endsWith(".json"))
-  .map((name) => name.slice(0, -5));
+const { translations: english } = JSON.parse(
+  fs.readFileSync(
+    path.join(ROOT, "packages/web-core/src/i18n/locales/en.json"),
+    "utf8",
+  ),
+);
 const srcDirs = [
   "packages/web-core/src",
   "packages/local-web/src",
@@ -101,14 +102,11 @@ function isDynamicallyUsed(key, ns, src) {
     if (patterns.some((p) => src.includes(p))) return true;
   }
 
-  // i18next pluralisation suffixes (_one, _other, _zero, _few, _many, _two)
-  const pluralSuffixes = ["_one", "_other", "_zero", "_few", "_many", "_two"];
-  for (const suffix of pluralSuffixes) {
-    if (key.endsWith(suffix)) {
-      const baseKey = key.slice(0, -suffix.length);
-      if (isStaticKeyUsed(baseKey, ns, src)) return true;
-    }
-  }
+  const pluralBase = key.replace(
+    /_(?:ordinal_)?(?:one|other|zero|few|many|two)$/,
+    "",
+  );
+  if (pluralBase !== key && isStaticKeyUsed(pluralBase, ns, src)) return true;
 
   // Shortcut action keys are looked up by their action name.
   if (key.startsWith("shortcuts.actions.")) {
@@ -148,11 +146,7 @@ const src = loadSourceContent(srcDirs) + schemaReferences;
 let totalUnused = 0;
 const unusedByNs = {};
 
-for (const ns of namespaces) {
-  const filePath = path.join(localesDir, `${ns}.json`);
-  if (!fs.existsSync(filePath)) continue;
-
-  const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+for (const [ns, data] of Object.entries(english)) {
   const keys = flattenKeys(data);
   const unused = keys.filter(
     (k) => !isStaticKeyUsed(k, ns, src) && !isDynamicallyUsed(k, ns, src),
@@ -183,7 +177,7 @@ for (const [ns, keys] of Object.entries(unusedByNs)) {
   console.log();
 }
 console.log(
-  "Remove unused keys from packages/web-core/src/i18n/locales/*/  files.",
+  "Remove unused keys from packages/web-core/src/i18n/locales/*.json.",
 );
 
 process.exit(listOnly ? 0 : 1);

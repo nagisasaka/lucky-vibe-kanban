@@ -30,17 +30,16 @@ pub enum ConfigError {
     ValidationError(String),
 }
 
-pub type Config = versions::v9::Config;
-pub type NotificationConfig = versions::v9::NotificationConfig;
-pub type EditorConfig = versions::v9::EditorConfig;
-pub type ThemeMode = versions::v9::ThemeMode;
-pub type LightColorTheme = versions::v9::LightColorTheme;
-pub type DarkColorTheme = versions::v9::DarkColorTheme;
-pub type SoundFile = versions::v9::SoundFile;
-pub type GitHubConfig = versions::v9::GitHubConfig;
-pub type UiLanguage = versions::v9::UiLanguage;
-pub type ShowcaseState = versions::v9::ShowcaseState;
-pub type SendMessageShortcut = versions::v9::SendMessageShortcut;
+pub type Config = versions::v10::Config;
+pub type NotificationConfig = versions::v10::NotificationConfig;
+pub type EditorConfig = versions::v10::EditorConfig;
+pub type ThemeMode = versions::v10::ThemeMode;
+pub type LightColorTheme = versions::v10::LightColorTheme;
+pub type DarkColorTheme = versions::v10::DarkColorTheme;
+pub type SoundFile = versions::v10::SoundFile;
+pub type GitHubConfig = versions::v10::GitHubConfig;
+pub type ShowcaseState = versions::v10::ShowcaseState;
+pub type SendMessageShortcut = versions::v10::SendMessageShortcut;
 
 /// Will always return config, trying old schemas or eventually returning default
 pub async fn load_config_from_file(config_path: &PathBuf) -> Config {

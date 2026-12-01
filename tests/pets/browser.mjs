@@ -1,6 +1,6 @@
 // Real React components, browser decoding and ZIP parser; mocked preferences/attachment transport only.
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';

@@ -5,10 +5,12 @@ import { createRoot } from 'react-dom/client';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { DarkColorTheme, LightColorTheme, ThemeMode } from 'shared/types';
-import settings from '../../packages/web-core/src/i18n/locales/ja/settings.json';
 import { ThemeProvider } from '../../packages/local-web/src/app/providers/ThemeProvider';
 import { ColorThemeSettings } from '../../packages/web-core/src/shared/dialogs/settings/settings/ColorThemeSettings';
 import { PrimaryButton } from '../../packages/ui/src/components/PrimaryButton';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+
+const settings = jaCatalog.translations.settings;
 
 i18n
   .use(initReactI18next)

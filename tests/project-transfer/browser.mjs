@@ -1,6 +1,6 @@
 // Real transfer panel/API client; synthetic HTTP responses only. No server or live DB.
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -159,8 +159,8 @@ try {
   await expect(page.getByRole('checkbox')).not.toBeChecked();
   await expect(page.getByRole('status')).toContainText('missing-sample.txt');
   const ja = JSON.parse(
-    await readFile('packages/web-core/src/i18n/locales/ja/common.json', 'utf8')
-  ).projectTransfer;
+    await readFile('packages/web-core/src/i18n/locales/ja.json', 'utf8')
+  ).translations.common.projectTransfer;
   const button = (key) =>
     page
       .getByRole('button', { name: ja[key], exact: true })
@@ -356,8 +356,8 @@ try {
       )
   );
   const en = JSON.parse(
-    await readFile('packages/web-core/src/i18n/locales/en/common.json', 'utf8')
-  ).projectTransfer;
+    await readFile('packages/web-core/src/i18n/locales/en.json', 'utf8')
+  ).translations.common.projectTransfer;
   for (const mode of ['english', 'english&import-only']) {
     await page.goto(`https://fixture.invalid/?${mode}`);
     await page.addStyleTag({ content: css.css });

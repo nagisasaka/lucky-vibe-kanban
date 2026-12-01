@@ -184,8 +184,8 @@ Workspaceでは既存淡青背景とPlay（DevServer）を維持し、状態領�
 - `packages/web-core/src/features/kanban/ui/KanbanContainer.tsx`
 - `packages/web-core/src/features/kanban/ui/KanbanGrid.tsx`
 - `packages/web-core/src/features/kanban/ui/kanbanOrder.ts`
-- `packages/web-core/src/i18n/locales/en/common.json`
-- `packages/web-core/src/i18n/locales/ja/common.json`
+- `packages/web-core/src/i18n/locales/en.json` の `translations.common`
+- `packages/web-core/src/i18n/locales/ja.json` の `translations.common`
 - `packages/web-core/src/shared/hooks/useUiPreferencesScratch.ts`
 - `packages/web-core/src/shared/lib/remoteApi.ts`
 - `tests/kanban/READABILITY-VALIDATION.md`

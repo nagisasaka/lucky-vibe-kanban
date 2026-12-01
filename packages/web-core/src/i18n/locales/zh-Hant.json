@@ -1,0 +1,2248 @@
+{
+  "locale": "zh-Hant",
+  "name": "繁體中文",
+  "translations": {
+    "common": {
+      "buttons": {
+        "save": "儲存",
+        "cancel": "取消",
+        "delete": "刪除",
+        "edit": "編輯",
+        "create": "建立",
+        "continue": "繼續",
+        "close": "關閉",
+        "discard": "放棄",
+        "addItem": "新增項目",
+        "reply": "回覆",
+        "add": "新增"
+      },
+      "form": {
+        "notSpecified": "未指定",
+        "selectOption": "選擇一個選項..."
+      },
+      "states": {
+        "loading": "載入中..."
+      },
+      "language": {
+        "browserDefault": "瀏覽器預設"
+      },
+      "conversation": {
+        "plan": "計畫",
+        "output": "輸出",
+        "deniedByUser": "使用者拒絕了 {{toolName}}",
+        "tool": "工具",
+        "thinking": "思考中",
+        "processed": "已處理",
+        "toolSummary": {
+          "read": "讀取 {{path}}",
+          "searched": "搜尋 \"{{query}}\"",
+          "fetched": "取得 {{url}}",
+          "ranCommand": "執行命令",
+          "createdTask": "建立任務：{{description}}",
+          "todoOperation": "{{operation}} 待辦事項"
+        },
+        "subagent": {
+          "defaultType": "子代理"
+        },
+        "loadingEarlierMessages": "正在載入先前的訊息",
+        "delivery": {
+          "sending": "傳送中…",
+          "accepted": "已受理 · 等待記錄",
+          "failed": "傳送遭拒 · 草稿已保留",
+          "unconfirmed": "受理結果未確認 · 草稿已保留"
+        },
+        "planStep": {
+          "pending": "待處理",
+          "inProgress": "進行中",
+          "completed": "已完成",
+          "empty": "未提供計畫項目"
+        }
+      },
+      "branchSelector": {
+        "placeholder": "選擇分支",
+        "searchPlaceholder": "搜尋分支...",
+        "empty": "找不到分支",
+        "badges": {
+          "current": "目前",
+          "remote": "遠端"
+        },
+        "currentDisabled": "無法選擇目前分支"
+      },
+      "orgSwitcher": {},
+      "ok": "確定",
+      "error": "錯誤",
+      "oauth": {},
+      "toolbar": {
+        "sortBy": "排序方式",
+        "groupBy": "分組方式"
+      },
+      "sorting": {
+        "ascending": "升序",
+        "descending": "降序"
+      },
+      "grouping": {
+        "date": "日期",
+        "assignee": "負責人",
+        "label": "標籤"
+      },
+      "workspaces": {
+        "title": "工作區",
+        "searchPlaceholder": "搜尋...",
+        "active": "活躍",
+        "archived": "已封存",
+        "loading": "載入中...",
+        "notFound": "找不到工作區",
+        "selectToStart": "選擇一個工作區開始",
+        "draft": "草稿",
+        "viewArchive": "檢視封存",
+        "backToActive": "返回活躍",
+        "noArchived": "沒有已封存的工作區",
+        "noWorkspaces": "沒有工作區",
+        "newWorkspace": "新工作區",
+        "needsAttention": "需要關注",
+        "idle": "閒置",
+        "running": "執行中",
+        "more": "更多操作",
+        "rename": {
+          "title": "重新命名工作區",
+          "description": "輸入此工作區的新名稱。",
+          "nameLabel": "名稱",
+          "placeholder": "輸入工作區名稱",
+          "action": "重新命名",
+          "renaming": "正在重新命名..."
+        },
+        "unlinkFromIssue": "從問題取消關聯",
+        "deleteWorkspace": "刪除工作區",
+        "unlink": "取消關聯",
+        "unlinkConfirmMessage": "確定要將此工作區與問題取消關聯嗎？工作區仍將存在，但不再與此問題關聯。",
+        "unlinkError": "取消關聯工作區失敗",
+        "deleteError": "刪除工作區失敗",
+        "filesChanged": "{{count}} 個檔案",
+        "deleteDialog": {
+          "title": "刪除工作區",
+          "description": "確定要刪除此工作區嗎？此操作無法復原。",
+          "deleteBranchLabel": "刪除分支",
+          "cannotDeleteOpenPr": "PR 開啟時無法刪除分支",
+          "unlinkFromIssueLabel": "同時取消與議題的關聯"
+        },
+        "linkError": "關聯工作區失敗"
+      },
+      "attempts": {
+        "workflowDescription": "組合多個步驟來處理任務",
+        "singleAgentDescription": "與一個代理對話並推進任務",
+        "title": "任務執行",
+        "loading": "正在載入任務執行...",
+        "empty": "暫無任務執行。",
+        "newWorkflow": "新增工作流執行",
+        "newSingleAgent": "新增單一智慧體執行",
+        "templatePicker": {
+          "title": "選擇工作流範本",
+          "blank": "空白工作流",
+          "blankDescription": "從空白畫布開始。"
+        },
+        "workflowFallbackTitle": "工作流執行",
+        "singleAgentFallbackTitle": "單一智慧體執行",
+        "draftWorkflow": "工作流執行草稿",
+        "workflowRun": "執行 {{id}}",
+        "workspace": "工作區 {{id}}",
+        "remoteWorkspace": "遠端工作區",
+        "openSession": "開啟會話",
+        "runWorkflow": "執行工作流執行",
+        "deleteAttempt": "刪除執行",
+        "deleteWorkflowTitle": "刪除工作流執行？",
+        "deleteWorkflowMessage": "這會刪除此工作流執行和執行記錄。此操作無法復原。",
+        "deleteWorkflowError": "刪除工作流執行失敗。",
+        "status": {
+          "draft": "草稿",
+          "ready": "就緒",
+          "running": "執行中",
+          "awaitingHuman": "等待人工處理",
+          "succeeded": "已成功",
+          "failed": "已失敗",
+          "canceled": "已取消",
+          "archived": "已封存",
+          "completed": "已完成",
+          "active": "活躍"
+        }
+      },
+      "workflow": {
+        "presets": {
+          "title": "Workflow presets",
+          "method": "How to proceed",
+          "single": "Single agent (default)",
+          "implement_review": "Implement → independent review → stop",
+          "research_synthesize": "Research perspectives → synthesize → stop",
+          "inventory_reduce": "Inventory → reduction proposal → stop",
+          "scope": "Scope",
+          "perspectives": "Perspectives (one per line, 1–8)",
+          "additions": "Additions for this launch",
+          "projectSource": "Project additions and source revision",
+          "projectAdditions": "Project additions (fixed at each launch)",
+          "model": "Model (provider default when empty)",
+          "profile": "Profile (default when empty)",
+          "history": "Historical definitions",
+          "historyNotice": "Saved definitions remain available. Start new work from an Issue using single agent or one of the three presets. Existing Run retry uses its saved graph.",
+          "results": "Open results",
+          "start": "Start work",
+          "startDescription": "Single agent or a fixed Workflow preset",
+          "startAtIssue": "Choose single agent or a preset in the Issue start dialog. Presets return their reports and stop.",
+          "stopContract": "Reports may recommend. Adoption, fixes, deletion, merge and publication require a separate instruction. Reporting phases protect source; unavailable protection stops the phase. Temporary/cache writes needed for supported verification remain separate."
+        },
+        "entry": {
+          "title": "工作流執行",
+          "subtitle": "先設計任務執行，再執行智慧體",
+          "openCanvas": "開啟工作流",
+          "openCanvasAria": "開啟工作流執行"
+        },
+        "draft": {
+          "name": "{{title}} 的工作流執行",
+          "untitledTask": "未命名任務"
+        },
+        "defaultGraph": {
+          "familiarizeLabel": "熟悉專案",
+          "agentPrompt": "熟悉目前專案結構、關鍵模組與任務背景，輸出你的理解、風險點與下一步實施方案。",
+          "stageTitle": "階段 1：理解專案",
+          "stageDescription": "預設從熟悉專案開始，後續可以繼續新增實作、審查、測試節點。",
+          "noteTitle": "筆記",
+          "noteContent": "記錄這個階段的目標、約束或注意事項。",
+          "newStageTitle": "新階段",
+          "newStageDescription": "把相關智慧體放在同一階段內。"
+        },
+        "nodes": {
+          "start": {
+            "label": "開始",
+            "summary": "工作流入口"
+          },
+          "end": {
+            "label": "結束",
+            "summary": "工作流出口"
+          },
+          "agent": {
+            "label": "智慧體",
+            "summary": "角色：{{role}}"
+          },
+          "condition": {
+            "label": "條件",
+            "summary": "{{count}} 個分支"
+          },
+          "humanGate": {
+            "label": "人工確認",
+            "summary": "等待人工核准"
+          },
+          "transform": {
+            "label": "轉換",
+            "summary": "模式：{{mode}}"
+          }
+        },
+        "edges": {
+          "default": "預設",
+          "condition": "條件",
+          "approve": "核准",
+          "reject": "拒絕",
+          "winner": "勝出項",
+          "options": {
+            "default": "繼續到下一個節點。",
+            "condition_branch": "透過條件分支路由。",
+            "approval": "人工核准後繼續。",
+            "rejection": "人工拒絕後路由。",
+            "arena_winner": "提升 Arena 中的勝出執行。"
+          }
+        },
+        "metadata": {
+          "trigger": "觸發器",
+          "state": "狀態",
+          "role": "角色",
+          "branches": "分支",
+          "branchCount": "分支數",
+          "branchCountValue": "{{count}} 個分支",
+          "routingMode": "路由",
+          "action": "操作",
+          "mode": "模式",
+          "attempts": "執行",
+          "attemptCount": "執行數",
+          "attemptCountValue": "{{count}} 個執行",
+          "promote": "提升",
+          "branch": "分支 {{index}}"
+        },
+        "fields": {
+          "display_name": "顯示名稱",
+          "role_template_id": "角色範本 ID",
+          "prompt_template": "提示詞範本",
+          "routing_mode": "路由模式",
+          "branches": "分支",
+          "prompt_to_human": "給人工的提示詞",
+          "required_action": "必要操作",
+          "mode": "模式",
+          "template": "範本",
+          "regex": "正規表示式",
+          "max_chars": "最大字元數",
+          "attempts": "執行"
+        },
+        "fieldOptions": {
+          "routing_mode": {
+            "single": "單分支",
+            "multi": "多分支"
+          },
+          "required_action": {
+            "approve": "僅核准",
+            "approve_or_reject": "核准或拒絕"
+          },
+          "mode": {
+            "template": "範本",
+            "regex_extract": "正規提取",
+            "truncate": "截斷"
+          }
+        },
+        "canvasState": {
+          "draft": "草稿",
+          "configured": "已設定",
+          "pending": "待開始",
+          "running": "執行中",
+          "succeeded": "已完成",
+          "failed": "已失敗",
+          "waiting": "等待中",
+          "skipped": "已跳過"
+        },
+        "errors": {
+          "createDraftFailed": "建立工作流草稿失敗。",
+          "notLinkedToAttempt": "此工作流未關聯到任務執行。",
+          "repositoryRequired": "此工作流需要一個至少包含一個儲存庫的工作區。請在開始執行前至少選擇一個儲存庫。",
+          "runInputRequired": "請先填寫執行輸入，再啟動工作流。",
+          "draftMissing": "這個本機工作流草稿已不存在，請重新新增工作流執行。",
+          "saveBeforeRun": "請先儲存工作流執行，再開始執行。",
+          "saveBeforeSession": "請先儲存工作流執行，再開啟智慧體會話。",
+          "startFailed": "啟動工作流執行失敗。",
+          "invalidGraph": "工作流 JSON 不包含有效工作流。",
+          "parseGraphFailed": "無法解析工作流 JSON。"
+        },
+        "repositoryDialog": {
+          "title": "新增工作流執行",
+          "errors": {
+            "repositoryRequired": "建立工作流前請至少選擇一個儲存庫。",
+            "branchRequired": "建立工作流前請為每個儲存庫選擇分支。"
+          }
+        },
+        "runDialog": {
+          "title": "執行工作流執行",
+          "description": "啟動這個關聯議題的工作流執行。",
+          "mainWorkspace": "主工作區",
+          "createWorkflowWorkspace": "建立工作流工作區",
+          "usesExistingWorkspace": "使用現有工作區。",
+          "usesExistingWorkspaceWithBranch": "使用 {{branch}} 分支上的現有工作區。",
+          "createWorkspaceHint": "後端會為本次執行建立專用的工作流工作區。",
+          "runInput": "執行輸入",
+          "startRun": "開始執行"
+        },
+        "editor": {
+          "runAttempt": "執行工作流執行",
+          "runWorkflow": "執行工作流",
+          "loadFailed": "載入工作流失敗：{{message}}",
+          "backToWorkflows": "返回工作流列表",
+          "workflowNamePlaceholder": "工作流名稱",
+          "descriptionPlaceholder": "描述",
+          "systemTemplateReadOnly": "系統範本（唯讀）",
+          "addStep": "新增步驟",
+          "addWorkflowStep": "新增工作流步驟",
+          "addAgentStep": "新增智慧體",
+          "nodePalette": "節點庫",
+          "nodePaletteReadOnly": "複製此範本後即可新增或拖曳步驟。",
+          "searchSteps": "搜尋步驟...",
+          "noStepTypesFound": "找不到步驟類型",
+          "sections": {
+            "execution": "執行",
+            "control": "控制",
+            "structure": "結構"
+          },
+          "tidy": "整理",
+          "note": "筆記",
+          "stage": "階段",
+          "validate": "校驗",
+          "validation": "校驗",
+          "graphValid": "工作流有效",
+          "validationFound": "校驗發現 {{count}} 個問題。",
+          "validationFound_other": "校驗發現 {{count}} 個問題。",
+          "openLatestRun": "開啟最新執行",
+          "copyToProject": "複製到專案",
+          "copyName": "{{name}}（副本）",
+          "copySuffix": "副本",
+          "deleteAgentStepTitle": "刪除智慧體",
+          "deleteAgentStepMessage": "這會從工作流中移除此步驟。既有會話歷史不會複製到其他步驟。",
+          "agentStepActions": "智慧體操作",
+          "nodeActions": "節點操作",
+          "openSession": "開啟會話",
+          "duplicate": "複製",
+          "runStep": "執行步驟",
+          "edgeActions": "連線操作",
+          "insertAgentStep": "插入智慧體",
+          "reconnect": "重新連接",
+          "reconnectSource": "重新連接來源節點",
+          "reconnectTarget": "重新連接目標節點",
+          "deleteEdge": "刪除連線",
+          "runWorkflowToExecuteStep": "執行工作流以執行此步驟。"
+        },
+        "canvas": {
+          "openSession": "開啟會話",
+          "runStep": "執行步驟",
+          "runStepUnavailable": "暫不支援單步執行。",
+          "nodeFallback": "節點",
+          "updatedForNextRunTitle": "設定已在最新執行後更新，會在下一次執行時生效。",
+          "updatedForNextRun": "下次執行生效",
+          "sessionReady": "會話已就緒",
+          "draftSession": "會話草稿",
+          "deleteNote": "刪除筆記",
+          "notePlaceholder": "寫一則筆記...",
+          "deleteStageGroup": "刪除階段群組",
+          "stageDescriptionPlaceholder": "階段描述",
+          "openEdgeActions": "開啟 {{id}} 的連線操作"
+        },
+        "agentEdit": {
+          "title": "編輯智慧體",
+          "description": "設定此步驟的會話提示詞與執行器。",
+          "close": "關閉編輯器",
+          "runningHint": "此步驟正在執行。提示詞與智慧體設定可在執行結束後編輯。",
+          "nextRunHint": "改動會在下一次工作流執行或下一次觸發此步驟時生效。",
+          "stepTitle": "步驟標題",
+          "defaultTitle": "智慧體",
+          "defaultPrompt": "預設提示詞",
+          "promptPlaceholder": "描述這個智慧體要做什麼...",
+          "executor": "執行器",
+          "selectExecutor": "選擇執行器",
+          "agent": "智慧體",
+          "saveStep": "儲存步驟"
+        },
+        "router": {
+          "toolbar": "路由器",
+          "title": "路由智慧體",
+          "description": "選擇用於評估此工作流條件分支的智慧體。",
+          "close": "關閉路由設定",
+          "executor": "智慧體",
+          "selectExecutor": "選擇智慧體",
+          "agent": "智慧體",
+          "save": "儲存路由器"
+        },
+        "inspector": {
+          "selectNode": "選擇節點以查看詳情",
+          "selectEdge": "選擇連線以查看詳情",
+          "step": "步驟",
+          "routerAgent": "路由智能體",
+          "routerSharedNote": "這個工作流裡的所有條件節點都會使用它。",
+          "configureRouter": "配置",
+          "routerMissing": "還沒有配置路由智能體。",
+          "branches": "分支",
+          "noConditionBranches": "還沒有下游目標。先從條件節點連線到下游節點，連到的節點會自動出現在這裡。",
+          "conditionBranchHelp": "每條從條件節點連出的線都是一個分支。用自然語言描述路由智能體什麼時候應該選擇對應目標。",
+          "nodeIdTitle": "節點 ID：{{nodeId}}",
+          "branchTarget": "目標",
+          "selectTarget": "選擇目標",
+          "branchCondition": "路由條件",
+          "branchConditionPlaceholder": "例如：上游輸出提到了 UI、布局、樣式或互動改動",
+          "attempts": "執行",
+          "attemptLabel": "執行 {{index}}",
+          "addAttempt": "新增執行",
+          "removeAttempt": "移除執行 {{index}}",
+          "promptOverride": "提示詞範本覆寫",
+          "edgeProperties": "連線屬性",
+          "source": "來源節點",
+          "target": "目標節點",
+          "routeType": "路由類型",
+          "edgeId": "連線 ID"
+        },
+        "agentDraft": {
+          "defaultStepName": "智慧體",
+          "promptPlaceholder": "描述這個工作流步驟...",
+          "selectExecutor": "選擇執行器",
+          "startRun": "開始執行",
+          "starting": "正在啟動..."
+        },
+        "templates": {
+          "title": "工作流",
+          "newCanvas": "新增工作流",
+          "newWorkflowName": "新增工作流",
+          "loadFailed": "載入工作流失敗：{{message}}",
+          "emptyTitle": "還沒有工作流",
+          "emptyDescription": "從這個專案的空白工作流開始。",
+          "createCanvas": "建立工作流",
+          "untitled": "未命名",
+          "noDescription": "沒有描述。",
+          "updated": "更新於 {{date}}",
+          "openCanvas": "開啟工作流"
+        },
+        "runPage": {
+          "loadingRun": "正在載入執行...",
+          "loadFailed": "載入執行 {{runId}} 失敗",
+          "canvas": "工作流",
+          "dashboard": "儀表板",
+          "taskAttempt": "任務執行 {{id}}",
+          "workflowRun": "工作流執行 {{id}}"
+        },
+        "runCanvas": {
+          "loadingGraph": "正在載入工作流...",
+          "loadGraphFailed": "無法載入本次執行的工作流。",
+          "nodeDetails": "節點詳情",
+          "notExecutedYet": "尚未執行",
+          "selectNode": "選擇節點",
+          "nodeNotExecuted": "此節點尚未執行。",
+          "selectNodeDetails": "在工作流中選擇一個節點以查看詳情。",
+          "humanActionRequired": "需要人工操作",
+          "reviewNodeToProceed": "請檢查此節點以繼續。",
+          "approving": "正在核准...",
+          "rejecting": "正在拒絕...",
+          "conversationAgentOnly": "智慧體和條件節點支援會話。",
+          "conditionBranchFailed": "選擇條件分支失敗。",
+          "conditionRouterBranches": "可選分支",
+          "continueSelectedBranches": "繼續所選分支",
+          "executionId": "執行 ID",
+          "nodeId": "節點 ID",
+          "nodeType": "節點類型",
+          "noConditionBranches": "沒有可用的已連接條件分支。",
+          "workspaceId": "工作區 ID",
+          "noWorkspace": "無工作區",
+          "started": "開始時間",
+          "finished": "完成時間",
+          "notFinished": "尚未完成",
+          "selectConditionBranch": "選擇",
+          "selectingConditionBranch": "正在選擇..."
+        },
+        "debug": {
+          "noDebugData": "此步驟沒有除錯資料。",
+          "runInput": "執行輸入",
+          "noRunInput": "沒有執行輸入。",
+          "promptTemplate": "提示詞範本",
+          "noPromptTemplate": "沒有提示詞範本。",
+          "renderedPrompt": "渲染後的提示詞",
+          "noRenderedPrompt": "沒有渲染後的提示詞。",
+          "upstreamOutputs": "上游輸出",
+          "noUpstreamOutput": "沒有上游輸出。",
+          "noSessionId": "沒有會話 ID。",
+          "noProcessId": "沒有處理程序 ID。"
+        },
+        "runStatus": {
+          "pending": "待開始",
+          "running": "執行中",
+          "awaitingHuman": "等待人工處理",
+          "succeeded": "已成功",
+          "failed": "已失敗",
+          "canceled": "已取消"
+        },
+        "nodeStatus": {
+          "pending": "待開始",
+          "running": "執行中",
+          "succeeded": "已成功",
+          "failed": "已失敗",
+          "awaitingHuman": "等待人工處理",
+          "skipped": "已跳過"
+        },
+        "dashboard": {
+          "runDetails": "執行詳情",
+          "issueId": "議題 ID",
+          "workflow": "工作流",
+          "runId": "執行 ID",
+          "status": "狀態",
+          "progress": "進度",
+          "cancelRun": "取消執行",
+          "cancelFailed": "取消工作流執行失敗。",
+          "retryFailed": "重試工作流步驟失敗。",
+          "approveFailed": "核准工作流步驟失敗。",
+          "rejectFailed": "拒絕工作流步驟失敗。",
+          "stepsSucceeded": "{{completed}} / {{total}} 個步驟已成功",
+          "runningCount": "{{count}} 個執行中",
+          "waitingCount": "{{count}} 個等待中",
+          "failedCount": "{{count}} 個失敗",
+          "skippedCount": "{{count}} 個已跳過",
+          "stepsTimeline": "步驟時間軸",
+          "noStepsExecuted": "還沒有執行步驟。",
+          "session": "會話",
+          "retryStep": "重試步驟",
+          "codeChanges": "程式碼改動",
+          "openWorkflowWorkspace": "開啟工作流工作區",
+          "inspectFiles": "檢視檔案",
+          "noCodeChanges": "本次執行沒有關聯的程式碼改動。",
+          "selectedStep": "步驟：{{nodeId}}",
+          "selectStep": "選擇一個步驟",
+          "noStepSelected": "未選擇步驟。",
+          "input": "輸入",
+          "output": "輸出",
+          "noInput": "沒有輸入",
+          "noOutput": "沒有輸出",
+          "error": "錯誤",
+          "approve": "核准",
+          "reject": "拒絕",
+          "decisionsMade": "已做決策",
+          "noDecisionNodes": "本次執行沒有決策節點。",
+          "conditionMet": "符合條件",
+          "none": "無",
+          "arenaGroup": "Arena 群組",
+          "pickWinner": "選擇勝出項",
+          "winner": "勝出項",
+          "agentContribution": "智慧體貢獻",
+          "totalTokens": "Token 總數",
+          "estimatedCost": "預估成本",
+          "agentSteps": "智慧體",
+          "controlSteps": "控制步驟",
+          "notStarted": "未開始",
+          "notAvailable": "不適用"
+        },
+        "agentSessions": {
+          "title": "智慧體會話",
+          "none": "這個智慧體在本次執行中還沒有建立會話。",
+          "session": "會話 {{id}}",
+          "run": "執行 {{id}}",
+          "process": "處理程序 {{id}}",
+          "open": "開啟",
+          "noOutputYet": "還沒有輸出"
+        },
+        "nodeSession": {
+          "agentStepSession": "智慧體會話",
+          "conditionRouterSession": "條件路由會話",
+          "nodeSession": "節點會話",
+          "sessionNotStarted": "會話尚未開始",
+          "cockpit": "智慧體控制台",
+          "runThisStep": "執行此步驟",
+          "editConfig": "編輯設定",
+          "inspectFiles": "檢視檔案",
+          "openWorkspace": "開啟工作區",
+          "lastRunFailed": "上次執行失敗",
+          "failedWithoutMessage": "智慧體失敗，但沒有擷取到錯誤訊息。",
+          "runningNow": "正在執行",
+          "startedDuration": "開始於 {{started}} / {{duration}}",
+          "agentWorking": "智慧體正在此會話中工作。",
+          "waitingForDecision": "此步驟正在等待決策，之後工作流才會繼續。",
+          "lastRunSucceeded": "上次執行成功",
+          "finishedDuration": "完成於 {{finished}} / {{duration}}",
+          "notStartedYet": "尚未開始",
+          "readyForConversation": "會話已就緒，可手動對話或等待下一次工作流執行。",
+          "noSessionYet": "此步驟尚未建立會話。",
+          "technicalDetails": "技術詳情",
+          "sessionId": "會話 ID",
+          "processId": "處理程序 ID",
+          "conversation": "會話",
+          "session": "會話：{{id}}",
+          "noAgentResponse": "尚未擷取到智慧體回應。",
+          "nodePrompt": "節點提示詞",
+          "noPrompt": "尚未擷取到提示詞。",
+          "rawRouterOutput": "原始路由輸出"
+        }
+      },
+      "fileTree": {
+        "searchPlaceholder": "搜尋檔案...",
+        "noResults": "沒有匹配的檔案",
+        "title": "檔案",
+        "showGitHubComments": "顯示 GitHub 評論",
+        "hideGitHubComments": "隱藏 GitHub 評論",
+        "prevGitHubComment": "上一個有評論的檔案",
+        "nextGitHubComment": "下一個有評論的檔案"
+      },
+      "sections": {
+        "changes": "變更",
+        "workingBranch": "工作分支",
+        "terminal": "終端機",
+        "notes": "筆記"
+      },
+      "notes": {
+        "placeholder": "新增關於此工作區的筆記...",
+        "selectWorkspace": "選擇一個工作區以查看筆記"
+      },
+      "actions": {
+        "copyPath": "複製路徑",
+        "cancel": "取消",
+        "saveChanges": "儲存變更",
+        "copied": "已複製",
+        "collapse": "收起"
+      },
+      "comments": {
+        "addReviewComment": "新增審查評論",
+        "addPlaceholder": "新增評論...",
+        "editPlaceholder": "編輯評論...",
+        "copyToReview": "複製到審查"
+      },
+      "confirm": {
+        "defaultConfirm": "確認",
+        "defaultCancel": "取消"
+      },
+      "dialogs": {
+        "selectGitRepository": "選擇 Git 儲存庫",
+        "chooseExistingRepo": "從檔案系統中選擇現有儲存庫"
+      },
+      "empty": {
+        "noChanges": "沒有要顯示的變更"
+      },
+      "commandBar": {
+        "noResults": "找不到結果。",
+        "back": "返回",
+        "defaultPlaceholder": "輸入命令或搜尋...",
+        "selectBranch": "選擇分支",
+        "selectBranchFor": "為 {{repoName}} 選擇分支"
+      },
+      "workspacesGuide": {
+        "welcome": {
+          "title": "歡迎",
+          "content": "歡迎使用 Workspaces，這是 Lucky Vibe Kanban 的全新設計介面。我們正在向部分使用者推出以獲取早期回饋。您可以隨時透過導覽列中的回饋圖示分享您的想法。"
+        },
+        "commandBar": {
+          "title": "命令列",
+          "content": "命令列是您的導覽中心。使用 CMD+K 開啟它，可以搜尋和存取工作區中的所有可用操作。"
+        },
+        "contextBar": {
+          "title": "上下文列",
+          "content": "上下文列讓您可以快速切換不同面板。將它拖曳到最適合您的位置。"
+        },
+        "sidebar": {
+          "title": "工作區側邊欄",
+          "content": "一目了然地檢視所有工作區的狀態。通知會醒目提示需要關注的工作區。封存已合併的工作區以保持側邊欄整潔。"
+        },
+        "multiRepo": {
+          "title": "多儲存庫支援",
+          "content": "將多個儲存庫新增到單一工作區。在處理一個儲存庫時可以參考另一個儲存庫的程式碼，或者同時在多個儲存庫中實作變更。"
+        },
+        "sessions": {
+          "title": "多工作階段",
+          "content": "在單一工作區內建立多個代理對話工作階段，包括與不同代理的工作階段。這可以幫助您繞過對話限制，或在單獨的執行緒中啟動審查代理。"
+        },
+        "diffs": {
+          "title": "差異和評論",
+          "content": "重新設計的差異面板包含變更的檔案樹。直接在差異上評論以向代理提供回饋，當您的工作區連結到 PR 時還可以檢視 GitHub 評論。"
+        },
+        "classicUi": {
+          "title": "返回經典介面",
+          "content": "點擊導覽列左側的退出圖示可返回經典看板。要完全停用新介面，請在設定中的「測試版功能」下更新「啟用 Workspaces 測試版」選項。"
+        }
+      },
+      "logs": {
+        "searchLogs": "搜尋日誌",
+        "selectProcessToView": "選擇一個程序以查看日誌"
+      },
+      "processes": {
+        "noProcesses": "無程序",
+        "terminal": "終端機"
+      },
+      "search": {
+        "matchCount": "{{current}} / {{total}}",
+        "noMatches": "無匹配項"
+      },
+      "contextUsage": {
+        "cumulative": "累計Token：{{tokens}}",
+        "label": "上下文使用量",
+        "emptyTooltip": "上下文使用量暫不可用",
+        "tooltip": "上下文：{{percentage}}% · {{used}} / {{total}} tokens",
+        "ariaLabel": "上下文使用量：{{percentage}}%"
+      },
+      "shortcuts": {
+        "title": "鍵盤快捷鍵",
+        "inWorkspace": "(在工作區中)",
+        "sequentialHint": "組合快捷鍵：先按第一個鍵，然後在500毫秒內按第二個鍵。",
+        "configurableHint": "可在 設定 → 一般 → 訊息輸入 中設定",
+        "groups": {
+          "quickActions": "快捷操作",
+          "navigation": "導覽",
+          "modifiers": "修飾鍵",
+          "goTo": "前往 (G ...)",
+          "workspace": "工作區 (W ...)",
+          "view": "檢視 (V ...)",
+          "issues": "問題 (I ...)",
+          "git": "Git (X ...)",
+          "yank": "複製 (Y ...)",
+          "toggle": "切換 (T ...)",
+          "run": "執行 (R ...)"
+        },
+        "actions": {
+          "showHelp": "顯示說明",
+          "closeCancel": "關閉/取消",
+          "createNewTask": "建立新任務",
+          "deleteSelected": "刪除所選",
+          "focusSearch": "聚焦搜尋",
+          "moveDown": "向下移動",
+          "moveUp": "向上移動",
+          "moveLeft": "向左移動",
+          "moveRight": "向右移動",
+          "openCommandBar": "開啟命令列",
+          "formatInlineCode": "格式化行內程式碼",
+          "sendMessage": "傳送訊息",
+          "settings": "前往設定",
+          "new-workspace": "前往新工作區",
+          "duplicate-workspace": "複製工作區",
+          "rename-workspace": "重新命名工作區",
+          "pin-workspace": "釘選/取消釘選工作區",
+          "archive-workspace": "封存工作區",
+          "delete-workspace": "刪除工作區",
+          "toggle-changes-mode": "切換變更面板",
+          "toggle-logs-mode": "切換日誌面板",
+          "toggle-preview-mode": "切換預覽面板",
+          "toggle-left-sidebar": "切換左側邊欄",
+          "toggle-left-main-panel": "切換聊天面板",
+          "create-issue": "建立問題",
+          "change-issue-status": "變更狀態",
+          "change-issue-priority": "變更優先順序",
+          "change-assignees": "變更負責人",
+          "make-sub-issue-of": "設為子問題",
+          "add-sub-issue": "新增子問題",
+          "remove-parent-issue": "移除父級",
+          "link-workspace": "關聯工作區",
+          "duplicate-issue": "複製問題",
+          "delete-issue": "刪除問題",
+          "git-create-pr": "建立 Pull Request",
+          "git-merge": "合併分支",
+          "git-rebase": "變基分支",
+          "git-push": "推送變更",
+          "copy-path": "複製路徑",
+          "copy-raw-logs": "複製原始日誌",
+          "toggle-dev-server": "切換開發伺服器",
+          "toggle-wrap-lines": "切換自動換行",
+          "run-setup-script": "執行設定腳本",
+          "run-cleanup-script": "執行清理腳本",
+          "run-archive-script": "執行封存腳本"
+        }
+      },
+      "typeahead": {
+        "tags": "標籤",
+        "files": "檔案",
+        "commands": "指令",
+        "chooseRepo": "選擇儲存庫",
+        "selectedRepo": "已選擇儲存庫：{{repoName}}",
+        "missingRepo": "所選儲存庫已無法使用。",
+        "noTagsOrFiles": "找不到標籤或檔案",
+        "createTag": "建立新標籤",
+        "noCommands": "此代理沒有可用的指令。"
+      },
+      "kanban": {
+        "attachments": {
+          "title": "附件",
+          "add": "新增檔案",
+          "empty": "尚無附件",
+          "loadFailed": "無法載入附件。",
+          "uploadFailed": "無法確認上傳。請檢查檔案名稱、大小、格式和存取權限，然後重新整理清單。",
+          "downloadFailed": "無法下載附件。",
+          "retry": "重新整理"
+        },
+        "noVisibleStatuses": "所有狀態已隱藏。請使用顯示設定或切換到其他標籤頁查看問題。",
+        "noProjectFound": "找不到專案",
+        "unassigned": "未指派",
+        "noTagsAvailable": "無可用標籤",
+        "createNewIssue": "建立新問題",
+        "searchTags": "搜尋標籤...",
+        "selectColorFor": "選擇顏色：",
+        "createTag": "建立",
+        "noPrCreated": "未建立 PR",
+        "noCommentsYet": "尚無評論",
+        "createdBy": "建立者",
+        "comments": "評論",
+        "enterCommentPlaceholder": "在此輸入評論...",
+        "attachFile": "附加檔案",
+        "attachFileHint": "附加檔案（每個檔案最大 20MB）",
+        "dropFilesHere": "將檔案拖放到這裡",
+        "fileDropHint": "任意檔案類型，最大 20MB",
+        "unknownUser": "未知使用者",
+        "deletedUser": "已刪除使用者",
+        "replyQuotePrefix": "寫道：",
+        "moreActions": "更多操作",
+        "closePanel": "關閉面板",
+        "copyLink": "複製連結",
+        "issueTitlePlaceholder": "問題標題...",
+        "issueDescriptionPlaceholder": "輸入任務描述...",
+        "createDraftWorkspaceImmediately": "立即建立草稿工作區",
+        "createDraftWorkspaceDescription": "建立議題後，開啟預填了議題詳情的工作區建立表單",
+        "createIssue": "建立任務",
+        "newIssue": "新問題",
+        "previewCodeBlock": "[程式碼區塊]",
+        "previewImage": "[圖片]",
+        "previewImageWithName": "[圖片: {{name}}]",
+        "previewFile": "[檔案]",
+        "previewFileWithName": "[檔案: {{name}}]",
+        "imageAttachmentNameFallback": "附件",
+        "removeImage": "移除圖片",
+        "downloadAttachment": "下載附件",
+        "subIssues": "子任務",
+        "noSubIssues": "無子任務",
+        "markIndependentIssue": "標記為獨立問題",
+        "parentIssue": "父級",
+        "subIssueIndicator": "↳",
+        "viewTabs": {
+          "active": "活動",
+          "all": "全部",
+          "archived": "Archived"
+        },
+        "loginRequired": {},
+        "team": "團隊",
+        "personal": "個人",
+        "searchPlaceholder": "搜尋議題...",
+        "filters": "篩選",
+        "clearFilters": "清除篩選",
+        "filtersDescription": "調整此看板檢視的篩選和排序。",
+        "filterByTag": "依標籤篩選",
+        "filterByPriority": "依優先級篩選",
+        "tags": "標籤",
+        "sortBy": "排序",
+        "workspaceSidebar": {
+          "sortDialogTitle": "排序工作區",
+          "sortDialogDescription": "選擇側邊欄中工作區的排序方式。",
+          "sortByLabel": "排序依據",
+          "sortOrderLabel": "排序順序",
+          "sortUpdatedAt": "更新時間",
+          "sortCreatedAt": "建立時間",
+          "filterDialogTitle": "篩選工作區",
+          "filterDialogDescription": "依專案和 PR 狀態縮小工作區範圍。",
+          "projectFilterLabel": "專案",
+          "prFilterLabel": "PR",
+          "prFilterAll": "全部",
+          "prFilterHasPr": "有 PR",
+          "prFilterNoPr": "無 PR",
+          "noProject": "無專案",
+          "sortButtonTitle": "排序工作區",
+          "filterButtonTitle": "篩選工作區"
+        },
+        "sortAscending": "升序",
+        "sortDescending": "降序",
+        "assignee": "負責人",
+        "self": "我",
+        "priority": "優先級",
+        "subIssuesFilterLabel": "子議題",
+        "workspacesFilterLabel": "工作區",
+        "selectAssignees": "選擇負責人...",
+        "relationships": "關係",
+        "noRelationships": "無關係",
+        "openProjectsGuide": "專案指南",
+        "editProjectSettings": "編輯專案設定",
+        "linkWorkspace": "關聯工作區...",
+        "createNewWorkspace": "新增工作區",
+        "workspaces": "工作區",
+        "showingWorkspaces": "顯示 {{total}} 個中的 {{count}} 個",
+        "changeColor": "變更顏色",
+        "editName": "編輯名稱",
+        "deleteStatus": "刪除狀態",
+        "cannotDeleteWithIssues": "請先移動議題",
+        "lastVisibleStatus": "至少需要保留一個可見狀態",
+        "showStatus": "顯示狀態",
+        "hideStatus": "隱藏狀態",
+        "newStatus": "新狀態",
+        "visibleColumns": "可見欄",
+        "dragToRearrange": "拖曳以重新排序",
+        "addColumn": "新增欄",
+        "projectsGuide": {
+          "intro": {
+            "title": "歡迎",
+            "content": "歡迎使用 Lucky Vibe Kanban。使用此面板中的說明內容了解基本流程，然後建立第一個議題。你可以隨時從導覽列重新開啟此說明對話框或提交回饋。"
+          },
+          "welcome": {
+            "title": "專案",
+            "content": "專案頁面用於管理議題。你可以用看板或清單檢視議題，並依狀態、標籤、負責人等條件篩選。"
+          },
+          "issues": {
+            "title": "議題",
+            "content": "每個議題代表一個要實作的功能或要解決的問題。議題可以包含狀態、優先級、負責人、標籤、關係、留言、子議題等資訊。"
+          },
+          "workspaces": {
+            "title": "工作區",
+            "content": "開始處理議題時，請建立一個工作區。一個議題可以有多個工作區。議題描述要完成的工作，工作區承載實際執行過程。"
+          }
+        },
+        "switchToList": "Switch to list view",
+        "switchToKanban": "Switch to kanban view"
+      },
+      "createMode": {
+        "headings": {
+          "repoStep": "你想在哪些儲存庫上工作？",
+          "chatStep": "你想做什麼工作？"
+        },
+        "repoPicker": {
+          "actions": {
+            "recent": "最近",
+            "browse": "瀏覽",
+            "create": "建立"
+          },
+          "setupHintTitle": "設定腳本",
+          "setupHint": "提示：在設定 → 儲存庫中為此儲存庫設定安裝腳本",
+          "setupHintDismiss": "關閉",
+          "setupHintLink": "在設定中配置",
+          "selectBranch": "選擇分支",
+          "changeBranch": "變更分支",
+          "removeRepo": "移除 {{name}}",
+          "errors": {
+            "alreadySelected": "已選擇此儲存庫",
+            "noRecentRepositories": "未找到最近使用的儲存庫。請改為瀏覽儲存庫。",
+            "loadRepositoriesOrBranches": "載入儲存庫或分支失敗",
+            "registerRepository": "註冊儲存庫失敗",
+            "createRepository": "建立儲存庫失敗",
+            "loadBranches": "載入分支失敗"
+          }
+        }
+      },
+      "modelSelector": {
+        "preset": "預設配置",
+        "custom": "自訂",
+        "permissions": "權限",
+        "permissionAuto": "自動",
+        "permissionAsk": "詢問",
+        "permissionPlan": "計畫",
+        "agent": "代理",
+        "default": "預設",
+        "model": "模型",
+        "clearOverride": "Clear override",
+        "unverified": "Unverified",
+        "unsupported": "Unsupported",
+        "approvalNever": "Never ask",
+        "approvalOnRequest": "Ask when needed",
+        "approvalUntrusted": "Ask for untrusted operations",
+        "source": {
+          "override": "Explicit override",
+          "profile": "Inherited: explicit profile setting",
+          "configured": "Inherited: configured value",
+          "provider": "Inherited: provider default",
+          "resume": "Inherited: resumed value (unverified)",
+          "unverified": "Inherited value is unverified"
+        }
+      },
+      "crashScreen": {
+        "title": "發生了錯誤",
+        "description": "應用程式遇到了意外錯誤。",
+        "reload": "重新載入",
+        "showDetails": "顯示詳情",
+        "hideDetails": "隱藏詳情"
+      },
+      "syncError": {
+        "networkErrors": "網路錯誤",
+        "streamsAffected": "{{count}} 個資料流受影響",
+        "streamsAffected_other": "{{count}} 個資料流受影響",
+        "status": "(狀態 {{status}})",
+        "refreshPage": "重新整理頁面"
+      },
+      "onboardingSignIn": {},
+      "appBar": {
+        "kanban": {}
+      },
+      "personal": "個人",
+      "askQuestion": {
+        "title": "代理正在提問",
+        "selectMultiple": "多選",
+        "confirmSelection": "確認選擇",
+        "submitting": "正在提交回答...",
+        "answeredCount": "已回答{{count}}個問題",
+        "answeredCount_other": "已回答{{count}}個問題"
+      },
+      "todo": {
+        "expandBody": "展開",
+        "collapseBody": "收起",
+        "creationSource": "建立途徑：{{source}}",
+        "creationSourceUnknown": "未知",
+        "creationSourceHint": "此 TODO 建立時使用的途徑，不表示提出者或作者。",
+        "title": "TODO list",
+        "board": "Kanban board",
+        "newBody": "Add a thought or TODO…",
+        "category": "Category",
+        "uncategorized": "Uncategorized",
+        "categoryRequired": "請先輸入分類，再新增 TODO。",
+        "inputHint": "Enter 傳送/新增，Ctrl+Enter 換行",
+        "add": "Add",
+        "showCompleted": "Show completed",
+        "empty": "No TODOs to show. Add your next thought above.",
+        "editBody": "Edit TODO",
+        "save": "Save",
+        "cancel": "Cancel",
+        "markComplete": "Mark complete: {{body}}",
+        "markIncomplete": "Mark incomplete: {{body}}",
+        "relatedCard": "Related card",
+        "itemActions": "TODO actions",
+        "edit": "Edit",
+        "delete": "Delete",
+        "confirmDelete": "Delete this TODO?",
+        "project": "Project",
+        "chooseProject": "Choose a Project",
+        "integration": "自動合併"
+      },
+      "integrationPanel": {},
+      "markdownReading": {
+        "outline": "目錄",
+        "decision": "等待決策",
+        "note": "備註",
+        "tip": "提示",
+        "important": "重要",
+        "warning": "警告",
+        "caution": "注意"
+      },
+      "interactiveHelp": {
+        "currentSource": "Current distribution",
+        "answerSource": "Source for this question and answer",
+        "unknownRevision": "Unknown revision",
+        "openWorkspace": "Open input, approvals and execution details",
+        "title": "Ask LVK",
+        "description": "Ask the configured default agent about this version of LVK. It reads bundled public source, documentation and Git history. Existing agent authentication and usage costs apply.",
+        "conversation": "Conversation",
+        "new": "New conversation",
+        "loading": "Loading…",
+        "question": "Your question",
+        "ask": "Ask",
+        "cancel": "Cancel answer",
+        "delete": "Delete conversation",
+        "retention": "Conversations are retained until deleted. Closing help does not cancel an answer. To develop LVK, use a normal Project and Workspace.",
+        "status": {
+          "pending": "Queued",
+          "starting": "Starting",
+          "running": "Investigating…",
+          "awaiting_input": "Waiting for input",
+          "awaiting_approval": "Waiting for approval",
+          "cancelling": "Cancelling…",
+          "succeeded": "Answered",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "crashed": "Agent crashed",
+          "audit_failed": "Audit failed"
+        }
+      },
+      "diffStreamError": "Diff 串流錯誤：{{message}}"
+    },
+    "settings": {
+      "settings": {
+        "common": {
+          "unsavedChanges": "• 您有未儲存的變更",
+          "discardChangesConfirm": "放棄未儲存的變更？"
+        },
+        "unsavedChanges": {
+          "title": "未儲存的變更",
+          "message": "您有未儲存的變更。確定要關閉而不儲存嗎？",
+          "discard": "放棄變更",
+          "cancel": "繼續編輯"
+        },
+        "layout": {
+          "nav": {
+            "title": "設定",
+            "general": "一般",
+            "generalDesc": "主題、通知與偏好設定",
+            "projects": "專案",
+            "projectsDesc": "專案儲存庫與設定",
+            "repos": "儲存庫",
+            "reposDesc": "儲存庫腳本與設定",
+            "agents": "代理",
+            "agentsDesc": "編碼代理設定",
+            "mcp": "MCP 伺服器",
+            "mcpDesc": "模型上下文協議伺服器",
+            "agent-tools": "Agent 工具",
+            "agent-toolsDesc": "原生 MCP 伺服器和技能",
+            "remote-projects": "專案",
+            "remote-projectsDesc": "管理專案",
+            "mcp-integration": "MCP integration",
+            "saved-filters": "看板篩選器"
+          }
+        },
+        "general": {
+          "loading": "載入設定中...",
+          "loadError": "載入設定失敗。",
+          "save": {
+            "button": "儲存設定",
+            "success": "✓ 設定儲存成功！",
+            "error": "儲存設定失敗",
+            "discard": "放棄"
+          },
+          "appearance": {
+            "title": "外觀",
+            "description": "自訂應用程式的外觀與風格。",
+            "theme": {
+              "label": "主題",
+              "helper": "選擇您喜歡的配色方案。",
+              "options": {
+                "system": "系統",
+                "light": "淺色",
+                "dark": "深色"
+              }
+            },
+            "colorTheme": {
+              "label": "顏色主題",
+              "helper": "分別選擇淺色與深色時使用的配色。儲存後生效。",
+              "light": "淺色顏色主題",
+              "dark": "深色顏色主題",
+              "systemLight": "系統為淺色時",
+              "systemDark": "系統為深色時",
+              "names": {
+                "standard": "標準",
+                "paper": "Paper",
+                "linen": "Linen",
+                "navy": "Navy",
+                "indigo": "Indigo"
+              }
+            },
+            "language": {
+              "label": "語言",
+              "placeholder": "選擇語言",
+              "helper": "選擇您偏好的語言。瀏覽器預設將跟隨系統語言。"
+            }
+          },
+          "taskExecution": {
+            "title": "預設編碼代理",
+            "description": "選擇任務的預設編碼代理。",
+            "executor": {
+              "label": "預設代理設定檔",
+              "placeholder": "選擇設定檔",
+              "helper": "選擇建立任務執行時要使用的預設代理設定檔。"
+            },
+            "variant": "預設",
+            "defaultLabel": "預設"
+          },
+          "github": {
+            "title": "GitHub 整合"
+          },
+          "git": {
+            "title": "Git",
+            "description": "設定 Git 分支命名偏好",
+            "branchPrefix": {
+              "label": "分支前綴",
+              "placeholder": "vk",
+              "helper": "自動產生的分支名稱前綴。留空表示不使用前綴。",
+              "preview": "預覽：",
+              "previewWithPrefix": "{{prefix}}/1a2b-task-name",
+              "previewNoPrefix": "1a2b-task-name",
+              "errors": {
+                "slash": "前綴不能包含 '/'。",
+                "startsWithDot": "前綴不能以 '.' 開頭。",
+                "endsWithDot": "前綴不能以 '.' 或 '.lock' 結尾。",
+                "invalidSequence": "包含無效序列（..、@{）。",
+                "invalidChars": "包含無效字元。",
+                "controlChars": "包含控制字元。"
+              }
+            },
+            "workspaceDir": {
+              "label": "工作區目錄",
+              "placeholder": "~/",
+              "helper": "工作區將在此路徑內的 .vibe-kanban-workspaces 子目錄中建立。留空以使用系統預設值。變更需要重新啟動應用程式。",
+              "browse": "瀏覽",
+              "dialogTitle": "選擇工作區目錄",
+              "dialogDescription": "選擇一個目錄。工作區將在其中的 .vibe-kanban-workspaces 子目錄中建立。"
+            }
+          },
+          "commits": {
+            "title": "原始碼提交",
+            "manifestBody": {
+              "label": "在提交訊息中包含 Change Manifest 的意圖",
+              "helper": "在 LVK 為一般 Run 建立的原始碼提交中附加目的、變更、設計決策和驗證摘要等資訊。訊息會透過 Git push/clone 分享。Manifest 檔案仍是權威來源。不適用於既有提交、自動合併或修復、Wiki 及直接 squash 提交。發布開始後，重試使用已固定的訊息。"
+            }
+          },
+          "pullRequests": {
+            "title": "PR",
+            "description": "設定 PR 建立行為",
+            "autoDescription": {
+              "label": "預設自動產生 PR 描述",
+              "helper": "啟用後，AI 代理會在建立 PR 後自動更新標題與描述。"
+            },
+            "customPrompt": {
+              "useCustom": "使用自訂提示",
+              "helper": "產生 PR 描述時 AI 代理使用的自訂提示。使用 {pr_number} 與 {pr_url} 作為佔位符。"
+            }
+          },
+          "notifications": {
+            "title": "通知",
+            "description": "控制何時與如何接收通知。",
+            "sound": {
+              "label": "音效通知",
+              "helper": "任務執行完成執行時播放音效。",
+              "fileLabel": "音效",
+              "filePlaceholder": "選擇音效",
+              "fileHelper": "選擇任務完成時播放的音效。點擊音量按鈕可預覽。"
+            },
+            "push": {
+              "label": "推播通知",
+              "helper": "任務執行完成執行時顯示系統通知。"
+            }
+          },
+          "messageInput": {
+            "title": "訊息輸入",
+            "description": "設定在聊天輸入中傳送訊息的方式。",
+            "shortcut": {
+              "label": "傳送訊息快捷鍵",
+              "helper": "選擇傳送訊息的鍵盤快捷鍵。",
+              "enterLabel": "Enter（Shift+Enter 換行）"
+            }
+          },
+          "taskTemplates": {
+            "title": "標籤",
+            "description": "建立可用 @tag_name 插入任務描述的可重用文字片段。"
+          },
+          "tags": {
+            "manager": {
+              "title": "任務標籤",
+              "addTag": "新增標籤",
+              "noTags": "尚無標籤。為常見任務描述建立可重用文字片段。在任何任務中使用 @tag_name。",
+              "table": {
+                "tagName": "標籤名稱",
+                "content": "內容",
+                "actions": "操作"
+              },
+              "actions": {
+                "editTag": "編輯標籤",
+                "deleteTag": "刪除標籤"
+              },
+              "deleteConfirm": "您確定要刪除標籤 {{tagName}} 嗎？"
+            },
+            "dialog": {
+              "createTitle": "建立標籤",
+              "editTitle": "編輯標籤",
+              "tagName": {
+                "label": "標籤名稱",
+                "required": "*",
+                "hint": "在任務描述中使用 @ 加上此名稱：@{{tagName}}",
+                "placeholder": "例如：bug_fix、test_plan、api_docs",
+                "error": "標籤名稱不能包含空白。請使用底線（例如：my_tag）"
+              },
+              "content": {
+                "label": "內容",
+                "required": "*",
+                "hint": "在任務描述中使用 @{{tagName}} 時會插入的文字",
+                "placeholder": "輸入使用此標籤時要插入的文字"
+              },
+              "errors": {
+                "nameRequired": "標籤名稱為必填",
+                "saveFailed": "儲存標籤失敗"
+              },
+              "buttons": {
+                "create": "建立",
+                "update": "更新"
+              }
+            }
+          },
+          "safety": {
+            "title": "安全與免責聲明",
+            "description": "重設安全警告與入門流程確認。",
+            "disclaimer": {
+              "title": "免責聲明確認",
+              "description": "重設安全免責聲明。",
+              "button": "重設"
+            },
+            "onboarding": {
+              "title": "入門流程",
+              "description": "重設入門流程。",
+              "button": "重設"
+            }
+          },
+          "beta": {
+            "title": "Beta 功能",
+            "description": "在正式發布前試用實驗性功能。",
+            "workspaces": {
+              "label": "啟用工作區 Beta",
+              "helper": "查看任務執行時使用新的工作區介面。任務將首先在任務檢視中開啟，執行將在新的工作區檢視中開啟。"
+            }
+          }
+        },
+        "agents": {
+          "title": "編碼代理設定",
+          "description": "使用不同設定自訂編碼代理的行為。",
+          "loading": "載入代理設定中...",
+          "selectAgent": "選擇代理",
+          "save": {
+            "button": "儲存代理設定",
+            "success": "✓ 執行器設定儲存成功！"
+          },
+          "availability": {
+            "checking": "檢查中...",
+            "checkingAvailability": "正在檢查可用性...",
+            "available": "代理可用",
+            "notFoundSimple": "找不到代理",
+            "loginDetected": "偵測到最近使用",
+            "loginDetectedTooltip": "找到此代理的最近驗證憑證",
+            "installationFound": "偵測到曾使用",
+            "installationFoundTooltip": "找到代理設定。您可能需要登入才能使用。"
+          },
+          "editor": {
+            "formLabel": "編輯 JSON",
+            "agentLabel": "代理",
+            "agentPlaceholder": "選擇執行器類型",
+            "configLabel": "設定",
+            "configPlaceholder": "選擇設定",
+            "createNew": "新建...",
+            "deleteTitle": "無法刪除最後一個設定",
+            "deleteButton": "刪除 {{name}}",
+            "deleteText": "刪除",
+            "makeDefault": "設為預設",
+            "isDefault": "預設",
+            "isHidden": "已隱藏",
+            "isDisabled": "已停用",
+            "showInPickers": "在選擇器中顯示",
+            "hideFromPickers": "從選擇器中隱藏",
+            "enableAgent": "啟用智能體",
+            "disableAgent": "停用智能體",
+            "enabledLabel": "啟用此智能體",
+            "enabledDescription": "停用後仍可保留和編輯配置，但不會出現在新的智能體選擇器中。",
+            "advancedConfig": "進階配置",
+            "advancedConfigCount_one": "{{count}} 個欄位",
+            "advancedConfigCount_other": "{{count}} 個欄位",
+            "jsonLabel": "代理設定（JSON）",
+            "jsonPlaceholder": "載入設定檔中...",
+            "jsonLoading": "載入中...",
+            "pathLabel": "設定檔位置："
+          },
+          "errors": {
+            "deleteFailed": "刪除設定失敗。請重試。",
+            "saveFailed": "儲存代理設定失敗。請重試。",
+            "saveConfigFailed": "儲存設定失敗。請重試。",
+            "visibilitySaveFailed": "更新代理可見性失敗。請重試。",
+            "schemaNotFound": "找不到執行器類型 {{executor}} 的結構描述"
+          },
+          "tree": {
+            "search": "搜尋設定...",
+            "expandAll": "全部展開",
+            "collapseAll": "全部收合",
+            "noResults": "沒有符合的設定",
+            "noConfigs": "沒有可用的設定",
+            "selectConfig": "從側邊欄選擇一個設定來查看和編輯其設定。"
+          },
+          "deleteConfigDialog": {
+            "title": "刪除設定？",
+            "description": "這將從 {{executorType}} 執行器中永久刪除「{{configName}}」。此操作無法復原。"
+          }
+        },
+        "mcp": {
+          "title": "MCP 伺服器設定",
+          "description": "設定模型上下文協議伺服器，使用自訂工具與資源擴充編碼代理功能。",
+          "loading": "載入 MCP 設定中...",
+          "applying": "套用設定中...",
+          "labels": {
+            "agent": "代理",
+            "agentPlaceholder": "選擇執行器",
+            "agentHelper": "選擇要設定 MCP 伺服器的代理。",
+            "serverConfig": "伺服器設定（JSON）",
+            "popularServers": "熱門伺服器",
+            "serverHelper": "點擊卡片將該 MCP 伺服器插入到上方 JSON 中。",
+            "saveLocation": "變更將儲存到："
+          },
+          "loadingStates": {
+            "jsonEditor": "載入中...",
+            "configuration": "載入目前 MCP 伺服器設定..."
+          },
+          "errors": {
+            "loadFailed": "載入設定失敗。",
+            "invalidJson": "JSON 格式無效",
+            "validationError": "驗證錯誤",
+            "saveFailed": "儲存 MCP 伺服器失敗",
+            "applyFailed": "套用 MCP 伺服器設定失敗",
+            "addServerFailed": "新增預設伺服器失敗",
+            "mcpError": "MCP 設定錯誤：{{error}}",
+            "notSupported": "不支援 MCP",
+            "supportMessage": "要使用 MCP 伺服器，請在上方選擇支援 MCP 的執行器（Claude Code 或 Codex）。"
+          },
+          "save": {
+            "button": "儲存 MCP 設定",
+            "success": "設定已儲存！",
+            "successMessage": "✓ MCP 設定儲存成功！",
+            "loading": "載入目前 MCP 伺服器設定..."
+          }
+        },
+        "projects": {
+          "title": "專案設定",
+          "description": "設定專案專屬的腳本與選項。",
+          "loading": "載入專案中...",
+          "loadError": "載入專案失敗。",
+          "selector": {
+            "label": "選擇專案",
+            "placeholder": "選擇要設定的專案",
+            "helper": "選擇專案以查看與編輯其設定。",
+            "noProjects": "沒有可用的專案"
+          },
+          "general": {
+            "title": "一般設定",
+            "description": "設定基本專案資訊。",
+            "name": {
+              "label": "專案名稱",
+              "placeholder": "輸入專案名稱",
+              "helper": "此專案的顯示名稱。"
+            },
+            "repoPath": {
+              "label": "Git 儲存庫路徑",
+              "placeholder": "/path/to/your/existing/repo",
+              "helper": "磁碟上的 Git 儲存庫絕對路徑。"
+            }
+          },
+          "save": {
+            "button": "儲存專案設定",
+            "success": "✓ 專案設定儲存成功！",
+            "error": "儲存專案設定失敗",
+            "discard": "放棄",
+            "confirmSwitch": "您有未儲存的變更。確定要切換專案嗎？您的變更將會遺失。",
+            "saving": "正在儲存..."
+          },
+          "repositories": {
+            "title": "儲存庫",
+            "description": "管理此專案中的 Git 儲存庫",
+            "noRepositories": "未設定儲存庫",
+            "addRepository": "新增儲存庫"
+          }
+        },
+        "repos": {
+          "title": "儲存庫設定",
+          "description": "設定此儲存庫在工作區中使用時執行的腳本。",
+          "loading": "載入儲存庫中...",
+          "loadError": "載入儲存庫失敗。",
+          "addRepo": {
+            "button": "新增儲存庫",
+            "dialogTitle": "選擇 Git 儲存庫",
+            "dialogDescription": "選擇一個現有的 git 儲存庫進行註冊。",
+            "error": "註冊儲存庫失敗"
+          },
+          "selector": {
+            "label": "選擇儲存庫",
+            "placeholder": "選擇要設定的儲存庫",
+            "helper": "選擇儲存庫以查看與編輯其設定。",
+            "noRepos": "沒有可用的儲存庫"
+          },
+          "general": {
+            "title": "一般設定",
+            "description": "設定基本儲存庫資訊。",
+            "displayName": {
+              "label": "顯示名稱",
+              "placeholder": "輸入顯示名稱",
+              "helper": "此儲存庫的易讀名稱。"
+            },
+            "path": {
+              "label": "儲存庫路徑"
+            },
+            "defaultWorkingDir": {
+              "label": "預設工作目錄",
+              "placeholder": "例如：packages/frontend",
+              "helper": "單儲存庫工作區中程式碼代理執行的子目錄。在建立工作區時設定。留空則使用儲存庫根目錄。"
+            },
+            "defaultTargetBranch": {
+              "label": "預設目標分支",
+              "placeholder": "選擇分支",
+              "helper": "新工作區的預設基礎分支。工作樹從此分支建立，PR 將以此分支為目標。",
+              "search": "搜尋分支",
+              "noBranches": "找不到分支",
+              "loading": "正在載入分支...",
+              "useCurrent": "使用目前分支"
+            }
+          },
+          "scripts": {
+            "title": "腳本與設定",
+            "description": "設定此儲存庫的設定腳本、清理腳本與要複製的檔案。這些腳本在儲存庫用於任何工作區時執行。",
+            "setup": {
+              "label": "設定腳本",
+              "helper": "此腳本在工作樹內執行，於建立後、編碼代理啟動前執行。用於安裝相依套件或準備環境等設定工作。",
+              "parallelLabel": "與編碼代理平行執行設定腳本",
+              "parallelHelper": "啟用後，設定腳本將與編碼代理同時執行，而不是等待設定完成後再啟動。"
+            },
+            "cleanup": {
+              "label": "清理腳本",
+              "helper": "此腳本在工作樹內執行，於編碼代理執行後（僅在有變更時）執行。用於品質保證工作，如執行 linter、格式化工具、測試或其他驗證步驟。"
+            },
+            "archive": {
+              "label": "歸檔腳本",
+              "helper": "當工作區被歸檔時，此腳本在工作樹內執行。用於清理工作，如停止服務、釋放資源或儲存狀態。"
+            },
+            "copyFiles": {
+              "label": "複製檔案",
+              "helper": "要從原始儲存庫目錄複製到工作樹的檔案清單（以逗號分隔）。適合用於 .env 等環境檔案。請確保這些檔案已加入 gitignore！",
+              "placeholder": "檔案路徑或 glob 模式（例如：.env、config/*.json）"
+            },
+            "devServer": {
+              "label": "開發伺服器腳本",
+              "helper": "啟動此儲存庫的開發伺服器。腳本會從儲存庫的工作樹目錄執行。"
+            }
+          },
+          "linkedProjects": {
+            "title": "關聯專案",
+            "description": "在預設工作區設定中使用此儲存庫的專案。",
+            "loading": "正在檢查專案…",
+            "none": "沒有關聯的專案"
+          },
+          "remove": {
+            "title": "移除儲存庫",
+            "description": "從 Lucky Vibe Kanban 取消關聯此儲存庫。磁碟上的檔案不會被刪除。",
+            "button": "移除",
+            "confirm": "移除儲存庫",
+            "dialogTitle": "移除「{{name}}」？",
+            "dialogDescription": "這將從 Lucky Vibe Kanban 取消關聯此儲存庫。您磁碟上的檔案不受影響。您可以稍後重新加入。",
+            "success": "儲存庫移除成功。",
+            "error": "移除儲存庫失敗。"
+          },
+          "save": {
+            "button": "儲存儲存庫設定",
+            "success": "儲存庫設定儲存成功！",
+            "error": "儲存儲存庫設定失敗",
+            "unsavedChanges": "您有未儲存的變更",
+            "discard": "放棄",
+            "confirmSwitch": "您有未儲存的變更。確定要切換儲存庫嗎？您的變更將會遺失。"
+          }
+        },
+        "remoteProjects": {
+          "title": "專案",
+          "description": "管理跨組織同步的雲端專案。",
+          "loading": "正在載入遠端專案...",
+          "loadError": "載入組織失敗",
+          "noProjects": "尚無專案。建立一個專案後即可開始。",
+          "selectOrg": "選擇一個組織",
+          "createSuccess": "專案建立成功",
+          "deleteSuccess": "專案刪除成功",
+          "nameRequired": "請輸入專案名稱",
+          "saveSuccess": "專案更新成功",
+          "saveError": "更新專案失敗",
+          "columns": {
+            "organizations": "組織",
+            "projects": "專案"
+          },
+          "actions": {
+            "addProject": "新增專案"
+          },
+          "form": {
+            "name": {
+              "label": "專案名稱",
+              "placeholder": "輸入專案名稱"
+            },
+            "color": {
+              "label": "專案顏色"
+            },
+            "statuses": {
+              "label": "專案狀態",
+              "description": "管理此專案的看板欄。"
+            },
+            "defaultRepos": {
+              "label": "目前裝置工作空間",
+              "description": "專案在 {{host}} 上使用的本機工作目錄。Git 儲存庫還會保存基礎分支。新建執行時會預填這些資訊，啟動智慧體前仍需確認。",
+              "empty": "目前裝置尚未設定工作空間",
+              "addButton": "選擇或變更",
+              "addNew": "選擇專案工作空間",
+              "pickerDescription": "為專案選擇 {{host}} 上的本機目錄。Git 儲存庫需要選擇基礎分支；一般目錄會儲存為直接工作目錄。",
+              "branchLabel": "分支",
+              "current": "目前",
+              "remove": "移除目前工作資料夾",
+              "executionSettings": "本機執行設定",
+              "executionSettingsDescription": "工作子目錄、開發伺服器、Setup、Cleanup 和 Worktree 檔案。",
+              "noBranches": "此儲存庫沒有分支",
+              "fetchError": "無法載入儲存庫",
+              "saveError": "儲存預設工作位置失敗"
+            }
+          },
+          "loginRequired": {
+            "title": "需要登入",
+            "description": "登入後才能管理遠端專案。",
+            "action": "登入"
+          }
+        },
+        "hostPicker": {
+          "thisMachine": "本機",
+          "localHost": "本地主機",
+          "remoteHost": "遠端主機",
+          "noHostAvailable": "暫無可用於主機特定設定的主機。",
+          "pairMachineHint": "配對一台機器後即可開啟機器設定。",
+          "selectMachineHint": "選擇一台機器以開啟機器設定。"
+        },
+        "repositoryPush": {
+          "commitCount": "未發布提交數：{{count}}",
+          "title": "Push repository branch",
+          "description": "Publish a local repository branch using the registered GitHub authentication.",
+          "branch": "Local branch",
+          "remote": "Configured remote",
+          "preview": "Review push target",
+          "push": "Push confirmed commit",
+          "recheck": "Check remote result",
+          "confirm": "I confirm this repository, remote, commit and destination. Publish this history, including any Issue archives it contains.",
+          "history": "This publishes the selected commit and its history, which may include archived Issue text.",
+          "source": "Source SHA",
+          "destination": "Destination branch",
+          "remoteSha": "Observed remote SHA",
+          "absent": "Branch does not exist",
+          "error": "The operation could not be confirmed. Check its result before attempting another push.",
+          "unknown": "Result unknown. Use Check remote result; do not repeat the push.",
+          "request": "Request ID",
+          "status": "Status",
+          "choose": "Select…",
+          "noProject": "Open this repository in a linked Project to push.",
+          "published": "The remote branch points to the confirmed source SHA.",
+          "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
+          "newReview": "Review another push"
+        },
+        "scope": {
+          "saved-filters": "Manage shared Kanban filter definitions for a project."
+        }
+      },
+      "integrations": {
+        "github": {
+          "cliSetup": {
+            "title": "GitHub CLI 設定",
+            "description": "需要 GitHub CLI 驗證才能建立 PR 並與 GitHub 儲存庫互動。",
+            "setupWillTitle": "此設定將：",
+            "steps": {
+              "checkInstalled": "檢查是否已安裝 GitHub CLI (gh)",
+              "installHomebrew": "如有需要，透過 Homebrew 安裝（macOS）",
+              "authenticate": "使用 OAuth 進行 GitHub 驗證"
+            },
+            "setupNote": "設定會在聊天視窗中執行。您需要在瀏覽器中完成驗證。",
+            "runSetup": "執行設定",
+            "running": "執行中...",
+            "errors": {
+              "brewMissing": "未安裝 Homebrew。請安裝以啟用自動設定。",
+              "notSupported": "此平台不支援自動設定。請手動安裝 GitHub CLI。",
+              "setupFailed": "執行 GitHub CLI 設定失敗。"
+            },
+            "help": {
+              "homebrew": {
+                "description": "自動安裝需要 Homebrew。請至",
+                "brewSh": "brew.sh",
+                "manualInstall": "安裝 Homebrew，然後重新執行設定。或使用以下指令手動安裝 GitHub CLI：",
+                "afterInstall": "安裝後，使用以下指令進行驗證："
+              },
+              "manual": {
+                "description": "從",
+                "officialDocs": "官方文件",
+                "andAuthenticate": "安裝 GitHub CLI，並使用您的 GitHub 帳號進行驗證。"
+              }
+            }
+          }
+        }
+      },
+      "runtimeAccess": {
+        "title": "執行環境存取",
+        "description": "允許受信任的 MCP 用戶端操作檔案和執行程式。",
+        "files": "允許透過 MCP 讀寫檔案",
+        "execute": "允許透過 MCP 執行程式",
+        "restrict": "限制檔案存取根目錄",
+        "roots": "允許的根目錄（絕對路徑，每行一個）",
+        "osAuthority": "這不是沙箱。允許執行時，程式也可以存取設定範圍以外的路徑。",
+        "permissions": "預設兩項權限皆為 ON，檔案根目錄為 /。關閉檔案權限僅禁止直接 API。允許讀取 Workspace，但拒絕直接修改，以及以 Workspace 為 cwd 啟動程式。共用資源請使用現有協調流程。",
+        "revoke": "關閉執行不會終止執行中的程序，但會禁止觀察、輸出和停止。現有逾時維持不變。",
+        "denied": "無法取得設定。請以管理員身分登入。",
+        "loading": "載入中…"
+      },
+      "externalEditors": {
+        "title": "External editor integrations",
+        "description": "These settings are shared by this LVK server. Edit the URI if your PC uses a different SSH host or alias.",
+        "variables": "Use <lvk_workspace_dir> for the workspace/repository directory and <lvk_file_path> for a file. Placeholders are supported in URI paths and query values. Names must be unique (1–80 characters); templates up to 8192 bytes.",
+        "migration": "Previous IDE, command and SSH settings are no longer used. Configure a named URI here.",
+        "name": "Menu name",
+        "template": "URI template",
+        "up": "Move up",
+        "down": "Move down",
+        "remove": "Remove",
+        "add": "Add integration",
+        "open": "Open in external editor",
+        "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
+        "loading": "Resolving links…",
+        "empty": "No external editors configured. Add an integration in Settings."
+      }
+    },
+    "projects": {
+      "createProjectDialog": {
+        "title": "Create Project",
+        "description": "Create a new project in this organization.",
+        "nameLabel": "Project name",
+        "namePlaceholder": "Enter project name",
+        "selectColor": "Select project color",
+        "creating": "Creating...",
+        "createButton": "Create Project",
+        "keyLabel": "Project key",
+        "keyHint": "2–10 letters or digits, starting with a letter. Cannot be changed later.",
+        "keyInvalid": "Use 2–10 ASCII letters or digits, starting with a letter.",
+        "keyDuplicate": "This project key is already in use."
+      },
+      "deleteProjectDialog": {
+        "title": "Delete Project?",
+        "description": "This will permanently delete \"{{name}}\" and all its issues. This action cannot be undone.",
+        "error": "Failed to delete project. Please try again."
+      }
+    },
+    "tasks": {
+      "dropzone": {
+        "dropImagesHere": "將圖片拖放到這裡",
+        "supportedFormats": "支援 PNG、JPG、GIF、WebP、SVG 格式"
+      },
+      "gitPanel": {
+        "advanced": {
+          "placeholder": "例如：acme Corp"
+        }
+      },
+      "loading": "載入任務中...",
+      "actions": {
+        "addTask": "新增任務"
+      },
+      "rebase": {
+        "common": {
+          "action": "重基底",
+          "inProgress": "重基底中..."
+        },
+        "dialog": {
+          "title": "重基底任務執行",
+          "description": "選擇新的基底分支以將此任務執行重基底到該分支上。",
+          "upstreamLabel": "上游分支",
+          "upstreamPlaceholder": "選擇上游分支",
+          "targetLabel": "目標分支",
+          "targetPlaceholder": "選擇目標分支",
+          "advanced": "進階"
+        }
+      },
+      "branches": {
+        "changeTarget": {
+          "dialog": {
+            "title": "變更目標分支",
+            "description": "為任務執行選擇新的目標分支。",
+            "placeholder": "選擇目標分支",
+            "action": "變更分支",
+            "inProgress": "變更中..."
+          }
+        }
+      },
+      "repos": {
+        "selector": {
+          "placeholder": "選擇儲存庫",
+          "empty": "沒有可用的儲存庫"
+        }
+      },
+      "repoBranchSelector": {
+        "label": "基底分支"
+      },
+      "diff": {
+        "filesChanged_one": "{{count}} 個檔案已變更",
+        "filesChanged_other": "{{count}} 個檔案已變更"
+      },
+      "processes": {
+        "noLogsAvailable": "沒有可用的日誌",
+        "noProcesses": "找不到此執行的執行程序。"
+      },
+      "followUp": {
+        "queuedMessage": "訊息已加入佇列 - 會在目前執行完成後處理"
+      },
+      "todoPopup": {
+        "title": "任務",
+        "progress": "{{completed}}/{{total}} 已完成",
+        "noTasks": "暫無任務"
+      },
+      "attempt": {
+        "actions": {}
+      },
+      "git": {
+        "labels": {
+          "taskBranch": "任務分支"
+        },
+        "branch": {
+          "current": "目前"
+        },
+        "forcePushDialog": {
+          "title": "需要強制推送",
+          "description": "遠端分支{{branchLabel}}已與本機分支分岔。一般推送被拒絕。",
+          "warning": "強制推送將以本機變更覆寫遠端變更。此操作無法復原。",
+          "note": "僅在您確定要取代遠端分支歷史時才繼續。",
+          "error": "強制推送失敗"
+        },
+        "status": {
+          "commits_one": "提交",
+          "commits_other": "提交",
+          "conflicts": "衝突",
+          "upToDate": "最新",
+          "ahead": "領先",
+          "behind": "落後"
+        },
+        "states": {
+          "merged": "已合併！",
+          "rebasing": "重基底中...",
+          "rebase": "重基底",
+          "pushed": "已推送！",
+          "pushing": "推送中...",
+          "push": "推送",
+          "pushFailed": "失敗",
+          "forcePush": "強制推送",
+          "forcePushing": "強制推送中...",
+          "createPr": "建立 PR"
+        },
+        "errors": {
+          "branchStatusUnavailable": "無法取得分支狀態。您仍然可以變更目標分支。"
+        },
+        "pr": {
+          "open": "開啟 PR #{{number}}",
+          "number": "PR #{{number}}",
+          "merged": "已合併PR #{{prNumber}}"
+        },
+        "actions": {
+          "title": "Git 操作",
+          "changeTarget": "變更目標",
+          "prMerged": "PR #{{number}} 已合併"
+        },
+        "createRepo": {
+          "dialog": {
+            "title": "建立新儲存庫",
+            "description": "初始化新的 Git 儲存庫"
+          },
+          "form": {
+            "nameLabel": "名稱",
+            "namePlaceholder": "my-project",
+            "locationLabel": "位置",
+            "locationPlaceholder": "目前目錄"
+          },
+          "browseDialog": {
+            "title": "選擇父目錄",
+            "description": "選擇新儲存庫的建立位置"
+          },
+          "errors": {
+            "nameRequired": "儲存庫名稱為必填",
+            "createFailed": "建立儲存庫失敗"
+          },
+          "buttons": {
+            "createRepository": "建立儲存庫"
+          },
+          "states": {
+            "creating": "建立中..."
+          }
+        }
+      },
+      "editBranchName": {
+        "dialog": {
+          "title": "編輯分支名稱",
+          "description": "輸入分支的新名稱。如果有未關閉的 PR，則無法重新命名。",
+          "branchNameLabel": "分支名稱",
+          "placeholder": "例如：feature/my-branch",
+          "renaming": "重新命名中...",
+          "action": "重新命名分支"
+        }
+      },
+      "startReviewDialog": {
+        "title": "開始審查",
+        "description": "請求編碼代理審查您的變更並提供反饋。",
+        "additionalInstructions": "附加說明（可選）",
+        "reviewComments": "審查評論（{{count}}）",
+        "includeGitContext": "包含 Git 上下文",
+        "includeGitContextDescription": "告訴代理如何查看此分支上的所有變更",
+        "newSession": "新工作階段",
+        "sessionName": "審查"
+      },
+      "actionsMenu": {
+        "startReview": "開始審查",
+        "startingReview": "正在開始審查..."
+      },
+      "resolveConflicts": {
+        "dialog": {
+          "title": "解決衝突",
+          "description": "偵測到衝突。選擇您希望代理如何解決它們。",
+          "newSession": "新工作階段",
+          "resolve": "解決衝突",
+          "resolving": "開始中...",
+          "filesWithConflicts_one": "{{count}} 個檔案有衝突",
+          "filesWithConflicts_other": "{{count}} 個檔案有衝突",
+          "andMore": "...還有 {{count}} 個",
+          "sessionName": "解決衝突"
+        }
+      },
+      "rebaseInProgress": {
+        "dialog": {
+          "title": "變基進行中",
+          "description": "正在無衝突地變基到 {{targetBranch}}。請選擇如何繼續。",
+          "hint": "您可以繼續變基以完成操作，或中止以返回之前的狀態。",
+          "continue": "繼續變基",
+          "continuing": "繼續中...",
+          "abort": "中止變基",
+          "aborting": "中止中...",
+          "continueError": "繼續變基失敗。可能存在未解決的衝突。",
+          "abortError": "中止變基失敗。請重試。"
+        }
+      },
+      "createPrDialog": {
+        "title": "建立 PR",
+        "description": "為此任務執行建立 PR。",
+        "titleLabel": "標題",
+        "titlePlaceholder": "輸入 PR 標題",
+        "descriptionLabel": "描述（選填）",
+        "descriptionPlaceholder": "輸入 PR 描述",
+        "baseBranchLabel": "基底分支",
+        "loadingBranches": "載入分支中...",
+        "selectBaseBranch": "選擇基底分支",
+        "draftLabel": "建立為草稿",
+        "autoGenerateLabel": "請求 AI 代理產生更好的 PR 描述",
+        "creating": "建立中...",
+        "createButton": "建立 PR",
+        "errors": {
+          "gitCliNotLoggedIn": "Git 尚未驗證。請執行 gh auth login（或設定 Git 憑證）後重試。",
+          "gitCliNotInstalled": "未安裝 Git CLI。請安裝 Git 以建立 PR。",
+          "targetBranchNotFound": "遠端不存在目標分支 {{branch}}。建立 PR 前請確認該分支存在。"
+        }
+      },
+      "prComments": {
+        "dialog": {
+          "title": "選擇 PR 評論",
+          "noComments": "此 PR 沒有評論",
+          "selectAll": "全選",
+          "deselectAll": "取消全選",
+          "add": "新增",
+          "selectedCount": "已選擇 {{selected}} / {{total}}"
+        },
+        "card": {
+          "review": "審查",
+          "tooltip": "點擊查看，雙擊編輯"
+        }
+      },
+      "taskFormDialog": {
+        "attachFile": "附加檔案"
+      },
+      "restoreLogsDialog": {
+        "title": "確認重試",
+        "titleReset": "確認重設",
+        "historyChange": {
+          "title": "歷史紀錄變更",
+          "willDelete": "將刪除此程序",
+          "willDeleteProcesses_one": "將刪除 {{count}} 個程序",
+          "willDeleteProcesses_other": "將刪除 {{count}} 個程序",
+          "andLaterProcesses_one": "及後續 {{count}} 個程序",
+          "andLaterProcesses_other": "及後續 {{count}} 個程序",
+          "fromHistory": "從歷史紀錄中刪除。",
+          "scriptProcesses_one": "{{count}} 個腳本程序",
+          "scriptProcesses_other": "{{count}} 個腳本程序",
+          "setupCleanupBreakdown": "({{setup}} 個設定，{{cleanup}} 個清理)",
+          "permanentWarning": "此操作會永久變更歷史紀錄，無法復原。"
+        },
+        "uncommittedChanges": {
+          "title": "偵測到未提交的變更",
+          "description_one": "您有 {{count}} 個未提交的變更",
+          "description_other": "您有 {{count}} 個未提交的變更",
+          "andUntracked_one": "與 {{count}} 個未追蹤的檔案",
+          "andUntracked_other": "與 {{count}} 個未追蹤的檔案",
+          "acknowledgeLabel": "我了解這些變更可能會受到影響"
+        },
+        "resetWorktree": {
+          "title": "重設工作樹",
+          "enabled": "已啟用",
+          "disabled": "已停用",
+          "disabledUncommitted": "已停用（偵測到未提交的變更）",
+          "restoreDescription": "您的工作樹將還原到此提交。",
+          "discardChanges_one": "捨棄 {{count}} 個未提交的變更。",
+          "discardChanges_other": "捨棄 {{count}} 個未提交的變更。",
+          "untrackedPresent_one": "存在 {{count}} 個未追蹤的檔案（不受重設影響）。",
+          "untrackedPresent_other": "存在 {{count}} 個未追蹤的檔案（不受重設影響）。",
+          "forceReset": "強制重設（捨棄未提交的變更）",
+          "uncommittedWillDiscard": "未提交的變更將被捨棄。",
+          "uncommittedPresentHint": "存在未提交的變更。請啟用強制重設或先提交/暫存後再繼續。"
+        },
+        "buttons": {
+          "retry": "重試",
+          "reset": "重設"
+        }
+      },
+      "conversation": {
+        "you": "你",
+        "thinking": "思考中",
+        "todo": "待辦",
+        "todos": "待辦事項",
+        "completed": "已完成",
+        "incomplete": "未完成",
+        "pending": "待處理",
+        "inProgress": "進行中",
+        "skipped": "已跳過",
+        "error": "錯誤",
+        "retry": "重試",
+        "showMore": "顯示更多",
+        "showLess": "收起",
+        "actions": {
+          "cancel": "取消",
+          "submitFeedback": "提交回饋",
+          "stop": "停止",
+          "stopping": "停止中",
+          "loading": "載入中",
+          "send": "傳送",
+          "sending": "傳送中",
+          "queue": "加入佇列",
+          "cancelQueue": "取消佇列",
+          "requestChanges": "請求變更",
+          "approve": "核准",
+          "deny": "拒絕",
+          "pendingApproval": "待審批",
+          "viewApproval": "查看",
+          "clearReviewComments": "清除審查評論",
+          "edit": "編輯訊息",
+          "scrollToPreviousMessage": "Go to previous message",
+          "reset": "重設",
+          "resetTooltip": "重設到此時點"
+        },
+        "approval": {
+          "conflictWarning": "衝突檔案需要手動解決",
+          "conflicts_one": "{{count}}個衝突檔案需要手動解決",
+          "conflicts_other": "{{count}}個衝突檔案需要手動解決"
+        },
+        "executors": "執行器",
+        "saveAsDefault": "設為預設",
+        "script": {
+          "clickToViewLogs": "點擊查看日誌",
+          "completedSuccessfully": "成功完成",
+          "exitCode": "結束代碼: {{code}}",
+          "running": "執行中..."
+        },
+        "scriptPlaceholder": {
+          "setupTitle": "設定腳本",
+          "setupDescription": "未配置設定腳本。設定腳本在程式碼代理啟動前執行。",
+          "cleanupTitle": "清理腳本",
+          "cleanupDescription": "未配置清理腳本。清理腳本在程式碼代理完成後執行。",
+          "configure": "設定"
+        },
+        "unableToRenderDiff": "無法顯示差異。",
+        "updatedTodos": "更新的待辦事項",
+        "viewInChangesPanel": "在變更面板中檢視",
+        "openFilePreview": "開啟檔案預覽",
+        "aggregated": {
+          "readFiles_one": "已讀取 {{count}} 個檔案",
+          "readFiles_other": "已讀取 {{count}} 個檔案",
+          "searches_one": "已搜尋 {{count}} 次",
+          "searches_other": "已搜尋 {{count}} 次",
+          "fetchedPages_one": "已擷取 {{count}} 個網頁",
+          "fetchedPages_other": "已擷取 {{count}} 個網頁",
+          "ranCommands_one": "已執行 {{count}} 條命令",
+          "ranCommands_other": "已執行 {{count}} 條命令",
+          "ranReadCommands_one": "已執行 {{count}} 條讀取命令",
+          "ranReadCommands_other": "已執行 {{count}} 條讀取命令",
+          "ranSearchCommands_one": "已執行 {{count}} 條搜尋命令",
+          "ranSearchCommands_other": "已執行 {{count}} 條搜尋命令",
+          "ranEditCommands_one": "已執行 {{count}} 條變更命令",
+          "ranEditCommands_other": "已執行 {{count}} 條變更命令",
+          "ranFetchCommands_one": "已執行 {{count}} 條擷取命令",
+          "ranFetchCommands_other": "已執行 {{count}} 條擷取命令",
+          "otherCommandDetail": "建置、測試或其他終端機操作",
+          "operationCount_one": "{{count}} 項操作",
+          "operationCount_other": "{{count}} 項操作",
+          "toolCallsInProgress": "工具調用中",
+          "toolCallsComplete": "工具調用完成",
+          "changedFiles_one": "已變更 {{count}} 個檔案",
+          "changedFiles_other": "已變更 {{count}} 個檔案",
+          "changeCount_one": "{{count}} 次變更",
+          "changeCount_other": "{{count}} 次變更",
+          "categories": {
+            "read": "讀取 {{count}}",
+            "search": "搜尋 {{count}}",
+            "edit": "變更 {{count}}",
+            "fetch": "擷取 {{count}}",
+            "other": "其他 {{count}}"
+          },
+          "actions": {
+            "edit": "編輯",
+            "write": "建立",
+            "delete": "刪除",
+            "rename": "重新命名",
+            "renameTo": "重新命名 -> {{path}}",
+            "change": "變更"
+          },
+          "changeSummary": {
+            "write_one": "建立 {{count}}",
+            "write_other": "建立 {{count}}",
+            "edit_one": "編輯 {{count}}",
+            "edit_other": "編輯 {{count}}",
+            "delete_one": "刪除 {{count}}",
+            "delete_other": "刪除 {{count}}",
+            "rename_one": "重新命名 {{count}}",
+            "rename_other": "重新命名 {{count}}"
+          }
+        },
+        "sessions": {
+          "newSession": "新工作階段",
+          "latest": "最新",
+          "previous": "上一個",
+          "label": "工作階段",
+          "noPreviousSessions": "沒有先前的工作階段",
+          "rename": "重新命名",
+          "renameTitle": "重新命名工作階段",
+          "renameDescription": "輸入此工作階段的新名稱。",
+          "renamePlaceholder": "輸入工作階段名稱",
+          "renaming": "正在重新命名..."
+        },
+        "reviewComments": {
+          "count_one": "{{count}} 則審查評論將被包含",
+          "count_other": "{{count}} 則審查評論將被包含"
+        },
+        "workspace": {
+          "create": "建立",
+          "creating": "建立中..."
+        },
+        "fileEntry": {
+          "created": "已建立",
+          "modified": "已修改",
+          "deleted": "已刪除",
+          "renamed": "已重新命名"
+        }
+      },
+      "scriptFixer": {
+        "setupScriptTitle": "修復設定腳本",
+        "cleanupScriptTitle": "修復清理腳本",
+        "archiveScriptTitle": "修復封存腳本",
+        "devServerTitle": "修復開發伺服器腳本",
+        "scriptLabel": "腳本（編輯）",
+        "logsLabel": "上次執行日誌",
+        "saveButton": "儲存",
+        "saveAndTestButton": "儲存並測試",
+        "noLogs": "沒有可用的執行日誌",
+        "selectRepo": "儲存庫",
+        "fixScript": "修復腳本",
+        "statusRunning": "執行中...",
+        "statusSuccess": "成功完成",
+        "statusFailed": "失敗，結束代碼 {{exitCode}}",
+        "statusKilled": "程序已被終止"
+      },
+      "createWorkspaceFromPr": {
+        "title": "從 PR 建立工作區",
+        "description": "選擇一個開啟的拉取請求來建立工作區。將使用 PR 標題自動建立任務。",
+        "repositoryLabel": "儲存庫",
+        "remoteLabel": "遠端儲存庫",
+        "pullRequestLabel": "拉取請求",
+        "loadingRepositories": "正在載入儲存庫...",
+        "loadingRemotes": "正在載入遠端儲存庫...",
+        "noRepositoriesFound": "找不到儲存庫",
+        "loadingPullRequests": "正在載入拉取請求...",
+        "selectRepositoryFirst": "請先選擇儲存庫",
+        "noPullRequestsFound": "找不到開啟的拉取請求",
+        "runSetupScript": "執行設定腳本",
+        "creating": "建立中...",
+        "createWorkspace": "建立工作區",
+        "selectRepository": "選擇儲存庫",
+        "selectRemote": "選擇遠端儲存庫",
+        "selectPullRequest": "選擇拉取請求",
+        "searchPrsPlaceholder": "按編號或標題搜尋 PR...",
+        "noMatchingPrs": "沒有符合的拉取請求",
+        "default": "預設",
+        "openPrInBrowser": "在瀏覽器中開啟 PR",
+        "errors": {
+          "cliNotInstalled": "{{provider}} CLI 未安裝",
+          "unsupportedProvider": "不支援的 Git 提供者",
+          "failedToLoadPrs": "載入拉取請求失敗",
+          "prNotFound": "找不到拉取請求",
+          "failedToCreateWorkspace": "建立工作區失敗"
+        }
+      },
+      "shareDialog": {
+        "loginRequired": {}
+      },
+      "linkPrToIssue": {
+        "status": {},
+        "errors": {}
+      },
+      "devServer": {
+        "title": "Dev server",
+        "starting": "Starting…",
+        "stopping": "Stopping…",
+        "running": "Running",
+        "stopped": "Stopped",
+        "start": "Start",
+        "stop": "Stop",
+        "editScript": "Edit dev server script",
+        "logs": "Dev server logs",
+        "url": "Application URL",
+        "copyUrl": "Copy URL",
+        "openBrowser": "Open in browser",
+        "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
+        "failed": "Failed"
+      }
+    },
+    "organization": {
+      "createDialog": {},
+      "inviteDialog": {},
+      "roles": {
+        "member": "成員",
+        "admin": "管理員"
+      },
+      "memberList": {
+        "you": "您"
+      },
+      "invitationList": {},
+      "settings": {
+        "title": "組織設定",
+        "description": "管理組織成員與權限",
+        "selectLabel": "選擇組織",
+        "selectPlaceholder": "選擇組織",
+        "selectHelper": "選擇要查看與管理成員的組織",
+        "noOrganizations": "沒有可用的組織",
+        "loadingOrganizations": "載入組織中...",
+        "loadError": "載入組織失敗",
+        "dangerZone": "危險區域",
+        "dangerZoneDescription": "不可逆且具破壞性的操作",
+        "deleteOrganization": "刪除組織",
+        "deleteOrganizationDescription": "永久刪除此組織及其所有資料",
+        "confirmDelete": "您確定要刪除 {{orgName}} 嗎？此操作無法復原。",
+        "deleteSuccess": "組織刪除成功",
+        "deleteError": "刪除組織失敗"
+      },
+      "loginRequired": {},
+      "billing": {},
+      "personalOrg": {}
+    }
+  }
+}

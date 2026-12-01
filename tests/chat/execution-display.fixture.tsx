@@ -8,10 +8,13 @@ import {
   type AggregatedEntry,
 } from '../../packages/ui/src/components/ChatAggregatedToolEntries';
 import { ChatThinkingMessage } from '../../packages/ui/src/components/ChatThinkingMessage';
-import jaTasks from '../../packages/web-core/src/i18n/locales/ja/tasks.json';
-import enTasks from '../../packages/web-core/src/i18n/locales/en/tasks.json';
-import jaCommon from '../../packages/web-core/src/i18n/locales/ja/common.json';
-import enCommon from '../../packages/web-core/src/i18n/locales/en/common.json';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+import enCatalog from '../../packages/web-core/src/i18n/locales/en.json';
+
+const jaTasks = jaCatalog.translations.tasks;
+const jaCommon = jaCatalog.translations.common;
+const enTasks = enCatalog.translations.tasks;
+const enCommon = enCatalog.translations.common;
 
 type Example = { id: string; title: string; entries: AggregatedEntry[] };
 const command = '  printf "a\\_b\\n"\t\n  pnpm test  ';

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 const root = process.cwd();
 const page_source = await readFile(

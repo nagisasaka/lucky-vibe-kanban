@@ -60,6 +60,8 @@ CLI validateや配布ツリー検証の成功は、Claude Webでの実インス�
 
 ## LVKを開発する
 
+UI 翻訳を追加する場合は[翻訳の追加手順](CONTRIBUTORS.md#adding-a-ui-language)を参照してください。
+
 ツールチェーン、セットアップ、ビルド、検証、復旧は[開発ガイド](openwiki/operations/development.md)、
 開発時の規則は[AGENTS.md](AGENTS.md)を参照してください。
 配布設定は[deploy/server](deploy/server)、イメージの検証・公開は

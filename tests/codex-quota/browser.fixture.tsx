@@ -1,7 +1,5 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import en from '../../packages/web-core/src/i18n/locales/en/common.json';
-import ja from '../../packages/web-core/src/i18n/locales/ja/common.json';
 void i18n.use(initReactI18next).init({
   lng: new URLSearchParams(location.search).get('lang') || 'ja',
   fallbackLng: 'en',
@@ -21,6 +19,11 @@ import { GearIcon } from '@phosphor-icons/react';
 import { Navbar } from '../../packages/ui/src/components/Navbar';
 import { ResourceSummary } from '../../packages/ui/src/components/ResourceSummary';
 import { useResourceObservation } from '../../packages/web-core/src/shared/hooks/useResourceObservation';
+import enCatalog from '../../packages/web-core/src/i18n/locales/en.json';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+
+const en = enCatalog.translations.common;
+const ja = jaCatalog.translations.common;
 
 function DuplicateSubscriber() {
   useResourceObservation();

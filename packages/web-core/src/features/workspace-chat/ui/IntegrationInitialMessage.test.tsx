@@ -5,7 +5,9 @@ import type { IntegrationRun } from 'shared/types';
 import { IntegrationInitialMessage } from './IntegrationInitialMessage';
 
 vi.mock('react-i18next', async () => {
-  const { default: messages } = await import('@/i18n/locales/ja/common.json');
+  const {
+    translations: { common: messages },
+  } = await import('@/i18n/locales/ja.json');
   return {
     useTranslation: () => ({
       t: (key: string) =>

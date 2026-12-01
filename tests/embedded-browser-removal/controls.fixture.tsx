@@ -14,7 +14,9 @@ import { restoreRightMainPanelMode } from "../../packages/web-core/src/shared/st
 import { MOBILE_TABS } from "../../packages/ui/src/components/Navbar";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import tasks from "../../packages/web-core/src/i18n/locales/en/tasks.json";
+import enCatalog from "../../packages/web-core/src/i18n/locales/en.json";
+
+const tasks = enCatalog.translations.tasks;
 const api = window as any;
 api.running = false;
 api.selected = "one";

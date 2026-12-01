@@ -1,6 +1,6 @@
 // Chromium component E2E: actual landing/layout + UI, fixture data/navigation.
 // No live API, DB, authentication or provider is accessed.
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { readFile, mkdir } from "node:fs/promises";

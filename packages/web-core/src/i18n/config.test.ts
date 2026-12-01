@@ -1,24 +1,16 @@
 import LanguageDetector from 'i18next-browser-languagedetector';
 import { createInstance } from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import configuredI18n, { detectBrowserNotificationLanguage } from './config';
-
-const languages = [
-  'fr',
-  'es',
-  'ko',
-  'zh-Hans',
-  'zh-Hant',
-  'zh-TW',
-  'zh-HK',
-  'zh-MO',
-  'zh',
-];
+import configuredI18n, {
+  detectBrowserNotificationLanguage,
+  updateLanguageFromConfig,
+} from './config';
+import { supportedLocales } from './languages';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('shipped UI dictionaries', () => {
-  it.each(languages)(
+  it.each(supportedLocales.filter((locale) => locale !== 'en'))(
     'falls back to English for missing %s keys',
     async (lng) => {
       const instance = createInstance();
@@ -64,8 +56,8 @@ describe('shipped UI dictionaries', () => {
 
   it('keeps the first supported browser preference rather than forcing English', async () => {
     vi.stubGlobal('navigator', {
-      languages: ['de-DE', 'ja-JP'],
-      language: 'de-DE',
+      languages: ['qaa', 'ja-JP'],
+      language: 'qaa',
     });
     const instance = createInstance().use(LanguageDetector);
     await instance.init({
@@ -110,7 +102,7 @@ describe('shipped UI dictionaries', () => {
 it.each([
   [['ja-JP'], 'ja'],
   [['en-US'], 'en'],
-  [['de-DE', 'ja-JP'], 'ja'],
+  [['qaa', 'ja-JP'], 'ja'],
   [['fr-FR', 'ja-JP'], 'en'],
   [['zh-TW'], 'en'],
 ] as const)(
@@ -125,3 +117,19 @@ it.each([
     expect(configuredI18n.language).toBe(before);
   }
 );
+
+it('keeps explicit settings ahead of browser preferences and resets browser mode to detection', async () => {
+  const documentElement = { lang: '' };
+  vi.stubGlobal('document', { documentElement });
+  vi.stubGlobal('navigator', { languages: ['ja-JP'], language: 'ja-JP' });
+  await updateLanguageFromConfig('ZH-hans');
+  expect(documentElement.lang).toBe('zh-Hans');
+  await updateLanguageFromConfig('qaa');
+  expect(documentElement.lang).toBe('en');
+  await updateLanguageFromConfig('BROWSER');
+  expect(documentElement.lang).toBe('ja');
+
+  vi.stubGlobal('navigator', { languages: ['qaa'], language: 'qaa' });
+  await updateLanguageFromConfig('BROWSER');
+  expect(documentElement.lang).toBe('en');
+});

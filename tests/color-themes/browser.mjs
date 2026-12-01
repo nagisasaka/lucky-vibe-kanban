@@ -1,5 +1,5 @@
 // No running backend/dev server or shared data. The saved config is fixture state.
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium, expect } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { mkdir, readFile } from 'node:fs/promises';

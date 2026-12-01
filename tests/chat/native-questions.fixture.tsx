@@ -4,7 +4,9 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { AskUserQuestionBanner } from "../../packages/ui/src/components/AskUserQuestionBanner";
 import { nativeInputQuestions } from "../../packages/web-core/src/features/agent-runtime/model/nativeAgentQuestions";
-import common from "../../packages/web-core/src/i18n/locales/ja/common.json";
+import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
+
+const common = jaCatalog.translations.common;
 
 void i18n.use(initReactI18next).init({
   lng: "ja",

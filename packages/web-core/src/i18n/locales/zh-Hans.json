@@ -1,0 +1,2280 @@
+{
+  "locale": "zh-Hans",
+  "name": "简体中文",
+  "translations": {
+    "common": {
+      "buttons": {
+        "save": "保存",
+        "cancel": "取消",
+        "delete": "删除",
+        "edit": "编辑",
+        "create": "创建",
+        "continue": "继续",
+        "close": "关闭",
+        "discard": "放弃",
+        "addItem": "添加项目",
+        "reply": "回复",
+        "add": "添加"
+      },
+      "form": {
+        "notSpecified": "未指定",
+        "selectOption": "选择一个选项..."
+      },
+      "states": {
+        "loading": "加载中..."
+      },
+      "language": {
+        "browserDefault": "浏览器默认"
+      },
+      "conversation": {
+        "plan": "计划",
+        "output": "输出",
+        "deniedByUser": "用户拒绝了 {{toolName}}",
+        "tool": "工具",
+        "thinking": "思考中",
+        "processed": "已处理",
+        "toolSummary": {
+          "read": "读取 {{path}}",
+          "searched": "搜索 \"{{query}}\"",
+          "fetched": "获取 {{url}}",
+          "ranCommand": "执行命令",
+          "createdTask": "创建任务：{{description}}",
+          "todoOperation": "{{operation}} 待办事项"
+        },
+        "subagent": {
+          "defaultType": "子代理"
+        },
+        "loadingEarlierMessages": "正在加载早期消息",
+        "delivery": {
+          "sending": "正在发送…",
+          "accepted": "已受理 · 等待记录",
+          "failed": "发送被拒绝 · 草稿已保留",
+          "unconfirmed": "受理结果未确认 · 草稿已保留"
+        },
+        "planStep": {
+          "pending": "待处理",
+          "inProgress": "进行中",
+          "completed": "已完成",
+          "empty": "未提供计划项目"
+        }
+      },
+      "branchSelector": {
+        "placeholder": "选择分支",
+        "searchPlaceholder": "搜索分支...",
+        "empty": "未找到分支",
+        "badges": {
+          "current": "当前",
+          "remote": "远程"
+        },
+        "currentDisabled": "无法选择当前分支"
+      },
+      "orgSwitcher": {},
+      "ok": "确定",
+      "error": "错误",
+      "oauth": {},
+      "toolbar": {
+        "sortBy": "排序方式",
+        "groupBy": "分组方式"
+      },
+      "sorting": {
+        "ascending": "升序",
+        "descending": "降序"
+      },
+      "grouping": {
+        "date": "日期",
+        "assignee": "负责人",
+        "label": "标签"
+      },
+      "workspaces": {
+        "title": "工作区",
+        "searchPlaceholder": "搜索...",
+        "active": "活跃",
+        "archived": "已归档",
+        "loading": "加载中...",
+        "notFound": "未找到工作区",
+        "selectToStart": "选择一个工作区开始",
+        "draft": "草稿",
+        "viewArchive": "查看归档",
+        "backToActive": "返回活跃",
+        "noArchived": "没有已归档的工作区",
+        "noWorkspaces": "没有工作区",
+        "newWorkspace": "新工作区",
+        "needsAttention": "需要注意",
+        "idle": "空闲",
+        "running": "运行中",
+        "more": "更多操作",
+        "rename": {
+          "title": "重命名工作区",
+          "description": "输入此工作区的新名称。",
+          "nameLabel": "名称",
+          "placeholder": "输入工作区名称",
+          "action": "重命名",
+          "renaming": "正在重命名..."
+        },
+        "unlinkFromIssue": "从问题取消关联",
+        "deleteWorkspace": "删除工作区",
+        "unlink": "取消关联",
+        "unlinkConfirmMessage": "确定要将此工作区与问题取消关联吗？工作区仍将存在，但不再与此问题关联。",
+        "unlinkError": "取消关联工作区失败",
+        "deleteError": "删除工作区失败",
+        "filesChanged": "{{count}} 个文件",
+        "deleteDialog": {
+          "title": "删除工作区",
+          "description": "确定要删除此工作区吗？此操作无法撤销。",
+          "deleteBranchLabel": "删除分支",
+          "cannotDeleteOpenPr": "PR 开启时无法删除分支",
+          "unlinkFromIssueLabel": "同时取消与议题的关联"
+        },
+        "linkError": "关联工作区失败"
+      },
+      "projectWorkspaceDefault": {
+        "label": "项目默认工作位置",
+        "loading": "正在加载项目工作位置",
+        "loadFailed": "无法加载",
+        "loadFailedDescription": "无法解析已保存的工作位置，请打开项目设置检查。",
+        "empty": "尚未配置",
+        "description": "该工作位置会用于预填新执行；Git 位置还会包含基础分支。启动智能体前仍需确认实际工作区。",
+        "emptyDescription": "系统不会使用隐藏的历史工作区兜底。你可以在启动执行时选择工作目录，或先配置项目默认值。",
+        "configure": "配置项目默认工作位置",
+        "configureShort": "配置"
+      },
+      "attempts": {
+        "workflowDescription": "组合多个步骤来处理任务",
+        "singleAgentDescription": "与一个智能体对话并推进任务",
+        "title": "任务执行",
+        "loading": "正在加载任务执行...",
+        "empty": "暂无任务执行。",
+        "newWorkflow": "新建工作流执行",
+        "newSingleAgent": "新建单智能体执行",
+        "templatePicker": {
+          "title": "选择工作流模板",
+          "blank": "空白工作流",
+          "blankDescription": "从空白画布开始。"
+        },
+        "workflowFallbackTitle": "工作流执行",
+        "singleAgentFallbackTitle": "单智能体执行",
+        "draftWorkflow": "工作流执行草稿",
+        "workflowRun": "运行 {{id}}",
+        "workspace": "工作区 {{id}}",
+        "remoteWorkspace": "远程工作区",
+        "openSession": "打开会话",
+        "runWorkflow": "运行工作流执行",
+        "deleteAttempt": "删除执行",
+        "deleteWorkflowTitle": "删除工作流执行？",
+        "deleteWorkflowMessage": "这会删除该工作流执行和运行记录。此操作无法撤销。",
+        "deleteWorkflowError": "删除工作流执行失败。",
+        "status": {
+          "draft": "草稿",
+          "ready": "就绪",
+          "running": "运行中",
+          "awaitingHuman": "等待人工处理",
+          "succeeded": "已成功",
+          "failed": "已失败",
+          "canceled": "已取消",
+          "archived": "已归档",
+          "completed": "已完成",
+          "active": "活跃"
+        }
+      },
+      "workflow": {
+        "presets": {
+          "title": "Workflow presets",
+          "method": "How to proceed",
+          "single": "Single agent (default)",
+          "implement_review": "Implement → independent review → stop",
+          "research_synthesize": "Research perspectives → synthesize → stop",
+          "inventory_reduce": "Inventory → reduction proposal → stop",
+          "scope": "Scope",
+          "perspectives": "Perspectives (one per line, 1–8)",
+          "additions": "Additions for this launch",
+          "projectSource": "Project additions and source revision",
+          "projectAdditions": "Project additions (fixed at each launch)",
+          "model": "Model (provider default when empty)",
+          "profile": "Profile (default when empty)",
+          "history": "Historical definitions",
+          "historyNotice": "Saved definitions remain available. Start new work from an Issue using single agent or one of the three presets. Existing Run retry uses its saved graph.",
+          "results": "Open results",
+          "start": "Start work",
+          "startDescription": "Single agent or a fixed Workflow preset",
+          "startAtIssue": "Choose single agent or a preset in the Issue start dialog. Presets return their reports and stop.",
+          "stopContract": "Reports may recommend. Adoption, fixes, deletion, merge and publication require a separate instruction. Reporting phases protect source; unavailable protection stops the phase. Temporary/cache writes needed for supported verification remain separate."
+        },
+        "entry": {
+          "title": "工作流执行",
+          "subtitle": "先设计任务执行，再运行智能体",
+          "openCanvas": "打开工作流",
+          "openCanvasAria": "打开工作流执行"
+        },
+        "draft": {
+          "name": "{{title}} 的工作流执行",
+          "untitledTask": "未命名任务"
+        },
+        "defaultGraph": {
+          "familiarizeLabel": "熟悉项目",
+          "agentPrompt": "熟悉当前项目结构、关键模块和任务背景，输出你的理解、风险点和下一步实施方案。",
+          "stageTitle": "阶段 1：理解项目",
+          "stageDescription": "默认从熟悉项目开始，后续可以继续添加实现、评审、测试节点。",
+          "noteTitle": "笔记",
+          "noteContent": "记录这个阶段的目标、约束或注意事项。",
+          "newStageTitle": "新阶段",
+          "newStageDescription": "把相关智能体放在同一阶段内。"
+        },
+        "nodes": {
+          "start": {
+            "label": "开始",
+            "summary": "工作流入口"
+          },
+          "end": {
+            "label": "结束",
+            "summary": "工作流出口"
+          },
+          "agent": {
+            "label": "智能体",
+            "summary": "角色：{{role}}"
+          },
+          "condition": {
+            "label": "条件",
+            "summary": "{{count}} 个分支"
+          },
+          "humanGate": {
+            "label": "人工确认",
+            "summary": "等待人工批准"
+          },
+          "transform": {
+            "label": "转换",
+            "summary": "模式：{{mode}}"
+          }
+        },
+        "edges": {
+          "default": "默认",
+          "condition": "条件",
+          "approve": "批准",
+          "reject": "拒绝",
+          "winner": "胜出项",
+          "options": {
+            "default": "继续到下一个节点。",
+            "condition_branch": "通过条件分支路由。",
+            "approval": "人工批准后继续。",
+            "rejection": "人工拒绝后路由。",
+            "arena_winner": "提升 Arena 中的胜出执行。"
+          }
+        },
+        "metadata": {
+          "trigger": "触发器",
+          "state": "状态",
+          "role": "角色",
+          "branches": "分支",
+          "branchCount": "分支数",
+          "branchCountValue": "{{count}} 个分支",
+          "routingMode": "路由",
+          "action": "操作",
+          "mode": "模式",
+          "attempts": "执行",
+          "attemptCount": "执行数",
+          "attemptCountValue": "{{count}} 个执行",
+          "promote": "提升",
+          "branch": "分支 {{index}}"
+        },
+        "fields": {
+          "display_name": "显示名称",
+          "role_template_id": "角色模板 ID",
+          "prompt_template": "提示词模板",
+          "routing_mode": "路由模式",
+          "branches": "分支",
+          "prompt_to_human": "给人工的提示词",
+          "required_action": "必需操作",
+          "mode": "模式",
+          "template": "模板",
+          "regex": "正则表达式",
+          "max_chars": "最大字符数",
+          "attempts": "执行"
+        },
+        "fieldOptions": {
+          "routing_mode": {
+            "single": "单分支",
+            "multi": "多分支"
+          },
+          "required_action": {
+            "approve": "仅批准",
+            "approve_or_reject": "批准或拒绝"
+          },
+          "mode": {
+            "template": "模板",
+            "regex_extract": "正则提取",
+            "truncate": "截断"
+          }
+        },
+        "canvasState": {
+          "draft": "草稿",
+          "configured": "已配置",
+          "pending": "待开始",
+          "running": "运行中",
+          "succeeded": "已完成",
+          "failed": "已失败",
+          "waiting": "等待中",
+          "skipped": "已跳过"
+        },
+        "errors": {
+          "createDraftFailed": "创建工作流草稿失败。",
+          "notLinkedToAttempt": "此工作流未关联到任务执行。",
+          "repositoryRequired": "此工作流需要一个至少包含一个仓库的工作区。请在开始运行前至少选择一个仓库。",
+          "runInputRequired": "请先填写运行输入，再启动工作流。",
+          "draftMissing": "这个本地工作流草稿已不存在，请重新新建工作流执行。",
+          "saveBeforeRun": "请先保存工作流执行，再启动运行。",
+          "saveBeforeSession": "请先保存工作流执行，再打开智能体会话。",
+          "startFailed": "启动工作流运行失败。",
+          "invalidGraph": "工作流 JSON 不包含有效工作流。",
+          "parseGraphFailed": "无法解析工作流 JSON。"
+        },
+        "repositoryDialog": {
+          "title": "新建工作流执行",
+          "errors": {
+            "repositoryRequired": "创建工作流前请至少选择一个仓库。",
+            "branchRequired": "创建工作流前请为每个仓库选择分支。"
+          }
+        },
+        "runDialog": {
+          "title": "运行工作流执行",
+          "description": "启动这个关联议题的工作流执行。",
+          "mainWorkspace": "主工作区",
+          "createWorkflowWorkspace": "创建工作流工作区",
+          "usesExistingWorkspace": "使用现有工作区。",
+          "usesExistingWorkspaceWithBranch": "使用 {{branch}} 分支上的现有工作区。",
+          "createWorkspaceHint": "后端会为本次运行创建专用的工作流工作区。",
+          "runInput": "运行输入",
+          "startRun": "开始运行"
+        },
+        "editor": {
+          "runAttempt": "运行工作流执行",
+          "runWorkflow": "运行工作流",
+          "loadFailed": "加载工作流失败：{{message}}",
+          "backToWorkflows": "返回工作流列表",
+          "workflowNamePlaceholder": "工作流名称",
+          "descriptionPlaceholder": "描述",
+          "systemTemplateReadOnly": "系统模板（只读）",
+          "addStep": "添加步骤",
+          "addWorkflowStep": "添加工作流步骤",
+          "addAgentStep": "添加智能体",
+          "nodePalette": "节点库",
+          "nodePaletteReadOnly": "复制此模板后即可添加或拖拽步骤。",
+          "searchSteps": "搜索步骤...",
+          "noStepTypesFound": "未找到步骤类型",
+          "sections": {
+            "execution": "执行",
+            "control": "控制",
+            "structure": "结构"
+          },
+          "tidy": "整理",
+          "note": "笔记",
+          "stage": "阶段",
+          "validate": "校验",
+          "validation": "校验",
+          "graphValid": "工作流有效",
+          "validationFound": "校验发现 {{count}} 个问题。",
+          "validationFound_other": "校验发现 {{count}} 个问题。",
+          "openLatestRun": "打开最新运行",
+          "copyToProject": "复制到项目",
+          "copyName": "{{name}}（副本）",
+          "copySuffix": "副本",
+          "saveAsTemplate": "保存为模板",
+          "savedTemplateName": "{{name}} 模板",
+          "templateSavedTitle": "模板已保存",
+          "templateSavedMessage": "“{{name}}” 已可在新建工作流执行时选择。",
+          "deleteAgentStepTitle": "删除智能体",
+          "deleteAgentStepMessage": "这会从工作流中移除此步骤。现有会话历史不会复制到其他步骤。",
+          "agentStepActions": "智能体操作",
+          "nodeActions": "节点操作",
+          "openSession": "打开会话",
+          "duplicate": "复制",
+          "runStep": "运行步骤",
+          "edgeActions": "连线操作",
+          "insertAgentStep": "插入智能体",
+          "reconnect": "重新连接",
+          "reconnectSource": "重新连接源节点",
+          "reconnectTarget": "重新连接目标节点",
+          "deleteEdge": "删除连线",
+          "runWorkflowToExecuteStep": "运行工作流以执行此步骤。"
+        },
+        "canvas": {
+          "openSession": "打开会话",
+          "runStep": "运行步骤",
+          "runStepUnavailable": "暂不支持单步运行。",
+          "nodeFallback": "节点",
+          "updatedForNextRunTitle": "配置已在最新运行后更新，会在下一次运行时生效。",
+          "updatedForNextRun": "下次运行生效",
+          "sessionReady": "会话已就绪",
+          "draftSession": "会话草稿",
+          "deleteNote": "删除笔记",
+          "notePlaceholder": "写一条笔记...",
+          "deleteStageGroup": "删除阶段组",
+          "stageDescriptionPlaceholder": "阶段描述",
+          "openEdgeActions": "打开 {{id}} 的连线操作"
+        },
+        "agentEdit": {
+          "title": "编辑智能体",
+          "description": "配置此步骤的会话提示词和执行器。",
+          "close": "关闭编辑器",
+          "runningHint": "此步骤正在运行。提示词和智能体设置可在运行结束后编辑。",
+          "nextRunHint": "改动会在下一次工作流运行或下一次触发此步骤时生效。",
+          "stepTitle": "步骤标题",
+          "defaultTitle": "智能体",
+          "defaultPrompt": "默认提示词",
+          "promptPlaceholder": "描述这个智能体要做什么...",
+          "executor": "执行器",
+          "selectExecutor": "选择执行器",
+          "agent": "智能体",
+          "saveStep": "保存步骤"
+        },
+        "router": {
+          "toolbar": "路由器",
+          "title": "路由智能体",
+          "description": "选择用于评估此工作流条件分支的智能体。",
+          "close": "关闭路由设置",
+          "executor": "智能体",
+          "selectExecutor": "选择智能体",
+          "agent": "智能体",
+          "save": "保存路由器"
+        },
+        "inspector": {
+          "selectNode": "选择节点以查看详情",
+          "selectEdge": "选择连线以查看详情",
+          "step": "步骤",
+          "routerAgent": "路由智能体",
+          "routerSharedNote": "这个工作流里的所有条件节点都会使用它。",
+          "configureRouter": "配置",
+          "routerMissing": "还没有配置路由智能体。",
+          "branches": "分支",
+          "noConditionBranches": "还没有下游目标。先从条件节点连线到下游节点，连到的节点会自动出现在这里。",
+          "conditionBranchHelp": "每条从条件节点连出的线都是一个分支。用自然语言描述路由智能体什么时候应该选择对应目标。",
+          "nodeIdTitle": "节点 ID：{{nodeId}}",
+          "branchTarget": "目标",
+          "selectTarget": "选择目标",
+          "branchCondition": "路由条件",
+          "branchConditionPlaceholder": "例如：上游输出提到了 UI、布局、样式或交互改动",
+          "attempts": "执行",
+          "attemptLabel": "执行 {{index}}",
+          "addAttempt": "添加执行",
+          "removeAttempt": "移除执行 {{index}}",
+          "promptOverride": "提示词模板覆盖",
+          "edgeProperties": "连线属性",
+          "source": "源节点",
+          "target": "目标节点",
+          "routeType": "路由类型",
+          "edgeId": "连线 ID"
+        },
+        "agentDraft": {
+          "defaultStepName": "智能体",
+          "promptPlaceholder": "描述这个工作流步骤...",
+          "selectExecutor": "选择执行器",
+          "startRun": "开始运行",
+          "starting": "正在启动..."
+        },
+        "templates": {
+          "title": "工作流",
+          "newCanvas": "新建工作流",
+          "newWorkflowName": "新建工作流",
+          "loadFailed": "加载工作流失败：{{message}}",
+          "emptyTitle": "还没有工作流",
+          "emptyDescription": "从这个项目的空白工作流开始。",
+          "createCanvas": "创建工作流",
+          "untitled": "未命名",
+          "noDescription": "没有描述。",
+          "updated": "更新于 {{date}}",
+          "openCanvas": "打开工作流"
+        },
+        "runPage": {
+          "loadingRun": "正在加载运行...",
+          "loadFailed": "加载运行 {{runId}} 失败",
+          "canvas": "工作流",
+          "dashboard": "仪表盘",
+          "taskAttempt": "任务执行 {{id}}",
+          "workflowRun": "工作流运行 {{id}}"
+        },
+        "runCanvas": {
+          "loadingGraph": "正在加载工作流...",
+          "loadGraphFailed": "无法加载本次运行的工作流。",
+          "nodeDetails": "节点详情",
+          "notExecutedYet": "尚未执行",
+          "selectNode": "选择节点",
+          "nodeNotExecuted": "此节点尚未执行。",
+          "selectNodeDetails": "在工作流中选择一个节点以查看详情。",
+          "humanActionRequired": "需要人工操作",
+          "reviewNodeToProceed": "请检查此节点以继续。",
+          "approving": "正在批准...",
+          "rejecting": "正在拒绝...",
+          "conversationAgentOnly": "智能体和条件节点支持会话。",
+          "conditionBranchFailed": "选择条件分支失败。",
+          "conditionRouterBranches": "可选分支",
+          "continueSelectedBranches": "继续所选分支",
+          "executionId": "执行 ID",
+          "nodeId": "节点 ID",
+          "nodeType": "节点类型",
+          "noConditionBranches": "没有可用的已连接条件分支。",
+          "workspaceId": "工作区 ID",
+          "noWorkspace": "无工作区",
+          "started": "开始时间",
+          "finished": "完成时间",
+          "notFinished": "尚未完成",
+          "selectConditionBranch": "选择",
+          "selectingConditionBranch": "正在选择..."
+        },
+        "debug": {
+          "noDebugData": "此步骤没有调试数据。",
+          "runInput": "运行输入",
+          "noRunInput": "没有运行输入。",
+          "promptTemplate": "提示词模板",
+          "noPromptTemplate": "没有提示词模板。",
+          "renderedPrompt": "渲染后的提示词",
+          "noRenderedPrompt": "没有渲染后的提示词。",
+          "upstreamOutputs": "上游输出",
+          "noUpstreamOutput": "没有上游输出。",
+          "noSessionId": "没有会话 ID。",
+          "noProcessId": "没有进程 ID。"
+        },
+        "runStatus": {
+          "pending": "待开始",
+          "running": "运行中",
+          "awaitingHuman": "等待人工处理",
+          "succeeded": "已成功",
+          "failed": "已失败",
+          "canceled": "已取消"
+        },
+        "nodeStatus": {
+          "pending": "待开始",
+          "running": "运行中",
+          "succeeded": "已成功",
+          "failed": "已失败",
+          "awaitingHuman": "等待人工处理",
+          "skipped": "已跳过"
+        },
+        "dashboard": {
+          "runDetails": "运行详情",
+          "issueId": "议题 ID",
+          "workflow": "工作流",
+          "runId": "运行 ID",
+          "status": "状态",
+          "progress": "进度",
+          "cancelRun": "取消运行",
+          "cancelFailed": "取消工作流运行失败。",
+          "retryFailed": "重试工作流步骤失败。",
+          "approveFailed": "批准工作流步骤失败。",
+          "rejectFailed": "拒绝工作流步骤失败。",
+          "stepsSucceeded": "{{completed}} / {{total}} 个步骤已成功",
+          "runningCount": "{{count}} 个运行中",
+          "waitingCount": "{{count}} 个等待中",
+          "failedCount": "{{count}} 个失败",
+          "skippedCount": "{{count}} 个已跳过",
+          "stepsTimeline": "步骤时间线",
+          "noStepsExecuted": "还没有执行步骤。",
+          "session": "会话",
+          "retryStep": "重试步骤",
+          "codeChanges": "代码改动",
+          "openWorkflowWorkspace": "打开工作流工作区",
+          "inspectFiles": "查看文件",
+          "noCodeChanges": "本次运行没有关联的代码改动。",
+          "selectedStep": "步骤：{{nodeId}}",
+          "selectStep": "选择一个步骤",
+          "noStepSelected": "未选择步骤。",
+          "input": "输入",
+          "output": "输出",
+          "noInput": "没有输入",
+          "noOutput": "没有输出",
+          "error": "错误",
+          "approve": "批准",
+          "reject": "拒绝",
+          "decisionsMade": "已做决策",
+          "noDecisionNodes": "本次运行没有决策节点。",
+          "conditionMet": "满足条件",
+          "none": "无",
+          "arenaGroup": "Arena 组",
+          "pickWinner": "选择胜出项",
+          "winner": "胜出项",
+          "agentContribution": "智能体贡献",
+          "totalTokens": "Token 总数",
+          "estimatedCost": "预估成本",
+          "agentSteps": "智能体",
+          "controlSteps": "控制步骤",
+          "notStarted": "未开始",
+          "notAvailable": "不适用"
+        },
+        "agentSessions": {
+          "title": "智能体会话",
+          "none": "这个智能体在本次运行中还没有创建会话。",
+          "session": "会话 {{id}}",
+          "run": "运行 {{id}}",
+          "process": "进程 {{id}}",
+          "open": "打开",
+          "noOutputYet": "还没有输出"
+        },
+        "nodeSession": {
+          "agentStepSession": "智能体会话",
+          "conditionRouterSession": "条件路由会话",
+          "nodeSession": "节点会话",
+          "sessionNotStarted": "会话尚未开始",
+          "cockpit": "智能体控制台",
+          "runThisStep": "运行此步骤",
+          "editConfig": "编辑配置",
+          "inspectFiles": "查看文件",
+          "openWorkspace": "打开工作区",
+          "lastRunFailed": "上次运行失败",
+          "failedWithoutMessage": "智能体失败，但没有捕获到错误消息。",
+          "runningNow": "正在运行",
+          "startedDuration": "开始于 {{started}} / {{duration}}",
+          "agentWorking": "智能体正在此会话中工作。",
+          "waitingForDecision": "此步骤正在等待决策，之后工作流才会继续。",
+          "lastRunSucceeded": "上次运行成功",
+          "finishedDuration": "完成于 {{finished}} / {{duration}}",
+          "notStartedYet": "尚未开始",
+          "readyForConversation": "会话已就绪，可手动对话或等待下一次工作流运行。",
+          "noSessionYet": "此步骤尚未创建会话。",
+          "technicalDetails": "技术详情",
+          "sessionId": "会话 ID",
+          "processId": "进程 ID",
+          "conversation": "会话",
+          "session": "会话：{{id}}",
+          "noAgentResponse": "尚未捕获到智能体响应。",
+          "nodePrompt": "节点提示词",
+          "noPrompt": "尚未捕获到提示词。",
+          "rawRouterOutput": "原始路由输出"
+        }
+      },
+      "fileTree": {
+        "searchPlaceholder": "搜索文件...",
+        "noResults": "没有匹配的文件",
+        "title": "文件",
+        "showGitHubComments": "显示 GitHub 评论",
+        "hideGitHubComments": "隐藏 GitHub 评论",
+        "prevGitHubComment": "上一个有评论的文件",
+        "nextGitHubComment": "下一个有评论的文件"
+      },
+      "sections": {
+        "changes": "更改",
+        "workingBranch": "工作分支",
+        "terminal": "终端",
+        "notes": "笔记"
+      },
+      "notes": {
+        "placeholder": "添加关于此工作区的笔记...",
+        "selectWorkspace": "选择一个工作区以查看笔记"
+      },
+      "actions": {
+        "copyPath": "复制路径",
+        "cancel": "取消",
+        "saveChanges": "保存更改",
+        "copied": "已复制",
+        "collapse": "收起"
+      },
+      "comments": {
+        "addReviewComment": "添加审查评论",
+        "addPlaceholder": "添加评论...",
+        "editPlaceholder": "编辑评论...",
+        "copyToReview": "复制到审查"
+      },
+      "confirm": {
+        "defaultConfirm": "确认",
+        "defaultCancel": "取消"
+      },
+      "dialogs": {
+        "selectGitRepository": "选择 Git 仓库",
+        "chooseExistingRepo": "从文件系统中选择现有仓库"
+      },
+      "empty": {
+        "noChanges": "没有要显示的更改"
+      },
+      "commandBar": {
+        "noResults": "未找到结果。",
+        "back": "返回",
+        "defaultPlaceholder": "输入命令或搜索...",
+        "selectBranch": "选择分支",
+        "selectBranchFor": "为 {{repoName}} 选择分支"
+      },
+      "agentSessionResume": {
+        "open": "最近的智能体会话",
+        "recentLabel": "最近 3 天",
+        "extendedLabel": "最近 30 天",
+        "sourceHint": "来自智能体自己的恢复历史",
+        "loading": "正在加载会话...",
+        "error": "会话加载失败",
+        "empty": "没有最近会话",
+        "more": "显示最近 30 天",
+        "pending": "将恢复：{{title}} · {{time}}",
+        "clear": "清除恢复会话"
+      },
+      "workspacesGuide": {
+        "welcome": {
+          "title": "欢迎",
+          "content": "欢迎使用 Workspaces，这是 Lucky Vibe Kanban 的全新设计界面。我们正在向部分用户推出以获取早期反馈。您可以随时通过导航栏中的反馈图标分享您的想法。"
+        },
+        "commandBar": {
+          "title": "命令栏",
+          "content": "命令栏是您的导航中心。使用 CMD+K 打开它，可以搜索和访问工作区中的所有可用操作。"
+        },
+        "contextBar": {
+          "title": "上下文栏",
+          "content": "上下文栏让您可以快速切换不同面板。将它拖动到最适合您的位置。"
+        },
+        "sidebar": {
+          "title": "工作区侧边栏",
+          "content": "一目了然地查看所有工作区的状态。通知会突出显示需要关注的工作区。归档已合并的工作区以保持侧边栏整洁。"
+        },
+        "multiRepo": {
+          "title": "多仓库支持",
+          "content": "将多个仓库添加到单个工作区。在处理一个仓库时可以引用另一个仓库的代码，或者同时在多个仓库中实现更改。"
+        },
+        "sessions": {
+          "title": "多会话",
+          "content": "在单个工作区内创建多个代理对话会话，包括与不同代理的会话。这可以帮助您绕过对话限制，或在单独的线程中启动审查代理。"
+        },
+        "diffs": {
+          "title": "差异和评论",
+          "content": "重新设计的差异面板包含更改的文件树。直接在差异上评论以向代理提供反馈，当您的工作区链接到 PR 时还可以查看 GitHub 评论。"
+        },
+        "classicUi": {
+          "title": "返回经典界面",
+          "content": "点击导航栏左侧的退出图标可返回经典看板。要完全禁用新界面，请在设置中的「测试版功能」下更新「启用 Workspaces 测试版」选项。"
+        }
+      },
+      "logs": {
+        "searchLogs": "搜索日志",
+        "selectProcessToView": "选择一个进程以查看日志"
+      },
+      "processes": {
+        "noProcesses": "无进程",
+        "terminal": "终端"
+      },
+      "search": {
+        "matchCount": "{{current}} / {{total}}",
+        "noMatches": "无匹配项"
+      },
+      "contextUsage": {
+        "cumulative": "累计Token：{{tokens}}",
+        "label": "上下文使用量",
+        "emptyTooltip": "上下文使用量暂不可用",
+        "tooltip": "上下文：{{percentage}}% · {{used}} / {{total}} tokens",
+        "ariaLabel": "上下文使用量：{{percentage}}%"
+      },
+      "shortcuts": {
+        "title": "键盘快捷键",
+        "inWorkspace": "(在工作区中)",
+        "sequentialHint": "组合快捷键：先按第一个键，然后在500毫秒内按第二个键。",
+        "configurableHint": "可在 设置 → 常规 → 消息输入 中配置",
+        "groups": {
+          "quickActions": "快捷操作",
+          "navigation": "导航",
+          "modifiers": "修饰键",
+          "goTo": "前往 (G ...)",
+          "workspace": "工作区 (W ...)",
+          "view": "视图 (V ...)",
+          "issues": "问题 (I ...)",
+          "git": "Git (X ...)",
+          "yank": "复制 (Y ...)",
+          "toggle": "切换 (T ...)",
+          "run": "运行 (R ...)"
+        },
+        "actions": {
+          "showHelp": "显示帮助",
+          "closeCancel": "关闭/取消",
+          "createNewTask": "创建新任务",
+          "deleteSelected": "删除所选",
+          "focusSearch": "聚焦搜索",
+          "moveDown": "向下移动",
+          "moveUp": "向上移动",
+          "moveLeft": "向左移动",
+          "moveRight": "向右移动",
+          "openCommandBar": "打开命令栏",
+          "formatInlineCode": "格式化行内代码",
+          "sendMessage": "发送消息",
+          "settings": "前往设置",
+          "new-workspace": "前往新工作区",
+          "duplicate-workspace": "复制工作区",
+          "rename-workspace": "重命名工作区",
+          "pin-workspace": "置顶/取消置顶工作区",
+          "archive-workspace": "归档工作区",
+          "delete-workspace": "删除工作区",
+          "toggle-changes-mode": "切换更改面板",
+          "toggle-logs-mode": "切换日志面板",
+          "toggle-preview-mode": "切换预览面板",
+          "toggle-left-sidebar": "切换左侧边栏",
+          "toggle-left-main-panel": "切换聊天面板",
+          "create-issue": "创建问题",
+          "change-issue-status": "更改状态",
+          "change-issue-priority": "更改优先级",
+          "change-assignees": "更改负责人",
+          "make-sub-issue-of": "设为子问题",
+          "add-sub-issue": "添加子问题",
+          "remove-parent-issue": "移除父级",
+          "link-workspace": "关联工作区",
+          "duplicate-issue": "复制问题",
+          "delete-issue": "删除问题",
+          "git-create-pr": "创建 Pull Request",
+          "git-merge": "合并分支",
+          "git-rebase": "变基分支",
+          "git-push": "推送更改",
+          "copy-path": "复制路径",
+          "copy-raw-logs": "复制原始日志",
+          "toggle-dev-server": "切换开发服务器",
+          "toggle-wrap-lines": "切换自动换行",
+          "run-setup-script": "运行设置脚本",
+          "run-cleanup-script": "运行清理脚本",
+          "run-archive-script": "运行归档脚本"
+        }
+      },
+      "typeahead": {
+        "tags": "标签",
+        "files": "文件",
+        "commands": "命令",
+        "chooseRepo": "选择仓库",
+        "selectedRepo": "已选择仓库：{{repoName}}",
+        "missingRepo": "所选仓库已不可用。",
+        "noTagsOrFiles": "未找到标签或文件",
+        "createTag": "创建新标签",
+        "noCommands": "此代理没有可用的命令。"
+      },
+      "kanban": {
+        "attachments": {
+          "title": "附件",
+          "add": "添加文件",
+          "empty": "暂无附件",
+          "loadFailed": "无法加载附件。",
+          "uploadFailed": "无法确认上传。请检查文件名、大小、格式和访问权限，然后刷新列表。",
+          "downloadFailed": "无法下载附件。",
+          "retry": "刷新"
+        },
+        "noVisibleStatuses": "所有状态已隐藏。请使用显示设置或切换到其他标签页查看问题。",
+        "noProjectFound": "未找到项目",
+        "unassigned": "未分配",
+        "noTagsAvailable": "无可用标签",
+        "createNewIssue": "创建新问题",
+        "searchTags": "搜索标签...",
+        "selectColorFor": "选择颜色：",
+        "createTag": "创建",
+        "noPrCreated": "未创建 PR",
+        "noCommentsYet": "暂无评论",
+        "createdBy": "创建者",
+        "comments": "评论",
+        "enterCommentPlaceholder": "在此输入评论...",
+        "attachFile": "附加文件",
+        "attachFileHint": "附加文件（每个文件最大 20MB）",
+        "dropFilesHere": "将文件拖放到这里",
+        "fileDropHint": "任意文件类型，最大 20MB",
+        "unknownUser": "未知用户",
+        "deletedUser": "已删除用户",
+        "replyQuotePrefix": "写道：",
+        "moreActions": "更多操作",
+        "closePanel": "关闭面板",
+        "copyLink": "复制链接",
+        "issueTitlePlaceholder": "问题标题...",
+        "issueDescriptionPlaceholder": "输入任务描述...",
+        "createDraftWorkspaceImmediately": "立即创建草稿工作区",
+        "createDraftWorkspaceDescription": "创建议题后，打开预填了议题详情的工作区创建表单",
+        "createIssue": "创建任务",
+        "newIssue": "新问题",
+        "previewCodeBlock": "[代码块]",
+        "previewImage": "[图片]",
+        "previewImageWithName": "[图片: {{name}}]",
+        "previewFile": "[文件]",
+        "previewFileWithName": "[文件: {{name}}]",
+        "imageAttachmentNameFallback": "附件",
+        "removeImage": "移除图片",
+        "downloadAttachment": "下载附件",
+        "subIssues": "子任务",
+        "noSubIssues": "无子任务",
+        "markIndependentIssue": "标记为独立问题",
+        "parentIssue": "父级",
+        "subIssueIndicator": "↳",
+        "viewTabs": {
+          "active": "活动",
+          "all": "全部",
+          "archived": "Archived"
+        },
+        "loginRequired": {},
+        "team": "团队",
+        "personal": "个人",
+        "searchPlaceholder": "搜索问题...",
+        "filters": "筛选",
+        "clearFilters": "清除筛选",
+        "filtersDescription": "调整此看板视图的筛选和排序。",
+        "filterByTag": "按标签筛选",
+        "filterByPriority": "按优先级筛选",
+        "tags": "标签",
+        "sortBy": "排序",
+        "workspaceSidebar": {
+          "sortDialogTitle": "排序工作区",
+          "sortDialogDescription": "选择侧边栏中工作区的排序方式。",
+          "sortByLabel": "排序依据",
+          "sortOrderLabel": "排序顺序",
+          "sortUpdatedAt": "更新时间",
+          "sortCreatedAt": "创建时间",
+          "filterDialogTitle": "筛选工作区",
+          "filterDialogDescription": "按项目和 PR 状态缩小工作区范围。",
+          "projectFilterLabel": "项目",
+          "prFilterLabel": "PR",
+          "prFilterAll": "全部",
+          "prFilterHasPr": "有 PR",
+          "prFilterNoPr": "无 PR",
+          "noProject": "无项目",
+          "sortButtonTitle": "排序工作区",
+          "filterButtonTitle": "筛选工作区"
+        },
+        "sortAscending": "升序",
+        "sortDescending": "降序",
+        "assignee": "负责人",
+        "self": "我",
+        "priority": "优先级",
+        "subIssuesFilterLabel": "子问题",
+        "workspacesFilterLabel": "工作区",
+        "selectAssignees": "选择负责人...",
+        "relationships": "关系",
+        "noRelationships": "无关系",
+        "openProjectsGuide": "项目指南",
+        "editProjectSettings": "编辑项目设置",
+        "linkWorkspace": "关联工作区...",
+        "createNewWorkspace": "新建工作区",
+        "workspaces": "工作区",
+        "showingWorkspaces": "显示 {{total}} 个中的 {{count}} 个",
+        "changeColor": "更改颜色",
+        "editName": "编辑名称",
+        "deleteStatus": "删除状态",
+        "cannotDeleteWithIssues": "请先移动问题",
+        "lastVisibleStatus": "至少需要保留一个可见状态",
+        "showStatus": "显示状态",
+        "hideStatus": "隐藏状态",
+        "newStatus": "新状态",
+        "visibleColumns": "可见列",
+        "dragToRearrange": "拖动以重新排序",
+        "addColumn": "添加列",
+        "projectsGuide": {
+          "intro": {
+            "title": "欢迎",
+            "content": "欢迎使用 Lucky Vibe Kanban。使用此面板中的帮助内容了解基本流程，然后创建第一个问题。你可以随时从导航栏重新打开此帮助对话框或提交反馈。"
+          },
+          "welcome": {
+            "title": "项目",
+            "content": "项目页面用于管理问题。你可以用看板或列表查看问题，并按状态、标签、负责人等条件筛选。"
+          },
+          "issues": {
+            "title": "问题",
+            "content": "每个问题代表一个要实现的功能或要解决的问题。问题可以包含状态、优先级、负责人、标签、关系、评论、子问题等信息。"
+          },
+          "workspaces": {
+            "title": "工作区",
+            "content": "开始处理问题时，请创建一个工作区。一个问题可以有多个工作区。问题描述要完成的工作，工作区承载实际执行过程。"
+          }
+        },
+        "switchToList": "Switch to list view",
+        "switchToKanban": "Switch to kanban view"
+      },
+      "createMode": {
+        "headings": {
+          "repoStep": "你想在哪些仓库上工作？",
+          "chatStep": "你想做什么工作？"
+        },
+        "repoPicker": {
+          "actions": {
+            "recent": "最近",
+            "browse": "浏览",
+            "create": "创建"
+          },
+          "setupHintTitle": "设置脚本",
+          "setupHint": "提示：在设置 → 仓库中为此仓库配置设置脚本",
+          "setupHintDismiss": "关闭",
+          "setupHintLink": "在设置中配置",
+          "selectBranch": "选择分支",
+          "changeBranch": "更改分支",
+          "removeRepo": "移除 {{name}}",
+          "errors": {
+            "alreadySelected": "已选择此仓库",
+            "noRecentRepositories": "未找到最近使用的仓库。请改为浏览仓库。",
+            "loadRepositoriesOrBranches": "加载仓库或分支失败",
+            "registerRepository": "注册仓库失败",
+            "createRepository": "创建仓库失败",
+            "loadBranches": "加载分支失败"
+          }
+        }
+      },
+      "modelSelector": {
+        "preset": "预设",
+        "custom": "自定义",
+        "permissions": "权限",
+        "permissionAuto": "自动",
+        "permissionAsk": "询问",
+        "permissionPlan": "计划",
+        "agent": "代理",
+        "default": "默认",
+        "model": "模型",
+        "clearOverride": "Clear override",
+        "unverified": "Unverified",
+        "unsupported": "Unsupported",
+        "approvalNever": "Never ask",
+        "approvalOnRequest": "Ask when needed",
+        "approvalUntrusted": "Ask for untrusted operations",
+        "source": {
+          "override": "Explicit override",
+          "profile": "Inherited: explicit profile setting",
+          "configured": "Inherited: configured value",
+          "provider": "Inherited: provider default",
+          "resume": "Inherited: resumed value (unverified)",
+          "unverified": "Inherited value is unverified"
+        }
+      },
+      "crashScreen": {
+        "title": "出了点问题",
+        "description": "应用程序遇到了意外错误。",
+        "reload": "重新加载",
+        "showDetails": "显示详情",
+        "hideDetails": "隐藏详情"
+      },
+      "syncError": {
+        "networkErrors": "网络错误",
+        "streamsAffected": "{{count}} 个数据流受影响",
+        "streamsAffected_other": "{{count}} 个数据流受影响",
+        "status": "(状态 {{status}})",
+        "refreshPage": "刷新页面"
+      },
+      "onboardingSignIn": {},
+      "appBar": {
+        "kanban": {}
+      },
+      "personal": "个人",
+      "askQuestion": {
+        "title": "代理正在提问",
+        "selectMultiple": "多选",
+        "confirmSelection": "确认选择",
+        "submitting": "正在提交回答...",
+        "answeredCount": "已回答{{count}}个问题",
+        "answeredCount_other": "已回答{{count}}个问题"
+      },
+      "todo": {
+        "expandBody": "展开",
+        "collapseBody": "收起",
+        "creationSource": "创建途径：{{source}}",
+        "creationSourceUnknown": "未知",
+        "creationSourceHint": "此 TODO 创建时使用的途径，不表示提出者或作者。",
+        "title": "TODO list",
+        "board": "Kanban board",
+        "newBody": "Add a thought or TODO…",
+        "category": "Category",
+        "uncategorized": "Uncategorized",
+        "categoryRequired": "请先输入分类，再添加 TODO。",
+        "inputHint": "Enter 发送/添加，Ctrl+Enter 换行",
+        "add": "Add",
+        "showCompleted": "Show completed",
+        "empty": "No TODOs to show. Add your next thought above.",
+        "editBody": "Edit TODO",
+        "save": "Save",
+        "cancel": "Cancel",
+        "markComplete": "Mark complete: {{body}}",
+        "markIncomplete": "Mark incomplete: {{body}}",
+        "relatedCard": "Related card",
+        "itemActions": "TODO actions",
+        "edit": "Edit",
+        "delete": "Delete",
+        "confirmDelete": "Delete this TODO?",
+        "project": "Project",
+        "chooseProject": "Choose a Project",
+        "integration": "自动合并"
+      },
+      "integrationPanel": {},
+      "markdownReading": {
+        "outline": "目录",
+        "decision": "等待决策",
+        "note": "备注",
+        "tip": "提示",
+        "important": "重要",
+        "warning": "警告",
+        "caution": "注意"
+      },
+      "interactiveHelp": {
+        "currentSource": "Current distribution",
+        "answerSource": "Source for this question and answer",
+        "unknownRevision": "Unknown revision",
+        "openWorkspace": "Open input, approvals and execution details",
+        "title": "Ask LVK",
+        "description": "Ask the configured default agent about this version of LVK. It reads bundled public source, documentation and Git history. Existing agent authentication and usage costs apply.",
+        "conversation": "Conversation",
+        "new": "New conversation",
+        "loading": "Loading…",
+        "question": "Your question",
+        "ask": "Ask",
+        "cancel": "Cancel answer",
+        "delete": "Delete conversation",
+        "retention": "Conversations are retained until deleted. Closing help does not cancel an answer. To develop LVK, use a normal Project and Workspace.",
+        "status": {
+          "pending": "Queued",
+          "starting": "Starting",
+          "running": "Investigating…",
+          "awaiting_input": "Waiting for input",
+          "awaiting_approval": "Waiting for approval",
+          "cancelling": "Cancelling…",
+          "succeeded": "Answered",
+          "failed": "Failed",
+          "cancelled": "Cancelled",
+          "crashed": "Agent crashed",
+          "audit_failed": "Audit failed"
+        }
+      },
+      "diffStreamError": "Diff 流错误：{{message}}"
+    },
+    "settings": {
+      "settings": {
+        "common": {
+          "unsavedChanges": "• 您有未保存的更改",
+          "discardChangesConfirm": "放弃未保存的更改？"
+        },
+        "unsavedChanges": {
+          "title": "未保存的更改",
+          "message": "您有未保存的更改。确定要关闭而不保存吗？",
+          "discard": "放弃更改",
+          "cancel": "继续编辑"
+        },
+        "layout": {
+          "nav": {
+            "title": "设置",
+            "general": "常规",
+            "generalDesc": "主题、通知和偏好设置",
+            "projects": "项目",
+            "projectsDesc": "项目仓库和配置",
+            "repos": "仓库",
+            "reposDesc": "仓库脚本和配置",
+            "agents": "代理",
+            "agentsDesc": "编码代理配置",
+            "mcp": "MCP 服务器",
+            "mcpDesc": "模型上下文协议服务器",
+            "agent-tools": "Agent 工具",
+            "agent-toolsDesc": "原生 MCP 服务器和技能",
+            "remote-projects": "项目",
+            "remote-projectsDesc": "管理项目",
+            "mcp-integration": "MCP integration",
+            "saved-filters": "看板筛选器"
+          }
+        },
+        "general": {
+          "loading": "加载设置中...",
+          "loadError": "加载配置失败。",
+          "save": {
+            "button": "保存设置",
+            "success": "✓ 设置保存成功！",
+            "error": "保存配置失败",
+            "discard": "放弃"
+          },
+          "appearance": {
+            "title": "外观",
+            "description": "自定义应用程序的外观和感觉。",
+            "theme": {
+              "label": "主题",
+              "helper": "选择您喜欢的配色方案。",
+              "options": {
+                "system": "系统",
+                "light": "浅色",
+                "dark": "深色"
+              }
+            },
+            "colorTheme": {
+              "label": "颜色主题",
+              "helper": "分别选择浅色和深色时使用的配色。保存后生效。",
+              "light": "浅色颜色主题",
+              "dark": "深色颜色主题",
+              "systemLight": "系统为浅色时",
+              "systemDark": "系统为深色时",
+              "names": {
+                "standard": "标准",
+                "paper": "Paper",
+                "linen": "Linen",
+                "navy": "Navy",
+                "indigo": "Indigo"
+              }
+            },
+            "language": {
+              "label": "语言",
+              "placeholder": "选择语言",
+              "helper": "选择您喜欢的语言。浏览器默认将跟随您的系统语言。"
+            }
+          },
+          "taskExecution": {
+            "title": "默认编码代理",
+            "description": "选择任务的默认编码代理。",
+            "executor": {
+              "label": "默认代理配置",
+              "placeholder": "选择配置文件",
+              "helper": "选择创建任务执行时使用的默认代理配置。"
+            },
+            "variant": "默认",
+            "defaultLabel": "默认"
+          },
+          "github": {
+            "title": "GitHub 集成"
+          },
+          "git": {
+            "title": "Git",
+            "description": "配置 git 分支命名偏好",
+            "branchPrefix": {
+              "label": "分支前缀",
+              "placeholder": "vk",
+              "helper": "自动生成的分支名称的前缀。留空表示无前缀。",
+              "preview": "预览：",
+              "previewWithPrefix": "{{prefix}}/1a2b-task-name",
+              "previewNoPrefix": "1a2b-task-name",
+              "errors": {
+                "slash": "前缀不能包含 '/'。",
+                "startsWithDot": "前缀不能以 '.' 开头。",
+                "endsWithDot": "前缀不能以 '.' 或 '.lock' 结尾。",
+                "invalidSequence": "包含无效序列（..、@{）。",
+                "invalidChars": "包含无效字符。",
+                "controlChars": "包含控制字符。"
+              }
+            },
+            "workspaceDir": {
+              "label": "工作区目录",
+              "placeholder": "~/",
+              "helper": "工作区将在此路径内的 .vibe-kanban-workspaces 子目录中创建。留空以使用系统默认值。更改需要重启应用程序。",
+              "browse": "浏览",
+              "dialogTitle": "选择工作区目录",
+              "dialogDescription": "选择一个目录。工作区将在其中的 .vibe-kanban-workspaces 子目录中创建。"
+            }
+          },
+          "commits": {
+            "title": "源码提交",
+            "manifestBody": {
+              "label": "在提交消息中包含 Change Manifest 的意图",
+              "helper": "在 LVK 为普通 Run 创建的源码提交中附加目的、变更、设计决策和验证摘要等信息。消息会通过 Git push/clone 共享。Manifest 文件仍是权威来源。不适用于已有提交、自动合并或修复、Wiki 及直接 squash 提交。发布开始后，重试使用已固定的消息。"
+            }
+          },
+          "pullRequests": {
+            "title": "拉取请求",
+            "description": "配置PR创建行为",
+            "autoDescription": {
+              "label": "默认自动生成PR描述",
+              "helper": "启用后，AI代理将在创建PR后自动更新标题和描述。"
+            },
+            "customPrompt": {
+              "useCustom": "使用自定义提示",
+              "helper": "生成PR描述时AI代理使用的自定义提示。使用{pr_number}和{pr_url}作为占位符。"
+            }
+          },
+          "notifications": {
+            "title": "通知",
+            "description": "控制何时以及如何接收通知。",
+            "sound": {
+              "label": "声音通知",
+              "helper": "任务执行完成运行时播放声音。",
+              "fileLabel": "声音",
+              "filePlaceholder": "选择声音",
+              "fileHelper": "选择任务完成时播放的声音。点击音量按钮预览。"
+            },
+            "push": {
+              "label": "推送通知",
+              "helper": "任务执行完成运行时显示系统通知。"
+            }
+          },
+          "messageInput": {
+            "title": "消息输入",
+            "description": "配置在聊天输入中发送消息的方式。",
+            "shortcut": {
+              "label": "发送消息快捷键",
+              "helper": "选择发送消息的键盘快捷键。",
+              "enterLabel": "Enter（Shift+Enter 换行）"
+            }
+          },
+          "taskTemplates": {
+            "title": "标签",
+            "description": "创建可使用 @tag_name 插入到任务描述中的可重用文本片段。"
+          },
+          "tags": {
+            "manager": {
+              "title": "任务标签",
+              "addTag": "添加标签",
+              "noTags": "还没有标签。为常见任务描述创建可重用的文本片段。在任何任务中使用 @tag_name。",
+              "table": {
+                "tagName": "标签名称",
+                "content": "内容",
+                "actions": "操作"
+              },
+              "actions": {
+                "editTag": "编辑标签",
+                "deleteTag": "删除标签"
+              },
+              "deleteConfirm": "您确定要删除标签 {{tagName}} 吗？"
+            },
+            "dialog": {
+              "createTitle": "创建标签",
+              "editTitle": "编辑标签",
+              "tagName": {
+                "label": "标签名称",
+                "required": "*",
+                "hint": "在任务描述中使用 @ 加此名称：@{{tagName}}",
+                "placeholder": "例如：bug_fix、test_plan、api_docs",
+                "error": "标签名称不能包含空格。请使用下划线代替（例如：my_tag）"
+              },
+              "content": {
+                "label": "内容",
+                "required": "*",
+                "hint": "当您在任务描述中使用 @{{tagName}} 时将插入的文本",
+                "placeholder": "输入使用此标签时将插入的文本"
+              },
+              "errors": {
+                "nameRequired": "标签名称是必需的",
+                "saveFailed": "保存标签失败"
+              },
+              "buttons": {
+                "create": "创建",
+                "update": "更新"
+              }
+            }
+          },
+          "safety": {
+            "title": "安全和免责声明",
+            "description": "重置安全警告和入门流程的确认。",
+            "disclaimer": {
+              "title": "免责声明确认",
+              "description": "重置安全免责声明。",
+              "button": "重置"
+            },
+            "onboarding": {
+              "title": "入门流程",
+              "description": "重置入门流程。",
+              "button": "重置"
+            }
+          },
+          "beta": {
+            "title": "Beta 功能",
+            "description": "在正式发布前试用实验性功能。",
+            "workspaces": {
+              "label": "启用工作区 Beta",
+              "helper": "查看任务执行时使用新的工作区界面。任务将首先在任务视图中打开，执行将在新的工作区视图中打开。"
+            }
+          }
+        },
+        "agents": {
+          "title": "编码代理配置",
+          "description": "使用不同的配置自定义编码代理的行为。",
+          "loading": "加载代理配置中...",
+          "selectAgent": "选择代理",
+          "save": {
+            "button": "保存代理配置",
+            "success": "✓ 执行器配置保存成功！"
+          },
+          "availability": {
+            "checking": "检查中...",
+            "checkingAvailability": "正在检查可用性...",
+            "available": "代理可用",
+            "notFoundSimple": "未找到代理",
+            "loginDetected": "检测到最近使用",
+            "loginDetectedTooltip": "找到此代理的最近身份验证凭据",
+            "installationFound": "检测到以前使用",
+            "installationFoundTooltip": "找到代理配置。您可能需要登录才能使用它。"
+          },
+          "editor": {
+            "formLabel": "编辑 JSON",
+            "agentLabel": "代理",
+            "agentPlaceholder": "选择执行器类型",
+            "configLabel": "配置",
+            "configPlaceholder": "选择配置",
+            "createNew": "新建...",
+            "deleteTitle": "无法删除最后一个配置",
+            "deleteButton": "删除 {{name}}",
+            "deleteText": "删除",
+            "makeDefault": "设为默认",
+            "isDefault": "默认",
+            "isHidden": "已隐藏",
+            "isDisabled": "已停用",
+            "showInPickers": "在选择器中显示",
+            "hideFromPickers": "从选择器中隐藏",
+            "enableAgent": "启用智能体",
+            "disableAgent": "停用智能体",
+            "enabledLabel": "启用此智能体",
+            "enabledDescription": "停用后仍可保留和编辑配置，但不会出现在新的智能体选择器中。",
+            "advancedConfig": "高级配置",
+            "advancedConfigCount_one": "{{count}} 个字段",
+            "advancedConfigCount_other": "{{count}} 个字段",
+            "jsonLabel": "代理配置（JSON）",
+            "jsonPlaceholder": "加载配置文件中...",
+            "jsonLoading": "加载中...",
+            "pathLabel": "配置文件位置："
+          },
+          "errors": {
+            "deleteFailed": "删除配置失败。请重试。",
+            "saveFailed": "保存代理配置失败。请重试。",
+            "saveConfigFailed": "保存配置失败。请重试。",
+            "visibilitySaveFailed": "更新代理可见性失败。请重试。",
+            "schemaNotFound": "未找到执行器类型 {{executor}} 的架构"
+          },
+          "tree": {
+            "search": "搜索配置...",
+            "expandAll": "全部展开",
+            "collapseAll": "全部折叠",
+            "noResults": "没有匹配的配置",
+            "noConfigs": "没有可用的配置",
+            "selectConfig": "从侧边栏选择一个配置来查看和编辑其设置。"
+          },
+          "deleteConfigDialog": {
+            "title": "删除配置？",
+            "description": "这将从 {{executorType}} 执行器中永久删除\"{{configName}}\"。此操作无法撤销。"
+          }
+        },
+        "mcp": {
+          "title": "MCP 服务器配置",
+          "description": "配置模型上下文协议服务器，使用自定义工具和资源扩展编码代理功能。",
+          "loading": "加载 MCP 配置中...",
+          "applying": "应用配置中...",
+          "labels": {
+            "agent": "代理",
+            "agentPlaceholder": "选择执行器",
+            "agentHelper": "选择要为其配置 MCP 服务器的代理。",
+            "serverConfig": "服务器配置（JSON）",
+            "popularServers": "热门服务器",
+            "serverHelper": "点击卡片将该 MCP 服务器插入到上面的 JSON 中。",
+            "saveLocation": "更改将保存到："
+          },
+          "loadingStates": {
+            "jsonEditor": "加载中...",
+            "configuration": "加载当前 MCP 服务器配置..."
+          },
+          "errors": {
+            "loadFailed": "加载配置失败。",
+            "invalidJson": "无效的 JSON 格式",
+            "validationError": "验证错误",
+            "saveFailed": "保存 MCP 服务器失败",
+            "applyFailed": "应用 MCP 服务器配置失败",
+            "addServerFailed": "添加预配置服务器失败",
+            "mcpError": "MCP 配置错误：{{error}}",
+            "notSupported": "不支持 MCP",
+            "supportMessage": "要使用 MCP 服务器，请在上方选择支持 MCP 的执行器（Claude Code 或 Codex）。"
+          },
+          "save": {
+            "button": "保存 MCP 配置",
+            "success": "设置已保存！",
+            "successMessage": "✓ MCP 配置保存成功！",
+            "loading": "加载当前 MCP 服务器配置..."
+          }
+        },
+        "projects": {
+          "title": "项目配置",
+          "description": "配置特定于项目的脚本和设置。",
+          "loading": "加载项目中...",
+          "loadError": "加载项目失败。",
+          "selector": {
+            "label": "选择项目",
+            "placeholder": "选择要配置的项目",
+            "helper": "选择项目以查看和编辑其配置。",
+            "noProjects": "没有可用的项目"
+          },
+          "general": {
+            "title": "常规设置",
+            "description": "配置基本项目信息。",
+            "name": {
+              "label": "项目名称",
+              "placeholder": "输入项目名称",
+              "helper": "此项目的显示名称。"
+            },
+            "repoPath": {
+              "label": "Git 仓库路径",
+              "placeholder": "/path/to/your/existing/repo",
+              "helper": "磁盘上 git 仓库的绝对路径。"
+            }
+          },
+          "save": {
+            "button": "保存项目设置",
+            "success": "✓ 项目设置保存成功！",
+            "error": "保存项目设置失败",
+            "discard": "放弃",
+            "confirmSwitch": "您有未保存的更改。您确定要切换项目吗？您的更改将丢失。",
+            "saving": "正在保存..."
+          },
+          "repositories": {
+            "title": "仓库",
+            "description": "管理此项目中的 Git 仓库",
+            "noRepositories": "未配置仓库",
+            "addRepository": "添加仓库"
+          }
+        },
+        "repos": {
+          "title": "仓库配置",
+          "description": "配置此仓库在工作区中使用时运行的脚本。",
+          "loading": "加载仓库中...",
+          "loadError": "加载仓库失败。",
+          "addRepo": {
+            "button": "添加仓库",
+            "dialogTitle": "选择 Git 仓库",
+            "dialogDescription": "选择一个现有的 git 仓库进行注册。",
+            "error": "注册仓库失败"
+          },
+          "selector": {
+            "label": "选择仓库",
+            "placeholder": "选择要配置的仓库",
+            "helper": "选择仓库以查看和编辑其配置。",
+            "noRepos": "没有可用的仓库"
+          },
+          "projectWorkspace": {
+            "title": "智能体工作目录",
+            "description": "配置智能体进入上方代码目录后实际运行的子目录。项目基础分支在工作空间中统一选择。",
+            "unavailable": "这个工作空间引用的本机仓库已不可用，请重新选择工作文件夹。"
+          },
+          "general": {
+            "title": "常规设置",
+            "description": "配置仓库基本信息。",
+            "displayName": {
+              "label": "显示名称",
+              "placeholder": "输入显示名称",
+              "helper": "此仓库的友好名称。"
+            },
+            "path": {
+              "label": "仓库路径"
+            },
+            "defaultWorkingDir": {
+              "label": "默认工作目录",
+              "placeholder": "例如：packages/frontend",
+              "helper": "单仓库工作区中编码代理运行的子目录。在创建工作区时设置。留空则使用仓库根目录。"
+            },
+            "defaultTargetBranch": {
+              "label": "默认目标分支",
+              "placeholder": "选择分支",
+              "helper": "新工作区的默认基础分支。工作树从此分支创建，PR 将以此分支为目标。",
+              "search": "搜索分支",
+              "noBranches": "未找到分支",
+              "loading": "正在加载分支...",
+              "useCurrent": "使用当前分支"
+            }
+          },
+          "scripts": {
+            "title": "脚本和配置",
+            "description": "配置此仓库的设置脚本、清理脚本和要复制的文件。这些脚本在仓库用于任何工作区时都会运行。",
+            "setup": {
+              "label": "设置脚本",
+              "helper": "此脚本从工作树内部运行，在创建后、编码代理启动前执行。用于设置任务，如安装依赖项或准备环境。",
+              "parallelLabel": "与编码代理并行运行设置脚本",
+              "parallelHelper": "启用后，设置脚本将与编码代理同时运行，而不是等待设置完成后再启动。"
+            },
+            "cleanup": {
+              "label": "清理脚本",
+              "helper": "此脚本从工作树内部运行，在编码代理执行后执行（仅在进行了更改时）。用于质量保证任务，如运行 linter、格式化程序、测试或其他验证步骤。"
+            },
+            "archive": {
+              "label": "归档脚本",
+              "helper": "当工作区被归档时，此脚本从工作树内部运行。用于清理任务，如停止服务、释放资源或保存状态。"
+            },
+            "copyFiles": {
+              "label": "复制文件",
+              "helper": "要从原始仓库目录复制到工作树的文件的逗号分隔列表。对 .env 等环境文件很有用。确保这些文件被 gitignore！",
+              "placeholder": "文件路径或 glob 模式（例如：.env、config/*.json）"
+            },
+            "devServer": {
+              "label": "开发服务器脚本",
+              "helper": "为此仓库启动开发服务器。脚本从仓库的工作树目录执行。"
+            }
+          },
+          "linkedProjects": {
+            "title": "关联项目",
+            "description": "在默认工作区配置中使用此仓库的项目。",
+            "loading": "正在检查项目…",
+            "none": "没有关联的项目"
+          },
+          "remove": {
+            "title": "移除仓库",
+            "description": "从 Lucky Vibe Kanban 取消关联此仓库。磁盘上的文件不会被删除。",
+            "button": "移除",
+            "confirm": "移除仓库",
+            "dialogTitle": "移除「{{name}}」？",
+            "dialogDescription": "这将从 Lucky Vibe Kanban 取消关联此仓库。您磁盘上的文件不受影响。您可以稍后重新添加。",
+            "success": "仓库移除成功。",
+            "error": "移除仓库失败。"
+          },
+          "save": {
+            "button": "保存仓库设置",
+            "success": "仓库设置保存成功！",
+            "error": "保存仓库设置失败",
+            "unsavedChanges": "您有未保存的更改",
+            "discard": "放弃",
+            "confirmSwitch": "您有未保存的更改。您确定要切换仓库吗？您的更改将丢失。"
+          }
+        },
+        "remoteProjects": {
+          "title": "项目",
+          "description": "管理项目信息、看板，以及当前设备使用的工作空间。",
+          "loading": "正在加载远程项目...",
+          "loadError": "加载组织失败",
+          "noProjects": "暂无项目。创建一个项目后即可开始。",
+          "selectOrg": "选择一个组织",
+          "createSuccess": "项目创建成功",
+          "deleteSuccess": "项目删除成功",
+          "nameRequired": "请输入项目名称",
+          "saveSuccess": "项目更新成功",
+          "saveError": "更新项目失败",
+          "columns": {
+            "organizations": "组织",
+            "projects": "项目"
+          },
+          "actions": {
+            "addProject": "添加项目"
+          },
+          "form": {
+            "name": {
+              "label": "项目名称",
+              "placeholder": "输入项目名称"
+            },
+            "color": {
+              "label": "项目颜色"
+            },
+            "statuses": {
+              "label": "项目状态",
+              "description": "管理此项目的看板列。"
+            },
+            "defaultRepos": {
+              "label": "当前设备工作空间",
+              "description": "项目在 {{host}} 上使用的本地工作目录。Git 仓库还会保存基础分支。新建执行时会预填这些信息，启动智能体前仍需确认。",
+              "empty": "当前设备尚未配置工作空间",
+              "addButton": "选择或更改",
+              "addNew": "选择项目工作空间",
+              "pickerDescription": "为项目选择 {{host}} 上的本地目录。Git 仓库需要选择基础分支；普通目录会保存为直接工作目录。",
+              "branchLabel": "分支",
+              "current": "当前",
+              "remove": "移除当前工作文件夹",
+              "executionSettings": "本机执行配置",
+              "executionSettingsDescription": "工作子目录、开发服务器、Setup、Cleanup 和 Worktree 文件。",
+              "noBranches": "此仓库没有分支",
+              "fetchError": "无法加载仓库",
+              "saveError": "保存默认工作位置失败"
+            }
+          },
+          "loginRequired": {
+            "title": "需要登录",
+            "description": "登录后才能管理远程项目。",
+            "action": "登录"
+          }
+        },
+        "hostPicker": {
+          "thisMachine": "本机",
+          "localHost": "本地主机",
+          "remoteHost": "远程主机",
+          "noHostAvailable": "暂无可用于主机特定设置的主机。",
+          "pairMachineHint": "配对一台机器后即可打开机器设置。",
+          "selectMachineHint": "选择一台机器以打开机器设置。"
+        },
+        "repositoryPush": {
+          "commitCount": "未发布提交数：{{count}}",
+          "title": "Push repository branch",
+          "description": "Publish a local repository branch using the registered GitHub authentication.",
+          "branch": "Local branch",
+          "remote": "Configured remote",
+          "preview": "Review push target",
+          "push": "Push confirmed commit",
+          "recheck": "Check remote result",
+          "confirm": "I confirm this repository, remote, commit and destination. Publish this history, including any Issue archives it contains.",
+          "history": "This publishes the selected commit and its history, which may include archived Issue text.",
+          "source": "Source SHA",
+          "destination": "Destination branch",
+          "remoteSha": "Observed remote SHA",
+          "absent": "Branch does not exist",
+          "error": "The operation could not be confirmed. Check its result before attempting another push.",
+          "unknown": "Result unknown. Use Check remote result; do not repeat the push.",
+          "request": "Request ID",
+          "status": "Status",
+          "choose": "Select…",
+          "noProject": "Open this repository in a linked Project to push.",
+          "published": "The remote branch points to the confirmed source SHA.",
+          "unpublished": "The remote branch does not currently point to the confirmed source SHA.",
+          "newReview": "Review another push"
+        },
+        "scope": {
+          "saved-filters": "Manage shared Kanban filter definitions for a project."
+        }
+      },
+      "integrations": {
+        "github": {
+          "cliSetup": {
+            "title": "GitHub CLI 设置",
+            "description": "需要 GitHub CLI 身份验证才能创建拉取请求并与 GitHub 仓库交互。",
+            "setupWillTitle": "此设置将：",
+            "steps": {
+              "checkInstalled": "检查是否安装了 GitHub CLI (gh)",
+              "installHomebrew": "如果需要，通过 Homebrew 安装它（macOS）",
+              "authenticate": "使用 OAuth 进行 GitHub 身份验证"
+            },
+            "setupNote": "设置将在聊天窗口中运行。您需要在浏览器中完成身份验证。",
+            "runSetup": "运行设置",
+            "running": "运行中...",
+            "errors": {
+              "brewMissing": "未安装 Homebrew。安装它以启用自动设置。",
+              "notSupported": "此平台不支持自动设置。请手动安装 GitHub CLI。",
+              "setupFailed": "运行 GitHub CLI 设置失败。"
+            },
+            "help": {
+              "homebrew": {
+                "description": "自动安装需要 Homebrew。从",
+                "brewSh": "brew.sh",
+                "manualInstall": "安装 Homebrew，然后重新运行设置。或者，使用以下命令手动安装 GitHub CLI：",
+                "afterInstall": "安装后，使用以下命令进行身份验证："
+              },
+              "manual": {
+                "description": "从",
+                "officialDocs": "官方文档",
+                "andAuthenticate": "安装 GitHub CLI，然后使用您的 GitHub 账户进行身份验证。"
+              }
+            }
+          }
+        }
+      },
+      "runtimeAccess": {
+        "title": "执行环境访问",
+        "description": "允许受信任的 MCP 客户端操作文件和运行程序。",
+        "files": "允许通过 MCP 读写文件",
+        "execute": "允许通过 MCP 运行程序",
+        "restrict": "限制文件访问根目录",
+        "roots": "允许的根目录（绝对路径，每行一个）",
+        "osAuthority": "这不是沙盒。允许执行时，程序也可以访问设置范围以外的路径。",
+        "permissions": "默认两个权限均为 ON，文件根目录为 /。关闭文件权限仅禁止直接 API。允许读取 Workspace，但拒绝直接修改，以及以 Workspace 为 cwd 启动程序。共享资源请使用现有协调流程。",
+        "revoke": "关闭执行不会终止正在运行的进程，但会禁止观察、输出和停止。现有超时保持不变。",
+        "denied": "无法获取设置。请以管理员身份登录。",
+        "loading": "正在加载…"
+      },
+      "externalEditors": {
+        "title": "External editor integrations",
+        "description": "These settings are shared by this LVK server. Edit the URI if your PC uses a different SSH host or alias.",
+        "variables": "Use <lvk_workspace_dir> for the workspace/repository directory and <lvk_file_path> for a file. Placeholders are supported in URI paths and query values. Names must be unique (1–80 characters); templates up to 8192 bytes.",
+        "migration": "Previous IDE, command and SSH settings are no longer used. Configure a named URI here.",
+        "name": "Menu name",
+        "template": "URI template",
+        "up": "Move up",
+        "down": "Move down",
+        "remove": "Remove",
+        "add": "Add integration",
+        "open": "Open in external editor",
+        "delegate": "Select a link to hand it to your browser and OS. LVK cannot confirm that the editor opened or connected.",
+        "loading": "Resolving links…",
+        "empty": "No external editors configured. Add an integration in Settings."
+      }
+    },
+    "projects": {
+      "createProjectDialog": {
+        "title": "Create Project",
+        "description": "Create a new project in this organization.",
+        "nameLabel": "Project name",
+        "namePlaceholder": "Enter project name",
+        "selectColor": "Select project color",
+        "creating": "Creating...",
+        "createButton": "Create Project",
+        "keyLabel": "Project key",
+        "keyHint": "2–10 letters or digits, starting with a letter. Cannot be changed later.",
+        "keyInvalid": "Use 2–10 ASCII letters or digits, starting with a letter.",
+        "keyDuplicate": "This project key is already in use."
+      },
+      "deleteProjectDialog": {
+        "title": "Delete Project?",
+        "description": "This will permanently delete \"{{name}}\" and all its issues. This action cannot be undone.",
+        "error": "Failed to delete project. Please try again."
+      }
+    },
+    "tasks": {
+      "dropzone": {
+        "dropImagesHere": "将图片拖放到这里",
+        "supportedFormats": "支持 PNG、JPG、GIF、WebP、SVG 格式"
+      },
+      "gitPanel": {
+        "advanced": {
+          "placeholder": "例如：Acme Corp"
+        }
+      },
+      "loading": "加载任务中...",
+      "actions": {
+        "addTask": "添加任务"
+      },
+      "rebase": {
+        "common": {
+          "action": "变基",
+          "inProgress": "变基中..."
+        },
+        "dialog": {
+          "title": "变基任务执行",
+          "description": "选择一个新的基础分支以将此任务执行变基到其上。",
+          "upstreamLabel": "上游分支",
+          "upstreamPlaceholder": "选择上游分支",
+          "targetLabel": "目标分支",
+          "targetPlaceholder": "选择目标分支",
+          "advanced": "高级"
+        }
+      },
+      "branches": {
+        "changeTarget": {
+          "dialog": {
+            "title": "更改目标分支",
+            "description": "为任务执行选择新的目标分支。",
+            "placeholder": "选择目标分支",
+            "action": "更改分支",
+            "inProgress": "更改中..."
+          }
+        }
+      },
+      "repos": {
+        "selector": {
+          "placeholder": "选择仓库",
+          "empty": "没有可用的仓库"
+        }
+      },
+      "repoBranchSelector": {
+        "label": "基础分支"
+      },
+      "diff": {
+        "filesChanged_one": "{{count}} 个文件已更改",
+        "filesChanged_other": "{{count}} 个文件已更改"
+      },
+      "processes": {
+        "noLogsAvailable": "没有可用的日志",
+        "noProcesses": "未找到此执行的执行进程。"
+      },
+      "followUp": {
+        "queuedMessage": "消息已排队 - 将在当前运行完成时执行"
+      },
+      "todoPopup": {
+        "title": "任务",
+        "progress": "{{completed}}/{{total}} 已完成",
+        "noTasks": "暂无任务"
+      },
+      "attempt": {
+        "actions": {}
+      },
+      "git": {
+        "labels": {
+          "taskBranch": "任务分支"
+        },
+        "branch": {
+          "current": "当前"
+        },
+        "forcePushDialog": {
+          "title": "需要强制推送",
+          "description": "远程分支{{branchLabel}}已与您的本地分支分离。常规推送被拒绝。",
+          "warning": "强制推送将用您的本地更改覆盖远程更改。此操作无法撤消。",
+          "note": "仅当您确定要替换远程分支历史记录时才继续。",
+          "error": "强制推送失败"
+        },
+        "status": {
+          "commits_one": "提交",
+          "commits_other": "提交",
+          "conflicts": "冲突",
+          "upToDate": "最新",
+          "ahead": "领先",
+          "behind": "落后"
+        },
+        "states": {
+          "merged": "已合并！",
+          "rebasing": "变基中...",
+          "rebase": "变基",
+          "pushed": "已推送！",
+          "pushing": "推送中...",
+          "push": "推送",
+          "pushFailed": "失败",
+          "forcePush": "强制推送",
+          "forcePushing": "强制推送中...",
+          "createPr": "创建 PR"
+        },
+        "errors": {
+          "branchStatusUnavailable": "无法获取分支状态。您仍然可以更改目标分支。"
+        },
+        "pr": {
+          "open": "打开 PR #{{number}}",
+          "number": "PR #{{number}}",
+          "merged": "已合并PR #{{prNumber}}"
+        },
+        "actions": {
+          "title": "Git 操作",
+          "changeTarget": "更改目标",
+          "prMerged": "PR #{{number}} 已合并"
+        },
+        "createRepo": {
+          "dialog": {
+            "title": "创建新仓库",
+            "description": "初始化新的git仓库"
+          },
+          "form": {
+            "nameLabel": "名称",
+            "namePlaceholder": "my-project",
+            "locationLabel": "位置",
+            "locationPlaceholder": "当前目录"
+          },
+          "browseDialog": {
+            "title": "选择父目录",
+            "description": "选择创建新仓库的位置"
+          },
+          "errors": {
+            "nameRequired": "仓库名称是必填的",
+            "createFailed": "创建仓库失败"
+          },
+          "buttons": {
+            "createRepository": "创建仓库"
+          },
+          "states": {
+            "creating": "创建中..."
+          }
+        }
+      },
+      "editBranchName": {
+        "dialog": {
+          "title": "编辑分支名称",
+          "description": "输入分支的新名称。如果存在未关闭的 PR，则无法重命名。",
+          "branchNameLabel": "分支名称",
+          "placeholder": "例如：feature/my-branch",
+          "renaming": "重命名中...",
+          "action": "重命名分支"
+        }
+      },
+      "startReviewDialog": {
+        "title": "开始审查",
+        "description": "请求编码代理审查您的更改并提供反馈。",
+        "additionalInstructions": "附加说明（可选）",
+        "reviewComments": "审查评论（{{count}}）",
+        "includeGitContext": "包含 Git 上下文",
+        "includeGitContextDescription": "告诉代理如何查看此分支上的所有更改",
+        "newSession": "新会话",
+        "sessionName": "审查"
+      },
+      "actionsMenu": {
+        "startReview": "开始审查",
+        "startingReview": "正在开始审查..."
+      },
+      "resolveConflicts": {
+        "dialog": {
+          "title": "解决冲突",
+          "description": "检测到冲突。选择您希望代理如何解决它们。",
+          "newSession": "新会话",
+          "resolve": "解决冲突",
+          "resolving": "开始中...",
+          "filesWithConflicts_one": "{{count}} 个文件有冲突",
+          "filesWithConflicts_other": "{{count}} 个文件有冲突",
+          "andMore": "...还有 {{count}} 个",
+          "sessionName": "解决冲突"
+        }
+      },
+      "rebaseInProgress": {
+        "dialog": {
+          "title": "变基进行中",
+          "description": "正在无冲突地变基到 {{targetBranch}}。请选择如何继续。",
+          "hint": "您可以继续变基以完成操作，或中止以返回之前的状态。",
+          "continue": "继续变基",
+          "continuing": "继续中...",
+          "abort": "中止变基",
+          "aborting": "中止中...",
+          "continueError": "继续变基失败。可能存在未解决的冲突。",
+          "abortError": "中止变基失败。请重试。"
+        }
+      },
+      "createPrDialog": {
+        "title": "创建拉取请求",
+        "description": "为此任务执行创建拉取请求。",
+        "titleLabel": "标题",
+        "titlePlaceholder": "输入 PR 标题",
+        "descriptionLabel": "描述（可选）",
+        "descriptionPlaceholder": "输入 PR 描述",
+        "baseBranchLabel": "基础分支",
+        "loadingBranches": "加载分支中...",
+        "selectBaseBranch": "选择基础分支",
+        "draftLabel": "创建为草稿",
+        "autoGenerateLabel": "请求AI代理生成更好的PR描述",
+        "creating": "创建中...",
+        "createButton": "创建 PR",
+        "errors": {
+          "gitCliNotLoggedIn": "Git 未通过身份验证。运行 gh auth login（或配置 Git 凭据）然后重试。",
+          "gitCliNotInstalled": "未安装 Git CLI。安装 Git 以创建 PR。",
+          "targetBranchNotFound": "远程上不存在目标分支 {{branch}}。请在创建拉取请求之前确保该分支存在。"
+        }
+      },
+      "prComments": {
+        "dialog": {
+          "title": "选择 PR 评论",
+          "noComments": "此 PR 未找到评论",
+          "selectAll": "全选",
+          "deselectAll": "取消全选",
+          "add": "添加",
+          "selectedCount": "已选择 {{selected}} / {{total}}"
+        },
+        "card": {
+          "review": "审查",
+          "tooltip": "点击查看，双击编辑"
+        }
+      },
+      "taskFormDialog": {
+        "attachFile": "附加文件"
+      },
+      "restoreLogsDialog": {
+        "title": "确认重试",
+        "titleReset": "确认重置",
+        "historyChange": {
+          "title": "历史记录变更",
+          "willDelete": "将删除此进程",
+          "willDeleteProcesses_one": "将删除 {{count}} 个进程",
+          "willDeleteProcesses_other": "将删除 {{count}} 个进程",
+          "andLaterProcesses_one": "及后续 {{count}} 个进程",
+          "andLaterProcesses_other": "及后续 {{count}} 个进程",
+          "fromHistory": "从历史记录中删除。",
+          "scriptProcesses_one": "{{count}} 个脚本进程",
+          "scriptProcesses_other": "{{count}} 个脚本进程",
+          "setupCleanupBreakdown": "({{setup}} 个设置，{{cleanup}} 个清理)",
+          "permanentWarning": "此操作将永久更改历史记录，无法撤消。"
+        },
+        "uncommittedChanges": {
+          "title": "检测到未提交的更改",
+          "description_one": "您有 {{count}} 个未提交的更改",
+          "description_other": "您有 {{count}} 个未提交的更改",
+          "andUntracked_one": "和 {{count}} 个未跟踪的文件",
+          "andUntracked_other": "和 {{count}} 个未跟踪的文件",
+          "acknowledgeLabel": "我了解这些更改可能会受到影响"
+        },
+        "resetWorktree": {
+          "title": "重置工作树",
+          "enabled": "已启用",
+          "disabled": "已禁用",
+          "disabledUncommitted": "已禁用（检测到未提交的更改）",
+          "restoreDescription": "您的工作树将被恢复到此提交。",
+          "discardChanges_one": "丢弃 {{count}} 个未提交的更改。",
+          "discardChanges_other": "丢弃 {{count}} 个未提交的更改。",
+          "untrackedPresent_one": "存在 {{count}} 个未跟踪的文件（不受重置影响）。",
+          "untrackedPresent_other": "存在 {{count}} 个未跟踪的文件（不受重置影响）。",
+          "forceReset": "强制重置（丢弃未提交的更改）",
+          "uncommittedWillDiscard": "未提交的更改将被丢弃。",
+          "uncommittedPresentHint": "存在未提交的更改。请打开强制重置或提交/暂存后继续。"
+        },
+        "buttons": {
+          "retry": "重试",
+          "reset": "重置"
+        }
+      },
+      "conversation": {
+        "you": "你",
+        "thinking": "思考中",
+        "todo": "待办",
+        "todos": "待办事项",
+        "completed": "已完成",
+        "incomplete": "未完成",
+        "pending": "待处理",
+        "inProgress": "进行中",
+        "skipped": "已跳过",
+        "error": "错误",
+        "retry": "重试",
+        "showMore": "显示更多",
+        "showLess": "收起",
+        "actions": {
+          "cancel": "取消",
+          "submitFeedback": "提交反馈",
+          "stop": "停止",
+          "stopping": "停止中",
+          "loading": "加载中",
+          "send": "发送",
+          "sending": "发送中",
+          "queue": "加入队列",
+          "cancelQueue": "取消队列",
+          "requestChanges": "请求更改",
+          "approve": "批准",
+          "deny": "拒绝",
+          "pendingApproval": "待审批",
+          "viewApproval": "查看",
+          "clearReviewComments": "清除审查评论",
+          "edit": "编辑消息",
+          "scrollToPreviousMessage": "Go to previous message",
+          "reset": "重置",
+          "resetTooltip": "重置到此时点"
+        },
+        "approval": {
+          "conflictWarning": "冲突文件需要手动解决",
+          "conflicts_one": "{{count}}个冲突",
+          "conflicts_other": "{{count}}个冲突"
+        },
+        "sessions": {
+          "newSession": "新会话",
+          "latest": "最新",
+          "previous": "上一个",
+          "label": "会话",
+          "noPreviousSessions": "没有以前的会话",
+          "rename": "重命名",
+          "renameTitle": "重命名会话",
+          "renameDescription": "输入此会话的新名称。",
+          "renamePlaceholder": "输入会话名称",
+          "renaming": "正在重命名..."
+        },
+        "reviewComments": {
+          "count_one": "{{count}} 条审查评论将被包含",
+          "count_other": "{{count}} 条审查评论将被包含"
+        },
+        "workspace": {
+          "create": "创建",
+          "creating": "创建中..."
+        },
+        "fileEntry": {
+          "created": "已创建",
+          "modified": "已修改",
+          "deleted": "已删除",
+          "renamed": "已重命名"
+        },
+        "script": {
+          "running": "运行中...",
+          "exitCode": "退出代码: {{code}}",
+          "completedSuccessfully": "成功完成",
+          "clickToViewLogs": "点击查看日志"
+        },
+        "scriptPlaceholder": {
+          "setupTitle": "设置脚本",
+          "setupDescription": "未配置设置脚本。设置脚本在编码代理启动前运行。",
+          "cleanupTitle": "清理脚本",
+          "cleanupDescription": "未配置清理脚本。清理脚本在编码代理完成后运行。",
+          "configure": "配置"
+        },
+        "executors": "执行器",
+        "saveAsDefault": "设为默认",
+        "updatedTodos": "更新的待办事项",
+        "viewInChangesPanel": "在更改面板中查看",
+        "openFilePreview": "打开文件预览",
+        "unableToRenderDiff": "无法显示差异。",
+        "aggregated": {
+          "readFiles_one": "已读取 {{count}} 个文件",
+          "readFiles_other": "已读取 {{count}} 个文件",
+          "searches_one": "已搜索 {{count}} 次",
+          "searches_other": "已搜索 {{count}} 次",
+          "fetchedPages_one": "已抓取 {{count}} 个网页",
+          "fetchedPages_other": "已抓取 {{count}} 个网页",
+          "ranCommands_one": "已运行 {{count}} 条命令",
+          "ranCommands_other": "已运行 {{count}} 条命令",
+          "ranReadCommands_one": "已运行 {{count}} 条读取命令",
+          "ranReadCommands_other": "已运行 {{count}} 条读取命令",
+          "ranSearchCommands_one": "已运行 {{count}} 条搜索命令",
+          "ranSearchCommands_other": "已运行 {{count}} 条搜索命令",
+          "ranEditCommands_one": "已运行 {{count}} 条变更命令",
+          "ranEditCommands_other": "已运行 {{count}} 条变更命令",
+          "ranFetchCommands_one": "已运行 {{count}} 条抓取命令",
+          "ranFetchCommands_other": "已运行 {{count}} 条抓取命令",
+          "otherCommandDetail": "构建、测试或其他终端操作",
+          "operationCount_one": "{{count}} 项操作",
+          "operationCount_other": "{{count}} 项操作",
+          "toolCallsInProgress": "工具调用中",
+          "toolCallsComplete": "工具调用完成",
+          "changedFiles_one": "已变更 {{count}} 个文件",
+          "changedFiles_other": "已变更 {{count}} 个文件",
+          "changeCount_one": "{{count}} 次变更",
+          "changeCount_other": "{{count}} 次变更",
+          "categories": {
+            "read": "读取 {{count}}",
+            "search": "搜索 {{count}}",
+            "edit": "变更 {{count}}",
+            "fetch": "抓取 {{count}}",
+            "other": "其他 {{count}}"
+          },
+          "actions": {
+            "edit": "编辑",
+            "write": "创建",
+            "delete": "删除",
+            "rename": "重命名",
+            "renameTo": "重命名 -> {{path}}",
+            "change": "变更"
+          },
+          "changeSummary": {
+            "write_one": "创建 {{count}}",
+            "write_other": "创建 {{count}}",
+            "edit_one": "编辑 {{count}}",
+            "edit_other": "编辑 {{count}}",
+            "delete_one": "删除 {{count}}",
+            "delete_other": "删除 {{count}}",
+            "rename_one": "重命名 {{count}}",
+            "rename_other": "重命名 {{count}}"
+          }
+        }
+      },
+      "scriptFixer": {
+        "setupScriptTitle": "修复设置脚本",
+        "cleanupScriptTitle": "修复清理脚本",
+        "archiveScriptTitle": "修复归档脚本",
+        "devServerTitle": "修复开发服务器脚本",
+        "scriptLabel": "脚本（编辑）",
+        "logsLabel": "上次执行日志",
+        "saveButton": "保存",
+        "saveAndTestButton": "保存并测试",
+        "noLogs": "没有可用的执行日志",
+        "selectRepo": "仓库",
+        "fixScript": "修复脚本",
+        "statusRunning": "运行中...",
+        "statusSuccess": "成功完成",
+        "statusFailed": "失败，退出代码 {{exitCode}}",
+        "statusKilled": "进程已被终止"
+      },
+      "createWorkspaceFromPr": {
+        "title": "从 PR 创建工作区",
+        "description": "选择一个打开的拉取请求来创建工作区。将使用 PR 标题自动创建任务。",
+        "repositoryLabel": "仓库",
+        "remoteLabel": "远程仓库",
+        "pullRequestLabel": "拉取请求",
+        "loadingRepositories": "正在加载仓库...",
+        "loadingRemotes": "正在加载远程仓库...",
+        "noRepositoriesFound": "未找到仓库",
+        "loadingPullRequests": "正在加载拉取请求...",
+        "selectRepositoryFirst": "请先选择仓库",
+        "noPullRequestsFound": "未找到打开的拉取请求",
+        "runSetupScript": "运行设置脚本",
+        "creating": "创建中...",
+        "createWorkspace": "创建工作区",
+        "selectRepository": "选择仓库",
+        "selectRemote": "选择远程仓库",
+        "selectPullRequest": "选择拉取请求",
+        "searchPrsPlaceholder": "按编号或标题搜索 PR...",
+        "noMatchingPrs": "没有匹配的拉取请求",
+        "default": "默认",
+        "openPrInBrowser": "在浏览器中打开 PR",
+        "errors": {
+          "cliNotInstalled": "{{provider}} CLI 未安装",
+          "unsupportedProvider": "不支持的 Git 提供商",
+          "failedToLoadPrs": "加载拉取请求失败",
+          "prNotFound": "未找到拉取请求",
+          "failedToCreateWorkspace": "创建工作区失败"
+        }
+      },
+      "shareDialog": {
+        "loginRequired": {}
+      },
+      "linkPrToIssue": {
+        "status": {},
+        "errors": {}
+      },
+      "devServer": {
+        "title": "Dev server",
+        "starting": "Starting…",
+        "stopping": "Stopping…",
+        "running": "Running",
+        "stopped": "Stopped",
+        "start": "Start",
+        "stop": "Stop",
+        "editScript": "Edit dev server script",
+        "logs": "Dev server logs",
+        "url": "Application URL",
+        "copyUrl": "Copy URL",
+        "openBrowser": "Open in browser",
+        "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
+        "failed": "Failed"
+      }
+    },
+    "organization": {
+      "createDialog": {},
+      "inviteDialog": {},
+      "roles": {
+        "member": "成员",
+        "admin": "管理员"
+      },
+      "memberList": {
+        "you": "您"
+      },
+      "invitationList": {},
+      "settings": {
+        "title": "组织设置",
+        "description": "管理组织成员和权限",
+        "selectLabel": "选择组织",
+        "selectPlaceholder": "选择组织",
+        "selectHelper": "选择要查看和管理其成员的组织",
+        "noOrganizations": "没有可用的组织",
+        "loadingOrganizations": "加载组织中...",
+        "loadError": "加载组织失败",
+        "dangerZone": "危险区域",
+        "dangerZoneDescription": "不可逆和破坏性操作",
+        "deleteOrganization": "删除组织",
+        "deleteOrganizationDescription": "永久删除此组织及其所有数据",
+        "confirmDelete": "您确定要删除 {{orgName}} 吗？此操作无法撤消。",
+        "deleteSuccess": "组织删除成功",
+        "deleteError": "删除组织失败"
+      },
+      "loginRequired": {},
+      "billing": {},
+      "personalOrg": {}
+    }
+  }
+}

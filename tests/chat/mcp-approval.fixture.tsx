@@ -10,8 +10,10 @@ import {
   type SessionRuntimeActionPolicy,
 } from '../../packages/ui/src/components/SessionChatBox';
 import { TooltipProvider } from '../../packages/ui/src/components/RadixTooltip';
-import common from '../../packages/web-core/src/i18n/locales/ja/common.json';
-import tasks from '../../packages/web-core/src/i18n/locales/ja/tasks.json';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+
+const common = jaCatalog.translations.common;
+const tasks = jaCatalog.translations.tasks;
 void i18n.use(initReactI18next).init({
   lng: 'ja',
   interpolation: { escapeValue: false },

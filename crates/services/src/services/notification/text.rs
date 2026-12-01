@@ -1,5 +1,9 @@
 use super::NotificationEvent;
-use crate::services::config::UiLanguage;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationLanguage {
+    En,
+    Ja,
+}
 
 /// Owned prose only. Workspace, branch, executor and tool identities remain raw.
 pub enum OwnedNotification<'a> {
@@ -29,10 +33,10 @@ impl OwnedNotification<'_> {
         }
     }
 
-    pub fn render(&self, language: UiLanguage) -> (String, String) {
+    pub fn render(&self, language: NotificationLanguage) -> (String, String) {
         // The service resolves saved Browser hints before rendering. Unresolved
         // Browser and incomplete locales retain the explicit English fallback.
-        let japanese = matches!(language, UiLanguage::Ja);
+        let japanese = matches!(language, NotificationLanguage::Ja);
         let unknown = if japanese {
             "不明なワークスペース"
         } else {
@@ -122,26 +126,31 @@ mod tests {
             executor: Some("RAW_EXECUTOR"),
             success: false,
         };
-        for language in [UiLanguage::En, UiLanguage::Ja] {
+        for language in [NotificationLanguage::En, NotificationLanguage::Ja] {
             let (title, body) = content.render(language);
             assert!(title.contains("Raw workspace 原文"));
             assert!(body.contains("feature/原文"));
             assert!(body.contains("RAW_EXECUTOR"));
         }
-        assert!(content.render(UiLanguage::Ja).1.contains("失敗しました"));
+        assert!(
+            content
+                .render(NotificationLanguage::Ja)
+                .1
+                .contains("失敗しました")
+        );
         let one = OwnedNotification::Questions {
             workspace: None,
             count: 1,
         };
         assert_eq!(
-            one.render(UiLanguage::Ja),
+            one.render(NotificationLanguage::Ja),
             (
                 "質問があります: 不明なワークスペース".into(),
                 "1件の質問への回答が必要です".into()
             )
         );
         assert_eq!(
-            one.render(UiLanguage::En).1,
+            one.render(NotificationLanguage::En).1,
             "1 question requires an answer"
         );
         let multiple = OwnedNotification::Questions {
@@ -149,7 +158,7 @@ mod tests {
             count: 2,
         };
         assert_eq!(
-            multiple.render(UiLanguage::En).1,
+            multiple.render(NotificationLanguage::En).1,
             "2 questions require answers"
         );
         let approval = OwnedNotification::Approval {
@@ -157,18 +166,12 @@ mod tests {
             tool: "Raw tool 原文",
         };
         assert_eq!(
-            approval.render(UiLanguage::Ja).1,
+            approval.render(NotificationLanguage::Ja).1,
             "ツール「Raw tool 原文」の承認が必要です"
         );
-        for language in [
-            UiLanguage::Browser,
-            UiLanguage::Fr,
-            UiLanguage::Es,
-            UiLanguage::Ko,
-            UiLanguage::ZhHans,
-            UiLanguage::ZhHant,
-        ] {
-            assert_eq!(approval.render(language), approval.render(UiLanguage::En));
-        }
+        assert_eq!(
+            approval.render(NotificationLanguage::En).1,
+            "Tool 'Raw tool 原文' requires approval"
+        );
     }
 }

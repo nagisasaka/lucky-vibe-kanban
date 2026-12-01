@@ -5,7 +5,6 @@ import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DragDropContext } from '@hello-pangea/dnd';
-import common from '../../packages/web-core/src/i18n/locales/ja/common.json';
 import WYSIWYGEditor from '../../packages/web-core/src/shared/components/WYSIWYGEditor';
 import { MarkdownPreview } from '../../packages/web-core/src/shared/components/MarkdownPreview';
 import { ChatThinkingMessage } from '../../packages/ui/src/components/ChatThinkingMessage';
@@ -13,6 +12,9 @@ import { ChatCollapsedThinking } from '../../packages/ui/src/components/ChatColl
 import { ChatMarkdown } from '../../packages/ui/src/components/ChatMarkdown';
 import { MarkdownInline } from '../../packages/web-core/src/shared/components/MarkdownInline';
 import { KanbanIssuePanel } from '../../packages/ui/src/components/KanbanIssuePanel';
+import jaCatalog from '../../packages/web-core/src/i18n/locales/ja.json';
+
+const common = jaCatalog.translations.common;
 
 i18n
   .use(initReactI18next)

@@ -1,183 +1,67 @@
 import i18n from 'i18next';
-import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
+import { initReactI18next } from 'react-i18next';
+import { catalogs } from './catalogs';
 import {
-  SUPPORTED_I18N_CODES,
-  uiLanguageToI18nCode,
+  BROWSER_LANGUAGE,
+  FALLBACK_LANGUAGE,
+  matchUiLocale,
   resolveUiLocale,
-  normalizeDetectedLocale,
+  supportedLocales,
 } from './languages';
 
-// Import translation files
-import enCommon from './locales/en/common.json';
-import enSettings from './locales/en/settings.json';
-import enProjects from './locales/en/projects.json';
-import enTasks from './locales/en/tasks.json';
-import enOrganization from './locales/en/organization.json';
-import frCommon from './locales/fr/common.json';
-import frSettings from './locales/fr/settings.json';
-import frProjects from './locales/fr/projects.json';
-import frTasks from './locales/fr/tasks.json';
-import frOrganization from './locales/fr/organization.json';
-import jaCommon from './locales/ja/common.json';
-import jaSettings from './locales/ja/settings.json';
-import jaProjects from './locales/ja/projects.json';
-import jaTasks from './locales/ja/tasks.json';
-import jaOrganization from './locales/ja/organization.json';
-import esCommon from './locales/es/common.json';
-import esSettings from './locales/es/settings.json';
-import esProjects from './locales/es/projects.json';
-import esTasks from './locales/es/tasks.json';
-import esOrganization from './locales/es/organization.json';
-import koCommon from './locales/ko/common.json';
-import koSettings from './locales/ko/settings.json';
-import koProjects from './locales/ko/projects.json';
-import koTasks from './locales/ko/tasks.json';
-import koOrganization from './locales/ko/organization.json';
-import zhHansCommon from './locales/zh-Hans/common.json';
-import zhHansSettings from './locales/zh-Hans/settings.json';
-import zhHansProjects from './locales/zh-Hans/projects.json';
-import zhHansTasks from './locales/zh-Hans/tasks.json';
-import zhHansOrganization from './locales/zh-Hans/organization.json';
-import zhHantCommon from './locales/zh-Hant/common.json';
-import zhHantSettings from './locales/zh-Hant/settings.json';
-import zhHantProjects from './locales/zh-Hant/projects.json';
-import zhHantTasks from './locales/zh-Hant/tasks.json';
-import zhHantOrganization from './locales/zh-Hant/organization.json';
-
-const resources = {
-  en: {
-    common: enCommon,
-    settings: enSettings,
-    projects: enProjects,
-    tasks: enTasks,
-    organization: enOrganization,
-  },
-  fr: {
-    common: frCommon,
-    settings: frSettings,
-    projects: frProjects,
-    tasks: frTasks,
-    organization: frOrganization,
-  },
-  ja: {
-    common: jaCommon,
-    settings: jaSettings,
-    projects: jaProjects,
-    tasks: jaTasks,
-    organization: jaOrganization,
-  },
-  es: {
-    common: esCommon,
-    settings: esSettings,
-    projects: esProjects,
-    tasks: esTasks,
-    organization: esOrganization,
-  },
-  ko: {
-    common: koCommon,
-    settings: koSettings,
-    projects: koProjects,
-    tasks: koTasks,
-    organization: koOrganization,
-  },
-  'zh-Hans': {
-    common: zhHansCommon,
-    settings: zhHansSettings,
-    projects: zhHansProjects,
-    tasks: zhHansTasks,
-    organization: zhHansOrganization,
-  },
-  'zh-Hant': {
-    common: zhHantCommon,
-    settings: zhHantSettings,
-    projects: zhHantProjects,
-    tasks: zhHantTasks,
-    organization: zhHantOrganization,
-  },
-};
+const resources = Object.fromEntries(
+  catalogs.map(({ locale, translations }) => [locale, translations])
+);
 
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
     resources,
-    fallbackLng: {
-      'zh-TW': ['zh-Hant', 'en'],
-      'zh-HK': ['zh-Hant', 'en'],
-      'zh-MO': ['zh-Hant', 'en'],
-      zh: ['zh-Hans', 'en'], // Map generic Chinese to Simplified Chinese
-      default: ['en'],
-    },
+    fallbackLng: FALLBACK_LANGUAGE,
     defaultNS: 'common',
     returnEmptyString: false,
     debug: import.meta.env.DEV,
-    // Include 'zh' + Traditional Chinese locales for browser detection
-    supportedLngs: [...SUPPORTED_I18N_CODES, 'zh', 'zh-TW', 'zh-HK', 'zh-MO'],
-    nonExplicitSupportedLngs: true, // Accept zh -> zh-Hans mapping
-    load: 'currentOnly', // Load exact language code
-
+    supportedLngs: supportedLocales,
+    load: 'currentOnly',
     interpolation: {
       escapeValue: false, // React already escapes
     },
-
     react: {
-      useSuspense: false, // Avoid suspense for now to simplify initial setup
+      useSuspense: false,
     },
-
     detection: {
-      order: ['navigator', 'htmlTag'],
-      convertDetectedLanguage: normalizeDetectedLocale,
-      caches: [], // Disable localStorage cache - we'll handle this via config
+      order: ['navigator'],
+      // An unsupported preference must not hide a later supported preference.
+      convertDetectedLanguage: (locale) => matchUiLocale(locale) ?? '',
+      caches: [],
     },
   });
 
-// Keep assistive technology and browser typography aligned with the UI language.
-const updateDocumentLanguage = () => {
+const updateDocumentLanguage = (language: string) => {
   if (typeof document !== 'undefined') {
-    document.documentElement.lang = resolveUiLocale(
-      i18n.resolvedLanguage || i18n.language || 'en'
-    );
+    document.documentElement.lang = resolveUiLocale(language);
   }
 };
 i18n.on('languageChanged', updateDocumentLanguage);
-updateDocumentLanguage();
+updateDocumentLanguage(i18n.language || FALLBACK_LANGUAGE);
 
-// Debug logging in development
-if (import.meta.env.DEV) {
-  console.log('i18n initialized:', i18n.isInitialized);
-  console.log('i18n language:', i18n.language);
-  console.log('i18n namespaces:', i18n.options.ns);
-  console.log('Common bundle loaded:', i18n.hasResourceBundle('en', 'common'));
+export function updateLanguageFromConfig(language: string) {
+  return i18n.changeLanguage(
+    language === BROWSER_LANGUAGE ? undefined : resolveUiLocale(language)
+  );
 }
 
-// Function to update language from config
-export const updateLanguageFromConfig = (configLanguage: string) => {
-  if (configLanguage === 'BROWSER') {
-    // Let i18next select the first supported language from the detector list.
-    // Mapping an unsupported first preference to English would hide later choices.
-    i18n.changeLanguage();
-  } else {
-    // Use explicit language selection with proper mapping
-    const langCode = uiLanguageToI18nCode(configLanguage);
-    if (langCode) {
-      i18n.changeLanguage(langCode);
-    } else {
-      console.warn(
-        `Unknown UI language: ${configLanguage}, falling back to 'en'`
-      );
-      i18n.changeLanguage('en');
-    }
-  }
-};
-
-export default i18n;
-
-// Use the configured detector and supported-language selection without changing
-// the current UI language, persistence or detector caches.
+// Read the same browser preference used by automatic UI selection, without
+// changing the current UI language or detector caches.
 export function detectBrowserNotificationLanguage(): 'en' | 'ja' {
   const detected = i18n.services.languageDetector?.detect();
   const codes = typeof detected === 'string' ? [detected] : (detected ?? []);
   const preferred = i18n.services.languageUtils.getBestMatchFromCodes(codes);
-  return resolveUiLocale(preferred || 'en') === 'ja' ? 'ja' : 'en';
+  return preferred && new Intl.Locale(preferred).language === 'ja'
+    ? 'ja'
+    : 'en';
 }
+
+export default i18n;

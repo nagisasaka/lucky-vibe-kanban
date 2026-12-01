@@ -19,9 +19,8 @@ import {
   LightColorTheme,
   SoundFile,
   ThemeMode,
-  UiLanguage,
 } from 'shared/types';
-import { getLanguageOptions } from '@/i18n/languages';
+import { getLanguageSelection } from '@/i18n/languages';
 import { toPrettyCase } from '@/shared/lib/string';
 import {
   getExecutorVariantKeys,
@@ -68,12 +67,15 @@ export function GeneralSettingsSection({
 
   const isMobile = useIsMobile();
   const [mobileFontScale, setMobileFontScale] = useMobileFontScale();
-  const languageOptions = getLanguageOptions(
-    t('language.browserDefault', { ns: 'common' })
-  );
   const { config, loading, updateAndSaveConfig, profiles } = useUserSystem();
 
   const [draft, setDraft] = useState(() => (config ? cloneDeep(config) : null));
+  const languageSelection = getLanguageSelection(
+    draft?.language,
+    t('language.browserDefault', { ns: 'common' }),
+    (locale, language) =>
+      t('language.unavailable', { ns: 'common', locale, language })
+  );
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -299,9 +301,11 @@ export function GeneralSettingsSection({
             description={t('settings.general.appearance.language.helper')}
           >
             <SettingsSelect
-              value={draft?.language}
-              options={languageOptions}
-              onChange={(value: UiLanguage) => updateDraft({ language: value })}
+              value={languageSelection.value}
+              options={languageSelection.options}
+              onChange={(value) => {
+                if (value !== draft?.language) updateDraft({ language: value });
+              }}
               placeholder={t(
                 'settings.general.appearance.language.placeholder'
               )}

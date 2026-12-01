@@ -8,8 +8,11 @@ import {
   useSettingsDirty,
 } from "../../packages/web-core/src/shared/dialogs/settings/settings/SettingsDirtyContext";
 import type { MachineClient } from "../../packages/web-core/src/shared/lib/machineClient";
-import en from "../../packages/web-core/src/i18n/locales/en/settings.json";
-import ja from "../../packages/web-core/src/i18n/locales/ja/settings.json";
+import enCatalog from "../../packages/web-core/src/i18n/locales/en.json";
+import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
+
+const en = enCatalog.translations.settings;
+const ja = jaCatalog.translations.settings;
 
 void i18n
   .use(initReactI18next)

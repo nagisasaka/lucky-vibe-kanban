@@ -1,8 +1,5 @@
 import { GeneralSettingsSection } from "../../packages/web-core/src/shared/dialogs/settings/settings/GeneralSettingsSection";
 import { SettingsDirtyProvider } from "../../packages/web-core/src/shared/dialogs/settings/settings/SettingsDirtyContext";
-import enCommon from "../../packages/web-core/src/i18n/locales/en/common.json";
-import enSettings from "../../packages/web-core/src/i18n/locales/en/settings.json";
-import common from "../../packages/web-core/src/i18n/locales/ja/common.json";
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,19 +7,25 @@ import NiceModal from "@ebay/nice-modal-react";
 import { HotkeysProvider } from "react-hotkeys-hook";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import settings from "../../packages/web-core/src/i18n/locales/ja/settings.json";
 import { ExternalEditorSettings } from "../../packages/web-core/src/shared/components/ExternalEditorSettings";
 import { EditorSelectionDialog } from "../../packages/web-core/src/shared/dialogs/command-bar/EditorSelectionDialog";
 import { UserSystemContext } from "../../packages/web-core/src/shared/hooks/useUserSystem";
 import { useUserSystemController } from "../../packages/web-core/src/shared/hooks/useUserSystemController";
 import type { Config, UserSystemInfo } from "../../shared/types";
+import enCatalog from "../../packages/web-core/src/i18n/locales/en.json";
+import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
+
+const enCommon = enCatalog.translations.common;
+const enSettings = enCatalog.translations.settings;
+const common = jaCatalog.translations.common;
+const settings = jaCatalog.translations.settings;
 
 const api = window as any;
 api.saved = {
   editor: { entries: null },
   git_branch_prefix: "keep",
   theme: "SYSTEM",
-  language: "JA",
+  language: "ja",
   executor_profile: { executor: "CLAUDE_CODE", variant: null },
   notifications: {
     sound_enabled: false,

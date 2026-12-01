@@ -4,7 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi } from 'vitest';
 import { RuntimeAccessSettingsSection } from './RuntimeAccessSettingsSection';
 import { SettingsDirtyProvider } from './SettingsDirtyContext';
-import ja from '@/i18n/locales/ja/settings.json';
+import jaCatalog from '@/i18n/locales/ja.json';
+
+const ja = jaCatalog.translations.settings;
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) =>

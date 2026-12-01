@@ -22,22 +22,31 @@ function inspect(
         recursive: true,
       });
     fs.writeFileSync(path.join(root, "packages/ui/src/Fixture.tsx"), source);
+    const directory = path.join(root, "packages/web-core/src/i18n/locales");
+    fs.mkdirSync(directory, { recursive: true });
     for (const [language, namespaces] of Object.entries({
-      ...otherLocales,
       en,
       ja,
+      ...otherLocales,
     })) {
-      const directory = path.join(
-        root,
-        "packages/web-core/src/i18n/locales",
-        language,
+      if (namespaces === null) continue;
+      const translations = {
+        common: {},
+        settings: {},
+        projects: {},
+        tasks: {},
+        organization: {},
+        ...namespaces,
+      };
+      const namespaceJson = Object.entries(translations).map(
+        ([ns, value]) =>
+          `${JSON.stringify(ns)}:${typeof value === "string" ? value : JSON.stringify(value)}`,
       );
-      fs.mkdirSync(directory, { recursive: true });
-      for (const [namespace, value] of Object.entries(namespaces))
-        fs.writeFileSync(
-          path.join(directory, `${namespace}.json`),
-          typeof value === "string" ? value : JSON.stringify(value),
-        );
+      const content =
+        typeof namespaces === "string"
+          ? namespaces
+          : `{"locale":${JSON.stringify(language)},"name":${JSON.stringify(language)},"translations":{${namespaceJson.join(",")}}}`;
+      fs.writeFileSync(path.join(directory, `${language}.json`), content);
     }
     fs.mkdirSync(path.join(root, "scripts"));
     fs.writeFileSync(
@@ -317,10 +326,10 @@ test("permits incomplete optional locales while checking their JSON syntax and d
   assert.equal(duplicate.summary.duplicate, 1);
   assert.equal(
     duplicate.findings[0].file,
-    "packages/web-core/src/i18n/locales/fr/common.json",
+    "packages/web-core/src/i18n/locales/fr.json",
   );
   assert.equal(inspectFrench("{").summary["invalid-json"], 1);
-  assert.equal(inspectFrench("[]").summary["invalid-json"], 1);
+  assert.equal(inspectFrench("[]").summary["invalid-namespace"], 1);
 });
 
 test("unused inventory distinguishes namespace static references from dynamic prefixes and keeps plural/schema references", () => {
@@ -378,4 +387,79 @@ test("leaves identical translations and indirect UI strings outside the hardcode
     { common: { save: "Save" } },
   );
   assert.equal(report.status, 0);
+});
+
+test("requires English and validates catalog metadata, namespace names and leaves", () => {
+  const en = { common: { save: "Save" } };
+  assert.equal(
+    inspect("", en, en, [], {}, { en: null }).summary["missing-locale"],
+    1,
+  );
+  const report = inspect(
+    "",
+    en,
+    en,
+    [],
+    {},
+    {
+      "fr-ca": { common: { save: ["Enregistrer"] } },
+      de: '{"locale":"fr-CA","name":"","translations":{"common":{}}}',
+      it: '{"locale":"it","name":"Italiano","translations":{},"unexpected":true}',
+    },
+  );
+  assert.equal(report.summary["invalid-locale"], 2);
+  assert.equal(report.summary["duplicate-locale"], 1);
+  assert.equal(report.summary["invalid-name"], 1);
+  assert.equal(report.summary["empty-or-invalid"], 1);
+  assert.equal(report.summary["invalid-catalog"], 1);
+  assert.equal(report.summary["missing-namespace"], 4);
+});
+
+test("checks interpolation and unknown keys in partial dictionaries, including new plural forms", () => {
+  const en = {
+    common: {
+      save: "Save",
+      items_one: "{{count}} item",
+      items_other: "{{count}} items",
+      position_ordinal_other: "Rank {{count}}",
+    },
+  };
+  const valid = inspect(
+    "",
+    en,
+    en,
+    [],
+    {},
+    {
+      pl: {
+        common: {
+          save: "",
+          items_few: "{{count}} elementy",
+          items_many: "{{count}} elementów",
+        },
+      },
+      it: { common: { position_ordinal_many: "Posizione {{count}}" } },
+    },
+  );
+  assert.equal(valid.status, 0);
+  assert(valid.coverage.pl.present < valid.coverage.pl.total);
+  const invalid = inspect(
+    "",
+    en,
+    en,
+    [],
+    {},
+    {
+      pl: {
+        common: {
+          save_few: "Zapisz",
+          items_few: "{{id}} elementy",
+          items_two: "{{count}} elementy",
+          position_ordinal_two: "{{count}} miejsce",
+        },
+      },
+    },
+  );
+  assert.equal(invalid.summary.interpolation, 1);
+  assert.equal(invalid.summary["extra-key"], 3);
 });
