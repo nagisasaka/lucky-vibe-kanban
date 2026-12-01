@@ -25,7 +25,7 @@ use super::{
 };
 use crate::{error::ApiError, routes::integrations::CreateIntegrationRequest};
 
-struct FixtureLaunch {
+pub(super) struct FixtureLaunch {
     pool: SqlitePool,
     starts: tokio::sync::Mutex<Vec<Value>>,
     integrations: tokio::sync::Mutex<Vec<Value>>,
@@ -207,7 +207,7 @@ fn git(path: &std::path::Path, args: &[&str]) -> String {
     );
     String::from_utf8(output.stdout).unwrap().trim().into()
 }
-async fn fixture(
+pub(super) async fn fixture(
     pause: bool,
 ) -> (
     tempfile::TempDir,
@@ -288,7 +288,7 @@ async fn fixture(
         directory, remote, dispatch, principal, target, issue, repo.id,
     )
 }
-async fn start_args(remote: &Remote, target: &Target, issue: Uuid, repo: Uuid) -> Value {
+pub(super) async fn start_args(remote: &Remote, target: &Target, issue: Uuid, repo: Uuid) -> Value {
     let revision: String = sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
         .bind(issue)
         .fetch_one(&remote.pool)

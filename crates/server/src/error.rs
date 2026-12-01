@@ -351,6 +351,16 @@ impl IntoResponse for ApiError {
                     *max as f64 / 1_048_576.0
                 ),
             ),
+            ApiError::File(FileError::Deleted) => ErrorInfo::with_status(
+                StatusCode::GONE,
+                "AttachmentDeleted",
+                "The attachment original was deleted.",
+            ),
+            ApiError::File(FileError::Placement) => ErrorInfo::with_status(
+                StatusCode::CONFLICT,
+                "AttachmentPlacement",
+                "The attachment could not be verified or placed safely.",
+            ),
             ApiError::File(FileError::NotFound) => {
                 ErrorInfo::not_found("FileNotFound", "File not found.")
             }

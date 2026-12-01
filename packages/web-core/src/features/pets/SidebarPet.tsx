@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { JsonValue } from 'shared/types';
-import { attachmentsApi } from '@/shared/lib/api';
+import { petImagesApi } from '@/shared/lib/api';
 import { persistPetPreferences } from '@/shared/lib/petPreferencesPersistence';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { usePetBehavior } from './usePetBehavior';
@@ -47,7 +47,7 @@ function PetContent({
   const [preview, setPreview] = useState<PetState>('idle');
   const selected = preferences.pets.find((p) => p.key === preferences.selected);
   const source = selected
-    ? attachmentsApi.getAttachmentUrl(selected.attachmentId)
+    ? petImagesApi.getImageUrl(selected.attachmentId)
     : '/pets/lvk-rabbit/spritesheet.webp';
   const src =
     failedSource === source ? '/pets/lvk-rabbit/spritesheet.webp' : source;
@@ -82,7 +82,7 @@ function PetContent({
       if (preferences.pets.length >= 12)
         throw new PetError('collection_size', preferences.pets.length, 12);
       const pet = await importPet(file);
-      const attachment = await attachmentsApi.upload(pet.image);
+      const imageId = await petImagesApi.upload(pet.image);
       // Read latest preferences after the asynchronous import; never lose a concurrent selection.
       const current = restorePreferences(
         useUiPreferencesStore.getState().petPreferences
@@ -97,7 +97,7 @@ function PetContent({
           ...current.pets,
           {
             key,
-            attachmentId: attachment.id,
+            attachmentId: imageId,
             manifest: pet.manifest,
             originalManifest: pet.originalManifest,
             licenseText: pet.licenseText,

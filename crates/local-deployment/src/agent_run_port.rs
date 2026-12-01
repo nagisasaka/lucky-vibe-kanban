@@ -2842,6 +2842,12 @@ impl LocalAgentRunPort {
             let env = self
                 .execution_env(&request, &launch_attempt, &workspace, provider)
                 .await?;
+            services::services::file::FileService::new(self.db.pool.clone())
+                .copy_workspace_files(&env.repo_context.workspace_root, workspace.id)
+                .await
+                .map_err(|error| {
+                    AgentRunPortError::Rejected(format!("Attachment placement failed: {error}"))
+                })?;
             Ok::<_, AgentRunPortError>(FrozenDirectProviderLaunchSpec::new(
                 &request,
                 &launch_attempt,
@@ -4918,6 +4924,85 @@ mod tests {
             request,
             attempt,
         )
+    }
+
+    #[tokio::test]
+    async fn attachment_setup_gate_uses_current_issue_and_stops_before_host_on_failure() {
+        let (root, port, request, attempt) = full_prelaunch_fixture().await;
+        let pool = &port.db.pool;
+        let project = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Attachments','ATT')")
+            .bind(project)
+            .execute(pool)
+            .await
+            .unwrap();
+        let status = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,'Ready','blue',0,'ready')")
+            .bind(status).bind(project).execute(pool).await.unwrap();
+        let old = Uuid::new_v4();
+        let current = Uuid::new_v4();
+        for (issue, number) in [(old, 1), (current, 2)] {
+            sqlx::query("INSERT INTO local_issues(id,project_id,status_id,issue_number,simple_id,title,sort_order) VALUES(?,?,?,?,?,'Fixture',0)")
+                .bind(issue).bind(project).bind(status).bind(number).bind(format!("ATT-{number}"))
+                .execute(pool).await.unwrap();
+        }
+        let workspace = request.workspace.workspace_id;
+        sqlx::query(
+            "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
+        )
+        .bind(workspace)
+        .bind(project)
+        .bind(old)
+        .execute(pool)
+        .await
+        .unwrap();
+        port.reserve(request.clone(), attempt.clone())
+            .await
+            .unwrap();
+
+        let files = services::services::file::FileService::new(pool.clone());
+        let old_material = files
+            .store_issue_file(b"old", "old.txt", project, old)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
+            .bind(workspace)
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
+        )
+        .bind(workspace)
+        .bind(project)
+        .bind(current)
+        .execute(pool)
+        .await
+        .unwrap();
+        let material = files
+            .store_issue_file(b"current", "current.txt", project, current)
+            .await
+            .unwrap();
+        let missing = files
+            .store_issue_file(b"unavailable", "missing.txt", project, current)
+            .await
+            .unwrap();
+        let original = utils::assets::asset_dir()
+            .join("attachments")
+            .join(current.to_string())
+            .join(&missing.file_path);
+        std::fs::remove_file(original).unwrap();
+        let copies = root.path().join(utils::path::LVK_ATTACHMENTS_DIR);
+        assert!(!copies.exists(), "reservation must not place attachments");
+
+        let state = port.launch_reserved(request.agent_run_id).await.unwrap();
+        assert_eq!(state.state.status, AgentRunStatus::Failed);
+        assert_eq!(
+            std::fs::read(copies.join(&material.file_path)).unwrap(),
+            b"current"
+        );
+        assert!(!copies.join(&old_material.file_path).exists());
+        assert!(port.load_host_attachment(&attempt).await.unwrap().is_none());
     }
 
     #[tokio::test]

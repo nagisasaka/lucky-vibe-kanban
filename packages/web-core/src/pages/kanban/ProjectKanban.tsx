@@ -87,9 +87,7 @@ function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     registerProjectMutations({
-      removeIssue: (id) => {
-        removeIssue(id);
-      },
+      removeIssue: (id) => removeIssue(id).persisted,
       duplicateIssue: async (issueId) => {
         const issue = await getIssueDetail(issueId);
 

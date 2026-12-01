@@ -6,12 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type {
-  DraftWorkspaceData,
-  DraftWorkspaceAttachment,
-  ExecutorConfig,
-  Repo,
-} from 'shared/types';
+import type { DraftWorkspaceData, ExecutorConfig, Repo } from 'shared/types';
 import { ScratchType } from 'shared/types';
 import { PROJECT_ISSUES_SHAPE } from 'shared/remote-types';
 import { useScratch } from '@/shared/hooks/useScratch';
@@ -47,7 +42,6 @@ interface DraftState {
   message: string;
   linkedIssue: LinkedIssue | null;
   executorConfig: ExecutorConfig | null;
-  attachments: DraftWorkspaceAttachment[];
 }
 
 type DraftAction =
@@ -70,8 +64,7 @@ type DraftAction =
   | {
       type: 'SET_EXECUTOR_CONFIG';
       config: ExecutorConfig | null;
-    }
-  | { type: 'SET_ATTACHMENTS'; attachments: DraftWorkspaceAttachment[] };
+    };
 
 // ============================================================================
 // Reducer
@@ -85,7 +78,6 @@ const draftInitialState: DraftState = {
   message: '',
   linkedIssue: null,
   executorConfig: null,
-  attachments: [],
 };
 
 function draftReducer(state: DraftState, action: DraftAction): DraftState {
@@ -175,9 +167,6 @@ function draftReducer(state: DraftState, action: DraftAction): DraftState {
     case 'SET_EXECUTOR_CONFIG':
       return { ...state, executorConfig: action.config };
 
-    case 'SET_ATTACHMENTS':
-      return { ...state, attachments: action.attachments };
-
     default:
       return state;
   }
@@ -221,8 +210,6 @@ interface UseCreateModeStateResult {
   clearDraft: () => Promise<void>;
   clearLinkedIssue: () => void;
   setExecutorConfig: (config: ExecutorConfig | null) => void;
-  attachments: DraftWorkspaceAttachment[];
-  setAttachments: (attachments: DraftWorkspaceAttachment[]) => void;
 }
 
 export function useCreateModeState({
@@ -498,8 +485,7 @@ export function useCreateModeState({
         !data.message.trim() &&
         data.repos.length === 0 &&
         !data.directory_path &&
-        !data.executor_config &&
-        data.attachments.length === 0;
+        !data.executor_config;
 
       if (isEmpty && !scratch) return;
 
@@ -533,7 +519,6 @@ export function useCreateModeState({
             remote_project_id: state.linkedIssue.remoteProjectId,
           }
         : null,
-      attachments: state.attachments,
     });
   }, [
     state.phase,
@@ -542,7 +527,6 @@ export function useCreateModeState({
     state.directFolderPath,
     state.linkedIssue,
     state.executorConfig,
-    state.attachments,
     debouncedSave,
   ]);
 
@@ -638,13 +622,6 @@ export function useCreateModeState({
     dispatch({ type: 'SET_EXECUTOR_CONFIG', config });
   }, []);
 
-  const setAttachments = useCallback(
-    (attachments: DraftWorkspaceAttachment[]) => {
-      dispatch({ type: 'SET_ATTACHMENTS', attachments });
-    },
-    []
-  );
-
   return {
     repos,
     targetBranches,
@@ -665,7 +642,5 @@ export function useCreateModeState({
     clearDraft,
     clearLinkedIssue,
     setExecutorConfig,
-    attachments: state.attachments,
-    setAttachments,
   };
 }

@@ -19,10 +19,12 @@ export interface IssueDeleteReceipt {
 }
 export interface IssueDeleteResult {
   issue_deleted: true;
+  attachment_cleanup_completed?: boolean | null;
   workspaces: {
     workspace_id: string;
     db_deleted: true;
     cleanup_completed: boolean;
+    attachment_cleanup_completed?: boolean;
     cleanup_errors: string[];
   }[];
 }
@@ -45,6 +47,8 @@ export function completedIssueDelete(
       .map((ws) => ws.workspace_id);
     if (
       result?.issue_deleted !== true ||
+      (result.attachment_cleanup_completed != null &&
+        typeof result.attachment_cleanup_completed !== 'boolean') ||
       !Array.isArray(result.workspaces) ||
       result.workspaces.length !== ids.length ||
       new Set(
@@ -58,6 +62,8 @@ export function completedIssueDelete(
           !ids.includes(ws.workspace_id) ||
           ws.db_deleted !== true ||
           typeof ws.cleanup_completed !== 'boolean' ||
+          (ws.attachment_cleanup_completed !== undefined &&
+            typeof ws.attachment_cleanup_completed !== 'boolean') ||
           !Array.isArray(ws.cleanup_errors) ||
           ws.cleanup_errors.some((error) => typeof error !== 'string') ||
           ws.cleanup_completed !== (ws.cleanup_errors.length === 0)

@@ -188,41 +188,16 @@ changes, or changing shared environments or live data. Preserve existing approva
 boundaries. Do not promise better external approval or use REVIEW to bypass it;
 distinguish observed execution/approval behaviour from unverified expectations.
 
-## Send material files
+## Attach material files
 
-Use `upload_attachment` to save bytes in an authorised Project. Prefer its host
-`file` input when ChatGPT can supply it; never substitute a Library ID or a
-sandbox/local path for file bytes. A file input contains `download_url` and
-`file_id`, with optional `mime_type` and `file_name`. The server fetches only
-operator-enabled HTTPS hosts and limits decoded host files to 20MiB. A host
-reference is not evidence that this connection can deliver the file.
+Use Issue details in the LVK web app to upload material to an Issue. LVK
+places the Issue's attachments in its Workspaces when a coding run starts.
+For an existing Workspace, uploading in its chat also places the file there
+immediately.
 
-For clients that hold exact bytes, `data_base64` accepts standard base64 with a
-2MiB decoded limit. Supply exactly one source and an `original_name`, optionally
-`expected_sha256`. Reuse the original `request_id` for the same content/name;
-a different input with that ID conflicts. Temporary download URLs are excluded
-from content identity. Signed URLs and credentials must not be copied into Issues.
-
-Saving returns attachment metadata, not proof of Session readability. Use
-`place_attachments` with explicit Project/Workspace/Session and attachment IDs;
-inspect `status`, `result.all_verified` and every per-file result. Files are
-Workspace-shared, not Session-private. Saving and placing never start a run,
-including while an agent is running. Partial failure must block execution.
-
-Pass `attachment_ids` to `start_workspace`, `continue_execution` or
-`steer_execution` only when that explicit execution action is authorised. New
-starts verify placement before execution; continuation/steering verifies the
-selected Session directory. Successful upload replay may still fail when its signed URL is no longer usable.
-Use `get_operation` with the original request_id to recover the saved Remote receipt
-without supplying a URL or bytes; do this before asking for another upload.
-Unplaced Project attachments are retained indefinitely while the Project reference
-exists; no TTL or total storage quota is provided. Use `get_operation` for uncertain Remote receipts.
-Internal stdio uses run_session_prompt for continuation and
-get_attachment_operation for attachment receipts; its attached start/continue
-requires a stable `request_id` (and continuation requires `project_id`).
-
-Real ChatGPT/Library delivery is a separate post-publication gate. Server-side
-or mocked-agent success does not establish host transport success.
+The legacy `upload_attachment` and `place_attachments` MCP tools return
+an unavailable error pending redesign in LOCAL-526. Omit `attachment_ids`
+from MCP execution requests. Use `get_operation` for remote execution receipts.
 
 ## Next-Run settings and engine selection
 

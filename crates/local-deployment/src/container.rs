@@ -47,7 +47,6 @@ use services::services::{
     container::{ContainerError, ContainerRef, ContainerService},
     diff_stream::{self, DiffStreamHandle},
     execution_process::{ExecutionCompletedEvent, publish_execution_completed},
-    file::FileService,
     notification::NotificationService,
     queued_message::QueuedMessageService,
 };
@@ -116,7 +115,6 @@ pub struct LocalContainerService {
     workspace_touch_times: Arc<RwLock<HashMap<Uuid, Instant>>>,
     config: Arc<RwLock<Config>>,
     git: GitService,
-    file_service: FileService,
     queued_message_service: QueuedMessageService,
     notification_service: NotificationService,
 }
@@ -129,7 +127,6 @@ impl LocalContainerService {
         msg_stores: Arc<RwLock<HashMap<Uuid, Arc<MsgStore>>>>,
         config: Arc<RwLock<Config>>,
         git: GitService,
-        file_service: FileService,
         _approvals: Approvals,
         queued_message_service: QueuedMessageService,
     ) -> Self {
@@ -153,7 +150,6 @@ impl LocalContainerService {
             workspace_touch_times,
             config,
             git,
-            file_service,
             queued_message_service,
             notification_service,
         };
@@ -953,9 +949,8 @@ impl LocalContainerService {
             .map_err(|e| ContainerError::Other(anyhow!("{e}")))
     }
 
-    /// Copy project files and workspace attachments to the workspace.
-    /// Skips files that already exist (fast no-op if all exist).
-    async fn copy_files_and_images(
+    /// Copy repository-configured project files into their worktrees.
+    async fn copy_workspace_project_files(
         &self,
         workspace_dir: &Path,
         workspace: &Workspace,
@@ -978,11 +973,6 @@ impl LocalContainerService {
                     });
             }
         }
-
-        self.file_service
-            .copy_files_by_workspace_to_worktree(workspace_dir, workspace.id, None)
-            .await
-            .map_err(|e| ContainerError::Other(e.into()))?;
 
         Ok(())
     }
@@ -1478,7 +1468,7 @@ impl ContainerService for LocalContainerService {
         .map_err(Self::map_workspace_manager_error)?;
 
         // Copy project files and images to workspace
-        self.copy_files_and_images(&created_workspace.workspace_dir, workspace)
+        self.copy_workspace_project_files(&created_workspace.workspace_dir, workspace)
             .await?;
 
         let project = self
@@ -1578,7 +1568,7 @@ impl ContainerService for LocalContainerService {
         }
 
         // Copy project files and images (fast no-op if already exist)
-        self.copy_files_and_images(&workspace_dir, workspace)
+        self.copy_workspace_project_files(&workspace_dir, workspace)
             .await?;
 
         let project = self

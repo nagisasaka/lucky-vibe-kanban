@@ -1878,7 +1878,21 @@ async fn delete_project(
     State(deployment): State<DeploymentImpl>,
     Path(project_id): Path<Uuid>,
 ) -> Result<ResponseJson<DeleteResponse>, ApiError> {
-    delete_project_preserving_design_history(&deployment.db().pool, project_id).await?;
+    let issues =
+        delete_project_preserving_design_history(&deployment.db().pool, project_id).await?;
+    let mut pending = false;
+    for issue in issues {
+        pending |= deployment
+            .file()
+            .cleanup_originals(Some(db::models::file::AttachmentOwner::Issue(issue)))
+            .await
+            .is_err();
+    }
+    if pending {
+        return Err(ApiError::Conflict(
+            "Project deleted. Attachment original cleanup is pending and will retry.".into(),
+        ));
+    }
     Ok(ResponseJson(DeleteResponse { txid: txid() }))
 }
 
@@ -1887,14 +1901,18 @@ async fn delete_project(
 async fn delete_project_preserving_design_history(
     pool: &sqlx::SqlitePool,
     project_id: Uuid,
-) -> Result<(), ApiError> {
-    let mut tx = pool.begin().await?;
+) -> Result<Vec<Uuid>, ApiError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let issues = sqlx::query_scalar("SELECT id FROM local_issues WHERE project_id=?")
+        .bind(project_id)
+        .fetch_all(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM projects WHERE id=?")
         .bind(project_id)
         .execute(&mut *tx)
         .await?;
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All).await?;
-    Ok(())
+    Ok(issues)
 }
 
 async fn create_project_status(
@@ -2011,11 +2029,21 @@ async fn delete_issue(
     State(deployment): State<DeploymentImpl>,
     Path(issue_id): Path<Uuid>,
 ) -> Result<ResponseJson<DeleteResponse>, ApiError> {
-    delete_local_issue_outcome(&deployment.db().pool, issue_id, None)
+    let result = delete_local_issue_outcome(&deployment.db().pool, issue_id, None)
         .await
         .map_err(IssueMutationError::into_api_error)?;
+    if !result.attachment_cleanup_completed {
+        return Err(ApiError::Conflict(
+            "Issue deleted. Attachment original cleanup is pending and will retry.".into(),
+        ));
+    }
 
     Ok(ResponseJson(DeleteResponse { txid: txid() }))
+}
+
+pub(crate) struct IssueDeletion {
+    pub deleted: bool,
+    pub attachment_cleanup_completed: bool,
 }
 
 /// The existing physical Board deletion, including its FK/trigger constraints.
@@ -2025,7 +2053,7 @@ pub(crate) async fn delete_local_issue_outcome(
     pool: &SqlitePool,
     issue_id: Uuid,
     project_id: Option<Uuid>,
-) -> Result<bool, IssueMutationError> {
+) -> Result<IssueDeletion, IssueMutationError> {
     let mut tx = pool.begin().await?;
     let deleted =
         sqlx::query("DELETE FROM local_issues WHERE id = ? AND (? IS NULL OR project_id = ?)")
@@ -2039,7 +2067,20 @@ pub(crate) async fn delete_local_issue_outcome(
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All)
         .await
         .map_err(issue_commit_failure)?;
-    Ok(deleted)
+    let attachment_cleanup_completed = if deleted || project_id.is_none() {
+        use db::models::file::AttachmentOwner;
+        use services::services::file::FileService;
+        FileService::new(pool.clone())
+            .cleanup_originals(Some(AttachmentOwner::Issue(issue_id)))
+            .await
+            .is_ok()
+    } else {
+        true
+    };
+    Ok(IssueDeletion {
+        deleted,
+        attachment_cleanup_completed,
+    })
 }
 
 async fn create_tag(

@@ -213,12 +213,6 @@ async fn snapshot(pool: &SqlitePool, project_id: Uuid, include_history: bool) ->
         Repository,
         "SELECT r.id,r.display_name FROM repos r JOIN project_repos p ON p.repo_id=r.id WHERE p.project_id=? ORDER BY r.id"
     );
-    // Summaries only; never copy a file_path, URL or content hash which might
-    // accidentally resolve against pre-existing destination attachment storage.
-    let mut missing_attachments = rows!(
-        MissingAttachment,
-        "SELECT a.original_name,a.size_bytes FROM attachments a WHERE a.id IN (SELECT attachment_id FROM project_attachments WHERE project_id=?) ORDER BY a.id"
-    );
     let ids: HashSet<_> = issues.iter().map(|i| i.id).collect();
     let tag_ids: HashSet<_> = tags.iter().map(|t| t.id).collect();
     let comment_owners: BTreeMap<_, _> = comments.iter().map(|c| (c.id, c.issue_id)).collect();
@@ -255,11 +249,18 @@ async fn snapshot(pool: &SqlitePool, project_id: Uuid, include_history: bool) ->
     });
     let history =
         history::snapshot(&mut tx, project_id, include_history, &mut repositories).await?;
-    // Selected completed Workspace attachments have no portable bytes or paths.
+    // Selected completed Workspace originals contribute names and sizes only.
+    // Issue-owned originals are outside the attachment summary scope.
+    let mut missing_attachments = Vec::new();
     let mut seen_workspaces = HashSet::new();
     for h in &history {
         if seen_workspaces.insert(h.workspace_id) {
-            let mut summaries = sqlx::query_as::<_, MissingAttachment>("SELECT a.original_name,a.size_bytes FROM attachments a JOIN workspace_attachments wa ON wa.attachment_id=a.id WHERE wa.workspace_id=? ORDER BY a.id").bind(h.workspace_id).fetch_all(&mut *tx).await?;
+            let mut summaries = sqlx::query_as::<_, MissingAttachment>(
+                "SELECT original_name,size_bytes FROM attachments WHERE workspace_id=? ORDER BY id",
+            )
+            .bind(h.workspace_id)
+            .fetch_all(&mut *tx)
+            .await?;
             missing_attachments.append(&mut summaries);
         }
     }

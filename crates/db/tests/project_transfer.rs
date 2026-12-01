@@ -137,13 +137,7 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
     let attachment = Uuid::new_v4();
     let attachment_path = source_dir.path().join("private-attachment.txt");
     std::fs::write(&attachment_path, "attachment bytes excluded").unwrap();
-    sqlx::query("INSERT INTO attachments(id,file_path,original_name,size_bytes,hash) VALUES(?,?,'missing.txt',25,'fixture-hash')").bind(attachment).bind(attachment_path.to_str().unwrap()).execute(&source).await.unwrap();
-    sqlx::query("INSERT INTO project_attachments(project_id,attachment_id) VALUES(?,?)")
-        .bind(p)
-        .bind(attachment)
-        .execute(&source)
-        .await
-        .unwrap();
+    sqlx::query("INSERT INTO attachments(id,issue_id,file_path,original_name,size_bytes,hash) VALUES(?,?,?,'issue-only.txt',25,'fixture-hash')").bind(attachment).bind(i).bind(attachment_path.to_str().unwrap()).execute(&source).await.unwrap();
     let package = dest_dir.path().join("package.sqlite");
     let export_id = export_project(&source, p, &package).await.unwrap();
     assert!(
@@ -157,6 +151,7 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
         "fixture_only_private_metadata",
         "git fixture excluded",
         "attachment bytes excluded",
+        "issue-only.txt",
         source_dir.path().to_str().unwrap(),
         "fixture-hash",
     ] {
@@ -208,8 +203,7 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
     assert_eq!(report.export_id, export_id);
     assert_ne!(report.project_id, p);
     assert_eq!(report.external_reference_count, 1);
-    assert_eq!(report.missing_attachments.len(), 1);
-    assert_eq!(report.missing_attachments[0].name, "missing.txt");
+    assert!(report.missing_attachments.is_empty());
     assert_eq!(count(&dest, "issue_search_fts").await, 2);
     let matched: String = sqlx::query_scalar(
         "SELECT i.simple_id FROM issue_search_fts
@@ -281,7 +275,8 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
             .fetch_one(&dest)
             .await
             .unwrap();
-    assert!(persisted_report.contains("missing.txt"));
+    let persisted: serde_json::Value = serde_json::from_str(&persisted_report).unwrap();
+    assert_eq!(persisted["missing_attachments"], serde_json::json!([]));
     let violations = sqlx::query("PRAGMA foreign_key_check")
         .fetch_all(&dest)
         .await
@@ -647,8 +642,9 @@ async fn completed_display_history_is_opt_in_read_only_and_reopens_without_old_r
     link(&source, p, rp).await;
     link(&source, other, rp).await;
     let (run, workspace, session) = completed_run(&source, p, issue, rp, "succeeded").await;
-    completed_run(&source, p, issue, rp, "running").await;
-    completed_run(&source, other, other_issue, rp, "succeeded").await;
+    let (_, running_workspace, _) = completed_run(&source, p, issue, rp, "running").await;
+    let (_, foreign_workspace, _) =
+        completed_run(&source, other, other_issue, rp, "succeeded").await;
     // Existing Workspace ownership survives removal from the Project preset.
     sqlx::query("DELETE FROM project_repos WHERE project_id=? AND repo_id=?")
         .bind(p)
@@ -656,15 +652,28 @@ async fn completed_display_history_is_opt_in_read_only_and_reopens_without_old_r
         .execute(&source)
         .await
         .unwrap();
-    let attachment = Uuid::new_v4();
-    sqlx::query("INSERT INTO attachments(id,file_path,original_name,size_bytes,hash) VALUES(?,'/old/unavailable/workspace-only.txt','workspace-only.txt',42,'fixture-workspace-attachment')").bind(attachment).execute(&source).await.unwrap();
-    sqlx::query("INSERT INTO workspace_attachments(id,workspace_id,attachment_id) VALUES(?,?,?)")
-        .bind(Uuid::new_v4())
-        .bind(workspace)
+    let mut private_paths = Vec::new();
+    for (owner, name) in [
+        (workspace, "workspace-only.txt"),
+        (running_workspace, "running-workspace.txt"),
+        (foreign_workspace, "foreign-workspace.txt"),
+    ] {
+        let attachment = Uuid::new_v4();
+        let private_path = source_dir.path().join(format!("{attachment}_private.txt"));
+        std::fs::write(&private_path, b"fixture workspace attachment bytes").unwrap();
+        sqlx::query(
+            "INSERT INTO attachments(id,workspace_id,file_path,original_name,size_bytes,hash)
+             VALUES(?,?,?,?,42,'fixture-workspace-attachment-hash')",
+        )
         .bind(attachment)
+        .bind(owner)
+        .bind(private_path.to_str().unwrap())
+        .bind(name)
         .execute(&source)
         .await
         .unwrap();
+        private_paths.push(private_path);
+    }
     let package = dest_dir.path().join("history.sqlite");
     export_project_with_options(&source, p, &package, true)
         .await
@@ -674,9 +683,25 @@ async fn completed_display_history_is_opt_in_read_only_and_reopens_without_old_r
     assert_eq!(preview.history_count, 1);
     assert_eq!(preview.manifest_count, 1);
     assert_eq!(preview.repositories[0].source_id, rp);
+    assert_eq!(preview.missing_attachments.len(), 1);
     assert_eq!(preview.missing_attachments[0].name, "workspace-only.txt");
+    assert_eq!(preview.missing_attachments[0].size_bytes, Some(42));
+    let package_bytes = std::fs::read(&package).unwrap();
+    let raw = String::from_utf8_lossy(&package_bytes);
+    for path in private_paths {
+        assert!(!raw.contains(path.to_str().unwrap()));
+    }
+    assert!(!raw.contains("fixture workspace attachment bytes"));
+    assert!(!raw.contains("fixture-workspace-attachment-hash"));
     let opt_out = dest_dir.path().join("without-conversations.sqlite");
     export_project(&source, p, &opt_out).await.unwrap();
+    let excluded_preview = inspect_package(&opt_out).await.unwrap();
+    assert!(!excluded_preview.history_included);
+    assert_eq!(excluded_preview.missing_attachments.len(), 1);
+    assert_eq!(
+        excluded_preview.missing_attachments[0].name,
+        "workspace-only.txt"
+    );
     // Ledger terminal alone is insufficient when latest attempt is still active.
     sqlx::query("UPDATE agent_run_attempts SET status='running' WHERE agent_run_id=?")
         .bind(run)

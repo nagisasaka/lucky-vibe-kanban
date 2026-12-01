@@ -1,11 +1,7 @@
-//! Public diagnostics must be static validation text or an explicitly safe typed
-//! hostname diagnostic, never a generic error or its context chain.
+//! Public diagnostics must be static validation text or a safe typed diagnostic.
 pub(super) fn message(error: &anyhow::Error) -> String {
     if let Some(diagnostic) = error.downcast_ref::<utils::mcp_error::Diagnostic>() {
         return diagnostic.message.to_owned();
-    }
-    if let Some(message) = crate::routes::attachment_transfer::host_file_diagnostic(error) {
-        return message;
     }
     error.downcast_ref::<&'static str>().copied().unwrap_or(
         "LVK operation unavailable; refresh state and inspect the existing request before retrying",

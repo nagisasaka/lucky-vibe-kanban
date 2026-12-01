@@ -1,17 +1,12 @@
 import { formatFileSize } from '../lib/formatFileSize';
 import { $getNodeByKey } from 'lexical';
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { NodeKey, SerializedLexicalNode, Spread } from 'lexical';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { Download, File, HelpCircle, X } from 'lucide-react';
-import {
-  useWorkspaceId,
-  useSessionId,
-  useLocalAttachments,
-  type LocalAttachmentMetadata,
-} from './WorkspaceContext';
+import { useWorkspaceAttachment } from './useWorkspaceAttachment';
 import {
   createDecoratorNode,
   type DecoratorNodeConfig,
@@ -23,14 +18,6 @@ type AttachmentType = 'file' | 'thumbnail';
 
 interface AttachmentUrlResult {
   url: string | null;
-}
-
-interface AttachmentMetadataLike {
-  exists: boolean;
-  file_name?: string | null;
-  size_bytes?: bigint | null;
-  format?: string | null;
-  proxy_url?: string | null;
 }
 
 export interface CreateAttachmentNodeOptions {
@@ -75,61 +62,6 @@ function inferFormat(
   return extension.toUpperCase();
 }
 
-function toMetadataFromLocalAttachment(
-  localAttachment: LocalAttachmentMetadata | undefined
-): AttachmentMetadataLike | null {
-  if (!localAttachment) return null;
-
-  return {
-    exists: true,
-    file_name: localAttachment.file_name,
-    size_bytes: BigInt(localAttachment.size_bytes),
-    format: localAttachment.format,
-    proxy_url: localAttachment.proxy_url,
-  };
-}
-
-function useAttachmentMetadata(
-  workspaceId: string | undefined,
-  sessionId: string | undefined,
-  src: string,
-  localAttachments: LocalAttachmentMetadata[]
-) {
-  const isWorkspaceAttachment = src.startsWith('.lvk/attachments/');
-
-  const localAttachment = useMemo(
-    () => localAttachments.find((attachment) => attachment.path === src),
-    [localAttachments, src]
-  );
-
-  const localAttachmentMetadata = useMemo(
-    () => toMetadataFromLocalAttachment(localAttachment),
-    [localAttachment]
-  );
-
-  const shouldFetch =
-    isWorkspaceAttachment && !!workspaceId && !localAttachment;
-
-  const query = useQuery({
-    queryKey: ['attachment-metadata', workspaceId, sessionId, src],
-    queryFn: async (): Promise<AttachmentMetadataLike | null> => {
-      if (!workspaceId || !sessionId) return null;
-
-      const response = await fetch(
-        `/api/workspaces/${workspaceId}/attachments/metadata?path=${encodeURIComponent(src)}&session_id=${sessionId}`
-      );
-      const payload = await response.json();
-      return payload.data as AttachmentMetadataLike | null;
-    },
-    enabled: shouldFetch && !!sessionId,
-    staleTime: Infinity,
-  });
-
-  return {
-    data: localAttachmentMetadata ?? query.data,
-  };
-}
-
 function useAttachmentFileUrl(
   attachmentId: string | null,
   fetchAttachmentUrl: CreateAttachmentNodeOptions['fetchAttachmentUrl']
@@ -140,7 +72,7 @@ function useAttachmentFileUrl(
       fetchAttachmentUrl
         ? fetchAttachmentUrl(attachmentId as string, 'file')
         : Promise.reject(new Error('Cloud attachment is unavailable')),
-    enabled: !!attachmentId,
+    enabled: !!attachmentId && !!fetchAttachmentUrl,
     staleTime: ATTACHMENT_URL_STALE_TIME,
   });
 
@@ -161,9 +93,6 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
   }): JSX.Element {
     const { t, i18n } = useTranslation('common');
     const { src, label } = data;
-    const workspaceId = useWorkspaceId();
-    const sessionId = useSessionId();
-    const localAttachments = useLocalAttachments();
     const [editor] = useLexicalComposerContext();
 
     const isWorkspaceAttachment = src.startsWith('.lvk/attachments/');
@@ -179,12 +108,7 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
       options.fetchAttachmentUrl
     );
 
-    const { data: metadata } = useAttachmentMetadata(
-      workspaceId,
-      sessionId,
-      src,
-      localAttachments
-    );
+    const { metadata, unavailable } = useWorkspaceAttachment(src);
 
     const resolvedUrl =
       metadata?.proxy_url ?? (isAttachment ? attachmentUrl : null);
@@ -199,16 +123,12 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
       metadata?.size_bytes,
       i18n.resolvedLanguage ?? i18n.language
     );
-    const localAttachment = localAttachments.find(
-      (attachment) => attachment.path === src
-    );
-    const metadataLine = localAttachment?.is_pending
-      ? [t('kanban.attachmentUploading'), sizeText].filter(Boolean).join(' · ')
-      : metadata?.exists
-        ? format && sizeText
-          ? `${format} · ${sizeText}`
-          : format || sizeText || null
-        : null;
+    const metadataLine =
+      unavailable || (isAttachment && !resolvedUrl)
+        ? t('kanban.attachments.unavailable')
+        : metadata?.exists
+          ? [format, sizeText].filter(Boolean).join(' · ')
+          : null;
 
     const openUrl = useCallback(
       async (event: React.MouseEvent) => {
@@ -216,9 +136,8 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
         event.stopPropagation();
 
         let nextUrl = resolvedUrl;
-        if (!nextUrl && attachmentId) {
-          nextUrl = await (options.fetchAttachmentUrl?.(attachmentId, 'file') ??
-            Promise.reject(new Error('Cloud attachment is unavailable')));
+        if (!nextUrl && attachmentId && options.fetchAttachmentUrl) {
+          nextUrl = await options.fetchAttachmentUrl(attachmentId, 'file');
         }
 
         if (!nextUrl) return;
@@ -318,7 +237,7 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
     serialization: {
       format: 'inline',
       pattern:
-        /(?<!!)\[([^\]]+)\]\((attachment:\/\/[^)]+|pending-attachment:\/\/[^)]+|\.lvk\/attachments\/[^)]+)\)/,
+        /(?<!!)\[((?:\\.|[^\]\\])+)\]\((attachment:\/\/[^)]+|pending-attachment:\/\/[^)]+|\.lvk\/attachments\/[^)]+)\)/,
       trigger: ')',
       serialize: (data) => `[${data.label}](${data.src})`,
       deserialize: (match) => ({ src: match[2], label: match[1] }),

@@ -150,7 +150,7 @@
         "textLineCounts": "Text lines added/removed; binary files are excluded from line counts.",
         "deleteDialog": {
           "title": "Delete Workspace",
-          "description": "Are you sure you want to delete this workspace? This action cannot be undone.",
+          "description": "Delete this Workspace and its attachment originals? This action cannot be undone.",
           "deleteBranchLabel": "Delete branch",
           "cannotDeleteOpenPr": "Cannot delete branch while PR is open",
           "unlinkFromIssueLabel": "Also unlink from issue"
@@ -1309,6 +1309,10 @@
           "empty": "No attachments",
           "loadFailed": "Could not load attachments.",
           "uploadFailed": "Upload could not be confirmed. Check the file name, size, format and access, then refresh the list.",
+          "placementFailed": "Some files could not be saved and placed in this Workspace.",
+          "deletionPending": "Physical deletion is being retried",
+          "originalDeleted": "Original deleted",
+          "unavailable": "Original unavailable",
           "downloadFailed": "Could not download the attachment.",
           "retry": "Refresh"
         },
@@ -4696,14 +4700,15 @@
       },
       "actionDialogs": {
         "archiveWorktree": "The worktree will be deleted.",
+        "archiveWorktreeBody": "Issue and Workspace attachment originals are kept.",
         "prLinked": "Pull Request Linked",
         "linkedPr": "Linked PR #{{number}}",
         "noPr": "No Pull Request Found",
         "noPrBody": "No open pull request was found matching this branch. Make sure a PR exists for this branch on the remote.",
         "deleteIssues_one": "Delete {{formattedCount}} Issue",
         "deleteIssues_other": "Delete {{formattedCount}} Issues",
-        "deleteIssuesBody_one": "Are you sure you want to delete {{formattedCount}} issue? This action cannot be undone.",
-        "deleteIssuesBody_other": "Are you sure you want to delete these {{formattedCount}} issues? This action cannot be undone."
+        "deleteIssuesBody_one": "Delete {{formattedCount}} Issue and its attachment originals? This action cannot be undone.",
+        "deleteIssuesBody_other": "Delete these {{formattedCount}} Issues and their attachment originals? This action cannot be undone."
       },
       "selections": {
         "selectStatus": "Select Status",
@@ -4725,9 +4730,9 @@
       "issueArchive": {
         "title": "Archive issue",
         "description": "The work status will not change. The description, comments, relationships and history are retained.",
-        "includeWorkspaces": "Also archive linked workspaces",
-        "workspaceWarning": "Linked workspaces that are not yet archived will be archived and their worktrees physically deleted. Database history and Git branches are retained. If any target is in use, the entire operation is rejected.",
-        "issueOnly": "Only the issue will be archived. Workspaces, processes and files will not change.",
+        "includeWorkspaces": "Also archive linked Workspaces, delete their worktrees and delete Issue attachment originals",
+        "workspaceWarning": "This deletes the Issue’s attachment originals even when no Workspace is linked. Linked Workspaces that are still active will be archived and their worktrees deleted. Workspace-owned attachment originals, history and Git branches are kept. If any target is in use, the operation is rejected.",
+        "issueOnly": "The Issue will be archived. Workspaces, processes and attachment originals are kept.",
         "noWorktree": "No worktree",
         "alreadyArchived": " (already archived; unchanged)",
         "unchanged": " (unchanged)",
@@ -4736,11 +4741,12 @@
         "inspect": "Check result",
         "confirm": "Archive",
         "prepareError": "The archive targets could not be prepared. Close this dialog, check the issue and linked workspaces, and try again.",
-        "confirmUnconfirmed": "The result is unknown. Some worktrees may already have been physically deleted. Do not repeat the operation; use “Check result”. Request ID: {{requestId}}",
+        "confirmUnconfirmed": "The result is unknown. Some worktrees or Issue attachment originals may already have been physically deleted. Use “Check result” to inspect the request. Request ID: {{requestId}}",
         "inspectError": "The result could not be retrieved. Do not repeat the operation. Check the existing request again. Request ID: {{requestId}}",
         "receiptUnconfirmed": "The operation is not confirmed complete. Check the receipt and current state before recovery; do not repeat it automatically. Request ID: {{requestId}}",
         "receiptUnreadable": "The operation reported success, but its result details could not be read. Check the current state before recovery; do not repeat the operation. Request ID: {{requestId}}",
         "deletionWarnings": "Archiving completed, but worktree deletion could not be confirmed for the workspaces below. Check their state before recovery. Request ID: {{requestId}}\n{{workspaceIds}}",
+        "attachmentCleanupWarning": "The Issue was archived. Physical deletion of its Issue attachment originals is incomplete and will be retried automatically. Request ID: {{requestId}}",
         "unknownWorkspace": "Unknown workspace",
         "restoreUnconfirmed": "Unarchiving could not be confirmed. Check the current issue and the existing request before retrying. Request ID: {{requestId}}"
       },
@@ -4858,10 +4864,10 @@
       },
       "issueDelete": {
         "title": "Delete Issue",
-        "description": "Delete this Issue, its description, comments and related records. This cannot be undone. Child Issues are not deleted.",
+        "description": "Delete this Issue, its description, comments, attachment originals and related records. This cannot be undone. Child Issues are not deleted.",
         "includeWorkspaces": "Also delete linked Workspaces",
-        "warning": "The directly linked Workspaces listed below, their conversations and execution history will be deleted. LVK-managed worktrees, including uncommitted and untracked files, will be lost. This cannot be undone.",
-        "issueOnly": "Only the Issue is deleted. Its Workspaces, processes and files are kept.",
+        "warning": "The directly linked Workspaces listed below, their conversations, execution history and Workspace-owned attachment originals will be deleted. LVK-managed worktrees, including uncommitted and untracked files, will be lost. This cannot be undone.",
+        "issueOnly": "The Issue and its attachment originals are deleted. Linked Workspaces, running processes, worktree files and Workspace-owned attachment originals are kept.",
         "preserved": "Git branches, source repositories, external folders and shared storage are kept. External-folder Workspaces and their history are excluded.",
         "count": "Workspaces to delete: {{count}}",
         "loading": "Checking directly linked Workspaces…",
@@ -4869,6 +4875,8 @@
         "blocked": "A protected Workspace prevents deletion. Nothing will be deleted. Resolve the reason and refresh, or uncheck the option to delete only the Issue.",
         "completed": "Issue and selected Workspace records deleted. Physical cleanup completed.",
         "cleanupFailed": "Issue and selected Workspace records deleted, but physical cleanup is incomplete. Review the results below; do not repeat the deletion.",
+        "issueAttachmentCleanup": "Physical deletion of the Issue’s attachment originals is incomplete and will be retried automatically.",
+        "workspaceAttachmentCleanup": "Physical deletion of this Workspace’s attachment originals is incomplete and will be retried automatically.",
         "cleanupCompleted": "Records deleted; cleanup completed",
         "cleanupIncomplete": "Records deleted; cleanup failed",
         "refused": "Deletion refused. The Issue and Workspace records were kept. Refresh and confirm again. Request: {{requestId}}",

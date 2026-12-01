@@ -1337,67 +1337,20 @@ export const issueAttachmentsApi = {
 
 // Workspace attachments API
 export const attachmentsApi = {
-  upload: async (attachment: File): Promise<AttachmentResponse> => {
-    const formData = new FormData();
-    formData.append('image', attachment);
-
-    const response = await makeLocalApiRequest('/api/attachments/upload', {
-      method: 'POST',
-      body: formData,
-      credentials: 'include',
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new ApiError(
-        `Failed to upload attachment: ${errorText}`,
-        response.status,
-        response
-      );
-    }
-
-    return handleApiResponse<AttachmentResponse>(response);
-  },
-
-  uploadForTask: async (
-    taskId: string,
-    attachment: File
-  ): Promise<AttachmentResponse> => {
-    const formData = new FormData();
-    formData.append('image', attachment);
-
-    const response = await makeLocalApiRequest(
-      `/api/attachments/task/${taskId}/upload`,
-      {
-        method: 'POST',
-        body: formData,
-        credentials: 'include',
-      }
-    );
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new ApiError(
-        `Failed to upload attachment: ${errorText}`,
-        response.status,
-        response
-      );
-    }
-
-    return handleApiResponse<AttachmentResponse>(response);
-  },
-
-  uploadForAttempt: async (
+  uploadForWorkspace: async (
     workspaceId: string,
-    sessionId: string,
     attachment: File,
+    sessionId?: string,
     hostId?: string | null
   ): Promise<AttachmentResponse> => {
     const formData = new FormData();
     formData.append('image', attachment);
 
+    const query = sessionId
+      ? `?session_id=${encodeURIComponent(sessionId)}`
+      : '';
     const response = await makeLocalApiRequest(
-      `/api/workspaces/${workspaceId}/attachments/upload?session_id=${sessionId}`,
+      `/api/workspaces/${workspaceId}/attachments/upload${query}`,
       {
         method: 'POST',
         body: formData,
@@ -1419,22 +1372,19 @@ export const attachmentsApi = {
 
     return handleApiResponse<AttachmentResponse>(response);
   },
+};
 
-  delete: async (attachmentId: string): Promise<void> => {
-    const response = await makeRequest(`/api/attachments/${attachmentId}`, {
-      method: 'DELETE',
+export const petImagesApi = {
+  upload: async (image: File): Promise<string> => {
+    const response = await makeRequest('/api/pets/images/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': image.type },
+      body: image,
     });
-    return handleApiResponse<void>(response);
+    return handleApiResponse<string>(response);
   },
 
-  getTaskAttachments: async (taskId: string): Promise<AttachmentResponse[]> => {
-    const response = await makeRequest(`/api/attachments/task/${taskId}`);
-    return handleApiResponse<AttachmentResponse[]>(response);
-  },
-
-  getAttachmentUrl: (attachmentId: string): string => {
-    return `/api/attachments/${attachmentId}/file`;
-  },
+  getImageUrl: (imageId: string): string => `/api/pets/images/${imageId}`,
 };
 
 // Approval API

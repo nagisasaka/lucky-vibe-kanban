@@ -4,7 +4,11 @@ import { build } from "../build-fixture.mjs";
 import { chromium, expect } from "@playwright/test";
 import { createRequire } from "node:module";
 import { readFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
 const root = process.cwd();
+const screenshots =
+  process.env.ISSUE_DELETE_FIXTURE_ARTIFACTS ??
+  join(root, ".build", "issue-delete-validation");
 const require = createRequire(`${root}/packages/web-core/package.json`);
 const bundle = await build({
   entryPoints: ["tests/issue-delete/dialog.fixture.tsx"],
@@ -56,6 +60,7 @@ try {
       "off",
       "on",
       "partial",
+      "attachmentPending",
       "unknown",
       "changed",
       "blocked",
@@ -90,11 +95,13 @@ try {
         status: "succeeded",
         result: JSON.stringify({
           issue_deleted: true,
+          attachment_cleanup_completed: mode !== "attachmentPending",
           workspaces: [
             {
               workspace_id: target.workspace_id,
               db_deleted: true,
               cleanup_completed: mode !== "partial",
+              attachment_cleanup_completed: mode !== "attachmentPending",
               cleanup_errors:
                 mode === "partial" ? ["fixture cleanup failed"] : [],
             },
@@ -223,6 +230,22 @@ try {
               dialog.getByText("fixture cleanup failed"),
             ).toBeVisible();
             await expect(deletion()).toHaveCount(0);
+          } else if (mode === "attachmentPending") {
+            await expect(
+              dialog.getByText(
+                lang === "ja"
+                  ? /Issue所有の添付原本の物理削除は未完了/
+                  : /Physical deletion of the Issue’s attachment originals is incomplete/,
+              ),
+            ).toBeVisible();
+            await expect(
+              dialog.getByText(
+                lang === "ja"
+                  ? /このWorkspace所有の添付原本の物理削除は未完了/
+                  : /Physical deletion of this Workspace’s attachment originals is incomplete/,
+              ),
+            ).toBeVisible();
+            await expect(deletion()).toHaveCount(0);
           } else if (mode === "changed") {
             await expect(
               dialog.getByText(
@@ -254,11 +277,12 @@ try {
         }
       }
       if (mode === "partial") {
-        await mkdir(`${root}/.build/issue-delete-validation`, {
-          recursive: true,
-        });
+        await mkdir(screenshots, { recursive: true });
         await page.screenshot({
-          path: `${root}/.build/issue-delete-validation/${lang}-${lang === "ja" ? "mobile-dark" : "desktop-light"}.png`,
+          path: join(
+            screenshots,
+            `${lang}-${lang === "ja" ? "mobile-dark" : "desktop-light"}.png`,
+          ),
           fullPage: true,
         });
       }

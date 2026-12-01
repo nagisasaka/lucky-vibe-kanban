@@ -939,6 +939,7 @@ export function KanbanIssuePanelContainer({
             key={`${projectId}:${issueId}`}
             projectId={projectId}
             issueId={issueId}
+            archived={selectedIssue?.archived}
           />
         )}
         renderCommentsSection={(issueId) => (

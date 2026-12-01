@@ -1,5 +1,5 @@
 //! One confirmation for an Issue and its exact linked Workspace set. No status
-//! writes; no background cleanup. Receipts prevent replay of unknown outcomes.
+//! writes. Receipts prevent replay of unknown outcomes.
 use std::{
     collections::HashMap,
     sync::LazyLock,
@@ -11,11 +11,11 @@ use axum::{
     extract::{Path, State},
     routing::{get, post},
 };
-use db::models::{workspace::Workspace, workspace_repo::WorkspaceRepo};
+use db::models::{file::AttachmentOwner, workspace::Workspace, workspace_repo::WorkspaceRepo};
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use services::services::container::ContainerService;
+use services::services::{container::ContainerService, file::FileService};
 use sqlx::{Row, SqliteConnection, SqlitePool};
 use tokio::sync::Mutex;
 use utils::response::ApiResponse;
@@ -207,7 +207,7 @@ where
     let token = Uuid::new_v4();
     let response = json!({"issue_id":issue,"project_id":request.project_id,"archive_workspaces":request.archive_workspaces,
         "workspaces":before.targets,"confirmation_token":token,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10),
-        "message": if request.archive_workspaces { "Issueと未アーカイブの配下Workspaceをアーカイブします。対象のワークツリーを物理削除します。本文・履歴・Git branchは保持します。" } else { "Issueのみアーカイブします。Workspace・プロセス・ファイルは変更しません。" }});
+        "message": if request.archive_workspaces { "Issueと未アーカイブの配下Workspaceをアーカイブします。Issue添付の原本と対象のワークツリーを物理削除します。Workspace所有の添付原本と本文・履歴・Git branchは保持します。" } else { "Issueのみアーカイブします。Workspace・プロセス・ファイルは変更しません。" }});
     let mut tokens = CONFIRMATIONS.lock().await;
     tokens.retain(|_, c| c.expires > Instant::now());
     tokens.insert(
@@ -281,6 +281,10 @@ where
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=datetime('now','subsec') WHERE id=? AND project_id=?")
         .bind(issue).bind(request.project_id).execute(&mut *tx).await?;
+    if confirmation.archive_workspaces {
+        sqlx::query("UPDATE attachments SET deleted_at=datetime('now','subsec') WHERE issue_id=? AND deleted_at IS NULL")
+            .bind(issue).execute(&mut *tx).await?;
+    }
     let mut outcomes = Vec::new();
     let mut physical_effects_possible = false;
     for (ws, repos) in &workspaces {
@@ -302,7 +306,19 @@ where
         }
         return Ok(uncertain(error, outcomes));
     }
-    Ok(json!({"issue_id":issue,"archived":true,"workspaces":outcomes}))
+    let attachment_cleanup_completed = if confirmation.archive_workspaces {
+        Some(
+            FileService::new(pool.clone())
+                .cleanup_originals(Some(AttachmentOwner::Issue(issue)))
+                .await
+                .is_ok(),
+        )
+    } else {
+        None
+    };
+    Ok(
+        json!({"issue_id":issue,"archived":true,"workspaces":outcomes,"attachment_cleanup_completed":attachment_cleanup_completed}),
+    )
 }
 
 fn uncertain(_error: impl std::fmt::Display, mut physical_results: Vec<Value>) -> Value {

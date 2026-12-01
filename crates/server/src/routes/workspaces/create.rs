@@ -173,7 +173,6 @@ pub(crate) async fn create_and_start_workspace_checked(
         selected_skills,
         resume_session_id,
         resume_scope_path,
-        attachment_ids,
     } = payload;
 
     if let Some(issue) = &linked_issue {
@@ -199,16 +198,6 @@ pub(crate) async fn create_and_start_workspace_checked(
         })?;
     }
 
-    if let Some(ids) = attachment_ids.as_ref() {
-        for id in ids {
-            if db::models::file::File::find_by_id(&deployment.db().pool, *id)
-                .await?
-                .is_none()
-            {
-                return Err(ApiError::BadRequest("Attachment not found".into()));
-            }
-        }
-    }
     let workspace_prompt = normalize_prompt(&prompt).ok_or_else(|| {
         ApiError::BadRequest(
             "A workspace prompt is required. Provide a non-empty `prompt`.".to_string(),
@@ -311,10 +300,6 @@ pub(crate) async fn create_and_start_workspace_checked(
                 .await?
         }
     };
-
-    if let Some(ids) = &attachment_ids {
-        managed_workspace.associate_attachments(ids).await?;
-    }
 
     let workspace = managed_workspace.workspace.clone();
     tracing::info!("Created workspace {}", workspace.id);

@@ -431,12 +431,6 @@ async fn prepare_coding_agent_execution_for_session(
         agent_run::bind_provider_session(pool, session.id, reference).await?;
     }
 
-    // New attachments follow the canonical Run cwd. Keep legacy files in place.
-    deployment
-        .file()
-        .copy_files_by_workspace_to_worktree(Path::new(&workspace_path), workspace.id, None)
-        .await?;
-
     let (intent, mode) = if provider_session.is_some() {
         (
             AgentRunIntent::FollowUp,

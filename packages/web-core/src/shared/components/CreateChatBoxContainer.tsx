@@ -5,16 +5,15 @@ import {
   useState,
   useEffect,
   useRef,
+  type DragEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useDropzone } from 'react-dropzone';
 import { FolderOpenIcon } from '@phosphor-icons/react';
 import { useCreateMode } from '@/features/create-mode/model/useCreateMode';
 import { AgentIcon } from '@/shared/components/AgentIcon';
 import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import WYSIWYGEditor from '@/shared/components/WYSIWYGEditor';
 import { useCreateWorkspace } from '@/shared/hooks/useCreateWorkspace';
-import { useCreateAttachments } from '@/shared/hooks/useCreateAttachments';
 import { useExecutorConfig } from '@/shared/hooks/useExecutorConfig';
 import { useCurrentAppDestination } from '@/shared/hooks/useCurrentAppDestination';
 import { getSortedExecutorVariantKeys } from '@/shared/lib/executor';
@@ -46,6 +45,13 @@ import {
 
 function getRepoDisplayName(repo: Repo) {
   return repo.display_name || repo.name;
+}
+
+function preventDraftFileDrop(event: DragEvent) {
+  if (event.dataTransfer.types.includes('Files')) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 }
 
 const BRANCH_LABEL_MAX_CHARS = 15;
@@ -87,8 +93,6 @@ export function CreateChatBoxContainer({
     preferredExecutorConfig,
     executorConfig: draftConfig,
     setExecutorConfig: setDraftConfig,
-    attachments: draftAttachments,
-    setAttachments: setDraftAttachments,
   } = useCreateMode();
 
   const project = useContext(ProjectContext);
@@ -131,40 +135,6 @@ export function CreateChatBoxContainer({
     hasConfirmedWorkspaceTarget && hasValidWorkspaceTarget;
   const showTargetPickerStep = !hasWorkspaceTarget;
   const showChatStep = hasWorkspaceTarget;
-
-  // Attachment handling - insert markdown and track attachment IDs
-  const handleInsertMarkdown = useCallback(
-    (markdown: string) => {
-      const newMessage = message.trim()
-        ? `${message}\n\n${markdown}`
-        : markdown;
-      setMessage(newMessage);
-    },
-    [message, setMessage]
-  );
-
-  const { uploadFiles, getAttachmentIds, clearAttachments, localAttachments } =
-    useCreateAttachments(
-      handleInsertMarkdown,
-      draftAttachments,
-      setDraftAttachments
-    );
-
-  const onDrop = useCallback(
-    (acceptedFiles: File[]) => {
-      if (acceptedFiles.length > 0) {
-        uploadFiles(acceptedFiles);
-      }
-    },
-    [uploadFiles]
-  );
-
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    disabled: createWorkspace.isPending || !hasWorkspaceTarget,
-    noClick: true,
-    noKeyboard: true,
-  });
 
   const scratchConfig = useMemo(() => {
     if (!hasInitialValue) return undefined; // still loading
@@ -437,7 +407,6 @@ export function CreateChatBoxContainer({
             : undefined,
         resume_session_id: stagedResumeSession?.agent_session_id,
         resume_scope_path: resumeScopePath,
-        attachment_ids: getAttachmentIds(),
       };
       const linkToIssue = linkedIssue
         ? {
@@ -455,7 +424,6 @@ export function CreateChatBoxContainer({
         onWorkspaceCreated(result.workspace.id);
       }
 
-      clearAttachments();
       setSelectedSkills([]);
       setStagedResumeSession(null);
       await clearDraft();
@@ -475,8 +443,6 @@ export function CreateChatBoxContainer({
     resumeScopePath,
     createWorkspace,
     onWorkspaceCreated,
-    getAttachmentIds,
-    clearAttachments,
     clearDraft,
     linkedIssue,
   ]);
@@ -504,7 +470,11 @@ export function CreateChatBoxContainer({
   }
 
   return (
-    <div className="relative flex flex-1 flex-col bg-primary h-full">
+    <div
+      className="relative flex flex-1 flex-col bg-primary h-full"
+      onDragOverCapture={preventDraftFileDrop}
+      onDropCapture={preventDraftFileDrop}
+    >
       <div className="flex flex-1 items-center justify-center px-base">
         <div className="flex w-chat max-w-full flex-col gap-base">
           {showTargetPickerStep && (
@@ -548,8 +518,6 @@ export function CreateChatBoxContainer({
                     repoIds,
                     repoId,
                     executor,
-                    onPasteFiles,
-                    localAttachments,
                   }) => (
                     <WYSIWYGEditor
                       placeholder={t('createMode.taskPlaceholder')}
@@ -565,8 +533,7 @@ export function CreateChatBoxContainer({
                       selectedSkills={selectedSkills}
                       onSelectedSkillsChange={setSelectedSkills}
                       autoFocus
-                      onPasteFiles={onPasteFiles}
-                      localAttachments={localAttachments}
+                      acceptPastedImages={false}
                       sendShortcut="Enter"
                     />
                   )}
@@ -594,9 +561,6 @@ export function CreateChatBoxContainer({
                   }
                   repoId={workspaceMode === 'worktree' ? repoId : undefined}
                   modelSelector={modelSelectorNode}
-                  onPasteFiles={uploadFiles}
-                  localAttachments={localAttachments}
-                  dropzone={{ getRootProps, getInputProps, isDragActive }}
                   onEditRepos={() => void openWorkspaceTargetDialog()}
                   repoSummaryLabel={
                     workspaceMode === 'direct_folder'

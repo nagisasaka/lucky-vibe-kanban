@@ -296,7 +296,7 @@ export const Actions = {
         const prepared = await workspacesApi.prepareArchive(workspaceId);
         const result = await ConfirmDialog.show({
           title: () => i18n.t('tasks:actionDialogs.archiveWorktree'),
-          message: '',
+          message: () => i18n.t('tasks:actionDialogs.archiveWorktreeBody'),
           confirmText: () => i18n.t('tasks:actionLabels.archive'),
           variant: 'destructive',
         });
@@ -1483,7 +1483,7 @@ export const Actions = {
             errorDiagnostic(error)
           );
         }
-        refreshIssueArchive(projectId);
+        refreshIssueArchive(projectId, issueIds[0]);
         const message = receiptMessage(receipt, i18n.getFixedT(null, 'tasks'));
         if (message)
           throw new IssueArchiveActionError({ kind: 'receipt', receipt });
@@ -1532,10 +1532,17 @@ export const Actions = {
         cancelText: () => i18n.t('common:buttons.cancel'),
         variant: 'destructive',
       });
-      if (result === 'confirmed' && ctx.projectMutations?.removeIssue) {
-        for (const issueId of issueIds) {
-          ctx.projectMutations.removeIssue(issueId);
-        }
+      const mutations = ctx.projectMutations;
+      if (result === 'confirmed' && mutations?.removeIssue) {
+        await Promise.all(
+          issueIds.map(async (issueId) => {
+            try {
+              await mutations.removeIssue(issueId);
+            } finally {
+              refreshIssueArchive(_projectId, issueId);
+            }
+          })
+        );
       }
     },
   } satisfies IssueActionDefinition,

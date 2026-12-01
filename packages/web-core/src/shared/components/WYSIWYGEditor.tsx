@@ -135,6 +135,7 @@ type WysiwygProps = {
   onEditorStateChange?: (s: EditorState) => void;
   disabled?: boolean;
   onPasteFiles?: (files: File[]) => void;
+  acceptPastedImages?: boolean;
   className?: string;
   /** Repo IDs for file search in typeahead */
   repoIds?: string[];
@@ -345,6 +346,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       onEditorStateChange,
       disabled = false,
       onPasteFiles,
+      acceptPastedImages = true,
       className,
       repoIds,
       executor = null,
@@ -565,11 +567,12 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
     const imageNodeDefinition = useMemo(
       () =>
         createImageNode({
+          acceptPastedImages,
           openImagePreview: (options) => {
             ImagePreviewDialog.show(options);
           },
         }),
-      []
+      [acceptPastedImages]
     );
     const attachmentNodeDefinition = useMemo(
       () => createAttachmentNode({}),

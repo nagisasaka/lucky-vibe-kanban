@@ -98,13 +98,24 @@ impl Deployment for LocalDeployment {
         let events = EventService::new(db.clone()).await?;
 
         services::services::workspace_usage::backfill(&db.pool).await?;
-        let file = FileService::new(db.clone().pool)?;
+        services::services::pet_images::PetImages::for_instance(&db.pool)
+            .migrate_legacy()
+            .await?;
+        let file = FileService::new(db.pool.clone());
         {
-            let file_service = file.clone();
+            let file = file.clone();
+            let shutdown = _shutdown.clone();
             tokio::spawn(async move {
-                tracing::info!("Starting orphaned file cleanup...");
-                if let Err(e) = file_service.delete_orphaned_files().await {
-                    tracing::error!("Failed to clean up orphaned files: {}", e);
+                let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
+                loop {
+                    tokio::select! {
+                        _ = shutdown.cancelled() => break,
+                        _ = interval.tick() => {
+                            if let Err(error) = file.cleanup_originals(None).await {
+                                tracing::warn!(%error, "Attachment original cleanup will retry");
+                            }
+                        }
+                    }
                 }
             });
         }
@@ -123,7 +134,6 @@ impl Deployment for LocalDeployment {
             msg_stores.clone(),
             config.clone(),
             git.clone(),
-            file.clone(),
             approvals.clone(),
             queued_message_service.clone(),
         )

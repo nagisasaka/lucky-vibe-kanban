@@ -126,7 +126,7 @@ interface ActionsProps {
   onSteer?: () => void;
   onCancelQueue: () => void;
   onStop: () => void;
-  onPasteFiles: (files: File[]) => void;
+  onPasteFiles?: (files: File[]) => void;
 }
 
 export interface SessionOption<TExecutor extends string = string> {
@@ -227,7 +227,7 @@ export interface SessionChatBoxEditorRenderProps<
   disabled: boolean;
   repoIds?: string[];
   executor: TExecutor | null;
-  onPasteFiles: (files: File[]) => void;
+  onPasteFiles?: (files: File[]) => void;
   localAttachments?: LocalAttachmentMetadata[];
 }
 
@@ -250,6 +250,7 @@ interface SessionChatBoxProps<TExecutor extends string = string> {
   modelSelector?: ReactNode;
   resumeSelector?: ReactNode;
   error?: string | null;
+  isUploadingAttachments?: boolean;
   repoIds?: string[];
   agent?: TExecutor | null;
   executor?: ExecutorProps<TExecutor>;
@@ -332,6 +333,7 @@ export function SessionChatBox<TExecutor extends string = string>({
   modelSelector,
   resumeSelector,
   error,
+  isUploadingAttachments = false,
   repoIds,
   agent,
   executor,
@@ -447,6 +449,8 @@ export function SessionChatBox<TExecutor extends string = string>({
   const isQueued = status === 'queued';
   const isRunning = status === 'running' || status === 'queued';
   const areContentInsertActionsDisabled = isDisabled || isQueued;
+  const canUploadAttachments =
+    !areContentInsertActionsDisabled && !isUploadingAttachments;
   const sendActionLabel = t('conversation.actions.send');
   const queueActionLabel =
     runningActionLabel ?? t('conversation.actions.queue');
@@ -482,6 +486,7 @@ export function SessionChatBox<TExecutor extends string = string>({
 
   // Cmd+Enter handler
   const handleCmdEnter = () => {
+    if (isUploadingAttachments) return;
     // AskUserQuestion mode: Enter submits custom text as answer
     if (isInAskQuestionMode && hasContent && answerQuestionDecision.allowed) {
       askQuestionBannerRef.current?.submitCustomAnswer(editor.value);
@@ -511,8 +516,8 @@ export function SessionChatBox<TExecutor extends string = string>({
   // File input handlers
   const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
-    if (files.length > 0) {
-      actions.onPasteFiles(files);
+    if (canUploadAttachments && files.length > 0) {
+      actions.onPasteFiles?.(files);
     }
     e.target.value = '';
   };
@@ -915,7 +920,7 @@ export function SessionChatBox<TExecutor extends string = string>({
         disabled: isDisabled && status !== 'sending',
         repoIds,
         executor: agent || executor?.selected || null,
-        onPasteFiles: actions.onPasteFiles,
+        onPasteFiles: canUploadAttachments ? actions.onPasteFiles : undefined,
         localAttachments,
       })}
       error={displayError}
@@ -1166,20 +1171,24 @@ export function SessionChatBox<TExecutor extends string = string>({
       }
       footerLeft={
         <>
-          <ToolbarIconButton
-            icon={PaperclipIcon}
-            aria-label={t('tasks:taskFormDialog.attachFile')}
-            title={t('tasks:taskFormDialog.attachFile')}
-            onClick={handleAttachClick}
-            disabled={areContentInsertActionsDisabled}
-          />
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={handleFileInputChange}
-          />
+          {actions.onPasteFiles && (
+            <>
+              <ToolbarIconButton
+                icon={PaperclipIcon}
+                aria-label={t('tasks:taskFormDialog.attachFile')}
+                title={t('tasks:taskFormDialog.attachFile')}
+                onClick={handleAttachClick}
+                disabled={!canUploadAttachments}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={handleFileInputChange}
+              />
+            </>
+          )}
           {hasInputTools && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

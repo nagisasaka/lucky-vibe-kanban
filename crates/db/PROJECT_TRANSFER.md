@@ -64,13 +64,14 @@ target branch and validated relative changed paths are retained. Repo-wide share
 storage, drafts, publication snapshots, journals and Wiki intermediates are not
 copied. Manifest inclusion does not depend on conversation opt-in.
 
-Attachment bytes are excluded. Project attachments and selected completed
-Workspace attachments contribute original-name/size missing-file summaries only;
-paths, URLs, hashes and live attachment associations are not imported. Imported
-summaries survive re-export through the receipt. Ambiguous legacy task attachment
-associations are not inferred. Git objects, worktrees, uncommitted changes and
-native/provider session continuation are excluded. Users prepare and explicitly
-map their own destination Repos; no clone, commit or push occurs.
+Selected completed Workspaces contribute original-name/size missing-file
+summaries for attachments they own, including exports without conversation
+text. Those summaries survive re-export through the import receipt. The package
+excludes attachment bytes, Issue-owned attachments, paths, URLs, hashes and live
+attachment associations. It also excludes Git objects, worktrees, uncommitted
+changes and native/provider session continuation.
+Users prepare and explicitly map their own destination Repos; no clone, commit
+or push occurs.
 
 ## Archive viewing and limitations
 

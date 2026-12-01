@@ -650,7 +650,7 @@ impl Remote {
                 repository_wiki::call(self, principal, name, args).await
             }
             "upload_attachment" | "place_attachments" => {
-                attachments::call(self, principal, request.name.as_ref(), args).await
+                Err(utils::mcp_error::Diagnostic::attachments_unavailable().into())
             }
             name if launch::tools().iter().any(|tool| tool.name == name) => {
                 launch::call(self, principal, name, args).await

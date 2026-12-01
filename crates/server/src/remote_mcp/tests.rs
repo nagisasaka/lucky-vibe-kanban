@@ -1689,6 +1689,7 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
         !crate::routes::local_remote::delete_local_issue_outcome(&pool, issue, None)
             .await
             .unwrap()
+            .deleted
     );
 }
 

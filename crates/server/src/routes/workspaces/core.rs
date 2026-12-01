@@ -7,6 +7,7 @@ use axum::{
 use db::models::{
     agent_runtime::AgentRunRecord,
     execution_process::{ExecutionProcess, ExecutionProcessStatus},
+    file::AttachmentOwner,
     workspace::{Workspace, WorkspaceError},
     workspace_repo::WorkspaceRepo,
 };
@@ -95,6 +96,7 @@ pub async fn delete_workspace(
     let pool = &deployment.db().pool;
     let workspace_manager = deployment.workspace_manager();
     let workspace_id = workspace.id;
+    let _lifecycle = services::services::workspace_lifecycle::lock(workspace_id).await;
     db::models::integration::guard_workspace(pool, workspace_id).await?;
 
     if ExecutionProcess::has_running_non_dev_server_processes_for_workspace(pool, workspace_id)
@@ -139,6 +141,16 @@ pub async fn delete_workspace(
     }
 
     WorkspaceManager::spawn_workspace_deletion_cleanup(deletion_context, query.delete_branches);
+
+    deployment
+        .file()
+        .cleanup_originals(Some(AttachmentOwner::Workspace(workspace_id)))
+        .await
+        .map_err(|_| {
+            ApiError::Conflict(
+                "Workspace deleted. Attachment original cleanup is pending and will retry.".into(),
+            )
+        })?;
 
     Ok((StatusCode::ACCEPTED, ResponseJson(ApiResponse::success(()))))
 }

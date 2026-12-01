@@ -37,7 +37,16 @@ pub(crate) async fn upsert_local_workspace_link(
     .bind(project_id)
     .bind(issue_id)
     .execute(pool)
-    .await?;
+    .await
+    .map_err(|error| {
+        if error.as_database_error().is_some_and(|error| {
+            error.message() == "Workspace contains attachments from another Project"
+        }) {
+            ApiError::Conflict("Workspace contains attachments from another Project".into())
+        } else {
+            error.into()
+        }
+    })?;
     if inserted.rows_affected() == 0 {
         return Err(ApiError::Conflict(
             "Workspace is already linked. Unlink it from its Issue first.".into(),

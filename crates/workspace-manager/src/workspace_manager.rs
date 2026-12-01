@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use db::{
     DBService,
     models::{
-        file::WorkspaceAttachment,
         repo::{Repo, RepoError},
         requests::WorkspaceRepoInput,
         session::Session,
@@ -151,15 +150,6 @@ impl ManagedWorkspace {
         }
         WorkspaceRepo::create_many(&self.db.pool, self.workspace.id, &create).await?;
         self.refresh().await
-    }
-
-    pub async fn associate_attachments(&self, attachment_ids: &[Uuid]) -> Result<(), sqlx::Error> {
-        if attachment_ids.is_empty() {
-            return Ok(());
-        }
-
-        WorkspaceAttachment::associate_many_dedup(&self.db.pool, self.workspace.id, attachment_ids)
-            .await
     }
 
     pub async fn prepare_deletion_context(&self) -> Result<WorkspaceDeletionContext, sqlx::Error> {
