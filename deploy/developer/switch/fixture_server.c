@@ -59,6 +59,15 @@ int main(int argc, char **argv) {
       if (write(master, cmd, strlen(cmd)) < 0) return 10;
     }
   }
+  if (getenv("FIXTURE_PREVIEW") && fork() == 0) {
+    const char *owner = getenv("LVK_INSTANCE_DIR");
+    const char *preview = getenv("FIXTURE_PREVIEW");
+    if (setpgid(0, 0) != 0) _exit(13);
+    setenv("LVK_SWITCH_PREVIEW_OWNER", owner, 1);
+    setenv("LVK_INSTANCE_DIR", preview, 1);
+    execl("/usr/bin/python3", "python3", getenv("FIXTURE_PREVIEW_SCRIPT"), NULL);
+    _exit(14);
+  }
   if (getenv("FIXTURE_CHILD") && fork() == 0) {
     /* Every fixture child dies with its test parent, including after cutover. */
     prctl(PR_SET_PDEATHSIG, SIGKILL);

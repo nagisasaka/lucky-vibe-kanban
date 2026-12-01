@@ -236,13 +236,6 @@ BUSY_RECHECK_SECONDS = 30
 
 
 def preflight(a, *, dry_run=False, expected=None):
-    if not dry_run:
-        s.need(a.no_new_work, "Coordinate idle work externally and pass --no-new-work")
-    s.need(not P("/run/lvk-maintenance/active").exists(), "Host maintenance active")
-    s.need(
-        not (DEV / "run/supervisor.sock").exists(),
-        "Supervisor ownership requires operator recovery",
-    )
     channel_guard(a)
     selected = inspect(a)
     selected["snapshot"] = snapshot()
@@ -253,21 +246,30 @@ def preflight(a, *, dry_run=False, expected=None):
         "Data symlinks refused",
     )
     size = sum(p.stat().st_size for p in (DEV / "data").rglob("*") if p.is_file())
-    artifact_size = sum((P(selected["bundle"]) / k).stat().st_size for k in PAYLOAD)
-    if "issue_embedding" in selected["manifest"]:
-        embedding = P(selected["bundle"]) / "issue-embedding"
-        artifact_size += sum(p.stat().st_size for p in embedding.rglob("*") if p.is_file())
+    artifact_size = sum(p.stat().st_size for p in P(selected["bundle"]).rglob("*") if p.is_file())
+    settings_size = sum(p.stat().st_size for p in (DEV / "switch").rglob("*") if p.is_file())
+    settings_size += sum((DEV / name).stat().st_size for name in ("launch.json", "current.json"))
     selected["backup"] = {
         "scope": ["data/", "launch.json", "current.json", "switch/"],
         "data_bytes": size,
         "artifact_bytes": artifact_size,
-        "required_free_bytes": size * 2 + artifact_size + 1024**3,
+        "required_free_bytes": size + artifact_size + settings_size,
     }
-    s.need(
-        shutil.disk_usage(DEV).free > selected["backup"]["required_free_bytes"],
-        "Insufficient backup space",
-    )
-    s.idle(selected["snapshot"]["identity"]["pid"], allow_children=not dry_run)
+    enough_space = shutil.disk_usage(DEV).free >= selected["backup"]["required_free_bytes"]
+    pid = selected["snapshot"]["identity"]["pid"]
+    if dry_run:
+        selected["status"] = "validated"
+        selected["warnings"] = []
+        if not enough_space:
+            selected["warnings"].append("Insufficient backup space")
+        selected["observed_children"] = sorted(s.descendants(pid))
+        try:
+            selected["stop_plan"] = s.idle(pid)
+        except s.Refuse as error:
+            selected["warnings"].append(str(error))
+    else:
+        s.need(enough_space, "Insufficient backup space")
+        s.idle(pid)
     return selected
 
 
@@ -337,20 +339,36 @@ def sync_tree(root):
 
 
 def prune_success(op, previous, selected):
-    # Only successful transactions can remove superseded large material. Receipts
-    # and logs stay; failure admission fences growth until explicit operator recovery.
+    # Keep recovery material from failed and interrupted operations.
     keep = {previous["release"], selected["release"]}
-    for release in (DEV / "releases").iterdir():
-        s.need(not release.is_symlink(), "Release alias refused")
-        if str(release) not in keep:
-            shutil.rmtree(release)
+    superseded = []
+    prune_releases = True
     for prior in (DEV / "switch-operations").iterdir():
-        if prior == op or not (prior / "result.json").exists():
+        if prior == op or prior.name.startswith(".pending-") or not prior.is_dir():
             continue
-        if s.readjson(prior / "result.json")["status"] == "succeeded":
-            for name in ["data", "settings"]:
-                if (prior / name).exists():
-                    shutil.rmtree(prior / name)
+        try:
+            succeeded = s.readjson(prior / "result.json")["status"] == "succeeded"
+        except (OSError, ValueError, KeyError, TypeError):
+            succeeded = False
+        if succeeded and not prior.is_symlink():
+            superseded.append(prior)
+        else:
+            keep.add(str(DEV / "releases" / prior.name))
+            try:
+                keep.add(s.readjson(prior / "settings/current.json")["release"])
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError, KeyError, TypeError):
+                # An unreadable recovery reference cannot authorize pruning.
+                prune_releases = False
+    if prune_releases:
+        for release in (DEV / "releases").iterdir():
+            if str(release) not in keep and not release.is_symlink() and release.is_dir():
+                shutil.rmtree(release)
+    for prior in superseded:
+        for name in ["data", "settings"]:
+            if (prior / name).exists():
+                shutil.rmtree(prior / name)
 
 
 def write_state(op, state):
@@ -358,42 +376,94 @@ def write_state(op, state):
     s.atomic(op / "result.json", (json.dumps(state, indent=2) + "\n").encode())
 
 
+def retire_previous_receipt():
+    """Called under start.lock once a different cutover can be admitted."""
+    root = DEV / "switch-operations"
+    latest = root / ".latest-receipt"
+    try:
+        op = root / str(uuid.UUID(latest.read_text()))
+    except FileNotFoundError:
+        return
+    if op.exists():
+        s.need(op.is_dir() and not op.is_symlink(), "Invalid current receipt directory")
+        try:
+            succeeded = s.readjson(op / "result.json")["status"] == "succeeded"
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            succeeded = False
+        if not succeeded:
+            recovery = op / ".recovery-only"
+            s.atomic(recovery, b"")
+            transient = {
+                "request.json", "result.json", "selection.json", "worker.json",
+                "worker.log", "busy-recheck.json", "child-stop.json",
+            }
+            for entry in op.iterdir():
+                if entry.name.split(".switch-", 1)[0] in transient:
+                    entry.unlink()
+            if not (DEV / "releases" / op.name).exists() and list(op.iterdir()) == [recovery]:
+                recovery.unlink()
+                op.rmdir()
+            else:
+                fd = os.open(op, os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+    latest.unlink()
+    fd = os.open(root, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def status(request_id, owner):
     op = DEV / "switch-operations" / str(uuid.UUID(request_id))
+    missing = {"operation_id": op.name, "status": "not_found", "accepted": False}
+
+    def expired():
+        try:
+            # lstat preserves permission/I/O failures and dangling symlinks.
+            op.lstat()
+        except FileNotFoundError:
+            return True
+        return (op / ".recovery-only").exists()
+
+    if expired():
+        return missing
+    request_file = op / "request.json"
     try:
-        # lstat preserves permission/I/O failures and existing dangling symlinks.
-        op.lstat()
-    except FileNotFoundError:
-        return {"operation_id": op.name, "status": "not_found", "accepted": False}
-    s.need(
-        (op / "request.json").is_file(),
-        "Incomplete operation admission; operator inspection required",
-    )
-    request = s.readjson(op / "request.json")
+        if not request_file.is_file():
+            raise FileNotFoundError
+        request = s.readjson(request_file)
+    except (FileNotFoundError, NotADirectoryError):
+        if expired():
+            return missing
+        raise s.Refuse("Incomplete operation admission; operator inspection required")
     s.need(request["owner"] == owner, "Operation owner mismatch")
-    result = (
-        s.readjson(op / "result.json")
-        if (op / "result.json").exists()
-        else {
-            "operation_id": op.name,
-            "status": "accepted",
-            "stage": "admission",
-            "result_path": str(op / "result.json"),
-        }
-    )
-    if result["status"] not in TERMINAL:
+    accepted = {
+        "operation_id": op.name,
+        "status": "accepted",
+        "stage": "admission",
+        "result_path": str(op / "result.json"),
+    }
+
+    def read_result():
+        try:
+            return s.readjson(op / "result.json")
+        except FileNotFoundError:
+            return missing if expired() else accepted
+
+    result = read_result()
+    if result["status"] not in TERMINAL and result is not missing:
         # A vanished worker is not success and must never cause automatic replay.
         with (DEV / "start.lock").open("a") as lock:
             try:
                 s.fcntl.flock(lock, s.fcntl.LOCK_EX | s.fcntl.LOCK_NB)
             except BlockingIOError:
-                return result
-            result = (
-                s.readjson(op / "result.json")
-                if (op / "result.json").exists()
-                else result
-            )
-            if result["status"] not in TERMINAL:
+                return missing if expired() else result
+            result = read_result()
+            if result["status"] not in TERMINAL and result is not missing:
                 result.update(
                     status="interrupted",
                     reason="Worker no longer holds lock; inspect preserved state before recovery",
@@ -452,7 +522,6 @@ def execute(op, request, config_path):
     signal.signal(signal.SIGINT, interrupted)
     try:
         stage("preflight")
-        s.need(a.no_new_work, "Coordinate idle work externally and pass --no-new-work")
         channel_guard(a)
         inspect(a)
         expected = request.get("snapshot")
@@ -476,7 +545,7 @@ def execute(op, request, config_path):
         verify_release(selected)
         verify_release(previous)
         channel_guard(a)
-        s.idle(expected["identity"]["pid"], allow_children=True)
+        s.idle(expected["identity"]["pid"])
         s.stop(expected["identity"], previous["manifest"]["files"]["server"], operation=op)
         stage("backup")
         s.stopped()
@@ -587,8 +656,9 @@ def submit(a, config_path):
         try:
             s.fcntl.flock(lock, s.fcntl.LOCK_EX | s.fcntl.LOCK_NB)
         except BlockingIOError:
-            raise s.Refuse("Another switch is active; query its existing operation")
+            raise s.Refuse("Another switch or preview launch holds start.lock")
         if op.exists():
+            s.need(not (op / ".recovery-only").exists(), "Request ID belongs to expired recovery data")
             s.need(
                 {
                     k: v
@@ -599,29 +669,25 @@ def submit(a, config_path):
                 "Request ID reused with different input",
             )
             return s.readjson(op / "result.json")
-        for previous in root.iterdir():
-            if previous.is_dir() and not previous.name.startswith(".pending-"):
-                s.need(
-                    (previous / "result.json").exists(),
-                    "Incomplete previous operation; operator inspection required",
-                )
-                prior = s.readjson(previous / "result.json")
-                s.need(
-                    prior["status"] == "succeeded",
-                    "Unsettled previous operation; inspect before operator recovery",
-                )
         request["snapshot"] = json.load(sys.stdin) if a.snapshot_stdin else snapshot()
         pending = root / (".pending-" + uuid.uuid4().hex)
         pending.mkdir(mode=0o700)
-        s.atomic(pending / "request.json", (json.dumps(request) + "\n").encode())
         state = {
             "operation_id": op.name,
             "status": "accepted",
             "stage": "accepted",
             "result_path": str(op / "result.json"),
         }
-        write_state(pending, state)
-        os.rename(pending, op)
+        try:
+            s.atomic(pending / "request.json", (json.dumps(request) + "\n").encode())
+            write_state(pending, state)
+            retire_previous_receipt()
+            # Publish the pointer first so a crash cannot leave an untracked receipt.
+            s.atomic(root / ".latest-receipt", op.name.encode())
+            os.rename(pending, op)
+        finally:
+            if pending.exists():
+                shutil.rmtree(pending)
         directory = os.open(root, os.O_DIRECTORY)
         try:
             os.fsync(directory)
@@ -692,7 +758,7 @@ def main():
         channel_guard(a)
         a.owner = stdio_owner(a.stdio_project)
         if not a.status:
-            s.need(a.asynchronous and a.no_new_work and a.purpose and 0 < len(a.purpose.strip()) <= 1000, "Explicit stdio purpose and no-new-work required")
+            s.need(a.asynchronous, "Stdio switch requires asynchronous execution")
     else:
         s.need(a.stdio_workspace is None and a.stdio_port is None, "Missing stdio project")
     if a.worker:

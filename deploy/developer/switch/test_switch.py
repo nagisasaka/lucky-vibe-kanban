@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.request
 import uuid
 from unittest.mock import patch
 
@@ -125,6 +126,8 @@ class SwitchTest(unittest.TestCase):
         # Do not signal raw PIDs from untrusted files. Record pidfds while processes
         # are known test children, or verify instance+exe before opening their handle.
         for op in (self.instance / "switch-operations").glob("*/result.json"):
+            if not (op.parent / "request.json").exists():
+                continue  # Synthetic historical receipts have no fixture worker.
             result = json.loads(op.read_text())
             if result["status"] not in engine.TERMINAL:
                 self.fail("test left an active switch worker")
@@ -447,7 +450,7 @@ class SwitchTest(unittest.TestCase):
             len(list((self.instance / "switch-operations").glob("*/data"))), 1
         )
 
-    def test_corrupt_copy_refused_and_failed_request_fences_growth(self):
+    def test_failed_copy_does_not_block_independent_asynchronous_request(self):
         original = engine.shutil.copy2
 
         def corrupt(source, dest, *args, **kwargs):
@@ -456,18 +459,85 @@ class SwitchTest(unittest.TestCase):
                 Path(dest).write_bytes(b"corrupt")
             return result
 
-        op = self.instance / "switch-operations" / str(uuid.uuid4())
-        op.mkdir(parents=True)
-        request = {"arguments": vars(self.args()), "snapshot": engine.snapshot()}
-        support.save(op / "result.json", {"status": "accepted"})
+        request = str(uuid.uuid4())
+        args = self.args(request_id=request, owner="operator", asynchronous=False)
         with patch.object(engine.shutil, "copy2", side_effect=corrupt):
-            result = engine.execute(op, request, self.config)
+            result = engine.submit(args, self.config)
         self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(result["reason"], "Candidate changed while copying")
         self.assertIsNone(self.old.poll())
-        count = len(list((self.instance / "releases").iterdir()))
-        refused = self.run_cli(self.cli())
-        self.assertEqual(refused["status"], "refused", refused)
-        self.assertEqual(len(list((self.instance / "releases").iterdir())), count)
+        failed_receipt = Path(result["result_path"])
+        self.assertEqual(self.run_cli(self.cli(request=request)), result)
+
+        fresh = str(uuid.uuid4())
+        admitted = self.run_cli(self.cli(request=fresh, extra=["--async"]))
+        self.assertEqual(admitted["status"], "accepted", admitted)
+        completed = self.settle(fresh)
+        self.assertEqual(completed["status"], "succeeded", completed)
+        self.assertFalse(failed_receipt.exists())
+        self.assertFalse((failed_receipt.parent / "request.json").exists())
+        self.assertEqual(engine.status(request, "operator")["status"], "not_found")
+        self.assertEqual(self.run_cli(self.cli(request=request))["status"], "refused")
+        self.assertEqual((self.instance / "releases" / request / "agent-process-host").read_bytes(), b"corrupt")
+
+    def test_async_failure_reason_lasts_until_the_next_admission(self):
+        host = Path(self.builds[1]["bundle"]) / "agent-process-host"
+        original = host.read_bytes()
+        host.write_bytes(b"invalid")
+        request = str(uuid.uuid4())
+        failed_command = self.cli(request=request, extra=["--async"])
+        self.assertEqual(self.run_cli(failed_command)["status"], "accepted")
+        failed = self.settle(request)
+        self.assertEqual(failed["status"], "failed", failed)
+        status_command = [
+            sys.executable, str(self.instance / "switch/start_binary.py"),
+            "--status", "--request-id", request,
+        ]
+        self.assertEqual(self.run_cli(status_command)["reason"], "Bundle executable hash mismatch")
+        self.assertEqual(self.run_cli(failed_command), failed)
+        with (self.instance / "start.lock").open("a") as lock:
+            support.fcntl.flock(lock, support.fcntl.LOCK_EX | support.fcntl.LOCK_NB)
+            self.assertEqual(self.run_cli(self.cli())["status"], "refused")
+        self.assertEqual(self.run_cli(status_command), failed)
+
+        host.write_bytes(original)
+        fresh = str(uuid.uuid4())
+        self.assertEqual(self.run_cli(self.cli(request=fresh, extra=["--async"]))["status"], "accepted")
+        self.assertEqual(self.run_cli(status_command)["status"], "not_found")
+        self.assertFalse(Path(failed["result_path"]).parent.exists())
+        self.assertEqual(self.settle(fresh)["status"], "succeeded")
+
+    def test_later_success_keeps_failed_backup_and_release(self):
+        request = str(uuid.uuid4())
+        args = self.args(request_id=request, owner="operator", asynchronous=False)
+        with patch.object(engine, "health", side_effect=support.Refuse("Injected health failure")):
+            failed = engine.submit(args, self.config)
+        self.assertEqual(failed["status"], "failed", failed)
+        self.assertEqual(failed["stage"], "health")
+        op = Path(failed["result_path"]).parent
+        release = self.instance / "releases" / request
+        saved = {name: value for name, value in support.tree_manifest(op).items()
+                 if name.startswith(("data/", "settings/")) or name in (
+                     "backup-complete.json", "data-manifest.json", "launch-selection.json",
+                     "launch.json", "server.log",
+                 )}
+        self.assertIn("backup-complete.json", saved)
+        self.assertIn("data/db.v2.sqlite", saved)
+        candidate = support.tree_manifest(release)
+        self.assertIn("server", candidate)
+
+        successes = []
+        for revision in [0, 1]:
+            result = self.run_cli(self.cli(revision))
+            self.assertEqual(result["status"], "succeeded", result)
+            successes.append(result)
+        self.assertEqual(engine.status(successes[0]["operation_id"], "operator"), successes[0])
+        remaining = support.tree_manifest(op)
+        self.assertEqual(remaining.keys(), {*saved, ".recovery-only"})
+        self.assertEqual({name: remaining[name] for name in saved}, saved)
+        self.assertEqual(support.tree_manifest(release), candidate)
+        self.assertTrue((self.instance / "releases/initial/server").is_file())
+        self.assertEqual(engine.status(request, "operator")["status"], "not_found")
 
     def test_manifest_claim_cannot_prove_embedded_payload(self):
         bundle = Path(self.builds[1]["bundle"])
@@ -597,6 +667,11 @@ class SwitchTest(unittest.TestCase):
         repeated = self.run_cli(self.cli(request=request, extra=["--async"]))
         self.assertEqual(repeated["status"], "interrupted")
         self.assertIsNone(self.old.poll())
+        receipt = Path(result["result_path"])
+        fresh = self.run_cli(self.cli())
+        self.assertEqual(fresh["status"], "succeeded", fresh)
+        self.assertFalse(receipt.exists())
+        self.assertEqual(engine.status(request, "operator")["status"], "not_found")
 
     def test_stop_rejects_changed_process_identity(self):
         want = engine.observation()
@@ -794,8 +869,7 @@ class SwitchTest(unittest.TestCase):
             dry_command = self.cli()
             dry_command.remove("--no-new-work")
             result = self.run_cli(dry_command + ["--dry-run"])
-            self.assertEqual(result["status"], "refused", result)
-            self.assertIn("Other instance process remains", result["reason"])
+            self.assertTrue(any("Other instance process remains" in warning for warning in result["warnings"]), result)
             self.assertFalse((self.instance / "switch-operations").exists())
             self.assertFalse((self.instance / "start.lock").exists())
             result = self.run_cli(self.cli())
@@ -867,7 +941,8 @@ class SwitchTest(unittest.TestCase):
         self.assertTrue(all(process_drain.processes()[p]["group"] != os.getpgid(self.old.pid) for p in children))
         before = support.tree_manifest(self.instance / "data")
         dry = self.run_cli(self.cli() + ["--dry-run"])
-        self.assertEqual(dry["status"], "refused", dry)
+        self.assertEqual(set(dry["stop_plan"]["targets"]), children, dry)
+        self.assertEqual(dry["warnings"], [])
         self.assertEqual(support.tree_manifest(self.instance / "data"), before)
         self.assertTrue(children <= support.descendants(self.old.pid))
         result = self.run_cli(self.cli())
@@ -876,6 +951,93 @@ class SwitchTest(unittest.TestCase):
         self.assertFalse(any(rows.get(p, {}).get("state", "Z") != "Z" for p in children))
         audit = json.loads((Path(result["result_path"]).parent / "child-stop.json").read_text())
         self.assertEqual(set(map(int, audit["processes"])), children)
+
+    def test_managed_preview_tree_stays_reachable_during_and_after_cutover(self):
+        preview = self.instance / "runtime/preview"
+        (preview / "data").mkdir(parents=True)
+        (preview / "data/auth-marker").write_text("independent preview")
+        self.write_run(self.builds[0], {
+            "FIXTURE_CHILD": "1",
+            "FIXTURE_PREVIEW": str(preview),
+            "FIXTURE_PREVIEW_SCRIPT": str(HERE / "fixture_preview.py"),
+        })
+        self.restart_old()
+        deadline = time.monotonic() + 5
+        while not (preview / "ready.json").exists():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
+        ready = support.readjson(preview / "ready.json")
+        preserved = {ready["launcher"], ready["listener"]}
+        rows = process_drain.processes()
+        self.assertEqual(rows[ready["launcher"]]["parent"], self.old.pid)
+        self.assertEqual(rows[ready["listener"]]["parent"], ready["launcher"])
+        self.assertEqual(rows[ready["listener"]]["group"], ready["launcher"])
+        self.assertFalse(support.process_files(Path(f'/proc/{ready["listener"]}'))[0])
+        owner_workers = support.descendants(self.old.pid) - preserved
+        self.assertTrue(owner_workers)
+        fd = os.pidfd_open(ready["launcher"])
+        try:
+            url = f'http://127.0.0.1:{ready["port"]}/'
+            def assert_reachable():
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    self.assertEqual(response.read(), b"independent preview")
+            assert_reachable()
+            dry = self.run_cli(self.cli() + ["--dry-run"])
+            self.assertEqual(dry["stop_plan"], {"targets": sorted(owner_workers), "excluded": sorted(preserved)})
+            self.assertEqual(dry["warnings"], [])
+            self.assertFalse((self.instance / "switch-operations").exists())
+
+            registry = self.instance / "data/runtime/agent-process-registry.json"
+            original_registry = registry.read_bytes()
+            stale = json.loads(original_registry)
+            stale["processes"][0]["devserver_start"] = "obsolete:0"
+            registry.write_text(json.dumps(stale))
+            try:
+                unsafe_dry = self.run_cli(self.cli() + ["--dry-run"])
+                self.assertEqual(unsafe_dry["status"], "validated", unsafe_dry)
+                self.assertIn("confirmed managed launcher", unsafe_dry["warnings"][0])
+                unsafe = self.run_cli(self.cli())
+                self.assertEqual(unsafe["status"], "failed", unsafe)
+                self.assertIn("confirmed managed launcher", unsafe["reason"])
+                self.assertFalse((Path(unsafe["result_path"]).parent / "data").exists())
+                self.assertIsNone(self.old.poll())
+                assert_reachable()
+            finally:
+                registry.write_bytes(original_registry)
+
+            args = self.args(request_id=str(uuid.uuid4()), owner="operator", asynchronous=False)
+            backup = support.backup_data
+            def backup_with_preview(source, dest):
+                assert_reachable()
+                return backup(source, dest)
+
+            send_signal = signal.pidfd_send_signal
+            def signal_only_targets(pidfd, sig):
+                info = Path(f"/proc/self/fdinfo/{pidfd}").read_text()
+                target = int(next(line.split()[1] for line in info.splitlines() if line.startswith("Pid:")))
+                self.assertIn(target, {self.old.pid, *owner_workers})
+                return send_signal(pidfd, sig)
+
+            with patch.object(support, "backup_data", side_effect=backup_with_preview), patch.object(
+                signal, "pidfd_send_signal", side_effect=signal_only_targets
+            ):
+                result = engine.submit(args, self.config)
+            self.assertEqual(result["status"], "succeeded", result)
+            self.old.wait(timeout=5)
+            assert_reachable()
+            after = process_drain.processes()
+            for pid in preserved:
+                self.assertTrue(process_drain.stable(rows[pid], after[pid]))
+            self.assertEqual(after[ready["listener"]]["parent"], ready["launcher"])
+            self.assertTrue(all(after.get(pid, {}).get("state", "Z") == "Z" for pid in owner_workers))
+            audit = support.readjson(Path(result["result_path"]).parent / "child-stop.json")
+            self.assertEqual(set(map(int, audit["processes"])), owner_workers)
+            self.assertEqual(set(map(int, audit["excluded"])), preserved)
+        finally:
+            if not support.select.select([fd], [], [], 0)[0]:
+                signal.pidfd_send_signal(fd, signal.SIGTERM)
+            self.assertTrue(support.select.select([fd], [], [], 5)[0])
+            os.close(fd)
 
     def test_owned_data_reader_is_stopped_before_backup(self):
         self.old.terminate()
@@ -933,8 +1095,8 @@ class SwitchTest(unittest.TestCase):
         children = support.descendants(self.old.pid)
         before = support.tree_manifest(self.instance / "data")
         dry = self.run_cli(self.cli() + ["--dry-run"])
-        self.assertEqual(dry["status"], "refused", dry)
-        self.assertIn("child processes", dry["reason"])
+        self.assertEqual(set(dry["stop_plan"]["targets"]), children, dry)
+        self.assertEqual(dry["warnings"], [])
         self.assertTrue(children <= process_drain.processes().keys())
         self.assertEqual(support.tree_manifest(self.instance / "data"), before)
         self.assertFalse((self.instance / "switch-operations").exists())
@@ -958,8 +1120,10 @@ class SwitchTest(unittest.TestCase):
         self.assertIsNotNone(self.old.poll())
         self.assertFalse(any(process_drain.processes().get(p, {}).get("state", "Z") != "Z" for p in original))
 
-    def test_dry_run_without_attestation_and_real_switch_still_requires_it(self):
+    def test_switch_without_attestation_or_supervisor_presence_gate(self):
         self.add_stale_history()
+        (self.instance / "run").mkdir()
+        (self.instance / "run/supervisor.sock").touch()
         command = self.cli()
         command.remove("--no-new-work")
         before = (self.instance / "current.json").read_bytes()
@@ -971,10 +1135,21 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual((self.instance / "current.json").read_bytes(), before)
         self.assertIsNone(self.old.poll())
         result = self.run_cli(command)
-        self.assertEqual(result["status"], "failed")
-        self.assertIn("--no-new-work", result["reason"])
-        self.assertEqual((self.instance / "current.json").read_bytes(), before)
+        self.assertEqual(result["status"], "succeeded", result)
+        self.assertIsNotNone(self.old.poll())
+
+    def test_insufficient_space_warns_in_dry_run_and_fails_before_stop(self):
+        args = self.args(request_id=str(uuid.uuid4()), owner="operator", asynchronous=False)
+        with patch.object(engine.shutil, "disk_usage", return_value=argparse.Namespace(free=0)):
+            dry = engine.preflight(args, dry_run=True)
+            self.assertEqual(dry["status"], "validated", dry)
+            self.assertIn("Insufficient backup space", dry["warnings"])
+            failed = engine.submit(args, self.config)
+        self.assertEqual(failed["status"], "failed", failed)
+        self.assertEqual(failed["stage"], "preflight", failed)
+        self.assertEqual(failed["reason"], "Insufficient backup space")
         self.assertIsNone(self.old.poll())
+        self.assertFalse((Path(failed["result_path"]).parent / "data").exists())
 
     def test_unrelated_process_allowed_and_missing_artifact_refused(self):
         innocent = subprocess.Popen(["sleep", "30"])
@@ -1077,6 +1252,21 @@ class SwitchTest(unittest.TestCase):
             result = self.run_cli(self.cli())
             self.assertEqual(result["status"], "refused")
             self.assertIsNone(self.old.poll())
+
+    def test_old_incomplete_and_unreadable_history_does_not_gate_cutover(self):
+        root = self.instance / "switch-operations"
+        receipts = {}
+        for state in [None, '{"status":"accepted"}', '{"status":"running"}', '{bad json', '{}']:
+            op = root / str(uuid.uuid4())
+            op.mkdir(parents=True)
+            receipt = op / "result.json"
+            if state is not None:
+                receipt.write_text(state)
+            receipts[receipt] = state
+        result = self.run_cli(self.cli())
+        self.assertEqual(result["status"], "succeeded", result)
+        for receipt, state in receipts.items():
+            self.assertEqual(receipt.read_text() if receipt.exists() else None, state)
 
     def test_wal_backup_contains_committed_rows(self):
         # WAL remains open in a separate DB; this primitive test does not cut over it.
