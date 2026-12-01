@@ -14,8 +14,10 @@ use super::McpServer;
 struct Restart {
     project_id: Uuid,
     request_id: Uuid,
+    #[serde(default)]
     purpose: String,
     bundle: String,
+    #[serde(default)]
     no_new_work: bool,
 }
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -28,7 +30,7 @@ struct Status {
 #[tool_router(router = self_restart_tools_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Explicit developer-instance self restart through the installed common engine using local UID/instance trust, not an OAuth principal. Requires user authorisation, no_new_work coordination and enabled runtime execution. After durable admission end this Codex Run so its children/writers can settle; admission is not restart success. The engine waits 30 seconds and rechecks once only if its initial preflight is busy. Query get_self_restart_operation with the same request_id after reconnecting. Never substitute run_process or kill."
+        description = "Explicit developer-instance self restart through the installed common engine using local UID/instance trust, not an OAuth principal. Requires user authorisation and enabled runtime execution. After durable admission end this Codex Run so its children/writers can settle; admission is not restart success. The engine waits 30 seconds and rechecks once only if its initial preflight is busy. Query get_self_restart_operation with the same request_id after reconnecting. Never substitute run_process or kill."
     )]
     async fn self_restart(
         &self,
@@ -186,23 +188,13 @@ impl McpServer {
             "self_restart" => {
                 let a: Restart = serde_json::from_value(input)?;
                 ensure!(
-                    a.no_new_work
-                        && !a.purpose.trim().is_empty()
-                        && a.purpose.len() <= 1000
-                        && std::path::Path::new(&a.bundle).is_absolute(),
-                    reject(
-                        super::Category::Validation,
-                        "Explicit purpose, bundle and coordination required"
-                    )
+                    std::path::Path::new(&a.bundle).is_absolute(),
+                    reject(super::Category::Validation, "Bundle path must be absolute")
                 );
-                command.args([
-                    "--async",
-                    "--no-new-work",
-                    "--purpose",
-                    &a.purpose,
-                    "--bundle",
-                    &a.bundle,
-                ]);
+                if a.no_new_work {
+                    command.arg("--no-new-work");
+                }
+                command.args(["--async", "--purpose", &a.purpose, "--bundle", &a.bundle]);
             }
             "get_self_restart_operation" => {
                 let _: Status = serde_json::from_value(input)?;

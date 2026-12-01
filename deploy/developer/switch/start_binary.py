@@ -236,13 +236,6 @@ BUSY_RECHECK_SECONDS = 30
 
 
 def preflight(a, *, dry_run=False, expected=None):
-    if not dry_run:
-        s.need(a.no_new_work, "Coordinate idle work externally and pass --no-new-work")
-    s.need(not P("/run/lvk-maintenance/active").exists(), "Host maintenance active")
-    s.need(
-        not (DEV / "run/supervisor.sock").exists(),
-        "Supervisor ownership requires operator recovery",
-    )
     channel_guard(a)
     selected = inspect(a)
     selected["snapshot"] = snapshot()
@@ -253,21 +246,30 @@ def preflight(a, *, dry_run=False, expected=None):
         "Data symlinks refused",
     )
     size = sum(p.stat().st_size for p in (DEV / "data").rglob("*") if p.is_file())
-    artifact_size = sum((P(selected["bundle"]) / k).stat().st_size for k in PAYLOAD)
-    if "issue_embedding" in selected["manifest"]:
-        embedding = P(selected["bundle"]) / "issue-embedding"
-        artifact_size += sum(p.stat().st_size for p in embedding.rglob("*") if p.is_file())
+    artifact_size = sum(p.stat().st_size for p in P(selected["bundle"]).rglob("*") if p.is_file())
+    settings_size = sum(p.stat().st_size for p in (DEV / "switch").rglob("*") if p.is_file())
+    settings_size += sum((DEV / name).stat().st_size for name in ("launch.json", "current.json"))
     selected["backup"] = {
         "scope": ["data/", "launch.json", "current.json", "switch/"],
         "data_bytes": size,
         "artifact_bytes": artifact_size,
-        "required_free_bytes": size * 2 + artifact_size + 1024**3,
+        "required_free_bytes": size + artifact_size + settings_size,
     }
-    s.need(
-        shutil.disk_usage(DEV).free > selected["backup"]["required_free_bytes"],
-        "Insufficient backup space",
-    )
-    s.idle(selected["snapshot"]["identity"]["pid"], allow_children=not dry_run)
+    enough_space = shutil.disk_usage(DEV).free >= selected["backup"]["required_free_bytes"]
+    pid = selected["snapshot"]["identity"]["pid"]
+    if dry_run:
+        selected["status"] = "validated"
+        selected["warnings"] = []
+        if not enough_space:
+            selected["warnings"].append("Insufficient backup space")
+        selected["observed_children"] = sorted(s.descendants(pid))
+        try:
+            selected["stop_plan"] = s.idle(pid)
+        except s.Refuse as error:
+            selected["warnings"].append(str(error))
+    else:
+        s.need(enough_space, "Insufficient backup space")
+        s.idle(pid)
     return selected
 
 
@@ -337,20 +339,27 @@ def sync_tree(root):
 
 
 def prune_success(op, previous, selected):
-    # Only successful transactions can remove superseded large material. Receipts
-    # and logs stay; failure admission fences growth until explicit operator recovery.
+    # Keep recovery material from failed and interrupted operations.
     keep = {previous["release"], selected["release"]}
-    for release in (DEV / "releases").iterdir():
-        s.need(not release.is_symlink(), "Release alias refused")
-        if str(release) not in keep:
-            shutil.rmtree(release)
+    superseded = []
     for prior in (DEV / "switch-operations").iterdir():
-        if prior == op or not (prior / "result.json").exists():
+        if prior == op or prior.name.startswith(".pending-") or not prior.is_dir():
             continue
-        if s.readjson(prior / "result.json")["status"] == "succeeded":
-            for name in ["data", "settings"]:
-                if (prior / name).exists():
-                    shutil.rmtree(prior / name)
+        try:
+            succeeded = s.readjson(prior / "result.json")["status"] == "succeeded"
+        except (OSError, ValueError, KeyError, TypeError):
+            succeeded = False
+        if succeeded and not prior.is_symlink():
+            superseded.append(prior)
+        else:
+            keep.add(str(DEV / "releases" / prior.name))
+    for release in (DEV / "releases").iterdir():
+        if str(release) not in keep and not release.is_symlink() and release.is_dir():
+            shutil.rmtree(release)
+    for prior in superseded:
+        for name in ["data", "settings"]:
+            if (prior / name).exists():
+                shutil.rmtree(prior / name)
 
 
 def write_state(op, state):
@@ -452,7 +461,6 @@ def execute(op, request, config_path):
     signal.signal(signal.SIGINT, interrupted)
     try:
         stage("preflight")
-        s.need(a.no_new_work, "Coordinate idle work externally and pass --no-new-work")
         channel_guard(a)
         inspect(a)
         expected = request.get("snapshot")
@@ -476,7 +484,7 @@ def execute(op, request, config_path):
         verify_release(selected)
         verify_release(previous)
         channel_guard(a)
-        s.idle(expected["identity"]["pid"], allow_children=True)
+        s.idle(expected["identity"]["pid"])
         s.stop(expected["identity"], previous["manifest"]["files"]["server"], operation=op)
         stage("backup")
         s.stopped()
@@ -587,7 +595,7 @@ def submit(a, config_path):
         try:
             s.fcntl.flock(lock, s.fcntl.LOCK_EX | s.fcntl.LOCK_NB)
         except BlockingIOError:
-            raise s.Refuse("Another switch is active; query its existing operation")
+            raise s.Refuse("Another switch or preview launch holds start.lock")
         if op.exists():
             s.need(
                 {
@@ -599,17 +607,6 @@ def submit(a, config_path):
                 "Request ID reused with different input",
             )
             return s.readjson(op / "result.json")
-        for previous in root.iterdir():
-            if previous.is_dir() and not previous.name.startswith(".pending-"):
-                s.need(
-                    (previous / "result.json").exists(),
-                    "Incomplete previous operation; operator inspection required",
-                )
-                prior = s.readjson(previous / "result.json")
-                s.need(
-                    prior["status"] == "succeeded",
-                    "Unsettled previous operation; inspect before operator recovery",
-                )
         request["snapshot"] = json.load(sys.stdin) if a.snapshot_stdin else snapshot()
         pending = root / (".pending-" + uuid.uuid4().hex)
         pending.mkdir(mode=0o700)
@@ -692,7 +689,7 @@ def main():
         channel_guard(a)
         a.owner = stdio_owner(a.stdio_project)
         if not a.status:
-            s.need(a.asynchronous and a.no_new_work and a.purpose and 0 < len(a.purpose.strip()) <= 1000, "Explicit stdio purpose and no-new-work required")
+            s.need(a.asynchronous, "Stdio switch requires asynchronous execution")
     else:
         s.need(a.stdio_workspace is None and a.stdio_port is None, "Missing stdio project")
     if a.worker:

@@ -77,6 +77,8 @@ class StdioRestartTest(unittest.TestCase):
 
     def test_real_stdio_admits_duplicates_and_common_engine_completes(self):
         args=self.args(); started=time.monotonic()
+        del args["no_new_work"]
+        del args["purpose"]
         first=self.tool("self_restart",args)
         self.assertNotEqual(first.get("isError"),True, first)
         admitted=self.value(first)
@@ -123,17 +125,18 @@ class StdioRestartTest(unittest.TestCase):
         finally:
             if holder.poll() is None: holder.terminate(); holder.wait(timeout=5)
 
-    def test_disabled_runtime_and_coordination_are_rejected(self):
-        args=self.args(); args["no_new_work"]=False
-        self.assertTrue(self.tool("self_restart",args)["isError"])
+    def test_disabled_runtime_is_rejected(self):
+        args=self.args()
         import sqlite3
         with contextlib.closing(sqlite3.connect(self.fixture.db)) as db, db:
             db.execute("UPDATE runtime_access_settings SET settings=?", (json.dumps({"execution_enabled":False}),))
-        args["no_new_work"]=True
-        self.assertTrue(self.tool("self_restart",args)["isError"])
+        denied_start = self.tool("self_restart", args)
+        self.assertTrue(denied_start["isError"], denied_start)
+        self.assertEqual(self.value(denied_start)["status"], "refused")
         denied = self.tool("get_self_restart_operation", {key: args[key] for key in ["project_id", "request_id"]})
         self.assertTrue(denied["isError"], denied)
-        self.assertIn("Program execution disabled", json.dumps(denied))
+        self.assertEqual(self.value(denied)["status"], "refused")
+        self.assertEqual(self.value(denied)["error"]["outcome"], "failed")
         self.assertFalse((self.fixture.instance/"switch-operations").exists())
 
     def test_unsaved_runtime_status_reads_receipt_without_saving_defaults(self):
@@ -171,7 +174,8 @@ class StdioRestartTest(unittest.TestCase):
         op=self.fixture.instance/"switch-operations"/args["request_id"]; op.mkdir(parents=True)
         incomplete = self.tool("get_self_restart_operation", status)
         self.assertTrue(incomplete["isError"], incomplete)
-        self.assertIn("Incomplete operation admission", json.dumps(incomplete))
+        self.assertEqual(self.value(incomplete)["status"], "refused")
+        self.assertEqual(self.value(incomplete)["error"]["outcome"], "failed")
         self.assertEqual(list(op.iterdir()), [])
         (op/"request.json").write_text(json.dumps({"owner":"remote-oauth-owner","arguments":{}}))
         (op/"result.json").write_text(json.dumps({"status":"failed","stage":"fixture"}))

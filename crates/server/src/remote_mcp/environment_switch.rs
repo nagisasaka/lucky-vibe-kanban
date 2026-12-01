@@ -15,8 +15,10 @@ use super::{Principal, Remote, environment::preflight, read::arguments};
 #[serde(deny_unknown_fields)]
 struct Restart {
     request_id: Uuid,
+    #[serde(default)]
     purpose: String,
     bundle: PathBuf,
+    #[serde(default)]
     no_new_work: bool,
 }
 #[derive(Deserialize)]
@@ -161,16 +163,10 @@ pub(super) async fn call(
     );
     configured().map_err(super::environment::preflight_error)?;
     let a: Restart = arguments(input.clone())?;
-    preflight!(
-        Category::Validation,
-        a.no_new_work && !a.purpose.trim().is_empty() && a.purpose.len() <= 1000,
-        "Coordinate idle work and provide purpose before self restart"
-    );
     let mut args = vec![
         "--async".into(),
         "--request-id".into(),
         a.request_id.to_string(),
-        "--no-new-work".into(),
         "--require-execution-enabled".into(),
     ];
     preflight!(
@@ -187,6 +183,9 @@ pub(super) async fn call(
             })?
             .into(),
     ]);
+    if a.no_new_work {
+        args.push("--no-new-work".into());
+    }
     let owned = remote.clone();
     let original = json!({"project_id":project,"arguments":input});
     let targets = json!({"project_id":project,"purpose":a.purpose,"completion":"get_self_restart_operation with the same request_id; admission is not cutover success"});
@@ -215,6 +214,9 @@ mod tests {
     #[test]
     fn bundle_contract_rejects_legacy_fields() {
         let mut value = json!({"request_id":Uuid::new_v4(), "purpose":"fixture", "bundle":"/bundle", "no_new_work":true});
+        assert!(serde_json::from_value::<Restart>(value.clone()).is_ok());
+        value.as_object_mut().unwrap().remove("no_new_work");
+        value.as_object_mut().unwrap().remove("purpose");
         assert!(serde_json::from_value::<Restart>(value.clone()).is_ok());
         value["source"] = json!("/legacy-source");
         assert!(serde_json::from_value::<Restart>(value).is_err());

@@ -287,7 +287,7 @@ pub async fn shutdown_signal() {
 pub async fn perform_cleanup_actions(deployment: &DeploymentImpl) {
     deployment
         .container()
-        .kill_all_running_processes()
+        .kill_all_running_processes(true)
         .await
         .expect("Failed to cleanly kill running execution processes");
 }

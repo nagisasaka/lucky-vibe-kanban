@@ -167,19 +167,15 @@ def ro(path):
     return closing(c)
 
 
-def idle(server_pid, *, allow_children=False):
-    """Physical occupancy only; work eligibility is the caller's responsibility.
+def idle(server_pid):
+    """Check physical ownership and data use before the pidfd-bound stop."""
+    import process_drain
 
-    Historical Run/registry/Integration/delivery states are not process identities.
-    Never require rewriting them to deploy. The caller coordinates work/schedules
-    and attests --no-new-work. Actual switching stops proven children; dry-run
-    still refuses them. External instance/data users remain hard guards, rechecked
-    inside the pidfd-bound stop after every captured child has exited.
-    """
-    children = descendants(server_pid)
-    if not allow_children:
-        need_idle(not children, "Dev has child processes; finish them first")
-    pre_stop_writers(server_pid, allowed_pids=children if allow_children else ())
+    rows = process_drain.processes()
+    need(server_pid in rows, "Server disappeared before child inspection")
+    children, excluded = process_drain.plan(rows, server_pid)
+    pre_stop_writers(server_pid, allowed_pids=children)
+    return {"targets": sorted(children), "excluded": sorted(excluded)}
 
 
 def process_files(p):
@@ -222,7 +218,6 @@ def stopped():
             not any(t.startswith(str(DEV / "data") + "/") for t in targets),
             f"Instance data open by PID {p.name}",
         )
-    # The caller's no-new-work coordination excludes actors opening new FDs later.
 
 
 def pre_stop_writers(allowed_pid, *, allowed_pids=()):
@@ -251,10 +246,10 @@ def stop(want, expected_hash, require_port=True, *, operation=None):
         if require_port:
             need(owns_port(pid), "Instance port does not belong to expected dev")
         import process_drain
-        process_drain.terminate(want, fd, operation)
+        protected = process_drain.terminate(want, fd, operation)
         deadline = time.monotonic() + 60
         while not select.select([fd], [], [], 0)[0]:
-            need(not descendants(pid), "New child during server shutdown; no backup/cutover")
+            process_drain.check_shutdown(pid, protected)
             need(time.monotonic() < deadline, "TERM timeout; no server SIGKILL, no automatic recovery")
             select.select([fd], [], [], min(.05, max(0, deadline - time.monotonic())))
     finally:

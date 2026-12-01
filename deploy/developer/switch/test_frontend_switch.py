@@ -88,16 +88,34 @@ class FrontendSwitchTests(unittest.TestCase):
     def test_concurrent_backend_switch_refused(self):
         with (self.instance / 'start.lock').open('a') as lock:
             s.fcntl.flock(lock, s.fcntl.LOCK_EX | s.fcntl.LOCK_NB)
+            dry = switch.switch(self.instance, self.b, dry_run=True)
+            self.assertEqual(dry['status'], 'validated')
             with self.assertRaises(BlockingIOError):
                 switch.switch(self.instance, self.b, 'Compatible frontend')
         self.assertEqual(s.readjson(self.instance / 'current.json'), self.previous)
 
-    def test_unsettled_backend_operation_refused(self):
+    def test_backend_history_does_not_block_frontend_switch(self):
+        receipts = {}
+        for status in ['failed', 'interrupted', 'running']:
+            op = self.instance / 'switch-operations' / status
+            op.mkdir(parents=True)
+            receipt = op / 'result.json'
+            s.save(receipt, {'status': status, 'reason': 'fixture failure'})
+            receipts[receipt] = receipt.read_bytes()
+        dry_run = switch.switch(self.instance, self.b, 'Compatible frontend', dry_run=True)
+        self.assertEqual(dry_run['status'], 'validated')
+        self.assertEqual(s.readjson(self.instance / 'current.json'), self.previous)
+        result = switch.switch(self.instance, self.b, 'Compatible frontend')
+        self.assertEqual(result['status'], 'succeeded')
+        for receipt, before in receipts.items():
+            self.assertEqual(receipt.read_bytes(), before)
+
+    def test_missing_history_receipt_and_reason_do_not_block_frontend_switch(self):
         op = self.instance / 'switch-operations/fixture'
         op.mkdir(parents=True)
-        s.save(op / 'result.json', {'status': 'failed'})
-        with self.assertRaises(s.Refuse):
-            switch.switch(self.instance, self.b, 'Compatible frontend')
+        result = switch.switch(self.instance, self.b)
+        self.assertEqual(result['status'], 'succeeded')
+        self.assertFalse((op / 'result.json').exists())
 
 
 if __name__ == '__main__':

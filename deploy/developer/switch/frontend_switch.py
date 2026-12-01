@@ -11,27 +11,20 @@ import start_binary as b
 import start_support as s
 
 
-def switch(instance, bundle, reason, dry_run=False):
+def switch(instance, bundle, reason="", dry_run=False):
     b.configure(instance)
-    s.need(reason.strip(), 'Record compatibility decision and its inputs')
     s.need(b.CONFIG['environment'].get('LVK_DEV_EXTERNAL_FRONTEND') == '1',
            'External frontend must first be enabled through a backend migration')
+    if dry_run:
+        identity = b.observation()
+        f.verify_selection(b.DEV, b.current())
+        manifest = f.inspect(bundle)
+        return {'status': 'validated', 'frontend': manifest['revision'], 'process': identity}
     with (b.DEV / 'start.lock').open('a') as lock:
         s.fcntl.flock(lock, s.fcntl.LOCK_EX | s.fcntl.LOCK_NB)
-        # Do not cross an unresolved backend cutover/recovery fence.
-        operations = b.DEV / 'switch-operations'
-        if operations.exists():
-            for op in operations.iterdir():
-                if op.is_dir() and not op.name.startswith('.pending-'):
-                    s.need((op / 'result.json').exists() and
-                           s.readjson(op / 'result.json').get('status') == 'succeeded',
-                           'Unsettled backend operation; inspect before recovery')
         identity = b.observation()
         previous = b.current()
         f.verify_selection(b.DEV, previous)
-        manifest = f.inspect(bundle)
-        if dry_run:
-            return {'status': 'validated', 'frontend': manifest['revision'], 'process': identity}
         start = time.monotonic()
         manifest = f.install(b.DEV, bundle)
         selected = dict(previous, frontend=manifest)
@@ -67,7 +60,7 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--instance', type=Path, default=Path(__file__).resolve().parent.parent)
     p.add_argument('--bundle', type=Path, required=True)
-    p.add_argument('--reason', required=True)
+    p.add_argument('--reason', default='')
     p.add_argument('--dry-run', action='store_true')
     args = p.parse_args()
     os.umask(0o077)

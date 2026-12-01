@@ -326,7 +326,7 @@ pub trait ContainerService {
 
     async fn create(&self, workspace: &Workspace) -> Result<ContainerRef, ContainerError>;
 
-    async fn kill_all_running_processes(&self) -> Result<(), ContainerError>;
+    async fn kill_all_running_processes(&self, exiting: bool) -> Result<(), ContainerError>;
 
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError>;
 

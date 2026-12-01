@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+import process_drain
 import start_binary as engine
 import start_support as support
 
@@ -50,11 +51,13 @@ class BusyRecheckTest(unittest.TestCase):
         self.assertEqual(check.call_count, 2)
         sleep.assert_called_once_with(30)
 
-    def test_physical_children_and_instance_users_are_busy_but_inspection_is_not(self):
-        with patch.object(support, "descendants", return_value={123}):
-            with self.assertRaises(support.Busy): support.idle(42)
-        with patch.object(support, "descendants", return_value=set()), patch.object(support, "pre_stop_writers", side_effect=support.Refuse("Cannot inspect live process")):
-            with self.assertRaises(support.Refuse) as e: support.idle(42)
+    def test_owned_children_are_planned_and_unreadable_process_is_not_busy(self):
+        with patch.object(process_drain, "processes", return_value={42: {}}), patch.object(process_drain, "plan", return_value=({123}, {456: {}})), patch.object(support, "pre_stop_writers") as writers:
+            self.assertEqual(support.idle(42), {"targets": [123], "excluded": [456]})
+            writers.assert_called_once_with(42, allowed_pids={123})
+            writers.side_effect = support.Refuse("Cannot inspect live process")
+            with self.assertRaises(support.Refuse) as e:
+                support.idle(42)
             self.assertNotIsInstance(e.exception, support.Busy)
 
 

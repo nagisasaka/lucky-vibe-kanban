@@ -58,7 +58,7 @@ HTTP health のアセット hash 照合に失敗した場合は、同じロッ�
   --bundle /absolute/Workspace/.lvk/local/candidate/backend --dry-run
 /absolute/INSTANCE/switch/start.sh \
   --bundle /absolute/Workspace/.lvk/local/candidate/backend \
-  --request-id UUID --no-new-work
+  --request-id UUID
 ```
 
 バックエンド経路は既存の停止・整合 backup・起動・health・DB検証を維持します。
@@ -94,7 +94,8 @@ Cargo は同じ checkout の依存グラフとビルド入力の鮮度に基づ�
 
 フロントは `frontend_switch.py --bundle INSTANCE/frontend-releases/OLD_SHA --reason ...`
 で保持済みの旧 dist を再選択します。旧 index を持つタブの世代付き chunk は保持されます。
-無効な候補、ロック競合、未解決の backend operation は切替前に拒否します。
+実切替は無効な候補とロック競合を拒否します。既存のbackend operationを保持したまま切り替えられます。
+dry-runは選択と候補を読取検証します。
 
 バックエンド／両側の失敗後は従来どおり停止段階・backup・実プロセス・DB を確認します。
 DB migration の自動 rollback はありません。旧 DB との互換性・必要な復元を確認した上で、
