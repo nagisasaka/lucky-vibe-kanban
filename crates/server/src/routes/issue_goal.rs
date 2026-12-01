@@ -66,7 +66,7 @@ impl IssueLaunchSpec {
             return Ok(None);
         }
         let prompt = prompt.trim();
-        let supplied = (!prompt.is_empty() && prompt != self.saved_prompt()).then_some(prompt);
+        let supplied = (!prompt.is_empty()).then_some(prompt);
         if supplied.is_some_and(|text| CodexSlashCommand::parse(text).is_some()) {
             return Ok(None);
         }
@@ -140,7 +140,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saved_issue_prefill_and_manual_goal_commands_keep_distinct_meanings() {
+    fn empty_prompt_selects_standard_goal_and_manual_text_is_preserved() {
         let issue = IssueLaunchSpec {
             project_id: Uuid::new_v4(),
             issue_id: Uuid::new_v4(),
@@ -153,7 +153,7 @@ mod tests {
         let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
         config.execution_mode = Some(ExecutionMode::Goal);
         let objective = issue
-            .workspace_objective(&config, &issue.saved_prompt(), None, true)
+            .workspace_objective(&config, "", None, true)
             .unwrap()
             .unwrap();
         assert!(objective.contains("stdio MCP get_issue"));
@@ -167,12 +167,29 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        config.execution_mode = Some(ExecutionMode::PlanWithGoal);
-        assert!(
-            issue
-                .workspace_objective(&config, &issue.saved_prompt(), None, false)
-                .unwrap()
-                .is_none()
-        );
+        let short = IssueLaunchSpec {
+            title: "This is the explicit objective".into(),
+            description: None,
+            ..issue
+        };
+        let explicit = short
+            .workspace_objective(&config, &short.saved_prompt(), None, false)
+            .unwrap()
+            .unwrap();
+        assert!(explicit.contains(&short.title));
+        for mode in [
+            ExecutionMode::Code,
+            ExecutionMode::Review,
+            ExecutionMode::Plan,
+            ExecutionMode::PlanWithGoal,
+        ] {
+            config.execution_mode = Some(mode);
+            assert!(
+                short
+                    .workspace_objective(&config, &short.saved_prompt(), None, false)
+                    .unwrap()
+                    .is_none()
+            );
+        }
     }
 }

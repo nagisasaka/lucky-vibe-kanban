@@ -170,6 +170,10 @@ pub struct DraftWorkspaceAttachment {
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct DraftWorkspaceData {
     pub message: String,
+    /// Older drafts omit this field and may contain either kind of input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub issue_prefill: Option<bool>,
     #[serde(default)]
     pub repos: Vec<DraftWorkspaceRepo>,
     #[serde(default)]

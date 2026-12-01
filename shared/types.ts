@@ -294,7 +294,11 @@ export type UpdateTag = { tag_name: string | null, content: string | null, };
 
 export type DraftFollowUpData = { message: string, executor_config: ExecutorConfig, selected_skills?: Array<SelectedSkill> | null, };
 
-export type DraftWorkspaceData = { message: string, repos: Array<DraftWorkspaceRepo>, directory_path: string | null, executor_config: ExecutorConfig | null, linked_issue: DraftWorkspaceLinkedIssue | null, attachments: Array<DraftWorkspaceAttachment>, };
+export type DraftWorkspaceData = { message: string,
+/**
+ * Older drafts omit this field and may contain either kind of input.
+ */
+issue_prefill?: boolean, repos: Array<DraftWorkspaceRepo>, directory_path: string | null, executor_config: ExecutorConfig | null, linked_issue: DraftWorkspaceLinkedIssue | null, attachments: Array<DraftWorkspaceAttachment>, };
 
 export type DraftWorkspaceAttachment = { id: string, file_path: string, original_name: string, mime_type: string | null, size_bytes: bigint, };
 

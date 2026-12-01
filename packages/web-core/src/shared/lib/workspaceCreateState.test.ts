@@ -21,4 +21,24 @@ describe('workspace create direct-folder state', () => {
       directory_path: 'F:\\notes',
     });
   });
+
+  it('records the source alongside the existing draft message', () => {
+    const prompt = 'Issue title\n\nIssue description';
+    const linkedIssue = { issueId: 'issue', remoteProjectId: 'project' };
+
+    expect(
+      toDraftWorkspaceData(
+        buildWorkspaceCreateInitialState({
+          prompt,
+          linkedIssue,
+          issuePrefill: true,
+        })
+      )
+    ).toMatchObject({ message: prompt, issue_prefill: true });
+    expect(
+      toDraftWorkspaceData(
+        buildWorkspaceCreateInitialState({ prompt, linkedIssue })
+      )
+    ).toMatchObject({ message: prompt, issue_prefill: false });
+  });
 });

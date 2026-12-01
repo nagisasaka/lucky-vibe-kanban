@@ -698,6 +698,7 @@ export function KanbanIssuePanelContainer({
 
           const createState = buildWorkspaceCreateInitialState({
             prompt: initialPrompt,
+            issuePrefill: true,
             defaults,
             linkedIssue: buildLinkedIssueCreateState(syncedIssue, projectId),
           });

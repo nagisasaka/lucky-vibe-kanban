@@ -268,7 +268,7 @@ test("browser steers the current Codex Run after a Goal completes in the same Se
   expect((await state(goal)).goal.status).toBe("complete");
 });
 
-test("long Issue starts standard and explicit Goals through workspace admission", async ({
+test("Issue Goal uses current specifications and preserves edited draft text", async ({
   page,
   request,
 }) => {
@@ -278,9 +278,13 @@ test("long Issue starts standard and explicit Goals through workspace admission"
     "x-lvk-csrf": access.csrf,
     Origin: process.env.LVK_E2E_BASE_URL!,
   };
-  const board = async (path: string, data?: unknown) => {
+  const board = async (
+    path: string,
+    data?: unknown,
+    method = data === undefined ? "GET" : "POST",
+  ) => {
     const response = await request.fetch(`/api/local/v1${path}`, {
-      method: data === undefined ? "GET" : "POST",
+      method,
       headers,
       data,
     });
@@ -353,7 +357,6 @@ test("long Issue starts standard and explicit Goals through workspace admission"
       extension_metadata: {},
     });
     const versionsPath = `/issues/${issue.id}/versions`;
-    const before = await board(versionsPath);
     const readIssue = async () =>
       (await tool("get_issue", { issue_id: issue.id })).issue;
     expect(await readIssue()).toMatchObject({
@@ -388,45 +391,67 @@ test("long Issue starts standard and explicit Goals through workspace admission"
       },
       "PUT",
     );
-    const draftId = randomUUID();
-    await api(
-      `/api/scratch/DRAFT_WORKSPACE/${draftId}`,
-      {
-        payload: {
-          type: "DRAFT_WORKSPACE",
-          data: {
-            message: `${issue.title}\n\n${description}`,
-            repos: [{ repo_id: repo.id, target_branch: "main" }],
-            linked_issue: {
-              issue_id: issue.id,
-              remote_project_id: project.id,
-              title: issue.title,
-              simple_id: issue.simple_id,
-            },
-            executor_config: { executor: "CODEX", execution_mode: "goal" },
-          },
+    const repoSelection = { repo_id: repo.id, target_branch: "main" };
+    const createIssue = async (title: string, description: string) =>
+      (
+        await board("/issues", {
+          project_id: project.id,
+          status_id: ready.id,
+          title,
+          description,
+          sort_order: 0,
+          extension_metadata: {},
+        })
+      ).data;
+    const editVersion = (
+      issueId: string,
+      versionId: string,
+      revision: number,
+      description: string,
+    ) =>
+      board(
+        `/issues/${issueId}/versions/${versionId}`,
+        {
+          expected_revision: revision,
+          description,
         },
-      },
-      "PUT",
-    );
-    await page.goto(
-      `/projects/${project.id}/issues/${issue.id}/workspaces/create/${draftId}`,
-    );
-    await page
-      .getByRole("button", { name: "Use this workspace", exact: true })
-      .click();
-    await expect(
-      page.getByRole("button", { name: "Goal", exact: true }),
-    ).toBeVisible();
-    const launch = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname === "/api/workspaces/start",
-    );
-    await page.getByRole("button", { name: "Create", exact: true }).click();
-    const response = await launch;
-    expect(response.ok(), await response.text()).toBeTruthy();
-    const standard = (await response.json()).data;
+        "PATCH",
+      );
+    const openIssueDraft = async (item: typeof issue, oldBody: string) => {
+      await page.goto(`/projects/${project.id}/issues/${item.id}`);
+      const saved = page.waitForResponse(
+        (response) =>
+          response.request().method() === "PUT" &&
+          response.url().includes("/api/scratch/DRAFT_WORKSPACE/"),
+      );
+      await page.getByRole("button", { name: /^Start work/ }).click();
+      await page
+        .getByRole("combobox", { name: "Agent engine" })
+        .selectOption("CODEX");
+      await page
+        .getByRole("button", { name: "Use this workspace", exact: true })
+        .click();
+      const response = await saved;
+      expect(response.ok(), await response.text()).toBeTruthy();
+      expect(response.request().postDataJSON().payload.data).toMatchObject({
+        issue_prefill: true,
+        message: `${item.title}\n\n${oldBody.trim()}`,
+      });
+      await page.waitForURL(`**/issues/${item.id}/workspaces/create/*`);
+    };
+    const chooseWorkspaceAndGoal = async () => {
+      await page
+        .getByRole("button", { name: "Use this workspace", exact: true })
+        .click();
+      const mode = page.getByRole("button", {
+        name: /^(Code|Review|Plan|Goal)$/,
+      });
+      await expect(mode).toBeVisible();
+      if ((await mode.innerText()).trim() !== "Goal") {
+        await mode.click();
+        await page.getByRole("menuitem", { name: "Goal", exact: true }).click();
+      }
+    };
     const runState = (id: string) => api(`/api/agent-runs/${id}`);
     const waitForActive = (id: string) =>
       expect
@@ -435,11 +460,42 @@ test("long Issue starts standard and explicit Goals through workspace admission"
           return [run.status, run.goal?.status];
         })
         .toEqual(["running", "active"]);
-    const standardId = standard.agent_run.agent_run_id;
-    await waitForActive(standardId);
-    const standardObjective = (await runState(standardId)).goal.objective;
+    const startFromBrowser = async (button: string, expectedPrompt: string) => {
+      const launch = page.waitForResponse(
+        (response) =>
+          response.request().method() === "POST" &&
+          new URL(response.url()).pathname === "/api/workspaces/start",
+      );
+      await page.getByRole("button", { name: button, exact: true }).click();
+      const response = await launch;
+      expect(response.request().postDataJSON().prompt).toBe(expectedPrompt);
+      expect(response.ok(), await response.text()).toBeTruthy();
+      const created = (await response.json()).data;
+      const id = created.agent_run.agent_run_id;
+      await waitForActive(id);
+      return (await runState(id)).goal.objective as string;
+    };
+
+    await openIssueDraft(issue, description);
+    const initial = await board(versionsPath);
+    const createdVersion = await board(versionsPath, {
+      name: "Updated while drafting",
+    });
+    const versionId = createdVersion.created_version_id;
+    const latestDescription = `${description}\n## Latest selected specification`;
+    await editVersion(issue.id, versionId, 0, latestDescription);
+    const before = await board(`${versionsPath}/current`, {
+      expected_current_revision: initial.current_revision,
+      version_id: versionId,
+      expected_version_revision: 1,
+    });
+    expect(before.current_version_id).toBe(versionId);
+    expect((await readIssue()).description).toBe(latestDescription);
+    await page.reload();
+    await chooseWorkspaceAndGoal();
+    const standardObjective = await startFromBrowser("Create", "");
     expect(standardObjective).toContain(
-      `version_id=${before.current_version_id}`,
+      `version_id=${versionId}, version revision=1`,
     );
     expect(standardObjective).toContain("Report the verification evidence");
     expect(standardObjective).not.toContain("Prüfen");
@@ -521,12 +577,12 @@ test("long Issue starts standard and explicit Goals through workspace admission"
     expect([...(await runState(exactId)).goal.objective]).toHaveLength(4_000);
 
     expect(await board(versionsPath)).toEqual(before);
-    expect((await readIssue()).description).toBe(description);
+    expect((await readIssue()).description).toBe(latestDescription);
 
     const current = before.versions.find(
       (v: { id: string }) => v.id === before.current_version_id,
     );
-    const changed = `${description}\n## 合意済みの追記`;
+    const changed = `${latestDescription}\n## 合意済みの追記`;
     const updated = await tool("update_issue_version", {
       project_id: project.id,
       issue_id: issue.id,
@@ -546,6 +602,104 @@ test("long Issue starts standard and explicit Goals through workspace admission"
     });
     expect((await readIssue()).description).toBe(changed);
     expect((await runState(runId)).goal.objective).toBe(objective);
+
+    const shortIssue = await createIssue(
+      "Short Issue Goal",
+      "Superseded short text",
+    );
+    await openIssueDraft(shortIssue, shortIssue.description);
+    const shortVersions = await board(`/issues/${shortIssue.id}/versions`);
+    const shortCurrent = shortVersions.versions.find(
+      (version: { id: string }) =>
+        version.id === shortVersions.current_version_id,
+    );
+    await editVersion(
+      shortIssue.id,
+      shortCurrent.id,
+      shortCurrent.revision,
+      "Current short text",
+    );
+    await page.reload();
+    await chooseWorkspaceAndGoal();
+    const shortObjective = await startFromBrowser("Create", "");
+    expect(shortObjective).toContain(
+      `version_id=${shortCurrent.id}, version revision=1`,
+    );
+    expect(shortObjective).not.toContain("Superseded short text");
+
+    const editedIssue = await createIssue(
+      "Goal with an edited draft",
+      "Initial editor content",
+    );
+    await openIssueDraft(editedIssue, editedIssue.description);
+    await chooseWorkspaceAndGoal();
+    const typed = "実装範囲を限定し、検証を直列に実行する。🌏";
+    await page.getByRole("textbox", { name: "Markdown editor" }).fill(typed);
+    const typedPath = new URL(page.url()).pathname;
+    const typedScratch = `/api/scratch/DRAFT_WORKSPACE/${typedPath.split("/").at(-1)}`;
+    await expect
+      .poll(async () => (await api(typedScratch)).payload.data)
+      .toMatchObject({
+        message: typed,
+        issue_prefill: false,
+      });
+    const editedVersions = await board(`/issues/${editedIssue.id}/versions`);
+    const editedCurrent = editedVersions.versions.find(
+      (version: { id: string }) =>
+        version.id === editedVersions.current_version_id,
+    );
+    await editVersion(
+      editedIssue.id,
+      editedCurrent.id,
+      editedCurrent.revision,
+      "Updated after typing",
+    );
+    await page.reload();
+    await chooseWorkspaceAndGoal();
+    const typedObjective = await startFromBrowser("Create", typed);
+    expect(typedObjective).toContain(typed);
+    expect(typedObjective).toContain(
+      `version_id=${editedCurrent.id}, version revision=1`,
+    );
+    expect(typedObjective).not.toContain("Initial editor content");
+
+    const legacyId = randomUUID();
+    await api(
+      `/api/scratch/DRAFT_WORKSPACE/${legacyId}`,
+      {
+        payload: {
+          type: "DRAFT_WORKSPACE",
+          data: {
+            message: "Unclassified legacy draft",
+            repos: [repoSelection],
+            linked_issue: {
+              issue_id: editedIssue.id,
+              remote_project_id: project.id,
+              title: editedIssue.title,
+              simple_id: editedIssue.simple_id,
+            },
+            executor_config: { executor: "CODEX", execution_mode: "goal" },
+          },
+        },
+      },
+      "PUT",
+    );
+    await page.goto(
+      `/projects/${project.id}/issues/${editedIssue.id}/workspaces/create/${legacyId}`,
+    );
+    await chooseWorkspaceAndGoal();
+    await expect(
+      page.getByRole("textbox", { name: "Markdown editor" }),
+    ).toHaveText("Unclassified legacy draft");
+    await expect(
+      page.getByRole("button", { name: "Create", exact: true }),
+    ).toBeDisabled();
+    const recovered = await startFromBrowser(
+      "Start Goal with current Issue",
+      "",
+    );
+    expect(recovered).toContain("Report the verification evidence");
+    expect(recovered).not.toContain("Unclassified legacy draft");
   } finally {
     lines.close();
     child.stdin.end();

@@ -578,7 +578,13 @@ async fn start_workspace(
                 .map(Some),
             (Some(issue), None) => issue.workspace_objective(
                 &request.executor_config,
-                &request.prompt,
+                // Preserve the legacy stdio prompt fallback. The explicit
+                // goal_objective above always retains the supplied text.
+                if request.prompt.trim() == issue.saved_prompt() {
+                    ""
+                } else {
+                    &request.prompt
+                },
                 Some(id),
                 !attachments.is_empty(),
             ),

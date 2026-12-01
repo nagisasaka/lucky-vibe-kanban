@@ -25,7 +25,9 @@ export interface CreateModeContextValue {
   hasResolvedInitialWorkspaceDefaults: boolean;
   preferredExecutorConfig: ExecutorConfig | null;
   message: string;
+  issuePrefill?: boolean;
   setMessage: (message: string) => void;
+  appendAttachmentMarkdown: (markdown: string) => void;
   clearDraft: () => Promise<void>;
   /** Whether the initial value has been applied from scratch */
   hasInitialValue: boolean;

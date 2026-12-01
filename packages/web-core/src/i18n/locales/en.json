@@ -1377,6 +1377,10 @@
           "emptyRepos": "No repositories available. Set the Project preset or choose repositories in an unlinked Workspace.",
           "repoCount": "{{count}} repositories"
         },
+        "goalDraft": {
+          "help": "Confirm how to use this older draft. Start with the current Issue, or edit the text to use it as your own objective.",
+          "startStandard": "Start Goal with current Issue"
+        },
         "taskPlaceholder": "Describe the task…",
         "errors": {
           "workspaceRequired": "Choose a workspace before creating it.",

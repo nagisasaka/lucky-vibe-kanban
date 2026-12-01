@@ -42,4 +42,30 @@ describe('create mode bootstrap direct folders', () => {
       data: { directFolderPath: 'F:\\notes' },
     });
   });
+
+  it.each([true, false, undefined])(
+    'restores persisted Issue prefill provenance %s independently of the text',
+    async (issuePrefill) => {
+      const { data } = await resolveCreateModeBootstrap({
+        seedState: null,
+        scratchData: {
+          message: 'The same message in each case',
+          issue_prefill: issuePrefill,
+          repos: [],
+          directory_path: null,
+          executor_config: null,
+          linked_issue: {
+            issue_id: 'issue',
+            remote_project_id: 'project',
+            simple_id: 'TEST-1',
+            title: 'Issue title',
+          },
+          attachments: [],
+        },
+        isValidProfile,
+      });
+      expect(data.message).toBe('The same message in each case');
+      expect(data.issuePrefill).toBe(issuePrefill);
+    }
+  );
 });
