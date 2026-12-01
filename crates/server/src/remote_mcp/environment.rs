@@ -176,22 +176,6 @@ pub(super) fn tools() -> Vec<Tool> {
             true,
             "lvk:runtime:execute",
         ),
-        tool(
-            "self_restart",
-            "Explicit developer-instance switch through the installed engine, not run_process. Requires execution setting/scope and instance configuration. Initial busy preflight waits 30 seconds and rechecks once; other failures are not retried. Admission is not cutover; query get_self_restart_operation using the same request_id after reconnection.",
-            json!({"project_id":uuid,"request_id":uuid,"purpose":text,"bundle":text,"no_new_work":{"type":"boolean"}}),
-            &["project_id", "request_id", "bundle"],
-            true,
-            "lvk:runtime:execute",
-        ),
-        tool(
-            "get_self_restart_operation",
-            "Read the installed developer switch engine's durable result for the original principal and Project. Does not replay or restart. Requires execution setting and runtime read scope.",
-            json!({"project_id":uuid,"request_id":uuid}),
-            &["project_id", "request_id"],
-            false,
-            "lvk:runtime:read",
-        ),
     ]
 }
 
@@ -348,7 +332,7 @@ pub(super) async fn call(
         }
     );
     let mutation = matches!(name, "change_runtime_path" | "run_process" | "stop_process");
-    if mutation || name == "self_restart" {
+    if mutation {
         preflight!(
             Category::Permission,
             principal.allows(if files {
@@ -366,9 +350,6 @@ pub(super) async fn call(
         use super::{environment_files as fs, environment_process as ps};
         let owner = remote.principal_key(principal);
         let process_owner = json!([owner, project]).to_string();
-        if matches!(name, "self_restart" | "get_self_restart_operation") {
-            return super::environment_switch::call(remote, principal, project, name, input).await;
-        }
         if name == "read_runtime_path" {
             let action = input
                 .as_object_mut()

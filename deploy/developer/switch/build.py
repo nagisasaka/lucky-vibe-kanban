@@ -1,4 +1,4 @@
-"""Build pinned dev artifacts, independently of live instances and the switch engine."""
+"""Build pinned dev artifacts, independently of live instances."""
 import argparse
 import json
 import os
@@ -9,16 +9,15 @@ import time
 
 import bundle
 import frontend_bundle as frontend
-import start_support as s
 
 
 def _build(source, output, mode, reason):
     source = source.resolve(strict=True)
-    s.need(reason.strip(), 'Record affected inputs and compatibility decision; use both if uncertain')
+    frontend.require(reason.strip(), 'Record affected inputs and compatibility decision; use both if uncertain')
     def git(*args):
         return subprocess.check_output(['git', '-C', str(source), *args], text=True).strip()
     sha = git('rev-parse', 'HEAD')
-    s.need(not git('status', '--porcelain', '--untracked-files=all'), 'Use a clean pinned checkout')
+    frontend.require(not git('status', '--porcelain', '--untracked-files=all'), 'Use a clean pinned checkout')
     output.mkdir(mode=0o700)
     env = dict(os.environ, LVK_BUILD_REVISION=sha, LVK_BUILD_KIND='development', LVK_BUILD_DIRTY='false')
     report = {'revision': sha, 'mode': mode, 'decision': reason, 'commands': [], 'seconds': {}}
@@ -51,21 +50,21 @@ def _build(source, output, mode, reason):
                 'policy': 'Cargo freshness using the same locked checkout and dev profile; original compilation commit is not inferred from reuse; no external binary reuse'}
             report['auxiliary_provenance'] = provenance
             manifest['auxiliary_provenance'] = provenance
-            s.atomic(output / 'backend/bundle.json', json.dumps(manifest).encode())
-        s.need(git('rev-parse', 'HEAD') == sha and not git('status', '--porcelain', '--untracked-files=all'),
+            (output / 'backend/bundle.json').write_text(json.dumps(manifest))
+        frontend.require(git('rev-parse', 'HEAD') == sha and not git('status', '--porcelain', '--untracked-files=all'),
                'Source changed during build; discard candidate')
         report['status'] = 'succeeded'
     except BaseException:
         report['status'] = 'failed'
         raise
     finally:
-        s.save(output / 'build.json', report)
+        (output / 'build.json').write_text(json.dumps(report, indent=2))
     return report
 
 
 def build(source, output, mode, reason):
     import uuid
-    s.need(not output.exists(), 'Candidate output already exists')
+    frontend.require(not output.exists(), 'Candidate output already exists')
     pending = output.with_name('.pending-' + output.name + '-' + uuid.uuid4().hex)
     report = _build(source, pending, mode, reason)
     # Publish the candidate only after all builds and the final pinned-source

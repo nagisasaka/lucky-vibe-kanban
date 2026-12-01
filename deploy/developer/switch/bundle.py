@@ -6,8 +6,23 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import start_support as s
 import frontend_bundle as frontend_bundle
+
+
+def verify_embedding_payload(root, manifest):
+    frontend_bundle.require(isinstance(manifest, dict) and bool(manifest), "Invalid embedding payload")
+    frontend_bundle.require(root.is_dir() and not root.is_symlink(), "Embedding payload directory missing")
+    files = {}
+    for entry in root.rglob("*"):
+        frontend_bundle.require(not entry.is_symlink() and not entry.stat().st_mode & 0o022,
+             "Aliased or writable embedding payload")
+        if entry.is_dir():
+            continue
+        frontend_bundle.require(entry.is_file(), "Unexpected embedding payload entry")
+        files[entry.relative_to(root).as_posix()] = entry
+    frontend_bundle.require(files.keys() == manifest.keys(), "Embedding payload files differ from manifest")
+    for name, entry in files.items():
+        frontend_bundle.require(frontend_bundle.digest(entry) == manifest[name], "Embedding payload hash mismatch")
 
 
 def package(server, host, mcp, output, frontend=None):
@@ -36,7 +51,7 @@ def package(server, host, mcp, output, frontend=None):
         "format": 1,
         "assets": payload["assets"],
         "files": {
-            name: s.digest(output / name)
+            name: frontend_bundle.digest(output / name)
             for name in ["server", "agent-process-host", "vibe-kanban-mcp"]
         },
     }
@@ -49,15 +64,15 @@ def package(server, host, mcp, output, frontend=None):
              "--pins", str(source / "assets/issue-embedding.json"), "--output", str(output / "issue-embedding")],
             check=True,
         )
-        s.verify_embedding_payload(output / "issue-embedding", embedding)
+        verify_embedding_payload(output / "issue-embedding", embedding)
         manifest["issue_embedding"] = embedding
     if frontend is not None:
         manifest["frontend"] = frontend_bundle.inspect(frontend)
-        s.need(manifest.get("backend_revision") == manifest["frontend"]["revision"],
+        frontend_bundle.require(manifest.get("backend_revision") == manifest["frontend"]["revision"],
                "Paired artifacts must be built from the same commit")
         shutil.copytree(frontend, output / "frontend", symlinks=True)
         frontend_bundle.validate(output / "frontend", manifest["frontend"])
-    s.save(output / "bundle.json", manifest)
+    (output / "bundle.json").write_text(json.dumps(manifest, indent=2))
     return manifest
 
 

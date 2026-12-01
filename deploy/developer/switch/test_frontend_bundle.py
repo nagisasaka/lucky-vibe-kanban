@@ -4,7 +4,6 @@ import tempfile
 import unittest
 
 import frontend_bundle as f
-import start_support as s
 
 
 class FrontendBundleTests(unittest.TestCase):
@@ -34,7 +33,7 @@ class FrontendBundleTests(unittest.TestCase):
         target = self.root / 'bundle/assets/lazy.js'
         target.chmod(0o600)
         target.write_text('changed')
-        with self.assertRaises(s.Refuse):
+        with self.assertRaises(ValueError):
             f.inspect(self.root / 'bundle')
         # Allow TemporaryDirectory to remove the immutable fixture.
         for p in (self.root / 'bundle').rglob('*'):
@@ -44,22 +43,22 @@ class FrontendBundleTests(unittest.TestCase):
 
     def test_missing_dynamic_chunk_refuses_before_copy(self):
         (self.dist / 'assets/lazy.js').unlink()
-        with self.assertRaises(s.Refuse):
+        with self.assertRaises(ValueError):
             self.package()
         self.assertFalse((self.root / 'bundle').exists())
 
     def test_wrong_base_and_external_entry_refused(self):
         for url in ['/assets/main.js', 'https://example.com/main.js']:
             (self.dist / 'index.html').write_text(f'<script type="module" src="{url}"></script>')
-            with self.assertRaises(s.Refuse):
+            with self.assertRaises(ValueError):
                 self.package()
 
     def test_symlink_and_traversal_refused(self):
         (self.dist / 'assets/alias').symlink_to('/etc/hosts')
-        with self.assertRaises(s.Refuse):
+        with self.assertRaises(ValueError):
             self.package()
         for name in ['../secret', '/secret', 'a//b', 'a/./b', 'a\\b']:
-            with self.assertRaises(s.Refuse):
+            with self.assertRaises(ValueError):
                 f.safe_name(name)
 
 

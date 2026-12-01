@@ -18,8 +18,6 @@ mod environment_files;
 #[cfg(target_os = "linux")]
 mod environment_process;
 pub mod environment_settings;
-#[cfg(target_os = "linux")]
-mod environment_switch;
 mod errors;
 mod execution_approvals;
 pub(crate) use errors::database_category;
@@ -253,13 +251,13 @@ fn transport_router(remote: Remote) -> Router {
 
 fn operation_scope(name: &str) -> Option<&'static str> {
     match name {
-        "run_process" | "stop_process" | "self_restart" | "start_dev_server"
-        | "stop_dev_server" => Some("lvk:runtime:execute"),
+        "run_process" | "stop_process" | "start_dev_server" | "stop_dev_server" => {
+            Some("lvk:runtime:execute")
+        }
         "get_dev_server_status"
         | "get_runtime_access"
         | "read_runtime_path"
-        | "observe_process"
-        | "get_self_restart_operation" => Some("lvk:runtime:read"),
+        | "observe_process" => Some("lvk:runtime:read"),
         "decide_execution_approval"
         | "ask_help"
         | "cancel_help_conversation"
@@ -306,7 +304,7 @@ fn operation_scope(name: &str) -> Option<&'static str> {
 fn scope_hint(name: &str, missing: &str) -> String {
     if matches!(
         name,
-        "run_process" | "stop_process" | "self_restart" | "start_dev_server" | "stop_dev_server"
+        "run_process" | "stop_process" | "start_dev_server" | "stop_dev_server"
     ) {
         "lvk:read lvk:runtime:read lvk:runtime:execute".into()
     } else if name == "change_runtime_path" {
@@ -381,15 +379,6 @@ fn router(remote: Remote, auth: Auth) -> Router {
             "/.well-known/oauth-protected-resource/mcp",
             get(move || async move { Json(metadata) }),
         )
-}
-
-// The bound address is process identity, not an administrator supplied restart target.
-static LOCAL_LISTENER: std::sync::OnceLock<std::net::SocketAddr> = std::sync::OnceLock::new();
-
-pub fn record_local_listener(address: std::net::SocketAddr) {
-    LOCAL_LISTENER
-        .set(address)
-        .expect("local listener already recorded");
 }
 
 #[derive(Clone)]
@@ -757,6 +746,3 @@ mod environment_restart_tests;
 mod environment_settings_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod environment_tests;
-
-#[cfg(all(test, target_os = "linux"))]
-mod environment_switch_tests;

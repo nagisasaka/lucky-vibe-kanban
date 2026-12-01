@@ -192,12 +192,9 @@ Use the relevant guidance when working on distribution, deployment or isolated i
   validation and work coordination. `start.sh` owns the authorised cutover;
   the server owns startup migrations. Preserve the instance DB, authentication,
   encryption keys and required launch settings. Placement is not cutover approval.
-- Use the existing [development switch procedure](deploy/developer/switch/README.md)
-  for CLI inputs, dry-run, backup and durable operation results. Coordinate idle
-  work before switching; a successful dry-run alone is not permission to stop dev.
-- After failure, inspect that operation's stage, logs, backup and actual process
-  state using the linked recovery guidance. Preserve failed data and evidence;
-  do not assume an old binary can use a migrated DB or perform an automatic rollback.
+- Use the [development start script](deploy/developer/switch/README.md) with
+  the approved candidate. Coordinate manual data protection and verify the
+  resulting server through ordinary logs and connections.
 
 ## Coding Style & Security
 

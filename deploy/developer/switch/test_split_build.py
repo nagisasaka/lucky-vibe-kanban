@@ -1,12 +1,11 @@
 """Build dispatch contract: unused side must not invoke its toolchain."""
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import start_support as s
-from test_frontend_switch import artifact
 
 spec = importlib.util.spec_from_file_location('split_build', Path(__file__).with_name('build.py'))
 module = importlib.util.module_from_spec(spec)
@@ -35,8 +34,14 @@ class SplitBuildTests(unittest.TestCase):
         self.commands.append(command)
         if command[0] == 'pnpm':
             output = Path(command[command.index('--outDir') + 1])
-            artifact(output.parent, 'a')
-            (output.parent / 'dist-a').rename(output)
+            (output / 'assets').mkdir(parents=True)
+            (output / '.vite').mkdir()
+            (output / 'assets/chunk.js').write_text('/* fixture */')
+            base = command[command.index('--base') + 1]
+            (output / 'index.html').write_text(f'<script type="module" src="{base}assets/chunk.js"></script>')
+            (output / '.vite/manifest.json').write_text(json.dumps({
+                'index.html': {'file': 'assets/chunk.js', 'isEntry': True},
+            }))
 
     def package(self, server, host, mcp, output, frontend):
         output.mkdir()
@@ -62,7 +67,7 @@ class SplitBuildTests(unittest.TestCase):
         self.execute('both')
         self.assertEqual([c[0] for c in self.commands], ['pnpm', 'node'])
         with patch.object(module.subprocess, 'check_output', return_value='dirty'):
-            with self.assertRaises(s.Refuse):
+            with self.assertRaises(ValueError):
                 module.build(self.source, self.root / 'failed', 'both', 'unknown: both')
         self.assertFalse((self.root / 'failed').exists())
 

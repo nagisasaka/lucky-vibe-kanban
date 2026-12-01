@@ -35,8 +35,6 @@ pub(crate) struct RegisteredAgentProcess {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command_preview: Option<String>,
     pub registered_at_ms: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub devserver_start: Option<String>,
 }
 
 impl RegisteredAgentProcess {
@@ -58,64 +56,6 @@ impl RegisteredAgentProcess {
             process_group_id,
             command_preview,
             registered_at_ms: unix_time_ms_now(),
-            devserver_start: None,
-        }
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(crate) fn independent_preview(&self, owner: &Path) -> io::Result<bool> {
-        use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
-
-        if self.devserver_start.is_none() || self.process_group_id != Some(self.pid) {
-            return Ok(false);
-        }
-        if !self.devserver_identity_matches()? {
-            return Ok(false);
-        }
-        let env = match std::fs::read(format!("/proc/{}/environ", self.pid)) {
-            Ok(env) => env,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error),
-        };
-        let mut entries = env.split(|byte| *byte == 0);
-        let marker = entries
-            .clone()
-            .find_map(|entry| entry.strip_prefix(b"LVK_SWITCH_PREVIEW_OWNER="));
-        let instance = entries.find_map(|entry| entry.strip_prefix(b"LVK_INSTANCE_DIR="));
-        if marker != Some(owner.as_os_str().as_bytes()) {
-            return Ok(false);
-        }
-        let Some(instance) = instance else {
-            return Ok(false);
-        };
-        let path = Path::new(std::ffi::OsStr::from_bytes(instance));
-        let data = path.join("data");
-        let owner_data = owner.join("data");
-        let pid = i32::try_from(self.pid)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "pid is too large"))?;
-        let group = match nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid))) {
-            Ok(group) => group.as_raw(),
-            Err(nix::errno::Errno::ESRCH) => return Ok(false),
-            Err(error) => return Err(io::Error::from_raw_os_error(error as i32)),
-        };
-        Ok(group == pid
-            && path.is_absolute()
-            && !owner.starts_with(path)
-            && !path.starts_with(&owner_data)
-            && path.canonicalize()? == path
-            && data.canonicalize()? == data
-            && data.is_dir()
-            && path.metadata()?.uid() == owner.metadata()?.uid()
-            && data.metadata()?.uid() == owner.metadata()?.uid()
-            && self.devserver_identity_matches()?)
-    }
-
-    #[cfg(target_os = "linux")]
-    fn devserver_identity_matches(&self) -> io::Result<bool> {
-        match process_start_identity(self.pid) {
-            Ok(start) => Ok(start == self.devserver_start),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error),
         }
     }
 
@@ -577,77 +517,11 @@ impl ProcessTerminator for OsProcessTerminator {
     }
 }
 
-#[cfg(target_os = "linux")]
-async fn stop_independent_preview(
-    process: &RegisteredAgentProcess,
-    owner: &Path,
-) -> io::Result<Option<ProcessTermination>> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-
-    use nix::libc;
-
-    // Open before inspecting identity; only the verified supervisor owns the
-    // shutdown of its preview children after the manager has restarted.
-    // SAFETY: pidfd_open takes scalar arguments and returns an owned fd.
-    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, process.pid, 0) };
-    if fd < 0 {
-        let error = io::Error::last_os_error();
-        return if error.raw_os_error() == Some(libc::ESRCH) {
-            Ok(Some(ProcessTermination::Missing))
-        } else {
-            Err(error)
-        };
-    }
-    // SAFETY: syscall succeeded, so fd is an owned descriptor.
-    let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
-    if !process.devserver_identity_matches()? {
-        return Ok(Some(ProcessTermination::Missing));
-    }
-    if !process.independent_preview(owner)? {
-        return Ok(None);
-    }
-    let fd = tokio::io::unix::AsyncFd::new(fd)?;
-    // SAFETY: the owned pidfd identifies the verified supervisor.
-    let result = unsafe {
-        libc::syscall(
-            libc::SYS_pidfd_send_signal,
-            fd.as_raw_fd(),
-            libc::SIGTERM,
-            std::ptr::null::<libc::siginfo_t>(),
-            0,
-        )
-    };
-    if result < 0 {
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() != Some(libc::ESRCH) {
-            return Err(error);
-        }
-    }
-    let _ready = tokio::time::timeout(Duration::from_secs(20), fd.readable())
-        .await
-        .map_err(|_| {
-            io::Error::new(io::ErrorKind::TimedOut, "preview supervisor did not exit")
-        })??;
-    Ok(Some(ProcessTermination::Terminated))
-}
-
 #[cfg(unix)]
 async fn terminate_os_process_tree(
     process: &RegisteredAgentProcess,
 ) -> io::Result<ProcessTermination> {
     use nix::sys::signal::Signal;
-
-    #[cfg(target_os = "linux")]
-    if process.devserver_start.is_some() {
-        if !process.devserver_identity_matches()? {
-            return Ok(ProcessTermination::Missing);
-        }
-        if let Some(owner) = utils::instance::explicit_instance_dir_read_only()?
-            && let Some(result) = stop_independent_preview(process, &owner).await?
-        {
-            return Ok(result);
-        }
-    }
 
     if matches!(
         send_unix_signal(process, Some(Signal::SIGTERM)).await?,
@@ -799,11 +673,6 @@ async fn observe_os_process(
     process: &RegisteredAgentProcess,
 ) -> io::Result<RegisteredProcessPresence> {
     use nix::{errno::Errno, sys::signal, unistd::Pid};
-
-    #[cfg(target_os = "linux")]
-    if process.devserver_start.is_some() && !process.devserver_identity_matches()? {
-        return Ok(RegisteredProcessPresence::Exited);
-    }
 
     let raw_target = process
         .process_group_id
@@ -979,7 +848,6 @@ mod tests {
             pid,
             process_group_id: Some(pid),
             command_preview: None,
-            devserver_start: None,
             registered_at_ms: u64::from(pid),
         }
     }
@@ -1022,59 +890,6 @@ mod tests {
             registry.query_runtime(process.runtime_id).await.unwrap(),
             Some(process)
         );
-    }
-
-    #[cfg(target_os = "linux")]
-    #[tokio::test]
-    async fn reloaded_managed_preview_only_stops_the_original_supervisor() {
-        use std::os::unix::process::CommandExt;
-
-        let temp = TempDir::new().unwrap();
-        let owner = temp.path().join("dev");
-        let preview = owner.join("runtime/preview");
-        std::fs::create_dir_all(owner.join("data")).unwrap();
-        std::fs::create_dir_all(preview.join("data")).unwrap();
-        let mut command = std::process::Command::new("/bin/sleep");
-        command
-            .arg("60")
-            .process_group(0)
-            .env("LVK_INSTANCE_DIR", &preview)
-            .env("LVK_SWITCH_PREVIEW_OWNER", &owner);
-        let mut supervisor = tokio::process::Command::from(command);
-        let mut supervisor = supervisor.kill_on_drop(true).spawn().unwrap();
-        let mut registered = sample_process(supervisor.id().unwrap());
-        registered.devserver_start = process_start_identity(registered.pid).unwrap();
-
-        let registry = registry_in_temp_dir(&temp);
-        registry.register(registered.clone()).await.unwrap();
-        let reloaded = registry_in_temp_dir(&temp);
-        let observed = reloaded
-            .peek_runtime(registered.runtime_id)
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(observed, registered);
-        assert!(observed.independent_preview(&owner).unwrap());
-        assert_eq!(
-            reloaded
-                .observe_runtime(registered.runtime_id)
-                .await
-                .unwrap(),
-            Some(RegisteredProcessPresence::Alive)
-        );
-
-        let mut stale = observed.clone();
-        stale.devserver_start = Some("different-boot:1".into());
-        assert_eq!(
-            stop_independent_preview(&stale, &owner).await.unwrap(),
-            Some(ProcessTermination::Missing)
-        );
-        assert!(supervisor.try_wait().unwrap().is_none());
-        assert_eq!(
-            stop_independent_preview(&observed, &owner).await.unwrap(),
-            Some(ProcessTermination::Terminated)
-        );
-        assert!(!supervisor.wait().await.unwrap().success());
     }
 
     #[tokio::test]

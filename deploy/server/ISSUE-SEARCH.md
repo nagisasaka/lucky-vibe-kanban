@@ -34,4 +34,4 @@ docker run --rm --network none --read-only --cap-drop ALL \
   --entrypoint /usr/local/bin/server IMAGE embedding-smoke
 ```
 
-開発版の `bundle.py` は同じファイルをバンドルし、実行ファイルによるピン一覧と照合する。切替キットはバンドルからコピーした索引資材のハッシュを検証する。独立して確認する場合は、バンドルの `server embedding-smoke` をネットワークを遮断した検証環境で実行する。
+開発版の `bundle.py` は同じファイルをバンドルし、実行ファイルによるピン一覧と照合する。起動スクリプトは資材を同梱した成果物を配置する。独立して確認する場合は、バンドルの `server embedding-smoke` をネットワークを遮断した検証環境で実行する。
