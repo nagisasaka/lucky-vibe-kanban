@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { useRouterState } from '@tanstack/react-router';
 import { useCurrentKanbanRouteState } from './useCurrentKanbanRouteState';
 import { useKanbanDisplayStore } from '@/shared/stores/useKanbanDisplayStore';
 import {
@@ -10,10 +9,6 @@ import {
 /** The board fetches archive summaries only while a consumer needs them. */
 export function useProjectIssueParams(projectId: string) {
   const route = useCurrentKanbanRouteState();
-  const savedFilter = useRouterState({
-    select: (state) =>
-      (state.location.search as { savedFilter?: string }).savedFilter,
-  });
   const archiveScope = useKanbanDisplayStore((s) =>
     s.projectId === projectId ? s.scope : 'active'
   );
@@ -28,10 +23,7 @@ export function useProjectIssueParams(projectId: string) {
   });
   const graphVisible = route.view === 'graph';
   const scope =
-    graphVisible ||
-    archiveScope !== 'active' ||
-    savedFilter !== undefined ||
-    searchQuery.trim()
+    graphVisible || archiveScope !== 'active' || searchQuery.trim()
       ? 'all'
       : 'active';
   const selectedId = route.projectId === projectId ? route.issueId : null;

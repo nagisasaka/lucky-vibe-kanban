@@ -52,7 +52,7 @@ function SettingsDialogNavigation({
   const groups = {
     experience: ['host-pet', 'general', 'notifications', 'speech-synthesis'],
     ai: ['execution', 'agents', 'agent-tools', 'vector-search'],
-    projects: ['remote-projects', 'saved-filters', 'repos'],
+    projects: ['remote-projects', 'repos'],
     connections: [
       'mcp-integration',
       'mcp',

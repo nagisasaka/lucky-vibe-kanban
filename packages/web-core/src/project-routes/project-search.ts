@@ -7,7 +7,6 @@ export const projectSearchSchema = z.object({
   issues: z.unknown().optional(),
   title: z.unknown().optional(),
   scope: z.string().optional(),
-  savedFilter: z.string().optional(),
   session_id: z.string().optional(),
   agent_run_id: z.string().uuid().optional(),
 });

@@ -10,7 +10,6 @@ export async function verifyGraphSelectionActions(
     query = issue.simple_id,
     expandedQuery,
     priority,
-    savedFilter,
   },
 ) {
   const graph = page.getByLabel("Issue graph", { exact: true });
@@ -185,7 +184,6 @@ export async function verifyGraphSelectionActions(
     issue: issue.id,
     title: "AI selection",
   });
-  if (savedFilter) selection.set("savedFilter", savedFilter);
   await page.goto(`${graphUrl}?${selection}`);
   await expect(
     page.getByRole("heading", { name: "AI selection 1 issue" }),
@@ -196,14 +194,8 @@ export async function verifyGraphSelectionActions(
   await expect.poll(() => params().get("anchor")).toBe(issue.id);
   await expect(card(neighbor)).toBeVisible();
   await expect(promotion).toHaveCount(0);
-  if (savedFilter) {
-    await expect(
-      page.getByRole("combobox", { name: "Saved filter" }),
-    ).toHaveValue(savedFilter);
-    assert.equal(params().get("savedFilter"), savedFilter);
-    await expect.poll(() => params().get("issue")).toBe(issue.id);
-    await expect(details).toBeVisible();
-  }
+  await expect.poll(() => params().get("issue")).toBe(issue.id);
+  await expect(details).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("heading", { name: "AI selection 1 issue" }),

@@ -27,8 +27,7 @@
         "agent-toolsDesc": "原生 MCP 服务器和技能",
         "remote-projects": "项目",
         "remote-projectsDesc": "管理项目",
-        "mcp-integration": "MCP integration",
-        "saved-filters": "看板筛选器"
+        "mcp-integration": "MCP integration"
       }
     },
     "general": {
@@ -594,7 +593,6 @@
       "newReview": "Review another push"
     },
     "scope": {
-      "saved-filters": "Manage shared Kanban filter definitions for a project."
     }
   },
   "integrations": {

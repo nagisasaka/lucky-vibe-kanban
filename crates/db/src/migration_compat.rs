@@ -125,17 +125,18 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn saved_filter_upgrade_preserves_existing_rows_and_is_repeatable() {
+    async fn saved_filter_retirement_preserves_existing_rows_and_is_repeatable() {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect("sqlite::memory:")
             .await
             .unwrap();
+        let retirement = 20261201000000;
         let compatible = migrator(&pool).await.unwrap();
         Migrator::new(ResolvedMigrations(
             compatible
                 .iter()
-                .filter(|m| m.version < 20261123000000)
+                .filter(|m| m.version < retirement)
                 .cloned()
                 .collect(),
         ))
@@ -145,18 +146,51 @@ mod tests {
         .await
         .unwrap();
         let project = Uuid::new_v4();
-        let status = Uuid::new_v4();
         let issue = Uuid::new_v4();
         sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Retained project','FIX')")
             .bind(project)
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)")
+        let status = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,kind,name,color,sort_order) VALUES(?,?,'todo','TODO','blue',0)")
             .bind(status).bind(project).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order) VALUES(?,?,1,'FIX-1',?,'Retained issue','Original body',0)")
-            .bind(issue).bind(project).bind(status).execute(&pool).await.unwrap();
-        let tables = sqlx::query_scalar::<_, String>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != '_sqlx_migrations' ORDER BY name")
+        let related = Uuid::new_v4();
+        for (id, number, simple_id) in [(issue, 1, "FIX-1"), (related, 2, "FIX-2")] {
+            sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order) VALUES(?,?,?,?,?,'Retained issue','Original body',0)")
+                .bind(id).bind(project).bind(number).bind(simple_id).bind(status).execute(&pool).await.unwrap();
+        }
+        let tag = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO local_tags(id,project_id,name,color) VALUES(?,?,'retained','blue')",
+        )
+        .bind(tag)
+        .bind(project)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO local_issue_tags(id,issue_id,tag_id) VALUES(?,?,?)")
+            .bind(Uuid::new_v4())
+            .bind(issue)
+            .bind(tag)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_issue_relationships(id,issue_id,related_issue_id,relationship_type) VALUES(?,?,?,'related')")
+            .bind(Uuid::new_v4()).bind(issue).bind(related).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO local_issue_comments(id,issue_id,message) VALUES(?,?,'Retained comment')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(issue)
+        .execute(&pool)
+        .await
+        .unwrap();
+        {
+            let mut conn = pool.acquire().await.unwrap();
+            crate::issue_search::sync(&mut conn, issue).await.unwrap();
+        }
+        let tables = sqlx::query_scalar::<_, String>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != '_sqlx_migrations' AND name NOT GLOB 'saved_filter*' AND name NOT GLOB 'issue_search_fts*' ORDER BY name")
             .fetch_all(&pool).await.unwrap();
         async fn snapshot(pool: &SqlitePool, tables: &[String]) -> Vec<Vec<String>> {
             let mut snapshot = Vec::new();
@@ -174,7 +208,7 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(",");
                 let query = format!(
-                    "SELECT json_array({values}) FROM \"{}\" ORDER BY rowid",
+                    "SELECT json_array({values}) FROM \"{}\" ORDER BY 1",
                     table.replace('"', "\"\"")
                 );
                 // Table and column identifiers from the fixture schema are quoted above.
@@ -188,20 +222,46 @@ mod tests {
             snapshot
         }
         let before = snapshot(&pool, &tables).await;
-        // This fixture verifies the saved-filter addition, not retention of
-        // retired tables through every subsequent schema migration.
-        let saved_filters = Migrator::new(ResolvedMigrations(
-            compatible
-                .iter()
-                .filter(|m| m.version <= 20261123000000)
-                .cloned()
-                .collect(),
-        ))
-        .await
-        .unwrap();
-        saved_filters.run(&pool).await.unwrap();
-        saved_filters.run(&pool).await.unwrap();
+        let filter = Uuid::new_v4();
+        sqlx::query("INSERT INTO saved_filters VALUES(?,?,'{}',1,'2026-01-01','2026-01-01')")
+            .bind(filter)
+            .bind(project)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO saved_filter_semantic_cache VALUES(?,1,'{}')")
+            .bind(filter)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO saved_filter_requests VALUES(?,'fixture',?,'{}',NULL)")
+            .bind(project)
+            .bind(Uuid::new_v4())
+            .execute(&pool)
+            .await
+            .unwrap();
+        crate::run_migrations(&pool).await.unwrap();
+        crate::run_migrations(&pool).await.unwrap();
+        assert!(
+            sqlx::query_scalar::<_, String>(
+                "SELECT name FROM sqlite_schema WHERE name GLOB '*saved_filter*'"
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+        );
         assert_eq!(snapshot(&pool, &tables).await, before);
+        assert_eq!(
+            sqlx::query_scalar::<_, Uuid>(
+                "SELECT k.issue_id FROM issue_search_fts f JOIN issue_search_keys k ON k.key = f.rowid WHERE issue_search_fts MATCH ?",
+            )
+            .bind(crate::issue_search::keyword_match(&["Original".into()], false).unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            issue
+        );
         assert!(
             sqlx::query("PRAGMA foreign_key_check")
                 .fetch_all(&pool)
@@ -216,31 +276,6 @@ mod tests {
                 .unwrap(),
             "ok"
         );
-        let filter = Uuid::new_v4();
-        sqlx::query("INSERT INTO saved_filters VALUES(?,?,'{}',1,'2026-01-01','2026-01-01')")
-            .bind(filter)
-            .bind(project)
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO saved_filter_semantic_cache VALUES(?,1,'{}')")
-            .bind(filter)
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("DELETE FROM saved_filters WHERE id=?")
-            .bind(filter)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM saved_filter_semantic_cache")
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
-            0
-        );
-        assert_eq!(snapshot(&pool, &tables).await, before);
     }
 
     #[tokio::test]

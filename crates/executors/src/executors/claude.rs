@@ -864,13 +864,6 @@ impl ClaudeCode {
     ) -> Result<SpawnedChild, ExecutorError> {
         self.validate_permission_support()?;
         let protected_roots = crate::source_protection::roots(env)?;
-        let semantic_inference = crate::source_protection::inference(env);
-        if semantic_inference {
-            crate::source_protection::validate_inference_launcher(
-                &self.cmd,
-                self.claude_code_router.unwrap_or(false),
-            )?;
-        }
         if protected_roots.is_some() {
             crate::source_protection::validate_launcher(
                 &self.cmd,
@@ -987,7 +980,6 @@ impl ClaudeCode {
             .args(&args);
 
         if protected_roots.is_none()
-            && !semantic_inference
             && (self.model.is_none() || self.effort.is_none())
             && let Ok(selection) = self.read_run_selection(current_dir).await
         {
@@ -1004,11 +996,7 @@ impl ClaudeCode {
             // authentication/profile validation above remains mandatory.
             command.args([
                 "--tools",
-                if semantic_inference {
-                    ""
-                } else {
-                    "Read,Glob,Grep,Bash"
-                },
+                "Read,Glob,Grep,Bash",
                 "--disallowedTools",
                 "AskUserQuestion,Edit,Write,NotebookEdit,Agent,Task,Skill,mcp__*",
                 "--strict-mcp-config",
@@ -1019,9 +1007,6 @@ impl ClaudeCode {
                 "--settings",
                 &settings.to_string(),
             ]);
-        }
-        if semantic_inference {
-            command.arg("--disable-slash-commands");
         }
         let repository_roots = env.repository_roots();
         let conflicts = crate::repo_skills::ambiguous_claude_names(&repository_roots);
@@ -1063,11 +1048,7 @@ impl ClaudeCode {
 
         let new_stdout = create_stdout_pipe_writer(&mut child)?;
         let permission_mode = self.permission_mode();
-        let mut hooks = if semantic_inference {
-            None
-        } else {
-            self.get_hooks()
-        };
+        let mut hooks = self.get_hooks();
         if instruction_state.is_some() {
             let hooks = hooks.get_or_insert_with(|| serde_json::json!({}));
             hooks["PreCompact"] = serde_json::json!([{"hookCallbackIds":[instructions::CALLBACK]}]);

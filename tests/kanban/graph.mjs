@@ -156,28 +156,6 @@ run: try {
   assert.equal(titleById.size, total);
   const retainedIssue = issueList.issues.find((issue) => issue.archived);
   assert.ok(retainedIssue);
-  const saved = await api(`/api/projects/${project}/saved-filters`, "POST", {
-    request_id: crypto.randomUUID(),
-    definition: {
-      name: "Graph archive fixture",
-      natural_language: null,
-      context: null,
-      machine: {
-        simple_id: retainedIssue.simple_id,
-        status_ids: [],
-        priorities: [],
-        assignee_ids: [],
-        tag_ids: [],
-        tag_mode: "any",
-        include_unassigned: false,
-        archived: "all",
-        search: null,
-        created_at: null,
-        updated_at: null,
-        relation: null,
-      },
-    },
-  });
   assert.equal(snapshot.issue_ids.length, total);
   assert.equal(snapshot.input.relationships.length, recorded);
   assert.equal(snapshot.input.vectors, undefined);
@@ -192,9 +170,10 @@ run: try {
   assert.equal(light.input, undefined);
 
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1440, height: 960 },
   });
+  const page = await context.newPage();
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -275,7 +254,6 @@ run: try {
   const search = page.getByPlaceholder("Search issues...");
   const numberAndTitle = renderedNodes.first().locator("button");
   const label = await numberAndTitle.getAttribute("title");
-  const issueNumber = label.split(" ")[0];
   const shownFromServer = titleById.get(
     await renderedNodes.first().getAttribute("data-id"),
   );
@@ -379,7 +357,6 @@ run: try {
           graphUrl,
           issue: titleById.get(child.id),
           neighbor: anchor,
-          savedFilter: child.id !== retainedIssue.id ? saved.id : undefined,
         });
       }
       const title = "MCP · 2.0";
@@ -470,7 +447,7 @@ run: try {
     );
     await page.mouse.click(target.x, target.y);
     const close = page.getByRole("button", {
-      name: "Close panel",
+      name: "Close graph side pane",
       exact: true,
     });
     await expect(close).toBeVisible();
@@ -503,11 +480,12 @@ run: try {
       );
     }
     await expect(page.locator("[data-graph-opening]")).toHaveCount(0);
-    const details = page.locator("#kanban-right");
+    const panePanel = page.locator("#kanban-right");
+    const details = page.locator("#graph-panel-details");
     const canvasTop = () =>
       graph.evaluate((element) => element.getBoundingClientRect().top);
     const splitTop = await canvasTop();
-    const width = async () => (await details.boundingBox())?.width;
+    const width = async () => (await panePanel.boundingBox())?.width;
     const openWidth = await width();
     const pane = page.locator(".react-flow__pane");
     const background = await pane.evaluate((element) => {
@@ -528,7 +506,8 @@ run: try {
     await expect
       .poll(() => new URL(page.url()).searchParams.get("issue"))
       .toBeNull();
-    await expect(details.getByRole("button")).toHaveCount(1);
+    await expect(close).toBeVisible();
+    await expect(details).not.toContainText(titleById.get(target.id).simple_id);
     assert.equal(await width(), openWidth);
 
     assert.equal(await canvasTop(), splitTop);
@@ -557,87 +536,6 @@ run: try {
     await canvas.dispose();
     assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
   }
-
-  const savedSelect = page.getByRole("combobox", { name: "Saved filter" });
-  if (!process.env.LVK_GRAPH_PAN_ONLY) {
-    await reset.click();
-    const excluded = renderedNodes
-      .locator(`[title^="${issueNumber} "]`)
-      .first();
-    const other =
-      issueNumber === retainedIssue.simple_id
-        ? renderedNodes
-            .locator(`button:not([title^="${retainedIssue.simple_id} "])`)
-            .first()
-        : excluded;
-    const detailId = await other.locator("..").getAttribute("data-id");
-    await other.click();
-    await expect
-      .poll(() => new URL(page.url()).searchParams.get("issue"))
-      .toBe(detailId);
-    const closeDetail = page.getByRole("button", {
-      name: "Close panel",
-      exact: true,
-    });
-    await expect(closeDetail).toBeVisible();
-    let releaseEvaluation;
-    const evaluationGate = new Promise((resolve) => {
-      releaseEvaluation = resolve;
-    });
-    const evaluationUrl = "**/saved-filters/*/evaluate";
-    let evaluationStarted = false;
-    await page.route(evaluationUrl, async (route) => {
-      evaluationStarted = true;
-      await evaluationGate;
-      await route.continue().catch(() => {});
-    });
-    try {
-      await savedSelect.selectOption(saved.id);
-      await expect.poll(() => evaluationStarted).toBe(true);
-      await expect
-        .poll(() => new URL(page.url()).searchParams.get("issue"))
-        .toBe(detailId);
-    } finally {
-      releaseEvaluation();
-    }
-    await expect
-      .poll(() => new URL(page.url()).pathname)
-      .toBe(`/projects/${project}/graph`);
-    await expect
-      .poll(() => new URL(page.url()).searchParams.get("issue"))
-      .toBeNull();
-    assert.equal(new URL(page.url()).searchParams.get("savedFilter"), saved.id);
-    await expect(closeDetail).toHaveCount(0);
-    await expect(
-      renderedNodes.locator(`[title^="${titleById.get(detailId).simple_id} "]`),
-    ).toHaveCount(0);
-    await page.unroute(evaluationUrl);
-    await reset.click();
-    const kept = renderedNodes.locator(
-      `button[title^="${retainedIssue.simple_id} "]`,
-    );
-    await expect(kept).toBeVisible();
-    await expect(visibleDates).toHaveCount(1);
-    assert.deepEqual(await cardPosition(kept.locator("..")), {
-      x: 0,
-      y: 0,
-    });
-    assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
-    await savedSelect.selectOption("__none__");
-    await reset.click();
-  }
-
-  await savedSelect.selectOption(saved.id);
-  await expect(page.getByText(counts(1, total))).toBeVisible();
-  await reset.click();
-  await expect(renderedNodes).toHaveCount(1);
-  await expect(renderedNodes.first()).toHaveAttribute(
-    "data-id",
-    retainedIssue.id,
-  );
-  await savedSelect.selectOption("__none__");
-  await expect(page.getByText(counts(total, total))).toBeVisible();
-  assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
 
   await expect(renderedEdges.first()).toBeAttached();
   await reset.click();
@@ -717,6 +615,7 @@ run: try {
     break run;
   }
 
+  await checkbox.uncheck();
   await search.fill(shownFromServer.title);
   await expectResultCardsInside([shownFromServer.id]);
   const camera = () =>
@@ -774,7 +673,7 @@ run: try {
   await expect(
     settings.getByText("Graph refresh requested.", { exact: true }),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
   await expect(settings).toHaveCount(0);
   assert.deepEqual(await camera(), manualCamera);
   assert.equal(await page.evaluate(() => window.graphRuns.length), 1);
@@ -839,14 +738,14 @@ run: try {
     await expect(
       directLink.getByLabel("Issue graph", { exact: true }),
     ).toHaveCount(0);
-    await expect(directLink.locator("#kanban-right")).not.toContainText(
+    await expect(directLink.locator("#graph-panel-details")).not.toContainText(
       shownFromServer.simple_id,
     );
     await directLink.unroute(graphStatus);
     await expect(
       directLink.getByLabel("Issue graph", { exact: true }),
     ).toBeVisible({ timeout: 20000 });
-    await expect(directLink.locator("#kanban-right")).toContainText(
+    await expect(directLink.locator("#graph-panel-details")).toContainText(
       shownFromServer.simple_id,
     );
   } finally {
@@ -865,6 +764,11 @@ run: try {
     timeout: 20000,
   });
   await search.clear();
+  await expect(page.getByText(counts(total, total))).toBeVisible();
+
+  // Start the deletion and Project-switch checks with a fresh query cache
+  // after the simulated authorization and network failures.
+  await page.reload();
   await expect(page.getByText(counts(total, total))).toBeVisible();
 
   const relatedIds = new Set(
@@ -927,7 +831,9 @@ run: try {
   await page.getByLabel("Lucky Vibe Kanban", { exact: true }).click();
   await expect(page).toHaveURL(new RegExp(project));
   if (!new URL(page.url()).pathname.endsWith("/graph")) await graphTab.click();
-  await expect(page.getByText(counts(total - 1, total - 1))).toBeVisible();
+  await expect(page.getByText(counts(total - 1, total - 1))).toBeVisible({
+    timeout: 15000,
+  });
   assert.equal(
     await page.evaluate(() => window.graphRuns.length),
     launchesBeforeReturn,

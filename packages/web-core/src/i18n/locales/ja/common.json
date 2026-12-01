@@ -459,7 +459,6 @@
     "noIssues": "このプロジェクトには Issue がありません。",
     "noPlacement": "配置できる Issue がまだありません。",
     "noMatches": "フィルターに一致する配置済みの Issue がありません。",
-    "waitingFilter": "保存フィルターの結果を待っています。",
     "filtersDescription": "グラフに表示する Issue を選択します。",
     "updateFailed": "グラフを更新できませんでした。直前に確認できたグラフを表示しています。",
     "regenerate": "再生成",

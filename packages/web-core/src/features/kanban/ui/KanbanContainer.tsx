@@ -2,8 +2,6 @@ import type { GraphConsultationCapture } from '@/features/kanban-graph/model/gra
 import { useLocation } from '@tanstack/react-router';
 import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { usePendingAsyncQuestions } from './usePendingAsyncQuestions';
-import { useSavedFilter } from '@/shared/hooks/useSavedFilter';
-import { SavedFilterBar } from '@/shared/components/saved-filters/SavedFilterBar';
 import type { TFunction } from 'i18next';
 import { dropRankAfterActivity } from './kanbanOrder';
 import { projectKanbanItems, type KanbanItems } from './kanbanProjection';
@@ -272,7 +270,6 @@ export function KanbanContainer({
               'priority',
               'assignee',
               'tag',
-              'savedFilter',
               'issues',
               'title',
               'scope',
@@ -386,18 +383,6 @@ export function KanbanContainer({
   const openProjectsGuide = useCallback(() => {
     executeAction(Actions.ProjectsGuide);
   }, [executeAction]);
-
-  const savedFilter = useSavedFilter(!selectionOnly);
-  useEffect(() => {
-    if (savedFilter.selected && !graphVisible)
-      setProjectView(projectId, 'kanban');
-  }, [
-    savedFilter.id,
-    savedFilter.selected,
-    projectId,
-    setProjectView,
-    graphVisible,
-  ]);
 
   const projectViewSelection = useUiPreferencesStore(
     (s) => s.kanbanProjectViewSelections[projectId]
@@ -516,35 +501,16 @@ export function KanbanContainer({
   const issueArchiveScope = graphVisible ? graphArchiveScope : archiveScope;
   const filteredIssues = useMemo(
     () =>
-      savedFilter.selected
-        ? savedFilter.ready
-          ? (graphVisible ? matchingIssues : graphFilterIssues).filter(
-              (issue) =>
-                savedFilter.issueIds?.has(issue.id) &&
-                (!graphVisible ||
-                  issueArchiveScope === 'all' ||
-                  issue.archived === (issueArchiveScope === 'archived'))
-            )
-          : []
-        : matchingIssues.filter(
-            (issue) =>
-              (graphVisible ||
-                statuses.some(
-                  (status) => status.id === issue.status_id && !status.hidden
-                )) &&
-              (issueArchiveScope === 'all' ||
-                issue.archived === (issueArchiveScope === 'archived'))
-          ),
-    [
-      matchingIssues,
-      statuses,
-      graphVisible,
-      issueArchiveScope,
-      graphFilterIssues,
-      savedFilter.selected,
-      savedFilter.ready,
-      savedFilter.issueIds,
-    ]
+      matchingIssues.filter(
+        (issue) =>
+          (graphVisible ||
+            statuses.some(
+              (status) => status.id === issue.status_id && !status.hidden
+            )) &&
+          (issueArchiveScope === 'all' ||
+            issue.archived === (issueArchiveScope === 'archived'))
+      ),
+    [matchingIssues, statuses, graphVisible, issueArchiveScope]
   );
 
   const setKanbanSearchQuery = useCallback(
@@ -703,7 +669,6 @@ export function KanbanContainer({
   const clearGraphFilters = () => {
     updateGraphFilters({
       q: undefined,
-      savedFilter: undefined,
       archived: undefined,
       children: undefined,
       priority: undefined,
@@ -789,8 +754,8 @@ export function KanbanContainer({
 
   // Filter statuses: visible (non-hidden) for kanban, hidden for tabs
   const visibleStatuses = useMemo(
-    () => sortedStatuses.filter((s) => savedFilter.selected || !s.hidden),
-    [sortedStatuses, savedFilter.selected]
+    () => sortedStatuses.filter((s) => !s.hidden),
+    [sortedStatuses]
   );
 
   const defaultCreateStatusId = sortedStatuses.find(
@@ -804,7 +769,6 @@ export function KanbanContainer({
 
   const createAssigneeIds = useMemo(() => {
     const assigneeIds = new Set<string>();
-    if (savedFilter.selected) return [];
 
     for (const assigneeId of kanbanFilters.assigneeIds) {
       if (assigneeId === KANBAN_ASSIGNEE_FILTER_VALUES.UNASSIGNED) {
@@ -822,7 +786,7 @@ export function KanbanContainer({
     }
 
     return [...assigneeIds];
-  }, [kanbanFilters.assigneeIds, userId, savedFilter.selected]);
+  }, [kanbanFilters.assigneeIds, userId]);
 
   const listViewStatuses = visibleStatuses;
 
@@ -870,8 +834,7 @@ export function KanbanContainer({
     }
     return grouped;
   }, [kanbanFilters, statuses, filteredIssues]);
-  const [storedItems, setItems] = useState<Record<string, string[]>>({});
-  const items = savedFilter.selected ? derivedItems : storedItems;
+  const [items, setItems] = useState<Record<string, string[]>>({});
   const [dragPreview, setDragPreview] = useState<KanbanItems | null>(null);
   const handleDragPreview = useCallback(
     (result: DropResult | null) => {
@@ -887,7 +850,6 @@ export function KanbanContainer({
 
   const motionScope = JSON.stringify([
     projectId,
-    savedFilter.id,
     kanbanFilters,
     activeViewId,
     archiveScope,
@@ -1170,19 +1132,12 @@ export function KanbanContainer({
 
     if (graphVisible) {
       const deleted = !issuesById.has(selectedKanbanIssueId);
-      const excludedBySavedFilter =
-        savedFilter.selected &&
-        savedFilter.ready &&
-        !savedFilter.stale &&
-        !bypassGraphFilters &&
-        !savedFilter.issueIds?.has(selectedKanbanIssueId);
       const excludedFromGraph =
         graphPopulation && !graphPopulation.has(selectedKanbanIssueId);
-      if (deleted || excludedFromGraph || excludedBySavedFilter) {
+      if (deleted || excludedFromGraph) {
         appNavigation.goToProject(projectId, { replace: true });
       }
     } else if (
-      (!savedFilter.selected || savedFilter.ready) &&
       !filteredIssues.some((issue) => issue.id === selectedKanbanIssueId)
     ) {
       appNavigation.goToProject(projectId);
@@ -1194,13 +1149,8 @@ export function KanbanContainer({
     projectLoading,
     graphVisible,
     graphPopulation,
-    bypassGraphFilters,
     issuesById,
     filteredIssues,
-    savedFilter.selected,
-    savedFilter.ready,
-    savedFilter.stale,
-    savedFilter.issueIds,
   ]);
 
   // Clear multi-selection when project or view mode changes
@@ -1463,9 +1413,6 @@ export function KanbanContainer({
         </div>
 
         {issueViewVisible && (
-          <SavedFilterBar view={savedFilter} count={filteredIssues.length} />
-        )}
-        {issueViewVisible && (graphVisible || !savedFilter.selected) && (
           <div
             className={cn(
               'flex gap-base',
@@ -1565,14 +1512,10 @@ export function KanbanContainer({
             userId={userId}
             issues={issuesById}
             filteredIssues={filteredIssues}
-            filterReady={
-              bypassGraphFilters ||
-              (!projectLoading && (!savedFilter.selected || savedFilter.ready))
-            }
+            filterReady={bypassGraphFilters || !projectLoading}
             filtersActive={
               !selectionOnly &&
-              (!!savedFilter.selected ||
-                !!kanbanFilters.searchQuery.trim() ||
+              (!!kanbanFilters.searchQuery.trim() ||
                 kanbanFilters.priorities.length > 0 ||
                 kanbanFilters.assigneeIds.length > 0 ||
                 kanbanFilters.tagIds.length > 0 ||
@@ -1580,14 +1523,7 @@ export function KanbanContainer({
                 !graphShowsSubIssues ||
                 graphArchiveScope !== 'all')
             }
-            filterTitle={
-              [
-                kanbanFilters.searchQuery.trim(),
-                savedFilter.definition.data?.name,
-              ]
-                .filter(Boolean)
-                .join(' · ') || undefined
-            }
+            filterTitle={kanbanFilters.searchQuery.trim() || undefined}
             selection={selectedIds}
             selectionOnly={selectionOnly}
             relationAnchor={relationAnchor}
@@ -1637,11 +1573,6 @@ export function KanbanContainer({
         <div className="flex-1 min-h-0">
           <TodoPanel key={projectId} projectId={projectId} grid />
         </div>
-      ) : savedFilter.selected && !savedFilter.ready ? (
-        <div
-          className="flex-1"
-          aria-busy={savedFilter.state === 'evaluating'}
-        />
       ) : kanbanViewMode === 'kanban' ? (
         visibleStatuses.length === 0 ? (
           <div className="flex-1 flex items-center justify-center">
@@ -1901,13 +1832,9 @@ export function KanbanContainer({
         </div>
       )}
 
-      {projectView === 'kanban' &&
-        isMultiSelectActive &&
-        (!savedFilter.selected ||
-          (savedFilter.ready &&
-            [...selectedIssueIds].every((id) =>
-              savedFilter.issueIds?.has(id)
-            ))) && <BulkActionBarContainer projectId={projectId} />}
+      {projectView === 'kanban' && isMultiSelectActive && (
+        <BulkActionBarContainer projectId={projectId} />
+      )}
     </div>
   );
 }

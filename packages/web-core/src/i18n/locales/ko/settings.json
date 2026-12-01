@@ -27,8 +27,7 @@
         "agent-toolsDesc": "Native MCP servers and Skills",
         "remote-projects": "프로젝트",
         "remote-projectsDesc": "프로젝트 관리",
-        "mcp-integration": "MCP integration",
-        "saved-filters": "칸반 보드 필터"
+        "mcp-integration": "MCP integration"
       }
     },
     "general": {
@@ -584,7 +583,6 @@
       "newReview": "Review another push"
     },
     "scope": {
-      "saved-filters": "Manage shared Kanban filter definitions for a project."
     }
   },
   "integrations": {

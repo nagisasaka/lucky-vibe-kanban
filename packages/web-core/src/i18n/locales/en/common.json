@@ -1043,7 +1043,6 @@
     "noIssues": "There are no issues in this project.",
     "noPlacement": "No issues can be placed yet.",
     "noMatches": "No placed issues match the current filters.",
-    "waitingFilter": "Waiting for saved filter results.",
     "filtersDescription": "Choose which issues to display in the graph.",
     "updateFailed": "The graph update failed. The last verified graph is still shown.",
     "regenerate": "Regenerate",

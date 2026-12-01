@@ -41,7 +41,6 @@ mod project_utilities;
 pub mod releases;
 pub mod repo;
 mod resource_observation;
-pub mod saved_filters;
 pub mod scratch;
 pub mod search;
 pub mod sessions;
@@ -78,7 +77,6 @@ pub fn router(
         .merge(tags::router(&deployment))
         .merge(todos::router())
         .merge(design_notes::router())
-        .merge(saved_filters::router())
         .merge(kanban_graph::router(deployment.db().pool.clone()))
         .merge(graph_consultation::router())
         .merge(filesystem::router())

@@ -251,19 +251,8 @@ export function createLocalAppNavigation(): AppNavigation {
         ? null
         : parseLocalHostIdFromPathname(router.state.location.pathname);
 
-    const currentDestination = resolveLocalDestinationFromPath(
-      router.state.location.pathname
-    );
-    const savedFilter =
-      'projectId' in destination &&
-      currentDestination &&
-      'projectId' in currentDestination &&
-      destination.projectId === currentDestination.projectId
-        ? (router.state.location.search as { savedFilter?: string }).savedFilter
-        : undefined;
     void router.navigate({
       ...destinationToLocalTarget(destination, { currentHostId }),
-      search: { savedFilter },
       ...(transition?.replace !== undefined
         ? { replace: transition.replace }
         : {}),
@@ -330,37 +319,6 @@ export function createLocalAppNavigation(): AppNavigation {
     goToWorkspaceVsCode: (workspaceId, transition) =>
       navigateTo({ kind: 'workspace-vscode', workspaceId }, transition),
     goToExport: (transition) => navigateTo({ kind: 'export' }, transition),
-    setProjectSavedFilter: (projectId, savedFilter) => {
-      const current = resolveLocalDestinationFromPath(
-        router.state.location.pathname
-      );
-      const destination: AppDestination =
-        current && 'projectId' in current && current.projectId === projectId
-          ? current
-          : { kind: 'project', projectId };
-      if (destination.kind === 'project' && destination.view === 'graph') {
-        updateGraph(
-          projectId,
-          (previous) => ({
-            ...previous,
-            savedFilter,
-            anchor: undefined,
-            scope: 'all',
-          }),
-          undefined,
-          { graphEntry: undefined }
-        );
-        return;
-      }
-      void router.navigate({
-        ...destinationToLocalTarget(destination, {
-          currentHostId: parseLocalHostIdFromPathname(
-            router.state.location.pathname
-          ),
-        }),
-        search: (previous) => ({ ...previous, savedFilter }),
-      });
-    },
     goToProjectView: (projectId, view, viewerId) => {
       const key = viewerId ? JSON.stringify([viewerId, projectId]) : null;
       const location = router.state.location;
@@ -500,16 +458,6 @@ export function createLocalAppNavigation(): AppNavigation {
           params: { projectId },
           search: {
             issue: issueId,
-            savedFilter: (() => {
-              const current = resolveLocalDestinationFromPath(
-                router.state.location.pathname
-              );
-              return current &&
-                'projectId' in current &&
-                current.projectId === projectId
-                ? router.state.location.search.savedFilter
-                : undefined;
-            })(),
           },
           replace: transition?.replace,
         });

@@ -576,7 +576,7 @@ export function KanbanGraph({
           <p className="pointer-events-none absolute inset-0 grid place-items-center text-sm text-low">
             {t(
               !filterReady && filtered
-                ? 'kanbanGraph.waitingFilter'
+                ? 'states.loading'
                 : !total
                   ? 'kanbanGraph.noIssues'
                   : !layout?.nodes.length
