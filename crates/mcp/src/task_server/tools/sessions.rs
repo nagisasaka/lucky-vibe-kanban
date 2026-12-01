@@ -68,6 +68,7 @@ struct ListSessionsResponse {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct RunCodingAgentInSessionRequest {
     project_id: Option<Uuid>,
     request_id: Option<Uuid>,
@@ -94,9 +95,6 @@ struct RunCodingAgentInSessionRequest {
         description = "First Run only: execution mode, including supported Goal mode. For later Runs use overrides."
     )]
     execution_mode: Option<ExecutionMode>,
-    /// Legacy attachment IDs are rejected until LOCAL-526.
-    #[serde(default)]
-    attachment_ids: Vec<Uuid>,
     #[schemars(description = "Session ID to run the coding agent in")]
     session_id: Uuid,
     #[schemars(description = "Prompt for the coding agent")]
@@ -275,7 +273,6 @@ impl McpServer {
             prompt,
             project_id,
             request_id,
-            attachment_ids,
             agent_run_id,
             overrides,
             model_id,
@@ -283,15 +280,12 @@ impl McpServer {
             execution_mode,
         }): Parameters<RunCodingAgentInSessionRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        if !attachment_ids.is_empty() {
-            return Self::attachments_unavailable();
-        }
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Self::err("prompt must not be empty", None);
         }
 
-        let mut body = serde_json::json!({"project_id":project_id.or_else(||self.context.as_ref().and_then(|c|c.project_id)),"request_id":request_id,"agent_run_id":agent_run_id,"session_id":session_id,"prompt":prompt,"attachment_ids":attachment_ids,"overrides":overrides});
+        let mut body = serde_json::json!({"project_id":project_id.or_else(||self.context.as_ref().and_then(|c|c.project_id)),"request_id":request_id,"agent_run_id":agent_run_id,"session_id":session_id,"prompt":prompt,"overrides":overrides});
         if let Some(model_id) = model_id {
             body["model_id"] = serde_json::json!(model_id);
         }
@@ -523,7 +517,6 @@ mod review_tests {
                     request_id: Some(request),
                     agent_run_id: explicit.then_some(run),
                     overrides: serde_json::from_value(overrides.clone()).unwrap(),
-                    attachment_ids: vec![],
                     prompt: "Continue".into(),
                     model_id: None,
                     reasoning_id: None,
@@ -539,7 +532,6 @@ mod review_tests {
                 serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
             assert_eq!(posted["request_id"], request.to_string());
             assert_eq!(posted["overrides"], overrides);
-            assert_eq!(posted["attachment_ids"], json!([]));
         }
     }
 

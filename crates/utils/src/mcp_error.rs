@@ -33,17 +33,7 @@ pub struct Diagnostic {
     pub correlation_id: Uuid,
 }
 
-pub const MCP_ATTACHMENTS_UNAVAILABLE: &str =
-    "MCP attachments are unavailable pending redesign in LOCAL-526.";
-
 impl Diagnostic {
-    pub fn attachments_unavailable() -> Self {
-        let mut diagnostic = Self::new(Category::Unavailable, Outcome::Failed);
-        diagnostic.message = MCP_ATTACHMENTS_UNAVAILABLE;
-        diagnostic.recovery = "await_local_526";
-        diagnostic
-    }
-
     pub fn new(category: Category, outcome: Outcome) -> Self {
         let (recovery, message) = if outcome == Outcome::Unknown {
             (

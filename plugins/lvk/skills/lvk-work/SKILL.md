@@ -190,14 +190,23 @@ distinguish observed execution/approval behaviour from unverified expectations.
 
 ## Attach material files
 
-Use Issue details in the LVK web app to upload material to an Issue. LVK
-places the Issue's attachments in its Workspaces when a coding run starts.
-For an existing Workspace, uploading in its chat also places the file there
-immediately.
+Use `upload_issue_attachment` to save material on an existing Issue. Supply its
+Project ID, Issue ID, and a request ID. Prefer Host File (20 MiB) when the
+client can pass files, such as ChatGPT, or use standard inline base64 for
+small inputs (2 MiB decoded). If Claude cannot supply the original bytes,
+have the human upload in LVK Issue details. Claude Code or Codex using
+stdio MCP can pass a relative `path` (20 MiB) for a file in the current
+Workspace, including `.lvk/local`, when attaching to its current Issue.
+After response loss, check `get_operation` with the same request ID.
 
-The legacy `upload_attachment` and `place_attachments` MCP tools return
-an unavailable error pending redesign in LOCAL-526. Omit `attachment_ids`
-from MCP execution requests. Use `get_operation` for remote execution receipts.
+Use `list_issue_attachments` and `get_issue_attachment` for material
+uploaded through either MCP or the UI. Get can return PNG, JPEG, GIF, and
+WebP images through 4 MiB, and PDF resources or UTF-8 plain text through
+2 MiB. Use the authenticated Issue attachment UI when a format, size, or
+client cannot receive MCP content.
+
+LVK places Issue attachments in `.lvk/attachments/` before a Workspace
+run starts. Upload in Workspace chat for immediate placement there.
 
 ## Start Codex Goal from an Issue
 

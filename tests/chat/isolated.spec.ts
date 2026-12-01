@@ -405,7 +405,6 @@ test("built application: real Codex steering is persisted once and survives reco
       directory_path: directory,
       linked_issue: null,
       executor_config: { executor: "CODEX", execution_mode: "code" },
-      attachment_ids: [],
       prompt:
         "Bounded UI regression test. Do not read or change files, access credentials, use subagents or send network requests. Run a shell command that sleeps for 40 seconds, then reply INITIAL_DONE. If steered, include the supplied token in your final reply. Do nothing else.",
     });

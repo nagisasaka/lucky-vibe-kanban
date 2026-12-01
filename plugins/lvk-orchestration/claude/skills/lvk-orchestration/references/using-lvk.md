@@ -21,3 +21,13 @@
 - **Investigation findings:** evidence and uncertainty first, with enough detail to support a decision.
 
 The goal is not to make the conversation efficient at the expense of insight. It is to preserve creative immersion while delegating execution friction to LVK.
+
+## Issue material
+
+For materials that belong with an existing Issue, use `list_issue_attachments`
+and `get_issue_attachment` to read originals shared through the UI or MCP.
+Use `upload_issue_attachment` when the client can supply the original bytes.
+Prefer ChatGPT Host File where available. Claude remote clients can use LVK
+Issue details for uploads if they cannot supply the file. A Workspace agent
+using stdio can upload an output file by relative `path` to its current Issue.
+List and get support reviewing Issue material without starting work.

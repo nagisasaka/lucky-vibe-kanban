@@ -38,6 +38,7 @@ pub enum CreateWorkspaceMode {
 }
 
 #[derive(Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
 pub struct CreateAndStartWorkspaceRequest {
     #[serde(default)]
     pub mode: CreateWorkspaceMode,

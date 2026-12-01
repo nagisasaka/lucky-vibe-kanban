@@ -103,7 +103,6 @@ test("subscription preflight, real runtime lifecycle and browser output", async 
         repos: [],
         directory_path: rejectedDirectory,
         linked_issue: null,
-        attachment_ids: [],
         executor_config: { ...config, variant: selectedVariant },
         prompt: "Must never reach runtime",
       },
@@ -148,7 +147,6 @@ test("subscription preflight, real runtime lifecycle and browser output", async 
       repos: [],
       directory_path: deniedDirectory,
       linked_issue: null,
-      attachment_ids: [],
       executor_config: { ...config, permission_policy: permission },
       prompt: "Must not launch an interactive provider",
     });
@@ -174,7 +172,6 @@ test("subscription preflight, real runtime lifecycle and browser output", async 
     repos: [],
     directory_path: directory,
     linked_issue: null,
-    attachment_ids: [],
     executor_config: config,
     prompt: "Fixture start CLAUDE_FIXTURE_RESULT_HOLD",
   });

@@ -165,9 +165,6 @@ struct StartArgs {
     /// Optional objective for Codex Goal. Null or omission uses the standard Issue Goal. LVK adds the live Issue reference and validates the final 4,000 Unicode-character limit. Legacy PlanWithGoal runs Plan and rejects this field.
     #[schemars(length(min = 1))]
     goal_objective: Option<String>,
-    /// Legacy attachment IDs are rejected until LOCAL-526.
-    #[serde(default)]
-    attachment_ids: Vec<Uuid>,
 }
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -911,9 +908,7 @@ pub(super) async fn call(
         }
         "start_workspace" => {
             let args: StartArgs = arguments(input.clone())?;
-            if !args.attachment_ids.is_empty() {
-                return Err(utils::mcp_error::Diagnostic::attachments_unavailable().into());
-            }
+
             remote.require_issue(args.project_id, args.issue_id).await?;
             remote.operations().submit_and_wait(actor,args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id}),move|operation|async move {
                 let request=match prepare_start(&owned.pool,&args,launch.defaults().await,operation).await {Ok(request)=>request,Err(error)=>return match error.downcast::<ApiError>() {

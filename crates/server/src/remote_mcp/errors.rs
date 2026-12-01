@@ -114,11 +114,8 @@ pub(super) fn receipt_diagnostic(
             | "selection_scope_changed"
             | "workspace_scope_changed",
         ) => Category::Permission,
-        Some(
-            "target_validation_failed" | "admission_validation_failed" | "attachments_not_verified",
-        ) => Category::Validation,
+        Some("target_validation_failed" | "admission_validation_failed") => Category::Validation,
         Some("target_unavailable" | "repository_unavailable") => Category::NotFound,
-        Some("attachment_service_unavailable") => Category::Unavailable,
         _ => Category::Internal,
     };
     Diagnostic::new(category, Outcome::Failed)

@@ -75,7 +75,6 @@ test("Claude uses the common approval UI and returns decisions to the original r
       repos: [],
       directory_path: directory,
       linked_issue: null,
-      attachment_ids: [],
       executor_config: {
         executor: "CLAUDE_CODE",
         execution_mode: "code",

@@ -18,12 +18,10 @@ struct McpWorkspaceRepoInput {
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct StartWorkspaceRequest {
     #[schemars(description = "Name for the workspace")]
     name: String,
-    /// Legacy attachment IDs are rejected until LOCAL-526.
-    #[serde(default)]
-    attachment_ids: Vec<Uuid>,
     request_id: Option<Uuid>,
     expected_revision: Option<String>,
     project_id: Option<Uuid>,
@@ -98,15 +96,11 @@ impl McpServer {
             execution_mode,
             repositories,
             issue_id,
-            attachment_ids,
             request_id,
             expected_revision,
             project_id,
         }): Parameters<StartWorkspaceRequest>,
     ) -> Result<CallToolResult, ErrorData> {
-        if !attachment_ids.is_empty() {
-            return Self::attachments_unavailable();
-        }
         if repositories.is_empty() {
             return Self::err("At least one repository must be specified.", None::<&str>);
         }
@@ -189,9 +183,7 @@ impl McpServer {
             resume_scope_path: None,
         };
 
-        // Keep the wire fingerprint of older attachment-free operation receipts.
-        let mut request = serde_json::json!(create_and_start_payload);
-        request["attachment_ids"] = serde_json::Value::Null;
+        let request = serde_json::json!(create_and_start_payload);
         let url = self.url("/api/mcp-stdio/start-workspace");
         let mut body = serde_json::json!({"issue_id":issue_id,"request_id":request_id,"project_id":project_id.or_else(||self.context.as_ref().and_then(|c|c.project_id)),"expected_revision":expected_revision,"request":request});
         if let Some(goal_objective) = goal_objective {
@@ -297,9 +289,5 @@ mod review_tests {
         assert_eq!(posted["request"]["executor_config"]["reasoning_id"], "high");
         assert!(posted["request"]["linked_issue"].is_null());
         assert_eq!(posted["project_id"], project.to_string());
-        assert_eq!(
-            posted["request"].get("attachment_ids"),
-            Some(&serde_json::Value::Null)
-        );
     }
 }

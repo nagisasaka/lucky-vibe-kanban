@@ -43,9 +43,6 @@ struct ChangeArgs {
     request_id: Uuid,
     #[schemars(length(min = 1, max = 32000))]
     prompt: String,
-    /// Legacy attachment IDs are rejected until LOCAL-526.
-    #[serde(default)]
-    attachment_ids: Vec<Uuid>,
     /// Applies only to the next run. Omitted fields preserve saved settings; explicit action=reset removes that override. Null is invalid.
     #[serde(default)]
     overrides: NextRunOverrides,
@@ -610,9 +607,7 @@ pub(super) async fn call(
         }).await?
     } else {
         let args: ChangeArgs = arguments(input.clone())?;
-        if !args.attachment_ids.is_empty() {
-            return Err(utils::mcp_error::Diagnostic::attachments_unavailable().into());
-        }
+
         ensure!(
             name != "steer_execution" || input.get("overrides").is_none(),
             super::errors::rejection_with_message(

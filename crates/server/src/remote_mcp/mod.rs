@@ -1,6 +1,7 @@
 //! Opt-in, authenticated MCP transport. Domain operations delegate to shared
 //! services.
 mod activity;
+mod attachment_input;
 #[cfg(test)]
 mod attachment_tests;
 mod attachments;
@@ -291,8 +292,7 @@ fn operation_scope(name: &str) -> Option<&'static str> {
         | "answer_question"
         | "start_workspace"
         | "start_session"
-        | "upload_attachment"
-        | "place_attachments"
+        | attachments::UPLOAD
         | "sync_repository_wiki"
         | "prepare_issue_archive"
         | "confirm_issue_archive"
@@ -593,6 +593,13 @@ impl Remote {
         let mutation = required_scope.is_some_and(|s| s != "lvk:runtime:read");
         let args = Value::Object(request.arguments.unwrap_or_default());
         let result = match request.name.as_ref() {
+            name @ (attachments::UPLOAD | attachments::LIST | attachments::GET) => {
+                let lease = context.extensions.get::<http::request::Parts>()
+                    .and_then(|parts| parts.extensions.get::<server_access::Lease>())
+                    .cloned();
+                attachments::call(self, principal, lease, name, args).await
+            }
+            _ => (match request.name.as_ref() {
             "get_execution_approval" => execution_approvals::status(self, args).await,
             "decide_execution_approval" => execution_approvals::call(self, principal, args).await,
             "prepare_issue_archive" | "confirm_issue_archive" | "unarchive_issue" => {
@@ -649,9 +656,6 @@ impl Remote {
             {
                 repository_wiki::call(self, principal, name, args).await
             }
-            "upload_attachment" | "place_attachments" => {
-                Err(utils::mcp_error::Diagnostic::attachments_unavailable().into())
-            }
             name if launch::tools().iter().any(|tool| tool.name == name) => {
                 launch::call(self, principal, name, args).await
             }
@@ -702,20 +706,26 @@ impl Remote {
                     None,
                 ));
             }
+            }).map(CallToolResult::structured),
         };
         if let Some(id) = audit_id {
             let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
-                .bind(if result.is_ok() {
-                    "success"
-                } else {
-                    "rejected"
-                })
+                .bind(
+                    if result
+                        .as_ref()
+                        .is_ok_and(|result| result.is_error != Some(true))
+                    {
+                        "success"
+                    } else {
+                        "rejected"
+                    },
+                )
                 .bind(id)
                 .execute(&self.pool)
                 .await;
         }
         match result {
-            Ok(value) => Ok(CallToolResult::structured(value)),
+            Ok(result) => Ok(result),
             Err(error) => {
                 // SQL/IO errors can contain private paths or queries. Only expose
                 // our explicit validation messages, never their diagnostic chain.

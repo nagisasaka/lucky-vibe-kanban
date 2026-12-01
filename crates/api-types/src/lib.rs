@@ -10,6 +10,7 @@ use serde::{Deserialize, Deserializer};
 pub mod identity;
 pub mod issue;
 pub mod issue_assignee;
+pub mod issue_attachments_mcp;
 pub mod issue_comment;
 pub mod issue_comment_reaction;
 pub mod issue_filter;

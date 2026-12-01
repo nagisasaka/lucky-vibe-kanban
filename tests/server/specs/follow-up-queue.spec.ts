@@ -58,7 +58,6 @@ test("real Codex steering, editable FIFO queue, cancellation and resume", async 
       directory_path: directory,
       linked_issue: null,
       executor_config: config,
-      attachment_ids: [],
       prompt:
         "Bounded integration test. Do not read or change files, use subagents, or access credentials. Run a shell command that sleeps for 45 seconds. Then reply INITIAL_DONE. If a steering message arrives, include its supplied token in your final reply. Do not start any additional task.",
     });

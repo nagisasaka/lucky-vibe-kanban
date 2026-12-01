@@ -43,7 +43,6 @@ for (const outcome of [
       directory_path: directory,
       linked_issue: null,
       executor_config: config,
-      attachment_ids: [],
       prompt: "Deterministic latency fixture",
     });
     const runId = created.agent_run.agent_run_id;

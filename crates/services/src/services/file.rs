@@ -20,6 +20,12 @@ pub enum FileError {
     #[error("File too large: {0} bytes (max: {1} bytes)")]
     TooLarge(u64, u64),
 
+    #[error("Workspace is no longer active and linked to this Issue")]
+    WorkspaceSourceChanged,
+
+    #[error("Issue attachment commit could not be confirmed")]
+    IssueCommitUncertain(#[source] sqlx::Error),
+
     #[error("Attachment placement could not be verified")]
     Placement,
 
@@ -31,6 +37,14 @@ pub enum FileError {
 
     #[error("Failed to build response: {0}")]
     ResponseBuildError(String),
+}
+
+pub fn valid_filename(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 
 /// Sanitize filename for filesystem safety:
@@ -68,7 +82,7 @@ fn sanitize_filename(name: &str) -> String {
     }
 }
 
-const MAX_SIZE: u64 = 20 * 1024 * 1024;
+pub const MAX_SIZE: u64 = 20 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct FileService {
@@ -99,6 +113,20 @@ impl FileService {
         project: Uuid,
         issue: Uuid,
     ) -> Result<File, FileError> {
+        self.store_issue_file_with_source(data, name, project, issue, None)
+            .await
+    }
+
+    /// The optional Workspace is only the source of the bytes. Its current
+    /// link and root must still match inside the Issue original's write transaction.
+    pub async fn store_issue_file_with_source(
+        &self,
+        data: &[u8],
+        name: &str,
+        project: Uuid,
+        issue: Uuid,
+        source: Option<(Uuid, &str)>,
+    ) -> Result<File, FileError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM local_issues WHERE id=? AND project_id=? AND archived=0)",
@@ -110,13 +138,31 @@ impl FileService {
         if !exists {
             return Err(FileError::NotFound);
         }
+        if let Some((workspace, root)) = source {
+            let linked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM workspaces w
+                 JOIN local_workspace_links l ON l.workspace_id=w.id
+                 WHERE w.id=? AND w.container_ref=? AND w.archived=0 AND w.worktree_deleted=0
+                 AND l.project_id=? AND l.issue_id=?)",
+            )
+            .bind(workspace)
+            .bind(root)
+            .bind(project)
+            .bind(issue)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !linked {
+                return Err(FileError::WorkspaceSourceChanged);
+            }
+        }
         let file = Self::insert(&mut tx, data, name, AttachmentOwner::Issue(issue), None).await?;
         let original = self.write_original(&file, data)?;
         if let Err(error) = tx.commit().await {
             if db::models::todo::commit_definitely_rejected(&error) {
                 remove_failed_upload(&file, &original);
+                return Err(error.into());
             }
-            return Err(error.into());
+            return Err(FileError::IssueCommitUncertain(error));
         }
         Ok(file)
     }
@@ -192,12 +238,7 @@ impl FileService {
         if size > MAX_SIZE {
             return Err(FileError::TooLarge(size, MAX_SIZE));
         }
-        if name.is_empty()
-            || name.len() > 255
-            || name
-                .chars()
-                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
-        {
+        if !valid_filename(name) {
             return Err(FileError::Placement);
         }
         let id = Uuid::new_v4();
@@ -289,7 +330,7 @@ impl FileService {
     }
 
     pub fn read_original(&self, file: &File) -> Result<Vec<u8>, FileError> {
-        if file.deleted_at.is_some() {
+        if file.deleted_at.is_some() || file.deletion_pending {
             return Err(FileError::Deleted);
         }
         let read = || {
