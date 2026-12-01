@@ -143,80 +143,25 @@ try {
       issue_id: issue.id,
       tag_id: tag.id,
     });
-  const workspace = (
-    await api("/api/workspaces", "POST", { name: "Search fixture workspace" })
-  ).data.id;
-  await api(`/api/workspaces/${workspace}/links`, "POST", {
-    project_id: project,
-    issue_id: issue.id,
-  });
-  const repoPath = path.join(instance, "repo");
-  await mkdir(repoPath);
-  execFileSync("git", ["init", "-b", "main", repoPath], { stdio: "ignore" });
-  execFileSync(
-    "git",
-    [
-      "-C",
-      repoPath,
-      "-c",
-      "user.name=Search test",
-      "-c",
-      "user.email=test@example.invalid",
-      "-c",
-      "core.hooksPath=/dev/null",
-      "commit",
-      "--allow-empty",
-      "-m",
-      "fixture",
-    ],
-    { stdio: "ignore" },
-  );
-  const repo = (
-    await api("/api/repos", "POST", {
-      path: repoPath,
-      display_name: "search fixture",
-    })
-  ).data.id;
-  await api(`/api/workspaces/${workspace}/repos`, "POST", {
-    repo_id: repo,
-    target_branch: "main",
-  });
-
-  await api("/api/sessions", "POST", {
-    workspace_id: workspace,
-    executor: "CODEX",
-    name: "Search UI fixture (no execution)",
-  });
-  const todoPath = `/api/projects/${project}/todos`;
-  const todo = [];
-  for (const [body, category] of [
-    ["Alpha Needle", "one"],
-    ["Other body", "Needle category"],
-    ["Unrelated", "other"],
+  for (const [method, retired] of [
+    ["GET", `/api/projects/${project}/todos`],
+    ["POST", `/api/projects/${project}/todos`],
+    ["POST", `/api/internal/projects/${project}/todos`],
+    ["GET", `/api/projects/${project}/todos/TODO-1`],
+    ["PATCH", `/api/projects/${project}/todos/TODO-1`],
+    ["DELETE", `/api/projects/${project}/todos/TODO-1`],
+    ["GET", `/api/workspaces/${randomUUID()}/todo-project`],
   ]) {
-    todo.push(
-      (
-        await api(todoPath, "POST", {
-          id: randomUUID(),
-          body,
-          category,
-          issue_id: null,
-        })
-      ).data,
+    const response = await fetch(base + retired, {
+      method,
+      headers: { "x-lvk-csrf": "local" },
+    });
+    assert.ok(
+      (method === "GET" ? [404] : [404, 405]).includes(response.status),
+      `${method} ${retired}: ${response.status}`,
     );
   }
-  const completed = (
-    await api(todoPath, "POST", {
-      id: randomUUID(),
-      body: "Needle completed",
-      category: "done",
-      issue_id: null,
-    })
-  ).data;
-  await api(`${todoPath}/${completed.id}`, "PATCH", {
-    expected_revision: completed.revision,
-    completed: true,
-  });
+  evidence.push("Legacy Project TODO HTTP routes use the generic 404/405 fallback");
   const notePath = `/api/projects/${project}/design-notes`;
   const notes = [];
   for (const [title, body] of [
@@ -286,31 +231,6 @@ try {
       JSON.parse(r.content.find((c) => c.type === "text").text)
     );
   }
-  const todoResult = await tool("list_todos", {
-    project_id: project,
-    search: "nEeDlE",
-  });
-  assert.equal(todoResult.items.length, 2);
-  assert.equal(todoResult.next_offset, null);
-  assert.equal(
-    (await tool("list_todos", { project_id: project, search: " Needle " }))
-      .items.length,
-    0,
-  );
-  assert.equal(
-    (await tool("list_todos", { project_id: project })).items.length,
-    3,
-  );
-  assert.equal(
-    (
-      await tool("list_todos", {
-        project_id: project,
-        search: "NEEDLE",
-        include_completed: true,
-      })
-    ).items.length,
-    3,
-  );
   const first = await tool("list_design_notes", {
     project_id: project,
     search: "NEEDLE",
@@ -412,7 +332,7 @@ try {
     1,
   );
   evidence.push(
-    "Real stdio MCP: TODO body/category/completion/whitespace, design-note cursor metadata/body search, Issue list/keyword filters/counts and coverage",
+    "Real stdio MCP: design-note cursor metadata/body search, Issue list/keyword filters/counts and coverage",
   );
   const pagingProject = (
     await api("/api/local/v1/projects", "POST", {
@@ -561,6 +481,18 @@ try {
   await page.goto(`${url}/projects/${project}`);
   const card = page.locator(`[data-kanban-card="${issue.id}"]`);
   await expect(card).toBeVisible({ timeout: 90000 });
+  await expect(
+    page.getByRole("button", { name: "TODOリスト", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "自動マージ", exact: true }).click();
+  const autoMerge = page.getByRole("heading", {
+    name: "自動マージ",
+    exact: true,
+  });
+  await expect(autoMerge).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(autoMerge).toHaveCount(0);
+  evidence.push("Project Auto-merge still opens and closes from the navbar");
   const kanbanSearch = page.getByPlaceholder("Issueを検索…");
   for (const query of [
     "  SEARCH FIXTURE  ",
@@ -576,29 +508,6 @@ try {
   await expect(card).toBeVisible();
   evidence.push(
     "Existing Kanban browser search still trims/case-folds title/simple_id/number and excludes body",
-  );
-
-  await page.getByRole("button", { name: "TODOリスト", exact: true }).click();
-  const todoPanel = page.getByTestId("todo-grid");
-  const search = todoPanel.getByRole("searchbox");
-  const rows = todoPanel.locator("[data-todo-id]");
-  await expect(rows).toHaveCount(3);
-  const requests = [];
-  page.on("request", (r) => {
-    if (r.url().includes("/todos?")) requests.push(r.url());
-  });
-  await search.fill("  nEeDlE  ");
-  await expect(rows).toHaveCount(2);
-  await todoPanel.getByLabel("完了済みも表示").check();
-  await expect(rows).toHaveCount(3);
-  await search.fill("unrelated");
-  await expect(rows).toHaveCount(1);
-  await search.fill("");
-  await expect(rows).toHaveCount(4);
-  assert.ok(requests.every((u) => !/[?&](search|query)=/.test(u)));
-  await page.screenshot({ path: path.join(output, "todo-project.png") });
-  evidence.push(
-    "Project TODO browser search, category OR body, trim/case, existing completion filter, no search API requests",
   );
 
   await page
@@ -629,28 +538,6 @@ try {
     "Design-note browser full Markdown/title search and selected detail/unsaved draft retained when filtered out",
   );
 
-  await page.goto(`${url}/workspaces/${workspace}`);
-  await page
-    .getByRole("button", { name: "TODOリストを切り替え", exact: true })
-    .click();
-  const workspaceTodo = page.getByTestId("todo-list");
-  // The fixture Workspace has a single linked Project, so its scope resolves automatically.
-  await workspaceTodo.getByRole("searchbox").fill("NEEDLE");
-  await expect(workspaceTodo.locator("[data-todo-id]")).toHaveCount(2);
-  await page.screenshot({ path: path.join(output, "todo-workspace.png") });
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    "mobile horizontal overflow",
-  );
-  await page.screenshot({
-    path: path.join(output, "todo-workspace-mobile.png"),
-  });
-  evidence.push(
-    "Workspace TODO browser search at desktop width; existing mobile layout has no horizontal overflow",
-  );
   assert.deepEqual(errors, []);
   await writeFile(
     path.join(output, "results.json"),

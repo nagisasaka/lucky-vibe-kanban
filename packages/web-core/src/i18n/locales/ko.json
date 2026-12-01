@@ -340,6 +340,8 @@
         "noCommands": "이 에이전트에 사용 가능한 명령어가 없습니다."
       },
       "kanban": {
+        "board": "Kanban board",
+        "autoMerge": "자동 병합",
         "attachments": {
           "title": "첨부 파일",
           "add": "파일 추가",
@@ -1014,36 +1016,6 @@
           "noPrompt": "No prompt has been captured yet.",
           "rawRouterOutput": "Raw router output"
         }
-      },
-      "todo": {
-        "expandBody": "더 보기",
-        "collapseBody": "접기",
-        "creationSource": "생성 경로: {{source}}",
-        "creationSourceUnknown": "알 수 없음",
-        "creationSourceHint": "이 TODO를 생성한 경로이며, 제안자나 작성자를 나타내지 않습니다.",
-        "title": "TODO list",
-        "board": "Kanban board",
-        "newBody": "Add a thought or TODO…",
-        "category": "Category",
-        "uncategorized": "Uncategorized",
-        "categoryRequired": "TODO를 추가하기 전에 카테고리를 입력하세요.",
-        "inputHint": "Enter로 전송/추가, Ctrl+Enter로 줄바꿈",
-        "add": "Add",
-        "showCompleted": "Show completed",
-        "empty": "No TODOs to show. Add your next thought above.",
-        "editBody": "Edit TODO",
-        "save": "Save",
-        "cancel": "Cancel",
-        "markComplete": "Mark complete: {{body}}",
-        "markIncomplete": "Mark incomplete: {{body}}",
-        "relatedCard": "Related card",
-        "itemActions": "TODO actions",
-        "edit": "Edit",
-        "delete": "Delete",
-        "confirmDelete": "Delete this TODO?",
-        "project": "Project",
-        "chooseProject": "Choose a Project",
-        "integration": "자동 병합"
       },
       "integrationPanel": {},
       "markdownReading": {

@@ -63,7 +63,6 @@ mod repos;
 mod repository_read;
 mod sessions;
 mod task_attempts;
-mod todos;
 mod workflow;
 mod workspaces;
 
@@ -83,7 +82,6 @@ impl McpServer {
             + Self::repos_tools_router()
             + Self::remote_projects_tools_router()
             + Self::remote_issues_tools_router()
-            + Self::todo_tools_router()
             + Self::design_note_tools_router()
             + Self::issue_assignees_tools_router()
             + Self::issue_tags_tools_router()

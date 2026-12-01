@@ -23,7 +23,6 @@ const stubs = {
   WorkspaceWikiProvider: passthrough("WorkspaceWikiProvider"),
   WorkspacesMainContainer: `import {useWorkspaceContext} from '@/shared/hooks/useWorkspaceContext'; export const WorkspacesMainContainer=()=> <div>{useWorkspaceContext().workspaceId ? 'Detail fixture' : 'Select a workspace to get started'}</div>;`,
   RightSidebar: `export const RightSidebar=()=> <div>Git fixture</div>;`,
-  WorkspaceTodoPanel: `export const WorkspaceTodoPanel=()=> <div>TODO fixture</div>;`,
   LogsContentContainer: `export const LogsContentContainer=()=> <div>Logs fixture</div>;`,
   ChangesPanelContainer: `export const ChangesPanelContainer=()=> <div>Diff fixture</div>;`,
   CreateChatBoxContainer: `export const CreateChatBoxContainer=()=> null;`,
@@ -35,7 +34,7 @@ const bundle = await build({
   bundle: true,
   write: false,
   format: "iife",
-  define: { "import.meta.hot": "undefined" },
+  define: { "import.meta.env.DEV": "false", "import.meta.hot": "undefined" },
   jsx: "automatic",
   alias: { "@": `${root}/packages/web-core/src` },
   nodePaths: [`${root}/packages/web-core/node_modules`],
@@ -131,10 +130,12 @@ try {
       page.getByText("Detail fixture", { exact: true }),
     ).toBeVisible();
     if (width < 768) {
+      await expect(
+        page.getByRole("button", { name: "TODO", exact: true }),
+      ).toHaveCount(0);
       for (const [tab, text] of [
         ["Files", "Files fixture"],
         ["Git", "Git fixture"],
-        ["TODO", "TODO fixture"],
         ["Logs", "Logs fixture"],
       ]) {
         await page.getByRole("button", { name: tab, exact: true }).click();

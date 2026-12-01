@@ -40,6 +40,7 @@ Body edits alone do not update a running Run.
 
 | Request | Action |
 | --- | --- |
+| A useful follow-up comes up during discussion | Selectively propose a TODO Issue, usually at low priority. Include the known facts, open decisions, next action and links as needed. File only with explicit approval or a filing instruction. |
 | Record this idea as an Issue | File in TODO only. |
 | Investigate this specification | File a new Issue in TODO or keep the existing column. Run REVIEW and stop after reporting. |
 | File this settled specification in Ready | Prepare the body and file in Ready only. |

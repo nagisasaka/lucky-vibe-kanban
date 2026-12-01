@@ -23,6 +23,24 @@ pub mod ui_changes;
 /// primary contention controls; this is only a bounded final defense.
 const SQLITE_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// A SQLite COMMIT rejected for a constraint or writer lock did not commit.
+/// SQLx drops the still-open transaction and schedules rollback in this case.
+/// Other errors (I/O, transport, worker loss) do not establish the commit outcome.
+pub fn commit_definitely_rejected(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::Database(error) => {
+            error.is_unique_violation()
+                || error.is_foreign_key_violation()
+                || error.is_check_violation()
+                || error
+                    .code()
+                    .and_then(|code| code.parse::<i32>().ok())
+                    .is_some_and(|code| matches!(code & 0xff, 5 | 6 | 19))
+        }
+        _ => false,
+    }
+}
+
 /// Supported migration entry point for both startup and migration tooling.
 pub async fn run_migrations(pool: &Pool<Sqlite>) -> Result<(), Error> {
     use std::collections::HashSet;

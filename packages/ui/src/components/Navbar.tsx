@@ -5,7 +5,6 @@ import {
   Layout as LayoutIcon,
   ChatsTeardrop as ChatsTeardropIcon,
   Files as FilesIcon,
-  ListChecks as ListChecksIcon,
   BookOpen as BookOpenIcon,
   GitDiff as GitDiffIcon,
   Terminal as TerminalIcon,
@@ -102,7 +101,6 @@ export type MobileTabId =
   | 'changes'
   | 'logs'
   | 'wiki'
-  | 'todos'
   | 'git';
 
 export interface MobileTabDefinition {
@@ -120,7 +118,6 @@ export const MOBILE_TABS: MobileTabDefinition[] = [
   { id: 'chat', icon: ChatsTeardropIcon, label: (t) => t('navbar.tabs.chat') },
   { id: 'files', icon: FilesIcon, label: (t) => t('navbar.tabs.files') },
   { id: 'wiki', icon: BookOpenIcon, label: (t) => t('navbar.tabs.wiki') },
-  { id: 'todos', icon: ListChecksIcon, label: (t) => t('navbar.tabs.todos') },
   { id: 'changes', icon: GitDiffIcon, label: (t) => t('navbar.tabs.changes') },
   { id: 'logs', icon: TerminalIcon, label: (t) => t('navbar.tabs.logs') },
   { id: 'git', icon: GitForkIcon, label: (t) => t('navbar.tabs.git') },

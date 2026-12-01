@@ -5,7 +5,7 @@ use sqlx::sqlite::SqlitePoolOptions;
 use uuid::{Uuid, uuid};
 
 #[tokio::test]
-async fn migration_adopts_confirmed_columns_and_preserves_issues_and_todo_list() {
+async fn migration_adopts_confirmed_columns_and_preserves_issues() {
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect("sqlite::memory:")
@@ -64,22 +64,6 @@ async fn migration_adopts_confirmed_columns_and_preserves_issues_and_todo_list()
             .bind(issue).bind(project).bind(status).bind(number).bind(format!("LVK-{number}"))
             .bind(title).bind(archived).execute(&pool).await.unwrap();
     }
-    sqlx::query("INSERT INTO project_todo_counters VALUES(?,1)")
-        .bind(project)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query(
-        "INSERT INTO project_todos(id,project_id,number,body,category,completed,issue_id)
-                 VALUES(?,?,1,'Independent item','Ideas',1,?)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(project)
-    .bind(ready_issue)
-    .execute(&pool)
-    .await
-    .unwrap();
-
     current.run(&pool).await.unwrap();
     current.run(&pool).await.unwrap();
     for (id, kind, name, hidden) in [
@@ -147,17 +131,6 @@ async fn migration_adopts_confirmed_columns_and_preserves_issues_and_todo_list()
                 false
             ),
         ]
-    );
-    let standalone: (String, String, bool, Uuid) = sqlx::query_as(
-        "SELECT body,category,completed,issue_id FROM project_todos WHERE project_id=?",
-    )
-    .bind(project)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        standalone,
-        ("Independent item".into(), "Ideas".into(), true, ready_issue)
     );
 }
 

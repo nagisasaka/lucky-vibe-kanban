@@ -158,7 +158,7 @@ impl FileService {
         let file = Self::insert(&mut tx, data, name, AttachmentOwner::Issue(issue), None).await?;
         let original = self.write_original(&file, data)?;
         if let Err(error) = tx.commit().await {
-            if db::models::todo::commit_definitely_rejected(&error) {
+            if db::commit_definitely_rejected(&error) {
                 remove_failed_upload(&file, &original);
                 return Err(error.into());
             }
@@ -207,7 +207,7 @@ impl FileService {
             return Err(error);
         }
         if let Err(error) = tx.commit().await {
-            if db::models::todo::commit_definitely_rejected(&error) {
+            if db::commit_definitely_rejected(&error) {
                 self.discard_upload(root, &file, &original);
             }
             return Err(error.into());

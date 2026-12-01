@@ -15,7 +15,7 @@ Existing destination Projects, Issues and Repo settings are never updated.
 
 The fixed allowlist includes Project name/times, statuses, Issues and their
 unchanged bodies, named versions, comments, internal relationships, tags, and
-Repo identities/display names. Design Notes, Todos, Workflow definitions, assignees/followers/reactions and
+Repo identities/display names. Design Notes, Workflow definitions, assignees/followers/reactions and
 all other nonallowlisted Project data remain unimplemented/excluded. Actor
 identities, global settings, Repo paths,
 scripts, credentials, environment, provider metadata and arbitrary JSON are not
@@ -30,7 +30,7 @@ and remain manual, even if they match an old seed's label and color. A manual
 column using a reserved label receives a `(custom <source status ID>)` suffix.
 The import creates any missing fixed columns and keeps Issues attached to their
 original columns through the ID mapping. The in-place database migration uses
-the same provenance rule and keeps existing IDs, including local TODO-list links.
+the same provenance rule and keeps existing IDs.
 
 Conversation export is **off by default**. `export_project` retains that default;
 `export_project_with_options(..., include_history)` requires an explicit opt-in.

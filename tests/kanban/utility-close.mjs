@@ -58,7 +58,7 @@ import {WorkspaceFilePreviewHeader} from './packages/web-core/src/features/works
 import {useUiPreferencesStore} from './packages/web-core/src/shared/stores/useUiPreferencesStore';
 const useProjectContext=()=>({projectId:'fixture',getIssue:()=>null});
 const useCurrentKanbanRouteState=()=>({issueId:undefined,isPanelOpen:false});
-const useTodoViewStore=()=>false;const usePageTitle=()=>{};
+const usePageTitle=()=>{};
 const useIsMobile=()=>matchMedia('(max-width:767px)').matches;
 const usePaneSize=()=>[75,()=>{}];const PERSIST_KEYS={};
 const useQuery=()=>({data:{repos:[]},isError:false});const projectUtilitiesApi=()=>({});

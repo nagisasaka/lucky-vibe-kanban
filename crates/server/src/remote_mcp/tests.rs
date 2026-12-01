@@ -407,10 +407,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
         ("remove_issue_tag", "lvk:write"),
         ("add_issue_comment", "lvk:write"),
         ("edit_issue_comment", "lvk:write"),
-        ("create_todo", "lvk:write"),
         ("write_design_note", "lvk:write"),
-        ("update_todo", "lvk:write"),
-        ("delete_todo", "lvk:write"),
         ("start_integration", "lvk:merge"),
         ("cancel_integration", "lvk:merge"),
         ("sync_repository_wiki", "lvk:write"),
@@ -1706,6 +1703,16 @@ fn plugin_tool_catalog() {
     let tools = super::tools();
     let names: BTreeSet<_> = tools.iter().map(|tool| &tool.name).collect();
     assert_eq!(names.len(), tools.len(), "Tool names must be unique");
+    for retired in [
+        "list_todos",
+        "get_todo",
+        "create_todo",
+        "update_todo",
+        "delete_todo",
+    ] {
+        assert!(!names.iter().any(|name| name.as_ref() == retired));
+        assert_eq!(operation_scope(retired), None);
+    }
     for name in [
         "read_provider_usage",
         "start_dev_server",
@@ -1933,221 +1940,6 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     );
     server.abort();
     let _ = server.await;
-}
-
-#[tokio::test]
-async fn todo_mcp_roundtrip_enforces_scope_receipts_and_revisions() {
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
-    let project = Uuid::from_u128(1);
-    sqlx::query("INSERT INTO projects(id,name) VALUES(?,'todo-test')")
-        .bind(project)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let mut remote = Remote {
-        environment: None,
-        launch: None,
-        runtime: None,
-        pool: pool.clone(),
-        config: Arc::new(config()),
-        process_instance: Uuid::new_v4(),
-    };
-    let writer = auth::Principal {
-        subject: "owner-subject".into(),
-        scopes: BTreeSet::from(["lvk:read".into(), "lvk:write".into()]),
-    };
-    let reader = auth::Principal {
-        subject: writer.subject.clone(),
-        scopes: BTreeSet::from(["lvk:read".into()]),
-    };
-    let request = Uuid::new_v4();
-    let input = json!({"project_id":project,"request_id":request,"body":"観察\n修正済み？","category":"UI"});
-    assert!(
-        todos::call(&remote, &reader, "create_todo", input.clone())
-            .await
-            .is_err()
-    );
-    assert_eq!(operation_scope("create_todo"), Some("lvk:write"));
-    assert!(
-        todos::call(
-            &remote,
-            &writer,
-            "list_todos",
-            json!({"project_id":Uuid::from_u128(2)})
-        )
-        .await
-        .is_err()
-    );
-    let a = todos::call(&remote, &writer, "create_todo", input.clone())
-        .await
-        .unwrap();
-    let b = todos::call(&remote, &writer, "create_todo", input)
-        .await
-        .unwrap();
-    assert_eq!(a["operation_id"], b["operation_id"]);
-    let result = settled_operation(&remote, &writer, project, request).await;
-    assert_eq!(result["status"], "succeeded", "{result}");
-    let todo = result["result"]["todo"].clone();
-    let id = todo["id"].clone();
-    assert_eq!(todo["creation_source"], "mcp");
-    assert_eq!(todo["display_id"], "TODO-1");
-    assert_eq!(todo["number"], 1);
-    let numbered = todos::call(
-        &remote,
-        &reader,
-        "get_todo",
-        json!({"project_id":project,"todo_id":"TODO-1"}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(numbered, todo);
-    for reference in [
-        "TODO-0",
-        "TODO-01",
-        "todo-1",
-        "TODO-999",
-        "TODO-1/../",
-        "TODO-9223372036854775808",
-    ] {
-        assert!(
-            todos::call(
-                &remote,
-                &reader,
-                "get_todo",
-                json!({"project_id":project,"todo_id":reference})
-            )
-            .await
-            .is_err()
-        );
-    }
-    for reference in ["TODO-0", "TODO-01", "TODO-999", "TODO-1/../"] {
-        let request = Uuid::new_v4();
-        todos::call(&remote, &writer, "update_todo", json!({"project_id":project,"request_id":request,"todo_id":reference,"changes":{"expected_revision":1,"completed":true}})).await.unwrap();
-        assert_eq!(
-            settled_operation(&remote, &writer, project, request).await["status"],
-            "failed"
-        );
-    }
-    let other = Uuid::new_v4();
-    sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'other','OTHER')")
-        .bind(other)
-        .execute(&pool)
-        .await
-        .unwrap();
-    Arc::make_mut(&mut remote.config).project_ids.insert(other);
-    for reference in [json!("TODO-1"), id.clone()] {
-        assert!(
-            todos::call(
-                &remote,
-                &reader,
-                "get_todo",
-                json!({"project_id":other,"todo_id":reference})
-            )
-            .await
-            .is_err()
-        );
-        let request = Uuid::new_v4();
-        todos::call(&remote, &writer, "update_todo", json!({"project_id":other,"request_id":request,"todo_id":reference,"changes":{"expected_revision":1,"completed":true}})).await.unwrap();
-        assert_eq!(
-            settled_operation(&remote, &writer, other, request).await["status"],
-            "failed"
-        );
-    }
-
-    let read = todos::call(
-        &remote,
-        &reader,
-        "get_todo",
-        json!({"project_id":project,"todo_id":id}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(read["creation_source"], "mcp");
-    assert!(todos::call(&remote, &writer, "create_todo", json!({"project_id":project,"request_id":Uuid::new_v4(),"body":"fake","creation_source":"ui"})).await.is_err());
-    assert!(todos::call(&remote, &writer, "update_todo", json!({"project_id":project,"request_id":Uuid::new_v4(),"todo_id":id,"changes":{"expected_revision":1,"creation_source":"ui"}})).await.is_err());
-    assert_eq!(todo["completed"], false);
-    let list = todos::call(
-        &remote,
-        &reader,
-        "list_todos",
-        json!({"project_id":project}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(list["items"].as_array().unwrap().len(), 1);
-    assert_eq!(list["items"][0]["creation_source"], "mcp");
-    for (search, count) in [("ui", 1), ("修正", 1), (" UI ", 0), ("%_", 0), ("", 1)] {
-        let page = todos::call(
-            &remote,
-            &reader,
-            "list_todos",
-            json!({"project_id":project,"search":search}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(page["items"].as_array().unwrap().len(), count);
-    }
-    let update = Uuid::new_v4();
-    todos::call(&remote,&writer,"update_todo",json!({"project_id":project,"request_id":update,"todo_id":"TODO-1","changes":{"expected_revision":1,"completed":true}})).await.unwrap();
-    let result = settled_operation(&remote, &writer, project, update).await;
-    assert_eq!(result["status"], "succeeded", "{result}");
-    assert_eq!(result["result"]["todo"]["body"], todo["body"]);
-    assert_eq!(result["result"]["todo"]["revision"], 2);
-    assert_eq!(result["result"]["todo"]["creation_source"], "mcp");
-    assert_eq!(result["result"]["todo"]["display_id"], "TODO-1");
-    let uuid_update = Uuid::new_v4();
-    todos::call(&remote,&writer,"update_todo",json!({"project_id":project,"request_id":uuid_update,"todo_id":id,"changes":{"expected_revision":2,"completed":false}})).await.unwrap();
-    assert_eq!(
-        settled_operation(&remote, &writer, project, uuid_update).await["result"]["todo"]["display_id"],
-        "TODO-1"
-    );
-    let stale_number = Uuid::new_v4();
-    todos::call(&remote,&writer,"update_todo",json!({"project_id":project,"request_id":stale_number,"todo_id":"TODO-1","changes":{"expected_revision":1,"completed":true}})).await.unwrap();
-    assert_eq!(
-        settled_operation(&remote, &writer, project, stale_number).await["status"],
-        "failed"
-    );
-    let stale = Uuid::new_v4();
-    todos::call(
-        &remote,
-        &writer,
-        "delete_todo",
-        json!({"project_id":project,"request_id":stale,"todo_id":id,"expected_revision":1}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        settled_operation(&remote, &writer, project, stale).await["status"],
-        "failed"
-    );
-    let delete = Uuid::new_v4();
-    todos::call(
-        &remote,
-        &writer,
-        "delete_todo",
-        json!({"project_id":project,"request_id":delete,"todo_id":id,"expected_revision":3}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        settled_operation(&remote, &writer, project, delete).await["status"],
-        "succeeded"
-    );
-    assert!(
-        todos::call(
-            &remote,
-            &reader,
-            "get_todo",
-            json!({"project_id":project,"todo_id":id})
-        )
-        .await
-        .is_err()
-    );
 }
 
 #[tokio::test]
@@ -2666,11 +2458,12 @@ fn issue_discovery_schemas_describe_paging_and_separate_search() {
             }
         }
     }
-    for tools in [todos::tools(), design_notes::tools()] {
-        let tool = tools.iter().find(|t| t.name.starts_with("list_")).unwrap();
-        let schema = serde_json::to_value(tool).unwrap();
-        assert!(schema["inputSchema"]["properties"].get("search").is_some());
-    }
+    let tool = design_notes::tools()
+        .into_iter()
+        .find(|tool| tool.name == "list_design_notes")
+        .unwrap();
+    let schema = serde_json::to_value(tool).unwrap();
+    assert!(schema["inputSchema"]["properties"].get("search").is_some());
 }
 #[test]
 fn merged_runtime_file_write_and_conversation_integration_scopes() {
@@ -2678,176 +2471,4 @@ fn merged_runtime_file_write_and_conversation_integration_scopes() {
     assert_eq!(operation_scope("start_integration"), Some("lvk:merge"));
     assert_eq!(operation_scope("cancel_integration"), Some("lvk:merge"));
     assert_eq!(operation_scope("approve_integration"), None);
-}
-
-#[tokio::test]
-async fn todo_mcp_colliding_numbers_and_issue_links_preserve_identity() {
-    async fn read(
-        remote: &Remote,
-        writer: &auth::Principal,
-        project: Uuid,
-        reference: Value,
-    ) -> Value {
-        todos::call(
-            remote,
-            writer,
-            "get_todo",
-            json!({"project_id":project,"todo_id":reference}),
-        )
-        .await
-        .unwrap()
-    }
-    async fn check_state(
-        remote: &Remote,
-        writer: &auth::Principal,
-        projects: &[Uuid; 2],
-        originals: &[Value],
-        state: &[Value],
-    ) {
-        for i in 0..2 {
-            assert_eq!(
-                read(remote, writer, projects[i], json!("TODO-1")).await,
-                state[i]
-            );
-            assert_eq!(
-                read(remote, writer, projects[i], originals[i]["id"].clone()).await,
-                state[i]
-            );
-            for field in ["id", "number", "display_id"] {
-                assert_eq!(state[i][field], originals[i][field]);
-            }
-        }
-    }
-    async fn update(
-        remote: &Remote,
-        writer: &auth::Principal,
-        project: Uuid,
-        reference: Value,
-        changes: Value,
-        status: &str,
-    ) -> Value {
-        let request = Uuid::new_v4();
-        todos::call(remote, writer, "update_todo", json!({"project_id":project,"request_id":request,"todo_id":reference,"changes":changes})).await.unwrap();
-        let receipt = settled_operation(remote, writer, project, request).await;
-        assert_eq!(receipt["status"], status, "{receipt}");
-        receipt["result"]["todo"].clone()
-    }
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect("sqlite::memory:")
-        .await
-        .unwrap();
-    sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
-    let projects = [Uuid::from_u128(1), Uuid::from_u128(2)];
-    for (i, project) in projects.iter().enumerate() {
-        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Number isolation',?)")
-            .bind(project)
-            .bind(format!("NUM{i}"))
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    let mut settings = config();
-    settings.project_ids.extend(projects);
-    let remote = Remote {
-        environment: None,
-        launch: None,
-        runtime: None,
-        pool: pool.clone(),
-        config: Arc::new(settings),
-        process_instance: Uuid::new_v4(),
-    };
-    let writer = auth::Principal {
-        subject: "owner-subject".into(),
-        scopes: BTreeSet::from(["lvk:read".into(), "lvk:write".into()]),
-    };
-    let mut originals = Vec::new();
-    for (i, project) in projects.iter().enumerate() {
-        let request = Uuid::new_v4();
-        todos::call(
-            &remote,
-            &writer,
-            "create_todo",
-            json!({"project_id":project,"request_id":request,"body":format!("Project {i}")}),
-        )
-        .await
-        .unwrap();
-        let receipt = settled_operation(&remote, &writer, *project, request).await;
-        assert_eq!(receipt["status"], "succeeded", "{receipt}");
-        let todo = receipt["result"]["todo"].clone();
-        assert_eq!(todo["number"], 1);
-        assert_eq!(todo["display_id"], "TODO-1");
-        originals.push(todo);
-    }
-    assert_ne!(originals[0]["id"], originals[1]["id"]);
-    let mut state = originals.clone();
-    check_state(&remote, &writer, &projects, &originals, &state).await;
-    for i in 0..2 {
-        let body = format!("only Project {i}");
-        state[i] = update(
-            &remote,
-            &writer,
-            projects[i],
-            json!("TODO-1"),
-            json!({"expected_revision":state[i]["revision"],"body":body}),
-            "succeeded",
-        )
-        .await;
-        assert_eq!(state[i]["body"], body);
-        assert_eq!(state[i]["revision"], 2);
-        check_state(&remote, &writer, &projects, &originals, &state).await;
-    }
-    let status = Uuid::new_v4();
-    let issue = Uuid::new_v4();
-    sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',1)").bind(status).bind(projects[0]).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'NUM0-1',?,'Link identity',0)").bind(issue).bind(projects[0]).bind(status).execute(&pool).await.unwrap();
-    for linked in [true, false] {
-        let revision = state[0]["revision"].as_i64().unwrap();
-        let changes = if linked {
-            json!({"expected_revision":revision,"issue_id":issue})
-        } else {
-            json!({"expected_revision":revision,"clear_issue":true})
-        };
-        state[0] = update(
-            &remote,
-            &writer,
-            projects[0],
-            json!("TODO-1"),
-            changes,
-            "succeeded",
-        )
-        .await;
-        assert_eq!(
-            state[0]["issue_id"],
-            if linked { json!(issue) } else { Value::Null }
-        );
-        assert_eq!(state[0]["revision"], revision + 1);
-        check_state(&remote, &writer, &projects, &originals, &state).await;
-    }
-    state[1] = update(
-        &remote,
-        &writer,
-        projects[1],
-        originals[1]["id"].clone(),
-        json!({"expected_revision":state[1]["revision"],"completed":true}),
-        "succeeded",
-    )
-    .await;
-    assert_eq!(state[1]["completed"], true);
-    assert_eq!(state[1]["revision"], 3);
-    check_state(&remote, &writer, &projects, &originals, &state).await;
-    for i in 0..2 {
-        for reference in [json!("TODO-1"), originals[i]["id"].clone()] {
-            update(
-                &remote,
-                &writer,
-                projects[i],
-                reference,
-                json!({"expected_revision":1,"body":"stale"}),
-                "failed",
-            )
-            .await;
-            check_state(&remote, &writer, &projects, &originals, &state).await;
-        }
-    }
 }

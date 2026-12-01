@@ -203,7 +203,7 @@ pub(super) async fn call(
                 match result {
                     Ok(result) if result.rows_affected() == 1 => ("succeeded", json!({"comment_id":id,"issue_id":args.issue_id,"target_revision":target_revision,"implementation_started":false})),
                     Ok(_) => comment_failure("target_validation_failed", None, false, utils::mcp_error::Category::Validation),
-                    Err(ref error) => comment_failure("comment_outcome_unavailable", Some(id), commit_started && !db::models::todo::commit_definitely_rejected(error), super::errors::database_category(error)),
+                    Err(ref error) => comment_failure("comment_outcome_unavailable", Some(id), commit_started && !db::commit_definitely_rejected(error), super::errors::database_category(error)),
                 }
             }).await?;
             Ok(remote.receipt_value(receipt))
@@ -261,7 +261,7 @@ async fn edit(remote: &Remote, principal: &Principal, input: Value) -> anyhow::R
                 comment_failure(code, Some(args.comment_id), false, category)
             },
             Ok(value) => ("succeeded", value),
-            Err(ref error) => comment_failure("comment_outcome_unavailable", Some(args.comment_id), commit_started && !error.downcast_ref::<sqlx::Error>().is_some_and(db::models::todo::commit_definitely_rejected),
+            Err(ref error) => comment_failure("comment_outcome_unavailable", Some(args.comment_id), commit_started && !error.downcast_ref::<sqlx::Error>().is_some_and(db::commit_definitely_rejected),
                 error.downcast_ref::<utils::mcp_error::Diagnostic>().map(|diagnostic| diagnostic.category).or_else(|| error.downcast_ref::<sqlx::Error>().map(super::errors::database_category)).unwrap_or(utils::mcp_error::Category::Internal)),
         }
     }).await?;

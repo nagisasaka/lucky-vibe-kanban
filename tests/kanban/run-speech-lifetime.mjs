@@ -52,7 +52,7 @@ Object.defineProperty(window,'speechSynthesis',{value:{getVoices:()=>[],speak:u=
 window.SpeechSynthesisUtterance=class {constructor(text){this.text=text;}};
 let state;const useCurrentKanbanRouteState=()=>({projectId:state.project,hostId:null,isPanelOpen:state.panel});
 const useProjectContext=()=>({projectId:state.project,getIssue:()=>null});
-const useIsMobile=()=>state.mobile;const useTodoViewStore=()=>false;const usePageTitle=()=>{};
+const useIsMobile=()=>state.mobile;const usePageTitle=()=>{};
 const usePaneSize=()=>[75,()=>{}];const PERSIST_KEYS={};
 const KANBAN_DEFAULT_LEFT_PANEL_SIZE=75,KANBAN_BOARD_MIN_PERCENT=35,KANBAN_BOARD_MIN_SIZE='35%',KANBAN_RIGHT_PANEL_MIN_SIZE='25%';
 const ProjectKanbanBoard=()=>state.loading?null:<RunSpeechToggle projectId={state.project}/>;

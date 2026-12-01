@@ -162,7 +162,7 @@ pub enum DesignNoteError {
 }
 impl DesignNoteError {
     fn commit(error: sqlx::Error) -> Self {
-        if super::todo::commit_definitely_rejected(&error) {
+        if crate::commit_definitely_rejected(&error) {
             Self::Database(error)
         } else {
             Self::CommitUnknown(error)

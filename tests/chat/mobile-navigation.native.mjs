@@ -9,12 +9,12 @@ export async function verifyMobileNavigation(page, base) {
       has: page.getByRole("button", { name: "Wksps", exact: true }),
     });
     const tab = (name) => nav.getByRole("button", { name, exact: true });
+    await expect(tab("TODO")).toHaveCount(0);
     for (const name of [
       "Wksps",
       "Chat",
       "Files",
       "Wiki",
-      "TODO",
       "Diff",
       "Logs",
       "Git",
@@ -36,7 +36,6 @@ export async function verifyMobileNavigation(page, base) {
         Wiki: page.getByText("No Wiki pages in this repository.", {
           exact: true,
         }),
-        TODO: page.getByRole("heading", { name: "TODO list", exact: true }),
         Diff: page.getByText("No changes to display", { exact: true }),
         Logs: page.getByRole("region", { name: "Dev server", exact: true }),
         Git: page.getByText("Notes", { exact: true }).filter({ visible: true }),
@@ -140,7 +139,7 @@ export async function verifyMobileNavigation(page, base) {
   const nav = page
     .locator("nav")
     .filter({ has: page.getByRole("button", { name: "Wksps", exact: true }) });
-  for (const name of ["Files", "Wiki", "TODO", "Diff", "Logs", "Git"])
+  for (const name of ["Files", "Wiki", "Diff", "Logs", "Git"])
     await expect(nav.getByRole("button", { name, exact: true })).toHaveCount(0);
   await expect(
     nav.getByRole("button", { name: "Chat", exact: true }),

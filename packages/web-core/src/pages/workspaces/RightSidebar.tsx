@@ -165,7 +165,6 @@ export const RightSidebar = memo(function RightSidebar({
         });
         break;
       case RIGHT_MAIN_PANEL_MODES.WIKI:
-      case RIGHT_MAIN_PANEL_MODES.TODOS:
       case null:
         break;
     }

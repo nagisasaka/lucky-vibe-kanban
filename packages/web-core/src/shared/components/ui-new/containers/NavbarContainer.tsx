@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { readUtility, type MainRepo } from '@/shared/lib/projectUtilitiesApi';
 import { BookOpenIcon, GitMergeIcon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
-import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
+import { useProjectViewStore } from '@/features/kanban/model/projectViewStore';
 import { useMemo, useCallback } from 'react';
 
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
@@ -126,7 +126,7 @@ export function NavbarContainer({
   onOpenDrawer?: () => void;
 }) {
   const { t } = useTranslation('common');
-  const openIntegration = useTodoViewStore((s) => s.setIntegrationProject);
+  const openIntegration = useProjectViewStore((s) => s.setIntegrationProject);
   const { executeAction } = useActions();
   const {
     workspace: selectedWorkspace,
@@ -190,7 +190,7 @@ export function NavbarContainer({
 
   const handleMobileTabChange = useCallback(
     (tab: MobileTabId) => {
-      if (tab === 'todos' || tab === 'wiki')
+      if (tab === 'wiki')
         useUiPreferencesStore
           .getState()
           .setRightMainPanelMode(tab, selectedWorkspace?.id);
@@ -323,7 +323,7 @@ export function NavbarContainer({
               {
                 id: 'project-integration',
                 icon: GitMergeIcon,
-                tooltip: t('todo.integration'),
+                tooltip: t('kanban.autoMerge'),
                 onClick: () => openIntegration(projectId),
               },
               ...mainWikiItem,

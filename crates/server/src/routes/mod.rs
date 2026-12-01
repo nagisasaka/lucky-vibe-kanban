@@ -47,7 +47,6 @@ pub mod search;
 pub mod sessions;
 pub mod tags;
 pub mod terminal;
-pub mod todos;
 mod vector_search;
 mod web_push;
 pub mod workflows;
@@ -76,7 +75,6 @@ pub fn router(
         .merge(board_run_events::router())
         .merge(execution_processes::router(&deployment))
         .merge(tags::router(&deployment))
-        .merge(todos::router())
         .merge(design_notes::router())
         .merge(kanban_graph::router(deployment.db().pool.clone()))
         .merge(graph_consultation::router())

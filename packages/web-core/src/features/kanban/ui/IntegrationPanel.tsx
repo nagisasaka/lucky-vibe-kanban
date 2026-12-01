@@ -1,7 +1,7 @@
 import { readUtility } from '@/shared/lib/projectUtilitiesApi';
 import { formatUtcDateTime } from '@/shared/lib/date';
 import { useTranslation } from 'react-i18next';
-import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
+import { useProjectViewStore } from '@/features/kanban/model/projectViewStore';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@vibe/ui/components/Button';
@@ -54,8 +54,10 @@ export function IntegrationPanel({
   const navigation = useAppNavigation();
   const client = useQueryClient();
   const [panelOpen, setOpen] = useState(false);
-  const requestedProject = useTodoViewStore((s) => s.integrationProject);
-  const setRequestedProject = useTodoViewStore((s) => s.setIntegrationProject);
+  const requestedProject = useProjectViewStore((s) => s.integrationProject);
+  const setRequestedProject = useProjectViewStore(
+    (s) => s.setIntegrationProject
+  );
   const open =
     panelOpen || focusedRunId !== null || requestedProject === projectId;
   const [repositoryId, setRepositoryId] = useState('');
@@ -133,8 +135,8 @@ export function IntegrationPanel({
     enabled: open && !!repositoryId,
     refetchInterval: open ? 10000 : false,
   });
-  const workspaceSelection = useTodoViewStore((s) => s.integrationSelection);
-  const clearWorkspaceSelection = useTodoViewStore(
+  const workspaceSelection = useProjectViewStore((s) => s.integrationSelection);
+  const clearWorkspaceSelection = useProjectViewStore(
     (s) => s.clearIntegrationSelection
   );
   useEffect(() => {

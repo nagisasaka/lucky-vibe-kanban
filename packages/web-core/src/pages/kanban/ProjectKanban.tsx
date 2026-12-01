@@ -15,7 +15,6 @@ import {
 } from '@/shared/lib/projectUtilitiesApi';
 import { ProjectUtilities } from './ProjectUtilities';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
-import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
 import {
   useCallback,
   useEffect,
@@ -244,9 +243,6 @@ function ProjectKanbanPanes({
     useCurrentKanbanRouteState();
   const isMobile = useIsMobile();
   const { getIssue, projectId } = useProjectContext();
-  const todoVisible = useTodoViewStore(
-    (s) => s.projectViews[projectId] === 'todos'
-  );
   const { userId } = useAuth();
   const graphScope = useMemo(
     () => ({ projectId, userId, view }),
@@ -342,9 +338,7 @@ function ProjectKanbanPanes({
     KANBAN_DEFAULT_LEFT_PANEL_SIZE
   );
 
-  const isRightPanelOpen =
-    Boolean(utilityBody) ||
-    (isPanelOpen && (view !== undefined || !todoVisible));
+  const isRightPanelOpen = Boolean(utilityBody) || isPanelOpen;
 
   const split =
     !isMobile && (isRightPanelOpen || graphPaneOpen || conversationShowing);

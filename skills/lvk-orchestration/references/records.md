@@ -1,11 +1,10 @@
 # Records
 
-## Preserve actionable discussion in LVK Todos
+## Propose actionable follow-up as an Issue
 
-- At meaningful decisions, deferrals, topic changes, or research completion, identify actionable follow-up, including necessary downstream work and dependencies implied by decisions, not only explicit requests. When necessity and scope are clear and within existing permission to record Todos, proactively add or update an actual LVK Todo without a separate reminder; when speculative or requiring a new product decision, propose it to the user with the rationale instead. Capture agreed facts versus proposals, unresolved questions, the next action, and relevant Issue/Workspace or evidence links. Keep this selective, not a transcript of every turn.
-- Check existing Todos first and update matching entries instead of duplicating them. When work becomes an Issue, link it and keep task organization in LVK's Issue/Workspace model and execution history in its Sessions/AgentRuns; recording a Todo is not authorization to create an Issue, start implementation, or expand scope. Provisional notes are not adopted design principles.
-- Research completion is not problem resolution. When reviewing findings, carry actionable outcomes into the improvement plan or a linked Todo, or record why no action is needed. Before recommending next work, check relevant unresolved decisions and findings not yet incorporated. Do not mark follow-up complete merely because its investigation or handoff finished.
-- Prefer actual LVK MCP operations for these records and verify the write result. Use browser interaction only as a last resort; if no supported write is available, say the note remains unsaved rather than imply persistence.
+- At a meaningful decision, deferral, topic change, or research conclusion, selectively propose useful follow-up as a normal Issue in the Kanban TODO column, usually with low priority. Explain the agreed facts, the proposal, any unresolved decisions, the next action, and related Issues or evidence as needed so the proposal is ready to file. Check relevant existing Issues to avoid duplicates.
+- File a proposed Issue only after the user explicitly approves filing or directs you to file it. Discussion alone gives no filing permission. Apply the [ordinary execution rules](execution.md) when filing or implementation is already explicitly directed, including delegated work within its agreed scope.
+- When reviewing research findings, check which decisions and actions are still outstanding. Report actionable outcomes and any remaining work. Reserve proposals for useful decision points.
 
 ## Preserve human design intent in Design Notes
 
@@ -13,7 +12,7 @@
 - Proactive recording is append-only. Preserve human-authored body text, the first version, and history; `update`, `restore`, or `integrate` requires explicit editing intent. Respect the human's latest decision while retaining earlier context. Revision 1 is the note's first recorded version, not necessarily the project's founding intent.
 - Use currently exposed `list_design_notes`, `get_design_note`, and `get_design_note_history` to locate and understand the record. When supported, append through `write_design_note` with `project_id` and `input: {request_id, operation: {action: "append", note_id, addition}}`; `addition` carries `heading`, `content`, `kind`, `source`, `speaker`, `referenced_body_revision`, and `short_quote` (a faithful quote or null). Reads require `lvk:read`; writes require `lvk:read` and `lvk:write`. Verify the live contract rather than assuming source-level tools are exposed.
 - Resolve the operation receipt with `get_operation`, retain the confirmed note ID/revision, and read back with `get_design_note` before claiming persistence. If the connected catalog does not expose the operation, report the note as unsaved; do not bypass this through direct database or UI writes.
-- Explain intent, principles, and usage conversationally through this Skill; use MCP for current state and source matching the deployed revision for implementation evidence. Keep these roles distinct without adding a separate heavyweight help-AI mechanism. Design Notes preserve rationale; actionable execution follow-up still belongs in Todos/Issues.
+- Explain intent, principles, and usage conversationally through this Skill; use MCP for current state and source matching the deployed revision for implementation evidence. Keep these roles distinct without adding a separate heavyweight help-AI mechanism. Design Notes preserve rationale. Track approved follow-up in Issues.
 
 ## Issue priority and tags
 

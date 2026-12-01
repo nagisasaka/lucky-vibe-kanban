@@ -901,7 +901,7 @@ fn issue_commit_failure(error: sqlx::Error) -> IssueMutationError {
     // SQLite constraint or lock rejection proves COMMIT did not apply. SQLx retains
     // the open transaction and rolls it back on drop. I/O/connection failures
     // do not supply that evidence and must remain unknown.
-    if db::models::todo::commit_definitely_rejected(&error) {
+    if db::commit_definitely_rejected(&error) {
         IssueMutationError::Failed(error.into())
     } else {
         IssueMutationError::OutcomeUnknown(error.into())

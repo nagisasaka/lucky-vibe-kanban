@@ -70,24 +70,6 @@ export type DesignNoteDetail = { note: DesignNote,
  */
 additions: Array<DesignNoteAddition>, };
 
-export type TodoCreationSource = "ui" | "mcp" | "unknown";
-
-export type Todo = { id: string, project_id: string, number: number, display_id: string, body: string, category: string, completed: boolean, creation_source: TodoCreationSource, issue_id: string | null, revision: number, created_at: string, updated_at: string, };
-
-export type CreateTodo = {
-/**
- * Stable client-generated ID. Reuse this ID when retrying the same addition.
- */
-id: string, body: string, category: string, issue_id: string | null, };
-
-export type UpdateTodo = { expected_revision: number, body: string | null,
-/**
- * Empty string means uncategorized. Omitted fields are preserved.
- */
-category: string | null, completed: boolean | null, issue_id: string | null, clear_issue: boolean, };
-
-export type TodoPage = { items: Array<Todo>, next_offset: number | null, };
-
 export type Repo = { id: string, path: string, name: string, display_name: string,
 /**
  * Workspace-local placement; absent for global repository records.

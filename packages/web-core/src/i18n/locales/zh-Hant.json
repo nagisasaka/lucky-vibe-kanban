@@ -804,6 +804,8 @@
         "noCommands": "此代理沒有可用的指令。"
       },
       "kanban": {
+        "board": "Kanban board",
+        "autoMerge": "自動合併",
         "attachments": {
           "title": "附件",
           "add": "新增檔案",
@@ -1020,36 +1022,6 @@
         "submitting": "正在提交回答...",
         "answeredCount": "已回答{{count}}個問題",
         "answeredCount_other": "已回答{{count}}個問題"
-      },
-      "todo": {
-        "expandBody": "展開",
-        "collapseBody": "收起",
-        "creationSource": "建立途徑：{{source}}",
-        "creationSourceUnknown": "未知",
-        "creationSourceHint": "此 TODO 建立時使用的途徑，不表示提出者或作者。",
-        "title": "TODO list",
-        "board": "Kanban board",
-        "newBody": "Add a thought or TODO…",
-        "category": "Category",
-        "uncategorized": "Uncategorized",
-        "categoryRequired": "請先輸入分類，再新增 TODO。",
-        "inputHint": "Enter 傳送/新增，Ctrl+Enter 換行",
-        "add": "Add",
-        "showCompleted": "Show completed",
-        "empty": "No TODOs to show. Add your next thought above.",
-        "editBody": "Edit TODO",
-        "save": "Save",
-        "cancel": "Cancel",
-        "markComplete": "Mark complete: {{body}}",
-        "markIncomplete": "Mark incomplete: {{body}}",
-        "relatedCard": "Related card",
-        "itemActions": "TODO actions",
-        "edit": "Edit",
-        "delete": "Delete",
-        "confirmDelete": "Delete this TODO?",
-        "project": "Project",
-        "chooseProject": "Choose a Project",
-        "integration": "自動合併"
       },
       "integrationPanel": {},
       "markdownReading": {

@@ -17,8 +17,7 @@ import { useKanbanDisplayStore } from '@/shared/stores/useKanbanDisplayStore';
 import { KanbanGrid, KanbanGridCard, KanbanGridCards } from './KanbanGrid';
 import { KanbanCardDetails } from './KanbanCardDetails';
 import { DesignNotePanel } from '@/features/design-notes/ui/DesignNotePanel';
-import { TodoPanel } from '@/features/todos/ui/TodoPanel';
-import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
+import { useProjectViewStore } from '@/features/kanban/model/projectViewStore';
 import {
   lazy,
   Suspense,
@@ -239,10 +238,10 @@ export function KanbanContainer({
   } = useOrgContext();
   const { activeWorkspaces } = useWorkspaceContext();
   const { userId } = useAuth();
-  const storedView = useTodoViewStore(
+  const storedView = useProjectViewStore(
     (s) => s.projectViews[projectId] ?? 'kanban'
   );
-  const setProjectView = useTodoViewStore((s) => s.setProjectView);
+  const setProjectView = useProjectViewStore((s) => s.setProjectView);
   const graphVisible = routeState.view === 'graph';
   const projectView = graphVisible
     ? 'kanban-graph'
@@ -1318,7 +1317,7 @@ export function KanbanContainer({
             role="group"
             aria-label={t('kanban.projectDisplay')}
           >
-            {(['kanban', 'kanban-graph', 'todos', 'design-notes'] as const).map(
+            {(['kanban', 'kanban-graph', 'design-notes'] as const).map(
               (view) => (
                 <button
                   type="button"
@@ -1348,7 +1347,7 @@ export function KanbanContainer({
                     ? t('designNotes.title')
                     : view === 'kanban-graph'
                       ? t('kanbanGraph.title')
-                      : t(view === 'kanban' ? 'todo.board' : 'todo.title')}
+                      : t('kanban.board')}
                 </button>
               )
             )}
@@ -1568,10 +1567,6 @@ export function KanbanContainer({
       ) : projectView === 'design-notes' ? (
         <div className="flex-1 min-h-0">
           <DesignNotePanel key={projectId} projectId={projectId} />
-        </div>
-      ) : projectView === 'todos' ? (
-        <div className="flex-1 min-h-0">
-          <TodoPanel key={projectId} projectId={projectId} grid />
         </div>
       ) : kanbanViewMode === 'kanban' ? (
         visibleStatuses.length === 0 ? (

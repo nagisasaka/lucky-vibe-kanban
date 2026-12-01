@@ -1,4 +1,4 @@
-import { useTodoViewStore } from '@/features/todos/model/todoViewStore';
+import { useProjectViewStore } from '@/features/kanban/model/projectViewStore';
 import { isProjectDestination } from '@/shared/lib/routes/appNavigation';
 import { errorDiagnostic } from '@/shared/lib/errorDiagnostic';
 import {
@@ -29,7 +29,6 @@ import {
   RowsIcon,
   TextAlignLeftIcon,
   FilesIcon,
-  ListChecksIcon,
   BookOpenIcon,
   EyeSlashIcon,
   SidebarSimpleIcon,
@@ -730,29 +729,6 @@ export const Actions = {
     },
   },
 
-  ToggleTodosMode: {
-    id: 'toggle-todos-mode',
-    label: (_workspace, t = i18n.getFixedT(null, 'tasks')) =>
-      t('tasks:actionLabels.toggle_todo_list'),
-    icon: ListChecksIcon,
-    requiresTarget: ActionTargetType.NONE,
-    isVisible: (ctx) => !ctx.isCreateMode && ctx.layoutMode === 'workspaces',
-    isActive: (ctx) => ctx.rightMainPanelMode === RIGHT_MAIN_PANEL_MODES.TODOS,
-    isEnabled: (ctx) => !ctx.isCreateMode,
-    getLabel: (ctx, t = i18n.getFixedT(null, 'tasks')) =>
-      ctx.rightMainPanelMode === RIGHT_MAIN_PANEL_MODES.TODOS
-        ? t('tasks:actionLabels.hide_todo_list')
-        : t('tasks:actionLabels.show_todo_list'),
-    execute: (ctx) => {
-      useUiPreferencesStore
-        .getState()
-        .toggleRightMainPanelMode(
-          RIGHT_MAIN_PANEL_MODES.TODOS,
-          ctx.currentWorkspaceId ?? undefined
-        );
-    },
-  },
-
   ToggleLogsMode: {
     id: 'toggle-logs-mode',
     label: (_workspace, t = i18n.getFixedT(null, 'tasks')) =>
@@ -1032,7 +1008,7 @@ export const Actions = {
       );
       if (!linked)
         throw new Error(i18n.t('common:integrationPanel.linkRequired'));
-      useTodoViewStore.getState().openWorkspaceIntegration({
+      useProjectViewStore.getState().openWorkspaceIntegration({
         projectId: linked.remoteProjectId,
         workspaceId,
         repositoryId: repoId,
@@ -1656,7 +1632,6 @@ export const NavbarActionGroups = {
     Actions.ToggleLeftMainPanel,
     Actions.ToggleChangesMode,
     Actions.ToggleFilesMode,
-    Actions.ToggleTodosMode,
     Actions.ToggleWikiMode,
     Actions.ToggleLogsMode,
     Actions.ToggleRightSidebar,

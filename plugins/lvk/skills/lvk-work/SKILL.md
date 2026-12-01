@@ -41,7 +41,12 @@ within the permissions enforced by LVK and the conversation host.
   when the objective, scope, and acceptance criteria are actionable, prerequisites
   are met, and the intent is to queue the work for implementation. Detail or
   priority alone is insufficient. These criteria also apply to child Issues.
-  The independent Todo list uses its own tools.
+- At a useful decision point, selectively propose actionable follow-up as a
+  normal Issue in the Kanban TODO column, usually with low priority. Include
+  agreed facts, the proposal, unresolved decisions, the next action, and
+  related Issues or evidence as needed. File it only after the user
+  explicitly approves filing or directs it. Continue using the ordinary
+  workflow for explicit filing or implementation requests and delegated work.
 - Creating or moving an Issue to Ready alone authorizes no Workspace or Run
   start. One clear request can authorize filing or moving and starting
   implementation. When the work is ready and implementation is authorized,

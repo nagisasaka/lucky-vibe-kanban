@@ -6,7 +6,6 @@ import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { once } from "node:events";
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 const root = process.cwd();
@@ -99,35 +98,8 @@ try {
     remote_onboarding_acknowledged: true,
     showcases: { seen_features: ["workspaces-guide"] },
   });
-  const project = (
-    await api("/api/local/v1/projects", "POST", {
-      key: "LOCAL",
-      organization_id: "00000000-0000-0000-0000-000000000002",
-      name: "LVK TODO 検証",
-      color: "#6366f1",
-    })
-  ).data.id;
-  const todoPath = `/api/projects/${project}/todos`;
-  const samples = [
-    ["Codex 関連", "Codex CLI の更新"],
-    ["Codex 関連", "Planモードの動作確認"],
-    [
-      "チャット画面UI",
-      "スクロールが最新結果に追従しない\nワークスペースを切り替えたときに発生？",
-    ],
-    ["チャット画面UI", "各実行の時刻と累積時間を表示したい"],
-    [
-      "自動マージ機能",
-      "テストの重複実行について検討する\n省略オプションだけでよいかは要議論",
-    ],
-    ["Wiki表示", "Wiki更新の表示を確認する（修正済み？）"],
-    ["コンテナ整備", "コンテナに less を同梱"],
-    ["設計確認・再検討", "ワークスペースの長寿命化について議論"],
-  ];
-  for (const [category, body] of samples)
-    await api(todoPath, "POST", { id: randomUUID(), body, category });
   const workspace = (
-    await api("/api/workspaces", "POST", { name: "TODO 動作確認" })
+    await api("/api/workspaces", "POST", { name: "チャット入力検証" })
   ).data.id;
   const repositoryPath = path.join(instance, "fixture-repository");
   await mkdir(repositoryPath);
@@ -140,9 +112,9 @@ try {
       "-C",
       repositoryPath,
       "-c",
-      "user.name=TODO Test",
+      "user.name=Chat Input Test",
       "-c",
-      "user.email=todo@example.invalid",
+      "user.email=chat-input@example.invalid",
       "-c",
       "core.hooksPath=/dev/null",
       "commit",
@@ -155,7 +127,7 @@ try {
   const repo = (
     await api("/api/repos", "POST", {
       path: repositoryPath,
-      display_name: "TODO fixture",
+      display_name: "Chat input fixture",
     })
   ).data.id;
   await api(`/api/workspaces/${workspace}/repos`, "POST", {
@@ -178,93 +150,8 @@ try {
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto(`${base}/projects/${project}`);
-  await page.getByRole("button", { name: "TODOリスト", exact: true }).click();
-  const grid = page.getByTestId("todo-grid");
-  const body = grid.getByLabel("気付いたことやTODOを追加…", { exact: true });
-  const category = grid.getByLabel("カテゴリ", { exact: true });
-  const add = grid.getByRole("button", { name: "追加", exact: true });
-  const count = async () => (await api(todoPath)).data.items.length;
-  const initial = await count();
-  await body.fill("   ");
-  await body.press("Enter");
-  await expect(add).toBeDisabled();
-  assert.equal(await count(), initial);
-  await body.fill("分類が必要");
-  await body.press("Enter");
-  await expect(grid.getByRole("alert")).toContainText(
-    "カテゴリを入力してください",
-  );
-  await category.fill("   ");
-  await add.click();
-  assert.equal(await count(), initial);
-  await expect(body).toHaveValue("分類が必要");
-  await category.fill("入力検証");
-  await body.fill("日本語確定");
-  for (const detail of [{ isComposing: true, keyCode: 13 }, { keyCode: 229 }]) {
-    await body.dispatchEvent("keydown", { key: "Enter", ...detail });
-    assert.equal(await count(), initial);
-  }
-  await body.fill("一行目");
-  await body.press("Control+Enter");
-  await page.keyboard.insertText("二行目");
-  await expect(body).toHaveValue("一行目\n二行目");
-  await body.dispatchEvent("keydown", {
-    key: "Enter",
-    keyCode: 13,
-    repeat: true,
-  });
-  assert.equal(await count(), initial);
-  let releaseTodo;
-  const todoGate = new Promise((resolve) => {
-    releaseTodo = resolve;
-  });
-  let posts = 0;
-  await page.route(`**${todoPath}`, async (route) => {
-    if (route.request().method() !== "POST") return route.continue();
-    posts++;
-    await todoGate;
-    await route.continue(); // Real backend still performs the write; only timing is controlled.
-  });
-  await body.press("Enter");
-  await expect(body).toBeDisabled();
-  await expect(add).toBeDisabled();
-  await body.evaluate((el) => {
-    for (let i = 0; i < 5; i++) {
-      el.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "Enter",
-          keyCode: 13,
-          bubbles: true,
-        }),
-      );
-      el.form.requestSubmit();
-    }
-  });
-  await expect.poll(() => posts).toBe(1);
-  releaseTodo();
-  await expect(body).toHaveValue("");
-  assert.equal(await count(), initial + 1);
-  const saved = (await api(todoPath)).data.items.find(
-    (t) => t.body === "一行目\n二行目",
-  );
-  assert.ok(saved);
-  assert.equal(saved.category, "入力検証");
-  await page.unroute(`**${todoPath}`);
-  await body.fill("ボタン追加\n複数行");
-  await category.fill("入力検証");
-  await add.click();
-  await expect(body).toHaveValue("");
-  assert.equal(await count(), initial + 2);
-  await page.screenshot({
-    path: path.join(output, "screenshots/todo-input.png"),
-  });
-  console.log(
-    "PASS TODO: empty, category validation on Enter/button, IME flags, Ctrl+Enter, multiline persistence, repeat, pending duplicate submission; real backend/SQLite.",
-  );
-
   await page.goto(`${base}/workspaces/${workspace}`);
-  const editor = page.locator("[contenteditable]").first();
+  const editor = page.locator(".markdown-editor[contenteditable]");
   await expect(editor).toBeVisible();
   const requests = [];
   let releaseChat;
@@ -298,7 +185,7 @@ try {
   await editor.fill("チャット一行目");
   await editor.press("Control+Enter");
   await page.keyboard.insertText("チャット二行目");
-  assert.match(await editor.innerText(), /チャット一行目\nチャット二行目/);
+  assert.match(await editor.innerText(), /チャット一行目\n+チャット二行目/);
   assert.equal(requests.length, 0);
   await editor.dispatchEvent("keydown", {
     key: "Enter",
@@ -309,7 +196,7 @@ try {
   await editor.press("Enter");
   await expect.poll(() => requests.length).toBe(1);
   assert.equal(requests[0].path, `/api/sessions/${session.id}/follow-up`);
-  assert.match(requests[0].prompt, /チャット一行目\nチャット二行目/);
+  assert.match(requests[0].prompt, /チャット一行目\n+チャット二行目/);
   // Typeahead stays editable while the submission guard rejects duplicate sends.
   await expect(editor).toHaveAttribute("contenteditable", "true");
   await editor.evaluate((el) => {

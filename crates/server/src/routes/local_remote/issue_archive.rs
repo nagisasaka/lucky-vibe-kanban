@@ -301,7 +301,7 @@ where
     }
     if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
     {
-        if !physical_effects_possible && db::models::todo::commit_definitely_rejected(&error) {
+        if !physical_effects_possible && db::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
         return Ok(uncertain(error, outcomes));
@@ -346,7 +346,7 @@ pub(crate) async fn unarchive(
         return Err(failure("Issue not found in Project"));
     }
     if let Err(error) = tx.commit().await {
-        if db::models::todo::commit_definitely_rejected(&error) {
+        if db::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
         return Ok(uncertain(error, vec![]));

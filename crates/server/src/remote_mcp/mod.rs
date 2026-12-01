@@ -54,7 +54,6 @@ mod run_events;
 mod runtime_read;
 mod runtime_write;
 mod stdio;
-mod todos;
 pub(crate) mod usage_read;
 mod workflow;
 mod workspace_archive;
@@ -268,9 +267,6 @@ fn operation_scope(name: &str) -> Option<&'static str> {
         | "edit_issue_comment"
         | "add_issue_comment"
         | "write_design_note"
-        | "create_todo"
-        | "update_todo"
-        | "delete_todo"
         | "create_issue"
         | "create_issue_version"
         | "update_issue_version"
@@ -473,7 +469,6 @@ fn tools() -> Vec<Tool> {
     tools.extend(issue_tags::tools());
     tools.extend(issue_relationships::tools());
     tools.extend(issue_comments::tools());
-    tools.extend(todos::tools());
     tools.extend(design_notes::tools());
     tools.extend(launch::tools());
     tools.extend(attachments::tools());
@@ -620,9 +615,6 @@ impl Remote {
             },
             name if design_notes::tools().iter().any(|tool| tool.name == name) => {
                 design_notes::call(self, principal, name, args).await
-            }
-            name if todos::tools().iter().any(|tool| tool.name == name) => {
-                todos::call(self, principal, name, args).await
             }
             name if issue_comments::tools().iter().any(|tool| tool.name == name) => {
                 issue_comments::call(self, principal, name, args).await
