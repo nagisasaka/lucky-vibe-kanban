@@ -5,11 +5,16 @@ mod manifests;
 use std::{io, ops::Deref, path::Path};
 
 use sqlx::{Connection, SqliteConnection, SqlitePool};
-use utils::repository_memory::{
-    self as files, MemoryIntegration, RepositoryMemoryState, WikiPublication,
-    WikiReconciliationReceipt,
+use utils::{
+    git_record_paths::GitRecordPaths,
+    repository_memory::{
+        self as files, MemoryIntegration, RepositoryMemoryRun, RepositoryMemoryState,
+        WikiPublication, WikiReconciliationReceipt,
+    },
 };
 use uuid::Uuid;
+
+use super::{repo::Repo, workspace::Workspace, workspace_repo::WorkspaceRepo};
 
 #[derive(Debug, Clone)]
 pub struct RepositoryMemoryStore {
@@ -103,6 +108,48 @@ impl RepositoryMemoryStore {
             repository_id: id,
             fixture: false,
         }
+    }
+
+    /// Resolve known roots only for a fresh Git projection. Recovery of a
+    /// frozen source message needs neither the live Workspace nor these paths.
+    pub async fn source_git_paths(&self, run: &RepositoryMemoryRun) -> io::Result<GitRecordPaths> {
+        let mut paths = GitRecordPaths::default();
+        paths.add_repository(&run.repository_path, run.repository_id, run.repository_id);
+        if self.fixture {
+            return Ok(paths);
+        }
+        if let Some(repo) = Repo::find_by_id(&self.pool, run.repository_id)
+            .await
+            .map_err(invalid)?
+        {
+            paths.add_repository(&repo.path, repo.id, run.repository_id);
+        }
+        let repos = WorkspaceRepo::find_repos_for_workspace(&self.pool, run.workspace_id)
+            .await
+            .map_err(invalid)?;
+        let workspace = Workspace::find_by_id(&self.pool, run.workspace_id)
+            .await
+            .map_err(invalid)?;
+        let root = workspace
+            .as_ref()
+            .filter(|w| !w.is_direct_folder() && !w.worktree_deleted)
+            .and_then(|w| w.container_ref.as_deref())
+            .map(Path::new)
+            .filter(|root| {
+                repos.iter().any(|repo| {
+                    repo.id == run.repository_id && repo.worktree_dir(root) == run.repository_path
+                })
+            });
+        if let Some(root) = root {
+            paths.add_workspace(root);
+        }
+        for repo in repos.iter().filter(|repo| repo.id != run.repository_id) {
+            paths.add_repository(&repo.path, repo.id, run.repository_id);
+            if let Some(root) = root {
+                paths.add_repository(&repo.worktree_dir(root), repo.id, run.repository_id);
+            }
+        }
+        Ok(paths)
     }
 
     async fn connection(&self) -> io::Result<sqlx::pool::PoolConnection<sqlx::Sqlite>> {

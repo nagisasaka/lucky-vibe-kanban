@@ -1,5 +1,7 @@
 //! Formal Integration product state. Durable reservations are independent of
 //! expiring Orchestration dispatcher leases. No conversation/semantic database.
+use std::{collections::BTreeMap, path::PathBuf};
+
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqliteConnection, SqlitePool};
@@ -102,6 +104,11 @@ pub struct IntegrationPayload {
     /// Public origin frozen at admission, used only for the Git body projection.
     #[serde(default)]
     pub issue_archive_public_origin: Option<String>,
+    /// Registered repository roots frozen at admission for the Git projection.
+    /// Legacy runs have no roots and keep their original archive plan.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[ts(skip)]
+    pub issue_archive_repository_roots: BTreeMap<Uuid, PathBuf>,
     #[serde(default)]
     pub archive_publication: Option<IntegrationArchivePublication>,
     #[serde(default)]

@@ -5,6 +5,7 @@ use anyhow::{Context, ensure};
 use db::models::integration::{
     IntegrationArchivePublication, IntegrationIssueSnapshot, IntegrationRun,
 };
+use utils::git_record_paths::GitRecordPaths;
 use uuid::Uuid;
 
 use super::support;
@@ -15,9 +16,36 @@ pub(super) use body::public_origin;
 
 const NOTICE: &str = "当時の意図を示す資料であり、現在の仕様・実行許可・実装完了の証明ではない";
 
+#[derive(Default)]
+struct Projection<'a> {
+    origin: Option<&'a str>,
+    paths: GitRecordPaths,
+}
+
+impl<'a> Projection<'a> {
+    fn new(run: &'a IntegrationRun) -> Self {
+        let mut paths = GitRecordPaths::default();
+        // Only registered repositories are frozen here. The Auto-merge
+        // candidate path has no bearing on the adopted Issue's original text.
+        for (id, root) in &run.payload.issue_archive_repository_roots {
+            paths.add_repository(root, *id, run.repository_id);
+        }
+        Self {
+            origin: run.payload.issue_archive_public_origin.as_deref(),
+            paths,
+        }
+    }
+
+    fn body(&self, text: &str) -> String {
+        self.paths
+            .project(&body::project(text, self.origin))
+            .into_owned()
+    }
+}
+
 fn document(
     snapshot: &IntegrationIssueSnapshot,
-    origin: Option<&str>,
+    projection: &Projection<'_>,
 ) -> anyhow::Result<(String, String)> {
     ensure!(
         !snapshot.simple_id.is_empty()
@@ -36,16 +64,19 @@ fn document(
         "---\nissue_id: {}\nissue: {}\ntitle: {}\nversion_id: {}\nversion_revision: {}\nfrozen_at: {}\n---\n\n> {NOTICE}\n\n{}",
         snapshot.issue_id,
         serde_json::to_string(&snapshot.simple_id)?,
-        serde_json::to_string(&snapshot.title)?,
+        serde_json::to_string(&projection.paths.project(&snapshot.title))?,
         snapshot.version_id,
         snapshot.version_revision,
         serde_json::to_string(&snapshot.frozen_at)?,
-        body::project(&snapshot.body, origin),
+        projection.body(&snapshot.body),
     );
     Ok((path, content))
 }
 
-fn documents(run: &IntegrationRun) -> anyhow::Result<BTreeMap<String, String>> {
+fn documents(
+    run: &IntegrationRun,
+    projection: &Projection<'_>,
+) -> anyhow::Result<BTreeMap<String, String>> {
     let mut files = BTreeMap::new();
     for source in &run.payload.sources {
         let snapshot = source
@@ -56,7 +87,7 @@ fn documents(run: &IntegrationRun) -> anyhow::Result<BTreeMap<String, String>> {
             snapshot.issue_id == source.selection.card_id,
             "Issue snapshot selection mismatch"
         );
-        let (path, body) = document(snapshot, run.payload.issue_archive_public_origin.as_deref())?;
+        let (path, body) = document(snapshot, projection)?;
         ensure!(
             files.insert(path, body).is_none(),
             "Duplicate Issue archive path"
@@ -155,25 +186,24 @@ fn planned_documents(
     root: &Path,
     parent: &str,
 ) -> anyhow::Result<BTreeMap<String, String>> {
-    let mut files = documents(run)?; // retain all snapshot/selection validation
+    let projection = Projection::new(run);
+    let mut files = documents(run, &projection)?; // retain all snapshot/selection validation
     let repo = git2::Repository::open(root)?;
     for source in &run.payload.sources {
         let snapshot = source.issue_snapshot.as_ref().unwrap();
-        let origin = run.payload.issue_archive_public_origin.as_deref();
-        let (path, content) = document(snapshot, origin)?;
+        let (path, content) = document(snapshot, &projection)?;
         if let Some((previous_path, previous_content, body)) =
             latest_archive(&repo, parent, snapshot.issue_id)?
         {
             files.remove(&path);
-            let (path, content) =
-                if body::project(&body, origin) == body::project(&snapshot.body, origin) {
-                    (previous_path, previous_content)
-                } else {
-                    (
-                        format!("{}-{}.md", path.trim_end_matches(".md"), run.id),
-                        content,
-                    )
-                };
+            let (path, content) = if projection.body(&body) == projection.body(&snapshot.body) {
+                (previous_path, previous_content)
+            } else {
+                (
+                    format!("{}-{}.md", path.trim_end_matches(".md"), run.id),
+                    content,
+                )
+            };
             ensure!(
                 files.insert(path, content).is_none(),
                 "Duplicate Issue archive path"
@@ -272,6 +302,7 @@ pub(super) async fn prepare(
         let repo = git2::Repository::open(root)?;
         let tree = repo.find_commit(git2::Oid::from_str(expected)?)?.tree()?;
         let mut files = BTreeMap::new();
+        let projection = Projection::new(run);
         for (path, content) in planned {
             if let Ok(entry) = tree.get_path(Path::new(&path)) {
                 ensure!(
@@ -288,10 +319,7 @@ pub(super) async fn prepare(
                             .is_some_and(|(old, _, body)| {
                                 old == path
                                     && source.issue_snapshot.as_ref().is_some_and(|s| {
-                                        let origin =
-                                            run.payload.issue_archive_public_origin.as_deref();
-                                        body::project(&s.body, origin)
-                                            == body::project(&body, origin)
+                                        projection.body(&s.body) == projection.body(&body)
                                     })
                             })
                     }),

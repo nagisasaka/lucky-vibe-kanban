@@ -7,9 +7,12 @@ use std::{collections::HashSet, path::Path};
 use anyhow::{Context, bail};
 use db::models::{repo::Repo, repository_state::RepositoryMemoryStore, workspace::Workspace};
 use git::GitService;
-use utils::repository_memory::{
-    ChangeManifest, MemoryIntegration, ReconciliationResult, RepositoryMemoryRun, SemanticChanges,
-    SourcePublication,
+use utils::{
+    git_record_paths::GitRecordPaths,
+    repository_memory::{
+        ChangeManifest, MemoryIntegration, ReconciliationResult, RepositoryMemoryRun,
+        SemanticChanges, SourcePublication,
+    },
 };
 use uuid::Uuid;
 
@@ -196,10 +199,10 @@ pub async fn complete_successful_coding_runs(
         // A terminal subscriber may already be completing this run. A brief,
         // bounded wait avoids making normal immediate follow-ups fail on it.
         for attempt in 0..3 {
-            let (store, context) = (store.clone(), run.clone());
+            let (owned_store, context) = (store.clone(), run.clone());
             let result = tokio::task::spawn_blocking(move || {
                 tokio::runtime::Handle::current().block_on(complete_coding_run(
-                    &store,
+                    &owned_store,
                     &context,
                     include_manifest,
                 ))
@@ -208,7 +211,8 @@ pub async fn complete_successful_coding_runs(
             match result {
                 Ok(event) => {
                     if let Some(event) = event {
-                        summary = Some(event.semantics.commit_message());
+                        let paths = store.source_git_paths(&run).await?;
+                        summary = Some(event.semantics.commit_message(&paths));
                     }
                     break;
                 }
@@ -298,13 +302,16 @@ async fn complete_coding_run_inner(
     };
     let semantics = draft.unwrap_or_else(|| {
         let problem = problem.expect("absent draft has a diagnostic");
-        tracing::warn!(run_id = %run.run_id, problem, "Source checkpoint lacks valid semantic evidence");
+        tracing::warn!(
+            run_id = %run.run_id, draft_path = %run.draft_path.display(), problem,
+            "Source checkpoint lacks valid semantic evidence"
+        );
         SemanticChanges {
             goal: "Task intent was not recorded by the coding host.".into(),
             summary: format!("Checkpoint source changes (semantic draft {problem})"),
             unresolved_questions: vec![format!(
-                "Coding run {} has a {problem} semantic draft at {}. This host-generated checkpoint records Git changes only; task intent, change rationale and test results are unknown. The original draft was preserved. Review the source before relying on this event as semantic evidence.",
-                run.run_id, run.draft_path.display()
+                "Coding run {} has a {problem} semantic draft. This host-generated checkpoint records Git changes only; task intent, change rationale and test results are unknown. Any existing draft was preserved. Review the source before relying on this event as semantic evidence.",
+                run.run_id
             )],
             ..Default::default()
         }
@@ -322,12 +329,13 @@ async fn complete_coding_run_inner(
         changed_paths: paths,
         semantics,
     };
+    let paths = store.source_git_paths(run).await?;
     let publication = SourcePublication {
-        commit_message: Some(
-            event
-                .semantics
-                .source_commit_message(run.run_id, include_manifest),
-        ),
+        commit_message: Some(event.semantics.source_commit_message(
+            run.run_id,
+            include_manifest,
+            &paths,
+        )),
         manifest: event,
         staged_tree: git.stage_source_snapshot(&run.repository_path)?,
     };
@@ -382,9 +390,14 @@ async fn finish_source_publication(
         let commit = match matches.as_slice() {
             [commit] => (*commit).to_string(),
             [] => {
-                let message = publication
-                    .commit_message
-                    .unwrap_or_else(|| event.semantics.source_commit_message(run.run_id, false));
+                let message = publication.commit_message.unwrap_or_else(|| {
+                    // Older publications without a saved message use their original projection.
+                    event.semantics.source_commit_message(
+                        run.run_id,
+                        false,
+                        &GitRecordPaths::default(),
+                    )
+                });
                 GitService::new().commit_staged_snapshot(
                     root,
                     &message,
@@ -1026,7 +1039,11 @@ mod tests {
             } else {
                 assert_eq!(
                     message,
-                    semantics.source_commit_message(context.run_id, include_manifest)
+                    semantics.source_commit_message(
+                        context.run_id,
+                        include_manifest,
+                        &GitRecordPaths::default()
+                    )
                 );
                 assert!(!message.contains(&event.source_commit));
             }
@@ -1048,6 +1065,188 @@ mod tests {
                     .unwrap(),
                 Some(event)
             );
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn source_publication_projects_known_roots_before_freezing_git_message() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use db::models::{
+            workspace::CreateWorkspace,
+            workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
+        };
+        use utils::repository_memory::{
+            MemoryDecision, MemoryTest, MemoryTestResult, RejectedAlternative,
+            RepositoryMemoryStore as ArtifactStore,
+        };
+
+        let temp = tempfile::tempdir().unwrap();
+        let registered = temp.path().join("registered/repo");
+        let peer = registered.join("nested");
+        let workspace_root = temp.path().join("runtime/workspace");
+        let worktree = workspace_root.join("repo");
+        repository(&registered);
+        std::fs::create_dir_all(&workspace_root).unwrap();
+        git_command(
+            &registered,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feature",
+                worktree.to_str().unwrap(),
+            ],
+        );
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::run_migrations(&pool).await.unwrap();
+        let repo = Repo::find_or_create(&pool, &registered, "Repo")
+            .await
+            .unwrap();
+        let other = Repo::find_or_create(&pool, &peer, "Nested").await.unwrap();
+        let workspace_id = Uuid::new_v4();
+        Workspace::create(
+            &pool,
+            &CreateWorkspace {
+                branch: "feature".into(),
+                name: None,
+            },
+            workspace_id,
+        )
+        .await
+        .unwrap();
+        WorkspaceRepo::create_many(
+            &pool,
+            workspace_id,
+            &[repo.id, other.id].map(|repo_id| CreateWorkspaceRepo {
+                repo_id,
+                target_branch: "main".into(),
+            }),
+        )
+        .await
+        .unwrap();
+        Workspace::update_container_ref(&pool, workspace_id, workspace_root.to_str().unwrap())
+            .await
+            .unwrap();
+        let store = RepositoryMemoryStore::with_artifacts(
+            &pool,
+            repo.id,
+            ArtifactStore::at_artifacts(temp.path()).unwrap(),
+        );
+
+        let hook = registered.join(".git/hooks/pre-commit");
+        let registered = registered.display();
+        let worktree_root = worktree.display();
+        let workspace_root = workspace_root.display();
+        let peer = peer.display();
+        let other_id = other.id;
+        let leading = "a".repeat(181);
+        let semantics = SemanticChanges {
+            summary: format!("{leading} {registered}/file.txt beyond the subject"),
+            goal: format!("Read {worktree_root}/src/main.rs"),
+            behavioral_changes: vec![format!(
+                "[{registered}/docs/guide.md](https://example.test/guide)"
+            )],
+            architectural_changes: vec![format!("Report {workspace_root}/.lvk/report.md")],
+            invariants_affected: vec![format!("Keep {registered}")],
+            decisions: vec![MemoryDecision {
+                decision: format!("Use {worktree_root}/src/lib.rs"),
+                rationale: Some(format!("See {peer}/README.md")),
+            }],
+            rejected_alternatives: vec![RejectedAlternative {
+                alternative: format!("Copy {registered}/extra.md"),
+                reason: Some(format!("Requires {worktree_root}/build.rs")),
+            }],
+            unresolved_questions: vec![format!("Check {workspace_root}/notes.txt")],
+            tests: vec![
+                MemoryTest {
+                    summary: Some(format!("Checked {registered}/tests/cases.rs")),
+                    command: None,
+                    result: MemoryTestResult::Passed,
+                },
+                MemoryTest {
+                    summary: None,
+                    command: Some(format!("check --cwd={worktree_root}")),
+                    result: MemoryTestResult::NotRun,
+                },
+            ],
+        };
+        let draft = serde_json::to_vec(&semantics).unwrap();
+        for include_manifest in [false, true] {
+            let mut context = run(&store, &worktree);
+            context.workspace_id = workspace_id;
+            std::fs::write(worktree.join("source.txt"), format!("{include_manifest}\n")).unwrap();
+            std::fs::write(&context.draft_path, &draft).unwrap();
+
+            // Force a failure after freezing the message but before the Git commit.
+            std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+            std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(
+                complete_coding_run(&store, &context, include_manifest)
+                    .await
+                    .is_err()
+            );
+            let frozen = store.source_publication(context.run_id).unwrap().unwrap();
+            assert_eq!(frozen.manifest.semantics, semantics);
+            assert_eq!(std::fs::read(&context.draft_path).unwrap(), draft);
+            let expected_subject: String = format!("{leading} file.txt beyond the subject")
+                .chars()
+                .take(200)
+                .collect();
+            let frozen_message = frozen.commit_message.unwrap();
+            assert_eq!(frozen_message.lines().next().unwrap(), expected_subject);
+            for root in [
+                registered.to_string(),
+                worktree_root.to_string(),
+                workspace_root.to_string(),
+            ] {
+                assert!(!frozen_message.contains(&root));
+            }
+            std::fs::remove_file(&hook).unwrap();
+            // Root resolution must not be needed to retry an already frozen message.
+            Workspace::update_container_ref(&pool, workspace_id, "/dummy/changed-location")
+                .await
+                .unwrap();
+            let event = complete_coding_run(&store, &context, !include_manifest)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(event.semantics, semantics);
+            assert_eq!(store.event(context.run_id).await.unwrap(), Some(event));
+            assert_eq!(
+                git_command(&worktree, &["log", "-1", "--format=%B"]),
+                frozen_message
+            );
+
+            let expected_trailer = format!("LVK-Memory-Source: {}", context.run_id);
+            assert!(frozen_message.ends_with(&expected_trailer));
+            if include_manifest {
+                for expected in [
+                    "Read src/main.rs",
+                    "file.txt beyond the subject",
+                    "[docs/guide.md](https://example.test/guide)",
+                    "Report [workspace]/.lvk/report.md",
+                    "Keep .",
+                    "Use src/lib.rs",
+                    "Copy extra.md",
+                    "Requires build.rs",
+                    "Check [workspace]/notes.txt",
+                    "Checked tests/cases.rs",
+                    "check --cwd=.",
+                    &format!("See [repo:{other_id}]/README.md"),
+                ] {
+                    assert!(frozen_message.contains(expected), "missing {expected}");
+                }
+            } else {
+                assert_eq!(
+                    frozen_message,
+                    format!("{expected_subject}\n\n{expected_trailer}")
+                );
+            }
+            Workspace::update_container_ref(&pool, workspace_id, &workspace_root.to_string())
+                .await
+                .unwrap();
         }
     }
 
@@ -1099,6 +1298,9 @@ mod tests {
         assert_eq!(event.changed_paths, vec!["source.txt"]);
         assert!(event.semantics.summary.contains("semantic draft missing"));
         assert!(event.semantics.unresolved_questions[0].contains(&context.run_id.to_string()));
+        assert!(
+            !event.semantics.unresolved_questions[0].contains(context.draft_path.to_str().unwrap())
+        );
         assert!(event.semantics.tests.is_empty());
         assert!(event.semantics.behavioral_changes.is_empty());
         assert!(event.semantics.decisions.is_empty());
@@ -1118,7 +1320,7 @@ mod tests {
         );
         assert_eq!(
             git_command(&root, &["log", "-1", "--format=%s"]),
-            event.semantics.commit_message()
+            event.semantics.commit_message(&GitRecordPaths::default())
         );
     }
 
@@ -1143,6 +1345,10 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&context.draft_path).unwrap(), draft);
             assert_eq!(event.changed_paths, vec!["source.txt"]);
             assert!(event.semantics.summary.contains("semantic draft invalid"));
+            assert!(
+                !event.semantics.unresolved_questions[0]
+                    .contains(context.draft_path.to_str().unwrap())
+            );
             assert!(event.semantics.tests.is_empty());
             assert!(event.semantics.decisions.is_empty());
             assert_eq!(
@@ -1400,16 +1606,17 @@ mod tests {
                     target_branch: Some("main".into()),
                     changed_paths: vec!["source.txt".into()],
                     semantics: SemanticChanges {
-                        summary: "fix: frozen result".into(),
+                        summary: format!("fix: frozen result at {}/source.txt", root.display()),
                         ..Default::default()
                     },
                 },
                 staged_tree: GitService::new().stage_source_snapshot(&root).unwrap(),
             };
-            let message = publication
-                .manifest
-                .semantics
-                .source_commit_message(context.run_id, include_manifest);
+            let message = publication.manifest.semantics.source_commit_message(
+                context.run_id,
+                include_manifest,
+                &GitRecordPaths::default(),
+            );
             publication.commit_message = Some(message.clone());
             store.save_source_publication(&publication).unwrap();
             // Crash before Git commit; later unstaged changes are deliberately not
