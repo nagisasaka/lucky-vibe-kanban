@@ -1,6 +1,9 @@
 use std::borrow::Cow;
 
-use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
+use sqlx::{
+    SqlitePool,
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
 
 const REMOVAL_VERSION: i64 = 20261202000000;
 
@@ -43,8 +46,16 @@ async fn fresh_database_has_no_project_todo_schema() {
 }
 
 #[tokio::test]
-async fn upgrade_removes_project_todos_and_preserves_linked_issue_and_run_history() {
-    let pool = isolated_pool().await;
+async fn upgrade_removes_project_todos_and_receipts_but_preserves_other_data_after_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = SqliteConnectOptions::new()
+        .filename(directory.path().join("upgrade.sqlite"))
+        .create_if_missing(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options.clone())
+        .await
+        .unwrap();
     let mut legacy = sqlx::migrate!("./migrations");
     legacy.migrations = Cow::Owned(
         legacy
@@ -82,6 +93,61 @@ async fn upgrade_removes_project_todos_and_preserves_linked_issue_and_run_histor
     .await
     .unwrap();
 
+    for (id, operation, result) in [
+        (
+            1u8,
+            "create_todo",
+            Some(r#"{"todo":{"body":"Old create note"}}"#),
+        ),
+        (
+            2,
+            "update_todo",
+            Some(r#"{"todo":{"body":"Old update note"}}"#),
+        ),
+        (
+            3,
+            "delete_todo",
+            Some(r#"{"todo_id":"TODO-1","deleted":true}"#),
+        ),
+        (4, "create_issue", Some(r#"{"issue_id":"FIX-1"}"#)),
+        (5, "write_design_note", None),
+        (
+            6,
+            "create_todo_other",
+            Some(r#"{"body":"Unrelated receipt"}"#),
+        ),
+    ] {
+        sqlx::query(
+            "INSERT INTO remote_mcp_operations
+                (id,principal,request_id,project_id,operation,input_hash,targets,process_instance,
+                 status,result,created_at,updated_at)
+             VALUES(?,'fixture',?,x'01',?,'hash','{}',x'0c',?,?,
+                    '2026-11-29T01:02:03Z','2026-11-29T04:05:06Z')",
+        )
+        .bind(vec![id])
+        .bind(vec![id])
+        .bind(operation)
+        .bind(if result.is_some() {
+            "succeeded"
+        } else {
+            "accepted"
+        })
+        .bind(result)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let all_receipts =
+        "SELECT json_array(hex(id),principal,hex(request_id),hex(project_id),operation,
+                                          input_hash,targets,hex(process_instance),status,result,
+                                          created_at,updated_at)
+                        FROM remote_mcp_operations ORDER BY id";
+    let before_receipts: Vec<String> = sqlx::query_scalar(all_receipts)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before_receipts.len(), 6);
+
     let linked_history = "SELECT p.name, i.simple_id, i.description, s.kind,
                                 r.status, r.execution_mode, t.input_message
                          FROM local_issues i
@@ -97,8 +163,25 @@ async fn upgrade_removes_project_todos_and_preserves_linked_issue_and_run_histor
         .unwrap();
 
     db::run_migrations(&pool).await.unwrap();
+    let after_receipts: Vec<String> = sqlx::query_scalar(all_receipts)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(after_receipts, before_receipts[3..]);
+    pool.close().await;
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options.create_if_missing(false))
+        .await
+        .unwrap();
     db::run_migrations(&pool).await.unwrap();
     assert_retired_schema(&pool).await;
+    let reopened_receipts: Vec<String> = sqlx::query_scalar(all_receipts)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(reopened_receipts, after_receipts);
     let after: History = sqlx::query_as(linked_history)
         .fetch_one(&pool)
         .await

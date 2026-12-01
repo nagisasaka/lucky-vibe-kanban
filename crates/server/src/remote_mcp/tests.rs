@@ -1772,9 +1772,66 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     Arc::make_mut(&mut remote.config).public_base_url = "https://203.0.113.7:8443".into();
     Arc::make_mut(&mut remote.config).issuer = "https://fixture.auth0.com/".into();
     let pool = remote.pool.clone();
+    let data_pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let mut legacy = sqlx::migrate!("../db/migrations");
+    legacy.migrations = std::borrow::Cow::Owned(
+        legacy
+            .iter()
+            .take_while(|migration| migration.version < 20261202000000)
+            .cloned()
+            .collect(),
+    );
+    legacy.run(&data_pool).await.unwrap();
+    let project = Uuid::from_u128(1);
+    for (id, key) in [(project, "FIX"), (Uuid::from_u128(2), "OTHER")] {
+        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Fixture',?)")
+            .bind(id)
+            .bind(key)
+            .execute(&data_pool)
+            .await
+            .unwrap();
+    }
+    let operations = operations::Operations {
+        pool: data_pool.clone(),
+        process_instance: Uuid::new_v4(),
+    };
+    let principal = remote.principal_key(&auth::Principal {
+        subject: "member".into(),
+        scopes: BTreeSet::from(["lvk:read".into()]),
+    });
+    let old_request = Uuid::new_v4();
+    let issue_request = Uuid::new_v4();
+    let issue_result = json!({"issue_id":Uuid::new_v4()});
+    for (request, name, result) in [
+        (
+            old_request,
+            "update_todo",
+            json!({"todo":{"body":"Old note"}}),
+        ),
+        (issue_request, "create_issue", issue_result.clone()),
+    ] {
+        let receipt = operations
+            .submit_and_wait(
+                principal.clone(),
+                request,
+                project,
+                name.into(),
+                json!({"project_id":project,"request_id":request}),
+                json!({"project_id":project}),
+                move |_| async move { ("succeeded", result) },
+            )
+            .await
+            .unwrap();
+        assert_eq!(receipt.status, "succeeded");
+    }
+    db::run_migrations(&data_pool).await.unwrap();
     let app = access.layer(
         access_router(
-            remote.pool,
+            data_pool,
             remote.runtime,
             remote.launch,
             access.clone(),
@@ -1791,9 +1848,10 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     header.kid = Some("test".into());
     let token=jsonwebtoken::encode(&header,&json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),"exp":server_access::now()+300,"scope":"lvk:read"}),&jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap()).unwrap();
     let client = reqwest::Client::new();
-    let request = |token: &str, tool: &str| {
-        client.post(format!("{base}/mcp")).header("host","203.0.113.7:8443").header("accept","application/json, text/event-stream").header("MCP-Protocol-Version","2025-03-26").bearer_auth(token).json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":{"limit":2}}}))
+    let request_with_args = |token: &str, tool: &str, args: Value| {
+        client.post(format!("{base}/mcp")).header("host","203.0.113.7:8443").header("accept","application/json, text/event-stream").header("MCP-Protocol-Version","2025-03-26").bearer_auth(token).json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}))
     };
+    let request = |token: &str, tool: &str| request_with_args(token, tool, json!({"limit":2}));
     assert_eq!(
         request("invalid", "list_projects")
             .send()
@@ -1813,6 +1871,27 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         2,
         "{result}"
     );
+    for request_id in [old_request, issue_request] {
+        let receipt = request_with_args(
+            &token,
+            "get_operation",
+            json!({"project_id":project,"request_id":request_id}),
+        )
+        .send()
+        .await
+        .unwrap();
+        assert_eq!(receipt.status(), StatusCode::OK);
+        let payload: Value = receipt.json().await.unwrap();
+        let result = &payload["result"]["structuredContent"];
+        if request_id == old_request {
+            assert_eq!(payload["result"]["isError"], true, "{payload}");
+            assert_eq!(result["error"]["category"], "not_found", "{payload}");
+        } else {
+            assert_eq!(result["operation"], "create_issue", "{payload}");
+            assert_eq!(result["status"], "succeeded", "{payload}");
+            assert_eq!(result["result"], issue_result, "{payload}");
+        }
+    }
     // A real JWT with only lvk:read reaches the new handler and its schema
     // validation (this fixture deliberately supplies incomplete arguments).
     let events = request(&token, "list_run_events").send().await.unwrap();
