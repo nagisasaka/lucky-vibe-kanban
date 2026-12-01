@@ -5,6 +5,8 @@ import {
   copyFileSync, renameSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, spawn } from 'node:child_process';
 
@@ -20,9 +22,17 @@ const release = purpose !== 'preview';
 if (args[0] === 'watch') {
   if (args.length !== 1) fail('watch accepts no arguments; use backend:dev:watch.');
   const entry = `${quote(process.execPath)} ${quote(fileURLToPath(import.meta.url))} --purpose ${purpose}`;
+  // A source watcher may itself be started by an agent on a running LVK instance.
+  // Select a checkout-local identity without inheriting that parent server's root.
+  const checkout = createHash('sha256').update(root).digest('hex');
+  const env = {
+    ...process.env,
+    LVK_INSTANCE_DIR: process.env.LVK_DEV_INSTANCE_DIR ?? join(homedir(), '.lvk-dev', checkout),
+    LVK_REQUIRE_ISOLATED_INSTANCE: '1',
+  };
   const child = spawn('cargo', ['watch', '-w', 'crates', '-s',
     `${entry} build --bin server --bin agent-process-host && ${entry} run --bin server`],
-  { cwd: root, stdio: 'inherit' });
+  { cwd: root, stdio: 'inherit', env });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
   child.on('error', (error) => fail(error.message));
   child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));

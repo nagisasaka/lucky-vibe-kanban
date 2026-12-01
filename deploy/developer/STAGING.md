@@ -31,11 +31,12 @@ CI build and image smoke tests. Both binaries honor `LVK_INSTANCE_DIR`.
 
 `LVK_INSTANCE_DIR` is an absolute directory containing `data/` (DB, settings,
 attachments), `runtime/` (execution/worktree state), and `ports/` (discovery).
-It is independent of debug/release. Without it, existing paths are unchanged.
-Aliases and overlapping paths into the default stable data directory are
-rejected. Never point a development process at stable data or copy a live
-SQLite file without its WAL. Instance state is not a security sandbox against
-code running under the same user.
+The runner sets an explicit isolated root for all profiles. A native launch
+without an override uses the OS data directory. Checkout watchers select a
+dedicated root per checkout. See [instance storage and cutover](../INSTANCE.md)
+for the exact paths and the source watcher override. Never copy a live SQLite
+DB as a standalone file. Processes under the same OS user can access files
+permitted to that user.
 
 The runner uses `/var/tmp/lvk-instances/NAME` (override its parent with
 `LVK_INSTANCES_ROOT`). Every card must use a different NAME. Agent credentials
@@ -124,8 +125,10 @@ all persistent volumes plus 1 GiB. The updated host kit checks this before stopp
 containers; older installations check only after stopping and must be checked
 manually.
 
-1. Publish/install an image from this revision using the existing release/update
-   flow first. Keep the existing host updater configuration during this step.
+1. Publish or obtain the verified image. If the existing deployment predates
+   the `/lvk` volume, coordinate this change with the
+   [manual instance cutover](../INSTANCE.md). The host updater does not change
+   storage layouts.
 2. Finish agents/workflows/queued follow-ups in both environments. Resolve pending
    image-update jobs before changing the host kit. Preserve old development
    volumes and checkout `dev_assets`; no automatic DB migration/import is done.

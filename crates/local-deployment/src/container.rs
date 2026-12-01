@@ -1691,7 +1691,7 @@ impl ContainerService for LocalContainerService {
         let preview_owner = if execution_process.run_reason == ExecutionProcessRunReason::DevServer
             && std::env::var_os("LVK_LAUNCH_CONFIG_SHA256").is_some()
         {
-            let owner = utils::instance::instance_dir_read_only()?;
+            let owner = utils::instance::explicit_instance_dir_read_only()?;
             if let Some(owner) = &owner {
                 env.insert("LVK_MANAGED_PREVIEW_OWNER", owner.to_string_lossy());
             }
@@ -2080,7 +2080,7 @@ impl ContainerService for LocalContainerService {
     async fn kill_all_running_processes(&self, exiting: bool) -> Result<(), ContainerError> {
         #[cfg(target_os = "linux")]
         let preview_owner = if exiting && std::env::var_os("LVK_LAUNCH_CONFIG_SHA256").is_some() {
-            utils::instance::instance_dir_read_only()?
+            utils::instance::explicit_instance_dir_read_only()?
         } else {
             None
         };

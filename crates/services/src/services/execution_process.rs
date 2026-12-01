@@ -12,11 +12,7 @@ use tokio::{
     task::JoinHandle,
 };
 use utils::{
-    assets::prod_asset_dir_path,
-    execution_logs::{
-        ExecutionLogWriter, process_log_file_path, process_log_file_path_in_root,
-        read_execution_log_file,
-    },
+    execution_logs::{ExecutionLogWriter, process_log_file_path, read_execution_log_file},
     log_msg::LogMsg,
     msg_store::MsgStore,
 };
@@ -191,26 +187,7 @@ async fn read_execution_logs_for_execution(
         Ok(_) => Ok(Some(read_execution_log_file(&path).await.with_context(
             || format!("read execution log file for execution {execution_id}"),
         )?)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if cfg!(debug_assertions) {
-                // Convenience for local development with a clone of a prod db. Read only access to prod logs.
-                let prod_path =
-                    process_log_file_path_in_root(&prod_asset_dir_path(), session_id, execution_id);
-                match read_execution_log_file(&prod_path).await {
-                    Ok(contents) => return Ok(Some(contents)),
-                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(err) => {
-                        return Err(err).with_context(|| {
-                            format!(
-                                "read execution log file for execution {execution_id} from {}",
-                                prod_path.display()
-                            )
-                        });
-                    }
-                }
-            }
-            Ok(None)
-        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| {
             format!(
                 "check execution log file exists for execution {execution_id} at {}",

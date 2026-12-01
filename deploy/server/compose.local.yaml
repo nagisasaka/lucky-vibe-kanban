@@ -8,11 +8,13 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     environment:
+      LVK_INSTANCE_DIR: /lvk
       LVK_ACCESS_DEPLOYMENT: local
       HOST: 0.0.0.0
       BACKEND_PORT: "3000"
       BROWSER: "true"
     volumes:
+      - instance:/lvk
       - home:/home/appuser
       - repos:/repos
       - work:/var/tmp
@@ -24,6 +26,7 @@ services:
       retries: 3
     stop_grace_period: 150s
 volumes:
+  instance:
   home:
   repos:
   work:

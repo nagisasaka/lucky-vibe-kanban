@@ -386,6 +386,29 @@ test("compose publishes HTTPS only and persists every runtime storage root", asy
   assert.equal(service.restart, "unless-stopped");
 });
 
+test("each Compose service has a single declared instance volume", async () => {
+  for (const [file, name, volume] of [
+    ["compose.yaml", "lvk", "instance"],
+    ["compose.local.yaml", "lvk", "instance"],
+    ["compose.development.yaml", "development", "development-instance"],
+  ]) {
+    const compose = parse(
+      await readFile(new URL(file, import.meta.url), "utf8"),
+    );
+    const service = compose.services[name];
+    assert.equal(service.environment.LVK_INSTANCE_DIR, "/lvk");
+    assert(Object.hasOwn(compose.volumes, volume));
+    assert.deepEqual(
+      service.volumes.filter(
+        (entry) => typeof entry === "string" && entry.includes(":/lvk"),
+      ),
+      [`${volume}:/lvk`],
+    );
+    if (name === "development")
+      assert.equal(service.environment.LVK_DEV_INSTANCE_DIR, "/lvk");
+  }
+});
+
 test("default MCP uses the bundled binary without an npm download", async () => {
   const config = JSON.parse(
     await readFile(

@@ -66,7 +66,22 @@ test(
         config.services.certificates.environment.LVK_ACME_AGREE_TOS,
         "yes",
       );
-      assert.equal(Object.keys(config.volumes).length, 6);
+      assert.equal(Object.keys(config.volumes).length, 8);
+      for (const [service, volume] of [
+        ["lvk", "instance"],
+        ["development", "development-instance"],
+      ]) {
+        assert.equal(
+          config.services[service].environment.LVK_INSTANCE_DIR,
+          "/lvk",
+        );
+        assert.equal(
+          config.services[service].volumes.find(
+            (mount) => mount.target === "/lvk",
+          ).source,
+          volume,
+        );
+      }
       for (const [key, volume] of Object.entries(config.volumes)) {
         assert.equal(volume.name, `lvk-server_${key}`);
         assert.equal(Boolean(volume.external), false);

@@ -141,8 +141,10 @@ ENV LVK_SOURCE_PATH=/opt/lvk/source
 
 WORKDIR /repos
 
-RUN mkdir -p /repos \
-  && chown -R appuser:appuser /repos
+# Seed ownership for Docker's first mount of an empty named instance volume.
+ENV LVK_INSTANCE_DIR=/lvk
+RUN install -d -m 0700 -o appuser -g appuser /lvk /lvk/data \
+  && install -d -o appuser -g appuser /repos
 
 USER appuser
 

@@ -2,6 +2,8 @@
 
 主DB `db.v2.sqlite` は WAL、`synchronous=FULL`、busy timeout 5秒を使用します。
 標準の自動checkpoint（通常1000ページ）を利用し、BEGIN IMMEDIATEと既存の競合エラー契約を維持します。
+主DBの標準位置は `$LVK_INSTANCE_DIR/data/db.v2.sqlite` で、Compose では `/lvk/data/db.v2.sqlite` です。
+旧構成からは[インスタンスの手動切替手順](INSTANCE.md)を使います。
 Project exportのSQLite packageは主DBとは別の可搬ファイルです。
 
 ## 配置条件

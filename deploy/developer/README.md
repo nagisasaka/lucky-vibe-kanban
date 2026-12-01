@@ -40,6 +40,10 @@ pull source, commit files, merge cards, or automatically deploy every push.
 
 ## Install on the Docker host
 
+For deployments with the old storage layout, finish the [manual instance cutover](../INSTANCE.md)
+before enabling this host kit. It expects each service’s named volume at
+`/lvk`.
+
 Requirements: Linux Docker Engine/Compose, systemd, Python **3.11+**, Bash,
 OpenSSL, GNU tar, and enough free storage for a full persistent-data backup.
 The current kit supports the repository's `lvk` and `development` services,
@@ -185,8 +189,8 @@ checks managed-agent records again to close the admission race. If an agent
 appeared, it unfreezes them and waits. Otherwise it terminates the frozen
 containers without resuming admission. SQLite WAL recovery preserves committed
 transactions. Image identity, backup, health and rollback checks still apply.
-The debug database is in the checkout's `dev_assets`; the release database is
-in its persistent home.
+The database is `/lvk/data/db.v2.sqlite` in each service’s own named instance
+volume.
 
 With both containers stopped, the service archives all their persistent named
 volumes together with deployment configuration. Only the reproducible

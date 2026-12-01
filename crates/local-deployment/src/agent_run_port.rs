@@ -1221,9 +1221,8 @@ impl LocalAgentRunPort {
             let mcp = integration_mcp_executable(&resolve_process_host_executable()?)?;
             env.insert("LVK_INTEGRATION_WORKER", "1");
             env.insert("LVK_INTEGRATION_MCP_COMMAND", mcp.to_string_lossy());
-            if let Some(instance) = utils::instance::instance_dir() {
-                env.insert("LVK_INSTANCE_DIR", instance.to_string_lossy());
-            }
+            let instance = utils::instance::instance_dir();
+            env.insert("LVK_INSTANCE_DIR", instance.to_string_lossy());
             let port = local_api_port.ok_or_else(|| {
                 AgentRunPortError::Unavailable("Integration MCP backend port unavailable".into())
             })?;

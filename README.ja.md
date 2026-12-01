@@ -26,6 +26,8 @@ LVKは利用統計や障害レポートを自動送信しません。診断ロ�
 
 ## 利用案内
 
+標準 Compose は LVK の状態を `/lvk` の単一ボリュームに保存します。旧構成を更新する前に[保存先と手動切替手順](deploy/INSTANCE.md)を確認してください。
+
 - [サーバー導入・証明書・バックアップ・復元](openwiki/operations/server-container.md)
 - [初期認証・メンバー・復旧](openwiki/concepts/server-access.md)
 - [プロバイダーログイン・profile・MCP設定](openwiki/integrations/agent-providers.md)

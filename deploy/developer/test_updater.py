@@ -34,19 +34,25 @@ class ValidationTests(unittest.TestCase):
             usage.return_value.free = 1024**3 + 300
             updater.check_backup_space(volumes)
 
-    def test_debug_database_is_in_the_checkout_not_the_stable_home(self):
-        container = {"service": "development", "info": {
-            "Config": {"Env": ["LVK_DEV_REPO=/repos/fork"]},
-            "Mounts": [{"Destination": "/repos", "Source": "/volumes/repos"}]}}
-        self.assertEqual(database_paths(container), (Path("/volumes/repos/fork/dev_assets/db.v2.sqlite"), Path("/repos/fork/dev_assets/db.v2.sqlite")))
-        container["info"]["Config"]["Env"] = ["LVK_DEV_REPO=/repos/../outside"]
-        with self.assertRaises(Busy):
-            database_paths(container)
+    def test_stable_and_development_use_their_named_instance_volumes(self):
+        for service, source in [("lvk", "instance"), ("development", "development-instance")]:
+            env = ["LVK_INSTANCE_DIR=/lvk"]
+            if service == "development":
+                env.append("LVK_DEV_INSTANCE_DIR=/lvk")
+            mount = {"Type": "volume", "RW": True, "Destination": "/lvk", "Source": f"/volumes/{source}"}
+            container = {"service": service, "info": {"Config": {"Env": env}, "Mounts": [mount]}}
+            self.assertEqual(database_paths(container), (
+                Path(f"/volumes/{source}/data/db.v2.sqlite"), Path("/lvk/data/db.v2.sqlite")
+            ))
+            container["info"]["Mounts"].append({"Destination": "/lvk/data"})
+            with self.assertRaises(Busy):
+                database_paths(container)
 
-    def test_custom_container_instance_directory_fails_closed(self):
-        container = {"service": "lvk", "info": {"Config": {"Env": ["LVK_INSTANCE_DIR=/custom"]}, "Mounts": []}}
-        with self.assertRaises(Busy):
-            database_paths(container)
+    def test_old_and_custom_layouts_require_a_manual_cutover(self):
+        for env in ([], ["LVK_INSTANCE_DIR=/custom"], ["LVK_INSTANCE_DIR=/lvk"]):
+            container = {"service": "lvk", "info": {"Config": {"Env": env}, "Mounts": []}}
+            with self.assertRaises(Busy):
+                database_paths(container)
 
     def test_rejects_other_registry_repository_tag_sha_and_commands(self):
         self.assertEqual(validate_request(REQUEST, "example/lvk"), REQUEST)
@@ -282,8 +288,8 @@ class LifecycleTests(unittest.TestCase):
     def test_verification_uses_container_capability_without_stale_basic_credentials(self):
         container = {"id": "stable", "service": "lvk", "info": {
             "Image": "expected", "State": {"Health": {"Status": "healthy"}},
-            "Config": {"Env": []},
-            "Mounts": [{"Destination": "/home/appuser", "Source": "/volumes/home"}],
+            "Config": {"Env": ["LVK_INSTANCE_DIR=/lvk"]},
+            "Mounts": [{"Type": "volume", "RW": True, "Destination": "/lvk", "Source": "/volumes/instance"}],
         }}
         with patch.object(self.updater, "inspect", return_value={"Id": "expected"}), patch.object(
             self.updater, "containers", return_value=[container]
@@ -291,7 +297,7 @@ class LifecycleTests(unittest.TestCase):
             Updater.start_and_verify(self.updater, REQUEST["image"])
         args = command.call_args.args[0]
         self.assertIn("LVK_E2E_BASE_URL=http://127.0.0.1:3000", args)
-        self.assertIn("LVK_TEST_INTERNAL_TOKEN_FILE=/home/appuser/.local/share/vibe-kanban/access-internal.token", args)
+        self.assertIn("LVK_TEST_INTERNAL_TOKEN_FILE=/lvk/data/access-internal.token", args)
         self.assertIn("LVK_E2E_CREDENTIALS_FILE=", args)
 
     def test_interrupted_transaction_blocks_subsequent_updates(self):
