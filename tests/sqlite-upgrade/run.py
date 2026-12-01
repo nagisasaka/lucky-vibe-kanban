@@ -3,11 +3,9 @@
 import argparse
 from contextlib import closing
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -35,16 +33,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--old", required=True, type=Path, help="old db integration test executable")
     parser.add_argument("--new", required=True, type=Path, help="new db integration test executable")
-    parser.add_argument("--repo", required=True, type=Path, help="source repository containing start_support.py")
     parser.add_argument("--timeout", type=int, default=180, help="seconds per fixture process")
     args = parser.parse_args()
-    old, new, repo = args.old.resolve(strict=True), args.new.resolve(strict=True), args.repo.resolve(strict=True)
-    spec = importlib.util.spec_from_file_location("lvk_upgrade_backup", repo / "deploy/developer/switch/start_support.py")
-    backup = importlib.util.module_from_spec(spec)
-    # Suppress import bytecode: the source checkout is an input, not an output.
-    import sys
-    sys.dont_write_bytecode = True
-    spec.loader.exec_module(backup)
+    old, new = args.old.resolve(strict=True), args.new.resolve(strict=True)
     versions = {old: "3.46.0", new: "3.54.1"}
     assert old != new, "provide two distinct old/new executables"
     results = []
@@ -97,16 +88,20 @@ def main():
             run(producer, destination, "verify", "old-written", imported=True)
             assert snapshot(destination) == imported_snapshot, "imported DB differs after opposite-engine reopen"
 
-        # Exercise the real switch backup function, never controller cutover/start/stop.
-        backup_path = root / "backup-data"
-        backup.backup_data(shared / "data", backup_path)
+        # Exercise SQLite's Backup API against the fixture database.
         restored = instance("restored")
-        shutil.copytree(backup_path, restored / "data")
+        (restored / "data").mkdir()
+        source = (shared / "data/db.v2.sqlite").as_uri()
+        with closing(sqlite3.connect(f"{source}?mode=ro", uri=True)) as src, closing(
+            sqlite3.connect(restored / "data/db.v2.sqlite")
+        ) as dst:
+            src.backup(dst)
+            assert dst.execute("PRAGMA journal_mode=DELETE").fetchone() == ("delete",)
         assert snapshot(restored) == updated, "backup/restore differs from source"
         run(new, restored, "verify", "old-written")
         run(old, restored, "verify", "old-written")
         assert snapshot(restored) == updated, "restored DB changed after reopen"
-        results.append(f"start_support.backup_data and old/new restored reopen: passed (Python SQLite {sqlite3.sqlite_version})")
+        results.append(f"Python Backup API and old/new restored reopen: passed (Python SQLite {sqlite3.sqlite_version})")
     def digest(path):
         with path.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()

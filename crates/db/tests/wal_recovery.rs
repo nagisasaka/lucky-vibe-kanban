@@ -159,11 +159,10 @@ async fn crash_child() {
 }
 
 #[tokio::test]
-async fn python_switch_backup_includes_wal_and_restores_as_standalone_delete() {
+async fn python_backup_includes_wal_and_restores_as_standalone_delete() {
     let dir = tempfile::tempdir().unwrap();
     let source = owned_path(&dir, "source");
     std::fs::create_dir(&source).unwrap();
-    let backup = owned_path(&dir, "backup");
     let restored = owned_path(&dir, "restored.sqlite");
     let db_path = source.join("db.v2.sqlite");
     let mut writer = connect(&db_path, SqliteJournalMode::Wal).await;
@@ -183,17 +182,15 @@ async fn python_switch_backup_includes_wal_and_restores_as_standalone_delete() {
         .unwrap();
     assert!(pending.1 > pending.2);
     let script = r#"
-import importlib.util, pathlib, shutil, sqlite3, sys
-source, backup, restored, module = map(pathlib.Path, sys.argv[1:])
-root = source.parent.resolve(strict=True)
-assert source.resolve(strict=True).parent == root
-assert backup.parent.resolve(strict=True) == root and not backup.exists()
+from contextlib import closing
+import pathlib, sqlite3, sys
+source, restored = map(pathlib.Path, sys.argv[1:])
+root = source.parent.parent.resolve(strict=True)
+assert source.resolve(strict=True).parent.parent == root
 assert restored.parent.resolve(strict=True) == root and not restored.exists()
-spec = importlib.util.spec_from_file_location('start_support', module)
-support = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(support)
-support.backup_data(source, backup)
-shutil.copyfile(backup / 'db.v2.sqlite', restored)
+with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as src, closing(sqlite3.connect(restored)) as dst:
+    src.backup(dst)
+    assert dst.execute('PRAGMA journal_mode=DELETE').fetchone() == ('delete',)
 with sqlite3.connect(restored) as db:
     assert db.execute('PRAGMA journal_mode').fetchone() == ('delete',)
     assert db.execute('SELECT value FROM fixture').fetchone() == (42,)
@@ -205,13 +202,8 @@ print('Python Backup API/old-engine restore:', sqlite3.sqlite_version)
     let output = Command::new("/usr/bin/python3")
         .env_clear()
         .args(["-B", "-c", script])
-        .arg(&source)
-        .arg(&backup)
+        .arg(&db_path)
         .arg(&restored)
-        .arg(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../deploy/developer/switch/start_support.py"),
-        )
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

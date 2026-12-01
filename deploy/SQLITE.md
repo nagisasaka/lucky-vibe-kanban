@@ -30,10 +30,8 @@ WALサイズの増加だけを理由に稼働中の `-wal` / `-shm` を削除し
 稼働中DBファイル単体のコピーでは、WAL内のコミット済みデータが欠落します。
 DBを整合snapshotにするにはSQLite Backup APIを使用します。添付等との整合性も必要な全体backupは、既存の停止手順を優先してください。
 
-開発版の切替kitは停止確認後にPython SQLite Backup APIを使い、WALのコミット済みデータを単独DBへ取り込み、
-DELETE形式、integrity/FK checkとmanifestを検証します。
-Python側SQLiteはRust同梱SQLiteとは別の実体です。両方のversionと生成したbackupの独立復元を確認してください。
-詳細は[開発版切替手順](developer/switch/README.md)を参照してください。
+開発版を適用する場合も、必要なバックアップと復元確認は operator が別途行います。
+起動方法は[開発版の起動手順](developer/switch/README.md)を参照してください。
 
 停止済みvolume全体を保存する方式では、存在するDB sidecarも含めて同一時点のdataを保全します。
 コピー後に別時点の `-wal` / `-shm` を混ぜたり、元DBのsidecarを削除したりしてはいけません。

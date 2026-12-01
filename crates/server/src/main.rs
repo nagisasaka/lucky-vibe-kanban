@@ -45,7 +45,6 @@ async fn main() -> Result<(), VibeKanbanError> {
         println!("{}", server::runtime_payload::inspect()?);
         return Ok(());
     }
-    server::runtime_payload::validate_frontend()?;
     // Install rustls crypto provider before any TLS operations
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
@@ -190,7 +189,6 @@ async fn main() -> Result<(), VibeKanbanError> {
 
     let main_listener = tokio::net::TcpListener::bind(format!("{host}:{port}")).await?;
     let actual_main_port = main_listener.local_addr()?.port();
-    server::remote_mcp::record_local_listener(main_listener.local_addr()?);
 
     if let Err(e) = write_port_file(actual_main_port).await {
         tracing::warn!("Failed to write port file: {}", e);
@@ -287,7 +285,7 @@ pub async fn shutdown_signal() {
 pub async fn perform_cleanup_actions(deployment: &DeploymentImpl) {
     deployment
         .container()
-        .kill_all_running_processes(true)
+        .kill_all_running_processes()
         .await
         .expect("Failed to cleanly kill running execution processes");
 }

@@ -14,8 +14,7 @@ Run the two resulting test executables through the driver:
 ```sh
 python3 -B tests/sqlite-upgrade/run.py \
   --old /absolute/path/to/old-test-executable \
-  --new /absolute/path/to/new-test-executable \
-  --repo /absolute/path/to/proposed-repository
+  --new /absolute/path/to/new-test-executable
 ```
 
 Remove the temporary copies of the Rust fixture after use. The driver creates and
@@ -27,7 +26,7 @@ Checks use actual DBService startup/migrations and Project transfer APIs. They
 cover SQLite 3.46.0/3.54.1 old/new/old reads and writes, UUID BLOBs, chrono dates,
 JSON, NULL, issue/comment/version/tag relationships, integrity/foreign keys,
 all-table snapshots including migration receipts, bidirectional export/import,
-and the existing developer switch `backup_data` function followed by restored DB
+and the Python SQLite Backup API followed by restored DB
 reopen with both engines. Project import remaps identities, and deliberately
 excludes `extension_metadata`; the fixture checks that existing contract instead
 of expecting byte-identical imported databases.

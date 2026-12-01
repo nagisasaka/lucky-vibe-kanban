@@ -1677,19 +1677,6 @@ impl ContainerService for LocalContainerService {
                 .map_err(|error| ContainerError::Other(anyhow!(error)))?,
         );
 
-        #[cfg(target_os = "linux")]
-        let preview_owner = if execution_process.run_reason == ExecutionProcessRunReason::DevServer
-            && std::env::var_os("LVK_LAUNCH_CONFIG_SHA256").is_some()
-        {
-            let owner = utils::instance::explicit_instance_dir_read_only()?;
-            if let Some(owner) = &owner {
-                env.insert("LVK_MANAGED_PREVIEW_OWNER", owner.to_string_lossy());
-            }
-            owner
-        } else {
-            None
-        };
-
         // Create the child and stream, add to execution tracker with timeout
         let spawn_result = tokio::time::timeout(
             Duration::from_secs(30),
@@ -1736,21 +1723,6 @@ impl ContainerService for LocalContainerService {
             Some(pid),
             None,
         );
-        #[cfg(target_os = "linux")]
-        let registered_process = {
-            let mut registered = registered_process;
-            if preview_owner.is_some() {
-                registered.devserver_start =
-                    match crate::agent_process_registry::process_start_identity(pid) {
-                        Ok(start) => start,
-                        Err(error) => {
-                            let _ = command::kill_process_group(&mut spawned.child).await;
-                            return Err(ContainerError::Io(error));
-                        }
-                    };
-            }
-            registered
-        };
         if let Err(error) = self
             .agent_process_registry
             .register(registered_process)
@@ -2067,22 +2039,7 @@ impl ContainerService for LocalContainerService {
         .map_err(|e| ContainerError::Other(anyhow!("Copy files task failed: {e}")))?
     }
 
-    async fn kill_all_running_processes(&self, exiting: bool) -> Result<(), ContainerError> {
-        #[cfg(target_os = "linux")]
-        let preview_owner = if exiting && std::env::var_os("LVK_LAUNCH_CONFIG_SHA256").is_some() {
-            utils::instance::explicit_instance_dir_read_only()?
-        } else {
-            None
-        };
-        #[cfg(target_os = "linux")]
-        let legacy_previews = preview_owner
-            .as_deref()
-            .map(crate::agent_process_registry::legacy_preview_shutdowns)
-            .transpose()?
-            .unwrap_or_default();
-        #[cfg(not(target_os = "linux"))]
-        let _ = exiting;
-
+    async fn kill_all_running_processes(&self) -> Result<(), ContainerError> {
         tracing::info!("Killing all running processes");
         let running_processes = ExecutionProcess::find_running(&self.db.pool).await?;
 
@@ -2092,56 +2049,6 @@ impl ContainerService for LocalContainerService {
         );
 
         for process in running_processes {
-            #[cfg(target_os = "linux")]
-            if let Some(owner) = &preview_owner {
-                let child = self.get_child_from_store(&process.id).await;
-                let dev_server = process.run_reason == ExecutionProcessRunReason::DevServer;
-                if dev_server || !legacy_previews.is_empty() {
-                    let preserve = self
-                        .agent_process_registry
-                        .peek_runtime(process.id)
-                        .await
-                        .and_then(|registered| {
-                            registered.map_or(Ok(false), |entry| {
-                                if crate::agent_process_registry::matches_legacy_preview(
-                                    &entry,
-                                    &legacy_previews,
-                                ) {
-                                    Ok(true)
-                                } else if dev_server {
-                                    entry.independent_preview(owner)
-                                } else {
-                                    Ok(false)
-                                }
-                            })
-                        });
-                    let preserve = match preserve {
-                        Ok(preserve) => preserve,
-                        Err(error) => {
-                            tracing::warn!(execution_process_id = %process.id, %error,
-                                "Cannot verify registered process ownership at shutdown");
-                            dev_server
-                        }
-                    };
-                    if preserve {
-                        // Prevent Tokio's kill-on-drop during process teardown.
-                        // The durable record is the next manager's stop handle.
-                        if let Some(child) = child {
-                            std::mem::forget(child);
-                        }
-                        continue;
-                    }
-                }
-                // A detached or already reaped script no longer proves
-                // ownership of a numeric Linux process group.
-                if child.is_none_or(|child| {
-                    child
-                        .try_write()
-                        .is_ok_and(|mut handle| handle.inner().id().is_none())
-                }) {
-                    continue;
-                }
-            }
             tracing::info!(
                 "Killing process: id={}, run_reason={:?}",
                 process.id,

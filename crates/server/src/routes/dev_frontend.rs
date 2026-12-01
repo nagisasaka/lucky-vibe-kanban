@@ -1,6 +1,5 @@
 //! Opt-in external dist for the shared developer runtime only.
-//! Selection is one atomic current.json with the backend release. Neither this
-//! reader nor the frontend switcher changes database or process state.
+//! The running server serves the selected dist and retained versioned assets.
 use std::{
     collections::BTreeMap,
     path::Path,
@@ -9,11 +8,10 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 pub const PREFIX: &str = "__lvk_frontend/";
 
-#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize)]
 struct Manifest {
     format: u32,
     revision: String,
@@ -63,19 +61,9 @@ fn load(instance: &Path, manifest: Manifest) -> Result<Dist> {
     );
     let root = instance.join("frontend-releases").join(&manifest.revision);
     ensure!(root.canonicalize()? == root, "Frontend root alias refused");
-    let stored: Manifest = serde_json::from_slice(&read_regular(&root, "frontend.json")?)?;
-    ensure!(
-        stored == manifest,
-        "Frontend selection differs from artifact"
-    );
     let mut files = BTreeMap::new();
-    for (name, digest) in &manifest.files {
-        let bytes = read_regular(&root, name)?;
-        ensure!(
-            format!("{:x}", Sha256::digest(&bytes)) == *digest,
-            "Frontend hash mismatch"
-        );
-        files.insert(name.clone(), bytes);
+    for name in manifest.files.keys() {
+        files.insert(name.clone(), read_regular(&root, name)?);
     }
     ensure!(files.contains_key("index.html"), "Missing frontend entry");
     Ok(Dist { manifest, files })
@@ -117,7 +105,7 @@ fn current(instance: &Path) -> Result<Arc<Dist>> {
     let mut cache = CACHE.get_or_init(|| Mutex::new(None)).lock().unwrap();
     if let Some((root, dist)) = cache.as_ref()
         && root == instance
-        && dist.manifest == manifest
+        && dist.manifest.revision == manifest.revision
     {
         return Ok(dist.clone());
     }
@@ -165,17 +153,10 @@ fn serve(instance: &Path, path: &str) -> Result<Option<File>> {
             if name.starts_with('.') || name == "frontend.json" {
                 return Ok(None);
             }
-            let Some(digest) = manifest.files.get(name) else {
+            if !manifest.files.contains_key(name) {
                 return Ok(None);
-            };
-            // Retained generations were validated at installation. Verify only
-            // the requested old chunk here, rather than reading an entire dist
-            // (including source maps) for every lazy import from an old tab.
+            }
             let bytes = read_regular(&root, name)?;
-            ensure!(
-                format!("{:x}", Sha256::digest(&bytes)) == *digest,
-                "Retained frontend hash mismatch"
-            );
             return Ok(Some(File {
                 name: name.to_owned(),
                 bytes,
@@ -216,19 +197,12 @@ mod tests {
         let revision = digit.to_string().repeat(40);
         let root = instance.join("frontend-releases").join(&revision);
         std::fs::create_dir_all(root.join("assets")).unwrap();
-        let files: BTreeMap<String, String> = [
-            ("index.html", format!("<html>{digit}</html>")),
-            ("assets/chunk.js", format!("chunk {digit}")),
-        ]
-        .into_iter()
-        .map(|(name, bytes)| {
-            std::fs::write(root.join(name), &bytes).unwrap();
-            (
-                name.to_owned(),
-                format!("{:x}", Sha256::digest(bytes.as_bytes())),
-            )
-        })
-        .collect();
+        let files: BTreeMap<_, _> = ["index.html", "assets/chunk.js"]
+            .into_iter()
+            .map(|name| (name, ""))
+            .collect();
+        std::fs::write(root.join("index.html"), format!("<html>{digit}</html>")).unwrap();
+        std::fs::write(root.join("assets/chunk.js"), format!("chunk {digit}")).unwrap();
         let manifest = json!({"format":1,"revision":revision,"files":files});
         std::fs::write(root.join("frontend.json"), manifest.to_string()).unwrap();
         serde_json::from_value(manifest).unwrap()
@@ -240,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn atomic_selection_retains_old_chunks_and_rolls_back() {
+    fn serves_current_selection_and_retained_chunks() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let a = fixture(&root, 'a');
@@ -371,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn retained_chunk_checks_its_hash_without_reading_the_entire_old_dist() {
+    fn retained_chunk_is_served_without_reading_the_entire_old_dist() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let a = fixture(&root, 'a');
@@ -386,19 +360,11 @@ mod tests {
     }
 
     #[test]
-    fn invalid_payload_and_traversal_fail_closed() {
+    fn path_traversal_is_rejected() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().canonicalize().unwrap();
         let a = fixture(&root, 'a');
-        std::fs::write(
-            root.join("frontend-releases")
-                .join(&a.revision)
-                .join("index.html"),
-            "broken",
-        )
-        .unwrap();
         select(&root, &a);
-        assert!(serve(&root, "index.html").is_err());
         for path in [
             "../current.json",
             "/index.html",
