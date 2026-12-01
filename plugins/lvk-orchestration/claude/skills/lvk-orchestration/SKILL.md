@@ -46,7 +46,7 @@ Read only the references relevant to the user's intent and planned operation; ea
 | Intent or next operation | Reference |
 | --- | --- |
 | Discuss philosophy, UX or design; choose how much to delegate; report findings | [Using LVK](references/using-lvk.md) |
-| Create/reuse Issue, Workspace or Session; start/continue execution; check status or wait | [Execution](references/execution.md) |
+| File an Issue in TODO or Ready, prepare its body, start or continue authorized work, or check execution status | [Execution](references/execution.md) |
 | Investigate source, request REVIEW, review specifications or share review evidence | [Investigation](references/investigation.md) |
 | Start/check Auto-merge, validation, publication or Wiki; resume failed work; replace/transfer an Issue, close old work; archive an Issue/Workspace or clean up folders (even without a merge or transfer) | [Auto-merge, transfer and cleanup](references/auto-merge.md) |
 | Record Todos, Design Notes, priority, tags or Issue relationships | [Records](references/records.md) |
