@@ -467,7 +467,6 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(result["reason"], "Candidate changed while copying")
         self.assertIsNone(self.old.poll())
         failed_receipt = Path(result["result_path"])
-        before = failed_receipt.read_bytes()
         self.assertEqual(self.run_cli(self.cli(request=request)), result)
 
         fresh = str(uuid.uuid4())
@@ -475,8 +474,38 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(admitted["status"], "accepted", admitted)
         completed = self.settle(fresh)
         self.assertEqual(completed["status"], "succeeded", completed)
-        self.assertEqual(failed_receipt.read_bytes(), before)
+        self.assertFalse(failed_receipt.exists())
+        self.assertFalse((failed_receipt.parent / "request.json").exists())
+        self.assertEqual(engine.status(request, "operator")["status"], "not_found")
+        self.assertEqual(self.run_cli(self.cli(request=request))["status"], "refused")
         self.assertEqual((self.instance / "releases" / request / "agent-process-host").read_bytes(), b"corrupt")
+
+    def test_async_failure_reason_lasts_until_the_next_admission(self):
+        host = Path(self.builds[1]["bundle"]) / "agent-process-host"
+        original = host.read_bytes()
+        host.write_bytes(b"invalid")
+        request = str(uuid.uuid4())
+        failed_command = self.cli(request=request, extra=["--async"])
+        self.assertEqual(self.run_cli(failed_command)["status"], "accepted")
+        failed = self.settle(request)
+        self.assertEqual(failed["status"], "failed", failed)
+        status_command = [
+            sys.executable, str(self.instance / "switch/start_binary.py"),
+            "--status", "--request-id", request,
+        ]
+        self.assertEqual(self.run_cli(status_command)["reason"], "Bundle executable hash mismatch")
+        self.assertEqual(self.run_cli(failed_command), failed)
+        with (self.instance / "start.lock").open("a") as lock:
+            support.fcntl.flock(lock, support.fcntl.LOCK_EX | support.fcntl.LOCK_NB)
+            self.assertEqual(self.run_cli(self.cli())["status"], "refused")
+        self.assertEqual(self.run_cli(status_command), failed)
+
+        host.write_bytes(original)
+        fresh = str(uuid.uuid4())
+        self.assertEqual(self.run_cli(self.cli(request=fresh, extra=["--async"]))["status"], "accepted")
+        self.assertEqual(self.run_cli(status_command)["status"], "not_found")
+        self.assertFalse(Path(failed["result_path"]).parent.exists())
+        self.assertEqual(self.settle(fresh)["status"], "succeeded")
 
     def test_later_success_keeps_failed_backup_and_release(self):
         request = str(uuid.uuid4())
@@ -487,17 +516,28 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(failed["stage"], "health")
         op = Path(failed["result_path"]).parent
         release = self.instance / "releases" / request
-        saved = support.tree_manifest(op)
+        saved = {name: value for name, value in support.tree_manifest(op).items()
+                 if name.startswith(("data/", "settings/")) or name in (
+                     "backup-complete.json", "data-manifest.json", "launch-selection.json",
+                     "launch.json", "server.log",
+                 )}
         self.assertIn("backup-complete.json", saved)
         self.assertIn("data/db.v2.sqlite", saved)
         candidate = support.tree_manifest(release)
         self.assertIn("server", candidate)
 
+        successes = []
         for revision in [0, 1]:
             result = self.run_cli(self.cli(revision))
             self.assertEqual(result["status"], "succeeded", result)
-        self.assertEqual(support.tree_manifest(op), saved)
+            successes.append(result)
+        self.assertEqual(engine.status(successes[0]["operation_id"], "operator"), successes[0])
+        remaining = support.tree_manifest(op)
+        self.assertEqual(remaining.keys(), {*saved, ".recovery-only"})
+        self.assertEqual({name: remaining[name] for name in saved}, saved)
         self.assertEqual(support.tree_manifest(release), candidate)
+        self.assertTrue((self.instance / "releases/initial/server").is_file())
+        self.assertEqual(engine.status(request, "operator")["status"], "not_found")
 
     def test_manifest_claim_cannot_prove_embedded_payload(self):
         bundle = Path(self.builds[1]["bundle"])
@@ -628,10 +668,10 @@ class SwitchTest(unittest.TestCase):
         self.assertEqual(repeated["status"], "interrupted")
         self.assertIsNone(self.old.poll())
         receipt = Path(result["result_path"])
-        before = receipt.read_bytes()
         fresh = self.run_cli(self.cli())
         self.assertEqual(fresh["status"], "succeeded", fresh)
-        self.assertEqual(receipt.read_bytes(), before)
+        self.assertFalse(receipt.exists())
+        self.assertEqual(engine.status(request, "operator")["status"], "not_found")
 
     def test_stop_rejects_changed_process_identity(self):
         want = engine.observation()

@@ -47,7 +47,8 @@ python3 /absolute/INSTANCE/switch/frontend_switch.py \
 Vite manifest の静的・動的依存を検証してからコピーし、同期・再検証後に選択します。
 server/host/stdio MCP の再起動、DB ファイルの直接操作・migration・backup、Run の操作を行いません。
 HTTP health のアセット hash 照合に失敗した場合は、同じロック内で直前の選択へ戻します。
-結果と前後の選択は `frontend-operations/UUID/` に残ります。
+成功した結果と前後の選択は `frontend-operations/UUID/` に残ります。
+失敗理由はその場で返します。復元を確認できない場合は、復旧用に前後の選択を保持します。
 
 バックエンド単独は `--mode backend`、API・共有型・生成物・共有依存・判断が曖昧な場合は
 `--mode both`（既定）にします。巨大な変更分類は行いません。`--reason` に対象入力と判断を
@@ -94,7 +95,8 @@ Cargo は同じ checkout の依存グラフとビルド入力の鮮度に基づ�
 
 フロントは `frontend_switch.py --bundle INSTANCE/frontend-releases/OLD_SHA --reason ...`
 で保持済みの旧 dist を再選択します。旧 index を持つタブの世代付き chunk は保持されます。
-実切替は無効な候補とロック競合を拒否します。既存のbackend operationを保持したまま切り替えられます。
+実切替は無効な候補とロック競合を拒否します。受付時に現行backend操作の非成功の結果照会が終了します。
+元のbackendの復旧データと成功結果は引き続き使えます。
 dry-runは選択と候補を読取検証します。
 
 バックエンド／両側の失敗後は従来どおり停止段階・backup・実プロセス・DB を確認します。

@@ -85,8 +85,14 @@ impl McpServer {
                         super::Outcome::Failed
                     },
                 );
-                let safe =
+                let mut safe =
                     json!({"status":value["status"],"request_id":request_id,"error":diagnostic});
+                // The status command checked the original owner. Its terminal
+                // reason and stage are needed while the engine retains the receipt.
+                if unknown && name == "get_self_restart_operation" {
+                    safe["stage"] = value["stage"].clone();
+                    safe["reason"] = value["reason"].clone();
+                }
                 let mut response =
                     CallToolResult::error(vec![rmcp::model::Content::text(safe.to_string())]);
                 response.structured_content = Some(safe);

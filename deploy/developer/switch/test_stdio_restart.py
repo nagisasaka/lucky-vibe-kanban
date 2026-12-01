@@ -101,8 +101,35 @@ class StdioRestartTest(unittest.TestCase):
         self.assertEqual(self.value(read)["status"],"succeeded")
         changed={**args,"purpose":"different"}
         self.assertTrue(self.tool("self_restart",changed)["isError"])
-        ops=list((self.fixture.instance/"switch-operations").iterdir())
+        ops=[path for path in (self.fixture.instance/"switch-operations").iterdir() if path.is_dir()]
         self.assertEqual(len(ops),1)
+
+    def test_failed_stdio_status_exposes_reason_until_next_admission(self):
+        bundle = Path(self.fixture.builds[1]["bundle"])
+        host = bundle / "agent-process-host"
+        original = host.read_bytes()
+        host.write_bytes(b"invalid")
+        args = self.args()
+        admitted = self.tool("self_restart", args)
+        self.assertEqual(self.value(admitted)["status"], "accepted")
+        status_args = {key: args[key] for key in ["project_id", "request_id"]}
+        deadline = time.monotonic() + 10
+        while True:
+            failed = self.tool("get_self_restart_operation", status_args)
+            if self.value(failed)["status"] == "failed":
+                break
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
+        self.assertTrue(failed["isError"])
+        self.assertEqual(self.value(failed)["reason"], "Bundle executable hash mismatch")
+        self.assertEqual(self.value(failed)["stage"], "preflight")
+
+        host.write_bytes(original)
+        fresh = self.tool("self_restart", self.args())
+        self.assertEqual(self.value(fresh)["status"], "accepted")
+        expired = self.tool("get_self_restart_operation", status_args)
+        self.assertEqual(self.value(expired)["status"], "not_found")
+        self.assertFalse(expired.get("isError", False))
 
     def test_runtime_revocation_during_busy_wait_prevents_stop(self):
         holder=subprocess.Popen(["/bin/sleep","15"],env={"LVK_INSTANCE_DIR":str(self.fixture.instance)},stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 
 import frontend_bundle as f
@@ -75,8 +76,26 @@ class FrontendSwitchTests(unittest.TestCase):
             with self.assertRaises(s.Refuse):
                 switch.switch(self.instance, self.b, 'Compatible frontend')
         self.assertEqual(s.readjson(self.instance / 'current.json'), self.previous)
-        results = list((self.instance / 'frontend-operations').glob('*/result.json'))
-        self.assertTrue(s.readjson(results[0])['restored_previous'])
+        self.assertEqual(list((self.instance / 'frontend-operations').iterdir()), [])
+        self.assertTrue((self.instance / 'frontend-releases' / ('b' * 40) / 'assets/chunk.js').exists())
+
+    def test_failed_rollback_preserves_the_previous_selection_for_recovery(self):
+        original = s.atomic
+
+        def fail_restore(path, data):
+            if path == self.instance / 'current.json' and json.loads(data) == self.previous:
+                raise OSError('cannot restore selection')
+            original(path, data)
+
+        with patch.object(f, 'health', side_effect=s.Refuse('HTTP mismatch')), patch.object(
+            s, 'atomic', side_effect=fail_restore
+        ):
+            with self.assertRaisesRegex(OSError, 'cannot restore selection'):
+                switch.switch(self.instance, self.b)
+        op, = (self.instance / 'frontend-operations').iterdir()
+        self.assertEqual(s.readjson(op / 'previous.json'), self.previous)
+        self.assertEqual(s.readjson(op / 'selection.json'), s.readjson(self.instance / 'current.json'))
+        self.assertEqual({path.name for path in op.iterdir()}, {'previous.json', 'selection.json'})
 
     def test_invalid_candidate_never_activated(self):
         (self.b / 'assets/chunk.js').chmod(0o600)
@@ -109,6 +128,25 @@ class FrontendSwitchTests(unittest.TestCase):
         self.assertEqual(result['status'], 'succeeded')
         for receipt, before in receipts.items():
             self.assertEqual(receipt.read_bytes(), before)
+
+    def test_frontend_admission_expires_the_current_backend_result_only(self):
+        request = str(uuid.uuid4())
+        op = self.instance / 'switch-operations' / request
+        op.mkdir(parents=True)
+        (op.parent / '.latest-receipt').write_text(request)
+        s.save(op / 'request.json', {'owner': 'operator'})
+        s.save(op / 'result.json', {'status': 'failed', 'reason': 'health'})
+        recovery = op / 'server.log'
+        recovery.write_text('server output')
+        self.assertEqual(switch.b.status(request, 'operator')['reason'], 'health')
+
+        switch.switch(self.instance, self.b, dry_run=True)
+        self.assertEqual(switch.b.status(request, 'operator')['reason'], 'health')
+        self.assertEqual(switch.switch(self.instance, self.b)['status'], 'succeeded')
+        self.assertEqual(switch.b.status(request, 'operator')['status'], 'not_found')
+        self.assertEqual(recovery.read_text(), 'server output')
+        self.assertFalse((op / 'result.json').exists())
+        self.assertFalse((op.parent / '.latest-receipt').exists())
 
     def test_missing_history_receipt_and_reason_do_not_block_frontend_switch(self):
         op = self.instance / 'switch-operations/fixture'
