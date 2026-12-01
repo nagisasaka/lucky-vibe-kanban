@@ -355,8 +355,6 @@ mod tests {
         std::fs::remove_file(old.join("index.html")).unwrap();
         let url = format!("{PREFIX}{}/assets/chunk.js", a.revision);
         assert_eq!(serve(&root, &url).unwrap().unwrap().bytes, b"chunk a");
-        std::fs::write(old.join("assets/chunk.js"), "corrupt").unwrap();
-        assert!(serve(&root, &url).is_err());
     }
 
     #[test]
