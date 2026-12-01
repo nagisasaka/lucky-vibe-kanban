@@ -48,30 +48,45 @@ export function receiptMessage(
     return t('tasks:issueArchive.receiptUnreadable', {
       requestId: receipt.request_id,
     });
-  const workspaces = (result as { workspaces?: unknown }).workspaces;
-  if (workspaces === undefined) return '';
+  const { workspaces, attachment_cleanup_completed } = result as {
+    workspaces?: unknown;
+    attachment_cleanup_completed?: boolean | null;
+  };
   if (
-    !Array.isArray(workspaces) ||
-    workspaces.some((ws) => !ws || typeof ws !== 'object' || Array.isArray(ws))
+    workspaces !== undefined &&
+    (!Array.isArray(workspaces) ||
+      workspaces.some(
+        (ws) => !ws || typeof ws !== 'object' || Array.isArray(ws)
+      ))
   )
     return t('tasks:issueArchive.receiptUnreadable', {
       requestId: receipt.request_id,
     });
-  const warnings = workspaces.filter((ws) => ws.deletion_error);
-  if (!warnings.length) return '';
-  const workspaceIds = warnings
-    .map((ws) =>
-      typeof ws.workspace_id === 'string'
-        ? ws.workspace_id
-        : t('tasks:issueArchive.unknownWorkspace')
-    )
-    .join('\n');
-  return (
-    t('tasks:issueArchive.deletionWarnings', {
-      requestId: receipt.request_id,
-      workspaceIds,
-    }) +
-    '\n' +
-    warnings.map((ws) => String(ws.deletion_error)).join('\n')
-  );
+
+  const messages: string[] = [];
+  if (attachment_cleanup_completed === false) {
+    messages.push(
+      t('tasks:issueArchive.attachmentCleanupWarning', {
+        requestId: receipt.request_id,
+      })
+    );
+  }
+  const warnings = (workspaces ?? []).filter((ws) => ws.deletion_error);
+  if (warnings.length > 0) {
+    const workspaceIds = warnings
+      .map((ws) =>
+        typeof ws.workspace_id === 'string'
+          ? ws.workspace_id
+          : t('tasks:issueArchive.unknownWorkspace')
+      )
+      .join('\n');
+    messages.push(
+      t('tasks:issueArchive.deletionWarnings', {
+        requestId: receipt.request_id,
+        workspaceIds,
+      }),
+      ...warnings.map((ws) => String(ws.deletion_error))
+    );
+  }
+  return messages.join('\n');
 }

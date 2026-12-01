@@ -119,7 +119,7 @@
         "filesChanged": "{{count}} fichiers",
         "deleteDialog": {
           "title": "Supprimer l'espace de travail",
-          "description": "Êtes-vous sûr de vouloir supprimer cet espace de travail ? Cette action est irréversible.",
+          "description": "Supprimer cet espace de travail et les originaux de ses pièces jointes ? Cette action est irréversible.",
           "deleteBranchLabel": "Supprimer la branche",
           "cannotDeleteOpenPr": "Impossible de supprimer la branche tant que la PR est ouverte",
           "unlinkFromIssueLabel": "Également dissocier du ticket"
@@ -346,6 +346,10 @@
           "empty": "Aucune pièce jointe",
           "loadFailed": "Impossible de charger les pièces jointes.",
           "uploadFailed": "Envoi non confirmé. Vérifiez le nom, la taille, le format et les droits, puis actualisez la liste.",
+          "placementFailed": "Certains fichiers n’ont pas pu être enregistrés et placés dans cet espace de travail.",
+          "deletionPending": "Nouvelle tentative de suppression physique de l’original",
+          "originalDeleted": "Original supprimé",
+          "unavailable": "Original indisponible",
           "downloadFailed": "Impossible de télécharger la pièce jointe.",
           "retry": "Actualiser"
         },

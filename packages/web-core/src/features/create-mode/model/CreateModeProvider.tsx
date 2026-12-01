@@ -61,8 +61,6 @@ export function CreateModeProvider({
       clearLinkedIssue: state.clearLinkedIssue,
       executorConfig: state.executorConfig,
       setExecutorConfig: state.setExecutorConfig,
-      attachments: state.attachments,
-      setAttachments: state.setAttachments,
     }),
     [
       state.repos,
@@ -83,8 +81,6 @@ export function CreateModeProvider({
       state.clearLinkedIssue,
       state.executorConfig,
       state.setExecutorConfig,
-      state.attachments,
-      state.setAttachments,
     ]
   );
 

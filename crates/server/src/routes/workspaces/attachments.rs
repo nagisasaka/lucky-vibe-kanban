@@ -2,21 +2,15 @@ use std::path::Path;
 
 use axum::{
     Extension, Router,
-    body::Body,
-    extract::{DefaultBodyLimit, Multipart, Query, Request, State},
-    http::{StatusCode, header},
-    middleware::{Next, from_fn_with_state},
-    response::{Json as ResponseJson, Response},
+    extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, State},
+    middleware::from_fn_with_state,
+    response::{Json, Response},
     routing::{get, post},
 };
 use db::models::{file::File, session::Session, workspace::Workspace};
 use deployment::Deployment;
-use mime_guess::MimeGuess;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use services::services::{container::ContainerService, file::FileError};
-use tokio::fs::File as TokioFile;
-use tokio_util::io::ReaderStream;
-use ts_rs::TS;
 use utils::response::ApiResponse;
 use uuid::Uuid;
 
@@ -24,258 +18,135 @@ use crate::{
     DeploymentImpl,
     error::ApiError,
     middleware::load_workspace_middleware,
-    routes::attachments::{
-        AttachmentMetadata, AttachmentResponse, content_type_and_disposition_for_attachment,
-        process_file_upload,
-    },
+    routes::attachments::{AttachmentMetadata, AttachmentResponse, read_upload, serve_file_record},
 };
 
 #[derive(Debug, Deserialize)]
-pub struct AttachmentMetadataQuery {
-    /// Path relative to worktree root, e.g., ".lvk/attachments/screenshot.png"
-    pub path: String,
-    pub session_id: Uuid,
+struct AttachmentMetadataQuery {
+    path: String,
+    session_id: Uuid,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct SessionScopedQuery {
-    pub session_id: Uuid,
+struct SessionScopedQuery {
+    session_id: Uuid,
 }
 
-#[derive(Debug, Deserialize, Serialize, TS)]
-pub struct AssociateWorkspaceAttachmentsRequest {
-    pub attachment_ids: Vec<Uuid>,
+#[derive(Debug, Deserialize)]
+struct UploadQuery {
+    session_id: Option<Uuid>,
 }
 
-pub async fn get_workspace_files(
+async fn get_workspace_files(
     Extension(workspace): Extension<Workspace>,
     State(deployment): State<DeploymentImpl>,
-) -> Result<ResponseJson<ApiResponse<Vec<AttachmentResponse>>>, ApiError> {
-    let files = File::find_by_workspace_id(&deployment.db().pool, workspace.id).await?;
-    let attachment_responses = files
-        .into_iter()
-        .map(AttachmentResponse::from_file)
-        .collect();
-    Ok(ResponseJson(ApiResponse::success(attachment_responses)))
+) -> Result<Json<ApiResponse<Vec<AttachmentResponse>>>, ApiError> {
+    let files =
+        File::find_by_workspace_id(&mut *deployment.db().pool.acquire().await?, workspace.id)
+            .await?
+            .into_iter()
+            .map(AttachmentResponse::from_file)
+            .collect();
+    Ok(Json(ApiResponse::success(files)))
 }
 
-pub async fn upload_file(
+async fn upload_file(
     Extension(workspace): Extension<Workspace>,
     State(deployment): State<DeploymentImpl>,
-    Query(query): Query<SessionScopedQuery>,
+    Query(query): Query<UploadQuery>,
     multipart: Multipart,
-) -> Result<ResponseJson<ApiResponse<AttachmentResponse>>, ApiError> {
-    let base_path = resolve_session_base_path(&deployment, &workspace, query.session_id).await?;
-    let attachment_response =
-        process_file_upload(&deployment, multipart, Some(workspace.id)).await?;
-
-    deployment
+) -> Result<Json<ApiResponse<AttachmentResponse>>, ApiError> {
+    workspace.require_interactive()?;
+    if workspace.archived {
+        return Err(ApiError::Conflict(
+            "Restore the Workspace before uploading attachments.".into(),
+        ));
+    }
+    let (name, bytes) = read_upload(multipart).await?;
+    let root = resolve_session_base_path(&deployment, &workspace, query.session_id).await?;
+    let file = deployment
         .file()
-        .copy_files_by_ids_to_worktree(&base_path, &[attachment_response.id])
+        .store_workspace_file(&bytes, &name, workspace.id, &root)
         .await?;
-
-    Ok(ResponseJson(ApiResponse::success(attachment_response)))
+    Ok(Json(ApiResponse::success(AttachmentResponse::from_file(
+        file,
+    ))))
 }
 
-pub async fn associate_workspace_attachments(
-    Extension(workspace): Extension<Workspace>,
-    State(deployment): State<DeploymentImpl>,
-    axum::Json(payload): axum::Json<AssociateWorkspaceAttachmentsRequest>,
-) -> Result<ResponseJson<ApiResponse<()>>, ApiError> {
-    let managed_workspace = deployment
-        .workspace_manager()
-        .load_managed_workspace(workspace)
-        .await?;
-    managed_workspace
-        .associate_attachments(&payload.attachment_ids)
-        .await?;
-
-    Ok(ResponseJson(ApiResponse::success(())))
-}
-
-pub async fn get_attachment_metadata(
-    Extension(workspace): Extension<Workspace>,
+async fn get_attachment_metadata(
+    AxumPath(workspace_id): AxumPath<Uuid>,
     State(deployment): State<DeploymentImpl>,
     Query(query): Query<AttachmentMetadataQuery>,
-) -> Result<ResponseJson<ApiResponse<AttachmentMetadata>>, ApiError> {
-    let attachments_prefix = format!("{}/", utils::path::LVK_ATTACHMENTS_DIR);
-    if !query.path.starts_with(&attachments_prefix) {
-        return Ok(ResponseJson(ApiResponse::success(AttachmentMetadata {
-            exists: false,
-            file_name: None,
-            path: Some(query.path),
-            size_bytes: None,
-            format: None,
-            proxy_url: None,
-        })));
-    }
-
-    if query.path.contains("..") {
-        return Ok(ResponseJson(ApiResponse::success(AttachmentMetadata {
-            exists: false,
-            file_name: None,
-            path: Some(query.path),
-            size_bytes: None,
-            format: None,
-            proxy_url: None,
-        })));
-    }
-
-    let base_path = resolve_session_base_path(&deployment, &workspace, query.session_id).await?;
-    let file_path = query.path.strip_prefix(&attachments_prefix).unwrap_or("");
-    ensure_workspace_attachment_exists(&deployment, workspace.id, &base_path, file_path).await?;
-    let full_path = base_path.join(&query.path);
-
-    let metadata = match tokio::fs::metadata(&full_path).await {
-        Ok(m) if m.is_file() => m,
-        _ => {
-            return Ok(ResponseJson(ApiResponse::success(AttachmentMetadata {
-                exists: false,
-                file_name: None,
-                path: Some(query.path),
-                size_bytes: None,
-                format: None,
-                proxy_url: None,
-            })));
-        }
+) -> Result<Json<ApiResponse<AttachmentMetadata>>, ApiError> {
+    check_session(&deployment, workspace_id, query.session_id).await?;
+    let mut metadata = AttachmentMetadata {
+        exists: false,
+        file_name: None,
+        path: Some(query.path.clone()),
+        size_bytes: None,
+        format: None,
+        proxy_url: None,
     };
-
-    let file_name = Path::new(&query.path)
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string());
-
-    let format = Path::new(&query.path)
-        .extension()
-        .map(|ext| ext.to_string_lossy().to_lowercase());
-
-    let proxy_url = format!(
-        "/api/workspaces/{}/attachments/file/{}?session_id={}",
-        workspace.id, file_path, query.session_id
-    );
-
-    Ok(ResponseJson(ApiResponse::success(AttachmentMetadata {
-        exists: true,
-        file_name,
-        path: Some(query.path),
-        size_bytes: Some(metadata.len() as i64),
-        format,
-        proxy_url: Some(proxy_url),
-    })))
+    let prefix = format!("{}/", utils::path::LVK_ATTACHMENTS_DIR);
+    if let Some(name) = query.path.strip_prefix(&prefix)
+        && let Some(file) = deployment.file().history_file(workspace_id, name).await?
+    {
+        metadata.file_name = Some(file.original_name.clone());
+        metadata.size_bytes = Some(file.size_bytes);
+        metadata.format = Path::new(name)
+            .extension()
+            .map(|ext| ext.to_string_lossy().to_lowercase());
+        match deployment.file().read_original(&file) {
+            Ok(_) => {
+                metadata.exists = true;
+                metadata.proxy_url = Some(format!(
+                    "/api/workspaces/{workspace_id}/attachments/file/{name}?session_id={}",
+                    query.session_id
+                ));
+            }
+            Err(FileError::Deleted | FileError::NotFound) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(Json(ApiResponse::success(metadata)))
 }
 
-pub async fn serve_file(
-    axum::extract::Path((_id, path)): axum::extract::Path<(Uuid, String)>,
-    Extension(workspace): Extension<Workspace>,
+async fn serve_file(
+    AxumPath((workspace_id, name)): AxumPath<(Uuid, String)>,
     State(deployment): State<DeploymentImpl>,
     Query(query): Query<SessionScopedQuery>,
 ) -> Result<Response, ApiError> {
-    if path.contains("..") {
-        return Err(ApiError::File(FileError::NotFound));
-    }
-    let base_path = resolve_session_base_path(&deployment, &workspace, query.session_id).await?;
-    ensure_workspace_attachment_exists(&deployment, workspace.id, &base_path, &path).await?;
-    let vibe_attachments_dir = base_path.join(utils::path::LVK_ATTACHMENTS_DIR);
-    let full_path = vibe_attachments_dir.join(&path);
-
-    let canonical_path = tokio::fs::canonicalize(&full_path)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-
-    let canonical_vibe_attachments = tokio::fs::canonicalize(&vibe_attachments_dir)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-
-    if !canonical_path.starts_with(&canonical_vibe_attachments) {
-        return Err(ApiError::File(FileError::NotFound));
-    }
-
-    let file = TokioFile::open(&canonical_path)
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-
-    let metadata = file
-        .metadata()
-        .await
-        .map_err(|_| ApiError::File(FileError::NotFound))?;
-
-    let stream = ReaderStream::new(file);
-    let body = Body::from_stream(stream);
-
-    let content_type = MimeGuess::from_path(&path)
-        .first_raw()
-        .unwrap_or("application/octet-stream");
-    let (content_type, content_disposition) =
-        content_type_and_disposition_for_attachment(content_type);
-
-    let mut response = Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, metadata.len())
-        .header(header::CACHE_CONTROL, "public, max-age=31536000")
-        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    if let Some(content_disposition) = content_disposition {
-        response = response.header(header::CONTENT_DISPOSITION, content_disposition);
-    }
-    let response = response
-        .body(body)
-        .map_err(|e| ApiError::File(FileError::ResponseBuildError(e.to_string())))?;
-
-    Ok(response)
+    check_session(&deployment, workspace_id, query.session_id).await?;
+    let file = deployment
+        .file()
+        .history_file(workspace_id, &name)
+        .await?
+        .ok_or(FileError::NotFound)?;
+    serve_file_record(&deployment, file)
 }
 
-async fn ensure_workspace_attachment_exists(
+async fn check_session(
     deployment: &DeploymentImpl,
     workspace_id: Uuid,
-    base_path: &Path,
-    file_path: &str,
+    session_id: Uuid,
 ) -> Result<(), ApiError> {
-    if Path::new(file_path).components().count() != 1 || file_path.contains(['/', '\\']) {
-        return Err(ApiError::File(FileError::Placement));
-    }
-    let attachment_dir = base_path.join(utils::path::LVK_ATTACHMENTS_DIR);
-    let full_path = attachment_dir.join(file_path);
-    if full_path.exists() {
-        // Validate both .lvk and attachments, including their parents, before reading.
-        let root = tokio::fs::canonicalize(base_path).await?;
-        if tokio::fs::canonicalize(&full_path).await?
-            != root.join(utils::path::LVK_ATTACHMENTS_DIR).join(file_path)
-        {
-            return Err(ApiError::File(FileError::Placement));
-        }
-        return Ok(());
-    }
-
-    let Some(file) = File::find_by_workspace_id(&deployment.db().pool, workspace_id)
+    if Session::find_by_id(&deployment.db().pool, session_id)
         .await?
-        .into_iter()
-        .find(|f| f.file_path == file_path)
-    else {
-        return Err(ApiError::File(FileError::NotFound));
-    };
-
-    deployment
-        .file()
-        .copy_files_by_ids_to_worktree(base_path, &[file.id])
-        .await?;
-
+        .is_none_or(|session| session.workspace_id != workspace_id)
+    {
+        return Err(FileError::NotFound.into());
+    }
     Ok(())
 }
 
-pub(crate) async fn resolve_session_base_path(
+async fn resolve_session_base_path(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
-    session_id: Uuid,
+    session_id: Option<Uuid>,
 ) -> Result<std::path::PathBuf, ApiError> {
-    let session = Session::find_by_id(&deployment.db().pool, session_id)
-        .await?
-        .ok_or_else(|| ApiError::BadRequest("Session not found".to_string()))?;
-
-    if session.workspace_id != workspace.id {
-        return Err(ApiError::BadRequest(
-            "Session does not belong to workspace".to_string(),
-        ));
+    if let Some(session_id) = session_id {
+        check_session(deployment, workspace.id, session_id).await?;
     }
-
     let container_ref = match workspace
         .container_ref
         .as_ref()
@@ -296,27 +167,9 @@ pub(crate) async fn resolve_session_base_path(
     Ok(base_path)
 }
 
-/// Middleware to load Workspace for routes with wildcard path params.
-async fn load_workspace_with_wildcard(
-    State(deployment): State<DeploymentImpl>,
-    axum::extract::Path((id, _path)): axum::extract::Path<(Uuid, String)>,
-    mut request: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let attempt = match Workspace::find_by_id(&deployment.db().pool, id).await {
-        Ok(Some(a)) => a,
-        Ok(None) => return Err(StatusCode::NOT_FOUND),
-        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
-    };
-    request.extensions_mut().insert(attempt);
-    Ok(next.run(request).await)
-}
-
 pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
-    let metadata_router = Router::new()
+    Router::new()
         .route("/", get(get_workspace_files))
-        .route("/associate", post(associate_workspace_attachments))
-        .route("/metadata", get(get_attachment_metadata))
         .route(
             "/upload",
             post(upload_file).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
@@ -324,15 +177,7 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
         .layer(from_fn_with_state(
             deployment.clone(),
             load_workspace_middleware,
-        ));
-
-    let file_router =
-        Router::new()
-            .route("/file/{*path}", get(serve_file))
-            .layer(from_fn_with_state(
-                deployment.clone(),
-                load_workspace_with_wildcard,
-            ));
-
-    metadata_router.merge(file_router)
+        ))
+        .route("/metadata", get(get_attachment_metadata))
+        .route("/file/{name}", get(serve_file))
 }

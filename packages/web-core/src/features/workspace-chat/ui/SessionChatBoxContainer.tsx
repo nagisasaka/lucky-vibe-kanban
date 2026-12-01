@@ -608,8 +608,14 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     [setLocalMessage]
   );
 
-  const { uploadFiles, localAttachments, clearUploadedAttachments } =
-    useSessionAttachments(workspaceId, sessionId, handleInsertMarkdown);
+  const {
+    uploadFiles,
+    uploadInProgress: attachmentUploadInProgress,
+    isUploading: isUploadingAttachments,
+    uploadFailed: attachmentUploadFailed,
+    localAttachments,
+    clearUploadedAttachments,
+  } = useSessionAttachments(workspaceId, sessionId, handleInsertMarkdown);
   const scratchExecutorConfig =
     preferredExecutorConfig ?? scratchData?.executor_config ?? undefined;
 
@@ -792,7 +798,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   );
 
   const handleSend = useCallback(async () => {
-    if (!isSessionConfigReady) return;
+    if (!isSessionConfigReady || attachmentUploadInProgress()) return;
     if (!executorConfig || (consultation && !localMessage.trim())) return;
     const submission = {
       ...currentDraft.current,
@@ -842,6 +848,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   }, [
     onScrollToBottom,
     isSessionConfigReady,
+    attachmentUploadInProgress,
     executorConfig,
     getDraftRevision,
     saveToScratch,
@@ -887,6 +894,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const handleRunningMessage = useCallback(
     async (steer: boolean) => {
       if (
+        attachmentUploadInProgress() ||
         !isSessionConfigReady ||
         (consultation &&
           (steer || consultationQueuePending.current || !localMessage.trim()))
@@ -993,6 +1001,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     },
     [
       isSessionConfigReady,
+      attachmentUploadInProgress,
       isCurrentSubmission,
       getDraftRevision,
       clearDraft,
@@ -1079,8 +1088,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     setLocalMessage('');
   });
 
+  const canAttach = !!workspaceId && !workspaceQuery.data?.archived;
   const areAttachmentInputsDisabled =
-    mode === 'placeholder' ||
+    !canAttach ||
+    isUploadingAttachments ||
     isSending ||
     isStopping ||
     !!feedbackContext?.isSubmitting ||
@@ -1381,7 +1392,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   ]);
 
   const hasMessageContent =
-    localMessage.trim().length > 0 || reviewMarkdown.length > 0;
+    !isUploadingAttachments &&
+    (localMessage.trim().length > 0 || reviewMarkdown.length > 0);
   const canPrepareInitialWorkspace =
     isNewSessionMode && consultation?.hasGraphTarget === true;
   const runtimeActionPolicy = useMemo(
@@ -1584,7 +1596,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           onQueue: () => {},
           onCancelQueue: () => {},
           onStop: () => {},
-          onPasteFiles: () => {},
         }}
         session={{
           sessions: [],
@@ -1628,6 +1639,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
               if (
                 !executorConfig ||
                 !isSessionConfigReady ||
+                attachmentUploadInProgress() ||
                 isAgentRunActive ||
                 isSending ||
                 isStopping
@@ -1653,6 +1665,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         isInEditMode ||
         isInFeedbackMode ||
         hasReviewComments ||
+        isUploadingAttachments ||
         localAttachments.length > 0 ||
         Boolean(stagedResumeSession) ||
         latestAgentRunState?.projection_status !== 'current'
@@ -1730,6 +1743,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         </p>
       )}
       {goalProgressNode}
+      {isUploadingAttachments && (
+        <p role="status" className="text-sm text-low">
+          {t('common:kanban.attachmentUploading')}
+        </p>
+      )}
       {sessionId && (
         <AsyncAgentQuestions
           key={JSON.stringify([hostId, sessionId])}
@@ -1792,9 +1810,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             void cancelQueue().catch(() => {});
           },
           onStop: handleStop,
-          onPasteFiles: uploadFiles,
+          onPasteFiles: canAttach ? uploadFiles : undefined,
         }}
         actionPolicy={runtimeActionPolicy}
+        isUploadingAttachments={isUploadingAttachments}
         session={{
           sessions,
           selectedSessionId: sessionId,
@@ -1822,7 +1841,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         error={
           sessionConfig.error
             ? t('tasks:sessionRuntime.configUnavailable')
-            : sendError
+            : (sendError ??
+              (attachmentUploadFailed
+                ? t('common:kanban.attachments.placementFailed')
+                : undefined))
         }
         agent={effectiveExecutor}
         todos={todos}
@@ -1906,7 +1928,9 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             : undefined
         }
         localAttachments={localAttachments}
-        dropzone={{ getRootProps, getInputProps, isDragActive }}
+        dropzone={
+          canAttach ? { getRootProps, getInputProps, isDragActive } : undefined
+        }
         modelSelector={modelSelectorNode}
         resumeSelector={needsExecutorSelection ? undefined : resumePickerNode}
       />

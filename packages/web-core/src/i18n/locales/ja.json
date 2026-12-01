@@ -144,7 +144,7 @@
         "textLineCounts": "テキストの追加・削除行数です。バイナリファイルは行数に含みません。",
         "deleteDialog": {
           "title": "ワークスペースを削除",
-          "description": "このワークスペースを削除してもよろしいですか？この操作は元に戻せません。",
+          "description": "このWorkspaceとその添付原本を削除しますか？この操作は取り消せません。",
           "deleteBranchLabel": "ブランチを削除",
           "cannotDeleteOpenPr": "PRがオープン中はブランチを削除できません",
           "unlinkFromIssueLabel": "イシューからもリンク解除する"
@@ -723,6 +723,10 @@
           "empty": "添付ファイルはありません",
           "loadFailed": "添付ファイルを読み込めませんでした。",
           "uploadFailed": "アップロードを確認できませんでした。ファイル名・サイズ・形式・アクセス権を確認し、一覧を更新してください。",
+          "placementFailed": "一部のファイルを保存してWorkspaceに配置できませんでした。",
+          "deletionPending": "原本の物理削除を再試行中",
+          "originalDeleted": "原本削除済み",
+          "unavailable": "原本を取得できません",
           "downloadFailed": "添付ファイルを取得できませんでした。",
           "retry": "更新"
         },
@@ -4653,12 +4657,13 @@
       },
       "actionDialogs": {
         "archiveWorktree": "ワークツリーが削除されます",
+        "archiveWorktreeBody": "IssueとWorkspaceの添付原本は保持します。",
         "prLinked": "プルリクエストをリンクしました",
         "linkedPr": "PR #{{number}} をリンクしました",
         "noPr": "プルリクエストが見つかりません",
         "noPrBody": "このブランチに対応するオープンなプルリクエストが見つかりません。リモートにこのブランチのPRがあることを確認してください。",
         "deleteIssues": "{{formattedCount}}件のIssueを削除",
-        "deleteIssuesBody": "{{formattedCount}}件のIssueを削除しますか？この操作は取り消せません。"
+        "deleteIssuesBody": "{{formattedCount}}件のIssueとその添付原本を削除しますか？この操作は取り消せません。"
       },
       "selections": {
         "selectStatus": "ステータスを選択",
@@ -4680,9 +4685,9 @@
       "issueArchive": {
         "title": "課題をアーカイブ",
         "description": "仕事のステータスは変更しません。本文・コメント・関連・履歴は保持します。",
-        "includeWorkspaces": "関連するワークスペースもアーカイブする",
-        "workspaceWarning": "未アーカイブの関連ワークスペースをアーカイブし、ワークツリーを物理削除します。DBの履歴とGitブランチは保持します。使用中の対象がある場合は操作全体を拒否します。",
-        "issueOnly": "課題のみアーカイブします。ワークスペース・プロセス・ファイルは変更しません。",
+        "includeWorkspaces": "関連Workspaceをアーカイブし、worktreeとIssueの添付原本を削除する",
+        "workspaceWarning": "関連Workspaceが0件でも、Issue所有の添付原本を物理削除します。未アーカイブの関連Workspaceをアーカイブし、worktreeを物理削除します。Workspace所有の添付原本、履歴、Gitブランチは保持します。使用中の対象がある場合は操作を拒否します。",
+        "issueOnly": "Issueをアーカイブします。Workspace、プロセス、添付原本は保持します。",
         "noWorktree": "ワークツリーなし",
         "alreadyArchived": "（既にアーカイブ済み・変更なし）",
         "unchanged": "（変更なし）",
@@ -4691,11 +4696,12 @@
         "inspect": "結果を確認",
         "confirm": "アーカイブ",
         "prepareError": "アーカイブ対象を確認できませんでした。この画面を閉じ、課題と関連ワークスペースの状態を確認してから再試行してください。",
-        "confirmUnconfirmed": "結果は不明です。一部のワークツリーが既に物理削除された可能性があります。再実行せず「結果を確認」を使ってください。リクエストID：{{requestId}}",
+        "confirmUnconfirmed": "結果が未確認です。worktreeやIssue所有の添付原本が既に物理削除された可能性があります。「結果を確認」で既存のリクエストを確認してください。リクエストID: {{requestId}}",
         "inspectError": "結果を取得できませんでした。操作を再実行せず、既存のリクエストの結果をもう一度確認してください。リクエストID：{{requestId}}",
         "receiptUnconfirmed": "操作の完了を確認できていません。復旧前に記録と現在の状態を確認し、自動で再実行しないでください。リクエストID：{{requestId}}",
         "receiptUnreadable": "操作は成功と報告されましたが、結果の詳細を読み取れませんでした。復旧前に現在の状態を確認し、操作を再実行しないでください。リクエストID：{{requestId}}",
         "deletionWarnings": "アーカイブは完了しましたが、以下のワークスペースのワークツリー削除を確認できませんでした。復旧前に現在の状態を確認してください。リクエストID：{{requestId}}\n{{workspaceIds}}",
+        "attachmentCleanupWarning": "Issueはアーカイブされました。Issue所有の添付原本の物理削除は未完了で、自動で再試行します。リクエストID: {{requestId}}",
         "unknownWorkspace": "不明なワークスペース",
         "restoreUnconfirmed": "アーカイブ解除の結果を確認できませんでした。再試行する前に課題の現在の状態と既存のリクエストを確認してください。リクエストID：{{requestId}}"
       },
@@ -4813,10 +4819,10 @@
       },
       "issueDelete": {
         "title": "Issueを削除",
-        "description": "Issueの本文・コメント・関連記録を削除します。取り消せません。子Issueは削除しません。",
+        "description": "Issueの本文・コメント・添付原本・関連記録を削除します。取り消せません。子Issueは削除しません。",
         "includeWorkspaces": "配下のWorkspaceも削除",
-        "warning": "以下の直接紐付くWorkspaceと、その会話・実行履歴を削除します。LVK管理のworktreeと未コミット・未追跡ファイルも失われます。取り消せません。",
-        "issueOnly": "Issueのみ削除します。Workspace・プロセス・ファイルは保持します。",
+        "warning": "以下の直接紐付くWorkspaceと、その会話・実行履歴・Workspace所有の添付原本を削除します。LVK管理のworktreeと未コミット・未追跡ファイルも失われます。取り消せません。",
+        "issueOnly": "Issueとその添付原本を削除します。関連Workspace、プロセス、worktree内のファイル、Workspace所有の添付原本は保持します。",
         "preserved": "Git branch・リポジトリ本体・外部フォルダ・共有領域は保持します。外部フォルダのWorkspaceと履歴は削除対象から除外します。",
         "count": "削除対象Workspace：{{count}}件",
         "loading": "直接紐付くWorkspaceを確認中…",
@@ -4824,6 +4830,8 @@
         "blocked": "保護対象のWorkspaceがあるため、削除できません。まだ何も削除していません。理由を解消して対象を再確認するか、チェックを外してIssueのみ削除してください。",
         "completed": "Issueと対象Workspaceの記録を削除し、物理cleanupも完了しました。",
         "cleanupFailed": "Issueと対象Workspaceの記録は削除しましたが、物理cleanupは未完了です。以下の結果を確認し、削除を繰り返さないでください。",
+        "issueAttachmentCleanup": "Issue所有の添付原本の物理削除は未完了で、自動で再試行します。",
+        "workspaceAttachmentCleanup": "このWorkspace所有の添付原本の物理削除は未完了で、自動で再試行します。",
         "cleanupCompleted": "記録削除・cleanup完了",
         "cleanupIncomplete": "記録削除済み・cleanup失敗",
         "refused": "削除を拒否しました。IssueとWorkspaceの記録は保持しています。対象を再確認してください。request_id: {{requestId}}",

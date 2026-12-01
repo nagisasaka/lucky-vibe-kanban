@@ -21,6 +21,7 @@ struct McpWorkspaceRepoInput {
 struct StartWorkspaceRequest {
     #[schemars(description = "Name for the workspace")]
     name: String,
+    /// Legacy attachment IDs are rejected until LOCAL-526.
     #[serde(default)]
     attachment_ids: Vec<Uuid>,
     request_id: Option<Uuid>,
@@ -97,6 +98,9 @@ impl McpServer {
             project_id,
         }): Parameters<StartWorkspaceRequest>,
     ) -> Result<CallToolResult, ErrorData> {
+        if !attachment_ids.is_empty() {
+            return Self::attachments_unavailable();
+        }
         if repositories.is_empty() {
             return Self::err("At least one repository must be specified.", None::<&str>);
         }
@@ -177,11 +181,13 @@ impl McpServer {
             selected_skills: None,
             resume_session_id: None,
             resume_scope_path: None,
-            attachment_ids: (!attachment_ids.is_empty()).then_some(attachment_ids),
         };
 
+        // Keep the wire fingerprint of older attachment-free operation receipts.
+        let mut request = serde_json::json!(create_and_start_payload);
+        request["attachment_ids"] = serde_json::Value::Null;
         let url = self.url("/api/mcp-stdio/start-workspace");
-        let body = serde_json::json!({"issue_id":issue_id,"request_id":request_id,"project_id":project_id.or_else(||self.context.as_ref().and_then(|c|c.project_id)),"expected_revision":expected_revision,"request":create_and_start_payload});
+        let body = serde_json::json!({"issue_id":issue_id,"request_id":request_id,"project_id":project_id.or_else(||self.context.as_ref().and_then(|c|c.project_id)),"expected_revision":expected_revision,"request":request});
         match self
             .send_json::<serde_json::Value>(self.client.post(url).json(&body))
             .await
@@ -226,68 +232,64 @@ mod review_tests {
         assert!(schema.contains("product implementation requires separate explicit instructions"));
     }
     #[tokio::test]
-    async fn workspace_start_forwards_request_identity_for_both_attachment_branches() {
+    async fn workspace_start_forwards_request_identity_for_attachment_free_runs() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        for attachments in [vec![], vec![Uuid::new_v4()]] {
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            let request_id = Uuid::new_v4();
-            let project = Uuid::new_v4();
-            let issue = Uuid::new_v4();
-            let server = tokio::spawn(async move {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                let mut bytes = Vec::new();
-                loop {
-                    let mut chunk = [0; 4096];
-                    let n = socket.read(&mut chunk).await.unwrap();
-                    assert!(n > 0);
-                    bytes.extend_from_slice(&chunk[..n]);
-                    let text = String::from_utf8_lossy(&bytes);
-                    if let Some(end) = text.find("\r\n\r\n") {
-                        let len = text[..end]
-                            .lines()
-                            .find_map(|l| {
-                                l.to_ascii_lowercase()
-                                    .strip_prefix("content-length:")
-                                    .map(|v| v.trim().parse::<usize>().unwrap())
-                            })
-                            .unwrap_or(0);
-                        if bytes.len() >= end + 4 + len {
-                            break;
-                        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let request_id = Uuid::new_v4();
+        let project = Uuid::new_v4();
+        let issue = Uuid::new_v4();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            loop {
+                let mut chunk = [0; 4096];
+                let n = socket.read(&mut chunk).await.unwrap();
+                assert!(n > 0);
+                bytes.extend_from_slice(&chunk[..n]);
+                let text = String::from_utf8_lossy(&bytes);
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let len = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if bytes.len() >= end + 4 + len {
+                        break;
                     }
                 }
-                let text = String::from_utf8(bytes).unwrap();
-                let body = r#"{"success":true,"data":{"status":"accepted"}}"#;
-                socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
-                text
-            });
-            let args:StartWorkspaceRequest=serde_json::from_value(serde_json::json!({"name":"start","executor":"CODEX","model_id":"test-model","reasoning_id":"high","issue_id":issue,"request_id":request_id,"project_id":project,"attachment_ids":attachments,"repositories":[{"repo_id":Uuid::new_v4(),"branch":"main"}]})).unwrap();
-            let result = McpServer::new_global(&url)
-                .start_workspace(Parameters(args))
-                .await
-                .unwrap();
-            assert_ne!(result.is_error, Some(true));
-            let text = server.await.unwrap();
-            assert!(text.starts_with("POST /api/mcp-stdio/start-workspace "));
-            let posted: serde_json::Value =
-                serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap();
-            assert_eq!(posted["request_id"], request_id.to_string());
-            assert_eq!(posted["issue_id"], issue.to_string());
-            assert_eq!(posted["request"]["prompt"], "");
-            assert_eq!(
-                posted["request"]["executor_config"]["model_id"],
-                "test-model"
-            );
-            assert_eq!(posted["request"]["executor_config"]["reasoning_id"], "high");
-            assert!(posted["request"]["linked_issue"].is_null());
-            assert_eq!(posted["project_id"], project.to_string());
-            if !attachments.is_empty() {
-                assert_eq!(
-                    posted["request"]["attachment_ids"],
-                    serde_json::json!(attachments)
-                );
             }
-        }
+            let text = String::from_utf8(bytes).unwrap();
+            let body = r#"{"success":true,"data":{"status":"accepted"}}"#;
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            text
+        });
+        let args:StartWorkspaceRequest=serde_json::from_value(serde_json::json!({"name":"start","executor":"CODEX","model_id":"test-model","reasoning_id":"high","issue_id":issue,"request_id":request_id,"project_id":project,"repositories":[{"repo_id":Uuid::new_v4(),"branch":"main"}]})).unwrap();
+        let result = McpServer::new_global(&url)
+            .start_workspace(Parameters(args))
+            .await
+            .unwrap();
+        assert_ne!(result.is_error, Some(true));
+        let text = server.await.unwrap();
+        assert!(text.starts_with("POST /api/mcp-stdio/start-workspace "));
+        let posted: serde_json::Value =
+            serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(posted["request_id"], request_id.to_string());
+        assert_eq!(posted["issue_id"], issue.to_string());
+        assert_eq!(posted["request"]["prompt"], "");
+        assert_eq!(
+            posted["request"]["executor_config"]["model_id"],
+            "test-model"
+        );
+        assert_eq!(posted["request"]["executor_config"]["reasoning_id"], "high");
+        assert!(posted["request"]["linked_issue"].is_null());
+        assert_eq!(posted["project_id"], project.to_string());
+        assert_eq!(
+            posted["request"].get("attachment_ids"),
+            Some(&serde_json::Value::Null)
+        );
     }
 }

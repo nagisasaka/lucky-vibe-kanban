@@ -283,9 +283,19 @@ async fn retires_populated_upstream_structures_preserving_current_data() {
         .await
         .unwrap();
     assert_eq!(branch, "current-branch");
-    let attachment: (String, String) = sqlx::query_as("SELECT a.original_name,i.title FROM attachments a JOIN issue_attachments ia ON ia.attachment_id=a.id JOIN local_issues i ON i.id=ia.issue_id")
-        .fetch_one(&pool).await.unwrap();
-    assert_eq!(attachment, ("current.txt".into(), "Current issue".into()));
+    let attachments: i64 = sqlx::query_scalar("SELECT count(*) FROM attachments")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        attachments, 0,
+        "later Issue ownership migration retires legacy metadata"
+    );
+    let issue: String = sqlx::query_scalar("SELECT title FROM local_issues WHERE id=X'03'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(issue, "Current issue");
     let session: String =
         sqlx::query_scalar("SELECT kind FROM access_sessions WHERE hash='current'")
             .fetch_one(&pool)
@@ -297,12 +307,9 @@ async fn retires_populated_upstream_structures_preserving_current_data() {
         .await
         .unwrap();
     assert_eq!(scratch, ["WORKSPACE_NOTES"]);
-    assert!(
-        sqlx::query("INSERT INTO issue_attachments(issue_id,attachment_id) VALUES(X'03',X'FF')")
-            .execute(&pool)
-            .await
-            .is_err()
-    );
+    let junctions: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name IN ('issue_attachments','project_attachments','workspace_attachments')")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(junctions, 0);
     assert_healthy(&pool).await;
     assert_eq!(receipt_count(&pool).await, 1);
     let fresh = open(&temp.path().join("fresh.sqlite")).await;

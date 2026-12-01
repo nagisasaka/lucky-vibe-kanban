@@ -63,11 +63,11 @@ impl Mutation {
                 )
                 .await
                 {
-                    Ok(true) => ("succeeded", json!({"deleted_issue_id":issue_id})),
-                    Ok(false) if missing_is_success => {
-                        ("succeeded", json!({"deleted_issue_id":issue_id}))
-                    }
-                    Ok(false) => domain_failure(local_remote::IssueMutationError::Failed(
+                    Ok(result) if result.deleted || missing_is_success => (
+                        "succeeded",
+                        json!({"deleted_issue_id":issue_id,"attachment_cleanup_completed":result.attachment_cleanup_completed}),
+                    ),
+                    Ok(_) => domain_failure(local_remote::IssueMutationError::Failed(
                         ApiError::BadRequest("Issue not found".into()),
                     )),
                     Err(error) => domain_failure(error),

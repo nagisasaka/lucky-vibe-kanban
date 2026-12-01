@@ -20,3 +20,31 @@ it('keeps uncertain receipt guidance, request identity and original diagnostics 
   }
   expect(receipt.status).toBe('uncertain');
 });
+
+it('reports physical attachment and worktree failures even after successful archiving', () => {
+  const receipt = {
+    request_id: 'archive-123',
+    status: 'succeeded',
+    result: JSON.stringify({
+      attachment_cleanup_completed: false,
+      workspaces: [
+        { workspace_id: 'workspace-1', deletion_error: 'worktree error' },
+      ],
+    }),
+  };
+  const t = i18n.getFixedT('en', 'tasks');
+  const text = receiptMessage(receipt, t);
+  expect(text).toContain('Issue attachment originals');
+  expect(text).toContain('archive-123');
+  expect(text).toContain('workspace-1');
+  expect(text).toContain('worktree error');
+  expect(
+    receiptMessage(
+      {
+        ...receipt,
+        result: '{"attachment_cleanup_completed":null,"workspaces":[]}',
+      },
+      t
+    )
+  ).toBe('');
+});

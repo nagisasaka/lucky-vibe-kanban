@@ -1,3 +1,6 @@
+import { workspaceAttachmentQueryKey } from '@vibe/ui/components/WorkspaceContext';
+import { issueAttachmentsQueryKey } from './workspaceAttachments';
+import { queryClient } from './queryClient';
 import type { IssueArchiveReceipt } from './issueArchiveNotice';
 import { makeLocalApiRequest } from './localApiTransport';
 import { refreshShapeFallback } from './electric/collections';
@@ -60,7 +63,11 @@ export const issueArchiveApi = {
   receipt: (requestId: string) =>
     request<IssueArchiveReceipt>(`issue-archive-operations/${requestId}`),
 };
-export function refreshIssueArchive(projectId: string) {
+export function refreshIssueArchive(projectId: string, issueId: string) {
+  void queryClient.invalidateQueries({
+    queryKey: issueAttachmentsQueryKey(issueId, projectId),
+  });
+  void queryClient.invalidateQueries({ queryKey: workspaceAttachmentQueryKey });
   refreshShapeFallback(PROJECT_ISSUES_SHAPE, { project_id: projectId });
   refreshShapeFallback(PROJECT_WORKSPACES_SHAPE, { project_id: projectId });
   refreshShapeFallback(USER_WORKSPACES_SHAPE, {});

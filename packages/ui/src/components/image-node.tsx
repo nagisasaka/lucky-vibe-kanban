@@ -1,17 +1,12 @@
 import { formatFileSize } from '../lib/formatFileSize';
 import { $getNodeByKey } from 'lexical';
-import { useCallback, useMemo } from 'react';
+import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { NodeKey, SerializedLexicalNode, Spread } from 'lexical';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { Download, File, HelpCircle, Loader2, X } from 'lucide-react';
-import {
-  useWorkspaceId,
-  useSessionId,
-  useLocalAttachments,
-  type LocalAttachmentMetadata,
-} from './WorkspaceContext';
+import { useWorkspaceAttachment } from './useWorkspaceAttachment';
 import {
   createDecoratorNode,
   type DecoratorNodeConfig,
@@ -28,14 +23,6 @@ interface AttachmentUrlResult {
   loading: boolean;
 }
 
-interface ImageMetadataLike {
-  exists: boolean;
-  file_name?: string | null;
-  size_bytes?: bigint | null;
-  format?: string | null;
-  proxy_url?: string | null;
-}
-
 export interface OpenImagePreviewOptions {
   imageUrl: string;
   altText: string;
@@ -45,6 +32,7 @@ export interface OpenImagePreviewOptions {
 }
 
 export interface CreateImageNodeOptions {
+  acceptPastedImages?: boolean;
   fetchAttachmentUrl?: (
     attachmentId: string,
     type: AttachmentType
@@ -84,7 +72,7 @@ async function downloadBlobUrl(url: string, filename: string): Promise<void> {
   const response = await fetch(url, {
     method: 'GET',
     mode: 'cors',
-    credentials: 'omit',
+    credentials: 'same-origin',
   });
 
   if (!response.ok) {
@@ -106,61 +94,6 @@ async function downloadBlobUrl(url: string, filename: string): Promise<void> {
   }
 }
 
-function toMetadataFromLocalImage(
-  localImage: LocalAttachmentMetadata | undefined
-): ImageMetadataLike | null {
-  if (!localImage) return null;
-
-  return {
-    exists: true,
-    file_name: localImage.file_name,
-    size_bytes: BigInt(localImage.size_bytes),
-    format: localImage.format,
-    proxy_url: localImage.proxy_url,
-  };
-}
-
-function useImageMetadata(
-  workspaceId: string | undefined,
-  sessionId: string | undefined,
-  src: string,
-  localAttachments: LocalAttachmentMetadata[]
-) {
-  const isVibeImage = src.startsWith('.lvk/attachments/');
-
-  const localImage = useMemo(
-    () => localAttachments.find((attachment) => attachment.path === src),
-    [localAttachments, src]
-  );
-
-  const localImageMetadata = useMemo(
-    () => toMetadataFromLocalImage(localImage),
-    [localImage]
-  );
-
-  const shouldFetch = isVibeImage && !!workspaceId && !localImage;
-
-  const query = useQuery({
-    queryKey: ['image-metadata', workspaceId, sessionId, src],
-    queryFn: async (): Promise<ImageMetadataLike | null> => {
-      if (!workspaceId || !sessionId) return null;
-
-      const response = await fetch(
-        `/api/workspaces/${workspaceId}/attachments/metadata?path=${encodeURIComponent(src)}&session_id=${sessionId}`
-      );
-      const payload = await response.json();
-      return payload.data as ImageMetadataLike | null;
-    },
-    enabled: shouldFetch && !!sessionId,
-    staleTime: Infinity,
-  });
-
-  return {
-    data: localImageMetadata ?? query.data,
-    isLoading: localImage ? false : query.isLoading,
-  };
-}
-
 function useAttachmentUrl(
   attachmentId: string | null,
   type: AttachmentType,
@@ -172,7 +105,7 @@ function useAttachmentUrl(
       fetchAttachmentUrl
         ? fetchAttachmentUrl(attachmentId as string, type)
         : Promise.reject(new Error('Cloud attachment is unavailable')),
-    enabled: !!attachmentId,
+    enabled: !!attachmentId && !!fetchAttachmentUrl,
     staleTime: ATTACHMENT_URL_STALE_TIME,
   });
 
@@ -194,9 +127,6 @@ export function createImageNode(options: CreateImageNodeOptions) {
   }): JSX.Element {
     const { t, i18n } = useTranslation('common');
     const { src, altText } = data;
-    const workspaceId = useWorkspaceId();
-    const sessionId = useSessionId();
-    const localAttachments = useLocalAttachments();
     const [editor] = useLexicalComposerContext();
 
     const isVibeImage = src.startsWith('.lvk/attachments/');
@@ -206,10 +136,12 @@ export function createImageNode(options: CreateImageNodeOptions) {
       !isPendingAttachment && isAttachment
         ? src.replace('attachment://', '')
         : null;
-    const localAttachment = useMemo(
-      () => localAttachments.find((attachment) => attachment.path === src),
-      [localAttachments, src]
-    );
+    const {
+      localAttachment,
+      metadata,
+      isLoading: loading,
+      unavailable,
+    } = useWorkspaceAttachment(src);
     const isImageAttachment =
       isAttachment &&
       (localAttachment?.mime_type?.startsWith('image/') ||
@@ -226,12 +158,6 @@ export function createImageNode(options: CreateImageNodeOptions) {
       options.fetchAttachmentUrl
     );
 
-    const { data: metadata, isLoading: loading } = useImageMetadata(
-      workspaceId,
-      sessionId,
-      src,
-      localAttachments
-    );
     const workspaceDisplayName =
       metadata?.file_name || localAttachment?.file_name || altText || src;
     const isWorkspaceImage =
@@ -338,11 +264,6 @@ export function createImageNode(options: CreateImageNodeOptions) {
     let displayName: string;
     let metadataLine: string | null = null;
 
-    const hasContext = !!workspaceId;
-    const hasLocalImage = localAttachments.some(
-      (attachment) => attachment.path === src
-    );
-
     if (isAttachment) {
       const previewUrl = localAttachment?.proxy_url ?? thumbnailUrl;
 
@@ -371,22 +292,11 @@ export function createImageNode(options: CreateImageNodeOptions) {
       displayName = truncatePath(
         altText || t('kanban.imageAttachmentNameFallback')
       );
-      if (localAttachment?.is_pending) {
-        const parts = [t('kanban.attachmentUploading')];
-        const sizeText = formatFileSize(
-          localAttachment.size_bytes,
-          i18n.resolvedLanguage ?? i18n.language
-        );
-        if (sizeText) {
-          parts.push(sizeText);
-        }
-        metadataLine = parts.join(' · ');
-      }
       if (!isImageAttachment) {
         const format = altText.split('.').pop()?.trim();
         metadataLine = format ? format.toUpperCase() : null;
       }
-    } else if (isVibeImage && (hasLocalImage || hasContext)) {
+    } else if (isVibeImage && !unavailable) {
       if (!isWorkspaceImage) {
         thumbnailContent = (
           <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
@@ -446,20 +356,17 @@ export function createImageNode(options: CreateImageNodeOptions) {
         );
         displayName = truncatePath(src);
       }
-    } else if (!isVibeImage) {
-      thumbnailContent = (
-        <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-          <HelpCircle className="w-5 h-5 text-muted-foreground" />
-        </div>
-      );
-      displayName = truncatePath(altText || src);
     } else {
       thumbnailContent = (
         <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
           <HelpCircle className="w-5 h-5 text-muted-foreground" />
         </div>
       );
-      displayName = truncatePath(src);
+      displayName = truncatePath(altText || src);
+    }
+
+    if (unavailable || (isAttachment && !attachmentLoading && !fullSizeUrl)) {
+      metadataLine = t('kanban.attachments.unavailable');
     }
 
     return (
@@ -513,7 +420,7 @@ export function createImageNode(options: CreateImageNodeOptions) {
     type: 'image',
     serialization: {
       format: 'inline',
-      pattern: /!\[([^\]]*)\]\(([^)]+)\)/,
+      pattern: /!\[((?:\\.|[^\]\\])*)\]\(([^)]+)\)/,
       trigger: ')',
       serialize: (data) => `![${data.altText}](${data.src})`,
       deserialize: (match) => ({ src: match[2], altText: match[1] }),
@@ -526,20 +433,23 @@ export function createImageNode(options: CreateImageNodeOptions) {
       verticalAlign: 'bottom',
     },
     keyboardSelectable: false,
-    importDOM: (createNode) => ({
-      img: () => ({
-        conversion: (element: HTMLElement) => {
-          const imageElement = element as HTMLImageElement;
-          return {
-            node: createNode({
-              src: imageElement.getAttribute('src') || '',
-              altText: imageElement.getAttribute('alt') || '',
+    importDOM:
+      options.acceptPastedImages === false
+        ? undefined
+        : (createNode) => ({
+            img: () => ({
+              conversion: (element: HTMLElement) => {
+                const imageElement = element as HTMLImageElement;
+                return {
+                  node: createNode({
+                    src: imageElement.getAttribute('src') || '',
+                    altText: imageElement.getAttribute('alt') || '',
+                  }),
+                };
+              },
+              priority: 0,
             }),
-          };
-        },
-        priority: 0,
-      }),
-    }),
+          }),
     exportDOM: (data) => {
       const img = document.createElement('img');
       img.setAttribute('src', data.src);

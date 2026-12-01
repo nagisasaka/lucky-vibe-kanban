@@ -1,9 +1,4 @@
-import type {
-  DraftWorkspaceData,
-  DraftWorkspaceAttachment,
-  ExecutorConfig,
-  Repo,
-} from 'shared/types';
+import type { DraftWorkspaceData, ExecutorConfig, Repo } from 'shared/types';
 import { repoApi } from '@/shared/lib/api';
 import type {
   CreateModeInitialState,
@@ -21,7 +16,6 @@ export interface CreateModeBootstrapData {
   repos?: BootstrapSelectedRepo[];
   directFolderPath?: string;
   executorConfig?: ExecutorConfig | null;
-  attachments?: DraftWorkspaceAttachment[];
 }
 
 export interface ResolveCreateModeBootstrapParams {
@@ -165,10 +159,6 @@ export async function resolveCreateModeBootstrap({
         title: scratchData.linked_issue.title || undefined,
         remoteProjectId: scratchData.linked_issue.remote_project_id,
       };
-    }
-
-    if (scratchData.attachments?.length > 0) {
-      data.attachments = scratchData.attachments;
     }
 
     if (directFolderPath) {

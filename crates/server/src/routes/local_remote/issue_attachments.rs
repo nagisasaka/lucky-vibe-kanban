@@ -1,4 +1,4 @@
-//! Issue-owned attachments. Legacy Workspace and Project ownership remains intact.
+//! Project- and Issue-scoped access to Issue originals.
 use axum::{
     Router,
     extract::{DefaultBodyLimit, Multipart, Path, State},
@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     DeploymentImpl,
     error::ApiError,
-    routes::attachments::{AttachmentResponse, serve_file_record},
+    routes::attachments::{AttachmentResponse, read_upload, serve_file_record},
 };
 
 async fn require_issue(pool: &SqlitePool, project: Uuid, issue: Uuid) -> Result<(), ApiError> {
@@ -29,7 +29,7 @@ async fn require_issue(pool: &SqlitePool, project: Uuid, issue: Uuid) -> Result<
 }
 async fn files(pool: &SqlitePool, project: Uuid, issue: Uuid) -> Result<Vec<File>, ApiError> {
     require_issue(pool, project, issue).await?;
-    Ok(sqlx::query_as("SELECT a.* FROM attachments a JOIN issue_attachments ia ON ia.attachment_id=a.id JOIN local_issues i ON i.id=ia.issue_id WHERE ia.issue_id=? AND i.project_id=? ORDER BY ia.created_at, a.id")
+    Ok(sqlx::query_as("SELECT a.*, EXISTS(SELECT 1 FROM attachment_cleanup c WHERE c.id=a.id) AS deletion_pending FROM attachments a JOIN local_issues i ON i.id=a.issue_id WHERE a.issue_id=? AND i.project_id=? ORDER BY a.sequence")
         .bind(issue).bind(project).fetch_all(pool).await?)
 }
 async fn find(
@@ -39,7 +39,7 @@ async fn find(
     attachment: Uuid,
 ) -> Result<File, ApiError> {
     require_issue(pool, project, issue).await?;
-    sqlx::query_as("SELECT a.* FROM attachments a JOIN issue_attachments ia ON ia.attachment_id=a.id JOIN local_issues i ON i.id=ia.issue_id WHERE ia.issue_id=? AND a.id=? AND i.project_id=?")
+    sqlx::query_as("SELECT a.* FROM attachments a JOIN local_issues i ON i.id=a.issue_id WHERE a.issue_id=? AND a.id=? AND i.project_id=?")
         .bind(issue).bind(attachment).bind(project).fetch_optional(pool).await?
         .ok_or_else(|| ApiError::BadRequest("Attachment not found in this Issue".into()))
 }
@@ -58,31 +58,24 @@ async fn list(
 async fn upload(
     State(d): State<DeploymentImpl>,
     Path((project, issue)): Path<(Uuid, Uuid)>,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> Result<Json<ApiResponse<AttachmentResponse>>, ApiError> {
-    require_issue(&d.db().pool, project, issue).await?;
-    while let Some(field) = multipart.next_field().await? {
-        if field.name() != Some("image") {
-            continue;
-        }
-        let name = field.file_name().unwrap_or("file.bin").to_owned();
-        let data = field.bytes().await?;
-        let file = d
-            .file()
-            .store_issue_file(&data, &name, project, issue)
-            .await?;
-        return Ok(Json(ApiResponse::success(AttachmentResponse::from_file(
-            file,
-        ))));
-    }
-    Err(ApiError::BadRequest("Missing attachment".into()))
+    let (name, data) = read_upload(multipart).await?;
+    let file = d
+        .file()
+        .store_issue_file(&data, &name, project, issue)
+        .await?;
+    Ok(Json(ApiResponse::success(AttachmentResponse::from_file(
+        file,
+    ))))
 }
+
 async fn download(
     State(d): State<DeploymentImpl>,
     Path((project, issue, attachment)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<Response, ApiError> {
     let record = find(&d.db().pool, project, issue, attachment).await?;
-    serve_file_record(&d, record, "private, no-store").await
+    serve_file_record(&d, record)
 }
 pub(super) fn router() -> Router<DeploymentImpl> {
     Router::new()
@@ -137,14 +130,62 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
         for (id,number) in [(issue,1),(other_issue,2)] {
             sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,?,?,?,'attachment fixture',0)").bind(id).bind(project).bind(number).bind(format!("ATT-{number}")).bind(status).execute(pool).await?;
         }
-        let app=Router::new().merge(router()).nest("/attachments",crate::routes::attachments::routes()).with_state(d.clone());
+        let workspace = Uuid::new_v4();
+        let unrelated = Uuid::new_v4();
+        let root = instance.join("test-workspace");
+        std::fs::create_dir(&root)?;
+        for id in [workspace, unrelated] {
+            sqlx::query("INSERT INTO workspaces(id,branch,container_ref) VALUES(?,'fixture',?)")
+                .bind(id).bind(root.to_str()).execute(pool).await?;
+        }
+        let session = Uuid::new_v4();
+        let unrelated_session = Uuid::new_v4();
+        for (id, ws) in [(session, workspace), (unrelated_session, unrelated)] {
+            sqlx::query("INSERT INTO sessions(id,workspace_id,executor) VALUES(?,?,'CODEX')")
+                .bind(id).bind(ws).execute(pool).await?;
+        }
+        sqlx::query("INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)")
+            .bind(workspace).bind(project).bind(issue).execute(pool).await?;
+        let app = Router::new().merge(router())
+            .nest("/workspaces/{id}/attachments", crate::routes::workspaces::attachments::router(&d))
+            .with_state(d.clone());
         let base=format!("/projects/{project}/issues/{issue}/attachments");
         let multipart="--fixture\r\nContent-Disposition: form-data; name=\"image\"; filename=\"evidence.txt\"\r\nContent-Type: text/plain\r\n\r\nissue evidence\r\n--fixture--\r\n";
         let response=app.clone().oneshot(Request::post(&base).header("content-type","multipart/form-data; boundary=fixture").body(Body::from(multipart))?).await?;
         ensure!(response.status()==StatusCode::OK);
         let payload:serde_json::Value=serde_json::from_slice(&to_bytes(response.into_body(),1024*1024).await?)?;
-        let attachment=payload["data"]["id"].as_str().unwrap();
-        d.file().delete_orphaned_files().await?;
+        let attachment = payload["data"]["id"].as_str().unwrap();
+        let direct_path = payload["data"]["file_path"].as_str().unwrap();
+        ensure!(!root.join(direct_path).exists());
+        let workspace_base = format!("/workspaces/{workspace}/attachments");
+        let response = app.clone().oneshot(Request::post(format!("{workspace_base}/upload"))
+            .header("content-type","multipart/form-data; boundary=fixture")
+            .body(Body::from(multipart))?).await?;
+        ensure!(response.status() == StatusCode::OK);
+        let chat: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(),1024*1024).await?)?;
+        let chat_id = chat["data"]["id"].as_str().unwrap();
+        let chat_path = chat["data"]["file_path"].as_str().unwrap();
+        ensure!(chat_id != attachment);
+        ensure!(chat["data"]["issue_id"] == issue.to_string());
+        ensure!(std::fs::read(root.join(chat_path))? == b"issue evidence");
+        ensure!(!root.join(direct_path).exists());
+        let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
+        let listed: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;
+        ensure!(listed["data"].as_array().unwrap().len() == 2);
+
+        std::fs::remove_dir_all(&root)?;
+        let metadata_url = format!("{workspace_base}/metadata?session_id={session}&path={chat_path}");
+        let response = app.clone().oneshot(Request::get(&metadata_url).body(Body::empty())?).await?;
+        let metadata: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(),1024*1024).await?)?;
+        ensure!(metadata["data"]["exists"] == true);
+        let proxy = metadata["data"]["proxy_url"].as_str().unwrap().strip_prefix("/api").unwrap();
+        let response = app.clone().oneshot(Request::get(proxy).body(Body::empty())?).await?;
+        ensure!(response.status() == StatusCode::OK);
+        ensure!(to_bytes(response.into_body(),1024).await?.as_ref() == b"issue evidence");
+        ensure!(!root.exists(), "history must not recreate the worktree");
+        let wrong = proxy.replace(&session.to_string(), &unrelated_session.to_string());
+        let response = app.clone().oneshot(Request::get(wrong).body(Body::empty())?).await?;
+        ensure!(response.status() == StatusCode::NOT_FOUND);
         for uri in [format!("{base}/{attachment}/file"),base.clone()] {
             let response=app.clone().oneshot(Request::get(uri).body(Body::empty())?).await?;
             ensure!(response.status()==StatusCode::OK);
@@ -158,53 +199,58 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
             let response=app.clone().oneshot(Request::get(uri).body(Body::empty())?).await?;
             ensure!(!response.status().is_success());
         }
-        let response=app.oneshot(Request::get(format!("/projects/{project}/issues/{other_issue}/attachments")).body(Body::empty())?).await?;
+        let response=app.clone().oneshot(Request::get(format!("/projects/{project}/issues/{other_issue}/attachments")).body(Body::empty())?).await?;
         let payload:serde_json::Value=serde_json::from_slice(&to_bytes(response.into_body(),1024).await?)?;
         ensure!(payload["data"].as_array().unwrap().is_empty());
+        // Unlink so the Issue archive checkbox has zero worktree targets.
+        sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
+            .bind(workspace).execute(pool).await?;
+        use super::issue_archive::{Confirm, Prepare, archive_scoped, prepare_scoped, unarchive};
+        use crate::routes::workspaces::archive::ConfirmationScope;
+        let originals = instance.join("data/attachments").join(issue.to_string());
+        let blocked = originals.join(std::path::Path::new(direct_path).file_name().unwrap());
+        for physical in [false, true] {
+            let prepared = prepare_scoped(pool, issue, Prepare { project_id: project, archive_workspaces: physical },
+                ConfirmationScope::Local, |_| async { Ok(true) }).await?;
+            // Preparing and cancelling leaves originals untouched.
+            let response = app.clone().oneshot(Request::get(proxy).body(Body::empty())?).await?;
+            ensure!(response.status() == StatusCode::OK);
+            if physical {
+                // The cleanup receipt and tombstoned row must distinguish a
+                // blocked physical deletion from the successful logical archive.
+                std::fs::remove_file(&blocked)?;
+                std::fs::create_dir(&blocked)?;
+            }
+            let confirmation_token = serde_json::from_value(prepared["confirmation_token"].clone())?;
+            let confirmed = archive_scoped(pool, issue, &Confirm { project_id: project, confirmation_token, request_id: Uuid::new_v4() },
+                ConfirmationScope::Local, |_| async { Ok(true) }).await?;
+            ensure!(confirmed["workspaces"] == serde_json::json!([]));
+            if physical {
+                ensure!(confirmed["attachment_cleanup_completed"] == false);
+            } else {
+                ensure!(confirmed["attachment_cleanup_completed"].is_null());
+            }
+            unarchive(pool, project, issue).await?;
+        }
+        let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
+        let listed: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;
+        let rows = listed["data"].as_array().unwrap();
+        ensure!(rows.iter().all(|row| row["deleted_at"].is_string()));
+        ensure!(rows.iter().find(|row| row["id"] == attachment).unwrap()["deletion_pending"] == true);
+        ensure!(rows.iter().find(|row| row["id"] == chat_id).unwrap()["deletion_pending"] == false);
+        std::fs::remove_dir(&blocked)?;
+        d.file().cleanup_originals(Some(db::models::file::AttachmentOwner::Issue(issue))).await?;
+        let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
+        let listed: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;
+        ensure!(listed["data"].as_array().unwrap().iter().all(|row| row["deletion_pending"] == false));
+        let response = app.clone().oneshot(Request::get(proxy).body(Body::empty())?).await?;
+        ensure!(response.status() == StatusCode::GONE);
+        let response = app.oneshot(Request::get(&metadata_url).body(Body::empty())?).await?;
+        let metadata: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(),1024*1024).await?)?;
+        ensure!(metadata["data"]["exists"] == false);
+        ensure!(!originals.exists() || std::fs::read_dir(originals)?.next().is_none());
         anyhow::Ok(())
     }.await;
     shutdown.cancel();
     result
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[tokio::test]
-    async fn issue_parent_and_attachment_membership_are_required() {
-        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY); CREATE TABLE local_issues(id BLOB PRIMARY KEY,project_id BLOB); CREATE TABLE attachments(id BLOB PRIMARY KEY,file_path TEXT,original_name TEXT,mime_type TEXT,size_bytes INTEGER,hash TEXT,created_at TEXT,updated_at TEXT); CREATE TABLE issue_attachments(issue_id BLOB,attachment_id BLOB,created_at TEXT DEFAULT '2026-11-17');").execute(&pool).await.unwrap();
-        let project = Uuid::new_v4();
-        let other_project = Uuid::new_v4();
-        let issue = Uuid::new_v4();
-        let other_issue = Uuid::new_v4();
-        let attachment = Uuid::new_v4();
-        sqlx::query("INSERT INTO projects VALUES(?),(?)")
-            .bind(project)
-            .bind(other_project)
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO local_issues VALUES(?,?),(?,?)")
-            .bind(issue)
-            .bind(project)
-            .bind(other_issue)
-            .bind(project)
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO attachments VALUES(?,'a','a.txt','text/plain',1,'hash','2026-11-17T00:00:00Z','2026-11-17T00:00:00Z')").bind(attachment).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO issue_attachments(issue_id,attachment_id) VALUES(?,?)")
-            .bind(issue)
-            .bind(attachment)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(files(&pool, project, issue).await.unwrap().len(), 1);
-        assert!(files(&pool, project, other_issue).await.unwrap().is_empty());
-        assert!(find(&pool, project, issue, attachment).await.is_ok());
-        assert!(find(&pool, project, other_issue, attachment).await.is_err());
-        assert!(find(&pool, other_project, issue, attachment).await.is_err());
-        assert!(files(&pool, other_project, issue).await.is_err());
-    }
 }

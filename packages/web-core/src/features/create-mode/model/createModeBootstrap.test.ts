@@ -33,7 +33,6 @@ describe('create mode bootstrap direct folders', () => {
           directory_path: 'F:\\notes',
           executor_config: null,
           linked_issue: null,
-          attachments: [],
         },
         isValidProfile,
       })

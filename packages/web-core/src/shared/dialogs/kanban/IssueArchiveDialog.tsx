@@ -63,7 +63,7 @@ const Impl = create<Props>(({ projectId, issueId }) => {
     }
   };
   const accept = (receipt: IssueArchiveReceipt) => {
-    refreshIssueArchive(projectId);
+    refreshIssueArchive(projectId, issueId);
     const message = receiptMessage(receipt, t);
     if (receipt.status === 'succeeded') {
       if (message) {

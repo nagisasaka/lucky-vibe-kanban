@@ -1,12 +1,11 @@
-import { type ReactNode, useRef } from 'react';
-import { CheckIcon, PaperclipIcon, XIcon } from '@phosphor-icons/react';
+import { type ReactNode } from 'react';
+import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { Checkbox } from './Checkbox';
-import { ChatBoxBase, VisualVariant, type DropzoneProps } from './ChatBoxBase';
+import { ChatBoxBase, VisualVariant } from './ChatBoxBase';
 import { DropdownMenuItem, DropdownMenuLabel } from './Dropdown';
 import { PrimaryButton } from './PrimaryButton';
-import type { LocalAttachmentMetadata } from './WorkspaceContext';
-import { ToolbarDropdown, ToolbarIconButton } from './Toolbar';
+import { ToolbarDropdown } from './Toolbar';
 
 export interface EditorProps {
   value: string;
@@ -52,8 +51,6 @@ export interface CreateChatBoxEditorRenderProps<
   repoIds?: string[];
   repoId?: string;
   executor: TExecutor | null;
-  onPasteFiles?: (files: File[]) => void;
-  localAttachments?: LocalAttachmentMetadata[];
 }
 
 interface CreateChatBoxProps<TExecutor extends string = string> {
@@ -71,9 +68,6 @@ interface CreateChatBoxProps<TExecutor extends string = string> {
   repoIds?: string[];
   repoId?: string;
   modelSelector?: ReactNode;
-  onPasteFiles?: (files: File[]) => void;
-  localAttachments?: LocalAttachmentMetadata[];
-  dropzone?: DropzoneProps;
   onEditRepos: () => void;
   repoSummaryLabel: string;
   repoSummaryTitle: string;
@@ -82,7 +76,6 @@ interface CreateChatBoxProps<TExecutor extends string = string> {
 
 /**
  * Lightweight chat box for create mode.
- * Supports sending and attachments - no queue, stop, or feedback functionality.
  */
 function defaultExecutorLabel(executor: string) {
   return executor
@@ -106,16 +99,12 @@ export function CreateChatBox<TExecutor extends string = string>({
   repoIds,
   repoId,
   modelSelector,
-  onPasteFiles,
-  localAttachments,
-  dropzone,
   onEditRepos,
   repoSummaryLabel,
   repoSummaryTitle,
   linkedIssue,
 }: CreateChatBoxProps<TExecutor>) {
   const { t } = useTranslation(['common', 'tasks']);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const isDisabled = disabled || isSending;
   const canSend = editor.value.trim().length > 0 && !isDisabled;
 
@@ -123,18 +112,6 @@ export function CreateChatBox<TExecutor extends string = string>({
     if (canSend) {
       onSend();
     }
-  };
-
-  const handleAttachClick = () => {
-    fileInputRef.current?.click();
-  };
-
-  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length > 0 && onPasteFiles) {
-      onPasteFiles(files);
-    }
-    e.target.value = '';
   };
 
   const executorLabel = executor.selected
@@ -151,12 +128,9 @@ export function CreateChatBox<TExecutor extends string = string>({
         repoIds,
         repoId,
         executor: executor.selected ?? null,
-        onPasteFiles,
-        localAttachments,
       })}
       error={error}
       visualVariant={VisualVariant.NORMAL}
-      dropzone={dropzone}
       modelSelector={modelSelector}
       headerLeft={
         <>
@@ -191,20 +165,6 @@ export function CreateChatBox<TExecutor extends string = string>({
       }
       footerLeft={
         <>
-          <ToolbarIconButton
-            icon={PaperclipIcon}
-            aria-label={t('tasks:taskFormDialog.attachFile')}
-            title={t('tasks:taskFormDialog.attachFile')}
-            onClick={handleAttachClick}
-            disabled={isDisabled}
-          />
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            className="hidden"
-            onChange={handleFileInputChange}
-          />
           <button
             type="button"
             onClick={onEditRepos}

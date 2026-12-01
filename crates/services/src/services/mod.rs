@@ -16,6 +16,7 @@ pub mod notification;
 pub mod openwiki;
 pub mod orchestration;
 pub mod parallel_context;
+pub mod pet_images;
 pub mod pr_monitor;
 
 #[cfg(feature = "qa-mode")]

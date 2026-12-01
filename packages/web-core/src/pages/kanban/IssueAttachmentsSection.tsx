@@ -4,24 +4,31 @@ import { useTranslation } from 'react-i18next';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { formatFileSize } from '@vibe/ui/lib/formatFileSize';
 import { issueAttachmentsApi } from '@/shared/lib/api';
+import { issueAttachmentsQueryKey } from '@/shared/lib/workspaceAttachments';
 import type { AttachmentResponse } from 'shared/types';
 
 export function IssueAttachmentsSection({
   projectId,
   issueId,
+  archived = false,
 }: {
   projectId: string;
   issueId: string;
+  archived?: boolean;
 }) {
   const { t, i18n } = useTranslation('common');
   const client = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const queryKey = ['issue-attachments', projectId, issueId];
+  const queryKey = issueAttachmentsQueryKey(issueId, projectId);
   const attachments = useQuery({
     queryKey,
     queryFn: () => issueAttachmentsApi.list(projectId, issueId),
+    refetchInterval: (query) =>
+      query.state.data?.some((attachment) => attachment.deletion_pending)
+        ? 30_000
+        : false,
   });
 
   async function upload(file: File) {
@@ -66,29 +73,35 @@ export function IssueAttachmentsSection({
         <h3 className="text-sm font-medium text-high">
           {t('kanban.attachments.title')}
         </h3>
-        <PrimaryButton
-          variant="secondary"
-          disabled={uploading}
-          onClick={() => input.current?.click()}
-        >
-          {uploading
-            ? t('kanban.attachmentUploading')
-            : t('kanban.attachments.add')}
-        </PrimaryButton>
-        <input
-          ref={input}
-          type="file"
-          className="hidden"
-          aria-label={t('kanban.attachments.add')}
-          disabled={uploading}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = '';
-            if (file) void upload(file);
-          }}
-        />
+        {!archived && (
+          <>
+            <PrimaryButton
+              variant="secondary"
+              disabled={uploading}
+              onClick={() => input.current?.click()}
+            >
+              {uploading
+                ? t('kanban.attachmentUploading')
+                : t('kanban.attachments.add')}
+            </PrimaryButton>
+            <input
+              ref={input}
+              type="file"
+              className="hidden"
+              aria-label={t('kanban.attachments.add')}
+              disabled={uploading}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void upload(file);
+              }}
+            />
+          </>
+        )}
       </div>
-      <p className="text-xs text-low">{t('kanban.attachFileHint')}</p>
+      {!archived && (
+        <p className="text-xs text-low">{t('kanban.attachFileHint')}</p>
+      )}
       {attachments.isPending && (
         <p role="status" className="text-low">
           {t('states.loading')}
@@ -129,14 +142,27 @@ export function IssueAttachmentsSection({
               key={attachment.id}
               className="flex min-w-0 items-center gap-base"
             >
-              <button
-                type="button"
-                className="min-h-cta min-w-0 flex-1 break-all text-left text-brand hover:underline focus-visible:outline focus-visible:outline-2"
-                onClick={() => void download(attachment)}
-                aria-label={`${t('kanban.downloadAttachment')}: ${attachment.original_name}`}
-              >
-                {attachment.original_name}
-              </button>
+              {attachment.deleted_at ? (
+                <span className="min-w-0 flex-1 break-all text-low">
+                  {attachment.original_name}
+                  <span className="ml-half text-xs" role="status">
+                    {t(
+                      attachment.deletion_pending
+                        ? 'kanban.attachments.deletionPending'
+                        : 'kanban.attachments.originalDeleted'
+                    )}
+                  </span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="min-h-cta min-w-0 flex-1 break-all text-left text-brand hover:underline focus-visible:outline focus-visible:outline-2"
+                  onClick={() => void download(attachment)}
+                  aria-label={`${t('kanban.downloadAttachment')}: ${attachment.original_name}`}
+                >
+                  {attachment.original_name}
+                </button>
+              )}
               <span className="shrink-0 text-xs text-low">
                 {formatFileSize(attachment.size_bytes, i18n.language)}
               </span>

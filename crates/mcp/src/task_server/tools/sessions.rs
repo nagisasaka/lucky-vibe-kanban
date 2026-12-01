@@ -94,6 +94,7 @@ struct RunCodingAgentInSessionRequest {
         description = "First Run only: execution mode, including supported Goal mode. For later Runs use overrides."
     )]
     execution_mode: Option<ExecutionMode>,
+    /// Legacy attachment IDs are rejected until LOCAL-526.
     #[serde(default)]
     attachment_ids: Vec<Uuid>,
     #[schemars(description = "Session ID to run the coding agent in")]
@@ -265,7 +266,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Run a turn in an existing Session. Optional request_id provides durable replay protection independently of explicit Run/overrides/attachments; omission provides none. A new Session starts its first Run here: model_id, reasoning_id and execution_mode apply only to that first Run. Omit or pass null for existing defaults; empty IDs are invalid. Continue requires a latest finished Run; use steering for running execution. To change next-Run mode/reasoning, supply overrides; explicitly pin agent_run_id for caller-observed latest-Run protection. Project context is required for durable receipts. Omission preserves saved settings. Engine changes require create_session; REVIEW grants no additional permissions."
+        description = "Run a turn in an existing Session. Optional request_id provides durable replay protection independently of explicit Run/overrides; omission provides none. A new Session starts its first Run here: model_id, reasoning_id and execution_mode apply only to that first Run. Omit or pass null for existing defaults; empty IDs are invalid. Continue requires a latest finished Run; use steering for running execution. To change next-Run mode/reasoning, supply overrides; explicitly pin agent_run_id for caller-observed latest-Run protection. Project context is required for durable receipts. Omission preserves saved settings. Engine changes require create_session; REVIEW grants no additional permissions."
     )]
     async fn run_session_prompt(
         &self,
@@ -282,6 +283,9 @@ impl McpServer {
             execution_mode,
         }): Parameters<RunCodingAgentInSessionRequest>,
     ) -> Result<CallToolResult, ErrorData> {
+        if !attachment_ids.is_empty() {
+            return Self::attachments_unavailable();
+        }
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Self::err("prompt must not be empty", None);
@@ -498,8 +502,7 @@ mod review_tests {
     }
 
     #[tokio::test]
-    async fn continuation_preserves_request_id_with_or_without_explicit_run_overrides_and_attachments()
-     {
+    async fn continuation_preserves_request_id_with_or_without_explicit_run_overrides() {
         for explicit in [false, true] {
             let request = Uuid::new_v4();
             let run = Uuid::new_v4();
@@ -507,11 +510,6 @@ mod review_tests {
                 json!({"reasoning_id":{"action":"reset"}})
             } else {
                 json!({})
-            };
-            let attachments = if explicit {
-                vec![Uuid::new_v4()]
-            } else {
-                vec![]
             };
             let (url, task) = api_fixture(vec![(
                 200,
@@ -525,7 +523,7 @@ mod review_tests {
                     request_id: Some(request),
                     agent_run_id: explicit.then_some(run),
                     overrides: serde_json::from_value(overrides.clone()).unwrap(),
-                    attachment_ids: attachments.clone(),
+                    attachment_ids: vec![],
                     prompt: "Continue".into(),
                     model_id: None,
                     reasoning_id: None,
@@ -541,7 +539,7 @@ mod review_tests {
                 serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
             assert_eq!(posted["request_id"], request.to_string());
             assert_eq!(posted["overrides"], overrides);
-            assert_eq!(posted["attachment_ids"], json!(attachments));
+            assert_eq!(posted["attachment_ids"], json!([]));
         }
     }
 

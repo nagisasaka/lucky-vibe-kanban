@@ -120,7 +120,7 @@
         "filesChanged": "{{count}} 個檔案",
         "deleteDialog": {
           "title": "刪除工作區",
-          "description": "確定要刪除此工作區嗎？此操作無法復原。",
+          "description": "刪除此工作區及其附件原檔？此操作無法復原。",
           "deleteBranchLabel": "刪除分支",
           "cannotDeleteOpenPr": "PR 開啟時無法刪除分支",
           "unlinkFromIssueLabel": "同時取消與議題的關聯"
@@ -810,6 +810,10 @@
           "empty": "尚無附件",
           "loadFailed": "無法載入附件。",
           "uploadFailed": "無法確認上傳。請檢查檔案名稱、大小、格式和存取權限，然後重新整理清單。",
+          "placementFailed": "部分檔案無法儲存並放置於此工作區。",
+          "deletionPending": "正在重試實體刪除原檔",
+          "originalDeleted": "原檔已刪除",
+          "unavailable": "原檔無法取得",
           "downloadFailed": "無法下載附件。",
           "retry": "重新整理"
         },

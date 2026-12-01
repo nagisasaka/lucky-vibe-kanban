@@ -80,7 +80,7 @@ const Impl = create<Props>(({ projectId, issueId, onDeleteIssue }) => {
   };
   const accept = (value: IssueDeleteReceipt) => {
     setReceipt(value);
-    refreshIssueArchive(projectId);
+    refreshIssueArchive(projectId, issueId);
   };
   const confirm = async () => {
     if (submitting.current || requestId || (include && (!prepared || blocked)))
@@ -109,6 +109,7 @@ const Impl = create<Props>(({ projectId, issueId, onDeleteIssue }) => {
     } catch (error) {
       setError(errorDiagnostic(error));
     } finally {
+      if (!include) refreshIssueArchive(projectId, issueId);
       submitting.current = false;
       setBusy(false);
     }
@@ -195,19 +196,35 @@ const Impl = create<Props>(({ projectId, issueId, onDeleteIssue }) => {
           <div role="status">
             <p>
               {t(
-                result.workspaces.every((ws) => ws.cleanup_completed)
+                result.attachment_cleanup_completed !== false &&
+                  result.workspaces.every(
+                    (ws) =>
+                      ws.cleanup_completed &&
+                      ws.attachment_cleanup_completed !== false
+                  )
                   ? 'issueDelete.completed'
                   : 'issueDelete.cleanupFailed'
               )}
             </p>
+            {result.attachment_cleanup_completed === false && (
+              <p className="text-error">
+                {t('issueDelete.issueAttachmentCleanup')}
+              </p>
+            )}
             <ul>
               {result.workspaces.map((ws) => (
                 <li key={ws.workspace_id} className="break-all">
                   {ws.workspace_id}:{' '}
                   {t(
-                    ws.cleanup_completed
+                    ws.cleanup_completed &&
+                      ws.attachment_cleanup_completed !== false
                       ? 'issueDelete.cleanupCompleted'
                       : 'issueDelete.cleanupIncomplete'
+                  )}
+                  {ws.attachment_cleanup_completed === false && (
+                    <p className="text-error">
+                      {t('issueDelete.workspaceAttachmentCleanup')}
+                    </p>
                   )}
                   {ws.cleanup_errors.map((detail, i) => (
                     <p key={i} className="text-error break-words">

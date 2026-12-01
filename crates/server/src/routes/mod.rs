@@ -22,7 +22,6 @@ pub mod filesystem;
 mod provider_usage;
 mod repository_read;
 // pub mod github;
-pub(crate) mod attachment_transfer;
 pub mod attachments;
 pub mod design_notes;
 pub mod events;
@@ -36,6 +35,7 @@ pub mod kanban_graph;
 pub mod local_remote;
 pub mod openwiki;
 pub mod parallel_context;
+mod pet_images;
 mod project_transfer;
 mod project_utilities;
 pub mod releases;
@@ -96,8 +96,7 @@ pub fn router(
         .merge(terminal::router())
         .nest("/local", local_remote::router(&deployment))
         .nest("/board", local_remote::board_api::router())
-        .nest("/attachments", attachments::routes())
-        .merge(attachment_transfer::router(&deployment))
+        .nest("/pets/images", pet_images::router())
         .merge(crate::remote_mcp::execution_router())
         .with_state(deployment.clone());
 

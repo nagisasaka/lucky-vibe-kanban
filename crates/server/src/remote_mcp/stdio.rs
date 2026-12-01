@@ -420,6 +420,14 @@ async fn issue_write(
     Ok(value)
 }
 
+fn attachments_unavailable() -> Json<ApiResponse<Value>> {
+    Json(ApiResponse::success(json!({
+        "status": "failed",
+        "result": {"execution_accepted": false},
+        "error": utils::mcp_error::Diagnostic::attachments_unavailable(),
+    })))
+}
+
 #[derive(Deserialize)]
 struct WorkspaceStart {
     issue_id: Option<Uuid>,
@@ -437,6 +445,14 @@ async fn start_workspace(
     let principal = owner(&actor, true)?;
     let mut args: WorkspaceStart = serde_json::from_value(input.clone())
         .map_err(|_| ApiError::BadRequest("Invalid Workspace start".into()))?;
+    // Older stdio clients still send the removed field in the nested request.
+    if let Some(ids) = input["request"].get("attachment_ids") {
+        let ids: Option<Vec<Uuid>> = serde_json::from_value(ids.clone())
+            .map_err(|_| ApiError::BadRequest("Invalid attachment IDs".into()))?;
+        if ids.is_some_and(|ids| !ids.is_empty()) {
+            return Ok(attachments_unavailable());
+        }
+    }
     if let Some(id) = args.request_id
         && let Some(receipt) = store(&d)
             .replay(&principal, id, "start_workspace", &input)
@@ -540,23 +556,7 @@ async fn start_workspace(
             }) {
                 return ("failed", json!({"code":"revision_conflict"}));
             }
-            if crate::routes::attachment_transfer::validate_ids(
-                &d.db().pool,
-                link.remote_project_id,
-                args.request.attachment_ids.as_deref().unwrap_or_default(),
-            )
-            .await
-            .is_err()
-            {
-                return ("failed", json!({"code":"attachments_unavailable"}));
-            }
-        } else if args.expected_revision.is_some()
-            || args
-                .request
-                .attachment_ids
-                .as_ref()
-                .is_some_and(|ids| !ids.is_empty())
-        {
+        } else if args.expected_revision.is_some() {
             return ("failed", json!({"code":"linked_issue_required"}));
         }
         if invalid_mode {
@@ -565,19 +565,8 @@ async fn start_workspace(
                 json!({"code":"configuration_rejected", "message":"Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."}),
             );
         }
-        let mut request = args.request;
-        for id in request.attachment_ids.as_deref().unwrap_or_default() {
-            let file = match db::models::file::File::find_by_id(&d.db().pool, *id).await {
-                Ok(Some(file)) => file,
-                _ => return ("failed", json!({"code":"attachment_missing"})),
-            };
-            request.prompt.push_str(&format!(
-                "\n\nAttachment: `.lvk/attachments/{}`",
-                file.file_path
-            ));
-        }
         match execution
-            .start_validated(request, id, explicit_settings)
+            .start_validated(args.request, id, explicit_settings)
             .await
         {
             Ok(value) => ("succeeded", value),
@@ -734,6 +723,9 @@ async fn continue_session(
     let principal = owner(&actor, true)?;
     let args: Continue = serde_json::from_value(input.clone())
         .map_err(|_| ApiError::BadRequest("Invalid continuation".into()))?;
+    if !args.attachment_ids.is_empty() {
+        return Ok(attachments_unavailable());
+    }
     if let Some(id) = args.request_id
         && let Some(receipt) = store(&d)
             .replay(&principal, id, "continue_execution", &input)
@@ -803,37 +795,7 @@ async fn continue_session(
                 Ok(v) => v,
                 Err(_) => return ("failed", json!({"code":"configuration_rejected"})),
             };
-            let mut prompt = args.prompt;
-            if !args.attachment_ids.is_empty() {
-                let placement = crate::routes::attachment_transfer::place(
-                    d.clone(),
-                    crate::routes::attachment_transfer::Place {
-                        project_id: target.project_id,
-                        workspace_id: target.workspace_id,
-                        session_id: target.session_id,
-                        request_id: operation,
-                        attachment_ids: args.attachment_ids,
-                    },
-                    json!(["attachment", actor.issuer, actor.subject]).to_string(),
-                )
-                .await;
-                match placement {
-                    Ok(v) if v["result"]["all_verified"] == true || v["all_verified"] == true => {
-                        let results = if v["result"].is_object() {
-                            &v["result"]["results"]
-                        } else {
-                            &v["results"]
-                        };
-                        for item in results.as_array().into_iter().flatten() {
-                            if let Some(path) = item["attachment"]["file_path"].as_str() {
-                                prompt.push_str(&format!("\n\nAttachment: `{path}`"));
-                            }
-                        }
-                    }
-                    _ => return ("failed", json!({"code":"attachments_not_verified"})),
-                }
-            }
-            match runtime.change(target, operation, prompt, kind).await {
+            match runtime.change(target, operation, args.prompt, kind).await {
                 Ok(value) => ("succeeded", value),
                 Err(error) if super::errors::is_todo_run_rejection(&error) => {
                     super::errors::todo_run_rejection()
@@ -863,7 +825,7 @@ async fn continue_session(
                 }
                 Err(_) => return ("failed", json!({"code":"run_unavailable"})),
             }
-            if !args.overrides.is_empty() || !args.attachment_ids.is_empty() {
+            if !args.overrides.is_empty() {
                 return (
                     "failed",
                     json!({"code":"initial_session_requires_saved_configuration"}),

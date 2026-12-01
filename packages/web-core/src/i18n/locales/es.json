@@ -119,7 +119,7 @@
         "filesChanged": "{{count}} archivos",
         "deleteDialog": {
           "title": "Eliminar espacio de trabajo",
-          "description": "¿Estás seguro de que deseas eliminar este espacio de trabajo? Esta acción no se puede deshacer.",
+          "description": "¿Eliminar este espacio de trabajo y los originales de sus adjuntos? Esta acción no se puede deshacer.",
           "deleteBranchLabel": "Eliminar rama",
           "cannotDeleteOpenPr": "No se puede eliminar la rama mientras el PR está abierto",
           "unlinkFromIssueLabel": "También desvincular del issue"
@@ -346,6 +346,10 @@
           "empty": "No hay archivos adjuntos",
           "loadFailed": "No se pudieron cargar los adjuntos.",
           "uploadFailed": "No se confirmó la carga. Compruebe el nombre, tamaño, formato y acceso, y actualice la lista.",
+          "placementFailed": "No se pudieron guardar y colocar algunos archivos en este espacio de trabajo.",
+          "deletionPending": "Reintentando la eliminación física del original",
+          "originalDeleted": "Original eliminado",
+          "unavailable": "Original no disponible",
           "downloadFailed": "No se pudo descargar el adjunto.",
           "retry": "Actualizar"
         },

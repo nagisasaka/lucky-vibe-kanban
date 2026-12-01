@@ -12,11 +12,11 @@ use axum::{
     extract::{Path as RoutePath, State},
     routing::{get, post},
 };
-use db::models::{repo::Repo, workspace::Workspace};
+use db::models::{file::AttachmentOwner, repo::Repo, workspace::Workspace};
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use services::services::container::ContainerService;
+use services::services::{container::ContainerService, file::FileService};
 use sqlx::{Row, SqliteConnection, SqlitePool};
 use tokio::sync::Mutex;
 use utils::response::ApiResponse;
@@ -285,7 +285,7 @@ async fn prepare_for_pool(
     let snapshot = snapshot(&mut tx, project, issue, base).await?;
     tx.rollback().await?;
     let token = Uuid::new_v4();
-    let response = json!({"confirmation_token":token,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
+    let response = json!({"confirmation_token":token,"deletes_issue_attachment_originals":true,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
     let mut tokens = CONFIRMATIONS.lock().await;
     tokens.retain(|_, c| c.expires > Instant::now());
     tokens.insert(
@@ -397,9 +397,14 @@ where
         .await?;
     if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All).await {
         return Ok(
-            json!({"outcome":"uncertain","issue_deleted":null,"message":error.to_string(),"workspaces":[]}),
+            json!({"outcome":"uncertain","issue_deleted":null,"attachment_cleanup_completed":null,"message":error.to_string(),"workspaces":[]}),
         );
     }
+    let files = FileService::new(pool.clone());
+    let attachment_cleanup_completed = files
+        .cleanup_originals(Some(AttachmentOwner::Issue(issue)))
+        .await
+        .is_ok();
     let mut outcomes = Vec::new();
     for context in contexts {
         let id = context.workspace_id;
@@ -431,10 +436,14 @@ where
             }
             Err(error) => vec![error.to_string()],
         };
-        outcomes.push(json!({"workspace_id":id,"db_deleted":true,"cleanup_completed":errors.is_empty(),"cleanup_errors":errors}));
+        let originals_removed = files
+            .cleanup_originals(Some(AttachmentOwner::Workspace(id)))
+            .await
+            .is_ok();
+        outcomes.push(json!({"workspace_id":id,"db_deleted":true,"cleanup_completed":errors.is_empty(),"cleanup_errors":errors,"attachment_cleanup_completed":originals_removed}));
     }
     Ok(
-        json!({"issue_deleted":true,"workspaces":outcomes,"excluded":current.targets.iter().filter(|t|t.excluded).collect::<Vec<_>>()}),
+        json!({"issue_deleted":true,"attachment_cleanup_completed":attachment_cleanup_completed,"workspaces":outcomes,"excluded":current.targets.iter().filter(|t|t.excluded).collect::<Vec<_>>()}),
     )
 }
 

@@ -1,20 +1,15 @@
 use axum::{
-    Router,
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path, State},
+    extract::Multipart,
     http::{StatusCode, header},
-    response::{Json as ResponseJson, Response},
-    routing::{delete, get, post},
+    response::Response,
 };
 use chrono::{DateTime, Utc};
-use db::models::file::{File, WorkspaceAttachment};
+use db::models::file::File;
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
 use services::services::file::FileError;
-use tokio::fs::File as TokioFile;
-use tokio_util::io::ReaderStream;
 use ts_rs::TS;
-use utils::response::ApiResponse;
 use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
@@ -52,6 +47,9 @@ pub struct AttachmentResponse {
     pub hash: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub issue_id: Option<Uuid>,
+    pub deleted_at: Option<DateTime<Utc>>,
+    pub deletion_pending: bool,
 }
 
 impl AttachmentResponse {
@@ -66,6 +64,9 @@ impl AttachmentResponse {
             hash: file.hash,
             created_at: file.created_at,
             updated_at: file.updated_at,
+            issue_id: file.issue_id,
+            deleted_at: file.deleted_at,
+            deletion_pending: file.deletion_pending,
         }
     }
 }
@@ -80,129 +81,40 @@ pub struct AttachmentMetadata {
     pub proxy_url: Option<String>,
 }
 
-pub async fn upload_file(
-    State(deployment): State<DeploymentImpl>,
-    multipart: Multipart,
-) -> Result<ResponseJson<ApiResponse<AttachmentResponse>>, ApiError> {
-    let file_response = process_file_upload(&deployment, multipart, None).await?;
-    Ok(ResponseJson(ApiResponse::success(file_response)))
-}
-
-pub(crate) async fn process_file_upload(
-    deployment: &DeploymentImpl,
+pub(crate) async fn read_upload(
     mut multipart: Multipart,
-    link_workspace_id: Option<Uuid>,
-) -> Result<AttachmentResponse, ApiError> {
-    let file_service = deployment.file();
-
+) -> Result<(String, axum::body::Bytes), ApiError> {
     while let Some(field) = multipart.next_field().await? {
         if field.name() == Some("image") {
-            let filename = field
-                .file_name()
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| "file.bin".to_string());
-
-            let data = field.bytes().await?;
-            let file = file_service.store_file(&data, &filename).await?;
-
-            if let Some(workspace_id) = link_workspace_id {
-                WorkspaceAttachment::associate_many_dedup(
-                    &deployment.db().pool,
-                    workspace_id,
-                    std::slice::from_ref(&file.id),
-                )
-                .await?;
-            }
-
-            return Ok(AttachmentResponse::from_file(file));
+            let filename = field.file_name().unwrap_or("file.bin").to_owned();
+            return Ok((filename, field.bytes().await?));
         }
     }
-
-    Err(ApiError::File(FileError::NotFound))
+    Err(ApiError::BadRequest("Missing attachment".into()))
 }
 
-pub async fn serve_file(
-    Path(file_id): Path<Uuid>,
-    State(deployment): State<DeploymentImpl>,
-) -> Result<Response, ApiError> {
-    // The interpolated attachment-reference predicate is constant SQL; id is bound.
-    let issue_only: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT EXISTS(SELECT 1 FROM attachments WHERE id=?1 AND EXISTS(SELECT 1 FROM issue_attachments WHERE attachment_id=?1) AND NOT EXISTS(SELECT 1 FROM workspace_attachments WHERE attachment_id=?1) AND NOT EXISTS(SELECT 1 FROM project_attachments WHERE attachment_id=?1) AND {})", db::models::file::NO_PET_ATTACHMENT_REFERENCE)))
-        .bind(file_id).fetch_one(&deployment.db().pool).await?;
-    if issue_only {
-        return Err(ApiError::File(FileError::NotFound));
-    }
-    let file_service = deployment.file();
-    let file_record = file_service
-        .get_file(file_id)
-        .await?
-        .ok_or_else(|| ApiError::File(FileError::NotFound))?;
-    serve_file_record(&deployment, file_record, "public, max-age=31536000").await
-}
-
-pub(crate) async fn serve_file_record(
+pub(crate) fn serve_file_record(
     deployment: &DeploymentImpl,
-    file_record: File,
-    cache_control: &str,
+    file: File,
 ) -> Result<Response, ApiError> {
-    let file_service = deployment.file();
-    let file_path = file_service.get_absolute_path(&file_record);
-
-    let file = TokioFile::open(&file_path).await?;
-    let metadata = file.metadata().await?;
-
-    let stream = ReaderStream::new(file);
-    let body = Body::from_stream(stream);
-
-    let content_type = file_record
-        .mime_type
-        .as_deref()
-        .unwrap_or("application/octet-stream");
-    let (content_type, content_disposition) =
-        content_type_and_disposition_for_attachment(content_type);
-
+    let bytes = deployment.file().read_original(&file)?;
+    let (content_type, content_disposition) = content_type_and_disposition_for_attachment(
+        file.mime_type
+            .as_deref()
+            .unwrap_or("application/octet-stream"),
+    );
     let mut response = Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
-        .header(header::CONTENT_LENGTH, metadata.len())
-        .header(header::CACHE_CONTROL, cache_control)
+        .header(header::CONTENT_LENGTH, bytes.len())
+        .header(header::CACHE_CONTROL, "private, no-store")
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
-    if let Some(content_disposition) = content_disposition {
-        response = response.header(header::CONTENT_DISPOSITION, content_disposition);
+    if let Some(disposition) = content_disposition {
+        response = response.header(header::CONTENT_DISPOSITION, disposition);
     }
-    let response = response
-        .body(body)
-        .map_err(|e| ApiError::File(FileError::ResponseBuildError(e.to_string())))?;
-
-    Ok(response)
-}
-
-pub async fn delete_file(
-    Path(file_id): Path<Uuid>,
-    State(deployment): State<DeploymentImpl>,
-) -> Result<ResponseJson<ApiResponse<()>>, ApiError> {
-    let issue_reference: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM issue_attachments WHERE attachment_id=?)")
-            .bind(file_id)
-            .fetch_one(&deployment.db().pool)
-            .await?;
-    if issue_reference {
-        return Err(ApiError::BadRequest(
-            "Issue attachment cannot be deleted here".into(),
-        ));
-    }
-    let file_service = deployment.file();
-    file_service.delete_file(file_id).await?;
-    Ok(ResponseJson(ApiResponse::success(())))
-}
-
-pub fn routes() -> Router<DeploymentImpl> {
-    Router::new()
-        .route(
-            "/upload",
-            post(upload_file).layer(DefaultBodyLimit::max(20 * 1024 * 1024)),
-        )
-        .route("/{id}/file", get(serve_file))
-        .route("/{id}", delete(delete_file))
+    response
+        .body(Body::from(bytes))
+        .map_err(|e| ApiError::File(FileError::ResponseBuildError(e.to_string())))
 }
 
 #[cfg(test)]

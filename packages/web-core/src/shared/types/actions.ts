@@ -38,7 +38,7 @@ export type DevServerState = 'stopped' | 'starting' | 'running' | 'stopping';
 
 // Project mutations interface (registered by ProjectProvider consumers)
 export interface ProjectMutations {
-  removeIssue: (id: string) => void;
+  removeIssue: (id: string) => Promise<void> | void;
   duplicateIssue: (issueId: string) => Promise<void>;
   getIssue: (
     issueId: string

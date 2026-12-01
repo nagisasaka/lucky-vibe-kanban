@@ -3,10 +3,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use db::models::file::{CreateFile, File};
+use db::models::file::{AttachmentOwner, File};
 use mime_guess::MimeGuess;
 use sha2::{Digest, Sha256};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -22,6 +22,9 @@ pub enum FileError {
 
     #[error("Attachment placement could not be verified")]
     Placement,
+
+    #[error("The attachment original was deleted")]
+    Deleted,
 
     #[error("File not found")]
     NotFound,
@@ -65,120 +68,30 @@ fn sanitize_filename(name: &str) -> String {
     }
 }
 
+const MAX_SIZE: u64 = 20 * 1024 * 1024;
+
 #[derive(Clone)]
 pub struct FileService {
-    cache_dir: PathBuf,
-    legacy_cache_dir: PathBuf,
+    originals: PathBuf,
     pool: SqlitePool,
-    max_size_bytes: u64,
-    issue_upload_guard: std::sync::Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(sqlx::FromRow)]
+struct CleanupFile {
+    id: Uuid,
+    issue_id: Option<Uuid>,
+    workspace_id: Option<Uuid>,
+    file_path: String,
 }
 
 impl FileService {
-    pub fn new(pool: SqlitePool) -> Result<Self, FileError> {
-        let cache_dir = utils::cache_dir().join("attachments");
-        let legacy_cache_dir = utils::cache_dir().join("images");
-        fs::create_dir_all(&cache_dir)?;
-        Ok(Self {
-            cache_dir,
-            legacy_cache_dir,
+    pub fn new(pool: SqlitePool) -> Self {
+        Self {
+            originals: utils::assets::asset_dir().join("attachments"),
             pool,
-            issue_upload_guard: Default::default(),
-            max_size_bytes: 20 * 1024 * 1024, // 20MB default
-        })
-    }
-
-    pub async fn store_file(
-        &self,
-        data: &[u8],
-        original_filename: &str,
-    ) -> Result<File, FileError> {
-        let file_size = data.len() as u64;
-
-        if file_size > self.max_size_bytes {
-            return Err(FileError::TooLarge(file_size, self.max_size_bytes));
-        }
-
-        let hash = format!("{:x}", Sha256::digest(data));
-
-        if original_filename.is_empty()
-            || original_filename.len() > 255
-            || original_filename
-                .chars()
-                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
-        {
-            return Err(FileError::Placement);
-        }
-        let extension = Path::new(original_filename)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("bin");
-
-        let mime_type = MimeGuess::from_path(original_filename)
-            .first_raw()
-            .map(str::to_string)
-            .or_else(|| {
-                MimeGuess::from_ext(extension)
-                    .first_raw()
-                    .map(str::to_string)
-            });
-
-        let existing_file = sqlx::query_as::<_, File>(
-            "SELECT * FROM attachments WHERE hash=? AND original_name=? AND mime_type IS ? LIMIT 1",
-        )
-        .bind(&hash)
-        .bind(original_filename)
-        .bind(&mime_type)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        if let Some(existing) = existing_file {
-            verify_bytes(
-                &existing,
-                &read_regular(&self.get_absolute_path(&existing))?,
-            )?;
-            return Ok(existing);
-        }
-
-        let clean_name = sanitize_filename(original_filename);
-        let extension: String = extension
-            .chars()
-            .filter(|c| c.is_ascii_alphanumeric())
-            .take(16)
-            .collect();
-        let new_filename = format!("{}_{}.{}", Uuid::new_v4(), clean_name, extension);
-        let cached_path = self.cache_dir.join(&new_filename);
-        fs::write(&cached_path, data)?;
-
-        let result = File::create(
-            &self.pool,
-            &CreateFile {
-                file_path: new_filename,
-                original_name: original_filename.to_string(),
-                mime_type: mime_type.clone(),
-                size_bytes: file_size as i64,
-                hash,
-            },
-        )
-        .await;
-        match result {
-            Ok(file) => Ok(file),
-            Err(error) => {
-                let _ = fs::remove_file(&cached_path);
-                let existing = sqlx::query_as::<_, File>("SELECT * FROM attachments WHERE hash=? AND original_name=? AND mime_type IS ? LIMIT 1")
-                    .bind(format!("{:x}", Sha256::digest(data))).bind(original_filename).bind(&mime_type).fetch_optional(&self.pool).await?;
-                let existing = existing.ok_or(FileError::Database(error))?;
-                verify_bytes(
-                    &existing,
-                    &read_regular(&self.get_absolute_path(&existing))?,
-                )?;
-                Ok(existing)
-            }
         }
     }
 
-    /// Keep the metadata-to-Issue association window out of this service's cleanup.
-    /// The FK and conditional INSERT also reject concurrent Issue deletion.
     pub async fn store_issue_file(
         &self,
         data: &[u8],
@@ -186,150 +99,365 @@ impl FileService {
         project: Uuid,
         issue: Uuid,
     ) -> Result<File, FileError> {
-        let _guard = self.issue_upload_guard.lock().await;
-        let file = self.store_file(data, name).await?;
-        sqlx::query("INSERT OR IGNORE INTO issue_attachments(issue_id,attachment_id) SELECT id,? FROM local_issues WHERE id=? AND project_id=?")
-            .bind(file.id).bind(issue).bind(project).execute(&self.pool).await?;
-        let linked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM issue_attachments ia JOIN local_issues i ON i.id=ia.issue_id WHERE ia.issue_id=? AND i.project_id=? AND ia.attachment_id=?)")
-            .bind(issue).bind(project).bind(file.id).fetch_one(&self.pool).await?;
-        if !linked {
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM local_issues WHERE id=? AND project_id=? AND archived=0)",
+        )
+        .bind(issue)
+        .bind(project)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !exists {
             return Err(FileError::NotFound);
+        }
+        let file = Self::insert(&mut tx, data, name, AttachmentOwner::Issue(issue), None).await?;
+        let original = self.write_original(&file, data)?;
+        if let Err(error) = tx.commit().await {
+            if db::models::todo::commit_definitely_rejected(&error) {
+                remove_failed_upload(&file, &original);
+            }
+            return Err(error.into());
         }
         Ok(file)
     }
 
-    pub async fn delete_orphaned_files(&self) -> Result<(), FileError> {
-        let orphaned_files = File::find_orphaned_files(&self.pool).await?;
-        if orphaned_files.is_empty() {
-            tracing::debug!("No orphaned files found during cleanup");
-            return Ok(());
+    pub async fn store_workspace_file(
+        &self,
+        data: &[u8],
+        name: &str,
+        workspace: Uuid,
+        root: &Path,
+    ) -> Result<File, FileError> {
+        let mut tx = self.begin_workspace_placement(workspace, true).await?;
+        let archived: bool = sqlx::query_scalar("SELECT archived FROM workspaces WHERE id=?")
+            .bind(workspace)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(FileError::NotFound)?;
+        if archived {
+            return Err(FileError::NotFound);
         }
-
-        tracing::debug!("Found {} orphaned files to clean up", orphaned_files.len());
-        let mut deleted_count = 0;
-        let mut failed_count = 0;
-
-        for file in orphaned_files {
-            match self.delete_orphaned_file(file.id).await {
-                Ok(false) => continue,
-                Ok(true) => {
-                    deleted_count += 1;
-                    tracing::debug!("Deleted orphaned file: {}", file.id);
-                }
-                Err(e) => {
-                    failed_count += 1;
-                    tracing::error!("Failed to delete orphaned file {}: {}", file.id, e);
-                }
-            }
-        }
-
-        tracing::info!(
-            "File cleanup completed: {} deleted, {} failed",
-            deleted_count,
-            failed_count
-        );
-
-        Ok(())
-    }
-
-    async fn delete_orphaned_file(&self, id: Uuid) -> Result<bool, FileError> {
-        let _guard = self.issue_upload_guard.lock().await;
-        // A reference may have appeared since the cleanup snapshot. SQLite's
-        // conditional delete is the authority, never the earlier SELECT.
-        // Only the constant pet-reference predicate is interpolated; id is bound.
-        let path: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-            "DELETE FROM attachments WHERE id=? AND NOT EXISTS (SELECT 1 FROM workspace_attachments WHERE attachment_id=attachments.id) AND NOT EXISTS (SELECT 1 FROM project_attachments WHERE attachment_id=attachments.id) AND NOT EXISTS (SELECT 1 FROM issue_attachments WHERE attachment_id=attachments.id) AND {} RETURNING file_path",
-            db::models::file::NO_PET_ATTACHMENT_REFERENCE
-        ))).bind(id).fetch_optional(&self.pool).await?;
-        let Some(path) = path else {
-            return Ok(false);
+        let link: Option<(Uuid, bool)> = sqlx::query_as(
+            "SELECT i.id, i.archived FROM local_workspace_links l
+             JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id
+             WHERE l.workspace_id=?",
+        )
+        .bind(workspace)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let owner = match link {
+            Some((issue, false)) => AttachmentOwner::Issue(issue),
+            Some((_, true)) => return Err(FileError::NotFound),
+            None => AttachmentOwner::Workspace(workspace),
         };
-        for directory in [&self.cache_dir, &self.legacy_cache_dir] {
-            match fs::remove_file(directory.join(&path)) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e.into()),
-            }
+        let chat_workspace = matches!(owner, AttachmentOwner::Issue(_)).then_some(workspace);
+        let file = Self::insert(&mut tx, data, name, owner, chat_workspace).await?;
+        if chat_workspace.is_some() {
+            Self::record_issue_history(&mut tx, workspace, 0).await?;
         }
-        Ok(true)
+        let original = self.write_original(&file, data)?;
+        if let Err(error) = self.copy_files(root, std::slice::from_ref(&file)) {
+            self.discard_upload(root, &file, &original);
+            return Err(error);
+        }
+        if let Err(error) = tx.commit().await {
+            if db::models::todo::commit_definitely_rejected(&error) {
+                self.discard_upload(root, &file, &original);
+            }
+            return Err(error.into());
+        }
+        Ok(file)
     }
 
-    pub fn get_absolute_path(&self, file: &File) -> PathBuf {
-        self.resolve_cached_path(&file.file_path)
-            .unwrap_or_else(|| self.cache_dir.join(&file.file_path))
+    fn discard_upload(&self, root: &Path, file: &File, original: &Path) {
+        remove_failed_upload(file, original);
+        let copy = root
+            .join(utils::path::LVK_ATTACHMENTS_DIR)
+            .join(&file.file_path);
+        if copy.canonicalize().is_ok_and(|path| path == copy)
+            && read_regular(&copy).is_ok_and(|bytes| verify_bytes(file, &bytes).is_ok())
+        {
+            remove_failed_upload(file, &copy);
+        }
     }
 
-    pub async fn get_file(&self, id: Uuid) -> Result<Option<File>, FileError> {
-        Ok(File::find_by_id(&self.pool, id).await?)
-    }
-
-    pub async fn delete_file(&self, id: Uuid) -> Result<(), FileError> {
-        let _guard = self.issue_upload_guard.lock().await;
-        let issue_reference: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM issue_attachments WHERE attachment_id=?)",
+    async fn insert(
+        conn: &mut SqliteConnection,
+        data: &[u8],
+        name: &str,
+        owner: AttachmentOwner,
+        chat_workspace: Option<Uuid>,
+    ) -> Result<File, FileError> {
+        let size = data.len() as u64;
+        if size > MAX_SIZE {
+            return Err(FileError::TooLarge(size, MAX_SIZE));
+        }
+        if name.is_empty()
+            || name.len() > 255
+            || name
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        {
+            return Err(FileError::Placement);
+        }
+        let id = Uuid::new_v4();
+        let extension = Path::new(name)
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .unwrap_or("bin")
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .take(16)
+            .collect::<String>();
+        let file_path = format!("{id}_{}.{extension}", sanitize_filename(name));
+        let (issue, workspace) = owner.ids();
+        Ok(sqlx::query_as(
+            "INSERT INTO attachments (id,issue_id,workspace_id,chat_workspace_id,file_path,original_name,mime_type,size_bytes,hash)
+             VALUES (?,?,?,?,?,?,?,?,?) RETURNING *",
         )
         .bind(id)
-        .fetch_one(&self.pool)
-        .await?;
-        if issue_reference {
+        .bind(issue)
+        .bind(workspace)
+        .bind(chat_workspace)
+        .bind(file_path)
+        .bind(name)
+        .bind(MimeGuess::from_path(name).first_raw())
+        .bind(size as i64)
+        .bind(format!("{:x}", Sha256::digest(data)))
+        .fetch_one(conn)
+        .await?)
+    }
+
+    fn owner_path(&self, owner: AttachmentOwner) -> PathBuf {
+        match owner {
+            AttachmentOwner::Issue(id) => self.originals.join(id.to_string()),
+            AttachmentOwner::Workspace(id) => {
+                self.originals.join("_workspace").join(id.to_string())
+            }
+        }
+    }
+
+    fn original_path(
+        &self,
+        owner: AttachmentOwner,
+        name: &str,
+        create: bool,
+    ) -> Result<PathBuf, FileError> {
+        if !matches!(
+            Path::new(name).components().next(),
+            Some(std::path::Component::Normal(_))
+        ) || Path::new(name).components().count() != 1
+            || name.contains(['/', '\\'])
+        {
             return Err(FileError::Placement);
         }
-
-        if let Some(file) = File::find_by_id(&self.pool, id).await? {
-            let file_path = self.cache_dir.join(&file.file_path);
-            if file_path.exists() {
-                fs::remove_file(file_path)?;
+        let dir = self.owner_path(owner);
+        // The Instance data directory is configurable. Inside it, every
+        // component of the application's original storage must be a real directory.
+        let relative = dir
+            .strip_prefix(self.originals.parent().expect("Instance data directory"))
+            .expect("owner directory is inside Instance data");
+        let mut parent = self
+            .originals
+            .parent()
+            .expect("Instance data directory")
+            .canonicalize()?;
+        for component in relative.components() {
+            parent.push(component);
+            if create {
+                match fs::create_dir(&parent) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
-
-            let legacy_file_path = self.legacy_cache_dir.join(&file.file_path);
-            if legacy_file_path.exists() {
-                fs::remove_file(legacy_file_path)?;
+            if !fs::symlink_metadata(&parent)?.is_dir() {
+                return Err(FileError::Placement);
             }
-
-            File::delete(&self.pool, id).await?;
         }
+        Ok(parent.join(name))
+    }
 
+    fn write_original(&self, file: &File, data: &[u8]) -> Result<PathBuf, FileError> {
+        use std::io::Write;
+        let path = self.original_path(file.owner(), &file.file_path, true)?;
+        let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("owner directory"))?;
+        temp.write_all(data)?;
+        temp.as_file().sync_all()?;
+        temp.persist_noclobber(&path).map_err(|error| error.error)?;
+        Ok(path)
+    }
+
+    pub fn read_original(&self, file: &File) -> Result<Vec<u8>, FileError> {
+        if file.deleted_at.is_some() {
+            return Err(FileError::Deleted);
+        }
+        let read = || {
+            let path = self.original_path(file.owner(), &file.file_path, false)?;
+            read_regular(&path)
+        };
+        let data = match read() {
+            Err(FileError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(FileError::NotFound);
+            }
+            result => result?,
+        };
+        verify_bytes(file, &data)?;
+        Ok(data)
+    }
+
+    pub async fn copy_workspace_files(
+        &self,
+        root: &Path,
+        workspace: Uuid,
+    ) -> Result<(), FileError> {
+        // Serialize owner resolution, placement and history admission against
+        // unlink, relink and deletion.
+        let mut tx = self.begin_workspace_placement(workspace, false).await?;
+        let files = File::find_by_workspace_id(&mut tx, workspace).await?;
+        if let Some(last) = files.iter().rev().find(|file| file.issue_id.is_some()) {
+            Self::record_issue_history(&mut tx, workspace, last.sequence).await?;
+        }
+        self.copy_files(root, &files)?;
+        tx.commit().await?;
         Ok(())
     }
 
-    pub async fn copy_files_by_workspace_to_worktree(
+    async fn begin_workspace_placement(
         &self,
-        worktree_path: &Path,
-        workspace_id: Uuid,
-        agent_working_dir: Option<&str>,
-    ) -> Result<(), FileError> {
-        let files = File::find_by_workspace_id(&self.pool, workspace_id).await?;
-        let target_path = match agent_working_dir {
-            Some(dir) if !dir.is_empty() => worktree_path.join(dir),
-            _ => worktree_path.to_path_buf(),
-        };
-        let root = fs::canonicalize(worktree_path)?;
-        let target = fs::canonicalize(&target_path)?;
-        if !target.starts_with(root) {
-            return Err(FileError::Placement);
+        workspace: Uuid,
+        upload: bool,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Sqlite>, FileError> {
+        // Commit the Project boundary before publishing a copy. A failed or
+        // interrupted placement can leave copies, so rollback must not reopen
+        // this Workspace to another Project. A zero watermark grants no reads.
+        loop {
+            let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+            let needs_boundary: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                    SELECT 1 FROM local_workspace_links l
+                    JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id
+                    JOIN workspaces w ON w.id=l.workspace_id
+                    WHERE w.id=?1
+                    AND ((?2 AND i.archived=0 AND w.archived=0) OR (
+                        NOT ?2 AND EXISTS (
+                            SELECT 1 FROM attachments a WHERE a.issue_id=i.id AND a.deleted_at IS NULL
+                        )
+                    ))
+                    AND NOT EXISTS (
+                        SELECT 1 FROM workspace_attachment_history h
+                        WHERE h.workspace_id=w.id AND h.project_id=l.project_id
+                    )
+                )",
+            )
+            .bind(workspace)
+            .bind(upload)
+            .fetch_one(&mut *tx)
+            .await?;
+            if !needs_boundary {
+                return Ok(tx);
+            }
+            Self::record_issue_history(&mut tx, workspace, 0).await?;
+            tx.commit().await?;
         }
-        self.copy_files(&target, files)
     }
 
-    pub async fn copy_files_by_ids_to_worktree(
-        &self,
-        worktree_path: &Path,
-        file_ids: &[Uuid],
+    async fn record_issue_history(
+        conn: &mut SqliteConnection,
+        workspace: Uuid,
+        sequence: i64,
     ) -> Result<(), FileError> {
-        let mut files = Vec::new();
-        for id in file_ids {
-            files.push(
-                File::find_by_id(&self.pool, *id)
-                    .await?
-                    .ok_or(FileError::NotFound)?,
-            );
+        sqlx::query(
+                "INSERT INTO workspace_attachment_history (workspace_id,issue_id,project_id,through_sequence)
+                 SELECT workspace_id,issue_id,project_id,?1 FROM local_workspace_links WHERE workspace_id=?2
+                 ON CONFLICT(workspace_id,issue_id) DO UPDATE
+                 SET through_sequence=max(through_sequence,excluded.through_sequence)",
+            )
+            .bind(sequence)
+            .bind(workspace)
+            .execute(conn)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn history_file(
+        &self,
+        workspace: Uuid,
+        name: &str,
+    ) -> Result<Option<File>, FileError> {
+        let Some(id) = name
+            .split_once('_')
+            .and_then(|(id, _)| Uuid::parse_str(id).ok())
+        else {
+            return Ok(None);
+        };
+        Ok(sqlx::query_as(
+            "SELECT a.* FROM attachments a WHERE a.id=?1 AND a.file_path=?2 AND
+             (a.workspace_id=?3 OR EXISTS (
+                SELECT 1 FROM workspace_attachment_history h
+                JOIN local_issues i ON i.id=h.issue_id AND i.project_id=h.project_id
+                WHERE h.workspace_id=?3 AND h.issue_id=a.issue_id
+                AND (a.chat_workspace_id=?3 OR a.sequence<=h.through_sequence)
+                AND NOT EXISTS (
+                    SELECT 1 FROM local_workspace_links l
+                    WHERE l.workspace_id=h.workspace_id AND l.project_id<>h.project_id
+                )
+             ))",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(workspace)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub async fn cleanup_originals(&self, owner: Option<AttachmentOwner>) -> Result<(), FileError> {
+        let (issue, workspace) = owner.map(AttachmentOwner::ids).unwrap_or_default();
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let files: Vec<CleanupFile> = sqlx::query_as(
+            "SELECT id,issue_id,workspace_id,file_path FROM attachment_cleanup
+             WHERE (?1 IS NULL AND ?2 IS NULL) OR issue_id=?1 OR workspace_id=?2",
+        )
+        .bind(issue)
+        .bind(workspace)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut failure = None;
+        for file in files {
+            let owner = match (file.issue_id, file.workspace_id) {
+                (Some(issue), None) => AttachmentOwner::Issue(issue),
+                (None, Some(workspace)) => AttachmentOwner::Workspace(workspace),
+                _ => unreachable!("cleanup owner is constrained by SQLite"),
+            };
+            let removed = self
+                .original_path(owner, &file.file_path, false)
+                .and_then(|path| {
+                    fs::remove_file(&path)?;
+                    Ok(())
+                });
+            match removed {
+                Ok(()) => {}
+                Err(FileError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    tracing::warn!(attachment_id = %file.id, %error, "Attachment original cleanup pending");
+                    failure.get_or_insert(error);
+                    continue;
+                }
+            }
+            sqlx::query("DELETE FROM attachment_cleanup WHERE id=?")
+                .bind(file.id)
+                .execute(&mut *tx)
+                .await?;
+            // Only remove an empty, previously validated owner directory.
+            let _ = fs::remove_dir(self.owner_path(owner));
         }
-        self.copy_files(worktree_path, files)
+        tx.commit().await?;
+        failure.map_or(Ok(()), Err)
     }
 
     /// Copies are verified even when a destination already exists. Never overwrite
     /// agent edits or follow symlinks inside the attachment directory.
-    fn copy_files(&self, worktree_path: &Path, files: Vec<File>) -> Result<(), FileError> {
+    fn copy_files(&self, worktree_path: &Path, files: &[File]) -> Result<(), FileError> {
         if files.is_empty() {
             return Ok(());
         }
@@ -382,11 +510,7 @@ impl FileService {
                     return Err(FileError::Placement);
                 }
             } else {
-                let src = self
-                    .resolve_cached_path(&file.file_path)
-                    .ok_or(FileError::NotFound)?;
-                let data = read_regular(&src)?;
-                verify_bytes(&file, &data)?;
+                let data = self.read_original(file)?;
                 // Publish a complete file atomically without clobbering concurrent writers.
                 let mut temp = tempfile::NamedTempFile::new_in(&anchored_dir)?;
                 use std::io::Write;
@@ -401,7 +525,7 @@ impl FileService {
             if fs::symlink_metadata(&dst)?.file_type().is_symlink() {
                 return Err(FileError::Placement);
             }
-            verify_bytes(&file, &read_regular(&dst)?)?;
+            verify_bytes(file, &read_regular(&dst)?)?;
         }
         lvk.verify()?;
         let current = fs::symlink_metadata(&dir)?;
@@ -418,28 +542,15 @@ impl FileService {
         }
         Ok(())
     }
+}
 
-    fn resolve_cached_path(&self, file_path: &str) -> Option<PathBuf> {
-        let primary = self.cache_dir.join(file_path);
-        if primary.exists() {
-            return Some(primary);
-        }
-
-        let legacy = self.legacy_cache_dir.join(file_path);
-        if legacy.exists() {
-            tracing::info!(
-                "Using legacy attachment cache path for {}: {}",
-                file_path,
-                legacy.display()
-            );
-            return Some(legacy);
-        }
-
-        None
+fn remove_failed_upload(file: &File, path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
+        tracing::warn!(attachment_id = %file.id, %error, "Failed to remove an unsuccessful upload");
     }
 }
 
-fn read_regular(path: &Path) -> Result<Vec<u8>, FileError> {
+pub(super) fn read_regular(path: &Path) -> Result<Vec<u8>, FileError> {
     use std::io::Read;
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -450,13 +561,12 @@ fn read_regular(path: &Path) -> Result<Vec<u8>, FileError> {
     }
     let file = options.open(path)?;
     let metadata = file.metadata()?;
-    const LIMIT: u64 = 20 * 1024 * 1024;
-    if !metadata.is_file() || metadata.len() > LIMIT {
+    if !metadata.is_file() || metadata.len() > MAX_SIZE {
         return Err(FileError::Placement);
     }
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LIMIT {
+    file.take(MAX_SIZE + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SIZE {
         return Err(FileError::Placement);
     }
     Ok(bytes)
@@ -473,473 +583,403 @@ fn verify_bytes(file: &File, bytes: &[u8]) -> Result<(), FileError> {
 #[cfg(test)]
 mod attachment_tests {
     use super::*;
-    async fn fixture() -> (FileService, tempfile::TempDir) {
-        let root = tempfile::tempdir().unwrap();
-        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::query("CREATE TABLE attachments(id BLOB PRIMARY KEY,file_path TEXT NOT NULL,original_name TEXT NOT NULL,mime_type TEXT,size_bytes INTEGER,hash TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT '2026-10-29T00:00:00Z',updated_at TEXT NOT NULL DEFAULT '2026-10-29T00:00:00Z')").execute(&pool).await.unwrap();
-        sqlx::query("CREATE UNIQUE INDEX identity ON attachments(hash,original_name,COALESCE(mime_type,''))").execute(&pool).await.unwrap();
-        sqlx::query("CREATE TABLE scratch(scratch_type TEXT, payload TEXT)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("CREATE TABLE issue_attachments(issue_id BLOB, attachment_id BLOB)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let cache = root.path().join("cache");
-        fs::create_dir(&cache).unwrap();
-        let service = FileService {
-            pool,
-            cache_dir: cache,
-            legacy_cache_dir: root.path().join("legacy"),
-            issue_upload_guard: Default::default(),
-            max_size_bytes: 20 * 1024 * 1024,
-        };
-        (service, root)
-    }
-    #[tokio::test]
-    async fn issue_without_workspace_survives_cleanup_and_recheck() {
-        let (svc, _root) = fixture().await;
-        sqlx::raw_sql("CREATE TABLE workspace_attachments(workspace_id BLOB,attachment_id BLOB); CREATE TABLE project_attachments(project_id BLOB,attachment_id BLOB); CREATE TABLE local_issues(id BLOB PRIMARY KEY,project_id BLOB);").execute(&svc.pool).await.unwrap();
-        let project = Uuid::new_v4();
-        let issue = Uuid::new_v4();
-        sqlx::query("INSERT INTO local_issues VALUES(?,?)")
-            .bind(issue)
-            .bind(project)
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        let orphan = svc
-            .store_file(b"issue-owned", "evidence.txt")
-            .await
-            .unwrap();
-        assert_eq!(
-            File::find_orphaned_files(&svc.pool).await.unwrap()[0].id,
-            orphan.id
-        );
-        let file = svc
-            .store_issue_file(b"issue-owned", "evidence.txt", project, issue)
-            .await
-            .unwrap();
-        assert!(
-            File::find_orphaned_files(&svc.pool)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-        assert!(!svc.delete_orphaned_file(file.id).await.unwrap());
-        assert!(svc.delete_file(file.id).await.is_err());
-        assert!(
-            db::models::file::WorkspaceAttachment::associate_many_dedup(
-                &svc.pool,
-                Uuid::new_v4(),
-                &[file.id]
-            )
-            .await
-            .is_err()
-        );
-        svc.delete_orphaned_files().await.unwrap();
-        let retained = svc.get_file(file.id).await.unwrap().unwrap();
-        assert_eq!(
-            fs::read(svc.get_absolute_path(&retained)).unwrap(),
-            b"issue-owned"
-        );
-        let other_issue = Uuid::new_v4();
-        sqlx::query("INSERT INTO local_issues VALUES(?,?)")
-            .bind(other_issue)
-            .bind(project)
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        let shared = svc
-            .store_issue_file(b"issue-owned", "evidence.txt", project, other_issue)
-            .await
-            .unwrap();
-        assert_eq!(file.id, shared.id);
-        sqlx::query("DELETE FROM issue_attachments WHERE issue_id=?")
-            .bind(issue)
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        svc.delete_orphaned_files().await.unwrap();
-        assert!(svc.get_file(shared.id).await.unwrap().is_some());
-        let alias = svc.store_file(b"issue-owned", "other.txt").await.unwrap();
-        assert_ne!(file.id, alias.id);
-        assert!(svc.delete_orphaned_file(alias.id).await.unwrap());
-        assert!(svc.get_file(file.id).await.unwrap().is_some());
+
+    struct Fixture {
+        root: tempfile::TempDir,
+        files: FileService,
+        project: Uuid,
+        other_project: Uuid,
+        a: Uuid,
+        b: Uuid,
+        c: Uuid,
+        workspace: Uuid,
+        other_workspace: Uuid,
     }
 
-    #[tokio::test]
-    async fn attachment_session_bases_and_resume_keep_workspace_and_repositories_separate() {
-        let (svc, root) = fixture().await;
-        sqlx::query("CREATE TABLE workspace_attachments(workspace_id BLOB, attachment_id BLOB, created_at TEXT DEFAULT '2026-11-06T00:00:00Z')")
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        let workspace = Uuid::new_v4();
-        let file = svc.store_file(b"abc", "a.bin").await.unwrap();
-        sqlx::query("INSERT INTO workspace_attachments(workspace_id,attachment_id) VALUES(?, ?)")
-            .bind(workspace)
-            .bind(file.id)
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        let work = root.path().join("workspace");
-        for repo in ["first", "second"] {
-            fs::create_dir_all(work.join(repo)).unwrap();
-        }
-        for base in [None, Some("first"), Some("second")] {
-            svc.copy_files_by_workspace_to_worktree(&work, workspace, base)
+    impl Fixture {
+        async fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+            db::run_migrations(&pool).await.unwrap();
+            let project = Uuid::new_v4();
+            let other_project = Uuid::new_v4();
+            let a = Uuid::new_v4();
+            let b = Uuid::new_v4();
+            let c = Uuid::new_v4();
+            let workspace = Uuid::new_v4();
+            let other_workspace = Uuid::new_v4();
+            for (id, key) in [(project, "ATT"), (other_project, "OTHER")] {
+                sqlx::query("INSERT INTO projects(id,name,key) VALUES(?, 'Fixture', ?)")
+                    .bind(id)
+                    .bind(key)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            for (id, project, number, simple_id) in [
+                (a, project, 1, "ATT-1"),
+                (b, project, 2, "ATT-2"),
+                (c, other_project, 1, "OTHER-1"),
+            ] {
+                let status = Uuid::new_v4();
+                sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0) ON CONFLICT DO NOTHING")
+                    .bind(status).bind(project).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order)
+                             VALUES(?,?,?,?,(SELECT id FROM local_project_statuses WHERE project_id=? LIMIT 1),'Fixture',0)")
+                    .bind(id).bind(project).bind(number).bind(simple_id).bind(project).execute(&pool).await.unwrap();
+            }
+            sqlx::query("INSERT INTO workspaces(id,branch) VALUES(?,'first'),(?,'second')")
+                .bind(workspace)
+                .bind(other_workspace)
+                .execute(&pool)
                 .await
                 .unwrap();
-            // Resuming uses the same verified placement, including after cache eviction.
-            svc.copy_files_by_workspace_to_worktree(&work, workspace, base)
-                .await
-                .unwrap();
-            let path = base.map_or_else(|| work.clone(), |base| work.join(base));
-            assert_eq!(
-                fs::read(
-                    path.join(utils::path::LVK_ATTACHMENTS_DIR)
-                        .join(&file.file_path)
-                )
-                .unwrap(),
-                b"abc"
-            );
-            assert!(!path.join(".lvk/shared").exists());
+            let originals = root.path().join("attachments");
+            fs::create_dir(root.path().join("checkout")).unwrap();
+            fs::create_dir(root.path().join("other-checkout")).unwrap();
+            Self {
+                root,
+                files: FileService { originals, pool },
+                project,
+                other_project,
+                a,
+                b,
+                c,
+                workspace,
+                other_workspace,
+            }
         }
-        fs::remove_file(svc.get_absolute_path(&file)).unwrap();
-        svc.copy_files_by_workspace_to_worktree(&work, workspace, Some("first"))
-            .await
-            .unwrap();
-    }
 
-    #[tokio::test]
-    async fn attachment_bytes_names_retries_and_strict_placement() {
-        let (svc, root) = fixture().await;
-        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><text>hello</text></svg>";
-        let name = format!("{}.svg", "素材".repeat(30));
-        let first = svc.store_file(svg, &name).await.unwrap();
-        let retry = svc.store_file(svg, &name).await.unwrap();
-        assert_eq!(first.id, retry.id);
-        let alias = svc.store_file(svg, "alias.txt").await.unwrap();
-        assert_ne!(first.id, alias.id);
-        assert_eq!(alias.original_name, "alias.txt");
-        assert_eq!(alias.mime_type.as_deref(), Some("text/plain"));
-        let different = svc.store_file(b"other bytes", &name).await.unwrap();
-        assert_ne!(first.file_path, different.file_path);
-        let png = include_bytes!("../../../../packages/public/favicon.png");
-        let binary = svc.store_file(png, "image.png").await.unwrap();
-        let work = root.path().join("work");
-        fs::create_dir(&work).unwrap();
-        let ids = [first.id, alias.id, binary.id, different.id];
-        svc.copy_files_by_ids_to_worktree(&work, &ids)
-            .await
-            .unwrap();
-        assert!(!work.join(".lvk/attachments/.gitignore").exists());
-        assert!(
-            fs::read_to_string(work.join(".lvk/.gitignore"))
-                .unwrap()
-                .contains("/attachments/")
-        );
-        for file in [&first, &alias, &binary, &different] {
-            let path = work
+        fn workspace_root(&self) -> PathBuf {
+            self.root.path().join("checkout")
+        }
+
+        fn copy(&self, file: &File) -> PathBuf {
+            self.workspace_root()
                 .join(utils::path::LVK_ATTACHMENTS_DIR)
-                .join(&file.file_path);
-            verify_bytes(file, &fs::read(path).unwrap()).unwrap();
+                .join(&file.file_path)
         }
-        svc.copy_files_by_ids_to_worktree(&work, &ids)
-            .await
-            .unwrap();
-        assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[Uuid::new_v4()])
-                .await
-                .is_err()
-        );
-        let dst = work
-            .join(utils::path::LVK_ATTACHMENTS_DIR)
-            .join(&first.file_path);
-        fs::write(&dst, b"changed").unwrap();
-        assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[first.id])
-                .await
-                .is_err()
-        );
-        fs::remove_file(&dst).unwrap();
-        fs::remove_file(svc.get_absolute_path(&first)).unwrap();
-        assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[first.id])
-                .await
-                .is_err()
-        );
-        for name in [
-            "../escape.svg",
-            "bad\\name.png",
-            "bad\nname",
-            "",
-            &"x".repeat(256),
-        ] {
-            assert!(svc.store_file(svg, name).await.is_err());
-        }
-        assert!(
-            svc.store_file(&vec![0; 20 * 1024 * 1024 + 1], "big.bin")
-                .await
-                .is_err()
-        );
-    }
-    #[tokio::test]
-    async fn attachment_migration_preserves_existing_links_and_project_retention() {
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect("sqlite::memory:")
-            .await
-            .unwrap();
-        sqlx::raw_sql("PRAGMA foreign_keys=ON; CREATE TABLE issue_attachments(issue_id BLOB,attachment_id BLOB); CREATE TABLE projects(id BLOB PRIMARY KEY); CREATE TABLE attachments(id BLOB PRIMARY KEY,file_path TEXT NOT NULL,original_name TEXT NOT NULL,mime_type TEXT,size_bytes INTEGER,hash TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,updated_at TEXT NOT NULL); CREATE TABLE workspace_attachments(workspace_id BLOB,attachment_id BLOB REFERENCES attachments(id));").execute(&pool).await.unwrap();
-        sqlx::query("CREATE TABLE scratch(scratch_type TEXT, payload TEXT)")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let id = Uuid::new_v4();
-        let project = Uuid::new_v4();
-        sqlx::query("INSERT INTO projects VALUES(?)")
-            .bind(project)
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO attachments VALUES(?,'old.svg','old.svg','image/svg+xml',3,'abc','2026-10-29T00:00:00Z','2026-10-29T00:00:00Z')").bind(id).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO workspace_attachments VALUES(?,?)")
-            .bind(Uuid::new_v4())
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let mut connection = pool.acquire().await.unwrap();
-        sqlx::raw_sql("BEGIN")
-            .execute(&mut *connection)
-            .await
-            .unwrap();
-        sqlx::raw_sql(include_str!(
-            "../../../db/migrations/20261029160000_project_attachments.sql"
-        ))
-        .execute(&mut *connection)
-        .await
-        .unwrap();
-        sqlx::raw_sql("COMMIT")
-            .execute(&mut *connection)
-            .await
-            .unwrap();
-        drop(connection);
-        assert!(
-            sqlx::query("PRAGMA foreign_key_check")
-                .fetch_all(&pool)
-                .await
-                .unwrap()
-                .is_empty()
-        );
-        assert_eq!(
-            File::find_by_id(&pool, id)
-                .await
-                .unwrap()
-                .unwrap()
-                .original_name,
-            "old.svg"
-        );
-        sqlx::query("DELETE FROM workspace_attachments")
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(File::find_orphaned_files(&pool).await.unwrap().len(), 1);
-        sqlx::query("INSERT INTO project_attachments(project_id,attachment_id) VALUES(?,?)")
-            .bind(project)
-            .bind(id)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert!(File::find_orphaned_files(&pool).await.unwrap().is_empty());
-        sqlx::query("DELETE FROM projects WHERE id=?")
-            .bind(project)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(File::find_orphaned_files(&pool).await.unwrap().len(), 1);
-        sqlx::query("INSERT INTO attachments SELECT ?,'alias.txt','alias.txt','text/plain',size_bytes,hash,created_at,updated_at FROM attachments WHERE id=?").bind(Uuid::new_v4()).bind(id).execute(&pool).await.unwrap();
-    }
-    #[tokio::test]
-    async fn attachment_legacy_reuse_and_cleanup_reference_race() {
-        let (svc, root) = fixture().await;
-        sqlx::raw_sql("CREATE TABLE workspace_attachments(workspace_id BLOB,attachment_id BLOB);CREATE TABLE project_attachments(project_id BLOB,attachment_id BLOB);").execute(&svc.pool).await.unwrap();
-        let bytes = b"<svg/>";
-        let file = svc.store_file(bytes, "legacy.svg").await.unwrap();
-        fs::create_dir(&svc.legacy_cache_dir).unwrap();
-        let legacy = svc.legacy_cache_dir.join(&file.file_path);
-        fs::rename(svc.cache_dir.join(&file.file_path), &legacy).unwrap();
-        let reused = svc.store_file(bytes, "legacy.svg").await.unwrap();
-        assert_eq!(reused.id, file.id);
-        assert_eq!(svc.get_absolute_path(&reused), legacy);
-        let work = root.path().join("legacy-work");
-        fs::create_dir(&work).unwrap();
-        svc.copy_files_by_ids_to_worktree(&work, &[file.id])
-            .await
-            .unwrap();
-        assert_eq!(
-            fs::read(
-                work.join(utils::path::LVK_ATTACHMENTS_DIR)
-                    .join(&file.file_path)
+
+        async fn link(
+            &self,
+            workspace: Uuid,
+            project: Uuid,
+            issue: Uuid,
+        ) -> Result<(), sqlx::Error> {
+            sqlx::query(
+                "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
             )
-            .unwrap(),
-            bytes
-        );
-        let stale = File::find_orphaned_files(&svc.pool).await.unwrap();
-        assert_eq!(stale.len(), 1);
-        sqlx::query("INSERT INTO project_attachments VALUES(?,?)")
-            .bind(Uuid::new_v4())
-            .bind(file.id)
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        assert!(!svc.delete_orphaned_file(stale[0].id).await.unwrap());
-        assert!(legacy.exists());
-        assert!(
-            File::find_by_id(&svc.pool, file.id)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        sqlx::query("DELETE FROM project_attachments")
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        assert!(svc.delete_orphaned_file(file.id).await.unwrap());
-        assert!(!legacy.exists());
-    }
-    #[tokio::test]
-    async fn pet_attachment_survives_cleanup_and_a_stale_orphan_snapshot() {
-        let (svc, _root) = fixture().await;
-        sqlx::raw_sql("CREATE TABLE workspace_attachments(workspace_id BLOB,attachment_id BLOB);CREATE TABLE project_attachments(project_id BLOB,attachment_id BLOB);").execute(&svc.pool).await.unwrap();
-        let file = svc.store_file(b"pet sprite", "pet.png").await.unwrap();
-        let stale = File::find_orphaned_files(&svc.pool).await.unwrap();
-        assert_eq!(stale.len(), 1);
-        // Malformed/unrelated scratch entries must neither crash nor retain a file.
-        for payload in [
-            "broken JSON",
-            r#"{"data":{"pet_preferences":{"pets":["bad",null,42]}}}"#,
-        ] {
-            sqlx::query("INSERT INTO scratch VALUES('UI_PREFERENCES', ?)")
-                .bind(payload)
-                .execute(&svc.pool)
+            .bind(workspace)
+            .bind(project)
+            .bind(issue)
+            .execute(&self.files.pool)
+            .await?;
+            Ok(())
+        }
+
+        async fn unlink(&self) {
+            sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
+                .bind(self.workspace)
+                .execute(&self.files.pool)
                 .await
                 .unwrap();
         }
-        assert_eq!(File::find_orphaned_files(&svc.pool).await.unwrap().len(), 1);
-        let payload = serde_json::json!({"type": "UI_PREFERENCES", "data": {
-            "pet_preferences": {"pets": [{"attachmentId": file.id.to_string()}]}
-        }});
-        sqlx::query("INSERT INTO scratch VALUES('UI_PREFERENCES', ?)")
-            .bind(payload.to_string())
-            .execute(&svc.pool)
+    }
+
+    #[tokio::test]
+    async fn attachment_ownership_placement_and_history_follow_their_own_lifetimes() {
+        let f = Fixture::new().await;
+        let files = &f.files;
+        let orphan = files
+            .store_workspace_file(b"local", "notes.txt", f.workspace, &f.workspace_root())
+            .await
+            .unwrap();
+        assert_eq!(orphan.workspace_id, Some(f.workspace));
+        assert_eq!(fs::read(f.copy(&orphan)).unwrap(), b"local");
+        assert!(
+            files
+                .owner_path(orphan.owner())
+                .starts_with(files.originals.join("_workspace"))
+        );
+
+        f.link(f.workspace, f.project, f.a).await.unwrap();
+        f.link(f.other_workspace, f.project, f.a).await.unwrap();
+        let issue = files
+            .store_issue_file(b"same bytes", "design.txt", f.project, f.a)
+            .await
+            .unwrap();
+        let chat = files
+            .store_workspace_file(
+                b"same bytes",
+                "design.txt",
+                f.workspace,
+                &f.workspace_root(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(issue.id, chat.id);
+        assert_eq!(chat.issue_id, Some(f.a));
+        assert_eq!(fs::read(f.copy(&chat)).unwrap(), b"same bytes");
+        assert!(
+            !f.copy(&issue).exists(),
+            "Issue upload stores only the original"
+        );
+        assert!(
+            files
+                .history_file(f.workspace, &issue.file_path)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(!f.root.path().join("other-checkout/.lvk").exists());
+        assert!(
+            files
+                .history_file(f.other_workspace, &chat.file_path)
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        files
+            .copy_workspace_files(&f.workspace_root(), f.workspace)
+            .await
+            .unwrap();
+        assert!(f.copy(&issue).is_file());
+        assert!(f.copy(&orphan).is_file());
+        let other_root = f.root.path().join("other-checkout");
+        files
+            .copy_workspace_files(&other_root, f.other_workspace)
             .await
             .unwrap();
         assert!(
-            File::find_orphaned_files(&svc.pool)
+            other_root
+                .join(utils::path::LVK_ATTACHMENTS_DIR)
+                .join(&chat.file_path)
+                .is_file()
+        );
+        assert!(
+            !other_root
+                .join(utils::path::LVK_ATTACHMENTS_DIR)
+                .join(&orphan.file_path)
+                .exists()
+        );
+
+        f.unlink().await;
+        assert!(f.link(f.workspace, f.other_project, f.c).await.is_err());
+        f.link(f.workspace, f.project, f.b).await.unwrap();
+        let late_a = files
+            .store_issue_file(b"old Issue later", "old.txt", f.project, f.a)
+            .await
+            .unwrap();
+        let current = files
+            .store_workspace_file(b"new Issue", "new.txt", f.workspace, &f.workspace_root())
+            .await
+            .unwrap();
+        assert_eq!(current.issue_id, Some(f.b));
+        fs::remove_file(f.copy(&issue)).unwrap();
+        files
+            .copy_workspace_files(&f.workspace_root(), f.workspace)
+            .await
+            .unwrap();
+        assert!(!f.copy(&late_a).exists());
+        assert!(
+            !f.copy(&issue).exists(),
+            "old Issue originals are never supplied again"
+        );
+        assert!(
+            f.copy(&chat).is_file(),
+            "relink preserves existing work copies"
+        );
+        assert!(f.copy(&orphan).is_file());
+        assert!(
+            files
+                .history_file(f.workspace, &late_a.file_path)
                 .await
                 .unwrap()
-                .is_empty()
+                .is_none()
         );
-        assert!(!svc.delete_orphaned_file(stale[0].id).await.unwrap());
-        assert!(svc.get_absolute_path(&file).exists());
         assert!(
-            File::find_by_id(&svc.pool, file.id)
+            files
+                .history_file(f.workspace, &issue.file_path)
                 .await
                 .unwrap()
                 .is_some()
         );
-        sqlx::query("DELETE FROM scratch")
-            .execute(&svc.pool)
-            .await
-            .unwrap();
-        assert_eq!(File::find_orphaned_files(&svc.pool).await.unwrap().len(), 1);
-        assert!(svc.delete_orphaned_file(file.id).await.unwrap());
-        assert!(!svc.get_absolute_path(&file).exists());
-    }
+        assert_eq!(files.read_original(&orphan).unwrap(), b"local");
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn attachment_parent_and_tracked_destination_are_protected() {
-        let (svc, root) = fixture().await;
-        let file = svc.store_file(b"abc", "a.bin").await.unwrap();
-        let work = root.path().join("work");
-        fs::create_dir(&work).unwrap();
-        fs::write(work.join(".lvk"), "user file").unwrap();
-        assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[file.id])
-                .await
-                .is_err()
-        );
-        assert_eq!(fs::read_to_string(work.join(".lvk")).unwrap(), "user file");
-        fs::remove_file(work.join(".lvk")).unwrap();
-        let outside = root.path().join("outside");
-        fs::create_dir(&outside).unwrap();
-        std::os::unix::fs::symlink(&outside, work.join(".lvk")).unwrap();
-        assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[file.id])
-                .await
-                .is_err()
-        );
-        assert!(fs::read_dir(&outside).unwrap().next().is_none());
-        fs::remove_file(work.join(".lvk")).unwrap();
-        fs::create_dir_all(work.join(".lvk/attachments")).unwrap();
-        fs::write(work.join(".lvk/attachments/user.txt"), "tracked").unwrap();
-        for args in [vec!["init"], vec!["add", ".lvk/attachments/user.txt"]] {
+        for (issue, workspace) in [(None, None), (Some(f.a), Some(f.workspace))] {
             assert!(
-                std::process::Command::new("git")
-                    .arg("-C")
-                    .arg(&work)
-                    .args(args)
-                    .output()
-                    .unwrap()
-                    .status
-                    .success()
+                sqlx::query("UPDATE attachments SET issue_id=?,workspace_id=? WHERE id=?")
+                    .bind(issue)
+                    .bind(workspace)
+                    .bind(orphan.id)
+                    .execute(&files.pool)
+                    .await
+                    .is_err()
             );
         }
         assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[file.id])
+            sqlx::query("UPDATE attachments SET issue_id=? WHERE id=?")
+                .bind(f.a)
+                .bind(current.id)
+                .execute(&files.pool)
                 .await
                 .is_err()
         );
-        assert_eq!(
-            fs::read_to_string(work.join(".lvk/attachments/user.txt")).unwrap(),
-            "tracked"
-        );
-        assert!(!work.join(".lvk/attachments").join(file.file_path).exists());
     }
 
-    #[cfg(unix)]
     #[tokio::test]
-    async fn attachment_symlinks_are_rejected() {
-        use std::os::unix::fs::symlink;
-        let (svc, root) = fixture().await;
-        let file = svc.store_file(b"abc", "a.bin").await.unwrap();
-        let outside = root.path().join("outside");
-        fs::create_dir(&outside).unwrap();
-        let work = root.path().join("work");
-        fs::create_dir(&work).unwrap();
-        fs::create_dir(work.join(".lvk")).unwrap();
-        let dir = work.join(utils::path::LVK_ATTACHMENTS_DIR);
-        symlink(&outside, &dir).unwrap();
+    async fn attachment_cleanup_retries_failures_and_preserves_other_owners() {
+        let f = Fixture::new().await;
+        let files = &f.files;
+        let issue = files
+            .store_issue_file(b"remove", "issue.txt", f.project, f.a)
+            .await
+            .unwrap();
+        let issue_second = files
+            .store_issue_file(b"remove too", "second.txt", f.project, f.a)
+            .await
+            .unwrap();
+        let other = files
+            .store_issue_file(b"retain", "other.txt", f.project, f.b)
+            .await
+            .unwrap();
+        let orphan = files
+            .store_workspace_file(b"retain", "local.txt", f.workspace, &f.workspace_root())
+            .await
+            .unwrap();
+        f.link(f.workspace, f.project, f.a).await.unwrap();
+        files
+            .copy_workspace_files(&f.workspace_root(), f.workspace)
+            .await
+            .unwrap();
+
+        let blocked = files.owner_path(issue.owner()).join(&issue.file_path);
+        fs::remove_file(&blocked).unwrap();
+        fs::create_dir(&blocked).unwrap();
+        sqlx::query("UPDATE attachments SET deleted_at=datetime('now','subsec') WHERE issue_id=?")
+            .bind(f.a)
+            .execute(&files.pool)
+            .await
+            .unwrap();
+        assert!(files.cleanup_originals(Some(issue.owner())).await.is_err());
+        assert_eq!(files.read_original(&other).unwrap(), b"retain");
+        assert_eq!(files.read_original(&orphan).unwrap(), b"retain");
         assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[file.id])
+            !files
+                .owner_path(issue_second.owner())
+                .join(&issue_second.file_path)
+                .exists()
+        );
+        let history = files
+            .history_file(f.workspace, &issue_second.file_path)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            files.read_original(&history),
+            Err(FileError::Deleted)
+        ));
+        fs::remove_file(f.copy(&issue_second)).unwrap();
+        files
+            .copy_workspace_files(&f.workspace_root(), f.workspace)
+            .await
+            .unwrap();
+        assert!(!f.copy(&issue_second).exists());
+
+        fs::remove_dir(&blocked).unwrap();
+        fs::write(&blocked, b"remove").unwrap();
+        files.cleanup_originals(Some(issue.owner())).await.unwrap();
+        assert!(!blocked.exists());
+        let repeated: i64 = sqlx::query_scalar("SELECT count(*) FROM attachment_cleanup")
+            .fetch_one(&files.pool)
+            .await
+            .unwrap();
+        assert_eq!(repeated, 0);
+
+        sqlx::query("DELETE FROM local_issues WHERE id=?")
+            .bind(f.a)
+            .execute(&files.pool)
+            .await
+            .unwrap();
+        assert!(
+            files
+                .history_file(f.workspace, &issue.file_path)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(files.read_original(&orphan).unwrap(), b"retain");
+        sqlx::query("DELETE FROM workspaces WHERE id=?")
+            .bind(f.workspace)
+            .execute(&files.pool)
+            .await
+            .unwrap();
+        files.cleanup_originals(Some(orphan.owner())).await.unwrap();
+        assert!(matches!(
+            files.read_original(&orphan),
+            Err(FileError::NotFound)
+        ));
+        assert_eq!(files.read_original(&other).unwrap(), b"retain");
+    }
+
+    #[tokio::test]
+    async fn attachment_placement_verifies_copies_and_rolls_back_failed_uploads() {
+        let f = Fixture::new().await;
+        let root = f.workspace_root();
+        let files = &f.files;
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(&root)
+                .args(args)
+                .output()
+                .unwrap()
+                .status
+        };
+        assert!(git(&["init", "-q"]).success());
+        let orphan = files
+            .store_workspace_file(b"bytes", "copy.txt", f.workspace, &root)
+            .await
+            .unwrap();
+        assert!(git(&["check-ignore", f.copy(&orphan).to_str().unwrap()]).success());
+        fs::write(f.copy(&orphan), b"user edits").unwrap();
+        assert!(matches!(
+            files.copy_workspace_files(&root, f.workspace).await,
+            Err(FileError::Placement)
+        ));
+        assert_eq!(fs::read(f.copy(&orphan)).unwrap(), b"user edits");
+        assert_eq!(files.read_original(&orphan).unwrap(), b"bytes");
+        assert!(git(&["add", "-f", f.copy(&orphan).to_str().unwrap()]).success());
+        assert!(
+            files
+                .store_workspace_file(b"failed", "failed.txt", f.workspace, &root)
                 .await
                 .is_err()
         );
-        fs::remove_file(&dir).unwrap();
-        fs::create_dir(&dir).unwrap();
-        let secret = outside.join("secret");
-        fs::write(&secret, b"abc").unwrap();
-        symlink(&secret, dir.join(&file.file_path)).unwrap();
-        assert!(
-            svc.copy_files_by_ids_to_worktree(&work, &[file.id])
-                .await
-                .is_err()
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM attachments")
+            .fetch_one(&files.pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            fs::read_dir(files.owner_path(orphan.owner()))
+                .unwrap()
+                .count(),
+            1
         );
-        assert_eq!(fs::read(secret).unwrap(), b"abc");
+
+        #[cfg(unix)]
+        {
+            let other_root = f.root.path().join("other-checkout");
+            let outside = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(outside.path(), other_root.join(".lvk")).unwrap();
+            assert!(
+                files
+                    .store_workspace_file(b"failed", "symlink.txt", f.other_workspace, &other_root)
+                    .await
+                    .is_err()
+            );
+            assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+        }
     }
 }

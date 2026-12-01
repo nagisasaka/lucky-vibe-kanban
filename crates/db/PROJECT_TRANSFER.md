@@ -64,13 +64,19 @@ target branch and validated relative changed paths are retained. Repo-wide share
 storage, drafts, publication snapshots, journals and Wiki intermediates are not
 copied. Manifest inclusion does not depend on conversation opt-in.
 
-Attachment bytes are excluded. Project attachments and selected completed
-Workspace attachments contribute original-name/size missing-file summaries only;
-paths, URLs, hashes and live attachment associations are not imported. Imported
-summaries survive re-export through the receipt. Ambiguous legacy task attachment
-associations are not inferred. Git objects, worktrees, uncommitted changes and
-native/provider session continuation are excluded. Users prepare and explicitly
-map their own destination Repos; no clone, commit or push occurs.
+Selected completed Workspaces contribute missing-file summaries with the original
+name and size. This includes Workspace-owned attachments and attachments posted
+from those Workspaces' chats to Issues in the exported Project, including after
+a relink within that Project. Each attachment contributes one summary even if
+the Workspace has multiple selected runs. Summaries also appear in exports
+without conversation text and survive re-export through the import receipt.
+The package excludes attachments added directly to an Issue, chat attachments
+owned by Issues in other Projects, and attachments from unselected Workspaces.
+Attachment bytes, paths, URLs, hashes and live associations stay outside the
+package, along with Git objects, worktrees, uncommitted changes and
+native/provider session continuation.
+Users prepare and explicitly map their own destination Repos; no clone, commit
+or push occurs.
 
 ## Archive viewing and limitations
 
