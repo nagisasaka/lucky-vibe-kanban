@@ -211,8 +211,13 @@ pub async fn complete_successful_coding_runs(
             match result {
                 Ok(event) => {
                     if let Some(event) = event {
-                        let paths = store.source_git_paths(&run).await?;
-                        summary = Some(event.semantics.commit_message(&paths));
+                        summary = match store.source_git_paths(&run).await {
+                            Ok(paths) => Some(event.semantics.commit_message(&paths)),
+                            Err(error) => {
+                                tracing::warn!(run_id = %run.run_id, %error, "Cannot project completed source summary");
+                                committed_source_subject(&run, &event)
+                            }
+                        };
                     }
                     break;
                 }
@@ -357,6 +362,25 @@ fn git_text(root: &Path, args: &[&str]) -> anyhow::Result<String> {
         bail!("Cannot verify source publication Git identity");
     }
     Ok(String::from_utf8(output.stdout)?.trim().into())
+}
+
+/// A successful event names the exact source commit, but it can also refer
+/// to an agent-authored commit. Reuse only a subject with this run's trailer.
+fn committed_source_subject(run: &RepositoryMemoryRun, event: &ChangeManifest) -> Option<String> {
+    let message = git_text(
+        &run.repository_path,
+        &[
+            "show",
+            "-s",
+            "--no-show-signature",
+            "--format=%s%x00%(trailers:key=LVK-Memory-Source,valueonly,unfold)",
+            &event.source_commit,
+            "--",
+        ],
+    )
+    .ok()?;
+    let (subject, trailer) = message.split_once('\0')?;
+    (!subject.trim().is_empty() && trailer.trim() == run.run_id.to_string()).then(|| subject.into())
 }
 
 async fn finish_source_publication(
@@ -1036,6 +1060,7 @@ mod tests {
             let message = git_command(&root, &["log", "-1", "--format=%B"]);
             if already_committed {
                 assert_eq!(message, "Agent-authored source commit");
+                assert_eq!(committed_source_subject(&context, &event), None);
             } else {
                 assert_eq!(
                     message,
@@ -1129,12 +1154,21 @@ mod tests {
         Workspace::update_container_ref(&pool, workspace_id, workspace_root.to_str().unwrap())
             .await
             .unwrap();
+        let session_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES (?,?)")
+            .bind(session_id)
+            .bind(workspace_id)
+            .execute(&pool)
+            .await
+            .unwrap();
         let store = RepositoryMemoryStore::with_artifacts(
             &pool,
             repo.id,
             ArtifactStore::at_artifacts(temp.path()).unwrap(),
         );
 
+        std::fs::create_dir(worktree.join("資料")).unwrap();
+        std::fs::write(worktree.join("資料/設定.toml"), "enabled = true\n").unwrap();
         let hook = registered.join(".git/hooks/pre-commit");
         let registered = registered.display();
         let worktree_root = worktree.display();
@@ -1144,7 +1178,7 @@ mod tests {
         let leading = "a".repeat(181);
         let semantics = SemanticChanges {
             summary: format!("{leading} {registered}/file.txt beyond the subject"),
-            goal: format!("Read {worktree_root}/src/main.rs"),
+            goal: format!("設定は{worktree_root}/資料/設定.tomlにある"),
             behavioral_changes: vec![format!(
                 "[{registered}/docs/guide.md](https://example.test/guide)"
             )],
@@ -1179,6 +1213,31 @@ mod tests {
             std::fs::write(worktree.join("source.txt"), format!("{include_manifest}\n")).unwrap();
             std::fs::write(&context.draft_path, &draft).unwrap();
 
+            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope,status) VALUES (?,?,?,?,?,?,1,1,'CODEX:default','codex','isolated_worktree',?,'{}','succeeded')")
+                .bind(context.run_id).bind(session_id).bind(workspace_id)
+                .bind(context.run_id).bind(context.run_id.to_string()).bind(context.run_id)
+                .bind(worktree.to_str().unwrap()).execute(&pool).await.unwrap();
+            if !include_manifest {
+                sqlx::query("ALTER TABLE workspace_repos RENAME TO unavailable_workspace_repos")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                assert!(
+                    complete_coding_run(&store, &context, include_manifest)
+                        .await
+                        .is_err()
+                );
+                assert!(store.source_publication(context.run_id).unwrap().is_none());
+                assert_eq!(
+                    git_command(&worktree, &["rev-parse", "HEAD"]),
+                    context.base_commit
+                );
+                sqlx::query("ALTER TABLE unavailable_workspace_repos RENAME TO workspace_repos")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+
             // Force a failure after freezing the message but before the Git commit.
             std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
             std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1208,12 +1267,34 @@ mod tests {
             Workspace::update_container_ref(&pool, workspace_id, "/dummy/changed-location")
                 .await
                 .unwrap();
-            let event = complete_coding_run(&store, &context, !include_manifest)
+            sqlx::query("ALTER TABLE workspace_repos RENAME TO unavailable_workspace_repos")
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert!(store.source_git_paths(&context).await.is_err());
+            assert_eq!(
+                complete_successful_coding_runs(
+                    &pool,
+                    &store,
+                    workspace_id,
+                    None,
+                    !include_manifest
+                )
                 .await
                 .unwrap()
+                .as_deref(),
+                Some(expected_subject.as_str())
+            );
+            sqlx::query("ALTER TABLE unavailable_workspace_repos RENAME TO workspace_repos")
+                .execute(&pool)
+                .await
                 .unwrap();
+            let event = store.event(context.run_id).await.unwrap().unwrap();
             assert_eq!(event.semantics, semantics);
-            assert_eq!(store.event(context.run_id).await.unwrap(), Some(event));
+            assert_eq!(
+                event.source_commit,
+                git_command(&worktree, &["rev-parse", "HEAD"])
+            );
             assert_eq!(
                 git_command(&worktree, &["log", "-1", "--format=%B"]),
                 frozen_message
@@ -1223,7 +1304,7 @@ mod tests {
             assert!(frozen_message.ends_with(&expected_trailer));
             if include_manifest {
                 for expected in [
-                    "Read src/main.rs",
+                    "設定は資料/設定.tomlにある",
                     "file.txt beyond the subject",
                     "[docs/guide.md](https://example.test/guide)",
                     "Report [workspace]/.lvk/report.md",

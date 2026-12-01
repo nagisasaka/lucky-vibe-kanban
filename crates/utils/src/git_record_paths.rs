@@ -1,8 +1,9 @@
 //! Text projection for Git records using explicitly supplied LVK roots.
 //! Matches literal UTF-8 POSIX paths at common prose, Markdown and shell
-//! boundaries. Scope is lexical, so a URL route spelled exactly like a known
-//! root and written on its own is ambiguous. Aliases, escapes, encoded paths
-//! and Windows path spellings are outside this projection.
+//! boundaries, including selected unquoted Japanese prose forms. Other adjacent
+//! text can be indistinguishable from a filename. A standalone URL route with
+//! the same spelling as a known root is also ambiguous. Aliases, escapes,
+//! encoded paths and Windows path spellings are outside this projection.
 use std::{borrow::Cow, path::Path};
 
 use uuid::Uuid;
@@ -50,7 +51,29 @@ impl GitRecordPaths {
         let mut cursor = 0;
         for (start, _) in text.match_indices('/') {
             let before = &text[..start];
-            if start < cursor || !starts_path(before.trim_end_matches(['*', '_', '~'])) {
+            if start < cursor {
+                continue;
+            }
+            let quote = before
+                .chars()
+                .next_back()
+                .filter(|c| matches!(c, '\'' | '"' | '`' | '*' | '_' | '~'));
+            let delimited_start = starts_path(before.trim_end_matches(['*', '_', '~']));
+            if !(delimited_start || quote.is_none() && starts_after_japanese_particle(before)) {
+                continue;
+            }
+            // Even URL-like tokens that LinkFinder does not recognize can
+            // contain Japanese text next to a slash, especially in queries.
+            let japanese_prose = quote.is_none()
+                && before
+                    .rsplit(char::is_whitespace)
+                    .next()
+                    .is_none_or(|token| {
+                        !token.contains(['?', '#', '&', '='])
+                            && !token.contains("://")
+                            && !token.starts_with("//")
+                    });
+            if !delimited_start && !japanese_prose {
                 continue;
             }
             while urls.peek().is_some_and(|url| url.end() <= start) {
@@ -59,14 +82,11 @@ impl GitRecordPaths {
             if urls.peek().is_some_and(|url| url.start() <= start) {
                 continue;
             }
-            let quote = before
-                .chars()
-                .next_back()
-                .filter(|c| matches!(c, '\'' | '"' | '`' | '*' | '_' | '~'));
             let path = &text[start..];
             let mut matches = self.roots.iter().filter(|(root, _)| {
-                path.strip_prefix(root)
-                    .is_some_and(|after| ends_root(after, quote))
+                path.strip_prefix(root).is_some_and(|after| {
+                    ends_root(after, quote) || japanese_prose && ends_before_japanese_phrase(after)
+                })
             });
             let Some((root, label)) = matches.clone().max_by_key(|(root, _)| root.len()) else {
                 continue;
@@ -117,6 +137,43 @@ fn starts_path(before: &str) -> bool {
                                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
                     })
     })
+}
+
+fn starts_after_japanese_particle(before: &str) -> bool {
+    // Require a Japanese word before the particle. A slash, scheme or query
+    // delimiter inside this token is evidence for a path or URL instead.
+    let Some(prefix) = before.strip_suffix(['は', 'が', 'を', 'に', 'で', 'と', 'へ', 'も'])
+    else {
+        return false;
+    };
+    let leading = prefix.trim_end_matches(
+        |c| matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヿ' | '㐀'..='䶿' | '一'..='鿿' | '々'),
+    );
+    leading.len() < prefix.len()
+        && leading
+            .chars()
+            .next_back()
+            .is_none_or(|c| delimiter(c) && !matches!(c, '\'' | '"' | '`'))
+}
+
+fn ends_before_japanese_phrase(after: &str) -> bool {
+    // At the end of the known root, require a whole common phrase. A
+    // Japanese suffix on its own could be part of another directory name.
+    after.starts_with(['を', 'に'])
+        && matches!(
+            after.split(delimiter).next(),
+            Some(
+                "を参照"
+                    | "を参照する"
+                    | "を参照してください"
+                    | "を参照します"
+                    | "を確認"
+                    | "を確認する"
+                    | "を確認してください"
+                    | "にある"
+                    | "にあります"
+            )
+        )
 }
 
 fn ends_root(after: &str, quote: Option<char>) -> bool {
@@ -174,6 +231,55 @@ mod tests {
         assert_eq!(paths.project(input), expected);
         assert_eq!(paths.project(&expected), expected);
         assert_eq!(GitRecordPaths::default().project(input), input);
+    }
+
+    #[test]
+    fn projects_known_paths_adjacent_to_japanese_prose() {
+        let id = Uuid::from_u128(1);
+        let mut paths = GitRecordPaths::default();
+        paths.add_repository(Path::new("/repos/lvk"), id, id);
+        paths.add_repository(Path::new("/repos/日本語"), id, id);
+
+        for (input, expected) in [
+            ("設定は/repos/lvk/src/a.rsにある", "設定はsrc/a.rsにある"),
+            ("/repos/lvkを参照", ".を参照"),
+            ("起点は/repos/lvkを参照。", "起点は.を参照。"),
+            (
+                "設定は/repos/日本語/資料/設定.tomlにある",
+                "設定は資料/設定.tomlにある",
+            ),
+            (
+                "/repos/lvk/を参照するための資料/設定",
+                "を参照するための資料/設定",
+            ),
+            ("設定は`/repos/lvk/資料`を参照", "設定は`資料`を参照"),
+            (
+                "[/repos/日本語/資料](https://example.test/a)",
+                "[資料](https://example.test/a)",
+            ),
+        ] {
+            assert_eq!(paths.project(input), expected, "{input}");
+        }
+
+        for input in [
+            "/repos/lvk日本語/資料",
+            "/repos/lvkを参照/資料",
+            "/repos/lvkを参照用",
+            "設定は/repos/lvk-other/src/a.rsにある",
+            r#""/repos/lvkを参照""#,
+            "`/repos/lvkを参照`",
+            "`設定は/repos/lvk/src/a.rs`",
+            r#""設定は/repos/lvk/src/a.rs""#,
+            "資料/repos/lvk/src/a.rs",
+            "./設定は/repos/lvk/src/a.rs",
+            "親/設定は/repos/lvk/src/a.rs",
+            "https://example.test/設定は/repos/lvk/src/a.rs",
+            "https://example.test/?q=設定は/repos/lvk",
+            "/api?file=設定は/repos/lvk",
+            "//example.test/?q=(設定は/repos/lvk)",
+        ] {
+            assert_eq!(paths.project(input), input);
+        }
     }
 
     #[test]
