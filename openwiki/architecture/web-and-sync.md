@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:55:30.142Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -21,8 +21,8 @@ sources:
     resource: repo://crates/server/src/routes/events.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
-  - id: openwiki-source-ae8c631b5b4385c934e47d60
-    resource: repo://crates/services/src/services/config/versions/v9.rs
+  - id: openwiki-source-68786e4ae3141d3d011de2cd
+    resource: repo://crates/services/src/services/config/versions/v10.rs
   - id: openwiki-source-aefdcbd63774b51cc0942dda
     resource: repo://crates/services/src/services/events/sse.rs
   - id: openwiki-source-107fe9a2c7b3ba6b34968c0c
@@ -35,6 +35,12 @@ sources:
     resource: repo://packages/local-web/vite.config.ts
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
+  - id: openwiki-source-3067458b44ebc894005369e9
+    resource: repo://packages/web-core/src/i18n/catalogs.ts
+  - id: openwiki-source-52567e2f1ee9b96713013cd4
+    resource: repo://packages/web-core/src/i18n/config.ts
+  - id: openwiki-source-b15ed7e04d56f51df1b6a6ea
+    resource: repo://packages/web-core/src/i18n/languages.ts
   - id: openwiki-source-38ac4aed2e999e223dc98b99
     resource: repo://packages/web-core/src/shared/hooks/useIssueDetail.ts
   - id: openwiki-source-b545013ff8542aa7df74f020
@@ -43,7 +49,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # Web の実行環境と同期
@@ -66,9 +72,17 @@ Bootstrap は fetch 補助を登録し、製品 App を `ServerAccessGate` の�
 
 Bootstrap の `AppErrorBoundary` は配下の描画例外をブラウザーの console に記録し、`CrashScreen` にエラーとコンポーネントスタックを渡す。Vite はローカルの調査に使えるソースマップを生成する。障害報告の扱いは[システム構成](system.md#責任と保存先)を参照する。[エラー境界](../../packages/local-web/src/app/entry/AppErrorBoundary.tsx)・[Vite 設定](../../packages/local-web/vite.config.ts)
 
-`GET /api/info` の現行レスポンスには設定とビルド情報が含まれる。旧テレメトリ用の端末識別子と設定スイッチは削除された。設定は引き続き `PUT /api/config` で保存する。[設定 API](../../crates/server/src/routes/config.rs)・[現行の設定型](../../crates/services/src/services/config/versions/v9.rs)
+`GET /api/info` の現行レスポンスには設定とビルド情報が含まれる。旧テレメトリ用の端末識別子と設定スイッチは削除された。設定は引き続き `PUT /api/config` で保存する。[設定 API](../../crates/server/src/routes/config.rs)・[現行の設定型](../../crates/services/src/services/config/versions/v10.rs)
 
 `remoteApi` は歴史的な名前だが、現在は `/api/local/` を使う。local transport は古い remote host 指定を HTTP と WebSocket の送信前に拒否する。未知の `/api` は SPA の HTML 成功応答にせず 404 とし、通常画面の fallback と区別する。[API](../../packages/web-core/src/shared/lib/remoteApi.ts)・[transport](../../packages/web-core/src/shared/lib/localApiTransport.ts)・[fallback](../../crates/server/src/routes/frontend.rs)
+
+## UI の表示言語と通知
+
+翻訳辞書は言語タグごとに `locale`、言語名 `name`、5 つの namespace を持つ `translations` を 1 JSON にまとめる。Vite がビルド時にすべての辞書を収集し、同じ集合から i18next の翻訳と設定の言語選択肢を作る。通常の Web dist として配信するため、追加言語もアプリの再ビルドで反映する。[カタログ](../../packages/web-core/src/i18n/catalogs.ts)・[翻訳の追加手順](../../CONTRIBUTORS.md#adding-a-ui-language)
+
+保存設定 v10 は旧列挙値を文字列へ移行する。異常な言語値はその項目を `BROWSER` に戻す。構造検査を通った未対応タグは保存し、設定画面では現在値と実効言語を表示する。UI の照合は Intl で完全一致、文字体系が一致する互換候補、英語の順に解決する。ブラウザー優先順は `BROWSER` で使い、未翻訳や空文字は英語にフォールバックする。[設定型](../../crates/services/src/services/config/versions/v10.rs)・[言語の照合](../../packages/web-core/src/i18n/languages.ts)・[i18next 設定](../../packages/web-core/src/i18n/config.ts)
+
+OS 通知は明示した日本語、または `BROWSER` で保存済み通知ヒントが日本語の場合に日本語を使い、その他は英語を使う。通知ヒントの保存は設定 API が担う。[通知言語](../../crates/services/src/services/config/versions/v10.rs)・[設定 API](../../crates/server/src/routes/config.rs)
 
 ## 共有 dev の配信世代と稼働 SHA
 

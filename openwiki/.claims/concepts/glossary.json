@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:df0371b3b6c12b3cb41503e8c644b2f67f369ef4de6ee90f7914b6f8e2d0400b",
+  "pageVersion": "sha256:d5115485a3753e907bb639dde6275e53ed3efc116b13d28759857f77538b1e8d",
   "claims": [
     {
       "id": "claim_9122f1660700429ebae861bfce936065",
@@ -23,20 +23,6 @@
         {
           "resource": "repo://crates/db/src/models/session.rs",
           "version": "repo-file-v1:sha256:2c85eb8a551be2ff884ee291b9cda5e8cb8bb530bda2fc6136e523a796df6e54"
-        }
-      ]
-    },
-    {
-      "id": "claim_11b8df4acf8e4fbbbf13213f9ef61118",
-      "statement": "保存フィルターはProjectに属する安定ID付き条件で、対象Issue集合は評価結果として導出する。",
-      "evidence": [
-        {
-          "resource": "repo://crates/api-types/src/saved_filter.rs",
-          "version": "repo-file-v1:sha256:0406334e887b970495bff9e273b228ea3c92c07235ef8d5acba5edab26feba60"
-        },
-        {
-          "resource": "repo://crates/server/src/routes/saved_filters/mod.rs#L90-L173",
-          "version": "repo-lines-v1:sha256:6a7f8001254567587ab20366d72d01ed019f6a014dfe5bdd8c4917918895aed0:eyJzZWxlY3RlZExpbmVDb3VudCI6ODQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhZDRkYWU3YTQ0ZDk2YTFhMDRkMTQxN2Q4MmQxNzY3YTEyNTczNDQxNDJkNTgzNzkwOWM4NWQyMjJjZmM3MTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk4NzhlYzc2NzE0NjQ4N2Y5ZmU2M2Q1MTQ5Yzc5NDQxMzJlZWRmZTY4NmQ0NTU5YTY3M2I2ZjhkMzBiM2VjYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRiYzQxYTRmZTk0MTM5MWZlMzYzZDRlZDY1ZGU3ZjhhN2IzMTgxZjI3NTllNzc2NGQ4OGM1ZDRlMmQzODIyNWIifQ"
         }
       ]
     },
@@ -71,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-30T18:29:50.721Z"
+    "at": "2026-12-01T12:09:18.860Z"
   }
 }

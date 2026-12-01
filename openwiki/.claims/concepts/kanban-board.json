@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:849b1e81069f3fd225b1638dd7d99c3e9537455f18c43d878e2dace261bb6f0d",
+  "pageVersion": "sha256:5df2c68aba873fc6149b92c455604e2a1dff08d7a3abfa0fb69e32fae6cabc1c",
   "claims": [
     {
       "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
@@ -78,7 +78,7 @@
         },
         {
           "resource": "repo://tests/kanban/run-speech-lifetime.mjs",
-          "version": "repo-file-v1:sha256:8ce5eafcf52c82af6d1e34274db28be90c60915d0ca920b0d376dfc74f2872e7"
+          "version": "repo-file-v1:sha256:0716d25b5fb8367b13cf09c24bc2b98c0c59b0b01657e5ed63113cc08320ba93"
         }
       ]
     },
@@ -167,34 +167,6 @@
         {
           "resource": "repo://packages/web-core/src/shared/lib/speechSynthesis.ts#L96-L129",
           "version": "repo-lines-v1:sha256:df73bdcbdbd7b7797fa9c5ff62e9499dc1f2beb418a73b8725e77a0f8e3352a8:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0YzEwNTcwYjA0YjUxMWE1ZjM0ZDIxMTM0MjJlNDQwYmI4NzVmYWQ0YzI0YTAxNTFhYWY2OTI3MDI3MjVmYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYWEzMjMwZTZkYzAxMzk0MGQyZDQ5ZDFhNGU4NDJlYmUzNDEzNGZiNzVlZjBmZWM0MDhkYzM1NDNlMTNmOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_6cfd58be5e824ac6b24f7f3990934c5c",
-      "statement": "保存フィルター選択中は通常の一時絞り込みより保存結果を優先し、hidden列のIssueを含めて表示する。",
-      "evidence": [
-        {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L516-L561",
-          "version": "repo-lines-v1:sha256:c4a4b6ad2e80a38ed433fcfcb6f70c94e1d73de0cbe7b6c9fc68a996568c30a5:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjEyMDkwZjA2MzUwNzMzZWQwZmFmNDNlOWQ0Y2MxZDljZGRjMTUwNDIwNDRkNjViZWM4NjcyNmQ0MzA2NTI1ZjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwYmI3ZTk3YjdmYjU2OWI1OTBlNWM0YjEzY2QwZTRjNDhmNjZjMDAxYjU4NTlkOTU2NDljZTZmN2JkMTU5MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjljMWZiZjFjNTZiNjI4ODdhZDVhYjNhMWJhOTM4OTE4NWVmZjFiNWNmYjA4NjlmYjIzN2RjZjlhODhhMmRiMTcifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L790-L801",
-          "version": "repo-lines-v1:sha256:9b57916d224ba53572415823e1387fbb38d2f724718f9a947ce7ff8c84fdfc83:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkMzg1ZGQwY2E4MTdmYzY3ZjcwMWNiMzBmNmE5MmYxZjNkYzU1OWNmNzM0OWVjODk5ODJlNzQ0MzU2ZGQ2ZmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NjZmYmZhODg5OThkYTc0NjU2YzUwMTk0OTU2YzI1ZjA4NDk0NTc2NjBjMDA5ZmU2M2QxZTlmYTlkYzkzMWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMwMzNkMDIxN2ViOGIzMGFjMDM0MDQyNDhlYzBiNTI5NTE4MTQ2OGYwNTFmYTY0MGRjOWJlMWIzMTkwNWYwYWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI3ZjFiYmM2NWFiY2I1MWZkYzQ4NjUxZDdiN2MwOWIyMmZmYTBiNjVjMWM3NjNjZDBhMmVhOWIxMWQ2ZThkODcifQ"
-        }
-      ]
-    },
-    {
-      "id": "claim_b21d4cd3cf034ff3b7024c204b876dc4",
-      "statement": "ボードで保存フィルターを選択・解除すると現在の Project 内の destination と既存 search を保持する。グラフでは周辺集合の起点を解除して全体を基準に新条件を評価する。",
-      "evidence": [
-        {
-          "resource": "repo://packages/local-web/src/app/navigation/AppNavigation.ts#L333-L363",
-          "version": "repo-lines-v1:sha256:4795b74bb3024258bdabe8a241852b89cf1b15a72263d4c5d981d9919f5a0d6a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2MTAwNzcyZDQ4ZTZlMTAyNzM1NmRkNGVjMTdlMmE4ZTUzZmQyNmM1MTRhYjhhN2ZhYTE2M2Y4ODQ1OTk2OWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmMGNkYjk3MmE3YmZiN2VkMjQ2ZjlmZjY3MjM4NWU1NWY0OTY4ZmMxMTA0M2RjNWI2ODRkNTFkZmEzMWRiY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzMGYyMDc2NGUwYzQzMjViYWUyNjY4ZDQ2MDJkMmFiMTEwZjUzMmVkMDI0MGJhMzJlMGM4MDg5Y2YyNzY4YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1MjUyODNlZjI1NGUwZWM4NjQyZWRiMWMyOTBiMmU3MDc0MjMxMDczMDY1NTkxODYyMDcyNDU5NDIwZWY5MTUifQ"
-        },
-        {
-          "resource": "repo://tests/saved-filters/navigation.spec.ts",
-          "version": "repo-file-v1:sha256:ea18da8f42d66a8c4fc163dddd0f4f115a18945c29e85a79cd5505ba55cd6ea3"
         }
       ]
     },
@@ -307,7 +279,7 @@
       "statement": "通常の Issue 一覧は非アーカイブ、選択済みと直接関連のサマリーを返し、全スコープでもカード本文を512文字に制限する。詳細と複製は ID で正本の本文を取得する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L735-L775",
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L734-L774",
           "version": "repo-lines-v1:sha256:0131a0f3eabbd1b9c40af85c922b901a088de3b78b5610a06246240a348c0a83:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwOTRlYTlmMjU0ZTA0OWFhNjQzZDc0NGRiOGQ1ZGIwZDI1NWM4ZTdmMmU0ZDU4NjEzZWQ4MjVmMDdjYzYzMmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5ZThlNzc0OTgyYWJjNmI0YWNjNDFmNzFiMWM0NTgwZjI1YTM5MGZhYTUzODU5NDc1NDA0Njk3NmNlNmE1MDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwNjNjNGQxYWY4Y2Q4OWJiMGJkZDc2NTdmZmNiZjY4MDZhNjEwZDc5ZDZjOGQ0YzMwN2MyNDFkZjM5MDA1MjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkYzAxYWVmMWU5ZWE4ZDllMzI4YzhmYWY0NDY1MjBmOTM2NDVhMTA0ZmVjNTIzNmE2YmEyZjI0ZWZiMzRkOGUifQ"
         },
         {
@@ -316,7 +288,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts",
-          "version": "repo-file-v1:sha256:fbeca521d24711cd6db49f0e62a9c3f7a01235fff1a3f888038367c9d6a6a4fb"
+          "version": "repo-file-v1:sha256:5aa9bd2ff6ad283b8e0dd1ef72f21033354dde69a89e1238ddfddd2fb246ff9e"
         }
       ]
     },
@@ -343,7 +315,7 @@
       "statement": "Project のビュー切替で閲覧用グラフと通常の操作用ボードを選ぶ。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1373-L1407",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1323-L1357",
           "version": "repo-lines-v1:sha256:5094b15074c231f075e29af73988a425d0e0fbccfa17a81685c489016f8009d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2OWJiYWI0ODhiMzk5MmIxZjk4MzQ5ZTU0YjUyNmIyNWMxN2MzZWM2ODhiMGZkOTBjOTFlYmI5YzA3Mzc1MzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4OWEzMzk0YTQ4MDQ2ZjIxODgzNTNiMmM1NzZiNmU3ODZhYWYzMmU2MjU1NDE0YzNkNjMwMTE1Y2EyYzdiY2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNlNzM0YmQzMmIyZjc0MzgxYzZjNjJkNTEwNzZlODIxNmRkZGQwYmE0NGQ3MzA2N2Q4MjM3ZTcwN2VmMzZjMTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI0Y2Q4YjdiNjVmZTliMzk1ZjUzZTA0MDJhMTcxMzMyYTkyYWE2M2VkMDU0NmM4NGRiYmJmYjI3NGY1NTFhN2MifQ"
         }
       ]
@@ -353,14 +325,14 @@
       "statement": "グラフ表示時の Issue サマリー購読はアーカイブ済みを含む全スコープを要求する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts#L24-L44",
-          "version": "repo-lines-v1:sha256:b171a198df2657e815a6627c99fd52f91d88cc83199db955ae6fc71de2a77a52:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczNzZiY2ZlN2M4ZDdlZWM4NTVlMDE5NzJjOTUwYzIyZWJmMDg4Yjc0MzE4ZDQ1MTQwYzEwZWRjOGY0MzBjZjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5Y2MxOTc2NDBmOWRkNjM4YzAwNTlhMWIxMTA1MjliMTc2ZWFlNjgzMmYyNTU5Nzc1YTNkOWE3ZDAwNzRhZTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY3OWI2MzNmODZiMDUxOTM5MWExZTQyNDliOGM5ODAxNThhNGMxY2FjMDg2MTk0N2JiYWMxZmFhMTNmN2E0ODYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQyZTI1MDlmNDk2MTdlNzM0YjhhZTdjMWI5OTUzMDkxODRkZjVlOWZjMDkyNmZiOGUxOTE2NzY0ZmQ3OTAwZGQifQ"
+          "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts#L24-L39",
+          "version": "repo-lines-v1:sha256:bf780ccb5a6a00221fd570c841031a7b935e0baeef4111f44f110df020811b37:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVjZDA0MDc5NDJhZWMxNDg5YWM0MmE3OGFhMWY4YzA3NDdlY2MzZGM5OTlhNjFkMzg2ZWU4ZTIwZGRkNTU0NWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQwNTg2NTdlNTcyMWM1ZDNlODJlYTdkNTQ0ZDNkNGJkOGQ3ZjE1YmQ1Y2QzZGVjNjgyNDE0MGM2MDQ0MDUzNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-30T18:29:50.721Z"
+    "at": "2026-12-01T12:09:18.860Z"
   }
 }

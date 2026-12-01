@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:caf5071a62c6c2cb9c3d74703db1d467d61d5c92143df8c2c2d634c4a51d081c",
+  "pageVersion": "sha256:4d1d248264c5f7bc60f1418456edb494e4230b8fd7ff6a4939bfbac784177a4a",
   "claims": [
     {
       "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
@@ -23,16 +23,6 @@
       ]
     },
     {
-      "id": "claim_302e61acb09743598b93489ee0ff4ae4",
-      "statement": "保存フィルターの共有条件は設定の専用セクションから管理する。",
-      "evidence": [
-        {
-          "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:2effcc6ca7daea1bd7e93f21a88b69ce4aeb8bb34d885e53ab4da1d190bf4bff"
-        }
-      ]
-    },
-    {
       "id": "claim_355d3a651a964496942ce33f7ed29c4f",
       "statement": "設定の「ベクトル検索」は全Projectの索引進捗と再生成の入口である。",
       "evidence": [
@@ -42,27 +32,31 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:2effcc6ca7daea1bd7e93f21a88b69ce4aeb8bb34d885e53ab4da1d190bf4bff"
+          "version": "repo-file-v1:sha256:7b077148099edfb57980a1f98ea8e8361d0b131fc892fa6b6e9b05026f15baa7"
         }
       ]
     },
     {
       "id": "claim_65e7e564708845e7b472e18e98dda19a",
-      "statement": "通常の UI 起票は固定 TODO を初期列とし、列を明示できる。",
+      "statement": "起票フォームは画面から指定された列を初期値に使い、指定がない場合は固定 TODO を使う。各列の追加ボタンからはその列の ID を渡す。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1018-L1032",
-          "version": "repo-lines-v1:sha256:138588efe2c8ad5fd57686ca48dbac0be86216361f19ba8604209e0ce9e5964b:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkZDI0NDU4MmI2ZmIwM2QyM2I4NDE1YWJlY2QzNDZiMGM5ZjQ2NmI2Zjc1MmIwNjgxODljZTdlOWEyZGMzNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmMWVhYWE4MDllYjk1MDJiMDJmMDkzYzBmMjJiMzk5YmY1NGM4MDZhZjMyODJiNjA0MTY3MGYzZDNkMDY2YzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0M2Y1Y2QwNDJmOWU1OTE2MzI2OGM0ZDU2ZGU3ZTA3NjM2N2U2ZTk4NjIyZjEwOGY5NTdlZWI2Yzg2ODJmM2MifQ"
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1191-L1202",
+          "version": "repo-lines-v1:sha256:0f62cf4d3574eee2395ad0537cb137e89f2bd63ab6e6f2f1043c36c8039193f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMmEyMWY5YWNkYWY3OWJhOGIxNjQzYzM0ZGQ0YWFlMGJjNzU1YmFlNmM2NWNhOWNiYTZhMDFjY2IzZDQzOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMzI4ZTRiNTEwZjUzYWVkMTQ0ZDk0OWIwMTA1ZjZhODk5YjJmMDkxNTNlMDQ1MzlhNGE0Y2UwNWM4NmFhYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0M2Y1Y2QwNDJmOWU1OTE2MzI2OGM0ZDU2ZGU3ZTA3NjM2N2U2ZTk4NjIyZjEwOGY5NTdlZWI2Yzg2ODJmM2MifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L577-L588",
-          "version": "repo-lines-v1:sha256:cf059df43db05a1080b84d060f9c96542d114e6764838e25cee6723798df7735:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNiZjgwNzAyNTg3NDc1YmE4NzBmMDNhNDE3YzljOWNlMTg2MjNiNDE5MGM4NjYyOGY1NjEzOWYzNDhkYzQ4YTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZjYWIxMDFlZmZkOGM5MGVhZmIwYjU4YWJiZTlmZjIzN2IwNjU3YmY2YmVlOTFjMzljYzVjNzgzZTMxYmM2MjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmZjcyNmRmYzQzNjBkMDk1MTEwYTkwNDk5NmUzNDc2ZjRjOWI1MDkzNWU3MjY4OWI5YWRkZWY0Nzg4MmQ5NWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNmYWEwNmRmZTAzZDg2YTE3NjI3ZGFkYTdkZmY3MGVkNDNlZWY4NmM0YzVlMmRjZTNmNzlmNDgwY2Y5MTY4YTEifQ"
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1649-L1657",
+          "version": "repo-lines-v1:sha256:2db3cb4857a1935104e54f6f6cbc98112751d5c228e5054f06bdbfe3ba0cc204:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGIzMGQ0ZjUxNWFhY2MzZGNmM2RlYmNhYTZlNmYxZDI5YjQ3MThkNWMyODNlZDM2MmM1NzQ2ZDFjMDg3OWFlZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTE5OTdmZTUzOTc1YzA3MDIyM2ZjZWU2OGI1MzJiYWJhODI4N2NkY2M1Yzg5OTBkYWFiOTgxMzA3MGJiYTE4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzE3ZWU1ZjY2NTgyYTAyNjU2MzRlYzc2MDI2MWUwOWNhY2M0YjIxZDA4NTc5NjZmZDc3ZjU3ZDU5NTBhYjIzZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGEyNzE0NjIxOTRkMTgzYmJlOTVmZWViY2JmY2RjMDZhYzk1YTQ2NDg3OGJiMzc1MDdjMzE0ODBlOGI5NjkyZiJ9"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L275-L293",
+          "version": "repo-lines-v1:sha256:8b1ddb14044b5a6f78060631ab86719e68664b6aa73a6c173ae017730bff1a31:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyZmQyNWY3ZTZhZDFlMjQ4YzRjMzFiODgxMTczN2FlMWFiMGY3NGVhZDIxMDViYzc0MTUxMjg0NDhhNTdiZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhYjRhMWMxYzgxYmE1NTA1MmFmMzZkNjRhZDM0ODQwNWY4ZjdlNTk3NTNjZDFiZDBmMTViMTQ0ZDAyNTMwMTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0YjQ1MDU2YzQyNjM0NmQ1NzQ5MGY1ZmFlNmJlMjUwM2E1NzAxZDAwZDBlZjE5MzVjNTJkYmVhODc3NDY5MjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0OGM0YTQwMjIyM2IxOTYzYzczMWI2NTI0N2YwOTIwMGM1N2FkZmQxOTljOGU1ZWQ1ZjMwZTQxMjY4ZDVjNGYifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T08:19:23.984Z"
+    "at": "2026-12-01T12:09:18.860Z"
   }
 }

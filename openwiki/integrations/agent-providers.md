@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -25,13 +25,11 @@ sources:
     resource: repo://crates/executors/src/executors/codex.rs
   - id: openwiki-source-e4a3f8b8eec41f4b34d0f84a
     resource: repo://crates/executors/src/executors/codex/client/openwiki/tests.rs
-  - id: openwiki-source-f23c89ae54db56391783fef4
-    resource: repo://crates/executors/src/source_protection.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -97,28 +95,20 @@ Codex の承認が未指定なら、通常の thread start と resume でも未�
 注意点:
 
 - 既存の保存済み launch override は復元対象であり、過去に人が指定したか機械生成かを推測して一括消去しない。[復元処理](../../packages/web-core/src/shared/lib/executorOverrides.ts)
-- 読み取り結果は native thread の開始・再開後の実効値を証明しない。通常 Run の継承改善から、Workflow・Wiki・保存フィルターなどの専用制約が解除されたと解釈しない。
+- 読み取り結果は native thread の開始・再開後の実効値を証明しない。通常 Run の継承改善から、Workflow と Wiki の専用制約が解除されたと解釈しない。
 - モデル差し替え時は adapter 側でも旧モデルの reasoning を解除し、同時に明示された reasoning は保持する。候補一覧が空という理由だけで保存済み reasoning を消す処理とは異なる。[Codex](../../crates/executors/src/executors/codex.rs)・[Claude](../../crates/executors/src/executors/claude.rs)
 
 ## MCP と Skill
 
 MCP の設定・資格情報は provider の実行環境と権限に依存する。[外部アクセス](remote-access.md)と [実行時権限](../concepts/runtime-access.md)を参照する。selected Skill は name/path の参照で、通常 chat と Goal 起動では渡す場所が異なる。利用可能であること自体は必ず実行する指示ではない。[Codex 実装](../../crates/executors/src/executors/codex.rs)
 
-共通rootの [Project共有とWorkspace local](../concepts/repository-shared-storage.md)は、hostの管理Workspace判定と一意なProject文脈に基づく。生成AGENTS v2がある場合は共有案内の重複を避け、親と対象Repositoryの指示を順に読むよう案内する。reporting・意味推論の保護rootを維持し、local利用のためにreadonly権限を緩めない。[文脈と保護](../../crates/local-deployment/src/agent_run_port.rs)・[指示合成](../../crates/executors/src/env.rs)
+共通rootの [Project共有とWorkspace local](../concepts/repository-shared-storage.md)は、hostの管理Workspace判定と一意なProject文脈に基づく。生成AGENTS v2がある場合は共有案内の重複を避け、親と対象Repositoryの指示を順に読むよう案内する。Workflow の reporting ではソース保護 root を維持する。[文脈と保護](../../crates/local-deployment/src/agent_run_port.rs)・[指示合成](../../crates/executors/src/env.rs)
 
 ## OpenWiki の独立 Reviewer
 
-OpenWiki Bootstrap の Reviewer は host が用意した disposable copy で動き、Codex の通常 provider 設定の sandbox と approval を維持する。Reviewer であることだけを理由に read-only／never へ変更しない。一方、OpenWiki の writer MCP と Skill は無効にする。これは Workflow の source protection や保存フィルターの推論専用制約とは別の契約である。[起動場所](../../crates/local-deployment/src/agent_run_port.rs)・[provider 設定](../../crates/executors/src/executors/codex.rs)・[Wiki 保守](../operations/openwiki-maintenance.md)
+OpenWiki Bootstrap の Reviewer は host が用意した disposable copy で動き、Codex の通常 provider 設定の sandbox と approval を維持する。Reviewer であることだけを理由に read-only／never へ変更しない。一方、OpenWiki の writer MCP と Skill は無効にする。Workflow の source protection は保存済みの reporting Session に引き続き適用する。[起動場所](../../crates/local-deployment/src/agent_run_port.rs)・[provider 設定](../../crates/executors/src/executors/codex.rs)・[Wiki 保守](../operations/openwiki-maintenance.md)
 
 JSON-RPC fixture は fresh／resume の両方で、Reviewer と通常 chat が writer tool の事前照会を行わないことを検査する。fixture の provider 設定は danger-full-access、approval 未指定であり、その期待値は実環境への権限付与や設定推奨ではない。[transport tests](../../crates/executors/src/executors/codex/client/openwiki/tests.rs)
-
-## 保存フィルターの推論専用実行
-
-[保存フィルター](../concepts/saved-filters.md)の自然文評価は既存のReview Runを使うが、通常のREVIEW全体を制限する設定ではない。hostは永続化したpending予約のWorkspace・Session・実行場所を照合して推論専用roleを選ぶ。Git外の専用direct-folderで起動し、通常のrepositoryやIssueの実行文脈を付与しない。[roleの決定](../../crates/local-deployment/src/agent_run_port.rs)
-
-Codexはfresh threadのみを許し、read-only・承認要求なし・environmentとdynamic toolsなしに固定する。shell・web・plugins・apps・hooksなどの設定も無効化する。Claudeは空のtoolsとstrictな空MCP設定を使い、slash command・hookを無効にする。profileの環境変数・command overrideでこの境界を迂回する設定は拒否する。[共通制約](../../crates/executors/src/source_protection.rs)・[Codex](../../crates/executors/src/executors/codex.rs)・[Claude](../../crates/executors/src/executors/claude.rs)
-
-これはモデルへのプロンプトだけの約束ではなく、hostとprovider起動引数の制約である。provider境界の単体試験とfixtureによる意味評価は、実providerの認証・応答品質・実行成功の代用にはならない。
 
 検証の境界: Codex の approval 継承・Code/Plan/Review/Goal・start/resume は adapter 試験で、再開 discovery は services 試験で扱う。[隔離 native 設定試験](../../scripts/test-codex-approval-config.py)と[offline MCP fixture](../../scripts/test-codex-mcp-readonly.py)は実 CLI を使えるが、外部モデルや実アカウントの end-to-end 成功とは別である。
 

@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
@@ -15,8 +15,6 @@ sources:
     resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-699012344cbfd472d165f098
     resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
-  - id: openwiki-source-f7410fb786e9a362721ca134
-    resource: repo://packages/local-web/src/app/navigation/AppNavigation.ts
   - id: openwiki-source-92cb09ac7279f8310b0dd21e
     resource: repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx
   - id: openwiki-source-5e4c1802d2c1ee81cad7ac45
@@ -51,11 +49,9 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/speechText.ts
   - id: openwiki-source-6393181e558dceee5ef998cc
     resource: repo://tests/kanban/run-speech-lifetime.mjs
-  - id: openwiki-source-2ed526da66878b98eebfeeff
-    resource: repo://tests/saved-filters/navigation.spec.ts
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # Kanban board
@@ -69,7 +65,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 | したいこと | 入口 |
 | --- | --- |
 | 普段の仕事を開く | Issue 一覧から Card を選び、詳細で現在の本文を読む |
-| 共有の条件で仕事を絞る | 保存フィルターを選択する |
+| 表示中の仕事を絞る | 検索、メンバー、タグ、アーカイブなどの表示条件を使う |
 | 実行や人からの回答待ちを確認する | Card の Workspace 行と Run 観測を見る |
 | 画面を見ずに進捗を受け取る | スピーカーをオンにする |
 
@@ -77,23 +73,13 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 ## Issue 一覧と詳細の取得
 
-通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。カンバングラフ、アーカイブ表示、ボード検索、保存フィルターでは全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
+通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。カンバングラフ、アーカイブ表示、ボード検索では全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
 
 詳細パネルと複製は Issue ID から正本の本文を取得する。MCP からタイトル・現在本文や意味を検索するときは、一覧と別の [Issue 検索](issue-search.md) の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
-## 保存条件で仕事を絞り込む
+## 表示する仕事を絞り込む
 
-[保存フィルター](saved-filters.md)はProjectで共有する条件を選び、現行のIssueから対象集合を求める。設定の「カンバンボードのフィルター」で管理し、ボードの選択欄または安定ID付きリンクから適用する。名前や条件の変更後も同じIDを参照する。
-
-選択中は保存条件の結果を表示し、一時検索・Team/Personal・タグ・archiveタブ・blocked非表示では追加の絞り込みを行わない。結果に含まれるhidden列のIssueと子Issueも表示する。通常条件へ戻るには保存フィルターを解除する。表示件数は取得できた対象Issueに基づき、一括操作は表示集合に対応する選択に限る。[表示と選択](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
-
-未評価・初回評価中・失敗を完了した0件と区別し、前回結果を表示する場合は古い結果であることを示す。評価結果のIssue本体がまだ読み込まれていない間も確定一覧にしない。[状態表示](../../packages/web-core/src/shared/components/saved-filters/SavedFilterStatus.tsx)・[評価hook](../../packages/web-core/src/shared/hooks/useSavedFilter.ts)
-
-保存フィルターの選択と解除は現在のProject内のWorkspace・Sessionを保ってURLを更新する。同じProjectのIssueへ移動するとフィルターを保持し、別Projectへの移動では持ち越さない。グラフで保存フィルターを切り替えると周辺集合を解除し、新しい条件から表示集合を求める。[AppNavigation](../../packages/local-web/src/app/navigation/AppNavigation.ts)
-
-保存条件の作成・編集は共有定義の変更であり、選択そのものはIssue本文や関係の書換えではない。機械条件の検索と通常のボード検索では対象項目や関連展開が異なるため、[条件の意味](saved-filters.md#機械条件の意味)を確認する。保存フィルター選択は以下のProject単位の音声購読の対象を絞り込まない。
-
-[ブラウザfixture](../../tests/saved-filters/integration.spec.ts)と[ナビゲーション試験](../../tests/saved-filters/navigation.spec.ts)は条件編集・状態・リンク・選択解除を扱う。fixtureは実providerや実サーバーの全画面受入を証明しない。
+ボードの検索やタグなどの条件で、その画面に表示する仕事を選ぶ。過去の Issue をキーワードや意味から探し、選出した集合を共有する手順は [Issue 検索](issue-search.md) と[カンバングラフ](kanban-graph.md)を参照する。[ボードの表示条件](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
 
 ## Run 観測によるカード更新
 

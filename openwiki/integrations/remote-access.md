@@ -5,14 +5,12 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:55:30.142Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
   - id: openwiki-source-76ee1cbc168765e2b335674d
     resource: repo://crates/mcp/src/task_server/tools/remote_issues.rs
-  - id: openwiki-source-15800b1548293b5a66707572
-    resource: repo://crates/mcp/src/task_server/tools/saved_filters.rs
   - id: openwiki-source-c6b92f5dd86f9cc046935fa4
     resource: repo://crates/mcp/src/task_server/tools/sessions.rs
   - id: openwiki-source-2a590025825dbc1cf1ae93fb
@@ -25,8 +23,6 @@ sources:
     resource: repo://crates/server/src/remote_mcp/operations.rs
   - id: openwiki-source-ccbefbdb32b7223afc06bb2b
     resource: repo://crates/server/src/remote_mcp/read.rs
-  - id: openwiki-source-a07fe658f0e63a34c99525fa
-    resource: repo://crates/server/src/remote_mcp/saved_filters.rs
   - id: openwiki-source-ab70a43b3f61734a8322478b
     resource: repo://crates/server/src/remote_mcp/stdio.rs
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
@@ -35,9 +31,7 @@ sources:
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
-  - id: openwiki-source-8fa37c0e4986291e7871c7fa
-    resource: repo://skills/lvk-orchestration/references/saved-filters.md
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # 外部アクセス・MCP
@@ -102,21 +96,13 @@ stdio の新規 Session は最初の実行時に既存 Session ロックを取�
 
 ## Issue の起票と実行モード
 
-remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` に要求する。起票前に列一覧で ID を確認する。調査段階なら TODO、仕様が合意済みなら Ready を指定する。TODO の Issue で新しい Run を開始する場合は REVIEW を使う。[起票の schema](../../crates/mcp/src/task_server/tools/remote_issues.rs)・[列の契約](../concepts/column.md)・[Run の受付](../concepts/agent-run.md#todo-の調査と実装への引き渡し)
+remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` に要求する。起票前に列一覧で ID を確認する。調査や準備中の候補は TODO を使う。実行可能な仕様と前提が揃い、着手候補として依頼された場合は Ready を使う。ユーザーの列指定、最初の Run に渡す本文と着手許可の扱いは[上位AI の起票ガイド](../concepts/coordinating-ai.md#todo-と-ready-から着手する)を参照する。TODO の Issue で新しい Run を開始する場合は REVIEW を使う。[起票の schema](../../crates/mcp/src/task_server/tools/remote_issues.rs)・[列の契約](../concepts/column.md)・[Run の受付](../concepts/agent-run.md#todo-の調査と実装への引き渡し)
 
 ## Issue を探す
 
 盤面を機械条件で読むときは `list_issues` を使う。過去の判断や関連作業を探すときは `search_issues` でキーワードまたは意味検索を指定する。`get_issue` で候補の本文を取得する。[Issue 検索の入力・既定値・索引の状態](../concepts/issue-search.md)・[ツール登録](../../crates/server/src/remote_mcp/read.rs)
 
 意味検索の `match_source` が仕様版やコメントの ID を返した場合は、`get_issue_version` または `get_issue_comment` で一致の根拠を読む。選んだ集合は、応答の `ui_origin` がある場合に `/projects/{projectId}/graph?issues={カンマ区切りのIssue UUID}` を付けて共有できる。必要なら URL エンコードした `title` を添える。公開 UI の基準 URL が未設定の場合は `ui_origin` が null になる。[検索ツールの契約](../../crates/server/src/remote_mcp/read.rs)・[グラフの集合](../concepts/kanban-graph.md)
-
-## 保存フィルターを共有する
-
-[保存フィルター](../concepts/saved-filters.md)の定義・結果はUI、remote、stdioで共通である。読取の `list_saved_filters`・`get_saved_filter`・`get_saved_filter_results`・`get_saved_filter_link` と、変更の `create_saved_filter`・`update_saved_filter`・`delete_saved_filter`・`evaluate_saved_filter` を提供する。全てProjectへのアクセスと `lvk:read` を要し、変更・評価は `lvk:write` も要する。[remote](../../crates/server/src/remote_mcp/saved_filters.rs)・[stdio](../../crates/mcp/src/task_server/tools/saved_filters.rs)
-
-結果取得はAIを起動せず、evaluateはサーバー側の推論を起動し得る。受付後は `get_operation` と結果のstate・staleを確認し、未評価や失敗を完了した0件と扱わない。結果の次ページは評価revisionを固定し、競合なら先頭から読み直す。リンクは安定した定義IDを選択するURLであり、利用者の開いている画面を遠隔変更しない。
-
-[正本Skillの保存フィルター参照](../../skills/lvk-orchestration/references/saved-filters.md)と[Claude配布用参照](../../plugins/lvk-orchestration/claude/skills/lvk-orchestration/references/saved-filters.md)は、保存・評価の依頼範囲、request IDとrevision、再送・結果確認を案内する。リポジトリ内の同期と、接続先への配備・登録済みplugin更新は別である。実際に接続したcatalogとschemaで利用可能性を確かめる。
 
 <a id="codex-の使用量を読む"></a>
 

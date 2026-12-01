@@ -5,17 +5,19 @@ description: LVK の目的、主要概念、操作段階と調査先。
 tags: [overview, quickstart]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T08:19:23.984Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
+  - id: openwiki-source-1a337d16d294c4dc710f105d
+    resource: repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx
   - id: openwiki-source-71c7c94338c94576d4db90b5
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-29T08:19:23.984Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # クイックスタートと調査案内
@@ -25,7 +27,7 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 ## 最初の仕事を始める
 
 1. 管理者は[サーバー配置](operations/server-container.md)と[初回認証](concepts/server-access.md#初回設定)を行い、サーバーの実行アカウントに [provider を準備](integrations/agent-providers.md)する。ソースから LVK を開発する場合は[開発と検証](operations/development.md)を使う。
-2. [Project](concepts/project.md) を開き、[Issue](concepts/issue.md) に目的と受入条件を書く。通常の起票は TODO に入り、仕様が合意済みなら Ready を選べる。使用する Repository と branch を選び、[Workspace](concepts/workspace.md) を準備する。
+2. [Project](concepts/project.md) を開き、[Issue](concepts/issue.md) に目的と受入条件を書く。起票フォームは列を指定でき、画面からの初期列指定がない場合は TODO を使う。実行できる仕様と前提が揃った仕事は Ready を選べる。上位AI への依頼は[起票と着手のガイド](concepts/coordinating-ai.md#todo-と-ready-から着手する)を参照する。使用する Repository と branch を選び、[Workspace](concepts/workspace.md) を準備する。
 3. [Session](concepts/session.md) で一つの [Agent Run](concepts/agent-run.md) を開始する。TODO の Issue を調査するときは REVIEW を選ぶ。複数工程が必要なら [Workflow preset](concepts/workflow-attempt.md) を使う。実行後は差分と検証を確認し、採用する変更を統合する。[Issue から統合まで](workflows/task-to-integration.md)
 
 ## 操作の段階
@@ -46,7 +48,9 @@ Lucky Vibe Kanban（LVK）は、自分のサーバーや開発環境で動かす
 
 - 盤面の一覧と、過去の判断をキーワードや意味から探す操作は [Issue 検索](concepts/issue-search.md) を読む。索引の進捗と再生成は設定の「ベクトル検索」で確認する。[設定入口](../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)
 
-- 共有条件で仕事を絞り込むには[保存フィルター](concepts/saved-filters.md)、通常の表示と音声は[カンバン](concepts/kanban-board.md)を読む。保存フィルターは設定から管理し、機械条件・自然文評価・共有リンク・MCPの契約を確認する。[設定入口](../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)
+- 一覧の表示条件と音声は [Kanban board](concepts/kanban-board.md) を参照する。Issue を精査して選んだ集合は[グラフの選出リンク](concepts/issue-search.md#mcp-から検索する)で共有できる。
+
+- UI 言語の追加は[表示言語と通知](architecture/web-and-sync.md#ui-の表示言語と通知)、共有 dev の切替や preview は[開発と検証](operations/development.md#共有-dev-の分離ビルドと切替)を参照する。
 
 - 概念の関係は [用語集](concepts/glossary.md)、実行と回復は [Agent Runtime](architecture/agent-runtime.md) を読む。
 - ファイル・差分・実行状態は [Workspace の確認](operations/workspace-inspection.md)、外部接続と receipt は [外部 MCP](integrations/remote-access.md) を参照する。

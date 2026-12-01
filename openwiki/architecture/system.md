@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:55:30.142Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -35,7 +35,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # システム境界と起動順序
@@ -81,7 +81,7 @@ Standalone とライブラリーの起動経路は共通の local deployment を
 
 1. Deployment 構築時に provider host を再照合する。
 2. 永続化された Agent Run command を再照合する。
-3. Setup launch gate を再照合する。Standalone はここで setup watcher を起動する。
+3. Setup watcher を起動し、永続化された setup launch gate を再照合する。
 4. orchestration の outbox・inbox・lease と Workflow Run を再照合する。
 5. OpenWiki と Integration の監視、Workflow 完了 watcher を起動する。
 

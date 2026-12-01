@@ -5,7 +5,7 @@ description: Project の Issue を起票日でたどる家系図。表示集合�
 tags: [kanban, graph, issues, git-history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-a6f7dceb18535694753f151f
     resource: repo://crates/db/migrations/20261130030000_kanban_code_history_cache.sql
@@ -39,7 +39,9 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx
   - id: openwiki-source-4da1fcbefae4945006795406
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+  - id: openwiki-source-49a5ffd0b8f90d68fe8e66c0
+    resource: repo://tests/kanban/graph-fixed-statuses.mjs
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # カンバングラフ
@@ -67,7 +69,7 @@ generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 
 全体図でカードを開くと、直接の親子・関連・ブロックと生成済みコード関係を集める。直接の相手がなければ全体図のまま詳細を開く。最初に定めた集合の中では、詳細を切り替えても集合、配置とカメラを保つ。初回の周辺表示では右ペーンの幅が落ち着いてから一度カメラを合わせる。背景で集合を解除するときは、最後に着目したカードの画面位置と倍率を保つ。[周辺探索](../../packages/web-core/src/features/kanban-graph/model/graphExploration.ts)・[カメラ](../../packages/web-core/src/features/kanban-graph/ui/GraphCanvas.tsx)
 
-検索、[保存フィルター](saved-filters.md)、URL の `issues` による選出集合でも絞り込める。結果のある日付列を詰め、条件が確定した時点で結果を画面に合わせる。確定した集合から外れた詳細は URL とともに解除する。[選択と表示](../../packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx)・[選出 URL](issue-search.md#mcp-から検索する)
+検索と、URL の `issues` による選出集合で絞り込める。結果のある日付列を詰め、条件が確定した時点で結果を画面に合わせる。確定した集合から外れた詳細は URL とともに解除する。[選択と表示](../../packages/web-core/src/features/kanban-graph/ui/KanbanGraph.tsx)・[選出 URL](issue-search.md#mcp-から検索する)
 
 配置は Project、閲覧者、タイムゾーン、グラフ revision に基づいてブラウザーのメモリに保持する。再訪時は権限と Issue 集合を照合してから表示する。配置生成時は Worker と並行してボードの Issue・列・関係を再取得する。一時的な更新失敗では同じ訪問で確認済みの表示を保ち、拒否された場合は閉じる。手動のコード履歴再生成は Project 設定の「カンバングラフ」にある。[更新とキャッシュ](../../packages/web-core/src/features/kanban-graph/model/useKanbanGraph.ts)・[設定入口](../../packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx)
 
@@ -81,4 +83,4 @@ generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
 
 相談先は Issue のメタデータに保持した識別子で再利用する。相談 Issue がアーカイブ済みなら復帰が必要で、保存された Workspace が解除・削除された場合はその状態を確認する。相談中の追入力はキューで送信時の対象を準備する。[相談先と受付](../../crates/server/src/routes/graph_consultation.rs)・[相談キュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
 
-[履歴の試験](../../crates/services/src/services/kanban_code_history/tests.rs)は固定 Git 根拠の再利用と隔離履歴を扱い、[相談 API 試験](../../tests/kanban/graph-consultation.mjs)は隔離 DB で相談先と文脈の準備を扱う。実モデルの回答品質と大規模運用時の応答性は別途確認する。
+[履歴の試験](../../crates/services/src/services/kanban_code_history/tests.rs)は固定 Git 根拠の再利用と隔離履歴を扱い、[相談 API 試験](../../tests/kanban/graph-consultation.mjs)は隔離 DB で相談先と文脈の準備を扱う。[ブラウザー回帰](../../tests/kanban/graph.mjs)は障害時の認可と通常の検索・削除・再訪を別のコンテキストで検査する。実モデルの回答品質と大規模運用時の応答性は別途確認する。

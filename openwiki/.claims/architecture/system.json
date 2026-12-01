@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8175611395ebc255aeff98bbf8a24218d9d6f16e41d6eccdd7db09ace646faf3",
+  "pageVersion": "sha256:128fd917054ba311342f80e90c18a88cad84379c1c6a96766274e0cf4b696c98",
   "claims": [
     {
       "id": "claim_34ec1b1190ca4f54997ee5ac12b8b575",
@@ -12,7 +12,7 @@
         },
         {
           "resource": "repo://crates/server/src/startup.rs",
-          "version": "repo-file-v1:sha256:6ae164a63ddf10c02c7505509e31839efcd483f97aaf50063cfd623bb4c0400b"
+          "version": "repo-file-v1:sha256:4b01708b3d53087e414837d2344b8cf76166db5cbcc2b035cdf5f8417d49985c"
         }
       ]
     },
@@ -124,11 +124,11 @@
         },
         {
           "resource": "repo://crates/server/src/main.rs",
-          "version": "repo-file-v1:sha256:d738a0501a96aca7ce63723ad5f561d2e3da50be8b7f23f9c7f92f64f08f27af"
+          "version": "repo-file-v1:sha256:84ad54fe9d80024050f92e63a32a7297ed6f3dcf90057f0122a5d288c3b3b6d0"
         },
         {
           "resource": "repo://crates/server/src/startup.rs",
-          "version": "repo-file-v1:sha256:6ae164a63ddf10c02c7505509e31839efcd483f97aaf50063cfd623bb4c0400b"
+          "version": "repo-file-v1:sha256:4b01708b3d53087e414837d2344b8cf76166db5cbcc2b035cdf5f8417d49985c"
         }
       ]
     },
@@ -153,6 +153,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-30T18:55:30.142Z"
+    "at": "2026-12-01T12:09:18.860Z"
   }
 }

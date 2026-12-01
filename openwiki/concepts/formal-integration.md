@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-124913f65e422092e3ffbd4a
     resource: repo://assets/skills/auto-merge/SKILL.md
@@ -35,7 +35,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -104,7 +104,7 @@ Wiki が有効ならコード検証後、同じ候補 branch で OpenWiki lifecy
 
 ## 任意の Issue 本文アーカイブと回復
 
-`issue_archive_enabled` は既定 OFF で Wiki 設定と独立する。ON で受付した場合、固定された採用 Issue の仕様本文を Git 保存用に整形し、候補内の `docs/changes/` に保存する。コメント、会話、添付実体は対象外であり、保存資料は当時の意図であって現在の実装や実行許可の証明ではない。アーカイブ準備は検証・Wiki 準備前に行い、その commit を検証対象 SHA とする。[設定](../../crates/services/src/services/config/versions/v9.rs)・[準備と検証](../../crates/server/src/routes/integrations/issue_archive.rs)
+`issue_archive_enabled` は既定 OFF で Wiki 設定と独立する。ON で受付した場合、固定された採用 Issue の仕様本文を Git 保存用に整形し、候補内の `docs/changes/` に保存する。コメント、会話、添付実体は対象外であり、保存資料は当時の意図であって現在の実装や実行許可の証明ではない。アーカイブ準備は検証・Wiki 準備前に行い、その commit を検証対象 SHA とする。[設定](../../crates/services/src/services/config/versions/v10.rs)・[準備と検証](../../crates/server/src/routes/integrations/issue_archive.rs)
 
 同じ Issue の控えが既にあっても再マージできる。控えは Git だけで各統合時点の人間の意図を辿るために残し、現在の知識をまとめる Wiki と役割を分ける。[採用仕様](../../docs/changes/2026-11-24-LOCAL-484-5541b8f3.md)
 

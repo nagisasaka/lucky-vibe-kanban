@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:55:30.142Z
+    at: 2026-12-01T12:09:18.860Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -19,6 +19,8 @@ sources:
     resource: repo://crates/db/migrations/20261126020000_remove_duplicate_indexes.sql
   - id: openwiki-source-cdadb78bc2d07ca51761cc25
     resource: repo://crates/db/migrations/20261126030000_board_run_observation_indexes.sql
+  - id: openwiki-source-165dc49c4cb09f48d247e817
+    resource: repo://crates/db/migrations/20261201000000_remove_saved_filters.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-7b783ec1a704bf9dadb9c003
@@ -33,6 +35,8 @@ sources:
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-a12b66a13b2ce47a85d54985
+    resource: repo://crates/local-deployment/src/agent_process_registry.rs
   - id: openwiki-source-d4130322a85c68ce2ddc220a
     resource: repo://crates/server/build_metadata.rs
   - id: openwiki-source-f72d699e94c301e4e47d097c
@@ -51,6 +55,8 @@ sources:
     resource: repo://deploy/developer/switch/frontend_switch.py
   - id: openwiki-source-a764bf933c082e67ed4b6192
     resource: repo://deploy/developer/switch/launcher.py
+  - id: openwiki-source-668dcd1cbb12520ab064b910
+    resource: repo://deploy/developer/switch/process_drain.py
   - id: openwiki-source-417b2b5ecb26c89c1b06df88
     resource: repo://deploy/developer/switch/README.md
   - id: openwiki-source-9e0cfce0846bb98d2dc47de0
@@ -59,12 +65,16 @@ sources:
     resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-6dc3f97222d590fbb8686593
     resource: repo://deploy/developer/switch/test_split_build.py
+  - id: openwiki-source-e7008c7df8e6a266da0f493b
+    resource: repo://deploy/developer/switch/test_switch.py
   - id: openwiki-source-bb1ebe868e35e9e500714501
     resource: repo://Dockerfile
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
     resource: repo://package.json
   - id: openwiki-source-b7793decf9d7c9ba48e57e0f
     resource: repo://rust-toolchain.toml
+  - id: openwiki-source-6b8120d95640edd862b2bff6
+    resource: repo://scripts/check-i18n.mjs
   - id: openwiki-source-4460e7b365a8c7784f4bcfd6
     resource: repo://scripts/check-unused-i18n-keys.mjs
   - id: openwiki-source-ae4646e3b19ea3f8d3ca0476
@@ -81,7 +91,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
+generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 ---
 
 # 開発と検証
@@ -121,6 +131,8 @@ Cargoの `[env] force=true` も上書きできるよう、同じ値をコマン�
 
 ### 未使用翻訳キーの検査
 
+対応言語を追加するときは[翻訳の追加手順](../../CONTRIBUTORS.md#adding-a-ui-language)に従い、言語タグ名の JSON を 1 ファイル追加する。 `pnpm run i18n:check` はファイル名とタグ、5 namespace、英語原本と日本語の完全性、補間、オブジェクト衝突と各言語の複数形を検査する。部分訳と英語へのフォールバックの仕組みは[表示言語](../architecture/web-and-sync.md#ui-の表示言語と通知)を参照する。検査ロジックの回帰は `pnpm run i18n:test`、画面への登録は `pnpm -C packages/local-web build` 後の言語選択で確認する。[辞書検証](../../scripts/check-i18n.mjs)・[回帰](../../scripts/check-i18n.test.mjs)
+
 標準 `pnpm run lint` は ESLint と Clippy に続いて `check-unused-i18n-keys.mjs` を実行する。この検査は英語 locale の末端キーと TypeScript／React・schema metadata の参照を照合し、未使用候補があれば失敗する。`node scripts/check-unused-i18n-keys.mjs --list` は調査用で、候補があっても exit 0 になるため lint 成功の代用にはしない。[検査](../../scripts/check-unused-i18n-keys.mjs)・[実行順序](../../package.json)
 
 動的 prefix、複数形、shortcut などの参照を許容する保守的な検査であり、到達可能性の完全な証明ではない。削除前に参照を確認し、対応する locale 間の整合を保つ。
@@ -141,7 +153,9 @@ OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイ�
 
 `python3 scripts/ui4-preview.py` はLVKの管理DevServerから使う既存の専用preview launcherである。localの `config.json` に `instance`、`binary_sha256`、`backend_source_revision` が必要で、instanceはpreview配下に収まり既存のfixture DBを持つ必要がある。`target/debug/server` のhashとbackend source差分、fixtureの `bin/codex`・`bin/claude`、localhostの18444/18446が空いていることを検査してから起動する。占有processは停止しない。[launcher](../../scripts/ui4-preview.py)
 
-launcherは専用instanceと固定preview認証・接続設定を子へ渡す。終了時は子server/Viteを停止し、8秒の待機後も残る子をkillして終了を待つ。fixtureや認証を汎用に初期化するツールではないため、必要なfixtureを準備できなければ起動しない。共有環境への配置・切替の許可を与える手順でもない。
+launcher は専用 instance と preview 認証・接続設定を子へ渡す。監督プロセスの明示停止では子 server と Vite に終了を求め、共通 8 秒で残る子の終了も確認する。必要な fixture が用意できない場合は起動しない。
+
+対応 kit の管理 DevServer から起動するときは、wrapper から launcher まで `exec` で PID と独立 group を引き継ぐ。登録済みの preview は起動時の短い exec 区間だけ `start.lock` を共有取得し、ログを Workspace local の `.lvk/local/ui4-preview/preview.log` に出す。切替は独立 instance と group を照合できた preview の子孫を停止対象から外す。新しい管理サーバーは記録を読み直して状態確認と明示停止を行える。旧 manager／launcher で起動した preview2 は、対応 kit と管理サーバーの導入時に一度起動し直す。[停止対象と独立プレビュー](../../deploy/developer/switch/README.md#停止対象と独立プレビュー)・[管理記録](../../crates/local-deployment/src/agent_process_registry.rs)
 
 ## 共有 dev の分離ビルドと切替
 
@@ -157,10 +171,10 @@ launcherは専用instanceと固定preview認証・接続設定を子へ渡す。
 
 1. `python3 deploy/developer/switch/build.py --source /absolute/pinned-checkout --output /absolute/Workspace/.lvk/local/candidate --mode frontend --reason '旧SHAと対象SHA、変更入力、互換性判断'` で候補を作る。mode は表に従って選ぶ。成功時だけ完成候補名へ rename する。失敗した `.pending-*` は診断用であり、選択しない。[ビルド実装](../../deploy/developer/switch/build.py)
 2. frontend は固定 kit の `python3 /absolute/INSTANCE/switch/frontend_switch.py --bundle /absolute/Workspace/.lvk/local/candidate/frontend --reason '同じ判断根拠' --dry-run` で検査する。実行権限と対象を確認した後、`--dry-run` を外して切り替える。
-3. backend/both は `/absolute/INSTANCE/switch/start.sh --bundle /absolute/Workspace/.lvk/local/candidate/backend --dry-run` を経て、既存の[停止・backup・切替手順](../../deploy/developer/switch/README.md)の `--request-id UUID --no-new-work` 付き実行へ進む。安全停止、整合 backup、起動後の health と DB 確認を省略しない。
-4. frontend の結果は `frontend-operations/UUID/`、backend は `switch-operations/UUID/` で確認する。両 SHA と配信 JS/CSS hash、UI・API・WebSocket・MCP を確認する。frontend 単独なら backend の PID と SHA が不変であることも確認する。
+3. backend/both は `/absolute/INSTANCE/switch/start.sh --bundle /absolute/Workspace/.lvk/local/candidate/backend --dry-run` を経て、既存の[停止・backup・切替手順](../../deploy/developer/switch/README.md)の `--request-id UUID` 付き実行へ進む。dry-run の停止候補・除外対象・注意を確認する。実行では対象 PID、listener、データ利用者を照合し、対象を安全に停止してから整合 backup を取る。起動後は health・実 PID・DB を確認する。
+4. frontend 成功結果は `frontend-operations/UUID/`、backend の現行・成功結果は `switch-operations/UUID/` で確認する。非成功の backend／両側切替の段階と理由は[次の実切替受付まで](../concepts/runtime-access.md#process-と結果)に元の request ID で取得する。両 SHA と配信 JS/CSS hash、UI・API・WebSocket・MCP を確認する。frontend 単独なら backend の PID と SHA が不変であることも確認する。
 
-frontend bundle は HTML、Vite manifest の静的・動的依存、全ファイル hash と path を確認してから配置する。同じ SHA の別内容は上書きできない。`start.lock` 内で `current.json` 全体を原子的に選択し、HTTP health に失敗すると直前の選択へ戻す。ロック競合や未解決 backend operation は切替前に拒否する。[bundle](../../deploy/developer/switch/frontend_bundle.py)・[切替](../../deploy/developer/switch/frontend_switch.py)
+frontend bundle は HTML、Vite manifest の静的・動的依存、全ファイル hash と path を確認してから配置する。同じ SHA の別内容は上書きできない。`start.lock` 内で `current.json` 全体を原子的に選択し、HTTP health に失敗すると直前の選択へ戻す。実行中の切替は同じ `start.lock` が排他する。過去の失敗記録は次の切替受付を止めない。frontend 単独切替の復元確認に失敗した場合は、復旧用の前後の選択を保持する。[bundle](../../deploy/developer/switch/frontend_bundle.py)・[切替](../../deploy/developer/switch/frontend_switch.py)
 
 `build.json` は入力 SHA、判断、コマンド、ビルド時間、実バイナリ hash と補助バイナリの由来を残す。Cargo が再利用した補助バイナリの元コンパイル commit を推測せず、`original_build_revision` は不明として記録する。frontend operation は切替時間も記録する。
 
@@ -229,6 +243,17 @@ built preview は実行中の backend に接続する frontend のビルド結�
 - 行指紋の比較には `status` が含まれる。入力に `awaiting_arena` があると、[規定どおりの `failed` への変換](../architecture/workflow-runtime.md#旧-arena-の移行)でも `current data changed: <テーブル名>` で検証器が失敗する。このメッセージだけではデータ破損を判定できない。隔離コピーの移行前後で、期待した状態変換とそれ以外の差分を確認する。[行指紋の照合](../../tests/schema-retirement/verify_snapshot.py)
 
 [スナップショット検証器](../../tests/schema-retirement/verify_snapshot.py)と[索引・移行テスト](../../crates/db/tests/duplicate_indexes.rs)は隔離データを検査する。稼働 DB の切替や長期負荷は別の確認を要する。
+
+### 保存フィルター廃止を含む版への更新
+
+保存フィルターの旧方式は、Project の共有条件で絞った Issue を専用 Run で評価していた。現在は [Issue 検索](../concepts/issue-search.md)と、上位AI が選出した集合の[カンバングラフ](../concepts/kanban-graph.md)リンクを使う。前進移行 `20261201000000` は定義・操作レシート・評価キャッシュの 3 表と付随索引を除去する。Workspace・Session・Run 履歴や評価ディレクトリはこの移行の範囲外である。[廃止 SQL](../../crates/db/migrations/20261201000000_remove_saved_filters.sql)・[旧スキーマ](../../crates/db/migrations/20261123000000_saved_filters.sql)・[採用時の意図](../../docs/changes/2026-12-01-LOCAL-555-e9c9c35d.md)
+
+1. 旧スキーマの読み取り専用接続で、全 Project の `saved_filters`、`saved_filter_requests`、`saved_filter_semantic_cache` の件数を確認する。キャッシュは定義の ID に結合して Project を求め、`json_type(state_json, '$.pending') = 'object'` で旧評価予約を集計する。評価 Workspace の `container_ref` と Session・Run の状態を照合して稼働評価がないことを確認する。残存データがあれば所有者と保全方法を決める。
+2. `$LVK_INSTANCE_DIR/data/saved-filter-evaluations` の直下をリンクを辿らずに調べ、Workspace ID・履歴と照合する。稼働処理の終了と履歴・ファイルの保全を確認してから、別途退役を判断する。
+3. 書き込み停止後の移行前 DB を元 DB と同等の権限で保護し、隔離した復元先で整合性と対応する旧版からの読取りを確認する。新候補への移行と復帰をこのコピーで検証する。旧版への復帰には照合済みの移行前バックアップを使う。移行後の適用台帳には旧バイナリが持たない版が含まれる。[整合 backup と独立復元](server-container.md#整合backupと独立復元)
+4. 合成データでの回帰には `node scripts/dev-cargo.mjs test -p db --lib migration_compat` を使う。廃止前の 3 表に行を入れ、移行後にそれらが消えること、Issue・タグ・関係などの行と FTS 結果の保持、外部キー・整合性、再適用を検査する。[移行テスト](../../crates/db/src/migration_compat.rs)
+
+隔離 fixture は実インスタンスの保存データや旧評価の状態を証明しない。既知の旧開発 seed の移行チェックサム不一致から独立して検証するため、fixture は正規移行で初期化した一時 DB を使う。
 
 ## SQLite と SQLx の更新・互換性検証
 
