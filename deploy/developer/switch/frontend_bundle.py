@@ -114,19 +114,27 @@ def inspect(root):
     return validate(root, s.readjson(root / 'frontend.json'))
 
 
-def install(instance, source):
-    manifest = inspect(source)
+def install(instance, source, *, expected=None):
+    s.need(source.is_dir() and source.resolve() == source, 'Frontend directory alias refused')
+    s.need(not (source / 'frontend.json').is_symlink(), 'Frontend manifest alias refused')
+    manifest = s.readjson(source / 'frontend.json')
+    if expected is not None:
+        s.need(manifest == expected, 'Paired frontend differs from manifest')
+    sha = revision(manifest['revision'])
     root = instance / 'frontend-releases'
     root.mkdir(mode=0o700, exist_ok=True)
     s.need(root.resolve() == root, 'Frontend release root alias refused')
-    target = root / manifest['revision']
+    target = root / sha
     if target.exists():
+        if source != target:
+            validate(source, manifest)
         s.need(inspect(target) == manifest, 'Revision already has different assets')
         return manifest
     import uuid
     pending = root / ('.pending-' + uuid.uuid4().hex)
     shutil.copytree(source, pending, symlinks=True)
-    validate(pending, manifest)
+    s.need(not (pending / 'frontend.json').is_symlink()
+           and inspect(pending) == manifest, 'Frontend manifest changed while copying')
     # Flush the complete immutable tree before publishing its directory name.
     import start_binary
     start_binary.sync_tree(pending)

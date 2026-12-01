@@ -1,6 +1,7 @@
 """Developer artifact cutover; builds and migration compatibility belong to callers."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -76,7 +77,7 @@ def current():
     return selection
 
 
-def inspect(a):
+def bundle_manifest(a):
     bundle = path(a.bundle)
     s.need(bundle.is_dir(), "Bundle missing")
     s.need(
@@ -93,18 +94,13 @@ def inspect(a):
     if "issue_embedding" in manifest:
         expected.add("issue-embedding")
     s.need(set(p.name for p in bundle.iterdir()) == expected, "Unexpected bundle payload")
-    for name, digest in manifest["files"].items():
+    for name in manifest["files"]:
         f = bundle / name
         s.need(f.is_file() and os.access(f, os.X_OK), "Executable missing")
         s.need(not f.stat().st_mode & 0o022, "Writable executable refused")
-        s.need(s.digest(f) == digest, "Bundle executable hash mismatch")
-    if "issue_embedding" in manifest:
-        s.verify_embedding_payload(bundle / "issue-embedding", manifest["issue_embedding"])
     if "frontend" in manifest:
         s.need(CONFIG["environment"].get("LVK_DEV_EXTERNAL_FRONTEND") == "1",
                "Paired dist requires external dev frontend mode")
-        s.need(frontend.inspect(bundle / "frontend") == manifest["frontend"],
-               "Paired frontend differs from manifest")
         s.need(manifest.get("backend_revision") == manifest["frontend"]["revision"],
                "Paired update requires the same target commit")
     return {"bundle": str(bundle), "manifest": manifest}
@@ -155,23 +151,12 @@ def probe(release, manifest):
     return payload
 
 
-def observation():
-    s.need(
-        s.listeners(),
-        "Expected running instance; use the fixed launcher for initial startup",
-    )
-    pid = int((DEV / "server.pid").read_text())
-    want = s.identity(pid)
-    selection = current()
+def verify_launch_identity(want, selection, launch_hash):
+    pid = want["pid"]
     release = P(selection["release"])
     s.need(
         want["exe"] == str(release / "server") and want["cwd"] == str(DEV),
         "PID differs from current selection",
-    )
-    s.need(s.owns_port(pid), "Recorded PID does not own configured loopback port")
-    s.need(
-        s.digest(f"/proc/{pid}/exe") == selection["manifest"]["files"]["server"],
-        "Running executable hash differs",
     )
     env = dict(
         x.split(b"=", 1)
@@ -180,7 +165,7 @@ def observation():
     )
     s.need(env.get(b"LVK_INSTANCE_DIR") == str(DEV).encode(), "PID instance mismatch")
     s.need(
-        env.get(b"LVK_LAUNCH_CONFIG_SHA256") == s.digest(DEV / "launch.json").encode(),
+        env.get(b"LVK_LAUNCH_CONFIG_SHA256") == launch_hash.encode(),
         "Launch settings differ from running process",
     )
     s.need(
@@ -188,12 +173,29 @@ def observation():
         == str(release / "agent-process-host").encode(),
         "PID agent host mismatch",
     )
+
+
+def recorded_server():
+    return s.identity(int((DEV / "server.pid").read_text()))
+
+
+def observation(selection=None):
+    if selection is None:
+        selection = current()
+    want = recorded_server()
+    pid = want["pid"]
+    verify_launch_identity(want, selection, s.digest(DEV / "launch.json"))
+    s.need(s.owns_port(pid), "Recorded PID does not own configured loopback port")
+    s.need(
+        s.digest(f"/proc/{pid}/exe") == selection["manifest"]["files"]["server"],
+        "Running executable hash differs",
+    )
     return want
 
 
 def snapshot():
     return {
-        "identity": observation(),
+        "identity": recorded_server(),
         "instance": str(DEV),
         "data": str(DEV / "data"),
         "port": CONFIG["port"],
@@ -232,64 +234,7 @@ def stdio_owner(project):
     return "stdio-" + hashlib.sha256(json.dumps([os.getuid(), str(uuid.UUID(project))]).encode()).hexdigest()
 
 
-BUSY_RECHECK_SECONDS = 30
-
-
-def preflight(a, *, dry_run=False, expected=None):
-    channel_guard(a)
-    selected = inspect(a)
-    selected["snapshot"] = snapshot()
-    if expected is not None:
-        s.need(selected["snapshot"] == expected, "Running instance changed after admission")
-    s.need(
-        not any(p.is_symlink() for p in (DEV / "data").rglob("*")),
-        "Data symlinks refused",
-    )
-    size = sum(p.stat().st_size for p in (DEV / "data").rglob("*") if p.is_file())
-    artifact_size = sum(p.stat().st_size for p in P(selected["bundle"]).rglob("*") if p.is_file())
-    settings_size = sum(p.stat().st_size for p in (DEV / "switch").rglob("*") if p.is_file())
-    settings_size += sum((DEV / name).stat().st_size for name in ("launch.json", "current.json"))
-    selected["backup"] = {
-        "scope": ["data/", "launch.json", "current.json", "switch/"],
-        "data_bytes": size,
-        "artifact_bytes": artifact_size,
-        "required_free_bytes": size + artifact_size + settings_size,
-    }
-    enough_space = shutil.disk_usage(DEV).free >= selected["backup"]["required_free_bytes"]
-    pid = selected["snapshot"]["identity"]["pid"]
-    if dry_run:
-        selected["status"] = "validated"
-        selected["warnings"] = []
-        if not enough_space:
-            selected["warnings"].append("Insufficient backup space")
-        selected["observed_children"] = sorted(s.descendants(pid))
-        try:
-            selected["stop_plan"] = s.idle(pid)
-        except s.Refuse as error:
-            selected["warnings"].append(str(error))
-    else:
-        s.need(enough_space, "Insufficient backup space")
-        s.idle(pid)
-    return selected
-
-
-def initial_preflight(a, op, expected, stage):
-    # Only read-only preflight is repeated. Never drain, stop or recover twice.
-    try:
-        return preflight(a, expected=expected)
-    except s.Busy as busy:
-        s.save(op / "busy-recheck.json", {
-            "reason": str(busy),
-            "wait_seconds": BUSY_RECHECK_SECONDS,
-            "observed_at": time.time(),
-        })
-        stage("busy-wait")
-        time.sleep(BUSY_RECHECK_SECONDS)
-    stage("preflight")
-    return preflight(a, expected=expected)
-
-
-def preserve(selected, op):
+def preserve(selected, op, previous):
     release = DEV / "releases" / op.name
     release.mkdir(mode=0o700)
     for name, digest in selected["manifest"]["files"].items():
@@ -300,13 +245,12 @@ def preserve(selected, op):
         shutil.copytree(P(selected["bundle"]) / "issue-embedding", release / "issue-embedding", symlinks=True)
         s.verify_embedding_payload(release / "issue-embedding", selected["manifest"]["issue_embedding"])
     probe(release, selected["manifest"])
-    selected["release"] = str(release)
     # From here onward only copied payloads are consulted.
     result = {"release": str(release), "manifest": selected["manifest"]}
     if "frontend" in selected["manifest"]:
-        result["frontend"] = frontend.install(DEV, P(selected["bundle"]) / "frontend")
-    elif "frontend" in current():
-        result["frontend"] = current()["frontend"]
+        result["frontend"] = frontend.install(DEV, P(selected["bundle"]) / "frontend", expected=selected["manifest"]["frontend"])
+    elif "frontend" in previous:
+        result["frontend"] = previous["frontend"]
     return result
 
 
@@ -381,34 +325,40 @@ def retire_previous_receipt():
     root = DEV / "switch-operations"
     latest = root / ".latest-receipt"
     try:
-        op = root / str(uuid.UUID(latest.read_text()))
+        op = None if latest.is_symlink() else root / str(uuid.UUID(latest.read_text()))
     except FileNotFoundError:
         return
-    if op.exists():
-        s.need(op.is_dir() and not op.is_symlink(), "Invalid current receipt directory")
+    except (OSError, ValueError):
+        op = None
+    if op is not None and op.is_dir() and not op.is_symlink():
         try:
             succeeded = s.readjson(op / "result.json")["status"] == "succeeded"
-        except (FileNotFoundError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError):
             succeeded = False
         if not succeeded:
-            recovery = op / ".recovery-only"
-            s.atomic(recovery, b"")
-            transient = {
-                "request.json", "result.json", "selection.json", "worker.json",
-                "worker.log", "busy-recheck.json", "child-stop.json",
-            }
-            for entry in op.iterdir():
-                if entry.name.split(".switch-", 1)[0] in transient:
-                    entry.unlink()
-            if not (DEV / "releases" / op.name).exists() and list(op.iterdir()) == [recovery]:
-                recovery.unlink()
-                op.rmdir()
-            else:
-                fd = os.open(op, os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
+            # Historical recovery material may be unreadable or unwritable.
+            # The new operation only requires its own receipt to be durable.
+            try:
+                recovery = op / ".recovery-only"
+                s.atomic(recovery, b"")
+                transient = {
+                    "request.json", "result.json", "selection.json", "worker.json",
+                    "worker.log", "child-stop.json",
+                }
+                for entry in op.iterdir():
+                    if entry.name.split(".switch-", 1)[0] in transient:
+                        entry.unlink()
+                if not (DEV / "releases" / op.name).exists() and list(op.iterdir()) == [recovery]:
+                    recovery.unlink()
+                    op.rmdir()
+                else:
+                    fd = os.open(op, os.O_DIRECTORY)
+                    try:
+                        os.fsync(fd)
+                    finally:
+                        os.close(fd)
+            except OSError:
+                pass
     latest.unlink()
     fd = os.open(root, os.O_DIRECTORY)
     try:
@@ -487,7 +437,6 @@ def health(proc, selected):
                 == selected["manifest"]["files"]["server"],
                 "Launched binary hash mismatch",
             )
-            verify_release(selected)
             if "frontend" in selected:
                 frontend.health(selected["frontend"])
             for name, digest in selected["manifest"]["assets"].items():
@@ -521,37 +470,30 @@ def execute(op, request, config_path):
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
-        stage("preflight")
+        stage("preparing")
         channel_guard(a)
-        inspect(a)
-        expected = request.get("snapshot")
-        s.need(snapshot() == expected, "Running instance changed after admission")
-        stage("preflight")
-        selected = initial_preflight(a, op, expected, stage)
-        expected = request.get("snapshot")
-        if expected:
-            s.need(
-                selected["snapshot"] == expected,
-                "Running instance changed after admission",
-            )
-        s.save(op / "selection.json", selected)
-        previous = current()
-        verify_release(previous)
-        selected = preserve(selected, op)
+        expected = request["snapshot"]
+        previous = expected["current"]
+        candidate = bundle_manifest(a)
+        s.save(op / "selection.json", candidate)
+        selected = preserve(candidate, op, previous)
         sync_tree(P(selected["release"]))
         s.save(op / "launch-selection.json", selected)
         stage("stopping")
         s.need(snapshot() == expected, "Launch settings or running identity changed")
-        verify_release(selected)
+        verify_launch_identity(expected["identity"], previous, expected["launch_hash"])
         verify_release(previous)
         channel_guard(a)
-        s.idle(expected["identity"]["pid"])
-        s.stop(expected["identity"], previous["manifest"]["files"]["server"], operation=op)
+        preserved = s.stop(expected["identity"], previous["manifest"]["files"]["server"], operation=op)
         stage("backup")
-        s.stopped()
         (op / "settings").mkdir(mode=0o700)
         for name in ["launch.json", "current.json"]:
             shutil.copy2(DEV / name, op / "settings" / name)
+        s.need(
+            s.digest(op / "settings/launch.json") == expected["launch_hash"]
+            and s.readjson(op / "settings/current.json") == previous,
+            "Copied launch settings do not match the stopped selection",
+        )
         shutil.copytree(DEV / "switch", op / "settings/switch")
         manifest = s.backup_data(DEV / "data", op / "data")
         s.verify_tree(op / "data", manifest)
@@ -564,7 +506,7 @@ def execute(op, request, config_path):
             ).encode(),
         )
         stage("switching")
-        s.stopped()
+        s.stopped(preserved)
         s.need(
             s.digest(DEV / "launch.json") == expected["launch_hash"]
             and current() == previous,
@@ -608,10 +550,10 @@ def execute(op, request, config_path):
             },
         )
     except BaseException as error:
-        state.update(
-            status="failed",
-            reason=str(error) if isinstance(error, s.Refuse) else type(error).__name__,
-        )
+        reason = str(error) if isinstance(error, s.Refuse) else type(error).__name__
+        if isinstance(error, OSError) and error.errno in errno.errorcode:
+            reason += f" ({errno.errorcode[error.errno]})"
+        state.update(status="failed", reason=reason)
     finally:
         write_state(op, state)
     return state
@@ -627,7 +569,6 @@ def submit(a, config_path):
             "snapshot_stdin",
             "asynchronous",
             "status",
-            "dry_run",
             "request_id",
             "owner",
             "worker",
@@ -745,7 +686,6 @@ def main():
     p.add_argument("--stdio-port", type=int, help=argparse.SUPPRESS)
     p.add_argument("--purpose", help=argparse.SUPPRESS)
     p.add_argument("--status", action="store_true")
-    p.add_argument("--dry-run", action="store_true")
     p.add_argument("--snapshot-stdin", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--worker", help=argparse.SUPPRESS)
     p.add_argument("--lock-fd", type=int, help=argparse.SUPPRESS)
@@ -754,7 +694,7 @@ def main():
     os.umask(0o077)
     config = configure(a.instance)
     if a.stdio_project is not None:
-        s.need(a.owner == "operator" and not a.worker and not a.snapshot_stdin and not a.dry_run, "Invalid stdio invocation")
+        s.need(a.owner == "operator" and not a.worker and not a.snapshot_stdin, "Invalid stdio invocation")
         channel_guard(a)
         a.owner = stdio_owner(a.stdio_project)
         if not a.status:
@@ -779,9 +719,6 @@ def main():
         result = execute(op, s.readjson(op / "request.json"), config)
     elif a.status:
         result = status(a.request_id, a.owner)
-    elif a.dry_run:
-        s.need(a.bundle, "--bundle required")
-        result = preflight(a, dry_run=True)
     else:
         s.need(a.bundle and a.request_id, "--bundle and --request-id required")
         result = submit(a, config)

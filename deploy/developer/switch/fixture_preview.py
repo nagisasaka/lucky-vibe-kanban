@@ -26,17 +26,25 @@ def serve(root):
 
 
 def supervise():
-    owner = Path(os.environ['LVK_SWITCH_PREVIEW_OWNER'])
-    root = Path(os.environ['LVK_INSTANCE_DIR'])
+    legacy = 'FIXTURE_LEGACY_PREVIEW' in os.environ
+    if legacy:
+        owner = Path(os.environ['LVK_INSTANCE_DIR'])
+        root = Path(os.environ['FIXTURE_PREVIEW'])
+    else:
+        owner = Path(os.environ['LVK_SWITCH_PREVIEW_OWNER'])
+        root = Path(os.environ['LVK_INSTANCE_DIR'])
     pid = os.getpid()
     registry = owner / 'data/runtime/agent-process-registry.json'
     start = Path('/proc/self/stat').read_text().rsplit(')', 1)[1].split()[19]
     boot = Path('/proc/sys/kernel/random/boot_id').read_text().strip()
     registry.parent.mkdir()
     registry.write_text(json.dumps({'version': 1, 'processes': [{
-        'pid': pid, 'process_group_id': pid, 'devserver_start': f'{boot}:{start}',
+        'pid': pid, 'process_group_id': pid,
+        **({} if legacy else {'devserver_start': f'{boot}:{start}'}),
     }]}))
-    child = subprocess.Popen([sys.executable, __file__, str(root)], env={})
+    env = {'LVK_INSTANCE_DIR': str(root)} if legacy else {}
+    shared_data = os.environ.get('FIXTURE_PREVIEW_SHARED_DATA')
+    child = subprocess.Popen([sys.executable, __file__, str(root), *([shared_data] if shared_data else [])], env=env)
     try:
         signal.signal(signal.SIGTERM, lambda *_: child.terminate())
         child.wait(timeout=60)
@@ -47,7 +55,10 @@ def supervise():
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 2:
+    if len(sys.argv) == 3:
+        with open(sys.argv[2], 'rb'):
+            serve(Path(sys.argv[1]))
+    elif len(sys.argv) == 2:
         serve(Path(sys.argv[1]))
     else:
         supervise()

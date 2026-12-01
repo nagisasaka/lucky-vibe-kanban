@@ -1,5 +1,5 @@
-# Reused process/idle/backup primitives from the reviewed dev controller.
-import fcntl, hashlib, json, os, pathlib, select, shutil, signal, sqlite3, time, urllib.request, uuid
+# Reused process/backup primitives from the reviewed dev controller.
+import fcntl, hashlib, json, os, pathlib, select, shutil, sqlite3, time, urllib.request, uuid
 from contextlib import closing
 
 P = pathlib.Path
@@ -15,15 +15,6 @@ def configure(instance, port):
 
 class Refuse(Exception):
     pass
-
-
-class Busy(Refuse):
-    """Transient physical occupancy; never an authorization or integrity failure."""
-
-
-def need_idle(ok, why):
-    if not ok:
-        raise Busy(why)
 
 
 def need(ok, why):
@@ -167,18 +158,7 @@ def ro(path):
     return closing(c)
 
 
-def idle(server_pid):
-    """Check physical ownership and data use before the pidfd-bound stop."""
-    import process_drain
-
-    rows = process_drain.processes()
-    need(server_pid in rows, "Server disappeared before child inspection")
-    children, excluded = process_drain.plan(rows, server_pid)
-    pre_stop_writers(server_pid, allowed_pids=children)
-    return {"targets": sorted(children), "excluded": sorted(excluded)}
-
-
-def process_files(p):
+def process_files(p, *, include_fds=True):
     # exec/exit can briefly revoke procfs access even for the same UID. Retry a
     # bounded observation; never silently ignore a persistently unreadable process.
     for attempt in range(20):
@@ -191,6 +171,8 @@ def process_files(p):
                 if b"=" in x
             )
             targets = []
+            if not include_fds:
+                return env, targets
             for fd in (p / "fd").iterdir():
                 try:
                     targets.append(os.readlink(fd))
@@ -204,33 +186,25 @@ def process_files(p):
     raise Refuse("Cannot inspect live process")
 
 
-def stopped():
+def stopped(preserved=None):
     need(not listeners(), "Instance port still in use")
-    for p in P("/proc").iterdir():
-        if not p.name.isdigit() or int(p.name) == os.getpid():
-            continue
-        env, targets = process_files(p)
-        need(
-            env.get(b"LVK_INSTANCE_DIR") != str(DEV).encode(),
-            f"Instance process remains: PID {p.name}",
-        )
-        need(
-            not any(t.startswith(str(DEV / "data") + "/") for t in targets),
-            f"Instance data open by PID {p.name}",
-        )
+    check_other_data_users(None, preserved=preserved)
 
 
-def pre_stop_writers(allowed_pid, *, allowed_pids=()):
+def check_other_data_users(allowed_pid, allowed_pids=(), preserved=None):
+    allowed = {os.getpid(), allowed_pid, *allowed_pids}
+    preserved = preserved or {}
+    data = str(DEV / "data")
     for p in P("/proc").iterdir():
-        if not p.name.isdigit() or int(p.name) in {os.getpid(), allowed_pid, *allowed_pids}:
+        if not p.name.isdigit() or int(p.name) in allowed:
             continue
         env, targets = process_files(p)
-        need_idle(
-            env.get(b"LVK_INSTANCE_DIR") != str(DEV).encode(),
-            f"Other instance process remains: PID {p.name}",
-        )
-        need_idle(
-            not any(t.startswith(str(DEV / "data") + "/") for t in targets),
+        if env.get(b"LVK_INSTANCE_DIR") == os.fsencode(DEV):
+            row = preserved.get(int(p.name))
+            need(row is not None and identity(int(p.name))["start"] == row["start"],
+                 f"Other instance process remains: PID {p.name}")
+        need(
+            not any(t == data or t.startswith(data + "/") for t in targets),
             f"Other instance data reader/writer: PID {p.name}",
         )
 
@@ -246,7 +220,7 @@ def stop(want, expected_hash, require_port=True, *, operation=None):
         if require_port:
             need(owns_port(pid), "Instance port does not belong to expected dev")
         import process_drain
-        protected = process_drain.terminate(want, fd, operation)
+        protected, legacy = process_drain.terminate(want, fd, operation)
         deadline = time.monotonic() + 60
         while not select.select([fd], [], [], 0)[0]:
             process_drain.check_shutdown(pid, protected)
@@ -255,7 +229,12 @@ def stop(want, expected_hash, require_port=True, *, operation=None):
     finally:
         os.close(fd)
     # SQLx/process shutdown may take a moment to close all descriptors.
-    stopped()
+    rows = process_drain.processes() if legacy else {}
+    for child, row in legacy.items():
+        need(child in rows and rows[child]["state"] != "Z" and process_drain.stable(row, rows[child]),
+             f"Legacy preview exited during server shutdown: PID {child}")
+    stopped(legacy)
+    return legacy
 
 
 def tree_manifest(root):
@@ -275,6 +254,8 @@ def verify_tree(root, manifest):
 
 def backup_data(source, dest):
     need(not dest.exists(), "Backup destination already exists")
+    need(not source.is_symlink() and not any(p.is_symlink() for p in source.rglob("*")),
+         "Cannot back up aliased instance data")
     shutil.copytree(
         source,
         dest,

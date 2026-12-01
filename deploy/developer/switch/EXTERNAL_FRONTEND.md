@@ -37,14 +37,11 @@ python3 deploy/developer/switch/build.py \
   --reason '比較した旧SHA→対象SHA、変更ファイル、API互換性の判断根拠'
 python3 /absolute/INSTANCE/switch/frontend_switch.py \
   --bundle /absolute/Workspace/.lvk/local/candidate/frontend \
-  --reason '同じ判断根拠' --dry-run
-python3 /absolute/INSTANCE/switch/frontend_switch.py \
-  --bundle /absolute/Workspace/.lvk/local/candidate/frontend \
   --reason '同じ判断根拠'
 ```
 
 フロント単独ビルドは Cargo を呼びません。完成した dist の全ファイル、HTML、
-Vite manifest の静的・動的依存を検証してからコピーし、同期・再検証後に選択します。
+Vite manifest の静的・動的依存を、コピーした内容と照合し、同期後に選択します。
 server/host/stdio MCP の再起動、DB ファイルの直接操作・migration・backup、Run の操作を行いません。
 HTTP health のアセット hash 照合に失敗した場合は、同じロック内で直前の選択へ戻します。
 成功した結果と前後の選択は `frontend-operations/UUID/` に残ります。
@@ -55,8 +52,6 @@ HTTP health のアセット hash 照合に失敗した場合は、同じロッ�
 必ず記録します。後者は同一 SHA の dist とバイナリを bundle に含めます。
 
 ```sh
-/absolute/INSTANCE/switch/start.sh \
-  --bundle /absolute/Workspace/.lvk/local/candidate/backend --dry-run
 /absolute/INSTANCE/switch/start.sh \
   --bundle /absolute/Workspace/.lvk/local/candidate/backend \
   --request-id UUID
@@ -97,7 +92,6 @@ Cargo は同じ checkout の依存グラフとビルド入力の鮮度に基づ�
 で保持済みの旧 dist を再選択します。旧 index を持つタブの世代付き chunk は保持されます。
 実切替は無効な候補とロック競合を拒否します。受付時に現行backend操作の非成功の結果照会が終了します。
 元のbackendの復旧データと成功結果は引き続き使えます。
-dry-runは選択と候補を読取検証します。
 
 バックエンド／両側の失敗後は従来どおり停止段階・backup・実プロセス・DB を確認します。
 DB migration の自動 rollback はありません。旧 DB との互換性・必要な復元を確認した上で、

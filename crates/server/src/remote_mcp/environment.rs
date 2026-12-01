@@ -178,7 +178,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "self_restart",
-            "Explicit developer-instance switch through the installed engine, not run_process. Requires execution setting/scope and instance configuration. Initial busy preflight waits 30 seconds and rechecks once; other failures are not retried. Admission is not cutover; query get_self_restart_operation using the same request_id after reconnection.",
+            "Explicit developer-instance switch through the installed engine, not run_process. Requires execution setting/scope and instance configuration. Query get_self_restart_operation using the same request_id after reconnection.",
             json!({"project_id":uuid,"request_id":uuid,"purpose":text,"bundle":text,"no_new_work":{"type":"boolean"}}),
             &["project_id", "request_id", "bundle"],
             true,

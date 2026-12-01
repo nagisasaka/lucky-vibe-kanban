@@ -30,7 +30,7 @@ struct Status {
 #[tool_router(router = self_restart_tools_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Explicit developer-instance self restart through the installed common engine using local UID/instance trust, not an OAuth principal. Requires user authorisation and enabled runtime execution. After durable admission end this Codex Run so its children/writers can settle; admission is not restart success. The engine waits 30 seconds and rechecks once only if its initial preflight is busy. Query get_self_restart_operation with the same request_id after reconnecting. Never substitute run_process or kill."
+        description = "Explicit developer-instance self restart through the installed common engine using local UID/instance trust, not an OAuth principal. Requires user authorisation and enabled runtime execution. The worker takes over after admission and stops the target tree. Query get_self_restart_operation with the same request_id after reconnecting. Never substitute run_process or kill."
     )]
     async fn self_restart(
         &self,
@@ -217,7 +217,7 @@ impl McpServer {
             .stderr(std::process::Stdio::null())
             .kill_on_drop(true);
         // Only admission/status is awaited. The existing detached worker owns the
-        // durable lock and waits for this caller's writers to settle independently.
+        // durable lock and runs the cutover after the admission client exits.
         let child = command.spawn()?;
         *effects_possible = name == "self_restart";
         let output =
@@ -242,7 +242,7 @@ impl McpServer {
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn engine_preflight_refusal_is_known_and_preserves_permission_category() {
+    async fn engine_authorization_refusal_is_known_and_preserves_permission_category() {
         let server = McpServer::new_global("https://outside.invalid");
         let result = server.restart_via_engine("self_restart",json!({"project_id":Uuid::new_v4(),"request_id":Uuid::new_v4(),"purpose":"fixture","bundle":"/fixture","no_new_work":true})).await.unwrap();
         let value = result.structured_content.unwrap();

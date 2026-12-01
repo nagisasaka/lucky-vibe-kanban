@@ -918,6 +918,92 @@ fn default_registry_path() -> PathBuf {
         .join(REGISTRY_FILE_NAME)
 }
 
+/// Cutover's stop audit identifies only the legacy groups the worker has
+/// proved independent. Bind it to this server and to the held switch lock.
+#[cfg(target_os = "linux")]
+pub(crate) fn legacy_preview_shutdowns(owner: &Path) -> io::Result<HashMap<u32, String>> {
+    use std::fs::{File, TryLockError};
+
+    #[derive(Deserialize)]
+    struct ServerIdentity {
+        pid: u32,
+        boot: String,
+        start: String,
+    }
+
+    #[derive(Deserialize)]
+    struct StopAudit {
+        server: ServerIdentity,
+        #[serde(default)]
+        legacy_previews: HashMap<u32, String>,
+    }
+
+    fn read<T>(read: impl FnOnce() -> io::Result<T>) -> io::Result<Option<T>> {
+        match read() {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
+    let Some(lock) = read(|| File::open(owner.join("start.lock")))? else {
+        return Ok(HashMap::new());
+    };
+    match lock.try_lock() {
+        Ok(()) => return Ok(HashMap::new()),
+        Err(TryLockError::WouldBlock) => {}
+        Err(TryLockError::Error(error)) => return Err(error),
+    }
+    let operations = owner.join("switch-operations");
+    let Some(request) = read(|| std::fs::read_to_string(operations.join(".latest-receipt")))?
+    else {
+        return Ok(HashMap::new());
+    };
+    let Ok(request) = Uuid::parse_str(request.trim()) else {
+        return Ok(HashMap::new());
+    };
+    let operation = operations.join(request.to_string());
+    let Some(result) = read(|| std::fs::read(operation.join("result.json")))? else {
+        return Ok(HashMap::new());
+    };
+    let result: serde_json::Value = serde_json::from_slice(&result)?;
+    if result["status"] != "running" || result["stage"] != "stopping" {
+        return Ok(HashMap::new());
+    }
+    let Some(audit) = read(|| std::fs::read(operation.join("child-stop.json")))? else {
+        return Ok(HashMap::new());
+    };
+    let audit: StopAudit = serde_json::from_slice(&audit)?;
+    let pid = std::process::id();
+    if audit.server.pid != pid
+        || process_start_identity(pid)?.as_deref()
+            != Some(format!("{}:{}", audit.server.boot, audit.server.start).as_str())
+    {
+        return Ok(HashMap::new());
+    }
+    Ok(audit
+        .legacy_previews
+        .into_iter()
+        .map(|(pid, start)| (pid, format!("{}:{start}", audit.server.boot)))
+        .collect())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn matches_legacy_preview(
+    process: &RegisteredAgentProcess,
+    starts: &HashMap<u32, String>,
+) -> bool {
+    use nix::unistd::{Pid, getpgid};
+
+    let Ok(pid) = i32::try_from(process.pid) else {
+        return false;
+    };
+    process.process_group_id == Some(process.pid)
+        && starts.get(&process.pid).is_some_and(|start| {
+            matches!(process_start_identity(process.pid), Ok(Some(actual)) if actual == *start)
+                && matches!(getpgid(Some(Pid::from_raw(pid))), Ok(group) if group.as_raw() == pid)
+        })
+}
+
 #[cfg(target_os = "linux")]
 pub(crate) fn process_start_identity(pid: u32) -> io::Result<Option<String>> {
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")?;
@@ -982,6 +1068,51 @@ mod tests {
             devserver_start: None,
             registered_at_ms: u64::from(pid),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn legacy_preview_shutdown_audit_is_bound_to_live_cutover() {
+        use std::fs::{self, File};
+
+        let temp = TempDir::new().unwrap();
+        let root = temp.path();
+        let request = Uuid::new_v4();
+        let operations = root.join("switch-operations");
+        let op = operations.join(request.to_string());
+        fs::create_dir_all(&op).unwrap();
+        fs::write(operations.join(".latest-receipt"), request.to_string()).unwrap();
+        let result = op.join("result.json");
+        fs::write(&result, r#"{"status":"running","stage":"stopping"}"#).unwrap();
+        let lock = File::create(root.join("start.lock")).unwrap();
+        let pid = std::process::id();
+        let identity = process_start_identity(pid).unwrap().unwrap();
+        let (boot, start) = identity.split_once(':').unwrap();
+        let audit = op.join("child-stop.json");
+        let write_audit = |server_start| {
+            fs::write(
+                &audit,
+                serde_json::json!({
+                    "server": { "pid": pid, "boot": boot, "start": server_start },
+                    "legacy_previews": { "42": "123" }
+                })
+                .to_string(),
+            )
+            .unwrap();
+        };
+
+        write_audit(start);
+        assert!(legacy_preview_shutdowns(root).unwrap().is_empty());
+        lock.lock().unwrap();
+        assert_eq!(
+            legacy_preview_shutdowns(root).unwrap()[&42],
+            format!("{boot}:123")
+        );
+        write_audit("stale");
+        assert!(legacy_preview_shutdowns(root).unwrap().is_empty());
+        write_audit(start);
+        fs::write(result, r#"{"status":"failed","stage":"stopping"}"#).unwrap();
+        assert!(legacy_preview_shutdowns(root).unwrap().is_empty());
     }
 
     fn registry_in_temp_dir(temp_dir: &TempDir) -> AgentProcessRegistry {

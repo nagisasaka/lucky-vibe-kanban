@@ -5,6 +5,7 @@ import json
 import os
 import select
 import signal
+import subprocess
 import time
 
 import start_support as s
@@ -41,6 +42,24 @@ def plan(rows, pid, seeds=(), protected=None):
     excluded = {}
     dev = os.fsencode(s.DEV)
     pending = [(child, None) for child in children[pid]]
+    managed = registered_groups()
+    # The previous manager's session can outlive its leader. A preserved
+    # supervisor still inherits dev's environment on later cutovers.
+    for child, registered_start in managed.items():
+        row = rows.get(child)
+        if (row is None or row['state'] == 'Z' or row['uid'] != owner
+                or row['group'] != child or row['session'] in (child, rows[pid]['session'])):
+            continue
+        if rows.get(row['session'], {}).get('state', 'Z') != 'Z':
+            continue
+        env, _ = s.process_files(s.P(f'/proc/{child}'), include_fds=False)
+        if env.get(b'LVK_INSTANCE_DIR') != dev:
+            continue
+        foreign = legacy_instance(child, rows, children[child])
+        if foreign is not None:
+            verify_registered_start(child, row, registered_start)
+            excluded[child] = dict(row, legacy_preview=True)
+            pending.extend((p, foreign) for p in children[child])
     detached = iter(seeds)
     while True:
         if not pending:
@@ -56,16 +75,23 @@ def plan(rows, pid, seeds=(), protected=None):
             s.need(foreign is None, f'Pinned child entered foreign subtree: PID {child}')
             continue
         s.need(row['uid'] == owner, f'Child owner mismatch: PID {child}')
-        env, _ = s.process_files(s.P(f'/proc/{child}'))
+        env, _ = s.process_files(s.P(f'/proc/{child}'), include_fds=False)
         instance = env.get(b'LVK_INSTANCE_DIR')
-        if foreign is None and instance not in (None, dev):
-            foreign = foreign_root(child, row, env, pid)
+        legacy = False
+        if foreign is None:
+            if instance not in (None, dev):
+                foreign, legacy = foreign_root(child, row, env, pid, managed)
+            elif child in managed and row['parent'] == pid and row['group'] == child:
+                foreign = legacy_instance(child, rows, children[child])
+                if foreign is not None:
+                    verify_registered_start(child, row, managed[child])
+                    legacy = True
         if foreign is not None:
-            if instance not in (None, foreign):
+            if not legacy and instance not in (None, foreign):
                 s.need(instance != dev, f'Target instance in foreign subtree: PID {child}')
                 foreign_directory(child, row, instance)
                 foreign = instance
-            excluded[child] = row
+            excluded[child] = dict(row, legacy_preview=True) if legacy else row
         else:
             s.need(child not in protected or not stable(protected[child], row),
                    f'Foreign child ancestry changed: PID {child}')
@@ -85,39 +111,105 @@ def foreign_directory(pid, row, instance):
         valid = (path.is_absolute() and path.resolve() == path and path.is_dir()
                  and path.stat().st_uid == row['uid'] and not s.DEV.is_relative_to(path)
                  and not path.is_relative_to(s.DEV / 'data') and data.is_dir()
-                 and data.resolve() == data and data.stat().st_uid == row['uid'])
+                 and data.resolve() == data and data.stat().st_uid == row['uid']
+                 and not data.samefile(s.DEV / 'data'))
+        if valid:
+            target_db = s.DEV / 'data/db.v2.sqlite'
+            peer_db = data / target_db.name
+            valid = not peer_db.is_symlink() and not (
+                peer_db.is_file() and target_db.is_file() and peer_db.samefile(target_db)
+            )
     except (OSError, RuntimeError):
         valid = False
     s.need(valid, f'Child belongs to another instance with unconfirmed directory: PID {pid}')
 
 
-def foreign_root(pid, row, env, server_pid):
+def foreign_root(pid, row, env, server_pid, managed):
     instance = env[b'LVK_INSTANCE_DIR']
     foreign_directory(pid, row, instance)
     s.need(row['group'] == pid, f'Child belongs to another instance without an independent group: PID {pid}')
-    if row['session'] != pid:
-        s.need(row['parent'] == server_pid and env.get(b'LVK_SWITCH_PREVIEW_OWNER') == os.fsencode(s.DEV)
-               and registered_preview(pid, row),
-               f'Child belongs to another instance without a confirmed managed launcher: PID {pid}')
-    return instance
+    if row['session'] == pid:
+        return instance, False
+    s.need(row['parent'] == server_pid and env.get(b'LVK_SWITCH_PREVIEW_OWNER') == os.fsencode(s.DEV)
+           and pid in managed and managed[pid] in (None, f"{boot_id()}:{row['start']}"),
+           f'Child belongs to another instance without a confirmed managed launcher: PID {pid}')
+    return instance, managed[pid] is None
 
 
-def registered_preview(pid, row):
-    # The current management server registered this exact process before it
-    # exec'd the preview supervisor. A copied environment marker is insufficient.
+def boot_id():
+    return s.P('/proc/sys/kernel/random/boot_id').read_text().strip()
+
+
+def verify_registered_start(pid, row, registered_start):
+    s.need(registered_start in (None, f"{boot_id()}:{row['start']}"),
+           f'Managed preview registration refers to another process: PID {pid}')
+
+
+def registered_groups():
     try:
         registry = s.readjson(s.DEV / 'data/runtime/agent-process-registry.json')
-    except (FileNotFoundError, ValueError):
-        return False
+    except (OSError, ValueError):
+        return {}
     if not isinstance(registry, dict) or registry.get('version') != 1:
-        return False
+        return {}
     entries = registry.get('processes')
-    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-        return False
-    boot = s.P('/proc/sys/kernel/random/boot_id').read_text().strip()
-    identity = f"{boot}:{row['start']}"
-    return sum(entry.get('pid') == pid and entry.get('process_group_id') == pid
-               and entry.get('devserver_start') == identity for entry in entries) == 1
+    if not isinstance(entries, list):
+        return {}
+    groups = {}
+    duplicates = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        pid = entry.get('pid')
+        if type(pid) is not int or pid != entry.get('process_group_id'):
+            continue
+        if pid in groups:
+            duplicates.add(pid)
+        groups[pid] = entry.get('devserver_start')
+    return {pid: start for pid, start in groups.items() if pid not in duplicates}
+
+
+def legacy_instance(pid, rows, children):
+    # The old supervisor inherits dev's environment and supplies the foreign
+    # instance only to the programs it starts. Prove the live boundary across
+    # all direct branches, using the registered PID/group as a hint.
+    root = rows[pid]
+    branch_instances = set()
+    for child in children:
+        row = rows[child]
+        if row['state'] == 'Z':
+            continue
+        env, _ = s.process_files(s.P(f'/proc/{child}'), include_fds=False)
+        instance = env.get(b'LVK_INSTANCE_DIR')
+        if instance not in (None, os.fsencode(s.DEV)):
+            foreign_directory(child, row, instance)
+        branch_instances.add(instance)
+        if row['group'] != pid or row['uid'] != root['uid']:
+            branch_instances.add(None)
+    foreign = branch_instances - {None, os.fsencode(s.DEV)}
+    if not foreign:
+        return None
+    s.need(len(branch_instances) == 1, f'Ambiguous managed preview group: PID {pid}')
+    return foreign.pop()
+
+
+def require_legacy_shutdown_support(want):
+    # Older manager binaries terminate all tracked groups on TERM, even when
+    # the switch engine itself never signals those groups. Execute the exact
+    # pinned image's DB-free capability command.
+    try:
+        pid = want['pid']
+        with open(f'/proc/{pid}/exe', 'rb') as binary:
+            s.need(s.same(s.identity(pid), want), 'Server identity changed before TERM')
+            image_fd = binary.fileno()
+            result = subprocess.run(
+                ['server', 'runtime-payload'], executable=f'/proc/self/fd/{image_fd}', pass_fds=(image_fd,),
+                cwd=s.DEV, env={'PATH': '/usr/bin:/bin'}, capture_output=True, timeout=20,
+            )
+        supported = result.returncode == 0 and json.loads(result.stdout).get('legacy_preview_shutdown') is True
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        supported = False
+    s.need(supported, 'Running server cannot preserve its legacy managed preview on TERM')
 
 
 def check_shutdown(pid, protected):
@@ -141,15 +233,17 @@ def terminate(want, server_fd, operation=None, timeout=10):
     pid = want['pid']
     handles = {}
     protected = {}
+    legacy = {}
     paused = set()
     server_paused = False
-    deadline = time.monotonic() + timeout
 
-    def audit():
+    def audit(handoff=False):
         if operation is not None:
+            managed_legacy = {str(p): row['start'] for p, row in legacy.items() if row['parent'] == pid}
             s.atomic(operation / 'child-stop.json', json.dumps({
                 'server': want, 'processes': {str(p): row for p, (_, row) in handles.items()},
                 'excluded': {str(p): row for p, row in protected.items()},
+                'legacy_previews': managed_legacy if handoff else {},
             }).encode())
 
     def capture(rows):
@@ -160,6 +254,11 @@ def terminate(want, server_fd, operation=None, timeout=10):
                 s.need(child in rows and stable(row, rows[child]), 'Child PID identity changed')
                 active.add(child)
         targets, excluded = plan(rows, pid, active, protected)
+        for child, row in excluded.items():
+            if row.get('legacy_preview'):
+                s.need(child not in legacy or stable(legacy[child], row),
+                       f'Legacy preview PID identity changed: PID {child}')
+                legacy[child] = row
         protected.update(excluded)
         s.need(os.getpid() not in targets, 'Switch worker is inside target tree; cannot stop itself')
         for child in sorted(targets - known):
@@ -184,6 +283,11 @@ def terminate(want, server_fd, operation=None, timeout=10):
                'Server identity/owner changed before child stop')
         s.need(rows[pid]['state'] not in ('T', 't'), 'Server was already stopped')
         capture(rows)  # Validate all boundaries before the first signal.
+        if any(row['parent'] == pid for row in legacy.values()):
+            s.need(operation is not None, 'Legacy preview preservation requires a switch receipt')
+            require_legacy_shutdown_support(want)
+        admitted_legacy = set(legacy)
+        deadline = time.monotonic() + timeout
         signal.pidfd_send_signal(server_fd, signal.SIGSTOP)
         server_paused = True
         while True:
@@ -205,10 +309,12 @@ def terminate(want, server_fd, operation=None, timeout=10):
             time.sleep(.01)
         # The source and every live target are now frozen. Neither can fork while
         # we signal the captured tree. No PGID/session/name/cwd kill selection.
-        s.pre_stop_writers(pid, allowed_pids=handles.keys())
+        s.need(set(legacy) <= admitted_legacy, 'New legacy preview during child stop')
+        s.check_other_data_users(pid, handles, legacy)
+        current = processes()
         for child, (fd, row) in handles.items():
             if not select.select([fd], [], [], 0)[0]:
-                now = processes().get(child)
+                now = current.get(child)
                 s.need(now is not None and stable(row, now), 'Pinned child identity changed')
         for fd, _ in handles.values():
             if not select.select([fd], [], [], 0)[0]:
@@ -217,10 +323,12 @@ def terminate(want, server_fd, operation=None, timeout=10):
             s.need(bool(select.select([fd], [], [], max(0, deadline - time.monotonic()))[0]),
                    'Child KILL timeout; no backup/cutover, inspect child-stop.json')
         check_shutdown(pid, protected)
-        s.pre_stop_writers(pid)
+        s.check_other_data_users(pid, preserved=legacy)
         s.need(s.same(s.identity(pid), want), 'Server identity changed before TERM')
+        if legacy:
+            audit(handoff=True)
         signal.pidfd_send_signal(server_fd, signal.SIGTERM)
-        return protected
+        return protected, legacy
     finally:
         for child in paused:
             fd = handles[child][0]

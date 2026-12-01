@@ -161,7 +161,6 @@ pub(super) async fn call(
         principal.allows("lvk:runtime:execute"),
         "Runtime execute permission required"
     );
-    configured().map_err(super::environment::preflight_error)?;
     let a: Restart = arguments(input.clone())?;
     let mut args = vec![
         "--async".into(),

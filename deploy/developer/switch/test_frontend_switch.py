@@ -45,7 +45,9 @@ class FrontendSwitchTests(unittest.TestCase):
             patch.object(switch.b, 'configure'),
             patch.object(switch.b, 'DEV', self.instance),
             patch.object(switch.b, 'CONFIG', {'environment': {'LVK_DEV_EXTERNAL_FRONTEND': '1'}}, create=True),
+            patch.object(switch.b, 'recorded_server', return_value=self.identity),
             patch.object(switch.b, 'observation', return_value=self.identity),
+            patch.object(s, 'owns_port', return_value=True),
             patch.object(switch.b, 'current', side_effect=lambda: s.readjson(self.instance / 'current.json')),
             patch.object(f, 'health'),
         ]:
@@ -107,8 +109,6 @@ class FrontendSwitchTests(unittest.TestCase):
     def test_concurrent_backend_switch_refused(self):
         with (self.instance / 'start.lock').open('a') as lock:
             s.fcntl.flock(lock, s.fcntl.LOCK_EX | s.fcntl.LOCK_NB)
-            dry = switch.switch(self.instance, self.b, dry_run=True)
-            self.assertEqual(dry['status'], 'validated')
             with self.assertRaises(BlockingIOError):
                 switch.switch(self.instance, self.b, 'Compatible frontend')
         self.assertEqual(s.readjson(self.instance / 'current.json'), self.previous)
@@ -121,9 +121,6 @@ class FrontendSwitchTests(unittest.TestCase):
             receipt = op / 'result.json'
             s.save(receipt, {'status': status, 'reason': 'fixture failure'})
             receipts[receipt] = receipt.read_bytes()
-        dry_run = switch.switch(self.instance, self.b, 'Compatible frontend', dry_run=True)
-        self.assertEqual(dry_run['status'], 'validated')
-        self.assertEqual(s.readjson(self.instance / 'current.json'), self.previous)
         result = switch.switch(self.instance, self.b, 'Compatible frontend')
         self.assertEqual(result['status'], 'succeeded')
         for receipt, before in receipts.items():
@@ -140,7 +137,6 @@ class FrontendSwitchTests(unittest.TestCase):
         recovery.write_text('server output')
         self.assertEqual(switch.b.status(request, 'operator')['reason'], 'health')
 
-        switch.switch(self.instance, self.b, dry_run=True)
         self.assertEqual(switch.b.status(request, 'operator')['reason'], 'health')
         self.assertEqual(switch.switch(self.instance, self.b)['status'], 'succeeded')
         self.assertEqual(switch.b.status(request, 'operator')['status'], 'not_found')

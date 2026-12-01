@@ -42,6 +42,21 @@ class FrontendBundleTests(unittest.TestCase):
                 p.chmod(0o700)
         (self.root / 'bundle').chmod(0o700)
 
+    def test_paired_artifact_must_match_backend_bundle_manifest(self):
+        source = self.root / 'bundle'
+        manifest = self.package()
+        wrong = dict(manifest, revision='b' * 40)
+        try:
+            with self.assertRaisesRegex(s.Refuse, 'Paired frontend differs'):
+                f.install(self.root, source, expected=wrong)
+            self.assertFalse((self.root / 'frontend-releases').exists())
+            self.assertEqual(f.install(self.root, source, expected=manifest), manifest)
+            self.assertEqual(f.inspect(self.root / 'frontend-releases' / self.sha), manifest)
+        finally:
+            for p in self.root.rglob('*'):
+                if p.is_dir():
+                    p.chmod(0o700)
+
     def test_missing_dynamic_chunk_refuses_before_copy(self):
         (self.dist / 'assets/lazy.js').unlink()
         with self.assertRaises(s.Refuse):

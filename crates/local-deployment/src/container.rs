@@ -2074,6 +2074,12 @@ impl ContainerService for LocalContainerService {
         } else {
             None
         };
+        #[cfg(target_os = "linux")]
+        let legacy_previews = preview_owner
+            .as_deref()
+            .map(crate::agent_process_registry::legacy_preview_shutdowns)
+            .transpose()?
+            .unwrap_or_default();
         #[cfg(not(target_os = "linux"))]
         let _ = exiting;
 
@@ -2089,19 +2095,35 @@ impl ContainerService for LocalContainerService {
             #[cfg(target_os = "linux")]
             if let Some(owner) = &preview_owner {
                 let child = self.get_child_from_store(&process.id).await;
-                if process.run_reason == ExecutionProcessRunReason::DevServer {
+                let dev_server = process.run_reason == ExecutionProcessRunReason::DevServer;
+                if dev_server || !legacy_previews.is_empty() {
                     let preserve = self
                         .agent_process_registry
                         .peek_runtime(process.id)
                         .await
                         .and_then(|registered| {
-                            registered.map_or(Ok(false), |entry| entry.independent_preview(owner))
+                            registered.map_or(Ok(false), |entry| {
+                                if crate::agent_process_registry::matches_legacy_preview(
+                                    &entry,
+                                    &legacy_previews,
+                                ) {
+                                    Ok(true)
+                                } else if dev_server {
+                                    entry.independent_preview(owner)
+                                } else {
+                                    Ok(false)
+                                }
+                            })
                         });
-                    if !matches!(preserve, Ok(false)) {
-                        if let Err(error) = preserve {
+                    let preserve = match preserve {
+                        Ok(preserve) => preserve,
+                        Err(error) => {
                             tracing::warn!(execution_process_id = %process.id, %error,
-                                "Cannot verify DevServer ownership at shutdown");
+                                "Cannot verify registered process ownership at shutdown");
+                            dev_server
                         }
+                    };
+                    if preserve {
                         // Prevent Tokio's kill-on-drop during process teardown.
                         // The durable record is the next manager's stop handle.
                         if let Some(child) = child {

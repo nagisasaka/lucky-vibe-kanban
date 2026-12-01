@@ -82,8 +82,6 @@ manifestの`format:1`、`files`（3実行ファイルのSHA256）、`assets`（f
 
 ```bash
 /absolute/INSTANCE/switch/start.sh \
-  --bundle /absolute/new-bundle --dry-run
-/absolute/INSTANCE/switch/start.sh \
   --bundle /absolute/new-bundle --request-id UUID
 /absolute/INSTANCE/switch/start.sh \
   --status --request-id UUID
@@ -91,11 +89,10 @@ manifestの`format:1`、`files`（3実行ファイルのSHA256）、`assets`（f
 
 同期CLIとMCPは同じengineです。CLIのinstanceは配置先switch/の親から解決し、
 隔離fixture等で必要な場合だけ`--instance`で明示します。CLIの`--async`は受付だけを返します。
-`--dry-run`は現時点のhash・容量見積り・停止計画を読み取りで返します。
-対象の子孫と停止対象外の子孫を`stop_plan`、停止時に再確認が必要な条件を`warnings`に表示します。
-実切替では稼働中にcandidateをrelease領域へcopyし、hash・権限・全runtime起動・embedded payloadを検査します。
-その後はコピー先だけを参照します。切替lock内でidentity、listener、hash、idleを再照合して停止し、
-整合backup→current原子切替→固定launcher起動→health/identity/DB検査→成功結果の保存へ進みます。
+切替を依頼すると、lock内で候補をrelease領域へコピーし、hash・権限・実行ファイル・埋め込み資材を照合します。
+コピー済みの候補を使い、対象PIDとlistenerを確認して停止し、整合backup、currentの原子的な切替、
+固定launcherによる起動、healthとDB整合性の確認へ進みます。
+以前の `--dry-run` 付き呼び出しは、承認済み切替の `--request-id UUID` 付き呼び出しに更新してください。
 
 ```json
 {
@@ -109,12 +106,11 @@ manifestの`format:1`、`files`（3実行ファイルのSHA256）、`assets`（f
 remote MCPの専用`self_restart`は稼働server自身のPID/start/boot/cwd、解決済instance/data、起動port、
 currentと起動設定hashを非公開pipeで渡します。operation snapshotは監査記録であり恒久設定ではありません。
 停止直前にworkerがlistener/identity/hashを独立に再検証します。
-初回preflightが切替対象instanceの外部利用者またはそのdata利用者でbusyの場合だけ、30秒待って1回再確認します。対象serverの子孫の自然終了は待たず、成果物検査後の停止処理で終了させます。
-identity/hash/config/権限等の拒否、停止直前の新しいbusy、SIGTERM以降の失敗は再試行しません。待機と理由は現行操作のstageとbusy-recheck.jsonで確認できます。
+対象serverの子孫は停止工程で処理します。停止・backup・起動で問題が起きた場合は、結果に失敗した段階と理由を記録します。
 stdioの`self_restart`は既存のローカルOS UID/instance所有者の信頼境界で独立engineへ直接委任し、永続受付を返します。HTTP経路やOAuth principalは使いません。受付後は担当Codex Runを終了し、再接続後に同じproject_id/request_idの`get_self_restart_operation`で確認してください。受付は切替成功を意味しません。
 `LVK_SELF_RESTART_ENGINE/CONFIG`は不要です。engineは`INSTANCE/switch/start_binary.py`固定です。
 remote MCPはプログラム実行設定のON、Project認可、runtime read/execute scope、OAuth principal ownershipを確認します。
-新remote入口はengineにも実行設定の再確認を要求します。stdioはengineで実行設定とproject/Workspace bindingを確認し、OS UIDとprojectでownerを分けます。両channelとも待機後と停止直前に実行設定を再確認します。
+新remote入口はengineにも実行設定の再確認を要求します。stdioはengineで実行設定とproject/Workspace bindingを確認し、OS UIDとprojectでownerを分けます。両channelとも停止直前に実行設定を確認します。
 旧serverのremote入口にはこの再確認要求がないため、新kitのみで旧remote入口が同じ安全契約になるとは扱いません。下記の旧serverからの初回導入では新stdio入口を使います。
 region/grant形式は廃止され、読書rootは自己再起動の許可条件には使いません。
 対象は実行中の開発instanceとその固定kit/configurationに限定します。
@@ -136,8 +132,13 @@ PIDとgroupを引き継いだままpreview環境でexecし、serverとViteのロ
 `.lvk/local/ui4-preview/preview.log`に出します。管理serverの終了処理はこのlauncherを保全し、
 再起動後も元のDevServer記録からstatusと明示stopを使えます。起動時のexec区間だけ`start.lock`を
 共有取得し、切替の停止判定と競合しないようにします。再起動後のstopは登録時のboot/startを
-照合したlauncherへTERMを送り、終了を確認します。旧managerや旧launcherで既に起動したプロセスは
-この登録を持たないため、初回適用時は対応managerでlauncherを起動し直す必要があります。
+照合したlauncherへTERMを送り、終了を確認します。
+
+旧launcherがdevの環境を継承していても、独立した管理groupと、その直下のプロセスが使う別instance/dataを
+実停止時に照合できれば、監督プロセスを含めて保全対象にできます。登録済みPID・groupと稼働中の親子関係を使い、
+`devserver_start` を持たない旧登録も扱います。対応する稼働serverは停止記録を使って終了処理からそのgroupを外します。以後の切替でも、前の管理serverから独立して
+生存する旧previewを同じ実プロセスの境界で保全します。
+TERM時に全管理groupを停止する旧serverでは、その停止方式によるpreviewの終了を防げないため、停止工程で失敗を記録します。
 
 fork中に対象を取り落とさないよう、serverと停止対象の子孫をSIGSTOPしてtreeを確定します。
 捕捉済みの同一processは親変更後もpidfdで追います。凍結した対象子孫にSIGKILLを送り、
@@ -166,14 +167,13 @@ CLIでMCP所有operationを見る場合だけ、保護されたrequestのowner�
 | 条件 | 扱いと理由 |
 | --- | --- |
 | 過去の失敗・中断・未完了・読めないoperation | 受付可否は`start.lock`で判定します。新しいoperationの受付時は現行の失敗結果だけを整理し、復旧資料を保持します。 |
-| dry-runで子孫が存在する | 計画と注意を表示します。停止やlock取得を行いません。 |
 | 確認済みの別instance | その子孫を含め停止対象外です。別instanceが切替対象のdataを利用していれば、書き込み停止を確認できないため実行は失敗します。 |
 | host maintenance marker、supervisor socketの存在 | engineの受付条件から外します。ホストの保守経路は別系統で、engineは実PID、listenerとdata利用を直接確認します。 |
 | `--no-new-work`と理由の記入 | CLIとMCPの旧引数を互換入力として受け付けます。チェックボックスや理由文だけで物理停止は確認できません。 |
 | operator/stdio/remoteの認可、設定と受付元 | OS UIDと設定ファイルの保護、MCPのscope・Project/Workspace binding・実行設定・結果所有者を確認します。 |
 | 稼働instance、PIDとプロセス群の同一性 | listenerと起動設定、boot/start・実体・hash、親子関係とgroupの境界を照合します。対象または他instanceへの影響を確定できない停止は失敗します。 |
 | 実行中の切替、同一IDの再送 | backend/両側/frontendの実行は同一`start.lock`で直列化します。previewのexec区間とも排他します。同じIDと入力は既存結果を返し、入力違いを拒否します。 |
-| 成果物と切替に必要な容量 | bundle、埋め込みpayload、frontend manifest・依存・hash、固定kitと既存releaseを照合します。必要容量は候補・設定・新backupの実データ量から見積もります。 |
+| 成果物の配置と退避 | bundle、埋め込みpayload、frontend manifest・依存・hash、固定kitと既存releaseを照合します。コピーや退避に失敗した場合は、該当工程で結果を記録します。 |
 | 停止、退避、移行、起動結果 | pidfdの終了、対象DB利用、backupのintegrity/FK・manifest、起動後のlistener・health・DBを確認します。実際の失敗は現行結果の段階と理由で確認できます。 |
 
 ### 初回導入とstdio委任
@@ -201,9 +201,8 @@ stdio結果のownerはOS UIDとprojectから決まるinstance内namespaceです�
 
 初回も、旧261serverを動かしたまま新kitと新stdioを正規導入した後、Codexへ明示承認済みbundleの
 `self_restart`を依頼できます。上位AIの新remote MCPによる再起動を前提にしません。
-受付後は担当Codex Runを終了して子孫/writerを収束させ、復帰後に同じproject/request IDの
-`get_self_restart_operation`を使います。stdio processだけを終了しても担当Runやhostが残ればbusyは解消しません。
-30秒後も切替対象instance/dataの外部利用者がbusyなら未切替で停止します。設定失効、unknown結果、権限拒否を成功と扱わず、自動再送もしません。
+受付後は担当Codex Runを終了し、復帰後に同じproject/request IDの `get_self_restart_operation` で結果を確認します。
+切替対象instance/dataを使う外部プロセスが残っていれば、停止工程で失敗します。
 Codexの既存MCP設定では`mcp_servers.vibe_kanban.command`を、保持した検証済み新bundleの
 `vibe-kanban-mcp`絶対pathにします。旧serverが設定したPATHは旧releaseを先頭にするので、
 単にcommandをbasenameのままにして新bundleを置くだけでは切り替わりません。
@@ -218,8 +217,7 @@ Codexの既存MCP設定では`mcp_servers.vibe_kanban.command`を、保持した
 切替前に、対応版の `start.sh`、`start_binary.py`、`start_support.py`、`launcher.py`、
 `process_drain.py`、`frontend_bundle.py`、`frontend_switch.py` を固定 `switch/` に揃えます。
 operatorは対象instanceを同定し、切替workerの不在を確認します。旧kitと旧release、launch/current、選択中のdistを
-復旧用に保持してから上記の配置手順を使います。新kitで完全なbundleのdry-runを行い、その後は
-`--request-id UUID` で切り替えます。
+復旧用に保持してから上記の配置手順を使います。揃えた新kitに完成したbundleと `--request-id UUID` を渡します。
 APIとUIを合わせる場合は、同一SHAのfrontendを含む `--mode both` のbundleを使います。
 
 起動後のPython SQLiteによるintegrity/FK検査と、復元した検索索引の検査をそれぞれ実施します。
@@ -272,7 +270,6 @@ SQLite backup APIでWALのcommit済データを単独DBへ取り込み、integri
 ```bash
 python3 -m unittest discover -s deploy/developer/switch -p test_switch.py -v
 python3 -m unittest discover -s deploy/developer/switch -p test_process_drain.py -v
-python3 -m unittest discover -s deploy/developer/switch -p test_busy_recheck.py -v
 CARGO_BUILD_JOBS=4 node scripts/dev-cargo.mjs test -p server --features developer-runtime --lib remote_mcp::environment
 LVK_TEST_MCP_BINARY=/absolute/checkout/target/debug/vibe-kanban-mcp python3 -m unittest discover -s deploy/developer/switch -p test_stdio_restart.py -v
 ```

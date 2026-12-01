@@ -35,6 +35,7 @@ pub fn inspect() -> Result<Value> {
         "assets": assets,
         "revision": env!("LVK_BUILD_REVISION"),
         "external_frontend": cfg!(feature = "developer-runtime"),
+        "legacy_preview_shutdown": cfg!(target_os = "linux"),
         "issue_embedding": crate::issue_embedding::packaged_files()?,
     }))
 }
