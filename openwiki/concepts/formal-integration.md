@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-124913f65e422092e3ffbd4a
     resource: repo://assets/skills/auto-merge/SKILL.md
@@ -35,7 +35,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -108,15 +108,17 @@ Wiki が有効ならコード検証後、同じ候補 branch で OpenWiki lifecy
 
 同じ Issue の控えが既にあっても再マージできる。控えは Git だけで各統合時点の人間の意図を辿るために残し、現在の知識をまとめる Wiki と役割を分ける。[採用仕様](../../docs/changes/2026-11-24-LOCAL-484-5541b8f3.md)
 
-Git 保存用の整形は、LVK 上でのリンク利用を維持しつつ接続先や埋め込み先を控えへ持ち込まないために行う。Markdown のリンクは内外を問わずリンク先を外し、表示名とその強調等を残す。画像は代替文字だけを残す。参照リンクの定義は未使用・重複分も除去する。LVK に保存した原文、採用 snapshot、Wiki 入力、タイトル等のメタデータは変更しない。[本文整形](../../crates/server/src/routes/integrations/issue_archive_body.rs)・[Git 保存境界](../../crates/server/src/routes/integrations/issue_archive.rs)・[採用意図](../../docs/changes/2026-11-24-LOCAL-485-7ca70e30.md)
+Git 保存用の整形は、LVK 上でのリンク利用を維持しつつ接続先や埋め込み先を控えへ持ち込まないために行う。Markdown のリンクは内外を問わずリンク先を外し、表示名とその強調等を残す。画像は代替文字だけを残す。参照リンクの定義は未使用・重複分も除去する。LVK に保存した原文、採用 snapshot と Wiki 入力は原文を保持する。[本文整形](../../crates/server/src/routes/integrations/issue_archive_body.rs)・[Git 保存境界](../../crates/server/src/routes/integrations/issue_archive.rs)・[採用意図](../../docs/changes/2026-11-24-LOCAL-485-7ca70e30.md)
 
 直書き URL は既存の `LVK_PUBLIC_URL` と解析済みオリジン（スキーム・ホスト・ポート）が一致するものだけを「LVK 内部リンク」に置き換える。外部の直書き URL と山括弧 URL は保持する。ラベル中の内部 URL も置換し、ホスト接頭辞の一致やリクエストの Host ヘッダーでは判定しない。オリジンは受付時に payload へ固定するので、再試行時の環境設定変更で保存計画は変わらない。未設定・解析不能ならオリジン照合のみ省略し、Markdown リンクの整形は行う。[受付](../../crates/server/src/routes/integrations/admission.rs)・[照合](../../crates/server/src/routes/integrations/issue_archive_body.rs)
 
-注意点として、HTML タグやコード中のリンク構文は Markdown リンク除去の対象ではなく、外部 URL を含むリテラルを保持する。ただし、その中の直書き内部 URL には同じオリジン置換を適用する。一般本文、名前、絶対パスや汎用の秘密検知を扱うフィルターではない。既存の Git 控えを遡って整形する機能でもない。[境界の試験](../../crates/server/src/routes/integrations/issue_archive_body.rs)
+Git へ書くタイトルと本文には、受付時に固定した登録 Repository の既知ルートの相対化も適用する。候補の worktree 位置から旧 Issue のパスを推定する必要はない。変換範囲は[Change Manifest](change-manifest.md)でも使う既知パスの判定に従う。[受付](../../crates/server/src/routes/integrations/admission.rs)・[Git blob の生成](../../crates/server/src/routes/integrations/issue_archive.rs)・[既知パス](change-manifest.md#git-に記録するパス)
+
+HTML タグやコード中のリンク構文はリテラルを保持する。その中の直書き内部 URL にもオリジン置換を適用する。既存の Git 控えの blob は履歴に残る。[境界の試験](../../crates/server/src/routes/integrations/issue_archive_body.rs)
 
 Issue Archive は `mermaid` フェンスと図のソースを Markdown に保持する。図中の直書き内部 URL にも既存のオリジン置換を適用する。GitHub での閲覧には、GitHub が対応する Mermaid 構文を使う。[アーカイブ整形の試験](../../crates/server/src/routes/integrations/issue_archive_body.rs)・[作図方針](coordinating-ai.md#lvk-文書の図解)
 
-保存計画は固定候補の `docs/changes/` にある YAML フロントマターの `issue_id` UUID で同一 Issue を探す。本文中の ID や表示番号では照合しない。現在の blob が Git 祖先履歴で導入された順序を辿り、直近の控えの本文と採用 snapshot の原文の両方に、同じ固定オリジンで `body::project` を適用して比較する。旧控えが未整形でも、整形後に等価なら元の blob をそのまま再利用する。フィルター導入だけを本文変更として追記しない。日付・タイトル・版などメタデータだけの差は追加保存の理由にならない。同一 commit で複数の候補が導入され直近を決められない場合は拒否する。[比較と履歴](../../crates/server/src/routes/integrations/issue_archive.rs)
+保存計画は固定候補の `docs/changes/` にある YAML フロントマターの `issue_id` UUID で同一 Issue を探す。本文中の ID や表示番号では照合しない。現在の blob が Git 祖先履歴で導入された順序を辿り、直近の控えの本文と採用 snapshot の原文の両方に、固定オリジンと固定ルートによる同じ変換を適用して比較する。旧控えが未整形でも、整形後に等価なら元の blob をそのまま再利用する。フィルター導入だけを本文変更として追記しない。日付・タイトル・版などメタデータだけの差は追加保存の理由にならない。同一 commit で複数の候補が導入され直近を決められない場合は拒否する。[比較と履歴](../../crates/server/src/routes/integrations/issue_archive.rs)
 
 | 状態 | 保存と次の工程 |
 | --- | --- |
@@ -126,13 +128,13 @@ Issue Archive は `mermaid` フェンスと図のソースを Markdown に保持
 | さらに以前の本文へ戻る | 整形後に直近と異なる場合、新しい控えとして残す |
 | 保存 OFF | 控えを作らず通常の候補工程を進める |
 
-同じ Integration の再試行は保存済み親 SHA、固定採用 snapshot、固定オリジンと Integration ID から同じ計画を復元し、保存済み tree/commit receipt を照合する。後から Issue 本文が変わっても採用版を置き換えず、二重 commit を作らない。追加がない場合のコード検証 SHA はその候補自身である。真正なパス衝突、symlink、不正な file mode、無関係な index 差分や既存 blob の改変は引き続き拒否する。[保存と回復](../../crates/server/src/routes/integrations/issue_archive.rs)・[回帰試験](../../crates/server/src/routes/integrations/issue_archive_tests.rs)
+同じ Integration の再試行は保存済み親 SHA、固定採用 snapshot、固定オリジン、固定ルートと Integration ID から同じ計画を復元し、保存済み tree/commit receipt を照合する。後から Issue 本文が変わっても採用版を置き換えず、二重 commit を作らない。追加がない場合のコード検証 SHA はその候補自身である。真正なパス衝突、symlink、不正な file mode、無関係な index 差分や既存 blob の改変は引き続き拒否する。[保存と回復](../../crates/server/src/routes/integrations/issue_archive.rs)・[回帰試験](../../crates/server/src/routes/integrations/issue_archive_tests.rs)
 
 控えの閲覧では[Markdown メタデータ表示](../operations/workspace-inspection.md#markdown-のメタデータとソース表示)を使える。表示の折りたたみは保存本文や比較規則を変更しない。
 
 中断後は同じ会話を明示的に再開できる。保持された編集・index・過去の失敗を勝手に reset や成功への書換えをせず、現在の operation receipt、writer と Git を確認する。Wiki では過去に監査された同じ所有者の run ID を引き継ぎ、監査欠損や未完了 writer を成功と扱わない。[会話](../../crates/server/src/routes/integrations/conversation.rs)・[Wiki proof](../../crates/server/src/routes/openwiki/completion.rs)
 
-アーカイブ試験は未整形旧 blob の保持、等価・異なる本文、同日追記、OFF、固定オリジンの再試行、Markdown・HTML・コードの境界を扱う。隔離 fixture は実 Git・SQLite と管理 command を使って競合、drift、取消や receipt 回復を検査するが、実 provider や公開認証済み UI の受入を証明しない。[integration tests](../../crates/server/src/routes/integrations/conversation_tests.rs)
+アーカイブ試験は未整形旧 blob の保持、等価・異なる本文、同日追記、OFF、固定オリジン・登録ルートでの再試行、和文パス、Markdown・HTML・コードの境界を扱う。隔離 fixture は実 Git・SQLite と管理 command を使って競合、drift、取消や receipt 回復を検査するが、実 provider や公開認証済み UI の受入を証明しない。[integration tests](../../crates/server/src/routes/integrations/conversation_tests.rs)
 
 設定試験は隔離 SQLite で読戻し・競合・解除・受付済み payload と旧 evidence の保持を検証する。HTTP と模擬 API のブラウザ fixture は別の専用 runner を用い、稼働 DB の切替完了や実運用の受入は証明しない。[検証範囲](../../tests/integration-validation-settings/README.md)
 

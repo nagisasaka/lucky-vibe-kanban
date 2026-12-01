@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs

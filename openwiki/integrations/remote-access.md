@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-968299ada9380d38d5782188
     resource: repo://crates/mcp/src/task_server/tools/model_capabilities.rs
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/mcp/src/task_server/tools/remote_issues.rs
   - id: openwiki-source-c6b92f5dd86f9cc046935fa4
     resource: repo://crates/mcp/src/task_server/tools/sessions.rs
+  - id: openwiki-source-448d823f6734081b48eb5350
+    resource: repo://crates/server/src/remote_mcp/attachment_tests.rs
   - id: openwiki-source-2a590025825dbc1cf1ae93fb
     resource: repo://crates/server/src/remote_mcp/issue_mutations.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
@@ -27,11 +29,15 @@ sources:
     resource: repo://crates/server/src/remote_mcp/stdio.rs
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
     resource: repo://crates/server/src/remote_mcp/usage_read.rs
+  - id: openwiki-source-09ada4fdc0507a13f9c42776
+    resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+  - id: openwiki-source-605a3efdc11efae80ada92b1
+    resource: repo://crates/utils/src/mcp_error.rs
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # 外部アクセス・MCP
@@ -70,6 +76,10 @@ Workspace archive は prepare で対象を確認し、利用者の確認後に c
 | stdio の新規 Session | `create_session` 後の最初の `run_session_prompt` の直下に指定する |
 
 両方指定、片方のみ、省略を扱う。各項目の省略または `null` は既存の profile／provider の既定へ委ね、もう片方をリセットしない。空文字や前後の空白は拒否する。対応する初回 `execution_mode` では Goal も選べる。既存 Session の次 Run 変更用 `overrides` と初回設定は別である。[stdio 入力](../../crates/mcp/src/task_server/tools/sessions.rs)・[Workspace 入力](../../crates/mcp/src/task_server/tools/task_attempts.rs)
+
+remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任意の `goal_objective` を受け付ける。省略または `null` は標準 Goal を選ぶ。明示する場合は空白以外を含む短い指示を渡し、stdio の `prompt` は空にする。旧 `plan_with_goal` は Plan として実行される。現行仕様の読み方と最終文字数の上限は [初回 Goal](../concepts/agent-run.md#現行-issue-を参照する初回-goal) を参照する。[remote 受付](../../crates/server/src/remote_mcp/launch.rs)・[stdio 受付](../../crates/server/src/remote_mcp/stdio.rs)
+
+旧 MCP 添付操作と、起動や継続時に空でない `attachment_ids` を指定する操作は LOCAL-526 まで固定のエラーを返す。添付は [Issue の画面](../concepts/issue-collaboration.md#添付と通知) または Workspace チャットから追加し、Run 開始時の配置を使う。[エラー契約](../../crates/utils/src/mcp_error.rs)・[旧 ID の受付](../../crates/server/src/remote_mcp/stdio.rs)
 
 ### 候補確認から受付後の確認まで
 

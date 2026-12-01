@@ -5,13 +5,23 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
+  - id: openwiki-source-f5f659b5e0c86d185f07d584
+    resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
+  - id: openwiki-source-24838d7108e2888a7fdc2714
+    resource: repo://crates/server/src/routes/local_remote/issue_archive.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
+  - id: openwiki-source-d83950a9a869ea7c9c41259c
+    resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-03dd6dd9ecb241eb669cb49c
     resource: repo://crates/server/src/routes/local_remote/issue_relations.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-4294e32943918c50b31813b6
+    resource: repo://crates/services/src/services/file.rs
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
@@ -38,7 +48,11 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 
 ## 添付と通知
 
-Issue 所有の添付は Project と Issue の所属を検査して保存・取得する。旧 Workspace・Project 所有の添付も残る。保存先、パス検証とコピーの寿命は[Workspace の添付](../operations/workspace-inspection.md)を参照する。[Issue 添付](../../crates/server/src/routes/local_remote/issue_attachments.rs)・[Workspace 作成](../../crates/server/src/routes/workspaces/create.rs)
+添付の原本は一つの Issue または Workspace に属する。Issue 詳細の添付と、Issue に紐づいた Workspace のチャット添付は Issue 所有となる。未紐づけ Workspace のチャット添付は Workspace 所有になる。Issue 詳細からの保存・取得では Project と Issue の所属を検査する。後から同じ Project 内で Workspace を紐づけ直しても原本の所有者は変わらない。[Issue 添付](../../crates/server/src/routes/local_remote/issue_attachments.rs)・[所有モデル](../../crates/services/src/services/file.rs)
+
+Issue のみを archive した場合は原本を保持する。Workspace も含めて archive すると、対象 Workspace がゼロ件でも Issue 所有の原本を削除対象にする。Issue の削除でも Issue 所有原本を削除し、同時に削除された Workspace の原本は各 Workspace の所有範囲で処理する。応答の `attachment_cleanup_completed` で原本削除を確認する。削除が一部失敗した原本は cleanup 記録に残り、再試行される。[Issue archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)・[cleanup](../../crates/local-deployment/src/lib.rs)
+
+旧 Project・共有添付の DB 関連表は退役した。旧添付 cache のファイルは自動で削除されない。新しい保存場所と Run のコピー、会話履歴の扱いは [Workspace の添付](../operations/workspace-inspection.md#workspace-の添付)にある。[所有モデルへの移行](../../crates/db/migrations/20261201140100_owned_attachments.sql)
 
 OS notifier とブラウザーの Web Push は別の経路である。OS 通知の受信先は server 実行環境に依存し、呼出し成功は人が読んだ証明ではない。Web Push は browser と Project の明示登録を使い、Agent Run の特定 event を対象とする。Issue の Follower やコメントを保存しただけで Cloud inbox 配送が成立するわけではない。[通知 service](../../crates/services/src/services/notification.rs)・[Web Push](../integrations/web-push.md)
 

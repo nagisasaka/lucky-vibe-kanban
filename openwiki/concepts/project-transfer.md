@@ -5,8 +5,10 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
+  - id: openwiki-source-ec36c5bab6078f91cd1145d4
+    resource: repo://crates/db/PROJECT_TRANSFER.md
   - id: openwiki-source-eec300ba0fd0bf7307068218
     resource: repo://crates/db/src/project_transfer.rs
   - id: openwiki-source-deed913a29de3b85e0f77fb6
@@ -17,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # Project の SQLite 移送
@@ -30,7 +32,7 @@ Project 移送は [Project](project.md) の一部の LVK 所有記録を単一 S
 
 固定 allowlist は Project の名前・時刻、status、Issue 本文・名前付き版・コメント・内部関係・Tag、対応に必要な Repo identity と表示名を含む。内部 ID は新しい ID に対応付け、Issue 番号を保ち、`simple_id` は明示した新 Project key を使う。外部への関係や親・返信等は除外数に記録し、残った参照が不正なら拒否する。[snapshot](../../crates/db/src/project_transfer.rs)
 
-Notes、TODO、Workflow 定義、担当者・Follower・reaction、Git object・branch・worktree・未 commit 差分、Repo path・script、認証、環境、provider の native session や memory は含まれない。添付 bytes も含めず、Project と選択された完了 Workspace の添付は名前・size の欠落 summary を持つ。Issue のみに紐づく添付は現行 summary の収集対象外であり、一覧の完全性を保証しない。[coverage](../../crates/db/src/project_transfer.rs)・[移送詳細](../../crates/db/PROJECT_TRANSFER.md)
+Notes、TODO、Workflow 定義、担当者・Follower・reaction、Git object・branch・worktree・未 commit 差分、Repo path・script、認証、環境、provider の native session や memory は含まれない。添付の欠落概要には、選択された完了 Workspace が所有する添付と、選択された Workspace のチャットで同じ Project の Issue に投稿した添付の名前・サイズだけを含める。同一 Project 内で再紐づけしても概要は残り、複数 Run が選ばれても Workspace 一つにつき一度集める。会話本文を含めるかどうかで概要は変わらない。Issue 詳細からの直接添付、別 Project と非選択 Workspace の添付、原本・パス・URL・ハッシュは対象外である。[coverage](../../crates/db/src/project_transfer.rs)・[移送詳細](../../crates/db/PROJECT_TRANSFER.md)
 
 会話本文は既定 OFF で明示 opt-in が必要である。所属と terminal 状態、最新 Attempt、canonical projection と state の identity・version・cursor が整合する完了 Run のみを対象とし、user message と final assistant message の本文を残す。thinking、tool 入出力、生 event、旧 raw log は含まない。自由記述には秘密や旧 path があり得るため、共有前に内容を確認する。完全な sanitization は保証しない。[履歴選別](../../crates/db/src/project_transfer/history.rs)
 

@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:9ab1dca39672605aee1c3fb40c46991e75778a18122428b7955769489cfd245d",
+  "pageVersion": "sha256:06e648607555d3e7ecd78de9dabd8405d6bcd7d72d1ae33b393963bc4482b23a",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
       "statement": "開発 Cargo 入口は purpose により profile を選び、共有中間物を削除する clean と競合する profile 指定を拒否する。",
       "evidence": [
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L11-L31",
-          "version": "repo-lines-v1:sha256:f3b9b95fa0d92a3afa271ec9d30243c3b44cf3413bb4900a91075de1a52c4b16:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiYTE4YTRjYzE2MjczOWYxNmRhMWY0ZjI4MTU0OGRiYjE5NmJiZGEzY2UyYTcxMTBmNGQ4YzU0ZTE1NmUxNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkMDk5MzkxMTYzNmE1YzU4OGYxOWY4MGViMDQ4OTQ4ZDFiNWQ0MWEzNmVhNWYzYzM5N2FiOWE1NGQ1MzllYmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjMzYwNDU2Yzc4OGE5ZTk2Y2UwZWU5M2I0NmI3ZDg4Yzk4YjUyNWVhMDQ2OGExZmYwOTlmYTcyZjA2OGMxYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjOTI4OWQ5YzE1MDRjYzBhMTc3NGZmOGZhNTU4ODlmMTBkYTg4Njk5YzJjY2MxMWEzZDVjZjE1ODIzYzA2YTQifQ"
+          "resource": "repo://scripts/dev-cargo.mjs#L13-L41",
+          "version": "repo-lines-v1:sha256:9581fd5c3ab06095b1552ee3736fbec23d219e33fa8c38e2a0e97c2bf75d4b12:eyJzZWxlY3RlZExpbmVDb3VudCI6MjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiYTE4YTRjYzE2MjczOWYxNmRhMWY0ZjI4MTU0OGRiYjE5NmJiZGEzY2UyYTcxMTBmNGQ4YzU0ZTE1NmUxNjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVkMDk5MzkxMTYzNmE1YzU4OGYxOWY4MGViMDQ4OTQ4ZDFiNWQ0MWEzNmVhNWYzYzM5N2FiOWE1NGQ1MzllYmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJjMzYwNDU2Yzc4OGE5ZTk2Y2UwZWU5M2I0NmI3ZDg4Yzk4YjUyNWVhMDQ2OGExZmYwOTlmYTcyZjA2OGMxYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjOTI4OWQ5YzE1MDRjYzBhMTc3NGZmOGZhNTU4ODlmMTBkYTg4Njk5YzJjY2MxMWEzZDVjZjE1ODIzYzA2YTQifQ"
         },
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L97-L111",
+          "resource": "repo://scripts/dev-cargo.mjs#L107-L121",
           "version": "repo-lines-v1:sha256:cb2948f14a3be21186bd15cbb74dab1f538de10dee9cc48e4e7778a79e50cac4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhmZTUxMjExYmZiNjBkYTA2ZWYxODljZDZiZTJhMjllZjAzMzlkOTA1ZWY3NjZiZWU4Mjk0NThlZmU3ZjI1MDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0YTU3NzU5NzMwZjExZGIxNmI0MWI5NTQ2MDExNzE4ZTU4ZjkzZTNjNWY5NzYwNGU0YTBhZGIyYTRiYmQxN2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBhNDNiZjEyMjU5MWJjMjlhNzNlOWU4NGRmN2NkNTNmZGU3ZDRiNjg3ZGZiZTU0M2VhODhhYTlmNzI1MWRjZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0ZGExN2YyYTNiN2QzOGNmOTNjZTE2YjBmNWNmZTBlOTA0NWM0YjQ5ODkyZmNkNmI4MWU3MjIyOTQxZGYzY2YifQ"
         }
       ]
@@ -21,8 +21,8 @@
       "statement": "隔離 instance は data、runtime、ports を分けるが、同一 user のコードに対する security sandbox ではない。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/STAGING.md#L30-L41",
-          "version": "repo-lines-v1:sha256:749ff6a262d0ffc9a45d933d6aa4ca91254690d4a404982a33500817af4ea95a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5N2VmZTI3MjhlZWYzMmUyN2MzMDQ2NDE2YWRiMTUyMmNhMmM3ZWQzOWFhZmVkOTc1MjkwYTMzZTczMmMxMzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2MDIzZTc5YWM3Njk0NGE5NTJjZmZjZWJlNDNhNzE4NjBlM2E1MWNhODQ1NTNjODc0OWRiY2JhZTZmZTUwNDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5Mzc2MjViMWUxYmQyNGFmZDJhYzkyNzI3YWM3ZGU3NmJiOWRkMmZkNzBmYTQ4NDRiOTEwMGU1YTQ3MTVkYTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA4YmFiYTIzMGUwMjllYzJkOTBkMmQ3NDcyNzBjMjRlZDEwNDNmZDVlNGNiMDg5ZWY5YzljYjMxYzdiMWJlYWIifQ"
+          "resource": "repo://deploy/developer/STAGING.md#L30-L42",
+          "version": "repo-lines-v1:sha256:a4b41153b84c3603a187a16004f307e1eb8687361a322900b95daf8a786598ae:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5N2VmZTI3MjhlZWYzMmUyN2MzMDQ2NDE2YWRiMTUyMmNhMmM3ZWQzOWFhZmVkOTc1MjkwYTMzZTczMmMxMzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk2MDIzZTc5YWM3Njk0NGE5NTJjZmZjZWJlNDNhNzE4NjBlM2E1MWNhODQ1NTNjODc0OWRiY2JhZTZmZTUwNDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5Mzc2MjViMWUxYmQyNGFmZDJhYzkyNzI3YWM3ZGU3NmJiOWRkMmZkNzBmYTQ4NDRiOTEwMGU1YTQ3MTVkYTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA4YmFiYTIzMGUwMjllYzJkOTBkMmQ3NDcyNzBjMjRlZDEwNDNmZDVlNGNiMDg5ZWY5YzljYjMxYzdiMWJlYWIifQ"
         }
       ]
     },
@@ -70,7 +70,7 @@
         },
         {
           "resource": "repo://deploy/developer/switch/launcher.py",
-          "version": "repo-file-v1:sha256:ae6e1836d8a7e49426a4fdc408ce0b317b7816f832105cf8c3b75073eafa3854"
+          "version": "repo-file-v1:sha256:28e503fc220321ae0205a044f4401d6dec51afcd6d1c381ec8a57db9087c6e99"
         },
         {
           "resource": "repo://deploy/developer/switch/start_binary.py",
@@ -163,7 +163,7 @@
       "statement": "開発Cargoの中間物はcheckout直上の共通rootのProject cacheを使い、ない場合はcheckout targetに戻す。祖先探索や旧Repository共有リンクを使わない。",
       "evidence": [
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L157-L174",
+          "resource": "repo://scripts/dev-cargo.mjs#L167-L184",
           "version": "repo-lines-v1:sha256:8759cf5cadb41e005bd639e87ba60f4ad71df84fb82bc7d015e80570b009ec48:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMDI4MTI5Y2UxMWEyNDNlNDU2OTA4ODkzOGEwMmFlNGQyMmYwZjFjYTIzNzY1MDFmYjg1MGJjMWYyZDA5YjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyNDUyYTU2ZjIxNDc2OGE3YzMwOTg3NzhjYmRjZDUwMzhiM2U3YzU3N2Y0MGRkOWQ5YTM3MzRhNWQ1MDQ1NGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3ZjhlNGI5OWM5YTYxM2NiY2QxMmNiOTU3NDgxNzhlYmYyODk2MmJkNWU5ZWUxYTA2MGJjMGUxOTg5ODU4NGEifQ"
         }
       ]
@@ -173,11 +173,11 @@
       "statement": "test入口は実/tmpに専用instanceを作り、子のDB・TMP・SQLX環境とCargo force/relative設定を照合し、確認不能ならテスト起動を拒否する。通常run/build環境は変えない。",
       "evidence": [
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L32-L92",
+          "resource": "repo://scripts/dev-cargo.mjs#L42-L102",
           "version": "repo-lines-v1:sha256:1a4c6770f2e85413921b5539c14665137889f54aac25df8e716e0c41f05199a5:eyJzZWxlY3RlZExpbmVDb3VudCI6NjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxNDhkYjdmZWFjOTY4ZWFmYTcwMDRjMTdhZGIwMzQ5MDgxNWI0MTI0YzFjYmI1ZWJkNWEwZmVkYjAzZmM5OGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU1NDFkNjYzMDI1N2IxMmFhNjkwNDViYTZjYjczZmEwZTQ2NmEyMzRiODY1NWM1YWNlNTMyNGRhNjUyYzVhMmQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3OTkwNmQyNGU2Y2JlYmY0NjUwMDQ2YWFkNzhhNzgyZmU2Y2U5NGI5YjhlZThmOGMzYTgzMDIwOTAyZTc5ZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0M2QzOWUwMDZmZDA1NzY3MmI5NWMyMmZjMTJkYzEzNDJiZDhlM2Y1ODg2ZGQ1ODJmMThhMmE4NmFkODU4MDkifQ"
         },
         {
-          "resource": "repo://scripts/dev-cargo.test.mjs#L187-L245",
+          "resource": "repo://scripts/dev-cargo.test.mjs#L196-L254",
           "version": "repo-lines-v1:sha256:3b55305ed9b95439b2a23a2e1c776034f8656a906c6203f421bc0d72c4dba26e:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0YTg2Yjc0YmNkODFmZTYyZmU4MjcwYjgzODI3ODYyMzJlMTczOGY0ZmRiNTFiODdlNzgwYjY4ZDZmOTJlMzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMyMWM0YTE0ODE5OWNlNmI0ZjY0MDJmYmIxODliNDVjOGY0M2IwMDI1MjRhNGU1NTlmNDJlMjEyM2RlM2VhNWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1ZDBkNzFkMWFiNmIxYzIyMWRhMmZkYWVhN2JkYjFiZGVmYmNkZGZlODE4OTk5MTU1NTc3N2NkYmU0ZjllZDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2OGY2YWQzOGE5OTgzOTg3Mzg1YmM1NzI4MjI4MGU3MmQwZjFiNjUxZjcxZjViMjMwYzVjM2FkNzhkMzQ3ZDQifQ"
         }
       ]
@@ -187,11 +187,11 @@
       "statement": "test入口はCargoの終了を受けて所有ディレクトリのdevice/inode/実体を確認してcleanupし、差替えや削除失敗は警告して保持する。SIGINT/SIGTERMは子Cargoへ伝える。",
       "evidence": [
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L210-L213",
+          "resource": "repo://scripts/dev-cargo.mjs#L220-L223",
           "version": "repo-lines-v1:sha256:a682dbd7bd96c314190602824a8d7c14ec924a312871e159f26058702c5ed29f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiODUwMjVjM2IwZWE1NDQ2NDMzMzBmY2JmZWJhNGNiYmM0NmRiODhiYmFlYzdmNDgxNDc0YjUyN2E5ODcwNzkwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWM3ODc4YWVmODkyNzliNTgxZjdlNmMyN2Y5MmYzMDhlZDRmNzAzOThlODk5YzI5OWU5NDhhMWZkNmU0OTIwMiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTY0NTc4OWMxZjUxNTkxNzdjMTg5NTllNDI5NjlkZDNhMTUzMDliNTI4NWY1ZWFmYzI2ZDIxMzI0YjhjNjljNyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjEsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSJ9"
         },
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L38-L61",
+          "resource": "repo://scripts/dev-cargo.mjs#L48-L71",
           "version": "repo-lines-v1:sha256:e2a5cd1e2a551475f031d19345363329ed2efbf09997d83d4c906a4b0c31b718:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxMzdlOWE0YWViNDVhNzAyMDI4OTJmMjA3Nzc2MTRkM2E3NTg4NTA4YTU0OGYwY2UyZjdkNGI2MWQzN2E4MDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5YzhkYTkzYTdkZGI3M2QwMTE2MTNmYWFlZmRjMTIxMjhlYmRhY2M4OGFkZTM5MTcyODJjNmUxZDIwOTU0M2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZhNGQ4YTZlMzk1NjkyNDkwMWQyYTAzMzc5MDFmMDlmYmM1Y2RiZDI5NTU5OTBhZTYzMmI4ODg4MmFjNzg4OGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE2YjI0YjIyMzRlMzViNzcxZjY5NzhmZjQzOTg4NGI5ZjA3NDc4NGMzMWZiOTNjZmRjYzlkYzljYmRhOTA3ZjEifQ"
         }
       ]
@@ -311,7 +311,7 @@
       "statement": "モデル付き版への切替では旧kitを別途控え、旧版復元時は移行前DBと旧kit・旧release・launch/current・distを揃える。",
       "evidence": [
         {
-          "resource": "repo://deploy/developer/switch/README.md#L216-L229",
+          "resource": "repo://deploy/developer/switch/README.md#L217-L230",
           "version": "repo-lines-v1:sha256:7e05d6c43ceb2ce81f4a078f97b4f09b04e33015eb0e602b47f473ab76077daa:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhYmYxOGI3Nzk4NDViYzdhMTk1ZDU2NWI2OWI4NzBmMzUxNTI1ZDVjNzNhNjY1ZTNhMDE0YTA5MDVkOGExZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNDY5NzZhZTFhYWVmMzBlZTk3ZGU3NWYxNjMyNjUwMDM1ODM3MmE1ZGRmOGYxNzE5ZWY5NGU0NmZlZTYxNjIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1YmYzNzA4NjkyMDliYzE4NjlhN2MxNDAwZmFlNWQwMzI5YjcxNGY5ODViYzZiNDNjMTdmMzk1YjA4NzM4ZDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJkMjhjYjg0NThmNmE3YTBjNmE3MTZmM2MwYWIwNTIyOTQzZDEzNzAzMDBjYzFjMWM2OGNkZTVlMzMzYzQxMzkifQ"
         },
         {
@@ -373,7 +373,7 @@
           "version": "repo-lines-v1:sha256:e03084fca4fc6e5951383c9bcf1821b8fc0ea7cc3b1081149cc453021ab74727:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMTk0MzhjOTE4MzNkMzdiYTczY2NjNmZmOTEyYTk1OTM2NjgzNGExMmQyZmIxOGZhYmFhNTBkYjE0ODk1NDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2NTRlNGU2MWVlOTk3ODgyZjliMTAzOWI3ZGY4ZDczYTU4ZDU5ZjdhYmRlYjNhZjY1NDRjZDY4YTFmYTBmMmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1N2Y5Y2UzOGRkMmFhNjE5MGM3MDQ5NGVhNGE2YjU5NWQ3NzE1YjU4Y2IxMzc5ZjY2YTQ1MGYxYTM2ZjdmZGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY4M2UwNGFkNDlhZDY3YTBjNTgwZGEwODQ0YmNmZTZhOTc0Y2IwMWVlMzQ4MTU2YWFhOTU5NTE1NWU3ZGE0MzkifQ"
         },
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L147-L158",
+          "resource": "repo://scripts/dev-cargo.mjs#L157-L168",
           "version": "repo-lines-v1:sha256:045cfad887db473b1395d1e5a99f51c3bd5d357ccd6ef989318d45ff600ae45e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNiNGJiZTk1NDUzNzVhYmI1ODY5Y2ZjNTgwYThkNDgxZGRiMTgzZGE2NTJhMDc2NTAxYWUxZjc2OTQwYzJiNTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVhNmQ1MjY1NmMzNDk1ZDdmYzQxMGQ1ZTZhMGU1YmEyMTIxNDBmNjA2OWY5NDA5OWNkYmJmODBmMjQxNDY1ZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3YjAzMmEyNTAzMjRjOGY1NDczNWU2ZmFhZmMyM2M0NzBkYmY5YmU5YjdmN2E1NGZmNDc5OWIzOTdhZGU4ZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgyNjZkYzM4N2M4ODJhNmIyMzNhMzEyMjAyOTc2N2EyZTM2Y2MyY2Q2ZDY0MmEyMmRmNTZlODQ2MDczOWVmOGMifQ"
         }
       ]
@@ -391,7 +391,7 @@
           "version": "repo-file-v1:sha256:cc6d5c5621e89b477eff8f61990d6e87602c5ffa1c62e2dde56edcb90f83dbac"
         },
         {
-          "resource": "repo://deploy/developer/STAGING.md#L43-L59",
+          "resource": "repo://deploy/developer/STAGING.md#L44-L60",
           "version": "repo-lines-v1:sha256:41c78e4d2a80c9f89815411f733a6280128c20d4036f817002509ebeabcca2dd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhN2MzYzcwZjdiNDAwMGFkNWNkZDU1YjhkYzFmMzk5MTExMTkwMWU3N2M2MTQ2MDYzOWVhNTBlZTdjNzIwZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlYzg2YmI3YzAzZTAwODQ5M2VjMWE0YmQ4NmU1MmFjZWFmOWIzZmUzOGIxNzExMzFiNmFmZDI0ZmVjMDBmODMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3ODQ1ZmFkNTZkNWQ3MDYxMzEzZTQxNzkyYmI3YThjNmFhM2RhMWQzNjEzNjZkYWRiZGFiNjY3NGQzMThkNDkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzODkwOWRkYTI4NjFjMzczZmIxN2FkOWU2ODI2NjI2YmFmMGQ0YTI4NjUzZTAyZTg3ODg1OGY5NTFkNmQwMmQifQ"
         }
       ]
@@ -409,7 +409,7 @@
           "version": "repo-lines-v1:sha256:455cddc38a42cef2da7a2eaa4c436f9fd327f5eff12e4735a0681a644b5b9d4d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1MzkzMzUyNmI2MWNjNTMwYzBiMmIzNzMwMjFjYTU1YjIxYjM5ZDUzMjg4YTIzZjU5YzkxM2VlMmVmZjhlNTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxYWNiZDA3NTMyNjNjZmZiY2YzZmJlMjAxN2ZlOTAwZDdiNjA0Njc1M2ZkYTdkZDg0ZGE0ZjdkZjM1OTgwMGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRmOGYyNWE0OGU5NzkzMDQ3MGQ0ZmZkMDdmYjA2NGYxZGYxNDViMDRmZDk4ZTllMmY3MGMzZGI4ZGZhZWEwNWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4Njg3MzNkNzk1Zjc2ZTAwYmUzZTA4MWQ2N2M1ZWRmNDZiNTI0MDZkMGUwODZlMzgzOTk0NThhOWFjOGY3MDMifQ"
         },
         {
-          "resource": "repo://scripts/dev-cargo.mjs#L192-L211",
+          "resource": "repo://scripts/dev-cargo.mjs#L202-L221",
           "version": "repo-lines-v1:sha256:04384669c46f89fddf662d64b0647df99cc86ef9c6ccfdc9c338739f6a080a5b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkM2YyNDdjZmI4YmJlNDYxZjFhMGVlYTIxNTk1ZmVjNmUyZGEzNTdlNTQyNDdhYzJiZDg4NDYwMDQ0NDg2NWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM5MjQ4MWU4MjM4MGI1OTk5ZTE5OTUyNDY4ZWQ0YWRjZjQ0ZjNhZWZiYzFjMmEyOGUyZmVlNjAyMzk0NmQxOWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2NDU3ODljMWY1MTU5MTc3YzE4OTU5ZTQyOTY5ZGQzYTE1MzA5YjUyODVmNWVhZmMyNmQyMTMyNGI4YzY5YzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNhZjk2YTg5YzI1MmU3OTdlYzJkN2I0ZGU3N2I3NTdmNWRlYTA0MTA0YjVhOWJiN2UwNTEyOWQ5NjliZmYxZjcifQ"
         }
       ]
@@ -420,7 +420,7 @@
       "evidence": [
         {
           "resource": "repo://crates/local-deployment/src/agent_process_registry.rs",
-          "version": "repo-file-v1:sha256:adb5591cc9d824800f3b2b97d8cbe2f882a0ad20a072c9bf4efebd1fad947346"
+          "version": "repo-file-v1:sha256:90afba7b0e16a9a127f50ea54c8679fc37c6e6e3db851aa33b067ef083e04399"
         },
         {
           "resource": "repo://deploy/developer/switch/process_drain.py#L39-L112",
@@ -463,10 +463,60 @@
           "version": "repo-lines-v1:sha256:9ae9d96e105dfebfdd8ee2f368cb51455c1c03b7df0aace7651d68bc7ed99c7c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjA4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJkNTIwZjgwMzA0Y2U0NDU4ZDU2M2VmMGVjNGE4OWExMDllNThiYTU0ZTc5YzIyZmY1M2ViODkwM2RmZWQwMmEwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhYzNiM2MyNTJkOTQ2NjExZTZkNTM2YzdjY2E3ODJjZmJjZjBlNGE5OTdkN2MwNWYyYjA4NzdhYmE3ODlkNzlmIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIzMWU5NzJhMDM0OWFhYTM2OTUzYWZkNDU0ZTZkMjE5NzkwNDFlOWFjYjljNjE3ODkxNDRiODJjODZmNjk0ODU3IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjYjYxM2FkYzZhOWMxMDg0MGExOTU2MThlYTViYTExY2UzMjkyNWI0YmE5MDc4M2Q1OGZkNjBmMjhlMDUzNTM5In0"
         }
       ]
+    },
+    {
+      "id": "claim_4cbc76c87f4842f7878390d5bae143cb",
+      "statement": "直接起動する server と CLI は OS 固有の LVK 用インスタンス root を共有し、絶対パス LVK_INSTANCE_DIR で選択できる。分離指定は既定 root との重なりと管理サブディレクトリの redirect を拒否する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/utils/src/instance.rs#L10-L39",
+          "version": "repo-lines-v1:sha256:b52d0ff8a02cf00015ef9abed06e897ee28a6294d3fd38dde7a5d63d7c838405:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImEwYjI1NTY1ZmFlOTMxODdhNTc2N2VlZmMxMTRmODM1NGNiZmY5YjgzMmU0YzlmNDI1Yjc1Y2UyYmZhOWQ2ZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzYWRiYzUxNTMwY2FjOWIwNTcyZTZhY2YwZWQ5N2UxNTQwNWM1MzExNzUzM2RiZTRmY2JiMTdjMzA0OTFjZGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxNzcxNGZmODIzN2RhODc4ZTU4ODNjMDlkOWE3NGUyN2JkMGEwOGFhMDk1ZTM5MDJkNzY3OTcxNGM1N2JkOTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyZDUxNjU1NWVkMTAyOWFjNTZmODE1ZWI0NGVlZmFkMzhiNmU2MWZlZjMyYWZlNjkyODZmMjczMjY3ODlmZGYifQ"
+        },
+        {
+          "resource": "repo://crates/utils/src/instance.rs#L46-L73",
+          "version": "repo-lines-v1:sha256:fff3259c149efbbae7ae000be72d66875b1c77956c3bc0cbfd329dbaa3646599:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFiYjZhYjgzZTlmNjdlZDJjYTVlMjhjNWY4YzgwMDc1NDYzNzA5ODJjYTMyZWFhODdjNDk0NGQ1MWJkY2UwMmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk3NTU0ZDBmMDg5ZjVhNDNiMTBmZDdlMTAyNjU4Y2MxMGRhNTlkNzc2NWNmMTgxN2JlMmYyNThmYWZjOWY0OWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNjYjIxOTcwMDZjZjU5ODI4NmRmZjJlMWY2NjQxYWU3ZjgzYzJkOGEzMTFkZTllZWJmODViNDVjMGJhNzc4YWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM4OTQxYjgzNjgyMTlhYWE2ODQxODhkYjE1NzAzY2IyZmNlZTUyZDQ5YmMzMGFjMWU4MzFhZDQxZWY3ODFiZDIifQ"
+        },
+        {
+          "resource": "repo://deploy/INSTANCE.md#L5-L21",
+          "version": "repo-lines-v1:sha256:c253cd5862e61f04824386de18be27a42c8e0e9befceb80a12e243b3ce7afe09:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzNjI3NWQyNDc3ODllNGZlNjVmZjljZTJiMWY0NGRiMWY4ZDkyYjNlNzliNzE1YmJjMTc5ZGNmYzg4Njk5MmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2MjIwZTYzY2IzMmRjODI5NDFjOThkZGRhZmFkM2ZiY2QzZWUxODM0OTlhOTcwNGZhZjU5MmYwODYyZjAxN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiNTUzYTdiMTVjMzZjNTdhYWY3Zjc0NjcxNzI4MTYyMTFjM2ZhOThlNzIyNDBjMjkxMDQ0ZTAyZmJkNzIxZTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZDQzOGUxMGQ5ZWI5MGEwYTY4MTIwNDhmMjdkZWMwOGRiMmQzMGQ1MWQ2NzM0ZmUwNzE0NTVmZTZjMDY2YTAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_559c191f39ac4dd882885d0ff060ab9e",
+      "statement": "インスタンス root は data、runtime、ports を持ち、stdio のポート検出は同じ root にサーバーが書いた port ファイルを読み、ディレクトリを作成しない。",
+      "evidence": [
+        {
+          "resource": "repo://crates/utils/src/assets.rs#L3-L12",
+          "version": "repo-lines-v1:sha256:8cc9b34627bafe52859f332e1a0fd17e850ed0814bd4bf93e2074de521379fcd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkODExNTUwZWQwZDI5OGVlNDM4ZmYzMzk3NzJiOGJlNWIyMzMwOTFlMTc3MWIxMmU1ZmE1YzY5OWUyOThlYjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1YjgyZjZiNzc4MWNkZjUxMmVjMzc3NjZjNzU2ZDcwYjI5ODgxY2I3Njk4MTVkMTk2NjcxYTZiMmY2MjY1MjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIyYTY3ODk0Yjk2OWQ3NmQ2YTIxYzAwMTE4NTA5OWIyZmVlNWNiMDZhNGQ1MmRkNmQ0ODZlNzJiNDJkZjNjODMifQ"
+        },
+        {
+          "resource": "repo://crates/utils/src/path.rs#L141-L161",
+          "version": "repo-lines-v1:sha256:54e1e82dd67bab6ca820fe1bebf2255e570ca83c77e55d7e8fa17d82871d8808:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdlNmYwNmYzNzY2Yjg0ZmU4Yjg0NmYzNGU3ODU1NTJjZTA3YThkNmJmZDI1ZjNkOTY5ZjM5OTRhOWU2NzM4MjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2MmJlYjQ1OGJjMDY4MzI1MWRiNzY2ZWRlMDNmMjYyZDgzNDk0OWZjMDA2N2M0MGUyNTcwYjVhYmE5ZTczY2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0ZTVmMjkwYTY3NDU2NzU5YjhkYmNjOWQ1YjcyZTBlN2JhOTg3OGUxMzA5YTgzYWYwNjM3NTQ4MzgzOWRmNTQifQ"
+        },
+        {
+          "resource": "repo://crates/utils/src/port_file.rs#L11-L33",
+          "version": "repo-lines-v1:sha256:cd6761838aefd244d4246a6e2b9335dda6fab7a249c21a63b4d741d282ff2a91:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmZTFiMDYyOTBhMDliOWEyNTA2NTMxODZjODYxYjRjNjQ2YjRkYWQ0NTYxNjI4OGVmNmJmNmVkYmEyNDQ5ZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNhNmY0YjY0YTQ1NzZhZjBjOTFjYmRlNjdmNWZhNTlmYjUyYmI4YzAwZWI0NjczM2JjMzdlZmI4ZTdkMGUyNGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1M2ZkYTQ1YjgwZjYxOTU2NDYwOTRkOTczZjhkMTQ0NTg5OGY2NGEyMDQ2YzEwZjZlMjMzZGY3ZDQzNWQzNTcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0a2d9a8bfbde4c1fbd5d5da4220995a4",
+      "statement": "ソース watcher は checkout の SHA-256 から分離 root を決め、親の LVK_INSTANCE_DIR に代えて LVK_DEV_INSTANCE_DIR を上書き用に使う。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/INSTANCE.md#L11-L16",
+          "version": "repo-lines-v1:sha256:3b8e7b90f0a6433711fbdabeed7539d21462968480b2a02a22ab6e4314e76cad:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDQ0N2U2NGQyNzg1OTY4NTQxODIwOTM5OGNjODk2NTliYjlmNDZkMThmOTc2MDhmNmUwYTQwMjhmOWZlMzc1MiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNWJmN2RhMjRjYzBkNTFhYWYzNDI3OTQ2ZmMzYzlmNjQ4M2QxYzQ4NDMzODFkM2IzOGUyMjk5NzZjYzU2MWQ5OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZThkMDRkMzk4MWJiOGE5MzVhOWM3NzA4NWUwZjljZTRkY2M4MmE3YjAyMzdhMjQ4NmFjNGZkNWQ0NDc4MzNlYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTQ3ODA3NzQ4OTVlZTc1MzBiNzA3MjFkMGFlYWRkMGMwMDY1ZjBlNmQ0MDg2MGUwY2NjYWZmYmRlYWQ5M2NmZiJ9"
+        },
+        {
+          "resource": "repo://scripts/dev-cargo.mjs#L22-L35",
+          "version": "repo-lines-v1:sha256:b5a48345f59c00b6561390226ce90e2c6a6ce185aba5aeb4681ad14d0e481a7a:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxYmQ3ZmI1NGJhZmU5OWM2M2NlNTNhYzRmMGVkNmMzYjQzMmIyNDA5NmE4NGFiODEyMjJhYzFjZjQyZmE3NTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ2MGViNDFmMGRjYjJhOTFlOGZjMmM0OWFjOGNlMTkzZTQ4NjNhZjQwZmFhNDhhNmQ5NGJkMzhiMzYxY2ZlM2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExNmZmYmJiN2FiYmM1YWRmYjBiYjAwOTJmMDgxYmFhYjBkODY5NGE0ODMyMTAwN2I3NGQ2ZjQwNDVlZDM4ODIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYzk5YjcwNzk0NGRiNjgyOTUzYWFiNjJhMzE3ODQyNGE1YmYwOGJlN2M0ZTExYzI0ZDg3ODAzYWY2NWQ5ZGYifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T12:09:18.860Z"
+    "at": "2026-12-01T15:03:07.075Z"
   }
 }

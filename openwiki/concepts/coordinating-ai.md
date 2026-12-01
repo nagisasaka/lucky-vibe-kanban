@@ -5,7 +5,7 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
     resource: repo://crates/server/src/remote_mcp/launch.rs
@@ -25,7 +25,7 @@ sources:
     resource: repo://scripts/claude-marketplace.py
   - id: openwiki-source-8dce97867754548fb32565eb
     resource: repo://skills/lvk-orchestration/references/execution.md
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # 上位AI
@@ -38,7 +38,7 @@ MCP の受付は実行や公開の成功ではない。対象の状態と receip
 
 上位AI はユーザーの列指定を優先する。着手準備が不明な候補、調査、レビューは TODO を選ぶ。新規の調査は REVIEW を使い、既存 Issue の調査では現在の列を保つ。Ready は目的・範囲・受入条件と前提が揃い、実装を待つ Issue に使う。MCP に送る列 ID は対象 Project の一覧で確認する。[列の契約](column.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
 
-Ready への起票や移動は着手許可と分ける。同じ依頼で起票・移動と実装を許可された場合は、準備済みなら追加承認を求めず開始できる。初回 Run に渡る現在本文から期限切れの待機文言を外し、実際の保留、未解決条件、有効な制約と非目標を残す。既存 Session の継続には今回の依頼を prompt と Run モードで渡す。[ChatGPT 向け本文ガイド](../../plugins/lvk/skills/lvk-work/references/issue-template.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
+Ready への起票や移動は着手許可と分ける。同じ依頼で起票・移動と実装を許可された場合は、準備済みなら追加承認を求めず開始できる。現在本文から期限切れの待機文言を外し、実際の保留、未解決条件、有効な制約と非目標を残す。Code・Review・Plan は初回の文脈として本文を使う。[Codex Goal](agent-run.md#現行-issue-を参照する初回-goal) は短い objective から現行仕様を読む。既存 Session の継続には今回の依頼を prompt と Run モードで渡す。[ChatGPT 向け本文ガイド](../../plugins/lvk/skills/lvk-work/references/issue-template.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
 
 Claude 向けの配布 Skill を変更するときは正本から `python3 scripts/claude-marketplace.py --sync` で同期し、`--check --ref HEAD` でコミット済みの一致を確かめる。標準の `pnpm run check` にも作業ツリーの一致検査が含まれる。実際に利用される規則の版は、接続先に導入された Skill で確認する。[正本](../../skills/lvk-orchestration/SKILL.md)・[同期と検証](../../scripts/claude-marketplace.py)・[標準チェック](../../package.json)
 

@@ -5,18 +5,28 @@ description: Sidebar Pet の形式、安全な取込、保存と帰属。
 tags: [pets, sprites, security, persistence, attribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
+  - id: openwiki-source-91c0084d6f10928dd2a0ccbe
+    resource: repo://crates/db/migrations/20261201140000_pet_images.sql
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
+  - id: openwiki-source-012ce7fe1c8b0c888971f427
+    resource: repo://crates/server/src/routes/pet_images.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
+  - id: openwiki-source-90a2a35d8d7168bc3a592d51
+    resource: repo://crates/services/src/services/pet_images.rs
   - id: openwiki-source-1285123801a8b473da2dd17f
     resource: repo://packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts
   - id: openwiki-source-72cc5d6937055777a10186c1
     resource: repo://packages/web-core/src/features/pets/format.ts
   - id: openwiki-source-b917b710d762eaf81a4328c9
     resource: repo://packages/web-core/src/features/pets/PetSprite.tsx
+  - id: openwiki-source-cbfe71b82135aa5496989f7e
+    resource: repo://packages/web-core/src/features/pets/SidebarPet.tsx
   - id: openwiki-source-1147dc1b899e3c2e4aeb03ea
     resource: repo://packages/web-core/src/features/pets/usePetApproval.ts
   - id: openwiki-source-6a174a6648f527d717aac5b8
@@ -27,7 +37,7 @@ sources:
     resource: repo://packages/web-core/src/pages/workspaces/RightSidebar.tsx
   - id: openwiki-source-235a3eb75f22fdecdbd66a8f
     resource: repo://packages/web-core/src/shared/components/EnvironmentPanel.tsx
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # Pet の形式・安全な取込・保存と帰属
@@ -65,17 +75,19 @@ Visible 中の HTTP 失敗は failed で最優先する。次に対象内の承�
 
 1. 「ホストとペット」でローカル ZIP を選ぶ。root または package folder に `pet.json` が一つ必要である。
 2. archive 名、実展開量、manifest、画像 header・decode・版別 atlas を検証する。成功前に upload しない。
-3. 画像を既存 attachments API に保存し、選択と元 manifest、package の license text などを UI preferences に保存する。
+3. 画像を Pet 専用 API に保存し、返された画像 ID と選択、元 manifest、package の license text などを UI preferences に保存する。
 4. scratch writer の成功応答を確認して選択を確定する。失敗時は元の選択を保ち、エラーを確認して再試行する。
 
 ZIP は8 MiB、32 entries、実展開合計12 MiB、単一 file 8 MiB、manifest 16 KiB、license 64 KiB、保存 Pet 12体を上限とする。実出力量と利用可能な圧縮 size に対する比率も検査し、絶対 path、traversal、backslash、URL と大文字小文字を無視した重複名を拒否する。filesystem 抽出、manifest URL の取得やコード実行は行わない。ZIP の構造解釈は `fflate` が担当し、独自 CRC・Unix 属性検査を保証しない。[ZIP](../../packages/web-core/src/features/pets/zip.ts)・[取込](../../packages/web-core/src/features/pets/library.ts)
 
-設定は instance 共通の UI preferences Scratch に保存する。画像 upload 後に設定保存が失敗すると未参照画像が残り得る。参照中の attachment は既存 cleanup が保護し、Pet 削除は設定参照を外す操作である。画像欠損や不正な v2 は同梱 Rabbit に fallback するが、保持した選択 metadata を勝手に書き換えない。[preferences](../../packages/web-core/src/shared/hooks/useUiPreferencesScratch.ts)・[attachment cleanup](../../crates/services/src/services/file.rs)・[表示](../../packages/web-core/src/features/pets/SidebarPet.tsx)
+画像の管理情報は `pet_images`、ファイルは `$LVK_INSTANCE_DIR/data/pets/` に保存する。UI preferences Scratch は画像 ID を参照する。画像の登録後に設定保存が失敗すると未参照画像が残り得る。Pet の削除は設定の参照を外す。画像欠損や不正な v2 は同梱 Rabbit を表示し、選択 metadata を保持する。[画像保存](../../crates/services/src/services/pet_images.rs)・[表示と設定](../../packages/web-core/src/features/pets/SidebarPet.tsx)
+
+既存の設定に参照された旧画像だけを migration が記録する。次の起動で旧 cache の画像を検証して新しい保存先へコピーし、画像 ID は保つ。欠損や不整合がある画像はログで確認でき、未移行の記録は次の起動で再確認される。旧 cache のファイルは保持する。[移行 SQL](../../crates/db/migrations/20261201140000_pet_images.sql)・[起動時移行](../../crates/services/src/services/pet_images.rs)
 
 ## 同梱素材と検証
 
 同梱 LVK Rabbit v1.1.0 は Masato Fujino の CC BY 4.0 素材である。固定 source、license、checksum、無改変範囲と素材・renderer の検査記録は [ATTRIBUTION](../../packages/public/pets/lvk-rabbit/ATTRIBUTION.md) にある。利用者が取込む素材はこの帰属の対象や自動再配布物ではない。
 
-[Pet の試験手順](../../tests/pets/README.md)は browser decode、ZIP、版互換、状態・方向と画面配置を検査する。承認スコープ、複数承認、接続断優先、Pet 進入と10秒の期限はブラウザ回帰で確認し、未解決承認の正本条件は DB の `workspace_approvals_require_actionable_unresolved_events` で確認する。隔離 fixture の HTTP や保存先は mock であり、実認証、実機、利用者の素材、連続再生の人手受入を証明しない。
+[Pet の試験手順](../../tests/pets/README.md)は browser decode、ZIP、版互換、状態・方向と画面配置を検査する。承認スコープ、複数承認、接続断優先、Pet 進入と10秒の期限はブラウザ回帰で確認し、未解決承認の正本条件は DB の `workspace_approvals_require_actionable_unresolved_events` で確認する。隔離ブラウザ fixture の HTTP は mock を使う。Rust fixture は旧参照の移行と再オープン後の読み出しを検査する。実認証、実機、利用者の素材、連続再生の人手受入は別途確認する。
 
 [質問表示fixture](../../tests/kanban/async-question-attention.mjs)は未回答・部分回答・最終回答と既存承認との共存を扱う。HTTP fixtureであり実providerへの回答配送は検証しない。

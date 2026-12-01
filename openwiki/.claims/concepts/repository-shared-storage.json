@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:12a415cbef30eb377c31890127d4c4d83873a45f6b42abe106c17d3fc93825bb",
+  "pageVersion": "sha256:71262a282b823cfe71ac096e0d8f683a6bbe646b4dd1e165c6d9faba7943ca20",
   "claims": [
     {
       "id": "claim_326cc15363984e7ba1b2c4b3ebf658a1",
       "statement": "標準共有はProject UUID単位のpersistent/cacheで、Workspace共通rootからリンクし、選択Repositoryに依存せずWorkspace削除後も残る。localはWorkspace内の通常ディレクトリで共有tmpは作らない。",
       "evidence": [
         {
-          "resource": "repo://crates/utils/src/path.rs#L180-L186",
+          "resource": "repo://crates/utils/src/path.rs#L156-L162",
           "version": "repo-lines-v1:sha256:36b82f497a1dd666440b89a873cbef00d4b1ca76d82031586d83be67f23ebfff:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVhZTFjZmJlYTRjYTA1YTg1NWIyMjZkMDFlMWVkMGFmMDA5YzMzZTg5N2Y1YzcwNTg5MzVlZTU2NmU2YzZmMCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMTllNzYzNTVjZjExOTk0ODBjM2Y5OTgzNmIxNDg2Yzg0MWQ4OTFmYWFkOTA0YzYwOGUwOTMwMjJkMzc1N2FlZSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjk2Yjg5ZWIyYmJlY2M4MWQ1ZjFhZmVjNzViZjkzYjVhYzE4OTQwNTE1NjM0ODljY2U5OTJjYWYxMTk2NzI3MCJ9"
         },
         {
@@ -29,7 +29,7 @@
           "version": "repo-lines-v1:sha256:fd79b2b86a2a3a9086f8ca39eef6a70dd8063650d51c91823108bc601166f41c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFhYzNmMDBkYjAzNzEzMjEyZjY2ZTE2NjQwNDY2MmJlY2U1ZTZmNzJmNmUyZDFhM2FiMGQ3ZmRiOTljMGU5MmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE5NGE3OThlYjliNzcyYzYyOTM1OWNhMzhjZTIwNmFlNTI1ZDJjY2NmZDMxOWViNjJmMTYzYzlmYjEyNjA5YWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkMTAxYTMxZWZmMzBlZTFmYzNhNTA0ODBlNTYwODM5ZjgzMmUxYzA3YWZlMmRiNjE4OTUyNWZlZjI4YzNmY2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0NmMyNWMyZTYzM2IwYzhiODUyM2E4NzY2MzRhOGIxMGEzM2NkMDk3MDFkMzZkODliZTYzY2EyMWM4NjM0YjYifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/container.rs#L1000-L1039",
+          "resource": "repo://crates/local-deployment/src/container.rs#L988-L1027",
           "version": "repo-lines-v1:sha256:bc1d0c2a544e3744ef891845719f6ac67e217f660732d6481435f57d466cb187:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1YTA0MDMzOGQ3ZTgxMGI3NDc2NDliZWEyNjcwMjgzYjhjZTljMjE5Zjg2ZTY2ZTM3MTNlODFmMzBjNzJiZDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkNmI2MGJiNGM5ODg0NmE5MzE3NzJlM2ZhNzM5YjI5YmQxYTU4Mjc2NjhjODFjYTkzMzVjNTRmYjkwZGE2ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZlMDM5MjI1MzVjYTQxNmYzOGIzM2I5MjNlODU1MjI1N2U3NzRhMmFiYmZhN2FmMjYzODIzZWI5NWJlMzk4NjUifQ"
         }
       ]
@@ -71,7 +71,7 @@
       "statement": "Workspace localはRunやSession終了・通常再起動では消さず管理Workspaceの物理削除で消える。書込み許可条件付きの案内でありreadonly権限を広げない。",
       "evidence": [
         {
-          "resource": "repo://crates/local-deployment/src/container.rs#L1000-L1023",
+          "resource": "repo://crates/local-deployment/src/container.rs#L988-L1011",
           "version": "repo-lines-v1:sha256:395cb54e353b59b604638ec89cc00bddea3ef6e4f34df4f304dba622be0ee4ab:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkNmI2MGJiNGM5ODg0NmE5MzE3NzJlM2ZhNzM5YjI5YmQxYTU4Mjc2NjhjODFjYTkzMzVjNTRmYjkwZGE2ODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwYTQ4NjViM2NkNWI4ODE1OGZhYWY0ZmJhOGM4MDkwOGFkOWUzNmJjOWI2M2MxNmNhYjEyMDk3ZDEzZTRmZGQifQ"
         },
         {
@@ -79,10 +79,24 @@
           "version": "repo-lines-v1:sha256:e13a64387392f9b2d9f249a26099690bcc120c9057bc150fc171f9bb3a4fbfca:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODgxMzJjM2U1NjA0NjM0OTU3MTM1ZmQ5ZjcwOGRlMGM2ZGY1M2MzZWFjODkwMzNkYTY2NjUyYjdmMjQ1NGQ2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
         }
       ]
+    },
+    {
+      "id": "claim_ed1c44cbeed74d738a84ea146335918d",
+      "statement": "インスタンスを手動で切り替えるときは Project の persistent を runtime の対応位置へ保全し、保持した旧 worktree の共有リンクを確認する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/INSTANCE.md#L28-L36",
+          "version": "repo-lines-v1:sha256:657789aa04862ffa49681106d8264aef22272d42e25974e11a7c947870f0740e:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTBmMWFmMTU5YTI5YmRkOWZmNDBjOTUwYTExNWNiNmJmZmMzNzZjNTE0NzExYzNhNzFlY2UwODY0ZTNiNDc4NCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWZhMThmNTY3NjBkM2I0ODUwYjg2OTlhYTQ0ZDJjYjVhNDc5NDUzMDc3ODA5MTQ2N2M3ZDg2OTE5Y2U0ZmRkZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZDVkYTk5NmU5OWZhOGNmZDI5MjQyNWNhYTAxZWM5NTYwMDQ3MjE0NWUwYTU1NTVmOThkZmIzNWU3YjU2M2VhYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzZmMjIzMzE3Yjg0MDNlNTFkZDVmYmNmYmRmNjUwMWE5M2FjMjg4YjI3N2UwNzU2Y2I2YjA0ZDZkMjUwNzY0MSJ9"
+        },
+        {
+          "resource": "repo://deploy/INSTANCE.md#L88-L109",
+          "version": "repo-lines-v1:sha256:c9fd0bb1770a821147ed85fd2792758a2cd44ede2c2ac20ae9055b8b9546690c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0MjM5ODA3ZWZkZGZlMDMzZmEzYWQzM2EyYmJjZDE4NjI4NmE0NzkxOGYxYjhkYzk5OTQzOTQ3ZmU3YzYyM2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1NGY0MmQzNjY2Njg2ZDFiOTk2NGNlOGE3NmQ0NTBjM2IyOTg2NDcxNzlhYzk4OWNiYzYzOTE5OGZiZDVjNjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2MmZkZDFjOWI3Nzk0MWE3NDc4NzY4M2EzODg4NTQxN2VjNzhiMThmMzA1ODYwNWFmYjlmMzRkNTFiZDBkNGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk0ODg3MTQ2YmUyY2VjN2VhMWY1NmFmMDk3NGFjZTNmNDM0Y2YzMDVkYjIzYjdhNDVmMjVjNDQzNDJmODJhNDQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-01T15:03:07.075Z"
   }
 }

@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -45,6 +45,14 @@ sources:
     resource: repo://crates/services/src/services/events/commit_tests.rs
   - id: openwiki-source-a53e873add0c351084f14f9e
     resource: repo://crates/services/src/services/events/sse_tests.rs
+  - id: openwiki-source-7d788a7c8b1c5bf5122bab53
+    resource: repo://crates/utils/src/assets.rs
+  - id: openwiki-source-06fe728b6644f76e4e63a8f4
+    resource: repo://crates/utils/src/instance.rs
+  - id: openwiki-source-19419edea1d312cc9f07ef2d
+    resource: repo://crates/utils/src/path.rs
+  - id: openwiki-source-87fc3a6f60741204860e55f9
+    resource: repo://crates/utils/src/port_file.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-be93997623f6f900b78dd099
@@ -67,6 +75,8 @@ sources:
     resource: repo://deploy/developer/switch/test_split_build.py
   - id: openwiki-source-e7008c7df8e6a266da0f493b
     resource: repo://deploy/developer/switch/test_switch.py
+  - id: openwiki-source-72c47715f7c5cb04796dd198
+    resource: repo://deploy/INSTANCE.md
   - id: openwiki-source-bb1ebe868e35e9e500714501
     resource: repo://Dockerfile
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
@@ -91,7 +101,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # 開発と検証
@@ -145,7 +155,11 @@ OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイ�
 
 コンパイル時は checksum freshness を使うが、build script の file input は mtime の影響を受ける。共有 build-dir は外部 build script や compile 時の source path の安全性を保証しない。稼働中の debug frontend が読む staging source を保持する。[隔離開発と staging](../../deploy/developer/STAGING.md)
 
-`LVK_INSTANCE_DIR` は data、runtime、ports を分離するが OS sandbox ではない。実行中の instance、DB、Git worktree は独立した所有と寿命を持つ。実機切替は [専用手順](../../deploy/developer/switch/README.md) を参照する。
+server と CLI は同じインスタンス root を使う。直接起動では OS の LVK 用データディレクトリが既定で、Linux は `$XDG_DATA_HOME/lucky-vibe-kanban` または `~/.local/share/lucky-vibe-kanban` を使う。絶対パスの `LVK_INSTANCE_DIR` で指定できる。開発用の分離指定は、別名を介した既定インスタンスとの重なりも拒否する。OS ユーザーのファイル権限はこの設定で変わらない。[root の解決](../../crates/utils/src/instance.rs)・[プラットフォーム別の場所](../../deploy/INSTANCE.md)
+
+`data/` は DB・設定・添付等、`runtime/` は worktree・共有領域・実行記録、`ports/` は接続先の検出に使う。サーバーが `ports/vibe-kanban.port` を書き、stdio MCP は同じ root から読み取る。起動にまだ使われていない runtime は必要時に作られる。Git worktree の所有者と寿命は [Workspace](../concepts/workspace.md) の契約に従う。[データ](../../crates/utils/src/assets.rs)・[ポート検出](../../crates/utils/src/port_file.rs)
+
+ソース開発の watcher は checkout の正規化パスの SHA-256 を使い、`~/.lvk-dev/<hash>` を選ぶ。別の専用 root を使う場合は `LVK_DEV_INSTANCE_DIR` を指定する。親 server の `LVK_INSTANCE_DIR` は引き継がない。既存の共有 dev は保持した明示 root を使う。[watcher の起動](../../scripts/dev-cargo.mjs)・[共有 dev の切替](../../deploy/developer/switch/README.md)
 
 ### 既存preview補助の配置
 

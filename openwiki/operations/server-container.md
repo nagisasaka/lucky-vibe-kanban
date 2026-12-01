@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -27,10 +27,14 @@ sources:
     resource: repo://deploy/developer/switch/start_support.py
   - id: openwiki-source-353b77936aed6c3d486f5cb9
     resource: repo://deploy/developer/updater.py
+  - id: openwiki-source-72c47715f7c5cb04796dd198
+    resource: repo://deploy/INSTANCE.md
   - id: openwiki-source-83ada096aaf457a8ce0ab3cb
     resource: repo://deploy/server/bundle-source.sh
   - id: openwiki-source-394060232279d0ae0be019c2
     resource: repo://deploy/server/compose.acme.yaml
+  - id: openwiki-source-ffb1a00d9048c7ef4369674b
+    resource: repo://deploy/server/compose.local.yaml
   - id: openwiki-source-df6b7819295f53fc2381f23d
     resource: repo://deploy/server/compose.yaml
   - id: openwiki-source-b62c808fd8e21e00434e716d
@@ -45,7 +49,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-11-30T18:55:30.142Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # サーバーコンテナー運用
@@ -65,7 +69,16 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 
 配置 directory で `LVK_IMAGE` に版固定 image、`LVK_HOST` と `LVK_PUBLIC_URL` に公開先を設定し、`secrets` に対応する証明書と鍵を用意する。Compose project と既存 volume を確認し、`docker compose up -d` で起動する。`docker compose ps` と logs、HTTPS を確認してから初回認証へ進む。設定や証明書に問題があれば修正して再確認し、空 volume で代用しない。
 
-三つの named volume は home `/home/appuser`（DB、設定、認証）、repos `/repos`（元 Repo）、work `/var/tmp`（worktree と run 関連）を保持する。Compose project 名変更は別 volume の選択になる。custom mount は別途保護し、再起動が実行中 process を復元すると仮定しない。[Compose](../../deploy/server/compose.yaml)
+標準の公開 Compose と loopback Compose は `LVK_INSTANCE_DIR=/lvk` を設定する。稼働面を切り替える場合は同じ Compose project と volume を指定し、先に旧サービスを停止する。コンテナー実行ユーザーは UID/GID 10001 で、`/lvk` と `/lvk/data` はそのユーザーが最初から書き込めるよう image に用意される。既存 volume や bind mount を使う場合は実際の所有者を確認する。[公開 Compose](../../deploy/server/compose.yaml)・[loopback Compose](../../deploy/server/compose.local.yaml)・[image の所有権](../../Dockerfile)
+
+| named volume | コンテナーの配置と用途 |
+| --- | --- |
+| `instance` | `/lvk`。DB・設定・アクセス状態を `data/`、管理 worktree と Project 共有を `runtime/`、接続先を `ports/` に持つ |
+| `home` | `/home/appuser`。provider の認証、設定とセッション |
+| `repos` | `/repos`。登録する元 Repository |
+| `work` | `/var/tmp`。旧配置で保持する worktree、開発 staging や一時領域 |
+
+旧レイアウトから切り替えるときは、停止とバックアップを行い、DB・認証・必要な runtime の保全と旧 worktree の絶対パスの扱いを確認する。[手動切替手順](../../deploy/INSTANCE.md#manual-cutover-from-a-pre-instance-layout) に従い、起動後に既存履歴、認証、原本、Project 共有と新規 worktree を確認する。標準の host updater は書込み可能な `/lvk` named volume を前提とする。設定や volume が旧レイアウトの場合は、先に手動切替を完了する。失敗時は対応する旧 image、設定、volume とデータの組を隔離環境で復元してから再開する。[updater の配置検査](../../deploy/developer/updater.py)
 
 ### TLS 証明書の準備と更新
 
@@ -137,7 +150,7 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 ## 更新前のバックアップと復元検証
 
 1. Agent を完了または停止し、Goal とコンテナー外の実 process を確認してから LVK を停止する。停止の要求だけを終了の証拠にしない。
-2. 同じ停止期間に home、repos、work の全 volume と custom mount を保全する。SQLite 本体と存在する WAL／SHM、Git repository／worktree metadata、native session と journal を含める。配置 `.env`、Compose、TLS 等の secrets、ACME volume、access key／marker、provider／Git credentials も対応する組として保存する。秘密を含むため private な暗号化先を使う。[volume](../../deploy/server/compose.yaml)
+2. 同じ停止期間に instance、home、repos、work の全 volume と custom mount を保全する。SQLite 本体と存在する WAL／SHM、Git repository／worktree metadata、native session と journal を含める。配置 `.env`、Compose、TLS 等の secrets、ACME volume、access key／marker、provider／Git credentials も対応する組として保存する。秘密を含むため private な暗号化先を使う。[volume](../../deploy/server/compose.yaml)
 3. 各 archive の成功、読取・展開可能性と checksum を検証し、Compose project／volume 名、内部 path、image digest、source identity と DB 版を記録する。失敗した archive を復元可能な backup としない。
 4. 停止して backup した後は、同じ配置と Compose オプションで `docker compose start` を行う。`docker compose ps` とログ、`docker compose exec lvk node /opt/lvk-server/healthcheck.mjs`、HTTPS、認証、既存データを確認してから通常操作を再開する。更新する場合は選択した image を起動後、ログと小さい agent 実行も確認する。
 5. 復元／rollback は対応する旧 image と同時点の全 volume・設定を、同じ内部 path を持つ隔離 recovery deployment へ戻す。元 volume を同時に別 writer に mount しない。DB 整合性、認証、Repo／worktree、会話と小さな agent 実行を確認してから切り替える。migration 済み DB に互換性未確認の旧 binary だけを向けず、確認まで元環境と backup を保持する。[updater の保存と復元](../../deploy/developer/updater.py)
@@ -147,7 +160,7 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 
 ## SQLite WALの配置と復元条件
 
-主DBはWAL・`synchronous=FULL`・busy timeout 5秒を使う。標準の自動checkpointを利用し、BEGIN IMMEDIATEと既存の競合エラー契約は維持する。DBと `-wal` / `-shm` は同一ホストのローカルfilesystemへ置く。Docker volumeやbind mountという名称だけで判断せず、実際のbacking filesystemを確認する。NFS等のネットワークfilesystemは対象外である。[接続設定](../../crates/db/src/lib.rs)・[WAL運用契約](../../deploy/SQLITE.md)
+主DBの標準位置は `$LVK_INSTANCE_DIR/data/db.v2.sqlite` である。標準 Compose では `/lvk/data/db.v2.sqlite` を使う。主DBはWAL・`synchronous=FULL`・busy timeout 5秒を使う。標準の自動checkpointを利用し、BEGIN IMMEDIATEと既存の競合エラー契約は維持する。DBと `-wal` / `-shm` は同一ホストのローカルfilesystemへ置く。Docker volumeやbind mountという名称だけで判断せず、実際のbacking filesystemを確認する。NFS等のネットワークfilesystemは対象外である。[接続設定](../../crates/db/src/lib.rs)・[WAL運用契約](../../deploy/SQLITE.md)
 
 WALでも同時writerは1つで、長いread transactionはcheckpointを妨げる。WALの増大時はreaderと空き容量を調査し、稼働中のsidecarを削除しない。Project exportのpackage SQLiteは主DBとは別の可搬ファイルである。
 

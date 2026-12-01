@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f0a550645ddb461b9723e0fdd031adb653897a9df87aa6b74a83bbf68fcfdde1",
+  "pageVersion": "sha256:a4344917ff66ee0ceb6add27e13ff57d7b84724d157a68744128e680bec52622",
   "claims": [
     {
       "id": "claim_23698c3d32d04fc89a91b1d526ff1478",
@@ -11,7 +11,7 @@
           "version": "repo-lines-v1:sha256:f09a33042b5e4efd6ff0c9ca611f7226e7a84f12a4243d471d4f764f4d12cd3c:eyJzZWxlY3RlZExpbmVDb3VudCI6MSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjA5YTMzMDQyYjVlNGVmZDZmZjBjOWNhNjExZjcyMjZlN2E4NGYxMmE0MjQzZDQ3MWQ0Zjc2NGY0ZDEyY2QzYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZjA5YTMzMDQyYjVlNGVmZDZmZjBjOWNhNjExZjcyMjZlN2E4NGYxMmE0MjQzZDQ3MWQ0Zjc2NGY0ZDEyY2QzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDlkYTBmZmIyYWQyYTU3YmFkMDcyYzUyNTJmNTYyMjViMDg3ZmRkYWQwOTFhYzYzNjJmZGZlYzAwMTczYTJlOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzZiZTA4YzExMWUzN2RkODA0NzViYmViYTUyZTQzNTExMTdkNjE0MDJhZmMwZmFkNzJiY2NhNzgxMGMwYTI3NyJ9"
         },
         {
-          "resource": "repo://crates/db/src/project_transfer.rs#L344-L382",
+          "resource": "repo://crates/db/src/project_transfer.rs#L350-L388",
           "version": "repo-lines-v1:sha256:3d91f430ba806dc5c1d062505566d76fec2ed4f193820edd779720ed7ddbf655:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxMTc5NjA1ODBiMzdhYjcyZGY5OTEwMTNkMTU4M2E1OTk4Mjc3NmQwNzJjOGZhZWRkOTM0NTBhMTZiYmFhYjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxZWM4NmQ2MjY3ZmQwNDJiMzBhY2VkN2U0MWQxZTVjODIyNjc1ZWQ3ODAxMzM2OGViN2I5OGNmZjVhZWNhYzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2ZDc4ZDQ3YzRmMWVjZWIwMmQwYmRmNjczYmVmMGMxYWFiZmJhZjBmMGNiYWFlMjJlNTNlNjhjNjU0Yzk0NmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYwMDA1NDZhOTM4MjBkNzk5NjIyMmY5OTA1MTE4NWJkNTJlZjA2NTI1MzgyZTFmZmIwMmRiMzhiOWVhNmJlNGYifQ"
         }
       ]
@@ -21,11 +21,11 @@
       "statement": "Import は BEGIN IMMEDIATE transaction 内で重複 receipt を確認して新規データと receipt を保存する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/project_transfer.rs#L563-L576",
+          "resource": "repo://crates/db/src/project_transfer.rs#L569-L582",
           "version": "repo-lines-v1:sha256:41d450dcd7ed80e0a1a5951824de989e853557564b116f4b509a5a992667f33f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRiMzZhMzg4YTA4ZmI1NmYxY2ExODcxNDVlMTdhYTkzYjg3OTYxOTViMmNjNGUxZjMwMjVkNDdiOTg0YmIwOTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ2NGE2ODFhMThiNmNmNGRhN2ZiNTRjYmRlYjgwMjY2MTA2Y2M5N2RkMjdmNDY4ZTc5NGExOWE4NWM0NmE5MTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzhiNDcxNDM5YTU3MjY1ZmI4ZmU2ODY5YzBhZDE3Y2NjOTFiOWRmNDcxZGQyMDk0NGZkN2QwYTM4ZDhkZWYifQ"
         },
         {
-          "resource": "repo://crates/db/src/project_transfer.rs#L728-L731",
+          "resource": "repo://crates/db/src/project_transfer.rs#L734-L737",
           "version": "repo-lines-v1:sha256:e5b6eae2309c6d3b3d7cd66370e08ee653498479a9c7f44bae2ecd3c58a4be81:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ5ZTEyNTQ2NDI1NTc2ZDNkZWFlOGM5YjlkYmYxMjhkNWQ2ZGRhZjVkN2ZlODU3OTM0OTI3ZGVmZmEzYjlkZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGQxMTkxZDk2ODY5ZGE5YjU0ZjExOTdhNDY0NmQyZjE1NTQyZGY5MjZlZjFmNzZjOWNhNDY3MzIyNWQ2NDViOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOTViOTU5MTIzOTE2NzJjZTM3NzM2YTM3YjIzZWRkNzNkZDg0MjhlYzQzM2E4ODFjMzBhNzMwZTQxMDU5MmNkYiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMmE4ZWUyZDUwYTBjYjQ2Y2Q1OGZiODM0ZWRiNjU5OTNjNmY3N2E0MDA4M2FkNDFhMGJmY2YxZWY3MTliMDFhYSJ9"
         }
       ]
@@ -63,7 +63,7 @@
       "statement": "ImportはIssueとそのキーワード索引を同じトランザクションで作り、意味検索索引を移送先で生成する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/project_transfer.rs#L640-L645",
+          "resource": "repo://crates/db/src/project_transfer.rs#L646-L651",
           "version": "repo-lines-v1:sha256:d11f1a36d15bd72493d8cc7ae4407d53ae462e44de0e353f1056bd3138daee23:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjQ4MWU4OGJiNzVhZTVhZTg0ZjljNWJiNGRmNjQ5Y2RiZDU1NDIzMjJkOTA1NGUwOGFjNmQwMjg5ZDg5ZmI2MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDg5M2Y0MGUzNzgxZWI4OTZjODJkMDQ2YTA4MDY3YTExZTM1Y2RmMmYxZGZhZjI2ZmVhOTBiOGRiNjY3NjQxMyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjJkNjliOWVhZTlkN2NiM2Q0YWY3ODMzYmU5ZmRjMjlkN2ViZDdmNGFjMmIyOWI5M2YxYzc5NWJjNTU2YWM1YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZGU0YmI3ZTUwZGMyNDhlYWViNDc2ZjQ1NzQ2N2E5MWUwYzRhNDVlOTUwMjNmNzBiODUyM2ZkZGJlMGI2YzMwYSJ9"
         },
         {
@@ -77,18 +77,36 @@
       "statement": "旧 Project package の import は列の由来を元 ID で確認し、曖昧な手動列と既存 Issue の列参照を保持して不足固定列を補う。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/project_transfer.rs#L617-L647",
+          "resource": "repo://crates/db/src/project_transfer.rs#L623-L653",
           "version": "repo-lines-v1:sha256:350b5ee7df5eddb8020816d87b002a981b08a9f477bbf7daef0926da392da079:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyMjBiMGVkMzJkMTAwMGMzOTA5YjM0ZWE5ZDg4ZmM0YWUwNTljYjlkZTQ1ZmU1NjIwN2RmNDQzYjcxNmNlYTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg2YjUyNzExZDU0YWI2YjE0YzAxZDZlMzE3ZGQ4Zjc5YWJiNzJmNmUwYjJmMDkyZjIzNjg2M2M4YjFiNzE1MWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImMzYjMzMmYyNjRhNzY4YTQwMTU1ZWE4NGY4ZGExZjc4N2U4MzI2MTdkYmQzMWMwMWEzNWM0ZmQ2NjdhMjQxNmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1Yjk1YzQxMDc2M2ZjYjk0MzBkY2E3YTlmY2Y5MDNmOTJkOGMyMmQ0YjY4YWIxNDdkNDkwMDdiZjZmNmRlMzUifQ"
         },
         {
-          "resource": "repo://crates/db/tests/project_transfer.rs#L868-L985",
+          "resource": "repo://crates/db/tests/project_transfer.rs#L1051-L1168",
           "version": "repo-lines-v1:sha256:ebe250747683d9f75a589b087be6940b5a6d1bc34e412d16edfddbcd4b9790f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTE4LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3NDFlM2UyZDBmZDE3NzdkMzRhYjlkNThkYWUzNzdkMjQ3YjQ3OTQ3YmIxMTZjNTJjM2NjNmVhYmVjYmE5OTA5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwNzEwNDczZjVhOGRhN2M1NmZhMjBiYzg4NjkyNzUyZWM0NTljMTZlNTAyZTQyN2M1MDU1OGFjMTIwMWE1MTVjIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3NzcyZTkyNzVjYjZhMjRmZmE4OTUyY2NhNzdlNmE0YTVhMmFkZTYzY2VkNDM1MWM2YmM1ODYwYWFmZTUyMmQxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MSwiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0MTJjYTM0NWNjZjc1YmY5YzA4MDZiY2U2OTViZThkZTgwOGI3OTk4NDI1MWE3YTU0ZDIwMmNmNjEwMWRkNDUxIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_3873f234319b4f74bb5429b4944a04ac",
+      "statement": "Project 移送は選択済み完了 Workspace の所有添付と、同じ Project の Issue に投稿したチャット添付を名前・サイズだけの欠落概要として一度集める。会話 opt-in や同一 Project 内の再紐づけで対象は変わらず、直接 Issue 添付は対象外である。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/PROJECT_TRANSFER.md#L67-L77",
+          "version": "repo-lines-v1:sha256:a009c7ac0d6464bfd09640d2aab8a805b3a04acf68e928fd5d38b1c5fd931986:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZjkzNTFiZjYyMjMzM2NjNDI2NDQ0YWU1YTEwNTE0NjQ5NjIxYjJjMzY3YjVmM2M1ZjJkMmE3MmIyNzgyNWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhZTYwNTBmYmM5ODQyYzYzZmQ4Njc4ZGIxZWM3YjcwYTA2OTllY2E4OGQzNzk4NWE4YjkxYjViMDFmMWVjYmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZlOTA4MTIzZWU4YjA4ZDBhNTMwMTA3NTIzMDFlMWYzMzcxZmYyY2JhZDA2NzE3NjFlNGFiOTRjYTkzMmUxODUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc0ZmVmMGQyM2VmOTVkM2NkODY3OTFhYjU3MzJmYzVhZWMxMmViYWU5MmY3MWRlZDNkMTMxMTk5YTY1MzhiZWQifQ"
+        },
+        {
+          "resource": "repo://crates/db/src/project_transfer.rs#L250-L281",
+          "version": "repo-lines-v1:sha256:a25db96ecb81c5933c5d0b2b541f1103a550042c4253c04443d9a2aaf4b4eea7:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4N2JjZGZkY2UwZDdmNTc1N2ZiYjdhNDIzNGM0NTVlNTVkNDFlYzRmZGQyNTNhZDUyOTgxY2I5OGFhOWFjNDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM0YTJhZDQ4NTUwNTcwZmI0ZDc0OTIxMjdjODFhNDBlODQwOWRjYzZiNTkzZGM4ZGRlNTgzNmEzMzM0M2QzMjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRmZjFjNDI5OWY5YWNiODc2MjhkZWJkYjE4ODc3OTk4ZGEyYzgzNWZmNTliYjI5NTAxODEwNzEyOGI5ZjBhMGEifQ"
+        },
+        {
+          "resource": "repo://crates/db/tests/project_transfer.rs#L830-L959",
+          "version": "repo-lines-v1:sha256:697d5318f046599436007d6b998295285cc0a42f855ea8ea7319a1b2b17c7763:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMwLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI1N2I3OGQ4ZDBlYmU1MzNjZDEwYjRmOTg1NWI1N2FiMTJlNGY5OGRlZjBiYzEyNzU5MTI4YWEyYzRiMWZkMzIzIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MTk0ODRlZWRmMzY0ZmI4YzEyZjFlYjk4ZmJmNmE5YjRmNjUwZjQyNzg3NGE4ZDczNTkwMTBhYWRlNDMxYmM4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJlZmVhMzExZTdlZjMxZmFlODBjYWVmNDhmZGM2ZDQ4YzJhMjFjOTA0ODIyYjZhMjQ0ODk1YmE1ZGU4MjJjMGZhIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJjNGM4NDZlN2YxYjMzZTQxZTVjY2U1ZTc2MzYzYjU0MTkyNDlmM2Y5MzQyMDExNjIwYTA1YTcyNjQwMDJhOWYzIn0"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-30T18:29:50.721Z"
+    "at": "2026-12-01T15:03:07.075Z"
   }
 }

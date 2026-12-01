@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:29:50.721Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -13,16 +13,26 @@ sources:
     resource: repo://crates/executors/src/executors/claude.rs
   - id: openwiki-source-f4e0f9b2ce513d3f8b8b070e
     resource: repo://crates/executors/src/executors/provider_adapter.rs
+  - id: openwiki-source-a927dbd765c8b6113bb5a32f
+    resource: repo://crates/executors/src/goal.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-09ada4fdc0507a13f9c42776
+    resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-2b4c7ad36a9b595e1991b189
     resource: repo://crates/server/src/routes/sessions/review.rs
+  - id: openwiki-source-bdb4dae5722fe76ec5e44001
+    resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-7151ac14cb4570c5c04781dd
     resource: repo://crates/services/src/services/agent_runtime.rs
   - id: openwiki-source-379c8cd3e1e9932f9adda9ee
     resource: repo://crates/services/src/services/container.rs
+  - id: openwiki-source-75b25962603e9daf745294b0
+    resource: repo://packages/web-core/src/features/create-mode/model/useCreateModeState.ts
   - id: openwiki-source-f0616990372eebb94bc69e6f
     resource: repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx
+  - id: openwiki-source-649882ab70d5bba1d79459a5
+    resource: repo://packages/web-core/src/shared/components/CreateChatBoxContainer.tsx
   - id: openwiki-source-f2fdb07edb2a73ea40538a98
     resource: repo://packages/web-core/src/shared/components/ModelSelectorContainer.tsx
   - id: openwiki-source-bfcca8eb0acec96215c9bf83
@@ -33,7 +43,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-11-30T18:29:50.721Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # Agent Run
@@ -53,6 +63,14 @@ Run は待機、起動、実行、入力・承認待ち、取消を経て終端�
 Codex と Claude Code の REVIEW は、その Run の調査と報告を指示する。Claude 専用レビューでモードを省略すると REVIEW になり、CODE などの矛盾する指定は拒否される。[Claude のプロンプト](../../crates/executors/src/executors/claude.rs)・[専用レビューの受付](../../crates/server/src/routes/sessions/review.rs)
 
 実装へ移るときは Issue を Ready 等に置き、同じ Session から CODE と今回の実装指示を送る。REVIEW の一時指示が終わったことを伝える引き渡しも、Issue の範囲と有効な制約を保つ。列の自動更新規則は [Board の状態と実行](project-and-issue.md#board-の状態と実行) にある。[引き渡し指示](../../crates/executors/src/executors/provider_adapter.rs)
+
+## 現行 Issue を参照する初回 Goal
+
+Codex Goal の最初の Run は、[Issue](issue.md) に保存されている合意済みの仕様を作業の正本として参照する。標準の objective は実装・検証・結果報告を求め、受付時の Project、Issue、版 ID と revision を含む。実行時は stdio MCP の `get_issue` から現行の全ページを読み、合意済みのステアリングで仕様が変わった場合は再取得する。版 ID は受付時の記録として残る。全文を取得できない場合は作業を止め、阻害要因を報告する。[Goal の組み立て](../../crates/server/src/routes/issue_goal.rs)
+
+Issue から作った下書きで自動入力を編集せず Goal を選ぶと、現行 Issue を使う。編集した文面は明示指示として扱う。入力元を記録していない旧下書きでは、入力を編集するか「現行 Issue で Goal を開始」を選ぶ。MCP 側の明示指定は [新規 Workspace の起動](../integrations/remote-access.md#初回-run-のモデルと推論深さ) を参照する。[作成画面](../../packages/web-core/src/shared/components/CreateChatBoxContainer.tsx)
+
+4,000 Unicode 文字の上限は、明示指示に Issue 参照と設定由来の追記などを合わせた最終 objective に適用する。新規 Workspace の受付は起動前に上限を検査する。[受付](../../crates/server/src/routes/workspaces/create.rs)・[Codex の文字数検証](../../crates/executors/src/goal.rs)
 
 ## 実行中の Run への追加入力
 
@@ -82,4 +100,4 @@ Claude で継承モデルと異なるモデルを明示選択すると、その�
 
 [Run-selection ブラウザ fixture](../../tests/run-selection/selection.spec.ts)と[選択単体試験](../../packages/web-core/src/shared/lib/modelSelector.test.ts)は表示・送信分離、同値解除、モデル変更、未確認と非対応を検証する。fixture は実 provider の応答や通常／Goal の end-to-end 成功を証明しない。
 
-[ステアリングのブラウザー試験](../../tests/review-mode/review.spec.ts) は同じ Session の Goal 完了と後続 CODE への配送、Goal 一時停止中の明示キュー、配送拒否時の入力保持を扱う。Codex の応答にはオフライン fixture を使う。
+[ステアリングのブラウザー試験](../../tests/review-mode/review.spec.ts) は同じ Session 内の配送に加え、長文 Issue の版切替、下書き復旧、Goal の文字数境界と添付配置を扱う。Codex の応答にはオフライン fixture を使う。

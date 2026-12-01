@@ -5,19 +5,29 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-01T15:03:07.075Z
 sources:
+  - id: openwiki-source-a72a7581cf97c90cae7862d3
+    resource: repo://crates/db/src/models/file.rs
+  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
+    resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
-  - id: openwiki-source-a98b89b4828bd8f76e2ca9bf
-    resource: repo://crates/server/src/routes/attachment_transfer.rs
+  - id: openwiki-source-ff720f92402319bc9a7731c7
+    resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
+  - id: openwiki-source-75b2a3e21f7d8cbca4f8565a
+    resource: repo://crates/server/src/routes/workspaces/attachments.rs
+  - id: openwiki-source-4294e32943918c50b31813b6
+    resource: repo://crates/services/src/services/file.rs
+  - id: openwiki-source-7d788a7c8b1c5bf5122bab53
+    resource: repo://crates/utils/src/assets.rs
   - id: openwiki-source-25553b508ee8f5da5e6dbb67
     resource: repo://packages/web-core/src/features/workspace-files/model/markdownFrontmatter.ts
   - id: openwiki-source-a37c8f73174e9393571f496d
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -50,7 +60,13 @@ Wiki panel は現在選択した Workspace の worktree を表示するため、
 
 ## Workspace の添付
 
-添付の保存、Workspace への配置、Run の開始は別操作である。配置は対象 Project に利用可能な添付を確認し、Session の作業位置にコピーする。保存成功だけでは配置や実行開始を意味しない。Issue 所有の添付は [Issue の共同作業](../concepts/issue-collaboration.md#添付と通知) を参照する。[添付の受付と配置](../../crates/server/src/routes/attachment_transfer.rs)
+原本はインスタンスの `data/attachments/<Issue ID>/` または `data/attachments/_workspace/<Workspace ID>/` に置く。[所有と削除](../concepts/issue-collaboration.md#添付と通知) は追加した入口と紐づけで決まる。Issue 詳細への添付は原本を登録し、チャットへの添付は原本の登録と同時に現在の作業位置へコピーする。Workspace 作成の下書きでは添付を扱わない。[原本とチャット](../../crates/services/src/services/file.rs)・[チャットの起点](../../crates/server/src/routes/workspaces/attachments.rs)
+
+Run の開始直前に、Workspace が所有する添付と、その時点で紐づく Issue が所有する有効な添付を集め、`.lvk/attachments/` にコピーする。配置済みファイルは内容を照合して再利用する。欠損、内容不一致、配置先の異常があれば provider の起動前に止まる。失敗時は対象 Issue と原本・作業先を確認し、異常を解消してから再実行する。[配置対象](../../crates/db/src/models/file.rs)・[起動前の検査](../../crates/local-deployment/src/agent_run_port.rs)
+
+会話の添付リンクは、対象 Session と Workspace の所属および投稿元・配置済み履歴から取得を判定する。再紐づけは原本の所有や以前に置いたコピーに影響しない。古いリンクを追ったとき、原本が削除済みなら取得できない。[履歴の判定](../../crates/services/src/services/file.rs)・[取得 API](../../crates/server/src/routes/workspaces/attachments.rs)
+
+添付の検証は隔離 DB・ファイルとオフライン Codex fixture で配置、履歴、旧 ID 拒否を扱う。[配置と破損の試験](../../crates/services/src/services/file.rs)・[Workspace 起動の試験](../../tests/review-mode/review.spec.ts)
 
 ## Preview と開発サーバー
 
