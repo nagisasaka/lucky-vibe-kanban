@@ -1384,7 +1384,6 @@
             "enabledLabel": "启用此智能体",
             "enabledDescription": "停用后仍可保留和编辑配置，但不会出现在新的智能体选择器中。",
             "advancedConfig": "高级配置",
-            "advancedConfigCount_one": "{{count}} 个字段",
             "advancedConfigCount_other": "{{count}} 个字段",
             "jsonLabel": "代理配置（JSON）",
             "jsonPlaceholder": "加载配置文件中...",
@@ -1813,7 +1812,6 @@
         "label": "基础分支"
       },
       "diff": {
-        "filesChanged_one": "{{count}} 个文件已更改",
         "filesChanged_other": "{{count}} 个文件已更改"
       },
       "processes": {
@@ -1846,7 +1844,6 @@
           "error": "强制推送失败"
         },
         "status": {
-          "commits_one": "提交",
           "commits_other": "提交",
           "conflicts": "冲突",
           "upToDate": "最新",
@@ -1936,7 +1933,6 @@
           "newSession": "新会话",
           "resolve": "解决冲突",
           "resolving": "开始中...",
-          "filesWithConflicts_one": "{{count}} 个文件有冲突",
           "filesWithConflicts_other": "{{count}} 个文件有冲突",
           "andMore": "...还有 {{count}} 个",
           "sessionName": "解决冲突"
@@ -1998,21 +1994,16 @@
         "historyChange": {
           "title": "历史记录变更",
           "willDelete": "将删除此进程",
-          "willDeleteProcesses_one": "将删除 {{count}} 个进程",
           "willDeleteProcesses_other": "将删除 {{count}} 个进程",
-          "andLaterProcesses_one": "及后续 {{count}} 个进程",
           "andLaterProcesses_other": "及后续 {{count}} 个进程",
           "fromHistory": "从历史记录中删除。",
-          "scriptProcesses_one": "{{count}} 个脚本进程",
           "scriptProcesses_other": "{{count}} 个脚本进程",
           "setupCleanupBreakdown": "({{setup}} 个设置，{{cleanup}} 个清理)",
           "permanentWarning": "此操作将永久更改历史记录，无法撤消。"
         },
         "uncommittedChanges": {
           "title": "检测到未提交的更改",
-          "description_one": "您有 {{count}} 个未提交的更改",
           "description_other": "您有 {{count}} 个未提交的更改",
-          "andUntracked_one": "和 {{count}} 个未跟踪的文件",
           "andUntracked_other": "和 {{count}} 个未跟踪的文件",
           "acknowledgeLabel": "我了解这些更改可能会受到影响"
         },
@@ -2022,9 +2013,7 @@
           "disabled": "已禁用",
           "disabledUncommitted": "已禁用（检测到未提交的更改）",
           "restoreDescription": "您的工作树将被恢复到此提交。",
-          "discardChanges_one": "丢弃 {{count}} 个未提交的更改。",
           "discardChanges_other": "丢弃 {{count}} 个未提交的更改。",
-          "untrackedPresent_one": "存在 {{count}} 个未跟踪的文件（不受重置影响）。",
           "untrackedPresent_other": "存在 {{count}} 个未跟踪的文件（不受重置影响）。",
           "forceReset": "强制重置（丢弃未提交的更改）",
           "uncommittedWillDiscard": "未提交的更改将被丢弃。",
@@ -2072,7 +2061,6 @@
         },
         "approval": {
           "conflictWarning": "冲突文件需要手动解决",
-          "conflicts_one": "{{count}}个冲突",
           "conflicts_other": "{{count}}个冲突"
         },
         "sessions": {
@@ -2088,7 +2076,6 @@
           "renaming": "正在重命名..."
         },
         "reviewComments": {
-          "count_one": "{{count}} 条审查评论将被包含",
           "count_other": "{{count}} 条审查评论将被包含"
         },
         "workspace": {
@@ -2121,30 +2108,19 @@
         "openFilePreview": "打开文件预览",
         "unableToRenderDiff": "无法显示差异。",
         "aggregated": {
-          "readFiles_one": "已读取 {{count}} 个文件",
           "readFiles_other": "已读取 {{count}} 个文件",
-          "searches_one": "已搜索 {{count}} 次",
           "searches_other": "已搜索 {{count}} 次",
-          "fetchedPages_one": "已抓取 {{count}} 个网页",
           "fetchedPages_other": "已抓取 {{count}} 个网页",
-          "ranCommands_one": "已运行 {{count}} 条命令",
           "ranCommands_other": "已运行 {{count}} 条命令",
-          "ranReadCommands_one": "已运行 {{count}} 条读取命令",
           "ranReadCommands_other": "已运行 {{count}} 条读取命令",
-          "ranSearchCommands_one": "已运行 {{count}} 条搜索命令",
           "ranSearchCommands_other": "已运行 {{count}} 条搜索命令",
-          "ranEditCommands_one": "已运行 {{count}} 条变更命令",
           "ranEditCommands_other": "已运行 {{count}} 条变更命令",
-          "ranFetchCommands_one": "已运行 {{count}} 条抓取命令",
           "ranFetchCommands_other": "已运行 {{count}} 条抓取命令",
           "otherCommandDetail": "构建、测试或其他终端操作",
-          "operationCount_one": "{{count}} 项操作",
           "operationCount_other": "{{count}} 项操作",
           "toolCallsInProgress": "工具调用中",
           "toolCallsComplete": "工具调用完成",
-          "changedFiles_one": "已变更 {{count}} 个文件",
           "changedFiles_other": "已变更 {{count}} 个文件",
-          "changeCount_one": "{{count}} 次变更",
           "changeCount_other": "{{count}} 次变更",
           "categories": {
             "read": "读取 {{count}}",
@@ -2162,13 +2138,9 @@
             "change": "变更"
           },
           "changeSummary": {
-            "write_one": "创建 {{count}}",
             "write_other": "创建 {{count}}",
-            "edit_one": "编辑 {{count}}",
             "edit_other": "编辑 {{count}}",
-            "delete_one": "删除 {{count}}",
             "delete_other": "删除 {{count}}",
-            "rename_one": "重命名 {{count}}",
             "rename_other": "重命名 {{count}}"
           }
         }

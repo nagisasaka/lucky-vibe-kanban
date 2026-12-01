@@ -1357,7 +1357,6 @@
             "enabledLabel": "啟用此智能體",
             "enabledDescription": "停用後仍可保留和編輯配置，但不會出現在新的智能體選擇器中。",
             "advancedConfig": "進階配置",
-            "advancedConfigCount_one": "{{count}} 個欄位",
             "advancedConfigCount_other": "{{count}} 個欄位",
             "jsonLabel": "代理設定（JSON）",
             "jsonPlaceholder": "載入設定檔中...",
@@ -1781,7 +1780,6 @@
         "label": "基底分支"
       },
       "diff": {
-        "filesChanged_one": "{{count}} 個檔案已變更",
         "filesChanged_other": "{{count}} 個檔案已變更"
       },
       "processes": {
@@ -1814,7 +1812,6 @@
           "error": "強制推送失敗"
         },
         "status": {
-          "commits_one": "提交",
           "commits_other": "提交",
           "conflicts": "衝突",
           "upToDate": "最新",
@@ -1904,7 +1901,6 @@
           "newSession": "新工作階段",
           "resolve": "解決衝突",
           "resolving": "開始中...",
-          "filesWithConflicts_one": "{{count}} 個檔案有衝突",
           "filesWithConflicts_other": "{{count}} 個檔案有衝突",
           "andMore": "...還有 {{count}} 個",
           "sessionName": "解決衝突"
@@ -1966,21 +1962,16 @@
         "historyChange": {
           "title": "歷史紀錄變更",
           "willDelete": "將刪除此程序",
-          "willDeleteProcesses_one": "將刪除 {{count}} 個程序",
           "willDeleteProcesses_other": "將刪除 {{count}} 個程序",
-          "andLaterProcesses_one": "及後續 {{count}} 個程序",
           "andLaterProcesses_other": "及後續 {{count}} 個程序",
           "fromHistory": "從歷史紀錄中刪除。",
-          "scriptProcesses_one": "{{count}} 個腳本程序",
           "scriptProcesses_other": "{{count}} 個腳本程序",
           "setupCleanupBreakdown": "({{setup}} 個設定，{{cleanup}} 個清理)",
           "permanentWarning": "此操作會永久變更歷史紀錄，無法復原。"
         },
         "uncommittedChanges": {
           "title": "偵測到未提交的變更",
-          "description_one": "您有 {{count}} 個未提交的變更",
           "description_other": "您有 {{count}} 個未提交的變更",
-          "andUntracked_one": "與 {{count}} 個未追蹤的檔案",
           "andUntracked_other": "與 {{count}} 個未追蹤的檔案",
           "acknowledgeLabel": "我了解這些變更可能會受到影響"
         },
@@ -1990,9 +1981,7 @@
           "disabled": "已停用",
           "disabledUncommitted": "已停用（偵測到未提交的變更）",
           "restoreDescription": "您的工作樹將還原到此提交。",
-          "discardChanges_one": "捨棄 {{count}} 個未提交的變更。",
           "discardChanges_other": "捨棄 {{count}} 個未提交的變更。",
-          "untrackedPresent_one": "存在 {{count}} 個未追蹤的檔案（不受重設影響）。",
           "untrackedPresent_other": "存在 {{count}} 個未追蹤的檔案（不受重設影響）。",
           "forceReset": "強制重設（捨棄未提交的變更）",
           "uncommittedWillDiscard": "未提交的變更將被捨棄。",
@@ -2040,7 +2029,6 @@
         },
         "approval": {
           "conflictWarning": "衝突檔案需要手動解決",
-          "conflicts_one": "{{count}}個衝突檔案需要手動解決",
           "conflicts_other": "{{count}}個衝突檔案需要手動解決"
         },
         "executors": "執行器",
@@ -2063,30 +2051,19 @@
         "viewInChangesPanel": "在變更面板中檢視",
         "openFilePreview": "開啟檔案預覽",
         "aggregated": {
-          "readFiles_one": "已讀取 {{count}} 個檔案",
           "readFiles_other": "已讀取 {{count}} 個檔案",
-          "searches_one": "已搜尋 {{count}} 次",
           "searches_other": "已搜尋 {{count}} 次",
-          "fetchedPages_one": "已擷取 {{count}} 個網頁",
           "fetchedPages_other": "已擷取 {{count}} 個網頁",
-          "ranCommands_one": "已執行 {{count}} 條命令",
           "ranCommands_other": "已執行 {{count}} 條命令",
-          "ranReadCommands_one": "已執行 {{count}} 條讀取命令",
           "ranReadCommands_other": "已執行 {{count}} 條讀取命令",
-          "ranSearchCommands_one": "已執行 {{count}} 條搜尋命令",
           "ranSearchCommands_other": "已執行 {{count}} 條搜尋命令",
-          "ranEditCommands_one": "已執行 {{count}} 條變更命令",
           "ranEditCommands_other": "已執行 {{count}} 條變更命令",
-          "ranFetchCommands_one": "已執行 {{count}} 條擷取命令",
           "ranFetchCommands_other": "已執行 {{count}} 條擷取命令",
           "otherCommandDetail": "建置、測試或其他終端機操作",
-          "operationCount_one": "{{count}} 項操作",
           "operationCount_other": "{{count}} 項操作",
           "toolCallsInProgress": "工具調用中",
           "toolCallsComplete": "工具調用完成",
-          "changedFiles_one": "已變更 {{count}} 個檔案",
           "changedFiles_other": "已變更 {{count}} 個檔案",
-          "changeCount_one": "{{count}} 次變更",
           "changeCount_other": "{{count}} 次變更",
           "categories": {
             "read": "讀取 {{count}}",
@@ -2104,13 +2081,9 @@
             "change": "變更"
           },
           "changeSummary": {
-            "write_one": "建立 {{count}}",
             "write_other": "建立 {{count}}",
-            "edit_one": "編輯 {{count}}",
             "edit_other": "編輯 {{count}}",
-            "delete_one": "刪除 {{count}}",
             "delete_other": "刪除 {{count}}",
-            "rename_one": "重新命名 {{count}}",
             "rename_other": "重新命名 {{count}}"
           }
         },
@@ -2127,7 +2100,6 @@
           "renaming": "正在重新命名..."
         },
         "reviewComments": {
-          "count_one": "{{count}} 則審查評論將被包含",
           "count_other": "{{count}} 則審查評論將被包含"
         },
         "workspace": {

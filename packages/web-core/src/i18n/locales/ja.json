@@ -516,7 +516,6 @@
         "selectedCount": "選出 {{count}} 件",
         "selectionScope": "グラフの表示対象",
         "wholeGraph": "全体",
-        "headingCount_one": "{{count}}件",
         "headingCount_other": "{{count}}件",
         "codeCount": "コード関係 {{count}} 件",
         "focusHeading": "{{id}}とその周辺",
@@ -2059,7 +2058,6 @@
         "durationDays": "{{days}}日 {{hours}}時間",
         "durationHours": "{{hours}}時間 {{minutes}}分",
         "durationMinutes": "{{minutes}}分",
-        "mainRepositories_one": "main リポジトリ",
         "mainRepositories_other": "main リポジトリ（{{count}}件）",
         "terminalRepository": "ターミナルのリポジトリ",
         "terminalDirectory": "作業ディレクトリ",
@@ -2557,7 +2555,6 @@
             "enabledLabel": "このエージェントを有効化",
             "enabledDescription": "無効なエージェントは設定を保持できますが、新しいエージェント選択には表示されません。",
             "advancedConfig": "詳細設定",
-            "advancedConfigCount_one": "{{count}} フィールド",
             "advancedConfigCount_other": "{{count}} フィールド",
             "jsonLabel": "エージェント設定（JSON）",
             "jsonPlaceholder": "プロファイルを読み込み中...",
@@ -4085,7 +4082,6 @@
           "newSession": "新規セッション",
           "resolve": "競合を解決",
           "resolving": "開始中...",
-          "filesWithConflicts_one": "{{count}}件のファイルに競合があります",
           "filesWithConflicts_other": "{{count}}件のファイルに競合があります",
           "andMore": "...他{{count}}件",
           "sessionName": "コンフリクトを解決"
@@ -4221,7 +4217,6 @@
         "status": {
           "ahead": "先行",
           "behind": "遅れ",
-          "commits_one": "コミット",
           "commits_other": "コミット",
           "conflicts": "競合",
           "upToDate": "最新"
@@ -4275,21 +4270,16 @@
         "historyChange": {
           "title": "履歴の変更",
           "willDelete": "このプロセスを削除します",
-          "willDeleteProcesses_one": "{{count}}件のプロセスを削除します",
           "willDeleteProcesses_other": "{{count}}件のプロセスを削除します",
-          "andLaterProcesses_one": "および後続の{{count}}件のプロセス",
           "andLaterProcesses_other": "および後続の{{count}}件のプロセス",
           "fromHistory": "を履歴から削除します。",
-          "scriptProcesses_one": "{{count}}件のスクリプトプロセス",
           "scriptProcesses_other": "{{count}}件のスクリプトプロセス",
           "setupCleanupBreakdown": "(セットアップ{{setup}}件、クリーンアップ{{cleanup}}件)",
           "permanentWarning": "この操作は履歴を永久に変更し、元に戻すことはできません。"
         },
         "uncommittedChanges": {
           "title": "未コミットの変更が検出されました",
-          "description_one": "{{count}}件の未コミットの変更があります",
           "description_other": "{{count}}件の未コミットの変更があります",
-          "andUntracked_one": "および{{count}}件の未追跡ファイル",
           "andUntracked_other": "および{{count}}件の未追跡ファイル",
           "acknowledgeLabel": "これらの変更が影響を受ける可能性があることを理解しています"
         },
@@ -4299,9 +4289,7 @@
           "disabled": "無効",
           "disabledUncommitted": "無効（未コミットの変更が検出されました）",
           "restoreDescription": "ワークツリーはこのコミットに復元されます。",
-          "discardChanges_one": "{{count}}件の未コミットの変更を破棄します。",
           "discardChanges_other": "{{count}}件の未コミットの変更を破棄します。",
-          "untrackedPresent_one": "{{count}}件の未追跡ファイルがあります（リセットの影響を受けません）。",
           "untrackedPresent_other": "{{count}}件の未追跡ファイルがあります（リセットの影響を受けません）。",
           "forceReset": "強制リセット（未コミットの変更を破棄）",
           "uncommittedWillDiscard": "未コミットの変更は破棄されます。",
@@ -4350,7 +4338,6 @@
         },
         "approval": {
           "conflictWarning": "競合するファイルは手動で解決する必要があります",
-          "conflicts_one": "{{count}}件の競合ファイルを手動で解決する必要があります",
           "conflicts_other": "{{count}}件の競合ファイルを手動で解決する必要があります"
         },
         "executors": "エクゼキューター",
@@ -4373,30 +4360,19 @@
         "viewInChangesPanel": "変更パネルで表示",
         "openFilePreview": "ファイルのプレビューを開く",
         "aggregated": {
-          "readFiles_one": "{{count}} 件のファイルを読み込み",
           "readFiles_other": "{{count}} 件のファイルを読み込み",
-          "searches_one": "{{count}} 回検索",
           "searches_other": "{{count}} 回検索",
-          "fetchedPages_one": "{{count}} 件のウェブページを取得",
           "fetchedPages_other": "{{count}} 件のウェブページを取得",
-          "ranCommands_one": "{{count}} 件のコマンドを実行",
           "ranCommands_other": "{{count}} 件のコマンドを実行",
-          "ranReadCommands_one": "{{count}} 件の読み込みコマンドを実行",
           "ranReadCommands_other": "{{count}} 件の読み込みコマンドを実行",
-          "ranSearchCommands_one": "{{count}} 件の検索コマンドを実行",
           "ranSearchCommands_other": "{{count}} 件の検索コマンドを実行",
-          "ranEditCommands_one": "{{count}} 件の変更コマンドを実行",
           "ranEditCommands_other": "{{count}} 件の変更コマンドを実行",
-          "ranFetchCommands_one": "{{count}} 件の取得コマンドを実行",
           "ranFetchCommands_other": "{{count}} 件の取得コマンドを実行",
           "otherCommandDetail": "ビルド・テストなどのコマンド操作",
-          "operationCount_one": "{{formattedCount}} 件の操作",
           "operationCount_other": "{{formattedCount}} 件の操作",
           "toolCallsInProgress": "ツール呼び出し中",
           "toolCallsComplete": "ツール呼び出し完了",
-          "changedFiles_one": "{{count}} 件のファイルを変更",
           "changedFiles_other": "{{count}} 件のファイルを変更",
-          "changeCount_one": "{{count}} 件の変更",
           "changeCount_other": "{{count}} 件の変更",
           "categories": {
             "read": "読み込み {{count}} 件",
@@ -4414,13 +4390,9 @@
             "change": "変更済み"
           },
           "changeSummary": {
-            "write_one": "{{count}}件を作成",
             "write_other": "{{count}}件を作成",
-            "edit_one": "{{count}}件を編集",
             "edit_other": "{{count}}件を編集",
-            "delete_one": "{{count}}件を削除",
             "delete_other": "{{count}}件を削除",
-            "rename_one": "{{count}}件の名前を変更",
             "rename_other": "{{count}}件の名前を変更"
           }
         },
@@ -4438,7 +4410,6 @@
           "renameUnconfirmed": "セッション名の変更結果を確認できませんでした。入力内容は保持しています。再実行する前に現在の名前を確認してください。"
         },
         "reviewComments": {
-          "count_one": "{{count}}件のレビューコメントが含まれます",
           "count_other": "{{count}}件のレビューコメントが含まれます"
         },
         "workspace": {

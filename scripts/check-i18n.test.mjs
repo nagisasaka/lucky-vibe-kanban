@@ -421,13 +421,19 @@ test("checks interpolation and unknown keys in partial dictionaries, including n
       save: "Save",
       items_one: "{{count}} item",
       items_other: "{{count}} items",
+      position_ordinal_one: "Rank {{count}}",
+      position_ordinal_two: "Rank {{count}}",
+      position_ordinal_few: "Rank {{count}}",
       position_ordinal_other: "Rank {{count}}",
     },
+  };
+  const ja = {
+    common: { save: "保存", items: "{{count}}件", position: "第{{count}}位" },
   };
   const valid = inspect(
     "",
     en,
-    en,
+    ja,
     [],
     {},
     {
@@ -446,7 +452,7 @@ test("checks interpolation and unknown keys in partial dictionaries, including n
   const invalid = inspect(
     "",
     en,
-    en,
+    ja,
     [],
     {},
     {
@@ -461,5 +467,176 @@ test("checks interpolation and unknown keys in partial dictionaries, including n
     },
   );
   assert.equal(invalid.summary.interpolation, 1);
-  assert.equal(invalid.summary["extra-key"], 3);
+  assert.equal(invalid.summary["extra-key"], 1);
+  assert.equal(invalid.summary["invalid-plural-category"], 2);
+});
+
+test("rejects both empty and nonempty objects at literal and plural translation keys", () => {
+  const en = {
+    common: {
+      buttons: { cancel: "Cancel", save: "Save" },
+      items_one: "One item",
+      items_other: "Many items",
+    },
+  };
+  const ja = {
+    common: { buttons: { cancel: "キャンセル", save: "保存" }, items: "項目" },
+  };
+  assert.equal(
+    inspect(
+      "",
+      en,
+      ja,
+      [],
+      {},
+      {
+        de: { common: { buttons: { cancel: {} } } },
+      },
+    ).status,
+    1,
+  );
+  const invalid = inspect(
+    "",
+    en,
+    ja,
+    [],
+    {},
+    {
+      de: {
+        common: {
+          buttons: { cancel: {}, save: { text: "Speichern" } },
+          items: {},
+          items_one: {},
+        },
+      },
+      pl: { common: { items_few: {} } },
+    },
+  );
+  assert.equal(invalid.status, 1);
+  assert.deepEqual(
+    invalid.findings
+      .filter(({ kind }) => kind === "object-at-string-key")
+      .map(({ value }) => value),
+    ["buttons.cancel", "buttons.save", "items", "items_one", "items_few"],
+  );
+
+  const valid = inspect(
+    "",
+    en,
+    ja,
+    [],
+    {},
+    {
+      de: { common: { buttons: {} } },
+      fr: { common: { buttons: { cancel: "" } } },
+    },
+  );
+  assert.equal(valid.status, 0);
+});
+
+test("requires the English singular form used by graph consultation", () => {
+  const source =
+    "i18n.t('kanbanGraph.canvas.consultation.count', { count: issueIds.length })";
+  const wrap = (consultation) => ({
+    common: { kanbanGraph: { canvas: { consultation } } },
+  });
+  const ja = wrap({ count_other: "{{count}}件" });
+  const en = wrap({
+    count_one: "{{count}} issue",
+    count_other: "{{count}} issues",
+  });
+  assert.equal(inspect(source, en, ja).status, 0);
+  delete en.common.kanbanGraph.canvas.consultation.count_one;
+  const invalid = inspect(source, en, ja);
+  assert.equal(invalid.status, 1);
+  assert(
+    invalid.findings.some(
+      ({ kind, value }) =>
+        kind === "missing-en-plural" &&
+        value === "kanbanGraph.canvas.consultation.count_one",
+    ),
+  );
+});
+
+test("checks matching keys against local plural categories and allows cardinal zero", () => {
+  const en = { common: { items_one: "One item", items_other: "Many items" } };
+  const ja = { common: { items_other: "項目" } };
+  const invalid = inspect(
+    "",
+    en,
+    ja,
+    [],
+    {},
+    {
+      ko: { common: { items_one: "항목 하나" } },
+    },
+  );
+  assert.equal(invalid.status, 1);
+  assert.equal(invalid.summary["invalid-plural-category"], 1);
+  const valid = inspect(
+    "",
+    en,
+    ja,
+    [],
+    {},
+    {
+      ko: { common: { items_zero: "항목 없음", items_other: "항목" } },
+      pl: { common: { items_few: "Elementy", items_many: "Elementów" } },
+    },
+  );
+  assert.equal(valid.status, 0);
+});
+
+test("limits English singular fallback to the existing documented base keys", () => {
+  const source =
+    "i18n.t('syncError.streamsAffected', { count: errors.length })";
+  const en = {
+    common: {
+      syncError: {
+        streamsAffected: "One stream",
+        streamsAffected_other: "Many streams",
+      },
+    },
+  };
+  const ja = { common: { syncError: { streamsAffected: "ストリーム" } } };
+  assert.equal(inspect(source, en, ja).status, 0);
+  assert.equal(
+    inspect(
+      "",
+      { common: { items: "One item", items_other: "Many items" } },
+      { common: { items: "項目" } },
+    ).summary["missing-en-plural"],
+    1,
+  );
+  delete en.common.syncError.streamsAffected;
+  assert.equal(inspect(source, en, ja).summary["missing-en-plural"], 1);
+});
+
+test("checks English ordinal categories separately and rejects ordinal zero", () => {
+  const en = {
+    common: {
+      position_ordinal_one: "First",
+      position_ordinal_two: "Second",
+      position_ordinal_few: "Third",
+      position_ordinal_other: "Other",
+    },
+  };
+  const ja = { common: { position_ordinal_other: "順位" } };
+  assert.equal(inspect("", en, ja).status, 0);
+  const collision = inspect(
+    "",
+    en,
+    ja,
+    [],
+    {},
+    {
+      it: { common: { position_many: {} } },
+    },
+  );
+  assert.equal(collision.summary["object-at-string-key"], 1);
+  delete en.common.position_ordinal_two;
+  en.common.position_ordinal_zero = "Zero";
+  const invalid = inspect("", en, ja);
+  assert.equal(invalid.summary["missing-en-plural"], 1);
+  assert.equal(invalid.summary["invalid-plural-category"], 1);
 });
