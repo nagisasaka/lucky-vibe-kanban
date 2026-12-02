@@ -1,3 +1,4 @@
+import { readPushTarget } from '@/shared/components/web-push/pushTarget';
 import { errorDiagnostic } from '@/shared/lib/errorDiagnostic';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useExecutorDiscovery } from '@/shared/hooks/useExecutorDiscovery';
@@ -329,12 +330,13 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const { entries } = useEntries();
   const tokenUsageInfo = useTokenUsage();
   const { timeline: canonicalTimeline } = useCanonicalAgentSession();
-  const { data: asyncQuestions = [] } = useQuery({
+  const { data: pendingAsyncQuestions } = useQuery({
     queryKey: ['agent-questions', sessionId],
     queryFn: () => agentRunsApi.pendingQuestions(sessionId!),
     enabled: !!sessionId,
     refetchInterval: 3000,
   });
+  const asyncQuestions = pendingAsyncQuestions ?? [];
   const activeAgentRun = canonicalTimeline?.activeRun ?? null;
   const latestAgentRun = canonicalTimeline?.latestRun ?? null;
   const activeAgentRunState = activeAgentRun
@@ -356,9 +358,22 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const latestAgentRunState = latestAgentRun
     ? (latestAgentRun.timeline?.state ?? latestAgentRun.summary.state)
     : null;
-  const notifiedRunId = new URLSearchParams(window.location.search).get(
-    'agent_run_id'
-  );
+  const notificationParams = new URLSearchParams(window.location.search);
+  const notifiedRunId = notificationParams.get('agent_run_id');
+  const notifiedTarget = readPushTarget(notificationParams.get('push_target'));
+  const notifiedBatch =
+    notifiedTarget?.kind === 'async'
+      ? `${notifiedTarget.attemptId}:${notifiedTarget.referenceId}:`
+      : null;
+  const notifiedQuestionIds = notifiedBatch
+    ? asyncQuestions
+        .filter(
+          (question) =>
+            question.agent_run_id === notifiedRunId &&
+            question.id.startsWith(notifiedBatch)
+        )
+        .map((question) => question.id)
+    : [];
   const notifiedRun = canonicalTimeline?.runs.find(
     (run) => run.summary.agent_run_id === notifiedRunId
   );
@@ -399,6 +414,17 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   // Pending approval for this workspace (shared with the mobile approval banner)
   const pendingApproval = useWorkspacePendingApproval();
+  const notifiedQuestionUnavailable =
+    notifiedTarget?.kind === 'async'
+      ? pendingAsyncQuestions !== undefined && notifiedQuestionIds.length === 0
+      : notifiedTarget != null &&
+        !!notifiedRun?.timeline &&
+        !(
+          pendingApproval?.kind === notifiedTarget.kind &&
+          pendingApproval.agentRunId === notifiedRunId &&
+          pendingApproval.controlId === notifiedTarget.referenceId &&
+          activeAgentRunState?.last_run_attempt_id === notifiedTarget.attemptId
+        );
 
   // Use approval_id as scratch key when pending approval exists to avoid
   // prefilling approval response with queued follow-up message
@@ -1742,6 +1768,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           })}
         </p>
       )}
+      {notifiedQuestionUnavailable && (
+        <p role="status" className="text-sm text-low">
+          {t('tasks:sessionRuntime.notifiedQuestionUnavailable')}
+        </p>
+      )}
       {goalProgressNode}
       {isUploadingAttachments && (
         <p role="status" className="text-sm text-low">
@@ -1753,9 +1784,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           key={JSON.stringify([hostId, sessionId])}
           scope={JSON.stringify([hostId, sessionId])}
           questions={asyncQuestions}
-          expandForNotification={asyncQuestions.some(
-            (question) => question.agent_run_id === notifiedRunId
-          )}
+          notifiedQuestionIds={notifiedQuestionIds}
           disabled={
             !isSessionConfigReady ||
             !executorConfig ||

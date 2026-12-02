@@ -57,7 +57,8 @@ function block(
 
 export function findLatestUnresolvedCanonicalControl(
   events: readonly AgentEventEnvelope[],
-  kind: 'input' | 'approval'
+  kind: 'input' | 'approval',
+  controlId?: string
 ): CanonicalAgentRunPendingControl | null {
   const pending = new Map<
     string,
@@ -101,6 +102,8 @@ export function findLatestUnresolvedCanonicalControl(
       pending.delete(payload.data.approval_id);
     }
   }
+
+  if (controlId !== undefined) return pending.get(controlId)?.control ?? null;
 
   let latest: {
     index: number;

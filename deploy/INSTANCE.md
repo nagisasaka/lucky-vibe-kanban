@@ -171,8 +171,10 @@ The server needs outbound HTTPS access to the browsers' Push services.
    a notification. On refusal, inspect the server status code, configure an
    explicit valid subject and repeat with a fresh event.
 3. Tap an unanswered notification. If signed out, sign in and check that the
-   target Issue, Workspace and Session reopen with the current question or
-   approval. Answer in LVK. Check that a nonblocking question leaves the run
+   target Issue, Workspace and Session reopen with the specific pending question,
+   batch or approval. Tap a second notification after answering its question and
+   check that LVK shows its current status. Answer in LVK. Check that a
+   nonblocking question leaves the run
    active. Turn off its event and repeat with a new question. Other enabled
    events should still be received.
 4. Disconnect the test phone, produce a fresh event and reconnect within the

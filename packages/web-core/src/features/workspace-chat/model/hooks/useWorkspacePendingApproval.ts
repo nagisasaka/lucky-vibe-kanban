@@ -5,6 +5,7 @@ import {
   nativeInputQuestions,
   findLatestUnresolvedCanonicalControl,
 } from '@/features/agent-runtime';
+import { readPushTarget } from '@/shared/components/web-push/pushTarget';
 import { useCanonicalAgentSession } from '../contexts/EntriesContext';
 
 export type WorkspacePendingApproval =
@@ -36,18 +37,43 @@ export type WorkspacePendingApproval =
  */
 export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
   const { timeline } = useCanonicalAgentSession();
+  const search = window.location.search;
 
   return useMemo(() => {
     const run = timeline?.activeRun;
     if (!run) return null;
 
     const state = run.timeline?.state ?? run.summary.state;
-    const events = run.timeline?.events ?? [];
+    const events = (run.timeline?.events ?? []).filter(
+      (event) => event.run_attempt_id === state?.last_run_attempt_id
+    );
     const policy = deriveCanonicalAgentRunActionPolicy(state, events);
     const agentRunId = run.summary.agent_run_id;
+    const params = new URLSearchParams(search);
+    const target = readPushTarget(params.get('push_target'));
+    const selected =
+      target?.attemptId === state?.last_run_attempt_id &&
+      params.get('agent_run_id') === agentRunId
+        ? target
+        : null;
+    const selectedInput =
+      selected?.kind === 'input' && policy.submit_input.allowed
+        ? findLatestUnresolvedCanonicalControl(
+            events,
+            'input',
+            selected.referenceId
+          )
+        : null;
 
-    if (policy.resolve_approval.allowed) {
-      const control = findLatestUnresolvedCanonicalControl(events, 'approval');
+    if (policy.resolve_approval.allowed && !selectedInput) {
+      const control =
+        (selected?.kind === 'approval' &&
+          findLatestUnresolvedCanonicalControl(
+            events,
+            'approval',
+            selected.referenceId
+          )) ||
+        findLatestUnresolvedCanonicalControl(events, 'approval');
       if (control?.kind === 'approval') {
         const requested = events.findLast(
           (event) =>
@@ -88,7 +114,8 @@ export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
     }
 
     if (policy.submit_input.allowed) {
-      const control = findLatestUnresolvedCanonicalControl(events, 'input');
+      const control =
+        selectedInput ?? findLatestUnresolvedCanonicalControl(events, 'input');
       if (control?.kind === 'input') {
         const requested = events.findLast(
           (event) =>
@@ -118,5 +145,5 @@ export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
     }
 
     return null;
-  }, [timeline]);
+  }, [timeline, search]);
 }

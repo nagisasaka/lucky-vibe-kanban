@@ -45,8 +45,9 @@ test('click focuses exact target or opens authenticated SPA path; external URL i
   const click = (url) => f.emit('notificationclick', { notification: { close() {}, data: { url } } });
   await click(f.target);
   assert.equal(f.focused.length, 1);
-  await click(f.target + '&agent_run_id=ee');
-  assert.equal(f.opened.length, 1);
+  const questionUrl = f.target + '&agent_run_id=ee&push_target=async%3A11111111-1111-4111-8111-111111111111%3Abatch-1';
+  await click(questionUrl);
+  assert.deepEqual(f.opened, [questionUrl]);
   await click('https://attacker.example/');
   assert.equal(f.opened.length, 1);
 });

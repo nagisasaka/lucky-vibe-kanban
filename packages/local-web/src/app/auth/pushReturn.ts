@@ -1,3 +1,5 @@
+import { readPushTarget } from '@/shared/components/web-push/pushTarget';
+
 const key = 'lvk:push-login-return';
 const uuid = '[0-9a-fA-F-]{36}';
 const allowed = new RegExp(
@@ -16,6 +18,14 @@ export function safePushReturn(value: string): string | null {
     if (id && new RegExp(`^${uuid}$`).test(id))
       result.searchParams.set(name, id);
   }
+  const target = url.searchParams.get('push_target');
+  if (
+    target &&
+    result.searchParams.has('session_id') &&
+    result.searchParams.has('agent_run_id') &&
+    readPushTarget(target)
+  )
+    result.searchParams.set('push_target', target);
   return result.pathname + result.search;
 }
 export function rememberPushReturn(

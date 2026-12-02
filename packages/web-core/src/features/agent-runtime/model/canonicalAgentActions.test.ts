@@ -116,6 +116,36 @@ describe('deriveCanonicalAgentRunActionPolicy', () => {
     });
   });
 
+  it('can select the notified input without selecting a newer pending input', () => {
+    const first = event(1, {
+      type: 'input_requested',
+      data: { input_id: 'first', prompt: 'First' },
+    });
+    const second = event(2, {
+      type: 'input_requested',
+      data: { input_id: 'second', prompt: 'Second' },
+    });
+    const resolved = event(3, {
+      type: 'input_resolved',
+      data: { input_id: 'first' },
+    });
+    const requested = [first, second];
+    expect(
+      findLatestUnresolvedCanonicalControl(requested, 'input')?.controlId
+    ).toBe('second');
+    expect(
+      findLatestUnresolvedCanonicalControl(requested, 'input', 'first')
+        ?.controlId
+    ).toBe('first');
+    expect(
+      findLatestUnresolvedCanonicalControl(
+        [...requested, resolved],
+        'input',
+        'first'
+      )
+    ).toBeNull();
+  });
+
   it('keeps resolved controls closed across duplicate and late events', () => {
     const request = event(1, {
       type: 'approval_requested',

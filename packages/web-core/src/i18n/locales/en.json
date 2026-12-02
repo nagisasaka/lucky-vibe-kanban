@@ -4788,6 +4788,7 @@
         "steerUnconfirmed": "Delivery of the instruction could not be confirmed. Check the Session before sending again.",
         "configUnavailable": "The session configuration could not be loaded. Check the connection and try again.",
         "notifiedRunMissing": "The run referenced by the notification was not found in this session. Check the notification’s Session ID and the history.",
+        "notifiedQuestionUnavailable": "The question or approval from this notification is no longer waiting.",
         "notifiedRun": "Run referenced by the notification: {{runId}} — {{status}}. Check test, auto-merge and publication results separately.",
         "runStatus": {
           "pending": "Pending",

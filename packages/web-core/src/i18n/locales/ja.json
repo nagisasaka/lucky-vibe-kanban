@@ -4743,6 +4743,7 @@
         "steerUnconfirmed": "指示の送信結果を確認できません。セッションを確認してから再送信してください。",
         "configUnavailable": "セッションの設定を読み込めませんでした。接続を確認して、もう一度お試しください。",
         "notifiedRunMissing": "通知対象の実行はこのセッションに見つかりません。通知のSession IDと履歴を確認してください。",
+        "notifiedQuestionUnavailable": "この通知の質問または承認は、現在は回答待ちではありません。",
         "notifiedRun": "通知対象の実行: {{runId}} — {{status}}。テスト・自動マージ・公開の結果は別途確認してください。",
         "runStatus": {
           "pending": "実行待ち",

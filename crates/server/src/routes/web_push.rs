@@ -24,8 +24,10 @@ use crate::DeploymentImpl;
 
 type ApiResult<T> = Result<Json<T>, StatusCode>;
 
+mod gate;
 mod vapid;
 
+use gate::DeliveryGate;
 use vapid::{ConfigError, PushConfig};
 
 const ALL_EVENTS: i64 = 127;
@@ -33,7 +35,7 @@ const ALL_EVENTS: i64 = 127;
 struct PushService {
     access: server_access::Access,
     config: Result<Arc<PushConfig>, ConfigError>,
-    delivery_gate: Arc<tokio::sync::Mutex<()>>,
+    delivery_gate: Arc<DeliveryGate>,
 }
 
 // Only recognised public push services are destinations, never client-selected
@@ -84,9 +86,10 @@ pub(super) async fn router(
     deployment: &DeploymentImpl,
     access: server_access::Access,
 ) -> Router<DeploymentImpl> {
+    let data_dir = utils::assets::asset_dir();
     let config = vapid::load(
         &deployment.db().pool,
-        &utils::assets::asset_dir(),
+        &data_dir,
         access.public_url(),
         std::env::var_os("LVK_WEB_PUSH_PRIVATE_KEY_FILE").as_deref(),
         std::env::var_os("LVK_WEB_PUSH_SUBJECT").as_deref(),
@@ -99,7 +102,7 @@ pub(super) async fn router(
     let service = PushService {
         access,
         config,
-        delivery_gate: Arc::new(tokio::sync::Mutex::new(())),
+        delivery_gate: Arc::new(DeliveryGate::new(&data_dir)),
     };
     {
         let worker = service.clone();
@@ -182,7 +185,11 @@ async fn subscribe(
     Json(r): Json<Subscribe>,
 ) -> ApiResult<Registration> {
     let owner = actor()?;
-    let _guard = s.delivery_gate.lock().await;
+    let _guard = s
+        .delivery_gate
+        .lock()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     if s.config.is_err() {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
@@ -263,7 +270,11 @@ async fn update_events(
         return Err(StatusCode::BAD_REQUEST);
     }
     // Same gate as delivery and unsubscribe: completed saves govern the next send.
-    let _guard = s.delivery_gate.lock().await;
+    let _guard = s
+        .delivery_gate
+        .lock()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let mut tx = pool
         .begin()
         .await
@@ -302,7 +313,11 @@ async fn update_locale(
     Json(preference): Json<LocalePreference>,
 ) -> Result<StatusCode, StatusCode> {
     let owner = actor()?;
-    let _guard = service.delivery_gate.lock().await;
+    let _guard = service
+        .delivery_gate
+        .lock()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let sealed: Vec<u8> =
         sqlx::query_scalar("SELECT sealed FROM web_push_subscriptions WHERE id=? AND owner=?")
             .bind(id)
@@ -354,7 +369,11 @@ async fn unsubscribe(
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, StatusCode> {
     let owner = actor()?;
-    let _guard = s.delivery_gate.lock().await;
+    let _guard = s
+        .delivery_gate
+        .lock()
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     sqlx::query("DELETE FROM web_push_subscriptions WHERE id=? AND owner=?")
         .bind(id)
         .bind(owner)
@@ -424,6 +443,32 @@ async fn actionable(pool: &SqlitePool, item: &Delivery) -> anyhow::Result<bool> 
             .bind(item.agent_run_id).bind(&item.kind).bind(item.attempt_id).fetch_one(pool).await?)
     }
 }
+fn notification_url(item: &Delivery) -> String {
+    let path = format!(
+        "/projects/{}/issues/{}/workspaces/{}",
+        item.project_id, item.issue_id, item.workspace_id
+    );
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    query.append_pair("session_id", &item.session_id.to_string());
+    query.append_pair("agent_run_id", &item.agent_run_id.to_string());
+    let question_kind = match item.kind.as_str() {
+        "async_questions" => Some("async"),
+        "input_requested" | "async_input_requested" => Some("input"),
+        "approval_requested" => Some("approval"),
+        _ => None,
+    };
+    if let (Some(kind), Some(attempt), Some(reference)) =
+        (question_kind, item.attempt_id, item.reference_id.as_deref())
+        && (1..=128).contains(&reference.len())
+        && reference
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+    {
+        query.append_pair("push_target", &format!("{kind}:{attempt}:{reference}"));
+    }
+    format!("{path}?{}", query.finish())
+}
+
 fn push_locale(locale: Option<&str>) -> &'static str {
     match locale.and_then(|locale| locale.split(['-', '_']).next()) {
         Some(language) if language.eq_ignore_ascii_case("ja") => "ja",
@@ -523,9 +568,12 @@ where
     F: Fn(WebPushMessage) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<u16>>,
 {
-    sqlx::query("DELETE FROM web_push_subscriptions WHERE created_at<unixepoch()-7776000")
-        .execute(pool)
-        .await?;
+    {
+        let _guard = service.delivery_gate.lock().await?;
+        sqlx::query("DELETE FROM web_push_subscriptions WHERE created_at<unixepoch()-7776000")
+            .execute(pool)
+            .await?;
+    }
     sqlx::query("UPDATE web_push_deliveries SET finished=1 WHERE finished=0 AND created_at<unixepoch()-3600").execute(pool).await?;
     // Expired jobs are not replayed after long outages; retained receipts bound
     // duplicate delivery. Canonical event replay is already idempotent.
@@ -540,7 +588,7 @@ where
     for item in jobs {
         // Serialise OFF/renewal with each bounded send, not with the whole batch.
         // Once OFF returns there is no in-flight sender for that subscription.
-        let _guard = service.delivery_gate.lock().await;
+        let _guard = service.delivery_gate.lock().await?;
         let current = delivery_enabled(pool, &item).await?;
         if !current {
             continue;
@@ -580,10 +628,7 @@ where
                 .await?;
             continue;
         };
-        let url = format!(
-            "/projects/{}/issues/{}/workspaces/{}?session_id={}&agent_run_id={}",
-            item.project_id, item.issue_id, item.workspace_id, item.session_id, item.agent_run_id
-        );
+        let url = notification_url(&item);
         let payload = serde_json::to_vec(
             &json!({"title":"LVK", "body":message, "tag":format!("lvk:{}",item.id), "url":url}),
         )?;
@@ -984,6 +1029,26 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn notification_links_include_the_exact_batch_and_attempt() {
+        let (pool, _, run, attempt) = fixture().await;
+        async_event(&pool, run, attempt, 1, "batch-1").await;
+        async_event(&pool, run, attempt, 2, "batch-2").await;
+        let first = job(&pool).await;
+        let url =
+            url::Url::parse(&format!("https://lvk.example{}", notification_url(&first))).unwrap();
+        let params = url
+            .query_pairs()
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(params["agent_run_id"], run.to_string());
+        assert_eq!(params["push_target"], format!("async:{attempt}:batch-1"));
+        let invalid = Delivery {
+            reference_id: Some("bad&session_id=foreign".into()),
+            ..first
+        };
+        assert!(!notification_url(&invalid).contains("push_target"));
+    }
+
+    #[tokio::test]
     async fn codex_plan_waiter_and_native_nonblocking_waiter_use_separate_preferences() {
         use executors::{
             executors::provider_adapter::DirectProvider,
@@ -1086,7 +1151,7 @@ mod lifecycle_tests {
             config: vapid::load(&pool, dir.path(), access.public_url(), None, None)
                 .await
                 .map(Arc::new),
-            delivery_gate: Arc::new(tokio::sync::Mutex::new(())),
+            delivery_gate: Arc::new(DeliveryGate::new(dir.path())),
         };
         let browser = access.layer(Router::new().route("/api/fixture", get(
             |Extension(access): Extension<server_access::Access>, State(pool): State<SqlitePool>| async move {
@@ -1125,7 +1190,32 @@ mod lifecycle_tests {
             let code = [503, 429, 410][sends.fetch_add(1, Ordering::SeqCst)];
             std::future::ready(Ok(code))
         };
-        dispatch(&pool, &service, transport).await.unwrap();
+        let separate_process_gate = DeliveryGate::new(dir.path());
+        let in_transport = tokio::sync::Notify::new();
+        let release_transport = tokio::sync::Notify::new();
+        let (delivery, ()) = tokio::join!(
+            dispatch(&pool, &service, |message| {
+                let result = transport(message);
+                async {
+                    in_transport.notify_one();
+                    release_transport.notified().await;
+                    result.await
+                }
+            }),
+            async {
+                // A different service process has its own in-memory mutex.
+                // The file lock must still prevent changing consent mid-send.
+                in_transport.notified().await;
+                assert!(
+                    tokio::time::timeout(Duration::from_millis(100), separate_process_gate.lock())
+                        .await
+                        .is_err()
+                );
+                release_transport.notify_one();
+            }
+        );
+        delivery.unwrap();
+        drop(separate_process_gate.lock().await.unwrap());
         dispatch(&pool, &service, transport).await.unwrap();
         assert_eq!(sends.load(Ordering::SeqCst), 1);
         for expected_tries in 1..=2 {
@@ -1466,7 +1556,7 @@ mod api_tests {
                 public_key: "fixture".into(),
                 subject: "mailto:test@example.com".into(),
             })),
-            delivery_gate: Arc::new(tokio::sync::Mutex::new(())),
+            delivery_gate: Arc::new(DeliveryGate::new(dir.path())),
         };
         let app = access.layer(
             Router::new()
