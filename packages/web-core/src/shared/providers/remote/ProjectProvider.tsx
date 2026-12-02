@@ -2,7 +2,7 @@ import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useShape } from '@/shared/integrations/electric/hooks';
 import { refreshShapeFallback } from '@/shared/lib/electric/collections';
-import { createProjectTag } from '@/shared/lib/remoteApi';
+import { addIssueTag, createProjectTag } from '@/shared/lib/remoteApi';
 import {
   PROJECT_ISSUES_SHAPE,
   PROJECT_PROJECT_STATUSES_SHAPE,
@@ -208,15 +208,11 @@ export function ProjectProvider({
   );
   const ensureIssueTag = useCallback(
     async (issueId: string, tagId: string) => {
-      if (
-        getTagsForIssue(issueId).some((relation) => relation.tag_id === tagId)
-      )
-        return;
-      // The server also deduplicates this relation when the snapshot is stale.
-      await issueTagsResult.insert({ issue_id: issueId, tag_id: tagId })
-        .persisted;
+      // A stale snapshot can still show a relation that was removed remotely.
+      await addIssueTag(issueId, tagId);
+      void refreshShapeFallback(PROJECT_ISSUE_TAGS_SHAPE, params);
     },
-    [getTagsForIssue, issueTagsResult.insert]
+    [params]
   );
 
   const getTagObjectsForIssue = useCallback(

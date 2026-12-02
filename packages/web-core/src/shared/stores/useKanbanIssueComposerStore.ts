@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { create } from 'zustand';
-import type { IssuePriority } from 'shared/remote-types';
+import type { IssuePriority, IssueSummary } from 'shared/remote-types';
 
 export interface ProjectIssueCreateOptions {
   statusId?: string;
@@ -23,6 +23,14 @@ export interface KanbanIssueComposerDraft {
 export interface KanbanIssueComposerEntry {
   initial: KanbanIssueComposerDraft;
   draft: KanbanIssueComposerDraft;
+  submission?: {
+    saving: boolean;
+    pendingTags?: {
+      issue: IssueSummary;
+      tagIds: string[];
+      error: string;
+    };
+  };
 }
 
 interface KanbanIssueComposerState {
@@ -34,6 +42,11 @@ interface KanbanIssueComposerState {
   patchComposer: (
     key: string,
     patch: Partial<KanbanIssueComposerDraft>
+  ) => void;
+  setSubmission: (
+    key: string,
+    initial: KanbanIssueComposerDraft,
+    submission: KanbanIssueComposerEntry['submission']
   ) => void;
   resetComposer: (key: string) => void;
   closeComposer: (key: string) => void;
@@ -116,6 +129,12 @@ export const useKanbanIssueComposerStore = create<KanbanIssueComposerState>()(
             },
           },
         };
+      }),
+    setSubmission: (key, initial, submission) =>
+      set((state) => {
+        const current = state.byKey[key];
+        if (current?.initial !== initial) return state;
+        return { byKey: { ...state.byKey, [key]: { ...current, submission } } };
       }),
     resetComposer: (key) =>
       set((state) => {

@@ -49,6 +49,8 @@ import {
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 
 import { ConfirmDialog } from '@vibe/ui/components/ConfirmDialog';
+import { ErrorAlert } from '@vibe/ui/components/ErrorAlert';
+import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useCurrentKanbanRouteState } from '@/shared/hooks/useCurrentKanbanRouteState';
 import {
@@ -391,7 +393,8 @@ export function KanbanIssuePanelContainer({
       .filter((m): m is OrganizationMemberWithProfile => m != null);
   }, [displayData.assigneeIds, membersWithProfilesById]);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmitting = issueComposer?.submission?.saving ?? false;
+  const pendingTags = issueComposer?.submission?.pendingTags;
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Debounced save for title changes
@@ -639,13 +642,33 @@ export function KanbanIssuePanelContainer({
 
   // Submit handler
   const handleSubmit = useCallback(async () => {
-    if (!displayData.title.trim()) return;
+    if (mode !== 'create') {
+      closeKanbanIssuePanel();
+      return;
+    }
+    const store = useKanbanIssueComposerStore.getState();
+    const current = store.byKey[issueComposerKey];
+    if (
+      !current ||
+      current.initial !== createComposerInitial ||
+      current.submission?.saving
+    )
+      return;
+
+    const retry = current.submission?.pendingTags;
+    if (!retry && !displayData.title.trim()) return;
+
+    const saveSubmission = (submission: typeof current.submission) =>
+      store.setSubmission(issueComposerKey, current.initial, submission);
+    const isCurrentComposer = () =>
+      useKanbanIssueComposerStore.getState().byKey[issueComposerKey]
+        ?.initial === current.initial;
 
     setSubmitError(null);
-    setIsSubmitting(true);
+    saveSubmission({ saving: true, pendingTags: retry });
     try {
-      if (mode === 'create') {
-        // Create new issue at the top of the column
+      let syncedIssue = retry?.issue;
+      if (!syncedIssue) {
         const statusIssues = issues.filter(
           (i) => i.status_id === displayData.statusId
         );
@@ -668,83 +691,84 @@ export function KanbanIssuePanelContainer({
           parent_issue_sort_order: null,
           extension_metadata: null,
         });
-
-        // Wait for the issue to be confirmed by the backend and get the synced entity
-        const syncedIssue = await persisted;
-
-        // Create assignee records for all selected assignees
-        displayData.assigneeIds.forEach((userId) => {
-          insertIssueAssignee({
-            issue_id: syncedIssue.id,
-            user_id: userId,
-          });
-        });
-
-        // Create tag records if tags were selected
-        for (const tagId of displayData.tagIds) {
-          insertIssueTag({
-            issue_id: syncedIssue.id,
-            tag_id: tagId,
-          });
+        syncedIssue = await persisted;
+        for (const userId of displayData.assigneeIds) {
+          insertIssueAssignee({ issue_id: syncedIssue.id, user_id: userId });
         }
-
-        if (issueComposerKey) {
-          closeKanbanIssueComposer(issueComposerKey);
-        }
-
-        if (displayData.createDraftWorkspace) {
-          const initialPrompt = buildWorkspaceCreatePrompt(
-            displayData.title,
-            displayData.description
-          );
-
-          // Project-linked creation uses only the visible project working
-          // location. Recent workspace history is standalone-only.
-          const defaults = await getWorkspaceDefaults(
-            workspaces,
-            localWorkspaceIds,
-            projectId,
-            routeState.hostId
-          );
-
-          const createState = buildWorkspaceCreateInitialState({
-            prompt: initialPrompt,
-            issuePrefill: true,
-            defaults,
-            linkedIssue: buildLinkedIssueCreateState(syncedIssue, projectId),
-          });
-          const draftId = await openWorkspaceCreateFromState(createState, {
-            issueId: syncedIssue.id,
-          });
-          if (!draftId) {
-            await ConfirmDialog.show({
-              title: t('common:error'),
-              message: t(
-                'workspaces.createDraftError',
-                'Failed to prepare workspace draft. Please try again.'
-              ),
-              confirmText: t('common:ok'),
-              showCancelButton: false,
-            });
-            onExpectIssueOpen?.(syncedIssue.id);
-            openIssue(syncedIssue.id);
-          }
-          return; // Don't open issue panel since we're navigating away
-        }
-
-        // Open the newly created issue
-        onExpectIssueOpen?.(syncedIssue.id);
-        openIssue(syncedIssue.id);
-      } else {
-        // Update existing issue - would use update mutation
-        // For now, just close the panel
-        closeKanbanIssuePanel();
       }
+
+      const issueId = syncedIssue.id;
+      const tagIds = retry?.tagIds ?? displayData.tagIds;
+      const outcomes = await Promise.allSettled(
+        tagIds.map((tagId) => ensureIssueTag(issueId, tagId))
+      );
+      const failedTagIds = tagIds.filter(
+        (_, index) => outcomes[index].status === 'rejected'
+      );
+      if (failedTagIds.length > 0) {
+        const failure = outcomes.find((result) => result.status === 'rejected');
+        saveSubmission({
+          saving: false,
+          pendingTags: {
+            issue: syncedIssue,
+            tagIds: failedTagIds,
+            error: String(failure?.reason),
+          },
+        });
+        return;
+      }
+
+      if (!isCurrentComposer()) return;
+      closeKanbanIssueComposer(issueComposerKey);
+
+      if (displayData.createDraftWorkspace) {
+        const initialPrompt = buildWorkspaceCreatePrompt(
+          displayData.title,
+          displayData.description
+        );
+
+        // Project-linked creation uses only the visible project working
+        // location. Recent workspace history is standalone-only.
+        const defaults = await getWorkspaceDefaults(
+          workspaces,
+          localWorkspaceIds,
+          projectId,
+          routeState.hostId
+        );
+
+        const createState = buildWorkspaceCreateInitialState({
+          prompt: initialPrompt,
+          issuePrefill: true,
+          defaults,
+          linkedIssue: buildLinkedIssueCreateState(syncedIssue, projectId),
+        });
+        const draftId = await openWorkspaceCreateFromState(createState, {
+          issueId: syncedIssue.id,
+        });
+        if (!draftId) {
+          await ConfirmDialog.show({
+            title: t('common:error'),
+            message: t(
+              'workspaces.createDraftError',
+              'Failed to prepare workspace draft. Please try again.'
+            ),
+            confirmText: t('common:ok'),
+            showCancelButton: false,
+          });
+          onExpectIssueOpen?.(syncedIssue.id);
+          openIssue(syncedIssue.id);
+        }
+        return; // Don't open issue panel since we're navigating away
+      }
+
+      // Open the newly created issue
+      onExpectIssueOpen?.(syncedIssue.id);
+      openIssue(syncedIssue.id);
     } catch (error) {
       console.error('Failed to save issue:', error);
-      setSubmitError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setIsSubmitting(false);
+      if (isCurrentComposer())
+        setSubmitError(error instanceof Error ? error.message : String(error));
+      saveSubmission({ saving: false, pendingTags: retry });
     }
   }, [
     mode,
@@ -753,7 +777,7 @@ export function KanbanIssuePanelContainer({
     issues,
     insertIssue,
     insertIssueAssignee,
-    insertIssueTag,
+    ensureIssueTag,
     openIssue,
     kanbanCreateDefaultParentIssueId,
     openWorkspaceCreateFromState,
@@ -762,6 +786,7 @@ export function KanbanIssuePanelContainer({
     routeState.hostId,
     closeKanbanIssuePanel,
     issueComposerKey,
+    createComposerInitial,
     onExpectIssueOpen,
     t,
   ]);
@@ -830,6 +855,31 @@ export function KanbanIssuePanelContainer({
     !selectedIssue;
   const hasMissingIssueDataInEditMode =
     mode === 'edit' && selectedKanbanIssueId !== null && selectedIssue === null;
+
+  if (pendingTags) {
+    return (
+      <div className="flex flex-col gap-base p-base">
+        <ErrorAlert
+          message={`${t('kanban.issueTagAttachmentsFailed', {
+            issue: pendingTags.issue.simple_id,
+          })} ${pendingTags.error}`}
+        />
+        <div className="flex gap-half">
+          <PrimaryButton
+            value={t('actions.retry')}
+            onClick={handleSubmit}
+            disabled={isSubmitting}
+          />
+          <PrimaryButton
+            variant="secondary"
+            value={pendingTags.issue.simple_id}
+            onClick={() => openIssue(pendingTags.issue.id)}
+            disabled={isSubmitting}
+          />
+        </div>
+      </div>
+    );
+  }
 
   if (detail.isError && !detail.data) {
     return (

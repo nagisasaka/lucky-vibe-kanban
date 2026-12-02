@@ -1,6 +1,7 @@
 import type {
   CreateTagRequest,
   Issue,
+  IssueTag,
   Tag,
   UpdateIssueRequest,
   UpdateProjectRequest,
@@ -24,6 +25,30 @@ export const makeRequest = (
     hostScope: 'none',
   });
 };
+
+export async function addIssueTag(
+  issueId: string,
+  tagId: string
+): Promise<void> {
+  const response = await makeRequest('/v1/issue_tags', {
+    method: 'POST',
+    body: JSON.stringify({ issue_id: issueId, tag_id: tagId }),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    data?: IssueTag;
+    message?: string;
+  } | null;
+  if (
+    !response.ok ||
+    !result?.data?.id ||
+    result.data.issue_id !== issueId ||
+    result.data.tag_id !== tagId
+  ) {
+    throw new Error(
+      result?.message || `Tag attachment failed (${response.status})`
+    );
+  }
+}
 
 export async function createProjectTag(data: CreateTagRequest): Promise<Tag> {
   const response = await makeRequest('/v1/tags', {

@@ -45,6 +45,8 @@ fn normal_name(name: &str) -> Result<&str, DefinitionError> {
     let name = name.trim();
     let rejection = if name.is_empty() {
         EmptyName
+    } else if name.contains('\0') {
+        NameContainsNul
     } else if name.chars().take(501).count() > 500 {
         NameTooLong
     } else if is_system(name) {

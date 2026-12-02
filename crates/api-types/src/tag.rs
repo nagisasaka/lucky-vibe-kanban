@@ -66,6 +66,7 @@ pub struct TagNameCandidate {
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum TagDefinitionRejection {
     EmptyName,
+    NameContainsNul,
     NameTooLong,
     ReservedName,
     TagNotFound,
@@ -79,6 +80,7 @@ impl TagDefinitionRejection {
     pub fn message(&self) -> &'static str {
         match self {
             Self::EmptyName => "Tag name must not be empty",
+            Self::NameContainsNul => "Tag name must not contain a NUL character",
             Self::NameTooLong => "Tag name must be at most 500 Unicode code points",
             Self::ReservedName => "System tags are managed by LVK",
             Self::TagNotFound => "Tag not found",

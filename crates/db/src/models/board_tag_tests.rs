@@ -68,6 +68,7 @@ async fn tag_definition_serializes_names_replays_ids_and_preserves_legacy_rows()
     let over_limit = format!("{limit}🦀");
     for (name, expected) in [
         ("\u{0085}\u{3000}", "empty_name"),
+        (" Alpha\0Beta ", "name_contains_nul"),
         ("\u{3000}SyStEm ", "reserved_name"),
         (over_limit.as_str(), "name_too_long"),
     ] {
@@ -93,6 +94,10 @@ async fn tag_definition_serializes_names_replays_ids_and_preserves_legacy_rows()
         name: Some(name.into()),
         color: Some(color.into()),
     };
+    assert!(matches!(
+        update_definition(&pool, id, change("Alpha\0Beta", "yellow")).await,
+        Err(DefinitionError::Validation(Rejection::NameContainsNul))
+    ));
     let renamed = update_definition(&pool, id, change("  RELEASE ", "yellow"))
         .await
         .unwrap();
