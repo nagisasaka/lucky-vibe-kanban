@@ -75,14 +75,8 @@ function getClampedKanbanLeftPanelSize(size: number | string) {
 function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation('common');
   const { registerProjectMutations } = useActions();
-  const { removeIssue, insertIssue, getIssue, getAssigneesForIssue, issues } =
+  const { removeIssue, createIssue, getIssue, getAssigneesForIssue } =
     useProjectContext();
-
-  // Use ref to always access latest issues and avoid stale closures.
-  const issuesRef = useRef(issues);
-  useEffect(() => {
-    issuesRef.current = issues;
-  }, [issues]);
 
   useEffect(() => {
     registerProjectMutations({
@@ -90,22 +84,12 @@ function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
       duplicateIssue: async (issueId) => {
         const issue = await getIssueDetail(issueId);
 
-        const currentIssues = issuesRef.current;
-        const statusIssues = currentIssues.filter(
-          (candidate) => candidate.status_id === issue.status_id
-        );
-        const minSortOrder =
-          statusIssues.length > 0
-            ? Math.min(...statusIssues.map((candidate) => candidate.sort_order))
-            : 0;
-
-        insertIssue({
+        await createIssue({
           project_id: issue.project_id,
           status_id: issue.status_id,
           title: i18n.t('common:kanban.copyTitle', { title: issue.title }),
           description: issue.description,
           priority: issue.priority,
-          sort_order: minSortOrder - 1,
           start_date: issue.start_date,
           target_date: issue.target_date,
           completed_at: null,
@@ -124,7 +108,7 @@ function ProjectMutationsRegistration({ children }: { children: ReactNode }) {
   }, [
     registerProjectMutations,
     removeIssue,
-    insertIssue,
+    createIssue,
     getIssue,
     getAssigneesForIssue,
     i18n,

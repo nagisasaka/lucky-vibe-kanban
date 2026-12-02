@@ -225,7 +225,7 @@ pub(super) async fn call(
             remote.operations().submit(key, args.request_id, args.project_id, name.into(), input, json!({"project_id":args.project_id,"status_id":args.status_id}), move |id| async move {
                 if let Err(error) = owned.require_status(args.project_id, args.status_id).await { return validation_failure(error); }
                 // The receipt ID is also the domain's client-generated Issue ID.
-                let request: CreateIssueRequest = serde_json::from_value(json!({"id":id,"project_id":args.project_id,"status_id":args.status_id,"title":args.title,"description":args.description,"priority":args.priority,"sort_order":0.0,"extension_metadata":null,"parent_issue_id":args.parent_issue_id})).expect("Issue request fields");
+                let request: CreateIssueRequest = serde_json::from_value(json!({"id":id,"project_id":args.project_id,"status_id":args.status_id,"title":args.title,"description":args.description,"priority":args.priority,"extension_metadata":null,"parent_issue_id":args.parent_issue_id})).expect("Issue request fields");
                 let (status, mut value) = Mutation::Create { request, tag_ids: args.tag_ids }.apply(&owned.pool, id).await;
                 if status == "succeeded" { value["url"] = json!(owned.config.issue_url(args.project_id, id)); }
                 (status, value)

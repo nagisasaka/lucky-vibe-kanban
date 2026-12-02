@@ -23,6 +23,7 @@ import {
   ISSUE_FOLLOWER_MUTATION,
   ISSUE_TAG_MUTATION,
   ISSUE_RELATIONSHIP_MUTATION,
+  type CreateIssueRequest,
   type PullRequest,
   type PullRequestIssue,
   type IssueSummary as Issue,
@@ -90,8 +91,8 @@ export function ProjectProvider({
     enabled,
     mutation: TAG_MUTATION,
   });
-  const createIssueFromComposer = useCallback<
-    ProjectContextValue['createIssueFromComposer']
+  const createIssue = useCallback<
+    ProjectContextValue['createIssue']
   >(
     async (data) => {
       const issue = await createProjectIssue(data);
@@ -289,8 +290,7 @@ export function ProjectProvider({
       retry,
 
       // Issue mutations
-      insertIssue: issuesResult.insert,
-      createIssueFromComposer,
+      createIssue,
       updateIssue: issuesResult.update,
       removeIssue: issuesResult.remove,
 
@@ -342,7 +342,7 @@ export function ProjectProvider({
     [
       projectId,
       issuesResult,
-      createIssueFromComposer,
+      createIssue,
       statusesResult,
       tagsResult,
       createTag,

@@ -1483,6 +1483,22 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
         .await
         .unwrap();
     assert_eq!(count, 1);
+    let key = Uuid::new_v4();
+    issue_write::call(
+        &remote,
+        &principal,
+        "create_issue",
+        json!({"project_id":project,"request_id":key,"status_id":status,"title":"Next task","description":"Check that the next Issue starts at the top."}),
+    )
+    .await
+    .unwrap();
+    let next = settled_operation(&remote, &principal, project, key).await;
+    assert_eq!(next["status"], "succeeded", "{next}");
+    let next_id: Uuid = serde_json::from_value(next["result"]["issue_id"].clone()).unwrap();
+    let next = crate::routes::local_remote::get_local_issue(&pool, next_id)
+        .await
+        .unwrap();
+    assert_eq!(next.sort_order, current.sort_order - 1.0);
     for table in ["workspaces", "sessions", "agent_runs"] {
         let count: i64 =
             sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))

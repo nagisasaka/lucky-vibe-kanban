@@ -197,14 +197,19 @@ describe('issue refresh from run observations', () => {
       false
     );
     expect(refresh).toHaveBeenCalledTimes(1);
-    // Resuming after a question is not a new start of the same attempt.
     listener.page(withEvents(14, [lifecycle('a', 'awaiting_input')]), false);
-    listener.page(withEvents(15, [lifecycle('a', 'running')]), false);
-    expect(refresh).toHaveBeenCalledTimes(1);
-    listener.page(withEvents(16, [lifecycle('a', 'running', 2)]), false);
     expect(refresh).toHaveBeenCalledTimes(2);
-    listener.page(withEvents(17, [lifecycle('a', 'failed', 2)]), false);
+    listener.page(withEvents(15, [lifecycle('a', 'awaiting_input')]), false);
+    listener.page(withEvents(16, [lifecycle('a', 'running')]), false);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    listener.page(withEvents(17, [lifecycle('a', 'awaiting_approval')]), false);
     expect(refresh).toHaveBeenCalledTimes(3);
+    listener.page(withEvents(18, [lifecycle('a', 'running')]), false);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    listener.page(withEvents(19, [lifecycle('a', 'running', 2)]), false);
+    expect(refresh).toHaveBeenCalledTimes(4);
+    listener.page(withEvents(20, [lifecycle('a', 'failed', 2)]), false);
+    expect(refresh).toHaveBeenCalledTimes(5);
   });
 
   it('refreshes after a later baseline that may have skipped transitions', () => {

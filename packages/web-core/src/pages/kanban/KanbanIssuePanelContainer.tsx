@@ -106,7 +106,7 @@ export function KanbanIssuePanelContainer({
     tags,
     issueAssignees,
     issueTags,
-    createIssueFromComposer,
+    createIssue,
     updateIssue,
     insertIssueAssignee,
     insertIssueTag,
@@ -669,21 +669,12 @@ export function KanbanIssuePanelContainer({
     try {
       let syncedIssue = retry?.issue;
       if (!syncedIssue) {
-        const statusIssues = issues.filter(
-          (i) => i.status_id === displayData.statusId
-        );
-        const minSortOrder =
-          statusIssues.length > 0
-            ? Math.min(...statusIssues.map((i) => i.sort_order))
-            : 0;
-
-        syncedIssue = await createIssueFromComposer({
+        syncedIssue = await createIssue({
           project_id: projectId,
           status_id: displayData.statusId,
           title: displayData.title,
           description: displayData.description,
           priority: displayData.priority,
-          sort_order: minSortOrder - 1,
           start_date: null,
           target_date: null,
           completed_at: null,
@@ -773,8 +764,7 @@ export function KanbanIssuePanelContainer({
     mode,
     displayData,
     projectId,
-    issues,
-    createIssueFromComposer,
+    createIssue,
     insertIssueAssignee,
     ensureIssueTag,
     openIssue,

@@ -61,8 +61,7 @@ export interface ProjectContextValue {
   retry: () => void;
 
   // Issue mutations
-  insertIssue: (data: CreateIssueRequest) => InsertResult<Issue>;
-  createIssueFromComposer: (data: CreateIssueRequest) => Promise<CreatedIssue>;
+  createIssue: (data: CreateIssueRequest) => Promise<CreatedIssue>;
   updateIssue: (
     id: string,
     changes: Partial<UpdateIssueRequest>

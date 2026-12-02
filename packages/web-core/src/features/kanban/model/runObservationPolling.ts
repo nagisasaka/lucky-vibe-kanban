@@ -133,23 +133,22 @@ const ISSUE_STATUS_TERMINALS = [
 ];
 
 /**
- * The server moves a card in the same transaction that persists the Run's
- * `running` or terminal lifecycle event, so either event proves the status is
- * readable. Refresh at most once per page; an initial baseline needs no
- * refresh, while a later baseline may have skipped transitions.
+ * The server writes card order alongside lifecycle events for starts, waits
+ * and terminal transitions. Refresh at most once per page. A later baseline
+ * may have skipped transitions.
  */
 export function createIssueRefreshListener(
   refresh: () => void,
   { refreshOnFirstBaseline = false } = {}
 ): RunObservationListener {
   let connected = false;
-  const running = new Set<string>();
+  const statusByAttempt = new Map<string, string>();
   return {
     page(page, baseline) {
       if (baseline) {
         const recovered = connected || refreshOnFirstBaseline;
         connected = true;
-        running.clear();
+        statusByAttempt.clear();
         if (recovered) refresh();
         return;
       }
@@ -157,17 +156,24 @@ export function createIssueRefreshListener(
       for (const { run_id, attempt, payload } of page.events) {
         if (payload.type !== 'lifecycle_changed') continue;
         const status = payload.data.status;
+        if (typeof status !== 'string') continue;
         const key = `${run_id}:${attempt}`;
-        if (status === 'running' && !running.has(key)) {
-          running.add(key);
+        if (ISSUE_STATUS_TERMINALS.includes(status)) {
+          statusByAttempt.delete(key);
           changed = true;
-        } else if (
-          typeof status === 'string' &&
-          ISSUE_STATUS_TERMINALS.includes(status)
-        ) {
-          running.delete(key);
-          changed = true;
+          continue;
         }
+        const previous = statusByAttempt.get(key);
+        statusByAttempt.set(key, status);
+        const starting =
+          status === 'running' &&
+          (previous === undefined ||
+            previous === 'pending' ||
+            previous === 'starting');
+        const enteringWait =
+          (status === 'awaiting_input' || status === 'awaiting_approval') &&
+          status !== previous;
+        changed ||= starting || enteringWait;
       }
       if (changed) refresh();
     },
