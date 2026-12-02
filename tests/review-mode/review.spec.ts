@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { AgentRunHistoryPage } from "../../shared/types";
 
 async function configureFixture(request: APIRequestContext) {
@@ -166,6 +167,60 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
     .filter((event) => event.method === "turn/start")
     .map((event) => event.collaboration_mode);
   const api = await configureFixture(request);
+  const access = await (await request.get("/api/access/status")).json();
+  const board = async (path: string, data?: unknown) => {
+    const response = await request.fetch(`/api/local/v1${path}`, {
+      method: data === undefined ? "GET" : "POST",
+      headers: {
+        "x-lvk-csrf": access.csrf,
+        Origin: process.env.LVK_E2E_BASE_URL!,
+      },
+      data,
+    });
+    const body = await response.text();
+    expect(response.ok(), body).toBeTruthy();
+    return JSON.parse(body);
+  };
+  const { organizations } = await board("/organizations");
+  const { data: project } = await board("/projects", {
+    organization_id: organizations[0].id,
+    key: "PLANPUSH",
+    name: "PLAN Push fixture",
+    color: "#008855",
+  });
+  const { project_statuses: statuses } = await board(
+    `/fallback/project_statuses?project_id=${project.id}`,
+  );
+  const { data: issue } = await board("/issues", {
+    project_id: project.id,
+    status_id: statuses.find((status: { name: string }) => status.name === "Ready").id,
+    title: "Verify the PLAN question",
+    description: "",
+    sort_order: 0,
+    extension_metadata: {},
+  });
+  const notifications = await request.get("/api/web-push");
+  expect(notifications.ok()).toBeTruthy();
+  // The runner uses a local instance with no VAPID subject. Capture the
+  // committed outbox and open its link without contacting a Push service.
+  expect((await notifications.json()).public_key).toBeNull();
+  function withFixtureDb<T>(action: (database: DatabaseSync) => T): T {
+    const database = new DatabaseSync(
+      join(process.env.LVK_INSTANCE_DIR!, "data", "db.v2.sqlite"),
+      { timeout: 5000 },
+    );
+    try {
+      return action(database);
+    } finally {
+      database.close();
+    }
+  }
+  const blob = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
+  withFixtureDb((database) =>
+    database.prepare(
+      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,'isolated-plan-fixture',X'00',1)",
+    ).run(blob(randomUUID()), blob(randomUUID()), blob(project.id)),
+  );
   const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
   mkdirSync(directory);
   execFileSync("git", ["init", "--quiet", "-b", "main", directory]);
@@ -174,11 +229,17 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   execFileSync("git", ["-C", directory, "-c", "user.name=Fixture", "-c",
     "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "initial"]);
   const repo = await api("/api/repos", { path: directory });
+  await api(`/api/scratch/PROJECT_REPO_DEFAULTS/${project.id}`, {
+    payload: {
+      type: "PROJECT_REPO_DEFAULTS",
+      data: { repos: [{ repo_id: repo.id, target_branch: "main" }] },
+    },
+  }, "PUT");
   const created = await api("/api/workspaces/start", {
     mode: "worktree",
     name: "PLAN browser fixture",
     repos: [{ repo_id: repo.id, target_branch: "main" }],
-    linked_issue: null,
+    linked_issue: { issue_id: issue.id, remote_project_id: project.id },
     executor_config: { executor: "CODEX", execution_mode: "plan", permission_policy: "SUPERVISED" },
     prompt: "Ask a question during PLAN",
   });
@@ -187,11 +248,31 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const state = () => api(`/api/agent-runs/${run}`);
   const runs = () => api(`/api/agent-runs/session/${session}`);
   await expect.poll(async () => (await state()).status).toBe("awaiting_input");
-  await page.goto(`/workspaces/${created.workspace.id}`);
+  const questionJobs = () => withFixtureDb((database) => database.prepare(
+    `SELECT d.kind,d.reference_id,e.event_envelope
+      FROM web_push_deliveries d
+      JOIN agent_events e ON e.agent_run_id=d.agent_run_id AND e.run_attempt_id=d.attempt_id
+        AND json_extract(e.event_envelope,'$.payload.type')='input_requested'
+        AND json_extract(e.event_envelope,'$.payload.data.input_id')=d.reference_id
+      WHERE d.agent_run_id=?`,
+  ).all(blob(run)));
+  await expect.poll(() => questionJobs().length).toBe(1);
+  const [delivery] = questionJobs();
+  const envelope = JSON.parse(delivery.event_envelope as string);
+  expect(delivery.kind).toBe("input_requested");
+  expect(envelope.payload.data.provider_metadata.method).toBe("item/tool/requestUserInput");
+  expect(envelope.payload.data.provider_metadata.params.isBlocking).toBe(true);
+  const pushSearch = new URLSearchParams({
+    session_id: session,
+    agent_run_id: run,
+    push_target: `input:${envelope.run_attempt_id}:${delivery.reference_id}`,
+  });
+  await page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${pushSearch}`);
   await page.keyboard.press("Escape");
   await expect(page.getByText("Which evidence should the plan use?").first()).toBeVisible();
   await page.getByRole("button", { name: /Review history/ }).click();
   await expect.poll(async () => (await state()).status).toBe("succeeded");
+  expect(questionJobs()).toHaveLength(1);
   await page.reload();
   await expect(page.getByText("Fixture plan after the answer.", { exact: true })).toBeVisible();
   expect(await runs()).toHaveLength(1);

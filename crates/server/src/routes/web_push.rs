@@ -944,6 +944,72 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn migration_reclassifies_in_flight_native_nonblocking_questions_only() {
+        let (pool, _, run, attempt) = fixture_at("sqlite::memory:", false).await;
+        for (sequence, input_id, blocking) in
+            [(1, "async", false), (2, "plan", true), (3, "sent", false)]
+        {
+            canonical_event(
+                &pool,
+                run,
+                attempt,
+                sequence,
+                json!({
+                    "agent_run_id": run, "run_attempt_id": attempt,
+                    "payload":{"type":"input_requested","data":{
+                        "input_id":input_id,"provider_metadata":{"params":{"isBlocking":blocking}}
+                    }}
+                }),
+            )
+            .await;
+        }
+        sqlx::query(
+            "UPDATE web_push_deliveries SET tries=2,next_at=2400,finished=(reference_id='sent')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        type Receipt = (i64, Uuid, String, i64, i64, i64);
+        let receipts = "SELECT id,subscription_id,event_key,tries,next_at,finished FROM web_push_deliveries ORDER BY id";
+        let before = sqlx::query_as::<_, Receipt>(receipts)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(CURRENT_MIGRATION)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let after = sqlx::query_as::<_, Receipt>(receipts)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(before, after);
+        let mut deliveries = sqlx::query_as::<_, Delivery>("SELECT d.*,s.owner,s.sealed,r.workspace_id,r.session_id,l.project_id,l.issue_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id=d.subscription_id JOIN agent_runs r ON r.id=d.agent_run_id JOIN local_workspace_links l ON l.workspace_id=r.workspace_id WHERE s.endpoint_hash='0' ORDER BY d.id")
+            .fetch_all(&pool).await.unwrap();
+        let sent = deliveries.pop().unwrap();
+        let plan = deliveries.pop().unwrap();
+        let nonblocking = deliveries.pop().unwrap();
+        assert_eq!(sent.kind, "input_requested");
+        assert_eq!(plan.kind, "input_requested");
+        assert_eq!(nonblocking.kind, "async_input_requested");
+        for (mask, blocking, asynchronous) in
+            [(1, true, false), (64, false, true), (65, true, true)]
+        {
+            sqlx::query("UPDATE web_push_subscriptions SET event_mask=? WHERE endpoint_hash='0'")
+                .bind(mask)
+                .execute(&pool)
+                .await
+                .unwrap();
+            assert_eq!(delivery_enabled(&pool, &plan).await.unwrap(), blocking);
+            assert_eq!(
+                delivery_enabled(&pool, &nonblocking).await.unwrap(),
+                asynchronous
+            );
+            assert!(!delivery_enabled(&pool, &sent).await.unwrap());
+        }
+    }
+
+    #[tokio::test]
     async fn process_start_is_distinct_from_queue_and_progress_and_occurs_once_per_run() {
         let (pool, _, run, attempt) = fixture().await;
         sqlx::query("UPDATE agent_runs SET provider_id='claude_code',status='starting'")
@@ -1534,7 +1600,7 @@ mod api_tests {
     #[tokio::test]
     async fn authenticated_registration_is_owner_scoped_renewable_and_removable() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY,name TEXT); CREATE TABLE agent_runs(id BLOB PRIMARY KEY,status TEXT,provider_id TEXT,workspace_id BLOB); CREATE TABLE agent_events(event_id BLOB,agent_run_id BLOB,run_attempt_id BLOB,event_envelope TEXT); CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB); CREATE TABLE agent_process_registry(run_attempt_id BLOB,process_started_at TEXT);").execute(&pool).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY,name TEXT); CREATE TABLE agent_runs(id BLOB PRIMARY KEY,status TEXT,provider_id TEXT,workspace_id BLOB); CREATE TABLE agent_events(event_id BLOB,agent_run_id BLOB,run_attempt_id BLOB,sequence INTEGER,event_envelope TEXT); CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB); CREATE TABLE agent_process_registry(run_attempt_id BLOB,process_started_at TEXT);").execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../../db/migrations/20261018180000_web_push.sql"
         ))

@@ -36,6 +36,22 @@ FROM web_push_subscriptions_old;
 INSERT INTO web_push_deliveries(id,subscription_id,event_key,agent_run_id,attempt_id,reference_id,kind,tries,next_at,created_at,finished)
 SELECT id,subscription_id,event_key,agent_run_id,attempt_id,reference_id,kind,tries,next_at,created_at,finished
 FROM web_push_deliveries_old;
+-- The old trigger used the blocking class for all native input requests.
+-- Reclassify only pending deliveries using the original request that won
+-- admission. Keep the dispatch receipt and deduplication key unchanged.
+UPDATE web_push_deliveries AS delivery
+SET kind='async_input_requested'
+WHERE delivery.kind='input_requested' AND delivery.finished=0
+  AND (
+      SELECT json_type(event.event_envelope,'$.payload.data.provider_metadata.params.isBlocking')
+      FROM agent_events AS event
+      WHERE event.agent_run_id=delivery.agent_run_id
+        AND event.run_attempt_id=delivery.attempt_id
+        AND json_extract(event.event_envelope,'$.payload.type')='input_requested'
+        AND json_extract(event.event_envelope,'$.payload.data.input_id')=delivery.reference_id
+      ORDER BY event.sequence
+      LIMIT 1
+  )='false';
 -- Delivery IDs are browser notification tags. Preserve the high-water mark
 -- even when the highest numbered job was pruned or the old outbox is empty.
 INSERT INTO sqlite_sequence(name,seq)
