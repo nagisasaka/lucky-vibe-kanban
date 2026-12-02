@@ -1103,12 +1103,15 @@ async fn update_local_issue_with_order_guard_outcome(
     if order_conflict {
         changes.sort_order = None;
     }
+    let manual_status_change = changes.status_id.map(|_| Utc::now());
     let updated = sqlx::query(
         r#"
         UPDATE local_issues
         SET
             status_id = COALESCE(?, status_id),
             agent_status_owner = CASE WHEN ? THEN NULL ELSE agent_status_owner END,
+            agent_status_return_id = CASE WHEN ? THEN NULL ELSE agent_status_return_id END,
+            agent_status_manual_changed_at = COALESCE(?, agent_status_manual_changed_at),
             title = ?,
             description = ?,
             priority = ?,
@@ -1124,7 +1127,9 @@ async fn update_local_issue_with_order_guard_outcome(
         "#,
     )
     .bind(changes.status_id)
-    .bind(changes.status_id.is_some())
+    .bind(manual_status_change.is_some())
+    .bind(manual_status_change.is_some())
+    .bind(manual_status_change)
     .bind(changes.title.unwrap_or(existing.title))
     .bind(changes.description.unwrap_or(existing.description))
     .bind(
@@ -2441,6 +2446,7 @@ pub(crate) async fn project_associated_repository_ids(
 #[cfg(test)]
 mod tests {
     use api_types::{CreateIssueRequest, CreateProjectRequest, IssuePriority, UpdateIssueRequest};
+    use chrono::{DateTime, Utc};
     use serde_json::Value;
     use sqlx::{SqlitePool, sqlite::SqlitePoolOptions};
     use uuid::Uuid;
@@ -3074,6 +3080,8 @@ mod tests {
                 simple_id TEXT NOT NULL,
                 status_id BLOB NOT NULL,
                 agent_status_owner BLOB,
+                agent_status_return_id BLOB,
+                agent_status_manual_changed_at TEXT,
                 archived INTEGER NOT NULL DEFAULT 0,
                 title TEXT NOT NULL,
                 description TEXT,
@@ -3967,43 +3975,49 @@ mod tests {
         assert_eq!(issue.priority, Some(IssuePriority::High));
 
         let owner = Uuid::new_v4();
-        sqlx::query("UPDATE local_issues SET agent_status_owner=? WHERE id=?")
-            .bind(owner)
-            .bind(issue.id)
-            .execute(&pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE local_issues SET agent_status_owner=?, agent_status_return_id=? WHERE id=?",
+        )
+        .bind(owner)
+        .bind(statuses[1].id)
+        .bind(issue.id)
+        .execute(&pool)
+        .await
+        .unwrap();
         let title_change: UpdateIssueRequest =
             serde_json::from_value(serde_json::json!({"title":"Edited title"})).unwrap();
         super::update_local_issue(&pool, issue.id, title_change)
             .await
             .unwrap();
-        let retained: Option<Uuid> =
-            sqlx::query_scalar("SELECT agent_status_owner FROM local_issues WHERE id=?")
+        let retained: (Option<Uuid>, Option<Uuid>, Option<DateTime<Utc>>) =
+            sqlx::query_as("SELECT agent_status_owner, agent_status_return_id, agent_status_manual_changed_at FROM local_issues WHERE id=?")
                 .bind(issue.id)
                 .fetch_one(&pool)
                 .await
                 .unwrap();
         assert_eq!(
             retained,
-            Some(owner),
+            (Some(owner), Some(statuses[1].id), None),
             "title edits must not disable lifecycle sync"
         );
+        let before = Utc::now();
         let status_change: UpdateIssueRequest =
             serde_json::from_value(serde_json::json!({"status_id":issue.status_id})).unwrap();
         super::update_local_issue(&pool, issue.id, status_change)
             .await
             .unwrap();
-        let cleared: Option<Uuid> =
-            sqlx::query_scalar("SELECT agent_status_owner FROM local_issues WHERE id=?")
+        let cleared: (Option<Uuid>, Option<Uuid>, DateTime<Utc>) =
+            sqlx::query_as("SELECT agent_status_owner, agent_status_return_id, agent_status_manual_changed_at FROM local_issues WHERE id=?")
                 .bind(issue.id)
                 .fetch_one(&pool)
                 .await
                 .unwrap();
         assert_eq!(
-            cleared, None,
+            (cleared.0, cleared.1),
+            (None, None),
             "explicit manual status wins even in the same column"
         );
+        assert!(cleared.2 >= before && cleared.2 <= Utc::now());
     }
 
     #[tokio::test]

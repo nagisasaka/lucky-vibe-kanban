@@ -1936,9 +1936,7 @@ impl AgentEventRecord {
             event.sequence = state.last_event_sequence.saturating_add(1);
             let previous = (state.status, state.last_run_attempt_id);
             let applied = reduce_agent_event(state, &event)?;
-            if applied == ReducerApply::Applied {
-                sync_kanban_lifecycle(&mut transaction, &event, &previous).await?;
-            }
+            sync_kanban_lifecycle(&mut transaction, &event, &previous, applied).await?;
             let event_json = serde_json::to_string(&event)?;
             sqlx::query(
                 r#"
@@ -2323,9 +2321,7 @@ impl AgentEventRecord {
         }
         let previous = (state.status, state.last_run_attempt_id);
         let applied = reduce_agent_event(&mut state, event)?;
-        if applied == ReducerApply::Applied {
-            sync_kanban_lifecycle(&mut transaction, event, &previous).await?;
-        }
+        sync_kanban_lifecycle(&mut transaction, event, &previous, applied).await?;
         sqlx::query(
             r#"
             INSERT INTO agent_events (
@@ -2547,6 +2543,12 @@ mod tests {
         "#).execute(pool).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../migrations/20261020190000_kanban_lifecycle.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/20261202020000_kanban_run_lifecycle.sql"
         ))
         .execute(pool)
         .await
