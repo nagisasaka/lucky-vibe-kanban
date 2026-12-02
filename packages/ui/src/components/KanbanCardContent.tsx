@@ -42,7 +42,7 @@ export interface TagEditRenderProps<TTag extends KanbanTag = KanbanTag> {
   allTags: TTag[];
   selectedTagIds: string[];
   onTagToggle: (tagId: string) => void;
-  onCreateTag: (data: { name: string; color: string }) => string;
+  onCreateTag: (data: { name: string; color: string }) => Promise<string>;
   trigger: ReactNode;
 }
 
@@ -50,7 +50,7 @@ export interface TagEditProps<TTag extends KanbanTag = KanbanTag> {
   allTags: TTag[];
   selectedTagIds: string[];
   onTagToggle: (tagId: string) => void;
-  onCreateTag: (data: { name: string; color: string }) => string;
+  onCreateTag: (data: { name: string; color: string }) => Promise<string>;
   renderTagEditor?: (props: TagEditRenderProps<TTag>) => ReactNode;
 }
 

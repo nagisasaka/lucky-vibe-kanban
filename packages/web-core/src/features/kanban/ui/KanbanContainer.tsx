@@ -68,6 +68,7 @@ import {
   openKanbanIssueComposer,
   type ProjectIssueCreateOptions,
   useKanbanIssueComposer,
+  useKanbanIssueComposerStore,
 } from '@/shared/stores/useKanbanIssueComposerStore';
 import type {
   OrganizationMemberWithProfile,
@@ -225,7 +226,8 @@ export function KanbanContainer({
     issuesById,
     insertIssueTag,
     removeIssueTag,
-    insertTag,
+    createTag,
+    ensureIssueTag,
     pullRequests,
     isLoading: projectLoading,
   } = useProjectContext();
@@ -338,6 +340,11 @@ export function KanbanContainer({
     [routeState.hostId, projectId]
   );
   const issueComposer = useKanbanIssueComposer(issueComposerKey);
+  const expectedIssueId = useKanbanIssueComposerStore((state) =>
+    state.expectedIssue?.composerKey === issueComposerKey
+      ? state.expectedIssue.issue.id
+      : undefined
+  );
   const isIssueComposerOpen = issueComposer !== null;
   const openIssue = useCallback(
     (issueId: string) => {
@@ -1129,14 +1136,18 @@ export function KanbanContainer({
   useEffect(() => {
     if (!selectedKanbanIssueId || projectLoading) return;
 
+    const inSnapshot = issuesById.has(selectedKanbanIssueId);
+    const awaitingCreatedIssue =
+      expectedIssueId === selectedKanbanIssueId && !inSnapshot;
     if (graphVisible) {
-      const deleted = !issuesById.has(selectedKanbanIssueId);
+      const deleted = !inSnapshot && !awaitingCreatedIssue;
       const excludedFromGraph =
         graphPopulation && !graphPopulation.has(selectedKanbanIssueId);
       if (deleted || excludedFromGraph) {
         appNavigation.goToProject(projectId, { replace: true });
       }
     } else if (
+      !awaitingCreatedIssue &&
       !filteredIssues.some((issue) => issue.id === selectedKanbanIssueId)
     ) {
       appNavigation.goToProject(projectId);
@@ -1148,6 +1159,7 @@ export function KanbanContainer({
     projectLoading,
     graphVisible,
     graphPopulation,
+    expectedIssueId,
     issuesById,
     filteredIssues,
   ]);
@@ -1254,15 +1266,8 @@ export function KanbanContainer({
   );
 
   const handleCreateTag = useCallback(
-    (data: { name: string; color: string }): string => {
-      const { data: newTag } = insertTag({
-        project_id: projectId,
-        name: data.name,
-        color: data.color,
-      });
-      return newTag.id;
-    },
-    [insertTag, projectId]
+    async (data: { name: string; color: string }) => (await createTag(data)).id,
+    [createTag]
   );
 
   const isLoading = projectLoading || orgLoading;
@@ -1729,10 +1734,18 @@ export function KanbanContainer({
                                     trigger,
                                   }) => (
                                     <SearchableTagDropdownContainer
+                                      key={JSON.stringify([
+                                        routeState.hostId,
+                                        projectId,
+                                        issue.id,
+                                      ])}
                                       tags={allTags}
                                       selectedTagIds={selectedTagIds}
                                       onTagToggle={onTagToggle}
                                       onCreateTag={onCreateTag}
+                                      onSelectCreatedTag={(tagId) =>
+                                        ensureIssueTag(issue.id, tagId)
+                                      }
                                       disabled={false}
                                       contentClassName=""
                                       trigger={trigger}

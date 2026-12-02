@@ -4,6 +4,7 @@ import type { InsertResult, MutationResult } from '@/shared/lib/electric/types';
 import type { SyncError } from '@/shared/lib/electric/types';
 import type {
   IssueSummary as Issue,
+  Issue as CreatedIssue,
   ProjectStatus,
   Tag,
   IssueAssignee,
@@ -61,6 +62,7 @@ export interface ProjectContextValue {
 
   // Issue mutations
   insertIssue: (data: CreateIssueRequest) => InsertResult<Issue>;
+  createIssueFromComposer: (data: CreateIssueRequest) => Promise<CreatedIssue>;
   updateIssue: (
     id: string,
     changes: Partial<UpdateIssueRequest>
@@ -78,7 +80,7 @@ export interface ProjectContextValue {
   removeStatus: (id: string) => MutationResult;
 
   // Tag mutations
-  insertTag: (data: CreateTagRequest) => InsertResult<Tag>;
+  createTag: (data: Omit<CreateTagRequest, 'project_id'>) => Promise<Tag>;
   updateTag: (id: string, changes: Partial<UpdateTagRequest>) => MutationResult;
   removeTag: (id: string) => MutationResult;
 
@@ -96,6 +98,7 @@ export interface ProjectContextValue {
 
   // IssueTag mutations
   insertIssueTag: (data: CreateIssueTagRequest) => InsertResult<IssueTag>;
+  ensureIssueTag: (issueId: string, tagId: string) => Promise<void>;
   removeIssueTag: (id: string) => MutationResult;
 
   // IssueRelationship mutations

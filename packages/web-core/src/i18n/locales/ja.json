@@ -741,7 +741,8 @@
           "medium": "中",
           "low": "低"
         },
-        "issueSaveUnconfirmed": "Issueの操作結果を確認できませんでした。再送する前にIssue一覧と関連ワークスペースを確認してください。"
+        "issueSaveUnconfirmed": "Issueの操作結果を確認できませんでした。再送する前にIssue一覧と関連ワークスペースを確認してください。",
+        "issueTagAttachmentsFailed": "Issue {{issue}} を作成しました。一部のタグを付与できませんでした。"
       },
       "createMode": {
         "headings": {

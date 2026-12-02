@@ -35,7 +35,7 @@ export interface IssueTagsRowProps<TTag extends IssueTagBase = IssueTagBase> {
   linkedPrs?: LinkedPullRequest[];
   linkedIssues?: LinkedIssue[];
   onTagsChange: (tagIds: string[]) => void;
-  onCreateTag?: (data: { name: string; color: string }) => string;
+  onCreateTag?: (data: { name: string; color: string }) => Promise<string>;
   renderAddTagControl?: (
     props: IssueTagsRowAddTagControlProps<TTag>
   ) => ReactNode;
@@ -50,7 +50,7 @@ export interface IssueTagsRowAddTagControlProps<
   tags: TTag[];
   selectedTagIds: string[];
   onTagToggle: (tagId: string) => void;
-  onCreateTag: (data: { name: string; color: string }) => string;
+  onCreateTag: (data: { name: string; color: string }) => Promise<string>;
   disabled: boolean;
   trigger: ReactNode;
 }
@@ -80,10 +80,6 @@ export function IssueTagsRow<TTag extends IssueTagBase>({
     } else {
       onTagsChange([...selectedTagIds, tagId]);
     }
-  };
-
-  const handleCreateTag = (data: { name: string; color: string }): string => {
-    return onCreateTag?.(data) ?? '';
   };
 
   const addTagTrigger = (
@@ -170,7 +166,7 @@ export function IssueTagsRow<TTag extends IssueTagBase>({
           tags: availableTags.filter((tag) => !isSystemTag(tag)),
           selectedTagIds,
           onTagToggle: handleTagToggle,
-          onCreateTag: handleCreateTag,
+          onCreateTag,
           disabled: disabled ?? false,
           trigger: addTagTrigger,
         }) ??

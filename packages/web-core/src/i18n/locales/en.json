@@ -1327,7 +1327,8 @@
           "medium": "Medium",
           "low": "Low"
         },
-        "issueSaveUnconfirmed": "Could not confirm the issue operation. Check the issue list and related workspace before submitting again."
+        "issueSaveUnconfirmed": "Could not confirm the issue operation. Check the issue list and related workspace before submitting again.",
+        "issueTagAttachmentsFailed": "Issue {{issue}} was created. Some tags could not be attached."
       },
       "createMode": {
         "headings": {

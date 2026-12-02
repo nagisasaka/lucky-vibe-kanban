@@ -1,6 +1,16 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import {
+  useState,
+  useMemo,
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+} from 'react';
 import { VirtuosoHandle } from 'react-virtuoso';
-import { isSystemTag } from '@vibe/ui/lib/issue-classification';
+import {
+  isSystemTag,
+  projectTagComparisonName,
+} from '@vibe/ui/lib/issue-classification';
 import type { Tag } from 'shared/remote-types';
 import {
   SearchableTagDropdown,
@@ -11,7 +21,8 @@ interface SearchableTagDropdownContainerProps {
   tags: Tag[];
   selectedTagIds: string[];
   onTagToggle: (tagId: string) => void;
-  onCreateTag: (data: { name: string; color: string }) => string;
+  onCreateTag: (data: { name: string; color: string }) => Promise<string>;
+  onSelectCreatedTag: (tagId: string) => Promise<void>;
   trigger: React.ReactNode;
   disabled: boolean;
   contentClassName: string;
@@ -22,6 +33,7 @@ export function SearchableTagDropdownContainer({
   selectedTagIds,
   onTagToggle,
   onCreateTag,
+  onSelectCreatedTag,
   trigger,
   disabled,
   contentClassName,
@@ -31,8 +43,25 @@ export function SearchableTagDropdownContainer({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [colorIndex, setColorIndex] = useState(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmedTagId, setConfirmedTagId] = useState<string | null>(null);
+  const saving = useRef(false);
+  const mounted = useRef(false);
+  const selectCreatedTag = useRef(onSelectCreatedTag);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const colorPickerRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    selectCreatedTag.current = onSelectCreatedTag;
+  }, [onSelectCreatedTag]);
 
   // Auto-focus color picker when entering create mode
   useEffect(() => {
@@ -43,25 +72,25 @@ export function SearchableTagDropdownContainer({
 
   // Derive newTagColor from colorIndex
   const newTagColor = TAG_COLORS[colorIndex];
+  const comparisonName = projectTagComparisonName(searchTerm);
 
   // Filter tags based on search term
   const filteredTags = useMemo(() => {
     const editableTags = tags.filter((tag) => !isSystemTag(tag));
-    if (!searchTerm.trim()) return editableTags;
-    const query = searchTerm.toLowerCase();
-    return editableTags.filter((tag) => tag.name.toLowerCase().includes(query));
-  }, [tags, searchTerm]);
+    if (!comparisonName) return editableTags;
+    const query = comparisonName.toLowerCase();
+    return editableTags.filter((tag) =>
+      projectTagComparisonName(tag.name).toLowerCase().includes(query)
+    );
+  }, [tags, comparisonName]);
 
-  // Check if search term matches any existing tag exactly
-  const hasExactMatch = useMemo(() => {
-    if (!searchTerm.trim()) return true; // Don't show create when empty
-    const query = searchTerm.toLowerCase().trim();
-    return tags.some((tag) => tag.name.toLowerCase() === query);
-  }, [tags, searchTerm]);
+  const hasExactMatch = tags.some(
+    (tag) => projectTagComparisonName(tag.name) === comparisonName
+  );
 
   // Show create option when there's a search term and no exact match
   const showCreateOption =
-    searchTerm.trim().length > 0 &&
+    comparisonName.length > 0 &&
     !hasExactMatch &&
     !isSystemTag({ name: searchTerm });
 
@@ -100,41 +129,77 @@ export function SearchableTagDropdownContainer({
     onTagToggle(tag.id);
   }, [safeHighlightedIndex, filteredTags, onTagToggle]);
 
+  const handleConfirmCreate = useCallback(async () => {
+    if (saving.current || !comparisonName) return;
+    saving.current = true;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      const tagId =
+        confirmedTagId ??
+        (await onCreateTag({
+          name: searchTerm,
+          color: newTagColor,
+        }));
+      if (!mounted.current) return;
+      setConfirmedTagId(tagId);
+      await selectCreatedTag.current(tagId);
+      if (!mounted.current) return;
+      setConfirmedTagId(null);
+      setSearchTerm('');
+      setIsCreating(false);
+      setColorIndex(0);
+    } catch (error) {
+      if (mounted.current) {
+        setSaveError(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      saving.current = false;
+      if (mounted.current) setIsSaving(false);
+    }
+  }, [comparisonName, confirmedTagId, newTagColor, onCreateTag, searchTerm]);
+
+  const handleCancelCreate = useCallback(() => {
+    setIsCreating(false);
+    setConfirmedTagId(null);
+    setSaveError(null);
+  }, []);
+
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
       if (isCreating) {
+        if (saving.current) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // Color picker mode keyboard navigation
         switch (e.key) {
           case 'ArrowLeft':
             e.preventDefault();
             e.stopPropagation();
-            setColorIndex(
-              (prev) => (prev - 1 + TAG_COLORS.length) % TAG_COLORS.length
-            );
+            if (!confirmedTagId) {
+              setColorIndex(
+                (prev) => (prev - 1 + TAG_COLORS.length) % TAG_COLORS.length
+              );
+            }
             return;
           case 'ArrowRight':
             e.preventDefault();
             e.stopPropagation();
-            setColorIndex((prev) => (prev + 1) % TAG_COLORS.length);
+            if (!confirmedTagId) {
+              setColorIndex((prev) => (prev + 1) % TAG_COLORS.length);
+            }
             return;
           case 'Enter':
             e.preventDefault();
             e.stopPropagation();
-            if (searchTerm.trim()) {
-              const newTagId = onCreateTag({
-                name: searchTerm.trim(),
-                color: newTagColor,
-              });
-              onTagToggle(newTagId); // Auto-select the newly created tag
-              setSearchTerm('');
-              setIsCreating(false);
-              setColorIndex(0);
-            }
+            void handleConfirmCreate();
             return;
           case 'Escape':
             e.preventDefault();
             e.stopPropagation();
-            setIsCreating(false);
+            handleCancelCreate();
             return;
           default:
             e.stopPropagation();
@@ -179,41 +244,28 @@ export function SearchableTagDropdownContainer({
       safeHighlightedIndex,
       attemptToggle,
       showCreateOption,
-      searchTerm,
-      newTagColor,
-      onCreateTag,
-      onTagToggle,
+      confirmedTagId,
+      handleConfirmCreate,
+      handleCancelCreate,
     ]
   );
 
-  const handleOpenChange = useCallback((next: boolean) => {
-    setDropdownOpen(next);
-    if (!next) {
-      setSearchTerm('');
-      setHighlightedIndex(null);
-      setIsCreating(false);
-      setColorIndex(0);
-    }
-  }, []);
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (saving.current) return;
+      setDropdownOpen(next);
+      if (!next) {
+        setSearchTerm('');
+        setHighlightedIndex(null);
+        handleCancelCreate();
+        setColorIndex(0);
+      }
+    },
+    [handleCancelCreate]
+  );
 
   const handleStartCreate = useCallback(() => {
     setIsCreating(true);
-  }, []);
-
-  const handleConfirmCreate = useCallback(() => {
-    if (!searchTerm.trim()) return;
-    const newTagId = onCreateTag({
-      name: searchTerm.trim(),
-      color: newTagColor,
-    });
-    onTagToggle(newTagId); // Auto-select the newly created tag
-    setSearchTerm('');
-    setIsCreating(false);
-    setColorIndex(0);
-  }, [searchTerm, newTagColor, onCreateTag, onTagToggle]);
-
-  const handleCancelCreate = useCallback(() => {
-    setIsCreating(false);
   }, []);
 
   const handleColorIndexChange = useCallback((index: number) => {
@@ -237,6 +289,9 @@ export function SearchableTagDropdownContainer({
       showCreateOption={showCreateOption}
       createOptionHighlighted={createOptionHighlighted}
       isCreating={isCreating}
+      isSaving={isSaving}
+      isSelectingCreatedTag={confirmedTagId !== null}
+      saveError={saveError}
       colorIndex={colorIndex}
       onColorIndexChange={handleColorIndexChange}
       onStartCreate={handleStartCreate}

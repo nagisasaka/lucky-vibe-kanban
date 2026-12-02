@@ -1,14 +1,17 @@
 use api_types::{
-    CreateIssueTagRequest, IssueTag, ListIssueTagsResponse, ListTagsResponse, MutationResponse,
+    CreateBoardTagRequest, CreateBoardTagResult, CreateIssueTagRequest, IssueTag,
+    ListIssueTagsResponse, ListTagsResponse, MutationResponse, TagDefinitionRejection,
 };
 use rmcp::{
-    ErrorData, handler::server::wrapper::Parameters, model::CallToolResult, schemars, tool,
-    tool_router,
+    ErrorData,
+    handler::server::wrapper::Parameters,
+    model::{CallToolResult, Content},
+    schemars, tool, tool_router,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::McpServer;
+use super::{ApiResponseEnvelope, Category, Diagnostic, McpServer, Outcome, ToolError};
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct McpListTagsRequest {
@@ -16,6 +19,18 @@ struct McpListTagsRequest {
         description = "The project ID to list tags from. Optional if running inside a workspace linked to a remote project."
     )]
     project_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct McpCreateTagRequest {
+    project_id: Option<Uuid>,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct CreateTagErrorEnvelope {
+    error_data: TagDefinitionRejection,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -87,6 +102,81 @@ struct McpRemoveIssueTagResponse {
 
 #[tool_router(router = issue_tags_tools_router, vis = "pub")]
 impl McpServer {
+    #[tool(
+        description = "Define one normal Project tag with the default color. First list the Project's tags and prefer existing vocabulary. If a new definition is needed, present the name and classification purpose and obtain explicit human approval. A direct human request to create a specific named tag counts as approval. An unclear classification request or permission to implement a parent Goal does not. Defining a tag does not attach it. project_id may come from the workspace context. After a lost response, the same name returns the existing tag with created:false if it still exists under that name. There is no request receipt.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn create_tag(
+        &self,
+        Parameters(McpCreateTagRequest { project_id, name }): Parameters<McpCreateTagRequest>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let project_id = match self.resolve_project_id(project_id) {
+            Ok(id) => id,
+            Err(error) => return Ok(Self::tool_error(error)),
+        };
+        let response = match self
+            .client
+            .post(self.url("/api/board/tags"))
+            .json(&CreateBoardTagRequest { project_id, name })
+            .send()
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                return Ok(Self::tool_error(ToolError::classified(
+                    Category::Unavailable,
+                    if error.is_connect() {
+                        Outcome::Failed
+                    } else {
+                        Outcome::Unknown
+                    },
+                )));
+            }
+        };
+        let status = response.status();
+        if status.is_success() {
+            if let Ok(result) = response
+                .json::<ApiResponseEnvelope<CreateBoardTagResult>>()
+                .await
+                && result.success
+                && let Some(data) = result.data
+            {
+                return Self::success(&data);
+            }
+            return Ok(Self::tool_error(ToolError::classified(
+                Category::Internal,
+                Outcome::Unknown,
+            )));
+        }
+        // Only forward the typed rejection from this endpoint. Other bodies may
+        // contain backend details and cannot prove that a write did not commit.
+        if status == reqwest::StatusCode::BAD_REQUEST
+            && let Ok(CreateTagErrorEnvelope { error_data }) = response.json().await
+        {
+            let diagnostic = Diagnostic::new(Category::Validation, Outcome::Failed);
+            let value = serde_json::json!({
+                "success": false, "error": error_data.message(),
+                "diagnostic": diagnostic, "rejection": error_data,
+            });
+            let mut result = CallToolResult::error(vec![Content::text(value.to_string())]);
+            result.structured_content = Some(value);
+            return Ok(result);
+        }
+        Ok(Self::tool_error(ToolError::classified(
+            utils::mcp_error::http_category(status.as_u16()),
+            if matches!(status.as_u16(), 401 | 403) {
+                Outcome::Failed
+            } else {
+                Outcome::Unknown
+            },
+        )))
+    }
+
     #[tool(
         description = "List tags for a project. `project_id` is optional if running inside a workspace linked to a remote project."
     )]

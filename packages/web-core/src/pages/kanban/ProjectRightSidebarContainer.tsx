@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Issue } from 'shared/remote-types';
 import { ArrowDownIcon, ArrowsOutIcon, XIcon } from '@phosphor-icons/react';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
 import { useUserContext } from '@/shared/hooks/useUserContext';
@@ -35,6 +36,7 @@ import {
   buildKanbanIssueComposerKey,
   closeKanbanIssueComposer,
   useKanbanIssueComposer,
+  useKanbanIssueComposerStore,
 } from '@/shared/stores/useKanbanIssueComposerStore';
 
 interface WorkspaceSessionPanelProps {
@@ -478,27 +480,40 @@ export function ProjectRightSidebarContainer({
 
     appNavigation.goToProject(projectId);
   }, [projectId, isCreateMode, issueComposerKey, appNavigation]);
-  const [expectedIssueId, setExpectedIssueId] = useState<string | null>(null);
+  const expectedIssue = useKanbanIssueComposerStore((state) =>
+    state.expectedIssue?.composerKey === issueComposerKey
+      ? state.expectedIssue.issue
+      : null
+  );
+  const setExpectedIssue = useKanbanIssueComposerStore(
+    (state) => state.setExpectedIssue
+  );
+  const markExpectedIssue = useCallback(
+    (issue: Issue) => {
+      if (issueComposerKey) {
+        setExpectedIssue({ composerKey: issueComposerKey, issue });
+      }
+    },
+    [issueComposerKey, setExpectedIssue]
+  );
+  const expectedIssueForRoute =
+    expectedIssue?.id === issueId ? expectedIssue : null;
+  const previousIssueId = useRef(issueId);
 
-  const markExpectedIssue = useCallback((nextIssueId: string) => {
-    setExpectedIssueId(nextIssueId);
-  }, []);
-
-  // Keep transient create expectations scoped to the current issue route only.
+  // Navigation can remount this sidebar. The composer store holds the
+  // confirmed response until the snapshot catches up or the issue closes.
   useEffect(() => {
-    if (!expectedIssueId) {
-      return;
+    const leftExpectedIssue =
+      previousIssueId.current === expectedIssue?.id &&
+      issueId !== expectedIssue?.id;
+    previousIssueId.current = issueId;
+    if (
+      expectedIssue &&
+      (leftExpectedIssue || issuesById.has(expectedIssue.id))
+    ) {
+      setExpectedIssue(null);
     }
-
-    if (!issueId || issueId !== expectedIssueId) {
-      setExpectedIssueId(null);
-      return;
-    }
-
-    if (issuesById.has(expectedIssueId)) {
-      setExpectedIssueId(null);
-    }
-  }, [expectedIssueId, issueId, issuesById]);
+  }, [expectedIssue, issueId, issuesById, setExpectedIssue]);
 
   const issuePanelResolution = useMemo<IssuePanelResolution | null>(() => {
     if (!issueId || isCreateMode || workspaceId || isWorkspaceCreateMode) {
@@ -509,7 +524,7 @@ export function ProjectRightSidebarContainer({
       issueId,
       hasIssue: issuesById.has(issueId),
       isProjectLoading,
-      expectedIssueId,
+      expectedIssueId: expectedIssueForRoute?.id ?? null,
     });
   }, [
     issueId,
@@ -518,7 +533,7 @@ export function ProjectRightSidebarContainer({
     isWorkspaceCreateMode,
     issuesById,
     isProjectLoading,
-    expectedIssueId,
+    expectedIssueForRoute,
   ]);
 
   const rightPanelState = useMemo<RightPanelState>(() => {
@@ -647,6 +662,9 @@ export function ProjectRightSidebarContainer({
         rightPanelState.kind === 'issue' ? rightPanelState.resolution : null
       }
       onExpectIssueOpen={markExpectedIssue}
+      expectedIssue={
+        rightPanelState.kind === 'issue' ? expectedIssueForRoute : null
+      }
       hideCloseButton={paneHasCloseButton}
     />
   );

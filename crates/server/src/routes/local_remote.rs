@@ -1170,15 +1170,6 @@ async fn update_local_issue_with_order_guard_outcome(
         .map_err(IssueMutationError::OutcomeUnknown)
 }
 
-fn tag_from_row(row: &SqliteRow) -> Result<Tag, sqlx::Error> {
-    Ok(Tag {
-        id: row.try_get("id")?,
-        project_id: row.try_get("project_id")?,
-        name: row.try_get("name")?,
-        color: row.try_get("color")?,
-    })
-}
-
 async fn list_project_tags(pool: &SqlitePool, project_id: Uuid) -> Result<Vec<Tag>, ApiError> {
     let rows = sqlx::query(
         "SELECT id, project_id, name, color FROM local_tags WHERE project_id = ? ORDER BY name ASC",
@@ -1188,7 +1179,7 @@ async fn list_project_tags(pool: &SqlitePool, project_id: Uuid) -> Result<Vec<Ta
     .await?;
 
     rows.iter()
-        .map(tag_from_row)
+        .map(db::models::board_tag::definition_from_row)
         .collect::<Result<Vec<_>, _>>()
         .map_err(ApiError::from)
 }
@@ -1228,7 +1219,7 @@ async fn get_local_tag(pool: &SqlitePool, tag_id: Uuid) -> Result<Tag, ApiError>
         .await?
         .ok_or_else(|| ApiError::BadRequest("Tag not found".to_string()))?;
 
-    tag_from_row(&row).map_err(ApiError::from)
+    db::models::board_tag::definition_from_row(&row).map_err(ApiError::from)
 }
 
 fn issue_tag_from_row(row: &SqliteRow) -> Result<IssueTag, sqlx::Error> {
@@ -2092,20 +2083,25 @@ async fn create_tag(
 }
 
 async fn create_local_tag(pool: &SqlitePool, request: CreateTagRequest) -> Result<Tag, ApiError> {
-    if db::models::board_tag::is_system(&request.name) {
-        return Err(ApiError::BadRequest(
-            "System tags are managed by LVK".into(),
-        ));
+    db::models::board_tag::create_definition(pool, request)
+        .await
+        .map(|result| result.tag)
+        .map_err(tag_definition_error)
+}
+
+fn tag_definition_error(error: db::models::board_tag::DefinitionError) -> ApiError {
+    use db::models::board_tag::DefinitionError;
+    match error {
+        DefinitionError::Validation(rejection) => {
+            let message = rejection.message();
+            if let api_types::TagDefinitionRejection::AmbiguousName { candidates } = rejection {
+                ApiError::BadRequest(format!("{message}: {}", serde_json::json!(candidates)))
+            } else {
+                ApiError::BadRequest(message.into())
+            }
+        }
+        DefinitionError::Database(error) | DefinitionError::Commit(error) => error.into(),
     }
-    let id = request.id.unwrap_or_else(Uuid::new_v4);
-    sqlx::query("INSERT INTO local_tags (id, project_id, name, color) VALUES (?, ?, ?, ?)")
-        .bind(id)
-        .bind(request.project_id)
-        .bind(request.name)
-        .bind(request.color)
-        .execute(pool)
-        .await?;
-    get_local_tag(pool, id).await
 }
 
 async fn update_tag(
@@ -2122,21 +2118,9 @@ async fn update_local_tag(
     tag_id: Uuid,
     changes: UpdateTagRequest,
 ) -> Result<Tag, ApiError> {
-    let existing = get_local_tag(pool, tag_id).await?;
-    if changes.name.as_ref().is_some_and(|name| {
-        (db::models::board_tag::is_system(&existing.name) && name != &existing.name)
-            || (!db::models::board_tag::is_system(&existing.name)
-                && db::models::board_tag::is_system(name))
-    }) {
-        return Err(ApiError::BadRequest("System tags cannot be renamed".into()));
-    }
-    sqlx::query("UPDATE local_tags SET name = ?, color = ? WHERE id = ?")
-        .bind(changes.name.unwrap_or(existing.name))
-        .bind(changes.color.unwrap_or(existing.color))
-        .bind(tag_id)
-        .execute(pool)
-        .await?;
-    get_local_tag(pool, tag_id).await
+    db::models::board_tag::update_definition(pool, tag_id, changes)
+        .await
+        .map_err(tag_definition_error)
 }
 
 async fn delete_tag(
@@ -4041,7 +4025,12 @@ mod tests {
 
     #[tokio::test]
     async fn classification_defaults_null_updates_and_system_definition_guards() {
-        let pool = setup_pool().await;
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
         let project = super::create_local_project(
             &pool,
             CreateProjectRequest {

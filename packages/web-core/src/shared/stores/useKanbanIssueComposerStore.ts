@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { create } from 'zustand';
-import type { IssuePriority } from 'shared/remote-types';
+import type { Issue, IssuePriority } from 'shared/remote-types';
 
 export interface ProjectIssueCreateOptions {
   statusId?: string;
@@ -23,10 +23,22 @@ export interface KanbanIssueComposerDraft {
 export interface KanbanIssueComposerEntry {
   initial: KanbanIssueComposerDraft;
   draft: KanbanIssueComposerDraft;
+  submission?: {
+    saving: boolean;
+    pendingTags?: {
+      issue: Issue;
+      tagIds: string[];
+      error: string;
+    };
+  };
 }
 
 interface KanbanIssueComposerState {
   byKey: Record<string, KanbanIssueComposerEntry | undefined>;
+  expectedIssue: { composerKey: string; issue: Issue } | null;
+  setExpectedIssue: (
+    expectedIssue: KanbanIssueComposerState['expectedIssue']
+  ) => void;
   openComposer: (
     key: string,
     options?: ProjectIssueCreateOptions | null
@@ -34,6 +46,11 @@ interface KanbanIssueComposerState {
   patchComposer: (
     key: string,
     patch: Partial<KanbanIssueComposerDraft>
+  ) => void;
+  setSubmission: (
+    key: string,
+    initial: KanbanIssueComposerDraft,
+    submission: KanbanIssueComposerEntry['submission']
   ) => void;
   resetComposer: (key: string) => void;
   closeComposer: (key: string) => void;
@@ -84,6 +101,8 @@ function toInitialComposerDraft(
 export const useKanbanIssueComposerStore = create<KanbanIssueComposerState>()(
   (set) => ({
     byKey: {},
+    expectedIssue: null,
+    setExpectedIssue: (expectedIssue) => set({ expectedIssue }),
     openComposer: (key, options) =>
       set((state) => {
         const initial = toInitialComposerDraft(options);
@@ -116,6 +135,12 @@ export const useKanbanIssueComposerStore = create<KanbanIssueComposerState>()(
             },
           },
         };
+      }),
+    setSubmission: (key, initial, submission) =>
+      set((state) => {
+        const current = state.byKey[key];
+        if (current?.initial !== initial) return state;
+        return { byKey: { ...state.byKey, [key]: { ...current, submission } } };
       }),
     resetComposer: (key) =>
       set((state) => {

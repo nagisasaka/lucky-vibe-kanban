@@ -1,6 +1,12 @@
 import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useShape } from '@/shared/integrations/electric/hooks';
+import { refreshShapeFallback } from '@/shared/lib/electric/collections';
+import {
+  addIssueTag,
+  createProjectIssue,
+  createProjectTag,
+} from '@/shared/lib/remoteApi';
 import {
   PROJECT_ISSUES_SHAPE,
   PROJECT_PROJECT_STATUSES_SHAPE,
@@ -84,6 +90,24 @@ export function ProjectProvider({
     enabled,
     mutation: TAG_MUTATION,
   });
+  const createIssueFromComposer = useCallback<
+    ProjectContextValue['createIssueFromComposer']
+  >(
+    async (data) => {
+      const issue = await createProjectIssue(data);
+      void refreshShapeFallback(PROJECT_ISSUES_SHAPE, params);
+      return issue;
+    },
+    [params]
+  );
+  const createTag = useCallback<ProjectContextValue['createTag']>(
+    async (data) => {
+      const tag = await createProjectTag({ ...data, project_id: projectId });
+      void refreshShapeFallback(PROJECT_TAGS_SHAPE, params);
+      return tag;
+    },
+    [params, projectId]
+  );
   const issueAssigneesResult = useShape(PROJECT_ISSUE_ASSIGNEES_SHAPE, params, {
     enabled,
     mutation: ISSUE_ASSIGNEE_MUTATION,
@@ -196,14 +220,24 @@ export function ProjectProvider({
       issueTagsResult.data.filter((t) => t.issue_id === issueId),
     [issueTagsResult.data]
   );
+  const ensureIssueTag = useCallback(
+    async (issueId: string, tagId: string) => {
+      // A stale snapshot can still show a relation that was removed remotely.
+      await addIssueTag(issueId, tagId);
+      void refreshShapeFallback(PROJECT_ISSUE_TAGS_SHAPE, params);
+    },
+    [params]
+  );
 
   const getTagObjectsForIssue = useCallback(
     (issueId: string) => {
-      const issueTags = issueTagsResult.data.filter(
-        (t) => t.issue_id === issueId
+      const tagIds = new Set(
+        issueTagsResult.data
+          .filter((t) => t.issue_id === issueId)
+          .map((t) => t.tag_id)
       );
-      return issueTags
-        .map((it) => tagsById.get(it.tag_id))
+      return [...tagIds]
+        .map((id) => tagsById.get(id))
         .filter((t): t is Tag => t !== undefined);
     },
     [issueTagsResult.data, tagsById]
@@ -256,6 +290,7 @@ export function ProjectProvider({
 
       // Issue mutations
       insertIssue: issuesResult.insert,
+      createIssueFromComposer,
       updateIssue: issuesResult.update,
       removeIssue: issuesResult.remove,
 
@@ -265,7 +300,7 @@ export function ProjectProvider({
       removeStatus: statusesResult.remove,
 
       // Tag mutations
-      insertTag: tagsResult.insert,
+      createTag,
       updateTag: tagsResult.update,
       removeTag: tagsResult.remove,
 
@@ -279,6 +314,7 @@ export function ProjectProvider({
 
       // IssueTag mutations
       insertIssueTag: issueTagsResult.insert,
+      ensureIssueTag,
       removeIssueTag: issueTagsResult.remove,
 
       // IssueRelationship mutations
@@ -306,8 +342,10 @@ export function ProjectProvider({
     [
       projectId,
       issuesResult,
+      createIssueFromComposer,
       statusesResult,
       tagsResult,
+      createTag,
       issueAssigneesResult,
       issueFollowersResult,
       issueTagsResult,
@@ -321,6 +359,7 @@ export function ProjectProvider({
       getAssigneesForIssue,
       getFollowersForIssue,
       getTagsForIssue,
+      ensureIssueTag,
       getTagObjectsForIssue,
       getRelationshipsForIssue,
       getStatus,

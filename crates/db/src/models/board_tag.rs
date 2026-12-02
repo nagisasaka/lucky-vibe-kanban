@@ -1,6 +1,10 @@
 //! Board classification shared by Web, stdio and remote MCP. System is only a
 //! reserved label, never an execution permission or an ownership credential.
-use sqlx::{Row, SqliteConnection};
+use api_types::{
+    CreateBoardTagResult, CreateTagRequest, Tag, TagDefinitionRejection, TagNameCandidate,
+    UpdateTagRequest,
+};
+use sqlx::{Row, SqliteConnection, SqlitePool, sqlite::SqliteRow};
 use uuid::Uuid;
 
 #[derive(Debug, thiserror::Error)]
@@ -13,6 +17,177 @@ pub enum TagError {
 
 pub fn is_system(name: &str) -> bool {
     name.trim().eq_ignore_ascii_case("system")
+}
+
+pub const DEFAULT_TAG_COLOR: &str = "0 84% 60%";
+
+#[derive(Debug, thiserror::Error)]
+pub enum DefinitionError {
+    #[error("{}", .0.message())]
+    Validation(TagDefinitionRejection),
+    #[error(transparent)]
+    Database(#[from] sqlx::Error),
+    #[error("Tag definition commit failed")]
+    Commit(#[source] sqlx::Error),
+}
+
+pub fn definition_from_row(row: &SqliteRow) -> Result<Tag, sqlx::Error> {
+    Ok(Tag {
+        id: row.try_get("id")?,
+        project_id: row.try_get("project_id")?,
+        name: row.try_get("name")?,
+        color: row.try_get("color")?,
+    })
+}
+
+fn normal_name(name: &str) -> Result<&str, DefinitionError> {
+    use TagDefinitionRejection::*;
+    let name = name.trim();
+    let rejection = if name.is_empty() {
+        EmptyName
+    } else if name.contains('\0') {
+        NameContainsNul
+    } else if name.chars().take(501).count() > 500 {
+        NameTooLong
+    } else if is_system(name) {
+        ReservedName
+    } else {
+        return Ok(name);
+    };
+    Err(DefinitionError::Validation(rejection))
+}
+
+async fn definition_by_id(
+    conn: &mut SqliteConnection,
+    id: Uuid,
+) -> Result<Option<Tag>, sqlx::Error> {
+    sqlx::query("SELECT id, project_id, name, color FROM local_tags WHERE id = ?")
+        .bind(id)
+        .fetch_optional(conn)
+        .await?
+        .as_ref()
+        .map(definition_from_row)
+        .transpose()
+}
+
+async fn matching_definitions(
+    conn: &mut SqliteConnection,
+    project_id: Uuid,
+    name: &str,
+) -> Result<Vec<Tag>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT id, project_id, name, color FROM local_tags WHERE project_id = ? ORDER BY id",
+    )
+    .bind(project_id)
+    .fetch_all(conn)
+    .await?;
+    let mut matches = Vec::new();
+    for row in rows {
+        if row
+            .try_get::<&str, _>("name")?
+            .trim()
+            .eq_ignore_ascii_case(name)
+        {
+            matches.push(definition_from_row(&row)?);
+        }
+    }
+    Ok(matches)
+}
+
+pub async fn create_definition(
+    pool: &SqlitePool,
+    request: CreateTagRequest,
+) -> Result<CreateBoardTagResult, DefinitionError> {
+    use TagDefinitionRejection::*;
+    let name = normal_name(&request.name)?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut matches = matching_definitions(&mut tx, request.project_id, name).await?;
+    if matches.len() > 1 {
+        return Err(DefinitionError::Validation(AmbiguousName {
+            candidates: matches
+                .into_iter()
+                .map(|tag| TagNameCandidate {
+                    id: tag.id,
+                    name: tag.name,
+                })
+                .collect(),
+        }));
+    }
+    if let Some(id) = request.id
+        && let Some(existing) = definition_by_id(&mut tx, id).await?
+        && (existing.project_id != request.project_id
+            || existing.name.trim() != name
+            || existing.color != request.color)
+    {
+        return Err(DefinitionError::Validation(IdConflict));
+    }
+    if let Some(tag) = matches.pop() {
+        tx.rollback().await?;
+        return Ok(CreateBoardTagResult {
+            tag,
+            created: false,
+        });
+    }
+    let project_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)")
+            .bind(request.project_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !project_exists {
+        return Err(DefinitionError::Validation(ProjectNotFound));
+    }
+    let tag = Tag {
+        id: request.id.unwrap_or_else(Uuid::new_v4),
+        project_id: request.project_id,
+        name: name.to_owned(),
+        color: request.color,
+    };
+    sqlx::query("INSERT INTO local_tags (id, project_id, name, color) VALUES (?, ?, ?, ?)")
+        .bind(tag.id)
+        .bind(tag.project_id)
+        .bind(&tag.name)
+        .bind(&tag.color)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await.map_err(DefinitionError::Commit)?;
+    Ok(CreateBoardTagResult { tag, created: true })
+}
+
+pub async fn update_definition(
+    pool: &SqlitePool,
+    id: Uuid,
+    changes: UpdateTagRequest,
+) -> Result<Tag, DefinitionError> {
+    use TagDefinitionRejection::*;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut tag = definition_by_id(&mut tx, id)
+        .await?
+        .ok_or(DefinitionError::Validation(TagNotFound))?;
+    if let Some(name) = changes.name {
+        if is_system(&tag.name) {
+            if name != tag.name {
+                return Err(DefinitionError::Validation(ReservedName));
+            }
+        } else {
+            let name = normal_name(&name)?;
+            let matches = matching_definitions(&mut tx, tag.project_id, name).await?;
+            if matches.iter().any(|other| other.id != id) {
+                return Err(DefinitionError::Validation(NameConflict));
+            }
+            tag.name = name.to_owned();
+        }
+    }
+    if let Some(color) = changes.color {
+        tag.color = color;
+    }
+    sqlx::query("UPDATE local_tags SET name = ?, color = ? WHERE id = ?")
+        .bind(&tag.name)
+        .bind(&tag.color)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await.map_err(DefinitionError::Commit)?;
+    Ok(tag)
 }
 
 pub async fn add(

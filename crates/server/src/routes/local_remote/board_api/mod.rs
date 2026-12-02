@@ -91,6 +91,23 @@ impl<'a> Store<'a> {
             tags: super::list_project_tags(self.pool(), project_id).await?,
         })
     }
+    async fn create_tag(
+        &self,
+        request: CreateBoardTagRequest,
+    ) -> Result<CreateBoardTagResult, db::models::board_tag::DefinitionError> {
+        use db::models::board_tag::{DEFAULT_TAG_COLOR, create_definition};
+
+        create_definition(
+            self.pool(),
+            CreateTagRequest {
+                id: None,
+                project_id: request.project_id,
+                name: request.name,
+                color: DEFAULT_TAG_COLOR.into(),
+            },
+        )
+        .await
+    }
     async fn get_workspace_by_local_id(&self, id: Uuid) -> Result<Workspace, ApiError> {
         super::list_user_workspaces(self.pool())
             .await?

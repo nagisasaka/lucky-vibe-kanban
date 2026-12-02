@@ -1,5 +1,7 @@
 //! Bounded tag reads and receipt-backed, additive mutations. No set replacement.
 use anyhow::ensure;
+use api_types::CreateTagRequest;
+use db::models::board_tag::{DEFAULT_TAG_COLOR, DefinitionError, create_definition};
 use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -40,6 +42,23 @@ struct MutationArgs {
     tag_id: Uuid,
     request_id: Uuid,
 }
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CreateArgs {
+    project_id: Uuid,
+    name: String,
+    request_id: Uuid,
+}
+
+fn write_tool(mut tool: Tool, destructive: bool) -> Tool {
+    let mut value = serde_json::to_value(&tool).expect("tag tool");
+    value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":destructive,"idempotentHint":true,"openWorldHint":false});
+    value["_meta"] =
+        json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
+    tool = serde_json::from_value(value).expect("tag tool");
+    tool
+}
+
 pub(super) fn tools() -> Vec<Tool> {
     let mut tools = vec![
         definition::<ListArgs>(
@@ -49,6 +68,13 @@ pub(super) fn tools() -> Vec<Tool> {
         definition::<IssueListArgs>(
             "list_issue_tags",
             "List current Issue tag relations in pages, including protected system labels. Follow next_cursor.",
+        ),
+        write_tool(
+            definition::<CreateArgs>(
+                "create_tag",
+                "Define one normal Project tag with the default color. First list the Project's tags and prefer existing vocabulary. If a new definition is needed, present the name and classification purpose and obtain explicit human approval. A direct human request to create a specific named tag counts as approval. An unclear classification request or permission to implement a parent Goal does not. Defining a tag does not attach it. Use the same request_id and identical input, or get_operation, to recover the original result including created.",
+            ),
+            false,
         ),
     ];
     for (name, description) in [
@@ -61,12 +87,10 @@ pub(super) fn tools() -> Vec<Tool> {
             "Idempotently remove one normal tag from an Issue by tag_id; preserves all other tags. System tags cannot be changed.",
         ),
     ] {
-        let tool = definition::<MutationArgs>(name, description);
-        let mut value = serde_json::to_value(tool).expect("tag tool");
-        value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
-        value["_meta"] =
-            json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
-        tools.push(serde_json::from_value(value).expect("tag tool"));
+        tools.push(write_tool(
+            definition::<MutationArgs>(name, description),
+            true,
+        ));
     }
     tools
 }
@@ -120,6 +144,9 @@ pub(super) async fn call(
             "Write permission required (lvk:write)"
         )
     );
+    if name == "create_tag" {
+        return create(remote, principal, input).await;
+    }
     let args: MutationArgs = arguments(input.clone())?;
     remote.require_issue(args.project_id, args.issue_id).await?;
     let owned = remote.clone();
@@ -142,6 +169,67 @@ pub(super) async fn call(
             }
         }).await?;
     Ok(remote.receipt_value(receipt))
+}
+
+async fn create(remote: &Remote, principal: &Principal, input: Value) -> anyhow::Result<Value> {
+    let args: CreateArgs = arguments(input.clone())?;
+    remote.require_project(args.project_id).await?;
+    let pool = remote.pool.clone();
+    let receipt = remote
+        .operations()
+        .submit(
+            remote.principal_key(principal),
+            args.request_id,
+            args.project_id,
+            "create_tag".into(),
+            input,
+            json!({"project_id":args.project_id}),
+            move |_| async move {
+                let request = CreateTagRequest {
+                    id: None,
+                    project_id: args.project_id,
+                    name: args.name,
+                    color: DEFAULT_TAG_COLOR.into(),
+                };
+                match create_definition(&pool, request).await {
+                    Ok(result) => ("succeeded", json!(result)),
+                    Err(error) => definition_failure(error),
+                }
+            },
+        )
+        .await?;
+    Ok(remote.receipt_value(receipt))
+}
+
+fn definition_failure(error: DefinitionError) -> (&'static str, Value) {
+    use utils::mcp_error::{Category, Diagnostic, Outcome};
+    let (category, outcome) = match error {
+        DefinitionError::Validation(rejection) => {
+            let diagnostic = Diagnostic::new(Category::Validation, Outcome::Failed);
+            return (
+                "failed",
+                json!({
+                    "code":"tag_definition_rejected", "message":rejection.message(),
+                    "rejection":rejection, "error":diagnostic.value()
+                }),
+            );
+        }
+        DefinitionError::Commit(ref error) if !db::commit_definitely_rejected(error) => {
+            (Category::OutcomeUnknown, Outcome::Unknown)
+        }
+        DefinitionError::Database(ref error) | DefinitionError::Commit(ref error) => {
+            (super::errors::database_category(error), Outcome::Failed)
+        }
+    };
+    let diagnostic = Diagnostic::new(category, outcome);
+    (
+        if outcome == Outcome::Unknown {
+            "uncertain"
+        } else {
+            "failed"
+        },
+        json!({"code":"tag_definition_rejected","message":diagnostic.message,"error":diagnostic.value()}),
+    )
 }
 #[derive(Debug, thiserror::Error)]
 enum MutationError {

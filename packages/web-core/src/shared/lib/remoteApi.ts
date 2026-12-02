@@ -1,5 +1,9 @@
 import type {
+  CreateIssueRequest,
+  CreateTagRequest,
   Issue,
+  IssueTag,
+  Tag,
   UpdateIssueRequest,
   UpdateProjectRequest,
   UpdateProjectStatusRequest,
@@ -22,6 +26,75 @@ export const makeRequest = (
     hostScope: 'none',
   });
 };
+
+export async function addIssueTag(
+  issueId: string,
+  tagId: string
+): Promise<void> {
+  const response = await makeRequest('/v1/issue_tags', {
+    method: 'POST',
+    body: JSON.stringify({ issue_id: issueId, tag_id: tagId }),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    data?: IssueTag;
+    message?: string;
+  } | null;
+  if (
+    !response.ok ||
+    !result?.data?.id ||
+    result.data.issue_id !== issueId ||
+    result.data.tag_id !== tagId
+  ) {
+    throw new Error(
+      result?.message || `Tag attachment failed (${response.status})`
+    );
+  }
+}
+
+export async function createProjectIssue(
+  data: CreateIssueRequest
+): Promise<Issue> {
+  const response = await makeRequest('/v1/issues', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    data?: Issue;
+    message?: string;
+  } | null;
+  if (
+    !response.ok ||
+    !result?.data?.id ||
+    !result.data.simple_id ||
+    result.data.project_id !== data.project_id
+  ) {
+    throw new Error(
+      result?.message || `Issue request failed (${response.status})`
+    );
+  }
+  return result.data;
+}
+
+export async function createProjectTag(data: CreateTagRequest): Promise<Tag> {
+  const response = await makeRequest('/v1/tags', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    data?: Tag;
+    message?: string;
+  } | null;
+  if (
+    !response.ok ||
+    !result?.data?.id ||
+    result.data.project_id !== data.project_id
+  ) {
+    throw new Error(
+      result?.message || `Tag request failed (${response.status})`
+    );
+  }
+  return result.data;
+}
 
 export interface BulkUpdateIssueItem {
   id: string;
