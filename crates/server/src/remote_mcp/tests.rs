@@ -1958,6 +1958,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         "read_runtime_path",
         "run_process",
         "stop_process",
+        "self_restart",
     ] {
         let denied = request(&token, tool).send().await.unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN, "{tool}");
@@ -1969,7 +1970,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         );
     }
     let runtime_read_token = jsonwebtoken::encode(&header, &json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),"exp":server_access::now()+300,"scope":"lvk:read lvk:runtime:read"}), &jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap()).unwrap();
-    for tool in ["run_process", "stop_process"] {
+    for tool in ["run_process", "stop_process", "self_restart"] {
         let denied = request(&runtime_read_token, tool).send().await.unwrap();
         assert_eq!(denied.status(), StatusCode::FORBIDDEN);
         assert!(

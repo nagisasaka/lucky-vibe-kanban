@@ -102,8 +102,8 @@ console; the hosting terminal/job should retain them. A signal stops only this
 instance's process group. Builds and runs refuse to start during host maintenance.
 
 For an explicit, externally validated development artifact cutover, see the
-[development start script](switch/README.md). Installation and execution are
-operator actions.
+[development artifact workflow](switch/README.md). Obtain authorization for the
+target dev instance and bundle before applying it.
 
 Starting a new schema can migrate staging data. Back up idle staging state before
 such a switch; rollback requires the matching data snapshot, not just an old

@@ -7,6 +7,7 @@
 
 ## Applying developer artifacts
 
-- Use the operator start script at `INSTANCE/switch/start.sh` for the authorized shared dev instance. Confirm the target and selected build with the operator.
-- Run the script from a host terminal or service that survives the old dev server's shutdown. Afterward, confirm startup using ordinary logs and connections. Coordinate any manual data backup or recovery separately.
+- Confirm the target shared dev instance, tested backend bundle and cutover authorization. Call `self_restart` on that dev connection with `project_id` and the absolute server-side `bundle` path.
+- The response acknowledges launch. Reconnect normally to verify the running revision. Startup output goes to `INSTANCE/server.log`. Coordinate any manual data backup or recovery separately.
+- For first use from a dev server with the old fixed switch kit, follow the legacy `self_restart` arguments in `deploy/developer/switch/README.md`.
 - Keep stable-container updates on their existing host workflow.

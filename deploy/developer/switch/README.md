@@ -1,33 +1,27 @@
 # 共有 dev の起動と成果物適用
 
-ホストの operator が対象インスタンスとビルド済み成果物を選び、`start.sh` を実行します。
-実行中の dev から独立した端末やサービス管理環境で実行してください。スクリプトは起動先の server に
-`exec` するため、起動後の出力と終了状態はそのまま実行元で確認します。
+## MCP から適用する
 
-## 既存 dev への適用
+1. 対象の dev に接続し、ビルド済みの backend bundle（`--mode both` でも `candidate/backend`）を指定します。候補の動作・DB 互換性を確認し、適用の承認を得ます。
+2. `self_restart` に `project_id` と `bundle`（server 側の絶対パス）を渡します。実行許可が有効な明示設定済み dev が対象です。remote MCP では `lvk:read`、`lvk:runtime:read`、`lvk:runtime:execute` が必要です。stdio は通常の内部認証と Project／Workspace の紐付けを使います。
+3. `accepted: true` は起動処理の受付です。接続が切れた場合も、通常の接続で稼働とリビジョンを確認してから次の操作を判断します。起動ログは `INSTANCE/server.log` に追記されます。
 
-1. 既存の運用に沿って必要なデータ保全と候補の動作・DB互換性の確認を行い、適用の承認を得ます。
-2. リポジトリの `deploy/developer/switch/start.sh` を対象の `INSTANCE/switch/start.sh` に配置します。
-   既存の `launch.json`、`server.pid`、`current.json`、データと以前の成果物を保持します。
-3. 次のコマンドで候補を適用します。既存の dev が通常終了時に管理中の preview を停止する場合も、そのまま適用を続けます。
-4. 起動後は通常の手段でログと接続先を確認します。停止した preview が必要なら、operator が通常の入口から起動します。
+MCP は server に組み込まれたこのディレクトリの `start.sh` を実行します。以後のスクリプト更新は新しい server の bundle に含まれます。
+
+## 旧 self_restart から初回適用する
+
+旧固定キットが動いている dev では、同じ形式の新 backend bundle を旧 `self_restart` に渡します。旧ツールの引数は `project_id`、`bundle`、新しい `request_id`、`purpose`、`no_new_work: true` です。旧ツールの実行権限と作業停止の調整を行い、受付後は通常の接続で新 server を確認します。旧 stdio から実行した場合は、受付後にその Run を終了します。
+
+旧エンジンは既存形式の bundle を取り込み、固定 `launcher.py` でその `server` を起動します。初回も固定キットの差し替えは不要です。初回適用にはこの機能を含むリビジョンの bundle が必要です。旧エンジンは起動時の `launch.json` との一致を要求するため、設定はそのままにします。外部 frontend が無効な旧 dev では backend 単独の bundle を使います。外部配信が有効なら、動作を確認済みの backend 単独または同梱 frontend 付き bundle を指定できます。新 server に接続後は新版の引数を使います。
+
+## 停止中の dev を起動する
+
+MCP に接続できない場合は、リポジトリの正本を直接実行できます。
 
 ```sh
-INSTANCE=/absolute/path/to/dev
-BUNDLE=/absolute/path/to/candidate/backend
-install -m 755 deploy/developer/switch/start.sh "$INSTANCE/switch/start.sh"
-"$INSTANCE/switch/start.sh" --bundle "$BUNDLE"
+deploy/developer/switch/start.sh --instance /absolute/path/to/dev --bundle /absolute/path/to/candidate/backend
 ```
 
-配置先の親が既定のインスタンスです。リポジトリから直接実行する場合は `--instance "$INSTANCE"` を指定します。
-`--bundle` なしでは現在の選択で起動します。既存の server がいれば `server.pid` の PID に TERM を送り、
-終了を待ってから次へ進みます。
+`--bundle` を省くと現在の選択で起動します。スクリプトは既存の `server.pid` に TERM を送り、終了後に bundle と付属モデル等を新しい `releases/` ディレクトリにコピーし、`current.json` を更新します。同梱の外部 frontend があれば同時に選択します。個別の frontend 選択は [外部 frontend](EXTERNAL_FRONTEND.md) を参照してください。
 
-`--bundle` は server、agent-process-host、vibe-kanban-mcp と付属するモデル等を新しい `releases/` の
-ディレクトリにコピーし、`current.json` を更新します。同梱の外部 frontend があれば同時に選択します。
-`launch.json` の環境とポートを使って起動し、DB マイグレーションは server の通常の起動処理が担当します。
-個別の frontend 選択は [外部 frontend](EXTERNAL_FRONTEND.md) を参照してください。
-
-通常のプロセス・ファイル操作に失敗した場合はそのエラーで終了します。途中まで進んだ場合は、
-operator が選択と稼働状態を確認し、必要に応じて手動で復元します。旧版を使う場合は現在の DB
-スキーマとの互換性を確認してください。バックアップ・動作確認・復元は operator の作業です。
+`launch.json` の環境とポートを使い、スクリプトから新しい server に `exec` します。DB マイグレーションは通常の server 起動処理が担当します。ファイル操作などで途中終了した場合は、ログと実際の選択を確認してください。旧版への復元には現在の DB との互換性確認が必要です。

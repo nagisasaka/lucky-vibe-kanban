@@ -42,7 +42,7 @@ struct IssueArgs {
     clear_parent: Option<bool>,
 }
 pub(super) fn router() -> Router<DeploymentImpl> {
-    Router::new()
+    let router = Router::new()
         .route("/mcp-stdio/workflow", post(workflow))
         .route(
             "/mcp-stdio/attachments/{operation}",
@@ -53,7 +53,61 @@ pub(super) fn router() -> Router<DeploymentImpl> {
         .route("/mcp-stdio/start-workspace", post(start_workspace))
         .route("/mcp-stdio/create-session", post(create_session))
         .route("/mcp-stdio/continue", post(continue_session))
-        .route("/mcp-stdio/model-capabilities", post(model_capabilities))
+        .route("/mcp-stdio/model-capabilities", post(model_capabilities));
+    #[cfg(all(target_os = "linux", feature = "developer-runtime"))]
+    let router = router.route("/mcp-stdio/self-restart", post(self_restart));
+    router
+}
+
+#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
+async fn self_restart(
+    State(d): State<DeploymentImpl>,
+    Extension(actor): Extension<server_access::Principal>,
+    Json(args): Json<Restart>,
+) -> Result<Json<ApiResponse<CallToolResult>>, ApiError> {
+    owner(&actor, false)?;
+    let pool = &d.db().pool;
+    if !actor.scopes.contains("lvk:runtime:read")
+        || !actor.scopes.contains("lvk:runtime:execute")
+        || !super::environment_settings::load(pool)
+            .await
+            .map_err(|_| ApiError::BadRequest("Runtime settings unavailable".into()))?
+            .2
+            .execution_enabled
+        || !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
+            .bind(args.project_id)
+            .fetch_one(pool)
+            .await?
+    {
+        return Err(ApiError::Forbidden(
+            "Developer restart permission required".into(),
+        ));
+    }
+    if let Some(workspace) = args.workspace_id
+        && project_for_workspace(pool, workspace, None).await? != Some(args.project_id)
+    {
+        return Err(ApiError::Forbidden(
+            "Workspace is outside stdio Project".into(),
+        ));
+    }
+    let result = match super::self_restart::start(args.bundle) {
+        Ok(value) => CallToolResult::success(vec![Content::text(value.to_string())]),
+        Err(error) => {
+            let mut result = CallToolResult::error(vec![Content::text(errors::message(&error))]);
+            result.structured_content = Some(json!({"error":errors::diagnostic(&error, true)}));
+            result
+        }
+    };
+    Ok(Json(ApiResponse::success(result)))
+}
+
+#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Restart {
+    project_id: Uuid,
+    workspace_id: Option<Uuid>,
+    bundle: std::path::PathBuf,
 }
 #[derive(Deserialize)]
 struct ModelCapabilitiesInput {

@@ -53,6 +53,8 @@ mod resource_observation;
 mod run_events;
 mod runtime_read;
 mod runtime_write;
+#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
+mod self_restart;
 mod stdio;
 pub(crate) mod usage_read;
 mod workflow;
@@ -250,9 +252,8 @@ fn transport_router(remote: Remote) -> Router {
 
 fn operation_scope(name: &str) -> Option<&'static str> {
     match name {
-        "run_process" | "stop_process" | "start_dev_server" | "stop_dev_server" => {
-            Some("lvk:runtime:execute")
-        }
+        "run_process" | "stop_process" | "self_restart" | "start_dev_server"
+        | "stop_dev_server" => Some("lvk:runtime:execute"),
         "get_dev_server_status"
         | "get_runtime_access"
         | "read_runtime_path"
@@ -300,7 +301,7 @@ fn operation_scope(name: &str) -> Option<&'static str> {
 fn scope_hint(name: &str, missing: &str) -> String {
     if matches!(
         name,
-        "run_process" | "stop_process" | "start_dev_server" | "stop_dev_server"
+        "run_process" | "stop_process" | "self_restart" | "start_dev_server" | "stop_dev_server"
     ) {
         "lvk:read lvk:runtime:read lvk:runtime:execute".into()
     } else if name == "change_runtime_path" {

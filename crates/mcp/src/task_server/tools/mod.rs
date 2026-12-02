@@ -61,6 +61,7 @@ mod remote_issues;
 mod remote_projects;
 mod repos;
 mod repository_read;
+mod self_restart;
 mod sessions;
 mod task_attempts;
 mod workflow;
@@ -77,6 +78,7 @@ impl McpServer {
             + Self::workflow_tools_router()
             + Self::repository_read_tools_router()
             + Self::dev_server_tools_router()
+            + Self::self_restart_tools_router()
             + Self::workspaces_tools_router()
             + Self::organizations_tools_router()
             + Self::repos_tools_router()
