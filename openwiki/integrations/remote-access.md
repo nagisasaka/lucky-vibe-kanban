@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T06:01:44.608Z
+    at: 2026-12-02T12:21:55.553Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -39,6 +39,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/operations.rs
   - id: openwiki-source-ccbefbdb32b7223afc06bb2b
     resource: repo://crates/server/src/remote_mcp/read.rs
+  - id: openwiki-source-3651b7ce4535b584634e8bc8
+    resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-ab70a43b3f61734a8322478b
     resource: repo://crates/server/src/remote_mcp/stdio.rs
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
@@ -51,7 +53,7 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
+generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
 ---
 
 # 外部アクセス・MCP
@@ -91,7 +93,7 @@ Workspace archive は prepare で対象を確認し、利用者の確認後に c
 
 両方指定、片方のみ、省略を扱う。各項目の省略または `null` は既存の profile／provider の既定へ委ね、もう片方をリセットしない。空文字や前後の空白は拒否する。対応する初回 `execution_mode` では Goal も選べる。既存 Session の次 Run 変更用 `overrides` と初回設定は別である。[stdio 入力](../../crates/mcp/src/task_server/tools/sessions.rs)・[Workspace 入力](../../crates/mcp/src/task_server/tools/task_attempts.rs)
 
-remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任意の `goal_objective` を受け付ける。省略または `null` は標準 Goal を選ぶ。明示する場合は空白以外を含む短い指示を渡し、stdio の `prompt` は空にする。旧 `plan_with_goal` は Plan として実行される。現行仕様の読み方と最終文字数の上限は [初回 Goal](../concepts/agent-run.md#現行-issue-を参照する初回-goal) を参照する。[remote 受付](../../crates/server/src/remote_mcp/launch.rs)・[stdio 受付](../../crates/server/src/remote_mcp/stdio.rs)
+remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任意の `goal_objective` を受け付ける。省略または `null` は標準 Goal を選ぶ。明示する場合は空白以外を含む短い指示を渡し、stdio の `prompt` は空にする。新規の実行モード指定には `plan` または `goal` を使う。現行仕様の読み方と最終文字数の上限は [初回 Goal](../concepts/agent-run.md#現行-issue-を参照する初回-goal) を参照する。[remote 受付](../../crates/server/src/remote_mcp/launch.rs)・[stdio 受付](../../crates/server/src/remote_mcp/stdio.rs)
 
 ### 候補確認から受付後の確認まで
 
@@ -105,6 +107,10 @@ remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任�
 [候補参照](../../crates/mcp/src/task_server/tools/model_capabilities.rs)・[Workspace 作成と検証](../../crates/server/src/routes/workspaces/create.rs)・[共通設定](../../crates/server/src/routes/sessions/executor_config.rs)
 
 Codex は作業ディレクトリに対応する設定とモデル一覧から既定を解決する。Claude Code の UI 推奨モデルは実 provider の観測済み既定とは扱わない。明示設定の discovery が失敗した場合や、有効なモデル・推論深さの組合せを確認できない場合は拒否し、黙って別設定に戻さない。両方省略の従来起動には新しい discovery を必須にしない。[初回モデル解決](../../crates/server/src/routes/sessions/executor_config.rs)
+
+### Codex PLAN の計画を取得する
+
+remote MCP の `get_execution` に Project、Workspace、Run の ID と `section: "plan"` を渡す。直近 Attempt に保存された最新の Codex 計画本文を返す。進捗の計画更新は本文の対象外で、計画が保存されていない場合は空である。次ページには応答の revision を `expected_revision` として渡す。計画を受け取った後で実装に進む場合は `continue_execution` で CODE または GOAL と今回の実装指示を明示する。[計画の読取](../../crates/server/src/remote_mcp/runtime_read.rs)・[後続 Run](../../crates/server/src/remote_mcp/runtime_write.rs)
 
 stdio の新規 Session は最初の実行時に既存 Session ロックを取り、待機キューと Run の有無を再確認してから設定検証と起動を行う。既に Run がある場合の初回設定は拒否する。継続時は保存設定を基にし、次 Run のモード・推論深さ変更には既存の `overrides` 契約を使う。[stdio の初回・継続分岐](../../crates/server/src/remote_mcp/stdio.rs)
 

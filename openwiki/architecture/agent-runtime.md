@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-30T18:55:30.142Z
+    at: 2026-12-02T12:21:55.553Z
 sources:
   - id: openwiki-source-cf8b58730bbd6b4986a47c09
     resource: repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql
@@ -15,6 +15,10 @@ sources:
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
+  - id: openwiki-source-a3956271cbf62ae0786e7fc7
+    resource: repo://crates/executors/src/env.rs
+  - id: openwiki-source-bfcf08b9feacd16360e862a4
+    resource: repo://crates/executors/src/executors/claude.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
     resource: repo://crates/executors/src/executors/codex/client.rs
   - id: openwiki-source-e3b2d66c90a12803d4210826
@@ -31,7 +35,7 @@ sources:
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -101,6 +105,8 @@ Codex の指示縮約は CLI の版ではなく、同じ native thread と受付
 既知の重要通知のデコード失敗はメソッド名を警告し、生ペイロードを新たにログへ出さない。未知または不正な server request はエラーを返す。[通知正規化](../../crates/executors/src/executors/codex/normalize_logs.rs)・[終了と要求](../../crates/executors/src/executors/codex/client.rs)
 
 Codex と Claude の mapper は native frame を canonical event に変換し、過去の mapper version を replay のために区別する。質問、承認、usage、最終メッセージを一つの会話本文へ潰さない。Provider 固有の設定と利用可能性は[provider の設定](../integrations/agent-providers.md)を参照する。[adapter](../../crates/executors/src/executors/provider_adapter.rs)
+
+Codex と Claude Code は今回の実効モードを開始・再開時に宣言する。以前の別モードに属する LVK の一時指示は失効し、同じモードの現行指示と有効な人間の仕様・権限は継続する。Codex の固定指示の配信判定には実効モードとモード方針が含まれる。モードや方針が変わると全文を再配信でき、同一モードの有効な方針は縮約時も維持される。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[再開時の配信](../../crates/executors/src/env.rs)
 
 ## 検証の入口
 

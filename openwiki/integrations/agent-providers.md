@@ -5,7 +5,7 @@ description: provider の認証、利用枠取得、profile、能力と MCP の�
 tags: [providers, codex, claude, mcp]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-02T12:21:55.553Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -23,13 +23,17 @@ sources:
     resource: repo://crates/executors/src/executors/claude/usage.rs
   - id: openwiki-source-22b82518475034ade38104e6
     resource: repo://crates/executors/src/executors/codex.rs
+  - id: openwiki-source-c88a7c6fabdac15166554032
+    resource: repo://crates/executors/src/executors/codex/client.rs
   - id: openwiki-source-e4a3f8b8eec41f4b34d0f84a
     resource: repo://crates/executors/src/executors/codex/client/openwiki/tests.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-92ef988228c55634defb8970
+    resource: repo://scripts/test-codex-app-server.py
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
 ---
 
 # Agent provider・設定・MCP・Skill
@@ -69,6 +73,8 @@ Claude の利用枠取得は、通常の Run とは別の passive CLI 経路で�
 選択 profile と Workspace／Session／Repo scope は discovery に渡される。候補の表示は一時 probe や cache の結果であり、実 launch の全環境や接続成功を保証しない。保存された明示 reasoning override を候補一覧が変わっただけで消さない。Codex の未指定 override と native thread が解決した effort は別に診断する。[discovery](../../crates/services/src/services/container.rs)・[selector](../../packages/web-core/src/shared/lib/modelSelector.ts)・[Codex client](../../crates/executors/src/executors/codex/client.rs)
 
 Claude の supervised 実行は対応する承認 service と直接 CLI の条件を満たす必要があり、未接続や矛盾した permission 設定を暗黙に AUTO へ変えない。capability と host の接続状態は区別する。REVIEW は調査結果を報告して停止する意図で、製品変更の採用や公開の許可ではない。[Claude guard](../../crates/executors/src/executors/claude.rs)・[host](../../crates/local-deployment/src/process_host.rs)
+
+Codex は CODE と会話型 REVIEW を Default、PLAN をネイティブ Plan で開始する。非 GOAL Run では `features.goals` を無効にし、既存 Goal を保存したまま自動ターンを抑止する。明示的な GOAL Run が Plan 状態のスレッドを再開した場合は Default に戻してからネイティブ Goal を開始する。[起動設定](../../crates/executors/src/executors/codex.rs)・[Goal の再開](../../crates/executors/src/executors/codex/client.rs)
 
 ## Run の継承値と承認
 

@@ -5,18 +5,26 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-02T12:21:55.553Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
+  - id: openwiki-source-6338a80cf4d90c0032b8e4db
+    resource: repo://crates/executors/src/executors/codex/slash_commands.rs
   - id: openwiki-source-f4e0f9b2ce513d3f8b8b070e
     resource: repo://crates/executors/src/executors/provider_adapter.rs
   - id: openwiki-source-a927dbd765c8b6113bb5a32f
     resource: repo://crates/executors/src/goal.rs
+  - id: openwiki-source-1a19abe716ab0ea22c6fccd3
+    resource: repo://crates/executors/src/instruction_delivery.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-3651b7ce4535b584634e8bc8
+    resource: repo://crates/server/src/remote_mcp/runtime_read.rs
+  - id: openwiki-source-b8d968c49ef2f35fc1a18cce
+    resource: repo://crates/server/src/remote_mcp/runtime_write.rs
   - id: openwiki-source-09ada4fdc0507a13f9c42776
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-2b4c7ad36a9b595e1991b189
@@ -43,7 +51,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
 ---
 
 # Agent Run
@@ -62,7 +70,18 @@ Run は待機、起動、実行、入力・承認待ち、取消を経て終端�
 
 Codex と Claude Code の REVIEW は、その Run の調査と報告を指示する。Claude 専用レビューでモードを省略すると REVIEW になり、CODE などの矛盾する指定は拒否される。[Claude のプロンプト](../../crates/executors/src/executors/claude.rs)・[専用レビューの受付](../../crates/server/src/routes/sessions/review.rs)
 
-実装へ移るときは Issue を Ready 等に置き、同じ Session から CODE と今回の実装指示を送る。REVIEW の一時指示が終わったことを伝える引き渡しも、Issue の範囲と有効な制約を保つ。列の自動更新規則は [Board の状態と実行](project-and-issue.md#board-の状態と実行) にある。[引き渡し指示](../../crates/executors/src/executors/provider_adapter.rs)
+実装へ移るときは Issue を Ready 等に置き、CODE または Codex GOAL を明示して今回の実装指示を送る。同じ Session を継続できる。以前の別モードに属する LVK の一時指示は、[実効モードの宣言](../architecture/agent-runtime.md#承認と指示配送)で失効する。Issue の範囲と有効な制約は引き続き適用する。列の自動更新規則は [Board の状態と実行](project-and-issue.md#board-の状態と実行) にある。
+
+## 実行モードと PLAN の完了
+
+| モード | 目的 | 対応 |
+| --- | --- | --- |
+| REVIEW | 調査・分析と報告 | Codex Default、Claude Code |
+| PLAN | 現行コードを調べて実装計画を作る | Codex ネイティブ Plan |
+| CODE | 実装と検証 | Codex Default、Claude Code |
+| GOAL | 指定目標に向けて自律的に実装・検証する | Codex ネイティブ Goal |
+
+PLAN は計画を成果として Run を終える。途中の構造化質問は既存の質問 UI または MCP で回答し、同じ PLAN Run を続ける。計画は会話履歴と [MCP の計画取得](../integrations/remote-access.md#codex-plan-の計画を取得する)で読める。再検討は PLAN、実装は CODE または GOAL を明示した後続 Run で開始する。[実効モード](../../crates/executors/src/profile.rs)・[PLAN のブラウザー fixture](../../tests/review-mode/review.spec.ts)
 
 ## 現行 Issue を参照する初回 Goal
 
@@ -71,6 +90,8 @@ Codex Goal の最初の Run は、[Issue](issue.md) に保存されている合�
 Issue から作った下書きで自動入力を編集せず Goal を選ぶと、現行 Issue を使う。編集した文面は明示指示として扱う。入力元を記録していない旧下書きでは、入力を編集するか「現行 Issue で Goal を開始」を選ぶ。MCP 側の明示指定は [新規 Workspace の起動](../integrations/remote-access.md#初回-run-のモデルと推論深さ) を参照する。[作成画面](../../packages/web-core/src/shared/components/CreateChatBoxContainer.tsx)
 
 4,000 Unicode 文字の上限は、明示指示に Issue 参照と設定由来の追記などを合わせた最終 objective に適用する。新規 Workspace の受付は起動前に上限を検査する。[受付](../../crates/server/src/routes/workspaces/create.rs)・[Codex の文字数検証](../../crates/executors/src/goal.rs)
+
+手動の `/goal <objective>` は送信する Objective を受付と起動で検証する。不正な Objective は provider 接続や既存 Goal の一時停止より前に拒否する。有効な置換では旧 Goal を一時停止してから thread を再開するため、その後の provider 障害で旧 Goal が一時停止のまま残り得る。[受付](../../crates/executors/src/executors/provider_adapter.rs)・[手動 Goal の起動](../../crates/executors/src/executors/codex/slash_commands.rs)
 
 ## 実行中の Run への追加入力
 

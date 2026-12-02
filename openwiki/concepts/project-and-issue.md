@@ -5,10 +5,12 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-02T12:21:55.553Z
 sources:
   - id: openwiki-source-4b22159fbec6b4c6f06daedb
     resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
+  - id: openwiki-source-06598e7bd35558e63bc85fa3
+    resource: repo://crates/db/migrations/20261202010000_plan_runs_do_not_move_issues.sql
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
   - id: openwiki-source-c01fa644be961cb7ee12d2b5
@@ -19,7 +21,7 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
+generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -48,7 +50,9 @@ Issue を開いたら、いま閲覧している版と起動や統合に使う�
 
 [Column](column.md) の固定種別が Issue の自動更新を決める。通常 Issue の適格な Run は、実プロセスの開始確認で In Progress、所有する実行の成功で In Review へ進める。正式な統合完了は対象の列を Done にできる。現在の列が Ready・In Progress・In Review・Done の場合に適用する。TODO・Cancelled・手動列の所属をライフサイクルは変えない。[通常 Run](../../crates/db/src/models/agent_runtime_kanban.rs)・[統合完了](../../crates/db/src/models/integration.rs)
 
-最新 Attempt は実プロセス開始時刻で選び、同時刻の UUID は決定的 tie-break に使う。手動移動で自動同期の所有権が解除される。成功時は所有者と他の活動中 Run を照合する。REVIEW は列を動かさず、最新 Attempt と並行実行の判定からも除く。固定種別で移動先を選ぶので、色・表示順・非表示の設定は同期規則を変えない。[同期と所有権](../../crates/db/src/models/agent_runtime_kanban.rs)・[手動変更](../../crates/db/migrations/20261020190000_kanban_lifecycle.sql)・[REVIEW](agent-run.md#todo-の調査と実装への引き渡し)
+最新 Attempt は実プロセス開始時刻で選び、同時刻の UUID は決定的 tie-break に使う。手動移動で自動同期の所有権が解除される。成功時は所有者と他の活動中 Run を照合する。同期、最新 Attempt、活動中 Run の判定は、各 Run に保存した実効モードが CODE または GOAL の場合に限る。REVIEW と PLAN は開始・終了・失敗・中断を履歴に残し、列の所属を保つ。固定種別で移動先を選ぶので、色・表示順・非表示の設定は同期規則を変えない。[同期と所有権](../../crates/db/src/models/agent_runtime_kanban.rs)・[手動変更](../../crates/db/migrations/20261020190000_kanban_lifecycle.sql)・[実行モード](agent-run.md#実行モードと-plan-の完了)
+
+既存 DB の migration は非実装 Run が持っていた列同期の所有権を解除する。既存のカードの列と Run 履歴を保つ。[移行 SQL](../../crates/db/migrations/20261202010000_plan_runs_do_not_move_issues.sql)
 
 Auto-merge や OpenWiki の専用 Issue は、生成時の由来と製品の結果記録から状態を更新する。手動列等では状態移動だけを省略し、製品の記録は保存する。[生成状態](../../crates/db/migrations/20261129000000_fixed_project_statuses.sql)・[Auto-merge](formal-integration.md)
 

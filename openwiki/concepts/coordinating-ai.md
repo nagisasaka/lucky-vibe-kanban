@@ -5,7 +5,7 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-02T12:21:55.553Z
 sources:
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
@@ -23,7 +23,9 @@ sources:
     resource: repo://skills/lvk-orchestration/references/execution.md
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
+  - id: openwiki-source-630402d061002575990cdcf9
+    resource: repo://tests/review-mode/review.spec.ts
+generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
 ---
 
 # 上位AI
@@ -43,6 +45,12 @@ MCP の受付は実行や公開の成功ではない。対象の状態と receip
 Ready への起票や移動は着手許可と分ける。同じ依頼で起票・移動と実装を許可された場合は、準備済みなら追加承認を求めず開始できる。現在本文から期限切れの待機文言を外し、実際の保留、未解決条件、有効な制約と非目標を残す。Code・Review・Plan は初回の文脈として本文を使う。[Codex Goal](agent-run.md#現行-issue-を参照する初回-goal) は短い objective から現行仕様を読む。既存 Session の継続には今回の依頼を prompt と Run モードで渡す。[ChatGPT 向け本文ガイド](../../plugins/lvk/skills/lvk-work/references/issue-template.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
 
 Claude 向けの配布 Skill を変更するときは正本から `python3 scripts/claude-marketplace.py --sync` で同期し、`--check --ref HEAD` でコミット済みの一致を確かめる。標準の `pnpm run check` にも作業ツリーの一致検査が含まれる。実際に利用される規則の版は、接続先に導入された Skill で確認する。[正本](../../skills/lvk-orchestration/SKILL.md)・[同期と検証](../../scripts/claude-marketplace.py)・[標準チェック](../../package.json)
+
+## PLAN を委任する
+
+実装計画が必要なときは [PLAN](agent-run.md#実行モードと-plan-の完了) を起動し、Workspace リンクと質問への回答方法を共有する。継続監視が使える上位AI は、現在の質問と選択肢を取得し、委任された判断の範囲で回答できる。応答後に監視できない上位AI は、人間が Workspace で直接回答するか、質問の発生を次の会話で知らせるよう案内する。回答済みの質問には再回答しない。
+
+質問の回答は同じ PLAN Run を続ける。計画を取得して採否を判断し、実装が承認された範囲で CODE または GOAL と実装指示を送る。[上位AI 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
 
 ## LVK 文書の図解
 
