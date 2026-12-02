@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T17:59:48.855Z
+    at: 2026-12-02T06:01:44.608Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -35,10 +35,16 @@ sources:
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-f7346e9342137becc30af2f6
+    resource: repo://crates/mcp/src/task_server/tools/self_restart.rs
   - id: openwiki-source-d4130322a85c68ce2ddc220a
     resource: repo://crates/server/build_metadata.rs
   - id: openwiki-source-f72d699e94c301e4e47d097c
     resource: repo://crates/server/build.rs
+  - id: openwiki-source-0801a7e5bbcc064c12effc80
+    resource: repo://crates/server/src/remote_mcp/environment.rs
+  - id: openwiki-source-f0d8bda1798aaa4d71919d5a
+    resource: repo://crates/server/src/remote_mcp/self_restart.rs
   - id: openwiki-source-1da98d53f13225e176263ea5
     resource: repo://crates/services/src/services/events/commit_tests.rs
   - id: openwiki-source-a53e873add0c351084f14f9e
@@ -95,7 +101,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
+generated: { by: "codex", at: "2026-12-02T06:01:44.608Z" }
 ---
 
 # 開発と検証
@@ -174,10 +180,12 @@ launcher は preview 専用の instance と認証・接続設定を server と V
 | `both`（既定） | 同じ固定 checkout から Rust と Vite dist を生成して一組にする。API や共有型の変更を同時に適用するときに使う |
 
 1. レビュー済みでクリーンな固定 checkout、locked dependencies、指定 toolchain を準備する。`python3 deploy/developer/switch/build.py --source /absolute/pinned-checkout --output /absolute/Workspace/.lvk/local/candidate --mode both --reason "対象 SHA と互換性の判断"` で候補を作る。mode は表に従って選ぶ。成功時に完成候補名へ変更し、失敗した `.pending-*` は診断に使う。[ビルド実装](../../deploy/developer/switch/build.py)
-2. operator は隔離試験と DB 互換性を確認し、適用の承認を得て、必要なデータ・設定・旧成果物を保全する。対象の `server.pid`、`launch.json`、`current.json` を把握し、`deploy/developer/switch/start.sh` を対象の `$INSTANCE/switch/start.sh` に配置する。バックアップ手順は [SQLite の保全と独立復元](server-container.md#整合backupと独立復元)にある。[起動手順](../../deploy/developer/switch/README.md)
-3. 対象 dev から独立したホスト端末またはサービス管理環境で実行する。backend または both では `"$INSTANCE/switch/start.sh" --bundle /absolute/candidate/backend` を使う。スクリプトは `server.pid` のプロセスに TERM を送り、終了を待つ。候補を `releases/` に用意し、同梱 dist があれば一緒に選択し、`launch.json` の環境とポートで server に `exec` する。DB migration は通常の server 起動処理が行う。`--bundle` を省略すると現在の選択で起動する。リポジトリ内のスクリプトを直接使う場合は `--instance "$INSTANCE"` で対象を指定する。[起動スクリプト](../../deploy/developer/switch/start.sh)
-4. 外部配信を有効にした dev の frontend 単独適用には `"$INSTANCE/switch/start.sh" --frontend /absolute/candidate/frontend` を使う。`current.json` の frontend 選択が差し替わり、server の PID は維持される。保持済み dist も同じ方法で選択できる。[外部 frontend 運用](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
-5. 起動と配信を通常のログおよび接続で確認する。対象の backend と frontend の revision、通常の UI・API・WebSocket・MCP を照合する。frontend のみを変えた場合は PID と backend revision も確認する。
+2. operator は隔離試験と DB 互換性を確認し、適用の承認を得て、必要なデータ・設定・旧成果物を保全する。対象の `server.pid`、`launch.json`、`current.json` を把握する。[SQLite の保全と独立復元](server-container.md#整合backupと独立復元)
+3. 稼働中の新版 dev へ remote または stdio MCP で接続し、`self_restart` に `project_id` と server 側の絶対パス `bundle` を渡す。backend と both のどちらも `candidate/backend` を指定する。対象と権限は [Runtime access](../concepts/runtime-access.md#process-と結果)を参照する。旧固定キットの dev には下記の初回移行を使う。[MCP の起動手順](../../deploy/developer/switch/README.md)
+4. `accepted: true` は起動処理の受付を表す。組み込みの `start.sh` は `server.pid` のプロセスに TERM を送り、終了を待つ。候補を `releases/` に配置し、同梱 dist があれば一緒に選択する。続いて `launch.json` の環境とポートで server に `exec` する。DB migration は通常の server 起動処理が行う。起動ログは `INSTANCE/server.log` に追記される。[起動スクリプト](../../deploy/developer/switch/start.sh)・[独立した起動処理](../../crates/server/src/remote_mcp/self_restart.rs)
+5. 接続が切れた場合は再接続し、通常のログと接続で稼働を確認する。対象の backend と frontend の revision、通常の UI・API・WebSocket・MCP を照合する。frontend のみを変えた場合は PID と backend revision も確認する。
+
+停止中など MCP に接続できない場合はリポジトリの正本を直接使う。対象 dev の `INSTANCE` を指定して `deploy/developer/switch/start.sh --instance "$INSTANCE" --bundle /absolute/candidate/backend` を実行する。`--bundle` を省くと現在の選択で起動する。外部配信を設定済みの dev で frontend のみを適用する場合は `deploy/developer/switch/start.sh --instance "$INSTANCE" --frontend /absolute/candidate/frontend` を使う。`current.json` の frontend が切り替わり、server の PID は維持される。保持済み dist も同じ方法で選択できる。[起動手順](../../deploy/developer/switch/README.md)・[外部 frontend 運用](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
 
 旧専用エンジンの事前判定・dry-run・切替ロック・receipt・preview 生存保証・自動バックアップと復元は廃止された。通常のファイル操作やプロセス操作が失敗すると、そのエラーが出る。途中まで進んだ場合は operator が PID、ログ、`current.json` と DB の状態を調べ、保全した設定と成果物から手動で復元する。新しい schema を適用済みなら、旧版を起動する前に対応するデータの復元と互換性を隔離環境で確認する。[起動手順と失敗時の扱い](../../deploy/developer/switch/README.md)・[独立復元](server-container.md#整合backupと独立復元)
 
@@ -191,7 +199,13 @@ launcher は preview 専用の instance と認証・接続設定を server と V
 
 ### 初回移行と復旧の境界
 
-初めて共有 dev の外部配信を使う場合は、`developer-runtime` の backend と同梱 dist を `--mode both` で用意する。起動設定の認証、暗号鍵、instance、port を保持して `launch.json.environment.LVK_DEV_EXTERNAL_FRONTEND` に文字列 `"1"` を設定し、`start.sh --bundle` で適用する。通常の接続で配信を確認し、埋め込み版を開いたままのタブはリロードする。[外部配信の初回設定](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
+旧固定キットが稼働する dev からの初回移行は、旧版の正式な `self_restart` を使う。旧エンジンは既存形式の bundle を受け取り、固定 `launcher.py` から候補の server を起動する。固定キットの差し替えは不要で、以後の起動スクリプトは新版 server の bundle に含まれる。[旧版からの初回適用](../../deploy/developer/switch/README.md#旧-self_restart-から初回適用する)
+
+1. 新しい `self_restart` を含むリビジョンの format 1 backend bundle を用意する。旧エンジンは稼働時の `launch.json` との一致を要求するため、初回移行では設定を保持する。旧 dev で外部配信が無効なら backend 単独を選び、有効なら確認済みの同梱 frontend 付き bundle も選べる。
+2. 旧ツールの実行権限を確認し、新規作業を開始しないよう調整する。旧 `self_restart` に `project_id`、server 側の絶対パス `bundle`、新しい `request_id`、`purpose`、`no_new_work: true` を渡す。旧 stdio から呼んだ場合は受付後にその Run を終了する。
+3. 通常の接続で新 server の稼働とリビジョンを確認する。次回からは新版の `project_id` と `bundle` の2引数を使う。
+
+新版 dev で初めて外部配信を有効にする場合は、`developer-runtime` の backend と同梱 dist を `--mode both` で用意する。起動設定の認証、暗号鍵、instance、port を保持して `launch.json.environment.LVK_DEV_EXTERNAL_FRONTEND` に文字列 `"1"` を設定し、上記の新版 `self_restart` で適用する。通常の接続で配信を確認し、埋め込み版を開いたままのタブはリロードする。[外部配信の初回設定](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
 
 frontend の復元では保持済み `frontend-releases/OLD_SHA` を `--frontend` に渡す。旧世代 URL を使うタブも同じ dist を参照するため、利用が続く世代と復旧用の世代を保全する。backend の復元では旧版に対応する DB と設定を先に確認する。[保持世代の配信](../architecture/web-and-sync.md#共有-dev-の配信世代と稼働-sha)・[起動手順](../../deploy/developer/switch/README.md)
 

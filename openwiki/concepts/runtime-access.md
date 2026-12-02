@@ -5,19 +5,19 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-02T06:01:44.608Z
 sources:
-  - id: openwiki-source-4c00e6ad62d940e70c2ebbb3
-    resource: repo://crates/mcp/src/task_server/tools/mod.rs
   - id: openwiki-source-076036ed7bdac82d628d39d1
     resource: repo://crates/server/src/remote_mcp/environment_process.rs
   - id: openwiki-source-0801a7e5bbcc064c12effc80
     resource: repo://crates/server/src/remote_mcp/environment.rs
   - id: openwiki-source-9e15762bf7a432b7605f8466
     resource: repo://crates/server/src/remote_mcp/issue_write.rs
-  - id: openwiki-source-417b2b5ecb26c89c1b06df88
-    resource: repo://deploy/developer/switch/README.md
-generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
+  - id: openwiki-source-f0d8bda1798aaa4d71919d5a
+    resource: repo://crates/server/src/remote_mcp/self_restart.rs
+  - id: openwiki-source-ab70a43b3f61734a8322478b
+    resource: repo://crates/server/src/remote_mcp/stdio.rs
+generated: { by: "codex", at: "2026-12-02T06:01:44.608Z" }
 ---
 
 # 実行環境へのアクセス
@@ -56,7 +56,9 @@ Runtime Access は認証された外部 MCP client が LVK の OS user 権限で
 
 起動 receipt は開始受付であり health や test pass ではない。変更後に結果が確定できない場合は `uncertain` / `outcome: unknown` を維持し、同じ request ID・同じ入力の receipt と実状態を確認する。新しい ID で盲目的に再実行しない。[operation](../../crates/server/src/remote_mcp/operations.rs)・[外部 MCP](../integrations/remote-access.md)
 
-共有 dev の成果物適用は、operator がホストで [`start.sh` を起動する手順](../operations/development.md#共有-dev-の分離ビルドと切替)に集約された。専用の `self_restart` と `get_self_restart_operation` は公開ツールから廃止された。一般の `get_operation` で保存済み `self_restart` receipt を読む場合は元の principal と Project を照合し、`lvk:runtime:read` を引き続き要求する。[起動スクリプト](../../deploy/developer/switch/start.sh)・[履歴の認可](../../crates/server/src/remote_mcp/issue_write.rs)
+共有 dev の `self_restart` は、remote MCP と stdio MCP から同じ起動処理へつながる。remote は通常の読取・実行 scope と対象 Project を照合し、stdio は内部認証と Project・Workspace の紐付けを使う。両経路で実行設定が有効であることを要求する。起動先は接続先 server の明示指定された loopback 開発インスタンスであり、その `launch.json` を使う。[remote 認可](../../crates/server/src/remote_mcp/environment.rs)・[stdio 認可](../../crates/server/src/remote_mcp/stdio.rs)・[起動処理](../../crates/server/src/remote_mcp/self_restart.rs)
+
+起動処理は server に組み込まれた `start.sh` を新しいプロセスセッションで実行する。受付後は [共有 dev の切替手順](../operations/development.md#共有-dev-の分離ビルドと切替)に従い、通常の接続で稼働を確認する。一般の `get_operation` で旧 `self_restart` の保存済み receipt を読む場合は、元の principal と Project を照合し、`lvk:runtime:read` を引き続き要求する。[履歴の認可](../../crates/server/src/remote_mcp/issue_write.rs)
 
 Provider の設定発見、profile override、起動準備と実際の成功は別段階である。CLI と設定 directory は実行 account から利用可能でなければならない。[provider の準備](../integrations/agent-providers.md)
 
