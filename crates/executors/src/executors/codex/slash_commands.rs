@@ -68,6 +68,13 @@ impl CodexSlashCommand {
         )
     }
 
+    pub(in crate::executors) fn validate_goal_objective(&self) -> Result<(), ExecutorError> {
+        if let Self::Goal(CodexGoalCommand::Set { objective }) = self {
+            super::validate_goal_objective(objective)?;
+        }
+        Ok(())
+    }
+
     pub fn parse(prompt: &str) -> Option<Self> {
         let cmd: SlashCommandCall<'_> = parse_slash_command(prompt)?;
         match cmd.name.as_str() {
@@ -482,6 +489,7 @@ impl Codex {
                     "Select GOAL mode to start or resume a Goal.".into(),
                 ));
             }
+            command.validate_goal_objective()?;
             return match command {
                 CodexSlashCommand::Init => {
                     let init_target = current_dir.join(DEFAULT_PROJECT_DOC_FILENAME);
@@ -1512,6 +1520,138 @@ mod tests {
             CodexSlashCommand::parse("/skills"),
             Some(CodexSlashCommand::Skills)
         ));
+    }
+
+    #[tokio::test]
+    async fn manual_goal_replacement_validates_before_contacting_the_provider() {
+        use std::time::Duration;
+
+        use super::{Codex, ExecutionEnv, ExecutorExitResult, Path};
+        use crate::{
+            env::RepoContext,
+            executors::{BaseCodingAgent, provider_adapter::validate_goal_prompt},
+            profile::{ExecutionMode, ExecutorConfig},
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let fixture = root.path().join("provider.py");
+        std::fs::write(&fixture, r#"
+import json, sys
+from pathlib import Path
+
+state = Path('goal.json')
+for line in sys.stdin:
+    request = json.loads(line)
+    if 'id' not in request:
+        continue
+    method = request['method']
+    params = request.get('params', {})
+    with Path('calls.jsonl').open('a') as calls:
+        calls.write(json.dumps(request) + '\n')
+    goal = json.loads(state.read_text())
+    if method == 'initialize':
+        result = {'userAgent':'codex/0.172.0','codexHome':'/tmp','platformFamily':'unix','platformOs':'linux'}
+    elif method == 'thread/goal/get':
+        result = {'goal':goal}
+    elif method == 'thread/resume':
+        assert goal['status'] == 'paused'
+        result = {'thread':{'id':'thread-1'},'model':'gpt-test','collaborationMode':{'mode':'default'}}
+    elif method == 'thread/inject_items':
+        result = {}
+    elif method == 'thread/goal/set':
+        goal['status'] = params['status']
+        if params.get('objective') is not None:
+            goal['objective'] = params['objective']
+        state.write_text(json.dumps(goal))
+        result = {'goal':goal}
+    else:
+        raise AssertionError(method)
+    print(json.dumps({'id':request['id'],'result':result}), flush=True)
+    if method == 'thread/goal/set' and goal['status'] == 'active':
+        goal['status'] = 'complete'
+        print(json.dumps({'method':'thread/goal/updated','params':{'threadId':'thread-1','goal':goal}}), flush=True)
+"#).unwrap();
+        let previous = json!({"threadId":"thread-1","objective":"Previous objective","status":"active",
+            "tokenBudget":1000,"tokensUsed":100,"timeUsedSeconds":12,"createdAt":1,"updatedAt":2});
+        let state = root.path().join("goal.json");
+        std::fs::write(&state, previous.to_string()).unwrap();
+
+        let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
+        config.execution_mode = Some(ExecutionMode::Goal);
+        config.goal_max_concurrent_agents = Some(0);
+        let mut executor: Codex = serde_json::from_value(json!({
+            "base_command_override": format!("python3 '{}'", fixture.display())
+        }))
+        .unwrap();
+        executor.apply_direct_overrides(&config);
+        let cwd: &Path = root.path();
+        let env = ExecutionEnv::new(RepoContext::new(cwd.to_path_buf(), vec![]));
+        let calls = root.path().join("calls.jsonl");
+
+        let objective = "計".repeat(crate::goal::CODEX_OBJECTIVE_MAX_CHARS);
+        let invalid = format!("/goal {objective}画");
+        let admission_error = validate_goal_prompt(&config, &invalid, None).unwrap_err();
+        let launch_error = executor
+            .spawn_slash_command(cwd, &invalid, Some("thread-1"), vec![], &env)
+            .await
+            .unwrap_err();
+        assert!(
+            launch_error
+                .to_string()
+                .contains("4001 characters; maximum is 4000")
+        );
+        assert_eq!(admission_error.to_string(), launch_error.to_string());
+        assert!(!calls.exists(), "invalid objective reached the provider");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&state).unwrap())
+                .unwrap(),
+            previous
+        );
+
+        let valid = format!("/goal   {objective}  ");
+        validate_goal_prompt(&config, &valid, None).unwrap();
+        let mut launched = executor
+            .spawn_slash_command(cwd, &valid, Some("thread-1"), vec![], &env)
+            .await
+            .unwrap();
+        let mut stdout = launched.child.inner().stdout.take().unwrap();
+        let drain =
+            tokio::spawn(async move { tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await });
+        let exit =
+            tokio::time::timeout(Duration::from_secs(5), launched.exit_signal.take().unwrap())
+                .await;
+        launched.cancel.take().unwrap().cancel();
+        let _ = launched.child.kill().await;
+        let _ = launched.child.wait().await;
+        drain.abort();
+        let _ = drain.await;
+        assert!(matches!(
+            exit.unwrap().unwrap(),
+            ExecutorExitResult::Success
+        ));
+        let requests: Vec<serde_json::Value> = std::fs::read_to_string(calls)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let methods: Vec<_> = requests
+            .iter()
+            .map(|request| request["method"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            methods,
+            [
+                "initialize",
+                "thread/goal/get",
+                "thread/goal/set",
+                "thread/resume",
+                "thread/inject_items",
+                "thread/goal/set"
+            ]
+        );
+        assert_eq!(requests[2]["params"]["status"], "paused");
+        assert_eq!(requests[5]["params"]["status"], "active");
+        assert_eq!(requests[5]["params"]["objective"], objective);
     }
 
     #[test]

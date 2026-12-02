@@ -3305,7 +3305,7 @@ pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profil
         .unwrap_or_default()
 }
 
-/// Check the same profile append and concurrency text the Codex adapter sends.
+/// Validate the objective text the Codex adapter will send.
 pub fn validate_goal_prompt(
     config: &ExecutorConfig,
     prompt: &str,
@@ -3322,7 +3322,7 @@ pub fn validate_goal_prompt(
                 "Select GOAL mode to start or resume a Goal.".into(),
             ));
         }
-        return Ok(());
+        return command.validate_goal_objective();
     }
     if config
         .execution_mode
