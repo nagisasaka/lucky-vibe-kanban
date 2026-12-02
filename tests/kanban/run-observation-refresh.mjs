@@ -254,7 +254,7 @@ try {
   assert.ok(latency < 2500);
   assert.equal(count("issues") - issuesBefore, 1);
 
-  // 5) Duplicate/related events on one page refresh once; non-status events never.
+  // 5) Refresh once per page, including a new wait; repeated waits and resume stay quiet.
   issuesBefore = count("issues");
   emit("a", "r1", "starting");
   emit("a", "r1", "running");
@@ -262,9 +262,11 @@ try {
   emit("a", "r3", "succeeded");
   await expect.poll(() => count("issues") - issuesBefore).toBe(1);
   emit("a", "r1", "awaiting_input");
+  await expect.poll(() => count("issues") - issuesBefore).toBe(2);
+  emit("a", "r1", "awaiting_input");
   emit("a", "r1", "running");
   await page.waitForTimeout(2500);
-  assert.equal(count("issues") - issuesBefore, 1);
+  assert.equal(count("issues") - issuesBefore, 2);
 
   // 6) Reconnect: a transition during the outage is recovered by one refresh.
   server.online = false;
