@@ -101,7 +101,7 @@ impl Remote {
             .bind(args.agent_run_id).bind(&before).bind(&before).bind(&before).bind(args.cursor).bind(args.limit+1).fetch_all(&self.pool).await?;
         let items=rows.into_iter().map(|row|->anyhow::Result<Value>{
             let kind:Option<String>=row.try_get("kind")?;
-            Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"agent_run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update"|"update_plan_goal_draft")),"implementation_unverified":true,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id)}))
+            Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"agent_run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update")),"implementation_unverified":true,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, args.limit))
     }
@@ -117,7 +117,7 @@ impl Remote {
                 "limit must be between 1 and 16000 characters"
             )
         );
-        let row=sqlx::query("SELECT delivery_status,json_extract(command_envelope,'$.command.type') AS kind,CASE json_extract(command_envelope,'$.command.type') WHEN 'steer' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'submit_input' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'goal_update' THEN json_extract(command_envelope,'$.command.data.objective') WHEN 'update_plan_goal_draft' THEN json_extract(command_envelope,'$.command.data.objective') ELSE NULL END AS content FROM agent_run_commands WHERE command_id=? AND agent_run_id=?")
+        let row=sqlx::query("SELECT delivery_status,json_extract(command_envelope,'$.command.type') AS kind,CASE json_extract(command_envelope,'$.command.type') WHEN 'steer' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'submit_input' THEN json_extract(command_envelope,'$.command.data.content') WHEN 'goal_update' THEN json_extract(command_envelope,'$.command.data.objective') ELSE NULL END AS content FROM agent_run_commands WHERE command_id=? AND agent_run_id=?")
             .bind(args.command_id).bind(args.agent_run_id).fetch_optional(&self.pool).await?.ok_or_else(||anyhow::anyhow!("Command does not exist in this run"))?;
         let text: Option<String> = row.try_get("content")?;
         let available = text.is_some();

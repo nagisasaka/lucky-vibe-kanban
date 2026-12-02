@@ -61,6 +61,13 @@ pub enum CodexPersonalityCommand {
 }
 
 impl CodexSlashCommand {
+    pub(in crate::executors) fn activates_goal(&self) -> bool {
+        matches!(
+            self,
+            Self::Goal(CodexGoalCommand::Set { .. } | CodexGoalCommand::Resume)
+        )
+    }
+
     pub fn parse(prompt: &str) -> Option<Self> {
         let cmd: SlashCommandCall<'_> = parse_slash_command(prompt)?;
         match cmd.name.as_str() {
@@ -468,6 +475,13 @@ impl Codex {
                     "This command requires a Run outside REVIEW mode".into(),
                 ));
             }
+            if command.activates_goal()
+                && self.effective_execution_mode() != crate::profile::ExecutionMode::Goal
+            {
+                return Err(ExecutorError::InvalidInput(
+                    "Select GOAL mode to start or resume a Goal.".into(),
+                ));
+            }
             return match command {
                 CodexSlashCommand::Init => {
                     let init_target = current_dir.join(DEFAULT_PROJECT_DOC_FILENAME);
@@ -526,15 +540,7 @@ impl Codex {
                 }
                 CodexSlashCommand::Goal(_) => match session_id {
                     Some(_) => {
-                        // Resume owns a new long-lived run, unlike the other short-lived
-                        // goal management commands. Never replace the saved objective.
-                        let mut executor = self.clone();
-                        if matches!(command, CodexSlashCommand::Goal(CodexGoalCommand::Resume)) {
-                            executor.execution_mode = crate::profile::ExecutionMode::Goal;
-                            executor.plan = false;
-                        }
-                        executor
-                            .handle_app_server_slash_command(current_dir, command, session_id, env)
+                        self.handle_app_server_slash_command(current_dir, command, session_id, env)
                             .await
                     }
                     None => {
@@ -603,6 +609,12 @@ impl Codex {
         let session_id = session_id.map(|s| s.to_string());
         let (_, session_fast) = resolve_model(self.model.as_deref());
         let thread_start_params = self.build_thread_start_params_with_resources(current_dir, env);
+        let resume_instructions = self.resume_instruction_context(env);
+        self.invalidate_untracked_instruction_resume(
+            env,
+            session_id.as_deref(),
+            &resume_instructions,
+        )?;
         let current_dir_path = current_dir.to_path_buf();
 
         self.spawn_app_server(
@@ -610,6 +622,9 @@ impl Codex {
             command_parts,
             env,
             move |client, exit_signal_tx| async move {
+                if let Some(instructions) = resume_instructions {
+                    client.set_resume_instructions(instructions);
+                }
                 match command {
                     CodexSlashCommand::Init => {
                         return Err(ExecutorError::Io(std::io::Error::other(
@@ -723,15 +738,28 @@ impl Codex {
                                 "No active Codex session to manage a goal",
                             ))
                         })?;
-                        if matches!(goal_command, CodexGoalCommand::Resume) {
+                        if matches!(
+                            goal_command,
+                            CodexGoalCommand::Resume | CodexGoalCommand::Set { .. }
+                        ) {
+                            if matches!(goal_command, CodexGoalCommand::Set { .. }) {
+                                client.pause_goal_before_replacement(&thread_id).await?;
+                            }
                             let response = client
                                 .thread_resume(resume_params_from(thread_id, thread_start_params))
                                 .await?;
-                            client.set_resolved_model(response.model);
+                            client.prepare_goal_after_resume(&response).await?;
                             let thread_id = response.thread.id;
                             client.register_session(&thread_id).await?;
-                            client.resume_goal(thread_id).await?;
-                            // Goal notifications, not command acknowledgement, end this run.
+                            match goal_command {
+                                CodexGoalCommand::Resume => {
+                                    client.resume_goal(thread_id).await?;
+                                }
+                                CodexGoalCommand::Set { objective } => {
+                                    client.start_goal(thread_id, objective).await?;
+                                }
+                                _ => unreachable!("only Goal activation commands"),
+                            }
                             return Ok(());
                         }
                         let message = handle_goal_command(&client, thread_id, goal_command).await?;
@@ -857,20 +885,6 @@ async fn handle_goal_command(
                     .to_string(),
             })
         }
-        CodexGoalCommand::Set { objective } => {
-            let response = client
-                .thread_goal_set(ThreadGoalSetParams {
-                    thread_id,
-                    objective: Some(objective),
-                    status: Some(ThreadGoalStatus::Active),
-                    token_budget: None,
-                })
-                .await?;
-            Ok(format!(
-                "**Goal set.**\n\n{}",
-                format_goal_details(&response.goal)
-            ))
-        }
         CodexGoalCommand::Clear => {
             let response = client.thread_goal_clear(thread_id).await?;
             if response.cleared {
@@ -893,12 +907,8 @@ async fn handle_goal_command(
                 format_goal_details(&response.goal)
             ))
         }
-        CodexGoalCommand::Resume => {
-            let response = client.resume_goal(thread_id).await?;
-            Ok(format!(
-                "**Goal resumed.**\n\n{}",
-                format_goal_details(&response.goal)
-            ))
+        CodexGoalCommand::Resume | CodexGoalCommand::Set { .. } => {
+            unreachable!("Goal activation is handled by the Run lifecycle")
         }
     }
 }

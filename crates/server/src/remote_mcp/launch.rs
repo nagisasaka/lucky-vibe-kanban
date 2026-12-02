@@ -91,21 +91,17 @@ fn apply_mode(
             )
         );
         executor.execution_mode = Some(mode);
-        if !matches!(mode, ExecutionMode::Goal | ExecutionMode::PlanWithGoal) {
+        if mode != ExecutionMode::Goal {
             executor.goal_token_budget = None;
             executor.goal_max_concurrent_agents = None;
         }
     }
     if let Some(budget) = goal_token_budget {
         ensure!(
-            budget > 0
-                && matches!(
-                    executor.execution_mode,
-                    Some(ExecutionMode::Goal | ExecutionMode::PlanWithGoal)
-                ),
+            budget > 0 && crate::routes::issue_goal::is_goal(executor),
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::Validation,
-                "A positive token budget requires Goal or PlanWithGoal mode"
+                "A positive token budget requires Goal mode"
             )
         );
         executor.goal_token_budget = Some(budget);
@@ -126,9 +122,9 @@ struct StartSessionArgs {
     /// Reasoning depth for the first Run. Omit or null preserves the existing default; empty strings or surrounding whitespace are invalid.
     #[schemars(length(min = 1))]
     reasoning_id: Option<String>,
-    /// Initial execution mode; omit or null to preserve the default.
+    /// First Run mode. Codex supports Code, Review, standalone Plan, and Goal. Claude Code supports Code and Review. Omit or null to preserve the default.
     execution_mode: Option<ExecutionMode>,
-    /// Positive token budget for Goal or PlanWithGoal.
+    /// Positive token budget for Goal.
     #[schemars(range(min = 1))]
     goal_token_budget: Option<u32>,
     /// Include the handoff purpose, decisions and remaining work. Native provider conversation is not transferred.
@@ -158,11 +154,11 @@ struct StartArgs {
     reasoning_id: Option<String>,
     #[schemars(length(min = 1, max = 10))]
     repositories: Vec<RepositorySelection>,
-    /// Omit to preserve the default mode. Codex and Claude Code REVIEW use the existing execution path for bounded review/investigation: include target, scope and expected findings in the Issue. Report in conversation and stop; implementation requires a separate explicit instruction. Existing permissions still apply. Goal uses native controls.
+    /// Omit to preserve the default mode. Codex and Claude Code REVIEW use the existing execution path for bounded review/investigation: include target, scope and expected findings in the Issue. Report in conversation and stop; implementation requires a separate explicit instruction. Existing permissions still apply. Codex PLAN ends with a plan, and GOAL uses native controls.
     execution_mode: Option<ExecutionMode>,
     #[schemars(range(min = 1))]
     goal_token_budget: Option<u32>,
-    /// Optional objective for Codex Goal. Null or omission uses the standard Issue Goal. LVK adds the live Issue reference and validates the final 4,000 Unicode-character limit. Legacy PlanWithGoal runs Plan and rejects this field.
+    /// Optional objective for Codex Goal. Null or omission uses the standard Issue Goal. LVK adds the live Issue reference and validates the final 4,000 Unicode-character limit.
     #[schemars(length(min = 1))]
     goal_objective: Option<String>,
 }

@@ -540,11 +540,7 @@ export function ModelSelectorContainer({
     (isCodex && permissionPolicy === PermissionPolicy.PLAN
       ? ExecutionMode.plan
       : ExecutionMode.code);
-  const executionMode = fixedReview
-    ? ExecutionMode.review
-    : savedExecutionMode === ExecutionMode.plan_with_goal
-      ? ExecutionMode.plan
-      : savedExecutionMode;
+  const executionMode = fixedReview ? ExecutionMode.review : savedExecutionMode;
   const isGoalMode = executionMode === ExecutionMode.goal;
   const parallelAgentLimit = executorConfig?.goal_max_concurrent_agents ?? 0;
   const executionModeOptions = [
@@ -561,9 +557,6 @@ export function ModelSelectorContainer({
     const usesGoalOptions = nextMode === ExecutionMode.goal;
     onOverrideChange({
       execution_mode: nextMode,
-      ...(isCodex && permissionPolicy === PermissionPolicy.PLAN
-        ? { permission_policy: PermissionPolicy.SUPERVISED }
-        : {}),
       ...(!usesGoalOptions
         ? {
             goal_token_budget: null,
@@ -665,7 +658,9 @@ export function ModelSelectorContainer({
             title={
               executionMode === ExecutionMode.review
                 ? t('modelSelector.reviewHint')
-                : undefined
+                : executionMode === ExecutionMode.plan
+                  ? t('modelSelector.planHint')
+                  : undefined
             }
             size="sm"
             icon={

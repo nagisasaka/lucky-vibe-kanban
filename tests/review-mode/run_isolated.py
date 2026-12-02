@@ -8,12 +8,13 @@ from pathlib import Path
 import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
-evidence_root = ROOT / '.build/review-mode'
+evidence_root = Path(os.environ.get('LVK_REVIEW_EVIDENCE_DIR', ROOT / '.build/review-mode'))
 evidence_root.mkdir(parents=True, exist_ok=True)
 EVIDENCE = evidence_root / f'e2e-{time.time_ns()}'
 EVIDENCE.mkdir()
@@ -82,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix='lvk-review-') as temporary:
             processes.append(subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
             wait_http(backend if name == 'server' else frontend, '/api/health' if name == 'server' else '/', processes[-1])
         with open(EVIDENCE / 'browser.log', 'w') as log:
-            code = subprocess.call(['pnpm', 'exec', 'playwright', 'test', '-c', 'tests/review-mode/playwright.config.ts'], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+            code = subprocess.call(['pnpm', 'exec', 'playwright', 'test', '-c', 'tests/review-mode/playwright.config.ts', *sys.argv[1:]], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
     finally:
         # Include independently sessioned process hosts and their provider children.
         owned = owned_pids(instance)

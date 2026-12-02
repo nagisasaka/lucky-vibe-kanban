@@ -2,9 +2,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use executors::approvals::{
-    ExecutorApprovalError, ExecutorApprovalService, NoopExecutorApprovalService,
-};
+use executors::approvals::{ExecutorApprovalError, ExecutorApprovalService};
 use services::services::approvals::{Approvals, executor_approvals::ExecutorApprovalBridge};
 use tokio_util::sync::CancellationToken;
 use utils::approvals::{ApprovalStatus, QuestionAnswer, QuestionStatus};
@@ -12,18 +10,11 @@ use uuid::Uuid;
 
 pub(super) struct ProcessHostApprovals {
     bridge: Arc<ExecutorApprovalBridge>,
-    legacy_plan: bool,
 }
 
 impl ProcessHostApprovals {
-    #[cfg(test)]
     pub(super) fn new(run_attempt_id: Uuid) -> Arc<Self> {
-        Self::for_provider(run_attempt_id, true)
-    }
-
-    pub(super) fn for_provider(run_attempt_id: Uuid, legacy_plan: bool) -> Arc<Self> {
         Arc::new(Self {
-            legacy_plan,
             bridge: ExecutorApprovalBridge::for_process_host(Approvals::new(), run_attempt_id),
         })
     }
@@ -36,13 +27,6 @@ impl ExecutorApprovalService for ProcessHostApprovals {
     }
 
     async fn create_tool_approval(&self, tool_name: &str) -> Result<String, ExecutorApprovalError> {
-        // Plan transition is a separate legacy contract, outside command/file
-        // permissions. Preserve it until its own UI/control migration.
-        if self.legacy_plan && tool_name == "plan" {
-            return NoopExecutorApprovalService
-                .create_tool_approval(tool_name)
-                .await;
-        }
         self.bridge.create_tool_approval(tool_name).await
     }
 
@@ -51,11 +35,6 @@ impl ExecutorApprovalService for ProcessHostApprovals {
         id: &str,
         cancel: CancellationToken,
     ) -> Result<ApprovalStatus, ExecutorApprovalError> {
-        if id == "noop" {
-            return NoopExecutorApprovalService
-                .wait_tool_approval(id, cancel)
-                .await;
-        }
         self.bridge.wait_tool_approval(id, cancel).await
     }
 
@@ -317,12 +296,25 @@ mod tests {
                 );
             }
         }
+        if matches!(case.as_str(), "ui" | "mcp") {
+            emit(
+                json!({"method":"item/completed","params":{"threadId":"root","turnId":"turn",
+                "item":{"type":"plan","id":"plan-item","text":"Plan after the answer"}}}),
+            );
+            emit(
+                json!({"method":"turn/completed","params":{"threadId":"root",
+                "turn":{"id":"turn","status":"completed"}}}),
+            );
+            // The parent closes the transport on completion, before the test harness can print.
+            std::process::exit(0);
+        }
     }
 
     #[tokio::test]
     async fn host_question_controls_round_trip_to_original_native_request() {
         use executors::{
             executors::{
+                ExecutorExitResult,
                 codex::{
                     client::{AppServerClient, LogWriter},
                     jsonrpc::{ExitSignalSender, JsonRpcCallbacks, JsonRpcPeer},
@@ -346,13 +338,15 @@ mod tests {
                 let service = ProcessHostApprovals::new(Uuid::new_v4());
                 let cancel = CancellationToken::new();
                 let (writer, reader) = tokio::io::duplex(65536);
-                let client = AppServerClient::new(LogWriter::new(writer), Some(service.clone()), false, false, ExecutionMode::Code, None, None, cancel.clone());
+                let plans = matches!(case, "ui" | "mcp");
+                let mode = if plans { ExecutionMode::Plan } else { ExecutionMode::Code };
+                let client = AppServerClient::new(LogWriter::new(writer), Some(service.clone()), false, mode, None, None, cancel.clone());
                 client.register_session("root").await.unwrap();
                 let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
                     .args(["--exact","process_host::approvals::tests::native_question_fixture","--ignored","--nocapture"])
                     .env("LVK_376_CASE", case).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped())
                     .kill_on_drop(true).spawn().unwrap();
-                let (exit, _exit_rx) = tokio::sync::oneshot::channel();
+                let (exit, exit_rx) = tokio::sync::oneshot::channel();
                 let peer = JsonRpcPeer::spawn(child.stdin.take().unwrap(), child.stdout.take().unwrap(), client.clone(), ExitSignalSender::new(exit), cancel.clone());
                 client.connect(peer.clone());
                 let mut lines = BufReader::new(reader).lines();
@@ -400,6 +394,10 @@ mod tests {
                         if serde_json::from_str::<Value>(&line).is_ok_and(|v| v["type"] == "input_resolved") { break; }
                     }
                     child.kill().await.unwrap();
+                }
+                if plans {
+                    assert!(matches!(exit_rx.await.unwrap(), ExecutorExitResult::Success));
+                    assert_eq!(client.execution_mode(), ExecutionMode::Plan);
                 }
                 let status = child.wait().await.unwrap();
                 if case != "cancel" { assert!(status.success(), "{case}: {status}"); }
@@ -495,8 +493,8 @@ mod tests {
             "native-cancel",
         ] {
             tokio::time::timeout(Duration::from_secs(10), async {
-                let service = ProcessHostApprovals::for_provider(Uuid::new_v4(), false);
-                let other = ProcessHostApprovals::for_provider(Uuid::new_v4(), false);
+                let service = ProcessHostApprovals::new(Uuid::new_v4());
+                let other = ProcessHostApprovals::new(Uuid::new_v4());
                 let cancel = CancellationToken::new();
                 let (writer, reader) = tokio::io::duplex(65536);
                 let client = ClaudeAgentClient::new(
@@ -590,18 +588,5 @@ mod tests {
             .await
             .unwrap();
         }
-    }
-
-    #[tokio::test]
-    async fn legacy_plan_contract_is_unchanged() {
-        let service = ProcessHostApprovals::new(Uuid::new_v4());
-        let plan = service.create_tool_approval("plan").await.unwrap();
-        assert!(matches!(
-            service
-                .wait_tool_approval(&plan, CancellationToken::new())
-                .await
-                .unwrap(),
-            ApprovalStatus::Approved
-        ));
     }
 }

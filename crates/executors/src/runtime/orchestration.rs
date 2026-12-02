@@ -228,9 +228,6 @@ pub enum AgentRunPortCommand {
     Steer {
         content: String,
     },
-    UpdatePlanGoalDraft {
-        objective: String,
-    },
     GoalUpdate {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         objective: Option<String>,

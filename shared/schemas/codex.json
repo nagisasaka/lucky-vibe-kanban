@@ -242,8 +242,7 @@
         "code",
         "review",
         "plan",
-        "goal",
-        "plan_with_goal"
+        "goal"
       ],
       "default": "code",
       "title": "Execution Mode",
@@ -263,10 +262,6 @@
         {
           "key": "settings:executorSchemas.codex.execution_mode.options.goal",
           "source": "Goal"
-        },
-        {
-          "key": "settings:executorSchemas.codex.execution_mode.options.plan_with_goal",
-          "source": "Plan with Goal"
         }
       ],
       "x-lvk-i18n-title": "settings:executorSchemas.codex.execution_mode.title",

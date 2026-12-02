@@ -62,9 +62,18 @@ within the permissions enforced by LVK and the conversation host.
   `steer_execution` for a live run or `continue_execution` for a terminal run.
   Do not silently create another attempt. Inspect `list_run_commands` and
   `get_run_command` when direct LVK/Codex instructions may supersede the chat.
+- Codex PLAN ends with a plan and keeps the Issue's column. Read it with
+  `get_execution(section="plan")`. When implementation is authorized, send
+  the current instruction in a separate CODE or GOAL Run.
+- After starting PLAN, share the Workspace link where the human can answer
+  questions. Check pending questions when the human reports one or asks for
+  status. If a real continuation mechanism is available, use
+  `list_project_sessions` to locate the current Session and check questions
+  within the delegated scope. Escalate new decisions to the human.
 - For questions, use `list_questions`, then `get_question` for the complete
   question, options, kind and revision. Send `answer_question` only to that
-  unanswered specification question; this tool never grants execution permission.
+  current unanswered specification question. Refresh before replying to avoid
+  duplicating a Workspace answer. Answers continue PLAN under its existing permissions.
 - For execution approvals, read every `get_question(kind=approval)` page at the
   same revision, including target, operation, arguments and single-request scope.
   After the user explicitly chooses approve/deny, external authenticated members
@@ -221,8 +230,7 @@ and asks for implementation, verification, a commit, and a report. Remote and
 stdio `start_workspace` accept an optional `goal_objective` in Codex Goal mode.
 Omit it or use null for the generated objective. Use a nonblank value for
 task-specific completion criteria and execution constraints. In stdio, provide
-either `goal_objective` or the existing `prompt`. Legacy `plan_with_goal` runs
-Plan. Select `goal` to use `goal_objective`.
+either `goal_objective` or the existing `prompt`.
 
 The 4,000 Unicode-character budget includes LVK's Issue reference, operation
 ID, and any applicable attachment, profile and concurrency text. If admission

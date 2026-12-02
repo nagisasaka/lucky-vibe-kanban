@@ -67,6 +67,21 @@ impl ExecutionEnv {
         ))
     }
 
+    pub(crate) fn resume_instructions_for_mode(
+        &self,
+        profile_contract: &str,
+        mode: crate::profile::ExecutionMode,
+    ) -> Option<crate::instruction_delivery::ResumeInstructions> {
+        use crate::instruction_delivery::{mode_declaration, mode_policy};
+
+        let declaration = mode_declaration(mode);
+        let policy = mode_policy(mode).unwrap_or_default();
+        let mut receipt =
+            self.resume_instructions(&format!("{profile_contract}\nmode={mode:?}\n{policy}"))?;
+        receipt.current = format!("{declaration}\n\n{}", receipt.current);
+        Some(receipt)
+    }
+
     /// Host-provided Project storage and repository system artifact directories. Passed through process-host
     /// as regular environment metadata, without changing user configuration.
     pub fn shared_resource_roots(&self) -> Vec<PathBuf> {
@@ -182,6 +197,49 @@ impl ExecutionEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mode_receipts_follow_the_current_contract_across_reentry_and_compaction() {
+        use crate::{instruction_delivery::REVIEW_INSTRUCTIONS, profile::ExecutionMode};
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = ExecutionEnv::new(RepoContext::new(dir.path().to_path_buf(), vec![]));
+        env.insert("LVK_CURRENT_MEMORY_INSTRUCTIONS", "current");
+        env.insert("LVK_FIXED_MEMORY_INSTRUCTIONS", "fixed");
+        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", "fixed\n\ncurrent");
+        let context = |mode| env.resume_instructions_for_mode("profile", mode).unwrap();
+        let review = context(ExecutionMode::Review);
+        let plan = context(ExecutionMode::Plan);
+        let code = context(ExecutionMode::Code);
+        let goal = context(ExecutionMode::Goal);
+        let thread = "shared-native-thread";
+
+        review.acknowledge(thread).unwrap();
+        assert!(context(ExecutionMode::Review).matches(thread));
+        assert!(!review.current.contains(REVIEW_INSTRUCTIONS));
+        assert!(
+            review
+                .current
+                .contains("Current REVIEW instructions still apply")
+        );
+        assert!(review.current.contains("latest version taking precedence"));
+        assert!(!plan.matches(thread));
+        plan.acknowledge(thread).unwrap();
+        assert!(!code.matches(thread));
+        code.acknowledge(thread).unwrap();
+        assert!(!review.matches(thread));
+        assert!(!goal.matches(thread));
+        goal.acknowledge(thread).unwrap();
+        assert!(context(ExecutionMode::Goal).matches(thread));
+        assert!(!code.matches(thread));
+        goal.observe_compaction(thread, "compact-1").unwrap();
+        assert!(!goal.matches(thread));
+        goal.acknowledge(thread).unwrap();
+        let edited = env
+            .resume_instructions_for_mode("updated-profile", ExecutionMode::Goal)
+            .unwrap();
+        assert!(!edited.matches(thread));
+    }
 
     #[test]
     fn instruction_contract_fingerprint_excludes_current_values_but_not_policy_or_scope() {

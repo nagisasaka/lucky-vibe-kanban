@@ -1,8 +1,9 @@
 # REVIEW mode regression checks
 
 REVIEW is a Codex execution mode on the ordinary CODE conversation path. The
-checks keep execution mode separate from sandbox/approval policy and do not use
-PLAN approval, Goal continuation, automatic Issue comments or a new report format.
+checks keep execution mode separate from sandbox and approval policy. The PLAN
+scenario answers a structured question in the browser, reloads the saved plan,
+and explicitly submits a CODE follow-up in the same Session.
 
 Run the focused frontend checks:
 

@@ -2,7 +2,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 import { execFileSync, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 async function configureFixture(request: APIRequestContext) {
@@ -149,6 +149,73 @@ test("real UI/SQLite preserves REVIEW through reload and executes a bounded norm
       .filter((value) => value.method === "turn/start")
       .every((value) => value.collaboration_mode === "default"),
   ).toBeTruthy();
+});
+
+test("PLAN answers in the same Run and keeps the finished plan in browser history", async ({
+  page,
+  request,
+}) => {
+  const traceDir = process.env.LVK_REVIEW_FIXTURE_TRACE!;
+  const previousTraces = new Set(readdirSync(traceDir));
+  const turnModes = () => readdirSync(traceDir)
+    .filter((name) => !previousTraces.has(name))
+    .flatMap((name) => readFileSync(join(traceDir, name), "utf8").trim().split("\n"))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((event) => event.method === "turn/start")
+    .map((event) => event.collaboration_mode);
+  const api = await configureFixture(request);
+  const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
+  mkdirSync(directory);
+  execFileSync("git", ["init", "--quiet", "-b", "main", directory]);
+  writeFileSync(join(directory, "source.txt"), "tracked fixture\n");
+  execFileSync("git", ["-C", directory, "add", "source.txt"]);
+  execFileSync("git", ["-C", directory, "-c", "user.name=Fixture", "-c",
+    "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "initial"]);
+  const repo = await api("/api/repos", { path: directory });
+  const created = await api("/api/workspaces/start", {
+    mode: "worktree",
+    name: "PLAN browser fixture",
+    repos: [{ repo_id: repo.id, target_branch: "main" }],
+    linked_issue: null,
+    executor_config: { executor: "CODEX", execution_mode: "plan", permission_policy: "SUPERVISED" },
+    prompt: "Ask a question during PLAN",
+  });
+  const run = created.agent_run.agent_run_id;
+  const session = created.agent_run.state.session_id;
+  const state = () => api(`/api/agent-runs/${run}`);
+  const runs = () => api(`/api/agent-runs/session/${session}`);
+  await expect.poll(async () => (await state()).status).toBe("awaiting_input");
+  await page.goto(`/workspaces/${created.workspace.id}`);
+  await page.keyboard.press("Escape");
+  await expect(page.getByText("Which evidence should the plan use?").first()).toBeVisible();
+  await page.getByRole("button", { name: /Review history/ }).click();
+  await expect.poll(async () => (await state()).status).toBe("succeeded");
+  await page.reload();
+  await expect(page.getByText("Fixture plan after the answer.", { exact: true })).toBeVisible();
+  expect(await runs()).toHaveLength(1);
+  expect(turnModes()).toEqual(["plan"]);
+  expect((await runs())[0].execution_mode).toBe("plan");
+  const workspaceRoot: string = created.workspace.container_ref;
+  const checkout = [workspaceRoot, ...readdirSync(workspaceRoot).map((name) => join(workspaceRoot, name))]
+    .find((path) => existsSync(join(path, "source.txt")));
+  expect(checkout).toBeTruthy();
+  expect(execFileSync("git", ["-C", checkout!, "diff", "HEAD", "--exit-code"], {encoding: "utf8"})).toBe("");
+  expect(readFileSync(join(checkout!, "source.txt"), "utf8")).toBe("tracked fixture\n");
+
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Code", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Markdown editor" });
+  await editor.fill("Explicit follow-up after considering the plan.");
+  const sent = page.waitForResponse((response) => response.url().endsWith("/follow-up") && response.request().method() === "POST");
+  await editor.press("Enter");
+  const response = await sent;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  expect(response.request().postDataJSON().executor_config.execution_mode).toBe("code");
+  const followUp = (await response.json()).data.agent_run_id;
+  await expect.poll(async () => (await api(`/api/agent-runs/${followUp}`)).status).toBe("succeeded");
+  expect(await runs()).toHaveLength(2);
+  expect(turnModes().sort()).toEqual(["default", "plan"]);
 });
 
 test("browser steers the current Codex Run after a Goal completes in the same Session", async ({

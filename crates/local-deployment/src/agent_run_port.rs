@@ -161,20 +161,10 @@ impl FrozenDirectProviderLaunchSpec {
                 },
             );
         }
-        let input = if provider == DirectProvider::ClaudeCode
-            && env.get("LVK_REVIEW_CODE_HANDOFF").is_some()
-            && !request.input.content.trim_start().starts_with('/')
-        {
-            format!(
-                "{}\n\n{}",
-                executors::executors::provider_adapter::REVIEW_CODE_HANDOFF,
-                request.input.content
-            )
-        } else {
-            request.input.content.clone()
-        };
         let prompt = executors::executors::provider_adapter::prompt_with_repository_memory(
-            provider, &input, &env,
+            provider,
+            &request.input.content,
+            &env,
         );
         if provider != DirectProvider::Codex
             && !request.input.content.trim_start().starts_with('/')
@@ -1157,26 +1147,6 @@ impl LocalAgentRunPort {
             PathBuf::from(&request.workspace.path),
             repo_names,
         ));
-        if attempt.provider_session.is_some() && attempt.reset_to_message_id.is_none() {
-            let handoff: bool = sqlx::query_scalar(
-                "SELECT COALESCE(r.execution_mode='code' AND
-                   (SELECT p.execution_mode FROM agent_runs p WHERE p.session_id=r.session_id
-                    AND p.rowid<r.rowid AND EXISTS (
-                        SELECT 1 FROM agent_run_attempts a JOIN agent_process_registry h ON h.run_attempt_id=a.id
-                        WHERE a.agent_run_id=p.id AND h.process_started_at IS NOT NULL
-                    ) ORDER BY p.rowid DESC LIMIT 1)='review',0)
-                 FROM agent_runs r WHERE r.id=?",
-            )
-            .bind(request.agent_run_id)
-            .fetch_optional(&self.db.pool)
-            .await
-            .map_err(port_database)?
-            .unwrap_or(false);
-            if handoff {
-                env.insert("LVK_REVIEW_CODE_HANDOFF", "1");
-            }
-        }
-
         if openwiki_reviewer {
             env.repo_context.workspace_root =
                 services::services::openwiki::bootstrap::review_workspace(
@@ -3876,31 +3846,6 @@ impl AgentRunPort for LocalAgentRunPort {
                     Some(command.command_id),
                 )
                 .await
-            }
-            AgentRunPortCommand::UpdatePlanGoalDraft { objective } => {
-                let (request, attempt) = self.load_request(agent_run_id).await?;
-                if self.query(agent_run_id).await?.state.status.is_terminal() {
-                    return Err(AgentRunPortError::Rejected(
-                        "cannot update a draft on a terminal AgentRun".to_string(),
-                    ));
-                }
-                if objective.trim().is_empty() {
-                    return Err(AgentRunPortError::Rejected(
-                        "Plan with Goal objective must not be empty".to_string(),
-                    ));
-                }
-                let provider = self.provider(&request.provider_id)?;
-                let direct_control = DirectControl::UpdatePlanGoalDraft {
-                    objective: objective.clone(),
-                };
-                let bytes = encode_control(
-                    provider,
-                    &attempt.capability_snapshot,
-                    direct_control.clone(),
-                )
-                .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-                self.write_attached_control(&attempt, &bytes, direct_control)
-                    .await
             }
             AgentRunPortCommand::GoalUpdate {
                 objective,

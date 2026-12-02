@@ -35,7 +35,6 @@ pub enum ExecutionMode {
     Review,
     Plan,
     Goal,
-    PlanWithGoal,
 }
 
 impl ExecutionMode {

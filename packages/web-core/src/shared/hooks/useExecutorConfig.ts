@@ -10,7 +10,6 @@ import { filterVisibleAgents } from '@/shared/lib/agentVisibility';
 import { usePresetOptions } from '@/shared/hooks/usePresetOptions';
 import {
   mergeExecutorOverrides,
-  normaliseExecutionMode,
   resolveExecutorOverride,
 } from '@/shared/lib/executorOverrides';
 
@@ -198,7 +197,7 @@ function useEffectiveOverrides(
       }
     }
 
-    return normaliseExecutionMode(resolved);
+    return resolved;
   }, [
     effectiveExecutor,
     resolvedVariant,

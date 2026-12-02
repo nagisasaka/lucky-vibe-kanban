@@ -1413,6 +1413,7 @@
         "modeCode": "Code",
         "modeReview": "Review",
         "modePlan": "Plan",
+        "planHint": "Prepare a plan and stop. Start a separate Code or Goal run to implement it.",
         "modeGoal": "Goal",
         "reviewHint": "Review and investigate; report findings and stop. Implementation requires a separate instruction.",
         "todoRunHint": "TODO allows Review only. Move the Issue to Ready to start implementation.",
@@ -3767,8 +3768,7 @@
               "code": "Code",
               "review": "Review",
               "plan": "Plan",
-              "goal": "Goal",
-              "plan_with_goal": "Plan with Goal"
+              "goal": "Goal"
             }
           },
           "goal_token_budget": {

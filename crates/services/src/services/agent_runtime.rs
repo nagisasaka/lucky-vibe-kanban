@@ -216,7 +216,8 @@ impl<'a> AgentRuntimeReadService<'a> {
                    ar.session_id,
                    at.id AS turn_id,
                    attempt.finished_at AS completed_at,
-                   json_quote(ar.execution_mode) AS execution_mode,
+                   json_quote(CASE WHEN ar.execution_mode IN ('code','review','plan','goal')
+                        THEN ar.execution_mode END) AS execution_mode,
                    state.state_json,
                    ar.created_at,
                    ar.updated_at

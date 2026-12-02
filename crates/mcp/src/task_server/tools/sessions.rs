@@ -92,7 +92,7 @@ struct RunCodingAgentInSessionRequest {
     )]
     reasoning_id: Option<String>,
     #[schemars(
-        description = "First Run only: execution mode, including supported Goal mode. For later Runs use overrides."
+        description = "First Run only: Codex supports Code, Review, standalone Plan, and Goal. Claude Code supports Code and Review. For later Runs use overrides."
     )]
     execution_mode: Option<ExecutionMode>,
     #[schemars(description = "Session ID to run the coding agent in")]

@@ -346,10 +346,7 @@ impl SharedHost {
             provider_session: launch.provider_session.as_ref(),
             reset_to_message_id: launch.reset_to_message_id.as_deref(),
             selected_skills: &launch.selected_skills,
-            approvals: approvals::ProcessHostApprovals::for_provider(
-                launch.run_attempt_id,
-                launch.provider == DirectProvider::Codex,
-            ),
+            approvals: approvals::ProcessHostApprovals::new(launch.run_attempt_id),
             current_dir: &launch.current_dir,
             env: &env,
         })

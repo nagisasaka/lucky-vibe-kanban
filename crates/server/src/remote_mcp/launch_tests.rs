@@ -620,12 +620,7 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
         "Maximum supplied objective with these additions: {max_explicit}"
     )));
 
-    for (mode, objective) in [
-        ("goal", ""),
-        ("goal", "　 "),
-        ("code", "work"),
-        ("plan_with_goal", "work"),
-    ] {
+    for (mode, objective) in [("goal", ""), ("goal", "　 "), ("code", "work")] {
         let mut invalid = short.clone();
         invalid["request_id"] = json!(Uuid::new_v4());
         invalid["execution_mode"] = json!(mode);

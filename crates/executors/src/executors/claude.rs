@@ -844,14 +844,12 @@ impl StandardCodingAgentExecutor for ClaudeCode {
 }
 
 impl ClaudeCode {
-    fn build_run_prompt(&self, prompt: &str) -> String {
+    fn run_mode(&self) -> crate::profile::ExecutionMode {
+        use crate::profile::ExecutionMode;
         if self.review_mode {
-            self.append_prompt.combine_prompt(&format!(
-                "{}\n\n{prompt}",
-                super::codex::REVIEW_INSTRUCTIONS
-            ))
+            ExecutionMode::Review
         } else {
-            self.append_prompt.combine_prompt(prompt)
+            ExecutionMode::Code
         }
     }
 
@@ -872,16 +870,28 @@ impl ClaudeCode {
         }
         self.check_subscription_login(current_dir, env).await?;
         let (program_path, args) = command_parts.into_resolved().await?;
-        let mut combined_prompt = self.build_run_prompt(prompt);
-        let memory = env.get("LVK_DELIVERED_USER_SUFFIX").cloned();
-        let mut additional_instructions = format!(
-            "{}{}",
-            memory.unwrap_or_default(),
+        let mode = self.run_mode();
+        let mode_instructions = crate::instruction_delivery::mode_instructions(mode);
+        let slash_command = prompt.trim_start().starts_with('/');
+        let mut combined_prompt = if slash_command {
+            self.append_prompt.combine_prompt(prompt)
+        } else {
+            self.append_prompt
+                .combine_prompt(&format!("{prompt}\n\n{mode_instructions}"))
+        };
+        let marked_suffix = env.get("LVK_DELIVERED_USER_SUFFIX").cloned();
+        let mut additional_instructions = if slash_command {
             self.append_prompt.get().unwrap_or_default()
-        );
+        } else {
+            format!(
+                "{}\n\n{mode_instructions}{}",
+                marked_suffix.as_deref().unwrap_or_default(),
+                self.append_prompt.get().unwrap_or_default()
+            )
+        };
 
         let manual_compact = prompt.split_whitespace().next() == Some("/compact");
-        let marked_suffix = env.get("LVK_DELIVERED_USER_SUFFIX").cloned().or_else(|| {
+        let original_suffix = marked_suffix.or_else(|| {
             manual_compact
                 .then(|| {
                     env.repository_memory_instructions()
@@ -894,11 +904,14 @@ impl ClaudeCode {
             .find(|pair| pair[0] == "--resume")
             .map(|pair| pair[1].clone());
         let candidate = env
-            .resume_instructions(&serde_json::to_string(self)?)
+            .resume_instructions_for_mode(&serde_json::to_string(self)?, mode)
             .map(|receipt| {
                 instructions::Instructions::new(
                     receipt,
-                    marked_suffix.clone().unwrap_or_default(),
+                    format!(
+                        "{}\n\n{mode_instructions}",
+                        original_suffix.as_deref().unwrap_or_default()
+                    ),
                     session.clone(),
                 )
             });
@@ -931,7 +944,7 @@ impl ClaudeCode {
                 .as_ref()
                 .is_none_or(Vec::is_empty)
             && !args.iter().any(|a| a == "--resume-session-at")
-            && let Some(suffix) = marked_suffix.as_ref()
+            && let Some(suffix) = original_suffix.as_ref()
             && let Some(human) = prompt
                 .strip_suffix(suffix)
                 .or(manual_compact.then_some(prompt))
@@ -978,6 +991,11 @@ impl ClaudeCode {
             .current_dir(current_dir)
             .env("NPM_CONFIG_LOGLEVEL", "error")
             .args(&args);
+
+        // Keep slash command syntax intact when supplying the current mode.
+        if slash_command {
+            command.args(["--append-system-prompt", &mode_instructions]);
+        }
 
         if protected_roots.is_none()
             && (self.model.is_none() || self.effort.is_none())
@@ -3319,19 +3337,17 @@ mod tests {
         config.permission_policy = Some(PermissionPolicy::Supervised);
         config.execution_mode = Some(ExecutionMode::Review);
         agent.apply_direct_overrides(&config);
-        let review = agent.build_run_prompt("Investigate the failing test.");
-        assert!(review.contains(super::super::codex::REVIEW_INSTRUCTIONS));
-        assert!(review.contains("Investigate the failing test."));
+        let review = crate::instruction_delivery::mode_instructions(agent.run_mode());
+        assert!(review.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
         let permission = agent.get_preset_options().permission_policy;
         let model = agent.model.clone();
         let effort = agent.effort.clone();
 
         config.execution_mode = Some(ExecutionMode::Code);
         agent.apply_direct_overrides(&config);
-        assert_eq!(
-            agent.build_run_prompt("Implement the agreed fix."),
-            "Implement the agreed fix."
-        );
+        let code = crate::instruction_delivery::mode_instructions(agent.run_mode());
+        assert!(code.contains("mode for this Run is CODE"));
+        assert!(!code.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
         assert_eq!(agent.get_preset_options().permission_policy, permission);
         assert_eq!(agent.model, model);
         assert_eq!(agent.effort, effort);
