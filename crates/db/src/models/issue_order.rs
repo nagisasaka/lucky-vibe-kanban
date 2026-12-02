@@ -3,6 +3,19 @@ use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 pub async fn promote(conn: &mut SqliteConnection, issue_id: Uuid) -> Result<(), sqlx::Error> {
+    promote_with_rank(conn, issue_id, true).await
+}
+
+/// Place a new card without counting its provisional rank.
+pub async fn promote_new(conn: &mut SqliteConnection, issue_id: Uuid) -> Result<(), sqlx::Error> {
+    promote_with_rank(conn, issue_id, false).await
+}
+
+async fn promote_with_rank(
+    conn: &mut SqliteConnection,
+    issue_id: Uuid,
+    include_current_rank: bool,
+) -> Result<(), sqlx::Error> {
     // The existing global UI-preferences scratch is shared by browser sessions.
     // Read it in the event transaction, including while the board is unmounted.
     let preferences: Option<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
@@ -29,10 +42,12 @@ pub async fn promote(conn: &mut SqliteConnection, issue_id: Uuid) -> Result<(), 
             SELECT CASE WHEN ? THEN COALESCE(MAX(other.sort_order), -1) + 1 ELSE COALESCE(MIN(other.sort_order), 1) - 1 END FROM local_issues other
             WHERE other.project_id = local_issues.project_id
               AND other.status_id = local_issues.status_id
+              AND (? OR other.id != local_issues.id)
         )
         WHERE id = ?"#,
     )
     .bind(descending)
+    .bind(include_current_rank)
     .bind(issue_id)
     .execute(conn)
     .await?;

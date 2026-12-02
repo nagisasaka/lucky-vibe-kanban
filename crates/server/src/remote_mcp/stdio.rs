@@ -399,7 +399,7 @@ async fn prepare(
             start_date: None,
             target_date: None,
             completed_at: None,
-            sort_order: 0.0,
+            sort_order: None,
             parent_issue_id: a.parent_issue_id,
             parent_issue_sort_order: None,
             extension_metadata: json!({}),
@@ -1222,7 +1222,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn create_issue_requires_an_explicit_status_in_the_project() {
-        let (remote, _, _, target, _) = super::super::runtime_write_tests::fixture().await;
+        let (remote, _, _, target, existing) = super::super::runtime_write_tests::fixture().await;
         let mut input = json!({"project_id":target.project_id,"title":"Create fixture"});
         for status in [None, Some(Uuid::new_v4())] {
             if let Some(status) = status {
@@ -1240,6 +1240,33 @@ mod tests {
             assert_eq!(response["result"]["code"], "invalid_status_id");
             assert!(response["result"].to_string().contains("status_id"));
         }
+        let existing = crate::routes::local_remote::get_local_issue(&remote.pool, existing)
+            .await
+            .unwrap();
+        let preferences = json!({"data":{"kanban_project_view_preferences":{
+            target.project_id.to_string():{"team":{"filters":{"sortField":"sort_order","sortDirection":"desc"}}}
+        }}});
+        sqlx::query("INSERT INTO scratch(id,scratch_type,payload) VALUES(?,'UI_PREFERENCES',?)")
+            .bind(Uuid::from_u128(1))
+            .bind(preferences.to_string())
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        input["status_id"] = json!(existing.status_id);
+        let response = issue_write(
+            remote.operations(),
+            "internal-owner".into(),
+            "create_issue".into(),
+            input,
+        )
+        .await
+        .unwrap();
+        assert_eq!(response["status"], "succeeded", "{response}");
+        let id: Uuid = serde_json::from_value(response["result"]["issue_id"].clone()).unwrap();
+        let created = crate::routes::local_remote::get_local_issue(&remote.pool, id)
+            .await
+            .unwrap();
+        assert_eq!(created.sort_order, existing.sort_order + 1.0);
     }
 
     #[tokio::test]

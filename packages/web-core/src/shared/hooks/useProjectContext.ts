@@ -3,6 +3,7 @@ import { createHmrContext } from '@/shared/lib/hmrContext';
 import type { InsertResult, MutationResult } from '@/shared/lib/electric/types';
 import type { SyncError } from '@/shared/lib/electric/types';
 import type {
+  Issue as IssueDetail,
   IssueSummary as Issue,
   ProjectStatus,
   Tag,
@@ -60,7 +61,7 @@ export interface ProjectContextValue {
   retry: () => void;
 
   // Issue mutations
-  insertIssue: (data: CreateIssueRequest) => InsertResult<Issue>;
+  createIssue: (data: CreateIssueRequest) => Promise<IssueDetail>;
   updateIssue: (
     id: string,
     changes: Partial<UpdateIssueRequest>

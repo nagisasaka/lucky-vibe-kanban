@@ -10,21 +10,32 @@ pub(super) async fn sync_kanban_lifecycle(
     event: &AgentEventEnvelope,
     previous: &(AgentRunStatus, Option<Uuid>),
 ) -> Result<(), sqlx::Error> {
-    if !matches!(event.payload, AgentEventPayload::LifecycleChanged { .. }) {
+    let AgentEventPayload::LifecycleChanged { status } = event.payload else {
         return Ok(());
+    };
+    let new_attempt = previous.1 != Some(event.run_attempt_id);
+    let starting = status == AgentRunStatus::Running
+        && (matches!(
+            previous.0,
+            AgentRunStatus::Pending | AgentRunStatus::Starting
+        ) || new_attempt);
+    let terminal = status.is_terminal() && !previous.0.is_terminal();
+    let awaiting_attention = matches!(
+        status,
+        AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
+    ) && status != previous.0;
+    if starting || terminal {
+        let drives_kanban: bool = sqlx::query_scalar(
+            "SELECT COALESCE(execution_mode IN ('code','goal'), 0) FROM agent_runs WHERE id=?",
+        )
+        .bind(event.agent_run_id)
+        .fetch_one(&mut **tx)
+        .await?;
+        if drives_kanban {
+            sync_status(tx, event, status, starting).await?;
+        }
     }
-    let drives_kanban: bool = sqlx::query_scalar(
-        "SELECT COALESCE(execution_mode IN ('code','goal'), 0) FROM agent_runs WHERE id=?",
-    )
-    .bind(event.agent_run_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if !drives_kanban {
-        return Ok(());
-    }
-    sync_status(tx, event, previous).await?;
-    if matches!(event.payload, AgentEventPayload::LifecycleChanged { status } if status.is_terminal() && (!previous.0.is_terminal() || previous.1 != Some(event.run_attempt_id)))
-    {
+    if starting || awaiting_attention || (status.is_terminal() && (terminal || new_attempt)) {
         let issue_id: Option<Uuid> = sqlx::query_scalar(
             "SELECT l.issue_id FROM local_workspace_links l JOIN agent_runs r ON r.workspace_id = l.workspace_id WHERE r.id = ?",
         ).bind(event.agent_run_id).fetch_optional(&mut **tx).await?;
@@ -38,20 +49,9 @@ pub(super) async fn sync_kanban_lifecycle(
 async fn sync_status(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
     event: &AgentEventEnvelope,
-    previous: &(AgentRunStatus, Option<Uuid>),
+    status: AgentRunStatus,
+    starting: bool,
 ) -> Result<(), sqlx::Error> {
-    let AgentEventPayload::LifecycleChanged { status } = event.payload else {
-        return Ok(());
-    };
-    let starting = status == AgentRunStatus::Running
-        && (matches!(
-            previous.0,
-            AgentRunStatus::Pending | AgentRunStatus::Starting
-        ) || previous.1 != Some(event.run_attempt_id));
-    let terminal = status.is_terminal() && !previous.0.is_terminal();
-    if !starting && !terminal {
-        return Ok(());
-    }
     let issue: Option<(Uuid, Uuid)> = sqlx::query_as(
         r#"
         SELECT i.id, i.project_id FROM local_issues i

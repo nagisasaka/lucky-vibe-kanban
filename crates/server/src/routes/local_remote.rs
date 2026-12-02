@@ -977,7 +977,7 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     .bind(request.start_date)
     .bind(request.target_date)
     .bind(request.completed_at)
-    .bind(request.sort_order)
+    .bind(request.sort_order.unwrap_or_default())
     .bind(request.parent_issue_id)
     .bind(request.parent_issue_sort_order)
     .bind(extension_metadata)
@@ -985,6 +985,9 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     .execute(&mut *tx)
     .await?;
 
+    if request.sort_order.is_none() {
+        db::models::issue_order::promote_new(&mut tx, id).await?;
+    }
     db::issue_search::sync(&mut tx, id).await?;
     for tag in tag_ids {
         db::models::board_tag::add(&mut tx, id, *tag, None)
@@ -3365,7 +3368,7 @@ mod tests {
             start_date: None,
             target_date: None,
             completed_at: None,
-            sort_order: 0.0,
+            sort_order: Some(0.0),
             parent_issue_id: None,
             parent_issue_sort_order: None,
             extension_metadata: Value::Null,
@@ -3618,6 +3621,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn issue_creation_uses_persisted_manual_direction_and_preserves_explicit_ranks() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("../db/migrations").run(&pool).await.unwrap();
+        let project = super::create_local_project(&pool, project_request("RANK"))
+            .await
+            .unwrap()
+            .id;
+        let statuses = super::list_project_statuses(&pool, project).await.unwrap();
+        for (status, direction, ranks) in [
+            (statuses[0].id, "asc", [0.0, 9.0, 8.0, 7.0]),
+            (statuses[1].id, "desc", [0.0, -9.0, -8.0, -7.0]),
+        ] {
+            let prefs = serde_json::json!({"data":{
+                "kanban_project_view_preferences":{project.to_string():{"team":{"filters":{
+                    "sortField":"sort_order","sortDirection":direction
+                }}}}
+            }});
+            sqlx::query("INSERT OR REPLACE INTO scratch(id,scratch_type,payload) VALUES(?,'UI_PREFERENCES',?)")
+                .bind(Uuid::from_u128(1)).bind(prefs.to_string()).execute(&pool).await.unwrap();
+            let mut request = issue_request(project, status);
+            request.sort_order = None;
+            let empty = super::create_local_issue(&pool, request.clone())
+                .await
+                .unwrap();
+            assert_eq!(empty.sort_order, ranks[0]);
+            super::update_local_issue_checked(
+                &pool,
+                empty.id,
+                serde_json::from_value(serde_json::json!({"sort_order": ranks[1]})).unwrap(),
+                None,
+            )
+            .await
+            .unwrap();
+            let first = super::create_local_issue(&pool, request.clone())
+                .await
+                .unwrap();
+            assert_eq!(first.sort_order, ranks[2]);
+            let second = super::create_local_issue(&pool, request).await.unwrap();
+            assert_eq!(second.sort_order, ranks[3]);
+            assert_eq!(
+                get_local_issue(&pool, empty.id).await.unwrap().sort_order,
+                ranks[1]
+            );
+            assert_eq!(
+                get_local_issue(&pool, first.id).await.unwrap().sort_order,
+                ranks[2]
+            );
+            assert_eq!(
+                get_local_issue(&pool, second.id).await.unwrap().sort_order,
+                ranks[3]
+            );
+
+            let mut explicit = issue_request(project, status);
+            explicit.sort_order = Some(42.0);
+            assert_eq!(
+                super::create_local_issue(&pool, explicit)
+                    .await
+                    .unwrap()
+                    .sort_order,
+                42.0
+            );
+        }
+        for overrides in [
+            serde_json::json!({"kanban_project_view_preferences":{
+                project.to_string():{"team":{"filters":{"sortField":"title"}}}
+            }}),
+            serde_json::json!({"kanban_project_view_selections":{
+                project.to_string():{"activeViewId":"personal"}
+            }}),
+        ] {
+            sqlx::query("UPDATE scratch SET payload=? WHERE id=?")
+                .bind(serde_json::json!({"data":overrides}).to_string())
+                .bind(Uuid::from_u128(1))
+                .execute(&pool)
+                .await
+                .unwrap();
+            let mut request = issue_request(project, statuses[0].id);
+            request.sort_order = None;
+            assert_eq!(
+                super::create_local_issue(&pool, request)
+                    .await
+                    .unwrap()
+                    .sort_order,
+                0.0
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn project_key_issue_creation_serializes_concurrent_writers() {
         let directory = tempfile::tempdir().unwrap();
         let pool = SqlitePoolOptions::new()
@@ -3642,15 +3738,16 @@ mod tests {
         for _ in 0..12 {
             let pool = pool.clone();
             tasks.spawn(async move {
-                super::create_local_issue(&pool, issue_request(project.id, status))
-                    .await
-                    .unwrap()
+                let mut request = issue_request(project.id, status);
+                request.sort_order = None;
+                super::create_local_issue(&pool, request).await.unwrap()
             });
         }
         let mut numbers = Vec::new();
         while let Some(result) = tasks.join_next().await {
             let issue = result.unwrap();
             assert_eq!(issue.simple_id, format!("CON-{}", issue.issue_number));
+            assert_eq!(issue.sort_order, 1.0 - issue.issue_number as f64);
             numbers.push(issue.issue_number);
         }
         numbers.sort();
@@ -3870,7 +3967,7 @@ mod tests {
                 start_date: None,
                 target_date: None,
                 completed_at: None,
-                sort_order: 1001.0,
+                sort_order: Some(1001.0),
                 parent_issue_id: None,
                 parent_issue_sort_order: None,
                 extension_metadata: Value::Null,

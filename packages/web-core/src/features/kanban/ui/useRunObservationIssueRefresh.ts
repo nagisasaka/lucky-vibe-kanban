@@ -6,7 +6,7 @@ import { useRunObservations } from './RunSpeechProvider';
 
 /**
  * While the Project's board is open and visible, observe Run lifecycle events
- * so cards follow Run start/end without waiting for the 30s fallback poll.
+ * so cards follow Run starts, attention waits and completion promptly.
  * Independent of speech: the shared observation stays single when speech is on.
  */
 export function useRunObservationIssueRefresh(projectId: string) {

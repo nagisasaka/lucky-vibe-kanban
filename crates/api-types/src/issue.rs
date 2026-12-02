@@ -99,7 +99,10 @@ pub struct CreateIssueRequest {
     pub start_date: Option<DateTime<Utc>>,
     pub target_date: Option<DateTime<Utc>>,
     pub completed_at: Option<DateTime<Utc>>,
-    pub sort_order: f64,
+    /// Explicit position, if supplied. Otherwise, the board chooses the position.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sort_order: Option<f64>,
     pub parent_issue_id: Option<Uuid>,
     pub parent_issue_sort_order: Option<f64>,
     pub extension_metadata: Value,

@@ -1,4 +1,5 @@
 import type {
+  CreateIssueRequest,
   Issue,
   UpdateIssueRequest,
   UpdateProjectRequest,
@@ -88,6 +89,21 @@ export async function bulkUpdateProjectStatuses(
     const error = await response.json();
     throw new Error(error.message || 'Failed to bulk update project statuses');
   }
+}
+
+export async function createIssue(request: CreateIssueRequest): Promise<Issue> {
+  const response = await makeRequest('/v1/issues', {
+    method: 'POST',
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(
+      error?.message || `Failed to create issue (${response.status})`
+    );
+  }
+  const result = (await response.json()) as { data: Issue };
+  return result.data;
 }
 
 export async function getIssueDetail(

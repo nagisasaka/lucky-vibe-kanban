@@ -33,6 +33,13 @@ async fn board_status(pool: &SqlitePool, issue: Uuid) -> String {
     sqlx::query_scalar("SELECT s.name FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=?")
         .bind(issue).fetch_one(pool).await.unwrap()
 }
+async fn board_rank(pool: &SqlitePool, issue: Uuid) -> f64 {
+    sqlx::query_scalar("SELECT sort_order FROM local_issues WHERE id=?")
+        .bind(issue)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
 async fn manual_status(pool: &SqlitePool, issue: Uuid, name: &str) {
     sqlx::query("UPDATE local_issues SET agent_status_owner=NULL, status_id=(SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND name=?) WHERE id=?")
         .bind(name).bind(issue).execute(pool).await.unwrap();
@@ -97,6 +104,7 @@ async fn kanban_start_success_followup_and_replay_use_both_persistence_paths() {
             );
             lifecycle(&pool, &request, &attempt, 2, AgentRunStatus::Running, host).await;
             assert_eq!(board_status(&pool, issue).await, "In Progress");
+            assert_eq!(board_rank(&pool, issue).await, -(turn as f64 * 2.0 + 1.0));
             lifecycle(
                 &pool,
                 &request,
@@ -107,6 +115,7 @@ async fn kanban_start_success_followup_and_replay_use_both_persistence_paths() {
             )
             .await;
             assert_eq!(board_status(&pool, issue).await, "In Review");
+            assert_eq!(board_rank(&pool, issue).await, -(turn as f64 * 2.0 + 2.0));
             manual_status(&pool, issue, "Ready").await;
             lifecycle(&pool, &request, &attempt, 4, AgentRunStatus::Running, host).await;
             lifecycle(
@@ -772,7 +781,7 @@ async fn kanban_activity_terminal_promotes_once_on_both_paths() {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-            assert_eq!(before, 0.0, "running is not an activity promotion");
+            assert_eq!(before, -1.0, "running promotes once");
             let mut log = event(&request, &attempt, 2);
             log.payload = AgentEventPayload::Message {
                 message: CanonicalMessage {
@@ -811,7 +820,7 @@ async fn kanban_activity_terminal_promotes_once_on_both_paths() {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-            assert!(rank < before);
+            assert_eq!(rank, before - 1.0);
             // A later terminal event for the same run cannot undo a manual order.
             sqlx::query("UPDATE local_issues SET sort_order=42 WHERE id=?")
                 .bind(issue)
@@ -825,6 +834,86 @@ async fn kanban_activity_terminal_promotes_once_on_both_paths() {
                 .await
                 .unwrap();
             assert_eq!(rank, 42.0);
+        }
+    }
+}
+
+#[tokio::test]
+async fn kanban_activity_promotes_on_start_and_wait_entry_in_all_modes() {
+    use executors::profile::ExecutionMode;
+
+    for host in [false, true] {
+        for (mode, running_column, completed_column) in [
+            (ExecutionMode::Code, "In Progress", "In Review"),
+            (ExecutionMode::Goal, "In Progress", "In Review"),
+            (ExecutionMode::Plan, "Ready", "Ready"),
+            (ExecutionMode::Review, "Ready", "Ready"),
+        ] {
+            let pool = setup_pool().await;
+            let (session, workspace) = insert_anchors(&pool).await;
+            let issue = board_fixture(&pool, workspace).await;
+            let (request, mut attempt) = requests(session, workspace, "activity-wait");
+            attempt.executor_config.execution_mode = Some(mode);
+            AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
+                .await
+                .unwrap();
+            sqlx::query(
+                "INSERT INTO local_issues(id,project_id,status_id,sort_order)
+                 SELECT ?,s.project_id,s.id,-100 FROM local_project_statuses s
+                 JOIN local_issues i ON i.project_id=s.project_id
+                 WHERE i.id=? AND s.name=?",
+            )
+            .bind(Uuid::new_v4())
+            .bind(issue)
+            .bind(running_column)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            lifecycle(&pool, &request, &attempt, 1, AgentRunStatus::Running, host).await;
+            assert_eq!(board_status(&pool, issue).await, running_column);
+            assert_eq!(board_rank(&pool, issue).await, -101.0);
+
+            for (seq, status, expected_rank) in [
+                (2, AgentRunStatus::AwaitingInput, -102.0),
+                (3, AgentRunStatus::AwaitingInput, -102.0),
+                (4, AgentRunStatus::Running, -102.0),
+                (5, AgentRunStatus::AwaitingApproval, -103.0),
+            ] {
+                lifecycle(&pool, &request, &attempt, seq, status, host).await;
+                assert_eq!(board_rank(&pool, issue).await, expected_rank);
+                assert_eq!(board_status(&pool, issue).await, running_column);
+            }
+            sqlx::query("UPDATE local_issues SET sort_order=42 WHERE id=?")
+                .bind(issue)
+                .execute(&pool)
+                .await
+                .unwrap();
+            for (seq, status) in [
+                (6, AgentRunStatus::AwaitingApproval),
+                (7, AgentRunStatus::Running),
+            ] {
+                lifecycle(&pool, &request, &attempt, seq, status, host).await;
+                assert_eq!(board_rank(&pool, issue).await, 42.0);
+            }
+            lifecycle(
+                &pool,
+                &request,
+                &attempt,
+                8,
+                AgentRunStatus::Succeeded,
+                host,
+            )
+            .await;
+            assert_eq!(board_status(&pool, issue).await, completed_column);
+            assert_eq!(
+                board_rank(&pool, issue).await,
+                if completed_column == running_column {
+                    -101.0
+                } else {
+                    41.0
+                }
+            );
         }
     }
 }

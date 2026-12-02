@@ -102,7 +102,7 @@ export function KanbanIssuePanelContainer({
     tags,
     issueAssignees,
     issueTags,
-    insertIssue,
+    createIssue,
     updateIssue,
     insertIssueAssignee,
     insertIssueTag,
@@ -634,22 +634,12 @@ export function KanbanIssuePanelContainer({
     setIsSubmitting(true);
     try {
       if (mode === 'create') {
-        // Create new issue at the top of the column
-        const statusIssues = issues.filter(
-          (i) => i.status_id === displayData.statusId
-        );
-        const minSortOrder =
-          statusIssues.length > 0
-            ? Math.min(...statusIssues.map((i) => i.sort_order))
-            : 0;
-
-        const { persisted } = insertIssue({
+        const syncedIssue = await createIssue({
           project_id: projectId,
           status_id: displayData.statusId,
           title: displayData.title,
           description: displayData.description,
           priority: displayData.priority,
-          sort_order: minSortOrder - 1,
           start_date: null,
           target_date: null,
           completed_at: null,
@@ -657,9 +647,6 @@ export function KanbanIssuePanelContainer({
           parent_issue_sort_order: null,
           extension_metadata: null,
         });
-
-        // Wait for the issue to be confirmed by the backend and get the synced entity
-        const syncedIssue = await persisted;
 
         // Create assignee records for all selected assignees
         displayData.assigneeIds.forEach((userId) => {
@@ -739,8 +726,7 @@ export function KanbanIssuePanelContainer({
     mode,
     displayData,
     projectId,
-    issues,
-    insertIssue,
+    createIssue,
     insertIssueAssignee,
     insertIssueTag,
     openIssue,

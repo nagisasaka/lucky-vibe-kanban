@@ -1,6 +1,8 @@
 import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useShape } from '@/shared/integrations/electric/hooks';
+import { refreshShapeFallback } from '@/shared/lib/electric/collections';
+import { createIssue as persistIssue } from '@/shared/lib/remoteApi';
 import {
   PROJECT_ISSUES_SHAPE,
   PROJECT_PROJECT_STATUSES_SHAPE,
@@ -17,6 +19,7 @@ import {
   ISSUE_FOLLOWER_MUTATION,
   ISSUE_TAG_MUTATION,
   ISSUE_RELATIONSHIP_MUTATION,
+  type CreateIssueRequest,
   type PullRequest,
   type PullRequestIssue,
   type IssueSummary as Issue,
@@ -233,6 +236,15 @@ export function ProjectProvider({
     [workspacesResult.data]
   );
 
+  const createIssue = useCallback(async (request: CreateIssueRequest) => {
+    // Wait for the server's rank before showing the card in the board.
+    const issue = await persistIssue(request);
+    await refreshShapeFallback(PROJECT_ISSUES_SHAPE, {
+      project_id: issue.project_id,
+    });
+    return issue;
+  }, []);
+
   const value = useMemo<ProjectContextValue>(
     () => ({
       projectId,
@@ -255,7 +267,7 @@ export function ProjectProvider({
       retry,
 
       // Issue mutations
-      insertIssue: issuesResult.insert,
+      createIssue,
       updateIssue: issuesResult.update,
       removeIssue: issuesResult.remove,
 
@@ -305,6 +317,7 @@ export function ProjectProvider({
     }),
     [
       projectId,
+      createIssue,
       issuesResult,
       statusesResult,
       tagsResult,
