@@ -2,7 +2,11 @@ import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useShape } from '@/shared/integrations/electric/hooks';
 import { refreshShapeFallback } from '@/shared/lib/electric/collections';
-import { addIssueTag, createProjectTag } from '@/shared/lib/remoteApi';
+import {
+  addIssueTag,
+  createProjectIssue,
+  createProjectTag,
+} from '@/shared/lib/remoteApi';
 import {
   PROJECT_ISSUES_SHAPE,
   PROJECT_PROJECT_STATUSES_SHAPE,
@@ -86,6 +90,16 @@ export function ProjectProvider({
     enabled,
     mutation: TAG_MUTATION,
   });
+  const createIssueFromComposer = useCallback<
+    ProjectContextValue['createIssueFromComposer']
+  >(
+    async (data) => {
+      const issue = await createProjectIssue(data);
+      void refreshShapeFallback(PROJECT_ISSUES_SHAPE, params);
+      return issue;
+    },
+    [params]
+  );
   const createTag = useCallback<ProjectContextValue['createTag']>(
     async (data) => {
       const tag = await createProjectTag({ ...data, project_id: projectId });
@@ -276,6 +290,7 @@ export function ProjectProvider({
 
       // Issue mutations
       insertIssue: issuesResult.insert,
+      createIssueFromComposer,
       updateIssue: issuesResult.update,
       removeIssue: issuesResult.remove,
 
@@ -327,6 +342,7 @@ export function ProjectProvider({
     [
       projectId,
       issuesResult,
+      createIssueFromComposer,
       statusesResult,
       tagsResult,
       createTag,

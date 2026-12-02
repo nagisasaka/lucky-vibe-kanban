@@ -4,6 +4,7 @@ import type { InsertResult, MutationResult } from '@/shared/lib/electric/types';
 import type { SyncError } from '@/shared/lib/electric/types';
 import type {
   IssueSummary as Issue,
+  Issue as CreatedIssue,
   ProjectStatus,
   Tag,
   IssueAssignee,
@@ -61,6 +62,7 @@ export interface ProjectContextValue {
 
   // Issue mutations
   insertIssue: (data: CreateIssueRequest) => InsertResult<Issue>;
+  createIssueFromComposer: (data: CreateIssueRequest) => Promise<CreatedIssue>;
   updateIssue: (
     id: string,
     changes: Partial<UpdateIssueRequest>

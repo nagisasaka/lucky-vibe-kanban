@@ -11,7 +11,7 @@ import {
 
 import { useTranslation } from 'react-i18next';
 import type { OrganizationMemberWithProfile } from 'shared/types';
-import type { IssuePriority } from 'shared/remote-types';
+import type { Issue, IssuePriority } from 'shared/remote-types';
 import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
 import { useOrgContext } from '@/shared/hooks/useOrgContext';
@@ -65,7 +65,8 @@ import {
 interface KanbanIssuePanelContainerProps {
   issueResolution: 'resolving' | 'ready' | 'missing' | null;
   hideCloseButton?: boolean;
-  onExpectIssueOpen: (issueId: string) => void;
+  onExpectIssueOpen: (issue: Issue) => void;
+  expectedIssue: Issue | null;
 }
 
 /**
@@ -76,6 +77,7 @@ interface KanbanIssuePanelContainerProps {
 export function KanbanIssuePanelContainer({
   issueResolution,
   onExpectIssueOpen,
+  expectedIssue,
   hideCloseButton,
 }: KanbanIssuePanelContainerProps) {
   const { t } = useTranslation('common');
@@ -104,7 +106,7 @@ export function KanbanIssuePanelContainer({
     tags,
     issueAssignees,
     issueTags,
-    insertIssue,
+    createIssueFromComposer,
     updateIssue,
     insertIssueAssignee,
     insertIssueTag,
@@ -215,16 +217,14 @@ export function KanbanIssuePanelContainer({
     return issues.find((i) => i.id === selectedKanbanIssueId) ?? null;
   }, [issues, selectedKanbanIssueId, kanbanCreateMode]);
 
-  const detail = useIssueDetail(
-    selectedSummary?.id,
-    selectedSummary?.updated_at
-  );
+  const issueForDetail = selectedSummary ?? expectedIssue;
+  const detail = useIssueDetail(issueForDetail?.id, issueForDetail?.updated_at);
   const selectedIssue = useMemo(
     () =>
-      selectedSummary && detail.data
-        ? { ...selectedSummary, description: detail.data.description }
-        : null,
-    [selectedSummary, detail.data]
+      issueForDetail && detail.data
+        ? { ...issueForDetail, description: detail.data.description }
+        : expectedIssue,
+    [issueForDetail, detail.data, expectedIssue]
   );
 
   const creatorUserId = selectedIssue?.creator_user_id ?? null;
@@ -677,7 +677,7 @@ export function KanbanIssuePanelContainer({
             ? Math.min(...statusIssues.map((i) => i.sort_order))
             : 0;
 
-        const { persisted } = insertIssue({
+        syncedIssue = await createIssueFromComposer({
           project_id: projectId,
           status_id: displayData.statusId,
           title: displayData.title,
@@ -691,7 +691,6 @@ export function KanbanIssuePanelContainer({
           parent_issue_sort_order: null,
           extension_metadata: null,
         });
-        syncedIssue = await persisted;
         for (const userId of displayData.assigneeIds) {
           insertIssueAssignee({ issue_id: syncedIssue.id, user_id: userId });
         }
@@ -755,14 +754,14 @@ export function KanbanIssuePanelContainer({
             confirmText: t('common:ok'),
             showCancelButton: false,
           });
-          onExpectIssueOpen?.(syncedIssue.id);
+          onExpectIssueOpen(syncedIssue);
           openIssue(syncedIssue.id);
         }
         return; // Don't open issue panel since we're navigating away
       }
 
       // Open the newly created issue
-      onExpectIssueOpen?.(syncedIssue.id);
+      onExpectIssueOpen(syncedIssue);
       openIssue(syncedIssue.id);
     } catch (error) {
       console.error('Failed to save issue:', error);
@@ -775,7 +774,7 @@ export function KanbanIssuePanelContainer({
     displayData,
     projectId,
     issues,
-    insertIssue,
+    createIssueFromComposer,
     insertIssueAssignee,
     ensureIssueTag,
     openIssue,
@@ -873,7 +872,10 @@ export function KanbanIssuePanelContainer({
           <PrimaryButton
             variant="secondary"
             value={pendingTags.issue.simple_id}
-            onClick={() => openIssue(pendingTags.issue.id)}
+            onClick={() => {
+              onExpectIssueOpen(pendingTags.issue);
+              openIssue(pendingTags.issue.id);
+            }}
             disabled={isSubmitting}
           />
         </div>
@@ -881,7 +883,7 @@ export function KanbanIssuePanelContainer({
     );
   }
 
-  if (detail.isError && !detail.data) {
+  if (detail.isError && !detail.data && !selectedIssue) {
     return (
       <div role="alert" className="p-base text-error">
         {detail.error.message}

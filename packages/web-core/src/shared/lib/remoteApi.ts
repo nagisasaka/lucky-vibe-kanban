@@ -1,4 +1,5 @@
 import type {
+  CreateIssueRequest,
   CreateTagRequest,
   Issue,
   IssueTag,
@@ -48,6 +49,30 @@ export async function addIssueTag(
       result?.message || `Tag attachment failed (${response.status})`
     );
   }
+}
+
+export async function createProjectIssue(
+  data: CreateIssueRequest
+): Promise<Issue> {
+  const response = await makeRequest('/v1/issues', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    data?: Issue;
+    message?: string;
+  } | null;
+  if (
+    !response.ok ||
+    !result?.data?.id ||
+    !result.data.simple_id ||
+    result.data.project_id !== data.project_id
+  ) {
+    throw new Error(
+      result?.message || `Issue request failed (${response.status})`
+    );
+  }
+  return result.data;
 }
 
 export async function createProjectTag(data: CreateTagRequest): Promise<Tag> {

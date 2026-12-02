@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { create } from 'zustand';
-import type { IssuePriority, IssueSummary } from 'shared/remote-types';
+import type { Issue, IssuePriority } from 'shared/remote-types';
 
 export interface ProjectIssueCreateOptions {
   statusId?: string;
@@ -26,7 +26,7 @@ export interface KanbanIssueComposerEntry {
   submission?: {
     saving: boolean;
     pendingTags?: {
-      issue: IssueSummary;
+      issue: Issue;
       tagIds: string[];
       error: string;
     };
@@ -35,6 +35,10 @@ export interface KanbanIssueComposerEntry {
 
 interface KanbanIssueComposerState {
   byKey: Record<string, KanbanIssueComposerEntry | undefined>;
+  expectedIssue: { composerKey: string; issue: Issue } | null;
+  setExpectedIssue: (
+    expectedIssue: KanbanIssueComposerState['expectedIssue']
+  ) => void;
   openComposer: (
     key: string,
     options?: ProjectIssueCreateOptions | null
@@ -97,6 +101,8 @@ function toInitialComposerDraft(
 export const useKanbanIssueComposerStore = create<KanbanIssueComposerState>()(
   (set) => ({
     byKey: {},
+    expectedIssue: null,
+    setExpectedIssue: (expectedIssue) => set({ expectedIssue }),
     openComposer: (key, options) =>
       set((state) => {
         const initial = toInitialComposerDraft(options);
