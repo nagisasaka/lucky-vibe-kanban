@@ -305,6 +305,12 @@ REVIEW uses the existing Code execution path for bounded investigation, reportin
 and stopping. Switching Review to Code is not authorization to adopt product
 changes, merge, publish or alter permissions; retain the user's authorization scope.
 
+## Issue tags
+
+- Read the Project's tags with `list_tags` before proposing a new definition. Follow all pages and prefer existing terms, including synonyms and spelling variants. Exclude `system` from AI classification. Existing tag reads, attachment, removal and search follow the user's delegated scope.
+- If a new tag serves a shared classification purpose, propose its name and purpose, then wait for explicit human approval before using `create_tag`. A direct human request to create a specific named tag is approval; still check the vocabulary and avoid asking twice. Ambiguous classification requests and permission to implement a parent Goal authorize proposals only.
+- Define the tag with the default color and attach it separately when requested or within scope. Remote uses the original `request_id` and input or `get_operation` to recover the original result. With stdio, check current tags after uncertainty; same-name retry reuses a definition that still exists under that name. The approval rule guides agent behavior; server permissions follow the connected host.
+
 ## Issue parents, related Issues and blocking
 
 Use parents for agreed decomposition of a purpose, `related` for association, and

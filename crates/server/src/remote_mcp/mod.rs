@@ -276,6 +276,7 @@ fn operation_scope(name: &str) -> Option<&'static str> {
         | "delete_issue"
         | "create_issue_relationship"
         | "delete_issue_relationship"
+        | "create_tag"
         | "add_issue_tag"
         | "remove_issue_tag"
         | "steer_execution"

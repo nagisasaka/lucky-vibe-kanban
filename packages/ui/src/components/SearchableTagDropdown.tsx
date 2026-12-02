@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from './Dropdown';
 import { InlineColorPicker, PRESET_COLORS } from './ColorPicker';
+import { ErrorAlert } from './ErrorAlert';
 
 // Re-export for backwards compatibility
 export const TAG_COLORS = PRESET_COLORS;
@@ -49,6 +50,9 @@ interface SearchableTagDropdownProps {
   showCreateOption: boolean;
   createOptionHighlighted: boolean;
   isCreating: boolean;
+  isSaving: boolean;
+  isSelectingCreatedTag: boolean;
+  saveError: string | null;
   colorIndex: number;
   onColorIndexChange: (index: number) => void;
   onStartCreate: () => void;
@@ -78,6 +82,9 @@ export function SearchableTagDropdown({
   showCreateOption,
   createOptionHighlighted,
   isCreating,
+  isSaving,
+  isSelectingCreatedTag,
+  saveError,
   colorIndex,
   onColorIndexChange,
   onStartCreate,
@@ -113,6 +120,7 @@ export function SearchableTagDropdown({
       <DropdownMenuContent
         align="start"
         className={cn('min-w-[220px]', contentClassName)}
+        onClick={(event) => event.stopPropagation()}
       >
         {isCreating ? (
           // Color picker step
@@ -121,23 +129,38 @@ export function SearchableTagDropdown({
             className="p-base space-y-base outline-none"
             tabIndex={-1}
             onKeyDown={onKeyDown}
+            aria-busy={isSaving}
           >
-            <div className="text-sm text-normal">
-              {t('kanban.selectColorFor')}{' '}
-              <span className="font-medium">{searchTerm}</span>
-            </div>
-            <InlineColorPicker
-              value={TAG_COLORS[colorIndex]}
-              onChange={(color) => {
-                const idx = (TAG_COLORS as readonly string[]).indexOf(color);
-                if (idx !== -1) onColorIndexChange(idx);
-              }}
-              colors={TAG_COLORS}
-            />
+            {!isSelectingCreatedTag && (
+              <>
+                <div className="text-sm text-normal">
+                  {t('kanban.selectColorFor')}{' '}
+                  <span className="font-medium">{searchTerm}</span>
+                </div>
+                <InlineColorPicker
+                  value={TAG_COLORS[colorIndex]}
+                  onChange={(color) => {
+                    const idx = (TAG_COLORS as readonly string[]).indexOf(
+                      color
+                    );
+                    if (idx !== -1) onColorIndexChange(idx);
+                  }}
+                  colors={TAG_COLORS}
+                  disabled={isSaving}
+                />
+              </>
+            )}
+            {saveError && (
+              <ErrorAlert
+                className="max-w-80 break-words"
+                message={`${t(isSelectingCreatedTag ? 'kanban.addTag' : 'kanban.createTag')} — ${saveError}`}
+              />
+            )}
             <div className="flex items-center justify-end gap-half pt-half">
               <button
                 type="button"
                 onClick={onCancelCreate}
+                disabled={isSaving}
                 className="px-base py-half text-sm text-low hover:text-normal hover:bg-panel rounded-sm transition-colors"
               >
                 {t('buttons.cancel')}
@@ -145,9 +168,12 @@ export function SearchableTagDropdown({
               <button
                 type="button"
                 onClick={onConfirmCreate}
+                disabled={isSaving}
                 className="px-base py-half text-sm text-on-brand bg-brand hover:bg-brand/90 rounded-sm transition-colors"
               >
-                {t('buttons.create')}
+                {isSelectingCreatedTag
+                  ? t('kanban.addTag')
+                  : t('buttons.create')}
               </button>
             </div>
           </div>

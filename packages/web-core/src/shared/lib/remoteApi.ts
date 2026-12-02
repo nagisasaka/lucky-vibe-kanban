@@ -1,5 +1,7 @@
 import type {
+  CreateTagRequest,
   Issue,
+  Tag,
   UpdateIssueRequest,
   UpdateProjectRequest,
   UpdateProjectStatusRequest,
@@ -22,6 +24,27 @@ export const makeRequest = (
     hostScope: 'none',
   });
 };
+
+export async function createProjectTag(data: CreateTagRequest): Promise<Tag> {
+  const response = await makeRequest('/v1/tags', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+  const result = (await response.json().catch(() => null)) as {
+    data?: Tag;
+    message?: string;
+  } | null;
+  if (
+    !response.ok ||
+    !result?.data?.id ||
+    result.data.project_id !== data.project_id
+  ) {
+    throw new Error(
+      result?.message || `Tag request failed (${response.status})`
+    );
+  }
+  return result.data;
+}
 
 export interface BulkUpdateIssueItem {
   id: string;

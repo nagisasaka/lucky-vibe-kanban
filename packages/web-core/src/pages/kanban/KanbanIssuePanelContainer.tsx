@@ -107,7 +107,8 @@ export function KanbanIssuePanelContainer({
     insertIssueAssignee,
     insertIssueTag,
     removeIssueTag,
-    insertTag,
+    createTag,
+    ensureIssueTag,
     getTagsForIssue,
     getPullRequestsForIssue,
     isLoading: projectLoading,
@@ -131,6 +132,16 @@ export function KanbanIssuePanelContainer({
   const issueComposer = useKanbanIssueComposer(issueComposerKey);
   const kanbanCreateMode = issueComposer !== null;
   const createComposerInitial = issueComposer?.initial ?? null;
+  const [tagEditorScope, setTagEditorScope] = useState({
+    initial: createComposerInitial,
+    revision: 0,
+  });
+  if (tagEditorScope.initial !== createComposerInitial) {
+    setTagEditorScope({
+      initial: createComposerInitial,
+      revision: tagEditorScope.revision + 1,
+    });
+  }
   const kanbanCreateDefaultStatusId = createComposerInitial?.statusId ?? null;
   const kanbanCreateDefaultPriority =
     createComposerInitial?.priority ?? 'medium';
@@ -765,6 +776,7 @@ export function KanbanIssuePanelContainer({
   }, [mode, handleSubmit]);
 
   const handleDeleteDraft = useCallback(() => {
+    setTagEditorScope((scope) => ({ ...scope, revision: scope.revision + 1 }));
     dispatchFormState({
       type: 'setCreateFormData',
       createFormData: createModeDefaults,
@@ -772,18 +784,25 @@ export function KanbanIssuePanelContainer({
     resetIssueComposerDraft();
   }, [createModeDefaults, resetIssueComposerDraft]);
 
-  // Tag create callback - returns the new tag ID so it can be auto-selected
   const handleCreateTag = useCallback(
-    (data: { name: string; color: string }): string => {
-      const { data: newTag } = insertTag({
-        project_id: projectId,
-        name: data.name,
-        color: data.color,
-      });
-      return newTag.id;
-    },
-    [insertTag, projectId]
+    async (data: { name: string; color: string }) => (await createTag(data)).id,
+    [createTag]
   );
+
+  const handleSelectCreatedTag = async (tagId: string) => {
+    if (mode === 'edit') {
+      if (selectedKanbanIssueId)
+        await ensureIssueTag(selectedKanbanIssueId, tagId);
+      return;
+    }
+    const current =
+      useKanbanIssueComposerStore.getState().byKey[issueComposerKey];
+    if (!current || current.initial !== createComposerInitial) return;
+    const tagIds = current.draft.tagIds ?? displayData.tagIds;
+    if (!tagIds.includes(tagId)) {
+      await handlePropertyChange('tagIds', [...tagIds, tagId]);
+    }
+  };
 
   // Copy link callback - copies issue URL to clipboard
   const handleCopyLink = useCallback(() => {
@@ -866,10 +885,18 @@ export function KanbanIssuePanelContainer({
           trigger,
         }) => (
           <SearchableTagDropdownContainer
+            key={JSON.stringify([
+              issueComposerKey,
+              mode,
+              selectedKanbanIssueId,
+              tagEditorScope.revision,
+              isSubmitting,
+            ])}
             tags={tags}
             selectedTagIds={selectedTagIds}
             onTagToggle={onTagToggle}
             onCreateTag={onCreateTag}
+            onSelectCreatedTag={handleSelectCreatedTag}
             disabled={disabled}
             contentClassName=""
             trigger={trigger}

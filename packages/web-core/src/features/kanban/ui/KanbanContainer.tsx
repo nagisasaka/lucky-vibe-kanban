@@ -225,7 +225,8 @@ export function KanbanContainer({
     issuesById,
     insertIssueTag,
     removeIssueTag,
-    insertTag,
+    createTag,
+    ensureIssueTag,
     pullRequests,
     isLoading: projectLoading,
   } = useProjectContext();
@@ -1254,15 +1255,8 @@ export function KanbanContainer({
   );
 
   const handleCreateTag = useCallback(
-    (data: { name: string; color: string }): string => {
-      const { data: newTag } = insertTag({
-        project_id: projectId,
-        name: data.name,
-        color: data.color,
-      });
-      return newTag.id;
-    },
-    [insertTag, projectId]
+    async (data: { name: string; color: string }) => (await createTag(data)).id,
+    [createTag]
   );
 
   const isLoading = projectLoading || orgLoading;
@@ -1729,10 +1723,18 @@ export function KanbanContainer({
                                     trigger,
                                   }) => (
                                     <SearchableTagDropdownContainer
+                                      key={JSON.stringify([
+                                        routeState.hostId,
+                                        projectId,
+                                        issue.id,
+                                      ])}
                                       tags={allTags}
                                       selectedTagIds={selectedTagIds}
                                       onTagToggle={onTagToggle}
                                       onCreateTag={onCreateTag}
+                                      onSelectCreatedTag={(tagId) =>
+                                        ensureIssueTag(issue.id, tagId)
+                                      }
                                       disabled={false}
                                       contentClassName=""
                                       trigger={trigger}

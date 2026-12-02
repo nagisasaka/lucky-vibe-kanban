@@ -4,6 +4,153 @@ use uuid::Uuid;
 use super::board_tag::*;
 
 #[tokio::test]
+async fn tag_definition_serializes_names_replays_ids_and_preserves_legacy_rows() {
+    use api_types::{CreateTagRequest, TagDefinitionRejection as Rejection, UpdateTagRequest};
+
+    let directory = tempfile::tempdir().unwrap();
+    let options = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(directory.path().join("tag-test.sqlite"))
+        .create_if_missing(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    crate::run_migrations(&pool).await.unwrap();
+    let project = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    for (id, key) in [(project, "TAG"), (other, "OTHER")] {
+        sqlx::query("INSERT INTO projects (id, name, key) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(key)
+            .bind(key)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let id = Uuid::new_v4();
+    let request = |id, project_id, name: &str, color: &str| CreateTagRequest {
+        id,
+        project_id,
+        name: name.into(),
+        color: color.into(),
+    };
+    let create =
+        |id, project, name, color| create_definition(&pool, request(id, project, name, color));
+
+    let first = create(Some(id), project, "\u{3000}Release\u{0085}", "blue")
+        .await
+        .unwrap();
+    assert!(first.created);
+    assert_eq!(first.tag.name, "Release");
+    let replay = create(Some(id), project, "Release ", "blue").await.unwrap();
+    assert!(!replay.created);
+    assert_eq!(replay.tag.id, id);
+    let reused = create(None, project, "release", "pink").await.unwrap();
+    assert!(!reused.created);
+    assert_eq!((reused.tag.id, reused.tag.color.as_str()), (id, "blue"));
+
+    for (project, name, color) in [
+        (project, "release", "blue"),
+        (project, "Release", "pink"),
+        (other, "Release", "blue"),
+    ] {
+        assert!(matches!(
+            create(Some(id), project, name, color).await,
+            Err(DefinitionError::Validation(Rejection::IdConflict))
+        ));
+    }
+    assert!(
+        create(None, other, "release", "blue")
+            .await
+            .unwrap()
+            .created
+    );
+
+    let limit = "🦀".repeat(500);
+    assert!(create(None, project, &limit, "blue").await.unwrap().created);
+    let over_limit = format!("{limit}🦀");
+    for (name, expected) in [
+        ("\u{0085}\u{3000}", "empty_name"),
+        ("\u{3000}SyStEm ", "reserved_name"),
+        (over_limit.as_str(), "name_too_long"),
+    ] {
+        let Err(DefinitionError::Validation(rejection)) = create(None, project, name, "blue").await
+        else {
+            panic!("Expected invalid tag name to be rejected");
+        };
+        assert_eq!(serde_json::json!(rejection)["code"], expected);
+    }
+    assert!(create(None, project, "É", "blue").await.unwrap().created);
+    assert!(create(None, project, "é", "blue").await.unwrap().created);
+
+    let (one, two) = tokio::join!(
+        create(None, project, "Concurrent", "blue"),
+        create(None, project, "\u{3000}concurrent", "green"),
+    );
+    let (one, two) = (one.unwrap(), two.unwrap());
+    assert_ne!(one.created, two.created);
+    assert_eq!(one.tag.id, two.tag.id);
+    assert_eq!(one.tag.color, two.tag.color);
+
+    let change = |name: &str, color: &str| UpdateTagRequest {
+        name: Some(name.into()),
+        color: Some(color.into()),
+    };
+    let renamed = update_definition(&pool, id, change("  RELEASE ", "yellow"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (renamed.name.as_str(), renamed.color.as_str()),
+        ("RELEASE", "yellow")
+    );
+    let (definition, rename) = tokio::join!(
+        create(None, project, "shared", "green"),
+        update_definition(&pool, id, change(" Shared ", "orange")),
+    );
+    let definition = definition.unwrap();
+    match rename {
+        Ok(renamed) => {
+            assert!(!definition.created);
+            assert_eq!(definition.tag.id, renamed.id);
+        }
+        Err(DefinitionError::Validation(Rejection::NameConflict)) => {
+            assert!(definition.created);
+            let unchanged: (String, String) =
+                sqlx::query_as("SELECT name, color FROM local_tags WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(unchanged, ("RELEASE".into(), "yellow".into()));
+        }
+        other => panic!("unexpected rename outcome: {other:?}"),
+    }
+
+    for legacy_name in ["\u{3000}legacy ", "LEGACY\u{0085}"] {
+        sqlx::query(
+            "INSERT INTO local_tags (id, project_id, name, color) VALUES (?, ?, ?, 'blue')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(project)
+        .bind(legacy_name)
+        .execute(&pool)
+        .await
+        .unwrap();
+        if legacy_name.starts_with('\u{3000}') {
+            let single = create(None, project, "legacy", "pink").await.unwrap();
+            assert_eq!(single.tag.name, legacy_name);
+            assert!(!single.created);
+        }
+    }
+    let Err(DefinitionError::Validation(Rejection::AmbiguousName { candidates })) =
+        create(None, project, "legacy", "pink").await
+    else {
+        panic!("Expected both legacy candidates");
+    };
+    assert_eq!(candidates.len(), 2);
+    assert_ne!(candidates[0].id, candidates[1].id);
+    assert!(candidates.iter().any(|tag| tag.name == "\u{3000}legacy "));
+    assert!(candidates.iter().any(|tag| tag.name == "LEGACY\u{0085}"));
+}
+
+#[tokio::test]
 async fn classification_migration_preserves_custom_tags_and_backfills_only_owned_issues() {
     let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
     let mut old = sqlx::migrate!("./migrations");

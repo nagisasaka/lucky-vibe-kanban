@@ -118,7 +118,7 @@ export interface KanbanIssuePanelProps {
   onDeleteDraft?: () => void;
 
   // Tag create callback - returns the new tag ID
-  onCreateTag?: (data: { name: string; color: string }) => string;
+  onCreateTag?: (data: { name: string; color: string }) => Promise<string>;
   renderAddTagControl?: (
     props: IssueTagsRowAddTagControlProps<KanbanIssueTag>
   ) => ReactNode;

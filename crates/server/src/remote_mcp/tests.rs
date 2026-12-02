@@ -289,6 +289,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
         if request["id"] == 2 {
             for name in [
                 "delete_issue",
+                "create_tag",
                 "list_tags",
                 "list_issue_tags",
                 "list_issue_relationships",
@@ -2551,4 +2552,213 @@ fn merged_runtime_file_write_and_conversation_integration_scopes() {
     assert_eq!(operation_scope("start_integration"), Some("lvk:merge"));
     assert_eq!(operation_scope("cancel_integration"), Some("lvk:merge"));
     assert_eq!(operation_scope("approve_integration"), None);
+}
+
+#[tokio::test]
+#[ignore = "run alone in a fresh lvk-tag-fixture-* local instance"]
+async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Result<()> {
+    use axum::Router;
+    use mcp::task_server::McpServer;
+    use rmcp::ServiceExt;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let root = std::path::PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
+    anyhow::ensure!(
+        root.is_absolute()
+            && root
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("lvk-tag-fixture-"))
+            && !root.join("data/db.v2.sqlite").exists()
+            && std::path::PathBuf::from(std::env::var("XDG_CACHE_HOME")?).starts_with(&root)
+            && std::env::var("LVK_ACCESS_DEPLOYMENT").as_deref() == Ok("local")
+            && std::env::var("LVK_AUTH_MODE").as_deref() == Ok("local")
+            && std::env::var("LVK_PUBLIC_URL")
+                .unwrap_or_default()
+                .is_empty()
+    );
+
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let deployment = DeploymentImpl::new(shutdown.clone()).await?;
+    let pool = deployment.db().pool.clone();
+    let project = Uuid::from_u128(1);
+    let issue = Uuid::new_v4();
+    let status = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'tag fixture','TAG')")
+        .bind(project)
+        .execute(&pool)
+        .await?;
+    sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)")
+        .bind(status).bind(project).execute(&pool).await?;
+    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'TAG-1',?,'tag fixture',0)")
+        .bind(issue).bind(project).bind(status).execute(&pool).await?;
+
+    let data = utils::assets::asset_dir();
+    let access = server_access::Access::from_env(pool.clone(), data.clone())?;
+    let token = std::fs::read_to_string(data.join("access-internal.token"))?;
+    let app = access.layer(
+        Router::new()
+            .nest(
+                "/api",
+                Router::new()
+                    .nest("/local", crate::routes::local_remote::router(&deployment))
+                    .nest("/board", crate::routes::local_remote::board_api::router()),
+            )
+            .with_state(deployment),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    let stop = shutdown.clone();
+    let local = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(stop.cancelled_owned())
+            .await
+    });
+
+    let (mut remote, auth, provider) = fixture().await;
+    remote.pool = pool.clone();
+    let external = super::environment_tests::serve(remote, auth).await;
+
+    let (client, server) = tokio::io::duplex(16_384);
+    let (read, write) = tokio::io::split(server);
+    let stdio = McpServer::new_global(&base);
+    let stdio_task = tokio::spawn(async move {
+        stdio.serve((read, write)).await?.waiting().await?;
+        Ok::<_, anyhow::Error>(())
+    });
+    let (read, mut write) = tokio::io::split(client);
+    let mut read = BufReader::new(read);
+    async fn stdio_exchange(
+        read: &mut (impl AsyncBufReadExt + Unpin),
+        write: &mut (impl AsyncWriteExt + Unpin),
+        request: Value,
+    ) -> anyhow::Result<Value> {
+        write.write_all(format!("{request}\n").as_bytes()).await?;
+        let mut line = String::new();
+        anyhow::ensure!(
+            read.read_line(&mut line).await? > 0,
+            "stdio response missing"
+        );
+        let body: Value = serde_json::from_str(&line)?;
+        anyhow::ensure!(body.get("error").is_none(), "{body}");
+        Ok(body["result"].clone())
+    }
+    let stdio_call = |id, tool, args| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":tool,"arguments":args}});
+    let stdio_value = |result: &Value| -> Value {
+        serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+
+    let result = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        let init = stdio_exchange(&mut read, &mut write, json!({
+            "jsonrpc":"2.0","id":1,"method":"initialize",
+            "params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"tag-test","version":"1"}}
+        })).await?;
+        assert_eq!(init["protocolVersion"], "2025-03-26");
+        write.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await?;
+        let list = stdio_exchange(&mut read, &mut write, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await?;
+        let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "create_tag").unwrap();
+        assert_eq!(tool["annotations"]["destructiveHint"], false);
+        assert_eq!(tool["annotations"]["idempotentHint"], true);
+        assert!(tool["inputSchema"]["properties"].get("color").is_none());
+
+        let client = reqwest::Client::new();
+        let web_create = |name, id, color| client.post(format!("{base}/api/local/v1/tags"))
+            .header("x-lvk-internal-token", token.trim())
+            .header("x-lvk-csrf", "local")
+            .json(&json!({"project_id":project,"id":id,"name":name,"color":color}))
+            .send();
+        let replayable_id = Uuid::new_v4();
+        let created: Value = web_create(" Id replay ", replayable_id, "blue")
+            .await?.error_for_status()?.json().await?;
+        let original: Value = web_create("Id replay", replayable_id, "blue")
+            .await?.error_for_status()?.json().await?;
+        assert_eq!(created["data"], original["data"]);
+        assert_eq!(web_create("Id replay", replayable_id, "red").await?.status(), StatusCode::BAD_REQUEST);
+        let remote_id = Uuid::new_v4();
+        let input = json!({"project_id":project,"name":"\u{3000}release","request_id":remote_id});
+        let (status, denied) = external.rpc("read-only", "tools/call", json!({
+            "name":"create_tag","arguments":input.clone()
+        })).await;
+        assert_eq!(status, 403);
+        assert_eq!(denied["error"], "insufficient_scope");
+        let wrong_project = external.call("valid", "create_tag", json!({
+            "project_id":Uuid::from_u128(106),"name":"release","request_id":Uuid::new_v4()
+        })).await;
+        assert_eq!(wrong_project["isError"], true);
+        let web_id = Uuid::new_v4();
+        let (web, submitted) = tokio::join!(
+            web_create("Release ", web_id, "24 95% 53%"),
+            external.value("create_tag", input.clone()),
+        );
+        let web: Value = web?.error_for_status()?.json().await?;
+        let settled = external.settle(remote_id).await;
+        assert_eq!(settled["operation_id"], submitted["operation_id"]);
+        assert_eq!(settled["status"], "succeeded");
+        assert_eq!(settled["result"]["id"], web["data"]["id"]);
+        assert_eq!(settled["result"]["color"], web["data"]["color"]);
+        assert_eq!(settled["result"]["created"], web["data"]["id"] != json!(web_id));
+        let replay = external.value("create_tag", input).await;
+        assert_eq!(replay["result"], settled["result"]);
+        let changed = external.call("valid", "create_tag", json!({
+            "project_id":project,"name":"changed request","request_id":remote_id
+        })).await;
+        assert_eq!(changed["isError"], true);
+
+        let create = |id, name| stdio_call(id, "create_tag", json!({"project_id":project,"name":name}));
+        // Discard the first reply to simulate response loss from the caller's perspective.
+        let first = stdio_exchange(&mut read, &mut write, create(3, "New tag")).await?;
+        let found = stdio_exchange(&mut read, &mut write, create(4, " new TAG\u{0085}")).await?;
+        let first = stdio_value(&first);
+        let found = stdio_value(&found);
+        assert_eq!(first["created"], true);
+        assert_eq!(found["created"], false);
+        assert_eq!(found["id"], first["id"]);
+        assert_eq!(found["color"], db::models::board_tag::DEFAULT_TAG_COLOR);
+        let reused = stdio_exchange(&mut read, &mut write, create(5, "RELEASE")).await?;
+        assert_eq!(stdio_value(&reused)["id"], web["data"]["id"]);
+        let disallowed = stdio_exchange(&mut read, &mut write, stdio_call(6, "create_tag", json!({
+            "project_id":project,"name":"color input","color":"red"
+        }))).await?;
+        assert_eq!(disallowed["isError"], true);
+        let remote_color = external.call("valid", "create_tag", json!({
+            "project_id":project,"name":"color input","color":"red","request_id":Uuid::new_v4()
+        })).await;
+        assert_eq!(remote_color["isError"], true);
+
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_issue_tags").fetch_one(&pool).await?;
+        assert_eq!(count, 0);
+        let add = stdio_exchange(&mut read, &mut write, stdio_call(7, "add_issue_tag", json!({
+            "issue_id":issue,"tag_id":found["id"]
+        }))).await?;
+        assert_ne!(add["isError"], true);
+        let search = external.value("list_issues", json!({"project_id":project,"tag_name":"NEW TAG","tag_id":found["id"]})).await;
+        assert_eq!(search["items"][0]["id"], json!(issue));
+        let removed = stdio_exchange(&mut read, &mut write, stdio_call(8, "remove_issue_tag", json!({
+            "issue_tag_id":stdio_value(&add)["issue_tag_id"]
+        }))).await?;
+        assert_ne!(removed["isError"], true);
+
+        for name in ["\u{3000}legacy", " LEGACY "] {
+            sqlx::query("INSERT INTO local_tags(id,project_id,name,color) VALUES(?,?,?,'blue')")
+                .bind(Uuid::new_v4()).bind(project).bind(name).execute(&pool).await?;
+        }
+        let ambiguous = stdio_exchange(&mut read, &mut write, create(9, "legacy")).await?;
+        let rejection = &ambiguous["structuredContent"];
+        assert_eq!(ambiguous["isError"], true);
+        assert_eq!(rejection["diagnostic"]["category"], "validation");
+        assert_eq!(rejection["rejection"]["candidates"].as_array().unwrap().len(), 2);
+        let failed_id = Uuid::new_v4();
+        external.value("create_tag", json!({"project_id":project,"name":"legacy","request_id":failed_id})).await;
+        let failed = external.settle(failed_id).await;
+        assert_eq!(failed["status"], "failed");
+        assert_eq!(failed["result"]["rejection"], rejection["rejection"]);
+        Ok::<_, anyhow::Error>(())
+    }).await;
+
+    drop(write);
+    stdio_task.abort();
+    drop(external);
+    provider.abort();
+    shutdown.cancel();
+    local.await??;
+    result?
 }
