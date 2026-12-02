@@ -65,7 +65,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         super::usage_read::tool(),
         definition::<SettingsArgs>(
             "get_session_execution_settings",
-            "Read saved launch settings, current provider/model reasoning choices and next-run mode support. Native-adopted fingerprints are fixed; engine changes require a new Session. Provider adoption is unverified until observed at runtime.",
+            "Read saved launch settings, current provider/model reasoning choices and next-run mode support. Native-adopted fingerprints are fixed; engine changes require a new Session. Provider adoption is unverified until observed at runtime. For Codex Goal, goal_max_concurrent_agents applies to native subagents only. Omitted lets Codex settings control them, 0 disables them, and a positive value caps their concurrency.",
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",

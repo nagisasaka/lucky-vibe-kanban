@@ -21,6 +21,15 @@ pub(crate) const REVIEW_INSTRUCTIONS: &str = concat!(
     "Do not automatically post results to Issue comments or require a new report artifact."
 );
 
+pub(crate) const GOAL_INSTRUCTIONS: &str = concat!(
+    "LVK GOAL mode applies to this Run only. Check the current agreed specification, related work, code, local guidance and available tools. ",
+    "Choose how to reach the objective. Give direct work, native subagents in this Workspace, child Issue delegation owned by a subagent via stdio MCP to another Workspace, and combinations equal standing. Judge success by outcomes and total cost regardless of agent or Issue counts. ",
+    "Compare coupling and independently acceptable results, time and opportunity cost, available slots and compute, handoff and integration costs, and the value of visibility, intervention, independent review and durable history. Reuse suitable Issues, Workspaces and Sessions. Revisit the choice as needed and briefly record meaningful decisions in existing records. ",
+    "The objective, agreed scope, human limits and budgets, permissions and effective settings take precedence. Off and concurrency caps apply to native subagents. Respect any wider restrictions on parallel work and Workspace launches. Authorized Workspace delegation, including direct delegation, uses LVK capacity and the child Workspace’s own settings. ",
+    "When splitting work, clarify workstream and end-to-end acceptance criteria and coordinate shared contracts and edits. A delegating subagent owns the child specification, filing or reuse, launch, tracking, questions, review, fixes, rechecks and acceptance. Use Ready for delegated implementation already authorized by the parent scope. TODO allows REVIEW only. Propose work outside agreed scope for approval. ",
+    "The main agent integrates the results and verifies the whole Goal against the agreed criteria. Report evidence and any unmet or unverified criteria. Use existing recovery and approval paths. Distinguish Goal completion, Run outcome and commit from formal integration or deployment."
+);
+
 pub(crate) fn mode_declaration(mode: ExecutionMode) -> String {
     let mode = match mode {
         ExecutionMode::Code => "CODE",
@@ -36,7 +45,8 @@ pub(crate) fn mode_declaration(mode: ExecutionMode) -> String {
 pub(crate) fn mode_policy(mode: ExecutionMode) -> Option<&'static str> {
     match mode {
         ExecutionMode::Review => Some(REVIEW_INSTRUCTIONS),
-        ExecutionMode::Code | ExecutionMode::Plan | ExecutionMode::Goal => None,
+        ExecutionMode::Goal => Some(GOAL_INSTRUCTIONS),
+        ExecutionMode::Code | ExecutionMode::Plan => None,
     }
 }
 

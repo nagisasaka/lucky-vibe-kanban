@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { AgentRunHistoryPage } from "../../shared/types";
 
 async function configureFixture(request: APIRequestContext) {
   const access = await (await request.get("/api/access/status")).json();
@@ -331,6 +332,109 @@ test("browser steers the current Codex Run after a Goal completes in the same Se
   expect((await api(queuePath)).status).toBe("empty");
   await steerAndFinish(code, "STEER_CODE_AFTER_GOAL", "complete");
   expect((await state(goal)).goal.status).toBe("complete");
+});
+
+test("Goal policy follows the effective mode in accepted developer instructions", async ({
+  request,
+}) => {
+  const api = await configureFixture(request);
+  const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
+  mkdirSync(directory);
+  const objective = "Complete the fixture. Do not start other Workspaces.";
+  const goalConfig = { executor: "CODEX", execution_mode: "goal" };
+  const created = await api("/api/workspaces/start", {
+    mode: "direct_folder",
+    name: "Goal policy fixture",
+    repos: [],
+    directory_path: directory,
+    linked_issue: null,
+    executor_config: goalConfig,
+    prompt: objective,
+  });
+  const session = created.agent_run.state.session_id;
+  const state = (id: string) => api(`/api/agent-runs/${id}`);
+  const waitForRun = (id: string, status: string) =>
+    expect.poll(async () => (await state(id)).status).toBe(status);
+  const followUp = async (prompt: string, execution_mode: string) =>
+    (
+      await api(`/api/sessions/${session}/follow-up`, {
+        prompt,
+        executor_config: { executor: "CODEX", execution_mode },
+      })
+    ).agent_run_id;
+  let nativeThread: string | undefined;
+  const delivery = async (id: string, route: string) => {
+    const { events }: AgentRunHistoryPage = await api(
+      `/api/agent-runs/${id}/events`,
+    );
+    const receipt = events
+      .flatMap(({ payload }) =>
+        payload.type === "provider_extension" &&
+        payload.data.provider_event === "instruction_delivery"
+          ? [payload.data.payload as Record<string, string>]
+          : [],
+      )
+      .find((value) => value.route === route && value.status === "accepted");
+    expect(receipt?.role).toBe("developer");
+    expect(receipt?.native_session_id).toBeTruthy();
+    nativeThread ??= receipt!.native_session_id;
+    expect(receipt!.native_session_id).toBe(nativeThread);
+    return receipt!;
+  };
+  const policy = "LVK GOAL mode applies to this Run only.";
+  const checkAndFinishGoal = async (
+    id: string,
+    route: string,
+    full: boolean,
+  ) => {
+    await expect
+      .poll(async () => (await state(id)).goal?.status)
+      .toBe("active");
+    const { content, reason } = await delivery(id, route);
+    expect(content).toContain("The effective LVK mode for this Run is GOAL.");
+    if (full || reason !== "current_values") {
+      expect(content).toContain(policy);
+    } else {
+      expect(content).not.toContain(policy);
+    }
+    expect(content).not.toContain(objective);
+    expect((await state(id)).goal.objective).toBe(objective);
+    const command = randomUUID();
+    await api(`/api/agent-runs/${id}/steer`, {
+      command_id: command,
+      idempotency_key: command,
+      correlation_id: randomUUID(),
+      created_at: new Date().toISOString(),
+      content: "Finish fixture.",
+    });
+    await waitForRun(id, "succeeded");
+  };
+
+  const initial = created.agent_run.agent_run_id;
+  await checkAndFinishGoal(initial, "thread/start.developerInstructions", true);
+  const code = await followUp("Report the fixture result.", "code");
+  await waitForRun(code, "succeeded");
+  const { content: codeInstructions } = await delivery(
+    code,
+    "thread/inject_items",
+  );
+  expect(codeInstructions).toContain(
+    "The effective LVK mode for this Run is CODE.",
+  );
+  expect(codeInstructions).toContain(
+    "instructions for other modes have expired",
+  );
+  expect(codeInstructions).not.toContain(policy);
+  await checkAndFinishGoal(
+    await followUp(objective, "goal"),
+    "thread/inject_items",
+    true,
+  );
+  await checkAndFinishGoal(
+    await followUp(objective, "goal"),
+    "thread/inject_items",
+    false,
+  );
 });
 
 test("Issue Goal uses current specifications and preserves edited draft text", async ({
