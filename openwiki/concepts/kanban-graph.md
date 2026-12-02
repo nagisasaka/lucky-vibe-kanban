@@ -5,7 +5,7 @@ description: Project の Issue を起票日でたどる家系図。表示集合�
 tags: [kanban, graph, issues, git-history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-02T17:28:13.489Z
 sources:
   - id: openwiki-source-a6f7dceb18535694753f151f
     resource: repo://crates/db/migrations/20261130030000_kanban_code_history_cache.sql
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/server/src/routes/graph_consultation.rs
   - id: openwiki-source-1b4d2dc77c790ecba9cb02b4
     resource: repo://crates/server/src/routes/kanban_graph.rs
+  - id: openwiki-source-1ffb01d1ba3953937e0771bf
+    resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-6128ac853294ef1cd994f886
     resource: repo://crates/services/src/services/kanban_code_history/correlate.rs
   - id: openwiki-source-cc85723137747368dc75949f
@@ -41,7 +43,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-49a5ffd0b8f90d68fe8e66c0
     resource: repo://tests/kanban/graph-fixed-statuses.mjs
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
 ---
 
 # カンバングラフ
@@ -82,5 +84,7 @@ generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
 送信時には、集合と着目先、条件、関係、取得状態、各 Issue の現在の仕様版、利用できる Manifest の参照と Repository の基準 revision を収集する。サーバーは現在の対象集合と権限を照合し、質問の資料を Workspace 内に固定する。大きな集合は全 ID をファイルに持ち、本文への埋め込みは小さい場合に限る。後から表示条件を変えても送信済み質問の資料は変わらない。[相談画面](../../packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx)・[準備と記録](../../crates/server/src/routes/graph_consultation.rs)
 
 相談先は Issue のメタデータに保持した識別子で再利用する。相談 Issue がアーカイブ済みなら復帰が必要で、保存された Workspace が解除・削除された場合はその状態を確認する。相談中の追入力はキューで送信時の対象を準備する。[相談先と受付](../../crates/server/src/routes/graph_consultation.rs)・[相談キュー](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
+
+グラフ相談の専用 Issue は作成時に順位 `0` を指定する。Web や MCP からの通常起票の順位は[列内の手動順](project-and-issue.md#列内の手動順)を参照する。[相談先の作成](../../crates/server/src/routes/graph_consultation.rs)
 
 [履歴の試験](../../crates/services/src/services/kanban_code_history/tests.rs)は固定 Git 根拠の再利用と隔離履歴を扱い、[相談 API 試験](../../tests/kanban/graph-consultation.mjs)は隔離 DB で相談先と文脈の準備を扱う。[ブラウザー回帰](../../tests/kanban/graph.mjs)は障害時の認可と通常の検索・削除・再訪を別のコンテキストで検査する。実モデルの回答品質と大規模運用時の応答性は別途確認する。

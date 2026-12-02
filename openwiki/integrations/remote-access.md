@@ -5,10 +5,16 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:21:55.553Z
+    at: 2026-12-02T17:28:13.489Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
+  - id: openwiki-source-d6072e60b63fe041de50f89e
+    resource: repo://crates/api-types/src/tag.rs
+  - id: openwiki-source-672c8da0d18c56b60df745a2
+    resource: repo://crates/db/src/models/board_tag.rs
+  - id: openwiki-source-e6df904bc2a995f3b07e5804
+    resource: repo://crates/mcp/src/task_server/tools/issue_tags.rs
   - id: openwiki-source-4c00e6ad62d940e70c2ebbb3
     resource: repo://crates/mcp/src/task_server/tools/mod.rs
   - id: openwiki-source-968299ada9380d38d5782188
@@ -25,10 +31,10 @@ sources:
     resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs
-  - id: openwiki-source-2a590025825dbc1cf1ae93fb
-    resource: repo://crates/server/src/remote_mcp/issue_mutations.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
     resource: repo://crates/server/src/remote_mcp/issue_search.rs
+  - id: openwiki-source-a6a66833efdc90f958755f54
+    resource: repo://crates/server/src/remote_mcp/issue_tags.rs
   - id: openwiki-source-9e15762bf7a432b7605f8466
     resource: repo://crates/server/src/remote_mcp/issue_write.rs
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
@@ -47,13 +53,19 @@ sources:
     resource: repo://crates/server/src/remote_mcp/usage_read.rs
   - id: openwiki-source-09ada4fdc0507a13f9c42776
     resource: repo://crates/server/src/routes/issue_goal.rs
+  - id: openwiki-source-1ffb01d1ba3953937e0771bf
+    resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-699012344cbfd472d165f098
+    resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
+  - id: openwiki-source-f17e2acfff254661c2f44b19
+    resource: repo://skills/lvk-orchestration/references/records.md
+generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
 ---
 
 # 外部アクセス・MCP
@@ -150,6 +162,19 @@ Host File は許可された HTTPS ホストから取得する。サーバーは
 
 remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` に要求する。起票前に列一覧で ID を確認する。調査や準備中の候補は TODO を使う。実行可能な仕様と前提が揃い、着手候補として依頼された場合は Ready を使う。ユーザーの列指定、最初の Run に渡す本文と着手許可の扱いは[上位AI の起票ガイド](../concepts/coordinating-ai.md#todo-と-ready-から着手する)を参照する。TODO の Issue で新しい Run を開始する場合は REVIEW を使う。[起票の schema](../../crates/mcp/src/task_server/tools/remote_issues.rs)・[列の契約](../concepts/column.md)・[Run の受付](../concepts/agent-run.md#todo-の調査と実装への引き渡し)
 
+指定した列での初期位置はサーバーが[列内の手動順](../concepts/project-and-issue.md#列内の手動順)に従って決める。
+
+## MCP で分類タグを定義する
+
+1. 接続先のカタログで `list_tags` と `create_tag` を確認する。対象 Project のタグを全ページ読み、既存語彙と同義のタグを優先する。`system` は LVK が管理する。
+2. 新設が必要なら名前と分類目的を示し、人間の明示承認を得る。人間が具体的な名前で作成を依頼した場合はその依頼を承認として扱い、既存語彙を確認する。曖昧な分類依頼や親 Goal の実装許可だけなら提案に留める。
+3. `create_tag` で対象 Project と名前を渡す。remote では安定した `request_id` も渡し、stdio では Workspace の文脈から Project を解決できる。新設時は既定色 `0 84% 60%` を使う。結果の ID・名前・色と `created` で定義結果を確認する。既存の同名タグは保存された値を返す。[名称照合と保護](../concepts/project-and-issue.md#issue-を分類するタグ)
+4. Issue に付与するときは別途、委任範囲内で `add_issue_tag` などを使う。
+
+明示承認は Skill とツール説明が定めるエージェントの行動規範である。サーバー側は既存の接続認可を適用し、remote では `lvk:read`、`lvk:write` と Project へのアクセスを検査する。[Skill](../../skills/lvk-orchestration/references/records.md)・[remote ツール](../../crates/server/src/remote_mcp/issue_tags.rs)・[stdio ツール](../../crates/mcp/src/task_server/tools/issue_tags.rs)
+
+応答が失われたら、remote は同じ `request_id` と入力の再送または `get_operation` で、元の `created` を含む保存済みの結果を回収する。stdio は現在のタグを照会し、定義が同名のまま残る場合は同名再送でそのタグと `created: false` を得る。stdio の再送には元の結果を保持する receipt がなく、名称変更や削除があった場合は現在の状態を確認して判断する。[remote receipt](../../crates/server/src/remote_mcp/issue_tags.rs)・[stdio の Board API](../../crates/server/src/routes/local_remote/board_api/tags.rs)
+
 ## Issue を探す
 
 盤面を機械条件で読むときは `list_issues` を使う。過去の判断や関連作業を探すときは `search_issues` でキーワードまたは意味検索を指定する。`get_issue` で候補の本文を取得する。[Issue 検索の入力・既定値・索引の状態](../concepts/issue-search.md)・[ツール登録](../../crates/server/src/remote_mcp/read.rs)
@@ -169,3 +194,5 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 返却内容は観測トークン、親子やモデル別の内訳、欠損理由である。旧クレジット換算と Standard 仮定の参考値は廃止した。Workspace の全 Run を対象とする画面と API は [Workspace 累積トークン](../concepts/workspace.md#workspace-累積トークン)を参照する。[MCP の返却値](../../crates/server/src/remote_mcp/usage_read.rs)
 
 [対象テスト](../../crates/server/src/remote_mcp/usage_read.rs)は匿名化 fixture で初回と継続 Run の境界、累計、重複、遅着、欠損と認可範囲を検証する。実運用の外部 MCP 接続は別の確認を要する。
+
+[タグ定義の隔離試験](../../crates/server/src/remote_mcp/tests.rs)は Web、模擬認証付き remote、stdio の共通定義と再送を検証する。実アカウントと外部クライアントでの接続は別途確認する。

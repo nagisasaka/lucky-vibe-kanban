@@ -5,8 +5,10 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-02T17:28:13.489Z
 sources:
+  - id: openwiki-source-672c8da0d18c56b60df745a2
+    resource: repo://crates/db/src/models/board_tag.rs
   - id: openwiki-source-3d5de3bbc96079ee456ed0f5
     resource: repo://crates/server/src/routes/board_run_events.rs
   - id: openwiki-source-496a1d78c71cc3e2a3bd24b5
@@ -33,8 +35,14 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts
   - id: openwiki-source-04002561a004e06b93652c94
     resource: repo://packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts
+  - id: openwiki-source-1a337d16d294c4dc710f105d
+    resource: repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx
   - id: openwiki-source-4da1fcbefae4945006795406
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
+  - id: openwiki-source-66793fe227221fe9c587db67
+    resource: repo://packages/web-core/src/pages/kanban/ProjectRightSidebarContainer.tsx
+  - id: openwiki-source-1edfb1d37d8d6beca6619dea
+    resource: repo://packages/web-core/src/shared/components/SearchableTagDropdownContainer.tsx
   - id: openwiki-source-4f5acbe99dd0d72515b7e82b
     resource: repo://packages/web-core/src/shared/components/ui-new/containers/SharedAppLayout.tsx
   - id: openwiki-source-06199fac94fe2f7f1f9bd1b2
@@ -47,11 +55,13 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/speechSynthesis.ts
   - id: openwiki-source-962c2abf1ebe2a34b79d4e37
     resource: repo://packages/web-core/src/shared/lib/speechText.ts
+  - id: openwiki-source-d8f00c11851f6c7290b971b1
+    resource: repo://packages/web-core/src/shared/providers/remote/ProjectProvider.tsx
   - id: openwiki-source-6393181e558dceee5ef998cc
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-01T12:09:18.860Z" }
+generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
 ---
 
 # Kanban board
@@ -77,6 +87,14 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 詳細パネルと複製は Issue ID から正本の本文を取得する。MCP からタイトル・現在本文や意味を検索するときは、一覧と別の [Issue 検索](issue-search.md) の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
+## 起票とタグ付与の復旧
+
+起票と複製はサーバーが確定した Issue を受け取ってから一覧を更新する。手動順の盤面ではサーバーが所属列の先頭順位を決める。[列内順位の契約](project-and-issue.md#列内の手動順)・[作成処理](../../packages/web-core/src/shared/providers/remote/ProjectProvider.tsx)
+
+[分類タグ](project-and-issue.md#issue-を分類するタグ)を新規定義すると、タグ選択欄は作成 API が返した実 ID を使って選択または付与する。すでに選択済みのタグはそのまま保持する。Issue を起票するときは作成応答を受け取ってから選択済みのタグを付与する。[タグ選択](../../packages/web-core/src/shared/components/SearchableTagDropdownContainer.tsx)・[起票フォーム](../../packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx)
+
+一部のタグ付与が失敗すると、復旧画面に作成済み Issue の番号が表示される。番号ボタンで一覧の反映前でもその Issue の詳細を開ける。「再試行」は同じ Issue へ失敗したタグだけを付与する。同じ Issue とタグへの付与を再送すると、サーバーは既存の関連 ID を返す。[復旧画面](../../packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx)・[詳細への引き渡し](../../packages/web-core/src/pages/kanban/ProjectRightSidebarContainer.tsx)・[関連の保存](../../crates/db/src/models/board_tag.rs)
+
 ## 表示する仕事を絞り込む
 
 ボードの検索やタグなどの条件で、その画面に表示する仕事を選ぶ。過去の Issue をキーワードや意味から探し、選出した集合を共有する手順は [Issue 検索](issue-search.md) と[カンバングラフ](kanban-graph.md)を参照する。[ボードの表示条件](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)
@@ -85,7 +103,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 表示中のボードは音声がオフでも、その Project の既存 Run 観測 API を購読する。音声とカード更新は `RunObservationHub` のカーソル付きポーリングを共有し、音声切替で二重購読を起動しない。`RunSpeechProvider` が Hub を提供し、カード側は詳細パネルや loading の再マウントより上の `ProjectKanbanLayout` で購読する。[共有観測](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)・[カード側の寿命](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)
 
-カード側は `running` または終了の lifecycle イベントを含むページごとに最大1回、既存の Issue 一覧を再取得する。`starting` や commentary は再取得の契機にしない。同じ購読期間に既に `running` を観測した attempt の待機からの再開でも追加取得しない。サーバーが canonical イベントと同じ transaction で Issue 状態を更新することを前提とし、音声の発話時刻を状態更新の証拠には使わない。終了イベントでの再取得も、必ず列が移動するという意味ではなく、サーバー側の所有者・他の活動 Run などの条件に従った状態を読み直す。[状態同期](../../crates/db/src/models/agent_runtime_kanban.rs)
+カード側は実行開始、新たな入力・承認待ち、終了を含む観測ページごとに最大1回、Issue 一覧を再取得する。`starting`、commentary、同じ待機状態の再通知、観測済み attempt の待機解除では直前の一覧を維持する。再取得はサーバーが canonical イベントと同じトランザクションで確定した状態と順位を読み直す処理である。列の移動には Run の所有者や他の活動 Run などの条件がある。[更新の契機](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)・[状態同期](../../crates/db/src/models/agent_runtime_kanban.rs)
 
 初期ベースラインは追加取得せず、再接続や非表示からの復帰のベースラインでは取りこぼしを補うため1回取得する。非表示タブではカード側の購読を外し、音声オフなら観測を止める。音声オンならその購読は続く。ボード離脱や Project 切替で以前の購読を終了する。[表示状態と購読](../../packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts)
 
@@ -162,7 +180,7 @@ commentary の分類は provider が明示した情報に基づく。Codex は `
 
 [キュー試験](../../packages/web-core/src/features/kanban/model/runSpeechQueue.test.ts)、[接続試験](../../packages/web-core/src/features/kanban/model/runObservationPolling.test.ts)、[切替試験](../../packages/web-core/src/features/kanban/ui/RunSpeechToggle.test.tsx)、[音声設定ブラウザ試験](../../tests/speech-synthesis/settings.spec.ts)、[ボード寿命ブラウザ試験](../../tests/kanban/run-speech-lifetime.mjs)と API・adapter の試験は分類、順序、再接続、Project 分離、選好のライブ反映、旧イベント非再生と試聴の独立を扱う。ブラウザ fixture の音声APIはモックであり、実音声の聴取や利用者環境の音声品質を証明しない。
 
-[カード更新ブラウザ試験](../../tests/kanban/run-observation-refresh.mjs)は mock HTTP・音声・visibility を使い、ミュート中の開始/終了、音声切替時の単一観測、復帰と通信回数を確認する。30秒タイマーは登録を確認して発火を抑え、周期動作は[一覧同期単体](../../packages/web-core/src/shared/lib/electric/collections.test.ts)の fake timer で扱う。実 provider の開始から表示までの時間や実データ規模での観測 SQL 負荷は未計測である。
+[カード更新ブラウザ試験](../../tests/kanban/run-observation-refresh.mjs)は mock HTTP・音声・visibility を使い、ミュート中の開始と終了、待機入りと再通知、音声切替時の単一観測、復帰と通信回数を確認する。30秒タイマーは登録を確認して発火を抑え、周期動作は[一覧同期単体](../../packages/web-core/src/shared/lib/electric/collections.test.ts)の fake timer で扱う。実 provider の開始から表示までの時間や実データ規模での観測 SQL 負荷は未計測である。
 
 [質問表示ブラウザfixture](../../tests/kanban/async-question-attention.mjs)と[SQLite fixture](../../tests/kanban/async-question-snapshot.py)は部分回答・最終回答、音声OFF、再接続、Project分離、低モーションと回答可能性を扱う。fixture成功はproviderへの実質問配送や実音声聴取を証明しない。
 

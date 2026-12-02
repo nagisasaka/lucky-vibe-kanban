@@ -5,23 +5,39 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:21:55.553Z
+    at: 2026-12-02T17:28:13.489Z
 sources:
+  - id: openwiki-source-11356f66af906ebb06f3ef2e
+    resource: repo://crates/api-types/src/issue.rs
   - id: openwiki-source-4b22159fbec6b4c6f06daedb
     resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
   - id: openwiki-source-06598e7bd35558e63bc85fa3
     resource: repo://crates/db/migrations/20261202010000_plan_runs_do_not_move_issues.sql
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
+  - id: openwiki-source-672c8da0d18c56b60df745a2
+    resource: repo://crates/db/src/models/board_tag.rs
   - id: openwiki-source-c01fa644be961cb7ee12d2b5
     resource: repo://crates/db/src/models/integration.rs
+  - id: openwiki-source-0f48367503e71396b298f71a
+    resource: repo://crates/db/src/models/issue_order.rs
+  - id: openwiki-source-a6a66833efdc90f958755f54
+    resource: repo://crates/server/src/remote_mcp/issue_tags.rs
+  - id: openwiki-source-9e15762bf7a432b7605f8466
+    resource: repo://crates/server/src/remote_mcp/issue_write.rs
+  - id: openwiki-source-ab70a43b3f61734a8322478b
+    resource: repo://crates/server/src/remote_mcp/stdio.rs
+  - id: openwiki-source-1ffb01d1ba3953937e0771bf
+    resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-699012344cbfd472d165f098
+    resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-36bc16e51274306c238a63a2
     resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
+generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -35,6 +51,14 @@ Project の Repo 群は新規 Workspace の作成プリセットであり、既�
 Issue の永続 identity は UUID である。表示用 `simple_id` は Project key と Project UUID ごとの高水位番号から作る。allocator は caller の `BEGIN IMMEDIATE` 内で番号を取得し、Issue 作成と一緒に commit する。rollback された未公開予約は再利用できるが、commit 済み番号は Issue 削除で戻らない。移行前に削除済みだった番号の全履歴は復元できない。[allocator](../../crates/db/src/models/issue_number.rs)・[migration](../../crates/db/migrations/20261027090100_issue_number_high_water.sql)
 
 Priority、Tag、担当者、Follower と親子・関連・blocking は別の情報である。親は同じ Project に属し、自己参照と親子循環を拒否する。`related` は逆向き重複を同一関係として扱い、`blocking` は方向を持ち循環を許す。これらは [Workflow の制御 edge](workflow-attempt.md) と同じものではない。[関係](../../crates/server/src/routes/local_remote/issue_relations.rs)・[共同作業](issue-collaboration.md)
+
+## Issue を分類するタグ
+
+[分類タグ](glossary.md)の定義は Project ごとに共有する。Web・remote MCP・stdio MCP の作成と Web の改名は、前後の Unicode 空白を除いた名前を ASCII の大文字小文字を区別せず完全一致で照合する。新しい名前は1〜500 Unicode コードポイントとし、NUL と予約名 `system` を拒否する。既存の名前にも同じ照合を適用し、照合と書き込みを SQLite の `BEGIN IMMEDIATE` で直列化する。[タグ定義](../../crates/db/src/models/board_tag.rs)
+
+同名が一件なら作成要求は既存の ID・名前・色を返す。旧データに複数候補があるときは候補の ID と名前を返して拒否し、既存行を保存する。Web の改名も別タグとの同名衝突を拒否する。Web が既存の ID を指定して再送する場合は Project・保存名を前後 trim した値・色が作成内容と一致する必要がある。[Web API](../../crates/server/src/routes/local_remote.rs)・[照合と再送](../../crates/db/src/models/board_tag.rs)
+
+MCP からの定義前に確認する事項と再送手順は [MCP で分類タグを定義する](../integrations/remote-access.md#mcp-で分類タグを定義する)にある。Web で付与に失敗した場合は[起票とタグ付与の復旧](kanban-board.md#起票とタグ付与の復旧)を参照する。
 
 ## 本文版と現在仕様
 
@@ -59,6 +83,14 @@ Auto-merge や OpenWiki の専用 Issue は、生成時の由来と製品の結�
 Team / Personal は同じ Issue 集合に対する表示 preset であり、権限境界ではない。検索・filter・表示 sort は view 設定で、手動並べ替えや列間移動は共有 Issue の rank/status を変更する。「ブロック中を隠す」は、固定の Done または Cancelled にいる blocker を解決済みとして扱う。非表示の手動列や右端の手動列でもブロックは続く。[view](../../packages/web-core/src/shared/stores/useUiPreferencesStore.ts)・[固定終端の選択](../../packages/web-core/src/features/kanban/ui/KanbanContainer.tsx)・[filter](../../packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts)
 
 検索の直接一致は title・simple ID・番号で行う。関連展開は読み込み済み同一 Project の `related` を双方向にたどり、親子や blocking を勝手に展開せず、欠落端点を追加取得しない。[検索](../../packages/web-core/src/features/kanban/model/searchKanbanIssues.ts)
+
+### 列内の手動順
+
+通常の Web・remote MCP・stdio MCP 起票は、`sort_order` を省略してサーバーに順位の決定を任せる。手動順を選んでいる場合、サーバーは作成トランザクションで所属列の先頭を昇順なら最小値 − 1、降順なら最大値 + 1 に設定する。空列の初期順位は 0 である。呼び出し側が数値を明示した場合はその値を使う。タイトルなどの明示ソートや既定の優先度で並ぶ Personal では、自動の順位更新を省く。[順位の決定](../../crates/db/src/models/issue_order.rs)・[作成トランザクション](../../crates/server/src/routes/local_remote.rs)
+
+本文保存と [Run](agent-run.md) の開始・新しい attempt の開始、入力待ち・承認待ちへの遷移、終端への遷移も手動順の先頭移動に反映する。Run は CODE・GOAL・PLAN・REVIEW で共通して、正規イベントを保存するトランザクションで、その時点の所属列の順位を更新する。自動で列が変わる場合は移動先の順位を設定する。同じ待機状態を繰り返し通知した場合、同じ attempt が待機を解除した場合、ログが届いた場合は順位を保つ。[本文保存](../../crates/server/src/routes/local_remote/issue_versions.rs)・[Run と順位](../../crates/db/src/models/agent_runtime_kanban.rs)
+
+手動のドラッグ＆ドロップは観測した順位を照合して指定位置を保存する。照合前に別の更新で順位が進んだ場合は新しい順位を優先する。競合した操作が列間移動を伴う場合は移動先の先頭に反映する。[順位ガード](../../crates/server/src/routes/local_remote.rs)・[画面からの保存](../architecture/web-and-sync.md#board-snapshot-と書込み)
 
 ## Archive、削除、実施
 
