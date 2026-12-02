@@ -2972,17 +2972,25 @@
           "languageHint": "「ブラウザ設定」を選んだ場合、OS通知にはこのサーバーで最後に設定を保存したブラウザの言語を使います。まだ保存されていない場合は英語になります。"
         },
         "web": {
+          "started": {
+            "label": "Run開始",
+            "description": "エージェントのプロセスが起動したとき。"
+          },
+          "asyncQuestion": {
+            "label": "ノンブロッキング質問",
+            "description": "Runを継続したまま質問が届いたとき。"
+          },
           "question": {
-            "label": "仕様質問待ち",
-            "description": "Codexが回答を必要とする質問を出したとき。"
+            "label": "ブロッキング質問",
+            "description": "Runが回答を待つとき。PLANの質問を含みます。"
           },
           "approval": {
             "label": "実行承認待ち",
-            "description": "Codexの操作が承認待ちになったとき。"
+            "description": "エージェントの操作が承認待ちになったとき。"
           },
           "success": {
             "label": "Run成功",
-            "description": "CodexのRunが成功で終了したとき。テスト合格・自動マージ・公開の完了とは別です。"
+            "description": "エージェントのRunが成功で終了したとき。テスト合格・自動マージ・公開の完了とは別です。"
           },
           "failure": {
             "label": "Run失敗・異常終了",
@@ -2993,9 +3001,12 @@
             "description": "Runがキャンセルで終了したとき。"
           },
           "title": "ブラウザのWeb Push通知",
-          "scope": "ユーザー・Project・登録端末ごとに、Codexの質問・承認待ち・Run終了を通知します。イベントの変更はすぐに保存され、その登録だけに適用されます。Issue名や質問本文は通知に表示しません。通知を拒否してもLVKは使えます。",
+          "scope": "ユーザー・Project・登録端末ごとに、質問・承認待ち・Run開始と終了を通知します。イベントの変更はすぐに保存され、その登録だけに適用されます。Issue名や質問本文は通知に表示しません。通知を拒否してもLVKは使えます。",
           "unsupported": "この環境では利用できません。HTTPSの対応ブラウザを使用してください。",
           "serverRequired": "サーバーのWeb Push設定が必要です。",
+          "subjectRequired": "Web Pushを利用できません。公開HTTPS URLまたは有効なLVK_WEB_PUSH_SUBJECTの設定を管理者に依頼してください。",
+          "explicitKeyUnavailable": "Web Pushを利用できません。設定済みのVAPID鍵の確認を管理者に依頼してください。",
+          "managedKeyUnavailable": "Web Pushを利用できません。インスタンスのVAPID鍵の確認または復元を管理者に依頼してください。",
           "enable": "この端末でON / 再登録",
           "disable": "OFF / 購読解除",
           "events": "通知するイベント",

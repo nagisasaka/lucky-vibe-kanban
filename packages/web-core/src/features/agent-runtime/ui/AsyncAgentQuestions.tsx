@@ -36,11 +36,13 @@ function readAnswers(key: string): SavedAnswers {
 /** Mount with a session/host key so late answers cannot alter another inbox. */
 export function AsyncAgentQuestions({
   questions,
+  expandForNotification = false,
   scope,
   disabled,
   onAnswer,
 }: {
   questions: AsyncAgentQuestion[];
+  expandForNotification?: boolean;
   scope: string;
   disabled: boolean;
   onAnswer: (
@@ -53,7 +55,7 @@ export function AsyncAgentQuestions({
   const storageKey = `lvk:async-questions:${scope}`;
   const [saved, setSaved] = useState(() => readAnswers(storageKey));
   const savedRef = useRef(saved);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedByUser, setExpanded] = useState<boolean>();
   const [submitting, setSubmitting] = useState<string | null>(null);
   const submissionLock = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -61,6 +63,8 @@ export function AsyncAgentQuestions({
   const pending = questions.filter(
     (question) => !saved.answered.includes(question.id)
   );
+
+  const expanded = expandedByUser ?? expandForNotification;
 
   const save = (next: SavedAnswers) => {
     savedRef.current = next;

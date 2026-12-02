@@ -1753,6 +1753,9 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           key={JSON.stringify([hostId, sessionId])}
           scope={JSON.stringify([hostId, sessionId])}
           questions={asyncQuestions}
+          expandForNotification={asyncQuestions.some(
+            (question) => question.agent_run_id === notifiedRunId
+          )}
           disabled={
             !isSessionConfigReady ||
             !executorConfig ||

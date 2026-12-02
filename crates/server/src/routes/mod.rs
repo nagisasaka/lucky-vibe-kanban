@@ -52,7 +52,7 @@ mod web_push;
 pub mod workflows;
 pub mod workspaces;
 
-pub fn router(
+pub async fn router(
     deployment: DeploymentImpl,
     access: server_access::Access,
 ) -> IntoMakeService<Router> {
@@ -64,7 +64,7 @@ pub fn router(
         .route("/health", get(health::health_check))
         .merge(config::router())
         .merge(vector_search::router(deployment.db().pool.clone()))
-        .merge(web_push::router(&deployment, access.clone()))
+        .merge(web_push::router(&deployment, access.clone()).await)
         .merge(agent_settings::router())
         .merge(provider_usage::router())
         .merge(repository_read::router(&deployment))
