@@ -23,7 +23,6 @@ import {
   ISSUE_FOLLOWER_MUTATION,
   ISSUE_TAG_MUTATION,
   ISSUE_RELATIONSHIP_MUTATION,
-  type CreateIssueRequest,
   type PullRequest,
   type PullRequestIssue,
   type IssueSummary as Issue,
