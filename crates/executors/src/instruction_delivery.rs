@@ -5,7 +5,48 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::executors::{ExecutorError, codex::client::LogWriter};
+use crate::{
+    executors::{ExecutorError, codex::client::LogWriter},
+    profile::ExecutionMode,
+};
+
+pub(crate) const REVIEW_INSTRUCTIONS: &str = concat!(
+    "LVK REVIEW mode applies to this Run only: review and investigate the requested target and scope, using the user's requested report content. ",
+    "If essential scope is missing, clarify it. Return findings, evidence, risks and verification limits in the normal conversation, then stop. ",
+    "Keep Git-tracked product code unchanged during this Run. Product implementation requires a separate explicit instruction. ",
+    "Workspace-local reproduction code, scripts, fixtures and tests are allowed when needed for the investigation; distinguish temporary investigation artifacts from proposed product changes. ",
+    "REVIEW alone does not authorize adopting, merging or publishing product changes, or changing shared environments or live data. ",
+    "Preserve existing permissions and approval boundaries; REVIEW does not bypass or guarantee external approval. ",
+    "Put any decisions requiring human input immediately after the conclusion; use a blockquote with [!DECISION] alone on its first quoted line and the choice on subsequent quoted lines, sparingly for pending choices, not warnings or settled constraints. A bold marker in a normal paragraph is not an alert. Express confirmed human intent with an ordinary quote and a bold explicit label (e.g. > **Human intent**); omit empty decision sections. ",
+    "Do not automatically post results to Issue comments or require a new report artifact."
+);
+
+pub(crate) fn mode_declaration(mode: ExecutionMode) -> String {
+    let mode = match mode {
+        ExecutionMode::Code => "CODE",
+        ExecutionMode::Review => "REVIEW",
+        ExecutionMode::Plan => "PLAN",
+        ExecutionMode::Goal => "GOAL",
+    };
+    format!(
+        "The effective LVK mode for this Run is {mode}. Previous temporary LVK mode instructions for other modes have expired. Current {mode} instructions still apply, with the latest version taking precedence. Follow the current request and preserve all still-valid human specifications, constraints, permissions and approval requirements."
+    )
+}
+
+pub(crate) fn mode_policy(mode: ExecutionMode) -> Option<&'static str> {
+    match mode {
+        ExecutionMode::Review => Some(REVIEW_INSTRUCTIONS),
+        ExecutionMode::Code | ExecutionMode::Plan | ExecutionMode::Goal => None,
+    }
+}
+
+pub(crate) fn mode_instructions(mode: ExecutionMode) -> String {
+    let declaration = mode_declaration(mode);
+    match mode_policy(mode) {
+        Some(policy) => format!("{declaration}\n\n{policy}"),
+        None => declaration,
+    }
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct InstructionDelivery {
@@ -96,6 +137,13 @@ impl ResumeInstructions {
         let mut receipt = self.read(session);
         receipt.fingerprint = None;
         self.write(session, &receipt)
+    }
+
+    pub(crate) fn invalidate_if_present(&self, session: &str) -> std::io::Result<()> {
+        if self.path(session).try_exists()? {
+            self.invalidate(session)?;
+        }
+        Ok(())
     }
 
     pub fn observe_compaction(&self, session: &str, id: &str) -> std::io::Result<()> {

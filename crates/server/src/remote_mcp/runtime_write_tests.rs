@@ -450,7 +450,6 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
         LogWriter::new(tokio::io::sink()),
         None,
         false,
-        false,
         ExecutionMode::Goal,
         None,
         None,
@@ -1066,6 +1065,77 @@ async fn question_answers_share_real_reservations_and_reject_direct_duplicates()
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn directly_answered_plan_question_disappears_from_mcp_without_a_new_run() {
+    let (remote, dispatch, principal, target, _) = fixture().await;
+    emit_questions(&remote.pool, &target).await;
+    sqlx::query("UPDATE agent_runs SET execution_mode='plan',status='awaiting_input' WHERE id=?")
+        .bind(target.agent_run_id)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+    let read = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+        "session_id":target.session_id,"agent_run_id":target.agent_run_id,
+        "question_id":"blocking","kind":"blocking_specification"});
+    let detail = questions::call(&remote, "get_question", read.clone())
+        .await
+        .unwrap();
+
+    dispatch
+        .answer_impl(
+            target.clone(),
+            Uuid::new_v4(),
+            "blocking".into(),
+            "A".into(),
+            Kind::BlockingSpecification,
+            "local-user".into(),
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(
+        questions::call(&remote, "get_question", read.clone())
+            .await
+            .is_err()
+    );
+    let pending = questions::call(
+        &remote,
+        "list_questions",
+        json!({"project_id":target.project_id,
+        "workspace_id":target.workspace_id,"session_id":target.session_id}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        pending["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["question_id"] != "blocking")
+    );
+    let mut stale = read;
+    stale["request_id"] = json!(Uuid::new_v4());
+    stale["expected_revision"] = detail["revision"].clone();
+    stale["answer"] = json!("B");
+    if runtime_write::call(&remote, &principal, "answer_question", stale.clone())
+        .await
+        .is_ok()
+    {
+        assert_eq!(
+            settle(&remote, &principal, &target, &stale).await["status"],
+            "failed"
+        );
+    }
+    assert_eq!(dispatch.calls.lock().await.len(), 1);
+    let modes: Vec<String> =
+        sqlx::query_scalar("SELECT execution_mode FROM agent_runs WHERE session_id=?")
+            .bind(target.session_id)
+            .fetch_all(&remote.pool)
+            .await
+            .unwrap();
+    assert_eq!(modes, ["plan"]);
 }
 
 #[tokio::test]

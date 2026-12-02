@@ -33,9 +33,19 @@ def complete_turn(text):
     notify('turn/completed', {'turn': {'id': turn, 'items': [], 'status': 'completed', 'error': None}})
 
 
+def complete_plan():
+    notify('item/completed', {'turnId': turn, 'item': {
+        'type': 'plan', 'id': f'plan-{turn}', 'text': 'Fixture plan after the answer.'}})
+    notify('turn/completed', {'turn': {'id': turn, 'items': [], 'status': 'completed', 'error': None}})
+
+
 for line in sys.stdin:
     value = json.loads(line)
     method = value.get('method')
+    if not method and value.get('id') == 'plan-question':
+        assert value['result']['answers']['scope']['answers'] == ['Review history']
+        complete_plan()
+        continue
     if not method or 'id' not in value:
         continue
     params = value.get('params', {})
@@ -71,6 +81,9 @@ for line in sys.stdin:
     elif method == 'turn/start':
         turn = str(uuid.uuid4())
         result = {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}}
+    elif method == 'thread/goal/get':
+        goal_path = trace_dir.parent / f'{uuid.UUID(params["threadId"])}.goal.json'
+        result = {'goal': json.loads(goal_path.read_text()) if goal_path.exists() else None}
     elif method == 'thread/goal/set':
         starting_goal = goal is None or params.get('objective') is not None
         if starting_goal:
@@ -97,6 +110,16 @@ for line in sys.stdin:
         notify('turn/started', {'turn': result['turn']})
         if goal is not None:
             notify('thread/goal/updated', {'goal': goal})
+        if params.get('collaborationMode', {}).get('mode') == 'plan':
+            if input_text == 'Ask a question during PLAN':
+                send({'id': 'plan-question', 'method': 'item/tool/requestUserInput', 'params': {
+                    'threadId': thread, 'turnId': turn, 'itemId': 'scope-item', 'isBlocking': True,
+                    'questions': [{'id': 'scope', 'header': 'Scope', 'question': 'Which evidence should the plan use?',
+                                   'options': [{'label': 'Review history', 'description': 'Use the saved conversation.'}]}],
+                }})
+            else:
+                complete_plan()
+            continue
         if not input_text.startswith('Hold CODE for steering'):
             text = 'REVIEW fixture findings: report and stop.' if review else 'CODE fixture complete.'
             complete_turn(text)

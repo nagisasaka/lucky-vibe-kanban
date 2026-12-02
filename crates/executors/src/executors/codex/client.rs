@@ -2,10 +2,7 @@ use std::{
     collections::{HashMap, VecDeque},
     io,
     path::PathBuf,
-    sync::{
-        Arc, Mutex as StdMutex, OnceLock, Weak,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, Mutex as StdMutex, OnceLock, Weak},
     time::Duration,
 };
 
@@ -16,19 +13,18 @@ use codex_app_server_protocol::{
     ConfigReadResponse, ConfigWriteResponse, CurrentTimeReadResponse,
     DynamicToolCallOutputContentItem, DynamicToolCallResponse, FileChangeApprovalDecision,
     FileChangeRequestApprovalResponse, GetAccountParams, GetAccountRateLimitsResponse,
-    GetAccountResponse, InitializeCapabilities, InitializeParams, InitializeResponse,
-    ItemCompletedNotification, JSONRPCError, JSONRPCNotification, JSONRPCRequest, JSONRPCResponse,
-    ListMcpServerStatusParams, ListMcpServerStatusResponse, McpServerStatusDetail, ModelListParams,
-    ModelListResponse, RequestId, ReviewStartParams, ReviewStartResponse, ReviewTarget,
-    ServerRequest, SkillsListParams, SkillsListResponse, ThreadCompactStartParams,
-    ThreadCompactStartResponse, ThreadGoalClearParams, ThreadGoalClearResponse,
-    ThreadGoalGetParams, ThreadGoalGetResponse, ThreadGoalSetParams, ThreadGoalSetResponse,
-    ThreadGoalStatus, ThreadInjectItemsParams, ThreadInjectItemsResponse, ThreadItem,
-    ThreadReadParams, ThreadReadResponse, ThreadResumeParams, ThreadSettingsUpdateParams,
-    ThreadSettingsUpdateResponse, ThreadStartParams, ThreadStartResponse,
-    ToolRequestUserInputAnswer, ToolRequestUserInputQuestion, ToolRequestUserInputResponse,
-    TurnInterruptParams, TurnStartParams, TurnStartResponse, TurnStatus, TurnSteerParams,
-    TurnSteerResponse, UserInput,
+    GetAccountResponse, InitializeCapabilities, InitializeParams, InitializeResponse, JSONRPCError,
+    JSONRPCNotification, JSONRPCRequest, JSONRPCResponse, ListMcpServerStatusParams,
+    ListMcpServerStatusResponse, McpServerStatusDetail, ModelListParams, ModelListResponse,
+    RequestId, ReviewStartParams, ReviewStartResponse, ReviewTarget, ServerRequest,
+    SkillsListParams, SkillsListResponse, ThreadCompactStartParams, ThreadCompactStartResponse,
+    ThreadGoalClearParams, ThreadGoalClearResponse, ThreadGoalGetParams, ThreadGoalGetResponse,
+    ThreadGoalSetParams, ThreadGoalSetResponse, ThreadGoalStatus, ThreadInjectItemsParams,
+    ThreadInjectItemsResponse, ThreadReadParams, ThreadReadResponse, ThreadResumeParams,
+    ThreadSettingsUpdateParams, ThreadSettingsUpdateResponse, ThreadStartParams,
+    ThreadStartResponse, ToolRequestUserInputAnswer, ToolRequestUserInputQuestion,
+    ToolRequestUserInputResponse, TurnInterruptParams, TurnStartParams, TurnStartResponse,
+    TurnStatus, TurnSteerParams, TurnSteerResponse, UserInput,
 };
 use codex_protocol::{
     config_types::{CollaborationMode, ModeKind, Settings},
@@ -66,10 +62,6 @@ struct PendingQuestion {
     blocking: bool,
 }
 
-struct PendingPlan {
-    item_id: String,
-}
-
 // Resume is a control operation, not a history importer. Decode only the
 // required control fields; new display-only history variants must not prevent
 // resuming a valid provider thread. The complete response remains in Audit.
@@ -79,6 +71,8 @@ pub struct ResumedThread {
     pub model: String,
     #[serde(rename = "reasoningEffort")]
     pub reasoning_effort: Option<ProtocolReasoningEffort>,
+    #[serde(rename = "collaborationMode")]
+    collaboration_mode: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,14 +109,12 @@ pub struct AppServerClient {
     question_request_ids: StdMutex<std::collections::HashSet<String>>,
     mcp_approvals: StdMutex<mcp_approval::State>,
     auto_approve: bool,
-    plan_mode: AtomicBool,
     execution_mode: ExecutionMode,
     goal_token_budget: Option<i64>,
     goal_lifecycle: StdMutex<GoalLifecycle>,
     self_ref: Weak<AppServerClient>,
     resolved_model: OnceLock<String>,
     reasoning_effort: StdMutex<Option<ProtocolReasoningEffort>>,
-    pending_plan: Mutex<Option<PendingPlan>>,
     cancel: CancellationToken,
 }
 
@@ -135,12 +127,10 @@ impl std::fmt::Debug for AppServerClient {
 }
 
 impl AppServerClient {
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         log_writer: LogWriter,
         approvals: Option<Arc<dyn ExecutorApprovalService>>,
         auto_approve: bool,
-        plan_mode: bool,
         execution_mode: ExecutionMode,
         goal_token_budget: Option<i64>,
         reasoning_effort: Option<ProtocolReasoningEffort>,
@@ -153,17 +143,12 @@ impl AppServerClient {
             log_writer,
             approvals,
             auto_approve,
-            plan_mode: AtomicBool::new(plan_mode),
-            execution_mode: match execution_mode {
-                ExecutionMode::PlanWithGoal => ExecutionMode::Plan,
-                mode => mode,
-            },
+            execution_mode,
             goal_token_budget,
             goal_lifecycle: StdMutex::new(GoalLifecycle::default()),
             self_ref: weak.clone(),
             resolved_model: OnceLock::new(),
             reasoning_effort: StdMutex::new(reasoning_effort),
-            pending_plan: Mutex::new(None),
             thread_id: Mutex::new(None),
             turn_id: Arc::new(Mutex::new(None)),
             pending_feedback: Mutex::new(VecDeque::new()),
@@ -576,15 +561,19 @@ impl AppServerClient {
                     .await?;
                 Ok(raw)
             }
-            DirectControl::UpdatePlanGoalDraft { .. } => Err(ExecutorError::Io(io::Error::new(
-                io::ErrorKind::Unsupported,
-                "Plan with Goal has been retired. Use Plan or create a Goal explicitly.",
-            ))),
             DirectControl::GoalUpdate {
                 objective,
                 status,
                 token_budget,
             } => {
+                if self.execution_mode != ExecutionMode::Goal
+                    && (objective.is_some()
+                        || status == Some(crate::runtime::AgentGoalStatus::Active))
+                {
+                    return Err(ExecutorError::InvalidInput(
+                        "Select GOAL mode to start or resume a Goal.".into(),
+                    ));
+                }
                 let thread_id = self.thread_id.lock().await.clone().ok_or_else(|| {
                     ExecutorError::Io(io::Error::other("Codex has no active thread"))
                 })?;
@@ -706,7 +695,7 @@ impl AppServerClient {
     }
 
     pub fn initial_collaboration_mode(&self) -> Result<CollaborationMode, ExecutorError> {
-        if self.plan_mode.load(Ordering::SeqCst) {
+        if self.execution_mode == ExecutionMode::Plan {
             self.collaboration_mode(ModeKind::Plan)
         } else {
             self.collaboration_mode(ModeKind::Default)
@@ -851,6 +840,50 @@ impl AppServerClient {
         self.send_request(request, "thread/goal/set").await
     }
 
+    pub(super) async fn pause_goal_before_replacement(
+        &self,
+        thread_id: &str,
+    ) -> Result<(), ExecutorError> {
+        // A cold resume can start a saved active Goal before returning.
+        // Park it before resuming for an explicitly requested replacement.
+        let previous = self.thread_goal_get(thread_id.to_owned()).await?;
+        if previous
+            .goal
+            .is_some_and(|goal| goal.status == ThreadGoalStatus::Active)
+        {
+            self.thread_goal_set(ThreadGoalSetParams {
+                thread_id: thread_id.to_owned(),
+                objective: None,
+                status: Some(ThreadGoalStatus::Paused),
+                token_budget: None,
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn prepare_goal_after_resume(
+        &self,
+        thread: &ResumedThread,
+    ) -> Result<(), ExecutorError> {
+        if self.execution_mode == ExecutionMode::Goal
+            && thread
+                .collaboration_mode
+                .as_ref()
+                .and_then(|settings| settings.get("mode"))
+                .and_then(Value::as_str)
+                != Some("default")
+        {
+            self.thread_settings_update(ThreadSettingsUpdateParams {
+                thread_id: thread.thread.id.clone(),
+                collaboration_mode: Some(self.collaboration_mode(ModeKind::Default)?),
+                ..Default::default()
+            })
+            .await?;
+        }
+        Ok(())
+    }
+
     pub async fn start_goal(
         &self,
         thread_id: String,
@@ -945,7 +978,7 @@ impl AppServerClient {
         thread_id: String,
         effort: Option<ProtocolReasoningEffort>,
     ) -> Result<ThreadSettingsUpdateParams, ExecutorError> {
-        let mode = if self.plan_mode.load(Ordering::SeqCst) {
+        let mode = if self.execution_mode == ExecutionMode::Plan {
             ModeKind::Plan
         } else {
             ModeKind::Default
@@ -1455,89 +1488,6 @@ impl AppServerClient {
             .await
     }
 
-    async fn handle_plan_completed(&self, plan: PendingPlan) -> Result<bool, ExecutorError> {
-        let approval_service = self
-            .approvals
-            .as_ref()
-            .ok_or(ExecutorApprovalError::ServiceUnavailable)?;
-
-        let approval_id = approval_service
-            .create_tool_approval("plan")
-            .or_else(|err| async {
-                self.handle_approval_error("codex.plan", &plan.item_id)
-                    .await;
-                Err(err)
-            })
-            .await?;
-
-        let _ = self
-            .log_writer
-            .log_raw(
-                &Approval::approval_requested(
-                    plan.item_id.clone(),
-                    "codex.plan".to_string(),
-                    approval_id.clone(),
-                )
-                .raw(),
-            )
-            .await;
-
-        let status = approval_service
-            .wait_tool_approval(&approval_id, self.cancel.clone())
-            .or_else(|err| async {
-                self.handle_approval_error("codex.plan", &plan.item_id)
-                    .await;
-                Err(err)
-            })
-            .await
-            .map_err(ExecutorError::from)?;
-
-        self.log_writer
-            .log_raw(
-                &Approval::approval_response(
-                    plan.item_id,
-                    "codex.plan".to_string(),
-                    status.clone(),
-                )
-                .raw(),
-            )
-            .await?;
-
-        let Some(thread_id) = self.thread_id.lock().await.clone() else {
-            return Ok(true);
-        };
-
-        match status {
-            ApprovalStatus::Approved => {
-                self.plan_mode.store(false, Ordering::SeqCst);
-                self.spawn_turn_start(
-                    thread_id,
-                    "Implement the plan.".to_string(),
-                    Some(self.collaboration_mode(ModeKind::Default)?),
-                );
-                Ok(false)
-            }
-            ApprovalStatus::Denied { reason } => {
-                let feedback = reason
-                    .as_ref()
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_string());
-                if let Some(feedback_text) = feedback {
-                    self.spawn_turn_start(
-                        thread_id,
-                        format!("User feedback on the plan: {feedback_text}"),
-                        Some(self.collaboration_mode(ModeKind::Plan)?),
-                    );
-                    Ok(false)
-                } else {
-                    Ok(true)
-                }
-            }
-            ApprovalStatus::TimedOut | ApprovalStatus::Pending => Ok(true),
-        }
-    }
-
     pub async fn register_session(&self, thread_id: &str) -> Result<(), ExecutorError> {
         {
             let mut guard = self.thread_id.lock().await;
@@ -1676,12 +1626,7 @@ impl AppServerClient {
         sent
     }
 
-    fn spawn_turn_start(
-        &self,
-        thread_id: String,
-        message: String,
-        collaboration_mode: Option<CollaborationMode>,
-    ) {
+    fn spawn_user_message(&self, thread_id: String, message: String) {
         let peer = self.rpc().clone();
         let cancel = self.cancel.clone();
         let turn_id = self.turn_id.clone();
@@ -1694,7 +1639,7 @@ impl AppServerClient {
                     text: message,
                     text_elements: vec![],
                 }],
-                collaboration_mode,
+                None,
                 effort,
             ),
         };
@@ -1714,10 +1659,6 @@ impl AppServerClient {
                 Err(err) => tracing::error!("failed to send user message: {err}"),
             }
         });
-    }
-
-    fn spawn_user_message(&self, thread_id: String, message: String) {
-        self.spawn_turn_start(thread_id, message, None);
     }
 }
 
@@ -2029,17 +1970,6 @@ impl AppServerClient {
             }
         }
 
-        // Detect completed plan items in the notification stream
-        if self.plan_mode.load(Ordering::SeqCst)
-            && method == "item/completed"
-            && let Some(ref params) = notification.params
-            && let Ok(completed) =
-                serde_json::from_value::<ItemCompletedNotification>(params.clone())
-            && let ThreadItem::Plan { id, .. } = completed.item
-        {
-            *self.pending_plan.lock().await = Some(PendingPlan { item_id: id });
-        }
-
         if method == "turn/started"
             && let Some(turn_id) = notification
                 .params
@@ -2119,32 +2049,6 @@ impl AppServerClient {
                     ));
                 }
                 TurnStatus::Completed => {}
-            }
-
-            // Handle plan approval on turn completion
-            let pending = if self.plan_mode.load(Ordering::SeqCst) {
-                self.pending_plan.lock().await.take()
-            } else {
-                None
-            };
-            if let Some(plan) = pending {
-                let client = self.self_ref.upgrade().expect("live client");
-                tokio::spawn(async move {
-                    match client.handle_plan_completed(plan).await {
-                        Ok(false) => {}
-                        Ok(true) => {
-                            client.rpc().request_exit(ExecutorExitResult::Success);
-                        }
-                        Err(error) => {
-                            let _ = client
-                                .log_writer
-                                .log_raw(&format!("Plan transition failed: {error}"))
-                                .await;
-                            client.rpc().request_exit(ExecutorExitResult::Failure);
-                        }
-                    }
-                });
-                return Ok(JsonRpcControlFlow::Continue);
             }
 
             if self.goal_keeps_run_alive() {
@@ -2383,8 +2287,8 @@ mod version_check_tests {
     use serde_json::Value;
 
     use super::{
-        CompletedTurnNotification, DirectControl, ItemCompletedNotification, JSONRPCNotification,
-        ResumedThread, ThreadGoalSetResponse, ThreadStartResponse,
+        CompletedTurnNotification, DirectControl, JSONRPCNotification, ResumedThread,
+        ThreadGoalSetResponse, ThreadStartResponse,
     };
     // Run the test executable itself as a deterministic stdio provider. No Codex
     // account, model calls, shell, Python, or timing-based sleeps are required.
@@ -2417,7 +2321,6 @@ mod version_check_tests {
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             None,
-            false,
             false,
             ExecutionMode::Code,
             None,
@@ -2458,7 +2361,7 @@ mod version_check_tests {
                     serde_json::from_value(event.clone()).unwrap();
                 match notification.method.as_str() {
                     "item/completed" => {
-                        let _: ItemCompletedNotification =
+                        let _: codex_app_server_protocol::ItemCompletedNotification =
                             serde_json::from_value(notification.params.unwrap()).unwrap();
                     }
                     "thread/tokenUsage/updated" => {
@@ -2513,7 +2416,6 @@ mod version_check_tests {
                 LogWriter::new(tokio::io::sink()),
                 None,
                 false,
-                false,
                 ExecutionMode::Code,
                 None,
                 None,
@@ -2553,29 +2455,6 @@ mod version_check_tests {
         }
     }
 
-    #[tokio::test]
-    async fn retired_plan_goal_draft_control_returns_actionable_error() {
-        let client = AppServerClient::new(
-            LogWriter::new(tokio::io::sink()),
-            None,
-            false,
-            true,
-            ExecutionMode::PlanWithGoal,
-            None,
-            None,
-            CancellationToken::new(),
-        );
-        assert_eq!(client.execution_mode(), ExecutionMode::Plan);
-        assert!(!client.observes_goal_lifecycle());
-        let error = client
-            .send_direct_control(DirectControl::UpdatePlanGoalDraft {
-                objective: "old client".into(),
-            })
-            .await
-            .unwrap_err();
-        assert!(error.to_string().contains("retired"));
-    }
-
     #[test]
     #[ignore = "subprocess fixture, invoked by transport tests"]
     fn goal_stdio_fixture() {
@@ -2610,20 +2489,6 @@ mod version_check_tests {
                     );
                 }
                 "fixture/go" => {}
-                "turn/start" if case == "plan" => {
-                    assert_eq!(request["params"]["collaborationMode"]["mode"], "default");
-                    emit(
-                        json!({"id":request["id"],"result":{"turn":{"id":"implementation","items":[],"status":"inProgress","error":null}}}),
-                    );
-                    event(
-                        "turn/started",
-                        json!({"threadId":"thread-1","turn":{"id":"implementation"}}),
-                    );
-                    event(
-                        "turn/completed",
-                        json!({"threadId":"thread-1","turn":{"id":"implementation","status":"completed"}}),
-                    );
-                }
                 "thread/goal/get" => {
                     emit(
                         json!({"id":request["id"],"result":{"goal": if case == "missing" { serde_json::Value::Null } else { goal("paused") }}}),
@@ -2723,9 +2588,8 @@ mod version_check_tests {
                     crate::approvals::NoopExecutorApprovalService,
                 )),
                 false,
-                case == "plan",
                 if case == "plan" {
-                    ExecutionMode::PlanWithGoal
+                    ExecutionMode::Plan
                 } else {
                     ExecutionMode::Goal
                 },
@@ -2785,15 +2649,14 @@ mod version_check_tests {
                     "{case}"
                 );
                 if case == "plan" {
-                    // Approval switches to Code. Changing reasoning afterwards must
-                    // not silently re-enter Plan during implementation.
+                    // Reasoning settings still use the immutable execution mode.
                     let update = client
                         .build_reasoning_thread_settings_update_params(
                             "thread-1".into(),
                             Some(ProtocolReasoningEffort::High),
                         )
                         .unwrap();
-                    assert_eq!(update.collaboration_mode.unwrap().mode, ModeKind::Default);
+                    assert_eq!(update.collaboration_mode.unwrap().mode, ModeKind::Plan);
                 }
                 if ["start", "resume", "turn-failed"].contains(&case) {
                     assert!(
@@ -2817,7 +2680,6 @@ mod version_check_tests {
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             None,
-            false,
             false,
             ExecutionMode::Goal,
             None,
@@ -2909,7 +2771,6 @@ mod version_check_tests {
             let client = AppServerClient::new(
                 LogWriter::new(captured.clone()),
                 None,
-                false,
                 false,
                 mode,
                 None,
@@ -3171,7 +3032,6 @@ mod version_check_tests {
             LogWriter::new(captured.clone()),
             None,
             false,
-            false,
             ExecutionMode::Code,
             None,
             None,
@@ -3255,7 +3115,6 @@ mod version_check_tests {
             let client = AppServerClient::new(
                 LogWriter::new(tokio::io::sink()),
                 None,
-                false,
                 false,
                 ExecutionMode::Code,
                 None,
@@ -3501,7 +3360,6 @@ mod version_check_tests {
                 LogWriter::new(tokio::io::sink()),
                 None,
                 false,
-                mode == ExecutionMode::Plan,
                 mode,
                 None,
                 None,
@@ -3520,7 +3378,6 @@ mod version_check_tests {
             LogWriter::new(tokio::io::sink()),
             None,
             false,
-            false,
             ExecutionMode::Review,
             None,
             None,
@@ -3533,7 +3390,7 @@ mod version_check_tests {
         );
         *client.thread_id.lock().await = Some("thread-1".into());
         *client.turn_id.lock().await = Some("turn-1".into());
-        // A plan item emitted as review content must not enter the approval transition.
+        // A plan item is history even in a non-Plan turn.
         let params = json!({"threadId":"thread-1", "turnId":"turn-1", "item":{"type":"plan","id":"plan-1","text":"Findings"}});
         let notification = json!({"method":"item/completed", "params":params});
         let raw = notification.to_string();
@@ -3541,7 +3398,6 @@ mod version_check_tests {
             .process_notification(&raw, serde_json::from_value(notification).unwrap())
             .await
             .unwrap();
-        assert!(client.pending_plan.lock().await.is_none());
         assert!(client.observe_goal_updated("thread-1", "active").is_none());
         assert!(!client.goal_keeps_run_alive());
         let notification = json!({"method":"turn/completed", "params":{"threadId":"thread-1", "turn":{"id":"turn-1","status":"completed","items":[],"error":null}}});
@@ -3561,7 +3417,6 @@ mod version_check_tests {
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             None,
-            false,
             false,
             ExecutionMode::Goal,
             None,
@@ -3766,7 +3621,6 @@ mod version_check_tests {
             LogWriter::new(tokio::io::sink()),
             None,
             false,
-            false,
             ExecutionMode::Code,
             None,
             Some(ProtocolReasoningEffort::XHigh),
@@ -3841,7 +3695,6 @@ mod version_check_tests {
             LogWriter::new(tokio::io::sink()),
             None,
             false,
-            false,
             ExecutionMode::Code,
             None,
             Some(ProtocolReasoningEffort::High),
@@ -3882,7 +3735,6 @@ mod version_check_tests {
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             None,
-            false,
             false,
             ExecutionMode::Code,
             None,
@@ -4017,7 +3869,6 @@ assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
                 LogWriter::new(tokio::io::sink()),
                 None,
                 false,
-                false,
                 ExecutionMode::Code,
                 None,
                 None,
@@ -4080,7 +3931,6 @@ assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
                     LogWriter::new(tokio::io::sink()),
                     approvals,
                     action == "full-access",
-                    false,
                     ExecutionMode::Code,
                     None,
                     None,
@@ -4194,7 +4044,6 @@ assert r['id'] == 42 and r['error']['code'] == -32601 and 'result' not in r, r
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             Some(Arc::new(crate::approvals::NoopExecutorApprovalService)),
-            false,
             false,
             ExecutionMode::Code,
             None,

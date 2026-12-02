@@ -277,7 +277,7 @@ impl RuntimeActions for ExistingRuntime {
                 .ok_or_else(|| ApiError::Conflict("Session missing".into()))?;
             sessions::validate_queued_follow_up_profile(pool, &session, &config, None)
                 .await.map_err(|_| ApiError::BadRequest(
-                    "The Session provider and runtime profile are fixed. A native-adopted Session supports mode-only CODE and REVIEW changes; use a new Session to change other bound settings.".into()
+                    "The Session provider and runtime profile are fixed. A native-adopted Session supports mode-only changes supported by its provider; use a new Session to change other bound settings.".into()
                 ))?;
             return Ok(Change::PreparedContinue(config));
         }
@@ -491,7 +491,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ChangeArgs>(
             "continue_execution",
-            "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, action=reset removes an override, null is invalid. Engine changes require a new Session. Review reports and stops; Code selection grants no implementation/merge/publication permission. Never stops a running run or bypasses a queue.",
+            "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, action=reset removes an override, null is invalid. Engine changes require a new Session. Review investigates and reports. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
         ),
         definition::<AnswerArgs>(
             "answer_question",

@@ -1170,7 +1170,7 @@ goal_token_budget?: number | null,
  */
 goal_max_concurrent_agents?: number | null, };
 
-export enum ExecutionMode { code = "code", review = "review", plan = "plan", goal = "goal", plan_with_goal = "plan_with_goal" }
+export enum ExecutionMode { code = "code", review = "review", plan = "plan", goal = "goal" }
 
 export type ScriptContext = "SetupScript" | "CleanupScript" | "ArchiveScript" | "DevServer" | "ToolInstallScript" | "IntegrationValidation";
 
@@ -1509,8 +1509,6 @@ export type SteerAgentRunRequest = { content: string, command_id: string, idempo
 
 export type UpdateAgentRunGoalRequest = { objective?: string, status?: AgentGoalStatus, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
-export type UpdatePlanGoalDraftRequest = { objective: string, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
-
 export enum OrchestrationProductKind { workflow = "workflow" }
 
 export enum OrchestrationFailurePolicy { fail_fast = "fail_fast", allow_partial = "allow_partial" }
@@ -1535,7 +1533,7 @@ export type UpstreamHandoff = { source_ref: UpstreamSourceReference, initiating_
 
 export type AgentRunPortCommandEnvelope = { schema_version: number, command_id: string, idempotency_key: string, agent_run_id: string, orchestration_run_id?: string | null, orchestration_node_execution_id?: string | null, correlation_id: string, created_at: string, command: AgentRunPortCommand, };
 
-export type AgentRunPortCommand = { "type": "create", "data": { request: AgentRunRequestEnvelope, attempt: RunAttemptRequest, } } | { "type": "cancel", "data": { reason: string, } } | { "type": "interrupt_turn" } | { "type": "submit_input", "data": { input_id: string, content: string, } } | { "type": "resolve_approval", "data": { approval_id: string, approved: boolean, reason?: string | null, } } | { "type": "steer", "data": { content: string, } } | { "type": "update_plan_goal_draft", "data": { objective: string, } } | { "type": "goal_update", "data": { objective?: string | null, status?: AgentGoalStatus | null, token_budget?: bigint | null | null, } } | { "type": "goal_clear" } | { "type": "retry", "data": { mode: RunAttemptMode, run_attempt_id: string, } };
+export type AgentRunPortCommand = { "type": "create", "data": { request: AgentRunRequestEnvelope, attempt: RunAttemptRequest, } } | { "type": "cancel", "data": { reason: string, } } | { "type": "interrupt_turn" } | { "type": "submit_input", "data": { input_id: string, content: string, } } | { "type": "resolve_approval", "data": { approval_id: string, approved: boolean, reason?: string | null, } } | { "type": "steer", "data": { content: string, } } | { "type": "goal_update", "data": { objective?: string | null, status?: AgentGoalStatus | null, token_budget?: bigint | null | null, } } | { "type": "goal_clear" } | { "type": "retry", "data": { mode: RunAttemptMode, run_attempt_id: string, } };
 
 export enum OrchestrationRunStatus { pending = "pending", running = "running", waiting_for_input = "waiting_for_input", waiting_for_approval = "waiting_for_approval", cancelling = "cancelling", succeeded = "succeeded", failed = "failed", cancelled = "cancelled" }
 

@@ -78,14 +78,6 @@ pub struct UpdateAgentRunGoalRequest {
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
-pub struct UpdatePlanGoalDraftRequest {
-    #[serde(flatten)]
-    #[ts(flatten)]
-    pub identity: AgentRunControlIdentity,
-    pub objective: String,
-}
-
-#[derive(Debug, Clone, Deserialize, TS)]
 pub struct ResolveAgentRunApprovalRequest {
     #[serde(flatten)]
     #[ts(flatten)]
@@ -276,22 +268,6 @@ async fn update_agent_run_goal(
             objective: request.objective,
             status: request.status,
             token_budget: None,
-        },
-    )
-    .await
-}
-
-async fn update_plan_goal_draft(
-    State(deployment): State<DeploymentImpl>,
-    Path(agent_run_id): Path<Uuid>,
-    axum::Json(request): axum::Json<UpdatePlanGoalDraftRequest>,
-) -> Result<ResponseJson<ApiResponse<RunState>>, ApiError> {
-    dispatch_control(
-        &deployment,
-        agent_run_id,
-        request.identity,
-        AgentRunPortCommand::UpdatePlanGoalDraft {
-            objective: request.objective,
         },
     )
     .await
@@ -865,10 +841,6 @@ pub(super) fn router(_: &DeploymentImpl) -> Router<DeploymentImpl> {
             post(submit_agent_run_input),
         )
         .route("/agent-runs/{agent_run_id}/steer", post(steer_agent_run))
-        .route(
-            "/agent-runs/{agent_run_id}/plan-goal-draft",
-            post(update_plan_goal_draft),
-        )
         .route(
             "/agent-runs/{agent_run_id}/goal",
             post(update_agent_run_goal).delete(clear_agent_run_goal),

@@ -14,7 +14,7 @@ pub(super) async fn sync_kanban_lifecycle(
         return Ok(());
     }
     let drives_kanban: bool = sqlx::query_scalar(
-        "SELECT execution_mode IS NOT NULL AND execution_mode!='review' FROM agent_runs WHERE id=?",
+        "SELECT COALESCE(execution_mode IN ('code','goal'), 0) FROM agent_runs WHERE id=?",
     )
     .bind(event.agent_run_id)
     .fetch_one(&mut **tx)
@@ -84,7 +84,7 @@ async fn sync_status(
         JOIN agent_runs r ON r.id = a.agent_run_id
         JOIN local_workspace_links l ON l.workspace_id = r.workspace_id
         WHERE l.issue_id = ? AND p.process_started_at IS NOT NULL
-          AND r.execution_mode!='review'
+          AND r.execution_mode IN ('code','goal')
     "#,
     )
     .bind(issue_id)
@@ -137,7 +137,7 @@ async fn sync_status(
                 SELECT 1 FROM agent_runs r JOIN local_workspace_links l ON l.workspace_id = r.workspace_id
                 WHERE l.issue_id = local_issues.id AND r.id != ?
                 AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')
-                AND r.execution_mode!='review'
+                AND r.execution_mode IN ('code','goal')
             )
         "#).bind(target_id).bind(issue_id).bind(event.run_attempt_id).bind(status).bind(event.run_attempt_id).bind(latest_attempt).bind(project_id)
             .bind(event.agent_run_id).execute(&mut **tx).await?

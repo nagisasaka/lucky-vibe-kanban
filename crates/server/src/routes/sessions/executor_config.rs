@@ -101,7 +101,7 @@ pub(crate) async fn read_execution_settings(
         "executor_config":config,"capabilities":capabilities,
         "native_session_id":binding.as_ref().map(|b| &b.provider_session_id),
         "native_adopted":adopted,"settings_change_allowed":!adopted,
-        "settings_change_reason":if adopted {Some("A native-adopted Session allows mode-only CODE and REVIEW switches. To change its runtime profile, model, permissions or selected skills, create a new Session.")} else {None},
+        "settings_change_reason":if adopted {Some("A native-adopted Session allows mode-only switches supported by its provider. To change its runtime profile, model, permissions or selected skills, create a new Session.")} else {None},
         "engine_change_requires_new_session":true,"applies_to":"next_run",
         "provider_settings_verified":false}),
     )
@@ -356,13 +356,6 @@ pub(crate) async fn apply_next_run_overrides(
     let mut config = saved.clone();
     if let Some(mode) = &overrides.execution_mode {
         config.execution_mode = match mode {
-            SettingOverride::Set {
-                value: ExecutionMode::PlanWithGoal,
-            } => {
-                return Err(ApiError::BadRequest(
-                    "plan_with_goal is a legacy mode; select plan or goal explicitly".into(),
-                ));
-            }
             SettingOverride::Set { value } if !value.supported_by(config.executor) => {
                 return Err(ApiError::BadRequest(
                     "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW.".into(),
@@ -513,7 +506,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_provider_mode_and_legacy_goal_mode_are_rejected() {
+    async fn unsupported_provider_mode_is_rejected() {
         use executors::profile::NextRunOverrides;
         let overrides: NextRunOverrides =
             serde_json::from_value(json!({"execution_mode":{"action":"set","value":"plan"}}))
@@ -521,19 +514,6 @@ mod tests {
         assert!(
             apply_next_run_overrides(
                 &ExecutorConfig::new(BaseCodingAgent::ClaudeCode),
-                &overrides,
-                std::path::Path::new(".")
-            )
-            .await
-            .is_err()
-        );
-        let overrides: NextRunOverrides = serde_json::from_value(
-            json!({"execution_mode":{"action":"set","value":"plan_with_goal"}}),
-        )
-        .unwrap();
-        assert!(
-            apply_next_run_overrides(
-                &ExecutorConfig::new(BaseCodingAgent::Codex),
                 &overrides,
                 std::path::Path::new(".")
             )

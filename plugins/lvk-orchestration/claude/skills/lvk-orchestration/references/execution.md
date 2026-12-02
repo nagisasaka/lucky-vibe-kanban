@@ -112,6 +112,23 @@ changes, merge, publish or alter permissions; retain the user's authorization sc
 
 For verification reports, use `list_workspace_runs` then `get_execution(section="final_response")` and ordinary conversation reads. Run reports are agent reports, not independent Auto-merge validation evidence. Do not create Workspace Memory or dedicated no-change verification records.
 
+## Run Codex PLAN
+
+Use PLAN to prepare or revise an implementation plan. The Run ends with the
+plan, and keeps the Issue's current column. TODO still admits only REVIEW.
+Read the plan with `get_execution(section="plan")`. When implementation is
+authorized, send the current instruction with an explicit CODE or GOAL
+selection in the existing Session, or hand it off to a new Session.
+
+After starting PLAN, share the Workspace link and tell the human they can
+answer questions there. If you cannot monitor after responding, check the
+current questions when the human reports one or asks for status. If actual
+continuous monitoring is available, use `list_project_sessions`,
+`list_questions` and `get_question` to find the current question. Use
+`answer_question` within the agreed delegation and ask the human for a new
+decision when needed. Refresh the question and revision before answering so a
+Workspace answer is never duplicated. A specification answer continues PLAN.
+
 ## Start an Issue with Codex Goal
 
 Use the current Issue revision and leave the detailed specification in its
@@ -120,7 +137,7 @@ in Codex Goal mode. Omit it or pass null to use the standard objective. Supply
 a short, nonblank objective when the user specifies run-specific criteria or
 constraints. LVK adds the Issue and version identity and checks the final
 4,000 Unicode-character limit before creating the Workspace. In stdio, use
-`goal_objective` or `prompt`. Historical `plan_with_goal` runs Plan.
+`goal_objective` or `prompt`.
 
 The coding agent reads the current specification in full through stdio
 `get_issue`. Deliver approved changes to an active Run with `steer_execution`

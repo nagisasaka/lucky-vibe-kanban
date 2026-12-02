@@ -120,7 +120,7 @@ pub(crate) fn check_explicit_mode(
         }
         if !is_goal(config) {
             return Err(ApiError::BadRequest(
-                "goal_objective requires Codex Goal mode. Legacy PlanWithGoal runs Plan; select Goal to use goal_objective.".into(),
+                "goal_objective requires Codex Goal mode.".into(),
             ));
         }
     }
@@ -181,7 +181,6 @@ mod tests {
             ExecutionMode::Code,
             ExecutionMode::Review,
             ExecutionMode::Plan,
-            ExecutionMode::PlanWithGoal,
         ] {
             config.execution_mode = Some(mode);
             assert!(

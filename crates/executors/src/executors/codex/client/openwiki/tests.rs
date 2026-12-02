@@ -41,6 +41,7 @@ fn mcp_stdio_fixture() {
         calls.push(method.to_owned());
         let result = match method {
             "account/read" => json!({"account":null,"requiresOpenaiAuth":false}),
+            "thread/goal/get" => json!({"goal": null}),
             "thread/start" | "thread/resume" => {
                 let config = &request["params"]["config"];
                 if case == "reviewer" {
@@ -206,7 +207,6 @@ impl Harness {
             LogWriter::new(tokio::io::sink()),
             None,
             false,
-            matches!(mode, ExecutionMode::Plan | ExecutionMode::PlanWithGoal),
             mode,
             None,
             None,
@@ -297,7 +297,6 @@ async fn writer_tools_are_verified_before_initial_followup_and_goal_launches() {
     for mode in [
         ExecutionMode::Code,
         ExecutionMode::Plan,
-        ExecutionMode::PlanWithGoal,
         ExecutionMode::Goal,
     ] {
         for resume in [false, true] {

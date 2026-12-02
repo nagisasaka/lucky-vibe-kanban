@@ -127,7 +127,6 @@ async fn run_mcp_approval_scenarios(mode: ExecutionMode) {
             LogWriter::new(tokio::io::sink()),
             service,
             scenario == "auto-approve",
-            false,
             mode,
             None,
             None,

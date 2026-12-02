@@ -670,11 +670,7 @@ async fn start_workspace(
     }
     if let Some(mode) = requested.execution_mode {
         config.execution_mode = Some(mode);
-        if !matches!(
-            mode,
-            executors::profile::ExecutionMode::Goal
-                | executors::profile::ExecutionMode::PlanWithGoal
-        ) {
+        if mode != executors::profile::ExecutionMode::Goal {
             config.goal_token_budget = None;
             config.goal_max_concurrent_agents = None;
         }
@@ -1086,11 +1082,7 @@ async fn continue_session(
             }
             if let Some(mode) = args.execution_mode {
                 config.execution_mode = Some(mode);
-                if !matches!(
-                    mode,
-                    executors::profile::ExecutionMode::Goal
-                        | executors::profile::ExecutionMode::PlanWithGoal
-                ) {
+                if mode != executors::profile::ExecutionMode::Goal {
                     config.goal_token_budget = None;
                     config.goal_max_concurrent_agents = None;
                 }

@@ -547,9 +547,6 @@ pub enum DirectControl {
     Steer {
         text: String,
     },
-    UpdatePlanGoalDraft {
-        objective: String,
-    },
     GoalUpdate {
         objective: Option<String>,
         status: Option<crate::runtime::AgentGoalStatus>,
@@ -565,7 +562,6 @@ impl DirectControl {
             Self::Approve { .. } => Some(crate::runtime::AgentCapability::Approval),
             Self::Input { .. } => None,
             Self::Steer { .. } => Some(crate::runtime::AgentCapability::Steering),
-            Self::UpdatePlanGoalDraft { .. } => Some(crate::runtime::AgentCapability::Goal),
             Self::GoalUpdate { .. } | Self::GoalClear => {
                 Some(crate::runtime::AgentCapability::Goal)
             }
@@ -3292,8 +3288,6 @@ fn strip_generated_card_blocks(prompt: &str, known: impl Fn(&str) -> bool) -> St
         .into_owned()
 }
 
-pub const REVIEW_CODE_HANDOFF: &str = "This Run uses LVK CODE mode. The previous Run's temporary LVK REVIEW-only instruction has ended. Follow the current request, including implementation it explicitly authorizes, while preserving the Issue's scope, non-goals and other applicable constraints.";
-
 /// Resolve workflow mode before admitting a Run. The provider's permission
 /// configuration is independent of this classification.
 pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profile::ExecutionMode {
@@ -3311,7 +3305,7 @@ pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profil
         .unwrap_or_default()
 }
 
-/// Check the same profile append and concurrency text the Codex adapter sends.
+/// Validate the objective text the Codex adapter will send.
 pub fn validate_goal_prompt(
     config: &ExecutorConfig,
     prompt: &str,
@@ -3319,11 +3313,20 @@ pub fn validate_goal_prompt(
 ) -> Result<(), ExecutorError> {
     use crate::{goal, profile::ExecutionMode};
 
-    if config.executor != crate::executors::BaseCodingAgent::Codex
-        || config
-            .execution_mode
-            .is_some_and(|mode| mode != ExecutionMode::Goal)
-        || super::codex::slash_commands::CodexSlashCommand::parse(prompt).is_some()
+    if config.executor != crate::executors::BaseCodingAgent::Codex {
+        return Ok(());
+    }
+    if let Some(command) = super::codex::slash_commands::CodexSlashCommand::parse(prompt) {
+        if command.activates_goal() && resolve_execution_mode(config) != ExecutionMode::Goal {
+            return Err(ExecutorError::InvalidInput(
+                "Select GOAL mode to start or resume a Goal.".into(),
+            ));
+        }
+        return command.validate_goal_objective();
+    }
+    if config
+        .execution_mode
+        .is_some_and(|mode| mode != ExecutionMode::Goal)
     {
         return Ok(());
     }
@@ -3357,7 +3360,10 @@ pub fn memory_source_completion_allowed(
     prompt: &str,
 ) -> bool {
     if intent == DirectIntent::Review
-        || resolve_execution_mode(executor_config) == crate::profile::ExecutionMode::Review
+        || matches!(
+            resolve_execution_mode(executor_config),
+            crate::profile::ExecutionMode::Review | crate::profile::ExecutionMode::Plan
+        )
     {
         return false;
     }

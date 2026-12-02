@@ -30,7 +30,7 @@ struct StartWorkspaceRequest {
     )]
     prompt: Option<String>,
     #[schemars(
-        description = "Optional objective for a linked Issue in Codex Goal mode. Omit or use null for the standard Goal. LVK adds the Issue reference and checks the final 4,000 Unicode-character limit. Specify this or prompt, and use Goal rather than legacy PlanWithGoal.",
+        description = "Optional objective for a linked Issue in Codex Goal mode. Omit or use null for the standard Goal. LVK adds the Issue reference and checks the final 4,000 Unicode-character limit. Specify this or prompt.",
         length(min = 1)
     )]
     goal_objective: Option<String>,
@@ -49,7 +49,7 @@ struct StartWorkspaceRequest {
     #[schemars(description = "Optional executor variant, if needed")]
     variant: Option<String>,
     #[schemars(
-        description = "Optional Codex execution mode. review uses Code execution for bounded review/investigation: report in conversation and stop; product implementation requires separate explicit instructions. Include target, scope and expected findings in prompt. Existing permissions still apply."
+        description = "Codex supports Code, Review, standalone Plan, and Goal. Claude Code supports Code and Review. Review investigates and reports under existing permissions. Plan ends with a plan."
     )]
     execution_mode: Option<ExecutionMode>,
     #[schemars(description = "Repository selection for the workspace")]

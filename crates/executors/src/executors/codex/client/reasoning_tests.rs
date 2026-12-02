@@ -81,7 +81,6 @@ async fn resolved_reasoning_survives_start_resume_and_mode_selection() {
         ExecutionMode::Code,
         ExecutionMode::Review,
         ExecutionMode::Plan,
-        ExecutionMode::PlanWithGoal,
         ExecutionMode::Goal,
     ] {
         for resume in [false, true] {
@@ -92,7 +91,6 @@ async fn resolved_reasoning_survives_start_resume_and_mode_selection() {
                         LogWriter::new(tokio::io::sink()),
                         None,
                         false,
-                        matches!(mode, ExecutionMode::Plan | ExecutionMode::PlanWithGoal),
                         mode,
                         None,
                         explicit.clone(),
@@ -151,7 +149,7 @@ async fn resolved_reasoning_survives_start_resume_and_mode_selection() {
                         assert_eq!(selected.settings.reasoning_effort, expected);
                         assert_eq!(
                             selected.mode,
-                            if matches!(mode, ExecutionMode::Plan | ExecutionMode::PlanWithGoal) {
+                            if mode == ExecutionMode::Plan {
                                 codex_protocol::config_types::ModeKind::Plan
                             } else {
                                 codex_protocol::config_types::ModeKind::Default
@@ -162,7 +160,7 @@ async fn resolved_reasoning_survives_start_resume_and_mode_selection() {
                             serde_json::to_value(&selected).unwrap()["settings"]["developer_instructions"],
                             Value::Null
                         );
-                        // Plan -> Code and post-approval turns reuse this state too.
+                        // The next explicitly selected mode keeps the resolved effort.
                         let code = client
                             .collaboration_mode(codex_protocol::config_types::ModeKind::Default)
                             .unwrap();
@@ -208,7 +206,6 @@ fn resolved_default_replaces_stale_explicit_effort() {
         LogWriter::new(tokio::io::sink()),
         None,
         false,
-        false,
         ExecutionMode::Code,
         None,
         Some(ProtocolReasoningEffort::XHigh),
@@ -233,7 +230,6 @@ async fn skill_roots_are_set_on_each_fresh_start_and_resume_process() {
         let client = AppServerClient::new(
             LogWriter::new(tokio::io::sink()),
             None,
-            false,
             false,
             ExecutionMode::Code,
             None,

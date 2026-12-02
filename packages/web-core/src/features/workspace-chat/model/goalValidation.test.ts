@@ -19,11 +19,7 @@ describe('Goal objective validation', () => {
     });
   });
   it('does not limit ordinary code, planning, other providers or resume commands', () => {
-    for (const execution_mode of [
-      ExecutionMode.code,
-      ExecutionMode.plan,
-      ExecutionMode.plan_with_goal,
-    ]) {
+    for (const execution_mode of [ExecutionMode.code, ExecutionMode.plan]) {
       expect(
         goalPromptError('a'.repeat(5000), { ...config, execution_mode })
       ).toBeNull();

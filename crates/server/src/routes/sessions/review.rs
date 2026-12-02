@@ -164,7 +164,6 @@ mod tests {
             ExecutionMode::Code,
             ExecutionMode::Plan,
             ExecutionMode::Goal,
-            ExecutionMode::PlanWithGoal,
         ] {
             config.execution_mode = Some(mode);
             let error = normalize_review_config(&mut config).unwrap_err();

@@ -1,14 +1,3 @@
-pub(super) const REVIEW_INSTRUCTIONS: &str = concat!(
-    "LVK REVIEW mode applies to this Run only: review and investigate the requested target and scope, using the user's requested report content. ",
-    "If essential scope is missing, clarify it. Return findings, evidence, risks and verification limits in the normal conversation, then stop. ",
-    "Do not automatically implement findings or enter PLAN approval-to-implementation or Goal continuation. Product implementation requires a separate explicit instruction. ",
-    "Workspace-local reproduction code, scripts, fixtures and tests are allowed when needed for the investigation; distinguish temporary investigation artifacts from proposed product changes. ",
-    "REVIEW alone does not authorize adopting, merging or publishing product changes, or changing shared environments or live data. ",
-    "Preserve existing permissions and approval boundaries; REVIEW does not bypass or guarantee external approval. ",
-    "Put any decisions requiring human input immediately after the conclusion; use a blockquote with [!DECISION] alone on its first quoted line and the choice on subsequent quoted lines, sparingly for pending choices, not warnings or settled constraints. A bold marker in a normal paragraph is not an alert. Express confirmed human intent with an ordinary quote and a bold explicit label (e.g. > **Human intent**); omit empty decision sections. ",
-    "Do not automatically post results to Issue comments or require a new report artifact."
-);
-
 pub mod account_read;
 pub mod client;
 pub use crate::goal::{
@@ -17,17 +6,23 @@ pub use crate::goal::{
     validate_codex_objective as validate_goal_objective,
 };
 
-fn add_goal_skill_context(params: &mut ThreadStartParams, skills: &[SelectedSkill]) {
+fn goal_skill_context(skills: &[SelectedSkill]) -> Option<String> {
     if skills.is_empty() {
-        return;
+        return None;
     }
     // Goal activation has no UserInput array. Make the same skill references
     // available before activation, without starting an extra turn or inflating
     // the persistent 4,000-character objective. References are data, not commands.
     let references = serde_json::to_string(skills).expect("skill references serialize");
-    let context = format!(
+    Some(format!(
         "Available selected skills (JSON name/path references): {references}\nRead the referenced SKILL.md before using a relevant skill. Choose skills according to the current task; availability does not require invoking a skill."
-    );
+    ))
+}
+
+fn add_goal_skill_context(params: &mut ThreadStartParams, skills: &[SelectedSkill]) {
+    let Some(context) = goal_skill_context(skills) else {
+        return;
+    };
     params.developer_instructions = Some(match params.developer_instructions.take() {
         Some(existing) => format!("{existing}\n\n{context}"),
         None => context,
@@ -597,10 +592,7 @@ impl Codex {
         if self.plan && self.execution_mode == ExecutionMode::Code {
             ExecutionMode::Plan
         } else {
-            match self.execution_mode {
-                ExecutionMode::PlanWithGoal => ExecutionMode::Plan,
-                mode => mode,
-            }
+            self.execution_mode
         }
     }
 
@@ -674,14 +666,8 @@ impl Codex {
             }
         }
         if let Some(execution_mode) = executor_config.execution_mode {
-            self.execution_mode = match execution_mode {
-                ExecutionMode::PlanWithGoal => ExecutionMode::Plan,
-                mode => mode,
-            };
-            self.plan = matches!(
-                execution_mode,
-                ExecutionMode::Plan | ExecutionMode::PlanWithGoal
-            );
+            self.execution_mode = execution_mode;
+            self.plan = execution_mode == ExecutionMode::Plan;
         }
         self.goal_token_budget = executor_config.goal_token_budget;
         self.goal_max_concurrent_agents = executor_config.goal_max_concurrent_agents;
@@ -935,7 +921,6 @@ impl Codex {
         // Dropping it requests cleanup; it must not drop the process owner task.
         let caller_cancel = tokio_util::sync::CancellationToken::new();
         let _cancel_on_drop = caller_cancel.clone().drop_guard();
-        let plan = self.plan;
         tokio::spawn(async move {
             // Keep admission until the owned process and RPC reader are reaped,
             // including when the HTTP caller disconnects.
@@ -977,7 +962,6 @@ impl Codex {
                     LogWriter::new(tokio::io::sink()),
                     None,
                     false,
-                    plan,
                     ExecutionMode::Code,
                     None,
                     None,
@@ -1054,6 +1038,14 @@ impl Codex {
         env: &ExecutionEnv,
     ) -> ThreadStartParams {
         let mut params = self.build_thread_start_params(cwd);
+        // A loaded thread may already own an active Goal. Keep it saved, but
+        // prevent its native runtime from creating turns during other modes.
+        if self.effective_execution_mode() != ExecutionMode::Goal {
+            params
+                .config
+                .get_or_insert_with(HashMap::new)
+                .insert("features.goals".into(), Value::Bool(false));
+        }
         let reviewer = env
             .get("LVK_OPENWIKI_REVIEWER")
             .is_some_and(|value| value == "1");
@@ -1194,20 +1186,6 @@ impl Codex {
                     .collect(),
             );
         }
-        if self.effective_execution_mode() == ExecutionMode::Code
-            && env.get("LVK_REVIEW_CODE_HANDOFF").is_some()
-        {
-            // Explicitly supersede the transient developer instruction on a
-            // resumed thread, including when there was no preset instruction.
-            let instructions = params
-                .developer_instructions
-                .get_or_insert_with(String::new);
-            if !instructions.is_empty() {
-                instructions.push_str("\n\n");
-            }
-            instructions.push_str(super::provider_adapter::REVIEW_CODE_HANDOFF);
-        }
-
         params
     }
 
@@ -1258,14 +1236,18 @@ impl Codex {
             config,
             base_instructions: self.base_instructions.clone(),
             model_provider: self.model_provider.clone(),
-            developer_instructions: if self.effective_execution_mode() == ExecutionMode::Review {
-                Some(match &self.developer_instructions {
-                    Some(existing) => format!("{existing}\n\n{REVIEW_INSTRUCTIONS}"),
-                    None => REVIEW_INSTRUCTIONS.into(),
-                })
-            } else {
-                self.developer_instructions.clone()
-            },
+            developer_instructions: Some(
+                self.developer_instructions
+                    .iter()
+                    .cloned()
+                    .chain(std::iter::once(
+                        crate::instruction_delivery::mode_instructions(
+                            self.effective_execution_mode(),
+                        ),
+                    ))
+                    .collect::<Vec<_>>()
+                    .join("\n\n"),
+            ),
             service_tier,
             ..Default::default()
         }
@@ -1324,6 +1306,46 @@ impl Codex {
         }
     }
 
+    fn resume_instruction_context(
+        &self,
+        env: &ExecutionEnv,
+    ) -> Option<crate::instruction_delivery::ResumeInstructions> {
+        let profile_contract = format!(
+            "{}\n{}",
+            self.developer_instructions.as_deref().unwrap_or(""),
+            self.base_instructions.as_deref().unwrap_or(""),
+        );
+        env.resume_instructions_for_mode(&profile_contract, self.effective_execution_mode())
+            .map(|mut context| {
+                context.allow_reduction = self.cmd.base_command_override.is_none()
+                    && self
+                        .cmd
+                        .additional_params
+                        .as_ref()
+                        .is_none_or(Vec::is_empty);
+                context
+            })
+    }
+
+    fn invalidate_untracked_instruction_resume(
+        &self,
+        env: &ExecutionEnv,
+        session: Option<&str>,
+        context: &Option<crate::instruction_delivery::ResumeInstructions>,
+    ) -> Result<(), ExecutorError> {
+        if context.is_none()
+            && let Some(session) = session
+        {
+            crate::instruction_delivery::ResumeInstructions::new(
+                &env.repo_context.workspace_root,
+                "",
+                String::new(),
+            )
+            .invalidate_if_present(session)?;
+        }
+        Ok(())
+    }
+
     async fn spawn_inner(
         &self,
         current_dir: &Path,
@@ -1335,26 +1357,18 @@ impl Codex {
         let extra_roots = crate::repo_skills::codex_roots(&env.repository_roots());
         let mut params = self.build_thread_start_params_with_resources(current_dir, env);
         let mode = self.effective_execution_mode();
-        let resume_instructions = env
-            .resume_instructions(&format!(
-                "{mode:?}\n{}\n{}\n{REVIEW_INSTRUCTIONS}",
-                self.developer_instructions.as_deref().unwrap_or(""),
-                self.base_instructions.as_deref().unwrap_or("")
-            ))
-            .map(|mut context| {
-                context.allow_reduction = mode == ExecutionMode::Code
-                    && self.cmd.base_command_override.is_none()
-                    && self
-                        .cmd
-                        .additional_params
-                        .as_ref()
-                        .is_none_or(|params| params.is_empty());
-                context.current = format!(
-                    "Current LVK execution mode: {mode:?}.\n\n{}",
-                    context.current
-                );
-                context
-            });
+        let mut resume_instructions = self.resume_instruction_context(env);
+        if mode == ExecutionMode::Goal
+            && let CodexSessionAction::Chat {
+                selected_skills, ..
+            } = &action
+            && let Some(context) = &mut resume_instructions
+            && let Some(skills) = goal_skill_context(selected_skills)
+        {
+            context.current.push_str("\n\n");
+            context.current.push_str(&skills);
+        }
+        self.invalidate_untracked_instruction_resume(env, resume_session, &resume_instructions)?;
         let workflow_read_only = crate::source_protection::roots(env)?.is_some();
         if workflow_read_only {
             crate::source_protection::validate_launcher(&self.cmd, false)?;
@@ -1456,17 +1470,20 @@ impl Codex {
             ));
         }
 
-        let thread_id = match resume_session {
+        let (thread_id, resumed) = match resume_session {
             None => {
                 let response = client.thread_start(thread_start_params).await?;
-                response.thread.id
+                (response.thread.id, None)
             }
             Some(session_id) => {
+                if client.execution_mode() == ExecutionMode::Goal {
+                    client.pause_goal_before_replacement(&session_id).await?;
+                }
                 let response = client
                     .thread_resume(resume_params_from(session_id, thread_start_params))
                     .await?;
                 tracing::debug!("resumed thread, thread_id={}", response.thread.id);
-                response.thread.id
+                (response.thread.id.clone(), Some(response))
             }
         };
 
@@ -1477,6 +1494,9 @@ impl Codex {
             client.ensure_openwiki_tools().await?;
         }
         if client.execution_mode() == ExecutionMode::Goal {
+            if let Some(resumed) = resumed {
+                client.prepare_goal_after_resume(&resumed).await?;
+            }
             client.start_goal(thread_id, combined_prompt).await?;
             return Ok(());
         }
@@ -1545,10 +1565,6 @@ impl Codex {
 
         let auto_approve = self.auto_approve_tool_requests();
         let execution_mode = self.effective_execution_mode();
-        let plan_mode = matches!(
-            execution_mode,
-            ExecutionMode::Plan | ExecutionMode::PlanWithGoal
-        );
         let goal_token_budget = self.goal_token_budget.map(i64::from);
         let reasoning_effort = self
             .model_reasoning_effort
@@ -1570,7 +1586,6 @@ impl Codex {
                 log_writer.clone(),
                 approvals,
                 auto_approve,
-                plan_mode,
                 execution_mode,
                 goal_token_budget,
                 reasoning_effort,
@@ -2454,7 +2469,7 @@ mod tests {
                 assert_eq!(review.config, code.config);
                 let instructions = review.developer_instructions.clone().unwrap();
                 assert!(instructions.starts_with("Existing project instructions"));
-                assert!(instructions.contains(super::REVIEW_INSTRUCTIONS));
+                assert!(instructions.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
                 let resumed = super::resume_params_from("thread-1".into(), review);
                 assert_eq!(
                     resumed.developer_instructions.as_deref(),
@@ -2473,14 +2488,13 @@ mod tests {
     }
 
     #[test]
-    fn code_handoff_replaces_temporary_review_instructions_when_resuming() {
+    fn code_declares_current_mode_and_expires_prior_mode_instructions() {
         let mut executor = test_executor();
         let path = Path::new("/workspace");
-        let mut env = crate::env::ExecutionEnv::new(crate::env::RepoContext::new(
+        let env = crate::env::ExecutionEnv::new(crate::env::RepoContext::new(
             path.to_path_buf(),
             Vec::new(),
         ));
-        env.insert("LVK_REVIEW_CODE_HANDOFF", "1");
         for instructions in [None, Some("Existing project instructions".to_string())] {
             executor.developer_instructions = instructions.clone();
             let params = executor.build_thread_start_params_with_resources(path, &env);
@@ -2489,8 +2503,9 @@ mod tests {
             if let Some(instructions) = instructions {
                 assert!(delivered.starts_with(&instructions));
             }
-            assert!(delivered.contains(super::super::provider_adapter::REVIEW_CODE_HANDOFF));
-            assert!(!delivered.contains(super::REVIEW_INSTRUCTIONS));
+            assert!(delivered.contains("The effective LVK mode for this Run is CODE."));
+            assert!(delivered.contains("instructions for other modes have expired"));
+            assert!(!delivered.contains(crate::instruction_delivery::REVIEW_INSTRUCTIONS));
             assert_eq!(resumed.thread_id, "same-thread");
         }
     }
@@ -2535,18 +2550,6 @@ mod tests {
                 .prepare_execution_prompt("Implement it")
                 .contains("do not spawn or delegate to subagents")
         );
-    }
-
-    #[test]
-    fn legacy_plan_with_goal_runs_as_plan_without_goal_contract() {
-        let mut executor = test_executor();
-        let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
-        config.execution_mode = Some(ExecutionMode::PlanWithGoal);
-        executor.apply_direct_overrides(&config);
-
-        let prompt = executor.prepare_execution_prompt("Implement it");
-        assert_eq!(executor.effective_execution_mode(), ExecutionMode::Plan);
-        assert_eq!(prompt, "Implement it");
     }
 
     #[test]

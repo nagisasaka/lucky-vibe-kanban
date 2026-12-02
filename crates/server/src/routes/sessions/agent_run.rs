@@ -196,7 +196,7 @@ fn native_adoption_profile_fingerprint(profile_context: &Value) -> String {
     )
 }
 
-fn adopted_review_code_handoff_allowed(
+fn adopted_mode_change_allowed(
     stored_fingerprint: Option<&str>,
     stored_context: Option<&Value>,
     config: &ExecutorConfig,
@@ -216,20 +216,23 @@ fn adopted_review_code_handoff_allowed(
     else {
         return false;
     };
-    if !matches!(
-        (
-            resolve_execution_mode(&stored_config),
-            resolve_execution_mode(config)
-        ),
-        (
-            ExecutionMode::Review | ExecutionMode::Code,
-            ExecutionMode::Review | ExecutionMode::Code
-        )
-    ) {
+    let stored_mode = resolve_execution_mode(&stored_config);
+    let requested_mode = resolve_execution_mode(config);
+    if !stored_mode.supported_by(stored_config.executor)
+        || !requested_mode.supported_by(config.executor)
+    {
         return false;
     }
     let mut original_mode = config.clone();
     original_mode.execution_mode = stored_config.execution_mode;
+    if stored_mode == ExecutionMode::Goal
+        && requested_mode != ExecutionMode::Goal
+        && config.goal_token_budget.is_none()
+        && config.goal_max_concurrent_agents.is_none()
+    {
+        original_mode.goal_token_budget = stored_config.goal_token_budget;
+        original_mode.goal_max_concurrent_agents = stored_config.goal_max_concurrent_agents;
+    }
     &native_adoption_profile_context(&original_mode, selected_skills) == stored_context
 }
 
@@ -352,7 +355,7 @@ pub(super) async fn validate_session_provider_binding(
             let actual_context = native_adoption_profile_context(&bound_config, selected_skills);
             let actual = native_adoption_profile_fingerprint(&actual_context);
             if expected != Some(actual.as_str())
-                && !adopted_review_code_handoff_allowed(
+                && !adopted_mode_change_allowed(
                     expected,
                     existing
                         .metadata
@@ -553,23 +556,14 @@ fn validate_execution_config(
     config: &ExecutorConfig,
     snapshot: &CapabilitySnapshot,
 ) -> Result<(), ApiError> {
-    if config
-        .execution_mode
-        .is_some_and(|mode| !mode.supported_by(config.executor))
-    {
+    let mode = executors::executors::provider_adapter::resolve_execution_mode(config);
+    if !mode.supported_by(config.executor) {
         return Err(ApiError::BadRequest(
             "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."
                 .into(),
         ));
     }
-    let mode = config.execution_mode.unwrap_or_else(|| {
-        if config.permission_policy == Some(executors::model_selector::PermissionPolicy::Plan) {
-            ExecutionMode::Plan
-        } else {
-            ExecutionMode::Code
-        }
-    });
-    if matches!(mode, ExecutionMode::Goal | ExecutionMode::PlanWithGoal) {
+    if mode == ExecutionMode::Goal {
         require_native_capability(snapshot, AgentCapability::Goal)?;
     }
     if config.goal_token_budget == Some(0) {
@@ -577,11 +571,11 @@ fn validate_execution_config(
             "Goal token budget must be a positive integer".to_string(),
         ));
     }
-    if !matches!(mode, ExecutionMode::Goal | ExecutionMode::PlanWithGoal)
+    if mode != ExecutionMode::Goal
         && (config.goal_token_budget.is_some() || config.goal_max_concurrent_agents.is_some())
     {
         return Err(ApiError::BadRequest(
-            "Goal options require Goal or Plan with Goal mode".to_string(),
+            "Goal options require Goal mode".to_string(),
         ));
     }
     Ok(())
@@ -758,15 +752,15 @@ mod tests {
     }
 
     #[test]
-    fn native_adopted_session_allows_only_the_mode_change_for_review_code_handoff() {
-        use super::{ExecutionMode, adopted_review_code_handoff_allowed};
+    fn native_adopted_session_preserves_bound_settings_on_mode_change() {
+        use super::{ExecutionMode, adopted_mode_change_allowed};
         let mut original = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
         original.execution_mode = Some(ExecutionMode::Review);
         let context = native_adoption_profile_context(&original, None);
         let fingerprint = native_adoption_profile_fingerprint(&context);
         let mut code = original.clone();
         code.execution_mode = Some(ExecutionMode::Code);
-        assert!(adopted_review_code_handoff_allowed(
+        assert!(adopted_mode_change_allowed(
             Some(&fingerprint),
             Some(&context),
             &code,
@@ -774,20 +768,20 @@ mod tests {
         ));
         let inherited = ExecutorConfig::new(BaseCodingAgent::ClaudeCode);
         let inherited_context = native_adoption_profile_context(&inherited, None);
-        assert!(adopted_review_code_handoff_allowed(
+        assert!(adopted_mode_change_allowed(
             Some(&native_adoption_profile_fingerprint(&inherited_context)),
             Some(&inherited_context),
             &code,
             None,
         ));
         code.model_id = Some("different".into());
-        assert!(!adopted_review_code_handoff_allowed(
+        assert!(!adopted_mode_change_allowed(
             Some(&fingerprint),
             Some(&context),
             &code,
             None,
         ));
-        assert!(!adopted_review_code_handoff_allowed(
+        assert!(!adopted_mode_change_allowed(
             Some("invalid"),
             Some(&context),
             &original,

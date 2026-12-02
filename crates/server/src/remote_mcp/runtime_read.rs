@@ -40,6 +40,7 @@ struct SettingsArgs {
 #[serde(rename_all = "snake_case")]
 enum ExecutionSection {
     FinalResponse,
+    Plan,
     Input,
     Goal,
 }
@@ -76,7 +77,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ExecutionArgs>(
             "get_execution",
-            "Read one run's persisted effective execution_mode, final response, initial instruction or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
+            "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
         ),
     ]
 }
@@ -177,12 +178,22 @@ impl Remote {
             ExecutionSection::FinalResponse => {
                 "json_extract(s.state_json,'$.terminal_output.content')"
             }
+            ExecutionSection::Plan => {
+                r#"(SELECT json_extract(e.event_envelope,'$.payload.data.payload.content')
+                FROM agent_events e WHERE e.agent_run_id=r.id
+                AND e.run_attempt_id=s.last_run_attempt_id AND r.provider_id='codex'
+                AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
+                AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
+                AND json_extract(e.event_envelope,'$.payload.data.provider_event')='plan'
+                AND json_type(e.event_envelope,'$.payload.data.payload.content')='text'
+                ORDER BY e.sequence DESC LIMIT 1)"#
+            }
             ExecutionSection::Input => "json_extract(r.request_envelope,'$.input.content')",
             ExecutionSection::Goal => "json_extract(s.state_json,'$.goal.objective')",
         };
         // Only the closed enum selects a SQL expression; caller text is bound.
         let sql = format!(
-            "SELECT r.id,r.session_id,r.status,r.projection_status,r.updated_at,s.last_event_sequence,r.execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr(coalesce({expression},''),?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
+            "SELECT r.id,r.session_id,r.status,r.projection_status,r.updated_at,s.last_event_sequence,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr(coalesce({expression},''),?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(i64::from(args.offset) + 1)
@@ -290,6 +301,55 @@ mod tests {
             assert_eq!(result["content"], before["content"]);
             assert!(!result.to_string().contains("secret-fixture"));
         }
+    }
+
+    #[tokio::test]
+    async fn completed_plan_pages_use_canonical_items_and_the_current_attempt() {
+        let (remote, _, _, target, _) = fixture().await;
+        crate::remote_mcp::runtime_write_tests::emit_questions(&remote.pool, &target).await;
+        let (turn, attempt): (Uuid, Uuid) =
+            sqlx::query_as("SELECT turn_id,id FROM agent_run_attempts WHERE agent_run_id=?")
+                .bind(target.agent_run_id)
+                .fetch_one(&remote.pool)
+                .await
+                .unwrap();
+        sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=? WHERE agent_run_id=?")
+            .bind(attempt)
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        for (sequence, event, content) in [
+            (4, "plan", "older plan"),
+            (5, "plan", "計画を確認"),
+            (6, "plan_update", "progress"),
+            (7, "reasoning_summary", "private"),
+        ] {
+            let envelope = json!({"payload":{"type":"provider_extension","data":{
+                "provider_namespace":"codex","provider_event":event,"payload":{"content":content}
+            }}});
+            sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope) VALUES(?,?,?,?,?,1,?,?,1,1,?)")
+                .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt)
+                .bind(sequence).bind(Uuid::new_v4()).bind(envelope.to_string()).execute(&remote.pool).await.unwrap();
+        }
+        let mut args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
+            "agent_run_id":target.agent_run_id,"section":"plan","limit":3});
+        let first = call(&remote, "get_execution", args.clone()).await.unwrap();
+        assert_eq!(first["content"], "計画を");
+        assert_eq!(first["total_characters"], 5);
+        assert_eq!(first["has_more"], true);
+        args["offset"] = first["next_offset"].clone();
+        args["expected_revision"] = first["revision"].clone();
+        let second = call(&remote, "get_execution", args.clone()).await.unwrap();
+        assert_eq!(second["content"], "確認");
+        assert_eq!(second["has_more"], false);
+        sqlx::query("UPDATE agent_run_state SET last_event_sequence=8,last_run_attempt_id=NULL WHERE agent_run_id=?")
+            .bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
+        assert!(call(&remote, "get_execution", args.clone()).await.is_err());
+        args["offset"] = json!(0);
+        args.as_object_mut().unwrap().remove("expected_revision");
+        let missing = call(&remote, "get_execution", args).await.unwrap();
+        assert_eq!(missing["content"], "");
     }
 
     #[tokio::test]
