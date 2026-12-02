@@ -1420,12 +1420,12 @@
         "executionMode": "Execution mode",
         "goalSettings": "Goal settings",
         "tokenBudget": "Token budget",
-        "parallelAgents": "Parallel agents",
+        "parallelAgents": "Native subagents",
         "auto": "Auto",
         "off": "Off",
         "maximum": "Max",
-        "parallelAgentLimit": "Parallel agent limit",
-        "parallelHint": "Parallel agents is a maximum for subagents, excluding the main agent.",
+        "parallelAgentLimit": "Native subagent limit",
+        "parallelHint": "Auto uses Codex settings. Off disables native subagents. Max caps concurrent native subagents and excludes the main agent and other Workspaces.",
         "clearOverride": "Clear override",
         "unverified": "Unverified",
         "unsupported": "Unsupported",
@@ -3775,7 +3775,7 @@
             "title": "Goal Token Budget"
           },
           "goal_max_concurrent_agents": {
-            "title": "Goal Max Concurrent Agents"
+            "title": "Goal Native Subagent Limit"
           },
           "base_command_override": {
             "title": "Base Command Override",

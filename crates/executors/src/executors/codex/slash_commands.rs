@@ -1650,6 +1650,23 @@ for line in sys.stdin:
             ]
         );
         assert_eq!(requests[2]["params"]["status"], "paused");
+        let resume_params = &requests[3]["params"];
+        let policy = crate::instruction_delivery::GOAL_INSTRUCTIONS;
+        assert!(
+            resume_params["developerInstructions"]
+                .as_str()
+                .unwrap()
+                .contains(policy)
+        );
+        assert_eq!(resume_params["config"]["agents.enabled"], false);
+        let injection = &requests[4]["params"]["items"][0];
+        assert_eq!(injection["role"], "developer");
+        assert!(
+            injection["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains(policy)
+        );
         assert_eq!(requests[5]["params"]["status"], "active");
         assert_eq!(requests[5]["params"]["objective"], objective);
     }

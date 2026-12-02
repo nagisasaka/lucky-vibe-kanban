@@ -139,6 +139,14 @@ constraints. LVK adds the Issue and version identity and checks the final
 4,000 Unicode-character limit before creating the Workspace. In stdio, use
 `goal_objective` or `prompt`.
 
+LVK supplies the Goal execution policy separately from the objective. Within
+the agreed scope, a Goal may handle work directly, use native subagents, or
+delegate authorized work to a child Issue and its own Workspace. The main
+agent owns integrated verification. Auto uses Codex settings, Off disables
+native subagents, and Max caps concurrent native subagents and excludes the
+main agent. Other Workspaces use LVK capacity and their own settings. Explicit
+human restrictions on parallel work or Workspace launches still apply.
+
 The coding agent reads the current specification in full through stdio
 `get_issue`. Deliver approved changes to an active Run with `steer_execution`
 and ask it to re-read the current Issue. The version in the objective records

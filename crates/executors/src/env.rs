@@ -200,7 +200,10 @@ mod tests {
 
     #[test]
     fn mode_receipts_follow_the_current_contract_across_reentry_and_compaction() {
-        use crate::{instruction_delivery::REVIEW_INSTRUCTIONS, profile::ExecutionMode};
+        use crate::{
+            instruction_delivery::{GOAL_INSTRUCTIONS, REVIEW_INSTRUCTIONS},
+            profile::ExecutionMode,
+        };
 
         let dir = tempfile::tempdir().unwrap();
         let mut env = ExecutionEnv::new(RepoContext::new(dir.path().to_path_buf(), vec![]));
@@ -231,6 +234,13 @@ mod tests {
         assert!(!goal.matches(thread));
         goal.acknowledge(thread).unwrap();
         assert!(context(ExecutionMode::Goal).matches(thread));
+        assert!(
+            goal.current
+                .contains("Current GOAL instructions still apply")
+        );
+        assert!(!goal.current.contains(GOAL_INSTRUCTIONS));
+        let pre_policy = env.resume_instructions("profile\nmode=Goal\n").unwrap();
+        assert!(!pre_policy.matches(thread));
         assert!(!code.matches(thread));
         goal.observe_compaction(thread, "compact-1").unwrap();
         assert!(!goal.matches(thread));

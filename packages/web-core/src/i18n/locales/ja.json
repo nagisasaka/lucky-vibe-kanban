@@ -834,12 +834,12 @@
         "executionMode": "実行モード",
         "goalSettings": "目標の設定",
         "tokenBudget": "トークン予算",
-        "parallelAgents": "並列エージェント",
+        "parallelAgents": "ネイティブサブエージェント",
         "auto": "自動",
         "off": "無効",
         "maximum": "上限",
-        "parallelAgentLimit": "並列エージェントの上限",
-        "parallelHint": "並列エージェント数は、メインエージェントを除くサブエージェントの最大数です。",
+        "parallelAgentLimit": "ネイティブサブエージェントの同時実行上限",
+        "parallelHint": "自動は Codex の設定に従います。無効にするとネイティブサブエージェントを使用できません。上限の対象は同時実行するネイティブサブエージェントのみです。",
         "clearOverride": "上書きを解除",
         "unverified": "未確認",
         "unsupported": "非対応",
@@ -3759,7 +3759,7 @@
             "title": "Goalのトークン予算"
           },
           "goal_max_concurrent_agents": {
-            "title": "Goalの最大同時エージェント数"
+            "title": "Goal のネイティブサブエージェント同時実行上限"
           },
           "base_command_override": {
             "title": "基本コマンドの上書き",

@@ -232,6 +232,14 @@ Omit it or use null for the generated objective. Use a nonblank value for
 task-specific completion criteria and execution constraints. In stdio, provide
 either `goal_objective` or the existing `prompt`.
 
+LVK supplies the Goal execution policy separately from the objective. Within
+the agreed scope, a Goal may handle work directly, use native subagents, or
+delegate authorized work to a child Issue and its own Workspace. The main
+agent owns integrated verification. Auto uses Codex settings, Off disables
+native subagents, and Max caps concurrent native subagents and excludes the
+main agent. Other Workspaces use LVK capacity and their own settings. Explicit
+human restrictions on parallel work or Workspace launches still apply.
+
 The 4,000 Unicode-character budget includes LVK's Issue reference, operation
 ID, and any applicable attachment, profile and concurrency text. If admission
 rejects a long objective, use the reported available length to shorten the

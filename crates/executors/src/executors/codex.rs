@@ -2516,6 +2516,11 @@ mod tests {
         let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
         config.execution_mode = Some(ExecutionMode::Goal);
         config.goal_token_budget = Some(50_000);
+        executor.apply_direct_overrides(&config);
+        let auto_overrides = executor.build_config_overrides().unwrap();
+        assert!(!auto_overrides.contains_key("agents.enabled"));
+        assert!(!auto_overrides.contains_key("agents.max_concurrent_threads_per_session"));
+
         config.goal_max_concurrent_agents = Some(4);
 
         executor.apply_direct_overrides(&config);

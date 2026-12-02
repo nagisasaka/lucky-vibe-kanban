@@ -330,7 +330,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Read saved launch settings and supported next-Run mode/reasoning choices for a Session, including native-adopted change restrictions. This is configuration/capability evidence, not confirmation of the provider internal adopted value."
+        description = "Read saved launch settings and supported next-Run mode/reasoning choices for a Session, including native-adopted change restrictions. This is configuration/capability evidence, not confirmation of the provider internal adopted value. For Codex Goal, goal_max_concurrent_agents applies to native subagents only. Omitted lets Codex settings control them, 0 disables them, and a positive value caps their concurrency."
     )]
     async fn get_session_execution_settings(
         &self,
@@ -353,7 +353,9 @@ impl McpServer {
         }
     }
 
-    #[tool(description = "Get canonical status for an AgentRun.")]
+    #[tool(
+        description = "Get canonical status for an AgentRun and the latest saved Session configuration. For Codex Goal, goal_max_concurrent_agents applies to native subagents only. Omitted lets Codex settings control them, 0 disables them, and a positive value caps their concurrency."
+    )]
     async fn get_execution(
         &self,
         Parameters(GetExecutionRequest { execution_id }): Parameters<GetExecutionRequest>,
