@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:21:55.553Z
+    at: 2026-12-02T13:50:23.069Z
 sources:
   - id: openwiki-source-cf8b58730bbd6b4986a47c09
     resource: repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql
@@ -19,6 +19,8 @@ sources:
     resource: repo://crates/executors/src/env.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
+  - id: openwiki-source-22b82518475034ade38104e6
+    resource: repo://crates/executors/src/executors/codex.rs
   - id: openwiki-source-c88a7c6fabdac15166554032
     resource: repo://crates/executors/src/executors/codex/client.rs
   - id: openwiki-source-e3b2d66c90a12803d4210826
@@ -35,7 +37,9 @@ sources:
     resource: repo://crates/server/src/routes/agent_runs.rs
   - id: openwiki-source-7272325fd3387a1cecfd5cbc
     resource: repo://crates/utils/src/process/owned_group.rs
-generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
+  - id: openwiki-source-630402d061002575990cdcf9
+    resource: repo://tests/review-mode/review.spec.ts
+generated: { by: "codex", at: "2026-12-02T13:50:23.069Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -108,6 +112,8 @@ Codex と Claude の mapper は native frame を canonical event に変換し、
 
 Codex と Claude Code は今回の実効モードを開始・再開時に宣言する。以前の別モードに属する LVK の一時指示は失効し、同じモードの現行指示と有効な人間の仕様・権限は継続する。Codex の固定指示の配信判定には実効モードとモード方針が含まれる。モードや方針が変わると全文を再配信でき、同一モードの有効な方針は縮約時も維持される。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[再開時の配信](../../crates/executors/src/env.rs)
 
+Codex の GOAL 方針は、[Goal の実行構成](../concepts/agent-run.md#goal-の実行構成)を定める LVK の developer 指示である。実効モードが GOAL のときに共通のモード指示経路で配送され、Objective は別に渡る。同じ thread で CODE に移ると、モード宣言によって以前の GOAL 方針は失効する。GOAL に戻ると方針を再配信し、契約が一致する GOAL の継続では短い宣言で現行方針の適用を確認できる。[指示の構成](../../crates/executors/src/instruction_delivery.rs)・[Codex の配送設定](../../crates/executors/src/executors/codex.rs)
+
 ## 検証の入口
 
 DB の batch・reservation 回帰、process host の drain と terminal の回帰、Linux の所有 process cleanup を変更範囲に応じて確認する。これらの fixture は実 provider、全 OS、サーバー強制終了を越える回復の受入を証明しない。[DB tests](../../crates/db/src/models/agent_runtime_reservation_tests.rs)・[host tests](../../crates/local-deployment/src/process_host.rs)
@@ -115,3 +121,5 @@ DB の batch・reservation 回帰、process host の drain と terminal の回�
 Codex client の `version_check_tests` は 子の通知が遅着する順序と、対応する親の完了・失敗・中断および不正な完了通知を合成通知で検証する。実 Codex の fan-out → wait → 親完了と LVK の成功・成果保存は、候補の server/host を隔離 instance で動かして別に照合する。合成試験だけでは実モデルの動作を証明しない。[対象回帰](../../crates/executors/src/executors/codex/client.rs)・[隔離手順](../../deploy/developer/STAGING.md)
 
 `owned_group` の注入試験は消滅 errno、アンカー、権限・I/O エラーと PID 再利用を区別し、実プロセス fixture は所有 group の回収を確認する。実アカウントの利用枠取得や全 OS の回収成功を証明するものではない。
+
+[GOAL の隔離 fixture](../../tests/review-mode/review.spec.ts) は同一 thread の GOAL → CODE → GOAL → GOAL で受付済みの developer 指示と Objective を確認する。モデルには fixture を使用するため、実モデルの指示遵守は未確認である。

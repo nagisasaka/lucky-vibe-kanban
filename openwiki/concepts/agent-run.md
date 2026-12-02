@@ -5,12 +5,14 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:21:55.553Z
+    at: 2026-12-02T13:50:23.069Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
     resource: repo://crates/executors/src/executors/claude.rs
+  - id: openwiki-source-22b82518475034ade38104e6
+    resource: repo://crates/executors/src/executors/codex.rs
   - id: openwiki-source-6338a80cf4d90c0032b8e4db
     resource: repo://crates/executors/src/executors/codex/slash_commands.rs
   - id: openwiki-source-f4e0f9b2ce513d3f8b8b070e
@@ -21,6 +23,8 @@ sources:
     resource: repo://crates/executors/src/instruction_delivery.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-c6b92f5dd86f9cc046935fa4
+    resource: repo://crates/mcp/src/task_server/tools/sessions.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -51,7 +55,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-02T12:21:55.553Z" }
+generated: { by: "codex", at: "2026-12-02T13:50:23.069Z" }
 ---
 
 # Agent Run
@@ -92,6 +96,24 @@ Issue から作った下書きで自動入力を編集せず Goal を選ぶと�
 4,000 Unicode 文字の上限は、明示指示に Issue 参照と設定由来の追記などを合わせた最終 objective に適用する。新規 Workspace の受付は起動前に上限を検査する。[受付](../../crates/server/src/routes/workspaces/create.rs)・[Codex の文字数検証](../../crates/executors/src/goal.rs)
 
 手動の `/goal <objective>` は送信する Objective を受付と起動で検証する。不正な Objective は provider 接続や既存 Goal の一時停止より前に拒否する。有効な置換では旧 Goal を一時停止してから thread を再開するため、その後の provider 障害で旧 Goal が一時停止のまま残り得る。[受付](../../crates/executors/src/executors/provider_adapter.rs)・[手動 Goal の起動](../../crates/executors/src/executors/codex/slash_commands.rs)
+
+## Goal の実行構成
+
+Codex の GOAL では、合意済みの Issue 仕様が作業範囲を、Objective が達成目標を、LVK の GOAL 方針が実行構成の選び方を定める。標準 Objective と明示 Objective のどちらでも方針は [developer 指示として別に配送](../architecture/agent-runtime.md#承認と指示配送)されるため、Objective の 4,000 文字枠を消費しない。
+
+メインエージェントは直接作業、同じ [Workspace](workspace.md) 内のネイティブ subagent、担当 subagent による stdio MCP 経由の子 Issue と別 Workspace への委任、それらの組み合わせから実行構成を選ぶ。四方式は対等で、作業の結合度、独立して受け入れられる成果、時間・計算資源・調整や統合検証の総コスト、進捗の可視性、介入、レビュー、履歴の価値を比べる。人間の制約、合意範囲、Objective、権限、実効設定が優先する。[GOAL 方針](../../crates/executors/src/instruction_delivery.rs)
+
+分担する場合は、担当内と全体の受入条件を明確にし、共有部分の契約と編集を調整する。別 Workspace に委任する担当 subagent は、子 Issue の仕様・起票または再利用から、実行の追跡、質問、レビュー、修正、再検証、受入れまでを担う。親の合意範囲内で実装を委任する許可があるときは Ready を使い、範囲外の作業は承認に向けた提案に留める。メインは成果の集約と Goal 全体の受入検証を担い、根拠と未確認事項を報告する。[GOAL 方針](../../crates/executors/src/instruction_delivery.rs)・[TODO と Ready](coordinating-ai.md#todo-と-ready-から着手する)
+
+### ネイティブ subagent の並列設定
+
+| 設定 | Codex への反映 |
+| --- | --- |
+| Auto（未指定） | 有効化と上限は Codex の設定に委ねる |
+| Off（0） | ネイティブ subagent を無効にする |
+| Maximum（正の整数） | メインを除くネイティブ subagent の同時実行数を指定する |
+
+`goal_max_concurrent_agents` はネイティブ subagent に適用される。許可済みの別 Workspace 委任には LVK の実行枠と委任先の設定が適用される。並列作業全般や別 Workspace 起動を制限する明示指示は、どの方式を選ぶ場合も守る。MCP の設定読取は保存された値と対応能力を示す。provider が採用した実効値は実行時の観測で確認する。[並列設定](../../crates/executors/src/executors/codex.rs)・[Objective への制約付加](../../crates/executors/src/goal.rs)・[remote MCP の設定読取](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 ## 実行中の Run への追加入力
 
