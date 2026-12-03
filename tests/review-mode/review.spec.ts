@@ -382,15 +382,24 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
     return page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${query}`);
   };
   await openControl("input", String(questionJob.reference_id));
-  await expect(page.getByRole("status").filter({
-    hasText: "The question or approval from this notification is still pending.",
-  })).toContainText("Which route should we inspect?");
-  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toHaveCount(0);
+  const answer = page.getByRole("button", { name: /Use the board/ });
+  await expect(answer).toBeEnabled();
+  await answer.click();
+  const answered = () => withFixtureDb((database) => database.prepare(
+    "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_resolved' AND json_extract(event_envelope,'$.payload.data.input_id')=?",
+  ).get(blob(overlapId), String(questionJob.reference_id))?.count);
+  await expect.poll(answered).toBeGreaterThan(0);
+  expect((await overlapState()).status).toBe("awaiting_approval");
+  expect(overlapJobs()).toHaveLength(2);
+  await openControl("input", String(questionJob.reference_id));
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
   await openControl("approval", String(approvalJob.reference_id));
   const approve = page.getByRole("button", { name: /^Approve$/ }).last();
   await expect(approve).toBeEnabled();
   await approve.click();
   await expect.poll(async () => (await overlapState()).status).toBe("succeeded");
+  await openControl("approval", String(approvalJob.reference_id));
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
   expect(await runs()).toHaveLength(3);
 });
 

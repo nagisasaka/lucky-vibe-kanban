@@ -166,6 +166,20 @@ describe('deriveCanonicalAgentRunActionPolicy', () => {
     const policy = deriveCanonicalAgentRunActionPolicy(approvalState, events);
     expect(policy.submit_input.allowed).toBe(false);
     expect(policy.resolve_approval.allowed).toBe(true);
+    const fromQuestionLink = deriveCanonicalAgentRunActionPolicy(
+      approvalState,
+      events,
+      'question'
+    );
+    expect(fromQuestionLink.submit_input).toMatchObject({
+      allowed: true,
+      controlId: 'question',
+    });
+    expect(fromQuestionLink.resolve_approval.allowed).toBe(true);
+    expect(
+      deriveCanonicalAgentRunActionPolicy(approvalState, events, 'unknown')
+        .submit_input.allowed
+    ).toBe(false);
     const scope = { runId: 'run', attemptId: 'attempt' };
     const question = {
       ...scope,

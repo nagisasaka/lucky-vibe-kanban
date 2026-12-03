@@ -153,7 +153,8 @@ export function findNotifiedPendingControl(
  */
 export function deriveCanonicalAgentRunActionPolicy(
   state: RunState | null,
-  events: readonly AgentEventEnvelope[]
+  events: readonly AgentEventEnvelope[],
+  notifiedInputId?: string
 ): CanonicalAgentRunActionPolicy {
   if (!state) {
     return unavailablePolicy('state_unavailable');
@@ -186,7 +187,11 @@ export function deriveCanonicalAgentRunActionPolicy(
   const currentEvents = events.filter(
     (event) => event.run_attempt_id === state.last_run_attempt_id
   );
-  const input = findLatestUnresolvedCanonicalControl(currentEvents, 'input');
+  const input = findLatestUnresolvedCanonicalControl(
+    currentEvents,
+    'input',
+    notifiedInputId
+  );
   const approval = findLatestUnresolvedCanonicalControl(
     currentEvents,
     'approval'
@@ -198,7 +203,9 @@ export function deriveCanonicalAgentRunActionPolicy(
       : block('cancel', terminal ? 'runtime_terminal' : 'runtime_busy'),
     submit_input:
       (state.status === 'awaiting_input' ||
-        (state.status === 'running' &&
+        ((state.status === 'running' ||
+          (state.status === 'awaiting_approval' &&
+            notifiedInputId !== undefined)) &&
           currentEvents.some((event) => {
             if (
               event.payload.type !== 'input_requested' ||

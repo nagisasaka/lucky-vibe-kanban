@@ -15,10 +15,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use uuid::Uuid;
-use web_push::{
-    ContentEncoding, SubscriptionInfo, Urgency, VapidSignatureBuilder, WebPushMessage,
-    WebPushMessageBuilder,
-};
+use web_push::{ContentEncoding, SubscriptionInfo, Urgency, WebPushMessage, WebPushMessageBuilder};
 
 use crate::DeploymentImpl;
 
@@ -526,10 +523,8 @@ fn push_message(
     delivery_id: i64,
 ) -> anyhow::Result<WebPushMessage> {
     anyhow::ensure!(valid_subscription(sub), "Invalid subscription");
-    let mut signature = VapidSignatureBuilder::from_pem(config.pem.as_slice(), sub)?;
-    signature.add_claim("sub", config.subject.clone());
     let mut builder = WebPushMessageBuilder::new(sub);
-    builder.set_vapid_signature(signature.build()?);
+    builder.set_vapid_signature(config.sign(sub)?);
     builder.set_payload(ContentEncoding::Aes128Gcm, payload);
     let (ttl, urgency) = delivery_policy(kind);
     builder.set_ttl(ttl);
@@ -1786,6 +1781,7 @@ mod api_tests {
                 pem: vec![],
                 public_key: "fixture".into(),
                 subject: "mailto:test@example.com".into(),
+                apple_signature: Default::default(),
             })),
             delivery_gate: Arc::new(DeliveryGate::new(dir.path())),
         };

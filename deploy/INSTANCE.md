@@ -165,12 +165,14 @@ The server needs outbound HTTPS access to the browsers' Push services.
    Grant permission from that action and confirm all seven event options.
 2. Put LVK in the background and lock the screen. Then repeat with the LVK
    tab or Home Screen window closed and record the two outcomes separately.
-   Launch a test run from another signed-in client in each case. Exercise start, success, failure and cancellation. Use test
-   runs that produce a nonblocking question, a blocking PLAN question and an
-   execution approval. Verify the generic text on the lock screen. With the
-   default subject still configured, record whether the Apple device receives
-   a notification. On refusal, inspect the server status code, configure an
-   explicit valid subject and repeat with a fresh event.
+   Launch a test run from another signed-in client in each case. Exercise start,
+   success, failure, cancellation, a nonblocking question, a blocking PLAN
+   question and an execution approval. Verify the generic lock-screen text.
+   With the default subject still configured, record whether the Apple device
+   receives several consecutive notifications. During continuous operation, LVK
+   reuses the Apple VAPID token within each server process and refreshes it at
+   most hourly. If Apple rejects the subject, configure an explicit valid
+   subject and repeat with a fresh event.
 3. Tap an unanswered notification. If signed out, sign in and check that the
    target Issue, Workspace and Session reopen with the specific pending question,
    batch or approval. Tap a second notification after answering its question and

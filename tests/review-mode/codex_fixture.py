@@ -47,6 +47,9 @@ for line in sys.stdin:
         assert value['result']['answers']['scope']['answers'] == ['Review history']
         complete_plan()
         continue
+    if not method and value.get('id') == 'overlap-question':
+        assert value['result']['answers']['scope']['answers'] == ['Use the board']
+        continue
     if not method and value.get('id') == 'overlap-approval':
         assert value['result']['decision'] == 'accept'
         complete_turn('Fixture approval completed.')

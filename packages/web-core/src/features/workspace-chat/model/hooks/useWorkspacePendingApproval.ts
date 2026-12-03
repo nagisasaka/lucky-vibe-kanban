@@ -56,8 +56,12 @@ export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
       params.get('agent_run_id') === agentRunId
         ? target
         : null;
+    // A linked nonblocking input can be answered while an independent approval
+    // is pending. The ordinary composer still shows the approval first.
     const selectedInput =
-      selected?.kind === 'input' && policy.submit_input.allowed
+      selected?.kind === 'input' &&
+      deriveCanonicalAgentRunActionPolicy(state, events, selected.referenceId)
+        .submit_input.allowed
         ? findLatestUnresolvedCanonicalControl(
             events,
             'input',
@@ -113,7 +117,7 @@ export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
       }
     }
 
-    if (policy.submit_input.allowed) {
+    if (selectedInput || policy.submit_input.allowed) {
       const control =
         selectedInput ?? findLatestUnresolvedCanonicalControl(events, 'input');
       if (control?.kind === 'input') {

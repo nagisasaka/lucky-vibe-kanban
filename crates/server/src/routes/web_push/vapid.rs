@@ -3,6 +3,8 @@ use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     path::Path,
+    sync::Mutex,
+    time::{Duration, Instant},
 };
 
 use aws_lc_rs::{
@@ -14,7 +16,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use sqlx::SqlitePool;
-use web_push::VapidSignatureBuilder;
+use web_push::{SubscriptionInfo, VapidSignature, VapidSignatureBuilder};
 
 pub(super) const MANAGED_KEY_FILE: &str = "web-push-vapid.pem";
 
@@ -22,6 +24,44 @@ pub(super) struct PushConfig {
     pub pem: Vec<u8>,
     pub public_key: String,
     pub subject: String,
+    pub apple_signature: Mutex<Option<(Instant, VapidSignature)>>,
+}
+
+impl PushConfig {
+    pub(super) fn sign(&self, subscription: &SubscriptionInfo) -> anyhow::Result<VapidSignature> {
+        if url::Url::parse(&subscription.endpoint)?.host_str() == Some("web.push.apple.com") {
+            return self.apple_signature_at(subscription, Instant::now());
+        }
+        self.new_signature(subscription)
+    }
+
+    fn new_signature(&self, subscription: &SubscriptionInfo) -> anyhow::Result<VapidSignature> {
+        let mut signature = VapidSignatureBuilder::from_pem(self.pem.as_slice(), subscription)?;
+        signature.add_claim("sub", self.subject.clone());
+        Ok(signature.build()?)
+    }
+
+    fn apple_signature_at(
+        &self,
+        subscription: &SubscriptionInfo,
+        now: Instant,
+    ) -> anyhow::Result<VapidSignature> {
+        const APPLE_ROTATION: Duration = Duration::from_secs(3600);
+        // The JWT's audience is the Apple origin, so reuse it across devices.
+        // Apple's Web Push service asks providers to refresh at most hourly.
+        let mut cached = self
+            .apple_signature
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Apple Web Push signing cache unavailable"))?;
+        if let Some((created, signature)) = &*cached
+            && now.saturating_duration_since(*created) < APPLE_ROTATION
+        {
+            return Ok(signature.clone());
+        }
+        let signature = self.new_signature(subscription)?;
+        *cached = Some((now, signature.clone()));
+        Ok(signature)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -94,6 +134,7 @@ fn parse_config(pem: Vec<u8>, subject: &str) -> anyhow::Result<PushConfig> {
         pem,
         public_key: URL_SAFE_NO_PAD.encode(key.get_public_key()),
         subject: subject.into(),
+        apple_signature: Mutex::default(),
     })
 }
 
@@ -229,6 +270,26 @@ mod tests {
         sqlx::raw_sql("CREATE TABLE web_push_subscriptions (id INTEGER PRIMARY KEY);
                        CREATE TABLE web_push_managed_key (singleton INTEGER PRIMARY KEY, public_key TEXT NOT NULL);")
             .execute(pool).await.unwrap();
+    }
+
+    #[test]
+    fn apple_uses_the_same_vapid_signature_across_endpoints_until_an_hour() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_config(dir.path());
+        let first = SubscriptionInfo::new("https://web.push.apple.com/first", "", "");
+        let second = SubscriptionInfo::new("https://web.push.apple.com/second", "", "");
+        let now = Instant::now();
+        let original = config.apple_signature_at(&first, now).unwrap();
+        let reused = config
+            .apple_signature_at(&second, now + Duration::from_secs(3599))
+            .unwrap();
+        assert_eq!(original, reused);
+        let later = now + Duration::from_secs(3600);
+        config.apple_signature_at(&second, later).unwrap();
+        assert_eq!(
+            config.apple_signature.lock().unwrap().as_ref().unwrap().0,
+            later
+        );
     }
 
     #[tokio::test]
