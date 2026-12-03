@@ -105,9 +105,11 @@ log fidelity are not implemented.
 ## Format, transactions and retries
 
 The single SQLite file has exactly the fixed `package` table with one typed JSON
-payload, format `lvk-project-issues`, version 2 and a nonnil export UUID. Version 1
-Issue-only packages remain readable. Empty/default history fields are omitted
-from serialization, preserving the version 1 Snapshot content fingerprint.
+payload, format `lvk-project-issues`, and a nonnil export UUID. Exports use
+version 3 and preserve version order, acceptance criteria, acceptance results and
+the result edit timestamp. Versions 1, 2 and 3 are readable. The content
+fingerprint matches existing receipts when a v3 export has the same data and
+version order as an older package.
 Unknown fields/versions, executable schema objects, invalid references/cycles,
 nonregular/symlink inputs and oversized packages fail validation. Limits remain
 32 MiB for the file and 16 MiB for its JSON payload. Input schema SQL is never

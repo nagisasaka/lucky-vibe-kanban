@@ -244,6 +244,8 @@ pub(crate) async fn save_current_on(
 ) -> Result<bool, ApiError> {
     let (current, _) = pointer_on(conn, issue).await?;
     if patch.acceptance_result.is_some() {
+        // A lifecycle write can reuse a wall-clock Issue revision. Two
+        // versions may also share the initial null result timestamp.
         let expected = expected_version_id.ok_or_else(|| {
             ApiError::BadRequest(
                 "Supply expected_version_id when updating the acceptance result".into(),

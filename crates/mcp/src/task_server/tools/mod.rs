@@ -299,17 +299,6 @@ impl McpServer {
     }
 
     // Resolves a status_id to its display name. Falls back to UUID string if lookup fails.
-    async fn resolve_status_name(&self, project_id: Uuid, status_id: Uuid) -> String {
-        match self.fetch_project_statuses(project_id).await {
-            Ok(statuses) => statuses
-                .iter()
-                .find(|s| s.id == status_id)
-                .map(|s| s.name.clone())
-                .unwrap_or_else(|| status_id.to_string()),
-            Err(_) => status_id.to_string(),
-        }
-    }
-
     // Links a workspace to a remote issue by fetching issue.project_id and calling link endpoint.
     async fn link_workspace_to_issue(
         &self,

@@ -162,15 +162,13 @@ pub enum StdioIssueReadReply {
 #[serde(rename_all = "snake_case")]
 pub enum IssueTextSection {
     #[default]
-    Description,
     Specification,
-    AcceptanceCriteria,
     AcceptanceResult,
 }
 
 #[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct IssueTextPage<Revision> {
-    /// Specification reads include the body and acceptance criteria in distinct fields.
+    /// Defaults to the specification (body and acceptance criteria).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section: Option<IssueTextSection>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -179,7 +177,7 @@ pub struct IssueTextPage<Revision> {
     #[schemars(range(min = 1, max = 16000))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
-    /// Observed specification revision. Required after the first page.
+    /// Pass the returned page_revision. Required after the first page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_revision: Option<Revision>,
     /// Required on another acceptance result page; use the returned timestamp.
@@ -189,16 +187,6 @@ pub struct IssueTextPage<Revision> {
         skip_serializing_if = "Option::is_none"
     )]
     pub expected_acceptance_result_updated_at: Option<Option<String>>,
-}
-
-impl<Revision> IssueTextPage<Revision> {
-    pub fn is_legacy(&self) -> bool {
-        self.section.is_none()
-            && self.offset == 0
-            && self.limit.is_none()
-            && self.expected_revision.is_none()
-            && self.expected_acceptance_result_updated_at.is_none()
-    }
 }
 
 fn is_zero(value: &u32) -> bool {

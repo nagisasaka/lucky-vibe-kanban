@@ -482,33 +482,15 @@ async fn issue(
         owner(&actor, false)?;
         let args: McpGetIssueArgs<Option<Uuid>> = parse_issue_read_args(input)?;
         let result = async {
-            let mut tx = d.db().pool.begin().await?;
-            let legacy = args.simple_id.is_none() && args.text.is_legacy();
-            let mut value = super::read::read_issue(
-                &mut tx,
+            let mut conn = d.db().pool.acquire().await?;
+            super::read::read_issue(
+                &mut conn,
                 args.project_id,
                 args.issue_id,
                 args.simple_id,
                 &args.text,
             )
-            .await?;
-            if legacy {
-                let id = serde_json::from_value(value["id"].clone())?;
-                let issue = crate::routes::local_remote::get_local_issue_on(&mut *tx, id).await?;
-                let output = value.as_object_mut().expect("Issue read projection");
-                for key in [
-                    "description_page",
-                    "offset",
-                    "total_characters",
-                    "next_offset",
-                    "has_more",
-                ] {
-                    output.remove(key);
-                }
-                value["issue"] = json!(issue);
-            }
-            tx.commit().await?;
-            Ok(value)
+            .await
         }
         .await;
         return Ok(Json(ApiResponse::success(issue_read_value(result))));
@@ -798,46 +780,30 @@ async fn start_workspace(
                 "Specify goal_objective or prompt, not both".into(),
             ));
         }
-        let prepared = match (&issue, supplied) {
-            (Some(issue), Some(supplied)) => issue
-                .objective(&request.executor_config, Some(supplied), Some(id))
-                .map(Some),
-            (Some(issue), None) => issue.workspace_objective(
-                &request.executor_config,
-                // Preserve the legacy stdio prompt fallback. The explicit
-                // goal_objective above always retains the supplied text.
-                if request.prompt.trim() == issue.saved_prompt() {
-                    ""
-                } else {
-                    &request.prompt
-                },
-                Some(id),
-            ),
-            (None, _) => Ok(None),
-        };
-        match prepared {
-            Ok(Some(prompt)) => request.prompt = prompt,
-            Err(error) => return reject(error),
-            Ok(None) => {
-                if let Some(issue) = &issue {
-                    if request.prompt.trim().is_empty() {
-                        request.prompt = issue.saved_prompt();
-                    }
-                    if !issue_goal::is_goal(&request.executor_config) {
-                        request.prompt = issue.regular_workspace_prompt(request.prompt);
-                    }
+        if let Some(issue) = &issue {
+            let prepared = match supplied {
+                Some(supplied) => {
+                    issue.objective(&request.executor_config, Some(supplied), Some(id))
                 }
-                if request.prompt.trim().is_empty() {
-                    return reject(ApiError::BadRequest(
-                        "Prompt or non-empty linked Issue required".into(),
-                    ));
-                }
-                if let Err(error) =
-                    issue_goal::preflight(&request.executor_config, request.prompt.trim())
-                {
-                    return reject(error);
-                }
-            }
+                None => issue.workspace_prompt(
+                    &request.executor_config,
+                    &request.prompt,
+                    request.prompt.trim().is_empty(),
+                    Some(id),
+                ),
+            };
+            request.prompt = match prepared {
+                Ok(prompt) => prompt,
+                Err(error) => return reject(error),
+            };
+        }
+        if request.prompt.trim().is_empty() {
+            return reject(ApiError::BadRequest(
+                "Prompt or non-empty linked Issue required".into(),
+            ));
+        }
+        if let Err(error) = issue_goal::preflight(&request.executor_config, request.prompt.trim()) {
+            return reject(error);
         }
         match execution
             .start_validated(request, id, explicit_settings)

@@ -273,6 +273,9 @@ pub(super) async fn fixture(
         state.current_version_id,
         issue_versions::EditVersion {
             description: Some(Some("Agreed behavior and acceptance criteria".into())),
+            acceptance_criteria: Some("Independent launch criterion".into()),
+            acceptance_result: Some("Retrospective launch evidence".into()),
+            expected_acceptance_result_updated_at: Some(None),
             ..Default::default()
         },
     )
@@ -399,12 +402,10 @@ async fn review_launch_preserves_intent_and_permissions_without_goal_budget() {
             .get("goal_token_budget")
             .is_none()
     );
-    assert!(
-        starts[0]["prompt"]
-            .as_str()
-            .unwrap()
-            .contains("Agreed behavior and acceptance criteria")
-    );
+    let prompt = starts[0]["prompt"].as_str().unwrap();
+    assert!(prompt.contains("Agreed behavior and acceptance criteria"));
+    assert!(prompt.contains("## Acceptance Criteria\n\nIndependent launch criterion"));
+    assert!(!prompt.contains("Retrospective launch evidence"));
     drop(starts);
     let again = launch::call(&remote, &principal, "start_workspace", input)
         .await
@@ -537,20 +538,20 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
     .unwrap();
     let mut first = start_args(&remote, &target, issue, repo).await;
     first["goal_objective"] = Value::Null;
-    let revision = first["expected_revision"].clone();
-    let read_page = |offset| {
+    let read_page = |offset, expected_revision: Option<&str>| {
         super::read::call(
             &remote,
             "get_issue",
-            json!({"project_id":target.project_id,"issue_id":issue,"offset":offset,"expected_revision":revision}),
+            json!({"project_id":target.project_id,"issue_id":issue,"offset":offset,"expected_revision":expected_revision}),
         )
     };
-    let page = read_page(0).await.unwrap();
+    let page = read_page(0, None).await.unwrap();
+    let page_revision = page["page_revision"].as_str().unwrap();
     let mut restored = page["description_page"].as_str().unwrap().to_owned();
     let mut next = page["next_offset"].as_u64();
     assert!(next.is_some());
     while let Some(offset) = next {
-        let page = read_page(offset).await.unwrap();
+        let page = read_page(offset, Some(page_revision)).await.unwrap();
         restored.push_str(page["description_page"].as_str().unwrap());
         next = page["next_offset"].as_u64();
     }
@@ -678,6 +679,8 @@ async fn launch_uses_agreed_revision_native_goal_and_stable_admission_identity()
     assert!(prompt.contains("stdio MCP get_issue"));
     assert!(prompt.contains("Report the verification evidence"));
     assert!(!prompt.contains("Agreed behavior and acceptance criteria"));
+    assert!(!prompt.contains("Independent launch criterion"));
+    assert!(!prompt.contains("Retrospective launch evidence"));
     assert!(!prompt.contains("/goal"));
     drop(starts);
     let mut stale = input.clone();

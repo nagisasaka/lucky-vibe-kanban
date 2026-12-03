@@ -241,7 +241,6 @@ try {
   const issueInput = { issue_id: withCriteria.id };
   const spec = await stdio("get_issue", {
     simple_id: withCriteria.simple_id.toLowerCase(),
-    section: "specification",
   });
   assert.equal(spec.id, withCriteria.id);
   assert.ok(spec.status_name);
@@ -255,7 +254,7 @@ try {
   const continuation = {
     ...resultArgs,
     offset: firstPage.next_offset,
-    expected_revision: firstPage.revision,
+    expected_revision: firstPage.page_revision,
     expected_acceptance_result_updated_at:
       firstPage.acceptance_result_updated_at,
   };

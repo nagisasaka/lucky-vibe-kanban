@@ -59,7 +59,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpGetIssueArgs>(
             "get_issue",
-            "Read a current Issue by UUID or simple_id. Use section=specification for body and acceptance criteria, or section=acceptance_result for recorded evidence. Carry the returned revision through pages and into edits.",
+            "Read the current body and acceptance criteria by UUID or simple_id. Use section=acceptance_result for recorded evidence. Continue with next_offset and page_revision as expected_revision. Use revision for edits.",
         ),
         definition::<WorkspaceListArgs>(
             "list_issue_workspaces",
@@ -255,14 +255,14 @@ pub(super) async fn read_issue(
         )
     );
     let simple_id = simple_id.map(|id| id.to_ascii_lowercase());
-    let section = page.section.unwrap_or_default();
+    let reading_result = page.section == Some(IssueTextSection::AcceptanceResult);
     let rows = sqlx::query(
         "SELECT i.id,i.project_id,i.simple_id,i.status_id,s.name AS status_name,i.archived,i.parent_issue_id,
                 substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
                 coalesce(i.priority,'medium') AS priority,i.updated_at,
                 i.current_version_id,v.revision AS version_revision,
-                v.acceptance_result_updated_at,
-                CASE WHEN ? THEN v.description WHEN ? THEN i.description END AS description,
+                v.acceptance_result_updated_at, nullif(v.acceptance_result, '') IS NOT NULL AS has_acceptance_result,
+                CASE WHEN ? THEN v.description END AS description,
                 CASE WHEN ? THEN v.acceptance_criteria END AS acceptance_criteria,
                 CASE WHEN ? THEN v.acceptance_result END AS acceptance_result
          FROM local_issues i
@@ -271,10 +271,9 @@ pub(super) async fn read_issue(
          WHERE (? IS NULL OR i.project_id=?) AND
                ((? IS NOT NULL AND i.id=?) OR (? IS NOT NULL AND lower(i.simple_id)=?)) LIMIT 2",
     )
-    .bind(section == IssueTextSection::Specification || page.section == Some(IssueTextSection::Description))
-    .bind(page.section.is_none())
-    .bind(matches!(section, IssueTextSection::AcceptanceCriteria | IssueTextSection::Specification))
-    .bind(section == IssueTextSection::AcceptanceResult)
+    .bind(!reading_result)
+    .bind(!reading_result)
+    .bind(reading_result)
     .bind(project).bind(project).bind(issue).bind(issue).bind(&simple_id).bind(&simple_id)
     .fetch_all(conn).await?;
     let row = match rows.as_slice() {
@@ -289,10 +288,16 @@ pub(super) async fn read_issue(
     };
     let issue: Uuid = row.try_get("id")?;
     let revision: String = row.try_get("updated_at")?;
+    let version_id: Uuid = row.try_get("current_version_id")?;
+    let version_revision: i64 = row.try_get("version_revision")?;
+    // Lifecycle operations can set updated_at from the wall clock. Include
+    // the selected specification identity so a repeated timestamp cannot accept
+    // a continuation into a different version or a different edit of a version.
+    let page_revision = format!("{revision}:{version_id}:{version_revision}");
     let result_timestamp: Option<String> = row.try_get("acceptance_result_updated_at")?;
     let mut output = text_page(
         page,
-        &revision,
+        &page_revision,
         &result_timestamp,
         row.try_get::<Option<&str>, _>("description")?,
         row.try_get::<Option<&str>, _>("acceptance_criteria")?,
@@ -313,11 +318,12 @@ pub(super) async fn read_issue(
                 "status_id":row.try_get::<Uuid,_>("status_id")?,
                 "status_name":row.try_get::<Option<String>,_>("status_name")?,
                 "revision":revision,
-                "current_version_id":row.try_get::<Uuid,_>("current_version_id")?,
-                "version_revision":row.try_get::<i64,_>("version_revision")?,
+                "current_version_id":version_id,
+                "version_revision":version_revision,
                 "parent_issue_id":row.try_get::<Option<Uuid>,_>("parent_issue_id")?,
                 "review_target":{"issue_id":issue,"revision":revision},
                 "acceptance_result_updated_at":result_timestamp,
+                "has_acceptance_result":row.try_get::<bool,_>("has_acceptance_result")?,
             })
             .as_object()
             .expect("issue projection")
@@ -326,9 +332,9 @@ pub(super) async fn read_issue(
     Ok(output)
 }
 
-pub(super) fn text_page<R: PartialEq>(
+pub(super) fn text_page<R: PartialEq + serde::Serialize>(
     page: &IssueTextPage<R>,
-    revision: &R,
+    page_revision: &R,
     result_timestamp: &Option<String>,
     description: Option<&str>,
     criteria: Option<&str>,
@@ -344,7 +350,7 @@ pub(super) fn text_page<R: PartialEq>(
     ensure!(
         page.expected_revision
             .as_ref()
-            .is_none_or(|expected| expected == revision),
+            .is_none_or(|expected| expected == page_revision),
         super::errors::rejection_with_message(
             Category::Conflict,
             "Issue specification changed; restart reading"
@@ -370,12 +376,10 @@ pub(super) fn text_page<R: PartialEq>(
         );
     }
     let fields: &[(&str, Option<&str>)] = match section {
-        IssueTextSection::Description => &[("description_page", description)],
         IssueTextSection::Specification => &[
             ("description_page", description),
             ("acceptance_criteria_page", criteria),
         ],
-        IssueTextSection::AcceptanceCriteria => &[("acceptance_criteria_page", criteria)],
         IssueTextSection::AcceptanceResult => &[("acceptance_result_page", result)],
     };
     let total = fields
@@ -402,9 +406,8 @@ pub(super) fn text_page<R: PartialEq>(
         skipped = skipped.saturating_sub(length);
         remaining -= available;
     }
-    if let Some(section) = page.section {
-        output["section"] = json!(section);
-    }
+    output["section"] = json!(section);
+    output["page_revision"] = json!(page_revision);
     Ok(output)
 }
 

@@ -218,8 +218,116 @@ try {
   });
   assert.ok(diff.diff_page.split("\n").includes("+stdio経由の仕様"));
   assert.equal(diff.has_more, false);
+  const criteria = "受入条件。".repeat(2000);
+  const evidence = "保存した事後記録";
+  const acceptance = await call("update_issue_version", {
+    ...issue,
+    request_id: randomUUID(),
+    version_id: to_version_id,
+    expected_revision: 1,
+    acceptance_criteria: criteria,
+    acceptance_result: evidence,
+    expected_acceptance_result_updated_at: null,
+  });
+  assert.equal(acceptance.status, "succeeded");
+  const selected = await call("set_current_issue_version", {
+    ...issue,
+    request_id: randomUUID(),
+    version_id: to_version_id,
+    expected_current_revision: initial.current_revision,
+    expected_version_revision: 2,
+  });
+  assert.equal(selected.status, "succeeded");
+  const continuations = [];
+  let observedEvidence = evidence;
+  for (const [tool, args] of [
+    ["get_issue", issue],
+    ["get_issue_version", { ...issue, version_id: to_version_id }],
+  ]) {
+    const first = await call(tool, args);
+    assert.equal(first.section, "specification");
+    assert.equal(first.description_page, "stdio経由の仕様\n");
+    assert.equal(first.has_more, true);
+    assert.equal(first.has_acceptance_result, true);
+    assert.ok(!("issue" in first) && !("acceptance_result_page" in first));
+    const result = await call(tool, { ...args, section: "acceptance_result" });
+    assert.equal(result.acceptance_result_page, observedEvidence);
+    assert.ok(
+      !("description_page" in result) &&
+        !("acceptance_criteria_page" in result),
+    );
+    const observedTime =
+      result.acceptance_result_updated_at ??
+      result.version.acceptance_result_updated_at;
+    assert.equal(typeof observedTime, "string");
+    observedEvidence += "。";
+    const saved = await call("update_issue_version", {
+      ...issue,
+      request_id: randomUUID(),
+      version_id: to_version_id,
+      expected_revision: 2,
+      acceptance_result: observedEvidence,
+      expected_acceptance_result_updated_at: observedTime,
+    });
+    assert.equal(saved.status, "succeeded");
+    const continuation = {
+      ...args,
+      offset: first.next_offset,
+      expected_revision: first.page_revision,
+    };
+    continuations.push([tool, continuation]);
+    const next = await call(tool, continuation);
+    assert.equal(
+      first.acceptance_criteria_page + next.acceptance_criteria_page,
+      criteria,
+    );
+    assert.equal(next.has_more, false);
+  }
+  const replaced = await call("update_issue_version", {
+    ...issue,
+    request_id: randomUUID(),
+    version_id: to_version_id,
+    expected_revision: 2,
+    acceptance_criteria: "改版した条件",
+  });
+  assert.equal(replaced.status, "succeeded");
+  for (const [name, args] of continuations) {
+    const stale = await rpc("tools/call", {
+      name,
+      arguments: { project_id: project.id, ...args },
+    });
+    assert.equal(stale.isError, true);
+    assert.equal(stale.structuredContent.error.category, "conflict");
+  }
+  const createArgs = {
+    request_id: randomUUID(),
+    title: "Stdio receipt fixture",
+    status_id: statuses[0].id,
+  };
+  const receipt = await call("create_issue", createArgs);
+  assert.equal(receipt.status, "succeeded");
+  assert.match(receipt.result.simple_id, /^LVK-\d+$/);
+  assert.ok(!("issue_id" in receipt) && !("simple_id" in receipt));
+  assert.deepEqual(await call("create_issue", createArgs), receipt);
+  const updated = await call("update_issue", {
+    project_id: undefined,
+    request_id: randomUUID(),
+    issue_id: receipt.result.issue_id,
+    title: "Changed via receipt fixture",
+  });
+  assert.equal(updated.status, "succeeded");
+  assert.equal(updated.result.issue_id, receipt.result.issue_id);
+  assert.ok(!("issue" in updated));
+  const removed = await call("delete_issue", {
+    project_id: undefined,
+    request_id: randomUUID(),
+    issue_id: receipt.result.issue_id,
+  });
+  assert.equal(removed.status, "succeeded");
+  assert.equal(removed.result.deleted_issue_id, receipt.result.issue_id);
+  assert.ok(!("deleted_issue_id" in removed));
   console.log(
-    "PASS: real stdio MCP diff_issue_versions returns IDs, revision and diff from an empty body.",
+    "PASS: real stdio MCP diff, default specification paging, explicit result reads and durable receipts.",
   );
 } catch (error) {
   await writeFile(".build/project-keys-server.log", logs);

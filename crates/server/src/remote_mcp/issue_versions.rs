@@ -73,7 +73,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpGetIssueVersionArgs>(
             "get_issue_version",
-            "Read one version and its revision. Use section=specification to page through body and acceptance criteria, or section=acceptance_result for recorded evidence.",
+            "Read a version's body and acceptance criteria by default, or section=acceptance_result for evidence. Continue with next_offset and page_revision as expected_revision.",
         ),
         definition::<McpDiffIssueVersionsArgs>(
             "diff_issue_versions",
@@ -259,21 +259,21 @@ async fn detail(pool: &sqlx::SqlitePool, args: McpGetIssueVersionArgs) -> anyhow
     let detail = versions::detail_on(&mut tx, args.issue_id, args.version_id).await?;
     tx.commit().await?;
 
-    let text = args.text;
-    let mut output = if text.is_legacy() {
-        json!({"version": detail.version})
-    } else {
-        let mut page = super::read::text_page(
-            &text,
-            &detail.version.revision,
-            &detail.version.acceptance_result_updated_at,
-            detail.version.description.as_deref(),
-            detail.acceptance_criteria.as_deref(),
-            detail.acceptance_result.as_deref(),
-        )?;
-        page["version"] = detail.version.metadata();
-        page
-    };
+    let mut output = super::read::text_page(
+        &args.text,
+        &detail.version.revision,
+        &detail.version.acceptance_result_updated_at,
+        detail.version.description.as_deref(),
+        detail.acceptance_criteria.as_deref(),
+        detail.acceptance_result.as_deref(),
+    )?;
+    output["has_acceptance_result"] = json!(
+        detail
+            .acceptance_result
+            .as_deref()
+            .is_some_and(|text| !text.is_empty())
+    );
+    output["version"] = detail.version.metadata();
     output["current_version_id"] = json!(current_version_id);
     output["current_revision"] = json!(current_revision);
     Ok(output)
@@ -497,7 +497,9 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(read["version"]["description"], Value::Null);
+        assert!(read["version"].get("description").is_none());
+        assert_eq!(read["description_page"], "");
+        assert_eq!(read["acceptance_criteria_page"], Value::Null);
         assert_eq!(read["current_version_id"], draft);
         assert!(
             call(
@@ -536,6 +538,10 @@ mod tests {
         let before = super::super::read::call(&remote, "get_issue", base.clone())
             .await
             .unwrap();
+        assert_eq!(before["section"], "specification");
+        assert_eq!(before["description_page"], "");
+        assert_eq!(before["acceptance_criteria_page"], Value::Null);
+        assert_eq!(before["has_acceptance_result"], false);
         let initial_integration_revision: i64 =
             sqlx::query_scalar("SELECT integration_revision FROM local_issues WHERE id=?")
                 .bind(issue)
@@ -563,7 +569,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(spec["status"], "succeeded");
-        let spec_args = json!({"project_id":target.project_id,"issue_id":issue,"section":"specification","limit":3});
+        let spec_args = json!({"project_id":target.project_id,"issue_id":issue,"limit":3});
         let spec_page = super::super::read::call(&remote, "get_issue", spec_args.clone())
             .await
             .unwrap();
@@ -598,9 +604,36 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(replay["operation_id"], written["operation_id"]);
+        let plain = super::super::read::call(&remote, "get_issue", base.clone())
+            .await
+            .unwrap();
+        let mut version_args = base.clone();
+        version_args["version_id"] = version.clone();
+        let detail = call(
+            &remote,
+            &principal,
+            "get_issue_version",
+            version_args.clone(),
+        )
+        .await
+        .unwrap();
+        for page in [&plain, &detail] {
+            assert_eq!(page["section"], "specification");
+            assert_eq!(page["description_page"], "日本");
+            assert_eq!(page["acceptance_criteria_page"], "あいうえお");
+            assert_eq!(page["has_acceptance_result"], true);
+            assert!(page.get("acceptance_result_page").is_none());
+        }
+        version_args["section"] = json!("acceptance_result");
+        let version_result = call(&remote, &principal, "get_issue_version", version_args)
+            .await
+            .unwrap();
+        assert_eq!(version_result["acceptance_result_page"], "確認結果その一");
+        assert!(version_result["version"]["acceptance_result_updated_at"].is_string());
+        assert!(version_result.get("description_page").is_none());
         let continued = super::super::read::call(&remote, "get_issue", json!({
             "project_id":target.project_id,"simple_id":spec_page["simple_id"].as_str().unwrap().to_ascii_lowercase(),
-            "section":"specification","offset":3,"expected_revision":revision,
+            "offset":3,"expected_revision":spec_page["page_revision"],
         })).await.unwrap();
         assert_eq!(continued["acceptance_criteria_page"], "いうえお");
         assert_eq!(continued["version_revision"], spec_page["version_revision"]);
@@ -617,7 +650,7 @@ mod tests {
         let token = &result["acceptance_result_updated_at"];
         assert!(token.is_string());
         result_args["offset"] = result["next_offset"].clone();
-        result_args["expected_revision"] = revision.clone();
+        result_args["expected_revision"] = result["page_revision"].clone();
         result_args["expected_acceptance_result_updated_at"] = token.clone();
         let joint_conflict = super::super::issue_write::call(&remote, &principal, "update_issue",
             mutation(revision, json!({"description":"lost","acceptance_result":"lost","expected_version_id":version,"expected_acceptance_result_updated_at":null})))
@@ -676,10 +709,8 @@ mod tests {
         let project = target.project_id;
         let other_project = allow_other_project(&mut remote).await;
         let read = |args| super::super::read::call(&remote, "get_issue", args);
-        let key =
-            json!({"project_id":project,"simple_id":"test-1","section":"specification","limit":4});
-        let uuid =
-            json!({"project_id":project,"issue_id":issue,"section":"specification","limit":4});
+        let key = json!({"project_id":project,"simple_id":"test-1","limit":4});
+        let uuid = json!({"project_id":project,"issue_id":issue,"limit":4});
         for (input, category) in [
             (
                 json!({"project_id":project,"simple_id":"TEST-999"}),
@@ -727,7 +758,7 @@ mod tests {
         assert_eq!(first["next_offset"], 4);
         let mut next = key.clone();
         next["offset"] = first["next_offset"].clone();
-        next["expected_revision"] = first["revision"].clone();
+        next["expected_revision"] = first["page_revision"].clone();
         assert_eq!(
             read(next.clone()).await.unwrap()["description_page"],
             "様と続き"
@@ -740,7 +771,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let error = read(next).await.unwrap_err();
+        let error = read(next.clone()).await.unwrap_err();
         assert_eq!(
             super::super::errors::diagnostic(&error, false).category,
             Category::Conflict
@@ -748,6 +779,51 @@ mod tests {
         assert_eq!(
             read(key.clone()).await.unwrap()["description_page"],
             "改版後の"
+        );
+
+        // Lifecycle updates can restore an old wall-clock revision. Simulate
+        // that timestamp after an edit and also after selecting a different version.
+        let restore_issue_revision = || {
+            sqlx::query("UPDATE local_issues SET updated_at=? WHERE id=?")
+                .bind(first["revision"].as_str().unwrap())
+                .bind(issue)
+                .execute(&remote.pool)
+        };
+        restore_issue_revision().await.unwrap();
+        let edited = read(key.clone()).await.unwrap();
+        assert_eq!(edited["revision"], first["revision"]);
+        assert_ne!(edited["page_revision"], first["page_revision"]);
+        assert!(read(next.clone()).await.is_err());
+        let fork = versions::create(
+            &remote.pool,
+            issue,
+            versions::CreateVersion {
+                name: "New selected version".into(),
+                source_version_id: Some(state.current_version_id),
+            },
+        )
+        .await
+        .unwrap();
+        let fork_id = fork.created_version_id.unwrap();
+        versions::select(
+            &remote.pool,
+            issue,
+            versions::SelectVersion {
+                version_id: fork_id,
+                expected_current_revision: state.current_revision,
+                expected_version_revision: 0,
+            },
+        )
+        .await
+        .unwrap();
+        restore_issue_revision().await.unwrap();
+        let switched = read(key.clone()).await.unwrap();
+        assert_eq!(switched["revision"], first["revision"]);
+        assert_eq!(switched["current_version_id"], json!(fork_id));
+        let error = read(next).await.unwrap_err();
+        assert_eq!(
+            super::super::errors::diagnostic(&error, false).category,
+            Category::Conflict
         );
 
         // The migrated unique constraint uses BINARY equality; the read uses lower().
@@ -1061,6 +1137,13 @@ mod tests {
     fn version_tools_expose_required_concurrency_and_scope_contracts() {
         let tools = tools();
         assert_eq!(tools.len(), 6);
+        let read = tools
+            .iter()
+            .find(|tool| tool.name == "get_issue_version")
+            .unwrap();
+        let read = serde_json::to_string(&read.input_schema).unwrap();
+        assert!(read.contains("\"specification\"") && read.contains("\"acceptance_result\""));
+        assert!(!read.contains("\"acceptance_criteria\",") && !read.contains("\"description\","));
         for tool in tools.iter().filter(|tool| !is_read(&tool.name)) {
             let value = serde_json::to_value(tool).unwrap();
             assert_eq!(value["annotations"]["idempotentHint"], true);

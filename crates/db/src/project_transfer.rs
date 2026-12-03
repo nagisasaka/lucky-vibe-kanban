@@ -19,7 +19,6 @@ fn is_false(value: &bool) -> bool {
 }
 
 const FORMAT: &str = "lvk-project-issues";
-const VERSION_WITH_HISTORY: i64 = 2;
 const VERSION_WITH_ACCEPTANCE: i64 = 3;
 mod history;
 pub use history::{HistoryManifest, HistoryMessage, ImportedHistory, list_imported_history};
@@ -46,7 +45,7 @@ fn invalid(message: &str) -> TransferError {
 /// Must be shown by UI/API callers. Free text is intentionally preserved;
 /// it can contain sensitive text and is not claimed to be sanitized.
 pub fn coverage() -> &'static str {
-    "Includes Project/Issue bodies, versions, acceptance conditions and results, comments, internal relationships and uniquely Project-owned DB-confirmed semantic Manifests. Completed canonical user messages and assistant final answers require explicit opt-in. Free text can contain sensitive information; it is not fully sanitized. Packages with acceptance records or version order that cannot be represented by format v2 require a destination that supports v3. Excludes provider raw events, thinking, tool I/O, auth, structured secrets, environment, native sessions/memory, legacy logs, execution/queue/locks, Design Notes, Workflow definitions, assignees/followers/reactions, all nonallowlisted Project data, Git and attachment bytes. Attachment summaries indicate missing files. Imported history is read-only, with no native resume. Legacy logs and unsupported/ambiguous history are omitted. Legacy columns without confirmed provenance stay manual, with disambiguated labels where a fixed name is reserved."
+    "Includes Project/Issue bodies, versions, acceptance conditions and results, comments, internal relationships and uniquely Project-owned DB-confirmed semantic Manifests. Completed canonical user messages and assistant final answers require explicit opt-in. Free text can contain sensitive information; it is not fully sanitized. Exports use package format v3. Imports accept v1, v2 and v3. Excludes provider raw events, thinking, tool I/O, auth, structured secrets, environment, native sessions/memory, legacy logs, execution/queue/locks, Design Notes, Workflow definitions, assignees/followers/reactions, all nonallowlisted Project data, Git and attachment bytes. Attachment summaries indicate missing files. Imported history is read-only, with no native resume. Legacy logs and unsupported/ambiguous history are omitted. Legacy columns without confirmed provenance stay manual, with disambiguated labels where a fixed name is reserved."
 }
 
 macro_rules! record {
@@ -341,18 +340,10 @@ pub async fn export_project_with_options(
 ) -> Result<Uuid> {
     let mut data = snapshot(pool, project, include_history).await?;
     canonicalize(&mut data);
-    let version = if requires_acceptance_format(&data.versions) {
-        VERSION_WITH_ACCEPTANCE
-    } else {
-        for record in &mut data.versions {
-            record.creation_order = None;
-        }
-        VERSION_WITH_HISTORY
-    };
-    validate(&data, version)?;
+    validate(&data, VERSION_WITH_ACCEPTANCE)?;
     let package = Package {
         format: FORMAT.into(),
-        version,
+        version: VERSION_WITH_ACCEPTANCE,
         export_id: Uuid::new_v4(),
         data,
     };
@@ -430,15 +421,6 @@ async fn read_package(path: &Path) -> Result<Package> {
         }
         canonicalize(&mut package.data);
         validate(&package.data, package.version)?;
-        // Normalize a losslessly v2-representable snapshot for the same receipt
-        // fingerprint even if the supplied package used explicit v3 ordering.
-        if package.version == VERSION_WITH_ACCEPTANCE
-            && !requires_acceptance_format(&package.data.versions)
-        {
-            for record in &mut package.data.versions {
-                record.creation_order = None;
-            }
-        }
         tx.commit().await?;
         Ok(package)
     }
@@ -466,15 +448,29 @@ fn canonicalize(data: &mut Snapshot) {
         .sort_by(|a, b| (&a.original_name, a.size_bytes).cmp(&(&b.original_name, b.size_bytes)));
 }
 
-/// The input is in canonical UUID order, which is also the order restored by
-/// importers that predate explicit version ordering.
-fn requires_acceptance_format(versions: &[Version]) -> bool {
+fn content_fingerprint(data: &mut Snapshot) -> Result<String> {
+    // Receipts for old packages omit creation order. A v3 snapshot has the
+    // same identity if UUID order already captures the version order and no
+    // acceptance fields would be lost. Only the fingerprint uses that projection.
     let mut ordinal = BTreeMap::<Uuid, i64>::new();
-    versions.iter().any(|v| {
+    let same_as_legacy = data.versions.iter().all(|v| {
         let next = ordinal.entry(v.issue_id).or_default();
         *next += 1;
-        v.has_acceptance_record() || v.creation_order != Some(*next)
-    })
+        !v.has_acceptance_record() && v.creation_order == Some(*next)
+    });
+    let creation_order = same_as_legacy.then(|| {
+        data.versions
+            .iter_mut()
+            .map(|v| v.creation_order.take())
+            .collect::<Vec<_>>()
+    });
+    let serialized = serde_json::to_vec(data);
+    if let Some(creation_order) = creation_order {
+        for (version, order) in data.versions.iter_mut().zip(creation_order) {
+            version.creation_order = order;
+        }
+    }
+    Ok(format!("{:x}", Sha256::digest(serialized?)))
 }
 
 fn versions_in_creation_order(versions: &[Version]) -> Vec<&Version> {
@@ -666,7 +662,8 @@ pub async fn import_project(
     if organization.is_nil() {
         return Err(invalid("Destination organization is required"));
     }
-    let package = read_package(input).await?;
+    let mut package = read_package(input).await?;
+    let hash = content_fingerprint(&mut package.data)?;
     let data = &package.data;
     let expected: HashSet<_> = data.repositories.iter().map(|r| r.id).collect();
     if expected != repositories.keys().copied().collect()
@@ -676,7 +673,6 @@ pub async fn import_project(
             "Provide an exact one-to-one mapping for all package Repos",
         ));
     }
-    let hash = format!("{:x}", Sha256::digest(serde_json::to_vec(data)?));
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let duplicate: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM project_transfer_receipts WHERE export_id=? OR content_hash=?",

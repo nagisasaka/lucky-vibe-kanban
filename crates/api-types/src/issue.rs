@@ -111,9 +111,9 @@ pub struct CreateIssueRequest {
     pub extension_metadata: Value,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct UpdateIssueRequest {
-    /// Observed Issue revision, required for compatibility description updates.
+    /// Observed Issue revision, required for version content updates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expected_updated_at: Option<DateTime<Utc>>,

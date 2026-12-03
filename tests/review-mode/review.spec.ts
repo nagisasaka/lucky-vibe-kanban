@@ -546,8 +546,20 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       extension_metadata: {},
     });
     const versionsPath = `/issues/${issue.id}/versions`;
-    const readIssue = async () =>
-      (await tool("get_issue", { issue_id: issue.id })).issue;
+    const readIssue = async () => {
+      const first = await tool("get_issue", { issue_id: issue.id });
+      let description = first.description_page;
+      for (let offset = first.next_offset; offset != null; ) {
+        const page = await tool("get_issue", {
+          issue_id: issue.id,
+          offset,
+          expected_revision: first.page_revision,
+        });
+        description += page.description_page;
+        offset = page.next_offset;
+      }
+      return { ...first, description };
+    };
     expect(await readIssue()).toMatchObject({
       id: issue.id,
       project_id: project.id,
@@ -787,7 +799,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       issue_id: issue.id,
       name: issue.title,
       request_id: randomUUID(),
-      expected_revision: (await readIssue()).updated_at,
+      expected_revision: (await readIssue()).revision,
       executor: "CODEX",
       execution_mode: "goal",
       repositories: [{ repo_id: repo.id, branch: "main" }],
@@ -841,7 +853,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       {
         ...input,
         request_id: randomUUID(),
-        expected_revision: (await readIssue()).updated_at,
+        expected_revision: (await readIssue()).revision,
         goal_objective: "🌏".repeat(maxSupplied + 1),
       },
       true,
@@ -856,7 +868,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     const exact = await tool("start_workspace", {
       ...input,
       request_id: randomUUID(),
-      expected_revision: (await readIssue()).updated_at,
+      expected_revision: (await readIssue()).revision,
       goal_objective: "🌏".repeat(maxSupplied),
     });
     expect(exact.status).toBe("succeeded");
@@ -991,6 +1003,66 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     );
     expect(recovered).toContain("Report the verification evidence");
     expect(recovered).not.toContain("Unclassified legacy draft");
+
+    const stdioBody = "Review the saved browser behavior.";
+    const stdioCriteria = "Confirm the current version can be retrieved.";
+    const { data: stdioIssue } = await board("/issues", {
+      project_id: project.id,
+      status_id: ready.id,
+      title: "Issue specification launch fixture",
+      description: stdioBody,
+      acceptance_criteria: stdioCriteria,
+      sort_order: 0,
+      extension_metadata: {},
+    });
+    const stdioStart = {
+      issue_id: stdioIssue.id,
+      expected_revision: stdioIssue.updated_at,
+      name: stdioIssue.title,
+      executor: "CODEX",
+      repositories: [{ repo_id: repo.id, branch: "main" }],
+    };
+    const initialPrompt = async (id: string) => {
+      const { events }: AgentRunHistoryPage = await api(
+        `/api/agent-runs/${id}/events`,
+      );
+      return events.flatMap(({ payload }) =>
+        payload.type === "message" && payload.data.message.role === "user"
+          ? [payload.data.message.content]
+          : [],
+      )[0];
+    };
+    const saved = await tool("start_workspace", {
+      ...stdioStart,
+      request_id: randomUUID(),
+      execution_mode: "review",
+    });
+    expect(saved.status, JSON.stringify(saved)).toBe("succeeded");
+    await expect
+      .poll(() => initialPrompt(saved.result.agent_run_id))
+      .toBe(
+        `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}`,
+      );
+
+    const manual = "Outline the browser investigation and stop.";
+    const explicitStart = {
+      ...stdioStart,
+      request_id: randomUUID(),
+      execution_mode: "plan",
+      prompt: manual,
+    };
+    const planned = await tool("start_workspace", explicitStart);
+    expect(planned.status, JSON.stringify(planned)).toBe("succeeded");
+    await expect
+      .poll(() => initialPrompt(planned.result.agent_run_id))
+      .toContain(`stdio MCP get_issue with issue_id=${stdioIssue.id}`);
+    const explicitPrompt = (await initialPrompt(planned.result.agent_run_id))!;
+    expect(explicitPrompt.startsWith(`${manual}\n\n`)).toBe(true);
+    expect(explicitPrompt).not.toContain(stdioBody);
+    expect(explicitPrompt).not.toContain(stdioCriteria);
+    expect(
+      (await tool("start_workspace", explicitStart)).result.agent_run_id,
+    ).toBe(planned.result.agent_run_id);
   } finally {
     lines.close();
     child.stdin.end();

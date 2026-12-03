@@ -1064,8 +1064,13 @@ async fn update_local_issue_with_order_guard_outcome(
 ) -> Result<Issue, IssueMutationError> {
     let specification_saved =
         changes.description.is_some() || changes.acceptance_criteria.is_some();
-    let result_saved = changes.acceptance_result.is_some();
-    let expected_updated_at = expected_updated_at.or(changes.expected_updated_at);
+    let expected_updated_at = expected_updated_at.or(changes.expected_updated_at.take());
+    let acceptance_result = changes.acceptance_result.take();
+    let result_saved = acceptance_result.is_some();
+    let expected_acceptance_result_updated_at =
+        changes.expected_acceptance_result_updated_at.take();
+    let expected_version_id = changes.expected_version_id.take();
+    let result_only = result_saved && changes == UpdateIssueRequest::default();
     if (specification_saved || result_saved) && expected_updated_at.is_none() {
         return Err(ApiError::Conflict(
             "Read the Issue before editing its version; expected_updated_at is required".into(),
@@ -1091,33 +1096,19 @@ async fn update_local_issue_with_order_guard_outcome(
         search_text_changed |= issue_versions::save_current_on(
             &mut tx,
             issue_id,
-            changes.expected_version_id,
+            expected_version_id,
             issue_versions::EditVersion {
                 description: changes.description.clone(),
                 acceptance_criteria: changes.acceptance_criteria.take(),
-                acceptance_result: changes.acceptance_result.take(),
-                expected_acceptance_result_updated_at: changes
-                    .expected_acceptance_result_updated_at
-                    .take(),
+                acceptance_result,
+                expected_acceptance_result_updated_at,
                 ..Default::default()
             },
         )
         .await?;
     }
     // Retrospective records do not touch the compatibility Issue row or its revision.
-    if result_saved
-        && !specification_saved
-        && changes.status_id.is_none()
-        && changes.title.is_none()
-        && changes.priority.is_none()
-        && changes.start_date.is_none()
-        && changes.target_date.is_none()
-        && changes.completed_at.is_none()
-        && changes.sort_order.is_none()
-        && changes.parent_issue_id.is_none()
-        && changes.parent_issue_sort_order.is_none()
-        && changes.extension_metadata.is_none()
-    {
+    if result_only {
         let commit = if search_text_changed {
             db::issue_search::sync(&mut tx, issue_id).await?;
             db::issue_search::commit(tx, pool).await

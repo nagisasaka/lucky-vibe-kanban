@@ -1000,22 +1000,12 @@ async fn portable_history_rejects_untrusted_closure_and_preserves_v1_duplicate_r
     // Build a genuine v1-shaped no-history package and verify the old fingerprint.
     let v1 = temp.path().join("v1.sqlite");
     export_project(&source, p, &v1).await.unwrap();
-    let edit = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(SqliteConnectOptions::new().filename(&v1))
-        .await
-        .unwrap();
-    sqlx::query("UPDATE package SET payload=json_remove(json_set(payload,'$.version',1),'$.data.history','$.data.history_included')").execute(&edit).await.unwrap();
-    let payload: String = sqlx::query_scalar("SELECT payload FROM package")
-        .fetch_one(&edit)
-        .await
-        .unwrap();
+    let payload = rewrite_as_legacy_package(&v1, 1).await;
     // json_remove retains the original ordered serialized Snapshot bytes.
     let start = payload.find("\"data\":").unwrap() + 7;
     let legacy_data = &payload[start..payload.len() - 1];
     use sha2::{Digest, Sha256};
     let old_hash = format!("{:x}", Sha256::digest(legacy_data.as_bytes()));
-    edit.close().await;
     let report = import_project(&dest, &v1, "OLDNEW", org, &map)
         .await
         .unwrap();
@@ -1099,16 +1089,7 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
 
     let package = temp.path().join("legacy.sqlite");
     export_project(&source, project, &package).await.unwrap();
-    let edit = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(SqliteConnectOptions::new().filename(&package))
-        .await
-        .unwrap();
-    sqlx::query("UPDATE package SET payload=json_set(payload,'$.version',1)")
-        .execute(&edit)
-        .await
-        .unwrap();
-    edit.close().await;
+    rewrite_as_legacy_package(&package, 1).await;
 
     let report = import_project(
         &destination,
@@ -1168,6 +1149,42 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
     assert_eq!(count(&destination, "local_project_statuses").await, 7);
 }
 
+// Turn an export without acceptance records into a genuine old wire shape.
+// SQLite's JSON edits retain the serialized field order for the v1 hash check.
+async fn rewrite_as_legacy_package(path: &Path, version: i64) -> String {
+    let pool = SqlitePoolOptions::new()
+        .connect_with(SqliteConnectOptions::new().filename(path))
+        .await
+        .unwrap();
+    let count: i64 =
+        sqlx::query_scalar("SELECT json_array_length(payload,'$.data.versions') FROM package")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    for index in 0..count {
+        sqlx::query("UPDATE package SET payload=json_remove(payload,?)")
+            .bind(format!("$.data.versions[{index}].creation_order"))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    if version == 1 {
+        sqlx::query("UPDATE package SET payload=json_remove(payload,'$.data.history','$.data.history_included')")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let payload = sqlx::query_scalar(
+        "UPDATE package SET payload=json_set(payload,'$.version',?) RETURNING payload",
+    )
+    .bind(version)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    payload
+}
+
 async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
     let pool = SqlitePoolOptions::new()
         .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
@@ -1182,7 +1199,7 @@ async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn acceptance_transfer_uses_v3_only_when_v2_would_lose_data() {
+async fn acceptance_transfer_exports_v3_and_preserves_legacy_receipts_and_records() {
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
     let destination = database(&temp.path().join("destination.sqlite")).await;
@@ -1193,14 +1210,30 @@ async fn acceptance_transfer_uses_v3_only_when_v2_would_lose_data() {
     let initial_time = "2026-01-01T01:02:03.004Z";
     let cleared_time = "2026-01-01T01:02:03.005Z";
 
-    let v2 = temp.path().join("legacy-compatible.sqlite");
-    export_project(&source, source_project, &v2).await.unwrap();
-    let payload = acceptance_package_payload(&v2).await;
-    assert_eq!(payload["version"], 2);
-    assert_eq!(payload["data"]["versions"][0].as_object().unwrap().len(), 5);
-    import_project(&destination, &v2, "V2", org, &empty_repos)
+    let plain = temp.path().join("plain.sqlite");
+    export_project(&source, source_project, &plain)
         .await
         .unwrap();
+    let payload = acceptance_package_payload(&plain).await;
+    assert_eq!(payload["version"], 3);
+    assert_eq!(payload["data"]["versions"][0]["creation_order"], 1);
+
+    let v2 = temp.path().join("legacy-v2.sqlite");
+    export_project(&source, source_project, &v2).await.unwrap();
+    rewrite_as_legacy_package(&v2, 2).await;
+    let legacy_receipt = import_project(&destination, &v2, "V2", org, &empty_repos)
+        .await
+        .unwrap();
+    assert_ne!(payload["export_id"], legacy_receipt.export_id.to_string());
+    let duplicate = import_project(&destination, &plain, "DUP", org, &empty_repos)
+        .await
+        .unwrap_err();
+    assert!(
+        duplicate
+            .to_string()
+            .contains("snapshot was already imported")
+    );
+    assert_eq!(count(&destination, "project_transfer_receipts").await, 1);
 
     let mut tx = source.begin().await.unwrap();
     for (id, name) in [(first, "First"), (second, "Second")] {
@@ -1292,17 +1325,4 @@ async fn acceptance_transfer_uses_v3_only_when_v2_would_lose_data() {
             .await
             .is_err()
     );
-
-    let (plain_project, _, plain_issue) = project(&source, "CLEARED", "cleared result").await;
-    sqlx::query("UPDATE issue_versions SET acceptance_result_updated_at=? WHERE issue_id=?")
-        .bind(cleared_time)
-        .bind(plain_issue)
-        .execute(&source)
-        .await
-        .unwrap();
-    let only_time = temp.path().join("cleared-result.sqlite");
-    export_project(&source, plain_project, &only_time)
-        .await
-        .unwrap();
-    assert_eq!(acceptance_package_payload(&only_time).await["version"], 3);
 }

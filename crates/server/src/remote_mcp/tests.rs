@@ -873,9 +873,22 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         .await
         .is_err()
     );
-    let next = json!({"project_id":project,"issue_id":issue,"offset":7,"expected_revision":first["revision"]});
+    let next = json!({"project_id":project,"issue_id":issue,"offset":7,"expected_revision":first["page_revision"]});
     assert!(read::call(&remote, "get_issue", next.clone()).await.is_ok());
-    sqlx::query("UPDATE local_issues SET description='direct UI change',updated_at='2099-01-01T00:00:00Z' WHERE id=?").bind(issue).execute(&pool).await.unwrap();
+    use crate::routes::local_remote::issue_versions as versions;
+    let version = serde_json::from_value(first["current_version_id"].clone()).unwrap();
+    versions::edit(
+        &pool,
+        issue,
+        version,
+        versions::EditVersion {
+            expected_revision: first["version_revision"].as_i64().unwrap(),
+            description: Some(Some("direct UI change".into())),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
     assert!(read::call(&remote, "get_issue", next).await.is_err());
     let current = read::call(
         &remote,

@@ -328,8 +328,7 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
         "repos": [],
         "linked_issue": {"remote_project_id": f.issue.project_id, "issue_id": f.issue.id},
             "executor_config": executor,
-        "prompt": crate::routes::issue_goal::IssueLaunchSpec::read(&f.pool, f.issue.id)
-            .await.unwrap().saved_prompt(),
+        "prompt": "original\n\noriginal body",
         "use_saved_issue_prompt": true
     }))
     .unwrap();
@@ -385,17 +384,22 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
     crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
         .await
         .unwrap();
-    assert_eq!(
-        payload.prompt,
-        "Explicit instructions\n\n## Acceptance Criteria\n\nnew criteria"
-    );
+    assert!(payload.prompt.starts_with("Explicit instructions\n\n"));
+    assert!(payload.prompt.contains("stdio MCP get_issue"));
+    assert!(!payload.prompt.contains("new body"));
+    assert!(!payload.prompt.contains("new criteria"));
+    assert!(!payload.prompt.contains("archived evidence"));
 
     payload.use_saved_issue_prompt = Some(true);
     payload.executor_config.execution_mode = Some(ExecutionMode::Goal);
     crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
         .await
         .unwrap();
-    assert!(payload.prompt.contains("section=specification"));
+    assert!(
+        payload
+            .prompt
+            .contains("current specification (body and acceptance criteria)")
+    );
     assert!(!payload.prompt.contains("new body"));
     assert!(!payload.prompt.contains("Explicit instructions"));
 }
@@ -846,4 +850,133 @@ async fn named_versions_parallel_edit_has_one_winner() {
     let state = versions::list(&f.pool, f.issue.id).await.unwrap();
     assert_eq!(state.versions[0].revision, 1);
     assert_eq!(state.versions[0].description, f.read().await.description);
+}
+
+#[tokio::test]
+async fn acceptance_result_issue_update_checks_version_when_revision_repeats() {
+    let f = Fixture::new().await;
+    let issue = f.issue.id;
+    let original = versions::list(&f.pool, issue).await.unwrap();
+    let original_id = original.current_version_id;
+    let next_id = versions::create(
+        &f.pool,
+        issue,
+        versions::CreateVersion {
+            name: "Another version".into(),
+            source_version_id: Some(original_id),
+        },
+    )
+    .await
+    .unwrap()
+    .created_version_id
+    .unwrap();
+
+    // Seed a clock ahead of the current time. Selection advances it, but a
+    // lifecycle write still resets it to wall-clock time.
+    sqlx::query("UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id=?")
+        .bind(issue)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let observed_revision = f.read().await.updated_at;
+    versions::select(
+        &f.pool,
+        issue,
+        versions::SelectVersion {
+            version_id: next_id,
+            expected_current_revision: original.current_revision,
+            expected_version_revision: 0,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(f.read().await.updated_at > observed_revision);
+    super::issue_archive::unarchive(&f.pool, f.issue.project_id, issue)
+        .await
+        .unwrap();
+    assert!(f.read().await.updated_at < observed_revision);
+
+    // Model the wall clock landing on the old millisecond. Both untouched
+    // versions have a null result timestamp, so only the version ID differs.
+    sqlx::query("UPDATE local_issues SET updated_at=? WHERE id=?")
+        .bind(observed_revision)
+        .bind(issue)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(f.read().await.updated_at, observed_revision);
+    let update = |version| {
+        serde_json::json!({
+            "expected_updated_at": observed_revision,
+            "expected_version_id": version,
+            "expected_acceptance_result_updated_at": null,
+            "acceptance_result": "Result belongs to the observed version",
+        })
+    };
+    assert!(matches!(
+        f.update(update(original_id)).await.unwrap(),
+        Err(ApiError::Conflict(_))
+    ));
+    let saved = f.update(update(next_id)).await.unwrap().unwrap();
+    assert_eq!(saved.updated_at, observed_revision);
+    let mut conn = f.pool.acquire().await.unwrap();
+    let before = versions::detail_on(&mut conn, issue, original_id)
+        .await
+        .unwrap();
+    let after = versions::detail_on(&mut conn, issue, next_id)
+        .await
+        .unwrap();
+    assert!(before.acceptance_result.is_none());
+    assert_eq!(
+        after.acceptance_result.as_deref(),
+        Some("Result belongs to the observed version")
+    );
+}
+
+#[tokio::test]
+async fn acceptance_result_mixed_update_commits_metadata_or_rolls_back_together() {
+    let f = Fixture::new().await;
+    let issue = f.issue.id;
+    let version = versions::list(&f.pool, issue)
+        .await
+        .unwrap()
+        .current_version_id;
+    let update = |revision, title, result| {
+        serde_json::json!({
+            "expected_updated_at": revision,
+            "expected_version_id": version,
+            "expected_acceptance_result_updated_at": null,
+            "title": title,
+            "acceptance_result": result,
+        })
+    };
+    let before = f.read().await;
+    let saved = f
+        .update(update(before.updated_at, "Updated title", "Accepted"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.title, "Updated title");
+    assert!(saved.updated_at > before.updated_at);
+    assert!(matches!(
+        f.update(update(
+            saved.updated_at,
+            "Discarded title",
+            "Outdated result"
+        ))
+        .await
+        .unwrap(),
+        Err(ApiError::Conflict(_))
+    ));
+    let unchanged = f.read().await;
+    assert_eq!(
+        (unchanged.title, unchanged.updated_at),
+        (saved.title, saved.updated_at)
+    );
+    let mut conn = f.pool.acquire().await.unwrap();
+    let detail = versions::detail_on(&mut conn, issue, version)
+        .await
+        .unwrap();
+    assert_eq!(detail.acceptance_result.as_deref(), Some("Accepted"));
+    assert_eq!(detail.version.revision, 0);
 }
