@@ -31,6 +31,8 @@ async fn fixture() -> anyhow::Result<(tempfile::TempDir, sqlx::SqlitePool, Integ
         version_id: Uuid::new_v4(),
         version_revision: 7,
         body: "## 人間の意図\n原文を残す。\n\n進行メモも原文。\n".into(),
+        acceptance_criteria: None,
+        acceptance_result: None,
         frozen_at: "2026-11-16T23:59:59+00:00".into(),
     };
     let run = IntegrationRun {
@@ -394,6 +396,99 @@ async fn archive_commit_failure_retries_only_saved_tree() -> anyhow::Result<()> 
 }
 
 #[test]
+fn archive_headings_survive_unclosed_fences_in_preceding_fields() {
+    use pulldown_cmark::{Event, Parser, Tag};
+
+    let mut snapshot = IntegrationIssueSnapshot {
+        issue_id: Uuid::new_v4(),
+        version_id: Uuid::new_v4(),
+        version_revision: 0,
+        simple_id: "LOCAL-1".into(),
+        title: "Code example".into(),
+        body: "本文\n\n````rust\nexample();\n```".into(),
+        acceptance_criteria: Some("条件\n\n~~~text\nexpected".into()),
+        acceptance_result: Some("根拠".into()),
+        frozen_at: "2026-12-03T00:00:00Z".into(),
+    };
+    let projection = Projection {
+        origin: None,
+        paths: GitRecordPaths::default(),
+    };
+    let document = projection.issue_body(&snapshot);
+    let headings: Vec<_> = Parser::new(&document)
+        .into_offset_iter()
+        .filter_map(|(event, range)| {
+            matches!(event, Event::Start(Tag::Heading { .. }))
+                .then(|| document[range].trim().to_owned())
+        })
+        .collect();
+    assert_eq!(headings, ["## Acceptance Criteria", "## Acceptance Result"]);
+    assert!(document.starts_with(&snapshot.body));
+    assert!(document.contains(snapshot.acceptance_criteria.as_deref().unwrap()));
+
+    snapshot.body = "```text\nclosed\n```".into();
+    snapshot.acceptance_criteria = Some("conditions".into());
+    assert_eq!(
+        projection.issue_body(&snapshot),
+        "```text\nclosed\n```\n\n## Acceptance Criteria\n\nconditions\n\n## Acceptance Result\n\n根拠"
+    );
+}
+
+#[test]
+fn archive_headings_survive_unclosed_html_blocks_in_preceding_fields() {
+    use pulldown_cmark::{Event, Parser, Tag};
+
+    let mut snapshot = IntegrationIssueSnapshot {
+        issue_id: Uuid::new_v4(),
+        version_id: Uuid::new_v4(),
+        version_revision: 0,
+        simple_id: "LOCAL-1".into(),
+        title: "HTML examples".into(),
+        body: String::new(),
+        acceptance_criteria: None,
+        acceptance_result: Some("検証結果".into()),
+        frozen_at: "2026-12-03T00:00:00Z".into(),
+    };
+    let projection = Projection::default();
+    for html in [
+        "<!-- 作業メモ",
+        "<?processing instruction",
+        "<![CDATA[raw",
+        "<!DECLARATION",
+        "<PRE class=example>plain text",
+        "<script>example",
+        "<style>example",
+        "<textarea>example",
+    ] {
+        snapshot.body = format!("本文\n\n{html}");
+        snapshot.acceptance_criteria = Some(format!("条件\n\n{html}"));
+        let document = projection.issue_body(&snapshot);
+        let headings: Vec<_> = Parser::new(&document)
+            .into_offset_iter()
+            .filter_map(|(event, range)| {
+                matches!(event, Event::Start(Tag::Heading { .. }))
+                    .then(|| document[range].trim().to_owned())
+            })
+            .collect();
+        assert_eq!(
+            headings,
+            ["## Acceptance Criteria", "## Acceptance Result"],
+            "{html}"
+        );
+        assert!(document.starts_with(&snapshot.body));
+        assert!(document.contains(snapshot.acceptance_criteria.as_deref().unwrap()));
+        assert!(document.ends_with("検証結果"));
+    }
+
+    snapshot.body = "<!-- completed -->\n\n<div>block".into();
+    snapshot.acceptance_criteria = Some("条件".into());
+    assert_eq!(
+        projection.issue_body(&snapshot),
+        "<!-- completed -->\n\n<div>block\n\n## Acceptance Criteria\n\n条件\n\n## Acceptance Result\n\n検証結果"
+    );
+}
+
+#[test]
 fn archive_date_uses_frozen_utc_day() {
     let snapshot = IntegrationIssueSnapshot {
         issue_id: Uuid::new_v4(),
@@ -402,6 +497,8 @@ fn archive_date_uses_frozen_utc_day() {
         version_id: Uuid::new_v4(),
         version_revision: 0,
         body: String::new(),
+        acceptance_criteria: None,
+        acceptance_result: None,
         frozen_at: "2026-11-17T00:30:00+01:00".into(),
     };
     assert!(
@@ -653,6 +750,10 @@ https://lvk.example.test/issue/1 <https://outside.test/dummy/repos/repo/visible>
     let snapshot = run.payload.sources[0].issue_snapshot.as_mut().unwrap();
     snapshot.title = title.into();
     snapshot.body = original.into();
+    let criteria = "Check /dummy/repos/repo/tests/case.rs";
+    let result = "See https://lvk.example.test/review and `/dummy/repos/repo/src/lib.rs`.";
+    snapshot.acceptance_criteria = Some(criteria.into());
+    snapshot.acceptance_result = Some(result.into());
     run.payload.issue_archive_public_origin = public_origin(Some("https://lvk.example.test/base"));
     let parent = run.payload.observed_target.clone();
     let git = git::GitService::new();
@@ -669,12 +770,16 @@ https://lvk.example.test/issue/1 <https://outside.test/dummy/repos/repo/visible>
     assert!(expected.contains("**docs/guide.md** alt"));
     assert!(expected.contains(&format!("```sh\ncd .\ncat [repo:{peer}]/README.md\n```")));
     assert!(expected.contains("/dummy/runtime/old/repo/untouched /dummy/repos/repo-other/file"));
-    assert!(expected.ends_with("LVK 内部リンク <https://outside.test/dummy/repos/repo/visible>\n"));
+    assert!(expected.contains("LVK 内部リンク <https://outside.test/dummy/repos/repo/visible>\n"));
+    assert!(expected.contains("## Acceptance Criteria\n\nCheck tests/case.rs"));
+    assert!(expected.ends_with("## Acceptance Result\n\nSee LVK 内部リンク and `src/lib.rs`."));
     assert!(!expected.contains("lvk.example.test"));
     assert!(!expected.contains("outside.test/hidden"));
     assert!(!expected.contains("outside.test/ref"));
     assert_eq!(snapshot.body, original);
     assert_eq!(snapshot.title, title);
+    assert_eq!(snapshot.acceptance_criteria.as_deref(), Some(criteria));
+    assert_eq!(snapshot.acceptance_result.as_deref(), Some(result));
     // The dummy roots never existed on disk. Recovery uses the admitted payload.
     run = serde_json::from_str(&serde_json::to_string(&run)?)?;
     run.payload.archive_publication.as_mut().unwrap().commit = None;

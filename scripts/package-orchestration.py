@@ -35,7 +35,8 @@ def main():
     for name, body in skill.items():
         if name.endswith(".md"):
             for link in re.findall(r"\]\(([^)]+)\)", body.decode()):
-                target = (Path(name).parent / link).as_posix()
+                path = urlsplit(link).path
+                target = (Path(name).parent / path).as_posix() if path else name
                 assert target in skill, f"Missing bundled link: {name}: {link}"
     args.output.mkdir(parents=True, exist_ok=True)
     receipt = {"source_commit": commit, "registration": "not performed", "artifacts": {}}

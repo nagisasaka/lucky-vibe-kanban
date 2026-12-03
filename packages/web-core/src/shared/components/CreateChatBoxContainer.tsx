@@ -397,11 +397,17 @@ export function CreateChatBoxContainer({
       const useIssueGoal =
         canUseIssueGoal &&
         (standardGoal || issuePrefill === true || !prompt.trim());
+      const useSavedIssuePrompt =
+        issuePrefill === true &&
+        !!linkedIssue &&
+        executorConfig.execution_mode !== ExecutionMode.goal &&
+        !stagedResumeSession;
       const data = {
         mode: workspaceMode,
         executor_config: executorConfig,
         name: title || linkedIssue?.title || null,
-        prompt: useIssueGoal ? '' : prompt,
+        prompt: useIssueGoal || useSavedIssuePrompt ? '' : prompt,
+        ...(useSavedIssuePrompt ? { use_saved_issue_prompt: true } : {}),
         repos:
           workspaceMode === 'worktree'
             ? repos.map((repo) => ({

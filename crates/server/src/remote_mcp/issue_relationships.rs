@@ -130,7 +130,7 @@ pub(super) async fn call(
             remote.require_project(args.project_id).await?;
             remote
                 .operations()
-                .submit(
+                .submit_and_wait(
                     remote.principal_key(principal),
                     args.request_id,
                     args.project_id,
@@ -172,7 +172,7 @@ pub(super) async fn call(
             let args: DeleteArgs = arguments(input.clone())?;
             let revision = parse_revision(&args.expected_revision)?;
             remote.require_project(args.project_id).await?;
-            remote.operations().submit(remote.principal_key(principal),args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id,"relationship_id":args.relationship_id}),move |_| async move {
+            remote.operations().submit_and_wait(remote.principal_key(principal),args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id,"relationship_id":args.relationship_id}),move |_| async move {
                 match issue_relations::delete(&owned.pool,args.relationship_id,Some(Guard {project:args.project_id,issue:args.issue_id,revision})).await {
                     Ok(())=>("succeeded",json!({"relationship_id":args.relationship_id,"present":false,"implementation_started":false})),
                     Err(error)=>domain_failure(error),

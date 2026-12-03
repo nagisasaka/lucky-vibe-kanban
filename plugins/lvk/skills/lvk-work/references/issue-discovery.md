@@ -14,7 +14,7 @@ with at most 2048 model tokens including special tokens. Both search current
 titles and bodies.
 
 Search keywords and meaning with the same conditions when useful. Deduplicate
-candidates by Issue ID, then read selected bodies with `get_issue`. Follow
+candidates by Issue ID, then read selected specifications with `get_issue`. Follow
 `next_cursor` with the same conditions (default page size 50, maximum 200).
 `total_count` and `archived_count` describe the unpaged result set.
 `coverage` describes how much of the eligible population has a current index.

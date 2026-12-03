@@ -27,7 +27,17 @@ async fn before_migration() -> SqlitePool {
 }
 
 async fn migrate(pool: &SqlitePool) {
-    sqlx::raw_sql(MIGRATION).execute(pool).await.unwrap();
+    for migration in [
+        include_str!("../../migrations/20261111220000_issue_versions.sql"),
+        MIGRATION,
+        include_str!("../../migrations/20261127000001_issue_embeddings.sql"),
+        "CREATE TABLE local_issue_comments (id BLOB PRIMARY KEY, issue_id BLOB NOT NULL
+         REFERENCES local_issues(id) ON DELETE CASCADE, message TEXT NOT NULL);",
+        include_str!("../../migrations/20261130000000_issue_embedding_sources.sql"),
+        include_str!("../../migrations/20261203000000_issue_acceptance_records.sql"),
+    ] {
+        sqlx::raw_sql(migration).execute(pool).await.unwrap();
+    }
 }
 
 async fn insert(conn: &mut SqliteConnection, id: Uuid, title: &str, description: Option<&str>) {
@@ -328,4 +338,65 @@ async fn repair_pass_continues_after_a_failed_row_and_retries_it_later() {
         .unwrap();
     assert!(!repair_pass(&pool).await.unwrap());
     assert!(missing_batch(&pool, 0).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn acceptance_fields_match_independently_and_follow_the_selected_version() {
+    let pool = before_migration().await;
+    migrate(&pool).await;
+    let issue = Uuid::from_u128(10);
+    let draft = Uuid::from_u128(20);
+    let mut tx = pool.begin().await.unwrap();
+    insert(&mut tx, issue, "title", Some("prefix ab")).await;
+    sqlx::query("UPDATE issue_versions SET acceptance_criteria='bc criteria', acceptance_result='evidence checked' WHERE issue_id=?")
+        .bind(issue).execute(&mut *tx).await.unwrap();
+    sync(&mut tx, issue).await.unwrap();
+    assert_eq!(
+        search(&mut tx, &["prefix", "criteria", "evidence"], false).await,
+        [issue]
+    );
+    assert!(search(&mut tx, &["abc"], false).await.is_empty());
+    sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description,acceptance_criteria,acceptance_result) VALUES(?,?,'Draft','prefix ab','draft conditions','draft evidence')")
+        .bind(draft).bind(issue).execute(&mut *tx).await.unwrap();
+    assert!(
+        search(&mut tx, &["draft conditions"], false)
+            .await
+            .is_empty()
+    );
+    sqlx::query("UPDATE local_issues SET current_version_id=? WHERE id=?")
+        .bind(draft)
+        .bind(issue)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(search(&mut tx, &["criteria"], false).await.is_empty());
+    sync(&mut tx, issue).await.unwrap();
+    assert_eq!(
+        search(&mut tx, &["draft conditions", "draft evidence"], false).await,
+        [issue]
+    );
+    sqlx::query("UPDATE issue_versions SET acceptance_result=NULL WHERE id=?")
+        .bind(draft)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let stale = missing_batch(&pool, 0).await.unwrap().remove(0).encode();
+    let mut conn = pool.acquire().await.unwrap();
+    sqlx::query("UPDATE issue_versions SET acceptance_criteria=NULL, acceptance_result='new judgment' WHERE id=?")
+        .bind(draft).execute(&mut *conn).await.unwrap();
+    stale.write(&mut conn).await.unwrap();
+    assert!(
+        search(&mut conn, &["draft conditions"], false)
+            .await
+            .is_empty()
+    );
+    sync(&mut conn, issue).await.unwrap();
+    assert!(
+        search(&mut conn, &["draft evidence", "draft conditions"], true)
+            .await
+            .is_empty()
+    );
+    assert_eq!(search(&mut conn, &["new judgment"], false).await, [issue]);
 }

@@ -4315,7 +4315,8 @@ mod tests {
             CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER, kind TEXT);
             CREATE TABLE scratch (id BLOB, scratch_type TEXT, payload TEXT);
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB,
-                                       updated_at TEXT, sort_order REAL NOT NULL DEFAULT 0);
+                                       updated_at TEXT NOT NULL DEFAULT (datetime('now','subsec')),
+                                       sort_order REAL NOT NULL DEFAULT 0);
             CREATE TABLE local_workspace_links (workspace_id BLOB, issue_id BLOB);
             ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'code';
             CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
@@ -4329,6 +4330,12 @@ mod tests {
         .unwrap();
         sqlx::raw_sql(include_str!(
             "../../db/migrations/20261202020000_kanban_run_lifecycle.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261203000002_monotonic_issue_revision.sql"
         ))
         .execute(&pool)
         .await

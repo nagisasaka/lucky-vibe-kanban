@@ -31,6 +31,9 @@ struct CreateArgs {
     /// Self-contained agreed requirements and acceptance criteria. No execution starts.
     #[schemars(length(min = 1, max = 64000))]
     description: String,
+    /// Expected conditions for accepting the implementation.
+    #[schemars(length(max = 64000))]
+    acceptance_criteria: Option<String>,
     /// Defaults to medium, including legacy explicit null.
     priority: Option<api_types::IssuePriority>,
     #[serde(default)]
@@ -51,6 +54,19 @@ struct UpdateArgs {
     /// Omit to preserve requirements; an empty string explicitly clears them.
     #[schemars(length(max = 64000))]
     description: Option<String>,
+    /// Expected conditions for accepting the implementation. Empty clears the field.
+    #[schemars(length(max = 64000))]
+    acceptance_criteria: Option<String>,
+    /// Record verification evidence, limitations and the rationale for acceptance.
+    #[schemars(length(max = 64000))]
+    acceptance_result: Option<String>,
+    /// Use current_version_id from get_issue when editing the body, criteria, or result.
+    expected_version_id: Option<Uuid>,
+    /// Use version_revision from get_issue when editing the body, criteria, or result.
+    expected_version_revision: Option<i64>,
+    /// Observed result timestamp. Supply null explicitly if the result has never been edited.
+    #[serde(default, deserialize_with = "api_types::some_if_present")]
+    expected_acceptance_result_updated_at: Option<Option<String>>,
     status_id: Option<Uuid>,
     /// Omitted/null preserves priority. Set medium explicitly to reset.
     priority: Option<api_types::IssuePriority>,
@@ -77,7 +93,7 @@ pub(super) fn tools() -> Vec<Tool> {
     let mut tools = vec![
         definition::<CreateArgs>(
             "create_issue",
-            "Create an Issue with an explicit status_id from the Project. Choose TODO for candidates or investigation and Ready for agreed implementation. Creating an Issue alone does not start a Run. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Use one stable request_id and inspect get_operation after a lost response.",
+            "Create an Issue with an explicit status_id from the Project. Choose TODO for candidates or investigation and Ready for agreed implementation. Creating an Issue alone does not start a Run. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Success includes the Issue UUID and simple_id. Use one stable request_id and inspect get_operation after a lost response.",
         ),
         definition::<DeleteArgs>(
             "delete_issue",
@@ -222,10 +238,10 @@ pub(super) async fn call(
             validate_text(&args.title, 500, true)?;
             validate_text(&args.description, 64000, true)?;
             remote.require_project(args.project_id).await?;
-            remote.operations().submit(key, args.request_id, args.project_id, name.into(), input, json!({"project_id":args.project_id,"status_id":args.status_id}), move |id| async move {
+            remote.operations().submit_and_wait(key, args.request_id, args.project_id, name.into(), input, json!({"project_id":args.project_id,"status_id":args.status_id}), move |id| async move {
                 if let Err(error) = owned.require_status(args.project_id, args.status_id).await { return validation_failure(error); }
                 // The receipt ID is also the domain's client-generated Issue ID.
-                let request: CreateIssueRequest = serde_json::from_value(json!({"id":id,"project_id":args.project_id,"status_id":args.status_id,"title":args.title,"description":args.description,"priority":args.priority,"extension_metadata":null,"parent_issue_id":args.parent_issue_id})).expect("Issue request fields");
+                let request: CreateIssueRequest = serde_json::from_value(json!({"id":id,"project_id":args.project_id,"status_id":args.status_id,"title":args.title,"description":args.description,"acceptance_criteria":args.acceptance_criteria,"priority":args.priority,"extension_metadata":null,"parent_issue_id":args.parent_issue_id})).expect("Issue request fields");
                 let (status, mut value) = Mutation::Create { request, tag_ids: args.tag_ids }.apply(&owned.pool, id).await;
                 if status == "succeeded" { value["url"] = json!(owned.config.issue_url(args.project_id, id)); }
                 (status, value)
@@ -266,6 +282,8 @@ pub(super) async fn call(
             ensure!(
                 args.title.is_some()
                     || args.description.is_some()
+                    || args.acceptance_criteria.is_some()
+                    || args.acceptance_result.is_some()
                     || args.status_id.is_some()
                     || input.get("priority").is_some()
                     || args.parent_issue_id.is_some()
@@ -283,7 +301,7 @@ pub(super) async fn call(
             remote.require_project(args.project_id).await?;
             remote
                 .operations()
-                .submit(
+                .submit_and_wait(
                     key,
                     args.request_id,
                     args.project_id,
@@ -307,6 +325,21 @@ pub(super) async fn call(
                         }
                         if let Some(description) = args.description {
                             changes["description"] = json!(description);
+                        }
+                        if let Some(criteria) = args.acceptance_criteria {
+                            changes["acceptance_criteria"] = json!(criteria);
+                        }
+                        if let Some(revision) = args.expected_version_revision {
+                            changes["expected_version_revision"] = json!(revision);
+                        }
+                        if let Some(version) = args.expected_version_id {
+                            changes["expected_version_id"] = json!(version);
+                        }
+                        if let Some(result) = args.acceptance_result {
+                            changes["acceptance_result"] = json!(result);
+                            if let Some(expected) = args.expected_acceptance_result_updated_at {
+                                changes["expected_acceptance_result_updated_at"] = json!(expected);
+                            }
                         }
                         if let Some(status) = args.status_id {
                             changes["status_id"] = json!(status);

@@ -280,7 +280,7 @@ async fn move_issue(
     target: Uuid,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE local_issues SET status_id = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', MAX(julianday('now'), COALESCE(julianday(updated_at), 0) + 0.001 / 86400.0)) WHERE id = ?",
+        "UPDATE local_issues SET status_id = ?, updated_at = (SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id = ?",
     )
     .bind(target)
     .bind(issue_id)

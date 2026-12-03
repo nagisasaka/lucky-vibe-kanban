@@ -52,7 +52,9 @@ within the permissions enforced by LVK and the conversation host.
   implementation. When the work is ready and implementation is authorized,
   prepare the [Issue body](references/issue-template.md), file it in Ready or
   move it from TODO to Ready, and start without asking again. Before
-  `update_issue`, read `get_issue` and preserve still-valid requirements.
+  `update_issue`, read `get_issue` and preserve still-valid requirements. Use
+  its `current_version_id` and `version_revision` as `expected_version_id`
+  and `expected_version_revision` for body, criteria, or result edits.
   Inspect `get_execution_defaults`, `list_project_repositories` and
   `list_repository_branches`, then use `start_workspace` with the current Issue
   revision when a new Workspace is needed. Additional columns are manually managed.
@@ -246,8 +248,10 @@ rejects a long objective, use the reported available length to shorten the
 objective while preserving the Issue specification. A deterministic length
 rejection occurs before Workspace, Session or Run creation.
 
-In the coding Session, use stdio `get_issue` to read the full current
-specification and verify the Issue and Project IDs. Use `get_issue_version` if
+In the coding Session, use stdio `get_issue` to read the current body and
+acceptance criteria and verify the Issue and Project IDs. Follow `next_offset`
+with `page_revision` as `expected_revision` and read both text fields. Read recorded evidence
+separately with `section: "acceptance_result"`. Use `get_issue_version` if
 you need to inspect a specific version. The version in the objective records
 what was current at admission. Re-read the current specification after an
 approved steer that changes it. If the full specification is unavailable,
@@ -320,8 +324,8 @@ reasons and responsibilities in prose where useful; a URL in prose is not a
 registered relationship. Do not replace related with parent/dependency/duplicate
 without the user's intent.
 
-Read `get_issue` and all `list_issue_relationships` pages before changing a
-relationship. A failed or incomplete read does not mean no relationship exists.
+With remote MCP, read `get_issue` and all `list_issue_relationships` pages before
+changing a relationship. A failed or incomplete read does not establish absence.
 `get_issue.parent_issue_id: null` means no parent after a successful read.
 For B-type child-Issue delegation, use `create_issue(parent_issue_id=..., status_id=...)`.
 Apply the Issue filing criteria above. Prepare the child's body and put it in
@@ -336,11 +340,13 @@ with `issue_id=A`, `related_issue_id=B`, `relationship_type=blocking`. Both
 views refer to this one row: source on A, target on B. Do not insert a reverse
 row just to display blocked_by. Intentional blocking cycles between different
 Issues are allowed. `related` is undirected; do not add its reverse either.
-Read the source's `get_issue` revision for creation. To remove a specified link,
-use its returned `id` as `relationship_id` with either endpoint's current
-`get_issue` revision. Preserve all other links; do not replace the full set.
-Use stable request IDs and inspect operation receipts after uncertain writes.
-Read the parent and both relationship endpoints again to verify the result.
+With remote MCP, use the source's `get_issue` revision for creation and either
+endpoint's revision for deletion by relationship ID. Use stable request IDs and
+inspect operation receipts after uncertain writes. Read the endpoints to verify
+the result.
+With stdio, keep the `relationship_id` returned by creation for deletion. The
+stdio connection cannot list existing relationships. List children with
+`list_issues(parent_issue_id=...)`. Preserve all other links.
 None of these operations creates a Workspace or starts implementation.
 
 If the connected public MCP does not expose these operations, report the relation

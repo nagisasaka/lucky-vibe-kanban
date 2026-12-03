@@ -279,7 +279,7 @@ where
         archive::check_idle(&mut tx, ws.id).await?;
         archive_processes::check(ws.container_ref.as_deref()).await?;
     }
-    sqlx::query("UPDATE local_issues SET archived=1,updated_at=datetime('now','subsec') WHERE id=? AND project_id=?")
+    sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(request.project_id).execute(&mut *tx).await?;
     if confirmation.archive_workspaces {
         sqlx::query("UPDATE attachments SET deleted_at=datetime('now','subsec') WHERE issue_id=? AND deleted_at IS NULL")
@@ -340,7 +340,7 @@ pub(crate) async fn unarchive(
     issue: Uuid,
 ) -> Result<Value, ApiError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let result = sqlx::query("UPDATE local_issues SET archived=0,updated_at=datetime('now','subsec') WHERE id=? AND project_id=?")
+    let result = sqlx::query("UPDATE local_issues SET archived=0,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
         .bind(issue).bind(project).execute(&mut *tx).await?;
     if result.rows_affected() != 1 {
         return Err(failure("Issue not found in Project"));
@@ -552,10 +552,11 @@ where
         if status_pending { return Err(failure("Generated Issue has not reached Done; automatic archive refused")); }
         archive::check_idle(&mut tx, ws.id).await?;
         archive_processes::check(ws.container_ref.as_deref()).await?;
+        // Write the Issue before worktree deletion so an unadvanceable legacy
+        // revision aborts before filesystem effects. Only this Workspace is being archived.
+        let issue_archived = sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND w.id!=? AND w.archived=0)")
+            .bind(issue).bind(project).bind(issue).bind(ws.id).execute(&mut *tx).await?.rows_affected() == 1;
         let deletion_error = archive::archive_checked(&mut tx, &ws, &repos).await?;
-        // Other linked Workspaces are never archived by this completion event.
-        let issue_archived = sqlx::query("UPDATE local_issues SET archived=1,updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND NOT EXISTS(SELECT 1 FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id WHERE l.issue_id=? AND w.archived=0)")
-            .bind(issue).bind(project).bind(issue).execute(&mut *tx).await?.rows_affected() == 1;
         db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
         Ok::<_, ApiError>(json!({"workspace_id":ws.id,"archived":true,"worktree_deleted":ws.can_delete_container_path() && deletion_error.is_none(),"issue_id":issue,"issue_archived":issue_archived,"deletion_error":deletion_error}))
     }.await;
@@ -753,10 +754,21 @@ mod tests {
     #[tokio::test]
     async fn generated_mechanical_success_replay_and_manual_unarchive() {
         let (_root, pool, ws, project, id, status) = generated_fixture().await;
+        sqlx::query("UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id=?")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
         archive_generated_for_pool(&pool, &ws, || async { Ok(true) })
             .await
             .unwrap();
         assert_issue(&pool, id, status, true).await;
+        let revision: String = sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(revision, "2100-01-01 00:00:00.001");
         let archived = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         assert!(archived.archived && archived.worktree_deleted);
         // Mechanical publication has no AgentRun; downstream Wiki is irrelevant.
@@ -775,6 +787,27 @@ mod tests {
                 .unwrap()
                 .archived
         );
+    }
+
+    #[tokio::test]
+    async fn generated_archive_revision_overflow_preserves_issue_and_worktree() {
+        let (_root, pool, ws, _, id, status) = generated_fixture().await;
+        sqlx::query(
+            "UPDATE local_issues SET updated_at='9999-12-31T23:59:59.999+00:00' WHERE id=?",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            archive_generated_for_pool(&pool, &ws, || async { Ok(true) })
+                .await
+                .is_err()
+        );
+        assert_issue(&pool, id, status, false).await;
+        let stored = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+        assert!(!stored.archived && !stored.worktree_deleted);
+        assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
     }
 
     #[tokio::test]
@@ -1071,6 +1104,11 @@ mod tests {
         for (kind, ..) in ProjectStatusKind::DEFAULTS {
             let (project, id, status) = issue(&pool, kind).await;
             assert_issue(&pool, id, status, false).await;
+            sqlx::query("UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id=?")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
             let request = prepare(&pool, project, id, true).await;
             let result = archive_scoped(&pool, id, &request, ConfirmationScope::Local, |_| async {
                 Ok(true)
@@ -1079,6 +1117,13 @@ mod tests {
             .unwrap();
             assert_eq!(result["workspaces"], json!([]));
             assert_issue(&pool, id, status, true).await;
+            let revision: String =
+                sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(revision, "2100-01-01 00:00:00.001");
             unarchive(&pool, project, id).await.unwrap();
             assert_issue(&pool, id, status, false).await;
         }
@@ -1090,6 +1135,41 @@ mod tests {
                 .archived
         );
         assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
+    }
+    #[tokio::test]
+    async fn issue_archive_and_unarchive_advance_transferred_leap_second() {
+        let (_root, pool, _, _, _) = fixture().await;
+        let (project, id, status) = issue(&pool, ProjectStatusKind::Ready).await;
+        let seed_leap_second = || {
+            sqlx::query(
+                "UPDATE local_issues SET updated_at='2099-12-31T23:59:60.500+00:00' WHERE id=?",
+            )
+            .bind(id)
+            .execute(&pool)
+        };
+        let assert_revision = || async {
+            let revision: String =
+                sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(revision, "2100-01-01 00:00:00.501");
+        };
+        seed_leap_second().await.unwrap();
+        let request = prepare(&pool, project, id, false).await;
+        archive_scoped(&pool, id, &request, ConfirmationScope::Local, |_| async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert_issue(&pool, id, status, true).await;
+        assert_revision().await;
+
+        seed_leap_second().await.unwrap();
+        unarchive(&pool, project, id).await.unwrap();
+        assert_issue(&pool, id, status, false).await;
+        assert_revision().await;
     }
     #[tokio::test]
     async fn issue_archive_checkbox_off_allows_busy_workspace_and_retains_everything() {

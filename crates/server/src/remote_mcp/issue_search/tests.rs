@@ -449,6 +449,7 @@ async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
                     DocumentSource::Title => vector(-1.0, 0.0),
                     DocumentSource::Specification(_) => vector(0.0, 1.0),
                     DocumentSource::Comment(_) => vector(1.0, 0.0),
+                    DocumentSource::AcceptanceResult(_) => vector(0.0, -1.0),
                 }],
             })
             .collect();
@@ -552,4 +553,47 @@ async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
         recovered["items"][0]["match_source"],
         body["items"][0]["match_source"]
     );
+
+    sqlx::query(
+        "UPDATE issue_versions SET acceptance_result='Accepted with coverage limits' WHERE id=?",
+    )
+    .bind(specification)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let result = issue_embedding::pending(&pool, None, fingerprint)
+        .await
+        .unwrap()
+        .unwrap();
+    let expected_result = DocumentSource::AcceptanceResult(specification);
+    assert_eq!(
+        result
+            .documents_to_embed()
+            .map(|doc| doc.source)
+            .collect::<Vec<_>>(),
+        [expected_result]
+    );
+    assert!(
+        issue_embedding::save_if_current(
+            &pool,
+            &result,
+            fingerprint,
+            &[EmbeddedDocument {
+                source: expected_result,
+                chunks: vec![vector(0.0, -1.0)]
+            }]
+        )
+        .await
+        .unwrap()
+    );
+    for (projection, items) in [
+        (Projection::Remote(canonical), "items"),
+        (Projection::Stdio(canonical), "issues"),
+    ] {
+        let report = read_project(projection, vector(0.0, -1.0)).await.unwrap();
+        assert_eq!(
+            report[items][0]["match_source"],
+            json!({"kind":"acceptance_result","version_id":specification})
+        );
+    }
 }

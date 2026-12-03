@@ -179,11 +179,15 @@ impl<'a> Store<'a> {
         &self,
         request: &CreateIssueRequest,
     ) -> Result<MutationResponse<Issue>, ApiError> {
-        Ok(
-            super::create_issue(State(self.deployment.clone()), Json(request.clone()))
-                .await?
-                .0,
+        Ok(super::create_issue(
+            State(self.deployment.clone()),
+            Json(super::BoardCreateIssue {
+                request: request.clone(),
+                _acceptance_result: (),
+            }),
         )
+        .await?
+        .0)
     }
     async fn delete_issue(&self, id: Uuid) -> Result<(), ApiError> {
         let _ = super::delete_issue(State(self.deployment.clone()), Path(id)).await?;

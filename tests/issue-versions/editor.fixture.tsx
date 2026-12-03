@@ -21,7 +21,7 @@ const client = new QueryClient({
 });
 function Fixture() {
   const [revision, setRevision] = useState("1");
-  const [current, setCurrent] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null | undefined>(undefined);
   const [mermaid, setMermaid] = useState(false);
   const [editing, setEditing] = useState(false);
   const [resolvedTheme, setTheme] = useState<"light" | "dark">("light");

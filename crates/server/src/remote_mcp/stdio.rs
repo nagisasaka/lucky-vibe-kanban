@@ -2,7 +2,7 @@
 //! Operations with HTTP MCP; the common internal principal is NOT Run isolation.
 use api_types::{
     issue_attachments_mcp::{Get, List, STDIO_WORKSPACE_HEADER, StdioUpload, Upload},
-    issue_search_mcp::{McpIssueListArgs, StdioIssueReadReply},
+    issue_search_mcp::{McpGetIssueArgs, McpIssueListArgs, StdioIssueReadReply},
 };
 use axum::{
     Extension, Json, Router,
@@ -35,6 +35,12 @@ struct IssueArgs {
     expected_revision: Option<String>,
     title: Option<String>,
     description: Option<String>,
+    acceptance_criteria: Option<String>,
+    acceptance_result: Option<String>,
+    expected_version_id: Option<Uuid>,
+    expected_version_revision: Option<i64>,
+    #[serde(default, deserialize_with = "api_types::some_if_present")]
+    expected_acceptance_result_updated_at: Option<Option<String>>,
     status: Option<String>,
     status_id: Option<Uuid>,
     priority: Option<String>,
@@ -395,6 +401,7 @@ async fn prepare(
                 .title
                 .ok_or_else(|| ApiError::BadRequest("Title required".into()))?,
             description,
+            acceptance_criteria: a.acceptance_criteria,
             priority,
             start_date: None,
             target_date: None,
@@ -435,6 +442,21 @@ async fn prepare(
     if let Some(description) = description {
         changes["description"] = json!(description);
     }
+    if let Some(criteria) = a.acceptance_criteria {
+        changes["acceptance_criteria"] = json!(criteria);
+    }
+    if let Some(revision) = a.expected_version_revision {
+        changes["expected_version_revision"] = json!(revision);
+    }
+    if let Some(version) = a.expected_version_id {
+        changes["expected_version_id"] = json!(version);
+    }
+    if let Some(result) = a.acceptance_result {
+        changes["acceptance_result"] = json!(result);
+        if let Some(expected) = a.expected_acceptance_result_updated_at {
+            changes["expected_acceptance_result_updated_at"] = json!(expected);
+        }
+    }
     if let Some(priority) = priority {
         changes["priority"] = json!(priority);
     }
@@ -462,6 +484,23 @@ async fn issue(
     Path(name): Path<String>,
     Json(input): Json<Value>,
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
+    if name == "get_issue" {
+        owner(&actor, false)?;
+        let args: McpGetIssueArgs<Option<Uuid>> = parse_issue_read_args(input)?;
+        let result = async {
+            let mut conn = d.db().pool.acquire().await?;
+            super::read::read_issue(
+                &mut conn,
+                args.project_id,
+                args.issue_id,
+                args.simple_id,
+                &args.text,
+            )
+            .await
+        }
+        .await;
+        return Ok(Json(ApiResponse::success(issue_read_value(result))));
+    }
     if matches!(name.as_str(), "list_issues" | "search_issues") {
         owner(&actor, false)?;
         let parsed = if name == "list_issues" {
@@ -495,10 +534,13 @@ async fn issue(
         .iter()
         .any(|tool| tool.name == name)
     {
-        let write = !matches!(name.as_str(), "list_issue_versions" | "get_issue_version");
-        let principal = owner(&actor, write)?;
-        return super::issue_versions::execute(store(&d), principal, &name, input)
-            .await
+        let read = super::issue_versions::is_read(&name);
+        let principal = owner(&actor, !read)?;
+        let result = super::issue_versions::execute(store(&d), principal, &name, input).await;
+        if read {
+            return Ok(Json(ApiResponse::success(issue_read_value(result))));
+        }
+        return result
             .map(|value| Json(ApiResponse::success(value)))
             .map_err(|_| {
                 ApiError::Conflict("Inspect original operation and state before any retry".into())
@@ -516,6 +558,13 @@ async fn issue(
         .map(|value| Json(ApiResponse::success(value)))
 }
 
+fn issue_read_value(result: anyhow::Result<Value>) -> Value {
+    match result {
+        Ok(value) => value,
+        Err(error) => json!({"error":errors::diagnostic(&error, false).value()}),
+    }
+}
+
 fn parse_issue_read_args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ApiError> {
     serde_json::from_value(input)
         .map_err(|_| ApiError::BadRequest("Invalid Issue discovery parameters".into()))
@@ -527,6 +576,11 @@ async fn issue_write(
     name: String,
     input: Value,
 ) -> Result<Value, ApiError> {
+    if name == "create_issue" && input.get("acceptance_result").is_some() {
+        return Err(ApiError::BadRequest(
+            "Acceptance result can only be added to an existing Issue".into(),
+        ));
+    }
     let a: IssueArgs = serde_json::from_value(input.clone())
         .map_err(|_| ApiError::BadRequest("Invalid Issue parameters".into()))?;
     if let Some(revision) = &a.expected_revision {
@@ -732,43 +786,30 @@ async fn start_workspace(
                 "Specify goal_objective or prompt, not both".into(),
             ));
         }
-        let prepared = match (&issue, supplied) {
-            (Some(issue), Some(supplied)) => issue
-                .objective(&request.executor_config, Some(supplied), Some(id))
-                .map(Some),
-            (Some(issue), None) => issue.workspace_objective(
-                &request.executor_config,
-                // Preserve the legacy stdio prompt fallback. The explicit
-                // goal_objective above always retains the supplied text.
-                if request.prompt.trim() == issue.saved_prompt() {
-                    ""
-                } else {
-                    &request.prompt
-                },
-                Some(id),
-            ),
-            (None, _) => Ok(None),
-        };
-        match prepared {
-            Ok(Some(prompt)) => request.prompt = prompt,
-            Err(error) => return reject(error),
-            Ok(None) => {
-                if request.prompt.trim().is_empty()
-                    && let Some(issue) = &issue
-                {
-                    request.prompt = issue.saved_prompt();
+        if let Some(issue) = &issue {
+            let prepared = match supplied {
+                Some(supplied) => {
+                    issue.objective(&request.executor_config, Some(supplied), Some(id))
                 }
-                if request.prompt.trim().is_empty() {
-                    return reject(ApiError::BadRequest(
-                        "Prompt or non-empty linked Issue required".into(),
-                    ));
-                }
-                if let Err(error) =
-                    issue_goal::preflight(&request.executor_config, request.prompt.trim())
-                {
-                    return reject(error);
-                }
-            }
+                None => issue.workspace_prompt(
+                    &request.executor_config,
+                    &request.prompt,
+                    request.prompt.trim().is_empty(),
+                    Some(id),
+                ),
+            };
+            request.prompt = match prepared {
+                Ok(prompt) => prompt,
+                Err(error) => return reject(error),
+            };
+        }
+        if request.prompt.trim().is_empty() {
+            return reject(ApiError::BadRequest(
+                "Prompt or non-empty linked Issue required".into(),
+            ));
+        }
+        if let Err(error) = issue_goal::preflight(&request.executor_config, request.prompt.trim()) {
+            return reject(error);
         }
         match execution
             .start_validated(request, id, explicit_settings)
@@ -1253,6 +1294,18 @@ mod tests {
             .await
             .unwrap();
         input["status_id"] = json!(existing.status_id);
+        let mut with_result = input.clone();
+        with_result["acceptance_result"] = Value::Null;
+        assert!(
+            issue_write(
+                remote.operations(),
+                "internal-owner".into(),
+                "create_issue".into(),
+                with_result
+            )
+            .await
+            .is_err()
+        );
         let response = issue_write(
             remote.operations(),
             "internal-owner".into(),
@@ -1266,6 +1319,8 @@ mod tests {
         let created = crate::routes::local_remote::get_local_issue(&remote.pool, id)
             .await
             .unwrap();
+        assert!(created.description.is_none());
+        assert_eq!(response["result"]["simple_id"], created.simple_id);
         assert_eq!(created.sort_order, existing.sort_order + 1.0);
     }
 

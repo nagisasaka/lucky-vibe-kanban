@@ -732,7 +732,7 @@ where
 
 #[cfg(test)]
 const CURRENT_MIGRATION: &str =
-    include_str!("../../../db/migrations/20261202020000_web_push_current_events.sql");
+    include_str!("../../../db/migrations/20261202020001_web_push_current_events.sql");
 #[cfg(test)]
 const ISOLATION_MIGRATION: &str =
     include_str!("../../../db/migrations/20261202030000_web_push_isolate_registration.sql");

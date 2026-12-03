@@ -552,6 +552,12 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261203000000_issue_acceptance_records.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         let incomplete = Uuid::from_u128(1);
         let complete = Uuid::from_u128(2);
         sqlx::query("INSERT INTO local_issues (id,title,description) VALUES (?,'pending','old text'),(?,'completed','existing vectors')")

@@ -26,7 +26,7 @@ struct StartWorkspaceRequest {
     expected_revision: Option<String>,
     project_id: Option<Uuid>,
     #[schemars(
-        description = "Optional first-session prompt. With a linked Issue, omission uses the saved Issue for Code/Review/Plan or the standard objective for Codex Goal."
+        description = "Optional first-session instructions. For a linked Issue, omission uses the saved body and acceptance criteria in Code/Review/Plan, or the standard Codex Goal objective. Explicit instructions reference the full specification through get_issue."
     )]
     prompt: Option<String>,
     #[schemars(
@@ -110,14 +110,7 @@ impl McpServer {
             return Self::err("Executor must not be empty.", None::<&str>);
         }
 
-        let prompt = prompt.and_then(|prompt| {
-            let trimmed = prompt.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        });
+        let prompt = prompt.filter(|prompt| !prompt.trim().is_empty());
 
         let base_executor = match Self::parse_executor_agent(executor_trimmed) {
             Ok(exec) => exec,
@@ -178,6 +171,7 @@ impl McpServer {
                 goal_max_concurrent_agents: None,
             },
             prompt: workspace_prompt,
+            use_saved_issue_prompt: None,
             selected_skills: None,
             resume_session_id: None,
             resume_scope_path: None,

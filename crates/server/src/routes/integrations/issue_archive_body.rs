@@ -1,7 +1,9 @@
 //! Git-only Markdown projection. Never mutate the adopted Issue/Wiki snapshot.
 use std::ops::Range;
 
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
+use pulldown_cmark::{
+    CodeBlockKind, Event, LinkType, Options, Parser, Tag, TagEnd, TextMergeWithOffset,
+};
 use url::{Origin, Url};
 
 pub fn public_origin(value: Option<&str>) -> Option<String> {
@@ -29,6 +31,63 @@ fn replace_internal(text: &str, origin: Option<&str>) -> String {
     }
     result.push_str(&text[cursor..]);
     result
+}
+
+/// A blank line separates ordinary blocks. A fence or a delimited raw
+/// HTML block can swallow that boundary, so close it in the projection.
+pub(super) fn expose_appended_heading(markdown: &mut String, heading_start: usize) {
+    let closing = Parser::new(markdown)
+        .into_offset_iter()
+        .find_map(|(event, range)| {
+            if range.start >= heading_start || range.end <= heading_start {
+                return None;
+            }
+            let opening = markdown[range.start..heading_start].trim_start();
+            let closing = match event {
+                Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) => {
+                    let marker = *opening.as_bytes().first()?;
+                    if !matches!(marker, b'`' | b'~') {
+                        return None;
+                    }
+                    let length = opening.bytes().take_while(|byte| *byte == marker).count();
+                    &opening[..length]
+                }
+                Event::Start(Tag::HtmlBlock) => html_block_closer(opening)?,
+                _ => return None,
+            };
+            Some(format!("{closing}\n\n"))
+        });
+    if let Some(closing) = closing {
+        markdown.insert_str(heading_start, &closing);
+    }
+}
+
+fn html_block_closer(opening: &str) -> Option<&'static str> {
+    let opening = opening.strip_prefix('<')?;
+    for (start, end) in [("!--", "-->"), ("?", "?>"), ("![CDATA[", "]]>")] {
+        if opening.starts_with(start) {
+            return Some(end);
+        }
+    }
+    if opening
+        .strip_prefix('!')
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|ch| ch.is_ascii_alphabetic())
+    {
+        return Some(">");
+    }
+
+    let tag = opening
+        .split(|ch: char| ch.is_ascii_whitespace() || ch == '>')
+        .next()?;
+    [
+        ("pre", "</pre>"),
+        ("style", "</style>"),
+        ("script", "</script>"),
+        ("textarea", "</textarea>"),
+    ]
+    .into_iter()
+    .find_map(|(start, end)| tag.eq_ignore_ascii_case(start).then_some(end))
 }
 
 pub(super) fn project(markdown: &str, origin: Option<&str>) -> String {

@@ -151,7 +151,7 @@ pub(super) async fn call(
     remote.require_issue(args.project_id, args.issue_id).await?;
     let owned = remote.clone();
     let add = name == "add_issue_tag";
-    let receipt = remote.operations().submit(remote.principal_key(principal), args.request_id, args.project_id, name.into(), input,
+    let receipt = remote.operations().submit_and_wait(remote.principal_key(principal), args.request_id, args.project_id, name.into(), input,
         json!({"project_id":args.project_id,"issue_id":args.issue_id,"tag_id":args.tag_id}), move |_| async move {
             match mutate(&owned, &args, add).await {
                 Ok(relation) => ("succeeded", json!({"issue_id":args.issue_id,"tag_id":args.tag_id,"issue_tag_id":relation,"present":add,"implementation_started":false})),
@@ -177,7 +177,7 @@ async fn create(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
     let pool = remote.pool.clone();
     let receipt = remote
         .operations()
-        .submit(
+        .submit_and_wait(
             remote.principal_key(principal),
             args.request_id,
             args.project_id,

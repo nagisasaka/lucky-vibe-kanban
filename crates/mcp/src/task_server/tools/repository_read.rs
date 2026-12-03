@@ -8,7 +8,7 @@ use super::McpServer;
 #[tool_router(router = repository_read_tools_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Use source:\"lvk\" for the bundled public LVK source without Project/repository IDs (omit target for the distribution commit; explicit commit targets for history; no Workspace or host paths). Result source identifies build_revision and distribution commit; source_head is the selected commit. Otherwise explore an authorised Project repository: commit refs (no Workspace required) or explicit live Workspace. Read accepts legacy path/start_line/end_line or 1–8 ranges (maximum 200 lines each, 64 KiB item bytes); pass each item content revision as its expected_revision, and inspect per-item failures. Typed list/glob, literal/regex grep with content/files/count, line read, fixed-head log, direct/merge_base/parent diff. Returns full SHA/revision, budgets and exclusions. Repeat original arguments with next_cursor until complete; cursor expires on server restart. Workspace reads are non-atomic and revision mismatch requires restart. Same read service as remote MCP; no shell or model calls.",
+        description = "Use source:\"lvk\" for bundled public LVK source (no Project/repository IDs, omit target for the distribution commit). Otherwise explore an authorised Project repository at a commit ref or a live Workspace. Read accepts a line range or 1–8 ranges (up to 200 lines each, with ends clipped to EOF). Inspect per-item status and pass the content revision as expected_revision for each range. List/glob, literal/regex grep (content/files/count), fixed-head log and direct/merge_base/parent/worktree diff. For a pathless diff, use stats:\"summary\" for a budgeted total or stats:\"files\" for pageable line counts. Check stats coverage, exclusions, stop_reason and budgets. Repeat original arguments with next_cursor; it expires on server restart. Workspace reads are non-atomic. Restart on revision mismatch.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -19,6 +19,12 @@ impl McpServer {
         &self,
         Parameters(request): Parameters<QueryRequest>,
     ) -> Result<CallToolResult, ErrorData> {
+        if let Err(diagnostic) = request.validate_grep() {
+            return Ok(Self::tool_error(super::ToolError {
+                message: diagnostic.message,
+                diagnostic,
+            }));
+        }
         match self
             .send_read_json::<serde_json::Value>(
                 self.client
@@ -39,6 +45,25 @@ mod transport_tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+
+    #[tokio::test]
+    async fn stdio_returns_safe_grep_diagnostics_without_a_backend() {
+        let mcp = McpServer::new_global("http://127.0.0.1:1");
+        let request = serde_json::from_value(json!({"source":"lvk","operation":{"kind":"grep",
+            "query":"fixture","syntax":"literal","case_sensitive":true,"output":"count",
+            "filter":{"glob":"[private-text"}}
+        }))
+        .unwrap();
+        let result = mcp.query_repository(Parameters(request)).await.unwrap();
+        let payload = result.structured_content.unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(payload["diagnostic"]["category"], "validation");
+        assert_eq!(
+            payload["diagnostic"]["message"],
+            "filter.glob has invalid glob syntax"
+        );
+        assert!(!payload.to_string().contains("private-text"));
+    }
     #[tokio::test]
     async fn stdio_forwards_typed_arguments_and_preserves_revision_failure() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

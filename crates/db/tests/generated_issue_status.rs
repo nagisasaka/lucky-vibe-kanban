@@ -189,8 +189,21 @@ async fn generated_sync_publication_is_distinct_from_agent_success_and_archive()
     f.assert_status("In Progress").await;
     f.result("failed").await; // publication failed despite successful generation
     f.assert_status("In Review").await;
+    sqlx::query("UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id=?")
+        .bind(f.issue)
+        .execute(&f.pool)
+        .await
+        .unwrap();
     f.result("succeeded").await;
     f.assert_status("Done").await;
+    let (revision, completed_before_revision): (String, bool) =
+        sqlx::query_as("SELECT updated_at,completed_at < updated_at FROM local_issues WHERE id=?")
+            .bind(f.issue)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(revision, "2100-01-01 00:00:00.001");
+    assert!(completed_before_revision);
     // Late or duplicate observations never undo publication or rewrite history.
     f.agent_status(f.run, "failed").await;
     f.result("succeeded").await;

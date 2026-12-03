@@ -27,6 +27,7 @@ pub(super) enum Mutation {
 }
 impl Mutation {
     pub(super) async fn apply(self, pool: &SqlitePool, id: Uuid) -> (&'static str, Value) {
+        let create = matches!(&self, Self::Create { .. });
         let result = match self {
             Self::Create {
                 mut request,
@@ -75,10 +76,13 @@ impl Mutation {
             }
         };
         match result {
-            Ok(issue) => (
-                "succeeded",
-                json!({"issue_id":issue.id,"implementation_started":false}),
-            ),
+            Ok(issue) => {
+                let mut result = json!({"issue_id":issue.id,"implementation_started":false});
+                if create {
+                    result["simple_id"] = json!(issue.simple_id);
+                }
+                ("succeeded", result)
+            }
             Err(error) => domain_failure(error),
         }
     }

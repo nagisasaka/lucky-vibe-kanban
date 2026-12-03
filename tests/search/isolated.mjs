@@ -266,8 +266,8 @@ try {
     complete: true,
   });
   assert.equal(
-    (await tool("get_issue", { issue_id: issues.issues[0].id })).issue
-      .description,
+    (await tool("get_issue", { issue_id: issues.issues[0].id }))
+      .description_page,
     "needle body",
   );
   assert.equal(

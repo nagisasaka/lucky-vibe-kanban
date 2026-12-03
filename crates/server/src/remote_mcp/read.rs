@@ -2,13 +2,14 @@
 //! initialise metadata, reconcile jobs, or invoke a model.
 use anyhow::ensure;
 use api_types::issue_search_mcp::{
-    IssueMechanicalFilters, IssuePageArgs, McpIssueListArgs, McpIssueSearchArgs,
+    IssueMechanicalFilters, IssuePageArgs, IssueTextPage, IssueTextSection, McpGetIssueArgs,
+    McpIssueListArgs, McpIssueSearchArgs,
 };
 use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 use utils::mcp_error::Category;
 use uuid::Uuid;
 
@@ -23,19 +24,6 @@ struct ProjectArgs {
     project_id: Uuid,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct IssueArgs {
-    project_id: Uuid,
-    issue_id: Uuid,
-    #[serde(default)]
-    offset: u32,
-    #[serde(default = "text_limit")]
-    #[schemars(range(min = 1, max = 16000))]
-    limit: u32,
-    /// Required after the first page, to prevent combining changed requirements.
-    expected_revision: Option<String>,
-}
 pub(super) fn text_limit() -> u32 {
     8000
 }
@@ -67,11 +55,11 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpIssueSearchArgs>(
             "search_issues",
-            "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, or current comment chunk. match_source identifies that source; use get_issue_version or get_issue_comment when a source ID is returned. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
+            "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, acceptance result, or current comment chunk. For an acceptance_result match, read get_issue_version with section=acceptance_result. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
         ),
-        definition::<IssueArgs>(
+        definition::<McpGetIssueArgs>(
             "get_issue",
-            "Read current agreed requirements in character pages (up to 16000). Use returned revision for subsequent pages and before edits/start. Returns parent_issue_id (null means no parent); use list_issue_relationships for incoming/outgoing relations. An Issue may have multiple Workspaces.",
+            "Read the current body and acceptance criteria by UUID or simple_id. Use section=acceptance_result for recorded evidence. Continue with next_offset and page_revision as expected_revision. Use revision for edits.",
         ),
         definition::<WorkspaceListArgs>(
             "list_issue_workspaces",
@@ -208,46 +196,20 @@ impl Remote {
         .map_err(|error| error.as_diagnostic())
     }
 
-    async fn issue(&self, args: IssueArgs) -> anyhow::Result<Value> {
-        self.require_issue(args.project_id, args.issue_id).await?;
-        ensure!(
-            (1..=16000).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 16000 characters"
-            )
-        );
-        ensure!(
-            args.offset == 0 || args.expected_revision.is_some(),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "Supply expected_revision when reading another requirements page"
-            )
-        );
-        let row = sqlx::query("SELECT substr(title,1,500) AS title,length(title)>500 AS title_truncated,simple_id,status_id,parent_issue_id,archived,coalesce(priority,'medium') AS priority,updated_at,substr(coalesce(description,''),?,?) AS content,length(coalesce(description,'')) AS total FROM local_issues WHERE id=? AND project_id=?")
-            .bind(i64::from(args.offset)+1).bind(args.limit).bind(args.issue_id).bind(args.project_id).fetch_one(&self.pool).await?;
-        let revision: String = row.try_get("updated_at")?;
-        ensure!(
-            args.expected_revision
-                .as_ref()
-                .is_none_or(|expected| expected == &revision),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Conflict,
-                "Issue changed; restart reading requirements before acting"
-            )
-        );
-        let total: i64 = row.try_get("total")?;
-        ensure!(
-            i64::from(args.offset) <= total,
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "Page offset is outside the requirements; restart reading"
-            )
-        );
-        let next = i64::from(args.offset) + i64::from(args.limit);
-        Ok(
-            json!({"id":args.issue_id,"project_id":args.project_id,"archived":row.try_get::<bool,_>("archived")?,"simple_id":row.try_get::<String,_>("simple_id")?,"title":row.try_get::<String,_>("title")?,"title_truncated":row.try_get::<bool,_>("title_truncated")?,"priority":row.try_get::<String,_>("priority")?,"status_id":row.try_get::<Uuid,_>("status_id")?,"revision":revision,"parent_issue_id":row.try_get::<Option<Uuid>,_>("parent_issue_id")?,"review_target":{"issue_id":args.issue_id,"revision":revision},"description_page":row.try_get::<String,_>("content")?,"offset":args.offset,"total_characters":total,"next_offset":if next<total {Some(next)} else {None},"has_more":next<total,"url":self.config.issue_url(args.project_id,args.issue_id)}),
+    async fn issue(&self, args: McpGetIssueArgs) -> anyhow::Result<Value> {
+        self.require_project(args.project_id).await?;
+        let mut conn = self.pool.acquire().await?;
+        let mut value = read_issue(
+            &mut conn,
+            Some(args.project_id),
+            args.issue_id,
+            args.simple_id,
+            &args.text,
         )
+        .await?;
+        let issue: Uuid = serde_json::from_value(value["id"].clone())?;
+        value["url"] = json!(self.config.issue_url(args.project_id, issue));
+        Ok(value)
     }
 
     async fn issue_workspaces(&self, args: WorkspaceListArgs) -> anyhow::Result<Value> {
@@ -276,4 +238,200 @@ impl Remote {
         }).collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, args.limit))
     }
+}
+
+pub(super) async fn read_issue(
+    conn: &mut SqliteConnection,
+    project: Option<Uuid>,
+    issue: Option<Uuid>,
+    simple_id: Option<String>,
+    page: &IssueTextPage<String>,
+) -> anyhow::Result<Value> {
+    ensure!(
+        issue.is_some() != simple_id.is_some() && (project.is_some() || issue.is_some()),
+        super::errors::rejection_with_message(
+            Category::Validation,
+            "Supply one Issue ID and a Project for simple_id"
+        )
+    );
+    let simple_id = simple_id.map(|id| id.to_ascii_lowercase());
+    let reading_result = page.section == Some(IssueTextSection::AcceptanceResult);
+    let rows = sqlx::query(
+        "SELECT i.id,i.project_id,i.simple_id,i.status_id,s.name AS status_name,i.archived,i.parent_issue_id,
+                substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
+                coalesce(i.priority,'medium') AS priority,i.updated_at,
+                i.current_version_id,v.revision AS version_revision,
+                v.acceptance_result_updated_at, nullif(v.acceptance_result, '') IS NOT NULL AS has_acceptance_result,
+                CASE WHEN ? THEN v.description END AS description,
+                CASE WHEN ? THEN v.acceptance_criteria END AS acceptance_criteria,
+                CASE WHEN ? THEN v.acceptance_result END AS acceptance_result
+         FROM local_issues i
+         JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id
+         LEFT JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id
+         WHERE (? IS NULL OR i.project_id=?) AND
+               ((? IS NOT NULL AND i.id=?) OR (? IS NOT NULL AND lower(i.simple_id)=?)) LIMIT 2",
+    )
+    .bind(!reading_result)
+    .bind(!reading_result)
+    .bind(reading_result)
+    .bind(project).bind(project).bind(issue).bind(issue).bind(&simple_id).bind(&simple_id)
+    .fetch_all(conn).await?;
+    let row = match rows.as_slice() {
+        [row] => row,
+        [] => return Err(super::errors::rejection(Category::NotFound)),
+        _ => {
+            return Err(super::errors::rejection_with_message(
+                Category::Conflict,
+                "Issue identifier is ambiguous",
+            ));
+        }
+    };
+    let issue: Uuid = row.try_get("id")?;
+    let revision: String = row.try_get("updated_at")?;
+    let version_id: Uuid = row.try_get("current_version_id")?;
+    let version_revision: i64 = row.try_get("version_revision")?;
+    // A legacy writer might already have rewound the Issue revision before
+    // upgrade. Keep the selected specification identity in the page token.
+    let page_revision = format!("{revision}:{version_id}:{version_revision}");
+    let result_timestamp: Option<String> = row.try_get("acceptance_result_updated_at")?;
+    let mut output = text_page(
+        page,
+        &page_revision,
+        &result_timestamp,
+        row.try_get::<Option<&str>, _>("description")?,
+        row.try_get::<Option<&str>, _>("acceptance_criteria")?,
+        row.try_get::<Option<&str>, _>("acceptance_result")?,
+    )?;
+    output
+        .as_object_mut()
+        .expect("text page projection")
+        .extend(
+            json!({
+                "id":issue,
+                "project_id":row.try_get::<Uuid,_>("project_id")?,
+                "archived":row.try_get::<bool,_>("archived")?,
+                "simple_id":row.try_get::<String,_>("simple_id")?,
+                "title":row.try_get::<String,_>("title")?,
+                "title_truncated":row.try_get::<bool,_>("title_truncated")?,
+                "priority":row.try_get::<String,_>("priority")?,
+                "status_id":row.try_get::<Uuid,_>("status_id")?,
+                "status_name":row.try_get::<Option<String>,_>("status_name")?,
+                "revision":revision,
+                "current_version_id":version_id,
+                "version_revision":version_revision,
+                "parent_issue_id":row.try_get::<Option<Uuid>,_>("parent_issue_id")?,
+                "review_target":{"issue_id":issue,"revision":revision},
+                "acceptance_result_updated_at":result_timestamp,
+                "has_acceptance_result":row.try_get::<bool,_>("has_acceptance_result")?,
+            })
+            .as_object()
+            .expect("issue projection")
+            .clone(),
+        );
+    Ok(output)
+}
+
+pub(super) fn text_page<R: PartialEq + serde::Serialize>(
+    page: &IssueTextPage<R>,
+    page_revision: &R,
+    result_timestamp: &Option<String>,
+    description: Option<&str>,
+    criteria: Option<&str>,
+    result: Option<&str>,
+) -> anyhow::Result<Value> {
+    ensure!(
+        page.offset == 0 || page.expected_revision.is_some(),
+        super::errors::rejection_with_message(
+            Category::Validation,
+            "Supply expected_revision when reading another page"
+        )
+    );
+    ensure!(
+        page.expected_revision
+            .as_ref()
+            .is_none_or(|expected| expected == page_revision),
+        super::errors::rejection_with_message(
+            Category::Conflict,
+            "Issue specification changed; restart reading"
+        )
+    );
+    let section = page.section.unwrap_or_default();
+    if section == IssueTextSection::AcceptanceResult {
+        ensure!(
+            page.offset == 0 || page.expected_acceptance_result_updated_at.is_some(),
+            super::errors::rejection_with_message(
+                Category::Validation,
+                "Supply expected_acceptance_result_updated_at when reading another result page"
+            )
+        );
+        ensure!(
+            page.expected_acceptance_result_updated_at
+                .as_ref()
+                .is_none_or(|expected| expected == result_timestamp),
+            super::errors::rejection_with_message(
+                Category::Conflict,
+                "Acceptance result changed; restart reading"
+            )
+        );
+    }
+    let fields: &[(&str, Option<&str>)] = match section {
+        IssueTextSection::Specification => &[
+            ("description_page", description),
+            ("acceptance_criteria_page", criteria),
+        ],
+        IssueTextSection::AcceptanceResult => &[("acceptance_result_page", result)],
+    };
+    let total = fields
+        .iter()
+        .map(|(_, value)| value.unwrap_or_default().chars().count())
+        .sum();
+    let mut output = page_metadata(page.offset, page.limit, total)?;
+    let mut skipped = page.offset as usize;
+    let mut remaining = page.limit.unwrap_or_else(text_limit) as usize;
+    for (field, value) in fields {
+        let text = value.unwrap_or_default();
+        let length = text.chars().count();
+        let available = length.saturating_sub(skipped).min(remaining);
+        if *field == "description_page" || value.is_some() {
+            output[*field] = json!(
+                text.chars()
+                    .skip(skipped)
+                    .take(available)
+                    .collect::<String>()
+            );
+        } else {
+            output[*field] = Value::Null;
+        }
+        skipped = skipped.saturating_sub(length);
+        remaining -= available;
+    }
+    output["section"] = json!(section);
+    output["page_revision"] = json!(page_revision);
+    Ok(output)
+}
+
+pub(super) fn page_metadata(
+    offset: u32,
+    limit: Option<u32>,
+    total: usize,
+) -> anyhow::Result<Value> {
+    let limit = limit.unwrap_or_else(text_limit);
+    ensure!(
+        (1..=16000).contains(&limit),
+        super::errors::rejection_with_message(
+            Category::Validation,
+            "limit must be between 1 and 16000 characters"
+        )
+    );
+    ensure!(
+        offset as usize <= total,
+        super::errors::rejection_with_message(
+            Category::Validation,
+            "Page offset is outside the text; restart reading"
+        )
+    );
+    let next = offset as usize + limit as usize;
+    Ok(
+        json!({"offset":offset,"total_characters":total,"next_offset":(next < total).then_some(next),"has_more":next < total}),
+    )
 }

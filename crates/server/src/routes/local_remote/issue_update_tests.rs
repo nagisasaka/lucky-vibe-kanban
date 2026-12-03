@@ -144,6 +144,10 @@ async fn issue_writer_waits_before_reading_and_preserves_other_fields() {
 async fn issue_writer_rechecks_revision_and_rejects_unchecked_body() {
     for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
         let fixture = Fixture::with_mode(mode).await;
+        let version = versions::list(&fixture.pool, fixture.issue.id)
+            .await
+            .unwrap()
+            .current_version_id;
         let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         sqlx::query("UPDATE local_issues SET title='concurrent title', description='concurrent body', updated_at=strftime('%Y-%m-%d %H:%M:%f',julianday(updated_at)+1.0/86400) WHERE id=?")
         .bind(fixture.issue.id).execute(&mut *writer).await.unwrap();
@@ -154,7 +158,7 @@ async fn issue_writer_rechecks_revision_and_rejects_unchecked_body() {
             super::update_local_issue_checked(
                 &pool,
                 id,
-                change(serde_json::json!({"description":"stale checked body"})),
+                change(serde_json::json!({"description":"stale checked body","expected_version_id":version,"expected_version_revision":0})),
                 Some(revision),
             )
             .await
@@ -172,7 +176,7 @@ async fn issue_writer_rechecks_revision_and_rejects_unchecked_body() {
         ));
         let observed = fixture.read().await;
         let last = finished(fixture.update(serde_json::json!({
-            "description":"checked UI body", "expected_updated_at":observed.updated_at
+            "description":"checked UI body", "expected_updated_at":observed.updated_at, "expected_version_id":version,"expected_version_revision":0
         })))
         .await
         .unwrap();
@@ -295,11 +299,15 @@ async fn issue_writer_timeout_is_bounded_and_leaves_no_partial_update() {
 async fn issue_writer_rolls_back_body_when_activity_promotion_fails() {
     for mode in [SqliteJournalMode::Delete, SqliteJournalMode::Wal] {
         let fixture = Fixture::with_mode(mode).await;
+        let version = versions::list(&fixture.pool, fixture.issue.id)
+            .await
+            .unwrap()
+            .current_version_id;
         // Initial body UPDATE retains rank, then promotion changes it and fails.
         sqlx::query("CREATE TRIGGER fail_promotion BEFORE UPDATE OF sort_order ON local_issues WHEN NEW.sort_order != OLD.sort_order BEGIN SELECT RAISE(ABORT,'fixture promotion failure'); END")
         .execute(&fixture.pool).await.unwrap();
         assert!(
-        finished(fixture.update(serde_json::json!({"description":"must roll back", "expected_updated_at":fixture.issue.updated_at})))
+        finished(fixture.update(serde_json::json!({"description":"must roll back", "expected_updated_at":fixture.issue.updated_at,"expected_version_id":version,"expected_version_revision":0})))
             .await
             .is_err()
     );
@@ -312,6 +320,97 @@ async fn issue_writer_rolls_back_body_when_activity_promotion_fails() {
 }
 
 use super::issue_versions as versions;
+
+#[tokio::test]
+async fn workspace_prefill_uses_one_selected_specification_at_admission() {
+    use db::models::requests::CreateAndStartWorkspaceRequest;
+    use executors::{
+        executors::BaseCodingAgent,
+        profile::{ExecutionMode, ExecutorConfig},
+    };
+
+    let f = Fixture::new().await;
+    let mut executor = ExecutorConfig::new(BaseCodingAgent::Codex);
+    executor.execution_mode = Some(ExecutionMode::Code);
+    let mut payload: CreateAndStartWorkspaceRequest = serde_json::from_value(serde_json::json!({
+        "repos": [],
+        "linked_issue": {"remote_project_id": f.issue.project_id, "issue_id": f.issue.id},
+            "executor_config": executor,
+        "prompt": "original\n\noriginal body",
+        "use_saved_issue_prompt": true
+    }))
+    .unwrap();
+    assert!(payload.prompt.contains("original body"));
+    let new_version = versions::create(
+        &f.pool,
+        f.issue.id,
+        versions::CreateVersion {
+            name: "New specification".into(),
+            source_version_id: None,
+        },
+    )
+    .await
+    .unwrap()
+    .created_version_id
+    .unwrap();
+    versions::edit(
+        &f.pool,
+        f.issue.id,
+        new_version,
+        versions::EditVersion {
+            description: Some(Some("new body".into())),
+            acceptance_criteria: Some("new criteria".into()),
+            acceptance_result: Some("archived evidence".into()),
+            expected_acceptance_result_updated_at: Some(None),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    versions::select(
+        &f.pool,
+        f.issue.id,
+        versions::SelectVersion {
+            version_id: new_version,
+            expected_current_revision: 0,
+            expected_version_revision: 1,
+        },
+    )
+    .await
+    .unwrap();
+
+    crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
+        .await
+        .unwrap();
+    assert_eq!(
+        payload.prompt,
+        "original\n\nnew body\n\n## Acceptance Criteria\n\nnew criteria"
+    );
+
+    payload.use_saved_issue_prompt = None;
+    payload.prompt = "Explicit instructions".into();
+    crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
+        .await
+        .unwrap();
+    assert!(payload.prompt.starts_with("Explicit instructions\n\n"));
+    assert!(payload.prompt.contains("stdio MCP get_issue"));
+    assert!(!payload.prompt.contains("new body"));
+    assert!(!payload.prompt.contains("new criteria"));
+    assert!(!payload.prompt.contains("archived evidence"));
+
+    payload.use_saved_issue_prompt = Some(true);
+    payload.executor_config.execution_mode = Some(ExecutionMode::Goal);
+    crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
+        .await
+        .unwrap();
+    assert!(
+        payload
+            .prompt
+            .contains("current specification (body and acceptance criteria)")
+    );
+    assert!(!payload.prompt.contains("new body"));
+    assert!(!payload.prompt.contains("Explicit instructions"));
+}
 
 #[tokio::test]
 async fn named_versions_preserve_bodies_and_compatibility() {
@@ -359,6 +458,7 @@ async fn named_versions_preserve_bodies_and_compatibility() {
                 expected_revision: revision,
                 name: Some("proposal".into()),
                 description: Some(Some(format!("draft {revision}"))),
+                ..Default::default()
             },
         )
         .await
@@ -409,7 +509,7 @@ async fn named_versions_preserve_bodies_and_compatibility() {
     super::update_local_issue(
         &f.pool,
         f.issue.id,
-        change(serde_json::json!({"description":null,"expected_updated_at":observed.updated_at})),
+        change(serde_json::json!({"description":null,"expected_updated_at":observed.updated_at,"expected_version_id":draft,"expected_version_revision":3})),
     )
     .await
     .unwrap();
@@ -445,6 +545,7 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
             expected_revision: 0,
             name: None,
             description: Some(Some("new body".into())),
+            ..Default::default()
         },
     )
     .await
@@ -457,7 +558,8 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
             versions::EditVersion {
                 expected_revision: 0,
                 name: None,
-                description: Some(Some("lost update".into()))
+                description: Some(Some("lost update".into())),
+                ..Default::default()
             }
         )
         .await,
@@ -505,7 +607,7 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
         super::update_local_issue_checked(
             &f.pool,
             f.issue.id,
-            change(serde_json::json!({"description":"old request"})),
+            change(serde_json::json!({"description":"old request","expected_version_id":first,"expected_version_revision":1})),
             Some(before_switch)
         )
         .await,
@@ -527,7 +629,7 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
         super::update_local_issue_checked(
             &f.pool,
             f.issue.id,
-            change(serde_json::json!({"description":"old request"})),
+            change(serde_json::json!({"description":"old request","expected_version_id":first,"expected_version_revision":1})),
             Some(before_switch)
         )
         .await,
@@ -543,7 +645,8 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
             versions::EditVersion {
                 expected_revision: 0,
                 name: Some("wrong issue".into()),
-                description: None
+                description: None,
+                ..Default::default()
             }
         )
         .await
@@ -583,7 +686,8 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             versions::EditVersion {
                 expected_revision: 0,
                 name: Some("must roll back".into()),
-                description: Some(Some("blocked".into()))
+                description: Some(Some("blocked".into())),
+                ..Default::default()
             }
         )
         .await
@@ -602,16 +706,23 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
         .await
         .is_err()
     );
-    assert!(
-        super::update_local_issue_checked(
-            &f.pool,
-            f.issue.id,
-            change(serde_json::json!({"description":"blocked"})),
-            Some(f.issue.updated_at)
-        )
-        .await
-        .is_err()
-    );
+    let error = super::update_local_issue_checked(
+        &f.pool,
+        f.issue.id,
+        change(serde_json::json!({
+            "description":"blocked",
+            "expected_version_id":first,
+            "expected_version_revision":0,
+        })),
+        Some(f.issue.updated_at),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        ApiError::Database(sqlx::Error::Database(error))
+            if error.message() == "Card reserved by formal Integration"
+    ));
     let after = versions::list(&f.pool, f.issue.id).await.unwrap();
     assert_eq!(after.current_version_id, first);
     assert_eq!(after.current_revision, 0);
@@ -629,6 +740,7 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             expected_revision: 0,
             name: Some("renamed current".into()),
             description: None,
+            ..Default::default()
         },
     )
     .await
@@ -644,6 +756,7 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             expected_revision: 0,
             name: None,
             description: Some(Some("allowed draft".into())),
+            ..Default::default()
         },
     )
     .await
@@ -696,12 +809,21 @@ async fn named_versions_migrate_existing_body_losslessly() {
     .await
     .unwrap();
     for (id, body) in ids.iter().zip(bodies) {
-        let state = versions::list(&pool, *id).await.unwrap();
-        assert_eq!(state.versions.len(), 1);
-        assert_eq!(state.versions[0].description.as_deref(), body);
-        assert_eq!(state.versions[0].id, state.current_version_id);
-        assert_eq!(state.versions[0].revision, 0);
-        assert_eq!(state.current_revision, 0);
+        // Read the historical projection. Later migrations add fields that the
+        // current API selects but this migration did not yet create.
+        let rows: Vec<(uuid::Uuid, Option<String>, i64, uuid::Uuid, i64)> = sqlx::query_as(
+            "SELECT v.id,v.description,v.revision,i.current_version_id,i.current_version_revision
+             FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE v.issue_id=?",
+        )
+        .bind(id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        let (version, description, revision, current, selection_revision) = &rows[0];
+        assert_eq!(description.as_deref(), body);
+        assert_eq!(version, current);
+        assert_eq!((*revision, *selection_revision), (0, 0));
     }
     // The circular current-version foreign key must allow ordinary Issue deletion.
     sqlx::query("DELETE FROM local_issues WHERE id=?")
@@ -729,6 +851,7 @@ async fn named_versions_parallel_edit_has_one_winner() {
         expected_revision: 0,
         name: None,
         description: Some(Some(body.into())),
+        ..Default::default()
     };
     let (a, b) = tokio::join!(
         versions::edit(&f.pool, f.issue.id, first, update("screen A")),
@@ -742,4 +865,138 @@ async fn named_versions_parallel_edit_has_one_winner() {
     let state = versions::list(&f.pool, f.issue.id).await.unwrap();
     assert_eq!(state.versions[0].revision, 1);
     assert_eq!(state.versions[0].description, f.read().await.description);
+}
+
+#[tokio::test]
+async fn issue_revision_survives_lifecycle_clock_regression_and_rejects_stale_version_edits() {
+    let f = Fixture::new().await;
+    let issue = f.issue.id;
+    let original = versions::list(&f.pool, issue).await.unwrap();
+    let original_id = original.current_version_id;
+    let next_id = versions::create(
+        &f.pool,
+        issue,
+        versions::CreateVersion {
+            name: "Another version".into(),
+            source_version_id: Some(original_id),
+        },
+    )
+    .await
+    .unwrap()
+    .created_version_id
+    .unwrap();
+
+    // Force writes to advance the stored revision even though the wall clock
+    // is behind. Use the RFC3339 format that Project transfer can write.
+    sqlx::query("UPDATE local_issues SET updated_at='2100-01-01T00:00:00.000750+00:00' WHERE id=?")
+        .bind(issue)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let observed_revision = f.read().await.updated_at;
+    versions::select(
+        &f.pool,
+        issue,
+        versions::SelectVersion {
+            version_id: next_id,
+            expected_current_revision: original.current_revision,
+            expected_version_revision: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let selected_revision = f.read().await.updated_at;
+    assert!(selected_revision > observed_revision);
+    super::issue_archive::unarchive(&f.pool, f.issue.project_id, issue)
+        .await
+        .unwrap();
+    let restored_revision = f.read().await.updated_at;
+    assert_eq!(
+        restored_revision - selected_revision,
+        chrono::TimeDelta::milliseconds(1)
+    );
+
+    let mut result_edit = serde_json::json!({
+        "expected_updated_at": observed_revision,
+        "expected_version_id": original_id, "expected_version_revision": 0,
+        "expected_acceptance_result_updated_at": null,
+        "acceptance_result": "Result belongs to the selected version",
+    });
+    for stale in [
+        serde_json::json!({"expected_updated_at": observed_revision, "expected_version_id": original_id, "expected_version_revision": 0, "description": "Stale body"}),
+        serde_json::json!({"expected_updated_at": observed_revision, "expected_version_id": original_id, "expected_version_revision": 0, "acceptance_criteria": "Stale criteria"}),
+        result_edit.clone(),
+    ] {
+        assert!(matches!(
+            f.update(stale).await.unwrap(),
+            Err(ApiError::Conflict(message)) if message == "Issue changed while the update was being submitted"
+        ));
+    }
+    result_edit["expected_updated_at"] = serde_json::json!(restored_revision);
+    result_edit["expected_version_id"] = serde_json::json!(next_id);
+    let saved = f.update(result_edit).await.unwrap().unwrap();
+    assert_eq!(saved.updated_at, restored_revision);
+    let mut conn = f.pool.acquire().await.unwrap();
+    let before = versions::detail_on(&mut conn, issue, original_id)
+        .await
+        .unwrap();
+    let after = versions::detail_on(&mut conn, issue, next_id)
+        .await
+        .unwrap();
+    assert!(before.acceptance_result.is_none());
+    assert_eq!(after.version.description.as_deref(), Some("original body"));
+    assert!(after.acceptance_criteria.is_none());
+    assert_eq!(
+        after.acceptance_result.as_deref(),
+        Some("Result belongs to the selected version")
+    );
+}
+
+#[tokio::test]
+async fn acceptance_result_mixed_update_commits_metadata_or_rolls_back_together() {
+    let f = Fixture::new().await;
+    let issue = f.issue.id;
+    let version = versions::list(&f.pool, issue)
+        .await
+        .unwrap()
+        .current_version_id;
+    let update = |revision, title, result| {
+        serde_json::json!({
+            "expected_updated_at": revision,
+            "expected_version_id": version,
+            "expected_version_revision": 0,
+            "expected_acceptance_result_updated_at": null,
+            "title": title,
+            "acceptance_result": result,
+        })
+    };
+    let before = f.read().await;
+    let saved = f
+        .update(update(before.updated_at, "Updated title", "Accepted"))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.title, "Updated title");
+    assert!(saved.updated_at > before.updated_at);
+    assert!(matches!(
+        f.update(update(
+            saved.updated_at,
+            "Discarded title",
+            "Outdated result"
+        ))
+        .await
+        .unwrap(),
+        Err(ApiError::Conflict(_))
+    ));
+    let unchanged = f.read().await;
+    assert_eq!(
+        (unchanged.title, unchanged.updated_at),
+        (saved.title, saved.updated_at)
+    );
+    let mut conn = f.pool.acquire().await.unwrap();
+    let detail = versions::detail_on(&mut conn, issue, version)
+        .await
+        .unwrap();
+    assert_eq!(detail.acceptance_result.as_deref(), Some("Accepted"));
+    assert_eq!(detail.version.revision, 0);
 }

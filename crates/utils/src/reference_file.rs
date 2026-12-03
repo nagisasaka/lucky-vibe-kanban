@@ -1,12 +1,22 @@
 //! Bounded reference reads anchored to an open directory. Never follow symlinks
 //! in any relative component, including during concurrent checkout changes.
-use std::{io, path::Path};
+use std::{fs::File, io, io::Read, path::Path};
 
-#[cfg(unix)]
 pub fn read(root: &Path, relative: &Path, limit: usize) -> io::Result<Option<Vec<u8>>> {
+    let Some((file, _)) = open_regular(root, relative)? else {
+        return Ok(None);
+    };
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+/// Open the same confined file used by `read`, so size checks and subsequent
+/// reads can use one descriptor even if the worktree path changes.
+#[cfg(unix)]
+pub fn open_regular(root: &Path, relative: &Path) -> io::Result<Option<(File, u64)>> {
     use std::{
-        fs::{File, OpenOptions},
-        io::Read,
+        fs::OpenOptions,
         os::{
             fd::{AsRawFd, FromRawFd},
             unix::fs::OpenOptionsExt,
@@ -53,21 +63,20 @@ pub fn read(root: &Path, relative: &Path, limit: usize) -> io::Result<Option<Vec
             parent = file;
             continue;
         }
-        if !file.metadata()?.is_file() {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Reference is not a regular file",
             ));
         }
-        let mut bytes = Vec::new();
-        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-        return Ok(Some(bytes));
+        return Ok(Some((file, metadata.len())));
     }
     unreachable!("nonempty path")
 }
 
 #[cfg(not(unix))]
-pub fn read(_root: &Path, _relative: &Path, _limit: usize) -> io::Result<Option<Vec<u8>>> {
+pub fn open_regular(_root: &Path, _relative: &Path) -> io::Result<Option<(File, u64)>> {
     // Do not silently fall back to a racy check-then-open on unsupported hosts.
     Err(io::Error::new(
         io::ErrorKind::Unsupported,

@@ -2131,6 +2131,9 @@
         "caution": "注意"
       },
       "issueVersions": {
+        "acceptanceCriteria": "受入条件",
+        "acceptanceResult": "受入結果",
+        "optionalMarkdown": "任意・Markdown",
         "loading": "版を読み込み中…",
         "tabs": "本文の版",
         "current": "現在の仕様",
@@ -2190,7 +2193,7 @@
       "projectTransfer": {
         "settingsHint": "エクスポートするには、上でプロジェクトを選択してください。インポートは選択に関係なく、新規Projectとして追加します。",
         "title": "Project の移送",
-        "scope": "LVKの記録を単一SQLiteで持ち運びます。全体バックアップではありません。Git・worktree・添付実体・ネイティブセッションは含みません。移行先Repoを別途準備し、必要なコミット・Git移送は手動で行ってください。",
+        "scope": "Issue本文と任意の受入条件・結果を含むLVKの記録を、単一SQLiteで持ち運びます。全体バックアップではありません。Git・worktree・添付実体・ネイティブセッションは含みません。移行先Repoを別途準備し、必要なコミット・Git移送は手動で行ってください。",
         "optIn": "完了済みの会話履歴を含める",
         "historyScope": "保存済みの表示用本文・要約だけを含めます。認証・環境・構造化secret・provider生イベント・工具の入出力は除外します。自由記述に機密情報が残る可能性があるため、共有前に確認してください。未対応の旧ログは除外します。",
         "export": "SQLiteをエクスポート",
@@ -2376,8 +2379,8 @@
               "helper": "LVKが通常Runで作るソースコミットに、目的・変更内容・設計判断と理由・検証要約などを併記します。本文はGitのpush・clone等で共有されます。ファイルManifestが正本です。既存コミット、自動マージ・修復、Wiki、直接squashは対象外です。公開処理を開始した後の再試行では、固定済みの本文を使います。"
             },
             "issueArchive": {
-              "label": "マージしたIssue本文をrepoに保存",
-              "helper": "ONにすると、自動マージしたIssue本文がそのまま対象repoに入り、pushで公開されます。"
+              "label": "マージしたIssueの仕様と受入記録をrepoに保存",
+              "helper": "ONにすると、自動マージで採用した版のIssue本文と記入済みの受入条件・結果を対象repoに保存します。この内容はpushで共有されます。"
             }
           },
           "pullRequests": {

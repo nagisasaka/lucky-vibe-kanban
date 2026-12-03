@@ -9,7 +9,7 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "Use source:\"lvk\" for the bundled public LVK source without Project/repository IDs (omit target for the distribution commit; explicit commit targets for history; no Workspace or host paths). Result source identifies build_revision and distribution commit; source_head is the selected commit. Otherwise explore an authorised Project repository without a Workspace: commit refs resolve to full SHA. Read accepts legacy path/start_line/end_line or 1–8 ranges (maximum 200 lines each, 64 KiB item bytes); pass each item content revision as its expected_revision, and inspect per-item failures. Typed list/glob, literal/regex grep (content/files/count), first-call line read, fixed-head log and explicit direct/merge_base/parent diff. Workspace mode reads only its live HEAD/index/worktree/untracked; never overlays dirty on historical refs. Repeat original arguments with next_cursor until complete; cursor binds query, SHA and observed revision and expires on server restart. Check exclusions, stop_reason and budgets. Read-only reference data; no model or shell.",
+        "Use source:\"lvk\" for bundled public LVK source (no Project/repository IDs, omit target for the distribution commit). Otherwise explore an authorised Project repository at a commit ref or a live Workspace. Read accepts a line range or 1–8 ranges (up to 200 lines each, with ends clipped to EOF). Inspect per-item status and pass the content revision as expected_revision for each range. List/glob, literal/regex grep (content/files/count), fixed-head log and direct/merge_base/parent/worktree diff. For a pathless diff, use stats:\"summary\" for a budgeted total or stats:\"files\" for pageable line counts. Check stats coverage, exclusions, stop_reason and budgets. Repeat original arguments with next_cursor; it expires on server restart. Workspace reads are non-atomic. Restart on revision mismatch.",
     )]
 }
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
@@ -44,6 +44,13 @@ mod tests {
         let result = call(&remote, input.clone()).await.unwrap();
         assert_eq!(result["items"][0]["lines"][0], "before");
         assert_eq!(result["source_head"].as_str().unwrap().len(), 40);
+        let mut invalid = input.clone();
+        invalid["operation"] = json!({"kind":"grep","query":"valid","syntax":"literal",
+            "case_sensitive":true,"output":"count","context_lines":3});
+        let error = call(&remote, invalid).await.unwrap_err();
+        let diagnostic = super::super::errors::diagnostic(&error, false);
+        assert_eq!(diagnostic.category, utils::mcp_error::Category::Validation);
+        assert_eq!(diagnostic.message, "context_lines must be between 0 and 2");
         let shared = crate::repository_read::read(&remote.pool, request.clone())
             .await
             .unwrap();
@@ -57,6 +64,23 @@ mod tests {
         ] {
             assert_eq!(shared[key], result[key]);
         }
+        std::fs::write(temp.path().join("tracked-observation.txt"), "live\n").unwrap();
+        let live_args = json!({
+            "project_id":ids["project_id"],"repository_id":ids["repository_id"],
+            "target":{"mode":"workspace","workspace_id":ids["workspace_id"]},
+            "operation":{"kind":"diff","comparison":"worktree","stats":"summary"},
+        });
+        let before_observation = chrono::Utc::now();
+        let live = call(&remote, live_args).await.unwrap();
+        let observation = live["observed_at"]
+            .as_str()
+            .unwrap()
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap();
+        assert!(observation >= before_observation);
+        assert!(observation <= chrono::Utc::now());
+        assert_eq!(live["end_kind"], "workspace_observation");
+        assert_eq!(live["stats"]["known_text_additions"], 1);
         // No main Workspace: the fixture Workspace checks out `fixture` only.
         let mut bad = request.clone();
         bad.repository_id = Uuid::new_v4();
@@ -136,5 +160,13 @@ mod tests {
         ] {
             assert!(schema["properties"].get(field).is_some());
         }
+        let variants = value["inputSchema"]["$defs"]["Operation"]["oneOf"]
+            .as_array()
+            .unwrap();
+        let grep = variants
+            .iter()
+            .find(|variant| variant["properties"]["kind"]["const"] == "grep")
+            .unwrap();
+        assert_eq!(grep["properties"]["context_lines"]["maximum"], 2);
     }
 }

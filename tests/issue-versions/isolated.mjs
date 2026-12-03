@@ -1,0 +1,326 @@
+// Real Board UI and API over a test-owned SQLite instance.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { chromium, expect } from "@playwright/test";
+import { createServer } from "vite";
+import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
+
+const root = process.cwd();
+const binary = path.resolve(
+  process.env.LVK_TEST_SERVER ?? "target/debug/server",
+);
+const workspaceLocal = path.resolve(root, "../.lvk/local");
+const scratch = await access(path.dirname(workspaceLocal)).then(
+  async () => {
+    await mkdir(workspaceLocal, { recursive: true });
+    return workspaceLocal;
+  },
+  () => tmpdir(),
+);
+const instance = await mkdtemp(path.join(scratch, "issue-version-board-"));
+const env = isolatedEnvironment(process.env, instance, root);
+const fixtureBin = path.join(instance, "bin");
+await mkdir(fixtureBin);
+for (const executable of ["codex", "claude"])
+  await writeFile(path.join(fixtureBin, executable), "#!/bin/sh\nexit 1\n", {
+    mode: 0o755,
+  });
+env.PATH = `${fixtureBin}:${env.PATH}`;
+const server = spawn(binary, [], {
+  cwd: root,
+  env,
+  stdio: ["ignore", "ignore", "pipe"],
+});
+const exited = once(server, "close");
+void exited.catch(() => {});
+let stderr = "";
+server.stderr.on("data", (chunk) => {
+  stderr = (stderr + chunk).slice(-8000);
+});
+let base, vite, browser, page;
+
+async function api(endpoint, method = "GET", input, headers) {
+  const response = await fetch(base + endpoint, {
+    method,
+    redirect: "error",
+    headers: {
+      "content-type": "application/json",
+      "x-lvk-csrf": "local",
+      ...headers,
+    },
+    body: input === undefined ? undefined : JSON.stringify(input),
+  });
+  const data = await response.json();
+  assert.equal(response.status, 200, `${endpoint}: ${JSON.stringify(data)}`);
+  assert.notEqual(data.success, false);
+  return data;
+}
+
+try {
+  await Promise.race([
+    exited.then(() => assert.fail("The isolated server exited during startup")),
+    expect
+      .poll(
+        async () => {
+          try {
+            const ports = JSON.parse(
+              await readFile(
+                path.join(instance, "ports/vibe-kanban.port"),
+                "utf8",
+              ),
+            );
+            base = `http://127.0.0.1:${ports.main_port}`;
+            return (await fetch(base + "/api/info")).ok;
+          } catch {
+            return false;
+          }
+        },
+        { timeout: 60_000 },
+      )
+      .toBe(true),
+  ]);
+  const info = (await api("/api/info")).data;
+  console.log("Isolated server build:", info.build_info);
+  await api("/api/config", "PUT", {
+    ...info.config,
+    language: "EN",
+    theme: "DARK",
+    disclaimer_acknowledged: true,
+    onboarding_acknowledged: true,
+    remote_onboarding_acknowledged: true,
+    showcases: { seen_features: ["workspaces-guide"] },
+  });
+  const projectId = (
+    await api("/api/local/v1/projects", "POST", {
+      organization_id: "00000000-0000-0000-0000-000000000002",
+      name: "Issue acceptance fixture",
+      key: "ACCEPT",
+      color: "#6366f1",
+    })
+  ).data.id;
+
+  process.env.BACKEND_PORT = new URL(base).port;
+  process.chdir(path.join(root, "packages/local-web"));
+  vite = await createServer({
+    configFile: path.join(root, "packages/local-web/vite.config.ts"),
+    server: { port: 0, host: "127.0.0.1", open: false },
+  });
+  await vite.listen();
+  const projectUrl = `http://127.0.0.1:${vite.httpServer.address().port}/projects/${projectId}`;
+  browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+  });
+  page = await context.newPage();
+  await page.clock.install();
+  const peer = await context.newPage();
+  for (const tab of [page, peer]) {
+    tab.setDefaultTimeout(20_000);
+    tab.setDefaultNavigationTimeout(90_000);
+  }
+
+  async function createIssue(title, criteria) {
+    await page.goto(projectUrl);
+    await expect(page.locator("[data-kanban-column]").first()).toBeVisible({
+      timeout: 90_000,
+    });
+    await page.getByRole("button", { name: /^new issue$/i }).click();
+    await page.getByPlaceholder("Issue Title...").fill(title);
+    const criteriaField = page.getByRole("region", {
+      name: "Acceptance criteria",
+    });
+    await expect(criteriaField).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Acceptance result" }),
+    ).toHaveCount(0);
+    if (criteria) await criteriaField.getByRole("textbox").fill(criteria);
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/api/local/v1/issues") &&
+          r.request().method() === "POST",
+      ),
+      page.getByRole("button", { name: "Create Issue", exact: true }).click(),
+    ]);
+    assert.equal(response.status(), 200, await response.text());
+    return (await response.json()).data;
+  }
+  async function version(issueId) {
+    const uri = `/api/local/v1/issues/${issueId}/versions`;
+    const state = await api(uri);
+    return api(`${uri}/${state.current_version_id}`);
+  }
+  function section(tab, label) {
+    return tab.getByRole("region", { name: label, exact: true });
+  }
+
+  const titleOnly = await createIssue("Title only");
+  const blank = await version(titleOnly.id);
+  assert.equal(blank.description, null);
+  assert.equal(blank.acceptance_criteria, null);
+  assert.equal(blank.acceptance_result, null);
+
+  const withCriteria = await createIssue(
+    "With criteria",
+    "Observe the outcome",
+  );
+  await expect(section(page, "Acceptance criteria")).toContainText(
+    "Observe the outcome",
+  );
+  const baseline = await version(withCriteria.id);
+  assert.equal(baseline.acceptance_criteria, "Observe the outcome");
+  await peer.goto(`${projectUrl}/issues/${withCriteria.id}`);
+  const peerResult = section(peer, "Acceptance result");
+  await peerResult.getByRole("textbox").click();
+  await peerResult.getByRole("textbox").fill("Peer review evidence");
+  await peer
+    .getByRole("button", { name: "Save this version", exact: true })
+    .click();
+  await expect
+    .poll(async () => (await version(withCriteria.id)).acceptance_result)
+    .toBe("Peer review evidence");
+  const afterResult = await version(withCriteria.id);
+  assert.equal(afterResult.revision, baseline.revision);
+  assert.ok(afterResult.acceptance_result_updated_at);
+  await page.clock.fastForward(30_000);
+  await expect(section(page, "Acceptance result")).toContainText(
+    "Peer review evidence",
+  );
+  const currentCriteria = section(page, "Acceptance criteria");
+  await currentCriteria.getByRole("textbox").click();
+  await currentCriteria.getByRole("textbox").fill("Verify a second criterion");
+  await page
+    .getByRole("button", { name: "Save this version", exact: true })
+    .click();
+  await expect
+    .poll(async () => (await version(withCriteria.id)).acceptance_criteria)
+    .toBe("Verify a second criterion");
+  const afterCriteria = await version(withCriteria.id);
+  assert.equal(afterCriteria.acceptance_result, afterResult.acceptance_result);
+  assert.equal(
+    afterCriteria.acceptance_result_updated_at,
+    afterResult.acceptance_result_updated_at,
+  );
+  const internalToken = (
+    await readFile(path.join(instance, "data/access-internal.token"), "utf8")
+  ).trim();
+  const stdio = async (operation, input) =>
+    (
+      await api(
+        `/api/mcp-stdio/issues/${operation}`,
+        "POST",
+        {
+          project_id: projectId,
+          ...input,
+        },
+        { "X-LVK-Internal-Token": internalToken },
+      )
+    ).data;
+
+  const fromStdio = await stdio("create_issue", {
+    request_id: crypto.randomUUID(),
+    status_id: titleOnly.status_id,
+    title: "Stdio title only",
+  });
+  assert.equal(fromStdio.status, "succeeded");
+  assert.match(fromStdio.result.simple_id, /^ACCEPT-\d+$/);
+  assert.equal((await version(fromStdio.result.issue_id)).description, null);
+
+  const issueInput = { issue_id: withCriteria.id };
+  const spec = await stdio("get_issue", {
+    simple_id: withCriteria.simple_id.toLowerCase(),
+  });
+  assert.equal(spec.id, withCriteria.id);
+  assert.ok(spec.status_name);
+  assert.equal(spec.description_page, "");
+  assert.equal(spec.acceptance_criteria_page, "Verify a second criterion");
+  assert.equal(Object.hasOwn(spec, "acceptance_result_page"), false);
+
+  const resultArgs = { ...issueInput, section: "acceptance_result", limit: 4 };
+  const firstPage = await stdio("get_issue", resultArgs);
+  assert.equal(firstPage.acceptance_result_page, "Peer");
+  const continuation = {
+    ...resultArgs,
+    offset: firstPage.next_offset,
+    expected_revision: firstPage.page_revision,
+    expected_acceptance_result_updated_at:
+      firstPage.acceptance_result_updated_at,
+  };
+  const secondPage = await stdio("get_issue", continuation);
+  assert.equal(secondPage.acceptance_result_page, " rev");
+  const updated = await stdio("update_issue", {
+    ...issueInput,
+    request_id: crypto.randomUUID(),
+    expected_revision: spec.revision,
+    expected_version_id: spec.current_version_id,
+    expected_version_revision: spec.version_revision,
+    expected_acceptance_result_updated_at:
+      firstPage.acceptance_result_updated_at,
+    acceptance_result: "MCP review evidence",
+  });
+  assert.equal(updated.status, "succeeded");
+  const conflict = await stdio("get_issue", continuation);
+  assert.equal(conflict.error.category, "conflict");
+  await page.clock.fastForward(30_000);
+  await expect(section(page, "Acceptance result")).toContainText(
+    "MCP review evidence",
+  );
+
+  const metadata = await stdio("list_issue_versions", issueInput);
+  const full = await stdio("list_issue_versions", {
+    ...issueInput,
+    include_description: true,
+  });
+  assert.equal(metadata.current_version_id, full.current_version_id);
+  assert.equal(Object.hasOwn(metadata.versions[0], "description"), false);
+  assert.equal(Object.hasOwn(full.versions[0], "description"), true);
+  assert.equal(Object.hasOwn(full.versions[0], "acceptance_result"), false);
+  console.log(
+    "PASS: stdio title-only, short write receipts, simple ID, specification, result CAS and pages, metadata and full version list",
+  );
+
+  console.log(
+    "PASS: title-only and criteria-only additions to Board creation, version result CAS across tabs, and criteria-only save preserves result",
+  );
+} catch (error) {
+  console.error(stderr);
+  if (page && !page.isClosed()) {
+    console.error(
+      page.url(),
+      await page
+        .locator("body")
+        .innerText({ timeout: 1000 })
+        .catch(() => ""),
+    );
+  }
+  throw error;
+} finally {
+  await browser?.close();
+  await vite?.close();
+  process.chdir(root);
+  if (server.exitCode === null) {
+    server.kill("SIGTERM");
+    const closed = await Promise.race([
+      exited.then(
+        () => true,
+        () => true,
+      ),
+      setTimeout(3000, false),
+    ]);
+    if (!closed) server.kill("SIGKILL");
+  }
+  await exited.catch(() => {});
+  await rm(instance, { recursive: true, force: true });
+}

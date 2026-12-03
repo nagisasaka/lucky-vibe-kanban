@@ -16,7 +16,7 @@ pub struct IntegrationSelection {
     pub expected_commit: String,
 }
 
-/// Original saved current specification, frozen once at admission. Reference data only.
+/// Original saved current specification and acceptance record, frozen once at admission.
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct IntegrationIssueSnapshot {
     pub issue_id: Uuid,
@@ -25,6 +25,12 @@ pub struct IntegrationIssueSnapshot {
     pub version_id: Uuid,
     pub version_revision: i64,
     pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub acceptance_criteria: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub acceptance_result: Option<String>,
     pub frozen_at: String,
 }
 
@@ -447,7 +453,7 @@ impl IntegrationRun {
                 continue;
             }
             let count = if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
+                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
                     .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
             } else {
                 0
@@ -473,7 +479,7 @@ impl IntegrationRun {
                 sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='done'")
                     .bind(card).fetch_one(&mut *tx).await? as u64
             } else if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
+                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
                     .bind(done).bind(card).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
             } else {
                 0
@@ -1047,16 +1053,33 @@ pub(crate) mod tests {
     async fn done_receipt_is_atomic_idempotent_and_never_undoes_reopening() {
         let (pool, mut run, done) = fixture().await;
         run.payload.published = true;
+        let source_id = run.payload.sources[0].selection.card_id;
+        let dedicated_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) SELECT ?,project_id,2,'TEST-2',status_id,'integration',0 FROM local_issues WHERE id=?")
+            .bind(dedicated_id).bind(source_id).execute(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id IN (?,?)",
+        )
+        .bind(source_id)
+        .bind(dedicated_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Historical dedicated cards use the direct completion path.
+        run.payload.card_id = Some(dedicated_id);
         run.save(&pool).await.unwrap();
         let completed = complete_cards(&pool, run.id).await.unwrap();
         let source = &completed.payload.sources[0];
         assert_eq!(source.done_result.as_deref(), Some("done"));
-        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-            .bind(source.selection.card_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(status, done);
+        assert_eq!(completed.payload.card_done_result.as_deref(), Some("done"));
+        for card in [source_id, dedicated_id] {
+            let (status, revision, completed_before_revision): (Uuid, String, bool) =
+                sqlx::query_as("SELECT status_id,updated_at,completed_at < updated_at FROM local_issues WHERE id=?")
+                    .bind(card).fetch_one(&pool).await.unwrap();
+            assert_eq!(status, done);
+            assert_eq!(revision, "2100-01-01 00:00:00.001");
+            assert!(completed_before_revision);
+        }
         sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
             .bind(source.status_id)
             .bind(source.selection.card_id)
@@ -1070,6 +1093,70 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(status, source.status_id);
+    }
+
+    #[tokio::test]
+    async fn issue_acceptance_respects_the_formal_requirements_reservation() {
+        let (pool, run, _) = fixture().await;
+        let issue = run.payload.sources[0].selection.card_id;
+        let revision = || {
+            sqlx::query_scalar::<_, i64>("SELECT integration_revision FROM local_issues WHERE id=?")
+                .bind(issue)
+                .fetch_one(&pool)
+        };
+        let before = revision().await.unwrap();
+        let current: Uuid =
+            sqlx::query_scalar("SELECT current_version_id FROM local_issues WHERE id=?")
+                .bind(issue)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let draft = Uuid::new_v4();
+        sqlx::query("INSERT INTO issue_versions(id,issue_id,name,acceptance_criteria) VALUES(?,?,'draft','draft criteria')")
+            .bind(draft).bind(issue).execute(&pool).await.unwrap();
+
+        let criteria = || {
+            sqlx::query(
+                "UPDATE issue_versions SET acceptance_criteria='changed criteria' WHERE id=?",
+            )
+            .bind(current)
+            .execute(&pool)
+        };
+        let select = || {
+            sqlx::query("UPDATE local_issues SET current_version_id=? WHERE id=?")
+                .bind(draft)
+                .bind(issue)
+                .execute(&pool)
+        };
+        assert!(
+            criteria()
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("Card reserved")
+        );
+        assert!(
+            select()
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("Card reserved")
+        );
+        sqlx::query("UPDATE issue_versions SET acceptance_result='review assessment' WHERE id=?")
+            .bind(current)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(revision().await.unwrap(), before);
+        sqlx::query("DELETE FROM integration_reservations WHERE run_id=? AND resource_kind='card'")
+            .bind(run.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        criteria().await.unwrap();
+        assert_eq!(revision().await.unwrap(), before + 1);
+        select().await.unwrap();
+        assert_eq!(revision().await.unwrap(), before + 2);
     }
 
     #[tokio::test]

@@ -114,7 +114,7 @@ async fn inspect_source(
     inspect_memory: bool,
 ) -> anyhow::Result<IntegrationSource> {
     let pool = &deployment.db().pool;
-    let row=sqlx::query("SELECT i.title,i.status_id,i.integration_revision,i.simple_id,v.id AS version_id,v.revision AS version_revision,v.description AS version_body FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id JOIN local_workspace_links l ON l.issue_id=i.id WHERE i.id=? AND i.project_id=? AND l.workspace_id=?")
+    let row=sqlx::query("SELECT i.title,i.status_id,i.integration_revision,i.simple_id,v.id AS version_id,v.revision AS version_revision,v.description AS version_body,v.acceptance_criteria,v.acceptance_result FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id JOIN local_workspace_links l ON l.issue_id=i.id WHERE i.id=? AND i.project_id=? AND l.workspace_id=?")
         .bind(selected.card_id).bind(request.project_id).bind(selected.workspace_id).fetch_optional(pool).await?.context("Adopted Workspace must be currently linked to the selected local Card/project")?;
     let snapshot = IntegrationIssueSnapshot {
         issue_id: selected.card_id,
@@ -125,6 +125,8 @@ async fn inspect_source(
         body: row
             .try_get::<Option<String>, _>("version_body")?
             .unwrap_or_default(),
+        acceptance_criteria: row.try_get("acceptance_criteria")?,
+        acceptance_result: row.try_get("acceptance_result")?,
         frozen_at: chrono::Utc::now().to_rfc3339(),
     };
     let repo = Repo::find_by_id(pool, request.repository_id)

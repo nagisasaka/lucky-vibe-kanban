@@ -265,11 +265,20 @@ pub(super) async fn fixture(
     )
     .await
     .unwrap();
-    sqlx::query(
-        "UPDATE local_issues SET description='Agreed behavior and acceptance criteria' WHERE id=?",
+    use crate::routes::local_remote::issue_versions;
+    let state = issue_versions::list(&remote.pool, issue).await.unwrap();
+    issue_versions::edit(
+        &remote.pool,
+        issue,
+        state.current_version_id,
+        issue_versions::EditVersion {
+            description: Some(Some("Agreed behavior and acceptance criteria".into())),
+            acceptance_criteria: Some("Independent launch criterion".into()),
+            acceptance_result: Some("Retrospective launch evidence".into()),
+            expected_acceptance_result_updated_at: Some(None),
+            ..Default::default()
+        },
     )
-    .bind(issue)
-    .execute(&remote.pool)
     .await
     .unwrap();
     let dispatch = Arc::new(FixtureLaunch {
@@ -393,12 +402,10 @@ async fn review_launch_preserves_intent_and_permissions_without_goal_budget() {
             .get("goal_token_budget")
             .is_none()
     );
-    assert!(
-        starts[0]["prompt"]
-            .as_str()
-            .unwrap()
-            .contains("Agreed behavior and acceptance criteria")
-    );
+    let prompt = starts[0]["prompt"].as_str().unwrap();
+    assert!(prompt.contains("Agreed behavior and acceptance criteria"));
+    assert!(prompt.contains("## Acceptance Criteria\n\nIndependent launch criterion"));
+    assert!(!prompt.contains("Retrospective launch evidence"));
     drop(starts);
     let again = launch::call(&remote, &principal, "start_workspace", input)
         .await
@@ -436,6 +443,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
             expected_revision: 0,
             name: None,
             description: Some(Some("Saved selected specification".into())),
+            ..Default::default()
         },
     )
     .await
@@ -479,6 +487,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
             expected_revision: 1,
             name: None,
             description: Some(Some("Later edited specification".into())),
+            ..Default::default()
         },
     )
     .await
@@ -522,26 +531,27 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
             expected_revision: original.revision,
             name: None,
             description: Some(Some(description.clone())),
+            ..Default::default()
         },
     )
     .await
     .unwrap();
     let mut first = start_args(&remote, &target, issue, repo).await;
     first["goal_objective"] = Value::Null;
-    let revision = first["expected_revision"].clone();
-    let read_page = |offset| {
+    let read_page = |offset, expected_revision: Option<&str>| {
         super::read::call(
             &remote,
             "get_issue",
-            json!({"project_id":target.project_id,"issue_id":issue,"offset":offset,"expected_revision":revision}),
+            json!({"project_id":target.project_id,"issue_id":issue,"offset":offset,"expected_revision":expected_revision}),
         )
     };
-    let page = read_page(0).await.unwrap();
+    let page = read_page(0, None).await.unwrap();
+    let page_revision = page["page_revision"].as_str().unwrap();
     let mut restored = page["description_page"].as_str().unwrap().to_owned();
     let mut next = page["next_offset"].as_u64();
     assert!(next.is_some());
     while let Some(offset) = next {
-        let page = read_page(offset).await.unwrap();
+        let page = read_page(offset, Some(page_revision)).await.unwrap();
         restored.push_str(page["description_page"].as_str().unwrap());
         next = page["next_offset"].as_u64();
     }
@@ -669,6 +679,8 @@ async fn launch_uses_agreed_revision_native_goal_and_stable_admission_identity()
     assert!(prompt.contains("stdio MCP get_issue"));
     assert!(prompt.contains("Report the verification evidence"));
     assert!(!prompt.contains("Agreed behavior and acceptance criteria"));
+    assert!(!prompt.contains("Independent launch criterion"));
+    assert!(!prompt.contains("Retrospective launch evidence"));
     assert!(!prompt.contains("/goal"));
     drop(starts);
     let mut stale = input.clone();
