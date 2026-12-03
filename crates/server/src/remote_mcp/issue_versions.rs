@@ -657,6 +657,228 @@ mod tests {
         );
     }
 
+    async fn allow_other_project(remote: &mut Remote) -> Uuid {
+        let project = Uuid::new_v4();
+        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Other project','OTHER')")
+            .bind(project)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        std::sync::Arc::make_mut(&mut remote.config)
+            .project_ids
+            .insert(project);
+        project
+    }
+
+    #[tokio::test]
+    async fn simple_id_lookup_enforces_scope_archive_parity_and_paged_revision() {
+        let (mut remote, _, _, target, issue) = super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let other_project = allow_other_project(&mut remote).await;
+        let read = |args| super::super::read::call(&remote, "get_issue", args);
+        let key =
+            json!({"project_id":project,"simple_id":"test-1","section":"specification","limit":4});
+        let uuid =
+            json!({"project_id":project,"issue_id":issue,"section":"specification","limit":4});
+        for (input, category) in [
+            (
+                json!({"project_id":project,"simple_id":"TEST-999"}),
+                Category::NotFound,
+            ),
+            (
+                json!({"project_id":other_project,"simple_id":"TEST-1"}),
+                Category::NotFound,
+            ),
+            (
+                json!({"project_id":project,"simple_id":"TEST-1","issue_id":issue}),
+                Category::Validation,
+            ),
+        ] {
+            let error = read(input).await.unwrap_err();
+            assert_eq!(
+                super::super::errors::diagnostic(&error, false).category,
+                category,
+                "{error:#}"
+            );
+        }
+
+        sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?")
+            .bind(issue)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        let state = versions::list(&remote.pool, issue).await.unwrap();
+        let edit = |expected_revision, body: &str| versions::EditVersion {
+            expected_revision,
+            description: Some(Some(body.into())),
+            ..Default::default()
+        };
+        versions::edit(
+            &remote.pool,
+            issue,
+            state.current_version_id,
+            edit(0, "先頭の仕様と続き"),
+        )
+        .await
+        .unwrap();
+        let first = read(key.clone()).await.unwrap();
+        assert_eq!(first, read(uuid).await.unwrap());
+        assert_eq!(first["archived"], true);
+        assert_eq!(first["next_offset"], 4);
+        let mut next = key.clone();
+        next["offset"] = first["next_offset"].clone();
+        next["expected_revision"] = first["revision"].clone();
+        assert_eq!(
+            read(next.clone()).await.unwrap()["description_page"],
+            "様と続き"
+        );
+        versions::edit(
+            &remote.pool,
+            issue,
+            state.current_version_id,
+            edit(1, "改版後の仕様"),
+        )
+        .await
+        .unwrap();
+        let error = read(next).await.unwrap_err();
+        assert_eq!(
+            super::super::errors::diagnostic(&error, false).category,
+            Category::Conflict
+        );
+        assert_eq!(
+            read(key.clone()).await.unwrap()["description_page"],
+            "改版後の"
+        );
+
+        // The migrated unique constraint uses BINARY equality; the read uses lower().
+        // Insert the case variant with every production constraint still enabled.
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) SELECT ?,project_id,2,'test-1',status_id,'Case variant',0 FROM local_issues WHERE id=?")
+            .bind(Uuid::new_v4()).bind(issue).execute(&remote.pool).await.unwrap();
+        let error = read(key).await.unwrap_err();
+        let diagnostic = super::super::errors::diagnostic(&error, false);
+        assert_eq!(diagnostic.category, Category::Conflict);
+        assert_eq!(diagnostic.message, "Issue identifier is ambiguous");
+    }
+
+    #[tokio::test]
+    async fn version_diff_handles_empty_specs_and_rejects_wrong_targets() {
+        let (mut remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let other_project = allow_other_project(&mut remote).await;
+        let missing_project = Uuid::new_v4();
+        let other_issue = Uuid::new_v4();
+        let missing_id = Uuid::new_v4();
+        std::sync::Arc::make_mut(&mut remote.config)
+            .project_ids
+            .insert(missing_project);
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) SELECT ?,project_id,2,'TEST-2',status_id,'Other Issue',0 FROM local_issues WHERE id=?")
+            .bind(other_issue).bind(issue).execute(&remote.pool).await.unwrap();
+
+        let empty = versions::list(&remote.pool, issue)
+            .await
+            .unwrap()
+            .current_version_id;
+        let foreign = versions::list(&remote.pool, other_issue)
+            .await
+            .unwrap()
+            .current_version_id;
+        let create = |name: &str| {
+            versions::create(
+                &remote.pool,
+                issue,
+                versions::CreateVersion {
+                    name: name.to_owned(),
+                    source_version_id: None,
+                },
+            )
+        };
+        let filled = create("Filled").await.unwrap().created_version_id.unwrap();
+        let same = create("Same").await.unwrap().created_version_id.unwrap();
+        for id in [filled, same] {
+            versions::edit(
+                &remote.pool,
+                issue,
+                id,
+                versions::EditVersion {
+                    description: Some(Some("同じ本文\n".into())),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let compare = |project, issue, from: Option<Uuid>, to: Option<Uuid>| {
+            let mut input = json!({"project_id":project,"issue_id":issue});
+            if let Some(from) = from {
+                input["from_version_id"] = json!(from);
+            }
+            if let Some(to) = to {
+                input["to_version_id"] = json!(to);
+            }
+            call(&remote, &principal, "diff_issue_versions", input)
+        };
+        let equal = compare(project, issue, Some(filled), Some(same))
+            .await
+            .unwrap();
+        assert_eq!(equal["status"], "compared");
+        assert_eq!(equal["from"]["id"], json!(filled));
+        assert_eq!(equal["to"]["id"], json!(same));
+        assert_eq!(equal["diff_page"], "");
+        assert_eq!(equal["total_characters"], 0);
+        assert_eq!(equal["has_more"], false);
+        for (from, to, line) in [(empty, filled, "+同じ本文"), (filled, empty, "-同じ本文")]
+        {
+            let response = compare(project, issue, Some(from), Some(to)).await.unwrap();
+            assert_eq!(response["status"], "compared");
+            assert!(
+                response["diff_page"]
+                    .as_str()
+                    .unwrap()
+                    .lines()
+                    .any(|actual| actual == line)
+            );
+        }
+
+        let error = compare(missing_project, issue, Some(empty), Some(filled))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            super::super::errors::diagnostic(&error, false).category,
+            Category::NotFound
+        );
+        for (project, issue) in [(other_project, issue), (project, missing_id)] {
+            let error = compare(project, issue, Some(empty), Some(filled))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error.downcast_ref::<ApiError>(), Some(ApiError::BadRequest(message)) if message == "Issue not found"),
+                "{error:#}"
+            );
+        }
+        for (issue, from, to) in [
+            (other_issue, empty, filled),
+            (issue, missing_id, filled),
+            (issue, empty, missing_id),
+            (issue, foreign, filled),
+            (issue, empty, foreign),
+        ] {
+            let error = compare(project, issue, Some(from), Some(to))
+                .await
+                .unwrap_err();
+            assert!(
+                matches!(error.downcast_ref::<ApiError>(), Some(ApiError::BadRequest(message)) if message == "Version not found in this Issue"),
+                "{error:#}"
+            );
+        }
+        for (from, to) in [(Some(empty), None), (None, Some(filled))] {
+            let error = compare(project, issue, from, to).await.unwrap_err();
+            let diagnostic = super::super::errors::diagnostic(&error, false);
+            assert_eq!(diagnostic.category, Category::Validation);
+            assert_eq!(diagnostic.message, "Specify both version IDs or omit both");
+        }
+    }
+
     #[tokio::test]
     async fn default_version_diff_is_pinned_and_metadata_list_is_small() {
         let (remote, _, principal, target, _) = super::super::runtime_write_tests::fixture().await;
@@ -749,6 +971,32 @@ mod tests {
         assert_eq!(first["from"]["id"], json!(ids[0]));
         assert_eq!(first["to"]["id"], json!(ids[1]));
         assert_eq!(first["has_more"], true);
+        let args = json!({"project_id":target.project_id,"issue_id":issue,
+            "from_version_id":first["from"]["id"],"to_version_id":first["to"]["id"],
+            "expected_from_revision":first["from"]["revision"],
+            "expected_to_revision":first["to"]["revision"],"offset":first["next_offset"]});
+        let expected_tail = call(&remote, &principal, "diff_issue_versions", args.clone())
+            .await
+            .unwrap();
+        let created = call(
+            &remote,
+            &principal,
+            "create_issue_version",
+            json!({
+                "project_id":target.project_id,"issue_id":issue,"request_id":Uuid::new_v4(),
+                "name":"ページ間に追加した版","source_version_id":ids[2],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created["status"], "succeeded");
+        assert!(created["result"]["state"]["created_version_id"].is_string());
+        assert_eq!(
+            call(&remote, &principal, "diff_issue_versions", args.clone())
+                .await
+                .unwrap(),
+            expected_tail,
+        );
         let result = call(
             &remote,
             &principal,
@@ -767,12 +1015,10 @@ mod tests {
             "acceptance_result":"wrong version","expected_acceptance_result_updated_at":light["versions"][2]["acceptance_result_updated_at"],
         })).await.unwrap();
         assert_eq!(wrong_target["status"], "failed");
-        let args = json!({"project_id":target.project_id,"issue_id":issue,
-            "from_version_id":first["from"]["id"],"to_version_id":first["to"]["id"],
-            "expected_from_revision":1,"expected_to_revision":1,"offset":first["next_offset"]});
         let last = call(&remote, &principal, "diff_issue_versions", args.clone())
             .await
             .unwrap();
+        assert_eq!(last, expected_tail);
         let patch = format!(
             "{}{}",
             first["diff_page"].as_str().unwrap(),
