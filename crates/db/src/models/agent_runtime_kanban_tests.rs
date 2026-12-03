@@ -1510,6 +1510,86 @@ async fn kanban_quarantined_started_can_settle_audit_failure_from_durable_eviden
 }
 
 #[tokio::test]
+async fn kanban_quarantined_started_survives_waits_and_audit_failure() {
+    use executors::profile::ExecutionMode::{Code, Goal, Plan};
+
+    for (wait, with_plan, plan_finishes_first, edit_during_wait, deliver_evidence_late) in [
+        (AgentRunStatus::AwaitingInput, false, false, false, false),
+        (AgentRunStatus::AwaitingInput, false, false, true, false),
+        (AgentRunStatus::AwaitingInput, false, false, false, true),
+        (AgentRunStatus::AwaitingApproval, true, false, false, false),
+        (AgentRunStatus::AwaitingApproval, true, true, false, false),
+    ] {
+        let pool = setup_pool().await;
+        let (_, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        let mode = if with_plan { Goal } else { Code };
+        let (run, attempt) = linked_run(&pool, issue, "quarantined-before-wait", mode).await;
+        lifecycle(&pool, &run, &attempt, 1, AgentRunStatus::Starting, false).await;
+        let started_at = Utc::now();
+        if !deliver_evidence_late {
+            record_start(&pool, &attempt, started_at).await;
+        }
+        AgentRunRecord::record_projection_failure_and_advance_cursor(
+            &pool,
+            run.agent_run_id,
+            attempt.run_attempt_id,
+            1,
+            "fixture",
+            "isolated Started projection",
+        )
+        .await
+        .unwrap();
+        let plan = if with_plan {
+            let (plan, attempt) = linked_run(&pool, issue, "parallel-plan", Plan).await;
+            lifecycle(&pool, &plan, &attempt, 1, AgentRunStatus::Running, true).await;
+            Some((plan, attempt))
+        } else {
+            None
+        };
+
+        lifecycle(&pool, &run, &attempt, 2, wait, true).await;
+        assert_eq!(
+            board_status(&pool, issue).await,
+            if deliver_evidence_late {
+                "Ready"
+            } else {
+                "In Progress"
+            },
+        );
+        if edit_during_wait {
+            manual_status(&pool, issue, "Ready").await;
+        }
+        if deliver_evidence_late {
+            record_start(&pool, &attempt, started_at).await;
+        }
+        if let Some((plan, attempt)) = plan.as_ref().filter(|_| plan_finishes_first) {
+            lifecycle(&pool, plan, attempt, 2, AgentRunStatus::Succeeded, false).await;
+            assert_eq!(board_status(&pool, issue).await, "In Progress");
+        }
+        lifecycle(&pool, &run, &attempt, 3, AgentRunStatus::AuditFailed, true).await;
+        if let Some((plan, attempt)) = plan.as_ref().filter(|_| !plan_finishes_first) {
+            assert_eq!(board_status(&pool, issue).await, "In Progress");
+            lifecycle(&pool, plan, attempt, 2, AgentRunStatus::Succeeded, false).await;
+        }
+        assert_eq!(
+            board_status(&pool, issue).await,
+            if edit_during_wait {
+                "Ready"
+            } else {
+                "In Review"
+            },
+        );
+        let run = AgentRunRecord::find(&pool, run.agent_run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.status, AgentRunStatus::AuditFailed);
+        assert_eq!(run.projection_status, ProjectionStatus::ProjectionDegraded);
+    }
+}
+
+#[tokio::test]
 async fn kanban_upgrade_guards_unprojected_old_starts_and_preserves_existing_owner() {
     use executors::profile::ExecutionMode::{Code, Review};
 

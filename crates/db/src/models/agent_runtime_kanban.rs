@@ -16,22 +16,28 @@ pub(super) async fn sync_kanban_lifecycle(
         return Ok(());
     };
     let current_projection = applied == ReducerApply::Applied;
-    // A known terminal event and saved Host Started can settle the board even
-    // when other Run semantics could not be projected.
+    let entering_wait = matches!(
+        status,
+        AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
+    ) && status != previous.0;
+    // These lifecycle events can establish or settle an evidenced start even
+    // when the host had to quarantine some of the Run's other semantics.
     if !(current_projection
         || (applied == ReducerApply::AppliedDegraded
-            && (status == AgentRunStatus::Running || status.is_terminal())))
+            && (status == AgentRunStatus::Running || entering_wait || status.is_terminal())))
     {
         return Ok(());
     }
 
     let new_attempt = previous.1 != Some(event.run_attempt_id);
-    let mut starting = status == AgentRunStatus::Running
-        && (matches!(
+    let before_running = new_attempt
+        || matches!(
             previous.0,
             AgentRunStatus::Pending | AgentRunStatus::Starting
-        ) || new_attempt);
-    if status == AgentRunStatus::Running && previous.0 == AgentRunStatus::Cancelling && !starting {
+        );
+    let mut starting = status == AgentRunStatus::Running && before_running;
+    let was_cancelling = previous.0 == AgentRunStatus::Cancelling;
+    if status == AgentRunStatus::Running && was_cancelling && !starting {
         // The cancellation request can project before the host's first Started.
         // Ordinary Running updates have their own timestamp and do not acquire.
         let started_at: Option<DateTime<Utc>> = sqlx::query_scalar(
@@ -43,25 +49,20 @@ pub(super) async fn sync_kanban_lifecycle(
         starting = started_at == Some(event.timestamp);
     }
     let terminal = status.is_terminal() && (new_attempt || !previous.0.is_terminal());
-    let awaiting_attention = matches!(
-        status,
-        AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
-    ) && status != previous.0;
-    let moved = if starting || terminal {
-        let can_acquire = starting
-            || (terminal
-                && (new_attempt
-                    || matches!(
-                        previous.0,
-                        AgentRunStatus::Pending
-                            | AgentRunStatus::Starting
-                            | AgentRunStatus::Cancelling
-                    )));
+    let waiting_without_running = entering_wait && (before_running || was_cancelling);
+    let degraded_wait = !current_projection
+        && matches!(
+            previous.0,
+            AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
+        );
+    let terminal_can_acquire = terminal && (before_running || was_cancelling || degraded_wait);
+    let can_acquire = starting || waiting_without_running || terminal_can_acquire;
+    let moved = if can_acquire || terminal {
         sync_status(tx, event, status, can_acquire).await?
     } else {
         false
     };
-    if moved || (current_projection && (starting || awaiting_attention || terminal)) {
+    if moved || (current_projection && (starting || entering_wait || terminal)) {
         let issue_id: Option<Uuid> = sqlx::query_scalar(
             "SELECT l.issue_id FROM local_workspace_links l JOIN agent_runs r ON r.workspace_id = l.workspace_id WHERE r.id = ?",
         ).bind(event.agent_run_id).fetch_optional(&mut **tx).await?;
