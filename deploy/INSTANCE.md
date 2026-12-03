@@ -154,6 +154,23 @@ and browser. Replacing a VAPID key requires browser resubscription because the
 Push service binds the subscription to the original public key. A registration
 created after removal starts with all seven events enabled.
 
+### Outbox recovery
+
+The registration worker reads committed Run and question state separately from
+the delivery worker. An Outbox registration error leaves that state available
+for normal Run execution and answers. Check the server log for
+`Web Push registration unavailable` and resolve the Outbox or storage error.
+
+On the next healthy pass, including after restart, the worker can recover jobs
+from the previous hour for subscriptions that were already opted in. It uses
+the original event age and retained Outbox receipts to avoid replay. Events
+older than an hour, removed subscriptions, and events before the current opt-in
+or Workspace link are outside that recovery window. The worker only sees
+committed source state that is still recorded. A replaced attempt's completion,
+or a question that was answered or expired during the outage, is ineligible for
+delivery. The existing limits on delivery age and retries also apply during
+recovery. Outbox recovery does not guarantee delivery to a device.
+
 ### Mobile verification
 
 Use an isolated HTTPS instance, a test Project and consenting test devices.

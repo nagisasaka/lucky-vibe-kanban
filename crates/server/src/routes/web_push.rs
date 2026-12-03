@@ -1,5 +1,5 @@
-//! Optional browser Web Push. Canonical DB triggers own event admission; this
-//! bounded dispatcher only delivers committed, still-actionable notifications.
+//! Optional browser Web Push. The worker admits jobs from committed runtime
+//! state and checks that each notification is still actionable before sending.
 use std::{sync::Arc, time::Duration};
 
 use axum::{
@@ -101,6 +101,17 @@ pub(super) async fn router(
         config,
         delivery_gate: Arc::new(DeliveryGate::new(&data_dir)),
     };
+    {
+        let pool = deployment.db().pool.clone();
+        tokio::spawn(async move {
+            loop {
+                if project_deliveries(&pool).await.is_err() {
+                    tracing::warn!("Web Push registration unavailable; retrying later");
+                }
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+    }
     {
         let worker = service.clone();
         let pool = deployment.db().pool.clone();
@@ -555,6 +566,51 @@ async fn delivery_enabled(pool: &SqlitePool, item: &Delivery) -> anyhow::Result<
     Ok(current)
 }
 
+async fn project_deliveries(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Candidate {
+        subscription_id: Uuid,
+        event_key: String,
+        run_id: Uuid,
+        attempt_id: Uuid,
+        reference_id: Option<String>,
+        kind: String,
+        created_at: i64,
+    }
+
+    // Read without holding SQLite's writer lock. If a concurrent commit
+    // invalidates the snapshot before the insert (e.g. consent changes), WAL
+    // rejects the upgrade and the worker starts from a fresh snapshot next pass.
+    let mut tx = pool.begin().await?;
+    let subscribed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM web_push_subscriptions WHERE event_mask!=0)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if subscribed {
+        let pending = sqlx::query_as::<_, Candidate>(include_str!("web_push/project.sql"))
+            .fetch_all(&mut *tx)
+            .await?;
+        if !pending.is_empty() {
+            let mut insert = sqlx::QueryBuilder::new(
+                "INSERT INTO web_push_deliveries(subscription_id,event_key,agent_run_id,attempt_id,reference_id,kind,created_at) ",
+            );
+            insert.push_values(pending, |mut row, job| {
+                row.push_bind(job.subscription_id)
+                    .push_bind(job.event_key)
+                    .push_bind(job.run_id)
+                    .push_bind(job.attempt_id)
+                    .push_bind(job.reference_id)
+                    .push_bind(job.kind)
+                    .push_bind(job.created_at);
+            });
+            insert.push(" ON CONFLICT(subscription_id,event_key) DO NOTHING");
+            insert.build().execute(&mut *tx).await?;
+        }
+    }
+    tx.commit().await
+}
+
 async fn dispatch<F, Fut>(
     pool: &SqlitePool,
     service: &PushService,
@@ -677,6 +733,9 @@ where
 #[cfg(test)]
 const CURRENT_MIGRATION: &str =
     include_str!("../../../db/migrations/20261202020000_web_push_current_events.sql");
+#[cfg(test)]
+const ISOLATION_MIGRATION: &str =
+    include_str!("../../../db/migrations/20261202030000_web_push_isolate_registration.sql");
 
 #[cfg(test)]
 mod tests {
@@ -762,8 +821,8 @@ mod lifecycle_tests {
         sqlx::raw_sql("PRAGMA foreign_keys=ON;
             CREATE TABLE projects(id BLOB PRIMARY KEY);
             CREATE TABLE agent_runs(id BLOB PRIMARY KEY,workspace_id BLOB,session_id BLOB,status TEXT,provider_id TEXT,request_envelope TEXT,created_at TEXT);
-            CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB);
-            CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,status TEXT);
+            CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB,updated_at TEXT DEFAULT (datetime('now','subsec')));
+            CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,status TEXT,finished_at TEXT);
             CREATE TABLE agent_run_state(agent_run_id BLOB,last_run_attempt_number INTEGER);
             CREATE TABLE agent_process_registry(run_attempt_id BLOB PRIMARY KEY,process_started_at TEXT);
             CREATE TABLE agent_question_answers(question_id TEXT PRIMARY KEY,session_id BLOB,request_id BLOB,result TEXT);
@@ -791,14 +850,16 @@ mod lifecycle_tests {
             .execute(&pool)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?,?)")
-            .bind(run)
-            .bind(project)
-            .bind(Uuid::new_v4())
-            .execute(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'running')")
+        sqlx::query(
+            "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id) VALUES(?,?,?)",
+        )
+        .bind(run)
+        .bind(project)
+        .bind(Uuid::new_v4())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,attempt_number,status) VALUES(?,?,1,'running')")
             .bind(attempt)
             .bind(run)
             .execute(&pool)
@@ -824,9 +885,31 @@ mod lifecycle_tests {
                 .execute(&pool)
                 .await
                 .unwrap();
+            isolate(&pool).await;
         }
         (pool, project, run, attempt)
     }
+    async fn isolate(pool: &SqlitePool) {
+        sqlx::raw_sql(ISOLATION_MIGRATION)
+            .execute(pool)
+            .await
+            .unwrap();
+        // Ensure fixture events have a distinct clock tick from the cutover.
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+
+    async fn finish(pool: &SqlitePool, status: &str) {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("UPDATE agent_runs SET status=?")
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE agent_run_attempts SET status=?,finished_at=coalesce(finished_at,datetime('now','subsec'))")
+            .bind(status).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     async fn event(pool: &SqlitePool, run: Uuid, attempt: Uuid, sequence: i64, kind: &str) {
         let envelope = json!({"agent_run_id":run,"run_attempt_id":attempt,"payload":{"type":kind,"data":{"input_id":"question-1","approval_id":"approval-1","status":"succeeded"}}});
         canonical_event(pool, run, attempt, sequence, envelope).await;
@@ -838,7 +921,7 @@ mod lifecycle_tests {
         sequence: i64,
         envelope: Value,
     ) {
-        sqlx::query("INSERT INTO agent_events VALUES(?,?,?,?,1,?,?,datetime('now'))")
+        sqlx::query("INSERT INTO agent_events VALUES(?,?,?,?,1,?,?,datetime('now','subsec'))")
             .bind(Uuid::new_v4())
             .bind(run)
             .bind(run)
@@ -871,7 +954,7 @@ mod lifecycle_tests {
             .execute(pool)
             .await
             .unwrap();
-        sqlx::query("UPDATE agent_process_registry SET process_started_at=datetime('now') WHERE run_attempt_id=?")
+        sqlx::query("UPDATE agent_process_registry SET process_started_at=coalesce(process_started_at,datetime('now','subsec')) WHERE run_attempt_id=?")
             .bind(attempt).execute(pool).await.unwrap();
     }
     async fn count(pool: &SqlitePool) -> i64 {
@@ -880,7 +963,12 @@ mod lifecycle_tests {
             .await
             .unwrap()
     }
+    async fn projected_count(pool: &SqlitePool) -> i64 {
+        project_deliveries(pool).await.unwrap();
+        count(pool).await
+    }
     async fn job(pool: &SqlitePool) -> Delivery {
+        project_deliveries(pool).await.unwrap();
         sqlx::query_as("SELECT d.*,s.owner,s.sealed,r.workspace_id,r.session_id,l.project_id,l.issue_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id=d.subscription_id JOIN agent_runs r ON r.id=d.agent_run_id JOIN local_workspace_links l ON l.workspace_id=r.workspace_id ORDER BY d.id LIMIT 1")
             .fetch_one(pool).await.unwrap()
     }
@@ -1016,6 +1104,127 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn isolation_cutover_preserves_outbox_and_never_backfills_preexisting_sources() {
+        let (pool, _, run, attempt) = fixture_at("sqlite::memory:", false).await;
+        sqlx::raw_sql(CURRENT_MIGRATION)
+            .execute(&pool)
+            .await
+            .unwrap();
+        event(&pool, run, attempt, 1, "approval_requested").await;
+        start_process(&pool, attempt).await;
+        // No row was admitted for these source events before the migration.
+        sqlx::query("DELETE FROM web_push_deliveries WHERE kind='started'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE web_push_deliveries SET tries=2,next_at=1900000000,finished=1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE sqlite_sequence SET seq=500 WHERE name='web_push_deliveries'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        isolate(&pool).await;
+        assert_eq!(projected_count(&pool).await, 2);
+        async_event(&pool, run, attempt, 2, "after-migration").await;
+        assert_eq!(projected_count(&pool).await, 4);
+        let receipts: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
+            "SELECT id,tries,next_at,finished FROM web_push_deliveries WHERE kind='approval_requested' ORDER BY id",
+        ).fetch_all(&pool).await.unwrap();
+        assert_eq!(receipts, vec![(1, 2, 1900000000, 1), (2, 2, 1900000000, 1)]);
+        let high: i64 = sqlx::query_scalar("SELECT max(id) FROM web_push_deliveries")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(high, 502);
+    }
+
+    #[tokio::test]
+    async fn origin_writes_survive_outbox_full_and_worker_recovers_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = format!(
+            "sqlite://{}?mode=rwc",
+            dir.path().join("push.sqlite").display()
+        );
+        let (pool, _, run, attempt) = fixture_at(&url, true).await;
+        // Sequence overflow is real SQLITE_FULL even though the source tables remain writable.
+        let updated = sqlx::query(
+            "UPDATE sqlite_sequence SET seq=9223372036854775807 WHERE name='web_push_deliveries'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(updated.rows_affected(), 1);
+        start_process(&pool, attempt).await;
+        event(&pool, run, attempt, 1, "input_requested").await;
+        async_event(&pool, run, attempt, 2, "batch-during-failure").await;
+        finish(&pool, "succeeded").await;
+        let error = project_deliveries(&pool).await.unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().code().as_deref(),
+            Some("13")
+        );
+        assert_eq!(count(&pool).await, 0);
+        pool.close().await;
+
+        let reopened = SqlitePool::connect(&url).await.unwrap();
+        assert!(project_deliveries(&reopened).await.is_err());
+        sqlx::query("DELETE FROM sqlite_sequence WHERE name='web_push_deliveries'")
+            .execute(&reopened)
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            assert_eq!(projected_count(&reopened).await, 8);
+        }
+        let jobs: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT kind FROM web_push_deliveries ORDER BY kind")
+                .fetch_all(&reopened)
+                .await
+                .unwrap();
+        assert_eq!(
+            jobs,
+            ["async_questions", "input_requested", "started", "succeeded"]
+        );
+        let expired: Delivery = sqlx::query_as("SELECT d.*,s.owner,s.sealed,r.workspace_id,r.session_id,l.project_id,l.issue_id FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id=d.subscription_id JOIN agent_runs r ON r.id=d.agent_run_id JOIN local_workspace_links l ON l.workspace_id=r.workspace_id WHERE d.kind='async_questions' LIMIT 1")
+            .fetch_one(&reopened).await.unwrap();
+        assert!(!actionable(&reopened, &expired).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn late_admission_respects_subscription_opt_in_and_backlog_age() {
+        let (pool, project, run, attempt) = fixture().await;
+        sqlx::query("UPDATE web_push_subscriptions SET event_mask=0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        async_event(&pool, run, attempt, 1, "before-opt-in").await;
+        sqlx::query("UPDATE web_push_subscriptions SET event_mask=64 WHERE endpoint_hash='0'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed) VALUES(?,?,?,'new',X'00')")
+            .bind(Uuid::new_v4()).bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        async_event(&pool, run, attempt, 2, "stale").await;
+        sqlx::query(
+            "UPDATE agent_events SET created_at=datetime('now','-2 hours') WHERE sequence=2",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        async_event(&pool, run, attempt, 3, "after-opt-in").await;
+        assert_eq!(projected_count(&pool).await, 2);
+        let references: Vec<String> =
+            sqlx::query_scalar("SELECT DISTINCT reference_id FROM web_push_deliveries")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(references, ["after-opt-in"]);
+    }
+
+    #[tokio::test]
     async fn process_start_is_distinct_from_queue_and_progress_and_occurs_once_per_run() {
         let (pool, _, run, attempt) = fixture().await;
         sqlx::query("UPDATE agent_runs SET provider_id='claude_code',status='starting'")
@@ -1028,27 +1237,24 @@ mod lifecycle_tests {
             .await
             .unwrap();
         event(&pool, run, attempt, 1, "lifecycle_changed").await;
-        assert_eq!(count(&pool).await, 0);
+        assert_eq!(projected_count(&pool).await, 0);
         start_process(&pool, attempt).await;
         start_process(&pool, attempt).await;
         let next = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,2,'running')")
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,attempt_number,status) VALUES(?,?,2,'running')")
             .bind(next)
             .bind(run)
             .execute(&pool)
             .await
             .unwrap();
         start_process(&pool, next).await;
-        assert_eq!(count(&pool).await, 2);
+        assert_eq!(projected_count(&pool).await, 2);
         let item = job(&pool).await;
         assert_eq!(item.kind, "started");
         assert_eq!(item.attempt_id, Some(attempt));
-        sqlx::query("UPDATE agent_runs SET status='succeeded'")
-            .execute(&pool)
-            .await
-            .unwrap();
+        finish(&pool, "succeeded").await;
         assert!(actionable(&pool, &item).await.unwrap());
-        assert_eq!(count(&pool).await, 4);
+        assert_eq!(projected_count(&pool).await, 4);
     }
 
     #[tokio::test]
@@ -1056,7 +1262,7 @@ mod lifecycle_tests {
         let (pool, _, run, attempt) = fixture().await;
         async_event(&pool, run, attempt, 1, "message-1").await;
         async_event(&pool, run, attempt, 2, "message-1").await;
-        assert_eq!(count(&pool).await, 2);
+        assert_eq!(projected_count(&pool).await, 2);
         let item = job(&pool).await;
         assert_eq!(item.kind, "async_questions");
         assert!(actionable(&pool, &item).await.unwrap());
@@ -1081,17 +1287,18 @@ mod lifecycle_tests {
             ..item
         };
         assert!(actionable(&pool, &item).await.unwrap());
-        sqlx::query("UPDATE agent_runs SET status='succeeded'")
+        finish(&pool, "succeeded").await;
+        assert!(!actionable(&pool, &item).await.unwrap());
+        sqlx::query("UPDATE agent_run_attempts SET status='running',finished_at=NULL")
             .execute(&pool)
             .await
             .unwrap();
-        assert!(!actionable(&pool, &item).await.unwrap());
         sqlx::query("UPDATE agent_runs SET status='running'")
             .execute(&pool)
             .await
             .unwrap();
         assert!(actionable(&pool, &item).await.unwrap());
-        sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,2,'running')")
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,attempt_number,status) VALUES(?,?,2,'running')")
             .bind(Uuid::new_v4())
             .bind(run)
             .execute(&pool)
@@ -1172,8 +1379,14 @@ mod lifecycle_tests {
     #[tokio::test]
     async fn notification_links_include_the_exact_batch_and_attempt() {
         let (pool, _, run, attempt) = fixture().await;
-        async_event(&pool, run, attempt, 1, "batch-1").await;
-        async_event(&pool, run, attempt, 2, "batch-2").await;
+        async_event(&pool, run, attempt, 1, "z-first-batch").await;
+        async_event(&pool, run, attempt, 2, "a-later-batch").await;
+        sqlx::query(
+            "UPDATE agent_events SET created_at=(SELECT min(created_at) FROM agent_events)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let first = job(&pool).await;
         let url =
             url::Url::parse(&format!("https://lvk.example{}", notification_url(&first))).unwrap();
@@ -1181,7 +1394,10 @@ mod lifecycle_tests {
             .query_pairs()
             .collect::<std::collections::HashMap<_, _>>();
         assert_eq!(params["agent_run_id"], run.to_string());
-        assert_eq!(params["push_target"], format!("async:{attempt}:batch-1"));
+        assert_eq!(
+            params["push_target"],
+            format!("async:{attempt}:z-first-batch")
+        );
         let invalid = Delivery {
             reference_id: Some("bad&session_id=foreign".into()),
             ..first
@@ -1262,10 +1478,11 @@ mod lifecycle_tests {
                 json!(mapped.durable_events[0]),
             )
             .await;
+            project_deliveries(&pool).await.unwrap();
             let row: (String, String) = sqlx::query_as("SELECT d.kind,s.endpoint_hash FROM web_push_deliveries d JOIN web_push_subscriptions s ON s.id=d.subscription_id ORDER BY d.id DESC LIMIT 1")
                 .fetch_one(&pool).await.unwrap();
             assert_eq!(row, (kind.into(), (sequence - 1).to_string()));
-            assert_eq!(count(&pool).await, sequence as i64);
+            assert_eq!(projected_count(&pool).await, sequence as i64);
         }
         assert!(actionable(&pool, &job(&pool).await).await.unwrap());
     }
@@ -1325,6 +1542,7 @@ mod lifecycle_tests {
     async fn dispatch_sends_live_async_question_and_suppresses_unanswered_expired_question() {
         let (pool, _, run, attempt) = fixture().await;
         let (_dir, service) = dispatch_fixture(&pool).await;
+        tokio::time::sleep(Duration::from_millis(2)).await;
         sqlx::query("UPDATE web_push_subscriptions SET event_mask=64")
             .execute(&pool)
             .await
@@ -1338,6 +1556,7 @@ mod lifecycle_tests {
             sends.set(sends.get() + 1);
             std::future::ready(Ok(201))
         };
+        project_deliveries(&pool).await.unwrap();
         dispatch(&pool, &service, transport).await.unwrap();
         assert_eq!(sends.get(), 1);
 
@@ -1351,6 +1570,7 @@ mod lifecycle_tests {
                 .await
                 .unwrap();
         }
+        project_deliveries(&pool).await.unwrap();
         dispatch(&pool, &service, transport).await.unwrap();
         assert_eq!(sends.get(), 1);
 
@@ -1381,6 +1601,7 @@ mod lifecycle_tests {
                 Ok(201)
             }
         };
+        project_deliveries(&pool).await.unwrap();
         dispatch(&pool, &service, terminate_after_first_send)
             .await
             .unwrap();
@@ -1407,7 +1628,9 @@ mod lifecycle_tests {
 
         let (pool, _, _, attempt) = fixture().await;
         let (dir, service) = dispatch_fixture(&pool).await;
+        tokio::time::sleep(Duration::from_millis(2)).await;
         start_process(&pool, attempt).await;
+        project_deliveries(&pool).await.unwrap();
         let sends = AtomicUsize::new(0);
         let transport = |message| {
             let request = web_push::request_builder::build_request::<reqwest::Body>(message);
@@ -1442,6 +1665,7 @@ mod lifecycle_tests {
         );
         delivery.unwrap();
         drop(separate_process_gate.lock().await.unwrap());
+        project_deliveries(&pool).await.unwrap();
         dispatch(&pool, &service, transport).await.unwrap();
         assert_eq!(sends.load(Ordering::SeqCst), 1);
         for expected_tries in 1..=2 {
@@ -1456,10 +1680,11 @@ mod lifecycle_tests {
                 .execute(&pool)
                 .await
                 .unwrap();
+            project_deliveries(&pool).await.unwrap();
             dispatch(&pool, &service, transport).await.unwrap();
         }
         assert_eq!(sends.load(Ordering::SeqCst), 3);
-        assert_eq!(count(&pool).await, 0);
+        assert_eq!(projected_count(&pool).await, 0);
         let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM web_push_subscriptions")
             .fetch_one(&pool)
             .await
@@ -1525,17 +1750,14 @@ mod lifecycle_tests {
                 .unwrap();
         assert_eq!(mask, 0);
         event(&reopened, run, attempt, 1, "input_requested").await;
-        assert_eq!(count(&reopened).await, 1);
+        assert_eq!(projected_count(&reopened).await, 1);
         reopened.close().await;
     }
 
     #[tokio::test]
     async fn delivery_checks_latest_preferences_and_consumed_receipts() {
         let (pool, _, _, _) = fixture().await;
-        sqlx::query("UPDATE agent_runs SET status='succeeded'")
-            .execute(&pool)
-            .await
-            .unwrap();
+        finish(&pool, "succeeded").await;
         let item = job(&pool).await;
         assert!(delivery_enabled(&pool, &item).await.unwrap());
         sqlx::query("UPDATE web_push_subscriptions SET event_mask=0 WHERE id=?")
@@ -1595,20 +1817,20 @@ mod lifecycle_tests {
                 "started" => start_process(&pool, attempt).await,
                 "async_questions" => async_event(&pool, run, attempt, 1, "message-1").await,
                 _ => {
-                    sqlx::query("UPDATE agent_runs SET status=?")
-                        .bind(kind)
-                        .execute(&pool)
-                        .await
-                        .unwrap();
+                    finish(&pool, kind).await;
                 }
             }
-            assert_eq!(count(&pool).await, 1, "{kind}");
+            assert_eq!(projected_count(&pool).await, 1, "{kind}");
             sqlx::query("UPDATE web_push_subscriptions SET event_mask=127 WHERE id=?")
                 .bind(id)
                 .execute(&pool)
                 .await
                 .unwrap();
-            assert_eq!(count(&pool).await, 1, "enabling must not replay {kind}");
+            assert_eq!(
+                projected_count(&pool).await,
+                1,
+                "enabling must not replay {kind}"
+            );
         }
     }
 
@@ -1635,33 +1857,27 @@ mod lifecycle_tests {
         {
             event(&pool, run, attempt, sequence as i64 + 1, kind).await;
         }
-        assert_eq!(count(&pool).await, 0);
+        assert_eq!(projected_count(&pool).await, 0);
         event(&pool, run, attempt, 5, "input_requested").await;
         event(&pool, run, attempt, 6, "approval_requested").await;
-        assert_eq!(count(&pool).await, 4);
+        assert_eq!(projected_count(&pool).await, 4);
         // Projection updates that stay running and repeated terminal updates do
         // not create duplicates. Completion is not a provider message event.
         sqlx::query("UPDATE agent_runs SET status='running'")
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(count(&pool).await, 4);
-        sqlx::query("UPDATE agent_runs SET status='succeeded'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count(&pool).await, 6);
-        sqlx::query("UPDATE agent_runs SET status='succeeded'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count(&pool).await, 6);
+        assert_eq!(projected_count(&pool).await, 4);
+        finish(&pool, "succeeded").await;
+        assert_eq!(projected_count(&pool).await, 6);
+        finish(&pool, "succeeded").await;
+        assert_eq!(projected_count(&pool).await, 6);
         sqlx::query("DELETE FROM web_push_subscriptions WHERE project_id=?")
             .bind(project)
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(count(&pool).await, 0);
+        assert_eq!(projected_count(&pool).await, 0);
     }
     #[tokio::test]
     async fn resolved_expired_and_retried_questions_are_not_actionable() {
@@ -1673,13 +1889,10 @@ mod lifecycle_tests {
             match resolution {
                 "resolved" => event(&pool, run, attempt, 2, "input_resolved").await,
                 "terminal" => {
-                    sqlx::query("UPDATE agent_runs SET status='crashed'")
-                        .execute(&pool)
-                        .await
-                        .unwrap();
+                    finish(&pool, "crashed").await;
                 }
                 "retry" => {
-                    sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,2,'running')")
+                    sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,attempt_number,status) VALUES(?,?,2,'running')")
                         .bind(Uuid::new_v4())
                         .bind(run)
                         .execute(&pool)
@@ -1687,7 +1900,7 @@ mod lifecycle_tests {
                         .unwrap();
                 }
                 _ => {
-                    sqlx::query("INSERT INTO agent_run_commands(agent_run_id,created_at,command_envelope) VALUES(?,datetime('now'),?)").bind(run)
+                    sqlx::query("INSERT INTO agent_run_commands(agent_run_id,created_at,command_envelope) VALUES(?,datetime('now','subsec'),?)").bind(run)
                     .bind(json!({"command":{"type":"submit_input","data":{"input_id":"question-1"}}}).to_string()).execute(&pool).await.unwrap();
                 }
             }
@@ -1704,11 +1917,7 @@ mod lifecycle_tests {
             "audit_failed",
         ] {
             let (pool, _, run, _) = fixture().await;
-            sqlx::query("UPDATE agent_runs SET status=?")
-                .bind(status)
-                .execute(&pool)
-                .await
-                .unwrap();
+            finish(&pool, status).await;
             let item = job(&pool).await;
             assert_eq!(item.kind, status);
             assert!(actionable(&pool, &item).await.unwrap());
@@ -1725,28 +1934,25 @@ mod lifecycle_tests {
             .await
             .unwrap();
         event(&pool, run, attempt, 1, "input_requested").await;
-        sqlx::query("UPDATE agent_runs SET status='failed'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert_eq!(count(&pool).await, 4);
+        finish(&pool, "failed").await;
+        assert_eq!(projected_count(&pool).await, 4);
     }
     #[tokio::test]
-    async fn event_and_delivery_rollback_together_and_replay_is_deduplicated() {
+    async fn rolled_back_sources_are_never_admitted_and_replay_is_deduplicated() {
         let (pool, _, run, attempt) = fixture().await;
         event(&pool, run, attempt, 1, "approval_requested").await;
         sqlx::query("INSERT OR IGNORE INTO agent_events SELECT * FROM agent_events")
             .execute(&pool)
             .await
             .unwrap();
-        assert_eq!(count(&pool).await, 2);
+        assert_eq!(projected_count(&pool).await, 2);
         let mut tx = pool.begin().await.unwrap();
         sqlx::query("UPDATE agent_runs SET status='failed'")
             .execute(&mut *tx)
             .await
             .unwrap();
         tx.rollback().await.unwrap();
-        assert_eq!(count(&pool).await, 2);
+        assert_eq!(projected_count(&pool).await, 2);
     }
 }
 
@@ -1760,7 +1966,7 @@ mod api_tests {
     #[tokio::test]
     async fn authenticated_registration_is_owner_scoped_renewable_and_removable() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY,name TEXT); CREATE TABLE agent_runs(id BLOB PRIMARY KEY,status TEXT,provider_id TEXT,workspace_id BLOB); CREATE TABLE agent_events(event_id BLOB,agent_run_id BLOB,run_attempt_id BLOB,sequence INTEGER,event_envelope TEXT); CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB); CREATE TABLE agent_process_registry(run_attempt_id BLOB,process_started_at TEXT);").execute(&pool).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY,name TEXT); CREATE TABLE agent_runs(id BLOB PRIMARY KEY,status TEXT,provider_id TEXT,workspace_id BLOB); CREATE TABLE agent_events(event_id BLOB,agent_run_id BLOB,run_attempt_id BLOB,sequence INTEGER,event_envelope TEXT,created_at TEXT); CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,finished_at TEXT); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB,updated_at TEXT DEFAULT (datetime('now','subsec'))); CREATE TABLE agent_process_registry(run_attempt_id BLOB,process_started_at TEXT);").execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../../db/migrations/20261018180000_web_push.sql"
         ))
@@ -1814,6 +2020,10 @@ mod api_tests {
         .await
         .unwrap();
         sqlx::raw_sql(CURRENT_MIGRATION)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(ISOLATION_MIGRATION)
             .execute(&pool)
             .await
             .unwrap();

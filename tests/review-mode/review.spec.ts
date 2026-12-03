@@ -153,19 +153,7 @@ test("real UI/SQLite preserves REVIEW through reload and executes a bounded norm
   ).toBeTruthy();
 });
 
-test("PLAN answers in the same Run and keeps the finished plan in browser history", async ({
-  page,
-  request,
-}) => {
-  const traceDir = process.env.LVK_REVIEW_FIXTURE_TRACE!;
-  const previousTraces = new Set(readdirSync(traceDir));
-  const turnModes = () => readdirSync(traceDir)
-    .filter((name) => !previousTraces.has(name))
-    .flatMap((name) => readFileSync(join(traceDir, name), "utf8").trim().split("\n"))
-    .filter(Boolean)
-    .map((line) => JSON.parse(line))
-    .filter((event) => event.method === "turn/start")
-    .map((event) => event.collaboration_mode);
+async function preparePushFixture(request: APIRequestContext, key: string, mask: number) {
   const api = await configureFixture(request);
   const access = await (await request.get("/api/access/status")).json();
   const board = async (path: string, data?: unknown) => {
@@ -184,7 +172,7 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const { organizations } = await board("/organizations");
   const { data: project } = await board("/projects", {
     organization_id: organizations[0].id,
-    key: "PLANPUSH",
+    key,
     name: "PLAN Push fixture",
     color: "#008855",
   });
@@ -218,8 +206,8 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const blob = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
   withFixtureDb((database) =>
     database.prepare(
-      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,'isolated-plan-fixture',X'00',67)",
-    ).run(blob(randomUUID()), blob(randomUUID()), blob(project.id)),
+      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,?,X'00',?)",
+    ).run(blob(randomUUID()), blob(randomUUID()), blob(project.id), key, mask),
   );
   const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
   mkdirSync(directory);
@@ -235,6 +223,24 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
       data: { repos: [{ repo_id: repo.id, target_branch: "main" }] },
     },
   }, "PUT");
+  return { api, project, issue, repo, withFixtureDb, blob };
+}
+
+test("PLAN answers in the same Run and keeps the finished plan in browser history", async ({
+  page,
+  request,
+}) => {
+  const traceDir = process.env.LVK_REVIEW_FIXTURE_TRACE!;
+  const previousTraces = new Set(readdirSync(traceDir));
+  const turnModes = () => readdirSync(traceDir)
+    .filter((name) => !previousTraces.has(name))
+    .flatMap((name) => readFileSync(join(traceDir, name), "utf8").trim().split("\n"))
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((event) => event.method === "turn/start")
+    .map((event) => event.collaboration_mode);
+  const { api, project, issue, repo, withFixtureDb, blob } =
+    await preparePushFixture(request, "PLANPUSH", 67);
   const created = await api("/api/workspaces/start", {
     mode: "worktree",
     name: "PLAN browser fixture",
@@ -401,6 +407,99 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   await openControl("approval", String(approvalJob.reference_id));
   await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
   expect(await runs()).toHaveLength(3);
+});
+
+test("Outbox registration failure preserves Run startup, both question answers and completion", async ({
+  page,
+  request,
+}) => {
+  const { api, project, issue, repo, withFixtureDb, blob } =
+    await preparePushFixture(request, "PUSHFAIL", 127);
+  withFixtureDb((database) => database.exec(
+    "CREATE TRIGGER test_block_push_registration BEFORE INSERT ON web_push_deliveries BEGIN SELECT RAISE(ABORT,'test Outbox registration unavailable'); END",
+  ));
+  let planId: string;
+  let asyncId: string;
+  const jobs = (id: string) => withFixtureDb((database) => database.prepare(
+    "SELECT kind,reference_id FROM web_push_deliveries WHERE agent_run_id=? ORDER BY kind,reference_id",
+  ).all(blob(id)));
+  const starts = (id: string) => withFixtureDb((database) => database.prepare(
+    `SELECT count(*) AS count FROM agent_process_registry p
+       JOIN agent_run_attempts a ON a.id=p.run_attempt_id
+       WHERE a.agent_run_id=? AND p.process_started_at IS NOT NULL`,
+  ).get(blob(id))?.count);
+  try {
+    const created = await api("/api/workspaces/start", {
+      mode: "worktree",
+      name: "Outbox failure fixture",
+      repos: [{ repo_id: repo.id, target_branch: "main" }],
+      linked_issue: { issue_id: issue.id, remote_project_id: project.id },
+      executor_config: { executor: "CODEX", execution_mode: "plan", permission_policy: "SUPERVISED" },
+      prompt: "Ask a question during PLAN",
+    });
+    planId = created.agent_run.agent_run_id;
+    const session = created.agent_run.state.session_id;
+    const runStatus = async (id: string) => (await api(`/api/agent-runs/${id}`)).status;
+    await expect.poll(() => runStatus(planId)).toBe("awaiting_input");
+    expect(starts(planId)).toBe(1);
+    const planQuestions = () => withFixtureDb((database) => database.prepare(
+      "SELECT event_envelope FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_requested'",
+    ).all(blob(planId)));
+    expect(planQuestions()).toHaveLength(1);
+    const [planQuestion] = planQuestions();
+    const inputId = JSON.parse(String(planQuestion.event_envelope)).payload.data.input_id;
+    expect(jobs(planId)).toEqual([]);
+
+    const workspace = `/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}`;
+    await page.goto(`${workspace}?session_id=${session}&agent_run_id=${planId}`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /Review history/ }).click();
+    await expect.poll(() => runStatus(planId)).toBe("succeeded");
+    await expect(page.getByText("Fixture plan after the answer.", { exact: true })).toBeVisible();
+    const planAnswers = withFixtureDb((database) => database.prepare(
+      "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_resolved' AND json_extract(event_envelope,'$.payload.data.input_id')=?",
+    ).get(blob(planId), inputId)?.count);
+    expect(planAnswers).toBeGreaterThan(0);
+    expect(jobs(planId)).toEqual([]);
+
+    const asyncRun = await api(`/api/sessions/${session}/follow-up`, {
+      prompt: "Ask a nonblocking question and wait",
+      executor_config: { executor: "CODEX", execution_mode: "code", permission_policy: "SUPERVISED" },
+    });
+    asyncId = asyncRun.agent_run_id;
+    const pending = () => api(`/api/sessions/${session}/questions`);
+    await expect.poll(async () => (await pending()).length).toBe(3);
+    expect(await runStatus(asyncId)).toBe("running");
+    expect(starts(asyncId)).toBe(1);
+    const [question] = await pending();
+    await api(`/api/sessions/${session}/questions/answer`, {
+      request_id: randomUUID(),
+      question_id: question.id,
+      answer: "8443",
+    });
+    await expect.poll(async () => (await pending()).length).toBe(2);
+    expect(await runStatus(asyncId)).toBe("running");
+    expect(jobs(asyncId)).toEqual([]);
+    const command = randomUUID();
+    await api(`/api/agent-runs/${asyncId}/steer`, {
+      command_id: command,
+      idempotency_key: command,
+      correlation_id: randomUUID(),
+      created_at: new Date().toISOString(),
+      content: "Finish fixture.",
+    });
+    await expect.poll(() => runStatus(asyncId)).toBe("succeeded");
+    expect(await pending()).toEqual([]);
+    expect(jobs(asyncId)).toEqual([]);
+  } finally {
+    withFixtureDb((database) => database.exec("DROP TRIGGER test_block_push_registration"));
+  }
+  await expect.poll(() => jobs(planId).map((job) => job.kind)).toEqual([
+    "input_requested", "started", "succeeded",
+  ]);
+  await expect.poll(() => jobs(asyncId).map((job) => job.kind)).toEqual([
+    "async_questions", "async_questions", "started", "succeeded",
+  ]);
 });
 
 test("browser steers the current Codex Run after a Goal completes in the same Session", async ({
