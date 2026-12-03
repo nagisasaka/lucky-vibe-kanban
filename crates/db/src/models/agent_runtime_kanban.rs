@@ -87,7 +87,7 @@ struct Attempt {
     status: AgentRunStatus,
     run_status: AgentRunStatus,
     process_started_at: Option<DateTime<Utc>>,
-    kanban_start_order_unknown: bool,
+    kanban_start_at_upgrade: Option<String>,
 }
 
 impl Attempt {
@@ -136,7 +136,7 @@ async fn sync_status(
         r#"
         SELECT a.id, r.id AS run_id, r.execution_mode AS mode, a.status,
                r.status AS run_status, p.process_started_at,
-               COALESCE(p.kanban_start_order_unknown, FALSE) AS kanban_start_order_unknown
+               p.kanban_start_at_upgrade
         FROM local_workspace_links l
         JOIN agent_runs r ON r.workspace_id = l.workspace_id
         JOIN agent_run_attempts a ON a.agent_run_id = r.id
@@ -158,27 +158,36 @@ async fn sync_status(
     .await?;
     // Compare the timestamp recorded by Host Started, at its stored precision.
     // Started can be delivered late, and equal time gives the manual edit priority.
-    let eligible = |attempt: &Attempt| {
-        let is_owner = Some(attempt.id) == issue.agent_status_owner;
+    let is_owner = |attempt: &Attempt| Some(attempt.id) == issue.agent_status_owner;
+    let after_manual_edit = |attempt: &Attempt| {
         attempt.process_started_at.is_none_or(|started| {
-            match issue.agent_status_manual_changed_at {
-                Some(edited) => started > edited,
-                None => !attempt.kanban_start_order_unknown || is_owner,
-            }
+            issue
+                .agent_status_manual_changed_at
+                .is_none_or(|edited| started > edited)
         })
+    };
+    let can_own = |attempt: &Attempt| {
+        after_manual_edit(attempt)
+            && (issue.agent_status_manual_changed_at.is_some()
+                || attempt.kanban_start_at_upgrade.is_none()
+                || is_owner(attempt))
+    };
+    let participates = |attempt: &Attempt| {
+        can_own(attempt)
+            || (issue.agent_status_manual_changed_at.is_none()
+                && attempt.kanban_start_at_upgrade.as_deref() == Some("projected"))
     };
     let Some(current) = attempts.iter().find(|a| a.id == event.run_attempt_id) else {
         return Ok(false);
     };
-    let mut peers = attempts.iter().filter(|attempt| eligible(attempt));
+    let mut peers = attempts.iter().filter(|attempt| participates(attempt));
     let mut owner = peers
         .clone()
         .find(|a| Some(a.id) == issue.agent_status_owner && a.process_started_at.is_some());
 
     let mut return_id = issue.agent_status_return_id;
     let mut moved = false;
-    let current_eligible = eligible(current);
-    if can_acquire && current_eligible && current.process_started_at.is_some() {
+    if can_acquire && can_own(current) && current.process_started_at.is_some() {
         // The current Started proves that the card can move now. Pick the
         // newest known implementation start independently, including a peer
         // whose Running notification has yet to be projected.
@@ -186,7 +195,8 @@ async fn sync_status(
             peers
                 .clone()
                 .filter(|a| {
-                    a.implements()
+                    can_own(a)
+                        && a.implements()
                         && (a.id == current.id
                             || Some(a.id) == owner.map(|owner| owner.id)
                             || (a.run_id != current.run_id && !a.run_status.is_terminal()))
@@ -216,7 +226,7 @@ async fn sync_status(
 
     // An ineligible Started can resolve an apparent pending peer once the host
     // supplies evidence that it started before the edit. It cannot supply an owner.
-    if (current_eligible && !status.is_terminal())
+    if (participates(current) && !status.is_terminal())
         || peers.any(|a| a.run_id != current.run_id && !a.run_status.is_terminal())
     {
         return Ok(moved);

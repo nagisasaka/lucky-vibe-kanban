@@ -1769,6 +1769,81 @@ async fn kanban_upgrade_guards_unprojected_old_starts_and_preserves_existing_own
 }
 
 #[tokio::test]
+async fn kanban_upgrade_preserves_manual_edit_before_a_projected_run_degrades() {
+    use executors::profile::ExecutionMode::{Code, Goal};
+
+    let pool = setup_pool().await;
+    let (_, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let (old, old_attempt) = linked_run(&pool, issue, "already-projected", Code).await;
+    lifecycle(&pool, &old, &old_attempt, 1, AgentRunStatus::Running, true).await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    let (_, workspace) = insert_anchors(&pool).await;
+    let owned_issue = board_fixture(&pool, workspace).await;
+    let (peer, peer_attempt) = linked_run(&pool, owned_issue, "legacy-peer", Code).await;
+    let (owner, owner_attempt) = linked_run(&pool, owned_issue, "legacy-owner", Goal).await;
+    lifecycle(&pool, &peer, &peer_attempt, 1, AgentRunStatus::Running, true).await;
+    lifecycle(&pool, &owner, &owner_attempt, 1, AgentRunStatus::Running, true).await;
+
+    // Recreate the old manual assignment and remove the upgrade-only marker
+    // before applying the migration to the already projected Started.
+    sqlx::query("UPDATE local_issues SET status_id=(SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind='done') WHERE id=?")
+        .bind(issue).execute(&pool).await.unwrap();
+    sqlx::query("ALTER TABLE agent_process_registry DROP COLUMN kanban_start_at_upgrade")
+        .execute(&pool)
+        .await
+        .unwrap();
+    migrate_kanban_start_guard(&pool).await;
+    AgentRunRecord::record_projection_failure_and_advance_cursor(
+        &pool,
+        old.agent_run_id,
+        old_attempt.run_attempt_id,
+        2,
+        "fixture",
+        "first degradation after upgrade",
+    )
+    .await
+    .unwrap();
+    lifecycle(
+        &pool,
+        &old,
+        &old_attempt,
+        2,
+        AgentRunStatus::AuditFailed,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "Done");
+
+    lifecycle(&pool, &owner, &owner_attempt, 2, AgentRunStatus::Failed, true).await;
+    assert_eq!(board_status(&pool, owned_issue).await, "In Progress");
+    lifecycle(&pool, &peer, &peer_attempt, 2, AgentRunStatus::Succeeded, true).await;
+    assert_eq!(board_status(&pool, owned_issue).await, "In Review");
+
+    let (fresh, fresh_attempt) = linked_run(&pool, issue, "fresh-after-upgrade", Goal).await;
+    lifecycle(
+        &pool,
+        &fresh,
+        &fresh_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(
+        &pool,
+        &fresh,
+        &fresh_attempt,
+        2,
+        AgentRunStatus::Failed,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Review");
+}
+
+#[tokio::test]
 async fn kanban_study_does_not_restore_an_invalid_column() {
     use executors::profile::ExecutionMode::Plan;
 

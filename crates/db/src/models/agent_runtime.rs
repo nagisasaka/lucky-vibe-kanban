@@ -2561,6 +2561,10 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+        migrate_kanban_start_guard(pool).await;
+    }
+
+    async fn migrate_kanban_start_guard(pool: &SqlitePool) {
         sqlx::raw_sql(include_str!(
             "../../migrations/20261203041000_guard_unprojected_kanban_starts.sql"
         ))
