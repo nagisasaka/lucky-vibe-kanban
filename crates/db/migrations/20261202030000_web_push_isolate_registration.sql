@@ -1,9 +1,4 @@
 -- Notification admission happens in the worker after the source commits.
-DROP TRIGGER web_push_question;
-DROP TRIGGER web_push_async_questions;
-DROP TRIGGER web_push_started;
-DROP TRIGGER web_push_terminal;
-
 -- Date range reads use the same timestamp conversion for SQLx's RFC 3339
 -- timestamps and SQLite's datetime defaults.
 CREATE INDEX idx_agent_events_created_epoch ON agent_events(unixepoch(created_at,'subsec'));

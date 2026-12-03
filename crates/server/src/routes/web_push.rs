@@ -1023,7 +1023,9 @@ mod lifecycle_tests {
                 .unwrap()
                 .is_empty()
         );
+        isolate(&pool).await;
         async_event(&pool, run, attempt, 4, "new-message").await;
+        assert_eq!(projected_count(&pool).await, 4);
         let newest: i64 = sqlx::query_scalar("SELECT max(id) FROM web_push_deliveries")
             .fetch_one(&pool)
             .await
@@ -1106,17 +1108,14 @@ mod lifecycle_tests {
     #[tokio::test]
     async fn isolation_cutover_preserves_outbox_and_never_backfills_preexisting_sources() {
         let (pool, _, run, attempt) = fixture_at("sqlite::memory:", false).await;
+        event(&pool, run, attempt, 1, "approval_requested").await;
         sqlx::raw_sql(CURRENT_MIGRATION)
             .execute(&pool)
             .await
             .unwrap();
-        event(&pool, run, attempt, 1, "approval_requested").await;
         start_process(&pool, attempt).await;
-        // No row was admitted for these source events before the migration.
-        sqlx::query("DELETE FROM web_push_deliveries WHERE kind='started'")
-            .execute(&pool)
-            .await
-            .unwrap();
+        async_event(&pool, run, attempt, 2, "before-cutover").await;
+        assert_eq!(count(&pool).await, 2);
         sqlx::query("UPDATE web_push_deliveries SET tries=2,next_at=1900000000,finished=1")
             .execute(&pool)
             .await
@@ -1128,7 +1127,7 @@ mod lifecycle_tests {
 
         isolate(&pool).await;
         assert_eq!(projected_count(&pool).await, 2);
-        async_event(&pool, run, attempt, 2, "after-migration").await;
+        async_event(&pool, run, attempt, 3, "after-migration").await;
         assert_eq!(projected_count(&pool).await, 4);
         let receipts: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
             "SELECT id,tries,next_at,finished FROM web_push_deliveries WHERE kind='approval_requested' ORDER BY id",

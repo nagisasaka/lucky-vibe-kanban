@@ -58,18 +58,16 @@ export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
         : null;
     // A linked nonblocking input can be answered while an independent approval
     // is pending. The ordinary composer still shows the approval first.
-    const selectedInput =
-      selected?.kind === 'input' &&
-      deriveCanonicalAgentRunActionPolicy(state, events, selected.referenceId)
-        .submit_input.allowed
-        ? findLatestUnresolvedCanonicalControl(
+    const selectedInputId =
+      selected?.kind === 'input'
+        ? deriveCanonicalAgentRunActionPolicy(
+            state,
             events,
-            'input',
             selected.referenceId
-          )
+          ).submit_input.controlId
         : null;
 
-    if (policy.resolve_approval.allowed && !selectedInput) {
+    if (policy.resolve_approval.allowed && selectedInputId === null) {
       const control =
         (selected?.kind === 'approval' &&
           findLatestUnresolvedCanonicalControl(
@@ -117,28 +115,24 @@ export function useWorkspacePendingApproval(): WorkspacePendingApproval | null {
       }
     }
 
-    if (selectedInput || policy.submit_input.allowed) {
-      const control =
-        selectedInput ?? findLatestUnresolvedCanonicalControl(events, 'input');
-      if (control?.kind === 'input') {
-        const requested = events.findLast(
-          (event) =>
-            event.payload.type === 'input_requested' &&
-            event.payload.data.input_id === control.controlId
-        );
-        const questions =
-          requested?.payload.type === 'input_requested'
-            ? nativeInputQuestions(requested.payload.data.provider_metadata)
-            : null;
+    const inputId = selectedInputId ?? policy.submit_input.controlId;
+    if (inputId !== null) {
+      const requested = events.findLast(
+        (event) =>
+          event.payload.type === 'input_requested' &&
+          event.payload.data.input_id === inputId
+      );
+      if (requested?.payload.type === 'input_requested') {
+        const { prompt, provider_metadata } = requested.payload.data;
         return {
           kind: 'input',
           agentRunId,
-          inputId: control.controlId,
-          controlId: control.controlId,
-          prompt: control.prompt,
-          questions: questions ?? [
+          inputId,
+          controlId: inputId,
+          prompt,
+          questions: nativeInputQuestions(provider_metadata) ?? [
             {
-              question: control.prompt,
+              question: prompt,
               header: 'Agent input',
               options: [],
               multiSelect: false,

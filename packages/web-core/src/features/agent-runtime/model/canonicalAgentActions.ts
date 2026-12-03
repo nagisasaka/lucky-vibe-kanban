@@ -1,4 +1,8 @@
 import type { AgentEventEnvelope, RunState } from 'shared/types';
+import {
+  isCanonicalRunActive,
+  isCanonicalRunTerminal,
+} from './canonicalAgentSessionTimeline';
 import { isCanonicalProjectionAvailable } from './canonicalAgentTimeline';
 
 export type CanonicalAgentRunAction =
@@ -131,13 +135,7 @@ export function findNotifiedPendingControl(
     state.agent_run_id !== scope.runId ||
     state.last_run_attempt_id !== scope.attemptId ||
     !isCanonicalProjectionAvailable(state) ||
-    ![
-      'pending',
-      'starting',
-      'running',
-      'awaiting_input',
-      'awaiting_approval',
-    ].includes(state.status)
+    !isCanonicalRunActive(state)
   )
     return null;
   return findLatestUnresolvedCanonicalControl(
@@ -159,18 +157,8 @@ export function deriveCanonicalAgentRunActionPolicy(
   if (!state) {
     return unavailablePolicy('state_unavailable');
   }
-  const terminal =
-    state.status === 'succeeded' ||
-    state.status === 'failed' ||
-    state.status === 'cancelled' ||
-    state.status === 'crashed' ||
-    state.status === 'audit_failed';
-  const canCancel =
-    state.status === 'pending' ||
-    state.status === 'starting' ||
-    state.status === 'running' ||
-    state.status === 'awaiting_input' ||
-    state.status === 'awaiting_approval';
+  const terminal = isCanonicalRunTerminal(state);
+  const canCancel = isCanonicalRunActive(state);
 
   // Cancel is the emergency control plane: an active provider must remain
   // stoppable even when history projection may be incomplete. All controls
