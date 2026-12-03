@@ -20,12 +20,11 @@ pub(super) async fn sync_kanban_lifecycle(
         status,
         AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
     ) && status != previous.0;
-    // These lifecycle events can establish or settle an evidenced start even
-    // when the host had to quarantine some of the Run's other semantics.
-    if !(current_projection
-        || (applied == ReducerApply::AppliedDegraded
-            && (status == AgentRunStatus::Running || entering_wait || status.is_terminal())))
-    {
+    // After quarantine, any confirmed execution phase or terminal event can
+    // reconcile Host Started. Evidence may have arrived after an earlier phase.
+    let reconcile_start = applied == ReducerApply::AppliedDegraded
+        && !matches!(status, AgentRunStatus::Pending | AgentRunStatus::Starting);
+    if !(current_projection || reconcile_start) {
         return Ok(());
     }
 
@@ -50,13 +49,9 @@ pub(super) async fn sync_kanban_lifecycle(
     }
     let terminal = status.is_terminal() && (new_attempt || !previous.0.is_terminal());
     let waiting_without_running = entering_wait && (before_running || was_cancelling);
-    let degraded_wait = !current_projection
-        && matches!(
-            previous.0,
-            AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
-        );
-    let terminal_can_acquire = terminal && (before_running || was_cancelling || degraded_wait);
-    let can_acquire = starting || waiting_without_running || terminal_can_acquire;
+    let terminal_without_running = terminal && (before_running || was_cancelling);
+    let can_acquire =
+        starting || waiting_without_running || terminal_without_running || reconcile_start;
     let moved = if can_acquire || terminal {
         sync_status(tx, event, status, can_acquire).await?
     } else {
