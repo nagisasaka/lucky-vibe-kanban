@@ -409,7 +409,8 @@ async fn actionable(pool: &SqlitePool, item: &Delivery) -> anyhow::Result<bool> 
             return Ok(false);
         };
         let prefix = format!("{attempt}:{message}:");
-        // Use the same answer receipts, legacy answers and expiry as the Session UI.
+        // The Session question query owns answerability, including expiry at
+        // Run termination. A Push service's TTL has no effect on it.
         let pending = super::sessions::questions::pending(pool, item.session_id).await?;
         Ok(pending.iter().any(|q| {
             q.agent_run_id == item.agent_run_id
@@ -605,7 +606,7 @@ where
                 .await?;
             continue;
         };
-        if !actionable(pool, &item).await? || item.tries >= 5 {
+        if item.tries >= 5 {
             sqlx::query("UPDATE web_push_deliveries SET finished=1 WHERE id=?")
                 .bind(item.id)
                 .execute(pool)
@@ -632,7 +633,17 @@ where
         let payload = serde_json::to_vec(
             &json!({"title":"LVK", "body":message, "tag":format!("lvk:{}",item.id), "url":url}),
         )?;
-        let result = match push_message(config, &sub, &payload, &item.kind, item.id) {
+        let request = push_message(config, &sub, &payload, &item.kind, item.id);
+        // Recheck the canonical state after reserving and preparing the push,
+        // immediately before any request can leave the server.
+        if !actionable(pool, &item).await? {
+            sqlx::query("UPDATE web_push_deliveries SET finished=1 WHERE id=?")
+                .bind(item.id)
+                .execute(pool)
+                .await?;
+            continue;
+        }
+        let result = match request {
             Ok(request) => deliver(request).await,
             Err(e) => Err(e),
         };
@@ -1195,11 +1206,7 @@ mod lifecycle_tests {
         assert!(actionable(&pool, &job(&pool).await).await.unwrap());
     }
 
-    #[tokio::test]
-    async fn dispatch_uses_event_headers_retries_transient_failure_and_removes_expired_device() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
-        let (pool, _, _, attempt) = fixture().await;
+    async fn dispatch_fixture(pool: &SqlitePool) -> (tempfile::TempDir, PushService) {
         let dir = tempfile::tempdir().unwrap();
         let access = server_access::test_support::access(
             pool.clone(),
@@ -1209,12 +1216,12 @@ mod lifecycle_tests {
         .await;
         let cookie = server_access::test_support::web_session(&access).await;
         sqlx::query("DELETE FROM web_push_subscriptions")
-            .execute(&pool)
+            .execute(pool)
             .await
             .unwrap();
         let service = PushService {
             access: access.clone(),
-            config: vapid::load(&pool, dir.path(), access.public_url(), None, None)
+            config: vapid::load(pool, dir.path(), access.public_url(), None, None)
                 .await
                 .map(Arc::new),
             delivery_gate: Arc::new(DeliveryGate::new(dir.path())),
@@ -1247,6 +1254,74 @@ mod lifecycle_tests {
         .unwrap();
         assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
+        (dir, service)
+    }
+
+    #[tokio::test]
+    async fn dispatch_sends_live_async_question_and_suppresses_unanswered_expired_question() {
+        let (pool, _, run, attempt) = fixture().await;
+        let (_dir, service) = dispatch_fixture(&pool).await;
+        sqlx::query("UPDATE web_push_subscriptions SET event_mask=64")
+            .execute(&pool)
+            .await
+            .unwrap();
+        async_event(&pool, run, attempt, 1, "live").await;
+        let sends = std::cell::Cell::new(0);
+        let transport = |message| {
+            let request = web_push::request_builder::build_request::<reqwest::Body>(message);
+            assert_eq!(request.headers()["TTL"], "43200");
+            assert_eq!(request.headers()["Urgency"], "high");
+            sends.set(sends.get() + 1);
+            std::future::ready(Ok(201))
+        };
+        dispatch(&pool, &service, transport).await.unwrap();
+        assert_eq!(sends.get(), 1);
+
+        async_event(&pool, run, attempt, 2, "answered").await;
+        for index in 0..2 {
+            sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,'{}')")
+                .bind(format!("{attempt}:answered:{index}"))
+                .bind(run)
+                .bind(Uuid::new_v4())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        dispatch(&pool, &service, transport).await.unwrap();
+        assert_eq!(sends.get(), 1);
+
+        async_event(&pool, run, attempt, 3, "expired").await;
+        sqlx::query("UPDATE agent_runs SET status='succeeded'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE agent_run_attempts SET status='succeeded'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        dispatch(&pool, &service, transport).await.unwrap();
+        assert_eq!(sends.get(), 1);
+        let queued: Vec<(String, i64)> =
+            sqlx::query_as("SELECT reference_id,finished FROM web_push_deliveries ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            queued,
+            vec![
+                ("live".into(), 1),
+                ("answered".into(), 1),
+                ("expired".into(), 1)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn dispatch_uses_event_headers_retries_transient_failure_and_removes_expired_device() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (pool, _, _, attempt) = fixture().await;
+        let (dir, service) = dispatch_fixture(&pool).await;
         start_process(&pool, attempt).await;
         let sends = AtomicUsize::new(0);
         let transport = |message| {

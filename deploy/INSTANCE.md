@@ -174,9 +174,11 @@ The server needs outbound HTTPS access to the browsers' Push services.
    target Issue, Workspace and Session reopen with the specific pending question,
    batch or approval. Tap a second notification after answering its question and
    check that LVK shows its current status. Answer in LVK. Check that a
-   nonblocking question leaves the run
-   active. Turn off its event and repeat with a new question. Other enabled
-   events should still be received.
+   nonblocking question leaves the run active. With a second nonblocking
+   question unanswered, let its run finish. Check that a previously delivered
+   notification opens the Session and shows the question is no longer waiting.
+   Turn off its event and repeat with a new run. Other enabled events should
+   still be received.
 4. Disconnect the test phone, produce a fresh event and reconnect within the
    event's TTL. Repeat while using Low Power Mode or Android battery saver.
    Record device and browser versions, timing, permissions, and whether the
@@ -188,7 +190,10 @@ The server needs outbound HTTPS access to the browsers' Push services.
 Push services can return a shorter retention time than LVK's requested TTL.
 Urgency is a delivery hint that the Push service and OS may act on. After a
 service accepts a notification, LVK cannot guarantee withdrawal. Tapping the
-notification opens current LVK state. Browser Web Push is scoped to subscribed
+notification opens current LVK state. A nonblocking question expires when its
+run ends. LVK suppresses queued notifications for questions that were answered
+or expired before delivery. The Push service's TTL controls its retention of
+the notification independently of question expiry. Browser Web Push is scoped to subscribed
 browsers. The separate OS notification settings apply to the server host.
 
 [Apple Web Push requirements](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) · [HTTP Web Push, RFC 8030](https://www.rfc-editor.org/rfc/rfc8030.html)

@@ -218,7 +218,7 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const blob = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
   withFixtureDb((database) =>
     database.prepare(
-      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,'isolated-plan-fixture',X'00',1)",
+      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,'isolated-plan-fixture',X'00',65)",
     ).run(blob(randomUUID()), blob(randomUUID()), blob(project.id)),
   );
   const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
@@ -288,7 +288,7 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await page.getByRole("menuitem", { name: "Code", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await editor.fill("Explicit follow-up after considering the plan.");
+  await editor.fill("Ask a nonblocking question and finish");
   const sent = page.waitForResponse((response) => response.url().endsWith("/follow-up") && response.request().method() === "POST");
   await editor.press("Enter");
   const response = await sent;
@@ -298,6 +298,23 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   await expect.poll(async () => (await api(`/api/agent-runs/${followUp}`)).status).toBe("succeeded");
   expect(await runs()).toHaveLength(2);
   expect(turnModes().sort()).toEqual(["default", "plan"]);
+  const expired = withFixtureDb((database) => database.prepare(
+    "SELECT reference_id, lower(hex(attempt_id)) AS attempt FROM web_push_deliveries WHERE agent_run_id=? AND kind='async_questions'",
+  ).all(blob(followUp)));
+  expect(expired).toHaveLength(1);
+  const attempt = String(expired[0].attempt).replace(
+    /^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5",
+  );
+  const expiredPushSearch = new URLSearchParams({
+    session_id: session,
+    agent_run_id: followUp,
+    push_target: `async:${attempt}:${expired[0].reference_id}`,
+  });
+  await page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${expiredPushSearch}`);
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Which port should we use?" })).toHaveCount(0);
+  expect(await api(`/api/sessions/${session}/questions`)).toEqual([]);
+  expect(await runs()).toHaveLength(2);
 });
 
 test("browser steers the current Codex Run after a Goal completes in the same Session", async ({

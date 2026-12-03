@@ -120,6 +120,12 @@ for line in sys.stdin:
             else:
                 complete_plan()
             continue
+        if input_text == 'Ask a nonblocking question and finish':
+            notify('item/completed', {'turnId': turn, 'item': {
+                'type': 'agentMessage', 'id': f'question-{turn}', 'phase': 'commentary',
+                'text': 'The run can continue.', 'delivery': 'async',
+                'questions': [{'title': 'Which port should we use?', 'options': ['8443', '9443']}],
+            }})
         if not input_text.startswith('Hold CODE for steering'):
             text = 'REVIEW fixture findings: report and stop.' if review else 'CODE fixture complete.'
             complete_turn(text)
