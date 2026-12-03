@@ -114,7 +114,10 @@ import type { TurnNavigationItem } from '@vibe/ui/components/TurnNavigationPopup
 import { deriveRuntimeActionPolicy } from '@/shared/lib/runtimeActionPolicy';
 import { resolveWorkspaceWorkingDirectory } from '@/shared/lib/workspaceContext';
 import { isChatBlockingScriptActive } from '@/shared/lib/executionProcessRuntime';
-import { deriveCanonicalAgentRunActionPolicy } from '@/features/agent-runtime';
+import {
+  deriveCanonicalAgentRunActionPolicy,
+  findNotifiedPendingControl,
+} from '@/features/agent-runtime';
 import { canonicalAgentControls } from '../model/canonicalAgentControls';
 import { GoalProgressCard } from './GoalProgressCard';
 import { useWorkspaceRecord } from '@/shared/hooks/useWorkspaceRecord';
@@ -414,17 +417,31 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   // Pending approval for this workspace (shared with the mobile approval banner)
   const pendingApproval = useWorkspacePendingApproval();
+  const notifiedState =
+    notifiedRun?.timeline?.state ?? notifiedRun?.summary.state ?? null;
+  const notifiedControl =
+    notifiedRunId &&
+    notifiedRun?.timeline &&
+    notifiedTarget &&
+    notifiedTarget.kind !== 'async'
+      ? findNotifiedPendingControl(notifiedState, notifiedRun.timeline.events, {
+          runId: notifiedRunId,
+          attemptId: notifiedTarget.attemptId,
+          kind: notifiedTarget.kind,
+          referenceId: notifiedTarget.referenceId,
+        })
+      : null;
+  const notifiedControlUsesComposer =
+    notifiedControl?.kind === pendingApproval?.kind &&
+    notifiedControl?.controlId === pendingApproval?.controlId &&
+    pendingApproval?.agentRunId === notifiedRunId;
   const notifiedQuestionUnavailable =
     notifiedTarget?.kind === 'async'
       ? pendingAsyncQuestions !== undefined && notifiedQuestionIds.length === 0
       : notifiedTarget != null &&
         !!notifiedRun?.timeline &&
-        !(
-          pendingApproval?.kind === notifiedTarget.kind &&
-          pendingApproval.agentRunId === notifiedRunId &&
-          pendingApproval.controlId === notifiedTarget.referenceId &&
-          activeAgentRunState?.last_run_attempt_id === notifiedTarget.attemptId
-        );
+        notifiedState?.projection_status === 'current' &&
+        notifiedControl === null;
 
   // Use approval_id as scratch key when pending approval exists to avoid
   // prefilling approval response with queued follow-up message
@@ -1767,6 +1784,16 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             ),
           })}
         </p>
+      )}
+      {notifiedControl && !notifiedControlUsesComposer && (
+        <div role="status" className="space-y-half text-sm text-normal">
+          <p>{t('tasks:sessionRuntime.notifiedControlWaiting')}</p>
+          <p>
+            {notifiedControl.kind === 'input'
+              ? notifiedControl.prompt
+              : notifiedControl.toolName}
+          </p>
+        </div>
       )}
       {notifiedQuestionUnavailable && (
         <p role="status" className="text-sm text-low">

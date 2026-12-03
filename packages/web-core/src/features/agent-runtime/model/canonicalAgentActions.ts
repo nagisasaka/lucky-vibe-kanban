@@ -115,6 +115,38 @@ export function findLatestUnresolvedCanonicalControl(
   return latest?.control ?? null;
 }
 
+/** Resolve a notification independently of the action the composer can offer. */
+export function findNotifiedPendingControl(
+  state: RunState | null,
+  events: readonly AgentEventEnvelope[],
+  scope: {
+    runId: string;
+    attemptId: string;
+    kind: 'input' | 'approval';
+    referenceId: string;
+  }
+): CanonicalAgentRunPendingControl | null {
+  if (
+    !state ||
+    state.agent_run_id !== scope.runId ||
+    state.last_run_attempt_id !== scope.attemptId ||
+    !isCanonicalProjectionAvailable(state) ||
+    ![
+      'pending',
+      'starting',
+      'running',
+      'awaiting_input',
+      'awaiting_approval',
+    ].includes(state.status)
+  )
+    return null;
+  return findLatestUnresolvedCanonicalControl(
+    events.filter((event) => event.run_attempt_id === scope.attemptId),
+    scope.kind,
+    scope.referenceId
+  );
+}
+
 /**
  * Project canonical state into frontend action visibility. Retry and resume
  * remain fail-closed until the backend exposes their capability-aware gates.

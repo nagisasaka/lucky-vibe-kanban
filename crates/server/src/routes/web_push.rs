@@ -408,16 +408,16 @@ async fn actionable(pool: &SqlitePool, item: &Delivery) -> anyhow::Result<bool> 
         let (Some(attempt), Some(message)) = (item.attempt_id, &item.reference_id) else {
             return Ok(false);
         };
-        let prefix = format!("{attempt}:{message}:");
         // The Session question query owns answerability, including expiry at
         // Run termination. A Push service's TTL has no effect on it.
-        let pending = super::sessions::questions::pending(pool, item.session_id).await?;
-        Ok(pending.iter().any(|q| {
-            q.agent_run_id == item.agent_run_id
-                && q.id
-                    .strip_prefix(&prefix)
-                    .is_some_and(|index| index.parse::<usize>().is_ok())
-        }))
+        Ok(super::sessions::questions::pending_batch(
+            pool,
+            item.session_id,
+            item.agent_run_id,
+            attempt,
+            message,
+        )
+        .await?)
     } else if matches!(
         item.kind.as_str(),
         "input_requested" | "async_input_requested" | "approval_requested"
@@ -1290,17 +1290,37 @@ mod lifecycle_tests {
         dispatch(&pool, &service, transport).await.unwrap();
         assert_eq!(sends.get(), 1);
 
-        async_event(&pool, run, attempt, 3, "expired").await;
-        sqlx::query("UPDATE agent_runs SET status='succeeded'")
-            .execute(&pool)
+        async_event(&pool, run, attempt, 3, "before-finish").await;
+        async_event(&pool, run, attempt, 4, "expired").await;
+        let terminate_after_first_send = |message| {
+            let pool = &pool;
+            let sends = &sends;
+            async move {
+                let request = web_push::request_builder::build_request::<reqwest::Body>(message);
+                assert_eq!(request.headers()["TTL"], "43200");
+                sends.set(sends.get() + 1);
+                assert_eq!(
+                    sends.get(),
+                    2,
+                    "dispatch sent the question which expired in this batch"
+                );
+                // The dispatcher has already loaded both jobs. Finish the run
+                // while processing the earlier push, before checking the next.
+                let mut tx = pool.begin().await?;
+                sqlx::query("UPDATE agent_runs SET status='succeeded'")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query("UPDATE agent_run_attempts SET status='succeeded'")
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await?;
+                Ok(201)
+            }
+        };
+        dispatch(&pool, &service, terminate_after_first_send)
             .await
             .unwrap();
-        sqlx::query("UPDATE agent_run_attempts SET status='succeeded'")
-            .execute(&pool)
-            .await
-            .unwrap();
-        dispatch(&pool, &service, transport).await.unwrap();
-        assert_eq!(sends.get(), 1);
+        assert_eq!(sends.get(), 2);
         let queued: Vec<(String, i64)> =
             sqlx::query_as("SELECT reference_id,finished FROM web_push_deliveries ORDER BY id")
                 .fetch_all(&pool)
@@ -1311,6 +1331,7 @@ mod lifecycle_tests {
             vec![
                 ("live".into(), 1),
                 ("answered".into(), 1),
+                ("before-finish".into(), 1),
                 ("expired".into(), 1)
             ]
         );

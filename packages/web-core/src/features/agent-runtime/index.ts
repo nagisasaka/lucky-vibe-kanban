@@ -11,6 +11,7 @@ export {
 export {
   deriveCanonicalAgentRunActionPolicy,
   findLatestUnresolvedCanonicalControl,
+  findNotifiedPendingControl,
   type CanonicalAgentRunAction,
   type CanonicalAgentRunActionBlockedReason,
   type CanonicalAgentRunActionDecision,

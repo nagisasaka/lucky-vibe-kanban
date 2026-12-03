@@ -218,7 +218,7 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const blob = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
   withFixtureDb((database) =>
     database.prepare(
-      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,'isolated-plan-fixture',X'00',65)",
+      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,'isolated-plan-fixture',X'00',67)",
     ).run(blob(randomUUID()), blob(randomUUID()), blob(project.id)),
   );
   const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
@@ -288,33 +288,85 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await page.getByRole("menuitem", { name: "Code", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await editor.fill("Ask a nonblocking question and finish");
+  await editor.fill("Ask a nonblocking question and wait");
   const sent = page.waitForResponse((response) => response.url().endsWith("/follow-up") && response.request().method() === "POST");
   await editor.press("Enter");
   const response = await sent;
   expect(response.ok(), await response.text()).toBeTruthy();
   expect(response.request().postDataJSON().executor_config.execution_mode).toBe("code");
   const followUp = (await response.json()).data.agent_run_id;
-  await expect.poll(async () => (await api(`/api/agent-runs/${followUp}`)).status).toBe("succeeded");
-  expect(await runs()).toHaveLength(2);
-  expect(turnModes().sort()).toEqual(["default", "plan"]);
-  const expired = withFixtureDb((database) => database.prepare(
+  const followUpState = () => api(`/api/agent-runs/${followUp}`);
+  const batchJobs = () => withFixtureDb((database) => database.prepare(
     "SELECT reference_id, lower(hex(attempt_id)) AS attempt FROM web_push_deliveries WHERE agent_run_id=? AND kind='async_questions'",
   ).all(blob(followUp)));
-  expect(expired).toHaveLength(1);
-  const attempt = String(expired[0].attempt).replace(
+  await expect.poll(() => batchJobs().length).toBe(1);
+  const [questionPush] = batchJobs();
+  expect((await followUpState()).status).toBe("running");
+  expect(await runs()).toHaveLength(2);
+  expect(turnModes().sort()).toEqual(["default", "plan"]);
+  const attempt = String(questionPush.attempt).replace(
     /^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5",
   );
-  const expiredPushSearch = new URLSearchParams({
+  const questionPushSearch = new URLSearchParams({
     session_id: session,
     agent_run_id: followUp,
-    push_target: `async:${attempt}:${expired[0].reference_id}`,
+    push_target: `async:${attempt}:${questionPush.reference_id}`,
   });
-  await page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${expiredPushSearch}`);
+  await page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${questionPushSearch}`);
+  await expect(page.getByRole("textbox", { name: "Which port should we use?" })).toBeVisible();
+  const command = randomUUID();
+  await api(`/api/agent-runs/${followUp}/steer`, {
+    command_id: command,
+    idempotency_key: command,
+    correlation_id: randomUUID(),
+    created_at: new Date().toISOString(),
+    content: "Finish fixture.",
+  });
+  await expect.poll(async () => (await followUpState()).status).toBe("succeeded");
+  await page.reload();
   await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Which port should we use?" })).toHaveCount(0);
   expect(await api(`/api/sessions/${session}/questions`)).toEqual([]);
   expect(await runs()).toHaveLength(2);
+
+  const overlap = await api(`/api/sessions/${session}/follow-up`, {
+    prompt: "Ask while approval is pending",
+    executor_config: { executor: "CODEX", execution_mode: "code", permission_policy: "SUPERVISED" },
+  });
+  const overlapId = overlap.agent_run_id;
+  const overlapState = () => api(`/api/agent-runs/${overlapId}`);
+  await expect.poll(async () => {
+    const state = await overlapState();
+    if (state.status === "failed") throw new Error(JSON.stringify(state.last_error));
+    return state.status;
+  }).toBe("awaiting_approval");
+  const overlapJobs = () => withFixtureDb((database) => database.prepare(
+    "SELECT kind,reference_id FROM web_push_deliveries WHERE agent_run_id=? ORDER BY kind",
+  ).all(blob(overlapId)));
+  await expect.poll(() => overlapJobs().map((job) => job.kind)).toEqual([
+    "approval_requested", "async_input_requested",
+  ]);
+  const [approvalJob, questionJob] = overlapJobs();
+  const overlapAttempt = (await overlapState()).last_run_attempt_id;
+  const openControl = (kind: string, referenceId: string) => {
+    const query = new URLSearchParams({
+      session_id: session,
+      agent_run_id: overlapId,
+      push_target: `${kind}:${overlapAttempt}:${referenceId}`,
+    });
+    return page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${query}`);
+  };
+  await openControl("input", String(questionJob.reference_id));
+  await expect(page.getByRole("status").filter({
+    hasText: "The question or approval from this notification is still pending.",
+  })).toContainText("Which route should we inspect?");
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toHaveCount(0);
+  await openControl("approval", String(approvalJob.reference_id));
+  const approve = page.getByRole("button", { name: /^Approve$/ }).last();
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect.poll(async () => (await overlapState()).status).toBe("succeeded");
+  expect(await runs()).toHaveLength(3);
 });
 
 test("browser steers the current Codex Run after a Goal completes in the same Session", async ({

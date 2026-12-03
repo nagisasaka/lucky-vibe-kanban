@@ -163,8 +163,9 @@ The server needs outbound HTTPS access to the browsers' Push services.
    app to the Home Screen and open it from there. Sign in, select the test
    Project in **Settings → Notifications** and enable Web Push for this device.
    Grant permission from that action and confirm all seven event options.
-2. Put LVK in the background and lock the screen. Launch a test run from another
-   signed-in client. Exercise start, success, failure and cancellation. Use test
+2. Put LVK in the background and lock the screen. Then repeat with the LVK
+   tab or Home Screen window closed and record the two outcomes separately.
+   Launch a test run from another signed-in client in each case. Exercise start, success, failure and cancellation. Use test
    runs that produce a nonblocking question, a blocking PLAN question and an
    execution approval. Verify the generic text on the lock screen. With the
    default subject still configured, record whether the Apple device receives
