@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:70f064dae607ebe0b48911402368374523064fe9e3f314829bf760be0c5cccd5",
+  "pageVersion": "sha256:885dd77327aa30db6400379cf74a248cc1d417d2fbfdc1682e0561b85aa9a1bf",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
@@ -563,10 +563,30 @@
           "version": "repo-file-v1:sha256:c9206c087bdf9f2271177f79ded180068a9c7782278ffcb6d13ddef5012a8fc9"
         }
       ]
+    },
+    {
+      "id": "claim_a9a29e9d542f4eef85f94c1ae5d47459",
+      "statement": "LVK の開発方針では、正式初回公開前に仮想的な外部利用者向けの互換レイヤーを導入・維持せず、廃止した仕様の実利用側を更新する。",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L3-L6",
+          "version": "repo-lines-v1:sha256:c15beb002aab33c4160af9535efee430b159af9d330177511a3e709d16ce9b40:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VkODMwMGQ4YTA4M2U5OTg2MmE4Y2YzODIwYTQxZjAwNjlkYzgzOWE1NGUxM2M0MWU1ZmNjZjNhMzk3MTUyNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGYzYTk2NWY4MDI1ZmJlMjA5NWRlNzgxYTlmZDM0N2FmNjRiOGE2YzdjNzFkMTE2YTJmZGI3ZGM3ZWMxMTJhZSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FkZTljYzYxN2U4NWZlODYzMWMxZDZmOGJlMDNlNWJkMTg2ZDBjOGM5MjVmNjRkYjMyZTRkYjhhMGVhNjU0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDEyODNhNzBkNDRjYzFjNjk2ZDc3MWE2MDcxNTY1Mjg3NzdhY2RjNTI4YzZiZTlkZjMzMmU0ODk4ZTcxOWFmNiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_29bd2833fc2a42c1b82fc8a1ed4f9873",
+      "statement": "LVK の開発方針では、正式初回公開前も既存のユーザーデータ、必要な移行経路、セキュリティとデータ整合性を保全する。",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L3-L7",
+          "version": "repo-lines-v1:sha256:95fc0c0c60f4a67459d1b7d6a8008eac079d08b86b76bab4533f9ce3b329ead7:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VkODMwMGQ4YTA4M2U5OTg2MmE4Y2YzODIwYTQxZjAwNjlkYzgzOWE1NGUxM2M0MWU1ZmNjZjNhMzk3MTUyNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjEzZjdkMDI3MjBiY2E3MGQxNTc0ZGQ1M2I3ODZiZDdlMDVhZWEwYWVlNDZjMTYzOGY5NjE1ZDc3MTU4NTQ5YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FkZTljYzYxN2U4NWZlODYzMWMxZDZmOGJlMDNlNWJkMTg2ZDBjOGM5MjVmNjRkYjMyZTRkYjhhMGVhNjU0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzcxMjg5OWM3NjhjMmJkMmU3ZTM3MmYzNzA4Y2FkYWM1ZDI4NmNhZTgxMTRiNDVjYjMyZjUwMjk1ZjQ5ZWVlNyJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T06:01:44.608Z"
+    "at": "2026-12-03T18:07:43.507Z"
   }
 }
