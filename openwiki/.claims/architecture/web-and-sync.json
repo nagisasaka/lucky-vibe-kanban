@@ -1,13 +1,13 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0b686f26bc8905737303ee003f145139417b9778306bbf881b15d2cde5a365d3",
+  "pageVersion": "sha256:1be1042436f2f9d46da83c6f1c7cc90813dfb88a6dacd21714a8fecf97844e98",
   "claims": [
     {
       "id": "claim_5e07756eceaf45d4bbd321fb5e83c7f0",
       "statement": "Agent Run stream は永続履歴の replay 前に Live を購読し、Live 更新で耐久 cursor を進めない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/agent_runs.rs#L635-L684",
+          "resource": "repo://crates/server/src/routes/agent_runs.rs#L611-L660",
           "version": "repo-lines-v1:sha256:4a26409a2d82b72dea5a1d0f96b2286db47d24989f4331034b55ff0d2fd00d15:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkOWMwNjM0ZDUyMjUxYmFmNDAxZTM3MGU1ODUwYzc1ZTI2MTdiYzIwZTA1YzFlZDkwMzgyMmE1YThiOGVjYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlNmViMmEwOWFjMTY5YjgxOWQ5NDM0YjFjZWZiZDljMjcwZWQzYjM3MGNjZjRlZjZkMTZkYjY1MGU5NmM1NmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2MzE4MTZkYjBhYTMxNTYyOTI3OTkxYTc1ZmI0OWQ3OTZiYjJjODI5Njk5YTY2OTYwNDdiNDdkYzMxYWExMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyM2JmYWQ0YWEzMThjNTI2NWRkMTcwNjIxMTQzYTFhNDZiYTAzZWI0YTM4MTllMDJiZDUxM2I4M2Q4NjY1ZmEifQ"
         }
       ]
@@ -108,7 +108,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/lib/electric/collections.ts",
-          "version": "repo-file-v1:sha256:a45c6346a7c0aaa17b2549b02a16ca70f2b40fe6ddc856ddd319f5ecd580e52f"
+          "version": "repo-file-v1:sha256:4746a6756262cf22a06bafa1151f54385e8c8385eaaffa3116446512b8f987fd"
         }
       ]
     },
@@ -239,6 +239,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T17:59:48.855Z"
+    "at": "2026-12-03T15:30:27.708Z"
   }
 }

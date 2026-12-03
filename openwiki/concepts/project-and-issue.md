@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T17:28:13.489Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs
@@ -13,6 +13,10 @@ sources:
     resource: repo://crates/db/migrations/20261129000000_fixed_project_statuses.sql
   - id: openwiki-source-06598e7bd35558e63bc85fa3
     resource: repo://crates/db/migrations/20261202010000_plan_runs_do_not_move_issues.sql
+  - id: openwiki-source-a8d53170ef81266aa961ce0e
+    resource: repo://crates/db/migrations/20261203000002_monotonic_issue_revision.sql
+  - id: openwiki-source-4d33c629124c1d4d07c81965
+    resource: repo://crates/db/migrations/20261203041000_guard_unprojected_kanban_starts.sql
   - id: openwiki-source-5c693a62e6ccf09ccb60592f
     resource: repo://crates/db/src/models/agent_runtime_kanban.rs
   - id: openwiki-source-672c8da0d18c56b60df745a2
@@ -23,10 +27,6 @@ sources:
     resource: repo://crates/db/src/models/issue_order.rs
   - id: openwiki-source-a6a66833efdc90f958755f54
     resource: repo://crates/server/src/remote_mcp/issue_tags.rs
-  - id: openwiki-source-9e15762bf7a432b7605f8466
-    resource: repo://crates/server/src/remote_mcp/issue_write.rs
-  - id: openwiki-source-ab70a43b3f61734a8322478b
-    resource: repo://crates/server/src/remote_mcp/stdio.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-699012344cbfd472d165f098
@@ -37,7 +37,7 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -68,15 +68,22 @@ Issue を開いたら、いま閲覧している版と起動や統合に使う�
 
 版編集は版 revision、現在指定は専用の `current_version_revision` と対象版 revision を照合する。古い更新を別の現在版へ適用しないためである。コメントの review target や統合 revision は別の値である。版操作だけで Run は開始せず、既送信 prompt や受付済み統合 snapshot は書き換えない。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)・[レビュー](issue-collaboration.md)
 
-現在版の本文が変わると、同じトランザクションでキーワード索引も更新する。選択した版と現在のコメントを扱う意味索引の更新は [Issue 検索](issue-search.md) を参照する。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
+現在版の本文・受入条件・受入結果が変わると、同じトランザクションでキーワード索引も更新する。選択した版と現在のコメントを扱う意味索引の更新は [Issue 検索](issue-search.md) を参照する。[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
+
+Issue の更新時刻を使う revision は、手動編集、版切替、列の自動遷移、archive などの書込みで単調に進む。SQLite で次の時刻を表せないときは書込みが失敗する。移行前に失われた時刻は復元できないため、現在版の内容編集では Issue revision に加えて現行版 ID と版 revision も照合する。[revision の SQL](../../crates/db/migrations/20261203000002_monotonic_issue_revision.sql)・[版更新](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 ## Board の状態と実行
 
-[Column](column.md) の固定種別が Issue の自動更新を決める。通常 Issue の適格な Run は、実プロセスの開始確認で In Progress、所有する実行の成功で In Review へ進める。正式な統合完了は対象の列を Done にできる。現在の列が Ready・In Progress・In Review・Done の場合に適用する。TODO・Cancelled・手動列の所属をライフサイクルは変えない。[通常 Run](../../crates/db/src/models/agent_runtime_kanban.rs)・[統合完了](../../crates/db/src/models/integration.rs)
+[Column](column.md) の固定種別と保存済みの実効モードが、自動更新を決める。対象は通常 Issue の Ready・In Progress・In Review・Done である。受付や起動要求の段階では列を保ち、Host が保存した実プロセス開始を使う。TODO で許可される REVIEW、Cancelled、手動列は自動で列を移動しない。[通常 Run](../../crates/db/src/models/agent_runtime_kanban.rs)・[実行モード](agent-run.md#実行モードと-plan-の完了)
 
-最新 Attempt は実プロセス開始時刻で選び、同時刻の UUID は決定的 tie-break に使う。手動移動で自動同期の所有権が解除される。成功時は所有者と他の活動中 Run を照合する。同期、最新 Attempt、活動中 Run の判定は、各 Run に保存した実効モードが CODE または GOAL の場合に限る。REVIEW と PLAN は開始・終了・失敗・中断を履歴に残し、列の所属を保つ。固定種別で移動先を選ぶので、色・表示順・非表示の設定は同期規則を変えない。[同期と所有権](../../crates/db/src/models/agent_runtime_kanban.rs)・[手動変更](../../crates/db/migrations/20261020190000_kanban_lifecycle.sql)・[実行モード](agent-run.md#実行モードと-plan-の完了)
+| モード | 実行開始 | 一連の実行の終了 |
+| --- | --- | --- |
+| CODE / GOAL | In Progress に移り、実装 Run が所有権を持つ | 成否を問わず In Review に移る |
+| PLAN / REVIEW | 所有者がいない対象列から一時的に In Progress に移り、元の列を保存する | 保存した列が有効なら復帰する |
 
-既存 DB の migration は非実装 Run が持っていた列同期の所有権を解除する。既存のカードの列と Run 履歴を保つ。[移行 SQL](../../crates/db/migrations/20261202010000_plan_runs_do_not_move_issues.sql)
+入力待ち・承認待ち・停止処理中は進行中として扱う。同じ Issue の別 Workspace／Session も含め、該当する進行中 Run が残っている間は終了先を確定しない。実装の開始は調査の所有権を引き継げる。実装の所有者候補は実プロセスの開始時刻で選び、同時刻の UUID は決定的な順序だけを与える。Run の成否は Run 側で確認する。[同期と所有権](../../crates/db/src/models/agent_runtime_kanban.rs)
+
+手動で列を指定すると、同じ列を指定した場合も所有者と復帰先を解除する。保存された手動編集時刻が開始時刻と同じか新しければ、遅れて届いた Started は新しい所有者にならない。移行前から管轄する所有者は保持し、旧 Started の扱いには Running が投影済みだったかを使う。未投影の旧開始だけで移行前の手動指定を上書きしない。[手動更新](../../crates/server/src/routes/local_remote.rs)・[移行](../../crates/db/migrations/20261203041000_guard_unprojected_kanban_starts.sql)
 
 Auto-merge や OpenWiki の専用 Issue は、生成時の由来と製品の結果記録から状態を更新する。手動列等では状態移動だけを省略し、製品の記録は保存する。[生成状態](../../crates/db/migrations/20261129000000_fixed_project_statuses.sql)・[Auto-merge](formal-integration.md)
 
@@ -88,7 +95,7 @@ Team / Personal は同じ Issue 集合に対する表示 preset であり、権�
 
 通常の Web・remote MCP・stdio MCP 起票は、`sort_order` を省略してサーバーに順位の決定を任せる。手動順を選んでいる場合、サーバーは作成トランザクションで所属列の先頭を昇順なら最小値 − 1、降順なら最大値 + 1 に設定する。空列の初期順位は 0 である。呼び出し側が数値を明示した場合はその値を使う。タイトルなどの明示ソートや既定の優先度で並ぶ Personal では、自動の順位更新を省く。[順位の決定](../../crates/db/src/models/issue_order.rs)・[作成トランザクション](../../crates/server/src/routes/local_remote.rs)
 
-本文保存と [Run](agent-run.md) の開始・新しい attempt の開始、入力待ち・承認待ちへの遷移、終端への遷移も手動順の先頭移動に反映する。Run は CODE・GOAL・PLAN・REVIEW で共通して、正規イベントを保存するトランザクションで、その時点の所属列の順位を更新する。自動で列が変わる場合は移動先の順位を設定する。同じ待機状態を繰り返し通知した場合、同じ attempt が待機を解除した場合、ログが届いた場合は順位を保つ。[本文保存](../../crates/server/src/routes/local_remote/issue_versions.rs)・[Run と順位](../../crates/db/src/models/agent_runtime_kanban.rs)
+本文・受入条件の保存と [Run](agent-run.md) の開始・新しい attempt の開始、入力待ち・承認待ちへの遷移、終端への遷移も手動順の先頭移動に反映する。Run は CODE・GOAL・PLAN・REVIEW で共通して、正規イベントを保存するトランザクションで、その時点の所属列の順位を更新する。自動で列が変わる場合は移動先の順位を設定する。同じ待機状態を繰り返し通知した場合、同じ attempt が待機を解除した場合、ログが届いた場合は順位を保つ。[本文保存](../../crates/server/src/routes/local_remote/issue_versions.rs)・[Run と順位](../../crates/db/src/models/agent_runtime_kanban.rs)
 
 手動のドラッグ＆ドロップは観測した順位を照合して指定位置を保存する。照合前に別の更新で順位が進んだ場合は新しい順位を優先する。競合した操作が列間移動を伴う場合は移動先の先頭に反映する。[順位ガード](../../crates/server/src/routes/local_remote.rs)・[画面からの保存](../architecture/web-and-sync.md#board-snapshot-と書込み)
 

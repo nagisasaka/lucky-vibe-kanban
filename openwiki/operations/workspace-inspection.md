@@ -5,10 +5,12 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
+  - id: openwiki-source-b688f8904e0728c38535a521
+    resource: repo://crates/git/src/repository_read.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
@@ -29,7 +31,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -51,6 +53,12 @@ generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
 Repo file API は Workspace membership と canonical root を検査し、親参照や root 外 symlink を拒否する。text preview は上限で切り詰められ得るので全文と決めつけない。差分の空、取得不能、未取得を区別する。[files](../../crates/server/src/routes/workspaces/files.rs)
 
 Wiki panel は現在選択した Workspace の worktree を表示するため、未公開の変更を含み得る。Repo、branch、path と公開状態を確認する。reader は生成や修復を行わない。[panel](../../packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx)・[保守](openwiki-maintenance.md)
+
+### MCP でリポジトリを調べる
+
+`query_repository` の行取得は1始まりで、1範囲200行以内、バッチは8範囲以内で指定する。終了行だけが EOF を越えた場合は実際の最終行まで返し、`actual_end_line` を示す。空ファイルと開始行の範囲外、revision の不一致、出力バイト限界は区別される。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[読取と診断](../../crates/git/src/repository_read.rs)
+
+パスを指定しない diff の `stats=summary` は、許可パス内の変更ファイル数と取得できたテキストの増減を返す。バイナリなどで行数を取得できないものや走査予算外のファイルがあれば `line_totals_complete` は偽になる。`stats=files` のファイル別結果は同じ条件と `next_cursor` で続けられる。作業ツリーの観測中に対象が変化した場合は再取得する。[差分統計](../../crates/git/src/repository_read.rs)
 
 ### Markdown のメタデータとソース表示
 

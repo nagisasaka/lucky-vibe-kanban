@@ -5,7 +5,7 @@ description: 要求から作業、成果確認、統合と公開までの順序�
 tags: [workflow, issue, integration]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-595d5d0308d670e38ef27fbf
     resource: repo://crates/server/src/routes/integrations/admission.rs

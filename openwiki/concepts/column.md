@@ -5,7 +5,7 @@ description: Project の Kanban board を状態ごとに分ける列。
 tags: [kanban, status, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T23:56:25.347Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-8065eb94d66949fa0c160022
     resource: repo://crates/api-types/src/project_status.rs

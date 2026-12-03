@@ -5,7 +5,7 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T13:50:23.069Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
@@ -55,7 +55,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-02T13:50:23.069Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # Agent Run
@@ -89,7 +89,7 @@ PLAN は計画を成果として Run を終える。途中の構造化質問は�
 
 ## 現行 Issue を参照する初回 Goal
 
-Codex Goal の最初の Run は、[Issue](issue.md) に保存されている合意済みの仕様を作業の正本として参照する。標準の objective は実装・検証・結果報告を求め、受付時の Project、Issue、版 ID と revision を含む。実行時は stdio MCP の `get_issue` から現行の全ページを読み、合意済みのステアリングで仕様が変わった場合は再取得する。版 ID は受付時の記録として残る。全文を取得できない場合は作業を止め、阻害要因を報告する。[Goal の組み立て](../../crates/server/src/routes/issue_goal.rs)
+Codex Goal の最初の Run は、[Issue](issue.md) に保存されている合意済みの仕様を作業の正本として参照する。標準の objective は実装・検証・結果報告を求め、受付時の Project、Issue、版 ID と revision を含む。実行時は stdio MCP の `get_issue` から現行仕様の本文と受入条件を全ページ読み、合意済みのステアリングで仕様が変わった場合は再取得する。版 ID は受付時の記録として残る。全文を取得できない場合は作業を止め、阻害要因を報告する。[Goal の組み立て](../../crates/server/src/routes/issue_goal.rs)
 
 Issue から作った下書きで自動入力を編集せず Goal を選ぶと、現行 Issue を使う。編集した文面は明示指示として扱う。入力元を記録していない旧下書きでは、入力を編集するか「現行 Issue で Goal を開始」を選ぶ。MCP 側の明示指定は [新規 Workspace の起動](../integrations/remote-access.md#初回-run-のモデルと推論深さ) を参照する。[作成画面](../../packages/web-core/src/shared/components/CreateChatBoxContainer.tsx)
 

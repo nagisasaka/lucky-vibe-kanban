@@ -5,7 +5,7 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-124913f65e422092e3ffbd4a
     resource: repo://assets/skills/auto-merge/SKILL.md
@@ -35,7 +35,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -104,7 +104,7 @@ Wiki が有効ならコード検証後、同じ候補 branch で OpenWiki lifecy
 
 ## 任意の Issue 本文アーカイブと回復
 
-`issue_archive_enabled` は既定 OFF で Wiki 設定と独立する。ON で受付した場合、固定された採用 Issue の仕様本文を Git 保存用に整形し、候補内の `docs/changes/` に保存する。コメント、会話、添付実体は対象外であり、保存資料は当時の意図であって現在の実装や実行許可の証明ではない。アーカイブ準備は検証・Wiki 準備前に行い、その commit を検証対象 SHA とする。[設定](../../crates/services/src/services/config/versions/v10.rs)・[準備と検証](../../crates/server/src/routes/integrations/issue_archive.rs)
+`issue_archive_enabled` は既定 OFF で Wiki 設定と独立する。ON で受付した場合、受付時に採用 Issue の現在版から本文・受入条件・受入結果を固定し、Git 保存用に整形し、候補内の `docs/changes/` に保存する。コメント、会話、添付実体は対象外であり、保存資料は当時の意図であって現在の実装や実行許可の証明ではない。アーカイブ準備は検証・Wiki 準備前に行い、その commit を検証対象 SHA とする。[設定](../../crates/services/src/services/config/versions/v10.rs)・[準備と検証](../../crates/server/src/routes/integrations/issue_archive.rs)
 
 同じ Issue の控えが既にあっても再マージできる。控えは Git だけで各統合時点の人間の意図を辿るために残し、現在の知識をまとめる Wiki と役割を分ける。[採用仕様](../../docs/changes/2026-11-24-LOCAL-484-5541b8f3.md)
 
@@ -118,7 +118,7 @@ HTML タグやコード中のリンク構文はリテラルを保持する。そ
 
 Issue Archive は `mermaid` フェンスと図のソースを Markdown に保持する。図中の直書き内部 URL にも既存のオリジン置換を適用する。GitHub での閲覧には、GitHub が対応する Mermaid 構文を使う。[アーカイブ整形の試験](../../crates/server/src/routes/integrations/issue_archive_body.rs)・[作図方針](coordinating-ai.md#lvk-文書の図解)
 
-保存計画は固定候補の `docs/changes/` にある YAML フロントマターの `issue_id` UUID で同一 Issue を探す。本文中の ID や表示番号では照合しない。現在の blob が Git 祖先履歴で導入された順序を辿り、直近の控えの本文と採用 snapshot の原文の両方に、固定オリジンと固定ルートによる同じ変換を適用して比較する。旧控えが未整形でも、整形後に等価なら元の blob をそのまま再利用する。フィルター導入だけを本文変更として追記しない。日付・タイトル・版などメタデータだけの差は追加保存の理由にならない。同一 commit で複数の候補が導入され直近を決められない場合は拒否する。[比較と履歴](../../crates/server/src/routes/integrations/issue_archive.rs)
+保存計画は固定候補の `docs/changes/` にある YAML フロントマターの `issue_id` UUID で同一 Issue を探す。本文中の ID や表示番号では照合しない。現在の blob が Git 祖先履歴で導入された順序を辿り、直近の控えの本文と採用 snapshot の原文の両方に、固定オリジンと固定ルートによる同じ変換を適用して比較する。旧控えが未整形でも、整形後に等価なら元の blob をそのまま再利用する。フィルター導入だけを本文変更として追記しない。本文に加え、空白だけでない条件と結果も独立した見出しとして比較に含める。結果だけが変わったときも、次の採用時に整形後の記録が異なれば追記する。日付・タイトル・版などメタデータだけの差では既存 blob を再利用する。同一 commit で複数の候補が導入され直近を決められない場合は拒否する。[比較と履歴](../../crates/server/src/routes/integrations/issue_archive.rs)
 
 | 状態 | 保存と次の工程 |
 | --- | --- |

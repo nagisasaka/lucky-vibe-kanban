@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:41efd05eb757115d2347f031caf1e397325e804120f23b56499993da34ccc903",
+  "pageVersion": "sha256:2f6e80e8e92fb5772f285afc3836ed13639b42d0bd6394722c9cbd4b609d3c36",
   "claims": [
     {
       "id": "claim_2fad98ce982d4ce19b2d751cbe980618",
       "statement": "Auto-merge は Issue の現在版、選択 Workspace の Repo と target を検査し、期待した source commit を固定する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L112-L152",
-          "version": "repo-lines-v1:sha256:20c2410a27eba40361cfa66673c8dd4b00a643716f1ff9c4f8ce6b7618e35ccb:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MmFjZjc1M2E0YThkNDQ3NTdmZjdhMjI0YmM3MzJlMjExMDUzZDllNjM3NzEwZTE2MDBiY2M2MTNmYzc4Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkNTQwMmMxZmJhODg0OTZlMjg3MDQyZTY5M2JmY2NhODhhNmM4NjNkNTM1M2MwOTM3ZjQyYWRkOGFhMDJiZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjZDRhMjdiNWM0N2Y4MjgwZTFjMzhkZjdiNTczMTkzOGZjM2FjNWI3NzA1YzFjOGIwZGZlZTUzZDBiZjdjYzcifQ"
+          "resource": "repo://crates/server/src/routes/integrations/admission.rs#L112-L154",
+          "version": "repo-lines-v1:sha256:07c679b15c9aec3f714c73992df03027561c10adcbabbc8e9c0263e0eee00058:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MmFjZjc1M2E0YThkNDQ3NTdmZjdhMjI0YmM3MzJlMjExMDUzZDllNjM3NzEwZTE2MDBiY2M2MTNmYzc4Y2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBkNTQwMmMxZmJhODg0OTZlMjg3MDQyZTY5M2JmY2NhODhhNmM4NjNkNTM1M2MwOTM3ZjQyYWRkOGFhMDJiZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRjZDRhMjdiNWM0N2Y4MjgwZTFjMzhkZjdiNTczMTkzOGZjM2FjNWI3NzA1YzFjOGIwZGZlZTUzZDBiZjdjYzcifQ"
         }
       ]
     },
@@ -25,6 +25,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-03T15:30:27.708Z"
   }
 }

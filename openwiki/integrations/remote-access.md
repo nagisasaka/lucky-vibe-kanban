@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T17:28:13.489Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -13,6 +13,8 @@ sources:
     resource: repo://crates/api-types/src/tag.rs
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
+  - id: openwiki-source-5ce88898ec4225382b342eec
+    resource: repo://crates/mcp/src/task_server/tools/issue_relationships.rs
   - id: openwiki-source-e6df904bc2a995f3b07e5804
     resource: repo://crates/mcp/src/task_server/tools/issue_tags.rs
   - id: openwiki-source-4c00e6ad62d940e70c2ebbb3
@@ -31,10 +33,14 @@ sources:
     resource: repo://crates/server/src/remote_mcp/attachments.rs
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs
+  - id: openwiki-source-ed82d25dbaeecf748c6e55ab
+    resource: repo://crates/server/src/remote_mcp/issue_relationships.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
     resource: repo://crates/server/src/remote_mcp/issue_search.rs
   - id: openwiki-source-a6a66833efdc90f958755f54
     resource: repo://crates/server/src/remote_mcp/issue_tags.rs
+  - id: openwiki-source-11ea08ba9dccc66b6167e1c9
+    resource: repo://crates/server/src/remote_mcp/issue_versions.rs
   - id: openwiki-source-9e15762bf7a432b7605f8466
     resource: repo://crates/server/src/remote_mcp/issue_write.rs
   - id: openwiki-source-b5eef61c63c11d3fe10b3ccf
@@ -57,6 +63,8 @@ sources:
     resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-699012344cbfd472d165f098
     resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
+  - id: openwiki-source-db663c02905b9785eff4f4af
+    resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
@@ -65,7 +73,7 @@ sources:
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # 外部アクセス・MCP
@@ -177,9 +185,22 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 
 ## Issue を探す
 
-盤面を機械条件で読むときは `list_issues` を使う。過去の判断や関連作業を探すときは `search_issues` でキーワードまたは意味検索を指定する。`get_issue` で候補の本文を取得する。[Issue 検索の入力・既定値・索引の状態](../concepts/issue-search.md)・[ツール登録](../../crates/server/src/remote_mcp/read.rs)
+盤面を機械条件で読むときは `list_issues` を使う。過去の判断や関連作業を探すときは `search_issues` でキーワードまたは意味検索を指定する。`get_issue` で候補の現在版の本文と受入条件を取得する。[Issue 検索の入力・既定値・索引の状態](../concepts/issue-search.md)・[ツール登録](../../crates/server/src/remote_mcp/read.rs)
 
-意味検索の `match_source` が仕様版やコメントの ID を返した場合は、`get_issue_version` または `get_issue_comment` で一致の根拠を読む。選んだ集合は、応答の `ui_origin` がある場合に `/projects/{projectId}/graph?issues={カンマ区切りのIssue UUID}` を付けて共有できる。必要なら URL エンコードした `title` を添える。公開 UI の基準 URL が未設定の場合は `ui_origin` が null になる。[検索ツールの契約](../../crates/server/src/remote_mcp/read.rs)・[グラフの集合](../concepts/kanban-graph.md)
+意味検索の `match_source` が仕様版・受入結果版・コメントの ID を返した場合は、`get_issue_version` または `get_issue_comment` で一致の根拠を読む。受入結果の場合は版を指定し、`section=acceptance_result` を使う。選んだ集合は、応答の `ui_origin` がある場合に `/projects/{projectId}/graph?issues={カンマ区切りのIssue UUID}` を付けて共有できる。必要なら URL エンコードした `title` を添える。公開 UI の基準 URL が未設定の場合は `ui_origin` が null になる。[検索ツールの契約](../../crates/server/src/remote_mcp/read.rs)・[グラフの集合](../concepts/kanban-graph.md)
+
+## MCP で版と受入記録を扱う
+
+1. `get_issue` は Project 内の Issue UUID または `simple_id` を一つ指定し、現在版の本文と受入条件を読む。次ページでは返却された `next_offset` と `page_revision` を `offset` と `expected_revision` に渡す。版が変わった場合は最初のページから取得し直す。
+2. `list_issue_versions` は既定でメタデータを返す。従来の本文を含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
+3. `update_issue` で内容を編集するときは `revision` を `expected_revision` として送り、`current_version_id` と `version_revision` を `expected_version_id` と `expected_version_revision` に渡す。結果を含む更新は結果時刻も照合する。別版は `update_issue_version` で対象版を指定する。
+4. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると現在版を直前に作られた版と比べる。続きのページには返却された版 ID と revision を指定する。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較と更新](../../crates/server/src/remote_mcp/issue_versions.rs)
+
+remote の Issue、コメント、タグ、関係、Notes などの短い書込みは既存の operation receipt を待ち、確定時には状態と結果を返す。処理中または応答不明の場合は同じ `request_id` と入力で receipt を確認する。子 Issue は `list_issues` の `parent_issue_id` で一覧できる。stdio で関係を追加するときは応答の `relationship_id` を保存し、その関係の削除に使う。[Issue 書込み](../../crates/server/src/remote_mcp/issue_write.rs)・[stdio の関係](../../crates/mcp/src/task_server/tools/issue_relationships.rs)
+
+### Run 一覧の観測時刻
+
+`list_workspace_runs` は保存済みの実効モード、初回 Attempt の要求モデルと推論設定、実際の開始証拠の最初の時刻、終端 Run の最後の Attempt の終了時刻を返す。観測や明示設定がない欄は null になる。要求モデルは provider の採用を証明しない。[Run の一覧](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 <a id="codex-の使用量を読む"></a>
 

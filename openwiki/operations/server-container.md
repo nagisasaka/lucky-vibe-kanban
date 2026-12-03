@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T06:01:44.608Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -21,6 +21,8 @@ sources:
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
     resource: repo://crates/server/src/remote_mcp/issue_search.rs
+  - id: openwiki-source-9f045353c7181629a52b5199
+    resource: repo://crates/server/src/routes/web_push/vapid.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-417b2b5ecb26c89c1b06df88
@@ -51,7 +53,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # サーバーコンテナー運用
@@ -153,6 +155,7 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 
 1. Agent を完了または停止し、Goal とコンテナー外の実 process を確認してから LVK を停止する。停止の要求だけを終了の証拠にしない。
 2. 同じ停止期間に instance、home、repos、work の全 volume と custom mount を保全する。SQLite 本体と存在する WAL／SHM、Git repository／worktree metadata、native session と journal を含める。配置 `.env`、Compose、TLS 等の secrets、ACME volume、access key／marker、provider／Git credentials も対応する組として保存する。秘密を含むため private な暗号化先を使う。[volume](../../deploy/server/compose.yaml)
+   Web Push を使う場合は管理 VAPID 鍵 `data/web-push-vapid.pem` または明示設定の鍵も含め、SQLite と server-access 鍵に対応する組で保存する。[鍵の設定と復旧](../integrations/web-push.md#設定と同意)
 3. 各 archive の成功、読取・展開可能性と checksum を検証し、Compose project／volume 名、内部 path、image digest、source identity と DB 版を記録する。失敗した archive を復元可能な backup としない。
 4. 停止して backup した後は、同じ配置と Compose オプションで `docker compose start` を行う。`docker compose ps` とログ、`docker compose exec lvk node /opt/lvk-server/healthcheck.mjs`、HTTPS、認証、既存データを確認してから通常操作を再開する。更新する場合は選択した image を起動後、ログと小さい agent 実行も確認する。
 5. 復元／rollback は対応する旧 image と同時点の全 volume・設定を、同じ内部 path を持つ隔離 recovery deployment へ戻す。元 volume を同時に別 writer に mount しない。DB 整合性、認証、Repo／worktree、会話と小さな agent 実行を確認してから切り替える。migration 済み DB に互換性未確認の旧 binary だけを向けず、確認まで元環境と backup を保持する。[updater の保存と復元](../../deploy/developer/updater.py)

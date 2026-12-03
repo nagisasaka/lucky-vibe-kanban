@@ -5,14 +5,14 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T17:28:13.489Z
+    at: 2026-12-03T15:30:27.708Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
   - id: openwiki-source-2a4953612d25c7be2b4903e6
     resource: repo://crates/db/migrations/20261127000000_issue_search_fts.sql
-  - id: openwiki-source-5c2a9683898e4b24127ab7f6
-    resource: repo://crates/db/migrations/20261130000000_issue_embedding_sources.sql
+  - id: openwiki-source-11f30d7cf467a4683969bf92
+    resource: repo://crates/db/migrations/20261203000000_issue_acceptance_records.sql
   - id: openwiki-source-527fb08f80348ec060276d40
     resource: repo://crates/db/src/issue_embedding.rs
   - id: openwiki-source-2539d3f6aace4cdb79bb6f64
@@ -27,16 +27,18 @@ sources:
     resource: repo://crates/server/src/remote_mcp/stdio.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-db663c02905b9785eff4f4af
+    resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-a0ad9c975b45ca6bfcf6a073
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
+generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ---
 
 # Issue 検索
 
-[Issue](issue.md) の一覧は現在の盤面を把握するために使う。キーワード検索はタイトルと選択中の本文を探す。意味検索は現在のコメントも対象にし、アーカイブ済みの判断や関連する作業を見つけるために使う。候補の本文は `get_issue` で読む。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
+[Issue](issue.md) の一覧は現在の盤面を把握するために使う。キーワード検索はタイトルと現在版の本文・受入条件・受入結果を探す。意味検索は現在のコメントも対象にし、アーカイブ済みの判断や関連する作業を見つけるために使う。候補の仕様は `get_issue` で読む。受入結果を読むときは `section=acceptance_result` を指定する。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## MCP から検索する
 
@@ -56,13 +58,13 @@ generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
 
 ## 索引の同期と復旧
 
-キーワード索引は正規化した隣接 2 文字を ASCII トークンへ変換し、タイトルと本文を別々の FTS5 列に登録する。フレーズ照合が各列の中の連続一致を保証する。FTS5 の行 ID は Issue UUID に対応する永続整数キーで、削除時はキーが失われる前に索引行を削除する。[変換と同期](../../crates/db/src/issue_search.rs)・[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)
+キーワード索引は正規化した隣接 2 文字を ASCII トークンへ変換し、タイトルと現在版を別々の FTS5 列に登録する。現在版の本文・条件・結果には境界を入れ、同じフレーズが欄をまたいで一致することを防ぐ。FTS5 の行 ID は Issue UUID に対応する永続整数キーで、削除時はキーが失われる前に索引行を削除する。[変換と同期](../../crates/db/src/issue_search.rs)・[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)
 
-通常の作成や本文変更ではキーワード索引を同じトランザクションで同期する。DB トリガーはタイトル・本文の変更で古い FTS 行を無効化し、起動時・更新通知・定期走査で未索引分を補完する。FTS はベクトル推論と独立して動く。[通知と補完](../../crates/db/src/issue_search.rs)・[起動](../../crates/server/src/main.rs)
+通常の作成や現在版の変更ではキーワード索引を同じトランザクションで同期する。DB トリガーはタイトル・本文・条件・結果の変更や版切替で古い FTS 行を無効化し、起動時・更新通知・定期走査で未索引分を補完する。FTS はベクトル推論と独立して動く。[通知と補完](../../crates/db/src/issue_search.rs)・[起動](../../crates/server/src/main.rs)
 
-意味検索はローカルの Granite モデルを使う。タイトル、現在選択されている仕様の本文、現在の各コメントを別々に分割し、各 chunk に出典を付ける。機械条件で絞った母集団のうち、現行の fingerprint と完了状態を満たす Issue を比較する。各 Issue について最小コサイン距離の chunk を採り、`match_source` にタイトル、仕様版 ID またはコメント ID を返す。本文は `get_issue_version` や `get_issue_comment` で照合できる。[索引入力](../../crates/db/src/issue_embedding.rs)・[集合、距離と出典](../../crates/server/src/remote_mcp/issue_search.rs)
+意味検索はローカルの Granite モデルを使う。タイトル、現在版の仕様（本文と条件）、現在版の受入結果、現在の各コメントを別々に分割し、各 chunk に出典を付ける。機械条件で絞った母集団のうち、現行の fingerprint と完了状態を満たす Issue を比較する。各 Issue について最小コサイン距離の chunk を採り、`match_source` に`title`、`specification` の版 ID、`acceptance_result` の版 ID、または `comment` の ID を返す。結果由来なら `get_issue_version` の `section=acceptance_result` で照合する。[索引入力](../../crates/db/src/issue_embedding.rs)・[集合、距離と出典](../../crates/server/src/remote_mcp/issue_search.rs)
 
-タイトル・選択仕様・コメントの変更は該当 Issue を未完了に戻し、変更した出典の古い chunk を除く。索引処理は推論後に原文を再照合し、変更がない出典の chunk を再利用して、必要な出典が揃った時点で完了を記録する。移行直後の旧 chunk は保存されるが、新しい形式の fingerprint が一致するまで現行検索には現れない。初期化失敗時は意味検索が利用不可を返し、一覧とキーワード検索は継続する。[出典と失効の移行](../../crates/db/migrations/20261130000000_issue_embedding_sources.sql)・[fingerprint](../../crates/server/src/issue_embedding/model.rs)・[推論と保存](../../crates/server/src/issue_embedding.rs)
+タイトル・選択仕様・選択版の結果・コメントの変更は該当 Issue を未完了に戻し、変更した出典の古い chunk を除く。索引処理は推論後に原文を再照合し、変更がない出典の chunk を再利用して、必要な出典が揃った時点で完了を記録する。受入記録対応の移行は既存の chunk と完了フラグを保存する。結果だけの変更では仕様の chunk を再利用できる。初期化失敗時は意味検索が利用不可を返し、一覧とキーワード検索は継続する。[出典と失効の移行](../../crates/db/migrations/20261130000000_issue_embedding_sources.sql)・[fingerprint](../../crates/server/src/issue_embedding/model.rs)・[推論と保存](../../crates/server/src/issue_embedding.rs)
 
 全 Project のベクトル索引の進捗確認と再生成はシステム設定の「ベクトル検索」を使う。パッケージ不備や初期化失敗時はログを確認し、配布物を修復して再起動する。 共有 dev のモデル付き成果物の配置と起動には [共有 dev の手順](../operations/development.md#モデルを含む版への更新)を使う。物理バックアップの検証は[サーバー運用](../operations/server-container.md#整合backupと独立復元)を参照する。[設定登録](../../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)・[状態 API](../../crates/server/src/routes/vector_search.rs)
 

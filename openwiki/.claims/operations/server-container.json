@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:1dc0797813debf97a5b0b3d92c69af40fdc50718e1699d8955ea02e7ae2aef69",
+  "pageVersion": "sha256:14b44ae83cf10a4bbfa865e5e45b596d79a7a87f5863e314a0e547c0f1a3a082",
   "claims": [
     {
       "id": "claim_e330f3e6b77843228bc2b3a6cdb327c5",
@@ -172,7 +172,7 @@
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/issue_search.rs",
-          "version": "repo-file-v1:sha256:d17dd7d33b4ca02cdcedb8af33ada2a0080c0396cf642d9f92809a190b90c3f5"
+          "version": "repo-file-v1:sha256:3874530074d7c76bcbed01389616df9e068da66b5b13f2207428fb93acae8535"
         },
         {
           "resource": "repo://deploy/SQLITE.md#L39-L47",
@@ -311,10 +311,24 @@
           "version": "repo-lines-v1:sha256:a9239368e4a39e705458dad72bbe922dbb549bf3bdebedb1a4184648cd2a2876:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhYTRjMjBhODIxMjIzNzZhZjczYTUwMDU0ODExMGEyOTVkODdkY2Y3NjA3OGVmMWRmM2RiMTFkOTU5YjdkN2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwYTU1Zjc4NmE1YzBhNTA0NDA1YjY0NmI1OGVhYTdiMTdiNWQwYzBiMTg0NTFiY2IzZmU2YWJjZTUyZmM2MjUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg0ZjVhZmY4NmY0ZDM4ZTRlYzU1YmYyYWM0ZTY1ZDk0NmY3ZDRkMjJiNjk3NzcyNTM4NDQ1YmFlYTY0OTY1NTMifQ"
         }
       ]
+    },
+    {
+      "id": "claim_067b866bdca642339914c2aacf311fdc",
+      "statement": "Web Push を復元する際は、管理 VAPID 鍵または明示設定の鍵、購読を含む SQLite、server-access 鍵を同じ時点の組として保全する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/web_push/vapid.rs#L175-L214",
+          "version": "repo-lines-v1:sha256:dec3f56b6d2795e13e76ff4ab22e1ef4b93b0a852957b017339a902aa8fddce8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkZmRkNTMzZTRmMDczMmRlOWI5MjBlNDU2MzYzODMxNTBmYWVjMTc0YjBlMDI3ZWNjZjkzMDZjYTI4MDRhMDgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwNjNjNGQxYWY4Y2Q4OWJiMGJkZDc2NTdmZmNiZjY4MDZhNjEwZDc5ZDZjOGQ0YzMwN2MyNDFkZjM5MDA1MjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI3ZWUwMWE5MjZhYzNkNmU2MDI4YWVmNjljYjYzNTc4OWYyMWY0ZWYxZmNjZTlmZmQ2MzYxYzEwNGZkZmI0ZDAifQ"
+        },
+        {
+          "resource": "repo://deploy/INSTANCE.md#L135-L145",
+          "version": "repo-lines-v1:sha256:035c1ddec8b91cc7664c5375fea3f274687e93e8dbb0e4321beb0cfdf0648aed:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgyZTQxMTgzZmI1MGY2MmY0ZWEzMjVjYTE0Zjk5Y2I1NzQ2NDU5NTZhNzI2NzMyZWIwM2VjODAwODUzMzg4MDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlZGVhMmFiNTY4NWZhMzQzNjY4YWY2MTQ0NmNjMjEyZTRlNmFmNmRiY2EyN2EwNzQwYTk4OTczOGI1MjA4MjkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijg2NjA2YTUyODQ2NTMzNDk0ZjdmOWE4YWM2YmYyYzkzZmRiYWQzMmQ1Y2MwNjEzYzlhZTAwODRjMWVmZDVlY2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI4ZDgzYWQ4ZjZhOTg5Njc1NDBmMTJlZGI5ZThiY2YyZDczZDFjYWVmMTFjNDE2NDk2YzQwYzViNzVlZjVjYjQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T06:01:44.608Z"
+    "at": "2026-12-03T15:30:27.708Z"
   }
 }
