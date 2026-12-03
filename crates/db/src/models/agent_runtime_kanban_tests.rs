@@ -1105,6 +1105,55 @@ async fn kanban_studies_return_to_the_original_column() {
     }
 }
 
+#[tokio::test]
+async fn kanban_study_advances_issue_revision_on_start_and_restore() {
+    use executors::profile::ExecutionMode;
+
+    let pool = setup_pool().await;
+    let (session, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    // Project transfer accepts leap seconds, which SQLite cannot parse directly.
+    sqlx::query("UPDATE local_issues SET updated_at = '2099-12-31T23:59:60Z' WHERE id = ?")
+        .bind(issue)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (request, mut attempt) = requests(session, workspace, "study-revision");
+    attempt.executor_config.execution_mode = Some(ExecutionMode::Plan);
+    AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
+        .await
+        .unwrap();
+
+    lifecycle(&pool, &request, &attempt, 1, AgentRunStatus::Running, false).await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    let started_revision: String =
+        sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id = ?")
+            .bind(issue)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(started_revision, "2100-01-01 00:00:00.001");
+
+    lifecycle(
+        &pool,
+        &request,
+        &attempt,
+        2,
+        AgentRunStatus::Succeeded,
+        false,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    let restored_revision: String =
+        sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id = ?")
+            .bind(issue)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(restored_revision, "2100-01-01 00:00:00.002");
+}
+
 async fn linked_run(
     pool: &SqlitePool,
     issue: Uuid,
