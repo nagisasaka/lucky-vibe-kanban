@@ -60,8 +60,10 @@ struct UpdateArgs {
     /// Record verification evidence, limitations and the rationale for acceptance.
     #[schemars(length(max = 64000))]
     acceptance_result: Option<String>,
-    /// Current version ID returned by get_issue. Required to edit the result.
+    /// Use current_version_id from get_issue when editing the body, criteria, or result.
     expected_version_id: Option<Uuid>,
+    /// Use version_revision from get_issue when editing the body, criteria, or result.
+    expected_version_revision: Option<i64>,
     /// Observed result timestamp. Supply null explicitly if the result has never been edited.
     #[serde(default, deserialize_with = "api_types::some_if_present")]
     expected_acceptance_result_updated_at: Option<Option<String>>,
@@ -327,9 +329,14 @@ pub(super) async fn call(
                         if let Some(criteria) = args.acceptance_criteria {
                             changes["acceptance_criteria"] = json!(criteria);
                         }
+                        if let Some(revision) = args.expected_version_revision {
+                            changes["expected_version_revision"] = json!(revision);
+                        }
+                        if let Some(version) = args.expected_version_id {
+                            changes["expected_version_id"] = json!(version);
+                        }
                         if let Some(result) = args.acceptance_result {
                             changes["acceptance_result"] = json!(result);
-                            changes["expected_version_id"] = json!(args.expected_version_id);
                             if let Some(expected) = args.expected_acceptance_result_updated_at {
                                 changes["expected_acceptance_result_updated_at"] = json!(expected);
                             }

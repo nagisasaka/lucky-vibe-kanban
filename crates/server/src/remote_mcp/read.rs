@@ -290,9 +290,8 @@ pub(super) async fn read_issue(
     let revision: String = row.try_get("updated_at")?;
     let version_id: Uuid = row.try_get("current_version_id")?;
     let version_revision: i64 = row.try_get("version_revision")?;
-    // Lifecycle operations can set updated_at from the wall clock. Include
-    // the selected specification identity so a repeated timestamp cannot accept
-    // a continuation into a different version or a different edit of a version.
+    // A legacy writer might already have rewound the Issue revision before
+    // upgrade. Keep the selected specification identity in the page token.
     let page_revision = format!("{revision}:{version_id}:{version_revision}");
     let result_timestamp: Option<String> = row.try_get("acceptance_result_updated_at")?;
     let mut output = text_page(

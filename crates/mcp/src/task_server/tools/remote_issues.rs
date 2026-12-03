@@ -129,9 +129,12 @@ struct McpUpdateIssueRequest {
         skip_serializing_if = "Option::is_none"
     )]
     expected_acceptance_result_updated_at: Option<Option<String>>,
-    /// Current version ID returned by get_issue. Required to edit the result.
+    /// Use current_version_id from get_issue when editing the body, criteria, or result.
     #[serde(skip_serializing_if = "Option::is_none")]
     expected_version_id: Option<Uuid>,
+    /// Use version_revision from get_issue when editing the body, criteria, or result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_version_revision: Option<i64>,
     #[schemars(description = "New status name for the issue (must match a project status name)")]
     status: Option<String>,
     #[schemars(
@@ -299,7 +302,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Inspect the board with mechanical conditions. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use search_issues to find past or related work and get_issue to read a body.",
+        description = "Inspect the board with mechanical conditions. Use parent_issue_id to list the direct children of an Issue. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use search_issues to find past or related work and get_issue to read a body.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -470,7 +473,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Update an Issue without starting implementation. Optional request_id gives durable deduplication; expected_revision is required for body, criteria or result edits. priority:null preserves it; set medium explicitly. Omitted fields and null parent IDs preserve existing values. parent_issue_id sets/replaces the parent; clear_parent:true explicitly removes only that link. Read get_issue before editing. Parent cycles are rejected."
+        description = "Update an Issue without starting implementation. Optional request_id gives durable deduplication. For body, criteria or result edits, pass expected_revision, expected_version_id and expected_version_revision from get_issue. priority:null preserves it; set medium explicitly. Omitted fields and null parent IDs preserve existing values. parent_issue_id sets/replaces the parent; clear_parent:true explicitly removes only that link. Read get_issue before editing. Parent cycles are rejected."
     )]
     async fn update_issue(
         &self,

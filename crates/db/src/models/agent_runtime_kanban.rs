@@ -110,7 +110,7 @@ async fn sync_status(
     let changed = if starting {
         sqlx::query(
             r#"
-            UPDATE local_issues SET status_id = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', MAX(julianday('now'), COALESCE(julianday(updated_at), 0) + 0.001 / 86400.0))
+            UPDATE local_issues SET status_id = ?, updated_at = (SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id)
             WHERE id = ? AND status_id IN (
                 SELECT id FROM local_project_statuses WHERE project_id = ?
                 AND kind IN ('ready','in_progress','in_review','done')
@@ -124,7 +124,7 @@ async fn sync_status(
         .await?
     } else {
         sqlx::query(r#"
-            UPDATE local_issues SET status_id = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', MAX(julianday('now'), COALESCE(julianday(updated_at), 0) + 0.001 / 86400.0))
+            UPDATE local_issues SET status_id = ?, updated_at = (SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id)
             WHERE id = ? AND agent_status_owner IN (
                 SELECT a.id FROM agent_run_attempts a JOIN agent_runs r ON r.id = a.agent_run_id
                 JOIN local_workspace_links l ON l.workspace_id = r.workspace_id

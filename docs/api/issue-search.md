@@ -63,8 +63,13 @@ Both contain IDs, titles, current metadata, and Issue links. Semantic results
 also contain `distance`. Search covers current title and body only. Call
 `get_issue` to read the current body and acceptance criteria after finding a
 candidate. Continue with `next_offset` and `page_revision` as
-`expected_revision`. Use `revision` for edits. Use
-`section=acceptance_result` to read recorded evidence separately.
+`expected_revision`. For `update_issue`, use `revision` as
+`expected_revision`. Edits to the current body, criteria or result also
+require `current_version_id` as `expected_version_id` and `version_revision`
+as `expected_version_revision`. Board HTTP callers use `updated_at` as
+`expected_updated_at` and can read the current version ID and its revision
+from the Issue's versions endpoint. Use `section=acceptance_result` to read
+recorded evidence separately.
 
 For an open-ended question, search keywords and meaning with the same mechanical
 conditions and archive scope, combine and deduplicate candidates by Issue ID,

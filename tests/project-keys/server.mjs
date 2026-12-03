@@ -188,6 +188,37 @@ try {
   );
 
   const issue = { issue_id: summary.issues[0].id };
+  const child = issues.find(({ data }) => data.id !== issue.issue_id).data.id;
+  await api(`/api/local/v1/issues/${child}`, "PATCH", {
+    parent_issue_id: issue.issue_id,
+  });
+  const children = await call("list_issues", {
+    parent_issue_id: issue.issue_id,
+  });
+  assert.deepEqual(
+    children.issues.map(({ id }) => id),
+    [child],
+  );
+  const related = issues.find(
+    ({ data }) => ![issue.issue_id, child].includes(data.id),
+  ).data.id;
+  const { relationship_id } = await call("create_issue_relationship", {
+    ...issue,
+    related_issue_id: related,
+    relationship_type: "related",
+  });
+  assert.ok(relationship_id);
+  assert.deepEqual(
+    await call("delete_issue_relationship", { relationship_id }),
+    {
+      success: true,
+      deleted_relationship_id: relationship_id,
+    },
+  );
+  console.log(
+    "PASS: real stdio MCP lists direct children and deletes a relationship by its create receipt ID.",
+  );
+
   const initial = await call("list_issue_versions", issue);
   const created = await call("create_issue_version", {
     ...issue,
@@ -283,11 +314,13 @@ try {
     );
     assert.equal(next.has_more, false);
   }
-  const replaced = await call("update_issue_version", {
+  const observedSpec = await call("get_issue", issue);
+  const replaced = await call("update_issue", {
     ...issue,
     request_id: randomUUID(),
-    version_id: to_version_id,
-    expected_revision: 2,
+    expected_revision: observedSpec.revision,
+    expected_version_id: observedSpec.current_version_id,
+    expected_version_revision: observedSpec.version_revision,
     acceptance_criteria: "改版した条件",
   });
   assert.equal(replaced.status, "succeeded");

@@ -144,6 +144,10 @@ pub struct UpdateIssueRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expected_version_id: Option<Uuid>,
+    /// Observed revision of the current version, required for version content updates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number", optional)]
+    pub expected_version_revision: Option<i64>,
     #[serde(
         default,
         deserialize_with = "some_if_present",

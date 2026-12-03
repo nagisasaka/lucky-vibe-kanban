@@ -118,9 +118,13 @@ sort_order?: number, parent_issue_id: string | null, parent_issue_sort_order: nu
 
 export type UpdateIssueRequest = {
 /**
- * Observed Issue revision, required for compatibility description updates.
+ * Observed Issue revision, required for version content updates.
  */
-expected_updated_at?: string, status_id?: string | null, title?: string | null, description?: string | null | null, acceptance_criteria?: string, acceptance_result?: string, expected_version_id?: string, expected_acceptance_result_updated_at?: string | null, priority?: IssuePriority | null | null, start_date?: string | null | null, target_date?: string | null | null, completed_at?: string | null | null, sort_order?: number | null, parent_issue_id?: string | null | null, parent_issue_sort_order?: number | null | null, extension_metadata?: JsonValue | null, };
+expected_updated_at?: string, status_id?: string | null, title?: string | null, description?: string | null | null, acceptance_criteria?: string, acceptance_result?: string, expected_version_id?: string,
+/**
+ * Observed revision of the current version, required for version content updates.
+ */
+expected_version_revision?: number, expected_acceptance_result_updated_at?: string | null, priority?: IssuePriority | null | null, start_date?: string | null | null, target_date?: string | null | null, completed_at?: string | null | null, sort_order?: number | null, parent_issue_id?: string | null | null, parent_issue_sort_order?: number | null | null, extension_metadata?: JsonValue | null, };
 
 export type CreateIssueAssigneeRequest = {
 /**

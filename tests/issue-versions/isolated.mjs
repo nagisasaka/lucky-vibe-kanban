@@ -265,6 +265,7 @@ try {
     request_id: crypto.randomUUID(),
     expected_revision: spec.revision,
     expected_version_id: spec.current_version_id,
+    expected_version_revision: spec.version_revision,
     expected_acceptance_result_updated_at:
       firstPage.acceptance_result_updated_at,
     acceptance_result: "MCP review evidence",

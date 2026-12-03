@@ -1070,6 +1070,7 @@ async fn update_local_issue_with_order_guard_outcome(
     let expected_acceptance_result_updated_at =
         changes.expected_acceptance_result_updated_at.take();
     let expected_version_id = changes.expected_version_id.take();
+    let expected_version_revision = changes.expected_version_revision.take();
     let result_only = result_saved && changes == UpdateIssueRequest::default();
     if (specification_saved || result_saved) && expected_updated_at.is_none() {
         return Err(ApiError::Conflict(
@@ -1097,6 +1098,7 @@ async fn update_local_issue_with_order_guard_outcome(
             &mut tx,
             issue_id,
             expected_version_id,
+            expected_version_revision,
             issue_versions::EditVersion {
                 description: changes.description.clone(),
                 acceptance_criteria: changes.acceptance_criteria.take(),
@@ -1152,8 +1154,8 @@ async fn update_local_issue_with_order_guard_outcome(
             parent_issue_id = ?,
             parent_issue_sort_order = ?,
             extension_metadata = ?,
-            updated_at = strftime('%Y-%m-%d %H:%M:%f', MAX(julianday('now'), julianday(updated_at) + 0.001 / 86400.0))
-        WHERE id = ? AND (? IS NULL OR julianday(updated_at) = julianday(?))
+            updated_at = (SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id)
+        WHERE id = ?
         "#,
     )
     .bind(changes.status_id)
@@ -1179,8 +1181,6 @@ async fn update_local_issue_with_order_guard_outcome(
     )
     .bind(extension_metadata)
     .bind(issue_id)
-    .bind(expected_updated_at)
-    .bind(expected_updated_at)
     .execute(&mut *tx)
     .await?;
 
@@ -2724,10 +2724,14 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(title_only.sort_order, second.sort_order);
+        let version = super::issue_versions::list(&pool, second.id)
+            .await
+            .unwrap()
+            .current_version_id;
         let body = super::update_local_issue_checked(
             &pool,
             second.id,
-            update(serde_json::json!({"description":"saved"})),
+            update(serde_json::json!({"description":"saved","expected_version_id":version,"expected_version_revision":0})),
             Some(title_only.updated_at),
         )
         .await
@@ -2738,7 +2742,7 @@ mod tests {
         let same_body = super::update_local_issue_checked(
             &pool,
             second.id,
-            update(serde_json::json!({"description":"saved", "status_id":statuses[1].id})),
+            update(serde_json::json!({"description":"saved","status_id":statuses[1].id,"expected_version_id":version,"expected_version_revision":1})),
             Some(body.updated_at),
         )
         .await
@@ -2764,7 +2768,7 @@ mod tests {
         let sorted_body = super::update_local_issue_checked(
             &pool,
             second.id,
-            update(serde_json::json!({"description":"saved during explicit sort"})),
+            update(serde_json::json!({"description":"saved during explicit sort","expected_version_id":version,"expected_version_revision":2})),
             Some(manual.updated_at),
         )
         .await

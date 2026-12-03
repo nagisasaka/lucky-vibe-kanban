@@ -38,6 +38,7 @@ struct IssueArgs {
     acceptance_criteria: Option<String>,
     acceptance_result: Option<String>,
     expected_version_id: Option<Uuid>,
+    expected_version_revision: Option<i64>,
     #[serde(default, deserialize_with = "api_types::some_if_present")]
     expected_acceptance_result_updated_at: Option<Option<String>>,
     status: Option<String>,
@@ -444,9 +445,14 @@ async fn prepare(
     if let Some(criteria) = a.acceptance_criteria {
         changes["acceptance_criteria"] = json!(criteria);
     }
+    if let Some(revision) = a.expected_version_revision {
+        changes["expected_version_revision"] = json!(revision);
+    }
+    if let Some(version) = a.expected_version_id {
+        changes["expected_version_id"] = json!(version);
+    }
     if let Some(result) = a.acceptance_result {
         changes["acceptance_result"] = json!(result);
-        changes["expected_version_id"] = json!(a.expected_version_id);
         if let Some(expected) = a.expected_acceptance_result_updated_at {
             changes["expected_acceptance_result_updated_at"] = json!(expected);
         }

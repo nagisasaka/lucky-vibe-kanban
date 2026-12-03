@@ -32,4 +32,8 @@
 - For “A blocks B” / “B is blocked by A”, create one `blocking` with `issue_id=A`, `related_issue_id=B`. The source/target views share one ID; do not add a reverse row for display. Deliberate blocking cycles between different Issues are allowed. `related` is undirected and reverse duplicates are the same relation.
 - Use `create_issue_relationship` with the source Issue revision. Delete only the intended returned ID via `delete_issue_relationship` with either endpoint's current revision, preserving other links. Retain stable request IDs and resolve `get_operation` after uncertainty. Read back the parent and both relationship endpoints before claiming success. These operations do not create Workspaces or start implementation; no bulk migration of existing body references is implied.
 
+When using `update_issue` to edit the current body, criteria or result, use the
+`revision`, `current_version_id` and `version_revision` from `get_issue` as
+`expected_revision`, `expected_version_id` and `expected_version_revision`.
+
 Issue update priority: omitted or null preserves the current priority. Use `priority:"medium"` explicitly to reset; create defaults to medium. Parent null preserves the parent; only `clear_parent:true` detaches it.

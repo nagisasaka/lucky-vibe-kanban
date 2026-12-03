@@ -453,7 +453,7 @@ impl IntegrationRun {
                 continue;
             }
             let count = if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
+                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
                     .bind(done).bind(source.selection.card_id).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
             } else {
                 0
@@ -479,7 +479,7 @@ impl IntegrationRun {
                 sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM local_issues i JOIN local_project_statuses s ON s.id=i.status_id WHERE i.id=? AND s.kind='done'")
                     .bind(card).fetch_one(&mut *tx).await? as u64
             } else if let Some(done) = done {
-                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=datetime('now','subsec') WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
+                sqlx::query("UPDATE local_issues SET status_id=?,completed_at=datetime('now','subsec'),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=? AND status_id IN (SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind IN ('ready','in_progress','in_review','done'))")
                     .bind(done).bind(card).bind(run.project_id).execute(&mut *tx).await?.rows_affected()
             } else {
                 0
@@ -1053,16 +1053,33 @@ pub(crate) mod tests {
     async fn done_receipt_is_atomic_idempotent_and_never_undoes_reopening() {
         let (pool, mut run, done) = fixture().await;
         run.payload.published = true;
+        let source_id = run.payload.sources[0].selection.card_id;
+        let dedicated_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) SELECT ?,project_id,2,'TEST-2',status_id,'integration',0 FROM local_issues WHERE id=?")
+            .bind(dedicated_id).bind(source_id).execute(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE local_issues SET updated_at='2100-01-01 00:00:00.000' WHERE id IN (?,?)",
+        )
+        .bind(source_id)
+        .bind(dedicated_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Historical dedicated cards use the direct completion path.
+        run.payload.card_id = Some(dedicated_id);
         run.save(&pool).await.unwrap();
         let completed = complete_cards(&pool, run.id).await.unwrap();
         let source = &completed.payload.sources[0];
         assert_eq!(source.done_result.as_deref(), Some("done"));
-        let status: Uuid = sqlx::query_scalar("SELECT status_id FROM local_issues WHERE id=?")
-            .bind(source.selection.card_id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(status, done);
+        assert_eq!(completed.payload.card_done_result.as_deref(), Some("done"));
+        for card in [source_id, dedicated_id] {
+            let (status, revision, completed_before_revision): (Uuid, String, bool) =
+                sqlx::query_as("SELECT status_id,updated_at,completed_at < updated_at FROM local_issues WHERE id=?")
+                    .bind(card).fetch_one(&pool).await.unwrap();
+            assert_eq!(status, done);
+            assert_eq!(revision, "2100-01-01 00:00:00.001");
+            assert!(completed_before_revision);
+        }
         sqlx::query("UPDATE local_issues SET status_id=? WHERE id=?")
             .bind(source.status_id)
             .bind(source.selection.card_id)

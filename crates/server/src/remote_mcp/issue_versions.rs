@@ -563,7 +563,7 @@ mod tests {
             "update_issue",
             mutation(
                 &before["revision"],
-                json!({"description":"日本","acceptance_criteria":"あいうえお"}),
+                json!({"description":"日本","acceptance_criteria":"あいうえお","expected_version_id":version,"expected_version_revision":before["version_revision"]}),
             ),
         )
         .await
@@ -588,7 +588,7 @@ mod tests {
 
         let update_result = mutation(
             revision,
-            json!({"acceptance_result":"確認結果その一","expected_version_id":version,"expected_acceptance_result_updated_at":null}),
+            json!({"acceptance_result":"確認結果その一","expected_version_id":version,"expected_version_revision":spec_page["version_revision"],"expected_acceptance_result_updated_at":null}),
         );
         let written = super::super::issue_write::call(
             &remote,
@@ -653,7 +653,7 @@ mod tests {
         result_args["expected_revision"] = result["page_revision"].clone();
         result_args["expected_acceptance_result_updated_at"] = token.clone();
         let joint_conflict = super::super::issue_write::call(&remote, &principal, "update_issue",
-            mutation(revision, json!({"description":"lost","acceptance_result":"lost","expected_version_id":version,"expected_acceptance_result_updated_at":null})))
+            mutation(revision, json!({"description":"lost","acceptance_result":"lost","expected_version_id":version,"expected_version_revision":spec_page["version_revision"],"expected_acceptance_result_updated_at":null})))
             .await.unwrap();
         assert_eq!(joint_conflict["status"], "failed");
         assert_eq!(
@@ -664,7 +664,7 @@ mod tests {
         );
 
         let clear = super::super::issue_write::call(&remote, &principal, "update_issue",
-            mutation(revision, json!({"acceptance_result":"","expected_version_id":version,"expected_acceptance_result_updated_at":token})))
+            mutation(revision, json!({"acceptance_result":"","expected_version_id":version,"expected_version_revision":spec_page["version_revision"],"expected_acceptance_result_updated_at":token})))
             .await.unwrap();
         assert_eq!(clear["status"], "succeeded");
         assert!(
@@ -705,7 +705,8 @@ mod tests {
 
     #[tokio::test]
     async fn simple_id_lookup_enforces_scope_archive_parity_and_paged_revision() {
-        let (mut remote, _, _, target, issue) = super::super::runtime_write_tests::fixture().await;
+        let (mut remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
         let project = target.project_id;
         let other_project = allow_other_project(&mut remote).await;
         let read = |args| super::super::read::call(&remote, "get_issue", args);
@@ -733,11 +734,13 @@ mod tests {
             );
         }
 
-        sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?")
-            .bind(issue)
-            .execute(&remote.pool)
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE local_issues SET archived=1,updated_at='2100-01-01 00:00:00.000' WHERE id=?",
+        )
+        .bind(issue)
+        .execute(&remote.pool)
+        .await
+        .unwrap();
         let state = versions::list(&remote.pool, issue).await.unwrap();
         let edit = |expected_revision, body: &str| versions::EditVersion {
             expected_revision,
@@ -781,19 +784,13 @@ mod tests {
             "改版後の"
         );
 
-        // Lifecycle updates can restore an old wall-clock revision. Simulate
-        // that timestamp after an edit and also after selecting a different version.
-        let restore_issue_revision = || {
-            sqlx::query("UPDATE local_issues SET updated_at=? WHERE id=?")
-                .bind(first["revision"].as_str().unwrap())
-                .bind(issue)
-                .execute(&remote.pool)
-        };
-        restore_issue_revision().await.unwrap();
         let edited = read(key.clone()).await.unwrap();
-        assert_eq!(edited["revision"], first["revision"]);
-        assert_ne!(edited["page_revision"], first["page_revision"]);
-        assert!(read(next.clone()).await.is_err());
+        next["offset"] = edited["next_offset"].clone();
+        next["expected_revision"] = edited["page_revision"].clone();
+        assert_eq!(
+            read(next.clone()).await.unwrap()["description_page"],
+            "仕様"
+        );
         let fork = versions::create(
             &remote.pool,
             issue,
@@ -816,15 +813,79 @@ mod tests {
         )
         .await
         .unwrap();
-        restore_issue_revision().await.unwrap();
         let switched = read(key.clone()).await.unwrap();
-        assert_eq!(switched["revision"], first["revision"]);
         assert_eq!(switched["current_version_id"], json!(fork_id));
-        let error = read(next).await.unwrap_err();
+        crate::routes::local_remote::issue_archive::unarchive(&remote.pool, project, issue)
+            .await
+            .unwrap();
+        let restored = read(key.clone()).await.unwrap();
+        assert!(restored["revision"].as_str().unwrap() > switched["revision"].as_str().unwrap());
+        let error = read(next.clone()).await.unwrap_err();
         assert_eq!(
             super::super::errors::diagnostic(&error, false).category,
             Category::Conflict
         );
+
+        // A pre-upgrade archive could persist a timestamp behind a revision
+        // already issued to a client. The first fixed unarchive can repeat it.
+        let reissue = || async {
+            sqlx::query("UPDATE local_issues SET archived=1,updated_at=? WHERE id=?")
+                .bind(first["revision"].as_str().unwrap())
+                .bind(issue)
+                .execute(&remote.pool)
+                .await
+                .unwrap();
+            crate::routes::local_remote::issue_archive::unarchive(&remote.pool, project, issue)
+                .await
+                .unwrap();
+            read(key.clone()).await.unwrap()
+        };
+        let reused = reissue().await;
+        assert_eq!(reused["revision"], edited["revision"]);
+        assert!(read(next).await.is_err());
+
+        versions::edit(&remote.pool, issue, fork_id, edit(0, "同じ版の新しい仕様"))
+            .await
+            .unwrap();
+        let current = reissue().await;
+        assert_eq!(current["revision"], reused["revision"]);
+        assert_eq!(current["current_version_id"], reused["current_version_id"]);
+        assert_ne!(current["version_revision"], reused["version_revision"]);
+        let mut stale_page = key.clone();
+        stale_page["offset"] = reused["next_offset"].clone();
+        stale_page["expected_revision"] = reused["page_revision"].clone();
+        assert!(read(stale_page).await.is_err());
+        for stale in [edited, reused] {
+            for fields in [
+                json!({"description":"stale body"}),
+                json!({"acceptance_criteria":"stale criteria"}),
+                json!({"acceptance_result":"stale record","expected_acceptance_result_updated_at":null}),
+            ] {
+                let mut input = json!({
+                    "request_id": Uuid::new_v4(), "project_id":project, "issue_id":issue,
+                    "expected_revision":stale["revision"], "expected_version_id":stale["current_version_id"],
+                    "expected_version_revision":stale["version_revision"],
+                });
+                input
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(fields.as_object().unwrap().clone());
+                let result =
+                    super::super::issue_write::call(&remote, &principal, "update_issue", input)
+                        .await
+                        .unwrap();
+                assert_eq!(result["status"], "failed", "{result}");
+                assert_eq!(result["error"]["category"], "conflict", "{result}");
+            }
+        }
+        let unguarded = super::super::issue_write::call(&remote, &principal, "update_issue", json!({
+            "request_id": Uuid::new_v4(), "project_id":project, "issue_id":issue,
+            "expected_revision":current["revision"], "expected_version_id":current["current_version_id"],
+            "description":"unobserved specification revision",
+        })).await.unwrap();
+        assert_eq!(unguarded["status"], "failed");
+        assert_eq!(unguarded["error"]["category"], "validation");
+        assert_eq!(read(key.clone()).await.unwrap(), current);
 
         // The migrated unique constraint uses BINARY equality; the read uses lower().
         // Insert the case variant with every production constraint still enabled.
@@ -1088,6 +1149,7 @@ mod tests {
         let wrong_target = super::super::issue_write::call(&remote, &principal, "update_issue", json!({
             "project_id":target.project_id,"issue_id":issue,"request_id":Uuid::new_v4(),
             "expected_revision":current["revision"],"expected_version_id":ids[1],
+            "expected_version_revision":current["version_revision"],
             "acceptance_result":"wrong version","expected_acceptance_result_updated_at":light["versions"][2]["acceptance_result_updated_at"],
         })).await.unwrap();
         assert_eq!(wrong_target["status"], "failed");

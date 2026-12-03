@@ -27,9 +27,7 @@ struct McpCreateIssueRelationshipResponse {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct McpDeleteIssueRelationshipRequest {
-    #[schemars(
-        description = "The relationship ID to delete (from get_issue or create_issue_relationship)"
-    )]
+    #[schemars(description = "The relationship ID returned by create_issue_relationship")]
     relationship_id: Uuid,
 }
 
@@ -42,7 +40,7 @@ struct McpDeleteIssueRelationshipResponse {
 #[tool_router(router = issue_relationships_tools_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Create a structured relationship after reading get_issue. For A blocks B use issue_id=A, related_issue_id=B once; both endpoints show the same row. Related is undirected. Parent cycles are forbidden; blocking cycles are allowed. Read get_issue again to verify. Types: 'blocking', 'related', 'has_duplicate'."
+        description = "Create a relationship between two Issues. For A blocks B use issue_id=A, related_issue_id=B once. Related is undirected. Blocking cycles are allowed. Save the returned relationship_id for deletion. This MCP connection has no relationship listing tool."
     )]
     async fn create_issue_relationship(
         &self,
@@ -71,7 +69,9 @@ impl McpServer {
         })
     }
 
-    #[tool(description = "Delete a relationship between two issues.")]
+    #[tool(
+        description = "Delete one relationship by its known ID. This MCP connection cannot look up relationship IDs."
+    )]
     async fn delete_issue_relationship(
         &self,
         Parameters(McpDeleteIssueRelationshipRequest { relationship_id }): Parameters<

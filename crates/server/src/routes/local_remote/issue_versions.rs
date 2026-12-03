@@ -240,22 +240,24 @@ pub(crate) async fn save_current_on(
     conn: &mut SqliteConnection,
     issue: Uuid,
     expected_version_id: Option<Uuid>,
-    patch: EditVersion,
+    expected_version_revision: Option<i64>,
+    mut patch: EditVersion,
 ) -> Result<bool, ApiError> {
     let (current, _) = pointer_on(conn, issue).await?;
-    if patch.acceptance_result.is_some() {
-        // A lifecycle write can reuse a wall-clock Issue revision. Two
-        // versions may also share the initial null result timestamp.
-        let expected = expected_version_id.ok_or_else(|| {
-            ApiError::BadRequest(
-                "Supply expected_version_id when updating the acceptance result".into(),
-            )
-        })?;
-        if expected != current {
-            return Err(conflict());
-        }
+    // An Issue revision issued before the upgrade can recur if a legacy
+    // writer already rewound the clock. Verify the selected version too.
+    let expected = expected_version_id.ok_or_else(|| {
+        ApiError::BadRequest("Supply expected_version_id when editing the current version".into())
+    })?;
+    if expected != current {
+        return Err(conflict());
     }
-    save_on(conn, issue, current, patch, false).await
+    patch.expected_revision = expected_version_revision.ok_or_else(|| {
+        ApiError::BadRequest(
+            "Supply expected_version_revision when editing the current version".into(),
+        )
+    })?;
+    save_on(conn, issue, current, patch).await
 }
 
 async fn save_on(
@@ -263,11 +265,10 @@ async fn save_on(
     issue: Uuid,
     version: Uuid,
     patch: EditVersion,
-    check_version_revision: bool,
 ) -> Result<bool, ApiError> {
     // Only the targeted row is read; projection and index writes stay in this transaction.
     let old = detail_on(conn, issue, version).await?;
-    if check_version_revision && old.version.revision != patch.expected_revision {
+    if old.version.revision != patch.expected_revision {
         return Err(conflict());
     }
     let criteria = patch
@@ -359,9 +360,9 @@ pub(crate) async fn edit_outcome(
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let (current, _) = pointer_on(&mut tx, issue).await?;
     let spec_saved = request.description.is_some() || request.acceptance_criteria.is_some();
-    let search_changed = save_on(&mut tx, issue, version, request, true).await?;
+    let search_changed = save_on(&mut tx, issue, version, request).await?;
     if version == current && spec_saved {
-        sqlx::query("UPDATE local_issues SET description=(SELECT description FROM issue_versions WHERE id=?),updated_at=strftime('%Y-%m-%d %H:%M:%f',MAX(julianday('now'),julianday(updated_at)+0.001/86400.0)) WHERE id=?")
+        sqlx::query("UPDATE local_issues SET description=(SELECT description FROM issue_versions WHERE id=?),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=?")
             .bind(version).bind(issue).execute(&mut *tx).await?;
         db::models::issue_order::promote(&mut tx, issue).await?;
     }
@@ -410,7 +411,7 @@ pub(crate) async fn select_outcome(
     }
     let selection_changed = current != request.version_id;
     if selection_changed {
-        sqlx::query("UPDATE local_issues SET current_version_id=?,current_version_revision=current_version_revision+1,description=(SELECT description FROM issue_versions WHERE id=?),updated_at=strftime('%Y-%m-%d %H:%M:%f',MAX(julianday('now'),julianday(updated_at)+0.001/86400.0)) WHERE id=?")
+        sqlx::query("UPDATE local_issues SET current_version_id=?,current_version_revision=current_version_revision+1,description=(SELECT description FROM issue_versions WHERE id=?),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=?")
             .bind(request.version_id).bind(request.version_id).bind(issue).execute(&mut *tx).await?;
         db::issue_search::sync(&mut tx, issue).await?;
         db::models::issue_order::promote(&mut tx, issue).await?;
