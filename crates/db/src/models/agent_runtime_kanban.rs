@@ -16,9 +16,12 @@ pub(super) async fn sync_kanban_lifecycle(
         return Ok(());
     };
     let current_projection = applied == ReducerApply::Applied;
-    // A known terminal event still ends an already-owned lifecycle even if some
-    // of the Run's other semantics could not be projected.
-    if !(current_projection || (applied == ReducerApply::AppliedDegraded && status.is_terminal())) {
+    // A known terminal event and saved Host Started can settle the board even
+    // when other Run semantics could not be projected.
+    if !(current_projection
+        || (applied == ReducerApply::AppliedDegraded
+            && (status == AgentRunStatus::Running || status.is_terminal())))
+    {
         return Ok(());
     }
 
@@ -44,22 +47,21 @@ pub(super) async fn sync_kanban_lifecycle(
         status,
         AgentRunStatus::AwaitingInput | AgentRunStatus::AwaitingApproval
     ) && status != previous.0;
-    let settled = if starting || terminal {
-        let can_acquire = current_projection
-            && (starting
-                || (terminal
-                    && (new_attempt
-                        || matches!(
-                            previous.0,
-                            AgentRunStatus::Pending
-                                | AgentRunStatus::Starting
-                                | AgentRunStatus::Cancelling
-                        ))));
+    let moved = if starting || terminal {
+        let can_acquire = starting
+            || (terminal
+                && (new_attempt
+                    || matches!(
+                        previous.0,
+                        AgentRunStatus::Pending
+                            | AgentRunStatus::Starting
+                            | AgentRunStatus::Cancelling
+                    )));
         sync_status(tx, event, status, can_acquire).await?
     } else {
         false
     };
-    if settled || (current_projection && (starting || awaiting_attention || terminal)) {
+    if moved || (current_projection && (starting || awaiting_attention || terminal)) {
         let issue_id: Option<Uuid> = sqlx::query_scalar(
             "SELECT l.issue_id FROM local_workspace_links l JOIN agent_runs r ON r.workspace_id = l.workspace_id WHERE r.id = ?",
         ).bind(event.agent_run_id).fetch_optional(&mut **tx).await?;
@@ -89,6 +91,7 @@ struct Attempt {
     status: AgentRunStatus,
     run_status: AgentRunStatus,
     process_started_at: Option<DateTime<Utc>>,
+    kanban_start_order_unknown: bool,
 }
 
 impl Attempt {
@@ -136,7 +139,8 @@ async fn sync_status(
     let attempts: Vec<Attempt> = sqlx::query_as(
         r#"
         SELECT a.id, r.id AS run_id, r.execution_mode AS mode, a.status,
-               r.status AS run_status, p.process_started_at
+               r.status AS run_status, p.process_started_at,
+               COALESCE(p.kanban_start_order_unknown, FALSE) AS kanban_start_order_unknown
         FROM local_workspace_links l
         JOIN agent_runs r ON r.workspace_id = l.workspace_id
         JOIN agent_run_attempts a ON a.agent_run_id = r.id
@@ -159,10 +163,12 @@ async fn sync_status(
     // Compare the timestamp recorded by Host Started, at its stored precision.
     // Started can be delivered late, and equal time gives the manual edit priority.
     let eligible = |attempt: &Attempt| {
+        let is_owner = Some(attempt.id) == issue.agent_status_owner;
         attempt.process_started_at.is_none_or(|started| {
-            issue
-                .agent_status_manual_changed_at
-                .is_none_or(|edited| started > edited)
+            match issue.agent_status_manual_changed_at {
+                Some(edited) => started > edited,
+                None => !attempt.kanban_start_order_unknown || is_owner,
+            }
         })
     };
     let Some(current) = attempts.iter().find(|a| a.id == event.run_attempt_id) else {
@@ -174,35 +180,40 @@ async fn sync_status(
         .find(|a| Some(a.id) == issue.agent_status_owner && a.process_started_at.is_some());
 
     let mut return_id = issue.agent_status_return_id;
+    let mut moved = false;
     let current_eligible = eligible(current);
     if can_acquire && current_eligible && current.process_started_at.is_some() {
-        let acquire = if current.implements() {
-            // Respect the latest physical implementation start among live Runs
-            // and the existing owner. Finished unrelated Runs do not compete.
-            let newer_implementation = peers.clone().any(|a| {
-                a.implements()
-                    && (Some(a.id) == owner.map(|owner| owner.id)
-                        || (a.run_id != current.run_id && !a.run_status.is_terminal()))
-                    && a.start_order() > current.start_order()
-            });
-            !newer_implementation && Some(current.id) != owner.map(|owner| owner.id)
+        // The current Started proves that the card can move now. Pick the
+        // newest known implementation start independently, including a peer
+        // whose Running notification has yet to be projected.
+        let next_owner = if current.implements() {
+            peers
+                .clone()
+                .filter(|a| {
+                    a.implements()
+                        && (a.id == current.id
+                            || Some(a.id) == owner.map(|owner| owner.id)
+                            || (a.run_id != current.run_id && !a.run_status.is_terminal()))
+                })
+                .max_by_key(|a| a.start_order())
         } else {
-            !issue.in_progress && owner.is_none()
+            (!issue.in_progress && owner.is_none()).then_some(current)
         };
-        if acquire {
+        if let Some(next_owner) = next_owner.filter(|next| Some(next.id) != owner.map(|a| a.id)) {
             let target = if issue.in_progress {
                 Some(issue.status_id)
             } else {
                 project_status(tx, issue.project_id, "in_progress").await?
             };
             if let Some(target) = target {
-                return_id = (!current.implements()).then_some(issue.status_id);
+                return_id = (!next_owner.implements()).then_some(issue.status_id);
                 if !issue.in_progress {
                     move_issue(tx, issue.id, target).await?;
+                    moved = true;
                 }
                 // A real column change fires the ownership reset trigger first.
-                set_owner(tx, issue.id, Some(current.id), return_id).await?;
-                owner = Some(current);
+                set_owner(tx, issue.id, Some(next_owner.id), return_id).await?;
+                owner = Some(next_owner);
             }
         }
     }
@@ -212,10 +223,10 @@ async fn sync_status(
     if (current_eligible && !status.is_terminal())
         || peers.any(|a| a.run_id != current.run_id && !a.run_status.is_terminal())
     {
-        return Ok(false);
+        return Ok(moved);
     }
     let Some(owner) = owner else {
-        return Ok(false);
+        return Ok(moved);
     };
     let owner_status = if owner.id == current.id {
         status
@@ -223,7 +234,7 @@ async fn sync_status(
         owner.status
     };
     if !owner_status.is_terminal() {
-        return Ok(false);
+        return Ok(moved);
     }
 
     let target = if owner.implements() {
@@ -242,7 +253,7 @@ async fn sync_status(
         return Ok(true);
     }
     set_owner(tx, issue.id, None, None).await?;
-    Ok(false)
+    Ok(moved)
 }
 
 async fn project_status(

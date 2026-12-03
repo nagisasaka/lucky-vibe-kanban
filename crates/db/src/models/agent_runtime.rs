@@ -2478,6 +2478,11 @@ mod tests {
     }
 
     async fn setup_schema(pool: &SqlitePool) {
+        setup_schema_before_kanban_lifecycle(pool).await;
+        migrate_kanban_lifecycle(pool).await;
+    }
+
+    async fn setup_schema_before_kanban_lifecycle(pool: &SqlitePool) {
         sqlx::query("PRAGMA foreign_keys = ON")
             .execute(pool)
             .await
@@ -2547,8 +2552,17 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
+    }
+
+    async fn migrate_kanban_lifecycle(pool: &SqlitePool) {
         sqlx::raw_sql(include_str!(
             "../../migrations/20261202020000_kanban_run_lifecycle.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../migrations/20261203041000_guard_unprojected_kanban_starts.sql"
         ))
         .execute(pool)
         .await

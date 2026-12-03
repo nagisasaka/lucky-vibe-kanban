@@ -4333,6 +4333,12 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../db/migrations/20261203041000_guard_unprojected_kanban_starts.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         DBService { pool }
     }
 

@@ -507,6 +507,7 @@ async fn kanban_actual_start_order_ignores_admission_delivery_and_completion_ord
                 let (session, workspace) = insert_anchors(&pool).await;
                 let issue = board_fixture(&pool, workspace).await;
                 let (a, mut aa) = requests(session, workspace, "a");
+                aa.executor_config.execution_mode = Some(executors::profile::ExecutionMode::Goal);
                 aa.run_attempt_id = Uuid::from_u128(if tied { 2 } else { 1 });
                 AgentRunRecord::persist_identity_before_launch(&pool, &a, &aa)
                     .await
@@ -538,14 +539,16 @@ async fn kanban_actual_start_order_ignores_admission_delivery_and_completion_ord
                 };
                 for (request, attempt) in starts {
                     lifecycle(&pool, request, attempt, 1, AgentRunStatus::Running, true).await;
+                    assert_eq!(board_status(&pool, issue).await, "In Progress");
+                    let owner: Option<Uuid> = sqlx::query_scalar(
+                        "SELECT agent_status_owner FROM local_issues WHERE id=?",
+                    )
+                    .bind(issue)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                    assert_eq!(owner, Some(aa.run_attempt_id));
                 }
-                let owner: Option<Uuid> =
-                    sqlx::query_scalar("SELECT agent_status_owner FROM local_issues WHERE id=?")
-                        .bind(issue)
-                        .fetch_one(&pool)
-                        .await
-                        .unwrap();
-                assert_eq!(owner, Some(aa.run_attempt_id));
                 let finishes = if latest_finished_first {
                     [
                         (&a, &aa, AgentRunStatus::Succeeded),
@@ -1438,6 +1441,161 @@ async fn kanban_degraded_terminal_can_settle_an_existing_owner() {
         assert_eq!(run.status, AgentRunStatus::AuditFailed);
         assert_eq!(run.projection_status, ProjectionStatus::ProjectionDegraded);
     }
+}
+
+#[tokio::test]
+async fn kanban_quarantined_started_can_settle_audit_failure_from_durable_evidence() {
+    use executors::profile::ExecutionMode::{Code, Review};
+
+    for (with_study, manually_changed, started) in [
+        (false, false, true),
+        (true, false, true),
+        (true, false, false),
+        (false, true, true),
+        (true, true, true),
+    ] {
+        let pool = setup_pool().await;
+        let (_, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        let (code, attempt) = linked_run(&pool, issue, "quarantined-code", Code).await;
+        lifecycle(&pool, &code, &attempt, 1, AgentRunStatus::Starting, false).await;
+        if started {
+            record_start(&pool, &attempt, Utc::now()).await;
+        }
+        AgentRunRecord::record_projection_failure_and_advance_cursor(
+            &pool,
+            code.agent_run_id,
+            attempt.run_attempt_id,
+            1,
+            "fixture",
+            "isolated Started projection",
+        )
+        .await
+        .unwrap();
+        let study = if with_study {
+            let (study, attempt) = linked_run(&pool, issue, "parallel-review", Review).await;
+            lifecycle(&pool, &study, &attempt, 1, AgentRunStatus::Running, true).await;
+            Some((study, attempt))
+        } else {
+            None
+        };
+        if manually_changed {
+            manual_status(&pool, issue, "Ready").await;
+        }
+        lifecycle(&pool, &code, &attempt, 2, AgentRunStatus::AuditFailed, true).await;
+        let run = AgentRunRecord::find(&pool, code.agent_run_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.status, AgentRunStatus::AuditFailed);
+        assert_eq!(run.projection_status, ProjectionStatus::ProjectionDegraded);
+        let destination = if started && !manually_changed {
+            "In Review"
+        } else {
+            "Ready"
+        };
+        if let Some((study, attempt)) = study {
+            assert_eq!(
+                board_status(&pool, issue).await,
+                if manually_changed {
+                    "Ready"
+                } else {
+                    "In Progress"
+                }
+            );
+            lifecycle(&pool, &study, &attempt, 2, AgentRunStatus::Succeeded, true).await;
+        }
+        assert_eq!(board_status(&pool, issue).await, destination);
+    }
+}
+
+#[tokio::test]
+async fn kanban_upgrade_guards_unprojected_old_starts_and_preserves_existing_owner() {
+    use executors::profile::ExecutionMode::{Code, Review};
+
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    setup_schema_before_kanban_lifecycle(&pool).await;
+    let (_, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let (stale, stale_attempt) = linked_run(&pool, issue, "old-implementation", Code).await;
+    let (fresh, fresh_attempt) = linked_run(&pool, issue, "new-study", Review).await;
+    record_start(&pool, &stale_attempt, Utc::now()).await;
+    // Apply the old same-column manual update, which did not record a timestamp.
+    sqlx::query("UPDATE local_issues SET status_id=status_id, agent_status_owner=NULL WHERE id=?")
+        .bind(issue)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (_, workspace) = insert_anchors(&pool).await;
+    let owned_issue = board_fixture(&pool, workspace).await;
+    let (owner, owner_attempt) = linked_run(&pool, owned_issue, "old-owner", Code).await;
+    record_start(&pool, &owner_attempt, Utc::now()).await;
+    // Model the persisted ownership independently of a pending projection.
+    sqlx::query("UPDATE local_issues SET status_id=(SELECT id FROM local_project_statuses WHERE project_id=local_issues.project_id AND kind='in_progress') WHERE id=?")
+        .bind(owned_issue).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE local_issues SET agent_status_owner=? WHERE id=?")
+        .bind(owner_attempt.run_attempt_id)
+        .bind(owned_issue)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    migrate_kanban_lifecycle(&pool).await;
+    lifecycle(
+        &pool,
+        &stale,
+        &stale_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    lifecycle(
+        &pool,
+        &fresh,
+        &fresh_attempt,
+        1,
+        AgentRunStatus::Running,
+        false,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(
+        &pool,
+        &fresh,
+        &fresh_attempt,
+        2,
+        AgentRunStatus::Succeeded,
+        false,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    lifecycle(
+        &pool,
+        &stale,
+        &stale_attempt,
+        2,
+        AgentRunStatus::Failed,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+    lifecycle(
+        &pool,
+        &owner,
+        &owner_attempt,
+        1,
+        AgentRunStatus::AuditFailed,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, owned_issue).await, "In Review");
 }
 
 #[tokio::test]
