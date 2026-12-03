@@ -1784,6 +1784,16 @@ async fn kanban_upgrade_preserves_manual_edit_before_a_projected_run_degrades() 
     let (owner, owner_attempt) = linked_run(&pool, owned_issue, "legacy-owner", Goal).await;
     lifecycle(&pool, &peer, &peer_attempt, 1, AgentRunStatus::Running, true).await;
     lifecycle(&pool, &owner, &owner_attempt, 1, AgentRunStatus::Running, true).await;
+    AgentRunRecord::record_projection_failure_and_advance_cursor(
+        &pool,
+        peer.agent_run_id,
+        peer_attempt.run_attempt_id,
+        2,
+        "fixture",
+        "later projection failure before upgrade",
+    )
+    .await
+    .unwrap();
 
     // Recreate the old manual assignment and remove the upgrade-only marker
     // before applying the migration to the already projected Started.
