@@ -1167,3 +1167,142 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
     assert_eq!(rows.len(), columns.len());
     assert_eq!(count(&destination, "local_project_statuses").await, 7);
 }
+
+async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
+    let pool = SqlitePoolOptions::new()
+        .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
+        .await
+        .unwrap();
+    let payload: String = sqlx::query_scalar("SELECT payload FROM package")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    serde_json::from_str(&payload).unwrap()
+}
+
+#[tokio::test]
+async fn acceptance_transfer_uses_v3_only_when_v2_would_lose_data() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = database(&temp.path().join("source.sqlite")).await;
+    let destination = database(&temp.path().join("destination.sqlite")).await;
+    let (source_project, _, issue) = project(&source, "SRC", "transfer acceptance").await;
+    let (first, second) = (Uuid::from_u128(u128::MAX), Uuid::from_u128(1));
+    let org = Uuid::new_v4();
+    let empty_repos = BTreeMap::new();
+    let initial_time = "2026-01-01T01:02:03.004Z";
+    let cleared_time = "2026-01-01T01:02:03.005Z";
+
+    let v2 = temp.path().join("legacy-compatible.sqlite");
+    export_project(&source, source_project, &v2).await.unwrap();
+    let payload = acceptance_package_payload(&v2).await;
+    assert_eq!(payload["version"], 2);
+    assert_eq!(payload["data"]["versions"][0].as_object().unwrap().len(), 5);
+    import_project(&destination, &v2, "V2", org, &empty_repos)
+        .await
+        .unwrap();
+
+    let mut tx = source.begin().await.unwrap();
+    for (id, name) in [(first, "First"), (second, "Second")] {
+        sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description) VALUES(?,?,?,'portable body')")
+            .bind(id).bind(issue).bind(name).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    let v3_order = temp.path().join("version-order.sqlite");
+    export_project(&source, source_project, &v3_order)
+        .await
+        .unwrap();
+    let payload = acceptance_package_payload(&v3_order).await;
+    assert_eq!(payload["version"], 3);
+    let versions = payload["data"]["versions"].as_array().unwrap();
+    let ordinal = |name: &str| {
+        versions.iter().find(|v| v["name"] == name).unwrap()["creation_order"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(
+        (ordinal("Initial"), ordinal("First"), ordinal("Second")),
+        (1, 2, 3)
+    );
+
+    sqlx::query("UPDATE issue_versions SET acceptance_criteria='expected', acceptance_result='reviewed judgment', acceptance_result_updated_at=? WHERE id=?")
+        .bind(initial_time).bind(first).execute(&source).await.unwrap();
+    sqlx::query("UPDATE issue_versions SET acceptance_result_updated_at=? WHERE id=?")
+        .bind(cleared_time)
+        .bind(second)
+        .execute(&source)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE local_issues SET current_version_id=?,current_version_revision=2 WHERE id=?",
+    )
+    .bind(first)
+    .bind(issue)
+    .execute(&source)
+    .await
+    .unwrap();
+
+    let v3 = temp.path().join("acceptance.sqlite");
+    export_project(&source, source_project, &v3).await.unwrap();
+    let report = import_project(&destination, &v3, "V3", org, &empty_repos)
+        .await
+        .unwrap();
+    let rows: Vec<(String, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "SELECT v.name, v.acceptance_criteria, v.acceptance_result, v.acceptance_result_updated_at,
+                v.id=i.current_version_id
+         FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE i.project_id=? ORDER BY v.rowid",
+    ).bind(report.project_id).fetch_all(&destination).await.unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("Initial".into(), None, None, None, false),
+            (
+                "First".into(),
+                Some("expected".into()),
+                Some("reviewed judgment".into()),
+                Some(initial_time.into()),
+                true
+            ),
+            (
+                "Second".into(),
+                None,
+                None,
+                Some(cleared_time.into()),
+                false
+            ),
+        ]
+    );
+    let matched: String = sqlx::query_scalar(
+        "SELECT i.simple_id FROM issue_search_fts
+         JOIN issue_search_keys k ON k.key=issue_search_fts.rowid
+         JOIN local_issues i ON i.id=k.issue_id WHERE issue_search_fts MATCH ?",
+    )
+    .bind(db::issue_search::keyword_match(&["reviewed judgment".into()], false).unwrap())
+    .fetch_one(&destination)
+    .await
+    .unwrap();
+    assert_eq!(matched, "V3-1");
+
+    let duplicate = temp.path().join("acceptance-duplicate.sqlite");
+    export_project(&source, source_project, &duplicate)
+        .await
+        .unwrap();
+    assert!(
+        import_project(&destination, &duplicate, "DUP", org, &empty_repos)
+            .await
+            .is_err()
+    );
+
+    let (plain_project, _, plain_issue) = project(&source, "CLEARED", "cleared result").await;
+    sqlx::query("UPDATE issue_versions SET acceptance_result_updated_at=? WHERE issue_id=?")
+        .bind(cleared_time)
+        .bind(plain_issue)
+        .execute(&source)
+        .await
+        .unwrap();
+    let only_time = temp.path().join("cleared-result.sqlite");
+    export_project(&source, plain_project, &only_time)
+        .await
+        .unwrap();
+    assert_eq!(acceptance_package_payload(&only_time).await["version"], 3);
+}

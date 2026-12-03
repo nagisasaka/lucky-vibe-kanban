@@ -1,17 +1,20 @@
 //! Typed, bounded local Git exploration. Callers resolve and authorise registered
 //! repository/workspace roots. No checkout, subprocess, filters or object writes.
 use std::{
+    collections::{BTreeSet, HashMap},
+    io::Read,
     path::Path,
     time::{Duration, Instant},
 };
 
 use anyhow::{Result, ensure};
-use git2::{Oid, Repository, Tree};
+use git2::{AttrCheckFlags, AttrValue, Oid, Repository, Tree};
 use hmac::{Hmac, Mac};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use utils::mcp_error::{Category, Diagnostic, Outcome};
 use uuid::Uuid;
 
 use crate::reference::{Content, MAX_REFERENCE_BYTES, allowed_path, content, worktree_content};
@@ -71,6 +74,29 @@ impl From<Request> for QueryRequest {
     }
 }
 
+impl QueryRequest {
+    /// Safe input diagnostics are also available before the stdio HTTP hop.
+    pub fn validate_grep(&self) -> Result<(), Diagnostic> {
+        let op = match self {
+            Self::Project(request) => &request.operation,
+            Self::Bundled(request) => &request.operation,
+        };
+        if let Operation::Grep {
+            query,
+            syntax,
+            case_sensitive,
+            context_lines,
+            filter,
+            ..
+        } = op
+        {
+            let _ = filter.matcher()?;
+            let _ = grep_regex(query, syntax, *case_sensitive, *context_lines)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -101,7 +127,8 @@ pub enum Operation {
         #[serde(default)]
         filter: Filter,
     },
-    /// Supply either legacy path/start_line/end_line, or 1–8 ranges (not both).
+    /// Supply either path/start_line/end_line or 1–8 ranges.
+    /// The response retains end_line and reports actual_end_line and total_lines.
     Read {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         path: String,
@@ -119,6 +146,7 @@ pub enum Operation {
         case_sensitive: bool,
         output: Output,
         #[serde(default)]
+        #[schemars(range(max = 2))]
         context_lines: usize,
         #[serde(default)]
         filter: Filter,
@@ -133,6 +161,9 @@ pub enum Operation {
         comparison: Comparison,
         parent: Option<usize>,
         path: Option<String>,
+        /// For a pathless diff, return one budgeted summary or pageable per-file line counts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stats: Option<DiffStatsMode>,
     },
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -164,6 +195,12 @@ pub enum Comparison {
     MergeBase,
     Worktree,
 }
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum DiffStatsMode {
+    Summary,
+    Files,
+}
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Filter {
@@ -173,33 +210,37 @@ pub struct Filter {
     pub glob: Option<String>,
 }
 impl Filter {
-    fn matcher(&self) -> Result<impl Fn(&str) -> bool + '_> {
-        ensure!(
-            self.directory_prefix
-                .as_ref()
-                .is_none_or(|p| allowed_path(p)),
-            "Invalid directory_prefix"
-        );
-        ensure!(
-            self.filename_contains
-                .as_ref()
-                .is_none_or(|p| !p.is_empty() && p.len() <= 255 && !p.contains(['/', '\\', '\0'])),
-            "Invalid filename_contains"
-        );
+    fn matcher(&self) -> Result<impl Fn(&str) -> bool + '_, Diagnostic> {
+        if self
+            .directory_prefix
+            .as_ref()
+            .is_some_and(|p| !allowed_path(p))
+        {
+            return Err(validation(
+                "filter.directory_prefix must be a safe repository-relative directory",
+            ));
+        }
+        if self
+            .filename_contains
+            .as_ref()
+            .is_some_and(|p| p.is_empty() || p.len() > 255 || p.contains(['/', '\\', '\0']))
+        {
+            return Err(validation(
+                "filter.filename_contains must be 1–255 bytes without path separators or NUL",
+            ));
+        }
         let glob = self
             .glob
             .as_ref()
             .map(|p| {
-                ensure!(
-                    p.len() <= 1024
-                        && !p.starts_with('/')
-                        && !p.contains(['\\', '\0'])
-                        && !p.split('/').any(|x| x == ".."),
-                    "Invalid glob"
-                );
+                if p.len() > 1024 || p.starts_with('/') || p.contains(['\\', '\0'])
+                    || p.split('/').any(|x| x == "..")
+                {
+                    return Err(validation("filter.glob must be repository-relative, at most 1024 bytes, and contain no parent traversal, backslash or NUL"));
+                }
                 Ok(globset::GlobBuilder::new(p)
                     .literal_separator(true)
-                    .build()?
+                    .build().map_err(|_| validation("filter.glob has invalid glob syntax"))?
                     .compile_matcher())
             })
             .transpose()?;
@@ -216,6 +257,40 @@ impl Filter {
                     .is_none_or(|g: &globset::GlobMatcher| g.is_match(p))
         })
     }
+}
+
+fn validation(message: &'static str) -> Diagnostic {
+    let mut diagnostic = Diagnostic::new(Category::Validation, Outcome::Failed);
+    diagnostic.message = message;
+    diagnostic
+}
+
+fn grep_regex(
+    query: &str,
+    syntax: &Syntax,
+    case_sensitive: bool,
+    context_lines: usize,
+) -> Result<regex::Regex, Diagnostic> {
+    if context_lines > 2 {
+        return Err(validation("context_lines must be between 0 and 2"));
+    }
+    if query.is_empty() || query.len() > 1024 || query.contains(['\n', '\r']) {
+        return Err(validation(
+            "query must contain 1–1024 UTF-8 bytes without CR or LF",
+        ));
+    }
+    let pattern = match syntax {
+        Syntax::Literal => regex::escape(query),
+        Syntax::Regex => query.to_owned(),
+    };
+    regex::RegexBuilder::new(&pattern)
+        .case_insensitive(!case_sensitive)
+        .size_limit(1024 * 1024)
+        .dfa_size_limit(1024 * 1024)
+        .build()
+        .map_err(|_| {
+            validation("query must be a valid regular expression within the grep complexity limit")
+        })
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -298,20 +373,98 @@ fn resolve(repo: &Repository, value: &str) -> Result<Oid> {
     }
     anyhow::bail!("Unknown local ref; supply a branch, tag, HEAD or full commit SHA")
 }
-fn tree_content(repo: &Repository, tree: Option<&Tree<'_>>, path: &str) -> Result<Content> {
+fn tree_entry(tree: Option<&Tree<'_>>, path: &str) -> Result<Option<git2::TreeEntry<'static>>> {
     ensure!(allowed_path(path), "Private or invalid path");
     let Some(tree) = tree else {
-        return Ok(Content::Missing);
+        return Ok(None);
     };
     match tree.get_path(Path::new(path)) {
-        Ok(entry) if matches!(entry.filemode(), 0o100644 | 0o100755) => Ok(
+        Ok(entry) => Ok(Some(entry)),
+        Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn tree_content(repo: &Repository, tree: Option<&Tree<'_>>, path: &str) -> Result<Content> {
+    match tree_entry(tree, path)? {
+        Some(entry) if matches!(entry.filemode(), 0o100644 | 0o100755) => Ok(
             crate::snapshot::read_regular_blob(repo, entry.id(), MAX_REFERENCE_BYTES, content)?
                 .unwrap_or(Content::TooLarge),
         ),
-        Ok(_) => Ok(Content::Unsupported),
-        Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(Content::Missing),
-        Err(e) => Err(e.into()),
+        Some(_) => Ok(Content::Unsupported),
+        None => Ok(Content::Missing),
     }
+}
+
+enum ScanRead {
+    Content(Content),
+    Unreadable,
+    Budget,
+}
+
+fn scan_tree(
+    repo: &Repository,
+    tree: Option<&Tree<'_>>,
+    path: &str,
+    remaining: usize,
+) -> (ScanRead, usize) {
+    let unreadable = (ScanRead::Unreadable, remaining.min(MAX_REFERENCE_BYTES + 1));
+    let entry = match tree_entry(tree, path) {
+        Ok(Some(entry)) => entry,
+        Ok(None) => return (ScanRead::Content(Content::Missing), 0),
+        Err(_) => return unreadable,
+    };
+    if !matches!(entry.filemode(), 0o100644 | 0o100755) {
+        return (ScanRead::Content(Content::Unsupported), 0);
+    }
+    scan_blob(repo, entry.id(), remaining)
+}
+
+fn scan_blob(repo: &Repository, id: Oid, remaining: usize) -> (ScanRead, usize) {
+    let Ok(size) = crate::snapshot::regular_blob_size(repo, id) else {
+        return (ScanRead::Unreadable, remaining.min(MAX_REFERENCE_BYTES + 1));
+    };
+    if size > MAX_REFERENCE_BYTES {
+        return (ScanRead::Content(Content::TooLarge), 0);
+    }
+    if size > remaining {
+        return (ScanRead::Budget, 0);
+    }
+    match repo.find_blob(id) {
+        Ok(blob) if blob.size() == size => (ScanRead::Content(content(blob.content())), size),
+        _ => (ScanRead::Unreadable, size),
+    }
+}
+
+fn scan_worktree(root: &Path, path: &str, remaining: usize) -> (ScanRead, usize) {
+    if !allowed_path(path) {
+        return (ScanRead::Unreadable, 0);
+    }
+    scan_confined_file(root, path, remaining)
+}
+
+fn scan_confined_file(root: &Path, path: &str, remaining: usize) -> (ScanRead, usize) {
+    let cap = remaining.min(MAX_REFERENCE_BYTES + 1);
+    let (file, size) = match utils::reference_file::open_regular(root, Path::new(path)) {
+        Ok(Some(opened)) => opened,
+        Ok(None) => return (ScanRead::Content(Content::Missing), 0),
+        Err(_) => return (ScanRead::Unreadable, 0),
+    };
+    if size > MAX_REFERENCE_BYTES as u64 {
+        return (ScanRead::Content(Content::TooLarge), 0);
+    }
+    // Reserve a byte for detecting EOF even if the file grows after fstat.
+    if size >= cap as u64 {
+        return (ScanRead::Budget, 0);
+    }
+    let mut bytes = Vec::new();
+    if file.take(cap as u64).read_to_end(&mut bytes).is_err() {
+        return (ScanRead::Unreadable, cap);
+    }
+    if bytes.len() == cap && cap <= MAX_REFERENCE_BYTES {
+        return (ScanRead::Budget, cap);
+    }
+    (ScanRead::Content(content(&bytes)), bytes.len())
 }
 fn tree_paths(tree: &Tree<'_>) -> Result<Vec<String>> {
     let mut paths = Vec::new();
@@ -372,15 +525,32 @@ impl WorkspaceReader {
         &self.paths
     }
     pub fn read_tracked(&self, path: &str) -> Result<Content> {
+        if !self.is_regular_tracked(path)? {
+            return Ok(Content::Unsupported);
+        }
+        Ok(worktree_content(&self.root, path)?)
+    }
+    fn is_regular_tracked(&self, path: &str) -> Result<bool> {
         ensure!(allowed_path(path), "Private or invalid path");
         let entry = self
             .index
             .get_path(Path::new(path), 0)
             .ok_or_else(|| anyhow::anyhow!("Untracked or conflicted path"))?;
-        if !matches!(entry.mode, 0o100644 | 0o100755) {
-            return Ok(Content::Unsupported);
+        Ok(matches!(entry.mode, 0o100644 | 0o100755))
+    }
+    fn scan(&self, path: &str, remaining: usize) -> (ScanRead, usize) {
+        if self
+            .paths
+            .binary_search_by(|s| s.as_str().cmp(path))
+            .is_ok()
+        {
+            match self.is_regular_tracked(path) {
+                Ok(true) => {}
+                Ok(false) => return (ScanRead::Content(Content::Unsupported), 0),
+                Err(_) => return (ScanRead::Unreadable, 0),
+            }
         }
-        Ok(worktree_content(&self.root, path)?)
+        scan_worktree(&self.root, path, remaining)
     }
     fn all_paths(&self) -> Result<Vec<String>> {
         let mut paths = self.paths.clone();
@@ -407,7 +577,10 @@ impl WorkspaceReader {
         ensure!(paths.len() <= MAX_PATHS, "Workspace paths exceed limit");
         Ok(paths)
     }
-    fn observed_revision(&self, paths: &[String]) -> Result<String> {
+    fn observed_revision(
+        &self,
+        paths: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Result<String> {
         // Metadata observation, never advertised as an atomic/content snapshot.
         // ctime catches same-size restored-mtime edits on Unix. Index bytes bind staging.
         let mut h = Sha256::new();
@@ -416,6 +589,7 @@ impl WorkspaceReader {
             h.update(std::fs::read(p)?);
         }
         for p in paths {
+            let p = p.as_ref();
             h.update(p.as_bytes());
             h.update([0]);
             match std::fs::symlink_metadata(self.root.join(p)) {
@@ -444,7 +618,154 @@ impl WorkspaceReader {
         }
         Ok(format!("{:x}", h.finalize()))
     }
+
+    fn scan_attribute(&self, path: &str, remaining: usize) -> (ScanRead, usize) {
+        match scan_confined_file(&self.root, path, remaining) {
+            (ScanRead::Content(Content::Missing), _) => {
+                match self.index.get_path(Path::new(path), 0) {
+                    Some(entry) if matches!(entry.mode, 0o100644 | 0o100755) => {
+                        scan_blob(&self.repo, entry.id, remaining)
+                    }
+                    _ => (ScanRead::Content(Content::Missing), 0),
+                }
+            }
+            result => result,
+        }
+    }
 }
+
+fn attribute_paths(path: &str) -> impl Iterator<Item = String> + '_ {
+    std::iter::once(".gitattributes".to_owned()).chain(
+        path.match_indices('/')
+            .map(|(i, _)| format!("{}/.gitattributes", &path[..i])),
+    )
+}
+
+/// Resolve only repository attributes for the selected diff source. An
+/// isolated in-memory index lets libgit2 handle Git patterns and precedence
+/// without a checkout or access through repository-configured attribute files.
+struct DiffAttributes {
+    repo: Repository,
+    available: HashMap<String, bool>,
+}
+
+enum DiffAttributeError {
+    Budget,
+    Unavailable,
+}
+
+impl DiffAttributes {
+    fn new() -> Result<Self> {
+        let odb = git2::Odb::new()?;
+        let _ = odb.add_new_mempack_backend(1)?;
+        let repo = Repository::from_odb(odb)?;
+        repo.set_index(&mut git2::Index::new()?)?;
+        Ok(Self {
+            repo,
+            available: HashMap::new(),
+        })
+    }
+
+    fn is_binary(
+        &mut self,
+        path: &str,
+        charged: &mut usize,
+        scan: impl Fn(&str, usize) -> (ScanRead, usize),
+    ) -> Result<bool, DiffAttributeError> {
+        use DiffAttributeError::{Budget, Unavailable};
+        for attr_path in attribute_paths(path) {
+            if !self.available.contains_key(&attr_path) {
+                if self.available.len() >= MAX_PATHS {
+                    return Err(Unavailable);
+                }
+                let (read, bytes) = scan(&attr_path, SCAN - *charged);
+                *charged += bytes;
+                let available = match read {
+                    ScanRead::Content(Content::Text(text)) => {
+                        self.insert(&attr_path, &text).map_err(|_| Unavailable)?;
+                        true
+                    }
+                    ScanRead::Content(Content::Missing) => true,
+                    ScanRead::Budget => return Err(Budget),
+                    _ => false,
+                };
+                self.available.insert(attr_path.clone(), available);
+            }
+            if !self.available[&attr_path] {
+                return Err(Unavailable);
+            }
+        }
+        let attrs = self
+            .repo
+            .get_attr_bytes(
+                Path::new(path),
+                "diff",
+                AttrCheckFlags::INDEX_ONLY | AttrCheckFlags::NO_SYSTEM,
+            )
+            .map_err(|_| Unavailable)?;
+        match AttrValue::from_bytes(attrs) {
+            AttrValue::False => Ok(true),
+            AttrValue::True | AttrValue::Unspecified => Ok(false),
+            // A named driver may change the binary policy or rely on a
+            // text converter. Count only the known built-in text behavior.
+            AttrValue::String(_) | AttrValue::Bytes(_) => Err(Unavailable),
+        }
+    }
+
+    fn insert(&self, path: &str, text: &str) -> Result<()> {
+        let id = self
+            .repo
+            .odb()?
+            .write(git2::ObjectType::Blob, text.as_bytes())?;
+        self.repo.index()?.add(&git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100644,
+            uid: 0,
+            gid: 0,
+            file_size: text.len() as u32,
+            id,
+            flags: 0,
+            flags_extended: 0,
+            path: path.as_bytes().to_vec(),
+        })?;
+        Ok(())
+    }
+}
+fn changed_paths(
+    repo: &Repository,
+    old: Option<&Tree<'_>>,
+    new: &Tree<'_>,
+    workspace: bool,
+) -> Result<Vec<String>> {
+    let mut options = git2::DiffOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_typechange(true);
+    let diff = if workspace {
+        repo.diff_tree_to_workdir_with_index(old, Some(&mut options))?
+    } else {
+        repo.diff_tree_to_tree(old, Some(new), Some(&mut options))?
+    };
+    ensure!(diff.deltas().len() <= MAX_PATHS, "Diff paths exceed limit");
+    let mut paths = BTreeSet::new();
+    for delta in diff.deltas() {
+        for file in [delta.old_file(), delta.new_file()] {
+            if let Some(path) = file
+                .path()
+                .and_then(Path::to_str)
+                .filter(|p| allowed_path(p))
+            {
+                paths.insert(path.to_owned());
+            }
+        }
+    }
+    Ok(paths.into_iter().collect())
+}
+
 fn status(c: &Content) -> &'static str {
     match c {
         Content::Text(_) => "text",
@@ -475,13 +796,95 @@ fn body(c: &Content) -> Option<&str> {
     }
 }
 
+fn diff_line_stats(old: &ScanRead, new: &ScanRead) -> Result<(usize, usize), &'static str> {
+    fn text(read: &ScanRead) -> Result<&str, &'static str> {
+        match read {
+            ScanRead::Content(c) => body(c).ok_or_else(|| status(c)),
+            _ => Err("unsafe_or_unreadable"),
+        }
+    }
+    if matches!(
+        (old, new),
+        (
+            ScanRead::Content(Content::Missing),
+            ScanRead::Content(Content::Missing)
+        )
+    ) {
+        return Err("unsafe_or_unreadable");
+    }
+    let old = text(old)?;
+    let new = text(new)?;
+    let mut options = git2::DiffOptions::new();
+    options.context_lines(0);
+    let patch = git2::Patch::from_buffers(
+        old.as_bytes(),
+        None,
+        new.as_bytes(),
+        None,
+        Some(&mut options),
+    )
+    .map_err(|_| "line_count_unavailable")?;
+    if patch.delta().flags().contains(git2::DiffFlags::BINARY) {
+        return Err("binary");
+    }
+    patch
+        .line_stats()
+        .map(|(_, additions, deletions)| (additions, deletions))
+        .map_err(|_| "line_count_unavailable")
+}
+
+#[derive(Default)]
+struct DiffTotals {
+    counted: usize,
+    unavailable: usize,
+    additions: usize,
+    deletions: usize,
+}
+
+impl DiffTotals {
+    fn add(&mut self, lines: Result<(usize, usize), &'static str>) {
+        match lines {
+            Ok((additions, deletions)) => {
+                self.counted += 1;
+                self.additions += additions;
+                self.deletions += deletions;
+            }
+            Err(_) => self.unavailable += 1,
+        }
+    }
+}
+
 /// root is selected from registered records, never from a tool argument.
 pub fn read(root: &Path, request: &Request) -> Result<Value> {
-    read_with_budget(root, request, DEADLINE)
+    read_with_budget(root, request, DEADLINE, || {})
 }
-fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Result<Value> {
+fn read_with_budget(
+    root: &Path,
+    request: &Request,
+    duration: Duration,
+    after_stats_paths: impl FnOnce(),
+) -> Result<Value> {
     let started = Instant::now();
     ensure!((1..=50).contains(&request.limit), "limit must be 1..50");
+    let stats_mode = match &request.operation {
+        Operation::Diff {
+            stats: Some(mode),
+            path,
+            ..
+        } => {
+            if path.is_some() {
+                return Err(validation("diff stats requires an omitted path").into());
+            }
+            if *mode == DiffStatsMode::Summary && request.cursor.is_some() {
+                return Err(validation(
+                    "diff stats=summary uses one call; use stats=files to page",
+                )
+                .into());
+            }
+            Some(*mode)
+        }
+        _ => None,
+    };
     let mut identity = request.clone();
     identity.cursor = None;
     identity.expected_revision = None;
@@ -599,10 +1002,43 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
     } else {
         Vec::new()
     };
+    // Sample the worktree before diffing so a tracked edit between path
+    // enumeration and attribute observation cannot validate a stale first page.
     let observed = if let Some(r) = &reader {
         r.observed_revision(&all_paths)?
     } else {
         head.to_string()
+    };
+    let stats_paths = stats_mode
+        .map(|_| changed_paths(repo, old_tree.as_ref(), &tree, workspace))
+        .transpose()?;
+    after_stats_paths();
+    let mut observed_attributes = BTreeSet::new();
+    if let (true, Some(paths)) = (workspace, &stats_paths) {
+        for path in paths {
+            for attr in attribute_paths(path) {
+                observed_attributes.insert(attr);
+                ensure!(
+                    observed_attributes.len() <= MAX_PATHS,
+                    "Diff attribute paths exceed limit"
+                );
+            }
+        }
+    }
+    let attribute_revision = reader
+        .as_ref()
+        .filter(|_| !observed_attributes.is_empty())
+        .map(|r| r.observed_revision(&observed_attributes))
+        .transpose()?;
+    let revision_observation = if let (true, Some(paths)) = (workspace, &stats_paths) {
+        // The cursor position is an index into exactly this ordered path set.
+        hash(&serde_json::to_vec(&(
+            &observed,
+            paths,
+            &attribute_revision,
+        ))?)
+    } else {
+        observed.clone()
     };
     let revision = hash(&serde_json::to_vec(&(
         request.project_id,
@@ -612,7 +1048,7 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
             _ => None,
         },
         head.to_string(),
-        &observed,
+        revision_observation,
     ))?);
     ensure!(
         request
@@ -636,6 +1072,7 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
     let mut scanned = 0;
     let mut matches_visited = 0;
     let mut stop = None;
+    let mut stats = None;
     let get = |p: &str| -> Result<Content> {
         if let Some(r) = &reader {
             if r.paths.binary_search_by(|s| s.as_str().cmp(p)).is_ok() {
@@ -646,6 +1083,23 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
         } else {
             tree_content(repo, Some(&tree), p)
         }
+    };
+    let scan = |p: &str, remaining| match &reader {
+        Some(r) => r.scan(p, remaining),
+        None => scan_tree(repo, Some(&tree), p, remaining),
+    };
+    let scan_attribute = |p: &str, remaining| match &reader {
+        Some(r) => r.scan_attribute(p, remaining),
+        None => match tree.get_path(Path::new(p)) {
+            Ok(entry) if matches!(entry.filemode(), 0o100644 | 0o100755) => {
+                scan_blob(repo, entry.id(), remaining)
+            }
+            Ok(_) => (ScanRead::Content(Content::Missing), 0),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => {
+                (ScanRead::Content(Content::Missing), 0)
+            }
+            Err(_) => (ScanRead::Unreadable, 0),
+        },
     };
     let mut push = |item: Value, items: &mut Vec<Value>| -> bool {
         let bytes = item.to_string().len() + 1;
@@ -714,20 +1168,26 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                             let current = hash(text.as_bytes());
                             item["revision"] = json!(current);
                             let lines: Vec<_> = text.lines().collect();
+                            item["total_lines"] = json!(lines.len());
                             if range
                                 .expected_revision
                                 .as_ref()
                                 .is_some_and(|v| v != &current)
                             {
                                 item["status"] = json!("revision_mismatch");
-                            } else if range.end_line > lines.len() {
+                            } else if lines.is_empty() {
+                                item["status"] = json!("empty");
+                                item["lines"] = json!([]);
+                            } else if range.start_line > lines.len() {
                                 if !batch {
                                     anyhow::bail!("Range out of bounds");
                                 }
                                 item["status"] = json!("range_out_of_bounds");
                             } else {
+                                let actual_end = range.end_line.min(lines.len());
                                 item["status"] = json!("text");
-                                item["lines"] = json!(lines[range.start_line - 1..range.end_line]);
+                                item["actual_end_line"] = json!(actual_end);
+                                item["lines"] = json!(lines[range.start_line - 1..actual_end]);
                             }
                             charged += text.len();
                         }
@@ -753,9 +1213,10 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                         anyhow::bail!("Range exceeds output byte budget; request fewer lines");
                     }
                     item.as_object_mut().unwrap().remove("lines");
+                    item.as_object_mut().unwrap().remove("actual_end_line");
                     item["status"] = json!("output_byte_limit");
                 }
-                if batch && item["status"] != "text" {
+                if batch && item["status"] != "text" && item["status"] != "empty" {
                     stop = Some("range_failure");
                 }
                 ensure!(
@@ -801,36 +1262,19 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
             }
         }
         op => {
-            let mut paths = all_paths.clone();
-            if let Operation::Diff { .. } = op {
-                let mut options = git2::DiffOptions::new();
-                options
-                    .include_untracked(true)
-                    .recurse_untracked_dirs(true)
-                    .include_typechange(true);
-                let diff = if workspace {
-                    repo.diff_tree_to_workdir_with_index(old_tree.as_ref(), Some(&mut options))?
-                } else {
-                    repo.diff_tree_to_tree(old_tree.as_ref(), Some(&tree), Some(&mut options))?
+            let mut paths = if let Operation::Diff { path, .. } = op {
+                let mut paths = match stats_paths {
+                    Some(paths) => paths,
+                    None => changed_paths(repo, old_tree.as_ref(), &tree, workspace)?,
                 };
-                ensure!(diff.deltas().len() <= MAX_PATHS, "Diff paths exceed limit");
-                paths.clear();
-                for delta in diff.deltas() {
-                    for f in [delta.old_file(), delta.new_file()] {
-                        if let Some(p) = f.path().and_then(|p| p.to_str())
-                            && allowed_path(p)
-                        {
-                            paths.push(p.to_owned());
-                        }
-                    }
-                }
-                paths.sort();
-                paths.dedup();
-                if let Operation::Diff { path: Some(p), .. } = op {
+                if let Some(p) = path {
                     ensure!(allowed_path(p), "Private or invalid path");
                     paths.retain(|s| s == p);
                 }
-            }
+                paths
+            } else {
+                all_paths.clone()
+            };
             let filter = match op {
                 Operation::List { filter } | Operation::Grep { filter, .. } => {
                     Some(filter.matcher()?)
@@ -849,30 +1293,15 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                 ..
             } = op
             {
-                ensure!(
-                    !query.is_empty()
-                        && query.len() <= 1024
-                        && !query.contains(['\n', '\r'])
-                        && *context_lines <= 2,
-                    "Invalid grep query/context"
-                );
-                let q = match syntax {
-                    Syntax::Literal => regex::escape(query),
-                    Syntax::Regex => query.clone(),
-                };
-                Some(
-                    regex::RegexBuilder::new(&q)
-                        .case_insensitive(!case_sensitive)
-                        .size_limit(1024 * 1024)
-                        .dfa_size_limit(1024 * 1024)
-                        .build()?,
-                )
+                Some(grep_regex(query, syntax, *case_sensitive, *context_lines)?)
             } else {
                 None
             };
             scan_started = Instant::now();
+            let mut totals = DiffTotals::default();
+            let mut attributes = stats_mode.map(|_| DiffAttributes::new()).transpose()?;
             'files: while position.0 < paths.len() {
-                if items.len() >= request.limit {
+                if stats_mode != Some(DiffStatsMode::Summary) && items.len() >= request.limit {
                     stop = Some("item_limit");
                     break;
                 }
@@ -885,6 +1314,50 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                     break;
                 }
                 let p = &paths[position.0];
+                if let (Some(mode), Some(attributes)) = (stats_mode, &mut attributes) {
+                    scanned += 1;
+                    let lines = match attributes.is_binary(p, &mut charged, scan_attribute) {
+                        Ok(true) => Err("binary"),
+                        Err(DiffAttributeError::Unavailable) => Err("attribute_unavailable"),
+                        Err(DiffAttributeError::Budget) => {
+                            stop = Some("scan_byte_limit");
+                            break;
+                        }
+                        Ok(false) => {
+                            let (before, bytes) =
+                                scan_tree(repo, old_tree.as_ref(), p, SCAN - charged);
+                            charged += bytes;
+                            if matches!(before, ScanRead::Budget) {
+                                stop = Some("scan_byte_limit");
+                                break;
+                            }
+                            let (after, bytes) = scan(p, SCAN - charged);
+                            charged += bytes;
+                            if matches!(after, ScanRead::Budget) {
+                                stop = Some("scan_byte_limit");
+                                break;
+                            }
+                            diff_line_stats(&before, &after)
+                        }
+                    };
+                    if mode == DiffStatsMode::Files {
+                        let row = match lines {
+                            Ok((additions, deletions)) => {
+                                json!({"path":p,"status":"text","additions":additions,"deletions":deletions})
+                            }
+                            Err(reason) => {
+                                json!({"path":p,"status":reason,"additions":null,"deletions":null})
+                            }
+                        };
+                        if !push(row, &mut items) {
+                            stop = Some("output_byte_limit");
+                            break;
+                        }
+                    }
+                    totals.add(lines);
+                    position.0 += 1;
+                    continue;
+                }
                 if matches!(op, Operation::List { .. })
                     || matches!(op, Operation::Diff { path: None, .. })
                 {
@@ -896,22 +1369,38 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                     scanned += 1;
                     continue;
                 }
-                if charged
-                    + (if matches!(op, Operation::Diff { path: Some(_), .. }) {
-                        2
-                    } else {
-                        1
-                    }) * (MAX_REFERENCE_BYTES + 1)
-                    > SCAN
-                {
-                    stop = Some("scan_byte_limit");
-                    break;
-                }
-                scanned += 1;
-                let c = match get(p) {
-                    Ok(c) => c,
-                    Err(_) => {
-                        charged += MAX_REFERENCE_BYTES + 1;
+                let read = if matches!(op, Operation::Grep { .. }) {
+                    let (read, bytes) = scan(p, SCAN - charged);
+                    charged += bytes;
+                    read
+                } else {
+                    // Preserve the existing per-path patch budget.
+                    if charged + 2 * (MAX_REFERENCE_BYTES + 1) > SCAN {
+                        stop = Some("scan_byte_limit");
+                        break;
+                    }
+                    match get(p) {
+                        Ok(c) => {
+                            charged += charge(&c);
+                            ScanRead::Content(c)
+                        }
+                        Err(_) => {
+                            charged += MAX_REFERENCE_BYTES + 1;
+                            ScanRead::Unreadable
+                        }
+                    }
+                };
+                let c = match read {
+                    ScanRead::Content(c) => {
+                        scanned += 1;
+                        c
+                    }
+                    ScanRead::Budget => {
+                        stop = Some("scan_byte_limit");
+                        break;
+                    }
+                    ScanRead::Unreadable => {
+                        scanned += 1;
                         if !push(
                             json!({"path":p,"status":"unsafe_or_unreadable"}),
                             &mut exclusions,
@@ -927,7 +1416,6 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                         continue;
                     }
                 };
-                charged += charge(&c);
                 if let Operation::Diff { path: Some(_), .. } = op {
                     let old = tree_content(repo, old_tree.as_ref(), p)?;
                     charged += charge(&old);
@@ -1084,6 +1572,27 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
                 skip_empty = false;
                 partial_count = 0;
             }
+            stats = match stats_mode {
+                Some(DiffStatsMode::Summary) => {
+                    let complete = stop.is_none() && totals.unavailable == 0;
+                    let known_lines = complete || totals.counted > 0;
+                    Some(json!({
+                        "scope":"allowed_paths",
+                        "files_changed":paths.len(),
+                        "files_counted":totals.counted,
+                        "files_with_unavailable_line_counts":totals.unavailable,
+                        "files_unscanned":paths.len() - position.0,
+                        "known_text_additions":known_lines.then_some(totals.additions),
+                        "known_text_deletions":known_lines.then_some(totals.deletions),
+                        "line_totals_complete":complete,
+                    }))
+                }
+                Some(DiffStatsMode::Files) => Some(json!({
+                    "scope":"allowed_paths",
+                    "files_changed":paths.len(),
+                })),
+                None => None,
+            };
         }
     }
     let scan_elapsed_ms = scan_started.elapsed().as_millis();
@@ -1093,6 +1602,11 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
         ensure!(
             paths == all_paths
                 && after.observed_revision(&paths)? == observed
+                && attribute_revision
+                    .as_ref()
+                    .map(|_| after.observed_revision(&observed_attributes))
+                    .transpose()?
+                    == attribute_revision
                 && r.repo.head()?.peel_to_commit()?.id() == head,
             "Workspace changed during read; restart from first page"
         );
@@ -1105,7 +1619,10 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
         end.to_string(),
     ))?);
     let next = stop
-        .filter(|_| !matches!(request.operation, Operation::Read { .. }))
+        .filter(|_| {
+            !matches!(request.operation, Operation::Read { .. })
+                && stats_mode != Some(DiffStatsMode::Summary)
+        })
         .map(|_| {
             Cursor {
                 signature: String::new(),
@@ -1125,9 +1642,11 @@ fn read_with_budget(root: &Path, request: &Request, duration: Duration) -> Resul
         })
         .transpose()?;
     let live_end = workspace && !matches!(request.operation, Operation::Log { .. });
-    Ok(
-        json!({"items":items,"exclusions":exclusions,"complete":stop.is_none(),"search_complete":stop.is_none() && exclusions_total==0,"exclusions_total":exclusions_total,"stop_reason":stop,"next_cursor":next,"revision":revision,"page_revision":page_revision,"source_head":head.to_string(),"end_commit":if live_end {None}else{Some(end.to_string())},"end_kind":if live_end {"workspace_observation"}else{"commit"},"base_commit":base.map(|b|b.to_string()),"target":request.target,"operation":request.operation,"snapshot":if workspace{"live_metadata_observation_not_atomic"}else{"immutable_commit"},"private_paths_excluded":true,"budgets":{"item_limit":request.limit,"output_bytes":OUTPUT,"scan_bytes":SCAN,"files":FILES,"milliseconds":duration.as_millis(),"maximum_source_bytes":MAX_REFERENCE_BYTES,"history_position_limit":MAX_PATHS,"match_visits":MATCH_VISITS},"matches_visited":matches_visited,"scan_bytes_charged":charged,"attempted_files":scanned,"item_bytes":used,"scan_elapsed_ms":scan_elapsed_ms,"elapsed_ms":started.elapsed().as_millis()}),
-    )
+    let mut result = json!({"items":items,"exclusions":exclusions,"complete":stop.is_none(),"search_complete":stop.is_none() && exclusions_total==0,"exclusions_total":exclusions_total,"stop_reason":stop,"next_cursor":next,"revision":revision,"page_revision":page_revision,"source_head":head.to_string(),"end_commit":if live_end {None}else{Some(end.to_string())},"end_kind":if live_end {"workspace_observation"}else{"commit"},"base_commit":base.map(|b|b.to_string()),"target":request.target,"operation":request.operation,"snapshot":if workspace{"live_metadata_observation_not_atomic"}else{"immutable_commit"},"private_paths_excluded":true,"budgets":{"item_limit":request.limit,"output_bytes":OUTPUT,"scan_bytes":SCAN,"files":FILES,"milliseconds":duration.as_millis(),"maximum_source_bytes":MAX_REFERENCE_BYTES,"history_position_limit":MAX_PATHS,"match_visits":MATCH_VISITS},"matches_visited":matches_visited,"scan_bytes_charged":charged,"attempted_files":scanned,"item_bytes":used,"scan_elapsed_ms":scan_elapsed_ms,"elapsed_ms":started.elapsed().as_millis()});
+    if let Some(stats) = stats {
+        result["stats"] = stats;
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -1223,8 +1742,320 @@ mod tests {
             comparison,
             parent,
             path: path.map(str::to_owned),
+            stats: None,
         }
     }
+
+    fn diff_stats(comparison: Comparison, base: Option<String>, mode: DiffStatsMode) -> Operation {
+        Operation::Diff {
+            base,
+            end: None,
+            comparison,
+            parent: None,
+            path: None,
+            stats: Some(mode),
+        }
+    }
+
+    #[test]
+    fn diff_stats_matches_numstat_for_text_and_marks_non_text_counts_unavailable() {
+        let f = Fixture::new();
+        let oversized = "\0".repeat(MAX_REFERENCE_BYTES + 1);
+        let before = commit(
+            &f.repo,
+            "refs/heads/main",
+            &[f.root],
+            &[
+                (".env", "private-before"),
+                ("delete.txt", "one\n"),
+                ("edit.txt", "before\nsame\n"),
+                ("改行.txt", "same"),
+            ],
+        );
+        let after = commit(
+            &f.repo,
+            "refs/heads/main",
+            &[before],
+            &[
+                (".env", "private-after"),
+                ("add.txt", "first\nsecond"),
+                ("edit.txt", "after\nsame\n"),
+                ("改行.txt", "same\n"),
+                ("nontext.bin", "\0data"),
+                ("oversized.bin", &oversized),
+            ],
+        );
+        let expected = std::process::Command::new("git")
+            .arg("-C")
+            .arg(f.temp.path())
+            .args([
+                "-c",
+                "diff.algorithm=myers",
+                "diff",
+                "--numstat",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+            ])
+            .arg(before.to_string())
+            .arg(after.to_string())
+            .args([
+                "--",
+                "add.txt",
+                "delete.txt",
+                "edit.txt",
+                "改行.txt",
+                "nontext.bin",
+                "oversized.bin",
+            ])
+            .output()
+            .unwrap();
+        assert!(expected.status.success());
+        let (expected_files, added, deleted) = String::from_utf8(expected.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| {
+                let mut columns = line.split('\t');
+                let additions = columns.next().unwrap().parse::<usize>().ok();
+                let deletions = columns.next().unwrap().parse::<usize>().ok();
+                (1, additions.unwrap_or(0), deletions.unwrap_or(0))
+            })
+            .fold((0, 0, 0), |a, b| (a.0 + b.0, a.1 + b.1, a.2 + b.2));
+        assert_eq!((expected_files, added, deleted), (6, 4, 3));
+
+        let mut request = f.request(diff_stats(
+            Comparison::Direct,
+            Some(before.to_string()),
+            DiffStatsMode::Summary,
+        ));
+        // The default path-item limit of this fixture is one.
+        let summary = f.read(&request);
+        assert_eq!(summary["end_commit"], after.to_string());
+        assert_eq!(summary["base_commit"], before.to_string());
+        assert_eq!(summary["items"], json!([]));
+        assert_eq!(summary["private_paths_excluded"], true);
+        assert_eq!(
+            summary["stats"],
+            json!({
+                "scope":"allowed_paths","files_changed":expected_files,
+                "files_counted":4,"files_unscanned":0,"files_with_unavailable_line_counts":2,
+                "known_text_additions":added,"known_text_deletions":deleted,"line_totals_complete":false,
+            })
+        );
+        assert!(!summary.to_string().contains(".env"));
+        let limited = read_with_budget(f.temp.path(), &request, Duration::ZERO, || {}).unwrap();
+        assert_eq!(limited["stats"]["files_unscanned"], 6);
+        assert_eq!(limited["stats"]["line_totals_complete"], false);
+        assert!(limited["stats"]["known_text_additions"].is_null());
+        assert_eq!(limited["stop_reason"], "time_limit");
+        assert!(limited["next_cursor"].is_null());
+
+        request.operation = diff_stats(
+            Comparison::Direct,
+            Some(before.to_string()),
+            DiffStatsMode::Files,
+        );
+        let rows = pages(&f, &mut request);
+        assert_eq!(rows.len(), expected_files);
+        assert_eq!(
+            rows[0],
+            json!({"path":"add.txt","status":"text","additions":2,"deletions":0})
+        );
+        assert_eq!(
+            rows[1],
+            json!({"path":"delete.txt","status":"text","additions":0,"deletions":1})
+        );
+        assert_eq!(
+            rows[3],
+            json!({"path":"nontext.bin","status":"binary","additions":null,"deletions":null})
+        );
+        assert_eq!(
+            rows[4],
+            json!({"path":"oversized.bin","status":"too_large","additions":null,"deletions":null})
+        );
+        assert_eq!(
+            rows[5],
+            json!({"path":"改行.txt","status":"text","additions":1,"deletions":1})
+        );
+
+        request.operation = diff_stats(
+            Comparison::Direct,
+            Some(after.to_string()),
+            DiffStatsMode::Summary,
+        );
+        request.cursor = None;
+        let empty = f.read(&request);
+        assert_eq!(empty["stats"]["files_changed"], 0);
+        assert_eq!(empty["stats"]["known_text_additions"], 0);
+        assert_eq!(empty["stats"]["known_text_deletions"], 0);
+        assert_eq!(empty["stats"]["line_totals_complete"], true);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn diff_stats_honors_binary_attributes_and_binds_live_attribute_changes() {
+        let f = Fixture::new();
+        let before = commit(
+            &f.repo,
+            "refs/heads/main",
+            &[f.root],
+            &[
+                (".gitattributes", "*.dat -diff\n"),
+                (".gitignore", ".gitattributes\n"),
+                ("sub/sample.dat", "before\n"),
+                ("other.txt", "before\n"),
+            ],
+        );
+        let after = commit(
+            &f.repo,
+            "refs/heads/main",
+            &[before],
+            &[
+                (".gitattributes", "*.dat -diff\n"),
+                (".gitignore", ".gitattributes\n"),
+                ("sub/sample.dat", "after\n"),
+                ("other.txt", "before\n"),
+            ],
+        );
+        f.repo
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let output = std::process::Command::new("git")
+            .arg("-C")
+            .arg(f.temp.path())
+            .args(["diff", "--numstat", "--no-ext-diff", "--no-textconv"])
+            .arg(before.to_string())
+            .arg(after.to_string())
+            .args(["--", "sub/sample.dat"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(output.stdout, b"-\t-\tsub/sample.dat\n");
+        let mut request = f.request(diff_stats(
+            Comparison::Direct,
+            Some(before.to_string()),
+            DiffStatsMode::Files,
+        ));
+        let expected =
+            json!({"path":"sub/sample.dat","status":"binary","additions":null,"deletions":null});
+        assert_eq!(f.read(&request)["items"][0], expected);
+        fs::write(f.temp.path().join(".gitattributes"), "*.dat diff\n").unwrap();
+        // The fixed commit consults its own attributes, even with a different live rule.
+        assert_eq!(f.read(&request)["items"][0], expected);
+        request.operation = diff_stats(
+            Comparison::Worktree,
+            Some(before.to_string()),
+            DiffStatsMode::Files,
+        );
+        request.target = Target::Workspace {
+            workspace_id: Uuid::from_u128(3),
+        };
+        fs::write(f.temp.path().join("other.txt"), "after\n").unwrap();
+        let first = f.read(&request);
+        assert_eq!(first["items"][0]["path"], "other.txt");
+        request.cursor = Some(first["next_cursor"].as_str().unwrap().to_owned());
+        let second = f.read(&request);
+        assert_eq!(
+            second["items"][0],
+            json!({"path":"sub/sample.dat","status":"text","additions":1,"deletions":1})
+        );
+        fs::write(f.temp.path().join(".gitattributes"), "*.dat -diff\n").unwrap();
+        assert!(read(f.temp.path(), &request).is_err());
+        request.cursor = None;
+        let rows = pages(&f, &mut request);
+        assert_eq!(rows[1], expected);
+        request.cursor = None;
+        let first = f.read(&request);
+        request.cursor = Some(first["next_cursor"].as_str().unwrap().to_owned());
+        // The nested rule is ignored and is not an eligible changed path.
+        let nested = f.temp.path().join("sub/.gitattributes");
+        fs::write(&nested, "*.dat diff\n").unwrap();
+        assert!(read(f.temp.path(), &request).is_err());
+        request.cursor = None;
+        let rows = pages(&f, &mut request);
+        assert_eq!(rows[1]["status"], "text");
+        fs::write(nested, "*.dat diff=fixture-driver\n").unwrap();
+        request.cursor = None;
+        let rows = pages(&f, &mut request);
+        assert_eq!(rows[1]["status"], "attribute_unavailable");
+        assert!(rows[1]["additions"].is_null());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worktree_diff_stats_includes_untracked_text_and_keeps_unsafe_content_unknown() {
+        let f = Fixture::new();
+        fs::write(f.temp.path().join("added.txt"), "untracked").unwrap();
+        fs::remove_file(f.temp.path().join("src/Board.tsx")).unwrap();
+        std::os::unix::fs::symlink(
+            "never-read-this-target",
+            f.temp.path().join("src/Board.tsx"),
+        )
+        .unwrap();
+        let mut request = f.request(diff_stats(
+            Comparison::Worktree,
+            None,
+            DiffStatsMode::Summary,
+        ));
+        request.target = Target::Workspace {
+            workspace_id: Uuid::from_u128(3),
+        };
+        let summary = f.read(&request);
+        assert_eq!(summary["source_head"], f.root.to_string());
+        assert_eq!(summary["base_commit"], f.root.to_string());
+        assert_eq!(summary["end_kind"], "workspace_observation");
+        assert!(summary["end_commit"].is_null());
+        assert_eq!(summary["snapshot"], "live_metadata_observation_not_atomic");
+        assert_eq!(summary["stats"]["files_changed"], 2);
+        assert_eq!(summary["stats"]["files_counted"], 1);
+        assert_eq!(summary["stats"]["known_text_additions"], 1);
+        assert_eq!(summary["stats"]["files_with_unavailable_line_counts"], 1);
+        assert_eq!(summary["stats"]["line_totals_complete"], false);
+
+        request.operation = diff_stats(Comparison::Worktree, None, DiffStatsMode::Files);
+        let first = f.read(&request);
+        assert_eq!(first["items"][0]["path"], "added.txt");
+        request.cursor = Some(first["next_cursor"].as_str().unwrap().to_owned());
+        let last = f.read(&request);
+        assert_eq!(last["items"][0]["path"], "src/Board.tsx");
+        assert!(last["items"][0]["additions"].is_null());
+        assert!(!last.to_string().contains("never-read-this-target"));
+        fs::write(f.temp.path().join("added.txt"), "changed").unwrap();
+        assert!(read(f.temp.path(), &request).is_err());
+    }
+
+    #[test]
+    fn worktree_diff_stats_rejects_path_changes_during_initial_observation() {
+        let f = Fixture::new();
+        commit(
+            &f.repo,
+            "refs/heads/main",
+            &[f.root],
+            &[("a.txt", "old\n"), ("b.txt", "old\n"), ("c.txt", "old\n")],
+        );
+        f.repo
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        for name in ["b.txt", "c.txt"] {
+            fs::write(f.temp.path().join(name), "new lines\n").unwrap();
+        }
+        let mut request = f.request(diff_stats(Comparison::Worktree, None, DiffStatsMode::Files));
+        request.target = Target::Workspace {
+            workspace_id: Uuid::from_u128(3),
+        };
+        let error = read_with_budget(f.temp.path(), &request, DEADLINE, || {
+            fs::write(f.temp.path().join("a.txt"), "new on the first page\n").unwrap();
+        })
+        .unwrap_err();
+        assert!(error.to_string().contains("Workspace changed during read"));
+
+        let rows = pages(&f, &mut request);
+        assert_eq!(
+            rows.iter().map(|row| &row["path"]).collect::<Vec<_>>(),
+            [&json!("a.txt"), &json!("b.txt"), &json!("c.txt")]
+        );
+    }
+
     fn grep(query: &str, syntax: Syntax, output: Output) -> Operation {
         Operation::Grep {
             query: query.into(),
@@ -1338,6 +2169,137 @@ mod tests {
         r.operation = grep("[", Syntax::Regex, Output::Content);
         assert!(read(f.temp.path(), &r).is_err());
     }
+
+    #[test]
+    fn grep_rejects_each_bad_argument_with_a_safe_diagnostic() {
+        let f = Fixture::new();
+        for (query, syntax, context_lines, glob, expected) in [
+            ("valid".into(), Syntax::Literal, 3, None, "context_lines"),
+            ("valid".into(), Syntax::Literal, 12, None, "context_lines"),
+            (
+                String::new(),
+                Syntax::Literal,
+                2,
+                None,
+                "1–1024 UTF-8 bytes",
+            ),
+            (
+                "あ".repeat(342),
+                Syntax::Literal,
+                2,
+                None,
+                "1–1024 UTF-8 bytes",
+            ),
+            (
+                "one\rtwo".into(),
+                Syntax::Literal,
+                2,
+                None,
+                "without CR or LF",
+            ),
+            (
+                "one\ntwo".into(),
+                Syntax::Literal,
+                2,
+                None,
+                "without CR or LF",
+            ),
+            (
+                "[hidden-query".into(),
+                Syntax::Regex,
+                2,
+                None,
+                "regular expression",
+            ),
+            (
+                "valid".into(),
+                Syntax::Literal,
+                2,
+                Some("[hidden-glob".into()),
+                "filter.glob",
+            ),
+            (
+                "valid".into(),
+                Syntax::Literal,
+                2,
+                Some("../hidden-glob".into()),
+                "filter.glob",
+            ),
+        ] {
+            let request = f.request(Operation::Grep {
+                query,
+                syntax,
+                context_lines,
+                case_sensitive: true,
+                output: Output::Files,
+                filter: Filter {
+                    glob,
+                    ..Filter::default()
+                },
+            });
+            let preflight = QueryRequest::from(request.clone())
+                .validate_grep()
+                .unwrap_err();
+            let error = read(f.temp.path(), &request).unwrap_err();
+            let server = error.downcast_ref::<Diagnostic>().unwrap();
+            assert_eq!(preflight.message, server.message);
+            assert_eq!(server.category, Category::Validation);
+            assert!(server.message.contains(expected), "{server}");
+            assert!(!server.message.contains("hidden-"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grep_counts_known_bytes_after_skipping_many_oversized_blobs_and_worktree_files() {
+        let f = Fixture::new();
+        let huge = "\0".repeat(MAX_REFERENCE_BYTES + 1);
+        let binary = "\0".repeat(2048);
+        let paths: Vec<_> = (0..40).map(|i| format!("many/{i:03}.png")).collect();
+        let mut files: Vec<_> = paths
+            .iter()
+            .map(|path| (path.as_str(), huge.as_str()))
+            .collect();
+        files.extend([
+            ("many/actual.bin", binary.as_str()),
+            ("many/zz.bin", "needle"),
+        ]);
+        commit(&f.repo, "refs/heads/main", &[f.root], &files);
+        f.repo
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        let mut request = f.request(Operation::Grep {
+            query: "needle".into(),
+            syntax: Syntax::Literal,
+            case_sensitive: true,
+            output: Output::Files,
+            context_lines: 0,
+            filter: Filter {
+                directory_prefix: Some("many".into()),
+                ..Filter::default()
+            },
+        });
+        request.limit = 50;
+        for target in [
+            request.target.clone(),
+            Target::Workspace {
+                workspace_id: Uuid::from_u128(3),
+            },
+        ] {
+            request.target = target;
+            let value = f.read(&request);
+            assert_eq!(value["items"], json!([{"path":"many/zz.bin"}]));
+            assert_eq!(value["scan_bytes_charged"], binary.len() + "needle".len());
+            assert_eq!(value["complete"], true);
+            assert_eq!(value["search_complete"], false);
+            assert_eq!(value["exclusions_total"], 41);
+            assert_eq!(
+                value["exclusions"][40],
+                json!({"path":"many/actual.bin","status":"binary"})
+            );
+        }
+    }
+
     #[test]
     fn scan_limits_resume_without_rescanning_prefix_and_exclusions_are_explicit() {
         let f = Fixture::new();
@@ -1356,16 +2318,36 @@ mod tests {
         let first = f.read(&r);
         assert_eq!(first["stop_reason"], "scan_byte_limit");
         assert_eq!(first["complete"], false);
-        assert!(first["next_cursor"].is_string());
-        let hits = pages(&f, &mut r);
+        let mut page = first;
+        let mut hits = Vec::new();
+        let mut excluded = Vec::new();
+        loop {
+            hits.extend(page["items"].as_array().unwrap().iter().cloned());
+            excluded.extend(page["exclusions"].as_array().unwrap().iter().cloned());
+            if page["complete"] == true {
+                break;
+            }
+            r.cursor = Some(page["next_cursor"].as_str().unwrap().to_owned());
+            page = f.read(&r);
+        }
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0]["path"], "zz.txt");
+        assert_eq!(
+            excluded,
+            [
+                json!({"path":"binary.txt","status":"binary"}),
+                json!({"path":"huge.txt","status":"too_large"}),
+            ]
+        );
+        assert_eq!(page["exclusions_total"], 2);
+        assert_eq!(page["search_complete"], false);
         let zero = read_with_budget(
             f.temp.path(),
             &f.request(Operation::List {
                 filter: Filter::default(),
             }),
             Duration::ZERO,
+            || {},
         )
         .unwrap();
         assert_eq!(zero["stop_reason"], "time_limit");
@@ -1701,7 +2683,7 @@ mod tests {
             };
             assert_eq!(f.read(&r)["items"][0]["status"], status);
         }
-        for (start, end) in [(0, 1), (2, 1), (1, 201), (1, 2)] {
+        for (start, end) in [(0, 1), (2, 1), (1, 201), (2, 3)] {
             r.operation = Operation::Read {
                 ranges: vec![],
                 path: "safe".into(),
@@ -1710,6 +2692,17 @@ mod tests {
             };
             assert!(read(f.temp.path(), &r).is_err());
         }
+        r.operation = Operation::Read {
+            ranges: vec![],
+            path: "safe".into(),
+            start_line: 1,
+            end_line: 200,
+        };
+        assert_eq!(
+            f.read(&r)["items"][0],
+            json!({"path":"safe","start_line":1,"end_line":200,"actual_end_line":1,
+                "total_lines":1,"revision":hash(b"ok\n"),"status":"text","lines":["ok"]})
+        );
         r.operation = Operation::List {
             filter: Filter {
                 glob: Some("[".into()),
@@ -1774,13 +2767,19 @@ mod tests {
         ranges[0]["expected_revision"] = json!("stale");
         ranges[1]["path"] = json!(".git/config");
         ranges[2]["path"] = json!("missing");
+        ranges[3]["start_line"] = json!(3);
         ranges[3]["end_line"] = json!(200);
+        ranges[4]["start_line"] = json!(2);
+        ranges[4]["end_line"] = json!(200);
         request.operation = serde_json::from_value(json!({"kind":"read","ranges":ranges})).unwrap();
         let partial = f.read(&request);
         assert_eq!(partial["items"][0]["status"], "revision_mismatch");
         assert_eq!(partial["items"][1]["status"], "unsafe_or_unlisted");
         assert_eq!(partial["items"][2]["status"], "unsafe_or_unlisted");
         assert_eq!(partial["items"][3]["status"], "range_out_of_bounds");
+        assert_eq!(partial["items"][4]["actual_end_line"], 2);
+        assert_eq!(partial["items"][4]["total_lines"], 2);
+        assert_eq!(partial["items"][4]["lines"], json!(["<Board />"]));
         assert_eq!(partial["complete"], false);
         assert!(partial["next_cursor"].is_null());
         ranges.push(ranges[7].clone());
@@ -1801,6 +2800,23 @@ mod tests {
             r#ref: "main".into(),
         };
         assert_eq!(f.read(&request)["complete"], true);
+    }
+
+    #[test]
+    fn line_reads_report_an_existing_empty_file_in_both_forms() {
+        let f = Fixture::new();
+        commit(&f.repo, "refs/heads/main", &[f.root], &[("empty", "")]);
+        for op in [
+            json!({"kind":"read","path":"empty","start_line":1,"end_line":10}),
+            json!({"kind":"read","ranges":[{"path":"empty","start_line":1,"end_line":10}]}),
+        ] {
+            let value = f.read(&f.request(serde_json::from_value(op).unwrap()));
+            let row = &value["items"][0];
+            assert_eq!(value["complete"], true);
+            assert_eq!(row["status"], "empty");
+            assert_eq!(row["total_lines"], 0);
+            assert_eq!(row["lines"], json!([]));
+        }
     }
 }
 

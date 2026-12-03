@@ -106,16 +106,20 @@ pub(crate) fn read_regular_blob<T>(
     limit: usize,
     read: impl FnOnce(&[u8]) -> T,
 ) -> Result<Option<T>, GitServiceError> {
+    if regular_blob_size(repo, oid)? > limit {
+        return Ok(None);
+    }
+    Ok(Some(read(repo.find_blob(oid)?.content())))
+}
+
+pub(crate) fn regular_blob_size(repo: &Repository, oid: Oid) -> Result<usize, GitServiceError> {
     let (size, kind) = repo.odb()?.read_header(oid)?;
     if kind != ObjectType::Blob {
         return Err(GitServiceError::InvalidRepository(
             "Regular-file entry is not a blob".into(),
         ));
     }
-    if size > limit {
-        return Ok(None);
-    }
-    Ok(Some(read(repo.find_blob(oid)?.content())))
+    Ok(size)
 }
 
 #[cfg(test)]

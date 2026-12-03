@@ -178,6 +178,7 @@ impl McpServer {
                 goal_max_concurrent_agents: None,
             },
             prompt: workspace_prompt,
+            use_saved_issue_prompt: None,
             selected_skills: None,
             resume_session_id: None,
             resume_scope_path: None,

@@ -157,6 +157,92 @@ pub enum StdioIssueReadReply {
     Failure(IssueQueryFailure),
 }
 
+/// Select only the text needed for the current decision.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueTextSection {
+    #[default]
+    Description,
+    Specification,
+    AcceptanceCriteria,
+    AcceptanceResult,
+}
+
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct IssueTextPage<Revision> {
+    /// Specification reads include the body and acceptance criteria in distinct fields.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section: Option<IssueTextSection>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub offset: u32,
+    /// Characters per page (default 8000, maximum 16000).
+    #[schemars(range(min = 1, max = 16000))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    /// Observed specification revision. Required after the first page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expected_revision: Option<Revision>,
+    /// Required on another acceptance result page; use the returned timestamp.
+    #[serde(
+        default,
+        deserialize_with = "some_if_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub expected_acceptance_result_updated_at: Option<Option<String>>,
+}
+
+impl<Revision> IssueTextPage<Revision> {
+    pub fn is_legacy(&self) -> bool {
+        self.section.is_none()
+            && self.offset == 0
+            && self.limit.is_none()
+            && self.expected_revision.is_none()
+            && self.expected_acceptance_result_updated_at.is_none()
+    }
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpGetIssueArgs<Project = Uuid> {
+    /// Project ID. In stdio an omitted ID can use the linked Workspace.
+    pub project_id: Project,
+    pub issue_id: Option<Uuid>,
+    /// Exact, case-insensitive Issue key in the Project. Supply only one Issue identifier.
+    pub simple_id: Option<String>,
+    #[serde(flatten)]
+    pub text: IssueTextPage<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpGetIssueVersionArgs {
+    pub project_id: Uuid,
+    pub issue_id: Uuid,
+    pub version_id: Uuid,
+    #[serde(flatten)]
+    pub text: IssueTextPage<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct McpDiffIssueVersionsArgs {
+    pub project_id: Uuid,
+    pub issue_id: Uuid,
+    /// Supply both version IDs or omit both to compare the current version with its previous version.
+    pub from_version_id: Option<Uuid>,
+    pub to_version_id: Option<Uuid>,
+    pub expected_from_revision: Option<i64>,
+    pub expected_to_revision: Option<i64>,
+    #[serde(default)]
+    pub offset: u32,
+    #[schemars(range(min = 1, max = 16000))]
+    pub limit: Option<u32>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -522,7 +522,12 @@ async fn prepare_start(
         )
     );
     ensure!(
-        issue_goal_prompt.is_some() || (description.len() <= 256000 && issue.title.len() <= 2000),
+        issue_goal_prompt.is_some()
+            || (description.len() <= 256000 && issue.title.len() <= 2000)
+                && issue
+                    .acceptance_criteria
+                    .as_ref()
+                    .is_none_or(|text| text.len() <= 256000),
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Validation,
             "Issue text exceeds execution admission limit"
@@ -552,8 +557,8 @@ async fn prepare_start(
     let prompt = if let Some(prompt) = issue_goal_prompt {
         prompt
     } else {
-        format!(
-            "{}\n\n{}\n\nLVK MCP operation: {workspace_id}",
+        let prompt = format!(
+            "{}\n\n{}",
             issue.title,
             if executors::executors::provider_adapter::DirectProvider::from_base_agent(
                 executor.executor
@@ -572,6 +577,10 @@ async fn prepare_start(
             } else {
                 description.to_owned()
             }
+        );
+        format!(
+            "{}\n\nLVK MCP operation: {workspace_id}",
+            issue.with_acceptance_criteria(prompt)
         )
     };
     Ok(CreateAndStartWorkspaceRequest {
@@ -592,6 +601,7 @@ async fn prepare_start(
         }),
         executor_config: executor,
         prompt,
+        use_saved_issue_prompt: None,
         selected_skills: None,
         resume_session_id: None,
         resume_scope_path: None,

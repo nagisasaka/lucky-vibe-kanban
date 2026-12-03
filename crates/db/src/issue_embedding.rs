@@ -41,18 +41,21 @@ pub enum DocumentSource {
     Title,
     Specification(Uuid),
     Comment(Uuid),
+    AcceptanceResult(Uuid),
 }
 
 impl DocumentSource {
     const TITLE_KIND: i64 = 0;
     const SPECIFICATION_KIND: i64 = 1;
     const COMMENT_KIND: i64 = 2;
+    const ACCEPTANCE_RESULT_KIND: i64 = 3;
 
     pub fn from_db(kind: i64, id: Option<Uuid>) -> Result<Self, sqlx::Error> {
         match (kind, id) {
             (Self::TITLE_KIND, None) => Ok(Self::Title),
             (Self::SPECIFICATION_KIND, Some(id)) => Ok(Self::Specification(id)),
             (Self::COMMENT_KIND, Some(id)) => Ok(Self::Comment(id)),
+            (Self::ACCEPTANCE_RESULT_KIND, Some(id)) => Ok(Self::AcceptanceResult(id)),
             _ => Err(sqlx::Error::Protocol(
                 "Invalid Issue embedding source".into(),
             )),
@@ -64,6 +67,7 @@ impl DocumentSource {
             Self::Title => (Self::TITLE_KIND, None),
             Self::Specification(id) => (Self::SPECIFICATION_KIND, Some(id)),
             Self::Comment(id) => (Self::COMMENT_KIND, Some(id)),
+            Self::AcceptanceResult(id) => (Self::ACCEPTANCE_RESULT_KIND, Some(id)),
         }
     }
 }
@@ -123,12 +127,23 @@ impl EmbeddingIssue {
     }
 }
 
+#[derive(sqlx::FromRow)]
+struct IssueDocumentFields {
+    key: i64,
+    title: String,
+    current_version_id: Option<Uuid>,
+    description: Option<String>,
+    acceptance_criteria: Option<String>,
+    acceptance_result: Option<String>,
+}
+
 async fn read_text(
     conn: &mut SqliteConnection,
     id: Uuid,
 ) -> Result<Option<IssueText>, sqlx::Error> {
-    let base: Option<(i64, String, Option<Uuid>, Option<String>)> = sqlx::query_as(
-        "SELECT k.key, i.title, i.current_version_id, v.description
+    let base = sqlx::query_as::<_, IssueDocumentFields>(
+        "SELECT k.key, i.title, i.current_version_id, v.description,
+                v.acceptance_criteria, v.acceptance_result
          FROM local_issues i JOIN issue_search_keys k ON k.issue_id = i.id
          LEFT JOIN issue_versions v ON v.id = i.current_version_id AND v.issue_id = i.id
          WHERE i.id = ?",
@@ -136,20 +151,41 @@ async fn read_text(
     .bind(id)
     .fetch_optional(&mut *conn)
     .await?;
-    let Some((key, title, selected_version, description)) = base else {
+    let Some(fields) = base else {
         return Ok(None);
     };
     let mut documents = vec![EmbeddingDocument {
         source: DocumentSource::Title,
-        text: title,
+        text: fields.title,
     }];
-    if let (Some(id), Some(text)) = (selected_version, description)
-        && !text.trim().is_empty()
-    {
-        documents.push(EmbeddingDocument {
-            source: DocumentSource::Specification(id),
-            text,
-        });
+    if let Some(id) = fields.current_version_id {
+        let mut specification = fields.description.filter(|text| !text.trim().is_empty());
+        if let Some(criteria) = fields
+            .acceptance_criteria
+            .filter(|text| !text.trim().is_empty())
+        {
+            let text = specification.get_or_insert_with(String::new);
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str("## Acceptance Criteria\n\n");
+            text.push_str(&criteria);
+        }
+        if let Some(text) = specification {
+            documents.push(EmbeddingDocument {
+                source: DocumentSource::Specification(id),
+                text,
+            });
+        }
+        if let Some(text) = fields
+            .acceptance_result
+            .filter(|text| !text.trim().is_empty())
+        {
+            documents.push(EmbeddingDocument {
+                source: DocumentSource::AcceptanceResult(id),
+                text,
+            });
+        }
     }
     let comments: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT id, message FROM local_issue_comments WHERE issue_id = ? ORDER BY id",
@@ -167,8 +203,8 @@ async fn read_text(
             }),
     );
     Ok(Some(IssueText {
-        key,
-        selected_version,
+        key: fields.key,
+        selected_version: fields.current_version_id,
         documents,
     }))
 }
@@ -403,6 +439,7 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
+        assert_acceptance_migration_preserves_vectors(&pool).await;
         let mut first = pool.acquire().await.unwrap();
         let mut second = pool.acquire().await.unwrap();
         for conn in [&mut first, &mut second] {
@@ -547,6 +584,48 @@ mod tests {
         assert_eq!(plan(&retitled), [(title, "new title")]);
         assert!(save(&pool, &retitled, "model-a", 9).await);
 
+        let result = DocumentSource::AcceptanceResult(draft);
+        let specification = DocumentSource::Specification(draft);
+        sqlx::query("UPDATE issue_versions SET acceptance_result='reviewed' WHERE id=?")
+            .bind(draft)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let added_result = pending(&pool, None, "model-a").await.unwrap().unwrap();
+        assert_eq!(plan(&added_result), [(result, "reviewed")]);
+        assert!(save(&pool, &added_result, "model-a", 0).await);
+        sqlx::query("UPDATE issue_versions SET acceptance_criteria='check this' WHERE id=?")
+            .bind(draft)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let added_criteria = pending(&pool, None, "model-a").await.unwrap().unwrap();
+        assert_eq!(
+            plan(&added_criteria),
+            [(
+                specification,
+                "selected later\n\n## Acceptance Criteria\n\ncheck this"
+            )]
+        );
+        assert!(save(&pool, &added_criteria, "model-a", 0).await);
+        sqlx::query("UPDATE issue_versions SET acceptance_result=NULL WHERE id=?")
+            .bind(draft)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let cleared_result = pending(&pool, None, "model-a").await.unwrap().unwrap();
+        assert!(plan(&cleared_result).is_empty());
+        assert!(save(&pool, &cleared_result, "model-a", 0).await);
+        assert_eq!(chunk_count(&pool).await, 2);
+        sqlx::query("UPDATE issue_versions SET acceptance_criteria=NULL WHERE id=?")
+            .bind(draft)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let cleared_criteria = pending(&pool, None, "model-a").await.unwrap().unwrap();
+        assert_eq!(plan(&cleared_criteria), [(specification, "selected later")]);
+        assert!(save(&pool, &cleared_criteria, "model-a", 0).await);
+
         // A changed format cannot reuse the text's old vectors.
         let reindex = pending(&pool, None, "model-b").await.unwrap().unwrap();
         assert_eq!(plan(&reindex).len(), 2);
@@ -568,6 +647,111 @@ mod tests {
             .unwrap();
         assert!(!save(&pool, &reindex, "model-b", 12).await);
         pool.close().await;
+    }
+
+    async fn assert_acceptance_migration_preserves_vectors(pool: &SqlitePool) {
+        let issue_id = Uuid::new_v4();
+        let version: Uuid = {
+            sqlx::query(
+                "INSERT INTO local_issues(id,title,description) VALUES(?,'title','legacy body')",
+            )
+            .bind(issue_id)
+            .execute(pool)
+            .await
+            .unwrap();
+            sqlx::query_scalar("SELECT current_version_id FROM local_issues WHERE id=?")
+                .bind(issue_id)
+                .fetch_one(pool)
+                .await
+                .unwrap()
+        };
+        let documents = vec![
+            EmbeddingDocument {
+                source: DocumentSource::Title,
+                text: "title".into(),
+            },
+            EmbeddingDocument {
+                source: DocumentSource::Specification(version),
+                text: "legacy body".into(),
+            },
+        ];
+        let old_hash = EmbeddingIssue {
+            id: issue_id,
+            text: IssueText {
+                key: 0,
+                selected_version: Some(version),
+                documents,
+            },
+            reusable: HashSet::new(),
+        }
+        .content_hash();
+        sqlx::query("INSERT INTO issue_embedding_index VALUES(?,?,'legacy-model',1)")
+            .bind(issue_id)
+            .bind(old_hash.as_slice())
+            .execute(pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO issue_embedding_chunks VALUES(?,0,?,0,NULL),(?,1,?,1,?)")
+            .bind(issue_id)
+            .bind(vector(0))
+            .bind(issue_id)
+            .bind(vector(1))
+            .bind(version)
+            .execute(pool)
+            .await
+            .unwrap();
+
+        sqlx::raw_sql(include_str!(
+            "../migrations/20261203000000_issue_acceptance_records.sql"
+        ))
+        .execute(pool)
+        .await
+        .unwrap();
+
+        assert_eq!(counts(pool, "legacy-model").await.unwrap(), (1, 1));
+        assert!(pending(pool, None, "legacy-model").await.unwrap().is_none());
+        let chunks: Vec<(i64, Option<Uuid>, Vec<u8>)> = sqlx::query_as(
+            "SELECT source_kind,source_id,embedding FROM issue_embedding_chunks ORDER BY chunk_index"
+        ).fetch_all(pool).await.unwrap();
+        assert_eq!(
+            chunks,
+            [(0, None, vector(0)), (1, Some(version), vector(1))]
+        );
+        let mut conn = pool.acquire().await.unwrap();
+        let text = read_text(&mut conn, issue_id).await.unwrap().unwrap();
+        let reread_hash = EmbeddingIssue {
+            id: issue_id,
+            text,
+            reusable: HashSet::new(),
+        }
+        .content_hash();
+        assert_eq!(reread_hash, old_hash);
+        for (kind, source_id) in [
+            (4, Some(version.as_bytes().as_slice())),
+            (3, None),
+            (3, Some(&[1, 2][..])),
+        ] {
+            assert!(
+                sqlx::query("INSERT INTO issue_embedding_chunks VALUES(?,2,?,?,?)")
+                    .bind(issue_id)
+                    .bind(vector(2))
+                    .bind(kind)
+                    .bind(source_id)
+                    .execute(&mut *conn)
+                    .await
+                    .is_err()
+            );
+        }
+        sqlx::query("DELETE FROM local_issues WHERE id=?")
+            .bind(issue_id)
+            .execute(&mut *conn)
+            .await
+            .unwrap();
+        let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM issue_embedding_chunks")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+        assert_eq!(remaining, 0);
     }
 
     fn plan(issue: &EmbeddingIssue) -> Vec<(DocumentSource, &str)> {

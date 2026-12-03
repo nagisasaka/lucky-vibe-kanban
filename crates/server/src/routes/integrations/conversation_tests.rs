@@ -244,7 +244,11 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             .execute(pool)
             .await?;
             // Another saved tab exists; only the explicitly current specification is adopted.
-            sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description) VALUES(?,?,'draft','wrong tab body')")
+            sqlx::query("UPDATE issue_versions SET acceptance_criteria='frozen criteria',
+                acceptance_result='frozen result',acceptance_result_updated_at='2026-01-01T01:02:03.004Z'
+                WHERE id=(SELECT current_version_id FROM local_issues WHERE id=?)")
+                .bind(selected.card_id).execute(pool).await?;
+            sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description,acceptance_criteria,acceptance_result) VALUES(?,?,'draft','wrong tab body','wrong tab criteria','wrong tab result')")
                 .bind(Uuid::new_v4()).bind(selected.card_id).execute(pool).await?;
             let admission_request = super::super::CreateIntegrationRequest {
                 request_id: Uuid::new_v4(),
@@ -258,10 +262,10 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             };
             run.payload.sources[0] =
                 admission::source(deployment, &admission_request, &selected).await?;
-            ensure!(
-                run.payload.sources[0].issue_snapshot.as_ref().unwrap().body
-                    == "original saved body"
-            );
+            let snapshot = run.payload.sources[0].issue_snapshot.as_ref().unwrap();
+            ensure!(snapshot.body == "original saved body");
+            ensure!(snapshot.acceptance_criteria.as_deref() == Some("frozen criteria"));
+            ensure!(snapshot.acceptance_result.as_deref() == Some("frozen result"));
             let mut wrong = admission_request.clone();
             wrong.repository_id = Repo::find_or_create(pool, &instance.join("other-repo"), "other")
                 .await?
@@ -370,6 +374,14 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             let selected = run.payload.sources[0].selection.card_id;
             sqlx::query("UPDATE issue_versions SET description='later edited body',revision=revision+1 WHERE id=(SELECT current_version_id FROM local_issues WHERE id=?)")
                 .bind(selected).execute(pool).await?;
+            sqlx::query(
+                "UPDATE issue_versions SET acceptance_result='later edited result',
+                acceptance_result_updated_at='2026-01-01T01:02:03.005Z'
+                WHERE id=(SELECT current_version_id FROM local_issues WHERE id=?)",
+            )
+            .bind(selected)
+            .execute(pool)
+            .await?;
             if mode == "archive-off" {
                 ensure!(!checkout.join("docs/changes").exists());
                 source
@@ -444,6 +456,15 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 }
                 let archived = IntegrationRun::find(pool, id).await?;
                 super::super::issue_archive::verify(&archived, &checkout, &candidate)?;
+                let directory = checkout.join("docs/changes");
+                let entries = std::fs::read_dir(directory)?.collect::<Result<Vec<_>, _>>()?;
+                ensure!(entries.len() == 1);
+                let document = std::fs::read_to_string(entries[0].path())?;
+                ensure!(document.contains("original saved body"));
+                ensure!(document.contains("## Acceptance Criteria\n\nfrozen criteria"));
+                ensure!(document.contains("## Acceptance Result\n\nfrozen result"));
+                ensure!(!document.contains("later edited"));
+                ensure!(!document.contains("wrong tab"));
                 candidate
             }
         } else {

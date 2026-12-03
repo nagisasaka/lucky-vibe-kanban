@@ -2143,6 +2143,9 @@
         "caution": "Caution"
       },
       "issueVersions": {
+        "acceptanceCriteria": "Acceptance criteria",
+        "acceptanceResult": "Acceptance result",
+        "optionalMarkdown": "Optional · Markdown",
         "loading": "Loading versions…",
         "tabs": "Description versions",
         "current": "Current specification",
@@ -2202,7 +2205,7 @@
       "projectTransfer": {
         "settingsHint": "Select a project above to export it. Import adds a new Project regardless of the selection.",
         "title": "Project transfer",
-        "scope": "Carry LVK records in one SQLite file. This is not a full backup. Git, worktrees, attachment files and native agent sessions are excluded. Prepare the destination repositories yourself; commit and transfer Git changes as needed.",
+        "scope": "Carry LVK records in one SQLite file, including Issue bodies and any acceptance criteria and results. This is not a full backup. Git, worktrees, attachment files and native agent sessions are excluded. Prepare the destination repositories yourself; commit and transfer Git changes as needed.",
         "optIn": "Include completed conversation history",
         "historyScope": "Only saved display text and summaries are included. Authentication, environment, structured secrets, raw provider events and tool inputs/outputs are excluded. Free text may still contain sensitive information; review before sharing. Unsupported old logs are omitted.",
         "export": "Export SQLite",
@@ -2400,8 +2403,8 @@
               "helper": "Adds purpose, changes, design decisions and verification summaries to normal source commits created by LVK. Messages are shared through Git push/clone. File Manifests remain authoritative. Existing commits, Auto-merge/repair, Wiki and squash commits are excluded. Once publication starts, retries keep the frozen message."
             },
             "issueArchive": {
-              "label": "Archive merged Issue bodies in the repository",
-              "helper": "When ON, the full Issue bodies adopted by Auto-merge are saved unchanged in the target repository and published when pushed."
+              "label": "Archive merged Issue specifications and acceptance records in the repository",
+              "helper": "When ON, Auto-merge saves the adopted version’s full Issue body and any acceptance criteria and result in the target repository. Pushing the repository shares this text."
             }
           },
           "pullRequests": {

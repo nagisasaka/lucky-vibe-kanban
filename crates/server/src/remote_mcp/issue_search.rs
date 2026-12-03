@@ -507,6 +507,9 @@ fn summary(
             DocumentSource::Title => json!({"kind":"title"}),
             DocumentSource::Specification(id) => json!({"kind":"specification","version_id":id}),
             DocumentSource::Comment(id) => json!({"kind":"comment","comment_id":id}),
+            DocumentSource::AcceptanceResult(id) => {
+                json!({"kind":"acceptance_result","version_id":id})
+            }
         };
     }
     Ok(item)

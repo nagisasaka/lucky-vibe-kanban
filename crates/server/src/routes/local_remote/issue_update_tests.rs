@@ -314,6 +314,93 @@ async fn issue_writer_rolls_back_body_when_activity_promotion_fails() {
 use super::issue_versions as versions;
 
 #[tokio::test]
+async fn workspace_prefill_uses_one_selected_specification_at_admission() {
+    use db::models::requests::CreateAndStartWorkspaceRequest;
+    use executors::{
+        executors::BaseCodingAgent,
+        profile::{ExecutionMode, ExecutorConfig},
+    };
+
+    let f = Fixture::new().await;
+    let mut executor = ExecutorConfig::new(BaseCodingAgent::Codex);
+    executor.execution_mode = Some(ExecutionMode::Code);
+    let mut payload: CreateAndStartWorkspaceRequest = serde_json::from_value(serde_json::json!({
+        "repos": [],
+        "linked_issue": {"remote_project_id": f.issue.project_id, "issue_id": f.issue.id},
+            "executor_config": executor,
+        "prompt": crate::routes::issue_goal::IssueLaunchSpec::read(&f.pool, f.issue.id)
+            .await.unwrap().saved_prompt(),
+        "use_saved_issue_prompt": true
+    }))
+    .unwrap();
+    assert!(payload.prompt.contains("original body"));
+    let new_version = versions::create(
+        &f.pool,
+        f.issue.id,
+        versions::CreateVersion {
+            name: "New specification".into(),
+            source_version_id: None,
+        },
+    )
+    .await
+    .unwrap()
+    .created_version_id
+    .unwrap();
+    versions::edit(
+        &f.pool,
+        f.issue.id,
+        new_version,
+        versions::EditVersion {
+            description: Some(Some("new body".into())),
+            acceptance_criteria: Some("new criteria".into()),
+            acceptance_result: Some("archived evidence".into()),
+            expected_acceptance_result_updated_at: Some(None),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    versions::select(
+        &f.pool,
+        f.issue.id,
+        versions::SelectVersion {
+            version_id: new_version,
+            expected_current_revision: 0,
+            expected_version_revision: 1,
+        },
+    )
+    .await
+    .unwrap();
+
+    crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
+        .await
+        .unwrap();
+    assert_eq!(
+        payload.prompt,
+        "original\n\nnew body\n\n## Acceptance Criteria\n\nnew criteria"
+    );
+
+    payload.use_saved_issue_prompt = None;
+    payload.prompt = "Explicit instructions".into();
+    crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
+        .await
+        .unwrap();
+    assert_eq!(
+        payload.prompt,
+        "Explicit instructions\n\n## Acceptance Criteria\n\nnew criteria"
+    );
+
+    payload.use_saved_issue_prompt = Some(true);
+    payload.executor_config.execution_mode = Some(ExecutionMode::Goal);
+    crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
+        .await
+        .unwrap();
+    assert!(payload.prompt.contains("section=specification"));
+    assert!(!payload.prompt.contains("new body"));
+    assert!(!payload.prompt.contains("Explicit instructions"));
+}
+
+#[tokio::test]
 async fn named_versions_preserve_bodies_and_compatibility() {
     let f = Fixture::new().await;
     assert!(f.keyword_matches("original body").await);
@@ -359,6 +446,7 @@ async fn named_versions_preserve_bodies_and_compatibility() {
                 expected_revision: revision,
                 name: Some("proposal".into()),
                 description: Some(Some(format!("draft {revision}"))),
+                ..Default::default()
             },
         )
         .await
@@ -445,6 +533,7 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
             expected_revision: 0,
             name: None,
             description: Some(Some("new body".into())),
+            ..Default::default()
         },
     )
     .await
@@ -457,7 +546,8 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
             versions::EditVersion {
                 expected_revision: 0,
                 name: None,
-                description: Some(Some("lost update".into()))
+                description: Some(Some("lost update".into())),
+                ..Default::default()
             }
         )
         .await,
@@ -543,7 +633,8 @@ async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
             versions::EditVersion {
                 expected_revision: 0,
                 name: Some("wrong issue".into()),
-                description: None
+                description: None,
+                ..Default::default()
             }
         )
         .await
@@ -583,7 +674,8 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             versions::EditVersion {
                 expected_revision: 0,
                 name: Some("must roll back".into()),
-                description: Some(Some("blocked".into()))
+                description: Some(Some("blocked".into())),
+                ..Default::default()
             }
         )
         .await
@@ -629,6 +721,7 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             expected_revision: 0,
             name: Some("renamed current".into()),
             description: None,
+            ..Default::default()
         },
     )
     .await
@@ -644,6 +737,7 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             expected_revision: 0,
             name: None,
             description: Some(Some("allowed draft".into())),
+            ..Default::default()
         },
     )
     .await
@@ -696,12 +790,21 @@ async fn named_versions_migrate_existing_body_losslessly() {
     .await
     .unwrap();
     for (id, body) in ids.iter().zip(bodies) {
-        let state = versions::list(&pool, *id).await.unwrap();
-        assert_eq!(state.versions.len(), 1);
-        assert_eq!(state.versions[0].description.as_deref(), body);
-        assert_eq!(state.versions[0].id, state.current_version_id);
-        assert_eq!(state.versions[0].revision, 0);
-        assert_eq!(state.current_revision, 0);
+        // Read the historical projection. Later migrations add fields that the
+        // current API selects but this migration did not yet create.
+        let rows: Vec<(uuid::Uuid, Option<String>, i64, uuid::Uuid, i64)> = sqlx::query_as(
+            "SELECT v.id,v.description,v.revision,i.current_version_id,i.current_version_revision
+             FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE v.issue_id=?",
+        )
+        .bind(id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        let (version, description, revision, current, selection_revision) = &rows[0];
+        assert_eq!(description.as_deref(), body);
+        assert_eq!(version, current);
+        assert_eq!((*revision, *selection_revision), (0, 0));
     }
     // The circular current-version foreign key must allow ordinary Issue deletion.
     sqlx::query("DELETE FROM local_issues WHERE id=?")
@@ -729,6 +832,7 @@ async fn named_versions_parallel_edit_has_one_winner() {
         expected_revision: 0,
         name: None,
         description: Some(Some(body.into())),
+        ..Default::default()
     };
     let (a, b) = tokio::join!(
         versions::edit(&f.pool, f.issue.id, first, update("screen A")),

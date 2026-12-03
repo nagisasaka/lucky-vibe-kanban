@@ -110,7 +110,7 @@ export type CreateIssueRequest = {
  * Optional client-generated ID. If not provided, server generates one.
  * Using client-generated IDs enables stable optimistic updates.
  */
-id?: string, project_id: string, status_id: string, title: string, description: string | null, priority: IssuePriority | null, start_date: string | null, target_date: string | null, completed_at: string | null,
+id?: string, project_id: string, status_id: string, title: string, description: string | null, acceptance_criteria?: string, priority: IssuePriority | null, start_date: string | null, target_date: string | null, completed_at: string | null,
 /**
  * Explicit position, if supplied. Otherwise, the board chooses the position.
  */
@@ -120,7 +120,7 @@ export type UpdateIssueRequest = {
 /**
  * Observed Issue revision, required for compatibility description updates.
  */
-expected_updated_at?: string, status_id?: string | null, title?: string | null, description?: string | null | null, priority?: IssuePriority | null | null, start_date?: string | null | null, target_date?: string | null | null, completed_at?: string | null | null, sort_order?: number | null, parent_issue_id?: string | null | null, parent_issue_sort_order?: number | null | null, extension_metadata?: JsonValue | null, };
+expected_updated_at?: string, status_id?: string | null, title?: string | null, description?: string | null | null, acceptance_criteria?: string, acceptance_result?: string, expected_version_id?: string, expected_acceptance_result_updated_at?: string | null, priority?: IssuePriority | null | null, start_date?: string | null | null, target_date?: string | null | null, completed_at?: string | null | null, sort_order?: number | null, parent_issue_id?: string | null | null, parent_issue_sort_order?: number | null | null, extension_metadata?: JsonValue | null, };
 
 export type CreateIssueAssigneeRequest = {
 /**

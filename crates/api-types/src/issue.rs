@@ -95,6 +95,9 @@ pub struct CreateIssueRequest {
     pub status_id: Uuid,
     pub title: String,
     pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub acceptance_criteria: Option<String>,
     pub priority: Option<IssuePriority>,
     pub start_date: Option<DateTime<Utc>>,
     pub target_date: Option<DateTime<Utc>>,
@@ -132,6 +135,22 @@ pub struct UpdateIssueRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub description: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub acceptance_criteria: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub acceptance_result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub expected_version_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "some_if_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(type = "string | null", optional)]
+    pub expected_acceptance_result_updated_at: Option<Option<String>>,
     #[serde(
         default,
         deserialize_with = "some_if_present",

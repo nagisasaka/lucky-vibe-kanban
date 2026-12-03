@@ -246,8 +246,9 @@ rejects a long objective, use the reported available length to shorten the
 objective while preserving the Issue specification. A deterministic length
 rejection occurs before Workspace, Session or Run creation.
 
-In the coding Session, use stdio `get_issue` to read the full current
-specification and verify the Issue and Project IDs. Use `get_issue_version` if
+In the coding Session, use stdio `get_issue` with `section: "specification"` to
+read the current body and acceptance criteria and verify the Issue and Project
+IDs. Follow all pages using the returned revision. Use `get_issue_version` if
 you need to inspect a specific version. The version in the objective records
 what was current at admission. Re-read the current specification after an
 approved steer that changes it. If the full specification is unavailable,

@@ -73,11 +73,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<RunListArgs>(
             "list_workspace_runs",
-            "Read canonical runs newest first, including session IDs, is_current_run within each Session, lifecycle, projection and Goal status. Page older runs with next_cursor; refresh first page to observe direct Codex changes.",
+            "Read canonical runs newest first, including effective execution_mode, session IDs, lifecycle, projection and Goal status. Times distinguish creation, first observed process start and terminal attempt finish. Model and reasoning are requested overrides from the first saved attempt. Missing records or overrides are null. Page with next_cursor.",
         ),
         definition::<ExecutionArgs>(
             "get_execution",
-            "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
+            "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. goal_usage is cumulative for the Goal, not a per-Run delta. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
         ),
     ]
 }
@@ -148,11 +148,76 @@ impl Remote {
             ),
             None => None,
         };
-        let rows = sqlx::query("SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,s.last_event_sequence,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.workspace_id=? AND (? IS NULL OR r.created_at<? OR (r.created_at=? AND r.rowid<?)) ORDER BY r.created_at DESC,r.rowid DESC LIMIT ?")
-            .bind(args.workspace_id).bind(before.as_ref().map(|v| &v.0)).bind(before.as_ref().map(|v| &v.0)).bind(before.as_ref().map(|v| &v.0)).bind(before.as_ref().map(|v| v.1)).bind(args.limit+1).fetch_all(&self.pool).await?;
-        let items = rows.into_iter().map(|row| -> anyhow::Result<Value> {
-            Ok(json!({"id":row.try_get::<Uuid,_>("id")?,"session_id":row.try_get::<Uuid,_>("session_id")?,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"last_event_sequence":row.try_get::<Option<i64>,_>("last_event_sequence")?,"updated_at":row.try_get::<String,_>("updated_at")?,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id)}))
-        }).collect::<anyhow::Result<Vec<_>>>()?;
+        let rows = sqlx::query(
+            r#"
+            WITH selected AS (
+                SELECT id,session_id,status,projection_status,execution_mode,
+                       created_at,updated_at,rowid AS admission_order
+                FROM agent_runs
+                WHERE workspace_id=? AND (? IS NULL OR created_at<? OR (created_at=? AND rowid<?))
+                ORDER BY created_at DESC,rowid DESC LIMIT ?
+            )
+            SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,
+                   s.last_event_sequence,
+                   CASE WHEN r.execution_mode IN ('code','review','plan','goal')
+                        THEN r.execution_mode END AS execution_mode,
+                   CASE WHEN json_type(first.request_envelope,'$.executor_config.model_id')='text'
+                        THEN json_extract(first.request_envelope,'$.executor_config.model_id') END AS requested_model,
+                   CASE WHEN json_type(first.request_envelope,'$.executor_config.reasoning_id')='text'
+                        THEN json_extract(first.request_envelope,'$.executor_config.reasoning_id') END AS requested_reasoning,
+                   (SELECT MIN(p.process_started_at) FROM agent_run_attempts a
+                    JOIN agent_process_registry p ON p.run_attempt_id=a.id
+                    WHERE a.agent_run_id=r.id) AS started_at,
+                   CASE WHEN r.status IN ('succeeded','failed','cancelled','crashed','audit_failed')
+                        THEN (SELECT a.finished_at FROM agent_run_attempts a
+                              WHERE a.agent_run_id=r.id ORDER BY a.attempt_number DESC LIMIT 1)
+                   END AS finished_at,
+                   NOT EXISTS (
+                       SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id
+                          AND (newer.created_at>r.created_at
+                               OR (newer.created_at=r.created_at AND newer.rowid>r.admission_order))
+                   ) AS is_current_run,
+                   json_extract(s.state_json,'$.goal.status') AS goal_status
+            FROM selected r
+            LEFT JOIN agent_run_state s ON s.agent_run_id=r.id
+            LEFT JOIN agent_run_attempts first ON first.id=(
+                SELECT a.id FROM agent_run_attempts a
+                WHERE a.agent_run_id=r.id ORDER BY a.attempt_number LIMIT 1
+            ) AND json_valid(first.request_envelope)
+            ORDER BY r.created_at DESC,r.admission_order DESC
+            "#,
+        )
+        .bind(args.workspace_id)
+        .bind(before.as_ref().map(|v| &v.0))
+        .bind(before.as_ref().map(|v| &v.0))
+        .bind(before.as_ref().map(|v| &v.0))
+        .bind(before.as_ref().map(|v| v.1))
+        .bind(args.limit + 1)
+        .fetch_all(&self.pool)
+        .await?;
+        let items = rows
+            .into_iter()
+            .map(|row| -> anyhow::Result<Value> {
+                Ok(json!({
+                    "id":row.try_get::<Uuid,_>("id")?,
+                    "session_id":row.try_get::<Uuid,_>("session_id")?,
+                    "workspace_id":args.workspace_id,
+                    "status":row.try_get::<String,_>("status")?,
+                    "projection_status":row.try_get::<String,_>("projection_status")?,
+                    "is_current_run":row.try_get::<bool,_>("is_current_run")?,
+                    "goal_status":row.try_get::<Option<String>,_>("goal_status")?,
+                    "last_event_sequence":row.try_get::<Option<i64>,_>("last_event_sequence")?,
+                    "execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,
+                    "created_at":row.try_get::<String,_>("created_at")?,
+                    "updated_at":row.try_get::<String,_>("updated_at")?,
+                    "requested_model":row.try_get::<Option<String>,_>("requested_model")?,
+                    "requested_reasoning":row.try_get::<Option<String>,_>("requested_reasoning")?,
+                    "started_at":row.try_get::<Option<String>,_>("started_at")?,
+                    "finished_at":row.try_get::<Option<String>,_>("finished_at")?,
+                    "url":self.config.workspace_url(args.project_id,issue,args.workspace_id),
+                }))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, args.limit))
     }
 
@@ -383,6 +448,82 @@ mod tests {
             assert_eq!(detail.get("execution_mode"), Some(&mode));
             assert_eq!(detail["is_current_run"], is_current);
         }
+    }
+
+    #[tokio::test]
+    async fn run_list_uses_saved_attempt_overrides_and_observed_process_times() {
+        let (remote, _, _, target, _) = fixture().await;
+        let pool = &remote.pool;
+        crate::remote_mcp::runtime_write_tests::emit_questions(pool, &target).await;
+        let (first, turn): (Uuid, Uuid) =
+            sqlx::query_as("SELECT id,turn_id FROM agent_run_attempts WHERE agent_run_id=?")
+                .bind(target.agent_run_id)
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let saved = json!({"executor_config":{"model_id":"gpt-6.2-sol","reasoning_id":"medium"},
+            "workspace":{"path":"/private/fixture-secret"}});
+        sqlx::query("UPDATE agent_run_attempts SET request_envelope=?,status='failed',finished_at='2026-01-01T00:00:02Z' WHERE id=?")
+            .bind(saved.to_string()).bind(first).execute(pool).await.unwrap();
+        let last = Uuid::new_v4();
+        let retry = json!({"executor_config":{"model_id":"gpt-6.2-astra","reasoning_id":"high"}});
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status,finished_at) VALUES(?,?,?,?,?,2,'restart','stdio_rpc',1,1,'{}',?,'succeeded','2026-01-01T00:00:04Z')")
+            .bind(last).bind(target.agent_run_id).bind(turn).bind(Uuid::new_v4()).bind(last.to_string())
+            .bind(retry.to_string()).execute(pool).await.unwrap();
+        for (id, pid, start, exit) in [
+            (first, 101, "2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"),
+            (last, 102, "2026-01-01T00:00:03Z", "2026-01-01T00:00:04Z"),
+        ] {
+            sqlx::query("INSERT INTO agent_process_registry(id,run_attempt_id,registry_status,pid,process_started_at,observed_exited_at) VALUES(?,?,'exited',?,?,?)")
+                .bind(Uuid::new_v4()).bind(id).bind(pid).bind(start).bind(exit).execute(pool).await.unwrap();
+        }
+        sqlx::query("UPDATE agent_runs SET execution_mode='goal', created_at='2026-01-01T00:00:00Z', updated_at='2026-01-01T00:00:09Z' WHERE id=?")
+            .bind(target.agent_run_id).execute(pool).await.unwrap();
+        sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=?,last_run_attempt_number=2,state_json=json_set(state_json,'$.goal',json(?)) WHERE agent_run_id=?")
+            .bind(last).bind(json!({"status":"active","tokens_used":900}).to_string())
+            .bind(target.agent_run_id).execute(pool).await.unwrap();
+
+        let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id});
+        let running = call(&remote, "list_workspace_runs", args.clone())
+            .await
+            .unwrap();
+        assert_eq!(running["items"][0]["status"], "running");
+        assert_eq!(running["items"][0]["goal_status"], "active");
+        assert!(running["items"][0]["finished_at"].is_null());
+        sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(pool)
+            .await
+            .unwrap();
+
+        let later = Uuid::new_v4();
+        insert_run(pool, target.session_id, target.workspace_id, later).await;
+        sqlx::query("UPDATE agent_runs SET execution_mode='plan',created_at='2026-01-01T00:01:00Z' WHERE id=?")
+            .bind(later).execute(pool).await.unwrap();
+        let result = call(&remote, "list_workspace_runs", args).await.unwrap();
+        let item = &result["items"][0];
+        assert_eq!(item["id"], json!(later));
+        assert_eq!(item["execution_mode"], "plan");
+        assert_eq!(item["is_current_run"], true);
+        for key in [
+            "requested_model",
+            "requested_reasoning",
+            "started_at",
+            "finished_at",
+        ] {
+            assert!(item[key].is_null());
+        }
+        let item = &result["items"][1];
+        assert_eq!(item["id"], json!(target.agent_run_id));
+        assert_eq!(item["created_at"], "2026-01-01T00:00:00Z");
+        assert_eq!(item["started_at"], "2026-01-01T00:00:01Z");
+        assert_eq!(item["finished_at"], "2026-01-01T00:00:04Z");
+        assert_eq!(item["updated_at"], "2026-01-01T00:00:09Z");
+        assert_eq!(item["execution_mode"], "goal");
+        assert_eq!(item["requested_model"], "gpt-6.2-sol");
+        assert_eq!(item["requested_reasoning"], "medium");
+        assert_eq!(item["is_current_run"], false);
+        assert!(!result.to_string().contains("fixture-secret"));
     }
 
     #[tokio::test]

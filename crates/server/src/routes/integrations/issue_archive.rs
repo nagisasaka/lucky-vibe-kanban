@@ -41,6 +41,33 @@ impl<'a> Projection<'a> {
             .project(&body::project(text, self.origin))
             .into_owned()
     }
+
+    fn issue_body(&self, snapshot: &IntegrationIssueSnapshot) -> String {
+        let mut markdown = self.body(&snapshot.body);
+        for (heading, value) in [
+            (
+                "Acceptance Criteria",
+                snapshot.acceptance_criteria.as_deref(),
+            ),
+            ("Acceptance Result", snapshot.acceptance_result.as_deref()),
+        ] {
+            if let Some(text) = value.filter(|text| !text.trim().is_empty()) {
+                if !markdown.is_empty() && !markdown.ends_with("\n\n") {
+                    if !markdown.ends_with('\n') {
+                        markdown.push('\n');
+                    }
+                    markdown.push('\n');
+                }
+                let heading_start = markdown.len();
+                markdown.push_str("## ");
+                markdown.push_str(heading);
+                markdown.push_str("\n\n");
+                body::expose_appended_heading(&mut markdown, heading_start);
+                markdown.push_str(&self.body(text));
+            }
+        }
+        markdown
+    }
 }
 
 fn document(
@@ -68,7 +95,7 @@ fn document(
         snapshot.version_id,
         snapshot.version_revision,
         serde_json::to_string(&snapshot.frozen_at)?,
-        projection.body(&snapshot.body),
+        projection.issue_body(snapshot),
     );
     Ok((path, content))
 }
@@ -196,7 +223,7 @@ fn planned_documents(
             latest_archive(&repo, parent, snapshot.issue_id)?
         {
             files.remove(&path);
-            let (path, content) = if projection.body(&body) == projection.body(&snapshot.body) {
+            let (path, content) = if projection.body(&body) == projection.issue_body(snapshot) {
                 (previous_path, previous_content)
             } else {
                 (
@@ -319,7 +346,7 @@ pub(super) async fn prepare(
                             .is_some_and(|(old, _, body)| {
                                 old == path
                                     && source.issue_snapshot.as_ref().is_some_and(|s| {
-                                        projection.body(&s.body) == projection.body(&body)
+                                        projection.issue_body(s) == projection.body(&body)
                                     })
                             })
                     }),

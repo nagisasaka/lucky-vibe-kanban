@@ -265,11 +265,17 @@ pub(super) async fn fixture(
     )
     .await
     .unwrap();
-    sqlx::query(
-        "UPDATE local_issues SET description='Agreed behavior and acceptance criteria' WHERE id=?",
+    use crate::routes::local_remote::issue_versions;
+    let state = issue_versions::list(&remote.pool, issue).await.unwrap();
+    issue_versions::edit(
+        &remote.pool,
+        issue,
+        state.current_version_id,
+        issue_versions::EditVersion {
+            description: Some(Some("Agreed behavior and acceptance criteria".into())),
+            ..Default::default()
+        },
     )
-    .bind(issue)
-    .execute(&remote.pool)
     .await
     .unwrap();
     let dispatch = Arc::new(FixtureLaunch {
@@ -436,6 +442,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
             expected_revision: 0,
             name: None,
             description: Some(Some("Saved selected specification".into())),
+            ..Default::default()
         },
     )
     .await
@@ -479,6 +486,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
             expected_revision: 1,
             name: None,
             description: Some(Some("Later edited specification".into())),
+            ..Default::default()
         },
     )
     .await
@@ -522,6 +530,7 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
             expected_revision: original.revision,
             name: None,
             description: Some(Some(description.clone())),
+            ..Default::default()
         },
     )
     .await

@@ -138,23 +138,8 @@ pub async fn create_and_start_workspace(
     State(deployment): State<DeploymentImpl>,
     Json(mut payload): Json<CreateAndStartWorkspaceRequest>,
 ) -> Result<ResponseJson<ApiResponse<CreateAndStartWorkspaceResponse>>, ApiError> {
-    if crate::routes::issue_goal::is_goal(&payload.executor_config)
-        && payload
-            .resume_session_id
-            .as_deref()
-            .is_none_or(|id| id.trim().is_empty())
-        && let Some(link) = &payload.linked_issue
-    {
-        let issue =
-            crate::routes::issue_goal::IssueLaunchSpec::read(&deployment.db().pool, link.issue_id)
-                .await?;
-        issue.require_project(link)?;
-        if let Some(objective) =
-            issue.workspace_objective(&payload.executor_config, &payload.prompt, None)?
-        {
-            payload.prompt = objective;
-        }
-    }
+    crate::routes::issue_goal::prepare_workspace_prompt(&deployment.db().pool, &mut payload)
+        .await?;
     create_and_start_workspace_admitted(deployment, payload, None).await
 }
 
@@ -187,6 +172,7 @@ pub(crate) async fn create_and_start_workspace_checked(
         linked_issue,
         executor_config,
         prompt,
+        use_saved_issue_prompt: _,
         selected_skills,
         resume_session_id,
         resume_scope_path,

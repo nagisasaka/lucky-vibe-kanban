@@ -265,6 +265,7 @@ async fn provision(
         let issue = local_remote::create_local_issue(pool, CreateIssueRequest {
             id: None, project_id: project, status_id: status, title: TITLE.into(),
             description: Some("カンバングラフで選んだ仕事の目的・成果・変遷を調べるプロジェクト相談用です。会話はリンク済みWorkspaceの通常Sessionに保存します。".into()),
+            acceptance_criteria: None,
             priority: None, start_date: None, target_date: None, completed_at: None,
             sort_order: Some(0.0), parent_issue_id: None, parent_issue_sort_order: None,
             extension_metadata: json!({"graph_consultation_workspace":workspace}),

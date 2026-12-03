@@ -177,7 +177,7 @@ export type CombinationPreview = { repository_id: string, owner_workspace_id: st
 
 export type IntegrationSelection = { card_id: string, workspace_id: string, expected_commit: string, };
 
-export type IntegrationIssueSnapshot = { issue_id: string, simple_id: string, title: string, version_id: string, version_revision: bigint, body: string, frozen_at: string, };
+export type IntegrationIssueSnapshot = { issue_id: string, simple_id: string, title: string, version_id: string, version_revision: bigint, body: string, acceptance_criteria?: string, acceptance_result?: string, frozen_at: string, };
 
 export type IntegrationArchivePublication = { request_id: string, parent_commit: string, tree: string | null, commit: string | null, };
 
@@ -761,7 +761,11 @@ export type GetPrCommentsError = { "type": "no_pr_attached" } | { "type": "cli_n
 
 export type GetPrCommentsQuery = { repo_id: string, };
 
-export type CreateAndStartWorkspaceRequest = { mode: CreateWorkspaceMode, name: string | null, repos: Array<WorkspaceRepoInput>, directory_path?: string, linked_issue: LinkedIssueInfo | null, executor_config: ExecutorConfig, prompt: string, selected_skills?: Array<SelectedSkill>, resume_session_id?: string, resume_scope_path?: string, };
+export type CreateAndStartWorkspaceRequest = { mode: CreateWorkspaceMode, name: string | null, repos: Array<WorkspaceRepoInput>, directory_path?: string, linked_issue: LinkedIssueInfo | null, executor_config: ExecutorConfig, prompt: string,
+/**
+ * Compose an untouched Board prefill from the selected Issue version at admission.
+ */
+use_saved_issue_prompt?: boolean, selected_skills?: Array<SelectedSkill>, resume_session_id?: string, resume_scope_path?: string, };
 
 export type CreateAndStartWorkspaceResponse = { workspace: Workspace, agent_run: AgentRunPortSnapshot, };
 

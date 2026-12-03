@@ -1,6 +1,6 @@
 //! The board keeps the live specification. An initial Goal carries its
 //! identity as observed at admission, plus the work and completion criteria.
-use db::models::requests::LinkedIssueInfo;
+use db::models::requests::{CreateAndStartWorkspaceRequest, LinkedIssueInfo};
 use executors::{
     executors::provider_adapter::{resolve_execution_mode, validate_goal_prompt},
     profile::{ExecutionMode, ExecutorConfig},
@@ -18,6 +18,7 @@ pub(crate) struct IssueLaunchSpec {
     pub issue_id: Uuid,
     pub title: String,
     pub description: Option<String>,
+    pub acceptance_criteria: Option<String>,
     pub revision: String,
     version_id: Uuid,
     version_revision: i64,
@@ -26,10 +27,9 @@ pub(crate) struct IssueLaunchSpec {
 
 impl IssueLaunchSpec {
     pub(crate) async fn read(pool: &SqlitePool, issue_id: Uuid) -> Result<Self, ApiError> {
-        // Description is the board's compatibility copy of the selected
-        // version. Read it, the admission token, and the version in one query.
+        // Read the selected specification and its admission token in one query.
         sqlx::query_as(
-            "SELECT i.project_id, i.id AS issue_id, i.title, i.description, \
+            "SELECT i.project_id, i.id AS issue_id, i.title, v.description, v.acceptance_criteria, \
              i.updated_at AS revision, v.id AS version_id, v.revision AS version_revision, \
              EXISTS(SELECT 1 FROM attachments a WHERE a.issue_id=i.id AND a.deleted_at IS NULL) AS has_attachments \
              FROM local_issues i JOIN issue_versions v \
@@ -53,6 +53,29 @@ impl IssueLaunchSpec {
             Some(body) if !body.is_empty() => format!("{}\n\n{body}", self.title.trim()),
             _ => self.title.trim().to_owned(),
         }
+    }
+
+    pub(crate) fn with_acceptance_criteria(&self, mut prompt: String) -> String {
+        if let Some(criteria) = self
+            .acceptance_criteria
+            .as_deref()
+            .filter(|text| !text.trim().is_empty())
+        {
+            prompt.push_str("\n\n## Acceptance Criteria\n\n");
+            prompt.push_str(criteria);
+        }
+        prompt
+    }
+
+    /// Keep explicit launch instructions while attaching the saved acceptance conditions.
+    /// Standalone control commands are passed through with their original meaning.
+    pub(crate) fn regular_workspace_prompt(&self, prompt: String) -> String {
+        use executors::executors::codex::slash_commands::CodexSlashCommand;
+
+        if prompt.trim().is_empty() || CodexSlashCommand::parse(prompt.trim()).is_some() {
+            return prompt;
+        }
+        self.with_acceptance_criteria(prompt)
     }
 
     pub(crate) fn workspace_objective(
@@ -91,7 +114,7 @@ impl IssueLaunchSpec {
         objective.push_str("\n\n");
         objective.push_str(supplied.unwrap_or(STANDARD_OBJECTIVE));
         objective.push_str(&format!(
-            "\n\nBefore working, use stdio MCP get_issue with issue_id={} and verify project_id. Read the complete current Issue, following all pages with the same revision if paged. Use get_issue_version to inspect a specific version when needed. The launch version is a reference. After an approved steer, re-read the current Issue. If the specification cannot be read in full, report the blocker and stop. Ask through the existing question mechanism if instructions conflict or approval is unclear.",
+            "\n\nBefore working, use stdio MCP get_issue with section=specification and issue_id={} and verify project_id. Read the complete current Issue, following all pages with the same revision if paged. Use get_issue_version to inspect a specific version when needed. The launch version is a reference. After an approved steer, re-read the current Issue specification. If the specification cannot be read in full, report the blocker and stop. Ask through the existing question mechanism if instructions conflict or approval is unclear.",
             self.issue_id
         ));
         if self.has_attachments {
@@ -106,6 +129,39 @@ impl IssueLaunchSpec {
 pub(crate) fn is_goal(config: &ExecutorConfig) -> bool {
     config.executor == executors::executors::BaseCodingAgent::Codex
         && resolve_execution_mode(config) == ExecutionMode::Goal
+}
+
+pub(crate) async fn prepare_workspace_prompt(
+    pool: &SqlitePool,
+    payload: &mut CreateAndStartWorkspaceRequest,
+) -> Result<(), ApiError> {
+    let initial = payload
+        .resume_session_id
+        .as_deref()
+        .is_none_or(|id| id.trim().is_empty());
+    let use_saved = payload.use_saved_issue_prompt == Some(true);
+    let goal = is_goal(&payload.executor_config);
+    if use_saved && (!initial || payload.linked_issue.is_none()) {
+        return Err(ApiError::BadRequest(
+            "use_saved_issue_prompt requires a new Workspace linked to an Issue".into(),
+        ));
+    }
+    if initial && let Some(link) = &payload.linked_issue {
+        let issue = IssueLaunchSpec::read(pool, link.issue_id).await?;
+        issue.require_project(link)?;
+        if use_saved && !goal {
+            payload.prompt = issue.regular_workspace_prompt(issue.saved_prompt());
+        } else if let Some(objective) = issue.workspace_objective(
+            &payload.executor_config,
+            if use_saved { "" } else { &payload.prompt },
+            None,
+        )? {
+            payload.prompt = objective;
+        } else if !goal {
+            payload.prompt = issue.regular_workspace_prompt(std::mem::take(&mut payload.prompt));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn check_explicit_mode(
@@ -148,6 +204,7 @@ mod tests {
             has_attachments: true,
             title: "/status".into(),
             description: Some("仕様書".repeat(4_000)),
+            acceptance_criteria: Some("独立した受入条件".repeat(4_000)),
             revision: "test revision".into(),
         };
         let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
@@ -161,6 +218,25 @@ mod tests {
         assert!(objective.contains(".lvk/attachments/"));
         assert!(objective.contains("report the blocker and stop"));
         assert!(!objective.contains("仕様書"));
+        assert!(!objective.contains("独立した受入条件"));
+        assert!(objective.contains("section=specification"));
+        let supplemented =
+            "Issue title\n\nSaved Issue body\n\nPrioritize the browser flow.".to_owned();
+        let prompt = issue.regular_workspace_prompt(supplemented.clone());
+        assert!(prompt.starts_with(&supplemented));
+        assert!(prompt.contains("## Acceptance Criteria\n\n独立した受入条件"));
+        let prompt = issue.regular_workspace_prompt("Explicit initial REVIEW prompt".to_owned());
+        assert!(prompt.starts_with("Explicit initial REVIEW prompt"));
+        assert!(prompt.contains("## Acceptance Criteria\n\n独立した受入条件"));
+        assert_eq!(
+            issue.regular_workspace_prompt("/goal status".into()),
+            "/goal status"
+        );
+        assert!(
+            issue
+                .with_acceptance_criteria(issue.saved_prompt())
+                .contains("## Acceptance Criteria")
+        );
         assert!(
             issue
                 .workspace_objective(&config, "/goal status", None)

@@ -1406,6 +1406,23 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
             .await
             .is_err()
     );
+    let mut missing_description = input.clone();
+    missing_description
+        .as_object_mut()
+        .unwrap()
+        .remove("description");
+    assert!(
+        issue_write::call(&remote, &principal, "create_issue", missing_description)
+            .await
+            .is_err()
+    );
+    let mut retrospective_on_create = input.clone();
+    retrospective_on_create["acceptance_result"] = Value::Null;
+    assert!(
+        issue_write::call(&remote, &principal, "create_issue", retrospective_on_create)
+            .await
+            .is_err()
+    );
     let (a, b) = tokio::join!(
         issue_write::call(&remote, &principal, "create_issue", input.clone()),
         issue_write::call(&remote, &principal, "create_issue", input.clone())
@@ -1413,8 +1430,10 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
     let a = a.unwrap();
     let b = b.unwrap();
     assert_eq!(a["operation_id"], b["operation_id"]);
+    assert!(a["status"] == "succeeded" || b["status"] == "succeeded");
     let created = settled_operation(&remote, &principal, project, request).await;
     assert_eq!(created["status"], "succeeded", "{created}");
+    assert_eq!(created["result"]["simple_id"], "PR1-1");
     let issue: Uuid = serde_json::from_value(created["result"]["issue_id"].clone()).unwrap();
     assert_eq!(created["operation_id"], created["result"]["issue_id"]);
     let mut changed = input.clone();
@@ -1453,13 +1472,11 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
     let revision = detail["revision"].clone();
     let key = Uuid::new_v4();
     let update = json!({"project_id":project,"issue_id":issue,"request_id":key,"expected_revision":revision,"title":"Revised task"});
-    issue_write::call(&remote, &principal, "update_issue", update.clone())
+    let updated = issue_write::call(&remote, &principal, "update_issue", update.clone())
         .await
         .unwrap();
-    assert_eq!(
-        settled_operation(&remote, &principal, project, key).await["status"],
-        "succeeded"
-    );
+    assert_eq!(updated["status"], "succeeded");
+    assert!(updated["result"].get("simple_id").is_none());
     let mut stale = update;
     let key2 = Uuid::new_v4();
     stale["request_id"] = json!(key2);
@@ -2353,15 +2370,23 @@ async fn design_note_mcp_write_initial_retry_and_operation_are_bounded() {
     let initial = design_notes::call(&remote, &principal, "write_design_note", input.clone())
         .await
         .unwrap();
+    assert_eq!(initial["status"], "succeeded");
     assert!(serde_json::to_vec(&initial).unwrap().len() < 4096);
     let created = settled_operation(&remote, &principal, project, create).await;
     assert_eq!(created["status"], "succeeded");
     let id = created["result"]["note"]["id"].clone();
+    let updated = design_notes::call(&remote, &principal, "write_design_note", json!({
+        "project_id":project,"input":{"request_id":Uuid::new_v4(),
+        "operation":{"action":"update","note_id":id,"expected_revision":1,"title":"Updated long note","body":long}}
+    })).await.unwrap();
+    assert_eq!(updated["status"], "succeeded");
+    assert_eq!(updated["result"]["note"]["revision"], 2);
     let request = Uuid::new_v4();
     let append = json!({"project_id":project,"input":{"request_id":request,"operation":{"action":"append","note_id":id,"addition":{"heading":"long","content":long,"kind":"proposal","source":"test","speaker":"AI","referenced_body_revision":1}}}});
     let initial = design_notes::call(&remote, &principal, "write_design_note", append.clone())
         .await
         .unwrap();
+    assert_eq!(initial["status"], "succeeded");
     let settled = settled_operation(&remote, &principal, project, request).await;
     let replay = design_notes::call(&remote, &principal, "write_design_note", append.clone())
         .await

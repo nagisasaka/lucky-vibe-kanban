@@ -1,6 +1,6 @@
 use api_types::{
-    CreateIssueRequest, Issue, ListIssuesQuery, ListIssuesResponse, MutationResponse,
-    SearchIssuesRequest, UpdateIssueRequest,
+    Issue, ListIssuesQuery, ListIssuesResponse, MutationResponse, SearchIssuesRequest,
+    UpdateIssueRequest,
 };
 use axum::{
     Router,
@@ -61,7 +61,7 @@ async fn get_issue(
 
 async fn create_issue(
     State(deployment): State<DeploymentImpl>,
-    Json(request): Json<CreateIssueRequest>,
+    Json(super::super::BoardCreateIssue { request, .. }): Json<super::super::BoardCreateIssue>,
 ) -> Result<ResponseJson<ApiResponse<MutationResponse<Issue>>>, ApiError> {
     let client = super::Store::new(&deployment);
     let response = client.create_issue(&request).await?;

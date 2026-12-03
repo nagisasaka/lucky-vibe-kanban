@@ -12,6 +12,7 @@ export interface ProjectIssueCreateOptions {
 export interface KanbanIssueComposerDraft {
   title: string;
   description: string | null;
+  acceptanceCriteria?: string | null;
   statusId?: string;
   priority?: IssuePriority | null;
   assigneeIds?: string[];
@@ -64,6 +65,9 @@ function normalizeComposerDraft(
   return {
     title: draft.title ?? '',
     description: draft.description ?? null,
+    ...(draft.acceptanceCriteria
+      ? { acceptanceCriteria: draft.acceptanceCriteria }
+      : {}),
     ...(draft.statusId ? { statusId: draft.statusId } : {}),
     ...(draft.priority !== undefined ? { priority: draft.priority } : {}),
     ...(draft.assigneeIds !== undefined

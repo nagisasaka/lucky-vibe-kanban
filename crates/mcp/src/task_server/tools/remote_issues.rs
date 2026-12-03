@@ -4,7 +4,8 @@ use api_types::{
     Issue, IssuePriority, IssueRelationshipType, ListIssueRelationshipsResponse,
     ListIssueTagsResponse, ListPullRequestsResponse, ListTagsResponse, PullRequestStatus,
     issue_search_mcp::{
-        IssueQueryFailure, McpIssueListArgs, McpIssueSearchArgs, StdioIssueReadReply,
+        IssueQueryFailure, McpDiffIssueVersionsArgs, McpGetIssueArgs, McpGetIssueVersionArgs,
+        McpIssueListArgs, McpIssueSearchArgs, StdioIssueReadReply,
     },
 };
 use rmcp::{
@@ -22,13 +23,9 @@ use super::{McpServer, ToolError};
 struct McpVersionRead {
     project_id: Uuid,
     issue_id: Uuid,
-}
-#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct McpVersionGet {
-    project_id: Uuid,
-    issue_id: Uuid,
-    version_id: Uuid,
+    /// Include each version's description. Omit for metadata only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    include_description: Option<bool>,
 }
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +48,21 @@ struct McpVersionEdit {
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
+    /// Expected conditions for accepting the implementation. Empty clears this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64000))]
+    acceptance_criteria: Option<String>,
+    /// Record verification evidence, limitations and the rationale for acceptance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64000))]
+    acceptance_result: Option<String>,
+    /// Required to edit the result. Supply null explicitly if never edited.
+    #[serde(
+        default,
+        deserialize_with = "api_types::some_if_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_acceptance_result_updated_at: Option<Option<String>>,
 }
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +82,7 @@ struct McpProjectStatusesRequest {
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct McpCreateIssueRequest {
     /// Stable caller ID enables same-principal durable replay protection. Omitted: no replay guarantee.
     request_id: Option<Uuid>,
@@ -83,6 +96,10 @@ struct McpCreateIssueRequest {
     title: String,
     #[schemars(description = "Optional description of the issue")]
     description: Option<String>,
+    /// Expected conditions for accepting the implementation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64000))]
+    acceptance_criteria: Option<String>,
     #[schemars(
         description = "Optional priority of the issue. Allowed values: 'urgent', 'high', 'medium', 'low'."
     )]
@@ -194,6 +211,24 @@ struct McpUpdateIssueRequest {
     title: Option<String>,
     #[schemars(description = "New description for the issue")]
     description: Option<String>,
+    /// Expected conditions for accepting the implementation. Empty clears this field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64000))]
+    acceptance_criteria: Option<String>,
+    /// Record verification evidence, limitations and the rationale for acceptance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(length(max = 64000))]
+    acceptance_result: Option<String>,
+    /// Required to edit the result. Supply null explicitly if never edited.
+    #[serde(
+        default,
+        deserialize_with = "api_types::some_if_present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_acceptance_result_updated_at: Option<Option<String>>,
+    /// Current version ID returned by get_issue. Required to edit the result.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_version_id: Option<Uuid>,
     #[schemars(description = "New status name for the issue (must match a project status name)")]
     status: Option<String>,
     #[schemars(
@@ -213,17 +248,6 @@ struct McpDeleteIssueRequest {
     request_id: Option<Uuid>,
     #[schemars(description = "The ID of the issue to delete")]
     issue_id: Uuid,
-}
-
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-struct McpGetIssueRequest {
-    #[schemars(description = "The ID of the issue to retrieve")]
-    issue_id: Uuid,
-}
-
-#[derive(Debug, Serialize, schemars::JsonSchema)]
-struct McpGetIssueResponse {
-    issue: IssueDetails,
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -378,6 +402,9 @@ impl McpServer {
             return Self::success(&value);
         }
         value["issue_id"] = value["result"]["issue_id"].clone();
+        if let Some(simple_id) = value["result"].get("simple_id") {
+            value["simple_id"] = simple_id.clone();
+        }
         Self::success(&value)
     }
 
@@ -399,7 +426,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, or current comment chunk. match_source identifies that source; use get_issue_version or get_issue_comment when a source ID is returned. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
+        description = "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, acceptance result, or current comment chunk. For an acceptance_result match, read get_issue_version with section=acceptance_result. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -416,59 +443,40 @@ impl McpServer {
     }
 
     #[tool(
-        description = "List editable manual Issue body versions and the explicit current specification."
+        description = "List version IDs, names, revisions and the current version. Use include_description=true for the previous body-inclusive list, or get_issue_version for one version.",
+        annotations(read_only_hint = true, destructive_hint = false)
     )]
     async fn list_issue_versions(
         &self,
         Parameters(args): Parameters<McpVersionRead>,
     ) -> Result<CallToolResult, ErrorData> {
-        let value = match self
-            .send_json::<serde_json::Value>(
-                self.client
-                    .post(self.url("/api/mcp-stdio/issues/list_issue_versions"))
-                    .json(&args),
-            )
-            .await
-        {
-            Ok(value) => value,
-            Err(error) => return Ok(Self::tool_error(error)),
-        };
-        if matches!(value["status"].as_str(), Some("failed" | "uncertain")) {
-            let mut result =
-                CallToolResult::error(vec![rmcp::model::Content::text(value.to_string())]);
-            result.structured_content = Some(value);
-            return Ok(result);
-        }
-        Self::success(&value)
-    }
-
-    #[tool(description = "Read a stable Issue version and revision without selecting it.")]
-    async fn get_issue_version(
-        &self,
-        Parameters(args): Parameters<McpVersionGet>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let value = match self
-            .send_json::<serde_json::Value>(
-                self.client
-                    .post(self.url("/api/mcp-stdio/issues/get_issue_version"))
-                    .json(&args),
-            )
-            .await
-        {
-            Ok(value) => value,
-            Err(error) => return Ok(Self::tool_error(error)),
-        };
-        if matches!(value["status"].as_str(), Some("failed" | "uncertain")) {
-            let mut result =
-                CallToolResult::error(vec![rmcp::model::Content::text(value.to_string())]);
-            result.structured_content = Some(value);
-            return Ok(result);
-        }
-        Self::success(&value)
+        self.issue_version_read("list_issue_versions", args).await
     }
 
     #[tool(
-        description = "Explicitly create a named empty version or copy source_version_id. Does not select it or start execution. Reuse request_id after response loss. Receipt has metadata only; use list_issue_versions or get_issue_version to read bodies."
+        description = "Read one version and its revision. Use section=specification for body and acceptance criteria, or section=acceptance_result for recorded evidence.",
+        annotations(read_only_hint = true, destructive_hint = false)
+    )]
+    async fn get_issue_version(
+        &self,
+        Parameters(args): Parameters<McpGetIssueVersionArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.issue_version_read("get_issue_version", args).await
+    }
+
+    #[tool(
+        description = "Compare two saved specifications. Omit both IDs to compare the previous created version to the current version. Continue with the returned IDs and revisions.",
+        annotations(read_only_hint = true, destructive_hint = false)
+    )]
+    async fn diff_issue_versions(
+        &self,
+        Parameters(args): Parameters<McpDiffIssueVersionsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.issue_version_read("diff_issue_versions", args).await
+    }
+
+    #[tool(
+        description = "Explicitly create a named empty version or copy source_version_id. Does not select it or start execution. Reuse request_id after response loss. Receipt has metadata only; use get_issue_version to read a body."
     )]
     async fn create_issue_version(
         &self,
@@ -495,7 +503,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Edit one version with expected_revision. Omitted fields preserve content; empty description clears it. Does not create versions or steer runs. Receipt has metadata only; use list_issue_versions or get_issue_version to read bodies."
+        description = "Edit one version with expected_revision. Omitted fields preserve content; empty description clears it. Does not create versions or steer runs. Receipt has metadata only; use get_issue_version to read a body."
     )]
     async fn update_issue_version(
         &self,
@@ -522,7 +530,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Explicitly select the current specification with observed current and target revisions. Does not change version contents or steer existing runs. Receipt has metadata only; use list_issue_versions or get_issue_version to read bodies."
+        description = "Explicitly select the current specification with observed current and target revisions. Does not change version contents or steer existing runs. Receipt has metadata only; use get_issue_version to read a body."
     )]
     async fn set_current_issue_version(
         &self,
@@ -549,24 +557,64 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Get a specific Issue, including its Project ID and the full current specification. Use `list_issues` or `search_issues` to find issue IDs. `issue_id` is required."
+        description = "Read an Issue by UUID or simple_id. Use section=specification for body and acceptance criteria, or section=acceptance_result for recorded evidence. The linked Workspace supplies omitted context.",
+        annotations(read_only_hint = true, destructive_hint = false)
     )]
     async fn get_issue(
         &self,
-        Parameters(McpGetIssueRequest { issue_id }): Parameters<McpGetIssueRequest>,
+        Parameters(mut args): Parameters<McpGetIssueArgs<Option<Uuid>>>,
     ) -> Result<CallToolResult, ErrorData> {
-        let url = self.url(&format!("/api/board/issues/{}", issue_id));
-        let issue: Issue = match self.send_json(self.client.get(&url)).await {
-            Ok(i) => i,
-            Err(e) => return Ok(McpServer::tool_error(e)),
+        if args.issue_id.is_none() && args.simple_id.is_none() {
+            args.issue_id = self.context.as_ref().and_then(|context| context.issue_id);
+            args.project_id = args
+                .project_id
+                .or_else(|| self.context.as_ref().and_then(|context| context.project_id));
+        }
+        if args.simple_id.is_some() {
+            args.project_id = match self.resolve_project_id(args.project_id) {
+                Ok(id) => Some(id),
+                Err(error) => return Ok(Self::tool_error(error)),
+            };
+        }
+        let mut value: serde_json::Value = match self
+            .send_read_json(
+                self.client
+                    .post(self.url("/api/mcp-stdio/issues/get_issue"))
+                    .json(&args),
+            )
+            .await
+        {
+            Ok(value) => value,
+            Err(error) => return Ok(Self::tool_error(error)),
         };
-
-        let pull_requests = self.fetch_pull_requests(issue_id).await;
-        let details = match self.issue_to_details(&issue, pull_requests).await {
-            Ok(details) => details,
-            Err(e) => return Ok(Self::tool_error(e)),
+        if value.get("error").is_some() || args.simple_id.is_some() || !args.text.is_legacy() {
+            return Self::issue_read_result(value);
+        }
+        let issue = match serde_json::from_value::<Issue>(value["issue"].take()) {
+            Ok(issue) => issue,
+            Err(_) => {
+                return Ok(Self::tool_error(ToolError::classified(
+                    Category::Internal,
+                    Outcome::Failed,
+                )));
+            }
         };
-        McpServer::success(&McpGetIssueResponse { issue: details })
+        let pull_requests = self.fetch_pull_requests(issue.id).await;
+        let mut details = match self.issue_to_details(&issue, pull_requests).await {
+            Ok(details) => serde_json::to_value(details).expect("Issue details"),
+            Err(error) => return Ok(Self::tool_error(error)),
+        };
+        for key in [
+            "status_name",
+            "revision",
+            "current_version_id",
+            "version_revision",
+            "acceptance_result_updated_at",
+        ] {
+            details[key] = value[key].clone();
+        }
+        value["issue"] = details;
+        Self::success(&value)
     }
 
     #[tool(
@@ -576,6 +624,8 @@ impl McpServer {
         &self,
         Parameters(args): Parameters<McpUpdateIssueRequest>,
     ) -> Result<CallToolResult, ErrorData> {
+        let updates_acceptance =
+            args.acceptance_criteria.is_some() || args.acceptance_result.is_some();
         let input = serde_json::to_value(&args).expect("Issue input");
         let mut value = match self
             .send_json::<serde_json::Value>(
@@ -597,25 +647,21 @@ impl McpServer {
             }
             return Self::success(&value);
         }
-        let issue: Issue = match self
-            .send_json(
+        if updates_acceptance {
+            return Self::success(&value);
+        }
+        // The durable receipt already establishes completion. Preserve the
+        // legacy Issue readback when available without downgrading that receipt.
+        if let Ok(issue) = self
+            .send_read_json::<Issue>(
                 self.client
                     .get(self.url(&format!("/api/board/issues/{}", args.issue_id))),
             )
             .await
         {
-            Ok(v) => v,
-            Err(mut e) => {
-                e.diagnostic.outcome = utils::mcp_error::Outcome::Unknown;
-                return Ok(Self::tool_error(e));
-            }
-        };
-        let prs = self.fetch_pull_requests(args.issue_id).await;
-        match self.issue_to_details(&issue, prs).await {
-            Ok(details) => value["issue"] = serde_json::to_value(details).expect("Issue details"),
-            Err(mut e) => {
-                e.diagnostic.outcome = utils::mcp_error::Outcome::Unknown;
-                return Ok(Self::tool_error(e));
+            let prs = self.fetch_pull_requests(args.issue_id).await;
+            if let Ok(details) = self.issue_to_details(&issue, prs).await {
+                value["issue"] = serde_json::to_value(details).expect("Issue details");
             }
         }
         Self::success(&value)
@@ -665,6 +711,35 @@ impl McpServer {
 }
 
 impl McpServer {
+    async fn issue_version_read(
+        &self,
+        name: &str,
+        input: impl Serialize,
+    ) -> Result<CallToolResult, ErrorData> {
+        match self
+            .send_read_json(
+                self.client
+                    .post(self.url(&format!("/api/mcp-stdio/issues/{name}")))
+                    .json(&input),
+            )
+            .await
+        {
+            Ok(value) => Self::issue_read_result(value),
+            Err(error) => Ok(Self::tool_error(error)),
+        }
+    }
+
+    fn issue_read_result(value: serde_json::Value) -> Result<CallToolResult, ErrorData> {
+        if let Some(error) = value.get("error") {
+            let message = error["message"].as_str().unwrap_or("Issue read failed");
+            let mut result =
+                CallToolResult::error(vec![rmcp::model::Content::text(message.to_string())]);
+            result.structured_content = Some(value);
+            return Ok(result);
+        }
+        Self::success(&value)
+    }
+
     async fn issue_discovery(
         &self,
         tool: &str,
@@ -897,6 +972,71 @@ impl McpServer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn completed_legacy_stdio_update_keeps_receipt_when_readback_fails() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        super::super::tests::install_rustls_provider();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let issue = Uuid::new_v4();
+        let request_id = Uuid::new_v4();
+        let operation = Uuid::new_v4();
+        let receipt = serde_json::json!({
+            "request_id":request_id,"operation_id":operation,"status":"succeeded",
+            "result":{"issue_id":issue,"implementation_started":false},
+        });
+        let response_body = serde_json::json!({"success":true,"data":receipt}).to_string();
+        let backend = tokio::spawn(async move {
+            for (expected, status, body) in [
+                (
+                    "POST /api/mcp-stdio/issues/update_issue HTTP/1.1".to_owned(),
+                    "200 OK",
+                    response_body,
+                ),
+                (
+                    format!("GET /api/board/issues/{issue} HTTP/1.1"),
+                    "404 Not Found",
+                    "{}".to_owned(),
+                ),
+            ] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut socket = BufReader::new(socket);
+                let mut first = String::new();
+                socket.read_line(&mut first).await.unwrap();
+                assert_eq!(first.trim_end(), expected);
+                let mut length = 0;
+                loop {
+                    let mut header = String::new();
+                    socket.read_line(&mut header).await.unwrap();
+                    if header == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:")
+                    {
+                        length = value.trim().parse::<usize>().unwrap();
+                    }
+                }
+                socket.read_exact(&mut vec![0; length]).await.unwrap();
+                socket.get_mut().write_all(format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ).as_bytes()).await.unwrap();
+            }
+        });
+        let mcp = McpServer::new_global(&format!("http://{address}"));
+        let request = serde_json::from_value(serde_json::json!({
+            "issue_id":issue,"request_id":request_id,"title":"Saved title",
+        }))
+        .unwrap();
+        let result = mcp.update_issue(Parameters(request)).await.unwrap();
+        assert_ne!(result.is_error, Some(true));
+        let output: serde_json::Value =
+            serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+        assert_eq!(output, receipt);
+        backend.await.unwrap();
+    }
 
     #[tokio::test]
     async fn stdio_manual_version_tools_forward_targets_revisions_and_receipts() {

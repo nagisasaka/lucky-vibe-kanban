@@ -59,7 +59,7 @@ type SyncResult =
     };
 
 const DEFAULT_GC_TIME_MS = 5 * 60 * 1000;
-const FALLBACK_REFRESH_INTERVAL_MS = 30 * 1000;
+export const FALLBACK_REFRESH_INTERVAL_MS = 30 * 1000;
 
 const collectionCache = new Map<string, ReturnType<typeof createCollection>>();
 const sourceRuntimes = new Map<string, SourceRuntime>();

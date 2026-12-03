@@ -819,7 +819,7 @@ pub(crate) async fn get_local_issue(pool: &SqlitePool, issue_id: Uuid) -> Result
     get_local_issue_on(pool, issue_id).await
 }
 
-async fn get_local_issue_on<'e>(
+pub(crate) async fn get_local_issue_on<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     issue_id: Uuid,
 ) -> Result<Issue, ApiError> {
@@ -923,6 +923,11 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     request: CreateIssueRequest,
     tag_ids: &[Uuid],
 ) -> Result<Issue, IssueMutationError> {
+    let criteria = request
+        .acceptance_criteria
+        .map(|value| issue_versions::acceptance_text("acceptance_criteria", value))
+        .transpose()?
+        .flatten();
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let id = request.id.unwrap_or_else(Uuid::new_v4);
     issue_relations::validate_parent(&mut tx, id, request.project_id, request.parent_issue_id)
@@ -985,6 +990,10 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     .execute(&mut *tx)
     .await?;
 
+    if let Some(criteria) = criteria {
+        sqlx::query("UPDATE issue_versions SET acceptance_criteria=? WHERE issue_id=? AND id=(SELECT current_version_id FROM local_issues WHERE id=?)")
+            .bind(criteria).bind(id).bind(id).execute(&mut *tx).await?;
+    }
     if request.sort_order.is_none() {
         db::models::issue_order::promote_new(&mut tx, id).await?;
     }
@@ -994,12 +1003,11 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
             .await
             .map_err(board_tag_error)?;
     }
+    let created = get_local_issue_on(&mut *tx, id).await?;
     db::issue_search::commit(tx, pool)
         .await
         .map_err(issue_commit_failure)?;
-    get_local_issue(pool, id)
-        .await
-        .map_err(IssueMutationError::OutcomeUnknown)
+    Ok(created)
 }
 
 pub(crate) async fn update_local_issue(
@@ -1054,12 +1062,13 @@ async fn update_local_issue_with_order_guard_outcome(
     expected_updated_at: Option<DateTime<Utc>>,
     expected_sort_order: Option<f64>,
 ) -> Result<Issue, IssueMutationError> {
-    let body_saved = changes.description.is_some();
+    let specification_saved =
+        changes.description.is_some() || changes.acceptance_criteria.is_some();
+    let result_saved = changes.acceptance_result.is_some();
     let expected_updated_at = expected_updated_at.or(changes.expected_updated_at);
-    if body_saved && expected_updated_at.is_none() {
+    if (specification_saved || result_saved) && expected_updated_at.is_none() {
         return Err(ApiError::Conflict(
-            "Read the Issue before updating its description; expected_updated_at is required"
-                .into(),
+            "Read the Issue before editing its version; expected_updated_at is required".into(),
         )
         .into());
     }
@@ -1074,16 +1083,49 @@ async fn update_local_issue_with_order_guard_outcome(
         )
         .into());
     }
-    let search_text_changed = changes
+    let mut search_text_changed = changes
         .title
         .as_ref()
-        .is_some_and(|title| title != &existing.title)
-        || changes
-            .description
-            .as_ref()
-            .is_some_and(|description| description != &existing.description);
-    if let Some(description) = &changes.description {
-        issue_versions::save_current_on(&mut tx, issue_id, description.clone()).await?;
+        .is_some_and(|title| title != &existing.title);
+    if specification_saved || result_saved {
+        search_text_changed |= issue_versions::save_current_on(
+            &mut tx,
+            issue_id,
+            changes.expected_version_id,
+            issue_versions::EditVersion {
+                description: changes.description.clone(),
+                acceptance_criteria: changes.acceptance_criteria.take(),
+                acceptance_result: changes.acceptance_result.take(),
+                expected_acceptance_result_updated_at: changes
+                    .expected_acceptance_result_updated_at
+                    .take(),
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
+    // Retrospective records do not touch the compatibility Issue row or its revision.
+    if result_saved
+        && !specification_saved
+        && changes.status_id.is_none()
+        && changes.title.is_none()
+        && changes.priority.is_none()
+        && changes.start_date.is_none()
+        && changes.target_date.is_none()
+        && changes.completed_at.is_none()
+        && changes.sort_order.is_none()
+        && changes.parent_issue_id.is_none()
+        && changes.parent_issue_sort_order.is_none()
+        && changes.extension_metadata.is_none()
+    {
+        let commit = if search_text_changed {
+            db::issue_search::sync(&mut tx, issue_id).await?;
+            db::issue_search::commit(tx, pool).await
+        } else {
+            tx.commit().await
+        };
+        commit.map_err(issue_commit_failure)?;
+        return Ok(existing);
     }
     if let Some(parent) = changes.parent_issue_id {
         issue_relations::validate_parent(&mut tx, issue_id, existing.project_id, parent).await?;
@@ -1157,7 +1199,7 @@ async fn update_local_issue_with_order_guard_outcome(
         )
         .into());
     }
-    if body_saved || carry_activity {
+    if specification_saved || carry_activity {
         db::models::issue_order::promote(&mut tx, issue_id).await?;
     }
     if search_text_changed {
@@ -1976,9 +2018,29 @@ async fn delete_project_status(
     Ok(ResponseJson(DeleteResponse { txid: txid() }))
 }
 
+#[derive(Deserialize)]
+struct BoardCreateIssue {
+    #[serde(flatten)]
+    request: CreateIssueRequest,
+    #[serde(
+        rename = "acceptance_result",
+        default,
+        deserialize_with = "reject_initial_acceptance_result"
+    )]
+    _acceptance_result: (),
+}
+
+fn reject_initial_acceptance_result<'de, D: serde::Deserializer<'de>>(
+    _: D,
+) -> Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "Acceptance result can only be added to an existing Issue",
+    ))
+}
+
 async fn create_issue(
     State(deployment): State<DeploymentImpl>,
-    Json(request): Json<CreateIssueRequest>,
+    Json(BoardCreateIssue { request, .. }): Json<BoardCreateIssue>,
 ) -> Result<ResponseJson<MutationResponse<Issue>>, ApiError> {
     let data = create_local_issue(&deployment.db().pool, request).await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
@@ -3348,6 +3410,7 @@ mod tests {
             status_id,
             title: "Issue".into(),
             description: None,
+            acceptance_criteria: None,
             priority: None,
             start_date: None,
             target_date: None,
@@ -3947,6 +4010,7 @@ mod tests {
                 status_id: statuses[0].id,
                 title: "First local issue".to_string(),
                 description: Some("stored only in SQLite".to_string()),
+                acceptance_criteria: None,
                 priority: Some(IssuePriority::High),
                 start_date: None,
                 target_date: None,

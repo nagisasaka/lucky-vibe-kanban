@@ -69,6 +69,9 @@ struct Source {
     issue_id: Uuid,
     title: String,
     description: Option<String>,
+    version_id: Option<Uuid>,
+    acceptance_criteria: Option<String>,
+    acceptance_result: Option<String>,
 }
 
 struct EncodedSource {
@@ -81,7 +84,19 @@ impl Source {
     fn encode(self) -> EncodedSource {
         EncodedSource {
             title: bigrams(&self.title),
-            description: bigrams(self.description.as_deref().unwrap_or_default()),
+            // A token outside the bigram alphabet separates fields, so a
+            // phrase cannot match across two independently authored sections.
+            description: [
+                self.description.as_deref(),
+                self.acceptance_criteria.as_deref(),
+                self.acceptance_result.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .map(bigrams)
+            .filter(|field| !field.is_empty())
+            .collect::<Vec<_>>()
+            .join(" g "),
             source: self,
         }
     }
@@ -95,7 +110,10 @@ impl EncodedSource {
             "INSERT INTO issue_search_fts(rowid, title, description)
              SELECT k.key, ?, ?
              FROM issue_search_keys k JOIN local_issues i ON i.id = k.issue_id
+             LEFT JOIN issue_versions v ON v.id = i.current_version_id AND v.issue_id = i.id
              WHERE k.key = ? AND k.issue_id = ? AND i.title IS ? AND i.description IS ?
+               AND i.current_version_id IS ? AND v.acceptance_criteria IS ?
+               AND v.acceptance_result IS ?
                AND NOT EXISTS (SELECT 1 FROM issue_search_fts f WHERE f.rowid = k.key)",
         )
         .bind(self.title)
@@ -104,6 +122,9 @@ impl EncodedSource {
         .bind(self.source.issue_id)
         .bind(self.source.title)
         .bind(self.source.description)
+        .bind(self.source.version_id)
+        .bind(self.source.acceptance_criteria)
+        .bind(self.source.acceptance_result)
         .execute(conn)
         .await?;
         Ok(())
@@ -113,8 +134,10 @@ impl EncodedSource {
 /// Sync a new or text-changed Issue before committing the caller's transaction.
 pub async fn sync(conn: &mut SqliteConnection, issue_id: Uuid) -> Result<(), sqlx::Error> {
     let source: Source = sqlx::query_as(
-        "SELECT k.key, k.issue_id, i.title, i.description
+        "SELECT k.key, k.issue_id, i.title, i.description, i.current_version_id AS version_id,
+                v.acceptance_criteria, v.acceptance_result
          FROM issue_search_keys k JOIN local_issues i ON i.id = k.issue_id
+         LEFT JOIN issue_versions v ON v.id = i.current_version_id AND v.issue_id = i.id
          WHERE k.issue_id = ?",
     )
     .bind(issue_id)
@@ -141,13 +164,15 @@ pub async fn commit(
 
 async fn missing_batch(pool: &SqlitePool, after: i64) -> Result<Vec<Source>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT missing.key, missing.issue_id, i.title, i.description
+        "SELECT missing.key, missing.issue_id, i.title, i.description,
+                i.current_version_id AS version_id, v.acceptance_criteria, v.acceptance_result
          FROM (
              SELECT k.key, k.issue_id FROM issue_search_keys k
              WHERE k.key > ?
                AND NOT EXISTS (SELECT 1 FROM issue_search_fts f WHERE f.rowid = k.key)
              ORDER BY k.key LIMIT ?
          ) missing JOIN local_issues i ON i.id = missing.issue_id
+         LEFT JOIN issue_versions v ON v.id = i.current_version_id AND v.issue_id = i.id
          ORDER BY missing.key",
     )
     .bind(after)

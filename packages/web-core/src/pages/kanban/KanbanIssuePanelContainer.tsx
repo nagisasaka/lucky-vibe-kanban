@@ -123,9 +123,13 @@ export function KanbanIssuePanelContainer({
     description: string | null;
   } | null>(null);
   const handleCurrentVersionDescription = useCallback(
-    (description: string | null) => {
+    (description: string | null | undefined) => {
       if (selectedKanbanIssueId)
-        setVersionDescription({ issueId: selectedKanbanIssueId, description });
+        setVersionDescription(
+          description === undefined
+            ? null
+            : { issueId: selectedKanbanIssueId, description }
+        );
     },
     [selectedKanbanIssueId]
   );
@@ -182,6 +186,7 @@ export function KanbanIssuePanelContainer({
       parentIssueId?: string;
       title?: string;
       description?: string | null;
+      acceptanceCriteria?: string | null;
       tagIds?: string[];
       createDraftWorkspace?: boolean;
     }) => {
@@ -378,13 +383,17 @@ export function KanbanIssuePanelContainer({
     versionDescription,
     selectedKanbanIssueId,
   ]);
+  const createAcceptanceCriteria = issueComposer?.draft.acceptanceCriteria;
   const isCreateDraftDirty = useMemo(() => {
-    return selectIsCreateDraftDirty({
-      state: formState,
-      mode,
-      createModeDefaults,
-    });
-  }, [formState, mode, createModeDefaults]);
+    return (
+      !!createAcceptanceCriteria ||
+      selectIsCreateDraftDirty({
+        state: formState,
+        mode,
+        createModeDefaults,
+      })
+    );
+  }, [formState, mode, createModeDefaults, createAcceptanceCriteria]);
 
   // Resolve assignee IDs to full profiles for avatar display
   const displayAssigneeUsers = useMemo(() => {
@@ -674,6 +683,7 @@ export function KanbanIssuePanelContainer({
           status_id: displayData.statusId,
           title: displayData.title,
           description: displayData.description,
+          acceptance_criteria: current.draft.acceptanceCriteria ?? undefined,
           priority: displayData.priority,
           start_date: null,
           target_date: null,
@@ -970,11 +980,39 @@ export function KanbanIssuePanelContainer({
               onCurrentDescription={handleCurrentVersionDescription}
             />
           ) : (
-            <ProjectIssueEditor
-              {...props}
-              projectId={projectId}
-              renderMermaid
-            />
+            <>
+              <ProjectIssueEditor
+                {...props}
+                projectId={projectId}
+                renderMermaid
+              />
+              {mode === 'create' && (
+                <section
+                  aria-label={t('issueVersions.acceptanceCriteria')}
+                  className="mt-base border-t px-base pt-base"
+                >
+                  <h3 className="text-sm font-medium text-high">
+                    {t('issueVersions.acceptanceCriteria')}
+                  </h3>
+                  <ProjectIssueEditor
+                    projectId={projectId}
+                    contentKey={`${issueComposerKey}:acceptance-criteria`}
+                    value={createAcceptanceCriteria ?? ''}
+                    onChange={(value) =>
+                      updateIssueComposerDraft({
+                        acceptanceCriteria: value || null,
+                      })
+                    }
+                    onCmdEnter={props.onCmdEnter}
+                    disabled={props.disabled}
+                    placeholder={t('issueVersions.optionalMarkdown')}
+                    className="min-h-[2rem]"
+                    renderMermaid
+                    hideActions
+                  />
+                </section>
+              )}
+            </>
           )
         }
         renderProjectWorkspaceContext={

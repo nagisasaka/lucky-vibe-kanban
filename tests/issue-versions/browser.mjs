@@ -55,6 +55,9 @@ try {
         issue_id: "issue",
         name: "draft1",
         description: "A original",
+        acceptance_criteria: "A criteria",
+        acceptance_result: null,
+        acceptance_result_updated_at: null,
         revision: 1,
       },
       {
@@ -62,6 +65,9 @@ try {
         issue_id: "issue",
         name: "draft2",
         description: "B original",
+        acceptance_criteria: null,
+        acceptance_result: null,
+        acceptance_result_updated_at: null,
         revision: 1,
       },
     ],
@@ -72,6 +78,30 @@ try {
   let failSave = false;
   let saveStarted = false;
   let gets = 0;
+  let failNextDetail = false;
+  let resultCounter = 1;
+  function versionList(metadataOnly = false) {
+    return {
+      ...state,
+      versions: state.versions.map(
+        ({
+          acceptance_criteria,
+          acceptance_result,
+          description,
+          ...version
+        }) => (metadataOnly ? version : { ...version, description }),
+      ),
+    };
+  }
+  const externalResult = (text) => {
+    const updatedAt = `2026-12-03T06:00:00.00${resultCounter++}Z`;
+    state.versions[0] = {
+      ...state.versions[0],
+      acceptance_result: text,
+      acceptance_result_updated_at: updatedAt,
+    };
+    return updatedAt;
+  };
   let imported = false;
   const dates = { created_at: "2026-11-26", updated_at: "2026-11-26" };
   let note = {
@@ -125,7 +155,20 @@ try {
     if (url.pathname.startsWith("/api/local/v1/issues/issue/versions")) {
       if (request.method() === "GET") {
         gets++;
-        return route.fulfill({ json: state });
+        const id = url.pathname.split("/").at(-1);
+        if (id === "a" && failNextDetail) {
+          failNextDetail = false;
+          return route.fulfill({
+            status: 503,
+            json: { message: "Version detail temporarily unavailable" },
+          });
+        }
+        return route.fulfill({
+          json:
+            id === "versions"
+              ? versionList(url.searchParams.get("metadata_only") === "true")
+              : state.versions.find((item) => item.id === id),
+        });
       }
       if (request.method() === "POST" && url.pathname.endsWith("/versions")) {
         const body = request.postDataJSON();
@@ -137,45 +180,53 @@ try {
           issue_id: "issue",
           name: body.name,
           description: source?.description ?? "",
+          acceptance_criteria: source?.acceptance_criteria ?? null,
+          acceptance_result: null,
+          acceptance_result_updated_at: null,
           revision: 1,
         };
         state = { ...state, versions: [...state.versions, created] };
         return route.fulfill({
-          json: { ...state, created_version_id: created.id },
+          json: { ...versionList(), created_version_id: created.id },
         });
       }
       if (request.method() === "PATCH") {
-        if (failSave)
-          return route.fulfill({
-            status: 409,
-            json: { message: "Version conflict. Unsaved text retained." },
-          });
         const body = request.postDataJSON();
         lastPatch = body;
         const id = url.pathname.split("/").at(-1);
         const version = state.versions.find((item) => item.id === id);
-        assert.equal(body.expected_revision, version.revision);
+        const changeResult = Object.hasOwn(body, "acceptance_result");
+        if (
+          failSave ||
+          body.expected_revision !== version.revision ||
+          (changeResult &&
+            (!Object.hasOwn(body, "expected_acceptance_result_updated_at") ||
+              body.expected_acceptance_result_updated_at !==
+                version.acceptance_result_updated_at))
+        )
+          return route.fulfill({
+            status: 409,
+            json: { message: "Version conflict. Unsaved text retained." },
+          });
         saveStarted = true;
         if (!autoRelease)
           await new Promise((resolve) => {
             releaseSave = resolve;
           });
-        state = {
-          ...state,
-          versions: state.versions.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  name: body.name,
-                  ...(Object.hasOwn(body, "description")
-                    ? { description: body.description }
-                    : {}),
-                  revision: item.revision + 1,
-                }
-              : item,
-          ),
-        };
-        return route.fulfill({ json: state });
+        const update = state.versions.find((item) => item.id === id);
+        for (const field of ["name", "description", "acceptance_criteria"])
+          if (Object.hasOwn(body, field)) update[field] = body[field];
+        if (
+          ["name", "description", "acceptance_criteria"].some((field) =>
+            Object.hasOwn(body, field),
+          )
+        )
+          update.revision += 1;
+        if (changeResult) {
+          update.acceptance_result = body.acceptance_result || null;
+          update.acceptance_result_updated_at = `2026-12-03T06:00:00.00${resultCounter++}Z`;
+        }
+        return route.fulfill({ json: versionList() });
       }
       throw new Error("Unexpected fixture mutation");
     }
@@ -185,10 +236,21 @@ try {
       body: '<!doctype html><div id="root"></div>',
     });
   });
+  await page.clock.install();
   await page.goto("https://fixture.invalid/");
   await page.addStyleTag({ content: css.css });
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
-  const body = page.locator('[contenteditable="true"]');
+  const issue = page.getByRole("region", { name: "Issue description" });
+  const body = issue
+    .locator(".wysiwyg")
+    .first()
+    .locator('[contenteditable="true"]');
+  const criteria = issue
+    .getByRole("region", { name: "Acceptance criteria" })
+    .locator('[contenteditable="true"]');
+  const result = issue
+    .getByRole("region", { name: "Acceptance result" })
+    .locator('[contenteditable="true"]');
   const tabA = page.getByRole("tab", { name: /draft1/ });
   const tabB = page.getByRole("tab", { name: /draft2/ });
   const save = page.getByRole("button", {
@@ -244,6 +306,114 @@ try {
   await expect.poll(() => gets).toBeGreaterThan(previousGets);
   await expect(page.locator("#current-description")).toHaveText("A external");
   await expect(body).toHaveText("A external");
+  await tabB.click();
+  await expect(body).toHaveText("B local");
+  // The observed current revision invalidates the parent projection even
+  // when its detail fetch fails. A later poll retries against the same metadata.
+  state.versions[0] = {
+    ...state.versions[0],
+    description: "A changed while viewing B",
+    revision: state.versions[0].revision + 1,
+  };
+  failNextDetail = true;
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => failNextDetail).toBe(false);
+  await expect(page.locator("#current-description")).toHaveText("");
+  await expect(body).toHaveText("B local");
+  await page.clock.fastForward(30_000);
+  await expect(page.locator("#current-description")).toHaveText(
+    "A changed while viewing B",
+  );
+  await expect(body).toHaveText("B local");
+
+  // The Board can observe result-only edits without any Issue-revision change.
+  failSave = false;
+  autoRelease = true;
+  await tabA.click();
+  await expect(criteria).toHaveText("A criteria");
+  await body.fill("A with local edits");
+  const firstExternal = externalResult("External result");
+  failNextDetail = true;
+  await page.clock.fastForward(30_000);
+  await expect(page.getByRole("alert")).toContainText(
+    "Version detail temporarily unavailable",
+  );
+  await expect(result).toHaveText("");
+  await expect(body).toHaveText("A with local edits");
+  // Retry the detail when its metadata is already known and unchanged.
+  await page.clock.fastForward(30_000);
+  await expect(result).toHaveText("External result");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(body).toHaveText("A with local edits");
+  await save.click();
+  await expect(save).toBeDisabled();
+  assert.equal(Object.hasOwn(lastPatch, "acceptance_result"), false);
+  assert.equal(state.versions[0].acceptance_result_updated_at, firstExternal);
+
+  // A result-only write carries both CAS values without touching the specification.
+  const oldRevision = state.versions[0].revision;
+  await result.fill("My result");
+  await save.click();
+  await expect(save).toBeDisabled();
+  assert.deepEqual(lastPatch, {
+    acceptance_result: "My result",
+    expected_revision: oldRevision,
+    expected_acceptance_result_updated_at: firstExternal,
+  });
+  assert.equal(state.versions[0].revision, oldRevision);
+  const previousResultTime = state.versions[0].acceptance_result_updated_at;
+  await criteria.fill("Updated criteria");
+  await save.click();
+  await expect(save).toBeDisabled();
+  assert.deepEqual(lastPatch, {
+    acceptance_criteria: "Updated criteria",
+    expected_revision: oldRevision,
+  });
+  assert.equal(state.versions[0].acceptance_result, "My result");
+  assert.equal(
+    state.versions[0].acceptance_result_updated_at,
+    previousResultTime,
+  );
+  const latestRevision = state.versions[0].revision;
+
+  // An external edit cannot replace a dirty result or silently advance its CAS.
+  await result.fill("");
+  externalResult("Concurrent result");
+  await page.clock.fastForward(30_000);
+  await expect(result).toHaveText("");
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText("Version conflict");
+  assert.equal(
+    lastPatch.expected_acceptance_result_updated_at,
+    previousResultTime,
+  );
+  assert.equal(state.versions[0].acceptance_result, "Concurrent result");
+
+  // A successful passive detail read must not dismiss a write conflict.
+  const latestResultTime = externalResult("Concurrent result again");
+  const refreshedRevision = latestRevision + 1;
+  state.versions[0] = {
+    ...state.versions[0],
+    acceptance_criteria: "Criteria from the passive read",
+    revision: refreshedRevision,
+  };
+  await page.clock.fastForward(30_000);
+  await expect(criteria).toHaveText("Criteria from the passive read");
+  await expect(page.getByRole("alert")).toContainText("Version conflict");
+  await expect(result).toHaveText("");
+
+  await page.getByRole("button", { name: /^Reload versions/ }).click();
+  await expect(save).toBeEnabled();
+  await expect(result).toHaveText("");
+  await save.click();
+  await expect(save).toBeDisabled();
+  assert.deepEqual(lastPatch, {
+    acceptance_result: "",
+    expected_revision: refreshedRevision,
+    expected_acceptance_result_updated_at: latestResultTime,
+  });
+  assert.equal(state.versions[0].acceptance_result, null);
+  assert.equal(state.versions[0].revision, refreshedRevision);
   await tabB.click();
   await expect(body).toHaveText("B local");
   // Visual fixture states at narrow widths and both themes.
@@ -374,7 +544,6 @@ try {
   await page.addScriptTag({ content: bundle.outputFiles[0].text });
   await expect(page.locator("#current-description")).toHaveText(diagramBody);
   await page.evaluate(() => window.setMermaid(true));
-  const issue = page.getByRole("region", { name: "Issue description" });
   const wiki = page.getByRole("region", { name: "Wiki" });
   const defaultEditor = page.getByRole("region", { name: "Default editor" });
   const diagrams = issue.locator("[data-mermaid-preview] svg[id]");
@@ -408,6 +577,7 @@ try {
   );
   await issue
     .getByRole("button", { name: "Copy as Markdown", exact: true })
+    .first()
     .click();
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
@@ -509,7 +679,7 @@ try {
   await expect(diagrams).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: delayed save, tab isolation, conflict retention, external revision refresh, exact created version selection, name-only body preservation; production editor, light/dark mobile screenshots",
+    "PASS: delayed save, tab isolation, conflict retention, external revision and result-only refresh, recovery from a failed detail read, independent field saves, result conflict and clear, exact created version selection, name-only body preservation; production editor, light/dark mobile screenshots",
   );
   console.log(
     "PASS: Issue version and Design Note diagrams, Wiki preview, exact Markdown copy and saves, light/dark, narrow width, syntax fallback, default-off and imported inert display",
