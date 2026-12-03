@@ -129,3 +129,93 @@ fixtures. Run the [image verifier](developer/verify-image.sh) separately on a
 Docker host with the candidate image to check the non-root named volume across
 restart and container recreation. Pass a previous image that already uses
 `/lvk` as the second argument to exercise an image change on the same volume.
+
+## Browser Web Push
+
+For an instance with a configured public HTTPS origin (`LVK_PUBLIC_URL`), Web
+Push uses that origin as the default VAPID subject. The server creates a P-256
+key in `data/web-push-vapid.pem` on first use of the managed configuration.
+Keep this file private. Back it up and restore it together with SQLite and the
+server-access encryption key. Back up any separately configured VAPID key too.
+
+An explicit `LVK_WEB_PUSH_PRIVATE_KEY_FILE` takes precedence over the managed
+key. Keep this setting when upgrading an instance with existing subscriptions
+using a manual key. Set `LVK_WEB_PUSH_SUBJECT` to a valid HTTPS contact URL or
+`mailto:` contact if the public origin is unavailable or a vendor rejects the
+default. Restart after configuration changes. The Notifications settings show
+configuration failures. The server logs rejected delivery status codes without
+including endpoint URLs or credentials.
+
+If the managed key is lost or corrupt, restore the original key from the
+matching backup and restart. If recovery is impossible, configure a replacement
+P-256 key explicitly and restart. Have each affected user remove their old
+registration and choose **Enable / re-register this device** on each Project
+and browser. Replacing a VAPID key requires browser resubscription because the
+Push service binds the subscription to the original public key. A registration
+created after removal starts with all seven events enabled.
+
+### Outbox recovery
+
+The registration worker reads committed Run and question state separately from
+the delivery worker. An Outbox registration error leaves that state available
+for normal Run execution and answers. Check the server log for
+`Web Push registration unavailable` and resolve the Outbox or storage error.
+
+On the next healthy pass, including after restart, the worker can recover jobs
+from the previous hour for subscriptions that were already opted in. It uses
+the original event age, the source IDs present at each opt-in boundary,
+and retained Outbox receipts to avoid replay. Events
+older than an hour, removed subscriptions, and events before the current opt-in
+or Workspace link are outside that recovery window. The worker only sees
+committed source state that is still recorded. A replaced attempt's completion,
+or a question that was answered or expired during the outage, is ineligible for
+delivery. The existing limits on delivery age and retries also apply during
+recovery. Outbox recovery does not guarantee delivery to a device.
+
+### Mobile verification
+
+Use an isolated HTTPS instance, a test Project and consenting test devices.
+The server needs outbound HTTPS access to the browsers' Push services.
+
+1. In Android Chrome open the instance. On iOS/iPadOS 16.4 or later add the web
+   app to the Home Screen and open it from there. Sign in, select the test
+   Project in **Settings → Notifications** and enable Web Push for this device.
+   Grant permission from that action and confirm all seven event options.
+2. Put LVK in the background and lock the screen. Then repeat with the LVK
+   tab or Home Screen window closed and record the two outcomes separately.
+   Launch a test run from another signed-in client in each case. Exercise start,
+   success, failure, cancellation, a nonblocking question, a blocking PLAN
+   question and an execution approval. Verify the generic lock-screen text.
+   With the default subject still configured, record whether the Apple device
+   receives several consecutive notifications. LVK reuses the Apple VAPID
+   token for at least one hour per key. Servers sharing the instance data
+   directory also share the token across restart. If Apple rejects the subject,
+   configure an explicit valid subject and repeat with a fresh event after
+   the current token's reuse window ends.
+3. Tap an unanswered notification. If signed out, sign in and check that the
+   target Issue, Workspace and Session reopen with the specific pending question,
+   batch or approval. Tap a second notification after answering its question and
+   check that LVK shows its current status. Answer in LVK. Check that a
+   nonblocking question leaves the run active. With a second nonblocking
+   question unanswered, let its run finish. Check that a previously delivered
+   notification opens the Session and shows the question is no longer waiting.
+   Turn off its event and repeat with a new run. Other enabled events should
+   still be received.
+4. Disconnect the test phone, produce a fresh event and reconnect within the
+   event's TTL. Repeat while using Low Power Mode or Android battery saver.
+   Record device and browser versions, timing, permissions, and whether the
+   Push vendor accepted each event. Browser and OS policies affect delivery.
+5. Unsubscribe in LVK and trigger a fresh event. Re-register and trigger one
+   more. Restart the isolated instance and verify that the same subscription
+   and event preferences still work.
+
+Push services can return a shorter retention time than LVK's requested TTL.
+Urgency is a delivery hint that the Push service and OS may act on. After a
+service accepts a notification, LVK cannot guarantee withdrawal. Tapping the
+notification opens current LVK state. A nonblocking question expires when its
+run ends. LVK suppresses queued notifications for questions that were answered
+or expired before delivery. The Push service's TTL controls its retention of
+the notification independently of question expiry. Browser Web Push is scoped to subscribed
+browsers. The separate OS notification settings apply to the server host.
+
+[Apple Web Push requirements](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) · [HTTP Web Push, RFC 8030](https://www.rfc-editor.org/rfc/rfc8030.html)

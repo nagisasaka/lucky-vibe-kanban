@@ -36,11 +36,13 @@ function readAnswers(key: string): SavedAnswers {
 /** Mount with a session/host key so late answers cannot alter another inbox. */
 export function AsyncAgentQuestions({
   questions,
+  notifiedQuestionIds = [],
   scope,
   disabled,
   onAnswer,
 }: {
   questions: AsyncAgentQuestion[];
+  notifiedQuestionIds?: readonly string[];
   scope: string;
   disabled: boolean;
   onAnswer: (
@@ -53,7 +55,7 @@ export function AsyncAgentQuestions({
   const storageKey = `lvk:async-questions:${scope}`;
   const [saved, setSaved] = useState(() => readAnswers(storageKey));
   const savedRef = useRef(saved);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedByUser, setExpanded] = useState<boolean>();
   const [submitting, setSubmitting] = useState<string | null>(null);
   const submissionLock = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -61,6 +63,13 @@ export function AsyncAgentQuestions({
   const pending = questions.filter(
     (question) => !saved.answered.includes(question.id)
   );
+
+  const notified = new Set(notifiedQuestionIds);
+  const ordered = pending.toSorted(
+    (a, b) => Number(notified.has(b.id)) - Number(notified.has(a.id))
+  );
+  const expanded =
+    expandedByUser ?? ordered.some((question) => notified.has(question.id));
 
   const save = (next: SavedAnswers) => {
     savedRef.current = next;
@@ -119,8 +128,15 @@ export function AsyncAgentQuestions({
       {expanded && (
         <div className="max-h-72 space-y-base overflow-y-auto p-base">
           <p className="text-sm text-low">{t('asyncQuestions.description')}</p>
-          {pending.map((question) => (
-            <div key={question.id} className="space-y-half">
+          {ordered.map((question) => (
+            <div
+              key={question.id}
+              className={
+                notified.has(question.id)
+                  ? 'space-y-half rounded-sm border border-border p-half'
+                  : 'space-y-half'
+              }
+            >
               <label className="block" htmlFor={`async-answer-${question.id}`}>
                 {question.title}
               </label>

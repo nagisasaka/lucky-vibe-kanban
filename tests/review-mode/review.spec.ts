@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { AgentRunHistoryPage } from "../../shared/types";
 
 async function configureFixture(request: APIRequestContext) {
@@ -152,6 +153,79 @@ test("real UI/SQLite preserves REVIEW through reload and executes a bounded norm
   ).toBeTruthy();
 });
 
+async function preparePushFixture(request: APIRequestContext, key: string, mask: number) {
+  const api = await configureFixture(request);
+  const access = await (await request.get("/api/access/status")).json();
+  const board = async (path: string, data?: unknown) => {
+    const response = await request.fetch(`/api/local/v1${path}`, {
+      method: data === undefined ? "GET" : "POST",
+      headers: {
+        "x-lvk-csrf": access.csrf,
+        Origin: process.env.LVK_E2E_BASE_URL!,
+      },
+      data,
+    });
+    const body = await response.text();
+    expect(response.ok(), body).toBeTruthy();
+    return JSON.parse(body);
+  };
+  const { organizations } = await board("/organizations");
+  const { data: project } = await board("/projects", {
+    organization_id: organizations[0].id,
+    key,
+    name: "PLAN Push fixture",
+    color: "#008855",
+  });
+  const { project_statuses: statuses } = await board(
+    `/fallback/project_statuses?project_id=${project.id}`,
+  );
+  const { data: issue } = await board("/issues", {
+    project_id: project.id,
+    status_id: statuses.find((status: { name: string }) => status.name === "Ready").id,
+    title: "Verify the PLAN question",
+    description: "",
+    sort_order: 0,
+    extension_metadata: {},
+  });
+  const notifications = await request.get("/api/web-push");
+  expect(notifications.ok()).toBeTruthy();
+  // The runner uses a local instance with no VAPID subject. Capture the
+  // committed outbox and open its link without contacting a Push service.
+  expect((await notifications.json()).public_key).toBeNull();
+  function withFixtureDb<T>(action: (database: DatabaseSync) => T): T {
+    const database = new DatabaseSync(
+      join(process.env.LVK_INSTANCE_DIR!, "data", "db.v2.sqlite"),
+      { timeout: 5000 },
+    );
+    try {
+      return action(database);
+    } finally {
+      database.close();
+    }
+  }
+  const blob = (id: string) => Buffer.from(id.replaceAll("-", ""), "hex");
+  withFixtureDb((database) =>
+    database.prepare(
+      "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed,event_mask) VALUES(?,?,?,?,X'00',?)",
+    ).run(blob(randomUUID()), blob(randomUUID()), blob(project.id), key, mask),
+  );
+  const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
+  mkdirSync(directory);
+  execFileSync("git", ["init", "--quiet", "-b", "main", directory]);
+  writeFileSync(join(directory, "source.txt"), "tracked fixture\n");
+  execFileSync("git", ["-C", directory, "add", "source.txt"]);
+  execFileSync("git", ["-C", directory, "-c", "user.name=Fixture", "-c",
+    "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "initial"]);
+  const repo = await api("/api/repos", { path: directory });
+  await api(`/api/scratch/PROJECT_REPO_DEFAULTS/${project.id}`, {
+    payload: {
+      type: "PROJECT_REPO_DEFAULTS",
+      data: { repos: [{ repo_id: repo.id, target_branch: "main" }] },
+    },
+  }, "PUT");
+  return { api, project, issue, repo, withFixtureDb, blob };
+}
+
 test("PLAN answers in the same Run and keeps the finished plan in browser history", async ({
   page,
   request,
@@ -165,20 +239,13 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
     .map((line) => JSON.parse(line))
     .filter((event) => event.method === "turn/start")
     .map((event) => event.collaboration_mode);
-  const api = await configureFixture(request);
-  const directory = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
-  mkdirSync(directory);
-  execFileSync("git", ["init", "--quiet", "-b", "main", directory]);
-  writeFileSync(join(directory, "source.txt"), "tracked fixture\n");
-  execFileSync("git", ["-C", directory, "add", "source.txt"]);
-  execFileSync("git", ["-C", directory, "-c", "user.name=Fixture", "-c",
-    "user.email=fixture@example.invalid", "commit", "--quiet", "-m", "initial"]);
-  const repo = await api("/api/repos", { path: directory });
+  const { api, project, issue, repo, withFixtureDb, blob } =
+    await preparePushFixture(request, "PLANPUSH", 67);
   const created = await api("/api/workspaces/start", {
     mode: "worktree",
     name: "PLAN browser fixture",
     repos: [{ repo_id: repo.id, target_branch: "main" }],
-    linked_issue: null,
+    linked_issue: { issue_id: issue.id, remote_project_id: project.id },
     executor_config: { executor: "CODEX", execution_mode: "plan", permission_policy: "SUPERVISED" },
     prompt: "Ask a question during PLAN",
   });
@@ -187,11 +254,31 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const state = () => api(`/api/agent-runs/${run}`);
   const runs = () => api(`/api/agent-runs/session/${session}`);
   await expect.poll(async () => (await state()).status).toBe("awaiting_input");
-  await page.goto(`/workspaces/${created.workspace.id}`);
+  const questionJobs = () => withFixtureDb((database) => database.prepare(
+    `SELECT d.kind,d.reference_id,e.event_envelope
+      FROM web_push_deliveries d
+      JOIN agent_events e ON e.agent_run_id=d.agent_run_id AND e.run_attempt_id=d.attempt_id
+        AND json_extract(e.event_envelope,'$.payload.type')='input_requested'
+        AND json_extract(e.event_envelope,'$.payload.data.input_id')=d.reference_id
+      WHERE d.agent_run_id=?`,
+  ).all(blob(run)));
+  await expect.poll(() => questionJobs().length).toBe(1);
+  const [delivery] = questionJobs();
+  const envelope = JSON.parse(delivery.event_envelope as string);
+  expect(delivery.kind).toBe("input_requested");
+  expect(envelope.payload.data.provider_metadata.method).toBe("item/tool/requestUserInput");
+  expect(envelope.payload.data.provider_metadata.params.isBlocking).toBe(true);
+  const pushSearch = new URLSearchParams({
+    session_id: session,
+    agent_run_id: run,
+    push_target: `input:${envelope.run_attempt_id}:${delivery.reference_id}`,
+  });
+  await page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${pushSearch}`);
   await page.keyboard.press("Escape");
   await expect(page.getByText("Which evidence should the plan use?").first()).toBeVisible();
   await page.getByRole("button", { name: /Review history/ }).click();
   await expect.poll(async () => (await state()).status).toBe("succeeded");
+  expect(questionJobs()).toHaveLength(1);
   await page.reload();
   await expect(page.getByText("Fixture plan after the answer.", { exact: true })).toBeVisible();
   expect(await runs()).toHaveLength(1);
@@ -207,16 +294,212 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   await page.getByRole("button", { name: "Plan", exact: true }).click();
   await page.getByRole("menuitem", { name: "Code", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Markdown editor" });
-  await editor.fill("Explicit follow-up after considering the plan.");
+  await editor.fill("Ask a nonblocking question and wait");
   const sent = page.waitForResponse((response) => response.url().endsWith("/follow-up") && response.request().method() === "POST");
   await editor.press("Enter");
   const response = await sent;
   expect(response.ok(), await response.text()).toBeTruthy();
   expect(response.request().postDataJSON().executor_config.execution_mode).toBe("code");
   const followUp = (await response.json()).data.agent_run_id;
-  await expect.poll(async () => (await api(`/api/agent-runs/${followUp}`)).status).toBe("succeeded");
+  const followUpState = () => api(`/api/agent-runs/${followUp}`);
+  const batchJobs = () => withFixtureDb((database) => database.prepare(
+    "SELECT reference_id, lower(hex(attempt_id)) AS attempt FROM web_push_deliveries WHERE agent_run_id=? AND kind='async_questions' ORDER BY id",
+  ).all(blob(followUp)));
+  await expect.poll(() => batchJobs().length).toBe(2);
+  const [questionPush, otherPush] = batchJobs();
+  expect((await followUpState()).status).toBe("running");
   expect(await runs()).toHaveLength(2);
   expect(turnModes().sort()).toEqual(["default", "plan"]);
+  const attempt = String(questionPush.attempt).replace(
+    /^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5",
+  );
+  const openBatch = (reference: unknown) => {
+    const query = new URLSearchParams({
+      session_id: session,
+      agent_run_id: followUp,
+      push_target: `async:${attempt}:${reference}`,
+    });
+    return page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${query}`);
+  };
+  await openBatch(questionPush.reference_id);
+  const portQuestions = page.getByRole("textbox", { name: "Which port should we use?" });
+  await expect(portQuestions).toHaveCount(3);
+  const questionId = `${attempt}:${questionPush.reference_id}:0`;
+  await api(`/api/sessions/${session}/questions/answer`, {
+    request_id: randomUUID(),
+    question_id: questionId,
+    answer: "8443",
+  });
+  await expect.poll(async () =>
+    (await api(`/api/sessions/${session}/questions`)).map((question: { id: string }) => question.id).sort()
+  ).toEqual([
+    `${attempt}:${questionPush.reference_id}:1`,
+    `${attempt}:${otherPush.reference_id}:0`,
+  ].sort());
+  const answerLogged = () => withFixtureDb((database) => database.prepare(
+    "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.data.message.role')='user' AND instr(json_extract(event_envelope,'$.payload.data.message.content'),?)>0",
+  ).get(blob(followUp), `LVK question: ${questionId}`)?.count);
+  await expect.poll(answerLogged).toBeGreaterThan(0);
+  await page.reload();
+  await expect(portQuestions).toHaveCount(2);
+  await openBatch(otherPush.reference_id);
+  await expect(portQuestions).toHaveCount(2);
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toHaveCount(0);
+  const command = randomUUID();
+  await api(`/api/agent-runs/${followUp}/steer`, {
+    command_id: command,
+    idempotency_key: command,
+    correlation_id: randomUUID(),
+    created_at: new Date().toISOString(),
+    content: "Finish fixture.",
+  });
+  await expect.poll(async () => (await followUpState()).status).toBe("succeeded");
+  await page.reload();
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Which port should we use?" })).toHaveCount(0);
+  expect(await api(`/api/sessions/${session}/questions`)).toEqual([]);
+  expect(await runs()).toHaveLength(2);
+
+  const overlap = await api(`/api/sessions/${session}/follow-up`, {
+    prompt: "Ask while approval is pending",
+    executor_config: { executor: "CODEX", execution_mode: "code", permission_policy: "SUPERVISED" },
+  });
+  const overlapId = overlap.agent_run_id;
+  const overlapState = () => api(`/api/agent-runs/${overlapId}`);
+  await expect.poll(async () => {
+    const state = await overlapState();
+    if (state.status === "failed") throw new Error(JSON.stringify(state.last_error));
+    return state.status;
+  }).toBe("awaiting_approval");
+  const overlapJobs = () => withFixtureDb((database) => database.prepare(
+    "SELECT kind,reference_id FROM web_push_deliveries WHERE agent_run_id=? ORDER BY kind",
+  ).all(blob(overlapId)));
+  await expect.poll(() => overlapJobs().map((job) => job.kind)).toEqual([
+    "approval_requested", "async_input_requested",
+  ]);
+  const [approvalJob, questionJob] = overlapJobs();
+  const overlapAttempt = (await overlapState()).last_run_attempt_id;
+  const openControl = (kind: string, referenceId: string) => {
+    const query = new URLSearchParams({
+      session_id: session,
+      agent_run_id: overlapId,
+      push_target: `${kind}:${overlapAttempt}:${referenceId}`,
+    });
+    return page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${query}`);
+  };
+  await openControl("input", String(questionJob.reference_id));
+  const answer = page.getByRole("button", { name: /Use the board/ });
+  await expect(answer).toBeEnabled();
+  await answer.click();
+  const answered = () => withFixtureDb((database) => database.prepare(
+    "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_resolved' AND json_extract(event_envelope,'$.payload.data.input_id')=?",
+  ).get(blob(overlapId), String(questionJob.reference_id))?.count);
+  await expect.poll(answered).toBeGreaterThan(0);
+  expect((await overlapState()).status).toBe("awaiting_approval");
+  expect(overlapJobs()).toHaveLength(2);
+  await openControl("input", String(questionJob.reference_id));
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
+  await openControl("approval", String(approvalJob.reference_id));
+  const approve = page.getByRole("button", { name: /^Approve$/ }).last();
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect.poll(async () => (await overlapState()).status).toBe("succeeded");
+  await openControl("approval", String(approvalJob.reference_id));
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toBeVisible();
+  expect(await runs()).toHaveLength(3);
+});
+
+test("Outbox registration failure preserves Run startup, both question answers and completion", async ({
+  page,
+  request,
+}) => {
+  const { api, project, issue, repo, withFixtureDb, blob } =
+    await preparePushFixture(request, "PUSHFAIL", 127);
+  withFixtureDb((database) => database.exec(
+    "CREATE TRIGGER test_block_push_registration BEFORE INSERT ON web_push_deliveries BEGIN SELECT RAISE(ABORT,'test Outbox registration unavailable'); END",
+  ));
+  let planId: string;
+  let asyncId: string;
+  const jobs = (id: string) => withFixtureDb((database) => database.prepare(
+    "SELECT kind,reference_id FROM web_push_deliveries WHERE agent_run_id=? ORDER BY kind,reference_id",
+  ).all(blob(id)));
+  const starts = (id: string) => withFixtureDb((database) => database.prepare(
+    `SELECT count(*) AS count FROM agent_process_registry p
+       JOIN agent_run_attempts a ON a.id=p.run_attempt_id
+       WHERE a.agent_run_id=? AND p.process_started_at IS NOT NULL`,
+  ).get(blob(id))?.count);
+  try {
+    const created = await api("/api/workspaces/start", {
+      mode: "worktree",
+      name: "Outbox failure fixture",
+      repos: [{ repo_id: repo.id, target_branch: "main" }],
+      linked_issue: { issue_id: issue.id, remote_project_id: project.id },
+      executor_config: { executor: "CODEX", execution_mode: "plan", permission_policy: "SUPERVISED" },
+      prompt: "Ask a question during PLAN",
+    });
+    planId = created.agent_run.agent_run_id;
+    const session = created.agent_run.state.session_id;
+    const runStatus = async (id: string) => (await api(`/api/agent-runs/${id}`)).status;
+    await expect.poll(() => runStatus(planId)).toBe("awaiting_input");
+    expect(starts(planId)).toBe(1);
+    const planQuestions = () => withFixtureDb((database) => database.prepare(
+      "SELECT event_envelope FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_requested'",
+    ).all(blob(planId)));
+    expect(planQuestions()).toHaveLength(1);
+    const [planQuestion] = planQuestions();
+    const inputId = JSON.parse(String(planQuestion.event_envelope)).payload.data.input_id;
+    expect(jobs(planId)).toEqual([]);
+
+    const workspace = `/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}`;
+    await page.goto(`${workspace}?session_id=${session}&agent_run_id=${planId}`);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /Review history/ }).click();
+    await expect.poll(() => runStatus(planId)).toBe("succeeded");
+    await expect(page.getByText("Fixture plan after the answer.", { exact: true })).toBeVisible();
+    const planAnswers = withFixtureDb((database) => database.prepare(
+      "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.type')='input_resolved' AND json_extract(event_envelope,'$.payload.data.input_id')=?",
+    ).get(blob(planId), inputId)?.count);
+    expect(planAnswers).toBeGreaterThan(0);
+    expect(jobs(planId)).toEqual([]);
+
+    const asyncRun = await api(`/api/sessions/${session}/follow-up`, {
+      prompt: "Ask a nonblocking question and wait",
+      executor_config: { executor: "CODEX", execution_mode: "code", permission_policy: "SUPERVISED" },
+    });
+    asyncId = asyncRun.agent_run_id;
+    const pending = () => api(`/api/sessions/${session}/questions`);
+    await expect.poll(async () => (await pending()).length).toBe(3);
+    expect(await runStatus(asyncId)).toBe("running");
+    expect(starts(asyncId)).toBe(1);
+    const [question] = await pending();
+    await api(`/api/sessions/${session}/questions/answer`, {
+      request_id: randomUUID(),
+      question_id: question.id,
+      answer: "8443",
+    });
+    await expect.poll(async () => (await pending()).length).toBe(2);
+    expect(await runStatus(asyncId)).toBe("running");
+    expect(jobs(asyncId)).toEqual([]);
+    const command = randomUUID();
+    await api(`/api/agent-runs/${asyncId}/steer`, {
+      command_id: command,
+      idempotency_key: command,
+      correlation_id: randomUUID(),
+      created_at: new Date().toISOString(),
+      content: "Finish fixture.",
+    });
+    await expect.poll(() => runStatus(asyncId)).toBe("succeeded");
+    expect(await pending()).toEqual([]);
+    expect(jobs(asyncId)).toEqual([]);
+  } finally {
+    withFixtureDb((database) => database.exec("DROP TRIGGER test_block_push_registration"));
+  }
+  await expect.poll(() => jobs(planId).map((job) => job.kind)).toEqual([
+    "input_requested", "started", "succeeded",
+  ]);
+  await expect.poll(() => jobs(asyncId).map((job) => job.kind)).toEqual([
+    "async_questions", "async_questions", "started", "succeeded",
+  ]);
 });
 
 test("browser steers the current Codex Run after a Goal completes in the same Session", async ({

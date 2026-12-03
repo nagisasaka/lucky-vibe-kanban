@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 import uuid
 
 if '--version' in sys.argv:
@@ -45,6 +46,13 @@ for line in sys.stdin:
     if not method and value.get('id') == 'plan-question':
         assert value['result']['answers']['scope']['answers'] == ['Review history']
         complete_plan()
+        continue
+    if not method and value.get('id') == 'overlap-question':
+        assert value['result']['answers']['scope']['answers'] == ['Use the board']
+        continue
+    if not method and value.get('id') == 'overlap-approval':
+        assert value['result']['decision'] == 'accept'
+        complete_turn('Fixture approval completed.')
         continue
     if not method or 'id' not in value:
         continue
@@ -120,6 +128,36 @@ for line in sys.stdin:
             else:
                 complete_plan()
             continue
+        if input_text == 'Ask a nonblocking question and wait':
+            notify('item/completed', {'turnId': turn, 'item': {
+                'type': 'agentMessage', 'id': f'question-{turn}', 'phase': 'commentary',
+                'text': 'The run can continue.', 'delivery': 'async',
+                'questions': [{'title': 'Which port should we use?', 'options': ['8443', '9443']},
+                              {'title': 'Which port should we use?', 'options': ['8443', '9443']}],
+            }})
+            notify('item/completed', {'turnId': turn, 'item': {
+                'type': 'agentMessage', 'id': f'other-question-{turn}', 'phase': 'commentary',
+                'text': 'There is another question.', 'delivery': 'async',
+                'questions': [{'title': 'Which port should we use?', 'options': ['8443', '9443']}],
+            }})
+            continue
+        if input_text == 'Ask while approval is pending':
+            send({'id': 'overlap-question', 'method': 'item/tool/requestUserInput', 'params': {
+                'threadId': thread, 'turnId': turn, 'itemId': 'overlap-question-item', 'isBlocking': False,
+                'questions': [{'id': 'scope', 'header': 'Scope', 'question': 'Which route should we inspect?',
+                               'options': [{'label': 'Use the board', 'description': 'Inspect the board route.'}]}],
+            }})
+            command = 'echo isolated-approval-fixture'
+            notify('item/started', {'turnId': turn, 'item': {
+                'type': 'commandExecution', 'id': 'overlap-command-item', 'command': command,
+                'cwd': '/tmp', 'processId': None, 'status': 'inProgress', 'commandActions': [],
+                'aggregatedOutput': None, 'exitCode': None, 'durationMs': None,
+            }})
+            send({'id': 'overlap-approval', 'method': 'item/commandExecution/requestApproval', 'params': {
+                'threadId': thread, 'turnId': turn, 'itemId': 'overlap-command-item', 'startedAtMs': int(time.time() * 1000),
+                'reason': 'Isolated approval fixture', 'command': command, 'cwd': '/tmp', 'commandActions': [],
+            }})
+            continue
         if not input_text.startswith('Hold CODE for steering'):
             text = 'REVIEW fixture findings: report and stop.' if review else 'CODE fixture complete.'
             complete_turn(text)
@@ -129,6 +167,12 @@ for line in sys.stdin:
             turn = str(uuid.uuid4())
             notify('turn/started', {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}})
     if method == 'turn/steer':
+        if input_text.startswith('Question: Which port should we use?'):
+            notify('item/completed', {'turnId': turn, 'item': {
+                'type': 'userMessage', 'id': f'answered-question-{turn}',
+                'content': [{'type': 'text', 'text': input_text, 'text_elements': []}],
+            }})
+            continue
         if goal is not None and goal['status'] == 'active':
             goal['status'] = 'complete'
             goal_path.write_text(json.dumps(goal))

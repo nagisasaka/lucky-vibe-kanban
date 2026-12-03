@@ -32,89 +32,148 @@ pub struct AnswerAgentQuestion {
     pub retry_unconfirmed: bool,
 }
 
+#[derive(sqlx::FromRow)]
+struct AsyncQuestionRow {
+    id: String,
+    agent_run_id: Uuid,
+    workspace_id: Uuid,
+    title: String,
+    options: String,
+    request_id: Option<Uuid>,
+}
+
+async fn pending_snapshot(
+    pool: &SqlitePool,
+    session: Uuid,
+    batch: Option<(Uuid, Uuid, &str)>,
+) -> Result<Vec<AsyncQuestionRow>, ApiError> {
+    let (run, attempt, message) = match batch {
+        Some((run, attempt, message)) => (Some(run), Some(attempt), Some(message)),
+        None => (None, None, None),
+    };
+    // Observe the latest attempt, its lifecycle, and both answer formats in
+    // the same SQLite statement. A Push check uses no earlier question list.
+    Ok(sqlx::query_as(
+        "WITH candidates AS (
+            SELECT e.agent_run_id, e.session_id, r.workspace_id, e.created_at, q.key AS ordinal,
+                lower(substr(hex(a.id),1,8)||'-'||substr(hex(a.id),9,4)||'-'||
+                substr(hex(a.id),13,4)||'-'||substr(hex(a.id),17,4)||'-'||
+                substr(hex(a.id),21,12)) || ':' ||
+                    json_extract(e.event_envelope,'$.payload.data.payload.message_id') || ':' || q.key AS id,
+                CASE WHEN q.type='object' THEN CASE WHEN json_type(q.value,'$.title')='text'
+                     THEN json_extract(q.value,'$.title') END END AS title,
+                CASE WHEN q.type='object' THEN CASE WHEN json_type(q.value,'$.options')='array'
+                     THEN json_extract(q.value,'$.options') ELSE '[]' END ELSE '[]' END AS options
+            FROM agent_events e
+            JOIN agent_runs r ON r.id=e.agent_run_id
+            JOIN agent_run_attempts a ON a.id=e.run_attempt_id AND a.agent_run_id=r.id
+            JOIN json_each(e.event_envelope,'$.payload.data.payload.questions') q
+            WHERE e.session_id=?
+              AND (? IS NULL OR (r.id=? AND a.id=? AND
+                   json_extract(e.event_envelope,'$.payload.data.payload.message_id')=?))
+              AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
+              AND a.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
+              AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer
+                             WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number)
+              AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
+              AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
+              AND json_extract(e.event_envelope,'$.payload.data.provider_event')='async_questions'
+              AND json_extract(e.event_envelope,'$.payload.data.payload.schema_version')=1
+              AND json_type(e.event_envelope,'$.payload.data.payload.message_id')='text'
+              AND json_type(e.event_envelope,'$.payload.data.payload.questions')='array'
+         ), questions AS (
+            SELECT *, 'Question: ' || title || char(10) || 'Answer: ' AS legacy_prefix,
+                char(10) || 'LVK question answer: ' AS request_marker,
+                char(10) || 'LVK question: ' || id AS question_marker
+            FROM candidates WHERE title IS NOT NULL
+         ), answer_messages AS (
+            SELECT created_at, json_extract(event_envelope,'$.payload.data.message.content') AS content
+            FROM agent_events WHERE session_id=?
+              AND json_extract(event_envelope,'$.payload.type')='message'
+              AND json_extract(event_envelope,'$.payload.data.message.role')='user'
+            UNION ALL
+            SELECT created_at, json_extract(request_envelope,'$.input.content')
+            FROM agent_runs WHERE session_id=?
+         )
+         SELECT q.id,q.agent_run_id,q.workspace_id,q.title,q.options,a.request_id
+         FROM questions q
+         LEFT JOIN agent_question_answers a ON a.question_id=q.id AND a.session_id=q.session_id
+         WHERE a.result IS NULL
+           AND NOT EXISTS(
+             SELECT 1 FROM agent_run_commands c
+             WHERE a.request_id IS NOT NULL AND c.delivery_status='delivered'
+               AND (c.command_id=a.request_id OR c.idempotency_key='question:' || q.id
+                    OR substr(c.idempotency_key,1,length(q.id)+10)='question:' || q.id || ':')
+           )
+           AND NOT EXISTS(
+             SELECT 1
+             FROM answer_messages m
+             WHERE m.created_at>=q.created_at AND CASE
+               -- Identified answers end with the question ID and request UUID.
+               -- A title can only identify an older answer with no such trailer.
+               WHEN substr(m.content,-length(q.request_marker)-36,length(q.request_marker))=q.request_marker
+               THEN substr(m.content,-length(q.request_marker)-36-length(q.question_marker),length(q.question_marker))
+                    =q.question_marker
+               ELSE substr(m.content,1,length(q.legacy_prefix))=q.legacy_prefix
+             END
+           )
+         ORDER BY q.created_at,q.ordinal",
+    )
+    .bind(session)
+    .bind(run)
+    .bind(run)
+    .bind(attempt)
+    .bind(message)
+    .bind(session)
+    .bind(session)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub(crate) async fn pending_batch(
+    pool: &SqlitePool,
+    session: Uuid,
+    run: Uuid,
+    attempt: Uuid,
+    message: &str,
+) -> Result<bool, ApiError> {
+    reconcile_answers(pool, session).await?;
+    Ok(
+        pending_snapshot(pool, session, Some((run, attempt, message)))
+            .await?
+            .iter()
+            .any(|question| !question.title.trim().is_empty()),
+    )
+}
+
 pub(crate) async fn pending(
     pool: &SqlitePool,
     session: Uuid,
 ) -> Result<Vec<PendingAgentQuestion>, ApiError> {
     reconcile_answers(pool, session).await?;
-    // Questions belong to the attempt that emitted them, not to the whole
-    // conversation. Keep the audit event, but expire its answer UI when that
-    // attempt ends; a later run/retry must not revive it.
-    let events: Vec<(Uuid, Uuid, Uuid, String, String)> = sqlx::query_as(
-        "SELECT e.run_attempt_id, e.agent_run_id, r.workspace_id, e.event_envelope, e.created_at
-         FROM agent_events e
-         JOIN agent_runs r ON r.id=e.agent_run_id
-         JOIN agent_run_attempts a ON a.id=e.run_attempt_id AND a.agent_run_id=r.id
-         WHERE e.session_id=?
-           AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
-           AND a.status IN ('pending','starting','running','awaiting_input','awaiting_approval')
-           AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer
-                          WHERE newer.agent_run_id=r.id AND newer.attempt_number>a.attempt_number)
-           AND json_extract(e.event_envelope,'$.payload.type')='provider_extension'
-           AND json_extract(e.event_envelope,'$.payload.data.provider_namespace')='codex'
-           AND json_extract(e.event_envelope,'$.payload.data.provider_event')='async_questions'
-         ORDER BY e.created_at",
-    )
-    .bind(session)
-    .fetch_all(pool)
-    .await?;
     let mut result = Vec::new();
-    for (attempt, run, workspace, envelope, created_at) in events {
-        let envelope: Value = serde_json::from_str(&envelope)
-            .map_err(|_| ApiError::BadRequest("Invalid question event".into()))?;
-        let payload = &envelope["payload"]["data"]["payload"];
-        if payload["schema_version"] != 1 {
+    for question in pending_snapshot(pool, session, None).await? {
+        if question.title.trim().is_empty() {
             continue;
         }
-        let Some(message) = payload["message_id"].as_str() else {
-            continue;
+        let delivery_status = match question.request_id {
+            Some(request) => pending_delivery_status(pool, session, request).await?,
+            None => None,
         };
-        let Some(questions) = payload["questions"].as_array() else {
-            continue;
-        };
-        for (index, question) in questions.iter().enumerate() {
-            let Some(title) = question["title"].as_str().filter(|s| !s.trim().is_empty()) else {
-                continue;
-            };
-            let id = format!("{attempt}:{message}:{index}");
-            let receipt: Option<(Option<String>, Uuid)> = sqlx::query_as(
-                "SELECT result,request_id FROM agent_question_answers WHERE question_id=? AND session_id=?",
-            )
-            .bind(&id)
-            .bind(session)
-            .fetch_optional(pool)
-            .await?;
-            if receipt.as_ref().is_some_and(|(result, _)| result.is_some()) {
-                continue;
-            }
-            let delivery_status = match receipt {
-                Some((_, request)) => pending_delivery_status(pool, session, request).await?,
-                None => None,
-            };
-            // Older Workspace clients sent this exact format without an ID.
-            // Reconcile their canonical input instead of asking it again.
-            let prefix = format!("Question: {title}\nAnswer: ");
-            let legacy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_events WHERE session_id=? AND created_at>=? AND json_extract(event_envelope,'$.payload.type')='message' AND json_extract(event_envelope,'$.payload.data.message.role')='user' AND substr(json_extract(event_envelope,'$.payload.data.message.content'),1,length(?))=?) OR EXISTS(SELECT 1 FROM agent_runs WHERE session_id=? AND created_at>=? AND substr(json_extract(request_envelope,'$.input.content'),1,length(?))=?)")
-                .bind(session).bind(&created_at).bind(&prefix).bind(&prefix).bind(session).bind(&created_at).bind(&prefix).bind(&prefix).fetch_one(pool).await?;
-            if legacy {
-                continue;
-            }
-            result.push(PendingAgentQuestion {
-                id,
-                session_id: session,
-                agent_run_id: run,
-                workspace_id: workspace,
-                title: title.into(),
-                delivery_status,
-                options: question["options"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect(),
-            });
-        }
+        let options: Vec<Value> = serde_json::from_str(&question.options)
+            .map_err(|_| ApiError::BadRequest("Invalid question options".into()))?;
+        result.push(PendingAgentQuestion {
+            id: question.id,
+            session_id: session,
+            agent_run_id: question.agent_run_id,
+            workspace_id: question.workspace_id,
+            title: question.title,
+            delivery_status,
+            options: options
+                .into_iter()
+                .filter_map(|option| option.as_str().map(str::to_owned))
+                .collect(),
+        });
     }
     Ok(result)
 }

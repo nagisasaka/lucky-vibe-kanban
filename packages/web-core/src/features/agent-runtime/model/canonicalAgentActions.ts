@@ -1,4 +1,8 @@
 import type { AgentEventEnvelope, RunState } from 'shared/types';
+import {
+  isCanonicalRunActive,
+  isCanonicalRunTerminal,
+} from './canonicalAgentSessionTimeline';
 import { isCanonicalProjectionAvailable } from './canonicalAgentTimeline';
 
 export type CanonicalAgentRunAction =
@@ -57,7 +61,8 @@ function block(
 
 export function findLatestUnresolvedCanonicalControl(
   events: readonly AgentEventEnvelope[],
-  kind: 'input' | 'approval'
+  kind: 'input' | 'approval',
+  controlId?: string
 ): CanonicalAgentRunPendingControl | null {
   const pending = new Map<
     string,
@@ -102,6 +107,8 @@ export function findLatestUnresolvedCanonicalControl(
     }
   }
 
+  if (controlId !== undefined) return pending.get(controlId)?.control ?? null;
+
   let latest: {
     index: number;
     control: CanonicalAgentRunPendingControl;
@@ -112,29 +119,46 @@ export function findLatestUnresolvedCanonicalControl(
   return latest?.control ?? null;
 }
 
+/** Resolve a notification independently of the action the composer can offer. */
+export function findNotifiedPendingControl(
+  state: RunState | null,
+  events: readonly AgentEventEnvelope[],
+  scope: {
+    runId: string;
+    attemptId: string;
+    kind: 'input' | 'approval';
+    referenceId: string;
+  }
+): CanonicalAgentRunPendingControl | null {
+  if (
+    !state ||
+    state.agent_run_id !== scope.runId ||
+    state.last_run_attempt_id !== scope.attemptId ||
+    !isCanonicalProjectionAvailable(state) ||
+    !isCanonicalRunActive(state)
+  )
+    return null;
+  return findLatestUnresolvedCanonicalControl(
+    events.filter((event) => event.run_attempt_id === scope.attemptId),
+    scope.kind,
+    scope.referenceId
+  );
+}
+
 /**
  * Project canonical state into frontend action visibility. Retry and resume
  * remain fail-closed until the backend exposes their capability-aware gates.
  */
 export function deriveCanonicalAgentRunActionPolicy(
   state: RunState | null,
-  events: readonly AgentEventEnvelope[]
+  events: readonly AgentEventEnvelope[],
+  notifiedInputId?: string
 ): CanonicalAgentRunActionPolicy {
   if (!state) {
     return unavailablePolicy('state_unavailable');
   }
-  const terminal =
-    state.status === 'succeeded' ||
-    state.status === 'failed' ||
-    state.status === 'cancelled' ||
-    state.status === 'crashed' ||
-    state.status === 'audit_failed';
-  const canCancel =
-    state.status === 'pending' ||
-    state.status === 'starting' ||
-    state.status === 'running' ||
-    state.status === 'awaiting_input' ||
-    state.status === 'awaiting_approval';
+  const terminal = isCanonicalRunTerminal(state);
+  const canCancel = isCanonicalRunActive(state);
 
   // Cancel is the emergency control plane: an active provider must remain
   // stoppable even when history projection may be incomplete. All controls
@@ -151,7 +175,11 @@ export function deriveCanonicalAgentRunActionPolicy(
   const currentEvents = events.filter(
     (event) => event.run_attempt_id === state.last_run_attempt_id
   );
-  const input = findLatestUnresolvedCanonicalControl(currentEvents, 'input');
+  const input = findLatestUnresolvedCanonicalControl(
+    currentEvents,
+    'input',
+    notifiedInputId
+  );
   const approval = findLatestUnresolvedCanonicalControl(
     currentEvents,
     'approval'
@@ -163,7 +191,9 @@ export function deriveCanonicalAgentRunActionPolicy(
       : block('cancel', terminal ? 'runtime_terminal' : 'runtime_busy'),
     submit_input:
       (state.status === 'awaiting_input' ||
-        (state.status === 'running' &&
+        ((state.status === 'running' ||
+          (state.status === 'awaiting_approval' &&
+            notifiedInputId !== undefined)) &&
           currentEvents.some((event) => {
             if (
               event.payload.type !== 'input_requested' ||

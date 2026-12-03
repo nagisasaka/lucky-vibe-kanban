@@ -10,6 +10,12 @@ type Registration = {
 };
 type Status = {
   public_key: string | null;
+  configuration_error?:
+    | 'subject_required'
+    | 'invalid_subject'
+    | 'explicit_key_unavailable'
+    | 'managed_key_unavailable'
+    | null;
   registrations: Registration[];
   projects: { id: string; name: string }[];
 };
@@ -43,9 +49,19 @@ export function WebPushSettings() {
   const { t, i18n } = useTranslation('settings');
   const pushEvents = [
     {
+      bit: 32,
+      label: t('notifications.web.started.label'),
+      description: t('notifications.web.started.description'),
+    },
+    {
       bit: 1,
       label: t('notifications.web.question.label'),
       description: t('notifications.web.question.description'),
+    },
+    {
+      bit: 64,
+      label: t('notifications.web.asyncQuestion.label'),
+      description: t('notifications.web.asyncQuestion.description'),
     },
     {
       bit: 2,
@@ -194,8 +210,17 @@ export function WebPushSettings() {
       <p className="text-sm text-low">{t('notifications.web.scope')}</p>
       {!supported ? (
         <p>{t('notifications.web.unsupported')}</p>
-      ) : !status?.public_key ? (
-        <p>{t('notifications.web.serverRequired')}</p>
+      ) : !status ? null : !status.public_key ? (
+        <p>
+          {status.configuration_error === 'managed_key_unavailable'
+            ? t('notifications.web.managedKeyUnavailable')
+            : status.configuration_error === 'explicit_key_unavailable'
+              ? t('notifications.web.explicitKeyUnavailable')
+              : status.configuration_error === 'subject_required' ||
+                  status.configuration_error === 'invalid_subject'
+                ? t('notifications.web.subjectRequired')
+                : t('notifications.web.serverRequired')}
+        </p>
       ) : (
         <div className="flex flex-wrap items-center gap-base">
           <select

@@ -98,11 +98,12 @@ for (const language of ["en", "ja"]) {
           endpoint_hash: createHash("sha256")
             .update("https://fcm.googleapis.com/fcm/send/fixture")
             .digest("hex"),
-          event_mask: 31,
+          event_mask: 127,
         },
-        { id: "two", project_id: "p2", endpoint_hash: "other", event_mask: 31 },
+        { id: "two", project_id: "p2", endpoint_hash: "other", event_mask: 127 },
       ];
       let failSave = false;
+      let keyUnavailable = false;
       let subscribeCalls = 0;
       const subscribePayloads = [];
       const localeUpdates = [];
@@ -131,7 +132,8 @@ for (const language of ["en", "ja"]) {
         }
         return route.fulfill({
           json: {
-            public_key: "BA",
+            public_key: keyUnavailable ? null : "BA",
+            configuration_error: keyUnavailable ? "managed_key_unavailable" : null,
             registrations,
             projects: [
               { id: "p1", name: "Project One" },
@@ -163,10 +165,28 @@ for (const language of ["en", "ja"]) {
           { exact: true },
         ),
       ).toHaveCount(0);
+      keyUnavailable = true;
+      await page.reload();
+      await expect(
+        page.getByText(
+          language === "ja"
+            ? "インスタンスのVAPID鍵の確認または復元"
+            : "check or restore the instance’s VAPID key",
+          { exact: false },
+        ),
+      ).toBeVisible();
+      keyUnavailable = false;
+      await page.reload();
       const inputs = page.locator("fieldset").first().getByRole("checkbox");
       await inputs.first().waitFor();
-      assert.equal(await inputs.count(), 5);
-      for (let i = 0; i < 5; i++) {
+      assert.equal(await inputs.count(), 7);
+      await expect(inputs.nth(0)).toHaveAccessibleName(
+        language === "ja" ? /Run開始/ : /Run started/,
+      );
+      await expect(inputs.nth(2)).toHaveAccessibleName(
+        language === "ja" ? /ノンブロッキング質問/ : /Nonblocking question/,
+      );
+      for (let i = 0; i < 7; i++) {
         await inputs.nth(i).click();
         await expect(inputs.nth(i)).not.toBeChecked();
         await page.waitForFunction(
@@ -174,13 +194,13 @@ for (const language of ["en", "ja"]) {
         );
       }
       assert.equal(registrations[0].event_mask, 0);
-      assert.equal(registrations[1].event_mask, 31);
+      assert.equal(registrations[1].event_mask, 127);
       await page.reload();
       await inputs.first().waitFor();
-      for (let i = 0; i < 5; i++)
+      for (let i = 0; i < 7; i++)
         assert.equal(await inputs.nth(i).isChecked(), false);
-      await inputs.nth(2).click();
-      await expect(inputs.nth(2)).toBeChecked();
+      await inputs.nth(4).click();
+      await expect(inputs.nth(4)).toBeChecked();
       await page.waitForFunction(
         () => !document.querySelector("fieldset").disabled,
       );

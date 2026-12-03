@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveCanonicalAgentRunActionPolicy,
   findLatestUnresolvedCanonicalControl,
+  findNotifiedPendingControl,
 } from './canonicalAgentActions';
 
 const state: RunState = {
@@ -114,6 +115,104 @@ describe('deriveCanonicalAgentRunActionPolicy', () => {
       allowed: true,
       controlId: 'approval-1',
     });
+  });
+
+  it('can select the notified input without selecting a newer pending input', () => {
+    const first = event(1, {
+      type: 'input_requested',
+      data: { input_id: 'first', prompt: 'First' },
+    });
+    const second = event(2, {
+      type: 'input_requested',
+      data: { input_id: 'second', prompt: 'Second' },
+    });
+    const resolved = event(3, {
+      type: 'input_resolved',
+      data: { input_id: 'first' },
+    });
+    const requested = [first, second];
+    expect(
+      findLatestUnresolvedCanonicalControl(requested, 'input')?.controlId
+    ).toBe('second');
+    expect(
+      findLatestUnresolvedCanonicalControl(requested, 'input', 'first')
+        ?.controlId
+    ).toBe('first');
+    expect(
+      findLatestUnresolvedCanonicalControl(
+        [...requested, resolved],
+        'input',
+        'first'
+      )
+    ).toBeNull();
+  });
+
+  it('finds each pending notification when an approval takes the composer', () => {
+    const approvalState = { ...state, status: 'awaiting_approval' } as const;
+    const events = [
+      event(1, {
+        type: 'input_requested',
+        data: {
+          input_id: 'question',
+          prompt: 'Choose a port',
+          provider_metadata: { params: { isBlocking: false } },
+        },
+      }),
+      event(2, {
+        type: 'approval_requested',
+        data: { approval_id: 'approval', tool_name: 'Write' },
+      }),
+    ];
+    const policy = deriveCanonicalAgentRunActionPolicy(approvalState, events);
+    expect(policy.submit_input.allowed).toBe(false);
+    expect(policy.resolve_approval.allowed).toBe(true);
+    const fromQuestionLink = deriveCanonicalAgentRunActionPolicy(
+      approvalState,
+      events,
+      'question'
+    );
+    expect(fromQuestionLink.submit_input).toMatchObject({
+      allowed: true,
+      controlId: 'question',
+    });
+    expect(fromQuestionLink.resolve_approval.allowed).toBe(true);
+    expect(
+      deriveCanonicalAgentRunActionPolicy(approvalState, events, 'unknown')
+        .submit_input.allowed
+    ).toBe(false);
+    const scope = { runId: 'run', attemptId: 'attempt' };
+    const question = {
+      ...scope,
+      kind: 'input',
+      referenceId: 'question',
+    } as const;
+    expect(
+      findNotifiedPendingControl(approvalState, events, question)
+    ).toMatchObject({
+      controlId: 'question',
+      prompt: 'Choose a port',
+    });
+    expect(
+      findNotifiedPendingControl(approvalState, events, {
+        ...scope,
+        kind: 'approval',
+        referenceId: 'approval',
+      })?.controlId
+    ).toBe('approval');
+    expect(
+      findNotifiedPendingControl(
+        { ...approvalState, status: 'succeeded' },
+        events,
+        question
+      )
+    ).toBeNull();
+    const resolved = event(3, {
+      type: 'input_resolved',
+      data: { input_id: 'question' },
+    });
+    expect(
+      findNotifiedPendingControl(approvalState, [...events, resolved], question)
+    ).toBeNull();
   });
 
   it('keeps resolved controls closed across duplicate and late events', () => {

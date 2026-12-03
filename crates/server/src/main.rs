@@ -202,7 +202,7 @@ async fn main() -> Result<(), VibeKanbanError> {
         .expect("client server address already set");
 
     let access = server_access::Access::from_env(deployment.db().pool.clone(), asset_dir())?;
-    let app_router = routes::router(deployment.clone(), access.clone());
+    let app_router = routes::router(deployment.clone(), access.clone()).await;
 
     // Production only: open browser
     if !cfg!(debug_assertions) {

@@ -2985,17 +2985,25 @@
           "languageHint": "With Browser default selected, OS notifications use the browser language from the latest settings save for this server. Until a browser language is saved, they use English."
         },
         "web": {
+          "started": {
+            "label": "Run started",
+            "description": "When the agent process starts."
+          },
+          "asyncQuestion": {
+            "label": "Nonblocking question",
+            "description": "When a question arrives while the run continues."
+          },
           "question": {
-            "label": "Question awaiting an answer",
-            "description": "When Codex asks a question that needs an answer."
+            "label": "Blocking question",
+            "description": "When a run waits for an answer, including in PLAN."
           },
           "approval": {
             "label": "Approval required",
-            "description": "When a Codex action requires approval."
+            "description": "When an agent action requires approval."
           },
           "success": {
             "label": "Run succeeded",
-            "description": "When a Codex run succeeds. Passing tests, auto-merge, and publication are separate outcomes."
+            "description": "When an agent run succeeds. Passing tests, auto-merge, and publication are separate outcomes."
           },
           "failure": {
             "label": "Run failed or terminated unexpectedly",
@@ -3006,9 +3014,12 @@
             "description": "When a run is canceled."
           },
           "title": "Browser Web Push notifications",
-          "scope": "Receive Codex questions, approval requests, and run outcomes for each user, project, and registered device. Event changes are saved immediately for that registration only. Notifications do not show issue titles or question text. You can use LVK without allowing notifications.",
+          "scope": "Receive questions, approval requests, and run starts and outcomes for each user, project, and registered device. Event changes are saved immediately for that registration only. Notifications do not show issue titles or question text. You can use LVK without allowing notifications.",
           "unsupported": "Unavailable in this environment. Use a supported browser over HTTPS.",
           "serverRequired": "Web Push must be configured on the server.",
+          "subjectRequired": "Web Push is unavailable. Ask your administrator to configure the public HTTPS URL or a valid LVK_WEB_PUSH_SUBJECT.",
+          "explicitKeyUnavailable": "Web Push is unavailable. Ask your administrator to check the configured VAPID key.",
+          "managedKeyUnavailable": "Web Push is unavailable. Ask your administrator to check or restore the instance’s VAPID key.",
           "enable": "Enable / re-register this device",
           "disable": "Disable / unsubscribe",
           "events": "Notification events",
@@ -4777,6 +4788,8 @@
         "steerUnconfirmed": "Delivery of the instruction could not be confirmed. Check the Session before sending again.",
         "configUnavailable": "The session configuration could not be loaded. Check the connection and try again.",
         "notifiedRunMissing": "The run referenced by the notification was not found in this session. Check the notification’s Session ID and the history.",
+        "notifiedQuestionUnavailable": "The question or approval from this notification is no longer waiting.",
+        "notifiedControlWaiting": "The question or approval from this notification is still pending. Address the current request to continue.",
         "notifiedRun": "Run referenced by the notification: {{runId}} — {{status}}. Check test, auto-merge and publication results separately.",
         "runStatus": {
           "pending": "Pending",

@@ -49,7 +49,7 @@ impl ServerHandle {
             .expect("client server address already set");
         let access =
             server_access::Access::from_env(self.deployment.db().pool.clone(), asset_dir())?;
-        let app_router = routes::router(self.deployment.clone(), access.clone());
+        let app_router = routes::router(self.deployment.clone(), access.clone()).await;
         let main_shutdown = self.shutdown_token.clone();
 
         let main_server = axum::serve(self.main_listener, app_router)
