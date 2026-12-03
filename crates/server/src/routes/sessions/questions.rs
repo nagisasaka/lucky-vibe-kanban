@@ -82,8 +82,18 @@ async fn pending_snapshot(
               AND json_type(e.event_envelope,'$.payload.data.payload.message_id')='text'
               AND json_type(e.event_envelope,'$.payload.data.payload.questions')='array'
          ), questions AS (
-            SELECT *, 'Question: ' || title || char(10) || 'Answer: ' AS prefix
+            SELECT *, 'Question: ' || title || char(10) || 'Answer: ' AS legacy_prefix,
+                char(10) || 'LVK question answer: ' AS request_marker,
+                char(10) || 'LVK question: ' || id AS question_marker
             FROM candidates WHERE title IS NOT NULL
+         ), answer_messages AS (
+            SELECT created_at, json_extract(event_envelope,'$.payload.data.message.content') AS content
+            FROM agent_events WHERE session_id=?
+              AND json_extract(event_envelope,'$.payload.type')='message'
+              AND json_extract(event_envelope,'$.payload.data.message.role')='user'
+            UNION ALL
+            SELECT created_at, json_extract(request_envelope,'$.input.content')
+            FROM agent_runs WHERE session_id=?
          )
          SELECT q.id,q.agent_run_id,q.workspace_id,q.title,q.options,a.request_id
          FROM questions q
@@ -96,15 +106,16 @@ async fn pending_snapshot(
                     OR substr(c.idempotency_key,1,length(q.id)+10)='question:' || q.id || ':')
            )
            AND NOT EXISTS(
-             SELECT 1 FROM agent_events e
-             WHERE e.session_id=q.session_id AND e.created_at>=q.created_at
-               AND json_extract(e.event_envelope,'$.payload.type')='message'
-               AND json_extract(e.event_envelope,'$.payload.data.message.role')='user'
-               AND substr(json_extract(e.event_envelope,'$.payload.data.message.content'),1,length(q.prefix))=q.prefix
-           )
-           AND NOT EXISTS(
-             SELECT 1 FROM agent_runs r WHERE r.session_id=q.session_id AND r.created_at>=q.created_at
-             AND substr(json_extract(r.request_envelope,'$.input.content'),1,length(q.prefix))=q.prefix
+             SELECT 1
+             FROM answer_messages m
+             WHERE m.created_at>=q.created_at AND CASE
+               -- Identified answers end with the question ID and request UUID.
+               -- A title can only identify an older answer with no such trailer.
+               WHEN substr(m.content,-length(q.request_marker)-36,length(q.request_marker))=q.request_marker
+               THEN substr(m.content,-length(q.request_marker)-36-length(q.question_marker),length(q.question_marker))
+                    =q.question_marker
+               ELSE substr(m.content,1,length(q.legacy_prefix))=q.legacy_prefix
+             END
            )
          ORDER BY q.created_at,q.ordinal",
     )
@@ -113,6 +124,8 @@ async fn pending_snapshot(
     .bind(run)
     .bind(attempt)
     .bind(message)
+    .bind(session)
+    .bind(session)
     .fetch_all(pool)
     .await?)
 }

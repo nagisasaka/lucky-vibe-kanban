@@ -297,23 +297,48 @@ test("PLAN answers in the same Run and keeps the finished plan in browser histor
   const followUp = (await response.json()).data.agent_run_id;
   const followUpState = () => api(`/api/agent-runs/${followUp}`);
   const batchJobs = () => withFixtureDb((database) => database.prepare(
-    "SELECT reference_id, lower(hex(attempt_id)) AS attempt FROM web_push_deliveries WHERE agent_run_id=? AND kind='async_questions'",
+    "SELECT reference_id, lower(hex(attempt_id)) AS attempt FROM web_push_deliveries WHERE agent_run_id=? AND kind='async_questions' ORDER BY id",
   ).all(blob(followUp)));
-  await expect.poll(() => batchJobs().length).toBe(1);
-  const [questionPush] = batchJobs();
+  await expect.poll(() => batchJobs().length).toBe(2);
+  const [questionPush, otherPush] = batchJobs();
   expect((await followUpState()).status).toBe("running");
   expect(await runs()).toHaveLength(2);
   expect(turnModes().sort()).toEqual(["default", "plan"]);
   const attempt = String(questionPush.attempt).replace(
     /^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5",
   );
-  const questionPushSearch = new URLSearchParams({
-    session_id: session,
-    agent_run_id: followUp,
-    push_target: `async:${attempt}:${questionPush.reference_id}`,
+  const openBatch = (reference: unknown) => {
+    const query = new URLSearchParams({
+      session_id: session,
+      agent_run_id: followUp,
+      push_target: `async:${attempt}:${reference}`,
+    });
+    return page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${query}`);
+  };
+  await openBatch(questionPush.reference_id);
+  const portQuestions = page.getByRole("textbox", { name: "Which port should we use?" });
+  await expect(portQuestions).toHaveCount(3);
+  const questionId = `${attempt}:${questionPush.reference_id}:0`;
+  await api(`/api/sessions/${session}/questions/answer`, {
+    request_id: randomUUID(),
+    question_id: questionId,
+    answer: "8443",
   });
-  await page.goto(`/projects/${project.id}/issues/${issue.id}/workspaces/${created.workspace.id}?${questionPushSearch}`);
-  await expect(page.getByRole("textbox", { name: "Which port should we use?" })).toBeVisible();
+  await expect.poll(async () =>
+    (await api(`/api/sessions/${session}/questions`)).map((question: { id: string }) => question.id).sort()
+  ).toEqual([
+    `${attempt}:${questionPush.reference_id}:1`,
+    `${attempt}:${otherPush.reference_id}:0`,
+  ].sort());
+  const answerLogged = () => withFixtureDb((database) => database.prepare(
+    "SELECT count(*) AS count FROM agent_events WHERE agent_run_id=? AND json_extract(event_envelope,'$.payload.data.message.role')='user' AND instr(json_extract(event_envelope,'$.payload.data.message.content'),?)>0",
+  ).get(blob(followUp), `LVK question: ${questionId}`)?.count);
+  await expect.poll(answerLogged).toBeGreaterThan(0);
+  await page.reload();
+  await expect(portQuestions).toHaveCount(2);
+  await openBatch(otherPush.reference_id);
+  await expect(portQuestions).toHaveCount(2);
+  await expect(page.getByText("The question or approval from this notification is no longer waiting.")).toHaveCount(0);
   const command = randomUUID();
   await api(`/api/agent-runs/${followUp}/steer`, {
     command_id: command,

@@ -129,6 +129,12 @@ for line in sys.stdin:
             notify('item/completed', {'turnId': turn, 'item': {
                 'type': 'agentMessage', 'id': f'question-{turn}', 'phase': 'commentary',
                 'text': 'The run can continue.', 'delivery': 'async',
+                'questions': [{'title': 'Which port should we use?', 'options': ['8443', '9443']},
+                              {'title': 'Which port should we use?', 'options': ['8443', '9443']}],
+            }})
+            notify('item/completed', {'turnId': turn, 'item': {
+                'type': 'agentMessage', 'id': f'other-question-{turn}', 'phase': 'commentary',
+                'text': 'There is another question.', 'delivery': 'async',
                 'questions': [{'title': 'Which port should we use?', 'options': ['8443', '9443']}],
             }})
             continue
@@ -158,6 +164,12 @@ for line in sys.stdin:
             turn = str(uuid.uuid4())
             notify('turn/started', {'turn': {'id': turn, 'items': [], 'status': 'inProgress', 'error': None}})
     if method == 'turn/steer':
+        if input_text.startswith('Question: Which port should we use?'):
+            notify('item/completed', {'turnId': turn, 'item': {
+                'type': 'userMessage', 'id': f'answered-question-{turn}',
+                'content': [{'type': 'text', 'text': input_text, 'text_elements': []}],
+            }})
+            continue
         if goal is not None and goal['status'] == 'active':
             goal['status'] = 'complete'
             goal_path.write_text(json.dumps(goal))

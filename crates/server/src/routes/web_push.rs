@@ -1106,6 +1106,75 @@ mod lifecycle_tests {
     }
 
     #[tokio::test]
+    async fn identified_answer_never_suppresses_other_questions_with_the_same_title() {
+        let (pool, _, run, attempt) = fixture().await;
+        for (sequence, id) in [(1, "batch-1"), (2, "batch-2")] {
+            canonical_event(
+                &pool,
+                run,
+                attempt,
+                sequence,
+                json!({
+                    "payload":{"type":"provider_extension","data":{
+                        "provider_namespace":"codex","provider_event":"async_questions",
+                        "payload":{"schema_version":1,"message_id":id,"questions":[
+                            {"title":"Choose a port"},{"title":"Choose a port"}
+                        ]}
+                    }}
+                }),
+            )
+            .await;
+        }
+        let modern = format!(
+            "Question: Choose a port\nAnswer: 8443\n\nLVK question: {attempt}:batch-1:0\nLVK question answer: {}",
+            Uuid::new_v4()
+        );
+        let message = |content: &str| {
+            json!({
+                "payload":{"type":"message","data":{"message":{"role":"user","content":content}}}
+            })
+        };
+        canonical_event(&pool, run, attempt, 3, message(&modern)).await;
+        let pending = super::super::sessions::questions::pending(&pool, run)
+            .await
+            .unwrap();
+        assert_eq!(pending.len(), 3);
+        assert!(
+            !pending
+                .iter()
+                .any(|q| q.id == format!("{attempt}:batch-1:0"))
+        );
+        assert!(
+            pending
+                .iter()
+                .any(|q| q.id == format!("{attempt}:batch-1:1"))
+        );
+        let first = job(&pool).await;
+        assert!(actionable(&pool, &first).await.unwrap());
+        let other = Delivery {
+            reference_id: Some("batch-2".into()),
+            ..first
+        };
+        assert!(actionable(&pool, &other).await.unwrap());
+        // Old Workspace clients did not include IDs. Keep their title match.
+        canonical_event(
+            &pool,
+            run,
+            attempt,
+            4,
+            message("Question: Choose a port\nAnswer: 9443"),
+        )
+        .await;
+        assert!(
+            super::super::sessions::questions::pending(&pool, run)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!actionable(&pool, &other).await.unwrap());
+    }
+
+    #[tokio::test]
     async fn notification_links_include_the_exact_batch_and_attempt() {
         let (pool, _, run, attempt) = fixture().await;
         async_event(&pool, run, attempt, 1, "batch-1").await;
