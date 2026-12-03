@@ -1777,12 +1777,7 @@ mod api_tests {
         let cookie = server_access::test_support::web_session(&access).await;
         let service = PushService {
             access: access.clone(),
-            config: Ok(Arc::new(PushConfig {
-                pem: vec![],
-                public_key: "fixture".into(),
-                subject: "mailto:test@example.com".into(),
-                apple_signature: Default::default(),
-            })),
+            config: Ok(Arc::new(vapid::test_config(dir.path()))),
             delivery_gate: Arc::new(DeliveryGate::new(dir.path())),
         };
         let app = access.layer(

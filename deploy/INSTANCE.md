@@ -169,10 +169,11 @@ The server needs outbound HTTPS access to the browsers' Push services.
    success, failure, cancellation, a nonblocking question, a blocking PLAN
    question and an execution approval. Verify the generic lock-screen text.
    With the default subject still configured, record whether the Apple device
-   receives several consecutive notifications. During continuous operation, LVK
-   reuses the Apple VAPID token within each server process and refreshes it at
-   most hourly. If Apple rejects the subject, configure an explicit valid
-   subject and repeat with a fresh event.
+   receives several consecutive notifications. LVK reuses the Apple VAPID
+   token for at least one hour per key. Servers sharing the instance data
+   directory also share the token across restart. If Apple rejects the subject,
+   configure an explicit valid subject and repeat with a fresh event after
+   the current token's reuse window ends.
 3. Tap an unanswered notification. If signed out, sign in and check that the
    target Issue, Workspace and Session reopen with the specific pending question,
    batch or approval. Tap a second notification after answering its question and
