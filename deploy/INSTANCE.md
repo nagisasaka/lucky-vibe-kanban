@@ -163,7 +163,8 @@ for normal Run execution and answers. Check the server log for
 
 On the next healthy pass, including after restart, the worker can recover jobs
 from the previous hour for subscriptions that were already opted in. It uses
-the original event age and retained Outbox receipts to avoid replay. Events
+the original event age, the source IDs present at each opt-in boundary,
+and retained Outbox receipts to avoid replay. Events
 older than an hour, removed subscriptions, and events before the current opt-in
 or Workspace link are outside that recovery window. The worker only sees
 committed source state that is still recorded. A replaced attempt's completion,

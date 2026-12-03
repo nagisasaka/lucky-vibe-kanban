@@ -822,6 +822,8 @@ mod lifecycle_tests {
             CREATE TABLE projects(id BLOB PRIMARY KEY);
             CREATE TABLE agent_runs(id BLOB PRIMARY KEY,workspace_id BLOB,session_id BLOB,status TEXT,provider_id TEXT,request_envelope TEXT,created_at TEXT);
             CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB,updated_at TEXT DEFAULT (datetime('now','subsec')));
+            CREATE TABLE local_issues(id BLOB,archive_link_revision INTEGER);
+            CREATE TABLE generated_issue_workspaces(workspace_id BLOB,issue_id BLOB,eligibility_revision INTEGER,attempt_result TEXT);
             CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,status TEXT,finished_at TEXT);
             CREATE TABLE agent_run_state(agent_run_id BLOB,last_run_attempt_number INTEGER);
             CREATE TABLE agent_process_registry(run_attempt_id BLOB PRIMARY KEY,process_started_at TEXT);
@@ -894,8 +896,6 @@ mod lifecycle_tests {
             .execute(pool)
             .await
             .unwrap();
-        // Ensure fixture events have a distinct clock tick from the cutover.
-        tokio::time::sleep(Duration::from_millis(2)).await;
     }
 
     async fn finish(pool: &SqlitePool, status: &str) {
@@ -1206,7 +1206,6 @@ mod lifecycle_tests {
             .unwrap();
         sqlx::query("INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed) VALUES(?,?,?,'new',X'00')")
             .bind(Uuid::new_v4()).bind(Uuid::new_v4()).bind(project).execute(&pool).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(2)).await;
         async_event(&pool, run, attempt, 2, "stale").await;
         sqlx::query(
             "UPDATE agent_events SET created_at=datetime('now','-2 hours') WHERE sequence=2",
@@ -1222,6 +1221,103 @@ mod lifecycle_tests {
                 .await
                 .unwrap();
         assert_eq!(references, ["after-opt-in"]);
+    }
+
+    #[tokio::test]
+    async fn sources_in_one_clock_tick_respect_the_order_of_all_admission_boundaries() {
+        for boundary in ["migration", "registration", "opt-in", "link", "relink"] {
+            let (pool, _, old_run, old_attempt) = fixture().await;
+            let new_run = Uuid::new_v4();
+            let new_attempt = Uuid::new_v4();
+            sqlx::query("INSERT INTO agent_runs SELECT ?,workspace_id,session_id,status,provider_id,request_envelope,created_at FROM agent_runs WHERE id=?")
+                .bind(new_run).bind(old_run).execute(&pool).await.unwrap();
+            sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,attempt_number,status) VALUES(?,?,1,'running')")
+                .bind(new_attempt).bind(new_run).execute(&pool).await.unwrap();
+            sqlx::query("DELETE FROM web_push_subscriptions WHERE endpoint_hash='1'")
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            let after_old = match boundary {
+                "migration" => "UPDATE web_push_projection SET boundary=(
+                    SELECT json_array(unixepoch('subsec'),json_group_array(source_id))
+                    FROM agent_runtime_current_tick_sources
+                );",
+                "registration" => "INSERT INTO web_push_subscriptions(id,owner,project_id,endpoint_hash,sealed)
+                    SELECT randomblob(16),randomblob(16),project_id,'fresh',X'00' FROM fixture_links;",
+                "opt-in" => "UPDATE web_push_subscriptions SET event_mask=127;",
+                "link" => "INSERT INTO local_workspace_links(workspace_id,project_id,issue_id)
+                    SELECT workspace_id,project_id,issue_id FROM fixture_links;",
+                "relink" => "UPDATE local_workspace_links SET issue_id=randomblob(16);",
+                _ => unreachable!(),
+            };
+            // SQLite keeps 'now' constant throughout a single statement. This
+            // test trigger lets every source and the real boundary triggers use
+            // the exact same millisecond, in observable write order.
+            let persist = |run: &str, attempt: &str| {
+                format!(
+                    r#"
+                    INSERT INTO agent_events VALUES(randomblob(16),NEW.{run},NEW.{run},NEW.{attempt},
+                        1,1,'{{"payload":{{"type":"input_requested","data":{{"input_id":"question"}}}}}}',
+                        datetime('now','subsec'));
+                    INSERT INTO agent_process_registry VALUES(NEW.{attempt},datetime('now','subsec'));
+                    UPDATE agent_run_attempts SET status='succeeded',finished_at=datetime('now','subsec')
+                        WHERE id=NEW.{attempt};
+                    UPDATE agent_runs SET status='succeeded' WHERE id=NEW.{run};"#
+                )
+            };
+            // Only the fixed fixture statements above are interpolated.
+            sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+                "CREATE TABLE fixture_links AS SELECT workspace_id,project_id,issue_id FROM local_workspace_links;
+                 CREATE TABLE fixture_tick(old_run,old_attempt,new_run,new_attempt);
+                 CREATE TRIGGER fixture_record_in_one_tick AFTER INSERT ON fixture_tick BEGIN
+                    {} {after_old} {}
+                 END;",
+                persist("old_run", "old_attempt"), persist("new_run", "new_attempt"),
+            ))).execute(&pool).await.unwrap();
+            if boundary == "registration" {
+                sqlx::query("DELETE FROM web_push_subscriptions")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            } else if boundary == "opt-in" {
+                sqlx::query("UPDATE web_push_subscriptions SET event_mask=0")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            } else if boundary == "link" {
+                sqlx::query("DELETE FROM local_workspace_links")
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+
+            sqlx::query("INSERT INTO fixture_tick VALUES(?,?,?,?)")
+                .bind(old_run)
+                .bind(old_attempt)
+                .bind(new_run)
+                .bind(new_attempt)
+                .execute(&pool)
+                .await
+                .unwrap();
+            for _ in 0..2 {
+                assert_eq!(projected_count(&pool).await, 3, "{boundary}");
+            }
+            let jobs: Vec<(Uuid, String)> =
+                sqlx::query_as("SELECT agent_run_id,kind FROM web_push_deliveries ORDER BY id")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                jobs,
+                vec![
+                    (new_run, "started".into()),
+                    (new_run, "input_requested".into()),
+                    (new_run, "succeeded".into()),
+                ],
+                "{boundary}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -1542,7 +1638,6 @@ mod lifecycle_tests {
     async fn dispatch_sends_live_async_question_and_suppresses_unanswered_expired_question() {
         let (pool, _, run, attempt) = fixture().await;
         let (_dir, service) = dispatch_fixture(&pool).await;
-        tokio::time::sleep(Duration::from_millis(2)).await;
         sqlx::query("UPDATE web_push_subscriptions SET event_mask=64")
             .execute(&pool)
             .await
@@ -1628,7 +1723,6 @@ mod lifecycle_tests {
 
         let (pool, _, _, attempt) = fixture().await;
         let (dir, service) = dispatch_fixture(&pool).await;
-        tokio::time::sleep(Duration::from_millis(2)).await;
         start_process(&pool, attempt).await;
         project_deliveries(&pool).await.unwrap();
         let sends = AtomicUsize::new(0);
@@ -1966,7 +2060,7 @@ mod api_tests {
     #[tokio::test]
     async fn authenticated_registration_is_owner_scoped_renewable_and_removable() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY,name TEXT); CREATE TABLE agent_runs(id BLOB PRIMARY KEY,status TEXT,provider_id TEXT,workspace_id BLOB); CREATE TABLE agent_events(event_id BLOB,agent_run_id BLOB,run_attempt_id BLOB,sequence INTEGER,event_envelope TEXT,created_at TEXT); CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,finished_at TEXT); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB,updated_at TEXT DEFAULT (datetime('now','subsec'))); CREATE TABLE agent_process_registry(run_attempt_id BLOB,process_started_at TEXT);").execute(&pool).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE projects(id BLOB PRIMARY KEY,name TEXT); CREATE TABLE agent_runs(id BLOB PRIMARY KEY,status TEXT,provider_id TEXT,workspace_id BLOB); CREATE TABLE agent_events(event_id BLOB,agent_run_id BLOB,run_attempt_id BLOB,sequence INTEGER,event_envelope TEXT,created_at TEXT); CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,finished_at TEXT); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB,updated_at TEXT DEFAULT (datetime('now','subsec'))); CREATE TABLE local_issues(id BLOB,archive_link_revision INTEGER); CREATE TABLE generated_issue_workspaces(workspace_id BLOB,issue_id BLOB,eligibility_revision INTEGER,attempt_result TEXT); CREATE TABLE agent_process_registry(run_attempt_id BLOB,process_started_at TEXT);").execute(&pool).await.unwrap();
         sqlx::raw_sql(include_str!(
             "../../../db/migrations/20261018180000_web_push.sql"
         ))
