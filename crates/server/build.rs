@@ -28,6 +28,9 @@ fn main() {
     ] {
         println!("cargo:rustc-env=LVK_BUILD_{name}={value}");
     }
+    let locales = workspace_root.join("packages/web-core/src/i18n/locales");
+    println!("cargo:rerun-if-changed={}", locales.display());
+
     // Create packages/local-web/dist directory if it doesn't exist
     let dist_path = workspace_root.join("packages/local-web/dist");
     // Track additions/removals as well as edits to already embedded files.

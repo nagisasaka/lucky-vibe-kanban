@@ -53,15 +53,4 @@ export function updateLanguageFromConfig(language: string) {
   );
 }
 
-// Read the same browser preference used by automatic UI selection, without
-// changing the current UI language or detector caches.
-export function detectBrowserNotificationLanguage(): 'en' | 'ja' {
-  const detected = i18n.services.languageDetector?.detect();
-  const codes = typeof detected === 'string' ? [detected] : (detected ?? []);
-  const preferred = i18n.services.languageUtils.getBestMatchFromCodes(codes);
-  return preferred && new Intl.Locale(preferred).language === 'ja'
-    ? 'ja'
-    : 'en';
-}
-
 export default i18n;

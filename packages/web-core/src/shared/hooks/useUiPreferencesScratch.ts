@@ -34,7 +34,6 @@ const UI_PREFERENCES_ID = '00000000-0000-0000-0000-000000000001';
  * Converts store state to scratch data format (camelCase to snake_case)
  */
 function storeToScratchData(state: {
-  petPreferences: JsonValue;
   repoActions: Record<string, RepoAction>;
   expanded: Record<string, boolean>;
   contextBarPosition: ContextBarPosition;
@@ -55,7 +54,7 @@ function storeToScratchData(state: {
     string,
     Record<string, KanbanProjectViewPreferences>
   >;
-}): UiPreferencesData {
+}): Omit<UiPreferencesData, 'pet_preferences'> {
   const workspacePanelStates: { [key: string]: WorkspacePanelStateData } = {};
   for (const [key, value] of Object.entries(state.workspacePanelStates)) {
     workspacePanelStates[key] = {
@@ -65,7 +64,6 @@ function storeToScratchData(state: {
   }
 
   return {
-    pet_preferences: state.petPreferences,
     repo_actions: state.repoActions as { [key: string]: string },
     expanded: state.expanded,
     context_bar_position: state.contextBarPosition,
@@ -232,27 +230,9 @@ export function useUiPreferencesScratch() {
       return;
     }
 
-    const currentState = useUiPreferencesStore.getState();
-    const data = storeToScratchData({
-      petPreferences: currentState.petPreferences,
-      repoActions: currentState.repoActions,
-      expanded: currentState.expanded,
-      contextBarPosition: currentState.contextBarPosition,
-      paneSizes: currentState.paneSizes,
-      collapsedPaths: currentState.collapsedPaths,
-      fileSearchRepoId: currentState.fileSearchRepoId,
-      isLeftSidebarVisible: currentState.isLeftSidebarVisible,
-      isRightSidebarVisible: currentState.isRightSidebarVisible,
-      isTerminalVisible: currentState.isTerminalVisible,
-      workspacePanelStates: currentState.workspacePanelStates,
-      workspaceFilters: currentState.workspaceFilters,
-      workspaceSort: currentState.workspaceSort,
-      selectedOrgId: currentState.selectedOrgId,
-      selectedProjectId: currentState.selectedProjectId,
-      createDraftWorkspaceByDefault: currentState.createDraftWorkspaceByDefault,
-      kanbanProjectViewSelections: currentState.kanbanProjectViewSelections,
-      kanbanProjectViewPreferences: currentState.kanbanProjectViewPreferences,
-    });
+    // Omitting the Pet field keeps this autosave from replacing a choice
+    // made in another tab after this tab loaded its preferences.
+    const data = storeToScratchData(useUiPreferencesStore.getState());
 
     try {
       await updateScratch({
@@ -315,10 +295,10 @@ export function useUiPreferencesScratch() {
   useEffect(() => {
     if (isLoading || !isConnected || !hasInitializedRef.current) return;
     return registerPetPreferencesWriter(async (petPreferences) => {
-      const data = storeToScratchData({
-        ...useUiPreferencesStore.getState(),
-        petPreferences,
-      });
+      const data = {
+        ...storeToScratchData(useUiPreferencesStore.getState()),
+        pet_preferences: petPreferences,
+      };
       await updateScratch({ payload: { type: 'UI_PREFERENCES', data } });
     });
   }, [isLoading, isConnected, updateScratch]);

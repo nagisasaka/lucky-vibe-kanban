@@ -89,10 +89,14 @@ pub struct WorkspaceSortStateData {
 /// Data for UI preferences scratch (global preferences stored per-user or per-device)
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct UiPreferencesData {
-    /// Shared decorative pet selection and visibility preferences
-    // Keep ScratchPayload compact; boxing preserves the persisted JSON shape.
-    #[serde(default)]
-    pub pet_preferences: Box<serde_json::Value>,
+    /// Omission during an update preserves the Pet selection. Explicit null clears it.
+    #[serde(
+        default,
+        deserialize_with = "deserialize_explicit_pet_preferences",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional, type = "JsonValue")]
+    pub pet_preferences: Option<Box<serde_json::Value>>,
     /// Preferred repo actions per repo
     #[serde(default)]
     pub repo_actions: std::collections::HashMap<String, String>,
@@ -144,6 +148,15 @@ pub struct UiPreferencesData {
     /// Kanban project view preferences (filters, toggles per project per view)
     #[serde(default)]
     pub kanban_project_view_preferences: std::collections::HashMap<String, serde_json::Value>,
+}
+
+fn deserialize_explicit_pet_preferences<'de, D>(
+    deserializer: D,
+) -> Result<Option<Box<serde_json::Value>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Box::deserialize(deserializer).map(Some)
 }
 
 /// Linked issue data for draft workspace scratch
@@ -515,14 +528,22 @@ impl Scratch {
         let payload_str = serde_json::to_string(&data.payload)?;
         let scratch_type_str = scratch_type.to_string();
 
-        // Upsert: insert if not exists, update if exists
+        // Preserve Pet changes independently of generic UI autosaves from other tabs.
         let row = sqlx::query_as!(
             ScratchRow,
             r#"
             INSERT INTO scratch (id, scratch_type, payload)
             VALUES ($1, $2, $3)
             ON CONFLICT(id, scratch_type) DO UPDATE SET
-                payload = excluded.payload,
+                payload = CASE
+                    WHEN excluded.scratch_type = 'UI_PREFERENCES'
+                        AND json_type(excluded.payload, '$.data.pet_preferences') IS NULL
+                        AND json_valid(scratch.payload)
+                        AND json_type(scratch.payload, '$.data.pet_preferences') IS NOT NULL
+                    THEN json_set(excluded.payload, '$.data.pet_preferences',
+                        scratch.payload -> '$.data.pet_preferences')
+                    ELSE excluded.payload
+                END,
                 updated_at = datetime('now', 'subsec')
             RETURNING
                 id              as "id!: Uuid",
@@ -610,8 +631,10 @@ impl Scratch {
 #[cfg(test)]
 mod pet_preferences_tests {
     use serde_json::json;
+    use sqlx::SqlitePool;
+    use uuid::Uuid;
 
-    use super::UiPreferencesData;
+    use super::{Scratch, ScratchType, UiPreferencesData, UpdateScratch};
 
     #[test]
     fn older_preferences_restore_without_a_pet_field() {
@@ -619,7 +642,7 @@ mod pet_preferences_tests {
             "expanded": { "notes-section": true }
         }))
         .unwrap();
-        assert!(preferences.pet_preferences.is_null());
+        assert!(preferences.pet_preferences.is_none());
         assert_eq!(preferences.expanded.get("notes-section"), Some(&true));
     }
 
@@ -634,11 +657,43 @@ mod pet_preferences_tests {
         .unwrap();
         let restored: UiPreferencesData =
             serde_json::from_str(&serde_json::to_string(&preferences).unwrap()).unwrap();
-        assert_eq!(*restored.pet_preferences, pet);
+        assert_eq!(restored.pet_preferences.as_deref(), Some(&pet));
         assert_eq!(restored.is_right_sidebar_visible, Some(false));
         assert_eq!(
             restored.selected_project_id.as_deref(),
             Some("existing-project")
+        );
+    }
+
+    #[tokio::test]
+    async fn ordinary_ui_updates_preserve_pet_preferences_until_explicitly_replaced() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query("CREATE TABLE scratch(id BLOB, scratch_type TEXT, payload TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(id, scratch_type))")
+            .execute(&pool).await.unwrap();
+        let id = Uuid::new_v4();
+        let update = |data| {
+            let update: UpdateScratch = serde_json::from_value(json!({
+                "payload": { "type": "UI_PREFERENCES", "data": data }
+            }))
+            .unwrap();
+            let pool = &pool;
+            async move {
+                Scratch::update(pool, id, &ScratchType::UiPreferences, &update)
+                    .await
+                    .unwrap()
+            }
+        };
+        let stale_autosave = update(json!({ "is_right_sidebar_visible": false }));
+        let pet = json!({ "selected": "lvk-rabbit", "notificationOwner": Uuid::new_v4() });
+        update(json!({ "pet_preferences": pet, "is_right_sidebar_visible": true })).await;
+        let saved = serde_json::to_value(stale_autosave.await).unwrap();
+        assert_eq!(saved["payload"]["data"]["pet_preferences"], pet);
+        assert_eq!(saved["payload"]["data"]["is_right_sidebar_visible"], false);
+        let cleared =
+            serde_json::to_value(update(json!({ "pet_preferences": null })).await).unwrap();
+        assert_eq!(
+            cleared.pointer("/payload/data/pet_preferences"),
+            Some(&serde_json::Value::Null)
         );
     }
 }

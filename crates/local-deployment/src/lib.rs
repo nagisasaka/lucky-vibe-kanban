@@ -31,6 +31,7 @@ mod agent_runtime_supervisor;
 mod command;
 pub mod container;
 mod copy;
+pub mod domain_events;
 pub mod process_host;
 mod process_supervisor;
 pub mod pty;
@@ -56,9 +57,16 @@ pub struct LocalDeployment {
     pr_sync_notify: Arc<Notify>,
 }
 
-#[async_trait]
-impl Deployment for LocalDeployment {
-    async fn new(_shutdown: CancellationToken) -> Result<Self, DeploymentError> {
+impl LocalDeployment {
+    pub async fn new_with_domain_events<T, F>(
+        shutdown: CancellationToken,
+        initialize: impl FnOnce(sqlx::SqlitePool) -> F,
+    ) -> Result<(Self, T), DeploymentError>
+    where
+        F: std::future::Future<
+                Output = Result<(Option<domain_events::DomainEventPublisher>, T), DeploymentError>,
+            >,
+    {
         let mut raw_config = load_config_from_file(&config_path()).await;
 
         let profiles = ExecutorConfigs::get_cached();
@@ -95,6 +103,7 @@ impl Deployment for LocalDeployment {
         let filesystem = FilesystemService::new();
 
         let db = DBService::new().await?;
+        let (publisher, startup_resource) = initialize(db.pool.clone()).await?;
         let events = EventService::new(db.clone()).await?;
 
         services::services::workspace_usage::backfill(&db.pool).await?;
@@ -104,7 +113,7 @@ impl Deployment for LocalDeployment {
         let file = FileService::new(db.pool.clone());
         {
             let file = file.clone();
-            let shutdown = _shutdown.clone();
+            let shutdown = shutdown.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
@@ -127,7 +136,8 @@ impl Deployment for LocalDeployment {
 
         let workspace_manager = WorkspaceManager::new(db.clone());
         let agent_run_port =
-            agent_run_port::LocalAgentRunPort::with_config(db.clone(), config.clone());
+            agent_run_port::LocalAgentRunPort::with_config(db.clone(), config.clone())
+                .with_domain_events(publisher);
         let container = LocalContainerService::new(
             db.clone(),
             agent_run_port.clone(),
@@ -140,7 +150,7 @@ impl Deployment for LocalDeployment {
         .await;
         container.spawn_agent_run_terminal_monitor();
         agent_run_port.reconcile_process_hosts().await;
-        agent_run_port.spawn_prelaunch_reconciliation(_shutdown.clone());
+        agent_run_port.spawn_prelaunch_reconciliation(shutdown.clone());
 
         let file_search_cache = Arc::new(FileSearchCache::new());
 
@@ -167,7 +177,16 @@ impl Deployment for LocalDeployment {
             pr_sync_notify,
         };
 
-        Ok(deployment)
+        Ok((deployment, startup_resource))
+    }
+}
+
+#[async_trait]
+impl Deployment for LocalDeployment {
+    async fn new(shutdown: CancellationToken) -> Result<Self, DeploymentError> {
+        Self::new_with_domain_events(shutdown, |_| async { Ok((None, ())) })
+            .await
+            .map(|(deployment, ())| deployment)
     }
 
     fn config(&self) -> &Arc<RwLock<Config>> {

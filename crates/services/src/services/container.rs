@@ -46,7 +46,7 @@ use utils::{
 use uuid::Uuid;
 use worktree_manager::WorktreeError;
 
-use crate::services::{execution_process, notification::NotificationService};
+use crate::services::execution_process;
 pub type ContainerRef = String;
 
 fn has_container_ref(workspace: &Workspace) -> bool {
@@ -121,8 +121,6 @@ pub trait ContainerService {
     fn db(&self) -> &DBService;
 
     fn git(&self) -> &GitService;
-
-    fn notification_service(&self) -> &NotificationService;
 
     async fn touch(&self, workspace: &Workspace) -> Result<(), ContainerError>;
 
@@ -329,80 +327,6 @@ pub trait ContainerService {
     async fn kill_all_running_processes(&self) -> Result<(), ContainerError>;
 
     async fn delete(&self, workspace: &Workspace) -> Result<(), ContainerError>;
-
-    /// A context is finalized when
-    /// - Always when the execution process has failed or been killed
-    /// - Never when the run reason is DevServer
-    /// - Never when a setup script has no next_action (parallel mode)
-    /// - The next action is None (no follow-up actions)
-    fn should_finalize(&self, ctx: &ExecutionContext) -> bool {
-        // Never finalize DevServer processes
-        if matches!(
-            ctx.execution_process.run_reason,
-            ExecutionProcessRunReason::DevServer | ExecutionProcessRunReason::IntegrationValidation
-        ) {
-            return false;
-        }
-
-        // Never finalize setup scripts without a next_action (parallel mode).
-        // In sequential mode, setup scripts have next_action pointing to coding agent,
-        // so they won't finalize anyway (handled by next_action.is_none() check below).
-        let action = ctx.execution_process.executor_action().unwrap();
-        if matches!(
-            ctx.execution_process.run_reason,
-            ExecutionProcessRunReason::SetupScript
-        ) && action.next_action.is_none()
-        {
-            return false;
-        }
-
-        // Always finalize failed or killed executions, regardless of next action
-        if matches!(
-            ctx.execution_process.status,
-            ExecutionProcessStatus::Failed | ExecutionProcessStatus::Killed
-        ) {
-            return true;
-        }
-
-        // Otherwise, finalize only if no next action
-        action.next_action.is_none()
-    }
-
-    /// Finalize workspace execution by sending notifications
-    async fn finalize_task(&self, ctx: &ExecutionContext) {
-        // Skip notification if process was intentionally killed by user
-        if matches!(ctx.execution_process.status, ExecutionProcessStatus::Killed) {
-            return;
-        }
-
-        let workspace_name = ctx
-            .workspace
-            .name
-            .as_deref()
-            .unwrap_or(&ctx.workspace.branch);
-        let success = match ctx.execution_process.status {
-            ExecutionProcessStatus::Completed => true,
-            ExecutionProcessStatus::Failed => false,
-            _ => {
-                tracing::warn!(
-                    "Tried to notify workspace completion for {} but process is still running!",
-                    ctx.workspace.id
-                );
-                return;
-            }
-        };
-        self.notification_service()
-            .notify_owned(
-                crate::services::notification::text::OwnedNotification::WorkspaceFinished {
-                    workspace: workspace_name,
-                    branch: &ctx.workspace.branch,
-                    executor: ctx.session.executor.as_deref(),
-                    success,
-                },
-                Some(ctx.workspace.id),
-            )
-            .await;
-    }
 
     /// Cleanup executions marked as running in the db, call at startup
     async fn cleanup_orphan_executions(&self) -> Result<(), ContainerError> {

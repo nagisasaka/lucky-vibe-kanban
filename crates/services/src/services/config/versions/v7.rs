@@ -3,7 +3,7 @@ use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
 use serde::{Deserialize, Serialize};
 use strum_macros::EnumString;
 use ts_rs::TS;
-pub use v6::{EditorConfig, GitHubConfig, NotificationConfig, SoundFile, UiLanguage};
+pub use v6::{EditorConfig, GitHubConfig, UiLanguage};
 
 use crate::services::config::versions::v6;
 
@@ -38,7 +38,6 @@ pub(crate) struct Config {
     #[serde(default)]
     pub login_acknowledged: bool,
     pub telemetry_acknowledged: bool,
-    pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub analytics_enabled: Option<bool>,
@@ -92,7 +91,6 @@ impl Config {
             github_login_acknowledged: old_config.github_login_acknowledged,
             login_acknowledged: false,
             telemetry_acknowledged: old_config.telemetry_acknowledged,
-            notifications: old_config.notifications,
             editor: old_config.editor,
             github: old_config.github,
             analytics_enabled: old_config.analytics_enabled,
@@ -138,7 +136,6 @@ impl Default for Config {
             github_login_acknowledged: false,
             login_acknowledged: false,
             telemetry_acknowledged: false,
-            notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
             analytics_enabled: None,

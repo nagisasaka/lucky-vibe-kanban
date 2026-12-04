@@ -5,10 +5,7 @@ use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
 use serde::{Deserialize, Deserializer, Serialize};
 use strum_macros::EnumString;
 use ts_rs::TS;
-pub use v8::{
-    EditorConfig, NotificationConfig, SendMessageShortcut, ShowcaseState, SoundFile, ThemeMode,
-    UiLanguage,
-};
+pub use v8::{EditorConfig, SendMessageShortcut, ShowcaseState, ThemeMode, UiLanguage};
 
 use crate::services::config::versions::v8;
 
@@ -102,7 +99,6 @@ pub struct Config {
     pub executor_profile: ExecutorProfileId,
     pub disclaimer_acknowledged: bool,
     pub onboarding_acknowledged: bool,
-    pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub workspace_dir: Option<String>,
@@ -110,11 +106,6 @@ pub struct Config {
     pub show_release_notes: bool,
     #[serde(default)]
     pub language: UiLanguage,
-    /// Last browser locale supplied with an explicit server-wide config save.
-    /// This is a notification hint, not a user preference or UI language override.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub notification_browser_language: Option<String>,
     #[serde(default = "default_git_branch_prefix")]
     pub git_branch_prefix: String,
     #[serde(default)]
@@ -148,14 +139,12 @@ impl Config {
             executor_profile: old_config.executor_profile,
             disclaimer_acknowledged: old_config.disclaimer_acknowledged,
             onboarding_acknowledged: old_config.onboarding_acknowledged,
-            notifications: old_config.notifications,
             editor: old_config.editor,
             github: old_config.github.into(),
             workspace_dir: old_config.workspace_dir,
             last_app_version: old_config.last_app_version,
             show_release_notes: old_config.show_release_notes,
             language: old_config.language,
-            notification_browser_language: None,
             git_branch_prefix: old_config.git_branch_prefix,
             showcases: old_config.showcases,
             pr_auto_description_enabled: old_config.pr_auto_description_enabled,
@@ -208,14 +197,12 @@ impl Default for Config {
             executor_profile: ExecutorProfileId::new(BaseCodingAgent::ClaudeCode),
             disclaimer_acknowledged: false,
             onboarding_acknowledged: false,
-            notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
             workspace_dir: None,
             last_app_version: None,
             show_release_notes: false,
             language: UiLanguage::default(),
-            notification_browser_language: None,
             git_branch_prefix: default_git_branch_prefix(),
             showcases: ShowcaseState::default(),
             pr_auto_description_enabled: true,

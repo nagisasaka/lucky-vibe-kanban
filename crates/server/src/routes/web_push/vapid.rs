@@ -1,9 +1,8 @@
 use std::{
-    ffi::OsStr,
-    fs::{File, OpenOptions},
+    fs::{File, OpenOptions, TryLockError},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use aws_lc_rs::{
@@ -20,9 +19,8 @@ use web_push::{SubscriptionInfo, VapidSignature, VapidSignatureBuilder};
 pub(super) const MANAGED_KEY_FILE: &str = "web-push-vapid.pem";
 
 pub(super) struct PushConfig {
-    pub pem: Vec<u8>,
+    pem: Vec<u8>,
     pub public_key: String,
-    pub subject: String,
     data_dir: PathBuf,
 }
 
@@ -33,22 +31,35 @@ struct AppleSignature {
 }
 
 impl PushConfig {
-    pub(super) fn sign(&self, subscription: &SubscriptionInfo) -> anyhow::Result<VapidSignature> {
-        if url::Url::parse(&subscription.endpoint)?.host_str() == Some("web.push.apple.com") {
+    pub(super) fn sign(
+        &self,
+        subscription: &SubscriptionInfo,
+        subject: &str,
+    ) -> anyhow::Result<VapidSignature> {
+        if url::Url::parse(&subscription.endpoint)?
+            .origin()
+            .ascii_serialization()
+            == "https://web.push.apple.com"
+        {
             return self.apple_signature_at(
                 subscription,
+                subject,
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)?
                     .as_millis()
                     .try_into()?,
             );
         }
-        self.new_signature(subscription)
+        self.new_signature(subscription, subject)
     }
 
-    fn new_signature(&self, subscription: &SubscriptionInfo) -> anyhow::Result<VapidSignature> {
+    fn new_signature(
+        &self,
+        subscription: &SubscriptionInfo,
+        subject: &str,
+    ) -> anyhow::Result<VapidSignature> {
         let mut signature = VapidSignatureBuilder::from_pem(self.pem.as_slice(), subscription)?;
-        signature.add_claim("sub", self.subject.clone());
+        signature.add_claim("sub", subject);
         Ok(signature.build()?)
     }
 
@@ -57,17 +68,32 @@ impl PushConfig {
             .join(format!("web-push-apple-{}.jwt", self.public_key))
     }
 
-    // The delivery gate serializes this read and replacement across processes.
-    // Apple's JWT audience covers all subscriptions on this origin. Retain the
-    // token across startup and reuse it for at least one hour for the same key.
+    // The Apple audience is fixed. The lock is per key and spans only the
+    // persisted token's read and possible replacement across processes.
     fn apple_signature_at(
         &self,
         subscription: &SubscriptionInfo,
+        subject: &str,
         now_ms: u64,
     ) -> anyhow::Result<VapidSignature> {
         const ROTATION_MS: u64 = 3600 * 1000;
         let path = self.apple_signature_path();
-        match read_private_file(open_private_file(&path, true)) {
+        let lock = open_private_file(&path.with_extension("lock"), true)?;
+        // A stopped peer holding the file lock must not block server shutdown.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match lock.try_lock() {
+                Ok(()) => break,
+                Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    return Err(io::Error::from(io::ErrorKind::TimedOut).into());
+                }
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+        match read_private_file(&path) {
             Ok(bytes) => {
                 let cached: AppleSignature = serde_json::from_slice(&bytes)?;
                 if now_ms.saturating_sub(cached.issued_at_ms) < ROTATION_MS {
@@ -81,7 +107,7 @@ impl PushConfig {
             Err(error) => return Err(error.into()),
         }
 
-        let signature = self.new_signature(subscription)?;
+        let signature = self.new_signature(subscription, subject)?;
         let mut file = private_tempfile(&self.data_dir)?;
         serde_json::to_writer(
             file.as_file_mut(),
@@ -100,42 +126,20 @@ impl PushConfig {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ConfigError {
-    SubjectRequired,
-    InvalidSubject,
-    ExplicitKeyUnavailable,
     ManagedKeyUnavailable,
 }
 
-pub(super) async fn load(
-    pool: &SqlitePool,
-    data_dir: &Path,
-    ui_origin: Option<&str>,
-    explicit_key: Option<&OsStr>,
-    explicit_subject: Option<&OsStr>,
-) -> Result<PushConfig, ConfigError> {
-    let subject = match explicit_subject {
-        Some(value) => value
-            .to_str()
-            .filter(|value| valid_subject(value))
-            .ok_or(ConfigError::InvalidSubject)?,
-        None => ui_origin
-            .filter(|origin| server_access::validate_public_url(origin).is_ok())
-            .ok_or(ConfigError::SubjectRequired)?,
-    };
-    let pem = match explicit_key {
-        Some(path) => read_private_file(open_private_file(Path::new(path), false))
-            .map_err(|_| ConfigError::ExplicitKeyUnavailable)?,
-        None => {
-            return managed(pool, data_dir, subject)
-                .await
-                .map_err(|_| ConfigError::ManagedKeyUnavailable);
-        }
-    };
-    parse_config(pem, subject, data_dir).map_err(|_| ConfigError::ExplicitKeyUnavailable)
+pub(super) async fn load(pool: &SqlitePool, data_dir: &Path) -> Result<PushConfig, ConfigError> {
+    managed(pool, data_dir)
+        .await
+        .map_err(|_| ConfigError::ManagedKeyUnavailable)
 }
 
-fn valid_subject(value: &str) -> bool {
-    if value.trim() != value || value.chars().any(char::is_whitespace) {
+pub(super) fn valid_subject(value: &str) -> bool {
+    if value.len() > 2048
+        || value.contains('\\')
+        || value.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
         return false;
     }
     let Ok(url) = url::Url::parse(value) else {
@@ -143,7 +147,9 @@ fn valid_subject(value: &str) -> bool {
     };
     match url.scheme() {
         "https" => {
-            value.starts_with("https://")
+            value
+                .strip_prefix("https://")
+                .is_some_and(|rest| !rest.starts_with('/'))
                 && url.host_str().is_some()
                 && url.username().is_empty()
                 && url.password().is_none()
@@ -161,18 +167,17 @@ fn valid_subject(value: &str) -> bool {
     }
 }
 
-fn parse_config(pem: Vec<u8>, subject: &str, data_dir: &Path) -> anyhow::Result<PushConfig> {
+fn parse_config(pem: Vec<u8>, data_dir: &Path) -> anyhow::Result<PushConfig> {
     let key = VapidSignatureBuilder::from_pem_no_sub(pem.as_slice())?;
     let public_key = URL_SAFE_NO_PAD.encode(key.get_public_key());
     Ok(PushConfig {
         pem,
         data_dir: data_dir.to_owned(),
         public_key,
-        subject: subject.into(),
     })
 }
 
-async fn managed(pool: &SqlitePool, data_dir: &Path, subject: &str) -> anyhow::Result<PushConfig> {
+async fn managed(pool: &SqlitePool, data_dir: &Path) -> anyhow::Result<PushConfig> {
     // Serialise initialisation with other servers using the same instance DB.
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let expected: Option<String> =
@@ -190,14 +195,14 @@ async fn managed(pool: &SqlitePool, data_dir: &Path, subject: &str) -> anyhow::R
         );
     }
     let path = data_dir.join(MANAGED_KEY_FILE);
-    let pem = match open_private_file(&path, true) {
+    let pem = match read_private_file(&path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound && expected.is_none() => {
             create_managed(data_dir, &path)?;
-            read_private_file(open_private_file(&path, true))?
+            read_private_file(&path)?
         }
-        file => read_private_file(file)?,
+        pem => pem?,
     };
-    let config = parse_config(pem, subject, data_dir)?;
+    let config = parse_config(pem, data_dir)?;
     if let Some(expected) = expected {
         anyhow::ensure!(
             config.public_key == expected,
@@ -213,11 +218,10 @@ async fn managed(pool: &SqlitePool, data_dir: &Path, subject: &str) -> anyhow::R
     Ok(config)
 }
 
-fn read_private_file(file: io::Result<File>) -> io::Result<Vec<u8>> {
+fn read_private_file(path: &Path) -> io::Result<Vec<u8>> {
     const MAX_FILE_BYTES: u64 = 64 * 1024;
-    let file = file?;
-    let meta = file.metadata()?;
-    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+    let file = open_private_file(path, false)?;
+    if file.metadata()?.len() > MAX_FILE_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut bytes = Vec::new();
@@ -228,25 +232,32 @@ fn read_private_file(file: io::Result<File>) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn open_private_file(path: &Path, require_private: bool) -> io::Result<File> {
+fn open_private_file(path: &Path, create_lock: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.read(true);
+    options
+        .read(true)
+        .write(create_lock)
+        .create(create_lock)
+        .truncate(false);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        let no_follow = if require_private { libc::O_NOFOLLOW } else { 0 };
-        options.custom_flags(libc::O_NONBLOCK | no_follow);
+        options
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        if require_private && file.metadata()?.permissions().mode() & 0o077 != 0 {
+        if metadata.permissions().mode() & 0o077 != 0 {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
     }
-    #[cfg(not(unix))]
-    let _ = require_private;
     Ok(file)
 }
 
@@ -293,12 +304,7 @@ fn create_managed(data_dir: &Path, path: &Path) -> anyhow::Result<()> {
 pub(super) fn test_config(data_dir: &Path) -> PushConfig {
     let path = data_dir.join(MANAGED_KEY_FILE);
     create_managed(data_dir, &path).unwrap();
-    parse_config(
-        read_private_file(open_private_file(&path, true)).unwrap(),
-        "https://lvk.example.org",
-        data_dir,
-    )
-    .unwrap()
+    parse_config(read_private_file(&path).unwrap(), data_dir).unwrap()
 }
 
 #[cfg(test)]
@@ -306,6 +312,14 @@ mod tests {
     use super::*;
 
     const ORIGIN: &str = "https://lvk.example.org";
+    const CONTACT: &str = "mailto:admin@example.org";
+
+    fn subject_claim(token: &str) -> serde_json::Value {
+        let payload = URL_SAFE_NO_PAD
+            .decode(token.split('.').nth(1).unwrap())
+            .unwrap();
+        serde_json::from_slice::<serde_json::Value>(&payload).unwrap()["sub"].clone()
+    }
 
     async fn database(path: &Path) -> SqlitePool {
         let url = format!("sqlite://{}?mode=rwc", path.display());
@@ -318,21 +332,14 @@ mod tests {
             .execute(pool).await.unwrap();
     }
 
-    #[tokio::test]
-    async fn apple_signature_child() {
+    #[test]
+    fn apple_signature_child() {
         let Some(directory) = std::env::var_os("LVK_TEST_APPLE_SIGNATURE_DIR") else {
             return;
         };
         let directory = Path::new(&directory);
         let path = directory.join(MANAGED_KEY_FILE);
-        let config = parse_config(
-            read_private_file(open_private_file(&path, true)).unwrap(),
-            ORIGIN,
-            directory,
-        )
-        .unwrap();
-        let gate = super::super::gate::DeliveryGate::new(directory);
-        let _guard = gate.lock().await.unwrap();
+        let config = parse_config(read_private_file(&path).unwrap(), directory).unwrap();
         let (endpoint, now) = std::env::var("LVK_TEST_APPLE_SIGNATURE_ENDPOINT_TIME")
             .unwrap()
             .split_once(':')
@@ -343,14 +350,22 @@ mod tests {
             String::new(),
             String::new(),
         );
-        config.apple_signature_at(&subscription, now).unwrap();
+        let subject = std::env::var("LVK_TEST_APPLE_SIGNATURE_SUBJECT").unwrap();
+        let signature = config
+            .apple_signature_at(&subscription, &subject, now)
+            .unwrap();
+        std::fs::write(
+            directory.join(format!("observed-{endpoint}")),
+            signature.auth_t,
+        )
+        .unwrap();
     }
 
     #[test]
     fn apple_signature_survives_concurrent_processes_and_restart() {
         let dir = tempfile::tempdir().unwrap();
         let config = test_config(dir.path());
-        let start = |endpoint_time| {
+        let start = |endpoint_time, subject| {
             std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
@@ -359,12 +374,13 @@ mod tests {
                 ])
                 .env("LVK_TEST_APPLE_SIGNATURE_DIR", dir.path())
                 .env("LVK_TEST_APPLE_SIGNATURE_ENDPOINT_TIME", endpoint_time)
+                .env("LVK_TEST_APPLE_SIGNATURE_SUBJECT", subject)
                 .stdout(std::process::Stdio::null())
                 .spawn()
                 .unwrap()
         };
-        let mut first = start("first:10000000");
-        let mut second = start("second:10000000");
+        let mut first = start("first:10000000", ORIGIN);
+        let mut second = start("second:10000000", ORIGIN);
         assert!(first.wait().unwrap().success());
         assert!(second.wait().unwrap().success());
         let read = || {
@@ -375,24 +391,52 @@ mod tests {
         };
         let original = read();
         assert_eq!(original.issued_at_ms, 10_000_000);
-        assert!(start("restarted:13599999").wait().unwrap().success());
+        for endpoint in ["first", "second"] {
+            let token =
+                std::fs::read_to_string(dir.path().join(format!("observed-{endpoint}"))).unwrap();
+            assert!(token == original.token);
+        }
+        assert_eq!(subject_claim(&original.token), ORIGIN);
+        assert!(
+            start("restarted:13599999", CONTACT)
+                .wait()
+                .unwrap()
+                .success()
+        );
         let reused = read();
         assert_eq!(reused.issued_at_ms, 10_000_000);
         assert!(reused.token == original.token);
-        assert!(start("rotated:13600000").wait().unwrap().success());
+        assert!(start("rotated:13600000", CONTACT).wait().unwrap().success());
         assert_eq!(read().issued_at_ms, 13_600_000);
+        assert_eq!(subject_claim(&read().token), CONTACT);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            assert_eq!(
-                std::fs::metadata(config.apple_signature_path())
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
-                0o600
-            );
+            let cache = config.apple_signature_path();
+            for path in [&cache, &cache.with_extension("lock")] {
+                assert_eq!(
+                    std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
         }
+    }
+
+    #[test]
+    fn non_apple_signature_uses_the_current_subject_without_rotating_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_config(dir.path());
+        let subscription = SubscriptionInfo::new(
+            "https://fcm.googleapis.com/wp/example".into(),
+            String::new(),
+            String::new(),
+        );
+        let original = config.sign(&subscription, ORIGIN).unwrap();
+        let changed = config.sign(&subscription, CONTACT).unwrap();
+        assert_eq!(subject_claim(&original.auth_t), ORIGIN);
+        assert_eq!(subject_claim(&changed.auth_t), CONTACT);
+        assert_eq!(original.auth_k, changed.auth_k);
+        assert!(!config.apple_signature_path().exists());
     }
 
     #[tokio::test]
@@ -402,19 +446,13 @@ mod tests {
         let a = database(&path).await;
         fixture(&a).await;
         let b = database(&path).await;
-        let (first, second) = tokio::join!(
-            load(&a, dir.path(), Some(ORIGIN), None, None),
-            load(&b, dir.path(), Some(ORIGIN), None, None),
-        );
+        let (first, second) = tokio::join!(load(&a, dir.path()), load(&b, dir.path()));
         let first = first.unwrap();
         assert_eq!(first.public_key, second.unwrap().public_key);
-        assert_eq!(first.subject, ORIGIN);
         a.close().await;
         b.close().await;
         let c = database(&path).await;
-        let after = load(&c, dir.path(), Some(ORIGIN), None, None)
-            .await
-            .unwrap();
+        let after = load(&c, dir.path()).await.unwrap();
         assert_eq!(after.public_key, first.public_key);
         #[cfg(unix)]
         {
@@ -430,86 +468,59 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn unavailable_subject_and_explicit_settings_never_create_a_fallback_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let pool = database(&dir.path().join("push.sqlite")).await;
-        fixture(&pool).await;
-        let path = dir.path().join(MANAGED_KEY_FILE);
-        for origin in [
-            None,
-            Some("http://lvk.example.org"),
-            Some("https://lvk.example.org/not-an-origin"),
-        ] {
-            let result = load(&pool, dir.path(), origin, None, None).await;
-            assert_eq!(result.err(), Some(ConfigError::SubjectRequired));
+    #[test]
+    fn subject_accepts_https_and_mailto_contact_uris() {
+        for value in [ORIGIN, CONTACT, "https://example.org/contact"] {
+            assert!(valid_subject(value), "{value}");
         }
-        for subject in [
+        for value in [
             "",
             "http://example.org",
             "mailto:",
             "mailto:bad",
+            "mailto:a@b@example.org",
+            "mailto:a@example.org?subject=hello",
             "https://user@example.org",
+            "https://example.org/#contact",
+            "https:///example.org",
+            "https://example.org/\t",
+            "https://example.org/\\invalid",
+            "https://example.org/\0",
         ] {
-            let result = load(
-                &pool,
-                dir.path(),
-                Some(ORIGIN),
-                None,
-                Some(OsStr::new(subject)),
-            )
-            .await;
-            assert_eq!(result.err(), Some(ConfigError::InvalidSubject));
+            assert!(!valid_subject(value), "{value:?}");
         }
-        let explicit = dir.path().join("explicit.pem");
-        let result = load(
-            &pool,
-            dir.path(),
-            Some(ORIGIN),
-            Some(explicit.as_os_str()),
-            None,
-        )
-        .await;
-        assert_eq!(result.err(), Some(ConfigError::ExplicitKeyUnavailable));
-        std::fs::write(&explicit, b"invalid pem").unwrap();
-        let result = load(
-            &pool,
-            dir.path(),
-            Some(ORIGIN),
-            Some(explicit.as_os_str()),
-            None,
-        )
-        .await;
-        assert_eq!(result.err(), Some(ConfigError::ExplicitKeyUnavailable));
-        assert!(!path.exists());
-        std::fs::remove_file(&explicit).unwrap();
-        create_managed(dir.path(), &explicit).unwrap();
-        let result = load(
-            &pool,
-            dir.path(),
-            Some(ORIGIN),
-            Some(explicit.as_os_str()),
-            Some(OsStr::new("mailto:admin@example.org")),
-        )
-        .await
-        .unwrap();
-        assert_eq!(result.subject, "mailto:admin@example.org");
-        assert!(!path.exists());
-        let managed = load(&pool, dir.path(), Some(ORIGIN), None, None)
+        assert!(!valid_subject(&format!(
+            "https://example.org/{}",
+            "a".repeat(2048)
+        )));
+    }
+
+    #[tokio::test]
+    async fn manually_restored_key_with_matching_identity_keeps_existing_subscriptions() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = database(&dir.path().join("push.sqlite")).await;
+        fixture(&pool).await;
+        let original = test_config(dir.path());
+        sqlx::query("INSERT INTO web_push_subscriptions VALUES (1)")
+            .execute(&pool)
             .await
             .unwrap();
-        let manual = load(
-            &pool,
-            dir.path(),
-            Some(ORIGIN),
-            Some(explicit.as_os_str()),
-            None,
-        )
-        .await
-        .unwrap();
-        assert_ne!(managed.public_key, manual.public_key);
-        assert_eq!(manual.public_key, result.public_key);
-        assert_eq!(manual.subject, ORIGIN);
+        assert_eq!(
+            load(&pool, dir.path()).await.err(),
+            Some(ConfigError::ManagedKeyUnavailable),
+        );
+        sqlx::query("INSERT INTO web_push_managed_key VALUES (1, ?)")
+            .bind(&original.public_key)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let restored = load(&pool, dir.path()).await.unwrap();
+        assert_eq!(restored.public_key, original.public_key);
+        let registrations: i64 = sqlx::query_scalar("SELECT count(*) FROM web_push_subscriptions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(registrations, 1);
     }
 
     #[tokio::test]
@@ -522,7 +533,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let result = load(&pool, dir.path(), Some(ORIGIN), None, None).await;
+        let result = load(&pool, dir.path()).await;
         assert_eq!(result.err(), Some(ConfigError::ManagedKeyUnavailable));
         assert!(!path.exists());
         sqlx::query("DELETE FROM web_push_subscriptions")
@@ -530,24 +541,20 @@ mod tests {
             .await
             .unwrap();
 
-        let original = load(&pool, dir.path(), Some(ORIGIN), None, None)
-            .await
-            .unwrap();
+        let original = load(&pool, dir.path()).await.unwrap();
         std::fs::write(&path, b"corrupt").unwrap();
-        let result = load(&pool, dir.path(), Some(ORIGIN), None, None).await;
+        let result = load(&pool, dir.path()).await;
         assert_eq!(result.err(), Some(ConfigError::ManagedKeyUnavailable));
         assert_eq!(std::fs::read(&path).unwrap(), b"corrupt");
         std::fs::remove_file(&path).unwrap();
-        let result = load(&pool, dir.path(), Some(ORIGIN), None, None).await;
+        let result = load(&pool, dir.path()).await;
         assert_eq!(result.err(), Some(ConfigError::ManagedKeyUnavailable));
         assert!(!path.exists());
         create_managed(dir.path(), &path).unwrap();
-        let result = load(&pool, dir.path(), Some(ORIGIN), None, None).await;
+        let result = load(&pool, dir.path()).await;
         assert_eq!(result.err(), Some(ConfigError::ManagedKeyUnavailable));
         std::fs::write(&path, original.pem).unwrap();
-        let restored = load(&pool, dir.path(), Some(ORIGIN), None, None)
-            .await
-            .unwrap();
+        let restored = load(&pool, dir.path()).await.unwrap();
         assert_eq!(restored.public_key, original.public_key);
     }
 }

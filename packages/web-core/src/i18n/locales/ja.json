@@ -3,6 +3,15 @@
   "name": "日本語",
   "translations": {
     "common": {
+      "webPush": {
+        "started": "実行開始",
+        "succeeded": "実行完了",
+        "failed": "実行失敗",
+        "cancelled": "実行キャンセル",
+        "input_requested": "回答待ち",
+        "async_questions": "質問が届きました",
+        "approval_requested": "承認待ち"
+      },
       "buildInfo": {
         "details": "ビルド情報",
         "development": "開発版",
@@ -1772,24 +1781,12 @@
         "loading": "読み込み中…",
         "learnMore": "詳しく見る",
         "codingAgent": "コーディングエージェント",
-        "notificationSound": "通知音",
-        "noSound": "音なし",
         "saving": "保存中…",
         "continue": "続行",
         "safetyBefore": "Lucky Vibe Kanbanは標準で",
         "safetyAfter": "を指定してAIコーディングエージェントを実行します。エージェントの動作を必ず確認してください。",
         "saveUnconfirmed": "保存結果を確認できませんでした。再試行する前に現在の設定を確認してください。",
         "safetyEnd": "。"
-      },
-      "notificationSounds": {
-        "ABSTRACT_SOUND1": "抽象音1",
-        "ABSTRACT_SOUND2": "抽象音2",
-        "ABSTRACT_SOUND3": "抽象音3",
-        "ABSTRACT_SOUND4": "抽象音4",
-        "COW_MOOING": "牛の鳴き声",
-        "PHONE_VIBRATION": "スマートフォンの振動音",
-        "ROOSTER": "鶏の鳴き声",
-        "FAHHHHH": "Fahhhhh"
       },
       "workspaceWiki": {
         "qualityWarnings": "公開済みWiki・品質警告あり",
@@ -2396,20 +2393,6 @@
             }
           },
           "notifications": {
-            "title": "通知",
-            "description": "通知を受け取るタイミングと方法を制御します。",
-            "sound": {
-              "label": "音声通知",
-              "helper": "タスク試行の実行が完了したときに音を再生します。",
-              "fileLabel": "音声",
-              "filePlaceholder": "音声を選択",
-              "fileHelper": "タスク完了時に再生する音声を選択してください。音量ボタンをクリックしてプレビューできます。",
-              "preview": "通知音を試聴"
-            },
-            "push": {
-              "label": "OS通知（全体ON/OFF）",
-              "helper": "サーバーが動く端末に、選択したイベントのOS通知を表示します。Web Push登録とは独立しています。"
-            },
             "webPush": "Web Push"
           },
           "messageInput": {
@@ -2843,7 +2826,7 @@
           "account": "このブラウザの接続状態とログアウト。設定値は変更しません。",
           "general": "主にLVKインスタンス共通の設定です。端末だけに保存する項目と、即時反映される操作は各欄に示します。",
           "execution": "このLVKインスタンスで新しく始める作業の既定値です。既存のRunの入力は変更しません。",
-          "notifications": "通知音・OS通知はインスタンス共通。Web Pushは選択中のProjectと、この端末の購読を管理します。",
+          "notifications": "選択中のProjectとこのブラウザのWeb Push購読を管理します。",
           "agents": "LVK実行設定（Configuration）は起動時の既定値です。下部のnative設定はAgent自身のUser / Projectファイル、ProfileはAgent側の名前付き設定です。Filesは原文、Effective Configは解決結果の確認です。",
           "agent-tools": "Agent native User / Projectに保存するMCP接続先とSkillsを項目単位で管理します。MCP全体JSONやnative設定内のツール入口と保存対象を共有するため、変更後は各画面で最新値を確認してください。",
           "remote-projects": "選択したProjectに保存します。名前・色、既定WorkspaceとKanban列を管理します。",
@@ -2954,26 +2937,6 @@
         "loadError": "エディターのリンクを読み込めませんでした。再試行する前に連携設定とアクセス権を確認してください。"
       },
       "notifications": {
-        "os": {
-          "scope": "OS通知はサーバーが動く端末に表示され、設定はこのLVKサーバーの全利用者・全Projectで共通です。上のWeb Push登録とは独立しています。変更は画面の保存操作で反映されます。全イベントOFFでも質問・承認の操作は残ります。通知音は従来の設定に従います。",
-          "question": {
-            "label": "仕様質問待ち",
-            "description": "実行中のエージェントが回答を求めたとき。"
-          },
-          "approval": {
-            "label": "実行承認待ち",
-            "description": "実行中のエージェントの操作が承認待ちになったとき。"
-          },
-          "success": {
-            "label": "実行成功",
-            "description": "Workspaceの実行処理が正常に終了したとき。Run成功・テスト合格・自動マージ公開を保証する通知ではありません。"
-          },
-          "failure": {
-            "label": "実行失敗",
-            "description": "Workspaceの実行処理が失敗したとき。ユーザーによる停止は通知しません。"
-          },
-          "languageHint": "「ブラウザ設定」を選んだ場合、OS通知にはこのサーバーで最後に設定を保存したブラウザの言語を使います。まだ保存されていない場合は英語になります。"
-        },
         "web": {
           "started": {
             "label": "Run開始",
@@ -3004,11 +2967,17 @@
             "description": "Runがキャンセルで終了したとき。"
           },
           "title": "ブラウザのWeb Push通知",
-          "scope": "ユーザー・Project・登録端末ごとに、質問・承認待ち・Run開始と終了を通知します。イベントの変更はすぐに保存され、その登録だけに適用されます。Issue名や質問本文は通知に表示しません。通知を拒否してもLVKは使えます。",
+          "scope": "ユーザー・プロジェクト・登録端末ごとに、質問、承認依頼、実行の開始と結果を受け取れます。イベント設定はその登録にだけ適用されます。ロック画面を含め、通知にはIssue番号とタイトルが表示されます。",
           "unsupported": "この環境では利用できません。HTTPSの対応ブラウザを使用してください。",
           "serverRequired": "サーバーのWeb Push設定が必要です。",
-          "subjectRequired": "Web Pushを利用できません。公開HTTPS URLまたは有効なLVK_WEB_PUSH_SUBJECTの設定を管理者に依頼してください。",
-          "explicitKeyUnavailable": "Web Pushを利用できません。設定済みのVAPID鍵の確認を管理者に依頼してください。",
+          "subjectRequired": "Web Pushを利用できません。Web Pushの連絡先URIの設定を管理者に依頼してください。",
+          "subjectRequiredAdmin": "Web Pushを利用するには、詳細設定で連絡先URIを指定してください。",
+          "advanced": "詳細設定",
+          "subjectLabel": "Web Pushの連絡先URI（VAPID Subject）",
+          "subjectHint": "この連絡先URIはPushサービスに送信されます。HTTPS URLまたは mailto: アドレスを入力してください。空欄の場合は、このサーバーの公開HTTPS URLを使用します。",
+          "subjectSaved": "Web Pushの連絡先URIを保存しました。",
+          "invalidSubject": "HTTPS URLまたは mailto: アドレスを入力してください。",
+          "deliveryUnavailable": "Web Pushを配送できません。サーバー管理者に問い合わせてください。",
           "managedKeyUnavailable": "Web Pushを利用できません。インスタンスのVAPID鍵の確認または復元を管理者に依頼してください。",
           "enable": "この端末でON / 再登録",
           "disable": "OFF / 購読解除",

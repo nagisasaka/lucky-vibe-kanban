@@ -1,7 +1,6 @@
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use db::{self, DBService, models::execution_process::ExecutionProcess};
 use executors::approvals::{ExecutorApprovalError, ExecutorApprovalService};
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -11,39 +10,23 @@ use utils::approvals::{
 };
 use uuid::Uuid;
 
-use crate::services::{approvals::Approvals, notification::NotificationService};
+use crate::services::approvals::Approvals;
 
 type ApprovalWaiter = futures::future::Shared<futures::future::BoxFuture<'static, ApprovalOutcome>>;
 
 pub struct ExecutorApprovalBridge {
     approvals: Approvals,
-    notifications: Option<(DBService, NotificationService)>,
     execution_process_id: Uuid,
     /// Waiters stored between create and wait phases, keyed by approval_id.
     waiters: Mutex<HashMap<String, ApprovalWaiter>>,
 }
 
 impl ExecutorApprovalBridge {
-    pub fn new(
-        approvals: Approvals,
-        db: DBService,
-        notification_service: NotificationService,
-        execution_process_id: Uuid,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            approvals,
-            notifications: Some((db, notification_service)),
-            execution_process_id,
-            waiters: Mutex::new(HashMap::new()),
-        })
-    }
-
     /// The process host owns waiters across application reconnects. Its canonical
     /// event stream supplies the UI, so it does not open the application's DB.
     pub fn for_process_host(approvals: Approvals, run_attempt_id: Uuid) -> Arc<Self> {
         Arc::new(Self {
             approvals,
-            notifications: None,
             execution_process_id: run_attempt_id,
             waiters: Mutex::new(HashMap::new()),
         })
@@ -53,7 +36,6 @@ impl ExecutorApprovalBridge {
         &self,
         tool_name: &str,
         is_question: bool,
-        question_count: Option<usize>,
         timeout: Option<Duration>,
     ) -> Result<String, ExecutorApprovalError> {
         let request = ApprovalRequest::new_with_timeout(
@@ -75,37 +57,6 @@ impl ExecutorApprovalBridge {
             .lock()
             .await
             .insert(approval_id.clone(), waiter);
-
-        let Some((db, notification_service)) = &self.notifications else {
-            return Ok(approval_id);
-        };
-
-        let (workspace_name, workspace_id) =
-            ExecutionProcess::load_context(&db.pool, self.execution_process_id)
-                .await
-                .map(|ctx| {
-                    let name = ctx
-                        .workspace
-                        .name
-                        .unwrap_or_else(|| ctx.workspace.branch.clone());
-                    (Some(name), Some(ctx.workspace.id))
-                })
-                .unwrap_or_else(|_| (None, None));
-
-        let content = if let Some(count) = question_count {
-            crate::services::notification::text::OwnedNotification::Questions {
-                workspace: workspace_name.as_deref(),
-                count,
-            }
-        } else {
-            crate::services::notification::text::OwnedNotification::Approval {
-                workspace: workspace_name.as_deref(),
-                tool: tool_name,
-            }
-        };
-        notification_service
-            .notify_owned(content, workspace_id)
-            .await;
 
         Ok(approval_id)
     }
@@ -185,26 +136,24 @@ impl ExecutorApprovalService for ExecutorApprovalBridge {
     }
 
     async fn create_tool_approval(&self, tool_name: &str) -> Result<String, ExecutorApprovalError> {
-        self.create_internal(tool_name, false, None, None).await
+        self.create_internal(tool_name, false, None).await
     }
 
     async fn create_question_approval(
         &self,
         tool_name: &str,
-        question_count: usize,
+        _question_count: usize,
     ) -> Result<String, ExecutorApprovalError> {
-        self.create_internal(tool_name, true, Some(question_count), None)
-            .await
+        self.create_internal(tool_name, true, None).await
     }
 
     async fn create_question_approval_with_timeout(
         &self,
         tool_name: &str,
-        question_count: usize,
+        _question_count: usize,
         timeout: Option<Duration>,
     ) -> Result<String, ExecutorApprovalError> {
-        self.create_internal(tool_name, true, Some(question_count), timeout)
-            .await
+        self.create_internal(tool_name, true, timeout).await
     }
 
     async fn wait_tool_approval(
@@ -259,7 +208,7 @@ mod tests {
             matches!(bridge.wait_tool_approval(&id, CancellationToken::new()).await.unwrap(), ApprovalStatus::Denied { reason: Some(reason) } if reason == "No")
         );
         let id = bridge
-            .create_internal("edit", false, None, Some(Duration::from_millis(1)))
+            .create_internal("edit", false, Some(Duration::from_millis(1)))
             .await
             .unwrap();
         assert!(matches!(

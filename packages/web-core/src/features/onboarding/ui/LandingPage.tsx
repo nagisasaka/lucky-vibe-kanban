@@ -1,72 +1,21 @@
 import { useTranslation } from 'react-i18next';
-import { notificationSoundLabel } from '@/shared/lib/notificationSoundLabel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpenIcon,
-  BirdIcon,
   CheckIcon,
-  CowIcon,
-  DeviceMobileIcon,
   GithubLogoIcon,
-  MusicNoteIcon,
-  MusicNotesIcon,
-  SpeakerHighIcon,
-  SpeakerXIcon,
   WarningIcon,
-  WaveformIcon,
-  type Icon,
 } from '@phosphor-icons/react';
 import { LVK_GITHUB_URL } from '@vibe/ui/lib/repository';
-import {
-  BaseCodingAgent,
-  SoundFile,
-  ThemeMode,
-  type EditorConfig,
-} from 'shared/types';
+import { BaseCodingAgent, ThemeMode, type EditorConfig } from 'shared/types';
 import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import { useTheme } from '@/shared/hooks/useTheme';
 import { AgentIcon, getAgentName } from '@/shared/components/AgentIcon';
 import { ExternalEditorSettings } from '@/shared/components/ExternalEditorSettings';
 import { filterVisibleAgents } from '@/shared/lib/agentVisibility';
-import { cn, playSound } from '@/shared/lib/utils';
+import { cn } from '@/shared/lib/utils';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
-
-type SoundOption = {
-  value: SoundFile;
-  icon: Icon;
-};
-
-const SOUND_OPTIONS: SoundOption[] = [
-  {
-    value: SoundFile.ABSTRACT_SOUND1,
-    icon: WaveformIcon,
-  },
-  {
-    value: SoundFile.ABSTRACT_SOUND2,
-    icon: MusicNoteIcon,
-  },
-  {
-    value: SoundFile.ABSTRACT_SOUND3,
-    icon: MusicNotesIcon,
-  },
-  {
-    value: SoundFile.ABSTRACT_SOUND4,
-    icon: SpeakerHighIcon,
-  },
-  {
-    value: SoundFile.COW_MOOING,
-    icon: CowIcon,
-  },
-  {
-    value: SoundFile.PHONE_VIBRATION,
-    icon: DeviceMobileIcon,
-  },
-  {
-    value: SoundFile.ROOSTER,
-    icon: BirdIcon,
-  },
-];
 
 const AGENT_PRIORITY: BaseCodingAgent[] = [
   BaseCodingAgent.CLAUDE_CODE,
@@ -85,11 +34,6 @@ const SOCIAL_LINKS = [
     icon: BookOpenIcon,
   },
 ];
-
-function randomDefaultSoundFile(): SoundFile {
-  const randomIndex = Math.floor(Math.random() * SOUND_OPTIONS.length);
-  return SOUND_OPTIONS[randomIndex]?.value ?? SoundFile.COW_MOOING;
-}
 
 function resolveTheme(theme: ThemeMode): 'light' | 'dark' {
   if (theme === ThemeMode.SYSTEM) {
@@ -115,8 +59,6 @@ export function LandingPage() {
   const [editorConfig, setEditorConfig] = useState<EditorConfig>({
     entries: [],
   });
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [soundFile, setSoundFile] = useState<SoundFile>(randomDefaultSoundFile);
   const hasRedirectedToRootRef = useRef(false);
 
   const logoSrc =
@@ -171,22 +113,8 @@ export function LandingPage() {
     });
   }, [config?.hidden_agents, profiles, selectedAgent]);
 
-  const previewSound = async (value: SoundFile) => {
-    try {
-      await playSound(`/api/sounds/${value}`);
-    } catch (err) {
-      console.error('Failed to play sound:', err);
-    }
-  };
-
   const openExternalLink = (url: string) => {
     window.open(url, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleSoundSelect = (value: SoundFile) => {
-    setSoundEnabled(true);
-    setSoundFile(value);
-    void previewSound(value);
   };
 
   const canContinue = !saving;
@@ -205,11 +133,6 @@ export function LandingPage() {
           variant: null,
         },
         editor: editorConfig,
-        notifications: {
-          ...config.notifications,
-          sound_enabled: soundEnabled,
-          sound_file: soundFile,
-        },
       },
       (message) => setSaveError(message)
     );
@@ -281,10 +204,8 @@ export function LandingPage() {
           </div>
         </header>
 
-        {/* 3-column grid */}
         <div className="min-h-0 flex-1 overflow-y-auto px-double pb-double">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-double">
-            {/* Column 1: Coding Agent */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-double">
             <section className="space-y-half">
               <h2 className="text-sm font-medium text-high">
                 {t('onboarding.codingAgent')}
@@ -336,79 +257,6 @@ export function LandingPage() {
                   {t('onboarding.saveUnconfirmed')} {saveError}
                 </p>
               )}
-            </section>
-
-            {/* Column 3: Notification Sound */}
-            <section className="space-y-half">
-              <h2 className="text-sm font-medium text-high">
-                {t('onboarding.notificationSound')}
-              </h2>
-              <div className="grid gap-1.5">
-                {SOUND_OPTIONS.map((option) => {
-                  const Icon = option.icon;
-                  const selected = soundEnabled && soundFile === option.value;
-
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => handleSoundSelect(option.value)}
-                      aria-pressed={selected}
-                      className={cn(
-                        'flex items-center gap-base rounded-sm border px-base py-half text-left',
-                        selected
-                          ? 'border-brand bg-brand/10'
-                          : 'border-border bg-panel hover:bg-primary'
-                      )}
-                    >
-                      <Icon
-                        className={cn(
-                          'size-icon-sm shrink-0',
-                          selected ? 'text-brand' : 'text-normal'
-                        )}
-                        weight={selected ? 'fill' : 'bold'}
-                      />
-                      <span className="text-sm text-normal flex-1 truncate">
-                        {notificationSoundLabel(option.value, t)}
-                      </span>
-                      {selected && (
-                        <CheckIcon
-                          className="size-icon-xs text-brand shrink-0"
-                          weight="bold"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setSoundEnabled(false)}
-                  aria-pressed={!soundEnabled}
-                  className={cn(
-                    'flex items-center gap-base rounded-sm border px-base py-half text-left',
-                    !soundEnabled
-                      ? 'border-brand bg-brand/10'
-                      : 'border-border bg-panel hover:bg-primary'
-                  )}
-                >
-                  <SpeakerXIcon
-                    className={cn(
-                      'size-icon-sm shrink-0',
-                      !soundEnabled ? 'text-brand' : 'text-normal'
-                    )}
-                    weight={!soundEnabled ? 'fill' : 'bold'}
-                  />
-                  <span className="text-sm text-normal flex-1">
-                    {t('onboarding.noSound')}
-                  </span>
-                  {!soundEnabled && (
-                    <CheckIcon
-                      className="size-icon-xs text-brand shrink-0"
-                      weight="bold"
-                    />
-                  )}
-                </button>
-              </div>
             </section>
           </div>
         </div>

@@ -27,11 +27,6 @@ api.saved = {
   theme: "SYSTEM",
   language: "ja",
   executor_profile: { executor: "CLAUDE_CODE", variant: null },
-  notifications: {
-    sound_enabled: false,
-    push_enabled: false,
-    sound_file: "COW_MOOING",
-  },
 };
 api.saveCount = 0;
 api.requests = [];

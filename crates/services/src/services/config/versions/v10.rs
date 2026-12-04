@@ -6,11 +6,10 @@ use serde_json::Value;
 use ts_rs::TS;
 
 pub use super::v9::{
-    DarkColorTheme, EditorConfig, GitHubConfig, LightColorTheme, NotificationConfig,
-    SendMessageShortcut, ShowcaseState, SoundFile, ThemeMode,
+    DarkColorTheme, EditorConfig, GitHubConfig, LightColorTheme, SendMessageShortcut,
+    ShowcaseState, ThemeMode,
 };
 use super::{v2, v3, v4, v5, v6, v9};
-use crate::services::notification::text::NotificationLanguage;
 
 fn default_git_branch_prefix() -> String {
     "vk".to_string()
@@ -88,7 +87,6 @@ pub struct Config {
     pub executor_profile: ExecutorProfileId,
     pub disclaimer_acknowledged: bool,
     pub onboarding_acknowledged: bool,
-    pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub workspace_dir: Option<String>,
@@ -100,11 +98,6 @@ pub struct Config {
     )]
     #[ts(as = "String")]
     pub language: String,
-    /// Last browser locale supplied with an explicit server-wide config save.
-    /// This is a notification hint, not a user preference or UI language override.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub notification_browser_language: Option<String>,
     #[serde(default = "default_git_branch_prefix")]
     pub git_branch_prefix: String,
     #[serde(default)]
@@ -131,31 +124,6 @@ pub struct Config {
 impl Config {
     pub const VERSION: &str = "v10";
 
-    pub fn notification_language(&self) -> NotificationLanguage {
-        let is_japanese = self
-            .language
-            .split(['-', '_'])
-            .next()
-            .is_some_and(|base| base.eq_ignore_ascii_case("ja"));
-        if is_japanese
-            || (self.language == "BROWSER"
-                && self.notification_browser_language.as_deref() == Some("ja"))
-        {
-            NotificationLanguage::Ja
-        } else {
-            NotificationLanguage::En
-        }
-    }
-
-    pub fn capture_browser_notification_language(&mut self, hint: Option<&str>, previous: &Config) {
-        self.notification_browser_language = hint
-            .map(|hint| match hint.split(['-', '_']).next() {
-                Some(base) if base.eq_ignore_ascii_case("ja") => "ja".to_string(),
-                _ => "en".to_string(),
-            })
-            .or_else(|| previous.notification_browser_language.clone());
-    }
-
     fn from_v9_config(old: v9::Config) -> Self {
         Self {
             config_version: Self::VERSION.into(),
@@ -165,14 +133,12 @@ impl Config {
             executor_profile: old.executor_profile,
             disclaimer_acknowledged: old.disclaimer_acknowledged,
             onboarding_acknowledged: old.onboarding_acknowledged,
-            notifications: old.notifications,
             editor: old.editor,
             github: old.github,
             workspace_dir: old.workspace_dir,
             last_app_version: old.last_app_version,
             show_release_notes: old.show_release_notes,
             language: default_language(),
-            notification_browser_language: old.notification_browser_language,
             git_branch_prefix: old.git_branch_prefix,
             showcases: old.showcases,
             pr_auto_description_enabled: old.pr_auto_description_enabled,
@@ -408,54 +374,27 @@ mod tests {
     }
 
     #[test]
-    fn notification_browser_hint_is_optional_persisted_and_never_overrides_explicit_language() {
-        let original = Config::default();
-        assert!(original.notification_browser_language.is_none());
-        let mut next = original.clone();
-        next.capture_browser_notification_language(Some("ja-JP"), &original);
-        assert!(matches!(
-            next.notification_language(),
-            NotificationLanguage::Ja
-        ));
-        let stored = serde_json::to_string(&next).unwrap();
-        let reloaded: Config = serde_json::from_str(&stored).unwrap();
-        assert_eq!(
-            reloaded.notification_browser_language.as_deref(),
-            Some("ja")
-        );
-        let mut old_client_save = original.clone();
-        old_client_save.capture_browser_notification_language(None, &reloaded);
-        assert!(matches!(
-            old_client_save.notification_language(),
-            NotificationLanguage::Ja
-        ));
-        next.language = "en".into();
-        assert!(matches!(
-            next.notification_language(),
-            NotificationLanguage::En
-        ));
-        next.language = "de".into();
-        assert!(matches!(
-            next.notification_language(),
-            NotificationLanguage::En
-        ));
-        next.language = "BROWSER".into();
-        next.capture_browser_notification_language(Some("zh-TW"), &reloaded);
-        assert!(matches!(
-            next.notification_language(),
-            NotificationLanguage::En
-        ));
-        let mut legacy = serde_json::to_value(Config::default()).unwrap();
-        legacy
-            .as_object_mut()
-            .unwrap()
-            .remove("notification_browser_language");
-        assert!(matches!(
-            serde_json::from_value::<Config>(legacy)
-                .unwrap()
-                .notification_language(),
-            NotificationLanguage::En
-        ));
+    fn retired_host_notifications_do_not_affect_other_settings() {
+        for mut fixture in [
+            serde_json::to_value(Config::default()).unwrap(),
+            serde_json::to_value(v9::Config::default()).unwrap(),
+        ] {
+            fixture["workspace_dir"] = "/kept".into();
+            fixture["language"] = "ja".into();
+            fixture["notifications"] = serde_json::json!({
+                "sound_enabled": false,
+                "push_enabled": true,
+                "push_event_mask": 3,
+                "sound_file": "ROOSTER",
+            });
+            fixture["notification_browser_language"] = "en".into();
+            let config = Config::from(fixture.to_string());
+            assert_eq!(config.workspace_dir.as_deref(), Some("/kept"));
+            assert_eq!(config.language, "ja");
+            let saved = serde_json::to_value(config).unwrap();
+            assert!(saved.get("notifications").is_none());
+            assert!(saved.get("notification_browser_language").is_none());
+        }
     }
 
     #[test]

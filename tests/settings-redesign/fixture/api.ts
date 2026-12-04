@@ -1,11 +1,6 @@
 // Browser-only fixture: no database, native files, provider or live server calls.
 export function installFixtureApi() {
   const calls: string[] = [];
-  const localeSaves: Array<{
-    language: string;
-    browserLanguage: string | null;
-  }> = [];
-  Object.defineProperty(window, "__fixtureLocaleSaves", { value: localeSaves });
   Object.defineProperty(window, "__settingsFixtureCalls", { value: calls });
   const params = new URLSearchParams(location.search);
   const role = params.get("role") ?? "admin";
@@ -22,11 +17,6 @@ export function installFixtureApi() {
     executor_profile: { executor: "CODEX", variant: null },
     disclaimer_acknowledged: true,
     onboarding_acknowledged: true,
-    notifications: {
-      sound_enabled: false,
-      push_enabled: false,
-      sound_file: "ABSTRACT_SOUND1",
-    },
     editor: { editor_type: "VS_CODE", entries: [] },
     github: {},
     workspace_dir: null,
@@ -218,12 +208,6 @@ export function installFixtureApi() {
         login_status: { status: "loggedout" },
       });
     if (path === "/api/config" && method === "PUT") {
-      localeSaves.push({
-        language: body.language,
-        browserLanguage: new Headers(init?.headers).get(
-          "X-LVK-Browser-Language",
-        ),
-      });
       if (params.get("failSave") === "true")
         return json({ success: false, message: "Fixture save rejected" }, 409);
       Object.assign(config, body);

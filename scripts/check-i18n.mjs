@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { webPushTitleKeys, webPushTitleSource } from "./web-push-i18n-keys.mjs";
 const rootIndex = process.argv.indexOf("--root");
 const root =
   rootIndex < 0
@@ -167,6 +168,13 @@ const placeholders = (s) =>
     .join(",");
 const pluralSuffix = /_(ordinal_)?(zero|one|two|few|many|other)$/;
 const translated = (value) => typeof value === "string" && value.trim() !== "";
+for (const key of webPushTitleKeys(root)) {
+  for (const language of requiredLocales) {
+    if (!translated(locales[language].common?.[key]))
+      add("missing-web-push-title", webPushTitleSource, 0, `${language}:${key}`);
+  }
+}
+
 // These callsites supply both count and formattedCount, or supply host for
 // translations that mention it. Retain their existing interpolation choices.
 const alternatePlaceholders = {

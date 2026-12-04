@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { currentLocalUserId } from '@/shared/lib/localIdentity';
+import { endpointHash } from './endpointHash';
+import { pushDeviceChanged } from './petNotificationCache';
 
 type Registration = {
   id: string;
@@ -12,21 +14,31 @@ type Status = {
   public_key: string | null;
   configuration_error?:
     | 'subject_required'
-    | 'invalid_subject'
-    | 'explicit_key_unavailable'
+    | 'delivery_unavailable'
     | 'managed_key_unavailable'
     | null;
+  vapid_subject?: string | null;
   registrations: Registration[];
   projects: { id: string; name: string }[];
 };
-async function request<T>(path = '', body?: unknown): Promise<T> {
+class WebPushRequestError extends Error {
+  constructor(readonly status: number) {
+    super(`Web Push: HTTP ${status}`);
+  }
+}
+
+async function request<T>(
+  path = '',
+  body?: unknown,
+  method = body === undefined ? 'GET' : 'POST'
+): Promise<T> {
   const response = await fetch(`/api/web-push${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  if (!response.ok) throw new Error(`Web Push: HTTP ${response.status}`);
+  if (!response.ok) throw new WebPushRequestError(response.status);
   return response.status === 204 ? (undefined as T) : response.json();
 }
 function decodeKey(value: string): Uint8Array<ArrayBuffer> {
@@ -35,16 +47,6 @@ function decodeKey(value: string): Uint8Array<ArrayBuffer> {
     (c) => c.charCodeAt(0)
   );
 }
-async function endpointHash(endpoint: string) {
-  return Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
-    )
-  )
-    .map((n) => n.toString(16).padStart(2, '0'))
-    .join('');
-}
-
 export function WebPushSettings() {
   const { t, i18n } = useTranslation('settings');
   const pushEvents = [
@@ -94,8 +96,15 @@ export function WebPushSettings() {
   const [project, setProject] = useState('');
   const [hash, setHash] = useState('');
   const [busy, setBusy] = useState(false);
+  const [draftSubject, setDraftSubject] = useState<string>();
+  const [subjectSaved, setSubjectSaved] = useState(false);
+  const subjectHintId = useId();
   const [error, setError] = useState<
-    'loadFailed' | 'actionUnconfirmed' | 'permissionDenied' | null
+    | 'loadFailed'
+    | 'actionUnconfirmed'
+    | 'permissionDenied'
+    | 'invalidSubject'
+    | null
   >(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const refresh = useCallback(async () => {
@@ -157,6 +166,7 @@ export function WebPushSettings() {
         subscription: subscription.toJSON(),
       });
       localStorage.setItem(ownerKey, owner);
+      window.dispatchEvent(new Event(pushDeviceChanged));
       await refresh();
     } catch (e) {
       setErrorDetail(e instanceof Error ? e.message : String(e));
@@ -182,6 +192,7 @@ export function WebPushSettings() {
           await registration?.pushManager.getSubscription()
         )?.unsubscribe();
       }
+      window.dispatchEvent(new Event(pushDeviceChanged));
       await refresh();
     } catch (e) {
       setErrorDetail(e instanceof Error ? e.message : String(e));
@@ -204,6 +215,33 @@ export function WebPushSettings() {
       setBusy(false);
     }
   };
+  const saveSubject = async () => {
+    if (draftSubject === undefined) return;
+    setBusy(true);
+    setError(null);
+    setErrorDetail(null);
+    setSubjectSaved(false);
+    try {
+      await request(
+        '/vapid-subject',
+        { subject: draftSubject.trim() || null },
+        'PUT'
+      );
+      await refresh();
+      setDraftSubject(undefined);
+      setSubjectSaved(true);
+    } catch (error) {
+      if (error instanceof WebPushRequestError && error.status === 400) {
+        setError('invalidSubject');
+      } else {
+        setError('actionUnconfirmed');
+        setErrorDetail(error instanceof Error ? error.message : String(error));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-base">
       <p className="text-high">{t('notifications.web.title')}</p>
@@ -214,11 +252,12 @@ export function WebPushSettings() {
         <p>
           {status.configuration_error === 'managed_key_unavailable'
             ? t('notifications.web.managedKeyUnavailable')
-            : status.configuration_error === 'explicit_key_unavailable'
-              ? t('notifications.web.explicitKeyUnavailable')
-              : status.configuration_error === 'subject_required' ||
-                  status.configuration_error === 'invalid_subject'
-                ? t('notifications.web.subjectRequired')
+            : status.configuration_error === 'delivery_unavailable'
+              ? t('notifications.web.deliveryUnavailable')
+              : status.configuration_error === 'subject_required'
+                ? status.vapid_subject !== undefined
+                  ? t('notifications.web.subjectRequiredAdmin')
+                  : t('notifications.web.subjectRequired')
                 : t('notifications.web.serverRequired')}
         </p>
       ) : (
@@ -295,9 +334,55 @@ export function WebPushSettings() {
         </div>
       ))}
       <p className="text-sm text-low">{t('notifications.web.deviceHint')}</p>
+      {status?.vapid_subject !== undefined && (
+        <details className="rounded border p-base text-sm">
+          <summary className="cursor-pointer text-high">
+            {t('notifications.web.advanced')}
+          </summary>
+          <div className="mt-base space-y-base">
+            <label className="block space-y-half">
+              <span className="block text-high">
+                {t('notifications.web.subjectLabel')}
+              </span>
+              <input
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                aria-describedby={subjectHintId}
+                className="w-full rounded border bg-primary p-half text-high"
+                disabled={busy}
+                value={draftSubject ?? status.vapid_subject ?? ''}
+                onChange={(event) => {
+                  setDraftSubject(event.target.value);
+                  setSubjectSaved(false);
+                }}
+              />
+            </label>
+            <p id={subjectHintId} className="text-low">
+              {t('notifications.web.subjectHint')}
+            </p>
+            <button
+              type="button"
+              disabled={busy || draftSubject === undefined}
+              onClick={() => void saveSubject()}
+              className="rounded border bg-secondary text-high px-base py-half disabled:opacity-50"
+            >
+              {t('common:buttons.save')}
+            </button>
+            {subjectSaved && (
+              <p role="status" className="text-low">
+                {t('notifications.web.subjectSaved')}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
       {error && (
         <p role="alert" className="text-error">
-          {t(`notifications.web.${error}`)} {errorDetail}
+          {error === 'invalidSubject'
+            ? t('notifications.web.invalidSubject')
+            : t(`notifications.web.${error}`)}{' '}
+          {errorDetail}
         </p>
       )}
     </div>

@@ -7,9 +7,3 @@ export function cn(...inputs: ClassValue[]) {
   // return twMerge(clsx(inputs));
   return clsx(inputs);
 }
-
-/** Play notification sounds using the browser's audio implementation. */
-export async function playSound(url: string): Promise<void> {
-  const audio = new Audio(url);
-  await audio.play();
-}

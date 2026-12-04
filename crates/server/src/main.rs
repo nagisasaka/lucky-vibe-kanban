@@ -5,7 +5,7 @@ use deployment::{Deployment, DeploymentError};
 use server::{
     DeploymentImpl, routes,
     routes::sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
-    startup::finish_http_shutdown,
+    startup::{deployment_with_web_push, finish_http_shutdown},
     workflow_runtime::runner::{
         DeploymentAgentRunReconciliationBoundary, recover_stale_workflow_runs_with_boundary,
         spawn_workflow_completion_watcher,
@@ -96,7 +96,7 @@ async fn main() -> Result<(), VibeKanbanError> {
 
     let shutdown_token = CancellationToken::new();
 
-    let deployment = DeploymentImpl::new(shutdown_token.clone()).await?;
+    let (deployment, access, push) = deployment_with_web_push(shutdown_token.clone()).await?;
     // Report the engine on the server's own pool, not the host's sqlite3 CLI.
     let (sqlite_version, fts5, preupdate_hook, unlock_notify): (String, bool, bool, bool) =
         sqlx::query_as(
@@ -201,8 +201,7 @@ async fn main() -> Result<(), VibeKanbanError> {
         .set_server_addr(main_listener.local_addr()?)
         .expect("client server address already set");
 
-    let access = server_access::Access::from_env(deployment.db().pool.clone(), asset_dir())?;
-    let app_router = routes::router(deployment.clone(), access.clone()).await;
+    let app_router = routes::router(deployment.clone(), access, &push).await;
 
     // Production only: open browser
     if !cfg!(debug_assertions) {
@@ -243,6 +242,7 @@ async fn main() -> Result<(), VibeKanbanError> {
     finish_http_shutdown(&mut main_handle).await;
 
     perform_cleanup_actions(&deployment).await;
+    push.join().await;
 
     Ok(())
 }

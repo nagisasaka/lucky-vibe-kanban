@@ -1,9 +1,11 @@
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
+import { endpointHash } from './endpointHash';
 
 // Keep writes ordered across locale changes and component remounts. An older
 // in-flight request must settle before a newer locale can replace it.
 let pendingUpdate: Promise<void> = Promise.resolve();
+const checkedWorkers = new WeakSet<ServiceWorkerRegistration>();
 export function queuePushLocaleUpdate(update: () => Promise<void>) {
   const next = pendingUpdate.catch(() => undefined).then(update);
   pendingUpdate = next;
@@ -19,15 +21,14 @@ export async function synchronizeWebPushLocale(locale: string) {
   )
     return;
   const worker = await navigator.serviceWorker.getRegistration('/');
-  const subscription = await worker?.pushManager.getSubscription();
+  if (!worker) return;
+  const subscription = await worker.pushManager.getSubscription();
   if (!subscription) return;
-  const digest = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(subscription.endpoint)
-  );
-  const hash = Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
+  if (!checkedWorkers.has(worker)) {
+    checkedWorkers.add(worker);
+    void worker.update().catch(() => checkedWorkers.delete(worker));
+  }
+  const hash = await endpointHash(subscription.endpoint);
   const response = await fetch('/api/web-push', { credentials: 'same-origin' });
   if (!response.ok) return;
   const status: { registrations: { id: string; endpoint_hash: string }[] } =

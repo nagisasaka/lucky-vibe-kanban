@@ -1,5 +1,4 @@
 import type { SharedStorageUsage, SharedStorageKind } from 'shared/types';
-import { detectBrowserNotificationLanguage } from '@/i18n/config';
 import type {
   IntegrationValidationSettings,
   SaveIntegrationValidationSettings,
@@ -314,9 +313,6 @@ export function createMachineClient(
       handleApiResponse<Config>(
         await makeMachineRequest(runtime, target, '/api/config', {
           method: 'PUT',
-          headers: {
-            'X-LVK-Browser-Language': detectBrowserNotificationLanguage(),
-          },
           body: JSON.stringify(config),
         })
       ),

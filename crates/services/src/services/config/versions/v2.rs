@@ -1,10 +1,7 @@
-use std::path::PathBuf;
-
 use anyhow::Error;
 use serde::{Deserialize, Serialize};
 use strum_macros::EnumString;
 use ts_rs::TS;
-use utils::assets::SoundAssets;
 
 pub use crate::services::config::editor::EditorConfig;
 use crate::services::config::versions::v1;
@@ -24,7 +21,6 @@ pub(crate) struct Config {
     pub onboarding_acknowledged: bool,
     pub github_login_acknowledged: bool,
     pub telemetry_acknowledged: bool,
-    pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub analytics_enabled: Option<bool>,
@@ -41,8 +37,6 @@ impl Config {
                 return Err(e.into());
             }
         };
-
-        let old_config_clone = old_config.clone();
 
         let mut onboarding_acknowledged = old_config.onboarding_acknowledged;
 
@@ -65,7 +59,6 @@ impl Config {
             onboarding_acknowledged,
             github_login_acknowledged: old_config.github_login_acknowledged,
             telemetry_acknowledged: old_config.telemetry_acknowledged,
-            notifications: NotificationConfig::from(old_config_clone),
             editor: EditorConfig::from(old_config.editor),
             github: GitHubConfig::from(old_config.github),
             analytics_enabled: None,
@@ -98,7 +91,6 @@ impl Default for Config {
             onboarding_acknowledged: false,
             github_login_acknowledged: false,
             telemetry_acknowledged: false,
-            notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
             analytics_enabled: None,
@@ -128,41 +120,6 @@ impl From<v1::GitHubConfig> for GitHubConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct NotificationConfig {
-    pub sound_enabled: bool,
-    pub push_enabled: bool,
-    #[serde(default = "default_push_event_mask")]
-    pub push_event_mask: u8,
-    pub sound_file: SoundFile,
-}
-
-fn default_push_event_mask() -> u8 {
-    15
-}
-
-impl From<v1::Config> for NotificationConfig {
-    fn from(old: v1::Config) -> Self {
-        Self {
-            sound_enabled: old.sound_alerts,
-            push_enabled: old.push_notifications,
-            push_event_mask: default_push_event_mask(),
-            sound_file: SoundFile::from(old.sound_file), // Now SCREAMING_SNAKE_CASE
-        }
-    }
-}
-
-impl Default for NotificationConfig {
-    fn default() -> Self {
-        Self {
-            sound_enabled: true,
-            push_enabled: true,
-            push_event_mask: default_push_event_mask(),
-            sound_file: SoundFile::CowMooing,
-        }
-    }
-}
-
 impl Default for GitHubConfig {
     fn default() -> Self {
         Self {
@@ -181,101 +138,6 @@ impl GitHubConfig {
             .as_deref()
             .or(self.oauth_token.as_deref())
             .map(|s| s.to_string())
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS, EnumString)]
-#[ts(use_ts_enum)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-#[strum(serialize_all = "SCREAMING_SNAKE_CASE")]
-pub enum SoundFile {
-    AbstractSound1,
-    AbstractSound2,
-    AbstractSound3,
-    AbstractSound4,
-    CowMooing,
-    Fahhhhh,
-    PhoneVibration,
-    Rooster,
-}
-
-impl SoundFile {
-    pub fn to_filename(&self) -> &'static str {
-        match self {
-            SoundFile::AbstractSound1 => "abstract-sound1.wav",
-            SoundFile::AbstractSound2 => "abstract-sound2.wav",
-            SoundFile::AbstractSound3 => "abstract-sound3.wav",
-            SoundFile::AbstractSound4 => "abstract-sound4.wav",
-            SoundFile::CowMooing => "cow-mooing.wav",
-            SoundFile::Fahhhhh => "fahhhhh.wav",
-            SoundFile::PhoneVibration => "phone-vibration.wav",
-            SoundFile::Rooster => "rooster.wav",
-        }
-    }
-
-    // load the sound file from the embedded assets or cache
-    pub async fn serve(&self) -> Result<rust_embed::EmbeddedFile, Error> {
-        match SoundAssets::get(self.to_filename()) {
-            Some(content) => Ok(content),
-            None => {
-                tracing::error!("Sound file not found: {}", self.to_filename());
-                Err(anyhow::anyhow!(
-                    "Sound file not found: {}",
-                    self.to_filename()
-                ))
-            }
-        }
-    }
-    /// Get or create a cached sound file with the embedded sound data
-    pub async fn get_path(&self) -> Result<PathBuf, Box<dyn std::error::Error + Send + Sync>> {
-        use std::io::Write;
-
-        let filename = self.to_filename();
-        let cache_dir = utils::path::get_vibe_kanban_temp_dir().join("cache");
-        let cached_path = cache_dir.join(format!("sound-{filename}"));
-
-        // Check if cached file already exists and is valid
-        if cached_path.exists() {
-            // Verify file has content (basic validation)
-            if let Ok(metadata) = std::fs::metadata(&cached_path)
-                && metadata.len() > 0
-            {
-                return Ok(cached_path);
-            }
-        }
-
-        // File doesn't exist or is invalid, create it
-        let sound_data = SoundAssets::get(filename)
-            .ok_or_else(|| format!("Embedded sound file not found: {filename}"))?
-            .data;
-
-        // Ensure cache directory exists
-        std::fs::create_dir_all(&cache_dir)
-            .map_err(|e| format!("Failed to create cache directory: {e}"))?;
-
-        let mut file = std::fs::File::create(&cached_path)
-            .map_err(|e| format!("Failed to create cached sound file: {e}"))?;
-
-        file.write_all(&sound_data)
-            .map_err(|e| format!("Failed to write sound data to cached file: {e}"))?;
-
-        drop(file); // Ensure file is closed
-
-        Ok(cached_path)
-    }
-}
-
-impl From<v1::SoundFile> for SoundFile {
-    fn from(old: v1::SoundFile) -> Self {
-        match old {
-            v1::SoundFile::AbstractSound1 => SoundFile::AbstractSound1,
-            v1::SoundFile::AbstractSound2 => SoundFile::AbstractSound2,
-            v1::SoundFile::AbstractSound3 => SoundFile::AbstractSound3,
-            v1::SoundFile::AbstractSound4 => SoundFile::AbstractSound4,
-            v1::SoundFile::CowMooing => SoundFile::CowMooing,
-            v1::SoundFile::PhoneVibration => SoundFile::PhoneVibration,
-            v1::SoundFile::Rooster => SoundFile::Rooster,
-        }
     }
 }
 

@@ -74,7 +74,7 @@ test("PC: all categories and notification form are settled and opaque", async ({
 }) => {
   await page.setViewportSize({ width: 1440, height: 1040 });
   const dialog = await open(page, "?section=notifications");
-  await expect(page.locator("#sound-enabled")).not.toBeChecked();
+  await expect(dialog.getByText("Web Push", { exact: true })).toBeVisible();
   await expect(
     dialog
       .getByRole("navigation")
@@ -133,18 +133,18 @@ test("saving then editing or discarding clears stale success feedback", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1040 });
-  await open(page, "?section=notifications");
-  await page.locator("#sound-enabled").check();
+  await open(page, "?section=execution");
+  await page.locator("#manifest-in-commit-body").check();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   const success = page.getByText("✓ 設定が正常に保存されました！", {
     exact: true,
   });
   await expect(success).toBeVisible();
-  await page.locator("#sound-enabled").uncheck();
+  await page.locator("#manifest-in-commit-body").uncheck();
   await expect(page.getByRole("status")).toContainText("未保存");
   await expect(success).toHaveCount(0);
   await page.getByRole("button", { name: "破棄", exact: true }).click();
-  await expect(page.locator("#sound-enabled")).toBeChecked();
+  await expect(page.locator("#manifest-in-commit-body")).toBeChecked();
   await expect(
     page.getByText("• 未保存の変更があります", { exact: true }),
   ).toHaveCount(0);

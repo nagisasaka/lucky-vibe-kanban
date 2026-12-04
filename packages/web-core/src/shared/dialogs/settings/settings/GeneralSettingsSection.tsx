@@ -1,15 +1,9 @@
-import { notificationSoundLabel } from '@/shared/lib/notificationSoundLabel';
-import { OsNotificationEvents } from './OsNotificationEvents';
 import { ExternalEditorSettings } from '@/shared/components/ExternalEditorSettings';
 import { WebPushSettings } from '@/shared/components/web-push/WebPushSettings';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cloneDeep, isEqual, merge } from 'lodash';
-import {
-  FolderSimpleIcon,
-  SpeakerHighIcon,
-  SpinnerIcon,
-} from '@phosphor-icons/react';
+import { FolderSimpleIcon, SpinnerIcon } from '@phosphor-icons/react';
 import { FolderPickerDialog } from '@/shared/dialogs/shared/FolderPickerDialog';
 import {
   type BaseCodingAgent,
@@ -17,7 +11,6 @@ import {
   DEFAULT_PR_DESCRIPTION_PROMPT,
   type ExecutorProfileId,
   LightColorTheme,
-  SoundFile,
   ThemeMode,
 } from 'shared/types';
 import { getLanguageSelection } from '@/i18n/languages';
@@ -35,9 +28,8 @@ import {
   type MobileFontScale,
   useMobileFontScale,
 } from '@/shared/stores/useUiPreferencesStore';
-import { cn, playSound } from '@/shared/lib/utils';
+import { cn } from '@/shared/lib/utils';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
-import { IconButton } from '@vibe/ui/components/IconButton';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -181,14 +173,6 @@ export function GeneralSettingsSection({
     return () => window.removeEventListener('beforeunload', handler);
   }, [hasUnsavedChanges]);
 
-  const previewSound = async (soundFile: SoundFile) => {
-    try {
-      await playSound(`/api/sounds/${soundFile}`);
-    } catch (err) {
-      console.error('Failed to play sound:', err);
-    }
-  };
-
   const handleSave = async () => {
     if (!draft) return;
 
@@ -253,11 +237,6 @@ export function GeneralSettingsSection({
       </div>
     );
   }
-
-  const soundOptions = Object.values(SoundFile).map((sound) => ({
-    value: sound,
-    label: notificationSoundLabel(sound, t),
-  }));
 
   return (
     <>
@@ -608,89 +587,6 @@ export function GeneralSettingsSection({
         <SettingsCard title={t('settings.general.notifications.webPush')}>
           <p className="text-xs text-low">{t('settings.scope.push')}</p>
           <WebPushSettings />
-        </SettingsCard>
-      )}
-
-      {/* Notifications */}
-      {category === 'notifications' && (
-        <SettingsCard
-          title={t('settings.general.notifications.title')}
-          description={t('settings.general.notifications.description')}
-        >
-          <p className="text-xs text-low">{t('settings.scope.instance')}</p>
-          <SettingsCheckbox
-            id="sound-enabled"
-            label={t('settings.general.notifications.sound.label')}
-            description={t('settings.general.notifications.sound.helper')}
-            checked={draft?.notifications.sound_enabled ?? false}
-            onChange={(checked) =>
-              updateDraft({
-                notifications: {
-                  ...draft!.notifications,
-                  sound_enabled: checked,
-                },
-              })
-            }
-          />
-
-          {draft?.notifications.sound_enabled && (
-            <div className="ml-7 space-y-2">
-              <label className="text-sm font-medium text-normal">
-                {t('settings.general.notifications.sound.fileLabel')}
-              </label>
-              <div className="flex gap-2">
-                <div className="flex-1">
-                  <SettingsSelect
-                    value={draft.notifications.sound_file}
-                    options={soundOptions}
-                    onChange={(value: SoundFile) =>
-                      updateDraft({
-                        notifications: {
-                          ...draft.notifications,
-                          sound_file: value,
-                        },
-                      })
-                    }
-                    placeholder={t(
-                      'settings.general.notifications.sound.filePlaceholder'
-                    )}
-                  />
-                </div>
-                <IconButton
-                  icon={SpeakerHighIcon}
-                  onClick={() => previewSound(draft.notifications.sound_file)}
-                  aria-label={t('settings.general.notifications.sound.preview')}
-                  title={t('settings.general.notifications.sound.preview')}
-                />
-              </div>
-              <p className="text-sm text-low">
-                {t('settings.general.notifications.sound.fileHelper')}
-              </p>
-            </div>
-          )}
-
-          <SettingsCheckbox
-            id="push-notifications"
-            label={t('settings.general.notifications.push.label')}
-            description={t('settings.general.notifications.push.helper')}
-            checked={draft?.notifications.push_enabled ?? false}
-            onChange={(checked) =>
-              updateDraft({
-                notifications: {
-                  ...draft!.notifications,
-                  push_enabled: checked,
-                },
-              })
-            }
-          />
-          <OsNotificationEvents
-            mask={draft?.notifications.push_event_mask ?? 15}
-            onChange={(push_event_mask) =>
-              updateDraft({
-                notifications: { ...draft!.notifications, push_event_mask },
-              })
-            }
-          />
         </SettingsCard>
       )}
 

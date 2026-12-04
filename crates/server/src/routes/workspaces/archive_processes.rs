@@ -13,12 +13,9 @@ pub(crate) async fn check(root: Option<&str>) -> Result<(), ApiError> {
     let root = std::path::PathBuf::from(root);
     let observation = tokio::task::spawn_blocking(move || {
         let assets = if cfg!(debug_assertions) && !cfg!(feature = "developer-runtime") {
-            // RustEmbed reads this path at request time in debug builds, even
+            // Ordinary debug builds read this path at request time, even
             // when the executable was copied elsewhere and no fd is held open.
-            Some(Path::new(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../packages/local-web/dist"
-            )))
+            Some(Path::new(crate::routes::frontend::DEBUG_FRONTEND_DIST))
         } else {
             None
         };

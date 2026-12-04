@@ -2,9 +2,7 @@ use anyhow::Error;
 use executors::{executors::BaseCodingAgent, profile::ExecutorProfileId};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-pub use v7::{
-    EditorConfig, GitHubConfig, NotificationConfig, ShowcaseState, SoundFile, ThemeMode, UiLanguage,
-};
+pub use v7::{EditorConfig, GitHubConfig, ShowcaseState, ThemeMode, UiLanguage};
 
 use crate::services::config::versions::v7;
 
@@ -43,7 +41,6 @@ pub struct Config {
     pub onboarding_acknowledged: bool,
     #[serde(default)]
     pub remote_onboarding_acknowledged: bool,
-    pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub analytics_enabled: bool,
@@ -82,7 +79,6 @@ impl Config {
             disclaimer_acknowledged: old_config.disclaimer_acknowledged,
             onboarding_acknowledged: old_config.onboarding_acknowledged,
             remote_onboarding_acknowledged: false,
-            notifications: old_config.notifications,
             editor: old_config.editor,
             github: old_config.github,
             analytics_enabled,
@@ -137,7 +133,6 @@ impl Default for Config {
             disclaimer_acknowledged: false,
             onboarding_acknowledged: false,
             remote_onboarding_acknowledged: false,
-            notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
             analytics_enabled: true,

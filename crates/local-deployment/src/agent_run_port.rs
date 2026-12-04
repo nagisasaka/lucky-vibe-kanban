@@ -48,6 +48,7 @@ use crate::{
     agent_process_registry::{
         AgentProcessRegistry, RegisteredAgentProcess, RegisteredProcessPresence,
     },
+    domain_events::{DomainEvent, DomainEventPublisher},
     process_host::{
         HOST_PROTOCOL_VERSION, HostBootstrap, HostCommand, HostEventPayload, HostExecutionEnv,
         HostLaunchRequest, HostReady, journal::HostJournalReplay, read_host_subscription,
@@ -106,6 +107,7 @@ pub struct LocalAgentRunPort {
     live_event_senders: Arc<RwLock<HashMap<Uuid, broadcast::Sender<AgentLiveEvent>>>>,
     terminal_event_sender: broadcast::Sender<AgentRunTerminalEvent>,
     event_write_lock: Arc<Mutex<()>>,
+    domain_events: Option<DomainEventPublisher>,
     command_lock: Arc<Mutex<()>>,
     cancellation_reconciliation_locks: Arc<Mutex<HashMap<Uuid, Weak<Mutex<()>>>>>,
 }
@@ -273,8 +275,22 @@ impl LocalAgentRunPort {
             live_event_senders: Arc::new(RwLock::new(HashMap::new())),
             terminal_event_sender,
             event_write_lock: Arc::new(Mutex::new(())),
+            domain_events: None,
             command_lock: Arc::new(Mutex::new(())),
             cancellation_reconciliation_locks: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
+    pub(crate) fn with_domain_events(mut self, publisher: Option<DomainEventPublisher>) -> Self {
+        self.domain_events = publisher;
+        self
+    }
+
+    async fn publish_committed(&self, events: Vec<DomainEvent>) {
+        if let Some(publish) = &self.domain_events
+            && !events.is_empty()
+        {
+            publish(events).await;
         }
     }
 
@@ -618,7 +634,7 @@ impl LocalAgentRunPort {
             native_refs,
             payload,
         };
-        AgentEventRecord::append_and_project(&self.db.pool, &event)
+        let applied = AgentEventRecord::append_and_project(&self.db.pool, &event)
             .await
             .map_err(|error| AgentRunPortError::Unavailable(error.to_string()))?;
         let terminal_event = match &event.payload {
@@ -632,9 +648,23 @@ impl LocalAgentRunPort {
             _ => None,
         };
         let sender = self.sender(request.agent_run_id).await;
+        let notification = if self.domain_events.is_some()
+            && matches!(
+                applied,
+                executors::runtime::ReducerApply::Applied
+                    | executors::runtime::ReducerApply::AppliedDegraded
+            ) {
+            DomainEvent::from_committed(&event, request.workspace.workspace_id, false)
+        } else {
+            None
+        };
         let _ = sender.send(event);
         if let Some(terminal_event) = terminal_event {
             let _ = self.terminal_event_sender.send(terminal_event);
+        }
+        drop(_guard);
+        if let Some(event) = notification {
+            self.publish_committed(vec![event]).await;
         }
         Ok(())
     }
@@ -2324,6 +2354,7 @@ impl LocalAgentRunPort {
         .map_err(port_database)?
         .unwrap_or((None, None));
         let mut durable_events = Vec::new();
+        let mut started_events = HashSet::new();
         let mut live_events = Vec::new();
         let mut host_groups = Vec::new();
         let mut observed_sessions = Vec::new();
@@ -2394,6 +2425,7 @@ impl LocalAgentRunPort {
                         Some(event.event_id),
                         orchestration_identity,
                     ));
+                    started_events.insert(event.event_id);
                     projected_status = Some(AgentRunStatus::Running);
                 }
                 HostEventPayload::Mapped {
@@ -2626,11 +2658,21 @@ impl LocalAgentRunPort {
             .collect();
         // Deliver only after the batch commit, but retain host/native ordering
         // between transient progress and durable semantic events.
+        let mut published = Vec::new();
         for (_, group_events, group_live) in &host_groups {
             for staged in group_events {
                 let Some(event) = inserted_by_id.remove(&staged.event_id) else {
                     continue;
                 };
+                if self.domain_events.is_some()
+                    && let Some(notification) = DomainEvent::from_committed(
+                        &event,
+                        request.workspace.workspace_id,
+                        started_events.contains(&event.event_id),
+                    )
+                {
+                    published.push(notification);
+                }
                 let _ = sender.send(event);
             }
             for staged in group_live {
@@ -2642,8 +2684,11 @@ impl LocalAgentRunPort {
         debug_assert!(inserted_by_id.is_empty());
         debug_assert!(live_by_id.is_empty());
 
-        self.finish_host_projection(attempt, exited_process, terminal_ack)
-            .await
+        let result = self
+            .finish_host_projection(attempt, exited_process, terminal_ack)
+            .await;
+        self.publish_committed(published).await;
+        result
     }
 
     async fn finish_host_projection(
@@ -5045,6 +5090,67 @@ mod tests {
             .execute(&port.db.pool)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn domain_events_are_published_only_after_a_new_commit() {
+        let db = setup_runtime_db().await;
+        let (request, attempt) = persisted_codex_run(&db).await;
+        let event_id = Uuid::new_v4();
+        let (sent, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let pool = db.pool.clone();
+        let publisher: DomainEventPublisher = Arc::new(move |events| {
+            let pool = pool.clone();
+            let sent = sent.clone();
+            Box::pin(async move {
+                let persisted: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM agent_events WHERE event_id=?)",
+                )
+                .bind(event_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                assert!(persisted);
+                sent.send(events).unwrap();
+            })
+        });
+        let port = LocalAgentRunPort::new(db).with_domain_events(Some(publisher));
+        let timestamp = Utc::now();
+        let append = || {
+            port.append_event(
+                &request,
+                &attempt,
+                AgentEventPayload::LifecycleChanged {
+                    status: AgentRunStatus::Failed,
+                },
+                Vec::new(),
+                timestamp,
+                Some(event_id),
+            )
+        };
+        sqlx::raw_sql("CREATE TRIGGER reject_notification_event BEFORE INSERT ON agent_events BEGIN SELECT RAISE(ABORT,'fixture rollback'); END;")
+            .execute(&port.db.pool).await.unwrap();
+        assert!(append().await.is_err());
+        assert!(received.try_recv().is_err());
+        sqlx::query("DROP TRIGGER reject_notification_event")
+            .execute(&port.db.pool)
+            .await
+            .unwrap();
+        AgentRunRecord::mark_projection_degraded(&port.db.pool, request.agent_run_id)
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), append())
+            .await
+            .unwrap()
+            .unwrap();
+        let events = received.try_recv().unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(matches!(
+            events[0].kind,
+            crate::domain_events::DomainEventKind::Finished(AgentRunStatus::Failed)
+        ));
+        append().await.unwrap();
+        assert!(received.try_recv().is_err());
     }
 
     #[tokio::test]
