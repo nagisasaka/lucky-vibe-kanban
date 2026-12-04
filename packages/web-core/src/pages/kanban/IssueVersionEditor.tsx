@@ -42,7 +42,8 @@ interface VersionError {
 class VersionRequestError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    readonly cloneNotCreated: boolean
   ) {
     super(message);
   }
@@ -112,6 +113,8 @@ export function IssueVersionEditor({
   const cloneInFlight = useRef(false);
   const [cloning, setCloning] = useState(false);
   const [cloneError, setCloneError] = useState<VersionError | null>(null);
+  const [formerCurrent, setFormerCurrent] = useState<VersionMetadata>();
+  const [navigationBlocked, setNavigationBlocked] = useState(false);
   const [busyVersion, setBusyVersion] = useState<string | null>(null);
   const observedState = useRef<VersionState | null>(null);
   const requestSequence = useRef(0);
@@ -143,12 +146,10 @@ export function IssueVersionEditor({
     async function request<T>(
       path: string,
       body?: unknown,
-      method = 'GET',
-      keepalive = false
+      method = 'GET'
     ): Promise<T> {
       const response = await makeRequest(base + path, {
         method,
-        keepalive,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
       if (!response.ok) {
@@ -156,7 +157,8 @@ export function IssueVersionEditor({
         throw new VersionRequestError(
           detail?.message ||
             t('issueVersions.saveFailed', { status: response.status }),
-          response.status
+          response.status,
+          detail?.clone_not_created === true
         );
       }
       return response.json();
@@ -187,6 +189,7 @@ export function IssueVersionEditor({
       const after = next.versions.find(
         (item) => item.id === next.current_version_id
       );
+      if (before && after && before.id !== after.id) setFormerCurrent(before);
       if (before?.id !== after?.id || before?.revision !== after?.revision)
         onCurrentDescription(undefined);
       observedState.current = next;
@@ -338,8 +341,10 @@ export function IssueVersionEditor({
 
   function edit(id: string, field: VersionField, value: string) {
     const draft = draftsRef.current[id];
-    if (draft)
+    if (draft && draft.values[field] !== value) {
+      setNavigationBlocked(false);
       putDraft(id, { ...draft, values: { ...draft.values, [field]: value } });
+    }
   }
 
   function enqueue(id: string, fields: readonly VersionField[]) {
@@ -357,7 +362,7 @@ export function IssueVersionEditor({
     else queued.current.delete(id);
   }
 
-  async function saveQueued(keepalive = false) {
+  async function saveQueued(background = false) {
     if (saving.current) return saving.current;
     if (!queued.current.size) return;
     const pending = async () => {
@@ -375,11 +380,11 @@ export function IssueVersionEditor({
         setBusyVersion(id);
         activeSave.current = { id, values: fields };
         try {
+          // The UUID stays fixed even if a different version has become current.
           const next = await request<VersionState>(
             `/${id}`,
             versionPatch(captured),
-            'PATCH',
-            keepalive
+            'PATCH'
           );
           const saved = next.versions.find((item) => item.id === id);
           if (!saved) throw new Error(t('issueVersions.unknownSave'));
@@ -430,7 +435,7 @@ export function IssueVersionEditor({
       saving.current = null;
       setBusyVersion(null);
       if (retrySelectedDetail.current) setDetailRetry((count) => count + 1);
-      if (!keepalive)
+      if (!background || document.visibilityState === 'visible')
         void refreshShapeFallback(PROJECT_ISSUES_SHAPE, {
           project_id: projectId,
         }).catch(() => {});
@@ -450,14 +455,16 @@ export function IssueVersionEditor({
     );
   }
 
-  function flush(keepalive = false) {
+  function flush(background = false) {
     for (const id of Object.keys(draftsRef.current)) enqueue(id, versionFields);
-    return saveQueued(keepalive);
+    return saveQueued(background);
   }
 
   const flushOnHide = useRef(flush);
   flushOnHide.current = flush;
   useEffect(() => {
+    // Ordinary fetch avoids the browser's shared 64 KiB keepalive quota.
+    // A request started here is still best-effort if the page is destroyed.
     const pageHide = () => void flushOnHide.current(true);
     const visibilityChanged = () => {
       if (document.visibilityState === 'hidden') pageHide();
@@ -572,7 +579,7 @@ export function IssueVersionEditor({
         project_id: projectId,
       }).catch(() => {});
     } catch (error) {
-      if (error instanceof VersionRequestError && error.status < 500)
+      if (error instanceof VersionRequestError && error.cloneNotCreated)
         rememberClone(null);
       setCloneError({ versionId: id, message: String(error) });
     } finally {
@@ -591,6 +598,7 @@ export function IssueVersionEditor({
   const hasChanges = draft ? changedVersionFields(draft).length > 0 : false;
   const failure = selected ? saveErrors[selected] : undefined;
   const savedForReview = selected ? reviewed[selected] : undefined;
+  const blockedVersion = state.versions.find((item) => saveErrors[item.id]);
 
   return (
     <div className="space-y-base">
@@ -600,9 +608,41 @@ export function IssueVersionEditor({
           hasPending={hasPending}
           flush={async () => {
             await flush();
-            return !hasPending();
+            const blocked = hasPending();
+            setNavigationBlocked(blocked);
+            return !blocked;
           }}
         />
+      )}
+      {navigationBlocked && hasPending() && (
+        <div
+          className="flex items-center gap-half px-base text-error"
+          role="alert"
+        >
+          {blockedVersion
+            ? t('issueVersions.navigationSaveFailed', {
+                number: blockedVersion.version_number,
+              })
+            : t('issueVersions.navigationPending')}
+          {blockedVersion && blockedVersion.id !== selected && (
+            <PrimaryButton
+              variant="tertiary"
+              type="button"
+              onClick={() => setSelected(blockedVersion.id)}
+            >
+              {t('issueVersions.openVersion', {
+                number: blockedVersion.version_number,
+              })}
+            </PrimaryButton>
+          )}
+        </div>
+      )}
+      {formerCurrent?.id === selected && (
+        <p className="px-base text-low" role="status">
+          {t('issueVersions.formerCurrent', {
+            number: formerCurrent.version_number,
+          })}
+        </p>
       )}
       <div
         className="flex flex-wrap gap-half px-base"
@@ -666,20 +706,22 @@ export function IssueVersionEditor({
       {(failure || error) && (
         <div className="px-base text-error" role="alert">
           {failure || error?.message}
-          <PrimaryButton
-            variant="tertiary"
-            type="button"
-            disabled={!!busyVersion}
-            onClick={() => {
-              if (!selected) return;
-              if (failure) void reviewSaved(selected);
-              else if (cloneError?.versionId === selected)
-                void duplicate(selected);
-              else setDetailRetry((count) => count + 1);
-            }}
-          >
-            {t(failure ? 'issueVersions.reviewSaved' : 'issueVersions.reload')}
-          </PrimaryButton>
+          {(failure || error !== cloneError) && (
+            <PrimaryButton
+              variant="tertiary"
+              type="button"
+              disabled={!!busyVersion}
+              onClick={() => {
+                if (!selected) return;
+                if (failure) void reviewSaved(selected);
+                else setDetailRetry((count) => count + 1);
+              }}
+            >
+              {t(
+                failure ? 'issueVersions.reviewSaved' : 'issueVersions.reload'
+              )}
+            </PrimaryButton>
+          )}
         </div>
       )}
       {selected && draft && failure && savedForReview && (

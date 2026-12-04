@@ -208,7 +208,7 @@ pub(super) async fn call(
                 )
             );
         }
-        let receipt = super::issue_versions::reconcile_clone(&remote.pool, receipt).await?;
+        let receipt = super::issue_versions::reconcile_clone(&remote.pool, receipt, false).await?;
         return Ok(remote.receipt_value(receipt));
     }
     ensure!(

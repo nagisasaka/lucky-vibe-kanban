@@ -1,6 +1,7 @@
 //! Manual Issue body versions. Viewing and editing never launch or steer runs.
 use anyhow::ensure;
 use api_types::issue_search_mcp::{McpDiffIssueVersionsArgs, McpGetIssueVersionArgs};
+use axum::{Json, http::StatusCode};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rmcp::model::Tool;
 use schemars::JsonSchema;
@@ -268,6 +269,51 @@ fn version_result(
     }
 }
 
+const CLONE_NOT_CREATED: &str = "clone_not_created";
+
+async fn commit_clone(
+    pool: &sqlx::SqlitePool,
+    process: Uuid,
+    args: CreateArgs,
+    id: Uuid,
+) -> Result<versions::VersionState, crate::routes::local_remote::IssueMutationError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Recovery uses the same writer lock to close the receipt. A delayed worker
+    // must pass this check in the very transaction that would create the version.
+    let running: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations
+         WHERE id=? AND process_instance=? AND operation='create_issue_version' AND status='running')",
+    )
+    .bind(id)
+    .bind(process)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !running {
+        return Err(ApiError::Conflict("Clone receipt is closed".into()).into());
+    }
+    let state = versions::clone_on(
+        &mut tx,
+        args.project_id,
+        args.issue_id,
+        args.source_version_id,
+        id,
+    )
+    .await?;
+    let result = json!({"state": state.metadata(), "implementation_started": false});
+    sqlx::query_scalar::<_, Uuid>(
+        "UPDATE remote_mcp_operations SET status='succeeded',result=?,
+         updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? RETURNING id",
+    )
+    .bind(result.to_string())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    db::issue_search::commit(tx, pool)
+        .await
+        .map_err(crate::routes::local_remote::issue_commit_failure)?;
+    Ok(state)
+}
+
 async fn clone_receipt(
     store: Operations,
     principal: String,
@@ -275,45 +321,77 @@ async fn clone_receipt(
     input: Value,
 ) -> anyhow::Result<Receipt> {
     let pool = store.pool.clone();
+    let process = store.process_instance;
     let receipt = store.submit_and_wait(
         principal, args.request_id, args.project_id, "create_issue_version".into(), input,
-        json!({"project_id": args.project_id, "issue_id": args.issue_id, "source_version_id": args.source_version_id}),
-        move |id| async move {
-            version_result(versions::clone_version(&pool, args.project_id, args.issue_id, args.source_version_id, id).await)
-        },
+        json!({"project_id": args.project_id, "issue_id": args.issue_id, "source_version_id": args.source_version_id, "atomic_clone": true}),
+        move |id| async move { version_result(commit_clone(&pool, process, args, id).await) },
     ).await?;
-    reconcile_clone(&store.pool, receipt).await
+    reconcile_clone(&store.pool, receipt, true).await
 }
 
 pub(super) async fn reconcile_clone(
     pool: &sqlx::SqlitePool,
     mut receipt: Receipt,
+    close_if_uncommitted: bool,
 ) -> anyhow::Result<Receipt> {
-    if receipt.status == "uncertain" && receipt.operation == "create_issue_version" {
-        let issue: Uuid = serde_json::from_str::<Value>(&receipt.targets)
-            .ok()
-            .and_then(|targets| serde_json::from_value(targets["issue_id"].clone()).ok())
-            .ok_or_else(|| super::errors::unknown())?;
-        let mut tx = pool.begin().await?;
-        // The receipt UUID was reserved before the clone, and is the inserted version UUID.
-        let committed: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id
-                            WHERE i.project_id=? AND i.id=? AND v.id=?)",
+    if receipt.status != "uncertain" || receipt.operation != "create_issue_version" {
+        return Ok(receipt);
+    }
+    let targets: Value = serde_json::from_str(&receipt.targets)?;
+    let issue: Uuid = serde_json::from_value(targets["issue_id"].clone())?;
+    let can_close = close_if_uncommitted && targets["atomic_clone"] == true;
+    let mut tx = if can_close {
+        pool.begin_with("BEGIN IMMEDIATE").await?
+    } else {
+        pool.begin().await?
+    };
+    let (status, result, updated_at): (String, Option<String>, String) =
+        sqlx::query_as("SELECT status,result,updated_at FROM remote_mcp_operations WHERE id=?")
+            .bind(receipt.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if matches!(status.as_str(), "succeeded" | "failed") {
+        // A worker may have committed while recovery was acquiring the lock.
+        receipt.status = status;
+        receipt.result = result;
+        receipt.updated_at = updated_at;
+    } else if sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id
+                        WHERE i.project_id=? AND i.id=? AND v.id=?)",
+    )
+    .bind(receipt.project_id)
+    .bind(issue)
+    .bind(receipt.id)
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        // Legacy receipts can still prove success by their reserved UUID.
+        let mut state = versions::state_on(&mut tx, issue, false).await?;
+        state.created_version_id = Some(receipt.id);
+        let (status, result) = version_result(Ok(state));
+        receipt.status = status.into();
+        receipt.result = Some(result.to_string());
+    } else if can_close {
+        // Absence plus an atomic success receipt rules out an earlier commit.
+        // Closing the receipt under the same writer lock rules out any later commit.
+        let result = json!({
+            "code": CLONE_NOT_CREATED,
+            "message": "No version was created. Submit a new request to duplicate the version."
+        })
+        .to_string();
+        receipt.updated_at = sqlx::query_scalar(
+            "UPDATE remote_mcp_operations SET status='failed',result=?,
+             updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? RETURNING updated_at",
         )
-        .bind(receipt.project_id)
-        .bind(issue)
+        .bind(&result)
         .bind(receipt.id)
         .fetch_one(&mut *tx)
         .await?;
-        if committed {
-            let mut state = versions::state_on(&mut tx, issue, false).await?;
-            state.created_version_id = Some(receipt.id);
-            let (status, result) = version_result(Ok(state));
-            receipt.status = status.into();
-            receipt.result = Some(result.to_string());
-        }
-        tx.commit().await?;
+        receipt.status = "failed".into();
+        receipt.result = Some(result);
     }
+    tx.commit().await?;
     Ok(receipt)
 }
 
@@ -322,7 +400,7 @@ pub(crate) async fn board_clone(
     actor: &server_access::Principal,
     issue: Uuid,
     request: versions::CreateVersion,
-) -> Result<Value, ApiError> {
+) -> Result<(StatusCode, Json<Value>), ApiError> {
     let project: Uuid = sqlx::query_scalar("SELECT project_id FROM local_issues WHERE id=?")
         .bind(issue)
         .fetch_optional(pool)
@@ -345,7 +423,7 @@ pub(crate) async fn board_clone(
         .map_err(|error| {
             let diagnostic = super::errors::diagnostic(&error, true);
             if diagnostic.category == Category::Conflict {
-                ApiError::Conflict("This request ID was already used with different inputs".into())
+                ApiError::Conflict("This request ID was already used with different inputs; inspect the original request.".into())
             } else {
                 ApiError::BadGateway("Clone outcome unavailable; retry the same request".into())
             }
@@ -356,13 +434,31 @@ pub(crate) async fn board_clone(
         .and_then(|raw| serde_json::from_str(raw).ok())
         .unwrap_or(Value::Null);
     match receipt.status.as_str() {
-        "succeeded" if result["state"].is_object() => Ok(result["state"].clone()),
-        "failed" if result["code"] == "revision_conflict" => Err(ApiError::Conflict(
-            "Issue cannot be cloned while reserved; retry after it is available".into(),
-        )),
-        "failed" => Err(ApiError::BadRequest(
-            "Clone failed. Check the source and retry.".into(),
-        )),
+        "succeeded" if result["state"].is_object() => {
+            Ok((StatusCode::OK, Json(result["state"].clone())))
+        }
+        "failed" if result.is_object() => {
+            let (status, message) = if result["code"] == CLONE_NOT_CREATED {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "No version was created. Duplicate the version again to start a new request.",
+                )
+            } else if result["code"] == "revision_conflict" {
+                (
+                    StatusCode::CONFLICT,
+                    "Issue cannot be cloned while reserved; retry after it is available.",
+                )
+            } else {
+                (
+                    StatusCode::BAD_REQUEST,
+                    "Clone failed. Check the source and retry.",
+                )
+            };
+            Ok((
+                status,
+                Json(json!({"message": message, "clone_not_created": true})),
+            ))
+        }
         _ => Err(ApiError::BadGateway(
             "Clone outcome unavailable; retry the same request".into(),
         )),
@@ -523,6 +619,256 @@ struct ReadProject {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn clone_recovery_fences_delayed_writer_and_preserves_committed_result() {
+        let (remote, _, _, target, issue) = super::super::runtime_write_tests::fixture().await;
+        let owner = remote.operations();
+        let recovering = Operations {
+            pool: owner.pool.clone(),
+            process_instance: Uuid::new_v4(),
+        };
+        let current = versions::list(&owner.pool, issue)
+            .await
+            .unwrap()
+            .current_version_id;
+        let args = CreateArgs {
+            project_id: target.project_id,
+            issue_id: issue,
+            source_version_id: current,
+            request_id: Uuid::new_v4(),
+        };
+        let input = |args: CreateArgs| {
+            json!({
+                "project_id": args.project_id, "issue_id": args.issue_id,
+                "source_version_id": args.source_version_id, "request_id": args.request_id
+            })
+        };
+        let admit = |args: CreateArgs, atomic| {
+            let owner = owner.clone();
+            async move {
+                let (receipt, owned) = owner
+                    .admit(
+                        "clone-fixture",
+                        args.request_id,
+                        args.project_id,
+                        "create_issue_version",
+                        &input(args),
+                        &json!({"issue_id": args.issue_id, "atomic_clone": atomic}),
+                    )
+                    .await
+                    .unwrap();
+                assert!(owned);
+                assert!(owner.start(receipt.id).await.unwrap());
+                receipt.id
+            }
+        };
+        let delayed_id = admit(args, true).await;
+        let pending = clone_receipt(owner.clone(), "clone-fixture".into(), args, input(args))
+            .await
+            .unwrap();
+        assert_eq!(pending.status, "running");
+        let uncertain = recovering
+            .by_request("clone-fixture", args.request_id)
+            .await
+            .unwrap();
+        assert_eq!(
+            reconcile_clone(&owner.pool, uncertain, false)
+                .await
+                .unwrap()
+                .status,
+            "uncertain"
+        );
+        let retry = || {
+            clone_receipt(
+                recovering.clone(),
+                "clone-fixture".into(),
+                args,
+                input(args),
+            )
+        };
+        let (recovered, parallel) = tokio::join!(retry(), retry());
+        let (recovered, parallel) = (recovered.unwrap(), parallel.unwrap());
+        assert_eq!(recovered.result, parallel.result);
+        assert_eq!(parallel.status, "failed");
+        assert_eq!(recovered.status, "failed");
+        assert_eq!(
+            serde_json::from_str::<Value>(&recovered.result.unwrap()).unwrap()["code"],
+            CLONE_NOT_CREATED
+        );
+        assert!(
+            commit_clone(&owner.pool, owner.process_instance, args, delayed_id)
+                .await
+                .is_err()
+        );
+        let current_state = versions::list(&owner.pool, issue).await.unwrap();
+        assert_eq!(current_state.versions.len(), 1);
+        assert_eq!(current_state.current_version_id, current);
+        let replay = clone_receipt(owner.clone(), "clone-fixture".into(), args, input(args))
+            .await
+            .unwrap();
+        assert_eq!(replay.status, "failed");
+        let wrong = CreateArgs {
+            source_version_id: Uuid::new_v4(),
+            ..args
+        };
+        assert!(
+            clone_receipt(owner.clone(), "clone-fixture".into(), wrong, input(wrong))
+                .await
+                .is_err()
+        );
+
+        // Recovery observed uncertainty before this writer committed. On obtaining
+        // the writer lock it must return the durable success, including its UUID.
+        let new_args = CreateArgs {
+            request_id: Uuid::new_v4(),
+            ..args
+        };
+        let committed_id = admit(new_args, true).await;
+        let observed = recovering
+            .by_request("clone-fixture", new_args.request_id)
+            .await
+            .unwrap();
+        assert_eq!(observed.status, "uncertain");
+        let state = commit_clone(&owner.pool, owner.process_instance, new_args, committed_id)
+            .await
+            .unwrap();
+        let (_, result) = version_result(Ok(state));
+        owner
+            .finish(committed_id, "succeeded", &result)
+            .await
+            .unwrap();
+        let recovered = reconcile_clone(&owner.pool, observed, false).await.unwrap();
+        assert_eq!(recovered.status, "succeeded");
+        assert_eq!(
+            serde_json::from_str::<Value>(&recovered.result.unwrap()).unwrap(),
+            result
+        );
+        assert_eq!(
+            versions::list(&owner.pool, issue)
+                .await
+                .unwrap()
+                .versions
+                .len(),
+            2
+        );
+
+        // Failing to save the success receipt must roll back the cloned
+        // version and official pointer with it.
+        sqlx::query(
+            "CREATE TRIGGER reject_clone_success BEFORE UPDATE OF status
+                     ON remote_mcp_operations WHEN NEW.status='succeeded'
+                     BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END",
+        )
+        .execute(&owner.pool)
+        .await
+        .unwrap();
+        let rollback = CreateArgs {
+            request_id: Uuid::new_v4(),
+            ..args
+        };
+        let failed = clone_receipt(
+            owner.clone(),
+            "clone-fixture".into(),
+            rollback,
+            input(rollback),
+        )
+        .await
+        .unwrap();
+        assert_eq!(failed.status, "failed");
+        let state = versions::list(&owner.pool, issue).await.unwrap();
+        assert_eq!(state.current_version_id, committed_id);
+        assert_eq!(state.versions.len(), 2);
+
+        let legacy = CreateArgs {
+            request_id: Uuid::new_v4(),
+            ..args
+        };
+        admit(legacy, false).await;
+        let legacy = clone_receipt(recovering, "clone-fixture".into(), legacy, input(legacy))
+            .await
+            .unwrap();
+        assert_eq!(legacy.status, "uncertain");
+    }
+
+    #[tokio::test]
+    async fn autosave_review_targets_remain_readable_and_marked_stale() {
+        let (remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let key = json!({"project_id": target.project_id, "issue_id": issue});
+        let read = || super::super::read::call(&remote, "get_issue", key.clone());
+        let before = read().await.unwrap();
+        let id = serde_json::from_value(before["current_version_id"].clone()).unwrap();
+        let review = super::super::issue_comments::call(
+            &remote,
+            &principal,
+            "add_issue_comment",
+            json!({
+                "project_id": target.project_id, "issue_id": issue, "request_id": Uuid::new_v4(),
+                "message": "Observed before autosaving", "reviewer_label": "Fixture reviewer",
+                "review_target": before["review_target"]
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(review["status"], "succeeded");
+        let list = || {
+            super::super::issue_comments::call(
+                &remote,
+                &principal,
+                "list_issue_comments",
+                key.clone(),
+            )
+        };
+        assert_eq!(
+            list().await.unwrap()["items"][0]["targets_current_revision"],
+            true
+        );
+        versions::edit(
+            &remote.pool,
+            issue,
+            id,
+            versions::EditVersion {
+                acceptance_result: Some("Evidence only".into()),
+                expected_acceptance_result_updated_at: Some(None),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            list().await.unwrap()["items"][0]["targets_current_revision"],
+            true
+        );
+        for (revision, body) in ["One blur", "Two blurs", "Three blurs"]
+            .into_iter()
+            .enumerate()
+        {
+            versions::edit(
+                &remote.pool,
+                issue,
+                id,
+                versions::EditVersion {
+                    expected_revision: revision as i64,
+                    description: Some(Some(body.into())),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+            let comment = list().await.unwrap()["items"][0].clone();
+            assert_eq!(comment["targets_current_revision"], false);
+            assert_eq!(
+                comment["target_revision"],
+                before["review_target"]["revision"]
+            );
+        }
+        let after = read().await.unwrap();
+        assert_ne!(before["review_target"], after["review_target"]);
+        eprintln!(
+            "AC8: 1 review stays current after result-only save; 3 specification saves keep its original target and report it stale"
+        );
+    }
 
     #[tokio::test]
     async fn numbered_clone_and_bidirectional_edit_cas() {

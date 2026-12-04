@@ -897,7 +897,7 @@ impl IssueMutationError {
     }
 }
 
-fn issue_commit_failure(error: sqlx::Error) -> IssueMutationError {
+pub(crate) fn issue_commit_failure(error: sqlx::Error) -> IssueMutationError {
     // SQLite constraint or lock rejection proves COMMIT did not apply. SQLx retains
     // the open transaction and rolls it back on drop. I/O/connection failures
     // do not supply that evidence and must remain unknown.

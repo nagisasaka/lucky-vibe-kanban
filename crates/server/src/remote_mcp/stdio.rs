@@ -332,7 +332,7 @@ async fn operation(
     if args.project_id.is_some_and(|id| id != receipt.project_id) {
         return Err(ApiError::BadRequest("Operation not in Project".into()));
     }
-    let receipt = super::issue_versions::reconcile_clone(&d.db().pool, receipt)
+    let receipt = super::issue_versions::reconcile_clone(&d.db().pool, receipt, false)
         .await
         .map_err(|_| ApiError::BadGateway("Operation outcome unavailable".into()))?;
     Ok(Json(ApiResponse::success(receipt_value(receipt, |_| {

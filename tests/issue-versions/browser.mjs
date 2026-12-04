@@ -44,6 +44,19 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1100, height: 800 },
   });
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.issuePatchTransport = [];
+    window.fetch = (url, options) => {
+      if (options?.method === "PATCH" && String(url).includes("/versions/")) {
+        window.issuePatchTransport.push({
+          bytes: new TextEncoder().encode(options.body).length,
+          keepalive: options.keepalive === true,
+        });
+      }
+      return fetch(url, options);
+    };
+  });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let state = {
@@ -83,6 +96,7 @@ try {
   const patches = [];
   const cloneRequests = [];
   let failCloneResponse = false;
+  const cloneRejections = [];
   let failNextDetail = false;
   let resultCounter = 1;
   function versionList(metadataOnly = false) {
@@ -183,6 +197,8 @@ try {
         assert.ok(source);
         assert.equal(typeof body.request_id, "string");
         cloneRequests.push(body);
+        const rejection = cloneRejections.shift();
+        if (rejection) return route.fulfill(rejection);
         const replay = state.versions.find((item) => item.id === body.request_id);
         if (replay) return route.fulfill({
           json: { ...versionList(), created_version_id: replay.id },
@@ -356,14 +372,16 @@ try {
   await body.fill("B local");
   await hidden();
   await expect(page.getByRole("alert")).toContainText("Version conflict");
-  await page.getByRole("link", { name: "Open another Issue" }).click();
-  await expect(page.getByRole("heading", { name: "Another Issue" })).toHaveCount(0);
   const afterFailure = patches.length;
   await hidden();
   await tabA.click();
   await expect(body).toHaveText("A second");
   assert.equal(patches.length, afterFailure);
-  await tabB.click();
+  await page.getByRole("link", { name: "Open another Issue" }).click();
+  const blocked = page.getByRole("alert").filter({ hasText: "Cannot leave because v2" });
+  await expect(blocked).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Another Issue" })).toHaveCount(0);
+  await blocked.getByRole("button", { name: "Open v2" }).click();
   await expect(body).toHaveText("B local");
   failSave = false;
   await page.getByRole("button", {name: "Review saved version"}).click();
@@ -417,6 +435,63 @@ try {
   assert.equal(state.versions[2].description, "Saved before clone");
   assert.equal(state.versions[2].acceptance_criteria, "New criteria");
   assert.equal(state.versions[2].acceptance_result, null);
+
+  // Uncertainty carries the original key across another attempt. Only the
+  // definitive server response unlocks a fresh request.
+  cloneRejections.push(
+    { status: 502, json: { message: "Same request only" } },
+    { status: 400, json: { message: "No version was created.", clone_not_created: true } },
+  );
+  const beforeRecover = cloneRequests.length;
+  await copy.click();
+  const retry = page.getByRole("button", { name: "Retry copy", exact: true });
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(page.getByRole("alert")).toContainText("No version was created");
+  await expect(copy).toBeEnabled();
+  assert.deepEqual(cloneRequests[beforeRecover], cloneRequests[beforeRecover + 1]);
+  assert.equal(state.versions.length, 3);
+  await copy.click();
+  const tabD = page.getByRole("tab", { name: /^v4/ });
+  await expect(tabD).toHaveAttribute("aria-selected", "true");
+  assert.notEqual(cloneRequests[beforeRecover].request_id, cloneRequests[beforeRecover + 2].request_id);
+  assert.equal(state.versions.length, 4);
+
+  // A different caller adopts v5 while v4 is being edited. A long UTF-8
+  // draft is saved on v4, and a short edit still saves after returning.
+  const longDraft = "日本語".repeat(8_000);
+  await body.fill(longDraft);
+  const formerId = state.current_version_id;
+  const external = {
+    ...state.versions[3],
+    id: "external",
+    version_number: 5,
+    description: "Externally adopted",
+  };
+  state = { ...state, current_version_id: external.id, versions: [...state.versions, external] };
+  await page.clock.fastForward(30_000);
+  await expect(page.getByRole("status").filter({ hasText: "v4 is no longer the current specification" })).toBeVisible();
+  await expect(tabD).toHaveAttribute("aria-selected", "true");
+  const beforeLong = patches.length;
+  await hidden();
+  await expect.poll(() => state.versions[3].description === longDraft).toBe(true);
+  await expect.poll(() => patches.length).toBe(beforeLong + 1);
+  const transport = await page.evaluate(() => window.issuePatchTransport.at(-1));
+  assert.ok(transport.bytes > 64 * 1024);
+  assert.equal(transport.keepalive, false);
+  assert.equal(patches.at(-1).id, formerId);
+  assert.equal(state.versions[4].description, "Externally adopted");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await body.fill("Short edit after return");
+  await blur();
+  await expect.poll(() => state.versions[3].description).toBe("Short edit after return");
+  assert.equal(state.current_version_id, external.id);
+  assert.equal(state.versions[4].description, "Externally adopted");
+  assert.deepEqual(await page.evaluate(() => window.issuePatchTransport.at(-1).keepalive), false);
+
   // Visual fixture states at narrow widths and both themes.
   await mkdir("test-results/issue-versions", { recursive: true });
   for (const dark of [false, true]) {
@@ -617,7 +692,7 @@ try {
   await expect(diagrams).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: blur/hidden/pagehide, no-op, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, and clone response-loss replay",
+    "PASS: blur/hidden/pagehide, no-op, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, cross-tab navigation notice, UTF-8 background save, adoption change, and clone recovery",
   );
   console.log(
     "PASS: Issue version and Design Note diagrams, Wiki preview, exact Markdown copy and saves, light/dark, narrow width, syntax fallback, default-off and imported inert display",

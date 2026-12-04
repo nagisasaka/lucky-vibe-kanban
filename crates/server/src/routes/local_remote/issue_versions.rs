@@ -164,7 +164,7 @@ pub(crate) async fn previous_on(
         .bind(issue).bind(issue).bind(version).fetch_optional(conn).await?)
 }
 
-/// The operation receipt owns the destination UUID before the writer starts.
+#[cfg(test)]
 pub(crate) async fn clone_version(
     pool: &SqlitePool,
     project: Uuid,
@@ -173,6 +173,21 @@ pub(crate) async fn clone_version(
     destination: Uuid,
 ) -> Result<VersionState, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let state = clone_on(&mut tx, project, issue, source, destination).await?;
+    db::issue_search::commit(tx, pool)
+        .await
+        .map_err(super::issue_commit_failure)?;
+    Ok(state)
+}
+
+/// The caller holds the writer transaction and owns the destination UUID.
+pub(crate) async fn clone_on(
+    conn: &mut SqliteConnection,
+    project: Uuid,
+    issue: Uuid,
+    source: Uuid,
+    destination: Uuid,
+) -> Result<VersionState, IssueMutationError> {
     let (number, description, criteria): (i64, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT current.version_number, source.description, source.acceptance_criteria
              FROM local_issues i
@@ -183,12 +198,12 @@ pub(crate) async fn clone_version(
     .bind(source)
     .bind(issue)
     .bind(project)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?
     .ok_or_else(|| ApiError::BadRequest("Source version not found in this Issue".into()))?;
     let reserved: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM integration_reservations WHERE resource_kind='card' AND resource_key=lower(hex(?)))",
-    ).bind(issue).fetch_one(&mut *tx).await?;
+    ).bind(issue).fetch_one(&mut *conn).await?;
     if reserved {
         return Err(ApiError::Conflict("Card reserved by formal Integration".into()).into());
     }
@@ -197,16 +212,13 @@ pub(crate) async fn clone_version(
         .ok_or_else(|| ApiError::Conflict("Issue version number exhausted".into()))?;
     sqlx::query("INSERT INTO issue_versions(id,issue_id,version_number,description,acceptance_criteria) VALUES(?,?,?,?,?)")
         .bind(destination).bind(issue).bind(number).bind(description).bind(criteria)
-        .execute(&mut *tx).await?;
+        .execute(&mut *conn).await?;
     sqlx::query("UPDATE local_issues SET current_version_id=?,description=(SELECT description FROM issue_versions WHERE id=?),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=?")
-        .bind(destination).bind(destination).bind(issue).execute(&mut *tx).await?;
-    db::models::issue_order::promote(&mut tx, issue).await?;
-    db::issue_search::sync(&mut tx, issue).await?;
-    let mut state = state_on(&mut tx, issue, false).await?;
+        .bind(destination).bind(destination).bind(issue).execute(&mut *conn).await?;
+    db::models::issue_order::promote(conn, issue).await?;
+    db::issue_search::sync(conn, issue).await?;
+    let mut state = state_on(conn, issue, false).await?;
     state.created_version_id = Some(destination);
-    db::issue_search::commit(tx, pool)
-        .await
-        .map_err(super::issue_commit_failure)?;
     Ok(state)
 }
 
@@ -391,10 +403,8 @@ async fn create_version(
     Extension(actor): Extension<server_access::Principal>,
     Path(issue): Path<Uuid>,
     Json(request): Json<CreateVersion>,
-) -> Result<Json<Value>, ApiError> {
-    crate::remote_mcp::issue_versions::board_clone(&d.db().pool, &actor, issue, request)
-        .await
-        .map(Json)
+) -> Result<(axum::http::StatusCode, Json<Value>), ApiError> {
+    crate::remote_mcp::issue_versions::board_clone(&d.db().pool, &actor, issue, request).await
 }
 
 async fn edit_version(

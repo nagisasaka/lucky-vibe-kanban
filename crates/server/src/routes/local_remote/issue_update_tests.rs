@@ -842,6 +842,7 @@ async fn autosave_refreshes_only_changed_embedding_sources_and_spec_revision() {
     assert_eq!(seed().await, [DocumentSource::AcceptanceResult(version)]);
     assert_eq!(f.read().await.updated_at, f.issue.updated_at);
 
+    let started = std::time::Instant::now();
     let mut review_revisions = vec![f.issue.updated_at];
     for (revision, body) in ["first blur", "second blur", "third blur"]
         .into_iter()
@@ -863,6 +864,25 @@ async fn autosave_refreshes_only_changed_embedding_sources_and_spec_revision() {
             .await
             .unwrap()
             .is_none()
+    );
+    let burst_elapsed = started.elapsed();
+    let started = std::time::Instant::now();
+    for (revision, body) in ["fourth blur", "fifth blur", "sixth blur"]
+        .into_iter()
+        .enumerate()
+    {
+        save(versions::EditVersion {
+            expected_revision: 3 + revision as i64,
+            description: Some(Some(body.into())),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        assert_eq!(seed().await, [DocumentSource::Specification(version)]);
+    }
+    eprintln!(
+        "AC8: 3 saves then one queue poll: 1 specification source ({burst_elapsed:?} including queue drain); poll after each of 3 saves: 3 sources ({:?}); fixture vectors",
+        started.elapsed()
     );
 }
 

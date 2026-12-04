@@ -94,7 +94,12 @@ pub(super) fn receipt_value(receipt: Receipt, project_url: impl Fn(Uuid) -> Stri
             .ok()
             .filter(Value::is_object)
     };
-    let targets = object(&receipt.targets);
+    let mut targets = object(&receipt.targets);
+    if receipt.operation == "create_issue_version"
+        && let Some(targets) = targets.as_mut().and_then(Value::as_object_mut)
+    {
+        targets.remove("atomic_clone");
+    }
     let result = receipt.result.as_deref().and_then(object);
     // Older saved successful design-note receipts may contain full snapshots.
     // Project at every delivery (including get_operation/retry), without rewriting
