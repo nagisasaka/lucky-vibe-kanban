@@ -10,7 +10,6 @@ import {
   LayoutIcon,
   PlusIcon,
   SpinnerIcon,
-  StarIcon,
   type Icon,
 } from '@phosphor-icons/react';
 import type { BuildInfo } from 'shared/types';
@@ -20,12 +19,6 @@ import { cn } from '../lib/cn';
 import { AppBarSocialLink } from './AppBarSocialLink';
 
 import { Tooltip } from './Tooltip';
-
-function formatStarCount(count: number): string {
-  if (count < 1000) return String(count);
-  const k = count / 1000;
-  return k >= 10 ? `${Math.floor(k)}k` : `${k.toFixed(1)}k`;
-}
 
 function getProjectInitials(name: string): string {
   const trimmed = name.trim();
@@ -53,7 +46,6 @@ interface AppBarProps {
   onHoverEnd?: () => void;
   notificationBell?: ReactNode;
   userPopover?: ReactNode;
-  starCount?: number | null;
   buildInfo?: BuildInfo | null;
   updateVersion?: string | null;
   onUpdateClick?: () => void;
@@ -140,7 +132,6 @@ export function AppBar({
   onHoverEnd,
   notificationBell,
   userPopover,
-  starCount,
   buildInfo,
   updateVersion,
   onUpdateClick,
@@ -330,14 +321,6 @@ export function AppBar({
           href={LVK_GITHUB_URL}
           label={t('appBar.starOnGitHub')}
           iconPath={githubIconPath}
-          badge={
-            starCount != null && (
-              <>
-                <StarIcon size={10} weight="fill" />
-                {formatStarCount(starCount)}
-              </>
-            )
-          }
         />
         {updateVersion ? (
           <Tooltip content={`Update to v${updateVersion}`} side="right">

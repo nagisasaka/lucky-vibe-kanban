@@ -28,6 +28,8 @@ share in [GitHub Issues](https://github.com/nagisasaka/lucky-vibe-kanban/issues)
 
 Standard Compose stores LVK state in one named volume at `/lvk`. See the [instance layout and manual cutover](deploy/INSTANCE.md) before updating an older installation.
 
+If your shell exports `DO_NOT_TRACK`, the Compose examples pass it to LVK and the server prints a one-time startup message. The variable only controls that message.
+
 ## Guides
 
 - [Server setup, certificates, backups and restoration](openwiki/operations/server-container.md)

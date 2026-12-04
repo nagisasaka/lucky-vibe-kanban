@@ -39,7 +39,6 @@ pub mod parallel_context;
 mod pet_images;
 mod project_transfer;
 mod project_utilities;
-pub mod releases;
 pub mod repo;
 mod resource_observation;
 pub mod scratch;
@@ -89,7 +88,6 @@ pub async fn router(
         .merge(approvals::router())
         .merge(scratch::router(&deployment))
         .merge(search::router(&deployment))
-        .merge(releases::router())
         .merge(sessions::router(&deployment))
         .merge(help::router())
         .merge(terminal::router())

@@ -139,6 +139,20 @@ test("IP hosts use IP SANs and correctly formatted origins", async (t) => {
   assert.throws(() => serverSettings({ LVK_HOST: "[2001:db8::1]" }));
 });
 
+test("public wrapper preserves DO_NOT_TRACK presence and value", () => {
+  const settings = serverSettings({ LVK_HOST: "lvk.example.test" });
+  assert.equal(
+    Object.hasOwn(backendEnvironment({}, settings), "DO_NOT_TRACK"),
+    false,
+  );
+  for (const value of ["", "test-value"]) {
+    assert.equal(
+      backendEnvironment({ DO_NOT_TRACK: value }, settings).DO_NOT_TRACK,
+      value,
+    );
+  }
+});
+
 test("renewals validate before reload, retry failures and avoid duplicate reloads", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "lvk-renew-test-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

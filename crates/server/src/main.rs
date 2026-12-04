@@ -76,6 +76,12 @@ async fn main() -> Result<(), VibeKanbanError> {
         .with(tracing_subscriber::fmt::layer().with_filter(env_filter))
         .init();
 
+    if std::env::var_os("DO_NOT_TRACK").is_some() {
+        tracing::info!(
+            "[LVK] DO_NOT_TRACK detected.\n      Don't worry. There's nothing to turn off. 🐇"
+        );
+    }
+
     // Create asset directory if it doesn't exist
     if !asset_dir().exists() {
         std::fs::create_dir_all(asset_dir())?;

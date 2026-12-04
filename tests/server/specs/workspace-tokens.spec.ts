@@ -114,7 +114,6 @@ with db:
         onboarding_acknowledged: true,
         disclaimer_acknowledged: true,
         language: "EN",
-        show_release_notes: false,
         showcases: { seen_features: ["workspaces-guide"] },
       },
       "PUT",

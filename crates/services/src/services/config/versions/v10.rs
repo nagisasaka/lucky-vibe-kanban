@@ -92,8 +92,6 @@ pub struct Config {
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub workspace_dir: Option<String>,
-    pub last_app_version: Option<String>,
-    pub show_release_notes: bool,
     #[serde(
         default = "default_language",
         deserialize_with = "deserialize_language"
@@ -169,8 +167,6 @@ impl Config {
             editor: old.editor,
             github: old.github,
             workspace_dir: old.workspace_dir,
-            last_app_version: old.last_app_version,
-            show_release_notes: old.show_release_notes,
             language: default_language(),
             notification_browser_language: old.notification_browser_language,
             git_branch_prefix: old.git_branch_prefix,
@@ -394,6 +390,23 @@ mod tests {
             assert_eq!(migrated.config_version, Config::VERSION);
             assert_eq!(migrated.workspace_dir.as_deref(), Some("/kept"));
             assert_eq!(migrated.language, "BROWSER");
+        }
+    }
+
+    #[test]
+    fn retiring_release_notes_preserves_config_from_v9_and_v10() {
+        for mut fixture in [
+            serde_json::to_value(v9::Config::default()).unwrap(),
+            serde_json::to_value(Config::default()).unwrap(),
+        ] {
+            fixture["last_app_version"] = "0.1.0".into();
+            fixture["show_release_notes"] = true.into();
+            fixture["language"] = "ja".into();
+            let config = Config::from(fixture.to_string());
+            assert_eq!(config.language, "ja");
+            let saved = serde_json::to_value(config).unwrap();
+            assert!(saved.get("last_app_version").is_none());
+            assert!(saved.get("show_release_notes").is_none());
         }
     }
 

@@ -25,6 +25,8 @@ LVK不会自动发送使用统计或崩溃报告。您可以在自己的实例�
 
 标准 Compose 将 LVK 状态保存在挂载至 `/lvk` 的单个命名卷中。升级旧版部署前，请参阅[实例存储与手动切换步骤](deploy/INSTANCE.md)。
 
+如果在 shell 中导出了 `DO_NOT_TRACK`，Compose 示例会将它传给 LVK，服务器会在启动时记录一次提示。此变量仅控制该提示的显示。
+
 - [服务器部署、证书、备份和恢复](openwiki/operations/server-container.md)
 - [初始认证、成员和恢复](openwiki/concepts/server-access.md)
 - [提供商登录、profile和MCP设置](openwiki/integrations/agent-providers.md)

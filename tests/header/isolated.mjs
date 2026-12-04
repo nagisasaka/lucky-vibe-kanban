@@ -1,4 +1,4 @@
-// Real isolated backend + SQLite + built workspace frontend; only GitHub is mocked.
+// Real isolated backend + SQLite + built workspace frontend, with browser egress blocked.
 // Build server, agent-process-host and local-web before running.
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
@@ -9,7 +9,9 @@ import { once } from "node:events";
 import path from "node:path";
 
 const root = process.cwd();
-const output = path.join(root, ".build/header-validation");
+const output = path.resolve(
+  process.env.LVK_HEADER_EVIDENCE || ".build/header-validation",
+);
 await mkdir(path.join(output, "screenshots"), { recursive: true });
 const instance = await mkdtemp(path.join(output, "instance-"));
 const env = {
@@ -125,62 +127,32 @@ try {
       : {}),
   });
   const results = [];
-  let releaseStars;
-  const pendingResponse = new Promise((resolve) => {
-    releaseStars = resolve;
-  });
-  const loadingContext = await browser.newContext();
-  const loadingPage = await loadingContext.newPage();
-  page = loadingPage;
-  await loadingPage.route(
-    "https://api.github.com/repos/nagisasaka/lucky-vibe-kanban",
-    async (route) => {
-      await pendingResponse;
-      await route.fulfill({ json: { stargazers_count: 0 } });
-    },
-  );
-  await loadingPage.goto(`${base}/projects/${project}`);
-  const loadingLink = loadingPage.getByRole("link", {
-    name: "Star on GitHub",
-    exact: true,
-  });
-  await expect(loadingLink).toBeVisible();
-  await expect(loadingLink.locator("span")).toHaveCount(0);
-  releaseStars();
-  await expect(loadingLink.locator("span")).toHaveText("0");
-  await loadingContext.close();
-  results.push({ scenario: "loading then zero", badge: "absent then 0" });
-  for (const [name, status, payload, badge] of [
-    ["zero", 200, { stargazers_count: 0 }, "0"],
-    ["positive", 200, { stargazers_count: 1234 }, "1.2k"],
-    ["failed", 403, { message: "rate limit" }, null],
-    ["invalid", 200, { stargazers_count: -1 }, null],
-    ["missing", 200, {}, null],
-    ["network", 0, {}, null],
-  ]) {
-    if (name === "positive") {
-      const current = (await api("/api/info")).data.config;
-      await api("/api/config", "PUT", { ...current, theme: "LIGHT" });
-    }
+  const unexpectedRequests = [];
+  async function isolatedContext(options) {
     const context = await browser.newContext({
+      ...options,
+      serviceWorkers: "block",
+    });
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin === base && url.pathname !== "/api/releases") {
+        return route.continue();
+      }
+      unexpectedRequests.push(url.href);
+      return route.abort();
+    });
+    return context;
+  }
+
+  assert.equal((await fetch(base + "/api/releases")).status, 404);
+  for (const theme of ["DARK", "LIGHT"]) {
+    const current = (await api("/api/info")).data.config;
+    await api("/api/config", "PUT", { ...current, theme });
+    const context = await isolatedContext({
       viewport: { width: 1440, height: 900 },
     });
     page = await context.newPage();
     page.setDefaultTimeout(15000);
-    let requests = 0;
-    const obsolete = [];
-    page.on("request", (request) => {
-      if (/discord|api.github.com\/repos\/BloopAI/i.test(request.url()))
-        obsolete.push(request.url());
-    });
-    await page.route(
-      "https://api.github.com/repos/nagisasaka/lucky-vibe-kanban",
-      async (route) => {
-        requests++;
-        if (!status) await route.abort();
-        else await route.fulfill({ status, json: payload });
-      },
-    );
     await page.goto(`${base}/projects/${project}`);
     const github = page.getByRole("link", {
       name: "Star on GitHub",
@@ -190,11 +162,25 @@ try {
       "href",
       "https://github.com/nagisasaka/lucky-vibe-kanban",
     );
-    await expect.poll(() => requests).toBe(1);
-    // Wait until the query has settled before testing absence of a badge.
-    await page.waitForTimeout(500);
-    if (badge === null) await expect(github.locator("span")).toHaveCount(0);
-    else await expect(github.locator("span")).toHaveText(badge);
+    await expect(github.locator("span")).toHaveCount(0);
+    const loaded = await page.evaluate(async () => {
+      const fonts = [
+        ['italic 650 16px "IBM Plex Sans Variable"', "Español Français Привет"],
+        ['italic 600 16px "IBM Plex Mono"', "Příliš"],
+        ['500 16px "Noto Emoji Variable"', "🐇"],
+        ["500 16px Roboto", "English"],
+      ];
+      return Promise.all(
+        fonts.map(
+          async ([font, text]) =>
+            (await document.fonts.load(font, text)).length,
+        ),
+      );
+    });
+    assert.ok(
+      loaded.every((count) => count > 0),
+      `Missing local fonts: ${loaded}`,
+    );
     for (const route of [`/projects/${project}`, `/workspaces/${workspace}`]) {
       await page.goto(base + route);
       await expect(github).toBeVisible();
@@ -213,9 +199,9 @@ try {
       .click();
     await expect(page).toHaveURL(/\/workspaces/);
     await expect(
-      page.getByRole("button", { name: "Create project", exact: true }),
+      page.getByLabel("Create project", { exact: true }),
     ).toBeVisible();
-    if (name === "zero") {
+    if (theme === "DARK") {
       await page
         .getByRole("button", { name: "Open Command Bar", exact: true })
         .click();
@@ -225,27 +211,22 @@ try {
       ).toHaveCount(0);
       await page.keyboard.press("Escape");
     }
-    assert.deepEqual(obsolete, []);
     await page.screenshot({
       animations: "disabled",
-      path: path.join(output, `screenshots/${name}.png`),
+      path: path.join(output, `screenshots/${theme.toLowerCase()}.png`),
     });
     results.push({
-      scenario: name,
-      badge,
+      scenario: theme,
+      loadedFontFaces: loaded,
       navigation: "passed",
       removedControls: "absent",
     });
     await context.close();
   }
-  const mobileContext = await browser.newContext({
+  const mobileContext = await isolatedContext({
     viewport: { width: 390, height: 844 },
     isMobile: true,
   });
-  await mobileContext.route(
-    "https://api.github.com/repos/nagisasaka/lucky-vibe-kanban",
-    (route) => route.fulfill({ json: { stargazers_count: 0 } }),
-  );
   page = await mobileContext.newPage();
   page.setDefaultTimeout(15000);
   await page.goto(`${base}/projects/${project}`);
@@ -262,7 +243,7 @@ try {
   await page
     .getByRole("button", { name: "Header regression", exact: true })
     .click();
-  await expect(page).toHaveURL(`${base}/projects/${project}`);
+  await expect(page).toHaveURL(new RegExp(`/projects/${project}(?:/board)?$`));
   await page.screenshot({
     animations: "disabled",
     path: path.join(output, "screenshots/mobile.png"),
@@ -278,16 +259,12 @@ try {
     ...currentConfig,
     onboarding_acknowledged: false,
   });
-  const onboardingContext = await browser.newContext();
+  const onboardingContext = await isolatedContext();
   page = await onboardingContext.newPage();
   page.setDefaultTimeout(15000);
-  await onboardingContext.route(
-    "https://api.github.com/repos/nagisasaka/lucky-vibe-kanban",
-    (route) => route.fulfill({ json: { stargazers_count: 0 } }),
-  );
   await page.goto(base + "/onboarding");
   // ConfigProvider bypasses onboarding; RootRedirectPage selects the only project.
-  await expect(page).toHaveURL(`${base}/projects/${project}`);
+  await expect(page).toHaveURL(new RegExp(`/projects/${project}(?:/board)?$`));
   await expect(
     page.getByRole("link", { name: "Star on GitHub", exact: true }),
   ).toHaveAttribute("href", "https://github.com/nagisasaka/lucky-vibe-kanban");
@@ -297,10 +274,11 @@ try {
     result:
       "redirected to the first project; landing component is not reachable in local mode",
   });
+  assert.deepEqual(unexpectedRequests, []);
   await writeFile(
     path.join(output, "results.json"),
     JSON.stringify(
-      { backend: "real isolated SQLite/server", github: "mocked", results },
+      { backend: "real isolated SQLite/server", unexpectedRequests, results },
       null,
       2,
     ),
