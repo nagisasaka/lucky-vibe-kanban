@@ -4,14 +4,7 @@ import assert from "node:assert/strict";
 import { chromium, expect } from "@playwright/test";
 import { spawn, execFileSync } from "node:child_process";
 import { createWriteStream } from "node:fs";
-import {
-  mkdtemp,
-  mkdir,
-  readFile,
-  writeFile,
-  rm,
-  stat,
-} from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
@@ -467,25 +460,44 @@ try {
   // API values from the private instance must reach the unmocked browser tooltip.
   await open(paths.workspace, 1280);
   assert.equal(actual.disks.length, 1);
-  assert.equal(actual.disks[0].target, "worktree_base");
+  const [disk] = actual.disks;
+  assert.equal(disk.target, "worktree_base");
+  assert.equal(disk.scope, "configured_destination_filesystem");
+  assert.equal(disk.observation.status, "known");
+  const capacity = disk.observation.value;
+  assert.deepEqual(Object.keys(capacity).sort(), [
+    "available_bytes",
+    "percent_basis",
+    "total_bytes",
+    "used_bytes",
+    "used_percent",
+  ]);
+  assert.ok(capacity.total_bytes > 0);
+  assert.ok(
+    capacity.used_bytes >= 0 && capacity.used_bytes <= capacity.total_bytes,
+  );
+  assert.ok(
+    capacity.available_bytes >= 0 &&
+      capacity.available_bytes <= capacity.total_bytes - capacity.used_bytes,
+  );
+  assert.equal(capacity.percent_basis, "used / total");
+  assert.ok(
+    Math.abs(
+      capacity.used_percent - (capacity.used_bytes / capacity.total_bytes) * 100,
+    ) < 0.000001,
+  );
   await page.getByTestId("resource-disk").focus();
   const liveText = await page.getByRole("tooltip").innerText();
-  for (const d of actual.disks) {
-    assert.equal(
-      d.observation.value.filesystem_id,
-      String((await stat(path.join(instance, "runtime/worktrees"))).dev),
-    );
-    assert.equal(d.observation.status, "known");
-    assert.ok(liveText.includes("Worktree filesystem"));
-    await expect(page.getByTestId("resource-disk")).toHaveText(
-      `DISK ${Math.floor(d.observation.value.used_percent)}% (${Math.round(d.observation.value.used_bytes / 1e9)}GB / ${Math.round(d.observation.value.total_bytes / 1e9)}GB)`,
-    );
-  }
+  assert.ok(liveText.includes("Worktree filesystem"));
+  const number = new Intl.NumberFormat("en");
+  const usedGb = number.format(Math.round(capacity.used_bytes / 1e9));
+  const totalGb = number.format(Math.round(capacity.total_bytes / 1e9));
+  await expect(page.getByTestId("resource-disk")).toHaveText(
+    `DISK ${Math.floor(capacity.used_percent)}% (${usedGb}GB / ${totalGb}GB)`,
+  );
   results.diskWiring = {
-    targets: actual.disks.map((d) => ({
-      target: d.target,
-      filesystem: d.observation.value.filesystem_id,
-    })),
+    target: disk.target,
+    capacity,
     liveTooltip: liveText,
     instance: "private data/ and runtime/worktrees/",
   };
