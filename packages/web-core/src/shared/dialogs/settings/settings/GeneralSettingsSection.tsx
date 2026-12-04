@@ -702,7 +702,7 @@ export function GeneralSettingsSection({
             label={t('settings.general.messageInput.shortcut.label')}
           >
             <p className="text-sm text-normal">
-              {t('todo.inputHint', { ns: 'common' })}
+              {t('settings.general.messageInput.shortcut.enterLabel')}
             </p>
           </SettingsField>
         </SettingsCard>

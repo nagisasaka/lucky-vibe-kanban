@@ -278,6 +278,7 @@
       "x-lvk-i18n-title": "settings:executorSchemas.codex.goal_token_budget.title"
     },
     "goal_max_concurrent_agents": {
+      "title": "Goal Native Subagent Limit",
       "type": [
         "integer",
         "null"
@@ -285,7 +286,6 @@
       "format": "uint16",
       "minimum": 0,
       "maximum": 65535,
-      "title": "Goal Max Concurrent Agents",
       "x-lvk-i18n-title": "settings:executorSchemas.codex.goal_max_concurrent_agents.title"
     },
     "base_command_override": {
