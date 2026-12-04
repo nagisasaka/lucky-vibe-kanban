@@ -482,7 +482,7 @@ pub(super) fn resolve(
 #[cfg(target_os = "linux")]
 pub(super) fn change(
     roots: &[std::path::PathBuf],
-    workspaces: &[std::path::PathBuf],
+    protected_paths: &[std::path::PathBuf],
     action: &str,
     target: &Path,
     content: Option<&str>,
@@ -496,7 +496,7 @@ pub(super) fn change(
         matches!(action, "write" | "delete"),
         "Unknown file change action"
     );
-    super::environment::protect_workspace(target, workspaces, action == "delete")?;
+    super::environment::protect_workspace(target, protected_paths, action == "delete")?;
     let parent = target.parent().context("Cannot change filesystem root")?;
     let name = target
         .file_name()
@@ -518,7 +518,7 @@ pub(super) fn change(
         "path changed during resolution; reobserve"
     );
     resolve(roots, &actual)?;
-    super::environment::protect_workspace(&actual, workspaces, action == "delete")?;
+    super::environment::protect_workspace(&actual, protected_paths, action == "delete")?;
     let entry = pinned_parent.join(name);
     let before = match fs::symlink_metadata(&entry) {
         Ok(meta) => {

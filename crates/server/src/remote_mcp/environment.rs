@@ -148,7 +148,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "change_runtime_path",
-            "Direct write/delete at an absolute path in file roots, independently of execution permission. Refuses managed Workspace targets and deletion of their ancestors. write: UTF-8 content, max 512 KiB, atomic replacement, existing parent required; optional expected identity from read snapshot prevents stale overwrite (best effort). delete: regular file or empty directory; recursive=true explicitly deletes a directory tree. No symlink following. Partial recursive failure is reported and may have deleted entries. request_id is durable: reuse same input/key after lost response; never blindly replay an uncertain operation. Not a sandbox or complete hard-link/bind-mount isolation.",
+            "Direct write/delete at an absolute path in file roots, independently of execution permission. In ordinary managed Workspaces, use the Workspace agent for worktree changes. Direct changes outside worktrees follow file roots. External, direct-folder and execution-only Workspace roots remain protected. Deletion of an ancestor of a protected root is refused. write: UTF-8 content, max 512 KiB, atomic replacement, existing parent required; optional expected identity from read snapshot prevents stale overwrite (best effort). delete: regular file or empty directory; recursive=true explicitly deletes a directory tree. No symlink following. Partial recursive failure is reported and may have deleted entries. request_id is durable: reuse same input/key after lost response; never blindly replay an uncertain operation. Not a sandbox or complete hard-link/bind-mount isolation.",
             json!({"project_id":uuid,"request_id":uuid,"purpose":text,"action":{"enum":["write","delete"]},"path":text,"content":text,"expected":{"type":"object"},"recursive":{"type":"boolean","default":false}}),
             &["project_id", "request_id", "purpose", "action", "path"],
             true,
@@ -193,20 +193,54 @@ pub(super) async fn workspace_paths(remote: &Remote) -> anyhow::Result<Vec<PathB
         sqlx::query_scalar("SELECT container_ref FROM workspaces WHERE container_ref IS NOT NULL")
             .fetch_all(&remote.pool)
             .await?;
+    paths.into_iter().map(workspace_path).collect()
+}
+
+fn workspace_path(container_ref: String) -> anyhow::Result<PathBuf> {
+    let path = PathBuf::from(container_ref);
+    match path.canonicalize() {
+        Ok(path) => Ok(path),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && path.is_absolute() => {
+            Ok(path)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn file_change_protected_paths(remote: &Remote) -> anyhow::Result<Vec<PathBuf>> {
+    // Use the same stored placement and name fallback as Repo::worktree_dir.
+    // Only resolve the container path. A missing worktree is still reserved.
+    let paths: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT w.container_ref, COALESCE(wr.worktree_name, r.name)
+         FROM workspaces w
+         JOIN workspace_repos wr ON wr.workspace_id = w.id
+         JOIN repos r ON r.id = wr.repo_id
+         WHERE w.container_ref IS NOT NULL AND w.container_ownership = 'managed'
+           AND w.workspace_kind = 'worktree' AND w.usage = 'interactive'
+
+         UNION ALL
+
+         SELECT container_ref, NULL
+         FROM workspaces
+         WHERE container_ref IS NOT NULL AND
+           (container_ownership = 'external' OR workspace_kind = 'direct_folder'
+            OR usage = 'execution_only')",
+    )
+    .fetch_all(&remote.pool)
+    .await?;
     paths
         .into_iter()
-        .map(|p| {
-            let path = PathBuf::from(p);
-            match path.canonicalize() {
-                Ok(p) => Ok(p),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound && path.is_absolute() => {
-                    Ok(path)
-                }
-                Err(e) => Err(e.into()),
+        .map(|(container_ref, placement)| {
+            let mut path = workspace_path(container_ref)?;
+            if let Some(placement) = placement {
+                path.push(placement);
             }
+            Ok(path)
         })
         .collect()
 }
+
 pub(super) fn protect_workspace(
     target: &Path,
     workspaces: &[PathBuf],
@@ -567,7 +601,7 @@ pub(super) async fn call(
                     match operation.as_str() {
                         "change_runtime_path" => {
                             let a: Change = arguments(input)?;
-                            let paths = workspace_paths(&owned).await.map_err(preflight_error)?;
+                            let paths = file_change_protected_paths(&owned).await.map_err(preflight_error)?;
                             tokio::task::spawn_blocking(move || fs::change(
                                 &settings.file_roots, &paths, &a.action, &a.path,
                                 a.content.as_deref(), a.expected.as_ref(), a.recursive,

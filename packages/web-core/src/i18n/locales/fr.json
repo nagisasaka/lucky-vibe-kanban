@@ -1651,7 +1651,7 @@
         "restrict": "Restreindre les racines d’accès aux fichiers",
         "roots": "Racines autorisées (chemins absolus, un par ligne)",
         "osAuthority": "Ce n’est pas un bac à sable. Lorsque l’exécution est autorisée, les programmes peuvent accéder en dehors de ces racines.",
-        "permissions": "Les deux permissions sont activées initialement ; la racine des fichiers est /. Désactiver les fichiers bloque uniquement les API directes. La lecture des Workspace reste possible, mais les modifications directes et leur utilisation comme cwd au lancement sont refusées. Utilisez la coordination existante pour les ressources partagées.",
+        "permissions": "Les deux permissions sont activées initialement ; la racine des fichiers est /. Désactiver les fichiers bloque uniquement les API directes. La lecture des espaces de travail reste possible. Dans un espace de travail géré ordinaire, les modifications directes hors des worktrees sont autorisées dans les racines de fichiers. Le lancement depuis un espace de travail est refusé. Utilisez la coordination existante pour les ressources partagées.",
         "revoke": "Désactiver l’exécution ne termine pas les processus actifs ; leur observation, sortie et arrêt sont alors indisponibles. Les délais existants restent en vigueur.",
         "denied": "Configuration indisponible. Connectez-vous en tant qu’administrateur.",
         "loading": "Chargement…"

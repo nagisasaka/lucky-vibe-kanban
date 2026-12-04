@@ -2944,7 +2944,7 @@
         "restrict": "Restrict file access roots",
         "roots": "Allowed roots (absolute paths, one per line)",
         "osAuthority": "This is not a sandbox. When execution is allowed, programs can access paths outside these roots.",
-        "permissions": "File OFF blocks direct APIs only. Workspace reads are allowed; direct changes/deletion and launching in Workspace cwd are refused. Absolute executable and cwd paths are independent of file roots. Coordinate consequential shared-environment work with the people involved.",
+        "permissions": "File OFF blocks direct APIs only. Workspace reads are allowed. In ordinary managed Workspaces, direct changes are allowed outside worktrees within file roots. Launching in a Workspace cwd is refused. Absolute executable and cwd paths are independent of file roots. Coordinate consequential shared-environment work with the people involved.",
         "revoke": "Turning execution OFF does not terminate running processes; observation, output and stop are then unavailable. Existing timeouts remain.",
         "denied": "Settings unavailable. Sign in as an administrator.",
         "loading": "Loading…"

@@ -2255,21 +2255,45 @@ mod tests {
         }
         for count in [1, 2] {
             let root = tmp.path().join(format!("work-{count}"));
-            let created = WorkspaceManager::create_workspace(
-                &root,
-                &inputs[..count],
-                &format!("fixture-{count}"),
-            )
-            .await
-            .unwrap();
+            let branch = format!("fixture-{count}");
+            let created = WorkspaceManager::create_workspace(&root, &inputs[..count], &branch)
+                .await
+                .unwrap();
             assert_eq!(created.workspace_dir, root);
             assert!(!root.join(".git").exists());
             assert_eq!(created.worktrees.len(), count);
-            for worktree in created.worktrees {
+            for worktree in &created.worktrees {
                 assert!(worktree.worktree_path.starts_with(&root));
                 assert!(worktree.worktree_path.join(".git").is_file());
             }
+            let first = &created.worktrees[0];
+            GitService::new()
+                .remove_worktree(&first.source_repo_path, &first.worktree_path, false)
+                .unwrap();
+            WorkspaceManager::ensure_workspace_exists(&root, &inputs[..count], &branch)
+                .await
+                .unwrap();
+            assert!(first.worktree_path.join(".git").is_file());
         }
+
+        let old_root = tmp.path().join("old-layout");
+        GitService::new()
+            .create_branch(&inputs[0].repo.path, "old-layout", "main")
+            .unwrap();
+        GitService::new()
+            .add_worktree(&inputs[0].repo.path, &old_root, "old-layout", false)
+            .unwrap();
+        std::fs::write(old_root.join("notes"), "retained").unwrap();
+        assert!(
+            WorkspaceManager::ensure_workspace_exists(&old_root, &inputs[..1], "old-layout")
+                .await
+                .is_err()
+        );
+        assert!(old_root.join(".git").is_file());
+        assert_eq!(
+            std::fs::read_to_string(old_root.join("notes")).unwrap(),
+            "retained"
+        );
     }
 
     #[tokio::test]
