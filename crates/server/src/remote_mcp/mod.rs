@@ -37,7 +37,7 @@ mod issue_mutations;
 mod issue_relationships;
 mod issue_search;
 mod issue_tags;
-mod issue_versions;
+pub(crate) mod issue_versions;
 mod issue_write;
 mod launch;
 mod merge_read;
@@ -271,7 +271,6 @@ fn operation_scope(name: &str) -> Option<&'static str> {
         | "create_issue"
         | "create_issue_version"
         | "update_issue_version"
-        | "set_current_issue_version"
         | "update_issue"
         | "delete_issue"
         | "create_issue_relationship"

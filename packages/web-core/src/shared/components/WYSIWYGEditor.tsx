@@ -759,7 +759,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
                   <LexicalMermaidPreview theme={resolvedTheme} />
                 )}
                 {!plainText && !disabled && !showStaticToolbar && (
-                  <ToolbarPlugin />
+                  <ToolbarPlugin contentKey={contentKey} />
                 )}
 
                 <MarkdownReadingSurface

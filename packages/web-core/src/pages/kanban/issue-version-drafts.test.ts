@@ -10,7 +10,7 @@ import {
 const first: VersionDetail = {
   id: 'a',
   issue_id: 'issue',
-  name: 'draft1',
+  version_number: 1,
   description: 'first',
   acceptance_criteria: 'expected',
   acceptance_result: null,
@@ -34,13 +34,17 @@ describe('version drafts', () => {
 
     const later = {
       ...captured,
-      values: { ...captured.values, description: 'second', name: 'fix' },
+      values: {
+        ...captured.values,
+        description: 'second',
+        acceptance_criteria: 'revised',
+      },
     };
     const acknowledged = acknowledgeVersionSave(later, captured, saved);
     expect(versionPatch(acknowledged)).toEqual({
       expected_revision: 2,
       description: 'second',
-      name: 'fix',
+      acceptance_criteria: 'revised',
     });
   });
 

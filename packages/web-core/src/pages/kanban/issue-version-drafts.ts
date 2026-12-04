@@ -1,17 +1,16 @@
-const versionFields = [
-  'name',
+export const versionFields = [
   'description',
   'acceptance_criteria',
   'acceptance_result',
 ] as const;
 
-type VersionField = (typeof versionFields)[number];
+export type VersionField = (typeof versionFields)[number];
 type VersionValues = Record<VersionField, string>;
 
 export interface VersionMetadata {
   id: string;
   issue_id: string;
-  name: string;
+  version_number: number;
   revision: number;
   acceptance_result_updated_at: string | null;
 }
@@ -41,7 +40,6 @@ export function receiveVersionDetail(
   rebase = false
 ): VersionDraft {
   const base = {
-    name: detail.name,
     description: detail.description ?? '',
     acceptance_criteria: detail.acceptance_criteria ?? '',
     acceptance_result: detail.acceptance_result ?? '',

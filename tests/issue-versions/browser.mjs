@@ -47,13 +47,12 @@ try {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let state = {
-    current_version_id: "a",
-    current_revision: 1,
+    current_version_id: "b",
     versions: [
       {
         id: "a",
         issue_id: "issue",
-        name: "draft1",
+        version_number: 1,
         description: "A original",
         acceptance_criteria: "A criteria",
         acceptance_result: null,
@@ -63,7 +62,7 @@ try {
       {
         id: "b",
         issue_id: "issue",
-        name: "draft2",
+        version_number: 2,
         description: "B original",
         acceptance_criteria: null,
         acceptance_result: null,
@@ -74,10 +73,16 @@ try {
   };
   let releaseSave;
   let autoRelease = false;
+  let delayAcknowledgment = false;
+  let loseAcknowledgment = false;
+  let releaseAcknowledgment;
   let lastPatch;
   let failSave = false;
   let saveStarted = false;
   let gets = 0;
+  const patches = [];
+  const cloneRequests = [];
+  let failCloneResponse = false;
   let failNextDetail = false;
   let resultCounter = 1;
   function versionList(metadataOnly = false) {
@@ -175,17 +180,28 @@ try {
         const source = state.versions.find(
           (item) => item.id === body.source_version_id,
         );
+        assert.ok(source);
+        assert.equal(typeof body.request_id, "string");
+        cloneRequests.push(body);
+        const replay = state.versions.find((item) => item.id === body.request_id);
+        if (replay) return route.fulfill({
+          json: { ...versionList(), created_version_id: replay.id },
+        });
         const created = {
-          id: source ? "copy" : "c",
+          id: body.request_id,
           issue_id: "issue",
-          name: body.name,
+          version_number: state.versions.length + 1,
           description: source?.description ?? "",
           acceptance_criteria: source?.acceptance_criteria ?? null,
           acceptance_result: null,
           acceptance_result_updated_at: null,
           revision: 1,
         };
-        state = { ...state, versions: [...state.versions, created] };
+        state = { ...state, current_version_id: created.id, versions: [...state.versions, created] };
+        if (failCloneResponse) {
+          failCloneResponse = false;
+          return route.abort();
+        }
         return route.fulfill({
           json: { ...versionList(), created_version_id: created.id },
         });
@@ -194,6 +210,7 @@ try {
         const body = request.postDataJSON();
         lastPatch = body;
         const id = url.pathname.split("/").at(-1);
+        patches.push({ id, body });
         const version = state.versions.find((item) => item.id === id);
         const changeResult = Object.hasOwn(body, "acceptance_result");
         if (
@@ -214,10 +231,10 @@ try {
             releaseSave = resolve;
           });
         const update = state.versions.find((item) => item.id === id);
-        for (const field of ["name", "description", "acceptance_criteria"])
+        for (const field of ["description", "acceptance_criteria"])
           if (Object.hasOwn(body, field)) update[field] = body[field];
         if (
-          ["name", "description", "acceptance_criteria"].some((field) =>
+          ["description", "acceptance_criteria"].some((field) =>
             Object.hasOwn(body, field),
           )
         )
@@ -225,6 +242,14 @@ try {
         if (changeResult) {
           update.acceptance_result = body.acceptance_result || null;
           update.acceptance_result_updated_at = `2026-12-03T06:00:00.00${resultCounter++}Z`;
+        }
+        if (delayAcknowledgment) await new Promise((resolve) => {
+          releaseAcknowledgment = resolve;
+        });
+        if (loseAcknowledgment) {
+          loseAcknowledgment = false;
+          failNextDetail = true;
+          return route.abort();
         }
         return route.fulfill({ json: versionList() });
       }
@@ -251,171 +276,147 @@ try {
   const result = issue
     .getByRole("region", { name: "Acceptance result" })
     .locator('[contenteditable="true"]');
-  const tabA = page.getByRole("tab", { name: /draft1/ });
-  const tabB = page.getByRole("tab", { name: /draft2/ });
-  const save = page.getByRole("button", {
-    name: "Save this version",
-    exact: true,
+  const tabA = page.getByRole("tab", { name: /^v1/ });
+  const tabB = page.getByRole("tab", { name: /^v2/ });
+  const copy = page.getByRole("button", { name: "Copy the saved version", exact: true });
+  const blur = () => body.evaluate((element) => element.blur());
+  const hidden = () => page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("pagehide"));
   });
-  await expect(tabA).toHaveAttribute("aria-selected", "true");
+  await expect(tabB).toHaveAttribute("aria-selected", "true");
+  await expect(tabB).toContainText("Current");
+  await expect(body).toHaveText("B original");
+  assert.equal(await page.getByRole("button", { name: "Save this version" }).count(), 0);
+  await body.focus();
+  await hidden();
+  await blur();
+  assert.equal(patches.length, 0);
+
+  await tabA.click();
   await expect(body).toHaveText("A original");
-  await body.fill("A captured");
-  await save.click();
-  await expect.poll(() => saveStarted).toBe(true);
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saving…" }),
-  ).toBeVisible();
+  await body.fill("A first");
+  await hidden();
+  await expect.poll(() => saveStarted && !!releaseSave).toBe(true);
+  await expect(page.getByRole("status").filter({ hasText: "Saving" })).toBeVisible();
+  await body.fill("A second");
   await tabB.click();
   await expect(body).toHaveText("B original");
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saving…" }),
-  ).toHaveCount(0);
-  await body.fill("B local");
-  await tabA.click();
-  await expect(body).toHaveText("A captured");
-  releaseSave();
-  await expect(save).toBeDisabled();
-  await expect(
-    page.getByRole("status").filter({ hasText: "Saved" }),
-  ).toBeVisible();
-  assert.equal(state.versions[1].description, "B original");
-  await tabB.click();
-  await expect(body).toHaveText("B local");
-  await expect(save).toBeEnabled();
-  // Conflict must retain this version's local text, and stay out of other tabs.
-  failSave = true;
-  await save.click();
-  await expect(page.getByRole("alert")).toContainText("Version conflict");
-  await expect(body).toHaveText("B local");
-  await tabA.click();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(body).toHaveText("A captured");
-  // A sync notification from another screen refreshes persisted current text,
-  // while preserving dirty text and the conflict's original base revision.
-  const previousGets = gets;
-  state = {
-    ...state,
-    current_revision: 2,
-    versions: state.versions.map((item) =>
-      item.id === "a"
-        ? { ...item, description: "A external", revision: 3 }
-        : item,
-    ),
-  };
-  await page.evaluate(() => window.observeRevision("external-2"));
-  await expect.poll(() => gets).toBeGreaterThan(previousGets);
-  await expect(page.locator("#current-description")).toHaveText("A external");
-  await expect(body).toHaveText("A external");
-  await tabB.click();
-  await expect(body).toHaveText("B local");
-  // The observed current revision invalidates the parent projection even
-  // when its detail fetch fails. A later poll retries against the same metadata.
-  state.versions[0] = {
-    ...state.versions[0],
-    description: "A changed while viewing B",
-    revision: state.versions[0].revision + 1,
-  };
-  failNextDetail = true;
-  await page.clock.fastForward(30_000);
-  await expect.poll(() => failNextDetail).toBe(false);
-  await expect(page.locator("#current-description")).toHaveText("");
-  await expect(body).toHaveText("B local");
-  await page.clock.fastForward(30_000);
-  await expect(page.locator("#current-description")).toHaveText(
-    "A changed while viewing B",
-  );
-  await expect(body).toHaveText("B local");
-
-  // The Board can observe result-only edits without any Issue-revision change.
-  failSave = false;
+  await hidden();
   autoRelease = true;
+  releaseSave();
+  await expect.poll(() => state.versions[0].description).toBe("A second");
+  assert.deepEqual(patches.map(({id, body}) => [id, body.description]), [
+    ["a", "A first"], ["a", "A second"],
+  ]);
+  assert.equal(state.versions[1].description, "B original");
+  assert.equal(state.current_version_id, "b");
+
+  // Reverting to the previous base before the ACK is still an edit. A detail
+  // read on reselect can already see the committed request before its reply.
+  await tabA.click();
+  await expect(body).toHaveText("A second");
+  delayAcknowledgment = true;
+  await body.fill("A third");
+  await blur();
+  await expect.poll(() => !!releaseAcknowledgment).toBe(true);
+  await body.fill("A second");
+  await tabB.click();
+  await tabA.click();
+  await expect(body).toHaveText("A second");
+  delayAcknowledgment = false;
+  releaseAcknowledgment();
+  await expect.poll(() => patches.at(-1)?.body.description).toBe("A second");
+  await expect.poll(() => state.versions[0].description).toBe("A second");
+  await tabB.click();
+
+  // Unknown PATCH and an unavailable readback preserve a revert to the old base.
+  await tabA.click();
+  await expect(body).toHaveText("A second");
+  releaseAcknowledgment = null;
+  delayAcknowledgment = true;
+  loseAcknowledgment = true;
+  await body.fill("A temporary");
+  await blur();
+  await expect.poll(() => !!releaseAcknowledgment).toBe(true);
+  await body.fill("A second");
+  delayAcknowledgment = false;
+  releaseAcknowledgment();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(body).toHaveText("A second");
+  await page.getByRole("button", { name: "Review saved version" }).click();
+  await expect(page.getByRole("region", { name: "Review saved version" })).toContainText("A temporary");
+  await page.getByRole("button", { name: "Reapply my changes" }).click();
+  await expect.poll(() => state.versions[0].description).toBe("A second");
+  await tabB.click();
+
+  // A failed background save keeps its source draft, and another hide does not retry it.
+  failSave = true;
+  await body.fill("B local");
+  await hidden();
+  await expect(page.getByRole("alert")).toContainText("Version conflict");
+  await page.getByRole("link", { name: "Open another Issue" }).click();
+  await expect(page.getByRole("heading", { name: "Another Issue" })).toHaveCount(0);
+  const afterFailure = patches.length;
+  await hidden();
+  await tabA.click();
+  await expect(body).toHaveText("A second");
+  assert.equal(patches.length, afterFailure);
+  await tabB.click();
+  await expect(body).toHaveText("B local");
+  failSave = false;
+  await page.getByRole("button", {name: "Review saved version"}).click();
+  await expect(page.getByRole("region", {name: "Review saved version"})).toContainText("B original");
+  await page.getByRole("button", {name: "Reapply my changes"}).click();
+  await expect.poll(() => state.versions[1].description).toBe("B local");
+  await page.getByRole("link", { name: "Open another Issue" }).click();
+  await expect(page.getByRole("heading", { name: "Another Issue" })).toBeVisible();
+  await page.getByRole("link", { name: "Return to Issue" }).click();
+  await expect(tabB).toHaveAttribute("aria-selected", "true");
+
+  // Independent result-only edits keep the specification revision unchanged.
   await tabA.click();
   await expect(criteria).toHaveText("A criteria");
-  await body.fill("A with local edits");
-  const firstExternal = externalResult("External result");
+  await result.fill("New evidence");
+  const beforeResult = state.versions[0].revision;
+  await criteria.focus();
+  await expect.poll(() => state.versions[0].acceptance_result).toBe("New evidence");
+  assert.equal(state.versions[0].revision, beforeResult);
+  assert.deepEqual(lastPatch, {
+    acceptance_result: "New evidence",
+    expected_revision: beforeResult,
+    expected_acceptance_result_updated_at: null,
+  });
+  const resultTime = externalResult("External result");
   failNextDetail = true;
+  const beforeRefresh = gets;
   await page.clock.fastForward(30_000);
-  await expect(page.getByRole("alert")).toContainText(
-    "Version detail temporarily unavailable",
-  );
-  await expect(result).toHaveText("");
-  await expect(body).toHaveText("A with local edits");
-  // Retry the detail when its metadata is already known and unchanged.
+  await expect.poll(() => gets).toBeGreaterThan(beforeRefresh);
   await page.clock.fastForward(30_000);
   await expect(result).toHaveText("External result");
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(body).toHaveText("A with local edits");
-  await save.click();
-  await expect(save).toBeDisabled();
+  await criteria.fill("New criteria");
+  await body.focus();
+  await expect.poll(() => state.versions[0].acceptance_criteria).toBe("New criteria");
+  assert.equal(state.versions[0].acceptance_result_updated_at, resultTime);
   assert.equal(Object.hasOwn(lastPatch, "acceptance_result"), false);
-  assert.equal(state.versions[0].acceptance_result_updated_at, firstExternal);
 
-  // A result-only write carries both CAS values without touching the specification.
-  const oldRevision = state.versions[0].revision;
-  await result.fill("My result");
-  await save.click();
-  await expect(save).toBeDisabled();
-  assert.deepEqual(lastPatch, {
-    acceptance_result: "My result",
-    expected_revision: oldRevision,
-    expected_acceptance_result_updated_at: firstExternal,
-  });
-  assert.equal(state.versions[0].revision, oldRevision);
-  const previousResultTime = state.versions[0].acceptance_result_updated_at;
-  await criteria.fill("Updated criteria");
-  await save.click();
-  await expect(save).toBeDisabled();
-  assert.deepEqual(lastPatch, {
-    acceptance_criteria: "Updated criteria",
-    expected_revision: oldRevision,
-  });
-  assert.equal(state.versions[0].acceptance_result, "My result");
-  assert.equal(
-    state.versions[0].acceptance_result_updated_at,
-    previousResultTime,
-  );
-  const latestRevision = state.versions[0].revision;
-
-  // An external edit cannot replace a dirty result or silently advance its CAS.
-  await result.fill("");
-  externalResult("Concurrent result");
-  await page.clock.fastForward(30_000);
-  await expect(result).toHaveText("");
-  await save.click();
-  await expect(page.getByRole("alert")).toContainText("Version conflict");
-  assert.equal(
-    lastPatch.expected_acceptance_result_updated_at,
-    previousResultTime,
-  );
-  assert.equal(state.versions[0].acceptance_result, "Concurrent result");
-
-  // A successful passive detail read must not dismiss a write conflict.
-  const latestResultTime = externalResult("Concurrent result again");
-  const refreshedRevision = latestRevision + 1;
-  state.versions[0] = {
-    ...state.versions[0],
-    acceptance_criteria: "Criteria from the passive read",
-    revision: refreshedRevision,
-  };
-  await page.clock.fastForward(30_000);
-  await expect(criteria).toHaveText("Criteria from the passive read");
-  await expect(page.getByRole("alert")).toContainText("Version conflict");
-  await expect(result).toHaveText("");
-
-  await page.getByRole("button", { name: /^Reload versions/ }).click();
-  await expect(save).toBeEnabled();
-  await expect(result).toHaveText("");
-  await save.click();
-  await expect(save).toBeDisabled();
-  assert.deepEqual(lastPatch, {
-    acceptance_result: "",
-    expected_revision: refreshedRevision,
-    expected_acceptance_result_updated_at: latestResultTime,
-  });
-  assert.equal(state.versions[0].acceptance_result, null);
-  assert.equal(state.versions[0].revision, refreshedRevision);
-  await tabB.click();
-  await expect(body).toHaveText("B local");
+  // A clone waits for source blur, and response loss reuses the request ID.
+  await body.fill("Saved before clone");
+  failCloneResponse = true;
+  await copy.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  assert.equal(state.versions.length, 3);
+  await page.reload();
+  await page.addStyleTag({ content: css.css });
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.getByRole("button", { name: "Retry copy", exact: true }).click();
+  await expect(page.getByRole("tab", { name: /^v3/ })).toHaveAttribute("aria-selected", "true");
+  assert.deepEqual(cloneRequests[0], cloneRequests[1]);
+  assert.equal(state.versions.length, 3);
+  assert.equal(state.versions[2].description, "Saved before clone");
+  assert.equal(state.versions[2].acceptance_criteria, "New criteria");
+  assert.equal(state.versions[2].acceptance_result, null);
   // Visual fixture states at narrow widths and both themes.
   await mkdir("test-results/issue-versions", { recursive: true });
   for (const dark of [false, true]) {
@@ -429,60 +430,6 @@ try {
       fullPage: true,
     });
   }
-  // Another screen created a version that this screen has never observed.
-  state = {
-    ...state,
-    versions: [
-      ...state.versions,
-      {
-        id: "unobserved",
-        issue_id: "issue",
-        name: "Other screen",
-        description: "Other draft",
-        revision: 1,
-      },
-    ],
-  };
-  await page
-    .getByRole("textbox", { name: "New version name", exact: true })
-    .fill("My new version");
-  await page
-    .getByRole("button", { name: "Create an empty version", exact: true })
-    .click();
-  await expect(
-    page.getByRole("tab", { name: "My new version", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await expect(
-    page.getByRole("tab", { name: "Other screen", exact: true }),
-  ).toHaveAttribute("aria-selected", "false");
-  await expect(body).toHaveText("");
-  // Renaming an unchanged body must omit the compatibility body write,
-  // preserving even an existing empty string rather than replacing it with null.
-  failSave = false;
-  autoRelease = true;
-  const previousBodies = state.versions.map((item) => [
-    item.id,
-    item.description,
-  ]);
-  await page
-    .getByRole("textbox", { name: "Version name", exact: true })
-    .fill("Renamed empty");
-  await save.click();
-  await expect(
-    page.getByRole("tab", { name: "Renamed empty", exact: true }),
-  ).toHaveAttribute("aria-selected", "true");
-  await expect(save).toBeDisabled();
-  await expect
-    .poll(() => state.versions.find((item) => item.id === "c")?.name)
-    .toBe("Renamed empty");
-  assert.equal(Object.hasOwn(lastPatch, "description"), false);
-  assert.deepEqual(
-    state.versions.map((item) => [item.id, item.description]),
-    previousBodies,
-  );
-  await tabB.click();
-  await expect(body).toHaveText("B local");
-
   // The unchanged “全体構成” fence from LOCAL-525 and additional document cases.
   const flow = [
     "flowchart TD",
@@ -533,8 +480,10 @@ try {
       '  click B href "javascript:void(0)"',
     ].join("\n"),
   );
-  state.versions[0].description = diagramBody;
-  state.versions[1].description = alternative;
+  state.versions = state.versions.slice(0, 2);
+  state.current_version_id = "b";
+  state.versions[0].description = alternative;
+  state.versions[1].description = diagramBody;
   note.body = fence(sequence);
   addition.content = alternative;
   await page.setViewportSize({ width: 390, height: 844 });
@@ -583,10 +532,10 @@ try {
     await page.evaluate(() => navigator.clipboard.readText()),
     diagramBody,
   );
-  await tabB.click();
+  await tabA.click();
   await expect(diagrams).toHaveCount(1);
   await expect(diagrams.first()).toContainText("Step24");
-  await tabA.click();
+  await tabB.click();
   await expect(diagrams).toHaveCount(2);
   const editToggle = page.getByRole("button", { name: "Toggle Issue editing" });
   await editToggle.click();
@@ -596,32 +545,21 @@ try {
   await code.click();
   await page.keyboard.press("Control+End");
   await page.keyboard.insertText(" Updated.");
-  await save.click();
+  await blur();
   const edited = diagramBody.replace(
     "after the diagrams.",
     "after the diagrams. Updated.",
   );
-  await expect.poll(() => state.versions[0].description).toBe(edited);
+  await expect.poll(() => state.versions[1].description).toBe(edited);
   await editToggle.click();
   await expect(diagrams).toHaveCount(2);
   await editToggle.click();
   await expect(code).toBeVisible();
   await expect(body).toContainText("Updated.");
   await editToggle.click();
-  await page
-    .getByRole("textbox", { name: "New version name", exact: true })
-    .fill("Diagram copy");
-  await page
-    .getByRole("button", { name: "Copy the saved version", exact: true })
-    .click();
-  await expect(page.getByRole("tab", { name: "Diagram copy" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  assert.equal(
-    state.versions.find((item) => item.id === "copy").description,
-    edited,
-  );
+  await copy.click();
+  await expect(page.getByRole("tab", { name: /^v3/ })).toHaveAttribute("aria-selected", "true");
+  assert.equal(state.versions.find((item) => item.id === state.current_version_id).description, edited);
   await expect(diagrams).toHaveCount(2);
 
   await page.getByRole("button", { name: "Diagram note" }).click();
@@ -679,7 +617,7 @@ try {
   await expect(diagrams).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: delayed save, tab isolation, conflict retention, external revision and result-only refresh, recovery from a failed detail read, independent field saves, result conflict and clear, exact created version selection, name-only body preservation; production editor, light/dark mobile screenshots",
+    "PASS: blur/hidden/pagehide, no-op, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, and clone response-loss replay",
   );
   console.log(
     "PASS: Issue version and Design Note diagrams, Wiki preview, exact Markdown copy and saves, light/dark, narrow width, syntax fallback, default-off and imported inert display",

@@ -30,6 +30,7 @@ import {
   type IssueFormData,
 } from '@vibe/ui/components/KanbanIssuePanel';
 import { useActions } from '@/shared/hooks/useActions';
+import { useAuth } from '@/shared/hooks/auth/useAuth';
 import { useUserContext } from '@/shared/hooks/useUserContext';
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { CommandBarDialog } from '@/shared/dialogs/command-bar/CommandBarDialog';
@@ -86,6 +87,7 @@ export function KanbanIssuePanelContainer({
 
   const { openWorkspaceCreateFromState } = useProjectWorkspaceCreateDraft();
   const { workspaces } = useUserContext();
+  const { userId } = useAuth();
   const { activeWorkspaces, archivedWorkspaces } = useWorkspaceContext();
 
   // Build set of local workspace IDs that exist on this machine
@@ -972,9 +974,11 @@ export function KanbanIssuePanelContainer({
         renderDescriptionEditor={(props) =>
           mode === 'edit' && selectedKanbanIssueId ? (
             <IssueVersionEditor
-              key={selectedKanbanIssueId}
+              key={JSON.stringify([userId, projectId, selectedKanbanIssueId])}
               issueId={selectedKanbanIssueId}
               projectId={projectId}
+              userId={userId ?? 'local'}
+              guardNavigation
               editorProps={props}
               observedIssueRevision={selectedIssue?.updated_at}
               onCurrentDescription={handleCurrentVersionDescription}

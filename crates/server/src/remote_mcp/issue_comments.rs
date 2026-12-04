@@ -772,11 +772,15 @@ mod tests {
         assert_eq!(second_page["has_more"], false);
         assert_ne!(first_page["items"][0]["id"], second_page["items"][0]["id"]);
 
-        let (version, version_revision): (Uuid, i64) =
-            sqlx::query_as("SELECT v.id,v.revision FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id WHERE i.id=?")
-                .bind(issue).fetch_one(&remote.pool).await.unwrap();
+        let observed = super::super::read::call(
+            &remote,
+            "get_issue",
+            json!({"project_id":target.project_id,"issue_id":issue}),
+        )
+        .await
+        .unwrap();
         let update_id = Uuid::new_v4();
-        issue_write::call(&remote, &principal, "update_issue", json!({"project_id":target.project_id,"issue_id":issue,"request_id":update_id,"expected_revision":rev,"expected_version_id":version,"expected_version_revision":version_revision,"description":"revised requirements"})).await.unwrap();
+        issue_write::call(&remote, &principal, "update_issue", json!({"project_id":target.project_id,"issue_id":issue,"request_id":update_id,"edit_token":observed["edit_token"],"description":"revised requirements"})).await.unwrap();
         let updated = settled_operation(&remote, &principal, target.project_id, update_id).await;
         assert_eq!(updated["status"], "succeeded");
         let new_rev = revision(&remote, issue).await;
@@ -809,7 +813,7 @@ mod tests {
         );
         assert_eq!(revision(&remote, issue).await, new_rev);
         let conflict_id = Uuid::new_v4();
-        issue_write::call(&remote, &principal, "update_issue", json!({"project_id":target.project_id,"issue_id":issue,"request_id":conflict_id,"expected_revision":rev,"expected_version_id":version,"expected_version_revision":version_revision,"description":"must not replace"})).await.unwrap();
+        issue_write::call(&remote, &principal, "update_issue", json!({"project_id":target.project_id,"issue_id":issue,"request_id":conflict_id,"edit_token":observed["edit_token"],"description":"must not replace"})).await.unwrap();
         let conflict = settled_operation(&remote, &principal, target.project_id, conflict_id).await;
         assert_eq!(conflict["result"]["code"], "revision_conflict");
     }

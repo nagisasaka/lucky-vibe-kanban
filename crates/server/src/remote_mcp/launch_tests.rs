@@ -118,8 +118,8 @@ impl LaunchActions for FixtureLaunch {
         Session::create(
             &self.pool,
             &CreateSession {
-                executor: Some("CODEX".into()),
                 name: None,
+                executor: Some("CODEX".into()),
             },
             session,
             workspace_id,
@@ -156,8 +156,8 @@ impl LaunchActions for FixtureLaunch {
         let session = Session::create(
             &self.pool,
             &CreateSession {
-                executor: Some(config.executor.to_string()),
                 name: None,
+                executor: Some(config.executor.to_string()),
             },
             Uuid::new_v4(),
             workspace_id,
@@ -419,42 +419,22 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
     use crate::routes::local_remote::issue_versions as versions;
     let (_directory, remote, dispatch, principal, target, issue, repo) = fixture(false).await;
     let old_input = start_args(&remote, &target, issue, repo).await;
-    let created = versions::create(
-        &remote.pool,
-        issue,
-        versions::CreateVersion {
-            name: "proposal".into(),
-            source_version_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    let draft = created
-        .versions
-        .iter()
-        .find(|v| v.name == "proposal")
-        .unwrap()
-        .id;
+    let mut connection = remote.pool.acquire().await.unwrap();
+    let source = versions::pointer_on(&mut connection, issue).await.unwrap();
+    drop(connection);
+    let draft = Uuid::new_v4();
+    versions::clone_version(&remote.pool, target.project_id, issue, source, draft)
+        .await
+        .unwrap();
     versions::edit(
         &remote.pool,
         issue,
         draft,
         versions::EditVersion {
             expected_revision: 0,
-            name: None,
+
             description: Some(Some("Saved selected specification".into())),
             ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    versions::select(
-        &remote.pool,
-        issue,
-        versions::SelectVersion {
-            version_id: draft,
-            expected_current_revision: created.current_revision,
-            expected_version_revision: 1,
         },
     )
     .await
@@ -485,7 +465,7 @@ async fn manual_versions_feed_current_launch_without_rewriting_dispatched_prompt
         draft,
         versions::EditVersion {
             expected_revision: 1,
-            name: None,
+
             description: Some(Some("Later edited specification".into())),
             ..Default::default()
         },
@@ -529,7 +509,7 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
         original.id,
         versions::EditVersion {
             expected_revision: original.revision,
-            name: None,
+
             description: Some(Some(description.clone())),
             ..Default::default()
         },
@@ -645,7 +625,6 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
     assert_eq!(counts().await, baseline);
     let after = versions::list(&remote.pool, issue).await.unwrap();
     assert_eq!(after.current_version_id, saved.current_version_id);
-    assert_eq!(after.current_revision, saved.current_revision);
     assert_eq!(
         after.versions[0].description.as_deref(),
         Some(description.as_str())

@@ -329,7 +329,7 @@ async fn issue_sources(
     use sqlx::Row;
     let rows = sqlx::query(
         "SELECT i.id,i.simple_id,i.title,i.created_at,s.name AS status,i.archived,
-                i.current_version_id,v.name AS version_name,v.revision AS version_revision
+                i.current_version_id,v.version_number,v.revision AS version_revision
          FROM local_issues i LEFT JOIN local_project_statuses s ON i.status_id=s.id
          LEFT JOIN issue_versions v ON v.id=i.current_version_id WHERE i.project_id=? ORDER BY i.issue_number",
     ).bind(project).fetch_all(pool).await?;
@@ -383,7 +383,7 @@ async fn issue_sources(
                     "status":row.try_get::<Option<String>,_>("status")?,
                     "archived":row.try_get::<bool,_>("archived")?,
                     "version_id":row.try_get::<Option<Uuid>,_>("current_version_id")?,
-                    "version_name":row.try_get::<Option<String>,_>("version_name")?,
+                    "version_number":row.try_get::<Option<i64>,_>("version_number")?,
                     "version_revision":row.try_get::<Option<i64>,_>("version_revision")?,
                     "manifest":latest.remove(&id),
                 }))

@@ -151,6 +151,13 @@ async fn issue_writer_rechecks_revision_and_rejects_unchecked_body() {
         let mut writer = fixture.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
         sqlx::query("UPDATE local_issues SET title='concurrent title', description='concurrent body', updated_at=strftime('%Y-%m-%d %H:%M:%f',julianday(updated_at)+1.0/86400) WHERE id=?")
         .bind(fixture.issue.id).execute(&mut *writer).await.unwrap();
+        sqlx::query(
+            "UPDATE issue_versions SET description='concurrent body',revision=1 WHERE id=?",
+        )
+        .bind(version)
+        .execute(&mut *writer)
+        .await
+        .unwrap();
         let pool = fixture.pool.clone();
         let id = fixture.issue.id;
         let revision = fixture.issue.updated_at;
@@ -172,11 +179,11 @@ async fn issue_writer_rechecks_revision_and_rejects_unchecked_body() {
         );
         assert!(matches!(
             finished(fixture.update(serde_json::json!({"description":"unchecked body"}))).await,
-            Err(ApiError::Conflict(_))
+            Err(ApiError::BadRequest(_))
         ));
         let observed = fixture.read().await;
         let last = finished(fixture.update(serde_json::json!({
-            "description":"checked UI body", "expected_updated_at":observed.updated_at, "expected_version_id":version,"expected_version_revision":0
+            "description":"checked UI body", "expected_updated_at":observed.updated_at, "expected_version_id":version,"expected_version_revision":1
         })))
         .await
         .unwrap();
@@ -341,18 +348,11 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
     }))
     .unwrap();
     assert!(payload.prompt.contains("original body"));
-    let new_version = versions::create(
-        &f.pool,
-        f.issue.id,
-        versions::CreateVersion {
-            name: "New specification".into(),
-            source_version_id: None,
-        },
-    )
-    .await
-    .unwrap()
-    .created_version_id
-    .unwrap();
+    let source = versions::list(&f.pool, f.issue.id)
+        .await
+        .unwrap()
+        .current_version_id;
+    let new_version = duplicate(&f, source).await;
     versions::edit(
         &f.pool,
         f.issue.id,
@@ -367,18 +367,6 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
     )
     .await
     .unwrap();
-    versions::select(
-        &f.pool,
-        f.issue.id,
-        versions::SelectVersion {
-            version_id: new_version,
-            expected_current_revision: 0,
-            expected_version_revision: 1,
-        },
-    )
-    .await
-    .unwrap();
-
     crate::routes::issue_goal::prepare_workspace_prompt(&f.pool, &mut payload)
         .await
         .unwrap();
@@ -412,263 +400,113 @@ async fn workspace_prefill_uses_one_selected_specification_at_admission() {
     assert!(!payload.prompt.contains("Explicit instructions"));
 }
 
-#[tokio::test]
-async fn named_versions_preserve_bodies_and_compatibility() {
-    let f = Fixture::new().await;
-    assert!(f.keyword_matches("original body").await);
-    let initial = versions::list(&f.pool, f.issue.id).await.unwrap();
-    assert_eq!(initial.versions.len(), 1);
-    assert_eq!(initial.versions[0].description, f.issue.description);
-    let first = initial.current_version_id;
-    let copied = versions::create(
-        &f.pool,
-        f.issue.id,
-        versions::CreateVersion {
-            name: "draft1".into(),
-            source_version_id: Some(first),
-        },
-    )
-    .await
-    .unwrap();
-    let draft = copied.versions[1].id;
-    assert_eq!(copied.created_version_id, Some(draft));
-    let empty = versions::create(
-        &f.pool,
-        f.issue.id,
-        versions::CreateVersion {
-            name: "free name".into(),
-            source_version_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(empty.versions[2].description, None);
-    let integration_revision: i64 =
-        sqlx::query_scalar("SELECT integration_revision FROM local_issues WHERE id=?")
-            .bind(f.issue.id)
-            .fetch_one(&f.pool)
-            .await
-            .unwrap();
-    for revision in 0..3 {
-        versions::edit(
-            &f.pool,
-            f.issue.id,
-            draft,
-            versions::EditVersion {
-                expected_revision: revision,
-                name: Some("proposal".into()),
-                description: Some(Some(format!("draft {revision}"))),
-                ..Default::default()
-            },
-        )
+async fn duplicate(f: &Fixture, source: uuid::Uuid) -> uuid::Uuid {
+    let id = uuid::Uuid::new_v4();
+    versions::clone_version(&f.pool, f.issue.project_id, f.issue.id, source, id)
         .await
         .unwrap();
-    }
-    let edited = versions::list(&f.pool, f.issue.id).await.unwrap();
-    assert_eq!(edited.versions.len(), 3);
-    assert_eq!(edited.current_version_id, first);
-    assert_eq!(f.read().await.description, f.issue.description);
-    assert_eq!(f.read().await.updated_at, f.issue.updated_at);
-    assert!(f.keyword_matches("original body").await);
-    assert!(!f.keyword_matches("draft 2").await);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT integration_revision FROM local_issues WHERE id=?")
-            .bind(f.issue.id)
-            .fetch_one(&f.pool)
-            .await
-            .unwrap(),
-        integration_revision
-    );
-    let switched = versions::select(
-        &f.pool,
-        f.issue.id,
-        versions::SelectVersion {
-            version_id: draft,
-            expected_current_revision: 0,
-            expected_version_revision: 3,
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(switched.current_revision, 1);
-    assert_eq!(switched.versions[0].description, f.issue.description);
-    assert_eq!(switched.versions[1].name, "proposal");
-    assert_eq!(switched.versions[1].revision, 3);
-    assert_eq!(f.read().await.description.as_deref(), Some("draft 2"));
-    assert!(f.keyword_matches("draft 2").await);
-    assert!(!f.keyword_matches("original body").await);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT integration_revision FROM local_issues WHERE id=?")
-            .bind(f.issue.id)
-            .fetch_one(&f.pool)
-            .await
-            .unwrap(),
-        integration_revision + 1
-    );
-    let observed = f.read().await;
-    super::update_local_issue(
-        &f.pool,
-        f.issue.id,
-        change(serde_json::json!({"description":null,"expected_updated_at":observed.updated_at,"expected_version_id":draft,"expected_version_revision":3})),
-    )
-    .await
-    .unwrap();
-    let saved = versions::list(&f.pool, f.issue.id).await.unwrap();
-    assert_eq!(saved.versions[1].description, None);
-    assert_eq!(saved.versions[1].revision, 4);
-    assert_eq!(saved.versions.len(), 3);
-    assert_eq!(f.read().await.description, None);
-    assert!(!f.keyword_matches("draft 2").await);
+    id
 }
 
 #[tokio::test]
-async fn named_versions_detect_edit_switch_and_compatibility_conflicts() {
+async fn numbered_versions_copy_and_adopt_without_moving_other_versions() {
     let f = Fixture::new().await;
-    let initial = versions::list(&f.pool, f.issue.id).await.unwrap();
-    let first = initial.current_version_id;
-    let state = versions::create(
-        &f.pool,
-        f.issue.id,
-        versions::CreateVersion {
-            name: "alternate".into(),
-            source_version_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    let alternate = state.versions[1].id;
+    let first = versions::list(&f.pool, f.issue.id)
+        .await
+        .unwrap()
+        .current_version_id;
     versions::edit(
         &f.pool,
         f.issue.id,
         first,
         versions::EditVersion {
-            expected_revision: 0,
-            name: None,
-            description: Some(Some("new body".into())),
+            acceptance_criteria: Some("original criteria".into()),
+            acceptance_result: Some("retained evidence".into()),
+            expected_acceptance_result_updated_at: Some(None),
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    assert!(matches!(
-        versions::edit(
-            &f.pool,
-            f.issue.id,
-            first,
-            versions::EditVersion {
-                expected_revision: 0,
-                name: None,
-                description: Some(Some("lost update".into())),
-                ..Default::default()
-            }
-        )
-        .await,
-        Err(ApiError::Conflict(_))
-    ));
-    assert!(matches!(
-        versions::select(
-            &f.pool,
-            f.issue.id,
-            versions::SelectVersion {
-                version_id: first,
-                expected_current_revision: 0,
-                expected_version_revision: 0
-            }
-        )
-        .await,
-        Err(ApiError::Conflict(_))
-    ));
-    let before_switch = f.read().await.updated_at;
-    versions::select(
+    let second = duplicate(&f, first).await;
+    let observed = f.read().await;
+    versions::edit(
         &f.pool,
         f.issue.id,
-        versions::SelectVersion {
-            version_id: alternate,
-            expected_current_revision: 0,
-            expected_version_revision: 0,
+        first,
+        versions::EditVersion {
+            expected_revision: 1,
+            description: Some(Some("older edited".into())),
+            ..Default::default()
         },
     )
     .await
     .unwrap();
-    assert!(matches!(
-        versions::select(
-            &f.pool,
-            f.issue.id,
-            versions::SelectVersion {
-                version_id: first,
-                expected_current_revision: 0,
-                expected_version_revision: 1
-            }
-        )
-        .await,
-        Err(ApiError::Conflict(_))
-    ));
-    assert!(matches!(
-        super::update_local_issue_checked(
-            &f.pool,
-            f.issue.id,
-            change(serde_json::json!({"description":"old request","expected_version_id":first,"expected_version_revision":1})),
-            Some(before_switch)
-        )
-        .await,
-        Err(ApiError::Conflict(_))
-    ));
-    versions::select(
-        &f.pool,
-        f.issue.id,
-        versions::SelectVersion {
-            version_id: first,
-            expected_current_revision: 1,
-            expected_version_revision: 1,
-        },
-    )
-    .await
-    .unwrap();
-    // Even switch-away-and-back invalidates an old body update.
-    assert!(matches!(
-        super::update_local_issue_checked(
-            &f.pool,
-            f.issue.id,
-            change(serde_json::json!({"description":"old request","expected_version_id":first,"expected_version_revision":1})),
-            Some(before_switch)
-        )
-        .await,
-        Err(ApiError::Conflict(_))
-    ));
-    assert_eq!(f.read().await.description.as_deref(), Some("new body"));
-    let other = Fixture::new().await;
-    assert!(
-        versions::edit(
-            &f.pool,
-            f.issue.id,
-            other.issue.id,
-            versions::EditVersion {
-                expected_revision: 0,
-                name: Some("wrong issue".into()),
-                description: None,
-                ..Default::default()
-            }
-        )
+    assert_eq!(f.read().await.updated_at, observed.updated_at);
+    assert_eq!(f.read().await.description.as_deref(), Some("original body"));
+    assert!(!f.keyword_matches("older edited").await);
+    let mut connection = f.pool.acquire().await.unwrap();
+    let source = versions::detail_on(&mut connection, f.issue.id, first)
         .await
-        .is_err()
+        .unwrap();
+    let copy = versions::detail_on(&mut connection, f.issue.id, second)
+        .await
+        .unwrap();
+    assert_eq!(
+        source.acceptance_result.as_deref(),
+        Some("retained evidence")
     );
+    assert_eq!(
+        copy.acceptance_criteria.as_deref(),
+        Some("original criteria")
+    );
+    assert!(copy.acceptance_result.is_none());
+    assert!(copy.version.acceptance_result_updated_at.is_none());
+    drop(connection);
+    let third = duplicate(&f, first).await;
+    let state = versions::list(&f.pool, f.issue.id).await.unwrap();
+    assert_eq!(state.current_version_id, third);
+    assert_eq!(
+        state
+            .versions
+            .iter()
+            .map(|v| v.version_number)
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert_eq!(f.read().await.description.as_deref(), Some("older edited"));
+    assert!(f.keyword_matches("older edited").await);
+    assert!(!f.keyword_matches("retained evidence").await);
+}
+
+#[tokio::test]
+async fn concurrent_clones_allocate_consecutive_numbers() {
+    let f = Fixture::new().await;
+    let source = versions::list(&f.pool, f.issue.id)
+        .await
+        .unwrap()
+        .current_version_id;
+    let (second, third) = tokio::join!(duplicate(&f, source), duplicate(&f, source));
+    assert_ne!(second, third);
+    let state = versions::list(&f.pool, f.issue.id).await.unwrap();
+    assert_eq!(
+        state
+            .versions
+            .iter()
+            .map(|v| v.version_number)
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert_eq!(state.current_version_id, state.versions[2].id);
 }
 
 #[tokio::test]
 async fn named_versions_roll_back_when_integration_reserves_card() {
     let f = Fixture::new().await;
-    let state = versions::create(
-        &f.pool,
-        f.issue.id,
-        versions::CreateVersion {
-            name: "draft".into(),
-            source_version_id: None,
-        },
-    )
-    .await
-    .unwrap();
-    let first = state.current_version_id;
-    let alternate = state.versions[1].id;
+    let first = versions::list(&f.pool, f.issue.id)
+        .await
+        .unwrap()
+        .current_version_id;
     let repo = uuid::Uuid::new_v4();
     sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/version-fixture','fixture','fixture')")
         .bind(repo)
@@ -685,7 +523,6 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
             first,
             versions::EditVersion {
                 expected_revision: 0,
-                name: Some("must roll back".into()),
                 description: Some(Some("blocked".into())),
                 ..Default::default()
             }
@@ -694,14 +531,12 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
         .is_err()
     );
     assert!(
-        versions::select(
+        versions::clone_version(
             &f.pool,
+            f.issue.project_id,
             f.issue.id,
-            versions::SelectVersion {
-                version_id: alternate,
-                expected_current_revision: 0,
-                expected_version_revision: 0
-            }
+            first,
+            uuid::Uuid::new_v4()
         )
         .await
         .is_err()
@@ -725,50 +560,25 @@ async fn named_versions_roll_back_when_integration_reserves_card() {
     ));
     let after = versions::list(&f.pool, f.issue.id).await.unwrap();
     assert_eq!(after.current_version_id, first);
-    assert_eq!(after.current_revision, 0);
+    assert_eq!(after.versions.len(), 1);
     assert_eq!(after.versions[0].revision, 0);
-    assert_eq!(after.versions[0].name, "Initial");
+    assert_eq!(after.versions[0].version_number, 1);
     assert_eq!(after.versions[0].description, f.issue.description);
     assert_eq!(f.read().await.updated_at, f.issue.updated_at);
     assert_eq!(f.read().await.description, f.issue.description);
-    // Display-only version names do not rewrite the reserved current body.
     versions::edit(
         &f.pool,
         f.issue.id,
         first,
         versions::EditVersion {
-            expected_revision: 0,
-            name: Some("renamed current".into()),
-            description: None,
+            acceptance_result: Some("retrospective".into()),
+            expected_acceptance_result_updated_at: Some(None),
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    assert_eq!(f.read().await.description, f.issue.description);
     assert_eq!(f.read().await.updated_at, f.issue.updated_at);
-    // A noncurrent draft remains editable during the existing reservation.
-    versions::edit(
-        &f.pool,
-        f.issue.id,
-        alternate,
-        versions::EditVersion {
-            expected_revision: 0,
-            name: None,
-            description: Some(Some("allowed draft".into())),
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(f.read().await.description, f.issue.description);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM agent_runs")
-            .fetch_one(&f.pool)
-            .await
-            .unwrap(),
-        0
-    );
 }
 
 #[tokio::test]
@@ -849,7 +659,7 @@ async fn named_versions_parallel_edit_has_one_winner() {
         .current_version_id;
     let update = |body: &str| versions::EditVersion {
         expected_revision: 0,
-        name: None,
+
         description: Some(Some(body.into())),
         ..Default::default()
     };
@@ -873,19 +683,6 @@ async fn issue_revision_survives_lifecycle_clock_regression_and_rejects_stale_ve
     let issue = f.issue.id;
     let original = versions::list(&f.pool, issue).await.unwrap();
     let original_id = original.current_version_id;
-    let next_id = versions::create(
-        &f.pool,
-        issue,
-        versions::CreateVersion {
-            name: "Another version".into(),
-            source_version_id: Some(original_id),
-        },
-    )
-    .await
-    .unwrap()
-    .created_version_id
-    .unwrap();
-
     // Force writes to advance the stored revision even though the wall clock
     // is behind. Use the RFC3339 format that Project transfer can write.
     sqlx::query("UPDATE local_issues SET updated_at='2100-01-01T00:00:00.000750+00:00' WHERE id=?")
@@ -894,17 +691,7 @@ async fn issue_revision_survives_lifecycle_clock_regression_and_rejects_stale_ve
         .await
         .unwrap();
     let observed_revision = f.read().await.updated_at;
-    versions::select(
-        &f.pool,
-        issue,
-        versions::SelectVersion {
-            version_id: next_id,
-            expected_current_revision: original.current_revision,
-            expected_version_revision: 0,
-        },
-    )
-    .await
-    .unwrap();
+    let next_id = duplicate(&f, original_id).await;
     let selected_revision = f.read().await.updated_at;
     assert!(selected_revision > observed_revision);
     super::issue_archive::unarchive(&f.pool, f.issue.project_id, issue)
@@ -929,7 +716,7 @@ async fn issue_revision_survives_lifecycle_clock_regression_and_rejects_stale_ve
     ] {
         assert!(matches!(
             f.update(stale).await.unwrap(),
-            Err(ApiError::Conflict(message)) if message == "Issue changed while the update was being submitted"
+            Err(ApiError::Conflict(_))
         ));
     }
     result_edit["expected_updated_at"] = serde_json::json!(restored_revision);
@@ -999,4 +786,161 @@ async fn acceptance_result_mixed_update_commits_metadata_or_rolls_back_together(
         .unwrap();
     assert_eq!(detail.acceptance_result.as_deref(), Some("Accepted"));
     assert_eq!(detail.version.revision, 0);
+}
+
+#[tokio::test]
+async fn autosave_refreshes_only_changed_embedding_sources_and_spec_revision() {
+    use db::issue_embedding::{self, DocumentSource, EmbeddedDocument};
+    let f = Fixture::new().await;
+    let id = f.issue.id;
+    let version = versions::list(&f.pool, id)
+        .await
+        .unwrap()
+        .current_version_id;
+    let save = |patch| versions::edit(&f.pool, id, version, patch);
+    let seed = || async {
+        let issue = issue_embedding::pending(&f.pool, None, "fixture")
+            .await
+            .unwrap()
+            .unwrap();
+        let docs = issue
+            .documents_to_embed()
+            .map(|document| EmbeddedDocument {
+                source: document.source,
+                chunks: vec![vec![0_u8; 1536]],
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            issue_embedding::save_if_current(&f.pool, &issue, "fixture", &docs)
+                .await
+                .unwrap()
+        );
+        docs.into_iter().map(|doc| doc.source).collect::<Vec<_>>()
+    };
+    assert_eq!(seed().await.len(), 2);
+    save(versions::EditVersion {
+        description: Some(Some("original body".into())),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert!(
+        issue_embedding::pending(&f.pool, None, "fixture")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(f.read().await.updated_at, f.issue.updated_at);
+
+    save(versions::EditVersion {
+        acceptance_result: Some("verification".into()),
+        expected_acceptance_result_updated_at: Some(None),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert_eq!(seed().await, [DocumentSource::AcceptanceResult(version)]);
+    assert_eq!(f.read().await.updated_at, f.issue.updated_at);
+
+    let mut review_revisions = vec![f.issue.updated_at];
+    for (revision, body) in ["first blur", "second blur", "third blur"]
+        .into_iter()
+        .enumerate()
+    {
+        save(versions::EditVersion {
+            expected_revision: revision as i64,
+            description: Some(Some(body.into())),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        review_revisions.push(f.read().await.updated_at);
+    }
+    assert!(review_revisions.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(seed().await, [DocumentSource::Specification(version)]);
+    assert!(
+        issue_embedding::pending(&f.pool, None, "fixture")
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn number_issue_version_migration_preserves_adopted_id_and_existing_references() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "CREATE TABLE local_issues(id BLOB PRIMARY KEY,description TEXT);
+        INSERT INTO local_issues VALUES (x'01','current snapshot'), (x'02',NULL);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../../db/migrations/20261111220000_issue_versions.sql"
+    ))
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql("ALTER TABLE issue_versions ADD COLUMN acceptance_criteria TEXT;
+        ALTER TABLE issue_versions ADD COLUMN acceptance_result TEXT;
+        ALTER TABLE issue_versions ADD COLUMN acceptance_result_updated_at TEXT;
+        CREATE TABLE historical_refs(version_id BLOB REFERENCES issue_versions(id));
+        INSERT INTO historical_refs SELECT current_version_id FROM local_issues;
+        INSERT INTO issue_versions(id, issue_id, name, description, revision, acceptance_criteria,
+            acceptance_result, acceptance_result_updated_at) VALUES
+            (x'03', x'01', 'duplicate', 'earlier kept', 4, 'criterion', 'record', '2026-12-03T00:00:00.000Z'),
+            (x'04', x'01', 'duplicate', 'later kept', 5, NULL, NULL, '2026-12-03T00:00:00.001Z');")
+        .execute(&pool).await.unwrap();
+    let rows = |conn: &SqlitePool| {
+        let pool = conn.clone();
+        async move {
+            sqlx::query_as::<_, (Vec<u8>, Option<String>, i64, Option<String>, Option<String>, Option<String>)>(
+                "SELECT id,description,revision,acceptance_criteria,acceptance_result,acceptance_result_updated_at FROM issue_versions ORDER BY id",
+            ).fetch_all(&pool).await.unwrap()
+        }
+    };
+    let prior = rows(&pool).await;
+    let old_predecessors: Vec<Option<Vec<u8>>> = sqlx::query_scalar("SELECT
+        (SELECT v.id FROM issue_versions v WHERE v.issue_id=i.id AND v.rowid<
+        (SELECT rowid FROM issue_versions WHERE id=i.current_version_id) ORDER BY v.rowid DESC LIMIT 1)
+        FROM local_issues i ORDER BY i.id").fetch_all(&pool).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(include_str!(
+        "../../../../db/migrations/20261204000000_number_issue_versions.sql"
+    ))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(prior, rows(&pool).await);
+    let new_predecessors: Vec<Option<Vec<u8>>> = sqlx::query_scalar("SELECT
+        (SELECT v.id FROM issue_versions v WHERE v.issue_id=i.id AND v.version_number<
+        (SELECT version_number FROM issue_versions WHERE id=i.current_version_id) ORDER BY v.version_number DESC LIMIT 1)
+        FROM local_issues i ORDER BY i.id").fetch_all(&pool).await.unwrap();
+    assert_eq!(
+        old_predecessors
+            .iter()
+            .zip(&new_predecessors)
+            .filter(|(old, new)| old != new)
+            .count(),
+        1
+    );
+    assert_eq!(new_predecessors[0], Some(vec![4]));
+    let inconsistent: i64 = sqlx::query_scalar("SELECT count(*) FROM local_issues i
+        WHERE i.current_version_id NOT IN (SELECT version_id FROM historical_refs)
+        OR i.current_version_id IS NOT (SELECT id FROM issue_versions WHERE issue_id=i.id ORDER BY version_number DESC LIMIT 1)")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(inconsistent, 0);
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

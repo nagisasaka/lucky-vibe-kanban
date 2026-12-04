@@ -27,8 +27,7 @@ struct McpVersionCreate {
     project_id: Uuid,
     issue_id: Uuid,
     request_id: Uuid,
-    name: String,
-    source_version_id: Option<Uuid>,
+    source_version_id: Uuid,
 }
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -37,9 +36,8 @@ struct McpVersionEdit {
     issue_id: Uuid,
     request_id: Uuid,
     version_id: Uuid,
-    expected_revision: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    name: Option<String>,
+    /// Pass through edit_token from get_issue_version.
+    edit_token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     /// Expected conditions for accepting the implementation. Empty clears this field.
@@ -50,23 +48,6 @@ struct McpVersionEdit {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 64000))]
     acceptance_result: Option<String>,
-    /// Required to edit the result. Supply null explicitly if never edited.
-    #[serde(
-        default,
-        deserialize_with = "api_types::some_if_present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    expected_acceptance_result_updated_at: Option<Option<String>>,
-}
-#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct McpVersionSelect {
-    project_id: Uuid,
-    issue_id: Uuid,
-    request_id: Uuid,
-    version_id: Uuid,
-    expected_current_revision: i64,
-    expected_version_revision: i64,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -106,8 +87,8 @@ struct McpCreateIssueRequest {
 struct McpUpdateIssueRequest {
     /// Stable caller ID enables same-principal durable replay protection. Omitted: no replay guarantee.
     request_id: Option<Uuid>,
-    /// Caller-observed Issue revision. Required for body, acceptance criteria or acceptance result edits.
-    expected_revision: Option<String>,
+    /// Pass through edit_token from get_issue.
+    edit_token: String,
     #[schemars(description = "The ID of the issue to update")]
     issue_id: Uuid,
     #[schemars(description = "New title for the issue")]
@@ -122,19 +103,6 @@ struct McpUpdateIssueRequest {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(length(max = 64000))]
     acceptance_result: Option<String>,
-    /// Required to edit the result. Supply null explicitly if never edited.
-    #[serde(
-        default,
-        deserialize_with = "api_types::some_if_present",
-        skip_serializing_if = "Option::is_none"
-    )]
-    expected_acceptance_result_updated_at: Option<Option<String>>,
-    /// Use current_version_id from get_issue when editing the body, criteria, or result.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    expected_version_id: Option<Uuid>,
-    /// Use version_revision from get_issue when editing the body, criteria, or result.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    expected_version_revision: Option<i64>,
     #[schemars(description = "New status name for the issue (must match a project status name)")]
     status: Option<String>,
     #[schemars(
@@ -336,7 +304,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "List version IDs, names, revisions and the current version. Use include_description=true for the previous body-inclusive list, or get_issue_version for one version.",
+        description = "List saved version IDs, numbers and the latest version. Use include_description=true for the previous body-inclusive list, or get_issue_version for one version.",
         annotations(read_only_hint = true, destructive_hint = false)
     )]
     async fn list_issue_versions(
@@ -358,7 +326,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Compare two saved specifications. Omit both IDs to compare the previous created version to the current version. Continue with the returned IDs and revisions.",
+        description = "Compare two saved specifications. Omit both IDs to compare the previous numbered version to the current version. Continue with the returned IDs and revisions.",
         annotations(read_only_hint = true, destructive_hint = false)
     )]
     async fn diff_issue_versions(
@@ -369,7 +337,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Explicitly create a named empty version or copy source_version_id. Does not select it or start execution. Reuse request_id after response loss. Receipt has metadata only; use get_issue_version to read a body."
+        description = "Copy the saved body and criteria of source_version_id into the next numbered version, making it current. Does not start execution. Reuse request_id after response loss. Receipt has metadata only; use get_issue_version to read a body."
     )]
     async fn create_issue_version(
         &self,
@@ -396,7 +364,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Edit one version with expected_revision. Omitted fields preserve content; empty description clears it. Does not create versions or steer runs. Receipt has metadata only; use get_issue_version to read a body."
+        description = "Edit one version with edit_token from get_issue_version. Omitted fields preserve content; empty description clears it. Does not create versions or steer runs. Receipt has metadata only; use get_issue_version to read a body."
     )]
     async fn update_issue_version(
         &self,
@@ -423,34 +391,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Explicitly select the current specification with observed current and target revisions. Does not change version contents or steer existing runs. Receipt has metadata only; use get_issue_version to read a body."
-    )]
-    async fn set_current_issue_version(
-        &self,
-        Parameters(args): Parameters<McpVersionSelect>,
-    ) -> Result<CallToolResult, ErrorData> {
-        let value = match self
-            .send_json::<serde_json::Value>(
-                self.client
-                    .post(self.url("/api/mcp-stdio/issues/set_current_issue_version"))
-                    .json(&args),
-            )
-            .await
-        {
-            Ok(value) => value,
-            Err(error) => return Ok(Self::tool_error(error)),
-        };
-        if matches!(value["status"].as_str(), Some("failed" | "uncertain")) {
-            let mut result =
-                CallToolResult::error(vec![rmcp::model::Content::text(value.to_string())]);
-            result.structured_content = Some(value);
-            return Ok(result);
-        }
-        Self::success(&value)
-    }
-
-    #[tool(
-        description = "Read the current body and acceptance criteria by UUID or simple_id, or section=acceptance_result for evidence. The linked Workspace supplies omitted context. Continue with next_offset and page_revision as expected_revision. Use revision for edits.",
+        description = "Read the current body and acceptance criteria by UUID or simple_id, or section=acceptance_result for evidence. The linked Workspace supplies omitted context. Continue with next_offset and page_revision as expected_revision. Pass edit_token back to update_issue when editing.",
         annotations(read_only_hint = true, destructive_hint = false)
     )]
     async fn get_issue(
@@ -473,7 +414,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Update an Issue without starting implementation. Optional request_id gives durable deduplication. For body, criteria or result edits, pass expected_revision, expected_version_id and expected_version_revision from get_issue. priority:null preserves it; set medium explicitly. Omitted fields and null parent IDs preserve existing values. parent_issue_id sets/replaces the parent; clear_parent:true explicitly removes only that link. Read get_issue before editing. Parent cycles are rejected."
+        description = "Update an Issue without starting implementation. Optional request_id gives durable deduplication. Pass edit_token from get_issue unchanged. On conflict, re-read and reconcile the intended change before retrying. priority:null preserves it; set medium explicitly. Omitted fields and null parent IDs preserve existing values. parent_issue_id sets/replaces the parent; clear_parent:true explicitly removes only that link. Read get_issue before editing. Parent cycles are rejected."
     )]
     async fn update_issue(
         &self,
@@ -639,7 +580,7 @@ mod tests {
         });
         let mcp = McpServer::new_global(&format!("http://{address}"));
         let request = serde_json::from_value(serde_json::json!({
-            "issue_id":issue,"request_id":request_id,"title":"Saved title",
+            "issue_id":issue,"request_id":request_id,"title":"Saved title","edit_token":"opaque",
         }))
         .unwrap();
         let result = mcp.update_issue(Parameters(request)).await.unwrap();
@@ -664,16 +605,14 @@ mod tests {
         let operation = Uuid::new_v4();
         let read = json!({"project_id":project,"issue_id":issue});
         let get = json!({"project_id":project,"issue_id":issue,"version_id":version});
-        let create = json!({"project_id":project,"issue_id":issue,"request_id":request,"name":"proposal","source_version_id":version});
-        let edit = json!({"project_id":project,"issue_id":issue,"request_id":request,"version_id":version,"expected_revision":7,"description":"proposal body"});
-        let select = json!({"project_id":project,"issue_id":issue,"request_id":request,"version_id":version,"expected_current_revision":3,"expected_version_revision":8});
+        let create = json!({"project_id":project,"issue_id":issue,"request_id":request,"source_version_id":version});
+        let edit = json!({"project_id":project,"issue_id":issue,"request_id":request,"version_id":version,"edit_token":"opaque","description":"proposal body"});
         let response = json!({"operation_id":operation,"request_id":request,"status":"succeeded","result":{"state":{"current_version_id":version,"current_revision":4},"implementation_started":false}});
         let cases = vec![
             ("list_issue_versions", read.clone()),
             ("get_issue_version", get.clone()),
             ("create_issue_version", create.clone()),
             ("update_issue_version", edit.clone()),
-            ("set_current_issue_version", select.clone()),
         ];
         let backend_response = response.clone();
         let backend = tokio::spawn(async move {
@@ -720,10 +659,6 @@ mod tests {
                 .unwrap(),
             server
                 .update_issue_version(Parameters(serde_json::from_value(edit).unwrap()))
-                .await
-                .unwrap(),
-            server
-                .set_current_issue_version(Parameters(serde_json::from_value(select).unwrap()))
                 .await
                 .unwrap(),
         ];

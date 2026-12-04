@@ -113,7 +113,7 @@ pub struct CreateIssueRequest {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct UpdateIssueRequest {
-    /// Observed Issue revision, required for version content updates.
+    /// Observed Issue revision for metadata updates.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub expected_updated_at: Option<DateTime<Utc>>,

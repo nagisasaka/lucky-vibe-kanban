@@ -2,13 +2,19 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
-await mkdir(".build", { recursive: true });
-const instance = await mkdtemp(resolve(".build/project-key-instance-"));
+const workspace = resolve("../.lvk");
+const scratch = await access(workspace).then(
+  () => resolve(workspace, "local"),
+  () => tmpdir(),
+);
+await mkdir(scratch, { recursive: true });
+const instance = await mkdtemp(resolve(scratch, "project-key-instance-"));
 const env = isolatedEnvironment(process.env, instance, process.cwd());
 const fixtureBin = `${instance}/bin`;
 await mkdir(fixtureBin);
@@ -223,7 +229,7 @@ try {
   const created = await call("create_issue_version", {
     ...issue,
     request_id: randomUUID(),
-    name: "Stdio diff draft",
+    source_version_id: initial.current_version_id,
   });
   assert.equal(created.status, "succeeded");
   const to_version_id = created.result.state.created_version_id;
@@ -231,7 +237,7 @@ try {
     ...issue,
     request_id: randomUUID(),
     version_id: to_version_id,
-    expected_revision: 0,
+    edit_token: (await call("get_issue_version", { ...issue, version_id: to_version_id })).edit_token,
     description: "stdio経由の仕様\n",
   });
   assert.equal(edited.status, "succeeded");
@@ -244,7 +250,7 @@ try {
   assert.deepEqual(diff.from.id, initial.current_version_id);
   assert.deepEqual(diff.to, {
     id: to_version_id,
-    name: "Stdio diff draft",
+    version_number: 2,
     revision: 1,
   });
   assert.ok(diff.diff_page.split("\n").includes("+stdio経由の仕様"));
@@ -255,20 +261,11 @@ try {
     ...issue,
     request_id: randomUUID(),
     version_id: to_version_id,
-    expected_revision: 1,
+    edit_token: (await call("get_issue_version", { ...issue, version_id: to_version_id })).edit_token,
     acceptance_criteria: criteria,
     acceptance_result: evidence,
-    expected_acceptance_result_updated_at: null,
   });
   assert.equal(acceptance.status, "succeeded");
-  const selected = await call("set_current_issue_version", {
-    ...issue,
-    request_id: randomUUID(),
-    version_id: to_version_id,
-    expected_current_revision: initial.current_revision,
-    expected_version_revision: 2,
-  });
-  assert.equal(selected.status, "succeeded");
   const continuations = [];
   let observedEvidence = evidence;
   for (const [tool, args] of [
@@ -292,13 +289,11 @@ try {
       result.version.acceptance_result_updated_at;
     assert.equal(typeof observedTime, "string");
     observedEvidence += "。";
-    const saved = await call("update_issue_version", {
-      ...issue,
+    const saved = await call(tool === "get_issue" ? "update_issue" : "update_issue_version", {
+      ...args,
       request_id: randomUUID(),
-      version_id: to_version_id,
-      expected_revision: 2,
+      edit_token: result.edit_token,
       acceptance_result: observedEvidence,
-      expected_acceptance_result_updated_at: observedTime,
     });
     assert.equal(saved.status, "succeeded");
     const continuation = {
@@ -318,9 +313,7 @@ try {
   const replaced = await call("update_issue", {
     ...issue,
     request_id: randomUUID(),
-    expected_revision: observedSpec.revision,
-    expected_version_id: observedSpec.current_version_id,
-    expected_version_revision: observedSpec.version_revision,
+    edit_token: observedSpec.edit_token,
     acceptance_criteria: "改版した条件",
   });
   assert.equal(replaced.status, "succeeded");
@@ -342,8 +335,10 @@ try {
   assert.match(receipt.result.simple_id, /^LVK-\d+$/);
   assert.ok(!("issue_id" in receipt) && !("simple_id" in receipt));
   assert.deepEqual(await call("create_issue", createArgs), receipt);
+  const observed = await call("get_issue", { issue_id: receipt.result.issue_id });
   const updated = await call("update_issue", {
     project_id: undefined,
+    edit_token: observed.edit_token,
     request_id: randomUUID(),
     issue_id: receipt.result.issue_id,
     title: "Changed via receipt fixture",
@@ -363,7 +358,7 @@ try {
     "PASS: real stdio MCP diff, default specification paging, explicit result reads and durable receipts.",
   );
 } catch (error) {
-  await writeFile(".build/project-keys-server.log", logs);
+  await writeFile(resolve(scratch, "project-keys-server.log"), logs);
   throw error;
 } finally {
   for (const { child, stopped } of children.reverse()) {

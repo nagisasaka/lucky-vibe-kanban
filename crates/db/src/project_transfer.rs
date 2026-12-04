@@ -20,6 +20,7 @@ fn is_false(value: &bool) -> bool {
 
 const FORMAT: &str = "lvk-project-issues";
 const VERSION_WITH_ACCEPTANCE: i64 = 3;
+const VERSION_WITH_NUMBERED_ISSUES: i64 = 4;
 mod history;
 pub use history::{HistoryManifest, HistoryMessage, ImportedHistory, list_imported_history};
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -45,7 +46,7 @@ fn invalid(message: &str) -> TransferError {
 /// Must be shown by UI/API callers. Free text is intentionally preserved;
 /// it can contain sensitive text and is not claimed to be sanitized.
 pub fn coverage() -> &'static str {
-    "Includes Project/Issue bodies, versions, acceptance conditions and results, comments, internal relationships and uniquely Project-owned DB-confirmed semantic Manifests. Completed canonical user messages and assistant final answers require explicit opt-in. Free text can contain sensitive information; it is not fully sanitized. Exports use package format v3. Imports accept v1, v2 and v3. Excludes provider raw events, thinking, tool I/O, auth, structured secrets, environment, native sessions/memory, legacy logs, execution/queue/locks, Design Notes, Workflow definitions, assignees/followers/reactions, all nonallowlisted Project data, Git and attachment bytes. Attachment summaries indicate missing files. Imported history is read-only, with no native resume. Legacy logs and unsupported/ambiguous history are omitted. Legacy columns without confirmed provenance stay manual, with disambiguated labels where a fixed name is reserved."
+    "Includes Project/Issue bodies, versions, acceptance conditions and results, comments, internal relationships and uniquely Project-owned DB-confirmed semantic Manifests. Completed canonical user messages and assistant final answers require explicit opt-in. Free text can contain sensitive information; it is not fully sanitized. Exports use package format v4. Imports accept v1 through v4. Excludes provider raw events, thinking, tool I/O, auth, structured secrets, environment, native sessions/memory, legacy logs, execution/queue/locks, Design Notes, Workflow definitions, assignees/followers/reactions, all nonallowlisted Project data, Git and attachment bytes. Attachment summaries indicate missing files. Imported history is read-only, with no native resume. Legacy logs and unsupported/ambiguous history are omitted. Legacy columns without confirmed provenance stay manual, with disambiguated labels where a fixed name is reserved."
 }
 
 macro_rules! record {
@@ -77,19 +78,35 @@ struct Status {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kind: Option<api_types::ProjectStatusKind>,
 }
-record!(Issue {
-    id: Uuid, issue_number: i64, status_id: Uuid, title: String,
-    description: Option<String>, priority: Option<String>, start_date: Option<DateTime<Utc>>,
-    target_date: Option<DateTime<Utc>>, completed_at: Option<DateTime<Utc>>, sort_order: f64,
-    parent_issue_id: Option<Uuid>, parent_issue_sort_order: Option<f64>,
-    created_at: DateTime<Utc>, updated_at: DateTime<Utc>, archived: bool, current_version_id: Uuid, current_version_revision: i64,
-});
+#[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
+#[serde(deny_unknown_fields)]
+struct Issue {
+    id: Uuid,
+    issue_number: i64,
+    status_id: Uuid,
+    title: String,
+    description: Option<String>,
+    priority: Option<String>,
+    start_date: Option<DateTime<Utc>>,
+    target_date: Option<DateTime<Utc>>,
+    completed_at: Option<DateTime<Utc>>,
+    sort_order: f64,
+    parent_issue_id: Option<Uuid>,
+    parent_issue_sort_order: Option<f64>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    archived: bool,
+    current_version_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    current_version_revision: Option<i64>,
+}
 #[derive(Debug, Clone, Serialize, Deserialize, FromRow)]
 #[serde(deny_unknown_fields)]
 struct Version {
     id: Uuid,
     issue_id: Uuid,
-    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     description: Option<String>,
     revision: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -100,6 +117,8 @@ struct Version {
     acceptance_result_updated_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     creation_order: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    version_number: Option<i64>,
 }
 
 impl Version {
@@ -211,13 +230,13 @@ async fn snapshot(pool: &SqlitePool, project_id: Uuid, include_history: bool) ->
     );
     let mut issues = rows!(
         Issue,
-        "SELECT id,issue_number,status_id,title,description,priority,start_date,target_date,completed_at,sort_order,parent_issue_id,parent_issue_sort_order,created_at,updated_at,archived,current_version_id,current_version_revision FROM local_issues WHERE project_id=? ORDER BY id"
+        "SELECT id,issue_number,status_id,title,description,priority,start_date,target_date,completed_at,sort_order,parent_issue_id,parent_issue_sort_order,created_at,updated_at,archived,current_version_id,NULL AS current_version_revision FROM local_issues WHERE project_id=? ORDER BY id"
     );
     let versions = rows!(
         Version,
-        "SELECT v.id,v.issue_id,v.name,v.description,v.revision,v.acceptance_criteria,
+        "SELECT v.id,v.issue_id,NULL AS name,v.description,v.revision,v.acceptance_criteria,
                 v.acceptance_result,v.acceptance_result_updated_at,
-                row_number() OVER (PARTITION BY v.issue_id ORDER BY v.rowid) AS creation_order
+                NULL AS creation_order,v.version_number
          FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE i.project_id=? ORDER BY v.id"
     );
     let mut comments = rows!(
@@ -340,10 +359,10 @@ pub async fn export_project_with_options(
 ) -> Result<Uuid> {
     let mut data = snapshot(pool, project, include_history).await?;
     canonicalize(&mut data);
-    validate(&data, VERSION_WITH_ACCEPTANCE)?;
+    validate(&data, VERSION_WITH_NUMBERED_ISSUES)?;
     let package = Package {
         format: FORMAT.into(),
-        version: VERSION_WITH_ACCEPTANCE,
+        version: VERSION_WITH_NUMBERED_ISSUES,
         export_id: Uuid::new_v4(),
         data,
     };
@@ -409,7 +428,7 @@ async fn read_package(path: &Path) -> Result<Package> {
         }
         let mut package: Package = serde_json::from_str(&rows[0].1)?;
         if package.format != FORMAT
-            || !(1..=VERSION_WITH_ACCEPTANCE).contains(&package.version)
+            || !(1..=VERSION_WITH_NUMBERED_ISSUES).contains(&package.version)
             || package.export_id.is_nil()
         {
             return Err(invalid("Unsupported Project transfer format/version"));
@@ -456,7 +475,7 @@ fn content_fingerprint(data: &mut Snapshot) -> Result<String> {
     let same_as_legacy = data.versions.iter().all(|v| {
         let next = ordinal.entry(v.issue_id).or_default();
         *next += 1;
-        !v.has_acceptance_record() && v.creation_order == Some(*next)
+        !v.has_acceptance_record() && v.version_number.is_none() && v.creation_order == Some(*next)
     });
     let creation_order = same_as_legacy.then(|| {
         data.versions
@@ -475,20 +494,29 @@ fn content_fingerprint(data: &mut Snapshot) -> Result<String> {
 
 fn versions_in_creation_order(versions: &[Version]) -> Vec<&Version> {
     let mut ordered: Vec<_> = versions.iter().collect();
-    ordered.sort_unstable_by_key(|v| (v.issue_id, v.creation_order, v.id));
+    ordered.sort_unstable_by_key(|v| (v.issue_id, v.version_number.or(v.creation_order), v.id));
     ordered
 }
 
 fn validate_acceptance_records(versions: &[Version], version: i64) -> Result<()> {
-    if version < VERSION_WITH_ACCEPTANCE {
-        if versions
-            .iter()
-            .any(|v| v.has_acceptance_record() || v.creation_order.is_some())
+    let numbered = version == VERSION_WITH_NUMBERED_ISSUES;
+    for v in versions {
+        if numbered {
+            if v.name.is_some() || v.creation_order.is_some() || v.version_number.is_none() {
+                return Err(invalid("Invalid numbered Issue version"));
+            }
+        } else if v.name.is_none() || v.version_number.is_some() {
+            return Err(invalid("Invalid legacy Issue version"));
+        }
+        if version < VERSION_WITH_ACCEPTANCE
+            && (v.has_acceptance_record() || v.creation_order.is_some())
         {
             return Err(invalid(
                 "Acceptance fields and explicit ordering require package version 3",
             ));
         }
+    }
+    if version < VERSION_WITH_ACCEPTANCE {
         return Ok(());
     }
 
@@ -500,7 +528,7 @@ fn validate_acceptance_records(versions: &[Version], version: i64) -> Result<()>
             ordinal = 0;
         }
         ordinal += 1;
-        if v.creation_order != Some(ordinal) {
+        if v.version_number.or(v.creation_order) != Some(ordinal) {
             return Err(invalid("Invalid Issue version creation order"));
         }
         if [&v.acceptance_criteria, &v.acceptance_result]
@@ -557,6 +585,11 @@ fn validate(data: &Snapshot, version: i64) -> Result<()> {
         return Err(invalid("Invalid Project metadata"));
     }
     let version_by_id: BTreeMap<_, _> = data.versions.iter().map(|v| (v.id, v)).collect();
+    let numbered = version == VERSION_WITH_NUMBERED_ISSUES;
+    let last_version: BTreeMap<_, _> = versions_in_creation_order(&data.versions)
+        .into_iter()
+        .map(|v| (v.issue_id, v.id))
+        .collect();
     let comment_by_id: BTreeMap<_, _> = data.comments.iter().map(|c| (c.id, c)).collect();
     let mut numbers = HashSet::new();
     for i in &data.issues {
@@ -569,7 +602,13 @@ fn validate(data: &Snapshot, version: i64) -> Result<()> {
             || !version_by_id
                 .get(&i.current_version_id)
                 .is_some_and(|v| v.issue_id == i.id && v.description == i.description)
-            || i.current_version_revision < 0
+            || if numbered {
+                i.current_version_revision.is_some()
+                    || last_version.get(&i.id) != Some(&i.current_version_id)
+            } else {
+                i.current_version_revision
+                    .is_none_or(|revision| revision < 0)
+            }
             || i.parent_issue_id
                 .is_some_and(|p| !issues.contains(&p) || p == i.id)
             || !i.sort_order.is_finite()
@@ -754,15 +793,34 @@ pub async fn import_project(
         sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,priority,start_date,target_date,completed_at,sort_order,parent_issue_id,parent_issue_sort_order,created_at,updated_at,archived) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
             .bind(issue_id).bind(project_id).bind(r.issue_number).bind(format!("{key}-{}",r.issue_number)).bind(id(r.status_id)).bind(&r.title).bind(&r.description).bind(&r.priority).bind(r.start_date).bind(r.target_date).bind(r.completed_at).bind(r.sort_order).bind(optional(r.parent_issue_id)).bind(r.parent_issue_sort_order).bind(r.created_at).bind(r.updated_at).bind(r.archived).execute(&mut *tx).await?;
     }
-    for r in versions_in_creation_order(&data.versions) {
+    // The ordinary insertion trigger supplied a temporary v1. Remove it under
+    // the deferred FK, then install the package's versions before adopting max.
+    for issue in &data.issues {
+        sqlx::query("DELETE FROM issue_versions WHERE issue_id=?")
+            .bind(id(issue.id))
+            .execute(&mut *tx)
+            .await?;
+    }
+    let adopted: BTreeMap<_, _> = data
+        .issues
+        .iter()
+        .map(|issue| (issue.id, issue.current_version_id))
+        .collect();
+    let mut ordered = versions_in_creation_order(&data.versions);
+    // Stable sort preserves each legacy package's original order among the other versions.
+    ordered.sort_by_key(|v| (v.issue_id, v.id == adopted[&v.issue_id]));
+    let mut ordinals = BTreeMap::<Uuid, i64>::new();
+    for r in ordered {
+        let number = ordinals.entry(r.issue_id).or_default();
+        *number += 1;
         sqlx::query(
-            "INSERT INTO issue_versions(id,issue_id,name,description,revision,acceptance_criteria,
+            "INSERT INTO issue_versions(id,issue_id,version_number,description,revision,acceptance_criteria,
                                         acceptance_result,acceptance_result_updated_at)
              VALUES(?,?,?,?,?,?,?,?)",
         )
         .bind(id(r.id))
         .bind(id(r.issue_id))
-        .bind(&r.name)
+        .bind(*number)
         .bind(&r.description)
         .bind(r.revision)
         .bind(&r.acceptance_criteria)
@@ -773,23 +831,9 @@ pub async fn import_project(
     }
     for r in &data.issues {
         let issue_id = id(r.id);
-        // The ordinary insert trigger created an Initial version. Point at the
-        // imported authoritative version before removing only that generated row.
-        let generated: Uuid =
-            sqlx::query_scalar("SELECT current_version_id FROM local_issues WHERE id=?")
-                .bind(issue_id)
-                .fetch_one(&mut *tx)
-                .await?;
-        sqlx::query(
-            "UPDATE local_issues SET current_version_id=?,current_version_revision=? WHERE id=?",
-        )
-        .bind(id(r.current_version_id))
-        .bind(r.current_version_revision)
-        .bind(issue_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("DELETE FROM issue_versions WHERE id=?")
-            .bind(generated)
+        sqlx::query("UPDATE local_issues SET current_version_id=? WHERE id=?")
+            .bind(id(r.current_version_id))
+            .bind(issue_id)
             .execute(&mut *tx)
             .await?;
         crate::issue_search::sync(&mut tx, issue_id).await?;
