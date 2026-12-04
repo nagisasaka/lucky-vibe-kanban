@@ -5,8 +5,10 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-04T10:48:44.167Z
 sources:
+  - id: openwiki-source-ccd357b1781e6e90e56fd858
+    resource: repo://crates/db/src/models/repo.rs
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
   - id: openwiki-source-343f68138e6e2d3312d2774c
@@ -17,11 +19,13 @@ sources:
     resource: repo://crates/services/src/services/workspace_lifecycle.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs
+  - id: openwiki-source-965b490de6f8364cb7695944
+    resource: repo://crates/workspace-manager/src/workspace_manager.rs
   - id: openwiki-source-2e5b20d15413ea57cfb12a9e
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-04T10:48:44.167Z" }
 ---
 
 # Workspace と Repository
@@ -34,6 +38,10 @@ Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存�
 | --- | --- |
 | Worktree | 登録した Repository を Git で分離して作業する |
 | DirectFolder | 利用者が所有する既存の Git 外ディレクトリを使う |
+
+通常の管理 Workspace は、Repository が1件の場合も共通 root の子に worktree を用意する。準備や欠損時の復元では、保存済みの worktree 名（未設定なら Repository 名）を使う。共通 root 自体を worktree にしていた旧式の単一 Repository 配置は自動移行を廃止した。旧式配置が残っていれば、その worktree と資料を残したまま準備が失敗し得る。[配置](../../crates/db/src/models/repo.rs)・[準備と復元](../../crates/workspace-manager/src/workspace_manager.rs)・[採用時の意図](../../docs/changes/2026-12-04-LOCAL-622-58417540.md)
+
+上位AIによる直接編集は [Runtime access のファイル境界](runtime-access.md#ファイルと管理-workspace)に従う。
 
 ## 操作用途と実行所有者
 
@@ -64,3 +72,5 @@ Workspace 累積トークンは、この Workspace の使用量のうち観測�
 Codex 以外の観測は既存の保存済みカウンターを使う。明示的に選んだ Run の調査には [外部 MCP のトークン取得](../integrations/remote-access.md#codex-利用量)を使う。
 
 [集計テスト](../../crates/server/src/remote_mcp/usage_read/workspace.rs)と[表示テスト](../../packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx)は、12 Run、継続、重複、欠損、読取失敗と折りたたみ時の状態を確認する。報告されなかった使用量や料金はこれらの試験で確定できない。
+
+worktree の試験は隔離した Git Repository で単一・複数構成の準備、欠損時の復元、旧配置の残存資料の保持を確認する。[配置と復元の試験](../../crates/local-deployment/src/container.rs)

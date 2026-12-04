@@ -5,12 +5,16 @@ description: Project共有persistent/cacheとWorkspace localの配置、所有�
 tags: [project, storage, workspace, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-04T10:48:44.167Z
 sources:
+  - id: openwiki-source-ee3402376158b058c61f2bca
+    resource: repo://assets/project-shared-readme.md
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
   - id: openwiki-source-343f68138e6e2d3312d2774c
     resource: repo://crates/local-deployment/src/container.rs
+  - id: openwiki-source-8ab39f439cdb152ec09eb06c
+    resource: repo://crates/server/src/remote_mcp/environment_files.rs
   - id: openwiki-source-f1f6d741731d4c0b4e9e6cac
     resource: repo://crates/server/src/routes/shared_storage.rs
   - id: openwiki-source-19419edea1d312cc9f07ef2d
@@ -21,7 +25,7 @@ sources:
     resource: repo://crates/workspace-manager/src/shared_resources.rs
   - id: openwiki-source-72c47715f7c5cb04796dd198
     resource: repo://deploy/INSTANCE.md
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-04T10:48:44.167Z" }
 ---
 
 # Project shared storage
@@ -52,6 +56,10 @@ Project は保存済み Workspace 関連付けまたは Integration の明示的
 
 新規・再開時の準備は LVK 管理の共通 root を対象にする。External／DirectFolder の利用者所有ディレクトリにはこの配置を生成せず、管理 Workspace の分離・物理削除保証を適用しない。既存の通常ディレクトリや別の symlink と衝突すれば上書きせず失敗する。[所有権と準備](../../crates/local-deployment/src/container.rs)・[リンク検査](../../crates/workspace-manager/src/shared_resources.rs)
 
+Project が確定した Workspace の共有準備では、`root/.lvk/shared/README.md` が存在しないときに同梱の固定アセットを配置する。同名のエントリがあれば、そのまま保持する。[配置処理](../../crates/workspace-manager/src/shared_resources.rs)・[固定アセット](../../assets/project-shared-readme.md)
+
+上位AIが Runtime MCP で共有データを扱うときは、`runtime/project-shared/<Project UUID>/` 以下の実体の絶対パスを指定する。共通 root の共有リンクには直接ファイル API の symlink 制約が適用される。実体へのアクセスにも、既存のファイル許可 root、scope、OS 権限が適用される。[実行権限](runtime-access.md)
+
 local と共有領域の利用案内は、実行に書込みが許可される場合に限る。readonly・reporting・意味推論は既存の保護rootと実行制限を維持し、案内のために権限を広げない。共有rootを知っていることは書込許可やOS sandboxの証明ではない。[起動境界](../../crates/local-deployment/src/agent_run_port.rs)・[実行権限](runtime-access.md)
 
 ## cache容量の確認と整理
@@ -75,4 +83,4 @@ server は Project 内の活動中Run、未収束process、Wiki準備・保守�
 
 LVK本体の再利用するpreview設定は `scripts/ui4-preview.vite.config.mjs` に移し、可変出力は共通rootのlocalに置く。検証コマンド設定はLOCAL-503によるRepositoryのDB設定を維持する。他の利用者Repositoryの任意の `.lvk` 設定やGit履歴を一括削除しない。[開発手順](../operations/development.md)・[検証設定](formal-integration.md#検証の選択と証拠)
 
-検証の境界: [共有領域の単体試験](../../crates/workspace-manager/src/shared_resources.rs)はProject分離・local・旧リンクと利用者データ保護を、[隔離HTTP試験](../../crates/server/src/routes/shared_storage_http_tests.rs)はcache操作とRepository検証設定の不変を、[ブラウザfixture](../../tests/shared-storage/browser.mjs)は表示・確認・失敗を扱う。稼働環境の移行や旧データ削除の実施証明ではない。
+共有領域の単体試験は Project 分離、local、旧リンク、固定 README の配置と同名ファイルの保持を扱う。隔離 HTTP 試験は cache 操作と Repository 検証設定を、ブラウザ fixture は表示・確認・失敗を扱う。検証範囲は隔離環境まで。[共有領域の単体試験](../../crates/workspace-manager/src/shared_resources.rs)・[隔離HTTP試験](../../crates/server/src/routes/shared_storage_http_tests.rs)・[ブラウザfixture](../../tests/shared-storage/browser.mjs)

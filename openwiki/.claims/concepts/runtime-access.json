@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6872e6814b47ad63dad3e0f64c06f1f8dbe9293fbcdd50cf0162de6f9d57e1f0",
+  "pageVersion": "sha256:dcd66a8f4387e351ca7e6dfc86c3a586c5c3db3ca178d67a261c8cc15a94325b",
   "claims": [
     {
       "id": "claim_d70e1026e0214311a376328cd279d200",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/environment.rs#L151-L167",
-          "version": "repo-lines-v1:sha256:ac73243a5aa9bd1e9ca7415a82fc5fe4b250d043bcb923a14c50b056839e8e04:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3MTNiMzBhZjUxNmE4MmNkMjcxYWRjM2ExMWYwNzViNmJlYjk5ZTU4ZmM4MWNjNDAxYzM4ZDZhZWZiOWE3NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4NDBjZmIwNmFiOTM1NDgzYTk0N2M0NWEzYzY1YjQzMTBmN2QzYzk3NDViMWVhMTU4OTZmMTc3MTk1MWNjYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzYzZjU3NmFmZGM0MmE2YTgzNWNhZmM5ZmZmMmI0MjI4N2JlZmMwMjE3ZjlmNDBlMjQ5MWI3NDI2MzQwN2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1MzMyZTMyZjI4NjUyYjljOWJhZWE3OWY2OTMxMDc1ZGFiMTllYTE2ZjJlYWFkNTk5ODBlODJmYzliNjA1OWYifQ"
+          "version": "repo-lines-v1:sha256:2f4a77d8e0291d885c924c1bf63d9aad9ee30cf211e0ecd1151c8002cc864fd4:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmMzY4MmRjMjRmOWU3ZWRlOWU1MGE5YmQyMTRmMzFkN2ExMTYyYTczN2Y3MjQ3NTRiOGI5ZmE3MjU4OTU5ZWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4NDBjZmIwNmFiOTM1NDgzYTk0N2M0NWEzYzY1YjQzMTBmN2QzYzk3NDViMWVhMTU4OTZmMTc3MTk1MWNjYzEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzYzZjU3NmFmZGM0MmE2YTgzNWNhZmM5ZmZmMmI0MjI4N2JlZmMwMjE3ZjlmNDBlMjQ5MWI3NDI2MzQwN2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU1MzMyZTMyZjI4NjUyYjljOWJhZWE3OWY2OTMxMDc1ZGFiMTllYTE2ZjJlYWFkNTk5ODBlODJmYzliNjA1OWYifQ"
         },
         {
           "resource": "repo://crates/server/src/remote_mcp/environment.rs#L26-L40",
@@ -31,7 +31,7 @@
       "statement": "共有 dev の remote/stdio self_restart は共通の処理で server に組み込んだ start.sh を独立のプロセスセッションで起動する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L363-L366",
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L397-L400",
           "version": "repo-lines-v1:sha256:1485eca72d5c0f6982305b856b53208470889d831b1af48bb62a1df6be1dd8fe:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOWVmYjhjNDJiODE0NTI3NjFhMmU4ODM4ODM5N2JkODU0NTE1NTQ3ZGI4MTVlOWNlNDg3MWQxMDRhZmRlMzZlZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzQzMzYxYzBkMjgzZjNhMTY2ZDE3ZjAxODE5YmQ3MTU1YjNhYmIzYjMzNDc4MTg4YWRkMmNhNWQ5N2MxMDkwYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYzZmMmY2MGJjN2U3Zjg3MWQyNzVmZjA1ZGE3NDIzYzRjZDQyYzVmMzJhYmQzOTIxZTdmZGVkMzAyZWVkNWE4NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzU5ZjQ0N2U1ODcxNTAwNGE5NWZhNjUwYzlhYjQ5YjZiNzU2N2UyMGVkMjAxYWMyZDAwY2U5ZjlmMWZmM2VhMyJ9"
         },
         {
@@ -39,7 +39,7 @@
           "version": "repo-lines-v1:sha256:4027eb43be45db8371c489cf2f337db7c11a97090655e3e2aab4d1190a696298:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjOTFmYzM2NDZlZmM4YmFjYTFmN2I1YzhmZTEwMzcyYjdkMTdmYzNmODcyNjU5YTU4M2MxZGJkNGMxODUxY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MjU2ODQ0MjkzNDcyOTdmNWJlNmQ0OWE2NjRmMGZjNzhhODc3MDZmZWQwNmY1OWU2MWNlYTc0NzVlMGMwMjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM4NjVhYTA1MTI3ZTBlZDEwMGRhMmU4ZjE4MmY3ODdiM2QxZDc4MDFmOTgzOWQ0Yzc3YWY0MmQ1OGUzODk3ZWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/stdio.rs#L86-L101",
+          "resource": "repo://crates/server/src/remote_mcp/stdio.rs#L92-L107",
           "version": "repo-lines-v1:sha256:e0704961a2da64a66f7e56b123ec254cf2532d7b1bbca5b5928b62c48b5fb230:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiYTU4YjM1MDcyYWU0OGQ5ZjkxYmY4NWY1NjEyYmE4OWY3YWQ5MzU1NzUzMWQ2MGZiY2M5NTMyZWE4MGNiMWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNlYTdmZWRkMTczYTcxN2ExYmE1YjQ2YzQ5MDExM2UzNzgzYjZjNmNkN2RiMTAyMDdiYjBjNzQ3NzMzODE2NTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1N2FkYmFjMGM2ODllZTJhZDBiYjM3ZmNjOWNhYmNiZjI5YmNkNGI3ZTAxYzhkMDhkMzVkZjkwZWRhYjA1NTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFiNTVjOGRmODlhZjY5YzY4MTdiMzEyZTczM2ExNzZjMjdmM2Y5ZWZkNjNiMTdkMjQ2YWYyYTdiYjEzOTE3ZDcifQ"
         }
       ]
@@ -49,7 +49,7 @@
       "statement": "一般の get_operation で過去の self_restart receipt を読む場合は、元 principal と Project に紐づく記録に対して lvk:runtime:read を要求する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/issue_write.rs#L176-L201",
+          "resource": "repo://crates/server/src/remote_mcp/issue_write.rs#L192-L217",
           "version": "repo-lines-v1:sha256:2133fffdb3491eca84c26104b70eada0f9673b979611f10d0e3263fb5b0bd52c:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhYWNlNWE5ZWUwYWVkYWFkODZjZjZhMmVkZTEyYjdkNmM0MTkyNzAzYzFlZjgwOGJmN2ZhMGY0YWU5NTQ1MDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNkNjczZjQyZGMwODFkZjYyOGQ3OTY5YjU2ZjUxYmI5YTA1ZWNiZDE3MmI3YTg3MzQ5YmU3YWNlMGE4NDM3MmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMyNWNjODk2MjhiYTYwYTk0NWI4MmU0NGM0NTBjODNmYzhiZmUxZTE3ZTcwNDA0NDc0ZWNiNjYyMjUzYjRmNDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijg2M2FlZmIzNGI0NjFmZjAzYjAwZjUwZmVlMDM4YjAxYzYwMmNjY2RkMWIyYjFjYWFmZjY1YjZhNWYxOGZhZDQifQ"
         }
       ]
@@ -63,7 +63,7 @@
           "version": "repo-lines-v1:sha256:8c7d49aa90f84e81f8719a4b428d42d9800ceda0b1687791ebdc2ebd6172d121:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjUyNWY4ZWE0MWM3ZDQ1MjRmY2QzZTQ2M2QxZDdkNGRjZTMzZTA4YzI1MmI2MTk0MDBiNmIyYmRkODljNjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0MzNkMGVhOWVjZjJmMzljOWE1MDQwNzM5NWVlNDExNzJmZTY4MmM5Yzg4NWEzNTA4Zjc1YmRlZTE1MWVmZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIyMzVmN2E0M2YxYjY5MTgxMjQwNDA1MDAzMGM1ZmZlYjY0OGFjOWUyNDI1YzA5ODlhYzhkNGRjYjZlMzgzMzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmOGYxYjVjZDIyZDczOTc0Y2NkNTc1Njk2MmU3NDMwYjUxNTMwMzlmMjE2MTU4MzBhOTFkYTFjMmZmYjZiYjAifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L327-L366",
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L361-L400",
           "version": "repo-lines-v1:sha256:bd892396b69532211647623866d14c180b694f8487d4efee080b499154c26427:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI5MzQwYjM1MjYxNTg1ZmI1ZGQ4YmRjODExYjYzZTZmYmIyNTQwYjIyYWJkNWQ2MjI1MDA4Mjg1YmE1NTQwN2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0MzM2MWMwZDI4M2YzYTE2NmQxN2YwMTgxOWJkNzE1NWIzYWJiM2IzMzQ3ODE4OGFkZDJjYTVkOTdjMTA5MGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM0N2JjNjczZTJjY2ZjOGQwOWE1MmRhMWI3MDFmNWZlYTE2MTM5ZTBkZDJhMWQxYjY2NGE3NjQ4YTNiNmJmNTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1OWY0NDdlNTg3MTUwMDRhOTVmYTY1MGM5YWI0OWI2Yjc1NjdlMjBlZDIwMWFjMmQwMGNlOWY5ZjFmZjNlYTMifQ"
         },
         {
@@ -71,14 +71,62 @@
           "version": "repo-lines-v1:sha256:579394df6895463990542c8c0d414381e7819e24d9d025f604349ab5f0faf054:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1YjhmMDI2MjgzMDkzMjE1ODlkYjZhODJlZTYxMmQxMzE1YjFhYjJhMjRlODliOTU2ZGVkM2ZjZmFiYWFjZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU4OTljN2NhNjcxNzdmMDliMzBhYmZkYTAxNGE5ZmUyODQxMzYzZWJkYzZjODA0YzUzMDAzYmMxMTVlNDIwMTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY3NTljZWQwMDU4YWQzYmRiNWI5NjUzMWMwN2JjN2EzMjU2NTc1ZWMzNjRmNjBmZjg1ZWZlMzVjYWYyYTEzY2QifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/stdio.rs#L63-L93",
+          "resource": "repo://crates/server/src/remote_mcp/stdio.rs#L69-L99",
           "version": "repo-lines-v1:sha256:8d023e0ec7575f1bf37de54e061bf828e9ecb2487e7d3b4980d778f98916338b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlMDAxNmMyMDlkM2FkNjMwMTkyYjNjMTRjZTc5MDA2ODk5Nzc5N2RlY2I3Njc1MzA3YmNjYTVjZTJhMTk5OTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNhZjAzYjkyODFlNzY0MDIxN2VkNGUzMzdlZGVlMjRkODdlNDYxNTJkYzBmMGVkZjUzYjg1MmI2NjAyZWNiNTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFiNTVjOGRmODlhZjY5YzY4MTdiMzEyZTczM2ExNzZjMjdmM2Y5ZWZkNjNiMTdkMjQ2YWYyYTdiYjEzOTE3ZDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI5YTZlMjM2NjMwOTQzMDlmM2RhNjBhZjQ0ODc3MjVhZTExY2EyYTc0ZDA0Y2Q4MTdmMzg2YjFjZDczZWUwMzMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_0579eedffeb8443ebb3def8d6a23966b",
+      "statement": "直接ファイル変更は通常の管理 Workspace の worktree root と配下、および祖先の削除を拒否する。External、DirectFolder、execution-only では Workspace root を同じ判定で保護する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L211-L256",
+          "version": "repo-lines-v1:sha256:e74b9ceda9f7042a7cebd50085db7c044946793290104e5a7cee9284c8953d2f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRhMGI5MzQ1N2Q0NWEwNzQzMjNlZDFkYzFhMzBkMWEzNmVjNzFkNjA4Y2M0Mjk5MTIwMDQ1YTlkZDk3YTc4OTYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4OTc3MWZlMWI2NjI4ODc1YWEyM2U3ZGJlNGFhNzE0NjFkMDBjZGZiNjZkZGYxMWI5ZDgyMGFjNTg5N2ZkZjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYyZmRiYjdlOWM4MGE4NTNlMmUxODA5YTk2M2Q2NjhhMWM4Yjg2YmFjNzFjMmU2NzZlNzhmZWZmMmRkNTY5YmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0NzYyNjFhODgzYmIzZjc2ZDExMWQxMzQ5ODcyMjIzZDU2NmJhOWE5NWRkYThhMDQwOGMzYTU5ZjQwZjZiMzQifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_b159a07cb95f498587b9921f802660ba",
+      "statement": "直接ファイル変更の保護パスは保存済みの DB 配置を一度のクエリで読み、保存された worktree 名に Repository 名のフォールバックを使う。worktree の欠損時も同じ配置を保護する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L199-L241",
+          "version": "repo-lines-v1:sha256:bda7e6d98693e6e19d7b5d7c777b05bbb5b6d09fae203a667257569728950d33:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIzMjczODYxZDkwYjM3Yjc5ZmE3ZjJiMzVhODM0NGQwY2JmMTgzMDFjNTU1MWYzNTQwM2U5ZDE2ZTJmODM2YmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImYxYTAxZGEzYjY3NzFiMjQwNDU2MTNhMmVmNjM5MTQzYjA4NjIwNjlmNzNjZmVlNWYzNGY4OTZhZTg0MjVjZWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhhNDFlYTc2MTBiZWIzNDQ3NzA0MWFlNjdmZDNjYTIzNTBhYjVjNGI2YjEwM2QyYTNlM2RhZDk0YTU0YjU2MzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxNDUyYzRhNGIzYTU1MzIyZGNmZGM5YjcwY2Y1MWI3N2ZmNjg3YzAzOTM1MzI4ODRkYjdhMTAyM2NkNGI5NDUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_064f79daec3d4a9da666df77259c8c42",
+      "statement": "通常の管理 Workspace の共通 root の資料と worktree 外の登録元 Repository や Git 管理情報は、既存のファイル許可 root、scope、OS 権限に従って直接編集できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L210-L255",
+          "version": "repo-lines-v1:sha256:573587dd8cbf790fd1a9f9f9ffea6e1fbc859e7475647b8957bae6fbb7a2ccc9:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI2NjczOTgyOTJjMmUzYTYyNDVkNTI3NzY5ZDc4MTA5OTRkNzhlMWYxZTAyN2ZmZmQxNDU2Nzc5ZWM0YzExODQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment.rs#L363-L390",
+          "version": "repo-lines-v1:sha256:9361f5626fb6cc2e4881da991a2741c3dbfc618559dbcced20936b1952586ee4:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyZGIxYjdlMmZiNTMxZTc3MTVhYjliNTdmNWI0ZjM4MGRmMDRlMWZlM2E4ZjA4Y2JmMGI1MjE5YWJmNmJhOGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlNzVjNzBkOTQ2MzYyNWUxMDc5ZmQ4ZmM4ZWU2MmFkMmU5MmM0MmJlYWFiZmQ4NWI3OGQ4ZTBhNDk3OWI5NGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkYjE2MDFmMmUzZWZhNTdkYzY3NDBlYTJlOWQ0YWYwM2MwMjdlMjA5M2RkMGFjYTg5ZDUzZTI1ZTFlZDczZGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdhNTdiMjMzY2JjMzQ1NjI2NTRhODI4NmY0M2NhNmFkMjVkN2JmNGViMjUxZDU2N2NiYTdhNWQyMGM5OTdjMzYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment_tests.rs#L253-L434",
+          "version": "repo-lines-v1:sha256:c0a336e140e8a2ec11e1c8dec1a6d8aa8854a360cf74a2f0a967937e41cc6772:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIwOTA5YmNlNTRhNzhiYmUxMWU1MDY5NDY2NjgzY2ZhYjMyMDBkMGI0MTE1YTdmZTQwMWQ0MDhmYTFmYjliNWI5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJiZmEyNTU0ZWRmYmZjNTg3ZDhhZDViZTgxYzdjMmI3ODAyMTkzZTA4MTk4ZmVhMjM3NjkzMzE5YmI3YjIyZjExIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI3NzcyZTkyNzVjYjZhMjRmZmE4OTUyY2NhNzdlNmE0YTVhMmFkZTYzY2VkNDM1MWM2YmM1ODYwYWFmZTUyMmQxIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI0ODc0ZGM1MGY0YWQ0NDRmMmQ2M2MxZGEyNDkzMDMxZDA5Mzg1NWJmNjYzMzMyZGE3YTY1NDFmOTBjMmUxZDgxIn0"
+        }
+      ]
+    },
+    {
+      "id": "claim_0e52e2e95552428a82b67395ae81c069",
+      "statement": "直接ファイル変更では入力パスと開いた親ディレクトリから求めた実体パスに同じ包含・祖先削除判定を適用する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/environment_files.rs#L483-L521",
+          "version": "repo-lines-v1:sha256:e7e5741f53cb583a0a169a9dc36d01dc2bd82695e842b34f94be3b402bd3372b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJlZTQ3MzdkZWYyYjEyMWM1NGNhZGYyYWJhMjE0NzVjZGMxODU1YTljODNiZDkyZTc5MGU3NmJiOTFkMDU2MjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmYTljM2ZlODk4YjhhMGU1MDFkODQ2NzE1OTBkMjgzMGNhOGIyN2ZiYjg1M2NhMDMzNTE2NzBiMTk4ZTRlNDUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjYmQzMTNkZGFhZjdhYmI1NGIxNWQxZGFlYzZlY2I2OTViYzFjNmEwNzdiNzE5ZTBmMGZhMTY5NDA5MDM1MzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBkNzg4NDViODEzN2E4MWI0MTIwMGRlZjQwOGZjOTQ1MTdlMjg4ODFjOGQ3YjJjNjg4YmNhZTAxMDFhZDM0N2IifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T06:01:44.608Z"
+    "at": "2026-12-04T10:48:44.167Z"
   }
 }

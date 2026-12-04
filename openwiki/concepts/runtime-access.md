@@ -5,10 +5,14 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T06:01:44.608Z
+    at: 2026-12-04T10:48:44.167Z
 sources:
+  - id: openwiki-source-8ab39f439cdb152ec09eb06c
+    resource: repo://crates/server/src/remote_mcp/environment_files.rs
   - id: openwiki-source-076036ed7bdac82d628d39d1
     resource: repo://crates/server/src/remote_mcp/environment_process.rs
+  - id: openwiki-source-be65ae3f61eba813d7981f61
+    resource: repo://crates/server/src/remote_mcp/environment_tests.rs
   - id: openwiki-source-0801a7e5bbcc064c12effc80
     resource: repo://crates/server/src/remote_mcp/environment.rs
   - id: openwiki-source-9e15762bf7a432b7605f8466
@@ -17,7 +21,7 @@ sources:
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
   - id: openwiki-source-ab70a43b3f61734a8322478b
     resource: repo://crates/server/src/remote_mcp/stdio.rs
-generated: { by: "codex", at: "2026-12-02T06:01:44.608Z" }
+generated: { by: "codex", at: "2026-12-04T10:48:44.167Z" }
 ---
 
 # 実行環境へのアクセス
@@ -42,7 +46,11 @@ Runtime Access は認証された外部 MCP client が LVK の OS user 権限で
 
 ## ファイルと管理 Workspace
 
-直接 file read は list/read、変更は write/delete である。管理 Workspace 自身と子への直接変更、削除時はその祖先も拒否する。Workspace 内の変更は担当 agent の作業として扱う。root から fd 相対に symlink を辿らず、特殊 file や proc/sys を拒否するが、hard link・bind mount・別の OS writer に対する完全隔離ではない。[境界](../../crates/server/src/remote_mcp/environment.rs)・[file 実装](../../crates/server/src/remote_mcp/environment_files.rs)
+通常の管理 [Workspace](workspace.md) では、各 worktree root と配下の直接書込み・削除、および worktree を含む祖先の削除を拒否する。LVK は既存の DB 配置を一度のクエリで読み、保存された worktree 名（未設定なら Repository 名）から保護パスを組み立てる。worktree が欠損しても同じ配置を保護する。External、DirectFolder、execution-only では Workspace root が保護対象になる。[配置と保護判定](../../crates/server/src/remote_mcp/environment.rs)
+
+worktree 内の編集は担当エージェントに委ね、Agent Run の変更として記録する。通常の管理 Workspace の共通 root にある `AGENTS.md` や `.lvk/local/` は、既存権限で直接編集できる。worktree 外の登録元 Repository や Git 管理情報へのアクセスも、既存のファイル許可 root、scope、OS 権限に従う。[ツール契約](../../crates/server/src/remote_mcp/environment.rs)・[採用時の意図](../../docs/changes/2026-12-04-LOCAL-622-58417540.md)
+
+直接ファイル API は list/read で読み取り、write/delete で変更する。変更時は入力パスと開いた親ディレクトリから求めた実体パスに同じ保護判定を適用する。パス解決は symlink を辿らず、特殊ファイルや proc/sys を拒否する。hard link・bind mount・別の OS writer の管理はホスト側に委ねる。[ファイル実装](../../crates/server/src/remote_mcp/environment_files.rs)
 
 読取は既定16 KiB、最大512 KiBで、cursor は inode・metadata・anchor による rotation 等を検査する。immutable snapshot や全 rewrite の検出ではない。write は既存 parent 内の UTF-8 通常 file を最大512 KiBで作成または原子的に置換する。期待 snapshot の比較は best effort で kernel CAS ではない。recursive delete は明示が必要で、失敗しても一部が削除済みの場合がある。[file 実装](../../crates/server/src/remote_mcp/environment_files.rs)
 
@@ -62,4 +70,4 @@ Runtime Access は認証された外部 MCP client が LVK の OS user 権限で
 
 Provider の設定発見、profile override、起動準備と実際の成功は別段階である。CLI と設定 directory は実行 account から利用可能でなければならない。[provider の準備](../integrations/agent-providers.md)
 
-隔離 HTTP・設定 fixture は scope、Project、path、receipt を検査するが、実 Auth0、稼働 server の restart や共有 DB の安全を証明しない。[tests](../../crates/server/src/remote_mcp/environment_tests.rs)・[設定 tests](../../crates/server/src/remote_mcp/environment_settings_tests.rs)
+隔離 HTTP・設定 fixture は単一・複数 worktree の境界、欠損時の保護、共有実体の操作、scope、Project、receipt を検査する。実 Auth0、稼働サーバーの再起動、共有 DB、実際の登録元 Repository への操作は検証対象外。[HTTP 試験](../../crates/server/src/remote_mcp/environment_tests.rs)・[設定試験](../../crates/server/src/remote_mcp/environment_settings_tests.rs)
