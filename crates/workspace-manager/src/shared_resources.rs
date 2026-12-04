@@ -1,6 +1,7 @@
 //! Project-shared retained resources and Workspace-local disposable files.
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -10,6 +11,7 @@ use uuid::Uuid;
 
 static PROVISION_LOCK: Mutex<()> = Mutex::new(());
 const KINDS: [&str; 2] = ["persistent", "cache"];
+const SHARED_README: &[u8] = include_bytes!("../../../assets/project-shared-readme.md");
 
 /// Provision only LVK-owned, non-Git Workspace roots. Callers must respect
 /// External/DirectFolder ownership and the execution's existing write policy.
@@ -238,6 +240,15 @@ fn ensure_at_with_base(root: &Path, shared: Option<&Path>, base: &Path) -> io::R
         {
             return Err(error);
         }
+    }
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(mount.join("README.md"))
+    {
+        Ok(mut file) => file.write_all(SHARED_README)?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
     }
     lvk.verify()
 }
@@ -513,9 +524,19 @@ mod workspace_tests {
         fs::create_dir_all(second.join("repo-b")).unwrap();
         ensure_at(&first, Some(&shared)).unwrap();
         ensure_at(&second, Some(&shared)).unwrap();
+        let readme = first.join(".lvk/shared/README.md");
+        assert_eq!(fs::read(&readme).unwrap(), SHARED_README);
+        fs::write(&readme, "Workspace notes").unwrap();
+        fs::remove_file(second.join(".lvk/shared/README.md")).unwrap();
         fs::write(first.join(".lvk/shared/persistent/data"), "retained").unwrap();
         fs::write(first.join(".lvk/local/output"), "scratch").unwrap();
         ensure_at(&first, Some(&shared)).unwrap();
+        ensure_at(&second, Some(&shared)).unwrap();
+        assert_eq!(fs::read_to_string(readme).unwrap(), "Workspace notes");
+        assert_eq!(
+            fs::read(second.join(".lvk/shared/README.md")).unwrap(),
+            SHARED_README
+        );
         assert_eq!(
             fs::read_to_string(first.join(".lvk/local/output")).unwrap(),
             "scratch"

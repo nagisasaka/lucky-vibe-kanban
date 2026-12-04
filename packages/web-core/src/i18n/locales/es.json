@@ -1651,7 +1651,7 @@
         "restrict": "Restringir las raíces de acceso a archivos",
         "roots": "Raíces permitidas (rutas absolutas, una por línea)",
         "osAuthority": "Esto no es un entorno aislado. Si la ejecución está permitida, los programas pueden acceder fuera de estas raíces.",
-        "permissions": "Ambos permisos están activados inicialmente; la raíz de archivos es /. Desactivar archivos solo bloquea las API directas. Los Workspace pueden leerse, pero los cambios directos y el inicio en su cwd se rechazan. Use la coordinación existente para recursos compartidos.",
+        "permissions": "Ambos permisos están activados inicialmente; la raíz de archivos es /. Desactivar archivos solo bloquea las API directas. Se permite leer los Workspace. En los Workspace gestionados ordinarios se permiten cambios directos fuera de los worktrees dentro de las raíces de archivos permitidas. Se rechaza iniciar programas con un Workspace como cwd. Use la coordinación existente para recursos compartidos.",
         "revoke": "Desactivar la ejecución no termina los procesos activos; también bloquea su observación, salida y parada. Se mantienen los tiempos límite existentes.",
         "denied": "Configuración no disponible. Inicie sesión como administrador.",
         "loading": "Cargando…"

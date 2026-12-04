@@ -254,13 +254,31 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     let (mut remote, auth, provider) = runtime_fixture().await;
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
+    let checkout = workspace.join("placed-repo");
     let sibling = dir.path().join("sibling");
-    std::fs::create_dir(&workspace).unwrap();
+    std::fs::create_dir_all(&checkout).unwrap();
     std::fs::create_dir(&sibling).unwrap();
-    std::fs::write(workspace.join("source"), "source").unwrap();
+    std::fs::write(checkout.join("source"), "source").unwrap();
+    let workspace_id = Uuid::new_v4();
     sqlx::query("INSERT INTO workspaces(id,branch,container_ref) VALUES(?,'fixture',?)")
-        .bind(Uuid::new_v4())
+        .bind(workspace_id)
         .bind(workspace.to_str().unwrap())
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+    let registered = sibling.join("registered");
+    std::fs::create_dir_all(registered.join(".git")).unwrap();
+    let repo_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,?,'repo','Repo')")
+        .bind(repo_id)
+        .bind(registered.to_str().unwrap())
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch,worktree_name) VALUES(?,?,?,'main','placed-repo')")
+        .bind(Uuid::new_v4())
+        .bind(workspace_id)
+        .bind(repo_id)
         .execute(&remote.pool)
         .await
         .unwrap();
@@ -269,13 +287,15 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     let content = http
         .value(
             "read_runtime_path",
-            project(json!({"action":"read","path":workspace.join("source")})),
+            project(json!({"action":"read","path":checkout.join("source")})),
         )
         .await;
     assert_eq!(content["content"], "source");
     for (action, path, extra) in [
-        ("write", workspace.join("source"), json!({"content":"bad"})),
-        ("write", workspace.join("new"), json!({"content":"bad"})),
+        ("write", checkout.join("source"), json!({"content":"bad"})),
+        ("write", checkout.join("new"), json!({"content":"bad"})),
+        ("delete", checkout.join("source"), json!({})),
+        ("delete", checkout.clone(), json!({"recursive":true})),
         ("delete", workspace.clone(), json!({"recursive":true})),
         ("delete", dir.path().into(), json!({"recursive":true})),
     ] {
@@ -284,7 +304,9 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
             "failed"
         );
     }
-    let file = sibling.join("data");
+    let local = workspace.join(".lvk/local");
+    std::fs::create_dir_all(&local).unwrap();
+    let file = local.join("AGENTS-ja.md");
     assert_eq!(
         change(&http, "write", &file, json!({"content":"original"})).await["status"],
         "succeeded"
@@ -296,6 +318,22 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
         )
         .await["snapshot"]
         .clone();
+    let updated = change(
+        &http,
+        "write",
+        &file,
+        json!({"content":"共同編集","expected":snapshot.clone()}),
+    )
+    .await;
+    assert_eq!(updated["status"], "succeeded");
+    assert_eq!(
+        http.value(
+            "read_runtime_path",
+            project(json!({"action":"read","path":file}))
+        )
+        .await["content"],
+        "共同編集"
+    );
     std::fs::write(&file, "changed").unwrap();
     assert_eq!(
         change(
@@ -307,11 +345,29 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
         .await["status"],
         "failed"
     );
+    for path in [
+        workspace.join("AGENTS.md"),
+        registered.join("source"),
+        registered.join(".git/fixture"),
+    ] {
+        assert_eq!(
+            change(&http, "write", &path, json!({"content":"allowed"})).await["status"],
+            "succeeded"
+        );
+    }
+    assert_eq!(
+        change(&http, "delete", &file, json!({})).await["result"]["status"],
+        "deleted"
+    );
+    assert_eq!(
+        change(&http, "delete", &local, json!({})).await["result"]["status"],
+        "deleted"
+    );
     assert_eq!(
         change(&http, "delete", &sibling.join("missing"), json!({})).await["result"]["status"],
         "not_found"
     );
-    std::os::unix::fs::symlink(&workspace, sibling.join("alias")).unwrap();
+    std::os::unix::fs::symlink(&checkout, sibling.join("alias")).unwrap();
     assert_eq!(
         http.call(
             "runtime",
@@ -396,7 +452,7 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     .await;
     assert_eq!(http.settle(stopping).await["status"], "succeeded");
     assert_eq!(
-        std::fs::read_to_string(workspace.join("source")).unwrap(),
+        std::fs::read_to_string(checkout.join("source")).unwrap(),
         "source"
     );
     assert_eq!(
@@ -404,6 +460,133 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
         "deleted"
     );
     assert!(workspace.exists());
+    provider.abort();
+}
+
+#[tokio::test]
+async fn environment_http_multi_repo_placements_and_shared_file_roots() {
+    let (mut remote, auth, provider) = runtime_fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("workspace");
+    let placed = workspace.join("placed");
+    let missing = workspace.join("default-checkout");
+    let shared = dir
+        .path()
+        .join("project-shared")
+        .join(Uuid::from_u128(1).to_string());
+    std::fs::create_dir_all(&placed).unwrap();
+    std::fs::create_dir_all(shared.join("cache")).unwrap();
+    std::fs::create_dir_all(shared.join("persistent")).unwrap();
+    std::os::unix::fs::symlink(&shared, workspace.join("shared-link")).unwrap();
+    let workspace_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO workspaces(id,branch,container_ref) VALUES(?,'fixture',?)")
+        .bind(workspace_id)
+        .bind(workspace.to_str().unwrap())
+        .execute(&remote.pool)
+        .await
+        .unwrap();
+    for (name, placement) in [
+        ("different-name", Some("placed")),
+        ("default-checkout", None),
+    ] {
+        let repo_id = Uuid::new_v4();
+        sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,?,?,?)")
+            .bind(repo_id)
+            .bind(dir.path().join(name).to_str().unwrap())
+            .bind(name)
+            .bind(name)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch,worktree_name) VALUES(?,?,?,'main',?)")
+            .bind(Uuid::new_v4())
+            .bind(workspace_id)
+            .bind(repo_id)
+            .bind(placement)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+    }
+    for (kind, ownership, usage) in [
+        ("direct_folder", "external", "interactive"),
+        ("worktree", "managed", "execution_only"),
+    ] {
+        let root = dir.path().join(usage);
+        std::fs::create_dir(&root).unwrap();
+        sqlx::query("INSERT INTO workspaces(id,branch,container_ref,workspace_kind,container_ownership,usage) VALUES(?,'fixture',?,?,?,?)")
+            .bind(Uuid::new_v4())
+            .bind(root.to_str().unwrap())
+            .bind(kind)
+            .bind(ownership)
+            .bind(usage)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+    }
+    let mut access = settings(dir.path());
+    access.file_roots = vec![
+        workspace.clone(),
+        shared.clone(),
+        dir.path().join("interactive"),
+        dir.path().join("execution_only"),
+    ];
+    remote.environment = Some(Arc::new(Environment::new(access).unwrap()));
+    let http = serve(remote, auth).await;
+
+    for path in [
+        placed,
+        missing,
+        workspace.clone(),
+        dir.path().join("interactive"),
+        dir.path().join("execution_only"),
+    ] {
+        let receipt = change(&http, "delete", &path, json!({"recursive":true})).await;
+        assert_eq!(
+            receipt["result"]["error"]["category"], "permission",
+            "{receipt}"
+        );
+    }
+    assert_eq!(
+        change(
+            &http,
+            "write",
+            &workspace.join("notes"),
+            json!({"content":"shared notes"})
+        )
+        .await["status"],
+        "succeeded"
+    );
+    for kind in ["cache", "persistent"] {
+        let file = shared.join(kind).join("notes");
+        for content in ["first", "updated"] {
+            assert_eq!(
+                change(&http, "write", &file, json!({"content":content})).await["status"],
+                "succeeded"
+            );
+            assert_eq!(
+                http.value(
+                    "read_runtime_path",
+                    project(json!({"action":"read","path":file}))
+                )
+                .await["content"],
+                content
+            );
+        }
+        assert_eq!(
+            change(&http, "delete", &file, json!({})).await["result"]["status"],
+            "deleted"
+        );
+    }
+    let alias = workspace.join("shared-link/cache/notes");
+    assert_eq!(
+        change(&http, "write", &alias, json!({"content":"denied"})).await["status"],
+        "failed"
+    );
+    let outside = dir.path().join("registered/.git/config");
+    assert_eq!(
+        http.call("runtime", "change_runtime_path", project(json!({"request_id":Uuid::new_v4(),"purpose":"file root","action":"write","path":outside,"content":"denied"}))).await["isError"],
+        true
+    );
     provider.abort();
 }
 
