@@ -13,7 +13,7 @@
 - `packages/local-web/` contains the React and TypeScript app entry point, shell, and routes (Vite and Tailwind).
 - `packages/web-core/` contains shared frontend features, pages, and application services.
 - `packages/ui/` contains reusable UI components and utilities.
-- `shared/` contains generated TypeScript types (`types.ts`) and agent tool schemas (`schemas/`). Do not edit generated files directly.
+- `shared/` contains generated TypeScript types and agent tool schemas (`schemas/`). Do not edit generated files directly.
 - `assets/` contains packaged assets.
 - `scripts/` contains development helpers, `deploy/` contains server distribution and contributor tooling, and `openwiki/` contains repository knowledge.
 
