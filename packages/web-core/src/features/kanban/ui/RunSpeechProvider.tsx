@@ -76,22 +76,6 @@ export function RunSpeechProvider({
         utterance.onerror = done;
         window.speechSynthesis.speak(utterance);
       },
-      async isActive(run) {
-        const response = await makeLocalApiRequest(
-          `/api/projects/${projectId}/run-observations`
-        );
-        if (!response.ok) return false;
-        const page: RunObservationPage = await response.json();
-        return page.active.includes(run);
-      },
-      async isPending(run) {
-        const response = await makeLocalApiRequest(
-          `/api/projects/${projectId}/run-observations`
-        );
-        if (!response.ok) return false;
-        const page: RunObservationPage = await response.json();
-        return page.pending.some((q) => q.run_id === run);
-      },
       cancel() {
         window.speechSynthesis.cancel();
       },
@@ -104,13 +88,13 @@ export function RunSpeechProvider({
     // pages carry only events after that cursor.
     let joined = false;
     const unsubscribe = hub.subscribe({
-      page(page, baseline) {
+      page(page, baseline, requestedAt) {
         if (!joined) {
           joined = true;
           speech.enable();
           setEnabled(true);
         }
-        speech.accept(page.events, page.pending, baseline);
+        speech.accept(page, baseline, requestedAt);
       },
       // Leave the switch off if a subscription could not be established.
       error: () => setRequested(false),

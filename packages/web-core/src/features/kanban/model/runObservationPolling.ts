@@ -17,7 +17,7 @@ export function startRunObservationPolling(
     cursor: number | undefined,
     signal: AbortSignal
   ) => Promise<RunObservationPage>,
-  accept: (page: RunObservationPage, baseline: boolean) => void,
+  accept: RunObservationListener['page'],
   fail?: () => void
 ) {
   let stopped = false;
@@ -27,11 +27,12 @@ export function startRunObservationPolling(
   if (initial) accept(initial, true);
   async function poll() {
     try {
+      const requestedAt = performance.now();
       const page = await load(cursor, abort.signal);
       if (stopped) return;
       const baseline = cursor === undefined;
       cursor = page.cursor;
-      accept(page, baseline);
+      accept(page, baseline, requestedAt);
     } catch {
       cursor = undefined;
       if (!stopped) fail?.();
@@ -47,7 +48,12 @@ export function startRunObservationPolling(
 }
 
 export type RunObservationListener = {
-  page: (page: RunObservationPage, baseline: boolean) => void;
+  // requestedAt is present only for pages from a real poll, including reconnects.
+  page: (
+    page: RunObservationPage,
+    baseline: boolean,
+    requestedAt?: number
+  ) => void;
   /** Called when polling fails before this listener received any page. */
   error?: () => void;
 };
@@ -90,7 +96,8 @@ export class RunObservationHub {
       this.stop = startRunObservationPolling(
         undefined,
         this.load,
-        (page, baseline) => this.publish(page, baseline),
+        (page, baseline, requestedAt) =>
+          this.publish(page, baseline, requestedAt),
         () => this.fail()
       );
     }
@@ -105,12 +112,17 @@ export class RunObservationHub {
     };
   }
 
-  private publish(page: RunObservationPage, baseline: boolean) {
+  private publish(
+    page: RunObservationPage,
+    baseline: boolean,
+    requestedAt?: number
+  ) {
     this.last = page;
     for (const listener of this.snapshotListeners) listener();
     this.waiting.clear();
     for (const listener of [...this.listeners]) {
-      if (this.listeners.has(listener)) listener.page(page, baseline);
+      if (this.listeners.has(listener))
+        listener.page(page, baseline, requestedAt);
     }
   }
 

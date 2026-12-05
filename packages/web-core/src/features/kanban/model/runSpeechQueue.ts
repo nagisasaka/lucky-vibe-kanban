@@ -1,3 +1,5 @@
+import type { RunObservationPage } from './runObservationPolling';
+
 export type RunObservation = {
   run_id: string;
   attempt: number;
@@ -19,15 +21,12 @@ type Entry = {
   kind: 'start' | 'terminal' | 'waiting' | 'commentary';
   text: string;
   prefix?: string;
-  revision: number;
 };
 
 type Speaker = {
   shouldSpeak?: (kind: Entry['kind']) => boolean;
   speak: (text: string, done: () => void, prefix?: string) => void;
   cancel: () => void;
-  isPending?: (run: string) => Promise<boolean>;
-  isActive?: (run: string) => Promise<boolean>;
 };
 
 /** Owns only pending utterances; speech already in progress is never preempted. */
@@ -41,17 +40,7 @@ export class RunSpeechQueue {
   private attempts = new Map<string, number>();
   private questions = new Map<string, Set<string>>();
   private candidates = new Map<string, { id: string; content: string }>();
-  private revisions = new Map<string, number>();
-
-  private revision(run: string, kind: Entry['kind']) {
-    return this.revisions.get(JSON.stringify([run, kind])) ?? 0;
-  }
-
-  private invalidate(run: string, kind: Entry['kind']) {
-    const key = JSON.stringify([run, kind]);
-    this.revisions.set(key, this.revision(run, kind) + 1);
-    return this.revision(run, kind);
-  }
+  private readyAt = -Infinity;
 
   constructor(private readonly speaker: Speaker) {}
 
@@ -67,25 +56,38 @@ export class RunSpeechQueue {
     this.attempts.clear();
     this.questions.clear();
     this.candidates.clear();
-    this.revisions.clear();
+    this.readyAt = -Infinity;
     this.speaking = false;
     this.speaker.cancel();
   }
 
   accept(
-    events: RunObservation[],
-    questions: PendingQuestion[],
-    baseline = false
+    {
+      events,
+      pending,
+      active,
+    }: Pick<RunObservationPage, 'events' | 'pending' | 'active'>,
+    baseline: boolean,
+    requestedAt?: number
   ) {
     if (!this.enabled) return;
     const current = new Map<string, Set<string>>();
-    for (const question of questions) {
+    for (const question of pending) {
       if (!current.has(question.run_id))
         current.set(question.run_id, new Set());
       current.get(question.run_id)!.add(question.reference);
     }
     if (baseline) {
       this.candidates.clear();
+      // A reconnect may have skipped answers or a retry's lifecycle events.
+      // Retain an older wait only when one of its original questions is still open.
+      this.pending = this.pending.filter(
+        (entry) =>
+          entry.kind !== 'waiting' ||
+          [...(this.questions.get(entry.run) ?? [])].some((ref) =>
+            current.get(entry.run)?.has(ref)
+          )
+      );
       this.questions = new Map(
         [...current].map(([run, refs]) => [run, new Set(refs)])
       );
@@ -108,9 +110,6 @@ export class RunSpeechQueue {
         this.ended.delete(run);
         this.questions.delete(run);
         this.candidates.delete(run);
-        this.invalidate(run, 'start');
-        this.invalidate(run, 'commentary');
-        this.invalidate(run, 'waiting');
         this.pending = this.pending.filter(
           (entry) => entry.run !== run || entry.kind === 'terminal'
         );
@@ -128,7 +127,6 @@ export class RunSpeechQueue {
           this.pending.push({
             run,
             kind: 'start',
-            revision: this.revision(run, 'start'),
             text: `${session}の作業を ${provider === 'claude_code' ? 'Claude Code' : 'Codex'} が開始しました`,
           });
         } else if (
@@ -144,9 +142,6 @@ export class RunSpeechQueue {
         ) {
           this.ended.add(run);
           this.candidates.delete(run);
-          this.invalidate(run, 'start');
-          this.invalidate(run, 'commentary');
-          this.invalidate(run, 'waiting');
           this.pending = this.pending.filter((e) => e.run !== run);
           const text =
             status === 'succeeded'
@@ -157,7 +152,6 @@ export class RunSpeechQueue {
           this.pending.push({
             run,
             kind: 'terminal',
-            revision: this.revision(run, 'terminal'),
             text: `${source}${observation.other_active_sessions > 0 ? '' : ' '}の${text}`,
           });
         }
@@ -170,7 +164,6 @@ export class RunSpeechQueue {
         known?.delete(reference);
         if (known?.size === 0) {
           this.questions.delete(run);
-          this.invalidate(run, 'waiting');
           this.pending = this.pending.filter(
             (entry) => entry.run !== run || entry.kind !== 'waiting'
           );
@@ -195,7 +188,6 @@ export class RunSpeechQueue {
             this.pending.push({
               run,
               kind: 'waiting',
-              revision: this.invalidate(run, 'waiting'),
               text: `${issue} は回答を待っています`,
             });
           for (const ref of valid) known.add(ref);
@@ -214,7 +206,6 @@ export class RunSpeechQueue {
           this.pending = this.pending.filter(
             (entry) => !(entry.run === run && entry.kind === 'commentary')
           );
-          this.invalidate(run, 'commentary');
           this.candidates.set(run, {
             id: message.message_id,
             content: message.content,
@@ -233,7 +224,6 @@ export class RunSpeechQueue {
           this.pending.push({
             run,
             kind: 'commentary',
-            revision: this.invalidate(run, 'commentary'),
             text: candidate.content,
             prefix: `${source}：`,
           });
@@ -254,15 +244,11 @@ export class RunSpeechQueue {
           this.pending.push({
             run,
             kind: 'commentary',
-            revision: this.invalidate(run, 'commentary'),
             text: message.content,
             prefix: `${source}：`,
           });
         }
       }
-    }
-    for (const [run] of this.questions) {
-      if (!current.has(run)) this.invalidate(run, 'waiting');
     }
     this.pending = this.pending.filter(
       (entry) => entry.kind !== 'waiting' || current.has(entry.run)
@@ -271,58 +257,68 @@ export class RunSpeechQueue {
       for (const ref of refs) if (!current.get(run)?.has(ref)) refs.delete(ref);
       if (!refs.size) this.questions.delete(run);
     }
-    this.pump();
+    this.pump(
+      requestedAt !== undefined && requestedAt >= this.readyAt
+        ? active
+        : undefined
+    );
   }
 
-  private pump() {
+  private pump(active?: string[]) {
     // Discard excluded pending speech, but keep all event state/dedup updates.
     this.pending = this.pending.filter(
       (entry) => this.speaker.shouldSpeak?.(entry.kind) !== false
     );
     if (!this.enabled || this.speaking || !this.pending.length) return;
+    if (active) {
+      const activeRuns = new Set(active);
+      this.pending = this.pending.filter(
+        (entry) =>
+          entry.kind === 'terminal' ||
+          entry.kind === 'waiting' ||
+          activeRuns.has(entry.run)
+      );
+    }
     const priority = (entry: Entry) =>
       entry.kind === 'terminal' || entry.kind === 'waiting'
         ? 0
         : entry.kind === 'start'
           ? 1
           : 2;
-    let index = 0;
-    for (let i = 1; i < this.pending.length; i++)
-      if (priority(this.pending[i]) < priority(this.pending[index])) index = i;
-    const [entry] = this.pending.splice(index, 1);
-    this.speaking = true;
     const generation = this.generation;
-    let finished = false;
-    const done = () => {
-      if (generation !== this.generation || finished) return;
-      finished = true;
-      this.speaking = false;
-      this.pump();
-    };
-    const speak = () => {
-      if (generation !== this.generation || !this.enabled) return;
-      // Recheck after asynchronous validity checks: mode may have changed.
-      if (this.speaker.shouldSpeak?.(entry.kind) === false) done();
-      else this.speaker.speak(entry.text, done, entry.prefix);
-    };
-    const verify =
-      entry.kind === 'waiting'
-        ? this.speaker.isPending
-        : entry.kind !== 'terminal'
-          ? this.speaker.isActive
-          : undefined;
-    if (verify) {
-      void verify(entry.run).then((valid) => {
-        if (generation !== this.generation) return;
-        if (!valid || entry.revision !== this.revision(entry.run, entry.kind)) {
-          done();
-          return;
-        }
-        if (this.pending.some((next) => priority(next) < priority(entry))) {
-          this.pending.unshift(entry);
-          done();
-        } else speak();
-      }, done);
-    } else speak();
+    while (
+      generation === this.generation &&
+      !this.speaking &&
+      this.pending.length
+    ) {
+      let index = 0;
+      for (let i = 1; i < this.pending.length; i++)
+        if (priority(this.pending[i]) < priority(this.pending[index]))
+          index = i;
+      const entry = this.pending[index];
+      // Between polls, only a terminal at the front of the priority order
+      // can start. Other entries need a shared request made while ready.
+      if (!active && entry.kind !== 'terminal') return;
+
+      this.pending.splice(index, 1);
+      this.speaking = true;
+      let submitting = true;
+      let finished = false;
+      const done = () => {
+        if (generation !== this.generation || finished) return;
+        finished = true;
+        this.speaking = false;
+        if (submitting) return;
+        this.readyAt = performance.now();
+        this.pump();
+      };
+      try {
+        this.speaker.speak(entry.text, done, entry.prefix);
+      } catch {
+        done();
+      } finally {
+        submitting = false;
+      }
+    }
   }
 }
