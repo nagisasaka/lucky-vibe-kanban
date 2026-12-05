@@ -143,12 +143,24 @@ describe('browser speech preferences', () => {
       run_id,
       issue: run_id,
       attempt: 1,
+      session_number: 1,
+      other_active_sessions: 0,
+      provider: 'codex',
       payload: { type: 'lifecycle_changed', data: { status: 'starting' } },
     });
-    queue.accept([event('off')], []);
+    queue.accept(
+      { events: [event('off')], pending: [], active: ['off'] },
+      false,
+      performance.now()
+    );
     expect(speak).not.toHaveBeenCalled();
     queue.enable();
-    queue.accept([event('one'), event('two')], []);
+    const observation = { pending: [], active: ['one', 'two'] };
+    queue.accept(
+      { ...observation, events: [event('one'), event('two')] },
+      false,
+      performance.now()
+    );
     const current = speak.mock.calls[0][0];
     expect(previewSpeech('preview', 'en', vi.fn())).toBe(true);
     expect(speak.mock.calls[1][0]).toMatchObject({
@@ -158,6 +170,7 @@ describe('browser speech preferences', () => {
     });
     expect(cancel).not.toHaveBeenCalled();
     current.onend();
+    queue.accept({ ...observation, events: [] }, false, performance.now());
     expect(speak).toHaveBeenCalledTimes(3);
     expect(speak.mock.calls[2][0].text).toContain('two');
   });

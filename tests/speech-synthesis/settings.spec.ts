@@ -531,3 +531,91 @@ test("session labels and Markdown reach native speech in serial queue order", as
     "LOCAL-480 セッション1の作業を Codex が開始しました",
   );
 });
+
+test("board speech continues after generation and submission throw, using only shared observations", async ({
+  page,
+}) => {
+  await mockSpeech(page);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const event = (issue: string, type: string, data: Record<string, string>) => ({
+    run_id: issue,
+    attempt: 1,
+    issue,
+    session_number: 1,
+    other_active_sessions: 0,
+    provider: "codex",
+    payload: { type, data },
+  });
+  let events: ReturnType<typeof event>[] = [];
+  let cursor = 0;
+  let baselineRequests = 0;
+  await page.route("**/api/projects/fixture/run-observations*", (route) => {
+    const hasCursor = new URL(route.request().url()).searchParams.has("after");
+    // A legacy speech-only request would stay unresolved throughout this test.
+    if (!hasCursor && ++baselineRequests > 1) return;
+    return route.fulfill({
+      json: {
+        cursor: ++cursor,
+        events: hasCursor ? events.splice(0) : [],
+        pending: hasCursor
+          ? [{ run_id: "SUBMIT", issue: "SUBMIT", reference: "q" }]
+          : [],
+        active: ["SUBMIT"],
+      },
+    });
+  });
+  await page.goto("/");
+  await page.evaluate(() => {
+    const failures: string[] = [];
+    Object.assign(window, { speechFailures: failures });
+    const Utterance = window.SpeechSynthesisUtterance;
+    window.SpeechSynthesisUtterance = class extends Utterance {
+      constructor(text: string) {
+        if (text.startsWith("GENERATE")) {
+          failures.push("generation");
+          throw new Error("generation failed");
+        }
+        super(text);
+      }
+    };
+    const synthesis = window.speechSynthesis;
+    const speak = synthesis.speak.bind(synthesis);
+    synthesis.speak = (utterance) => {
+      if (utterance.text.startsWith("SUBMIT")) {
+        failures.push("submission");
+        throw new Error("native speak failed");
+      }
+      speak(utterance);
+    };
+  });
+  await page.getByRole("button", { name: "Turn on Run speech" }).click();
+  await expect(
+    page.getByRole("button", { name: "Turn off Run speech" }),
+  ).toBeVisible();
+  const texts = () =>
+    page.evaluate(() =>
+      (window as any).speechCalls.map((u: SpeechSynthesisUtterance) => u.text),
+    );
+  events = [
+    event("GENERATE", "lifecycle_changed", { status: "succeeded" }),
+    event("FIRST", "lifecycle_changed", { status: "succeeded" }),
+  ];
+  await expect.poll(texts).toEqual(["FIRST の作業を終了しました"]);
+  await page.evaluate(() => (window as any).speechCalls[0].onend());
+  events = [
+    event("SUBMIT", "input_requested", { input_id: "q" }),
+    event("SECOND", "lifecycle_changed", { status: "succeeded" }),
+  ];
+  await expect.poll(texts).toEqual([
+    "FIRST の作業を終了しました",
+    "SECOND の作業を終了しました",
+  ]);
+  expect(await page.evaluate(() => (window as any).speechFailures)).toEqual([
+    "generation",
+    "submission",
+  ]);
+  expect(baselineRequests).toBe(1);
+  expect(errors).toEqual([]);
+  expect(await page.evaluate(() => (window as any).speechCancels)).toBe(0);
+});

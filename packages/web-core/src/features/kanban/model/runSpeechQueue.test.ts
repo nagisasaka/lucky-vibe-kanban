@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { RunSpeechQueue, type RunObservation } from './runSpeechQueue';
+import {
+  RunSpeechQueue,
+  type PendingQuestion,
+  type RunObservation,
+} from './runSpeechQueue';
 
 const event = (
   run_id: string,
@@ -22,11 +26,28 @@ const message = (run: string, content: string) =>
     message: { role: 'assistant', content },
   });
 
+function createQueue(speaker: ConstructorParameters<typeof RunSpeechQueue>[0]) {
+  const queue = new RunSpeechQueue(speaker);
+  return {
+    enable: () => queue.enable(),
+    disable: () => queue.disable(),
+    accept(
+      events: RunObservation[] = [],
+      pending: PendingQuestion[] = [],
+      baseline = false,
+      active = ['a', 'b', 'c', 'd', 'next-run'],
+      requestedAt = performance.now()
+    ) {
+      queue.accept({ events, pending, active }, baseline, requestedAt);
+    },
+  };
+}
+
 describe('RunSpeechQueue', () => {
   it('serializes two runs, prioritizes urgent events and discards stale work', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -47,11 +68,13 @@ describe('RunSpeechQueue', () => {
     );
     expect(spoken).toEqual(['LOCAL-1：first']);
     done();
+    queue.accept([], [{ run_id: 'b', issue: 'LOCAL-2', reference: 'q' }]);
     expect(spoken[1]).toContain('LOCAL-2 は回答');
     queue.accept([lifecycle('a', 'succeeded')], []);
     done();
     expect(spoken[2]).toContain('LOCAL-1 の作業を終了');
     done();
+    queue.accept();
     expect(spoken[3]).toContain('LOCAL-2 セッション1の作業を Codex が開始');
     done();
     expect(spoken).toHaveLength(4);
@@ -59,7 +82,7 @@ describe('RunSpeechQueue', () => {
   it('replaces queued commentary and drops a question answered before playback', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -74,16 +97,18 @@ describe('RunSpeechQueue', () => {
         message('b', 'new'),
         event('b', 'input_requested', { input_id: 'q' }),
       ],
-      []
+      [{ run_id: 'b', issue: 'LOCAL-2', reference: 'q' }]
     );
     done();
+    expect(spoken).toEqual(['LOCAL-1：busy']);
+    queue.accept(); // The next observation shows the answer was received.
     expect(spoken).toEqual(['LOCAL-1：busy', 'LOCAL-2：new']);
   });
   it('stops immediately and ignores stale callbacks after off and on', () => {
     const cancel = vi.fn();
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -100,29 +125,24 @@ describe('RunSpeechQueue', () => {
     stale();
     expect(spoken).toEqual(['LOCAL-1：busy', 'LOCAL-1：fresh']);
   });
-  it('does not replay pending questions at subscription and rechecks before speaking', async () => {
+  it('does not replay pending questions at subscription or read an already answered request', () => {
     const speak = vi.fn();
-    const queue = new RunSpeechQueue({
-      speak,
-      cancel: vi.fn(),
-      isPending: async () => false,
-    });
+    const queue = createQueue({ speak, cancel: vi.fn() });
     const question = { run_id: 'a', issue: 'LOCAL-1', reference: 'q' };
     queue.enable();
     queue.accept([], [question], true);
-    expect(speak).not.toHaveBeenCalled();
-    queue.accept([], []);
     queue.accept(
       [event('a', 'input_requested', { input_id: 'q' })],
       [question]
     );
-    await Promise.resolve();
+    queue.accept([], []);
+    queue.accept([event('a', 'input_requested', { input_id: 'q' })], []);
     expect(speak).not.toHaveBeenCalled();
   });
   it('announces one transition while any question for the run remains unanswered', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -145,36 +165,30 @@ describe('RunSpeechQueue', () => {
     queue.accept([event('a', 'input_requested', { input_id: 'two' })], [two]);
     expect(spoken).toHaveLength(2);
   });
-  it('checks queued commentary for completed runs and honors priority during that check', async () => {
-    const spoken: string[] = [];
-    let done = () => {};
-    let verify = (_value: boolean) => {};
-    const queue = new RunSpeechQueue({
-      speak: (text, next, prefix = '') => {
-        spoken.push(prefix + text);
-        done = next;
-      },
-      cancel: vi.fn(),
-      isActive: () =>
-        new Promise<boolean>((resolve) => {
-          verify = resolve;
-        }),
-    });
+  it('keeps terminal speech moving and checks queued progress against a poll started after completion', () => {
+    const speak = vi.fn();
+    const queue = createQueue({ speak, cancel: vi.fn() });
     queue.enable();
-    queue.accept([message('a', 'old')], []);
-    queue.accept([lifecycle('b', 'succeeded')], []);
-    verify(true);
-    await Promise.resolve();
-    expect(spoken).toEqual(['LOCAL-2 の作業を終了しました']);
-    done();
-    verify(false);
-    await Promise.resolve();
-    expect(spoken).toHaveLength(1);
+    queue.accept([message('a', 'busy')]);
+    const requestStartedWhileSpeaking = performance.now() - 1;
+    queue.accept([message('b', 'obsolete'), lifecycle('c', 'succeeded')]);
+    const finish: () => void = speak.mock.calls[0][1];
+    finish();
+    expect(speak.mock.calls.map(([text]) => text)).toEqual([
+      'busy',
+      'LOCAL-2 の作業を終了しました',
+    ]);
+    speak.mock.calls[1][1]();
+    queue.accept([], [], false, ['b'], requestStartedWhileSpeaking);
+    expect(speak).toHaveBeenCalledTimes(2);
+    queue.accept([], [], false, []);
+    queue.accept([], [], false, ['b']); // No replay if the run becomes active again.
+    expect(speak).toHaveBeenCalledTimes(2);
   });
   it('keeps arrival order between questions and terminal events', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -191,6 +205,8 @@ describe('RunSpeechQueue', () => {
       [{ run_id: 'b', issue: 'LOCAL-2', reference: 'q' }]
     );
     done();
+    expect(spoken).toHaveLength(1);
+    queue.accept([], [{ run_id: 'b', issue: 'LOCAL-2', reference: 'q' }]);
     expect(spoken[1]).toBe('LOCAL-2 は回答を待っています');
     done();
     expect(spoken[2]).toBe('LOCAL-1 の作業が失敗しました');
@@ -198,7 +214,7 @@ describe('RunSpeechQueue', () => {
   it('recognizes a new unanswered question after the previous one is answered in the same batch', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -221,73 +237,65 @@ describe('RunSpeechQueue', () => {
     expect(spoken).toEqual(['LOCAL-1 は回答を待っています']);
     done();
   });
-  it('discards a start or older commentary superseded while freshness is being checked', async () => {
-    const spoken: string[] = [];
-    const checks: Array<(valid: boolean) => void> = [];
-    const queue = new RunSpeechQueue({
-      speak: (text, _done, prefix = '') => {
-        spoken.push(prefix + text);
-      },
-      cancel: vi.fn(),
-      isActive: () => new Promise<boolean>((resolve) => checks.push(resolve)),
-    });
+  it('drops starts from inactive runs even if the terminal event has not reached this page', () => {
+    const speak = vi.fn();
+    const queue = createQueue({ speak, cancel: vi.fn() });
     queue.enable();
-    queue.accept([message('a', 'old')], []);
-    queue.accept([message('a', 'new')], []);
-    checks.shift()!(true);
-    await Promise.resolve();
-    expect(spoken).toEqual([]);
-    checks.shift()!(true);
-    await Promise.resolve();
-    expect(spoken).toEqual(['LOCAL-1：new']);
-
-    const secondSpoken: string[] = [];
-    let check!: (valid: boolean) => void;
-    const second = new RunSpeechQueue({
-      speak: (text, _done, prefix = '') => {
-        secondSpoken.push(prefix + text);
-      },
-      cancel: vi.fn(),
-      isActive: () =>
-        new Promise<boolean>((resolve) => {
-          check = resolve;
-        }),
-    });
-    second.enable();
-    second.accept([lifecycle('b', 'starting')], []);
-    second.accept([lifecycle('b', 'succeeded')], []);
-    check(true);
-    await Promise.resolve();
-    expect(secondSpoken).toEqual(['LOCAL-2 の作業を終了しました']);
+    queue.accept([lifecycle('b', 'starting')], [], false, []);
+    expect(speak).not.toHaveBeenCalled();
+    queue.accept([lifecycle('b', 'succeeded')]);
+    expect(speak.mock.calls.map(([text]) => text)).toEqual([
+      'LOCAL-2 の作業を終了しました',
+    ]);
   });
-  it('drops an obsolete question during its freshness check even when a new one is pending', async () => {
-    const spoken: string[] = [];
-    const checks: Array<(valid: boolean) => void> = [];
-    const queue = new RunSpeechQueue({
-      speak: (text, _done, prefix = '') => {
-        spoken.push(prefix + text);
-      },
-      cancel: vi.fn(),
-      isPending: () => new Promise<boolean>((resolve) => checks.push(resolve)),
-    });
+
+  it('does not replay an older wait when a reconnect baseline contains a different question', () => {
+    const speak = vi.fn();
+    const queue = createQueue({ speak, cancel: vi.fn() });
+    const old = { run_id: 'b', issue: 'LOCAL-2', reference: 'old' };
+    const current = { ...old, reference: 'new' };
     queue.enable();
+    queue.accept([message('a', 'busy')]);
     queue.accept(
-      [event('a', 'input_requested', { input_id: 'old' })],
-      [{ run_id: 'a', issue: 'LOCAL-1', reference: 'old' }]
+      [event('b', 'input_requested', { input_id: old.reference })],
+      [old]
     );
+    speak.mock.calls[0][1]();
+    queue.accept([], [current], true);
     queue.accept(
-      [
-        event('a', 'input_resolved', { input_id: 'old' }),
-        event('a', 'input_requested', { input_id: 'new' }),
-      ],
-      [{ run_id: 'a', issue: 'LOCAL-1', reference: 'new' }]
+      [event('b', 'input_requested', { input_id: current.reference })],
+      [current]
     );
-    checks.shift()!(true);
-    await Promise.resolve();
-    expect(spoken).toEqual([]);
-    checks.shift()!(true);
-    await Promise.resolve();
-    expect(spoken).toEqual(['LOCAL-1 は回答を待っています']);
+    expect(speak).toHaveBeenCalledTimes(1);
+    queue.accept([], []);
+    queue.accept(
+      [event('b', 'input_requested', { input_id: old.reference })],
+      [old]
+    );
+    expect(speak.mock.calls.map(([text]) => text)).toEqual([
+      'busy',
+      'LOCAL-2 は回答を待っています',
+    ]);
+  });
+
+  it('releases a synchronous failure and ignores its delayed completion callback', () => {
+    const callbacks: Array<() => void> = [];
+    const speak = vi.fn((text: string, done: () => void) => {
+      callbacks.push(done);
+      if (text === 'invalid') throw new Error('Speech submission failed');
+    });
+    const queue = createQueue({ speak, cancel: vi.fn() });
+    queue.enable();
+    queue.accept([message('a', 'invalid'), message('b', 'valid')]);
+    queue.accept([lifecycle('c', 'succeeded')]);
+    expect(speak.mock.calls.map(([text]) => text)).toEqual([
+      'invalid',
+      'valid',
+    ]);
+    callbacks[0]();
+    expect(speak).toHaveBeenCalledTimes(2);
+    callbacks[1]();
+    expect(speak).toHaveBeenCalledTimes(3);
   });
   it.each([
     ['succeeded', 'LOCAL-1 の作業を終了しました'],
@@ -297,7 +305,7 @@ describe('RunSpeechQueue', () => {
     ['audit_failed', 'LOCAL-1 の作業が失敗しました'],
   ])('announces %s distinctly', (status, expected) => {
     const speak = vi.fn();
-    const queue = new RunSpeechQueue({ speak, cancel: vi.fn() });
+    const queue = createQueue({ speak, cancel: vi.fn() });
     queue.enable();
     queue.accept([lifecycle('a', status)], []);
     expect(speak).toHaveBeenCalledWith(
@@ -309,7 +317,7 @@ describe('RunSpeechQueue', () => {
   it('does not start overlapping speech when a completion callback fires twice', () => {
     const spoken: string[] = [];
     const callbacks: Array<() => void> = [];
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, done, prefix = '') => {
         spoken.push(prefix + text);
         callbacks.push(done);
@@ -320,15 +328,18 @@ describe('RunSpeechQueue', () => {
     queue.accept([message('a', 'one')], []);
     queue.accept([message('b', 'two'), lifecycle('a', 'starting')], []);
     callbacks[0]();
+    queue.accept();
     callbacks[0]();
+    queue.accept();
     expect(spoken).toHaveLength(2);
     callbacks[1]();
+    queue.accept();
     expect(spoken).toHaveLength(3);
   });
   it('speaks a Claude candidate only after its own explicit confirmation', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -363,7 +374,7 @@ describe('RunSpeechQueue', () => {
   });
   it('forgets unconfirmed Claude candidates on reconnect or off', () => {
     const speak = vi.fn();
-    const queue = new RunSpeechQueue({ speak, cancel: vi.fn() });
+    const queue = createQueue({ speak, cancel: vi.fn() });
     const candidate = event('a', 'commentary_candidate', {
       message: { message_id: 'one', content: 'old' },
     });
@@ -380,7 +391,7 @@ describe('RunSpeechQueue', () => {
   });
   it('retains only the newest unconfirmed text per run', () => {
     const spoken: string[] = [];
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, _done, prefix = '') => {
         spoken.push(prefix + text);
       },
@@ -404,41 +415,27 @@ describe('RunSpeechQueue', () => {
     );
     expect(spoken).toEqual(['LOCAL-1：new']);
   });
-  it('does not start an older report while a newer Claude text awaits classification', async () => {
-    const spoken: string[] = [];
-    const checks: Array<(valid: boolean) => void> = [];
-    const queue = new RunSpeechQueue({
-      speak: (text, _done, prefix = '') => {
-        spoken.push(prefix + text);
-      },
-      cancel: vi.fn(),
-      isActive: () => new Promise<boolean>((resolve) => checks.push(resolve)),
-    });
+  it('does not start an older report while a newer Claude text awaits classification', () => {
+    const speak = vi.fn();
+    const queue = createQueue({ speak, cancel: vi.fn() });
     queue.enable();
-    queue.accept([message('a', 'old')], []);
-    queue.accept(
-      [
-        event('a', 'commentary_candidate', {
-          message: { message_id: 'new', content: 'new' },
-        }),
-      ],
-      []
-    );
-    checks.shift()!(true);
-    await Promise.resolve();
-    expect(spoken).toEqual([]);
-    queue.accept(
-      [event('a', 'commentary_confirmed', { message_id: 'new' })],
-      []
-    );
-    checks.shift()!(true);
-    await Promise.resolve();
-    expect(spoken).toEqual(['LOCAL-1：new']);
+    queue.accept([message('b', 'busy')]);
+    queue.accept([message('a', 'old')]);
+    queue.accept([
+      event('a', 'commentary_candidate', {
+        message: { message_id: 'new', content: 'new' },
+      }),
+    ]);
+    speak.mock.calls[0][1]();
+    queue.accept();
+    expect(speak).toHaveBeenCalledTimes(1);
+    queue.accept([event('a', 'commentary_confirmed', { message_id: 'new' })]);
+    expect(speak.mock.calls.map(([text]) => text)).toEqual(['busy', 'new']);
   });
   it('announces a retried Run and ignores late events from its previous attempt', () => {
     const spoken: string[] = [];
     let done = () => {};
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
         done = next;
@@ -455,6 +452,7 @@ describe('RunSpeechQueue', () => {
       []
     );
     done();
+    queue.accept();
     expect(spoken[1]).toBe('LOCAL-1 セッション1の作業を Codex が開始しました');
     queue.accept([{ ...lifecycle('a', 'succeeded'), attempt: 2 }], []);
     done();
@@ -469,7 +467,7 @@ describe('speech content selection', () => {
     const spoken: string[] = [];
     let done = () => {};
     const cancel = vi.fn();
-    const queue = new RunSpeechQueue({
+    const queue = createQueue({
       shouldSpeak: (kind) => all || kind === 'terminal' || kind === 'waiting',
       speak: (text, next, prefix = '') => {
         spoken.push(prefix + text);
@@ -494,6 +492,7 @@ describe('speech content selection', () => {
     s.queue.accept([lifecycle('a', 'starting'), message('a', 'progress')], []);
     expect(s.spoken[0]).toContain('が開始');
     s.finish();
+    s.queue.accept();
     expect(s.spoken[1]).toContain('progress');
     s.finish();
     s.mode(false);
@@ -555,6 +554,7 @@ describe('speech content selection', () => {
     expect(s.cancel).not.toHaveBeenCalled();
     expect(s.spoken).toEqual(['LOCAL-1：in progress']);
     s.finish();
+    s.queue.accept([], questions);
     expect(s.spoken[1]).toContain('回答を待っています');
     s.finish();
     expect(s.spoken[2]).toContain('作業を終了');
@@ -564,31 +564,18 @@ describe('speech content selection', () => {
     expect(s.spoken).toHaveLength(3);
   });
 
-  it('rechecks mode after async validity checks and preserves state of suppressed events', async () => {
-    let all = true;
-    let resolve!: (valid: boolean) => void;
-    const speak = vi.fn();
-    const queue = new RunSpeechQueue({
-      shouldSpeak: (kind) => all || kind === 'terminal' || kind === 'waiting',
-      isActive: () =>
-        new Promise<boolean>((done) => {
-          resolve = done;
-        }),
-      speak,
-      cancel: vi.fn(),
-    });
-    queue.enable();
-    queue.accept([lifecycle('a', 'starting')], []);
-    all = false;
-    resolve(true);
-    await Promise.resolve();
-    expect(speak).not.toHaveBeenCalled();
-    queue.accept([lifecycle('a', 'succeeded')], []);
-    expect(speak.mock.calls[0][0]).toBe('LOCAL-1 の作業を終了しました');
-    speak.mock.calls[0][1]();
-    all = true;
-    queue.accept([lifecycle('a', 'starting'), message('a', 'old')], []);
-    expect(speak).toHaveBeenCalledTimes(1);
+  it('checks the current mode while waiting for a fresh observation without replaying an excluded start', () => {
+    const s = setup();
+    s.queue.accept([message('b', 'busy')]);
+    s.queue.accept([lifecycle('a', 'starting')]);
+    s.finish();
+    s.mode(false);
+    s.queue.accept();
+    s.mode(true);
+    s.queue.accept([lifecycle('a', 'starting')]);
+    expect(s.spoken).toEqual(['LOCAL-2：busy']);
+    s.queue.accept([lifecycle('a', 'succeeded')]);
+    expect(s.spoken[1]).toBe('LOCAL-1 の作業を終了しました');
   });
 });
 
@@ -598,7 +585,7 @@ describe('session speech labels', () => {
     (provider) => {
       const spoken: string[] = [];
       let finish = () => {};
-      const queue = new RunSpeechQueue({
+      const queue = createQueue({
         speak(text, done, prefix = '') {
           spoken.push(prefix + text);
           finish = done;

@@ -32,14 +32,44 @@ describe('run observation polling', () => {
     expect(load.mock.calls[1][0]).toBe(11);
     await vi.advanceTimersByTimeAsync(1000);
     expect(load.mock.calls[2][0]).toBeUndefined();
-    expect(accept).toHaveBeenNthCalledWith(3, page(20), true);
+    expect(accept).toHaveBeenNthCalledWith(
+      3,
+      page(20),
+      true,
+      expect.any(Number)
+    );
     await vi.advanceTimersByTimeAsync(1000);
     expect(load.mock.calls[3][0]).toBe(20);
-    expect(accept).toHaveBeenNthCalledWith(4, page(21), false);
+    expect(accept).toHaveBeenNthCalledWith(
+      4,
+      page(21),
+      false,
+      expect.any(Number)
+    );
     stop();
     await vi.advanceTimersByTimeAsync(5000);
     expect(load).toHaveBeenCalledTimes(4);
   });
+  it('timestamps an observation at request start, even when its response is delayed', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(10);
+    const response = Promise.withResolvers<RunObservationPage>();
+    const accept = vi.fn();
+    const stop = startRunObservationPolling(
+      undefined,
+      () => response.promise,
+      accept
+    );
+    try {
+      clock.mockReturnValue(25);
+      response.resolve(page(1));
+      await response.promise;
+      expect(accept).toHaveBeenCalledWith(page(1), true, 10);
+    } finally {
+      stop();
+      clock.mockRestore();
+    }
+  });
+
   it('ignores a response that arrives after stopping', async () => {
     let resolve!: (value: RunObservationPage) => void;
     const accept = vi.fn();
@@ -115,12 +145,15 @@ describe('shared run observation hub', () => {
     expect(load).not.toHaveBeenCalled();
     const board = vi.fn();
     const stopBoard = hub.subscribe({ page: board });
-    await vi.waitFor(() => expect(board).toHaveBeenCalledWith(page(10), true));
+    await vi.waitFor(() =>
+      expect(board).toHaveBeenCalledWith(page(10), true, expect.any(Number))
+    );
     expect(load.mock.calls[0][0]).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1000);
     expect(board).toHaveBeenLastCalledWith(
       withEvents(11, [lifecycle('a', 'running')]),
-      false
+      false,
+      expect.any(Number)
     );
     // Speech joining does not start a second subscription or replay events.
     const speech = vi.fn();
@@ -129,7 +162,11 @@ describe('shared run observation hub', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(load).toHaveBeenCalledTimes(3);
     expect(load.mock.calls[2][0]).toBe(11);
-    expect(speech).toHaveBeenLastCalledWith(page(11), false);
+    expect(speech).toHaveBeenLastCalledWith(
+      page(11),
+      false,
+      expect.any(Number)
+    );
     stopBoard();
     await vi.advanceTimersByTimeAsync(1000);
     expect(load).toHaveBeenCalledTimes(4);
@@ -161,12 +198,20 @@ describe('shared run observation hub', () => {
     // Polling is idle once unobserved, so the board restarts it.
     const stopBoard = hub.subscribe(board);
     await vi.waitFor(() =>
-      expect(board.page).toHaveBeenCalledWith(page(20), true)
+      expect(board.page).toHaveBeenCalledWith(
+        page(20),
+        true,
+        expect.any(Number)
+      )
     );
     await vi.advanceTimersByTimeAsync(1000);
     expect(board.error).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(board.page).toHaveBeenLastCalledWith(page(30), true);
+    expect(board.page).toHaveBeenLastCalledWith(
+      page(30),
+      true,
+      expect.any(Number)
+    );
     stopBoard();
   });
 });
