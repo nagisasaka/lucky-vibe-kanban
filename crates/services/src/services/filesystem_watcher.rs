@@ -496,11 +496,8 @@ pub fn async_watcher(root: PathBuf) -> Result<WatcherComponents, FilesystemWatch
         let mut watched = watched_dirs.lock().unwrap();
 
         for target in &watch_targets {
-            if let Err(e) = debouncer_guard.watch(&target.path, target.recursive) {
-                tracing::warn!("Failed to watch {:?}: {}", target.path, e);
-            } else {
-                watched.insert(target.path.clone(), target.recursive);
-            }
+            debouncer_guard.watch(&target.path, target.recursive)?;
+            watched.insert(target.path.clone(), target.recursive);
         }
     }
 

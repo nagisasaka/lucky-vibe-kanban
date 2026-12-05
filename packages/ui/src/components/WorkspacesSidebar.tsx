@@ -23,9 +23,6 @@ export type WorkspaceLayoutMode = 'flat' | 'accordion';
 export interface WorkspacesSidebarWorkspace {
   id: string;
   name: string;
-  filesChanged?: number;
-  linesAdded?: number;
-  linesRemoved?: number;
   isRunning?: boolean;
   isPinned?: boolean;
   hasPendingApproval?: boolean;
@@ -145,9 +142,6 @@ function WorkspaceList({
           key={workspace.id}
           name={workspace.name}
           workspaceId={workspace.id}
-          filesChanged={workspace.filesChanged}
-          linesAdded={workspace.linesAdded}
-          linesRemoved={workspace.linesRemoved}
           isActive={selectedWorkspaceId === workspace.id}
           isRunning={workspace.isRunning}
           isPinned={workspace.isPinned}
@@ -296,9 +290,6 @@ export function WorkspacesSidebar({
                   key={workspace.id}
                   name={workspace.name}
                   workspaceId={workspace.id}
-                  filesChanged={workspace.filesChanged}
-                  linesAdded={workspace.linesAdded}
-                  linesRemoved={workspace.linesRemoved}
                   isActive={selectedWorkspaceId === workspace.id}
                   isRunning={workspace.isRunning}
                   isPinned={workspace.isPinned}
@@ -415,9 +406,6 @@ export function WorkspacesSidebar({
                 key={workspace.id}
                 name={workspace.name}
                 workspaceId={workspace.id}
-                filesChanged={workspace.filesChanged}
-                linesAdded={workspace.linesAdded}
-                linesRemoved={workspace.linesRemoved}
                 isActive={selectedWorkspaceId === workspace.id}
                 isRunning={workspace.isRunning}
                 isPinned={workspace.isPinned}

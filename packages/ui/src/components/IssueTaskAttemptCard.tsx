@@ -35,9 +35,6 @@ export interface IssueTaskAttemptCardData {
   statusTone: IssueTaskAttemptStatusTone;
   updatedAt: string;
   primaryActionLabel: string;
-  filesChanged?: number;
-  linesAdded?: number;
-  linesRemoved?: number;
 }
 
 export interface IssueTaskAttemptCardProps {
@@ -67,10 +64,6 @@ export function IssueTaskAttemptCard({
 }: IssueTaskAttemptCardProps) {
   const { t } = useTranslation('common');
   const Icon = attempt.kind === 'workflow' ? Workflow : MessageSquare;
-  const hasStats =
-    (attempt.filesChanged ?? 0) > 0 ||
-    (attempt.linesAdded ?? 0) > 0 ||
-    (attempt.linesRemoved ?? 0) > 0;
 
   return (
     <div
@@ -128,23 +121,6 @@ export function IssueTaskAttemptCard({
       <div className="flex items-center justify-between gap-base">
         <div className="min-w-0 text-xs text-low">
           <span className="truncate">{attempt.subtitle}</span>
-          {hasStats && (
-            <span className="ml-half whitespace-nowrap">
-              {t('workspaces.filesChanged', {
-                count: attempt.filesChanged ?? 0,
-              })}
-              {(attempt.linesAdded ?? 0) > 0 && (
-                <span className="ml-half text-success">
-                  +{attempt.linesAdded}
-                </span>
-              )}
-              {(attempt.linesRemoved ?? 0) > 0 && (
-                <span className="ml-half text-error">
-                  -{attempt.linesRemoved}
-                </span>
-              )}
-            </span>
-          )}
         </div>
         <div className="flex shrink-0 items-center gap-half">
           {onRun && (

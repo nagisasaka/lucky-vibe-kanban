@@ -22,7 +22,6 @@ import { useGitHubComments } from '@/shared/hooks/useGitHubComments';
 import { useDiffStream } from '@/shared/hooks/useDiffStream';
 import { workspacesApi } from '@/shared/lib/api';
 import { useWorkspaceDiffStore } from '@/shared/stores/useWorkspaceDiffStore';
-import type { DiffStats } from 'shared/types';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useCurrentAppDestination } from '@/shared/hooks/useCurrentAppDestination';
 
@@ -128,24 +127,33 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     enabled: !isCreateMode && hasPrAttached,
   });
 
+  const visibleChangesWorkspaceId = useWorkspaceDiffStore(
+    (state) => state.visibleChangesWorkspaceId
+  );
+  const changesVisible =
+    currentDestination?.kind === 'workspace' &&
+    workspace?.workspace_kind === 'worktree' &&
+    !isReposLoading &&
+    workspaceId === visibleChangesWorkspaceId;
+
+  const snapshotKey = [
+    workspace?.archived,
+    workspace?.worktree_deleted,
+    Boolean(workspace?.container_ref),
+    ...repos.map((repo) => repo.id).sort(),
+  ].join(':');
+
   const {
     diffs,
     error: diffError,
     isInitialized: isDiffInitialized,
-  } = useDiffStream(workspaceId ?? null, !isCreateMode);
+    refresh: refreshDiff,
+    includesCommittedSnapshot,
+  } = useDiffStream(workspaceId ?? null, changesVisible, snapshotKey);
 
   const diffPaths = useMemo(
     () =>
       new Set(diffs.map((d) => d.newPath || d.oldPath || '').filter(Boolean)),
-    [diffs]
-  );
-
-  const diffStats: DiffStats = useMemo(
-    () => ({
-      files_changed: diffs.length,
-      lines_added: diffs.reduce((sum, d) => sum + (d.additions ?? 0), 0),
-      lines_removed: diffs.reduce((sum, d) => sum + (d.deletions ?? 0), 0),
-    }),
     [diffs]
   );
 
@@ -157,7 +165,8 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     isDiffInitialized,
     diffs,
     diffPaths,
-    diffStats,
+    refreshDiff,
+    includesCommittedSnapshot,
     gitHubComments,
     isGitHubCommentsLoading,
     showGitHubComments,
@@ -172,7 +181,8 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     isDiffInitialized,
     diffs,
     diffPaths,
-    diffStats,
+    refreshDiff,
+    includesCommittedSnapshot,
     gitHubComments,
     isGitHubCommentsLoading,
     showGitHubComments,
@@ -190,7 +200,7 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       .getState()
       .setWorkspaceDiffData(latestDiffDataRef.current);
     return () => useWorkspaceDiffStore.getState().clearWorkspaceDiffData();
-  }, [hostId, workspaceId]);
+  }, [hostId, workspaceId, changesVisible]);
 
   useEffect(() => {
     batchCountRef.current++;
@@ -214,7 +224,8 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     isDiffInitialized,
     diffs,
     diffPaths,
-    diffStats,
+    refreshDiff,
+    includesCommittedSnapshot,
     gitHubComments,
     isGitHubCommentsLoading,
     showGitHubComments,

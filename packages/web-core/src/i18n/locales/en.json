@@ -820,6 +820,9 @@
         "chooseExistingRepo": "Choose an existing repository from your file system"
       },
       "empty": {
+        "refreshChanges": "Refresh changes",
+        "changesUnavailable": "Git changes are unavailable for this folder.",
+        "committedChanges": "Includes committed changes from archived workspaces.",
         "cachedChanges": "Showing the last loaded changes; they may be out of date.",
         "noChanges": "No changes to display"
       },
@@ -4161,6 +4164,8 @@
         "actions": {}
       },
       "git": {
+        "statusUnavailable": "Branch status unavailable",
+        "lastFetchedRef": "Last fetched ref",
         "labels": {
           "taskBranch": "Task Branch"
         },

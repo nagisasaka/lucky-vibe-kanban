@@ -22,9 +22,6 @@ export interface SidebarWorkspace {
   createdAt: string;
   updatedAt: string;
   description: string;
-  filesChanged?: number;
-  linesAdded?: number;
-  linesRemoved?: number;
   isRunning?: boolean;
   isPinned?: boolean;
   isArchived?: boolean;
@@ -71,10 +68,6 @@ function toSidebarWorkspace(
     createdAt: ws.created_at,
     updatedAt: ws.updated_at,
     description: '',
-    // Use real stats from summary if available
-    filesChanged: summary?.files_changed ?? undefined,
-    linesAdded: summary?.lines_added ?? undefined,
-    linesRemoved: summary?.lines_removed ?? undefined,
     // The legacy workspace stream does not observe every AgentRun transition.
     // Existing periodic summaries carry the all-active-runs/scripts aggregate;
     // never infer this from the latest run alone. Older hosts fall back to WS.

@@ -9,8 +9,8 @@ export interface RepoInfo {
   id: string;
   name: string;
   targetBranch: string;
-  commitsAhead: number;
-  commitsBehind: number;
+  commitsAhead?: number;
+  commitsBehind?: number;
   remoteCommitsAhead?: number;
   prNumber?: number;
   prUrl?: string;
@@ -78,6 +78,9 @@ export function GitPanel({
             isPushSuccess={repo.isPushSuccess}
             isPushError={repo.isPushError}
             isTargetRemote={repo.isTargetRemote}
+            remoteStatusUnavailable={
+              repo.prStatus === 'open' && repo.remoteCommitsAhead === undefined
+            }
             selectedAction={repoSelectedActions?.[repo.id] ?? 'pull-request'}
             onSelectedActionChange={(action) =>
               onRepoActionChange?.(repo.id, action)

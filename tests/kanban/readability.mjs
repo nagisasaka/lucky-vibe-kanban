@@ -79,9 +79,7 @@ try {
     await expect(preparing).not.toContainText(/1m|65s/);
   }
   await expect(a.getByText('Workspace 0', { exact: true })).toBeVisible();
-  await expect(a.getByText('0 files', { exact: true })).toBeVisible();
-  await expect(a.getByText('+0', { exact: true })).toBeVisible();
-  await expect(a.getByText('— files', { exact: true })).toBeVisible();
+  await expect(a.getByText(/^(?:0|—) files$/)).toHaveCount(0);
   await expect(a.getByText('32s', { exact: true })).toBeVisible();
   await expect(a.getByText('just now', { exact: true })).toHaveCount(0);
   await a.locator('summary').click();

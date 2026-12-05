@@ -11,7 +11,7 @@ root = Path(sys.argv[1]).resolve()
 assert root.parent == Path('.build/kanban-validation').resolve()
 assert root.name.startswith('instance-')
 ids = json.loads(sys.argv[2])
-assert len(ids) == 2
+assert len(ids) == 3
 
 def git(path, *args):
     return subprocess.check_output(['git', '-C', str(path), *args], stderr=subprocess.DEVNULL)
@@ -39,5 +39,9 @@ with sqlite3.connect(root / 'data/db.v2.sqlite') as db:
         repo_id = uuid.uuid4().bytes
         db.execute('INSERT INTO repos(id,path,name,display_name) VALUES(?,?,?,?)', (repo_id,str(repo),'repo',f'fixture-{i}'))
         db.execute('INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch) VALUES(?,?,?,?)', (uuid.uuid4().bytes,uuid.UUID(workspace_id).bytes,repo_id,'main'))
-        db.execute("UPDATE workspaces SET container_ref=?,branch='feature' WHERE id=?", (str(parent),uuid.UUID(workspace_id).bytes))
-print('Seeded two isolated Git workspaces: committed/uncommitted/untracked and clean')
+        db.execute(
+            "UPDATE workspaces SET container_ref=?,branch='feature',archived=?,worktree_deleted=? WHERE id=?",
+            (str(parent if i < 2 else parent / 'missing'), i == 2, i == 2, uuid.UUID(workspace_id).bytes),
+        )
+
+print('Seeded changed, clean and deleted workspaces')

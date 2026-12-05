@@ -45,9 +45,6 @@ describe('task attempt view model', () => {
         workspaceAttempts: [
           workspace({
             latestProcessStatus: AgentRunStatus.succeeded,
-            filesChanged: 2,
-            linesAdded: 10,
-            linesRemoved: 1,
           }),
         ],
         workflowAttempts: [workflow()],

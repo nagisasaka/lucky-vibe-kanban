@@ -329,7 +329,7 @@ impl WorktreeManager {
 
     /// Require reciprocal Git pointers, not only a stale admin registration.
     /// Missing worktrees can be recovered; unknown existing paths are preserved.
-    fn owned_worktree_or_absent(repo: &Path, path: &Path) -> Result<bool, WorktreeError> {
+    pub fn owned_worktree_or_absent(repo: &Path, path: &Path) -> Result<bool, WorktreeError> {
         let metadata = match fs::symlink_metadata(path) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),

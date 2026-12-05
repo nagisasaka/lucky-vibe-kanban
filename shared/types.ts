@@ -817,18 +817,6 @@ has_pending_input: boolean,
  */
 has_blocked_goal: boolean,
 /**
- * Number of files with changes
- */
-files_changed: number | null,
-/**
- * Total lines added across all files
- */
-lines_added: number | null,
-/**
- * Total lines removed across all files
- */
-lines_removed: number | null,
-/**
  * Creation time of the latest canonical AgentRun (including waits and retries).
  */
 latest_process_started_at?: string,
@@ -862,8 +850,6 @@ pr_number: bigint | null,
 pr_url: string | null, is_running: boolean, };
 
 export type WorkspaceSummaryResponse = { summaries: Array<WorkspaceSummary>, };
-
-export type DiffStats = { files_changed: number, lines_added: number, lines_removed: number, };
 
 export type DirectoryEntry = { name: string, path: string, is_directory: boolean, is_git_repo: boolean, last_modified: bigint | null, };
 

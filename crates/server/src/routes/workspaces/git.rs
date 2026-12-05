@@ -132,6 +132,7 @@ pub enum RenameBranchError {
 pub fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/status", get(get_workspace_branch_status))
+        .route("/status/refresh", post(refresh_workspace_branch_status))
         .route("/diff/ws", get(stream_diff_ws))
         .route("/push", post(push_workspace_branch))
         .route("/push/force", post(force_push_workspace_branch))
@@ -268,18 +269,6 @@ pub async fn get_workspace_branch_status(
         .map(|wr| (wr.repo_id, wr.target_branch.clone()))
         .collect();
 
-    let workspace_dir = if workspace.archived {
-        // Committed branch/merge metadata remains available after archive.
-        PathBuf::from(workspace.container_ref.as_deref().unwrap_or_default())
-    } else {
-        PathBuf::from(
-            deployment
-                .container()
-                .container_for_inspection(&workspace)
-                .await?,
-        )
-    };
-
     let all_merges = Merge::find_by_workspace_id(pool, workspace.id).await?;
     let merges_by_repo: HashMap<Uuid, Vec<Merge>> =
         all_merges
@@ -293,113 +282,118 @@ pub async fn get_workspace_branch_status(
                 acc
             });
 
-    let mut results = Vec::with_capacity(repositories.len());
+    let git = deployment.git().clone();
+    let results = tokio::task::spawn_blocking(move || {
+        repositories
+            .into_iter()
+            .filter_map(|repo| {
+                let target_branch = target_branches.get(&repo.id)?.clone();
+                let repo_merges = merges_by_repo.get(&repo.id).cloned().unwrap_or_default();
+                let worktree =
+                    services::services::workspace_usage::inspection_worktree(&workspace, &repo)
+                        .ok();
+                let head_oid = worktree
+                    .as_deref()
+                    .and_then(|path| git.get_head_info(path).ok())
+                    .map(|head| head.oid);
+                let (operation, conflicted_files) = worktree
+                    .as_deref()
+                    .and_then(|path| git.worktree_operation(path).ok())
+                    .unwrap_or_default();
+                let counts = worktree
+                    .as_deref()
+                    .and_then(|path| git.get_worktree_change_counts(path).ok());
+                let target = git
+                    .get_branch_status(&repo.path, &workspace.branch, &target_branch)
+                    .ok();
+                let upstream = has_open_pr(&repo_merges)
+                    .then(|| git.get_upstream_status(&repo.path, &workspace.branch).ok())
+                    .flatten();
 
-    for repo in repositories {
-        let Some(target_branch) = target_branches.get(&repo.id).cloned() else {
-            continue;
-        };
-
-        let repo_merges = merges_by_repo.get(&repo.id).cloned().unwrap_or_default();
-        let worktree_path = repo.worktree_dir(&workspace_dir);
-
-        let head_oid = deployment
-            .git()
-            .get_head_info(&worktree_path)
-            .ok()
-            .map(|h| h.oid);
-
-        let (is_rebase_in_progress, conflicted_files, conflict_op) = {
-            let in_rebase = deployment
-                .git()
-                .is_rebase_in_progress(&worktree_path)
-                .unwrap_or(false);
-            let conflicts = deployment
-                .git()
-                .get_conflicted_files(&worktree_path)
-                .unwrap_or_default();
-            let op = if conflicts.is_empty() {
-                None
-            } else {
-                deployment
-                    .git()
-                    .detect_conflict_op(&worktree_path)
-                    .unwrap_or(None)
-            };
-            (in_rebase, conflicts, op)
-        };
-
-        let (uncommitted_count, untracked_count) =
-            match deployment.git().get_worktree_change_counts(&worktree_path) {
-                Ok((a, b)) => (Some(a), Some(b)),
-                Err(_) => (None, None),
-            };
-
-        let has_uncommitted_changes = uncommitted_count.map(|c| c > 0);
-
-        let is_target_remote = deployment
-            .git()
-            .is_remote_branch(&repo.path, &target_branch)?;
-
-        let (commits_ahead, commits_behind) = if is_target_remote {
-            let (ahead, behind) = deployment.git().get_remote_branch_status(
-                &repo.path,
-                &workspace.branch,
-                Some(&target_branch),
-            )?;
-            (Some(ahead), Some(behind))
-        } else {
-            let (a, b) = deployment.git().get_branch_status(
-                &repo.path,
-                &workspace.branch,
-                &target_branch,
-            )?;
-            (Some(a), Some(b))
-        };
-
-        let (remote_ahead, remote_behind) = if let Some(Merge::Pr(PrMerge {
-            pr_info:
-                PullRequestInfo {
-                    status: MergeStatus::Open,
-                    ..
-                },
-            ..
-        })) = repo_merges.first()
-        {
-            match deployment
-                .git()
-                .get_remote_branch_status(&repo.path, &workspace.branch, None)
-            {
-                Ok((ahead, behind)) => (Some(ahead), Some(behind)),
-                Err(_) => (None, None),
-            }
-        } else {
-            (None, None)
-        };
-
-        results.push(RepoBranchStatus {
-            repo_id: repo.id,
-            repo_name: repo.name,
-            status: BranchStatus {
-                commits_ahead,
-                commits_behind,
-                has_uncommitted_changes,
-                head_oid,
-                uncommitted_count,
-                untracked_count,
-                remote_commits_ahead: remote_ahead,
-                remote_commits_behind: remote_behind,
-                merges: repo_merges,
-                target_branch_name: target_branch,
-                is_rebase_in_progress,
-                conflict_op,
-                conflicted_files,
-                is_target_remote,
-            },
-        });
-    }
+                Some(RepoBranchStatus {
+                    repo_id: repo.id,
+                    repo_name: repo.name,
+                    status: BranchStatus {
+                        commits_ahead: target.map(|(ahead, _)| ahead),
+                        commits_behind: target.map(|(_, behind)| behind),
+                        has_uncommitted_changes: counts.map(|(tracked, _)| tracked > 0),
+                        head_oid,
+                        uncommitted_count: counts.map(|(tracked, _)| tracked),
+                        untracked_count: counts.map(|(_, untracked)| untracked),
+                        remote_commits_ahead: upstream.map(|(ahead, _)| ahead),
+                        remote_commits_behind: upstream.map(|(_, behind)| behind),
+                        merges: repo_merges,
+                        is_rebase_in_progress: operation == Some(ConflictOp::Rebase),
+                        conflict_op: (!conflicted_files.is_empty())
+                            .then_some(operation)
+                            .flatten(),
+                        conflicted_files,
+                        is_target_remote: git
+                            .status_target_is_remote(&repo.path, &target_branch)
+                            .unwrap_or(false),
+                        target_branch_name: target_branch,
+                    },
+                })
+            })
+            .collect()
+    })
+    .await
+    .map_err(std::io::Error::other)?;
 
     Ok(ResponseJson(ApiResponse::success(results)))
+}
+
+fn has_open_pr(merges: &[Merge]) -> bool {
+    matches!(
+        merges.first(),
+        Some(Merge::Pr(PrMerge {
+            pr_info: PullRequestInfo {
+                status: MergeStatus::Open,
+                ..
+            },
+            ..
+        }))
+    )
+}
+
+async fn refresh_workspace_branch_status(
+    Extension(workspace): Extension<Workspace>,
+    State(deployment): State<DeploymentImpl>,
+) -> Result<ResponseJson<ApiResponse<()>>, ApiError> {
+    if workspace.archived {
+        return Err(ApiError::BadRequest(
+            "Archived workspaces cannot refresh remote refs".into(),
+        ));
+    }
+    let pool = &deployment.db().pool;
+    let repositories =
+        WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, workspace.id).await?;
+    let merges = Merge::find_by_workspace_id(pool, workspace.id).await?;
+    let git = deployment.git().clone();
+    tokio::task::spawn_blocking(move || {
+        let mut result = Ok(());
+        for entry in repositories {
+            let latest = merges.iter().find(|merge| match merge {
+                Merge::Pr(pr) => pr.repo_id == entry.repo.id,
+                Merge::Direct(direct) => direct.repo_id == entry.repo.id,
+            });
+            let show_upstream =
+                latest.is_some_and(|merge| has_open_pr(std::slice::from_ref(merge)));
+            if let Err(error) = git.refresh_branch_status_refs(
+                &entry.repo.path,
+                &workspace.branch,
+                &entry.target_branch,
+                show_upstream,
+            ) && result.is_ok()
+            {
+                result = Err(error);
+            }
+        }
+        result
+    })
+    .await
+    .map_err(std::io::Error::other)??;
+    Ok(ResponseJson(ApiResponse::success(())))
 }
 
 #[axum::debug_handler]

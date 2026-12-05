@@ -254,6 +254,9 @@
         "chooseExistingRepo": "ファイルシステムから既存のリポジトリを選択してください"
       },
       "empty": {
+        "refreshChanges": "差分を更新",
+        "changesUnavailable": "このフォルダーではGit差分を取得できません。",
+        "committedChanges": "アーカイブ済みのコミット差分を含みます。",
         "cachedChanges": "最後に取得した差分を表示しています。最新の状態とは異なる可能性があります。",
         "noChanges": "表示する変更がありません"
       },
@@ -4052,6 +4055,8 @@
         "queuedMessage": "メッセージがキューに追加されました - 現在の実行が完了すると実行されます"
       },
       "git": {
+        "statusUnavailable": "ブランチ状態を取得できません",
+        "lastFetchedRef": "最終取得時の参照",
         "branch": {
           "current": "現在"
         },

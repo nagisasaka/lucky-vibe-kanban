@@ -18,10 +18,32 @@ const instance = await mkdtemp(path.join(root, '.build/kanban-validation/instanc
 const binary = process.env.LVK_TEST_SERVER;
 assert.ok(binary, 'Set LVK_TEST_SERVER to a compatible prebuilt backend');
 const env = isolatedEnvironment(process.env, instance, root);
+const home = path.join(instance, 'home');
+const config = path.join(instance, 'xdg-config');
+const cache = path.join(instance, 'xdg-cache');
+const data = path.join(instance, 'xdg-data');
+const tmp = path.join(instance, 'tmp');
+for (const dir of [home, config, cache, data, tmp]) await mkdir(dir);
+Object.assign(env, {
+  LVK_REQUIRE_ISOLATED_INSTANCE: '1',
+  HOME: home,
+  XDG_CONFIG_HOME: config,
+  XDG_CACHE_HOME: cache,
+  XDG_DATA_HOME: data,
+  TMPDIR: tmp,
+});
 const fixtureBin = path.join(instance, 'bin');
 await mkdir(fixtureBin);
 for (const name of ['codex', 'claude'])
   await writeFile(path.join(fixtureBin, name), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+const gitCalls = path.join(instance, 'git-calls');
+const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+await writeFile(path.join(fixtureBin, 'git'),
+  '#!/bin/sh\nprintf "git\\n" >> "$LVK_TEST_GIT_CALLS"\nexec "$LVK_TEST_REAL_GIT" "$@"\n',
+  { mode: 0o755 }
+);
+env.LVK_TEST_GIT_CALLS = gitCalls;
+env.LVK_TEST_REAL_GIT = realGit;
 env.PATH = `${fixtureBin}:${env.PATH}`;
 const server = spawn(binary, [], {
   cwd: root,
@@ -137,15 +159,17 @@ try {
       );
   }
   const workspaceIds = [];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     const workspace = (
       await api('/api/workspaces', 'POST', { name: `Linked workspace ${i}` })
     ).data.id;
     workspaceIds.push(workspace);
-    await api(`/api/workspaces/${workspace}/links`, 'POST', {
-      project_id: project,
-      issue_id: issues[0].id,
-    });
+    if (i < 2) {
+      await api(`/api/workspaces/${workspace}/links`, 'POST', {
+        project_id: project,
+        issue_id: issues[0].id,
+      });
+    }
   }
   execFileSync(
     'python3',
@@ -156,25 +180,25 @@ try {
     ],
     { cwd: root }
   );
-  const summaries = (
-    await api('/api/workspaces/summaries', 'POST', { archived: false })
-  ).data.summaries;
-  const changed = summaries.find((w) => w.workspace_id === workspaceIds[0]);
-  const clean = summaries.find((w) => w.workspace_id === workspaceIds[1]);
-  assert.deepEqual(
-    [changed.files_changed, changed.lines_added, changed.lines_removed],
-    [3, 3, 1]
-  );
-  assert.deepEqual(
-    [clean.files_changed, clean.lines_added, clean.lines_removed],
-    [0, 0, 0]
-  );
-  evidence.push({
-    label:
-      'Real summary API over isolated Git fixture: committed/uncommitted/untracked and clean',
-    changed,
-    clean,
-  });
+  await writeFile(gitCalls, '');
+  for (const archived of [false, true]) {
+    const summaries = (
+      await api('/api/workspaces/summaries', 'POST', { archived })
+    ).data.summaries;
+    const ids = archived ? workspaceIds.slice(2) : workspaceIds.slice(0, 2);
+    for (const id of ids) {
+      const summary = summaries.find((workspace) => workspace.workspace_id === id);
+      assert.ok(summary);
+      assert.equal(summary.is_running, false);
+      assert.equal(summary.has_pending_approval, false);
+      assert.equal(summary.has_pending_input, false);
+      for (const key of ['files_changed', 'lines_added', 'lines_removed']) {
+        assert.ok(!(key in summary));
+      }
+    }
+  }
+  assert.equal(await readFile(gitCalls, 'utf8'), '', 'Summary must not invoke Git');
+  evidence.push({ label: 'Real Summary is DB-only for active and deleted worktrees' });
   process.env.BACKEND_PORT = new URL(base).port;
   process.chdir(path.join(root, 'packages/local-web'));
   vite = await createServer({
@@ -216,18 +240,7 @@ try {
     const { runDropRegression } = await import('./drop-regression.mjs');
     await runDropRegression({ page, columns, card, api, project, statuses, issues, output, evidence });
   } else {
-  await expect(
-    card(issues[0].id).getByText('3 files', { exact: true })
-  ).toBeVisible();
-  await expect(
-    card(issues[0].id).getByText('0 files', { exact: true })
-  ).toBeVisible();
-  await expect(
-    card(issues[0].id).getByText('+3', { exact: true })
-  ).toBeVisible();
-  await expect(
-    card(issues[0].id).getByText('+0', { exact: true })
-  ).toBeVisible();
+  await expect(card(issues[0].id).getByText(/^(?:0|3) files$/)).toHaveCount(0);
   await expect(
     page.locator('[data-kanban-card]').getByText(/^Integration:/)
   ).toHaveCount(0);

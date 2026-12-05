@@ -121,8 +121,6 @@ impl GitCli {
         branch: &str,
         create_branch: bool,
     ) -> Result<(), GitCliError> {
-        self.ensure_available()?;
-
         let mut args: Vec<OsString> = vec!["worktree".into(), "add".into()];
         if create_branch {
             args.push("-b".into());
@@ -146,7 +144,6 @@ impl GitCli {
         worktree_path: &Path,
         force: bool,
     ) -> Result<(), GitCliError> {
-        self.ensure_available()?;
         let mut args: Vec<OsString> = vec!["worktree".into(), "remove".into()];
         if force {
             args.push("--force".into());
@@ -431,13 +428,29 @@ impl GitCli {
         remote_url: &str,
         refspec: &str,
     ) -> Result<(), GitCliError> {
-        let envs = vec![(OsString::from("GIT_TERMINAL_PROMPT"), OsString::from("0"))];
+        self.fetch_ref(repo_path, remote_url, refspec, false)
+    }
 
-        let args = [
-            OsString::from("fetch"),
-            OsString::from(remote_url),
-            OsString::from(refspec),
-        ];
+    pub(crate) fn fetch_ref(
+        &self,
+        repo_path: &Path,
+        remote_url: &str,
+        refspec: &str,
+        only_requested_ref: bool,
+    ) -> Result<(), GitCliError> {
+        let envs = vec![(OsString::from("GIT_TERMINAL_PROMPT"), OsString::from("0"))];
+        let mut args = vec!["fetch"];
+        if only_requested_ref {
+            args.extend([
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--no-prune",
+                "--no-prune-tags",
+                "--no-write-fetch-head",
+                "--refmap=",
+            ]);
+        }
+        args.extend(["--", remote_url, refspec]);
 
         match self.git_with_env(repo_path, args, &envs) {
             Ok(_) => Ok(()),
@@ -541,7 +554,6 @@ impl GitCli {
 
     /// Delete a local branch from the repository (force delete).
     pub fn delete_branch(&self, repo_path: &Path, branch_name: &str) -> Result<(), GitCliError> {
-        self.ensure_available()?;
         self.git(repo_path, ["branch", "-D", branch_name])?;
         Ok(())
     }
@@ -853,22 +865,6 @@ impl GitCli {
         }
     }
 
-    /// Ensure `git` is available on PATH
-    fn ensure_available(&self) -> Result<(), GitCliError> {
-        use utils::command_ext::NoWindowExt;
-        let git = resolve_executable_path_blocking("git").ok_or(GitCliError::NotAvailable)?;
-        let out = Command::new(&git)
-            .arg("--version")
-            .no_window()
-            .output()
-            .map_err(|_| GitCliError::NotAvailable)?;
-        if out.status.success() {
-            Ok(())
-        } else {
-            Err(GitCliError::NotAvailable)
-        }
-    }
-
     /// Run `git -C <repo_path> <args...>` and return stdout bytes on success.
     /// Prefer adding specific helpers (e.g. `get_worktree_status`, `diff_status`)
     /// instead of calling this directly, so all parsing and command choices are
@@ -893,7 +889,6 @@ impl GitCli {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        self.ensure_available()?;
         let git = resolve_executable_path_blocking("git").ok_or(GitCliError::NotAvailable)?;
         let mut cmd = Command::new(&git);
         cmd.arg("-C").arg(repo_path);
@@ -955,7 +950,12 @@ impl GitCli {
         let mut child = cmd
             .no_window()
             .spawn()
-            .map_err(|e| GitCliError::CommandFailed(e.to_string()))?;
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => {
+                    GitCliError::NotAvailable
+                }
+                _ => GitCliError::CommandFailed(error.to_string()),
+            })?;
 
         let stdin_write_result = if let Some(input) = stdin
             && let Some(mut child_stdin) = child.stdin.take()
