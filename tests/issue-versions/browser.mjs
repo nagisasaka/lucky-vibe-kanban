@@ -94,6 +94,7 @@ try {
   let saveStarted = false;
   let gets = 0;
   let getsA = 0;
+  let getsB = 0;
   const patches = [];
   const cloneRequests = [];
   let failCloneResponse = false;
@@ -177,6 +178,7 @@ try {
         gets++;
         const id = url.pathname.split("/").at(-1);
         if (id === "a") getsA++;
+        if (id === "b") getsB++;
         if (id === "a" && failNextDetail) {
           failNextDetail = false;
           return route.fulfill({
@@ -348,21 +350,62 @@ try {
   await expect.poll(() => state.versions[0].description).toBe("A second");
   await tabB.click();
 
+  // A queued ordinary save can become a no-op while another version is saving.
+  // Also check that observing a subsequent peer edit cannot revive that save.
+  for (const observeNewer of [false, true]) {
+    await tabA.click();
+    await expect(body).toHaveText(observeNewer ? "A queue gate" : "A second");
+    releaseAcknowledgment = null;
+    delayAcknowledgment = true;
+    const beforeNoop = patches.length;
+    await body.fill(observeNewer ? "A second queue gate" : "A queue gate");
+    await blur();
+    await expect.poll(() => !!releaseAcknowledgment).toBe(true);
+    await tabB.click();
+    await body.fill("B already saved by peer");
+    await blur();
+    await expect(tabB).toContainText("*");
+    state.versions[1].description = "B already saved by peer";
+    state.versions[1].revision++;
+    await tabA.click();
+    await tabB.click();
+    await expect(tabB).not.toContainText("*");
+    state.versions[1].description = "B newer peer edit";
+    state.versions[1].revision++;
+    if (observeNewer) {
+      await tabA.click();
+      await tabB.click();
+      await expect(body).toHaveText("B newer peer edit");
+    }
+    const beforeRelease = getsB;
+    delayAcknowledgment = false;
+    releaseAcknowledgment();
+    await expect.poll(() => getsB).toBeGreaterThan(beforeRelease);
+    await expect(body).toHaveText("B newer peer edit");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await page.getByRole("link", { name: "Open another Issue" }).click();
+    await expect(page.getByRole("heading", { name: "Another Issue" })).toBeVisible();
+    assert.deepEqual(patches.slice(beforeNoop).map(({ id }) => id), ["a"]);
+    await page.getByRole("link", { name: "Return to Issue" }).click();
+    await expect(tabB).toHaveAttribute("aria-selected", "true");
+    await expect(body).toHaveText("B newer peer edit");
+  }
+
   // A lost ACK leaves the reverted draft unconfirmed until manual review.
   await tabA.click();
-  await expect(body).toHaveText("A second");
+  await expect(body).toHaveText("A second queue gate");
   releaseAcknowledgment = null;
   delayAcknowledgment = true;
   loseAcknowledgment = true;
   await body.fill("A temporary");
   await blur();
   await expect.poll(() => !!releaseAcknowledgment).toBe(true);
-  await body.fill("A second");
+  await body.fill("A second queue gate");
   delayAcknowledgment = false;
   const beforeAckLoss = getsA;
   releaseAcknowledgment();
   await expect(page.getByRole("alert")).toContainText("Could not confirm the save");
-  await expect(body).toHaveText("A second");
+  await expect(body).toHaveText("A second queue gate");
   await page.clock.fastForward(30_000);
   assert.equal(getsA, beforeAckLoss);
   const review = page.getByRole("button", { name: "Review saved version" });
@@ -375,11 +418,11 @@ try {
   await reapply.click();
   await expect(page.getByRole("alert")).toContainText("Version conflict");
   assert.equal(state.versions[0].description, "A peer edit after review");
-  await expect(body).toHaveText("A second");
+  await expect(body).toHaveText("A second queue gate");
   await review.click();
   await expect(saved).toContainText("A peer edit after review");
   await reapply.click();
-  await expect.poll(() => state.versions[0].description).toBe("A second");
+  await expect.poll(() => state.versions[0].description).toBe("A second queue gate");
   await tabB.click();
 
   // A failed background save keeps its source draft, and another hide does not retry it.
@@ -390,7 +433,7 @@ try {
   const afterFailure = patches.length;
   await hidden();
   await tabA.click();
-  await expect(body).toHaveText("A second");
+  await expect(body).toHaveText("A second queue gate");
   assert.equal(patches.length, afterFailure);
   await page.getByRole("link", { name: "Open another Issue" }).click();
   const blocked = page.getByRole("alert").filter({ hasText: "Cannot leave because v2" });
@@ -403,16 +446,37 @@ try {
   state.versions[1].revision++;
   await review.click();
   await expect(saved).toContainText("B local");
+  const reviewedB = state.versions[1].revision;
+  // Queue the equal-text reapply while A holds the writer slot. A regular
+  // blur/hidden flush must keep the reviewed revision and the explicit fields.
+  await tabA.click();
+  await expect(body).toHaveText("A second queue gate");
+  releaseAcknowledgment = null;
+  delayAcknowledgment = true;
+  await body.fill("A delays the B reapply");
+  await blur();
+  await expect.poll(() => !!releaseAcknowledgment).toBe(true);
+  await tabB.click();
+  await expect(saved).toContainText("B local");
+  await reapply.click();
+  await criteria.fill("B follow-up criterion");
+  await hidden();
   state.versions[1].description = "B peer edit";
   state.versions[1].revision++;
-  await reapply.click();
+  delayAcknowledgment = false;
+  releaseAcknowledgment();
   await expect(page.getByRole("alert").filter({hasText: "Version conflict"})).toBeVisible();
   assert.equal(state.versions[1].description, "B peer edit");
+  assert.deepEqual(patches.at(-1), {
+    id: "b", body: { description: "B local", expected_revision: reviewedB },
+  });
   await expect(body).toHaveText("B local");
+  await expect(criteria).toHaveText("B follow-up criterion");
   await review.click();
   await expect(saved).toContainText("B peer edit");
   await reapply.click();
   await expect.poll(() => state.versions[1].description).toBe("B local");
+  assert.equal(state.versions[1].acceptance_criteria, "B follow-up criterion");
   await page.getByRole("link", { name: "Open another Issue" }).click();
   await expect(page.getByRole("heading", { name: "Another Issue" })).toBeVisible();
   await page.getByRole("link", { name: "Return to Issue" }).click();
@@ -717,7 +781,7 @@ try {
   await expect(diagrams).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: blur/hidden/pagehide, no-op, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, cross-tab navigation notice, UTF-8 background save, adoption change, and clone recovery",
+    "PASS: blur/hidden/pagehide, cross-version queued no-op and pinned reapply CAS, ordered delayed saves, tab isolation, conflict retention, result-only refresh, failed detail recovery, cross-tab navigation notice, UTF-8 background save, adoption change, and clone recovery",
   );
   console.log(
     "PASS: Issue version and Design Note diagrams, Wiki preview, exact Markdown copy and saves, light/dark, narrow width, syntax fallback, default-off and imported inert display",

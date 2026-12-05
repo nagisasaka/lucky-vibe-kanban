@@ -97,9 +97,9 @@ export function versionPatch(
 export function acknowledgeVersionSave(
   latest: VersionDraft,
   captured: VersionDraft,
-  saved: VersionMetadata
+  saved: VersionMetadata,
+  submitted = changedVersionFields(captured)
 ): VersionDraft {
-  const submitted = changedVersionFields(captured);
   const base = { ...latest.base };
   for (const field of submitted) base[field] = captured.values[field];
   return {

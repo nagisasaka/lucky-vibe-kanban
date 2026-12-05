@@ -39,6 +39,13 @@ interface VersionError {
   message: string;
 }
 
+type PendingFields = Partial<VersionDraft['values']>;
+
+interface QueuedSave {
+  values: PendingFields;
+  reapply?: { draft: VersionDraft; fields: VersionField[] };
+}
+
 interface SaveFailure {
   message: string;
   fields: VersionField[];
@@ -95,11 +102,11 @@ export function IssueVersionEditor({
   const draftsRef = useRef(drafts);
   const [saveErrors, setSaveErrors] = useState<Record<string, SaveFailure>>({});
   const failures = useRef(saveErrors);
-  const queued = useRef(new Map<string, Partial<VersionDraft['values']>>());
+  const queued = useRef(new Map<string, QueuedSave>());
   const saving = useRef<Promise<void> | null>(null);
   const activeSave = useRef<{
     id: string;
-    values: Partial<VersionDraft['values']>;
+    values: PendingFields;
   } | null>(null);
   const cloneStorageKey = `lvk:issue-version-copy:${userId}:${projectId}:${issueId}`;
   const [pendingClone, setPendingClone] = useState(() => {
@@ -262,7 +269,10 @@ export function IssueVersionEditor({
           retrySelectedDetail.current = true;
           return;
         }
-        if (activeSave.current?.id === selected) {
+        if (
+          activeSave.current?.id === selected ||
+          queued.current.get(selected)?.reapply
+        ) {
           retrySelectedDetail.current = true;
           return;
         }
@@ -274,8 +284,18 @@ export function IssueVersionEditor({
               (draft.resultUpdatedAt ?? ''))
         )
           return;
-        if (!failures.current[selected])
-          putDraft(selected, receiveVersionDetail(detail, draft));
+        if (!failures.current[selected]) {
+          const refreshed = receiveVersionDetail(detail, draft);
+          const pending = queued.current.get(selected)?.values;
+          // A later observation must not revive a save already satisfied here.
+          if (pending) {
+            for (const field of versionFields) {
+              if (pending[field] === refreshed.base[field])
+                delete pending[field];
+            }
+          }
+          putDraft(selected, refreshed);
+        }
         if (observedState.current?.current_version_id === selected)
           onCurrentDescription(detail.description);
         setReadError((previous) =>
@@ -349,15 +369,20 @@ export function IssueVersionEditor({
   function enqueue(id: string, fields: readonly VersionField[]) {
     const draft = draftsRef.current[id];
     if (!draft || failures.current[id]) return;
-    const pending = { ...queued.current.get(id) };
+    const entry = queued.current.get(id);
+    const values = { ...entry?.values };
+    const reapply = entry?.reapply;
     const active =
       activeSave.current?.id === id ? activeSave.current.values : {};
     for (const field of fields) {
-      if (draft.values[field] === (active[field] ?? draft.base[field]))
-        delete pending[field];
-      else pending[field] = draft.values[field];
+      const baseline = reapply?.fields.includes(field)
+        ? reapply.draft.values[field]
+        : (active[field] ?? draft.base[field]);
+      if (draft.values[field] === baseline) delete values[field];
+      else values[field] = draft.values[field];
     }
-    if (Object.keys(pending).length) queued.current.set(id, pending);
+    if (reapply || Object.keys(values).length)
+      queued.current.set(id, { values, reapply });
     else queued.current.delete(id);
   }
 
@@ -368,17 +393,27 @@ export function IssueVersionEditor({
       while (queued.current.size) {
         const entry = queued.current.entries().next().value;
         if (!entry) break;
-        const [id, fields] = entry;
-        queued.current.delete(id);
+        const [id, { values, reapply }] = entry;
+        if (reapply && Object.keys(values).length)
+          queued.current.set(id, { values });
+        else queued.current.delete(id);
         const draft = draftsRef.current[id];
         if (!draft || failures.current[id]) continue;
-        const captured = { ...draft, values: { ...draft.base, ...fields } };
-        const submitted = versionFields.filter((field) =>
-          Object.hasOwn(fields, field)
-        );
+        const captured = reapply?.draft ?? {
+          ...draft,
+          values: { ...draft.base, ...values },
+        };
+        // Only an explicit reapply sends equal text with the reviewed CAS.
+        const submitted = reapply?.fields ?? changedVersionFields(captured);
+        if (!submitted.length) continue;
         requestSequence.current += 1;
         setBusyVersion(id);
-        activeSave.current = { id, values: fields };
+        activeSave.current = {
+          id,
+          values: Object.fromEntries(
+            submitted.map((field) => [field, captured.values[field]])
+          ),
+        };
         try {
           // The UUID stays fixed even if a different version has become current.
           const next = await request<VersionState>(
@@ -390,7 +425,12 @@ export function IssueVersionEditor({
           if (!saved) throw new Error(t('issueVersions.unknownSave'));
           putDraft(
             id,
-            acknowledgeVersionSave(draftsRef.current[id], captured, saved)
+            acknowledgeVersionSave(
+              draftsRef.current[id],
+              captured,
+              saved,
+              submitted
+            )
           );
           accept(next);
         } catch (error) {
@@ -482,11 +522,7 @@ export function IssueVersionEditor({
     putDraft(id, draft);
     saveError(id);
     if (fields.length) {
-      // The explicit reapply must check the reviewed CAS even for equal text.
-      queued.current.set(
-        id,
-        Object.fromEntries(fields.map((field) => [field, draft.values[field]]))
-      );
+      queued.current.set(id, { values: {}, reapply: { draft, fields } });
       void saveQueued();
     } else {
       queued.current.delete(id);
@@ -687,7 +723,7 @@ export function IssueVersionEditor({
             <PrimaryButton
               variant="tertiary"
               type="button"
-              disabled={!!busyVersion}
+              disabled={busyVersion === selected}
               onClick={() => {
                 if (!selected) return;
                 if (failure) void reviewSaved(selected, failure);
@@ -727,7 +763,7 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            disabled={!!busyVersion}
+            disabled={busyVersion === selected}
             onClick={() => resolveDraft(selected, savedForReview, reviewFields)}
           >
             {t('issueVersions.retryDraft')}
@@ -735,7 +771,7 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            disabled={!!busyVersion}
+            disabled={busyVersion === selected}
             onClick={() => resolveDraft(selected, savedForReview, [])}
           >
             {t('issueVersions.useSaved')}
