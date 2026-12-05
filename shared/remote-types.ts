@@ -118,7 +118,7 @@ sort_order?: number, parent_issue_id: string | null, parent_issue_sort_order: nu
 
 export type UpdateIssueRequest = {
 /**
- * Observed Issue revision, required for version content updates.
+ * Observed Issue revision for metadata updates.
  */
 expected_updated_at?: string, status_id?: string | null, title?: string | null, description?: string | null | null, acceptance_criteria?: string, acceptance_result?: string, expected_version_id?: string,
 /**

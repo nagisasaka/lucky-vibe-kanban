@@ -882,7 +882,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         issue,
         version,
         versions::EditVersion {
-            expected_revision: first["version_revision"].as_i64().unwrap(),
+            expected_revision: 0,
             description: Some(Some("direct UI change".into())),
             ..Default::default()
         },
@@ -1482,9 +1482,8 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
     .await
     .unwrap();
     assert_eq!(detail["simple_id"], "PR1-1");
-    let revision = detail["revision"].clone();
     let key = Uuid::new_v4();
-    let update = json!({"project_id":project,"issue_id":issue,"request_id":key,"expected_revision":revision,"title":"Revised task"});
+    let update = json!({"project_id":project,"issue_id":issue,"request_id":key,"edit_token":detail["edit_token"],"title":"Revised task"});
     let updated = issue_write::call(&remote, &principal, "update_issue", update.clone())
         .await
         .unwrap();

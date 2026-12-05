@@ -243,13 +243,26 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             .bind(project)
             .execute(pool)
             .await?;
-            // Another saved tab exists; only the explicitly current specification is adopted.
+            let version: Uuid =
+                sqlx::query_scalar("SELECT current_version_id FROM local_issues WHERE id=?")
+                    .bind(selected.card_id)
+                    .fetch_one(pool)
+                    .await?;
+            let current = Uuid::new_v4();
+            crate::routes::local_remote::issue_versions::clone_version(
+                pool,
+                project,
+                selected.card_id,
+                version,
+                current,
+            )
+            .await
+            .map_err(crate::routes::local_remote::IssueMutationError::into_api_error)?;
+            sqlx::query("UPDATE issue_versions SET description='wrong old body',acceptance_criteria='wrong old criteria',acceptance_result='wrong old result' WHERE id=?")
+                .bind(version).execute(pool).await?;
             sqlx::query("UPDATE issue_versions SET acceptance_criteria='frozen criteria',
-                acceptance_result='frozen result',acceptance_result_updated_at='2026-01-01T01:02:03.004Z'
-                WHERE id=(SELECT current_version_id FROM local_issues WHERE id=?)")
-                .bind(selected.card_id).execute(pool).await?;
-            sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description,acceptance_criteria,acceptance_result) VALUES(?,?,'draft','wrong tab body','wrong tab criteria','wrong tab result')")
-                .bind(Uuid::new_v4()).bind(selected.card_id).execute(pool).await?;
+                acceptance_result='frozen result',acceptance_result_updated_at='2026-01-01T01:02:03.004Z' WHERE id=?")
+                .bind(current).execute(pool).await?;
             let admission_request = super::super::CreateIntegrationRequest {
                 request_id: Uuid::new_v4(),
                 project_id: project,

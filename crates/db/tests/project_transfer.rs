@@ -1,7 +1,7 @@
 //! Project transfer uses only task-owned SQLite databases and Git fixtures.
 use std::{collections::BTreeMap, path::Path};
 
-use db::project_transfer::{export_project, import_project};
+use db::project_transfer::{export_project, import_project, inspect_package};
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
@@ -92,13 +92,13 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
     link(&source, other, shared).await;
     let second = Uuid::new_v4();
     sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order,parent_issue_id) VALUES(?,?,2,'SRC-2',?,'child',1,?)").bind(second).bind(p).bind(s).bind(i).execute(&source).await.unwrap();
-    sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description) VALUES(?,?,'Reviewed','reviewed body')").bind(Uuid::new_v4()).bind(i).execute(&source).await.unwrap();
-    sqlx::query("UPDATE issue_versions SET revision=7 WHERE issue_id=? AND name='Reviewed'")
+    sqlx::query("INSERT INTO issue_versions(id,issue_id,version_number,description) VALUES(?,?,2,'reviewed body')").bind(Uuid::new_v4()).bind(i).execute(&source).await.unwrap();
+    sqlx::query("UPDATE issue_versions SET revision=7 WHERE issue_id=? AND version_number=2")
         .bind(i)
         .execute(&source)
         .await
         .unwrap();
-    sqlx::query("UPDATE local_issues SET description='reviewed body',current_version_id=(SELECT id FROM issue_versions WHERE issue_id=? AND name='Reviewed'),current_version_revision=9 WHERE id=?").bind(i).bind(i).execute(&source).await.unwrap();
+    sqlx::query("UPDATE local_issues SET description='reviewed body',current_version_id=(SELECT id FROM issue_versions WHERE issue_id=? AND version_number=2) WHERE id=?").bind(i).bind(i).execute(&source).await.unwrap();
     let parent = Uuid::new_v4();
     for (id, parent_id, text) in [
         (parent, None, "comment"),
@@ -267,8 +267,8 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
         .await
         .unwrap();
     assert_eq!(original, "existing destination");
-    let version: (String, i64, i64) = sqlx::query_as("SELECT v.name,v.revision,i.current_version_revision FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id WHERE i.simple_id='NEW-1'").fetch_one(&dest).await.unwrap();
-    assert_eq!(version, ("Reviewed".into(), 7, 9));
+    let version: (String, i64, i64) = sqlx::query_as("SELECT v.description,v.revision,v.version_number FROM local_issues i JOIN issue_versions v ON v.id=i.current_version_id WHERE i.simple_id='NEW-1'").fetch_one(&dest).await.unwrap();
+    assert_eq!(version, ("reviewed body".into(), 7, 2));
     let persisted_report: String =
         sqlx::query_scalar("SELECT report FROM project_transfer_receipts WHERE project_id=?")
             .bind(report.project_id)
@@ -295,7 +295,7 @@ async fn invalid_packages_and_mid_transaction_failure_leave_destination_unchange
     let dest = database(&temp.path().join("dst.sqlite")).await;
     // Fail after Project, status and Issue insertion; prove all are rolled back.
     sqlx::query("CREATE TRIGGER reject_comments BEFORE INSERT ON local_issue_comments BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&dest).await.unwrap();
-    sqlx::query("CREATE TRIGGER reject_versions BEFORE INSERT ON issue_versions WHEN NEW.name='Initial' BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&dest).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_versions BEFORE INSERT ON issue_versions WHEN NEW.version_number=1 BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&dest).await.unwrap();
     let org = Uuid::new_v4();
     assert!(
         import_project(&dest, &package, "NEW", org, &BTreeMap::new())
@@ -361,7 +361,9 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
     let (project, _, issue) = project(&source, "SRC", "portable").await;
-    sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description) VALUES(?,?,'Alternate','alternative body')").bind(Uuid::new_v4()).bind(issue).execute(&source).await.unwrap();
+    sqlx::query("INSERT INTO issue_versions(id,issue_id,version_number,description) VALUES(?,?,2,'alternative body')").bind(Uuid::new_v4()).bind(issue).execute(&source).await.unwrap();
+    sqlx::query("UPDATE local_issues SET description='alternative body',current_version_id=(SELECT id FROM issue_versions WHERE issue_id=? AND version_number=2) WHERE id=?")
+        .bind(issue).bind(issue).execute(&source).await.unwrap();
     let package = temp.path().join("package.sqlite");
     export_project(&source, project, &package).await.unwrap();
     let dest = database(&temp.path().join("destination.sqlite")).await;
@@ -375,6 +377,9 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
         "UPDATE package SET payload=json_set(payload,'$.format','unknown')",
         "UPDATE package SET payload=json_set(payload,'$.version',999)",
         "UPDATE package SET payload=json_set(payload,'$.data.issues[0].created_at','invalid timestamp')",
+        "UPDATE package SET payload=json_set(payload,'$.data.versions[0].version_number',9)",
+        "UPDATE package SET payload=json_remove(payload,'$.data.versions[0].version_number')",
+        "UPDATE package SET payload=json_set(payload,'$.data.versions[0].name','obsolete')",
         "UPDATE package SET payload=json_set(payload,'$.unknown_field',1)",
         "UPDATE package SET payload=json_set(payload,'$.data.issues[0].current_version_id','00000000-0000-0000-0000-000000000000')",
         "CREATE VIEW executable AS SELECT * FROM package",
@@ -427,6 +432,47 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
             .await
             .is_err()
     );
+    // A former-format envelope fails before looking at its obsolete data layout.
+    let prior = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO project_transfer_receipts VALUES(?,'prior-format-fingerprint',?,'{}')",
+    )
+    .bind(prior)
+    .bind(Uuid::new_v4())
+    .execute(&dest)
+    .await
+    .unwrap();
+    for old in 1..=3 {
+        let legacy = temp.path().join(format!("unsupported-{old}.sqlite"));
+        std::fs::copy(&package, &legacy).unwrap();
+        let edit = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&legacy))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE package SET payload=json_set(payload,'$.version',?,'$.data.versions[0].name','old name')")
+            .bind(old).execute(&edit).await.unwrap();
+        edit.close().await;
+        let preview = inspect_package(&legacy).await.unwrap_err();
+        let import = import_project(&dest, &legacy, "OLD", org, &BTreeMap::new())
+            .await
+            .unwrap_err();
+        for error in [preview, import] {
+            assert!(error.to_string().contains("only v4 is supported"));
+        }
+    }
+    assert_eq!(count(&dest, "projects").await, 1);
+    assert_eq!(count(&dest, "project_transfer_receipts").await, 2);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT content_hash FROM project_transfer_receipts WHERE export_id=?"
+        )
+        .bind(prior)
+        .fetch_one(&dest)
+        .await
+        .unwrap(),
+        "prior-format-fingerprint"
+    );
+
     // The original identity is rejected even if its content has changed.
     let changed_identity = temp.path().join("changed-identity.sqlite");
     std::fs::copy(&package, &changed_identity).unwrap();
@@ -957,11 +1003,11 @@ async fn attachment_summaries_follow_selected_chat_origins_after_relink() {
 }
 
 #[tokio::test]
-async fn portable_history_rejects_untrusted_closure_and_preserves_v1_duplicate_receipts() {
+async fn portable_history_rejects_untrusted_closure_and_rolls_back() {
     use db::project_transfer::export_project_with_options;
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
-    let (p, _, issue) = project(&source, "OLD", "v1 source").await;
+    let (p, _, issue) = project(&source, "SRC", "history source").await;
     let rp = repo(&source, &temp.path().join("git")).await;
     link(&source, p, rp).await;
     completed_run(&source, p, issue, rp, "succeeded").await;
@@ -993,52 +1039,10 @@ async fn portable_history_rejects_untrusted_closure_and_preserves_v1_duplicate_r
     );
     assert_eq!(count(&dest, "projects").await, 0);
     assert_eq!(count(&dest, "project_transfer_receipts").await, 0);
-    sqlx::query("DROP TRIGGER fail_history")
-        .execute(&dest)
-        .await
-        .unwrap();
-    // Build a genuine v1-shaped no-history package and verify the old fingerprint.
-    let v1 = temp.path().join("v1.sqlite");
-    export_project(&source, p, &v1).await.unwrap();
-    let payload = rewrite_as_legacy_package(&v1, 1).await;
-    // json_remove retains the original ordered serialized Snapshot bytes.
-    let start = payload.find("\"data\":").unwrap() + 7;
-    let legacy_data = &payload[start..payload.len() - 1];
-    use sha2::{Digest, Sha256};
-    let old_hash = format!("{:x}", Sha256::digest(legacy_data.as_bytes()));
-    let report = import_project(&dest, &v1, "OLDNEW", org, &map)
-        .await
-        .unwrap();
-    let stored_hash: String =
-        sqlx::query_scalar("SELECT content_hash FROM project_transfer_receipts WHERE export_id=?")
-            .bind(report.export_id)
-            .fetch_one(&dest)
-            .await
-            .unwrap();
-    assert_eq!(stored_hash, old_hash);
-    let retry = temp.path().join("v1-retry.sqlite");
-    std::fs::copy(&v1, &retry).unwrap();
-    let edit = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(SqliteConnectOptions::new().filename(&retry))
-        .await
-        .unwrap();
-    sqlx::query("UPDATE package SET payload=json_set(payload,'$.export_id',?)")
-        .bind(Uuid::new_v4().to_string())
-        .execute(&edit)
-        .await
-        .unwrap();
-    edit.close().await;
-    assert!(
-        import_project(&dest, &retry, "DUP", org, &map)
-            .await
-            .is_err()
-    );
-    assert_eq!(count(&dest, "projects").await, 1);
 }
 
 #[tokio::test]
-async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual_column() {
+async fn v4_package_adopts_confirmed_statuses_and_preserves_same_name_manual_column() {
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
     let destination = database(&temp.path().join("destination.sqlite")).await;
@@ -1087,9 +1091,8 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
             .bind(status == manual).execute(&source).await.unwrap();
     }
 
-    let package = temp.path().join("legacy.sqlite");
+    let package = temp.path().join("project-v4.sqlite");
     export_project(&source, project, &package).await.unwrap();
-    rewrite_as_legacy_package(&package, 1).await;
 
     let report = import_project(
         &destination,
@@ -1149,42 +1152,6 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
     assert_eq!(count(&destination, "local_project_statuses").await, 7);
 }
 
-// Turn an export without acceptance records into a genuine old wire shape.
-// SQLite's JSON edits retain the serialized field order for the v1 hash check.
-async fn rewrite_as_legacy_package(path: &Path, version: i64) -> String {
-    let pool = SqlitePoolOptions::new()
-        .connect_with(SqliteConnectOptions::new().filename(path))
-        .await
-        .unwrap();
-    let count: i64 =
-        sqlx::query_scalar("SELECT json_array_length(payload,'$.data.versions') FROM package")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    for index in 0..count {
-        sqlx::query("UPDATE package SET payload=json_remove(payload,?)")
-            .bind(format!("$.data.versions[{index}].creation_order"))
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    if version == 1 {
-        sqlx::query("UPDATE package SET payload=json_remove(payload,'$.data.history','$.data.history_included')")
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    let payload = sqlx::query_scalar(
-        "UPDATE package SET payload=json_set(payload,'$.version',?) RETURNING payload",
-    )
-    .bind(version)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    pool.close().await;
-    payload
-}
-
 async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
     let pool = SqlitePoolOptions::new()
         .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
@@ -1199,130 +1166,94 @@ async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn acceptance_transfer_exports_v3_and_preserves_legacy_receipts_and_records() {
+async fn numbered_transfer_preserves_adoption_and_result_timestamps() {
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
     let destination = database(&temp.path().join("destination.sqlite")).await;
-    let (source_project, _, issue) = project(&source, "SRC", "transfer acceptance").await;
-    let (first, second) = (Uuid::from_u128(u128::MAX), Uuid::from_u128(1));
+    let (project, _, issue) = project(&source, "SRC", "transfer acceptance").await;
+    let first: Uuid = sqlx::query_scalar("SELECT current_version_id FROM local_issues WHERE id=?")
+        .bind(issue)
+        .fetch_one(&source)
+        .await
+        .unwrap();
+    let second = Uuid::from_u128(1);
+    let third = Uuid::from_u128(2);
     let org = Uuid::new_v4();
-    let empty_repos = BTreeMap::new();
-    let initial_time = "2026-01-01T01:02:03.004Z";
-    let cleared_time = "2026-01-01T01:02:03.005Z";
-
-    let plain = temp.path().join("plain.sqlite");
-    export_project(&source, source_project, &plain)
-        .await
-        .unwrap();
-    let payload = acceptance_package_payload(&plain).await;
-    assert_eq!(payload["version"], 3);
-    assert_eq!(payload["data"]["versions"][0]["creation_order"], 1);
-
-    let v2 = temp.path().join("legacy-v2.sqlite");
-    export_project(&source, source_project, &v2).await.unwrap();
-    rewrite_as_legacy_package(&v2, 2).await;
-    let legacy_receipt = import_project(&destination, &v2, "V2", org, &empty_repos)
-        .await
-        .unwrap();
-    assert_ne!(payload["export_id"], legacy_receipt.export_id.to_string());
-    let duplicate = import_project(&destination, &plain, "DUP", org, &empty_repos)
-        .await
-        .unwrap_err();
-    assert!(
-        duplicate
-            .to_string()
-            .contains("snapshot was already imported")
-    );
-    assert_eq!(count(&destination, "project_transfer_receipts").await, 1);
-
-    let mut tx = source.begin().await.unwrap();
-    for (id, name) in [(first, "First"), (second, "Second")] {
-        sqlx::query("INSERT INTO issue_versions(id,issue_id,name,description) VALUES(?,?,?,'portable body')")
-            .bind(id).bind(issue).bind(name).execute(&mut *tx).await.unwrap();
-    }
-    tx.commit().await.unwrap();
-    let v3_order = temp.path().join("version-order.sqlite");
-    export_project(&source, source_project, &v3_order)
-        .await
-        .unwrap();
-    let payload = acceptance_package_payload(&v3_order).await;
-    assert_eq!(payload["version"], 3);
-    let versions = payload["data"]["versions"].as_array().unwrap();
-    let ordinal = |name: &str| {
-        versions.iter().find(|v| v["name"] == name).unwrap()["creation_order"]
-            .as_i64()
-            .unwrap()
-    };
-    assert_eq!(
-        (ordinal("Initial"), ordinal("First"), ordinal("Second")),
-        (1, 2, 3)
-    );
-
-    sqlx::query("UPDATE issue_versions SET acceptance_criteria='expected', acceptance_result='reviewed judgment', acceptance_result_updated_at=? WHERE id=?")
-        .bind(initial_time).bind(first).execute(&source).await.unwrap();
-    sqlx::query("UPDATE issue_versions SET acceptance_result_updated_at=? WHERE id=?")
-        .bind(cleared_time)
-        .bind(second)
+    let repos = BTreeMap::new();
+    for (id, number, body) in [(second, 2, "earlier body"), (third, 3, "current body")] {
+        sqlx::query(
+            "INSERT INTO issue_versions(id,issue_id,version_number,description) VALUES(?,?,?,?)",
+        )
+        .bind(id)
+        .bind(issue)
+        .bind(number)
+        .bind(body)
         .execute(&source)
         .await
         .unwrap();
+    }
+    sqlx::query("UPDATE issue_versions SET acceptance_criteria='expected',acceptance_result='reviewed judgment',acceptance_result_updated_at='2026-01-01T01:02:03.004Z', revision=4 WHERE id=?")
+        .bind(second).execute(&source).await.unwrap();
+    sqlx::query("UPDATE issue_versions SET acceptance_result_updated_at='2026-01-01T01:02:03.005Z' WHERE id=?")
+        .bind(third).execute(&source).await.unwrap();
     sqlx::query(
-        "UPDATE local_issues SET current_version_id=?,current_version_revision=2 WHERE id=?",
+        "UPDATE local_issues SET current_version_id=?,description='current body' WHERE id=?",
     )
-    .bind(first)
+    .bind(third)
     .bind(issue)
     .execute(&source)
     .await
     .unwrap();
-
-    let v3 = temp.path().join("acceptance.sqlite");
-    export_project(&source, source_project, &v3).await.unwrap();
-    let report = import_project(&destination, &v3, "V3", org, &empty_repos)
-        .await
-        .unwrap();
-    let rows: Vec<(String, Option<String>, Option<String>, Option<String>, bool)> = sqlx::query_as(
-        "SELECT v.name, v.acceptance_criteria, v.acceptance_result, v.acceptance_result_updated_at,
-                v.id=i.current_version_id
-         FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE i.project_id=? ORDER BY v.rowid",
-    ).bind(report.project_id).fetch_all(&destination).await.unwrap();
-    assert_eq!(
-        rows,
-        [
-            ("Initial".into(), None, None, None, false),
-            (
-                "First".into(),
-                Some("expected".into()),
-                Some("reviewed judgment".into()),
-                Some(initial_time.into()),
-                true
-            ),
-            (
-                "Second".into(),
-                None,
-                None,
-                Some(cleared_time.into()),
-                false
-            ),
-        ]
+    let v4 = temp.path().join("v4.sqlite");
+    export_project(&source, project, &v4).await.unwrap();
+    let payload = acceptance_package_payload(&v4).await;
+    assert_eq!(payload["version"], 4);
+    assert!(
+        payload["data"]["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v.get("name").is_none())
     );
-    let matched: String = sqlx::query_scalar(
-        "SELECT i.simple_id FROM issue_search_fts
-         JOIN issue_search_keys k ON k.key=issue_search_fts.rowid
-         JOIN local_issues i ON i.id=k.issue_id WHERE issue_search_fts MATCH ?",
-    )
-    .bind(db::issue_search::keyword_match(&["reviewed judgment".into()], false).unwrap())
-    .fetch_one(&destination)
-    .await
-    .unwrap();
-    assert_eq!(matched, "V3-1");
-
-    let duplicate = temp.path().join("acceptance-duplicate.sqlite");
-    export_project(&source, source_project, &duplicate)
+    let report = import_project(&destination, &v4, "V4", org, &repos)
         .await
         .unwrap();
     assert!(
-        import_project(&destination, &duplicate, "DUP", org, &empty_repos)
+        import_project(&destination, &v4, "RETRY", org, &repos)
             .await
             .is_err()
+    );
+
+    let rows = |project_id| {
+        sqlx::query_as::<_, (i64, Option<String>, Option<String>, Option<String>, Option<String>, bool)>(
+        "SELECT v.version_number,v.description,v.acceptance_criteria,v.acceptance_result,v.acceptance_result_updated_at,v.id=i.current_version_id
+         FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE i.project_id=? ORDER BY v.version_number",
+    ).bind(project_id).fetch_all(&destination)
+    };
+    let normal = rows(report.project_id).await.unwrap();
+    assert_eq!(normal.iter().map(|v| v.0).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(normal[1].1.as_deref(), Some("earlier body"));
+    assert_eq!(normal[1].2.as_deref(), Some("expected"));
+    assert_eq!(normal[1].3.as_deref(), Some("reviewed judgment"));
+    assert_eq!(normal[1].4.as_deref(), Some("2026-01-01T01:02:03.004Z"));
+    assert!(!normal[1].5);
+    assert_eq!(normal[2].1.as_deref(), Some("current body"));
+    assert_eq!(normal[2].3, None);
+    assert_eq!(normal[2].4.as_deref(), Some("2026-01-01T01:02:03.005Z"));
+    assert!(normal[2].5);
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&destination)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT id FROM issue_versions WHERE id=?")
+            .bind(first)
+            .fetch_optional(&destination)
+            .await
+            .unwrap()
+            .is_none()
     );
 }

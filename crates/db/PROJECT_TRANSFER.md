@@ -14,7 +14,7 @@ Existing destination Projects, Issues and Repo settings are never updated.
 ## Scope and privacy
 
 The fixed allowlist includes Project name/times, statuses, Issues and their
-unchanged bodies, named versions, comments, internal relationships, tags, and
+unchanged bodies, numbered versions, comments, internal relationships, tags, and
 Repo identities/display names. Design Notes, Workflow definitions, assignees/followers/reactions and
 all other nonallowlisted Project data remain unimplemented/excluded. Actor
 identities, global settings, Repo paths,
@@ -23,9 +23,9 @@ copied. External relationship/parent/reply/tag references are removed and counte
 remaining invalid closure fails validation. All imported internal identities are
 new. Issue numbers survive; `simple_id` uses the explicitly selected new key.
 
-Packages with fixed column kinds preserve those kinds. For packages predating
-kinds, LVK recognizes the reviewed legacy Lucky Vibe Kanban Project/status ID
-pairs before remapping IDs. Other legacy columns have no immutable seed marker
+Packages preserve fixed column kinds. For exported statuses without a kind,
+LVK recognizes the reviewed legacy Lucky Vibe Kanban Project/status ID pairs
+before remapping IDs. Other legacy columns have no immutable seed marker
 and remain manual, even if they match an old seed's label and color. A manual
 column using a reserved label receives a `(custom <source status ID>)` suffix.
 The import creates any missing fixed columns and keeps Issues attached to their
@@ -94,7 +94,7 @@ viewable there with the completed conversation, but are **not** published into
 the destination Repo's canonical Manifest reader/Wiki consumption stream. This
 preserves the boundary between historic imported evidence and new local Runs.
 The archive renderer presents retained bodies as text and unavailable attachment
-references, without resolving old roots. Imported Issue bodies, named versions
+references, without resolving old roots. Imported Issue bodies, numbered versions
 and comments also use literal text for reading/editing. The frontend permits the
 ordinary rich editor only after the report confirms a non-imported Project;
 loading or failed lookup stays inert. This preserves stored body strings and
@@ -105,11 +105,10 @@ log fidelity are not implemented.
 ## Format, transactions and retries
 
 The single SQLite file has exactly the fixed `package` table with one typed JSON
-payload, format `lvk-project-issues`, and a nonnil export UUID. Exports use
-version 3 and preserve version order, acceptance criteria, acceptance results and
-the result edit timestamp. Versions 1, 2 and 3 are readable. The content
-fingerprint matches existing receipts when a v3 export has the same data and
-version order as an older package.
+payload, format `lvk-project-issues`, and a nonnil export UUID. Export, preview
+and import support package version 4 only. Versions 1–3 are rejected. Version 4
+preserves Issue version numbers, the adopted specification, acceptance criteria,
+acceptance results and the result edit timestamp.
 Unknown fields/versions, executable schema objects, invalid references/cycles,
 nonregular/symlink inputs and oversized packages fail validation. Limits remain
 32 MiB for the file and 16 MiB for its JSON payload. Input schema SQL is never
@@ -138,8 +137,8 @@ and disposable Git fixtures. It covers internal ID remapping/body preservation,
 shared Repo/other Project exclusion, active Run omission, opt-in/out, canonical
 message allowlisting, Manifest ownership/metadata, missing attachments, old-root
 removal and pool reopening, archive read/re-export, corrupted packages, identity
-collisions, v1 receipt fingerprints, duplicate/key rejection and transaction
-rollback. API tests cover authentication/CSRF and same-byte preview/import.
+collisions, v4 round trips, rejection of versions 1–3, retained import receipts,
+duplicate/key rejection and transaction rollback. API tests cover authentication/CSRF and same-byte preview/import.
 These checks do not claim production migration, native provider fidelity or a
 restarted running service. No production DB or live GitHub is needed.
 

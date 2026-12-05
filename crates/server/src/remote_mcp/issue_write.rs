@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    issue_mutations::{Mutation, domain_failure, parse_revision},
+    issue_mutations::{Mutation, domain_failure},
     operations::{Operations, Receipt},
     read::{arguments, definition},
 };
@@ -48,7 +48,8 @@ struct UpdateArgs {
     project_id: Uuid,
     request_id: Uuid,
     issue_id: Uuid,
-    expected_revision: String,
+    /// Pass through edit_token from get_issue.
+    edit_token: String,
     #[schemars(length(min = 1, max = 500))]
     title: Option<String>,
     /// Omit to preserve requirements; an empty string explicitly clears them.
@@ -60,13 +61,6 @@ struct UpdateArgs {
     /// Record verification evidence, limitations and the rationale for acceptance.
     #[schemars(length(max = 64000))]
     acceptance_result: Option<String>,
-    /// Use current_version_id from get_issue when editing the body, criteria, or result.
-    expected_version_id: Option<Uuid>,
-    /// Use version_revision from get_issue when editing the body, criteria, or result.
-    expected_version_revision: Option<i64>,
-    /// Observed result timestamp. Supply null explicitly if the result has never been edited.
-    #[serde(default, deserialize_with = "api_types::some_if_present")]
-    expected_acceptance_result_updated_at: Option<Option<String>>,
     status_id: Option<Uuid>,
     /// Omitted/null preserves priority. Set medium explicitly to reset.
     priority: Option<api_types::IssuePriority>,
@@ -101,7 +95,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<UpdateArgs>(
             "update_issue",
-            "Apply Issue changes, including conversation-based priority classification, against the revision from get_issue. Does not steer existing runs or start implementation. Omitted fields and priority:null stay unchanged; set priority:\"medium\" explicitly to reset. parent_issue_id sets/replaces a parent; null preserves it. Only clear_parent:true detaches it. Read get_issue before and after; parent cycles are rejected.",
+            "Apply Issue changes, including conversation-based priority classification, using edit_token from get_issue. Does not steer existing runs or start implementation. Omitted fields and priority:null stay unchanged; set priority:\"medium\" explicitly to reset. parent_issue_id sets/replaces a parent; null preserves it. Only clear_parent:true detaches it. Read get_issue before and after; parent cycles are rejected.",
         ),
     ];
     for tool in &mut tools {
@@ -214,6 +208,7 @@ pub(super) async fn call(
                 )
             );
         }
+        let receipt = super::issue_versions::reconcile_clone(&remote.pool, receipt, false).await?;
         return Ok(remote.receipt_value(receipt));
     }
     ensure!(
@@ -297,7 +292,6 @@ pub(super) async fn call(
                 !(args.parent_issue_id.is_some() && args.clear_parent == Some(true)),
                 super::errors::rejection(Category::Validation)
             );
-            parse_revision(&args.expected_revision)?;
             remote.require_project(args.project_id).await?;
             remote
                 .operations()
@@ -329,17 +323,8 @@ pub(super) async fn call(
                         if let Some(criteria) = args.acceptance_criteria {
                             changes["acceptance_criteria"] = json!(criteria);
                         }
-                        if let Some(revision) = args.expected_version_revision {
-                            changes["expected_version_revision"] = json!(revision);
-                        }
-                        if let Some(version) = args.expected_version_id {
-                            changes["expected_version_id"] = json!(version);
-                        }
                         if let Some(result) = args.acceptance_result {
                             changes["acceptance_result"] = json!(result);
-                            if let Some(expected) = args.expected_acceptance_result_updated_at {
-                                changes["expected_acceptance_result_updated_at"] = json!(expected);
-                            }
                         }
                         if let Some(status) = args.status_id {
                             changes["status_id"] = json!(status);
@@ -353,12 +338,23 @@ pub(super) async fn call(
                         if args.clear_parent == Some(true) {
                             changes["parent_issue_id"] = Value::Null;
                         }
+                        let revision = match super::issue_versions::EditObservation::current_patch(
+                            &args.edit_token,
+                            args.project_id,
+                            args.issue_id,
+                            &mut changes,
+                        ) {
+                            Ok(revision) => revision,
+                            Err(error) => {
+                                return super::issue_mutations::domain_failure(error.into());
+                            }
+                        };
                         let request: UpdateIssueRequest =
                             serde_json::from_value(changes).expect("Issue update fields");
                         let (status, mut value) = Mutation::Update {
                             issue_id: args.issue_id,
                             changes: request,
-                            expected_revision: Some(args.expected_revision),
+                            expected_revision: Some(revision),
                         }
                         .apply(&owned.pool, Uuid::nil())
                         .await;

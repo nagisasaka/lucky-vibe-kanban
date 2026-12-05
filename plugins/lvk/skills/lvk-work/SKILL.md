@@ -53,8 +53,7 @@ within the permissions enforced by LVK and the conversation host.
   prepare the [Issue body](references/issue-template.md), file it in Ready or
   move it from TODO to Ready, and start without asking again. Before
   `update_issue`, read `get_issue` and preserve still-valid requirements. Use
-  its `current_version_id` and `version_revision` as `expected_version_id`
-  and `expected_version_revision` for body, criteria, or result edits.
+  its `edit_token` unchanged for edits. On conflict, re-read and reconcile your intended changes before retrying.
   Inspect `get_execution_defaults`, `list_project_repositories` and
   `list_repository_branches`, then use `start_workspace` with the current Issue
   revision when a new Workspace is needed. Additional columns are manually managed.

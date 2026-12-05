@@ -361,8 +361,22 @@ impl Operations {
         }
         let updated = sqlx::query("UPDATE remote_mcp_operations SET status=?,result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND process_instance=? AND status='running'")
             .bind(status).bind(safe_result.to_string()).bind(id).bind(self.process_instance).execute(&self.pool).await?.rows_affected();
+        // A clone can settle its receipt in the same transaction as its effects.
+        let already_succeeded = if updated == 0 && status == "succeeded" {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations
+                 WHERE id=? AND process_instance=? AND status='succeeded' AND result=?)",
+            )
+            .bind(id)
+            .bind(self.process_instance)
+            .bind(safe_result.to_string())
+            .fetch_one(&self.pool)
+            .await?
+        } else {
+            false
+        };
         anyhow::ensure!(
-            updated == 1,
+            updated == 1 || already_succeeded,
             "Receipt is not owned by this execution or already settled"
         );
         Ok(())

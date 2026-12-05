@@ -59,7 +59,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpGetIssueArgs>(
             "get_issue",
-            "Read the current body and acceptance criteria by UUID or simple_id. Use section=acceptance_result for recorded evidence. Continue with next_offset and page_revision as expected_revision. Use revision for edits.",
+            "Read the current body and acceptance criteria by UUID or simple_id. Use section=acceptance_result for recorded evidence. Continue with next_offset and page_revision as expected_revision. Pass edit_token back to update_issue when editing.",
         ),
         definition::<WorkspaceListArgs>(
             "list_issue_workspaces",
@@ -260,7 +260,7 @@ pub(super) async fn read_issue(
         "SELECT i.id,i.project_id,i.simple_id,i.status_id,s.name AS status_name,i.archived,i.parent_issue_id,
                 substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
                 coalesce(i.priority,'medium') AS priority,i.updated_at,
-                i.current_version_id,v.revision AS version_revision,
+                i.current_version_id,v.version_number,v.revision AS version_revision,
                 v.acceptance_result_updated_at, nullif(v.acceptance_result, '') IS NOT NULL AS has_acceptance_result,
                 CASE WHEN ? THEN v.description END AS description,
                 CASE WHEN ? THEN v.acceptance_criteria END AS acceptance_criteria,
@@ -318,7 +318,12 @@ pub(super) async fn read_issue(
                 "status_name":row.try_get::<Option<String>,_>("status_name")?,
                 "revision":revision,
                 "current_version_id":version_id,
-                "version_revision":version_revision,
+                "version_number":row.try_get::<i64,_>("version_number")?,
+                "edit_token":super::issue_versions::EditObservation {
+                    project: row.try_get("project_id")?, issue, version: version_id,
+                    spec_revision: version_revision, result_time: result_timestamp.clone(),
+                    issue_revision: Some(revision.clone()),
+                }.encode(),
                 "parent_issue_id":row.try_get::<Option<Uuid>,_>("parent_issue_id")?,
                 "review_target":{"issue_id":issue,"revision":revision},
                 "acceptance_result_updated_at":result_timestamp,

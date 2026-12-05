@@ -1112,7 +1112,7 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
         let draft = Uuid::new_v4();
-        sqlx::query("INSERT INTO issue_versions(id,issue_id,name,acceptance_criteria) VALUES(?,?,'draft','draft criteria')")
+        sqlx::query("INSERT INTO issue_versions(id,issue_id,version_number,acceptance_criteria) VALUES(?,?,2,'draft criteria')")
             .bind(draft).bind(issue).execute(&pool).await.unwrap();
 
         let criteria = || {

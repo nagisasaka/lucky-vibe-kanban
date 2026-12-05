@@ -890,14 +890,14 @@ impl From<sqlx::Error> for IssueMutationError {
     }
 }
 impl IssueMutationError {
-    fn into_api_error(self) -> ApiError {
+    pub(crate) fn into_api_error(self) -> ApiError {
         match self {
             Self::Failed(error) | Self::OutcomeUnknown(error) => error,
         }
     }
 }
 
-fn issue_commit_failure(error: sqlx::Error) -> IssueMutationError {
+pub(crate) fn issue_commit_failure(error: sqlx::Error) -> IssueMutationError {
     // SQLite constraint or lock rejection proves COMMIT did not apply. SQLx retains
     // the open transaction and rolls it back on drop. I/O/connection failures
     // do not supply that evidence and must remain unknown.
@@ -1062,28 +1062,24 @@ async fn update_local_issue_with_order_guard_outcome(
     expected_updated_at: Option<DateTime<Utc>>,
     expected_sort_order: Option<f64>,
 ) -> Result<Issue, IssueMutationError> {
-    let specification_saved =
-        changes.description.is_some() || changes.acceptance_criteria.is_some();
+    let description = changes.description.take();
+    let acceptance_criteria = changes.acceptance_criteria.take();
     let expected_updated_at = expected_updated_at.or(changes.expected_updated_at.take());
     let acceptance_result = changes.acceptance_result.take();
-    let result_saved = acceptance_result.is_some();
     let expected_acceptance_result_updated_at =
         changes.expected_acceptance_result_updated_at.take();
     let expected_version_id = changes.expected_version_id.take();
     let expected_version_revision = changes.expected_version_revision.take();
-    let result_only = result_saved && changes == UpdateIssueRequest::default();
-    if (specification_saved || result_saved) && expected_updated_at.is_none() {
-        return Err(ApiError::Conflict(
-            "Read the Issue before editing its version; expected_updated_at is required".into(),
-        )
-        .into());
-    }
+    let has_version_changes =
+        description.is_some() || acceptance_criteria.is_some() || acceptance_result.is_some();
+    let metadata_saved = changes != UpdateIssueRequest::default();
     // Reserve the writer before reading: a DEFERRED read transaction can fail
     // its write upgrade immediately despite busy_timeout when another writer
     // is reserved. Keep revision/rank checks on the snapshot acquired here.
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let existing = get_local_issue_on(&mut *tx, issue_id).await?;
-    if expected_updated_at.is_some_and(|revision| revision != existing.updated_at) {
+    if metadata_saved && expected_updated_at.is_some_and(|revision| revision != existing.updated_at)
+    {
         return Err(ApiError::Conflict(
             "Issue changed while the update was being submitted".into(),
         )
@@ -1093,24 +1089,27 @@ async fn update_local_issue_with_order_guard_outcome(
         .title
         .as_ref()
         .is_some_and(|title| title != &existing.title);
-    if specification_saved || result_saved {
-        search_text_changed |= issue_versions::save_current_on(
+    let mut specification_changed = false;
+    if has_version_changes {
+        let saved = issue_versions::save_current_on(
             &mut tx,
             issue_id,
             expected_version_id,
             expected_version_revision,
             issue_versions::EditVersion {
-                description: changes.description.clone(),
-                acceptance_criteria: changes.acceptance_criteria.take(),
+                description: description.clone(),
+                acceptance_criteria,
                 acceptance_result,
                 expected_acceptance_result_updated_at,
                 ..Default::default()
             },
         )
         .await?;
+        specification_changed = saved.specification_changed;
+        search_text_changed |= saved.search_changed;
     }
-    // Retrospective records do not touch the compatibility Issue row or its revision.
-    if result_only {
+    // Retrospective records and unchanged version patches leave the Issue revision alone.
+    if has_version_changes && !metadata_saved && !specification_changed {
         let commit = if search_text_changed {
             db::issue_search::sync(&mut tx, issue_id).await?;
             db::issue_search::commit(tx, pool).await
@@ -1166,7 +1165,7 @@ async fn update_local_issue_with_order_guard_outcome(
     .bind(manual_status_change.is_some())
     .bind(manual_status_change)
     .bind(changes.title.unwrap_or(existing.title))
-    .bind(changes.description.unwrap_or(existing.description))
+    .bind(description.unwrap_or(existing.description))
     .bind(
         changes
             .priority
@@ -1195,7 +1194,7 @@ async fn update_local_issue_with_order_guard_outcome(
         )
         .into());
     }
-    if specification_saved || carry_activity {
+    if specification_changed || carry_activity {
         db::models::issue_order::promote(&mut tx, issue_id).await?;
     }
     if search_text_changed {

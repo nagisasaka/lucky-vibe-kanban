@@ -185,9 +185,7 @@ try {
   const peerResult = section(peer, "Acceptance result");
   await peerResult.getByRole("textbox").click();
   await peerResult.getByRole("textbox").fill("Peer review evidence");
-  await peer
-    .getByRole("button", { name: "Save this version", exact: true })
-    .click();
+  await peerResult.getByRole("textbox").evaluate((editor) => editor.blur());
   await expect
     .poll(async () => (await version(withCriteria.id)).acceptance_result)
     .toBe("Peer review evidence");
@@ -201,9 +199,7 @@ try {
   const currentCriteria = section(page, "Acceptance criteria");
   await currentCriteria.getByRole("textbox").click();
   await currentCriteria.getByRole("textbox").fill("Verify a second criterion");
-  await page
-    .getByRole("button", { name: "Save this version", exact: true })
-    .click();
+  await currentCriteria.getByRole("textbox").evaluate((editor) => editor.blur());
   await expect
     .poll(async () => (await version(withCriteria.id)).acceptance_criteria)
     .toBe("Verify a second criterion");
@@ -263,11 +259,7 @@ try {
   const updated = await stdio("update_issue", {
     ...issueInput,
     request_id: crypto.randomUUID(),
-    expected_revision: spec.revision,
-    expected_version_id: spec.current_version_id,
-    expected_version_revision: spec.version_revision,
-    expected_acceptance_result_updated_at:
-      firstPage.acceptance_result_updated_at,
+    edit_token: firstPage.edit_token,
     acceptance_result: "MCP review evidence",
   });
   assert.equal(updated.status, "succeeded");
@@ -287,6 +279,31 @@ try {
   assert.equal(Object.hasOwn(metadata.versions[0], "description"), false);
   assert.equal(Object.hasOwn(full.versions[0], "description"), true);
   assert.equal(Object.hasOwn(full.versions[0], "acceptance_result"), false);
+  const [cloneResponse] = await Promise.all([
+    page.waitForResponse((response) =>
+      response.url().endsWith(`/issues/${withCriteria.id}/versions`) &&
+      response.request().method() === "POST"
+    ),
+    page.getByRole("button", { name: "Copy the saved version", exact: true }).click(),
+  ]);
+  assert.equal(cloneResponse.status(), 200, await cloneResponse.text());
+  const cloned = await cloneResponse.json();
+  assert.equal(cloned.created_version_id, cloned.current_version_id);
+  await expect(page.getByRole("tab", { name: /^v2/ })).toHaveAttribute("aria-selected", "true");
+  const adopted = await version(withCriteria.id);
+  assert.equal(adopted.version_number, 2);
+  assert.equal(adopted.acceptance_criteria, "Verify a second criterion");
+  assert.equal(adopted.acceptance_result, null);
+  const replayed = await api(
+    `/api/local/v1/issues/${withCriteria.id}/versions`,
+    "POST",
+    cloneResponse.request().postDataJSON(),
+  );
+  assert.equal(replayed.created_version_id, cloned.created_version_id);
+  assert.equal(replayed.versions.length, 2);
+  const old = await api(`/api/local/v1/issues/${withCriteria.id}/versions/${afterCriteria.id}`);
+  assert.equal(old.acceptance_result, "MCP review evidence");
+  console.log("PASS: Board clone adopts v2, replays the same request, and preserves the old result");
   console.log(
     "PASS: stdio title-only, short write receipts, simple ID, specification, result CAS and pages, metadata and full version list",
   );

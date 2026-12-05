@@ -704,7 +704,7 @@ mod http_tests {
         .await;
         assert_eq!(detail["parent_issue_id"], json!(a));
         let request = Uuid::new_v4();
-        invoke(&client,&base,"update_issue",json!({"project_id":project,"issue_id":b,"clear_parent":true,"expected_revision":detail["revision"],"request_id":request})).await;
+        invoke(&client,&base,"update_issue",json!({"project_id":project,"issue_id":b,"clear_parent":true,"edit_token":detail["edit_token"],"request_id":request})).await;
         assert_eq!(
             tests::settled_operation(&remote, &principal, project, request).await["status"],
             "succeeded"

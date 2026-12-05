@@ -1,17 +1,16 @@
-const versionFields = [
-  'name',
+export const versionFields = [
   'description',
   'acceptance_criteria',
   'acceptance_result',
 ] as const;
 
-type VersionField = (typeof versionFields)[number];
+export type VersionField = (typeof versionFields)[number];
 type VersionValues = Record<VersionField, string>;
 
 export interface VersionMetadata {
   id: string;
   issue_id: string;
-  name: string;
+  version_number: number;
   revision: number;
   acceptance_result_updated_at: string | null;
 }
@@ -29,19 +28,21 @@ export interface VersionDraft {
   resultUpdatedAt: string | null;
 }
 
-export function changedVersionFields(draft: VersionDraft): VersionField[] {
+export function changedVersionFields(
+  draft: VersionDraft,
+  include: readonly VersionField[] = []
+): VersionField[] {
   return versionFields.filter(
-    (field) => draft.values[field] !== draft.base[field]
+    (field) =>
+      include.includes(field) || draft.values[field] !== draft.base[field]
   );
 }
 
 export function receiveVersionDetail(
   detail: VersionDetail,
-  draft?: VersionDraft,
-  rebase = false
+  draft?: VersionDraft
 ): VersionDraft {
   const base = {
-    name: detail.name,
     description: detail.description ?? '',
     acceptance_criteria: detail.acceptance_criteria ?? '',
     acceptance_result: detail.acceptance_result ?? '',
@@ -63,18 +64,20 @@ export function receiveVersionDetail(
   return {
     values,
     base,
-    revision:
-      draft && !rebase && changed.length ? draft.revision : detail.revision,
+    revision: draft && changed.length ? draft.revision : detail.revision,
     resultUpdatedAt:
-      draft && !rebase && changed.includes('acceptance_result')
+      draft && changed.includes('acceptance_result')
         ? draft.resultUpdatedAt
         : detail.acceptance_result_updated_at,
   };
 }
 
-export function versionPatch(draft: VersionDraft) {
+export function versionPatch(
+  draft: VersionDraft,
+  fields = changedVersionFields(draft)
+) {
   const patch = Object.fromEntries(
-    changedVersionFields(draft).map((field) => [
+    fields.map((field) => [
       field,
       field === 'description'
         ? draft.values[field] || null
@@ -94,9 +97,9 @@ export function versionPatch(draft: VersionDraft) {
 export function acknowledgeVersionSave(
   latest: VersionDraft,
   captured: VersionDraft,
-  saved: VersionMetadata
+  saved: VersionMetadata,
+  submitted = changedVersionFields(captured)
 ): VersionDraft {
-  const submitted = changedVersionFields(captured);
   const base = { ...latest.base };
   for (const field of submitted) base[field] = captured.values[field];
   return {

@@ -32,15 +32,11 @@ struct IssueArgs {
     project_id: Option<Uuid>,
     issue_id: Option<Uuid>,
     request_id: Option<Uuid>,
-    expected_revision: Option<String>,
+    edit_token: Option<String>,
     title: Option<String>,
     description: Option<String>,
     acceptance_criteria: Option<String>,
     acceptance_result: Option<String>,
-    expected_version_id: Option<Uuid>,
-    expected_version_revision: Option<i64>,
-    #[serde(default, deserialize_with = "api_types::some_if_present")]
-    expected_acceptance_result_updated_at: Option<Option<String>>,
     status: Option<String>,
     status_id: Option<Uuid>,
     priority: Option<String>,
@@ -336,6 +332,9 @@ async fn operation(
     if args.project_id.is_some_and(|id| id != receipt.project_id) {
         return Err(ApiError::BadRequest("Operation not in Project".into()));
     }
+    let receipt = super::issue_versions::reconcile_clone(&d.db().pool, receipt, false)
+        .await
+        .map_err(|_| ApiError::BadGateway("Operation outcome unavailable".into()))?;
     Ok(Json(ApiResponse::success(receipt_value(receipt, |_| {
         String::new()
     }))))
@@ -445,17 +444,8 @@ async fn prepare(
     if let Some(criteria) = a.acceptance_criteria {
         changes["acceptance_criteria"] = json!(criteria);
     }
-    if let Some(revision) = a.expected_version_revision {
-        changes["expected_version_revision"] = json!(revision);
-    }
-    if let Some(version) = a.expected_version_id {
-        changes["expected_version_id"] = json!(version);
-    }
     if let Some(result) = a.acceptance_result {
         changes["acceptance_result"] = json!(result);
-        if let Some(expected) = a.expected_acceptance_result_updated_at {
-            changes["expected_acceptance_result_updated_at"] = json!(expected);
-        }
     }
     if let Some(priority) = priority {
         changes["priority"] = json!(priority);
@@ -471,11 +461,21 @@ async fn prepare(
         changes["status_id"] =
             json!(id.ok_or_else(|| ApiError::BadRequest("Status not found".into()))?);
     }
+    let token = a
+        .edit_token
+        .as_deref()
+        .ok_or_else(|| ApiError::BadRequest("Read the Issue and pass its edit_token".into()))?;
+    let revision = super::issue_versions::EditObservation::current_patch(
+        token,
+        project,
+        issue_id,
+        &mut changes,
+    )?;
     Ok(Mutation::Update {
         issue_id,
         changes: serde_json::from_value(changes)
             .map_err(|_| ApiError::BadRequest("Invalid changes".into()))?,
-        expected_revision: a.expected_revision,
+        expected_revision: Some(revision),
     })
 }
 async fn issue(
@@ -583,10 +583,6 @@ async fn issue_write(
     }
     let a: IssueArgs = serde_json::from_value(input.clone())
         .map_err(|_| ApiError::BadRequest("Invalid Issue parameters".into()))?;
-    if let Some(revision) = &a.expected_revision {
-        super::issue_mutations::parse_revision(revision)
-            .map_err(|_| ApiError::BadRequest("Invalid revision".into()))?;
-    }
     if name == "delete_issue"
         && a.request_id.is_none()
         && a.project_id.is_none()
@@ -628,7 +624,7 @@ async fn issue_write(
         }
         _ => return Err(ApiError::BadRequest("Project required".into())),
     };
-    let guarantees = json!({"request_deduplication":a.request_id.is_some(),"observed_revision_check":a.expected_revision.is_some(),"receipt_owner":"shared_internal_principal_not_run_isolation"});
+    let guarantees = json!({"request_deduplication":a.request_id.is_some(),"observed_revision_check":a.edit_token.is_some(),"receipt_owner":"shared_internal_principal_not_run_isolation"});
     let pool = store.pool.clone();
     let request_id = a.request_id;
     let action = name.clone();
@@ -1329,21 +1325,26 @@ mod tests {
         let (remote, _, _, target, issue) = super::super::runtime_write_tests::fixture().await;
         let store = remote.operations();
         let principal = "internal-owner".to_string();
-        let revision = |pool: SqlitePool| async move {
-            sqlx::query_scalar::<_, String>("SELECT updated_at FROM local_issues WHERE id=?")
-                .bind(issue)
-                .fetch_one(&pool)
-                .await
-                .unwrap()
-        };
-        for (dedup, cas) in [(false, false), (true, false), (false, true), (true, true)] {
-            let mut input = json!({"issue_id":issue,"title":format!("changed-{dedup}-{cas}")});
+        let old = super::super::read::call(
+            &remote,
+            "get_issue",
+            json!({"project_id":target.project_id,"issue_id":issue}),
+        )
+        .await
+        .unwrap();
+        for dedup in [false, true] {
+            let mut input = json!({"issue_id":issue,"title":format!("changed-{dedup}")});
             if dedup {
                 input["request_id"] = json!(Uuid::new_v4());
             }
-            if cas {
-                input["expected_revision"] = json!(revision(store.pool.clone()).await);
-            }
+            let observed = super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":target.project_id,"issue_id":issue}),
+            )
+            .await
+            .unwrap();
+            input["edit_token"] = observed["edit_token"].clone();
             let first = issue_write(
                 store.clone(),
                 principal.clone(),
@@ -1354,7 +1355,7 @@ mod tests {
             .unwrap();
             assert_eq!(first["status"], "succeeded", "{first}");
             assert_eq!(first["guarantees"]["request_deduplication"], dedup);
-            assert_eq!(first["guarantees"]["observed_revision_check"], cas);
+            assert_eq!(first["guarantees"]["observed_revision_check"], true);
             if dedup {
                 let second = issue_write(
                     store.clone(),
@@ -1382,7 +1383,7 @@ mod tests {
             store.clone(),
             principal.clone(),
             "update_issue".into(),
-            json!({"issue_id":issue,"title":"stale","expected_revision":"2000-01-01 00:00:00"}),
+            json!({"issue_id":issue,"title":"stale","edit_token":old["edit_token"]}),
         )
         .await
         .unwrap();
@@ -1518,13 +1519,14 @@ mod tests {
             .await
             .unwrap();
         for priority in [None, Some(Value::Null), Some(json!("medium"))] {
-            let revision: String =
-                sqlx::query_scalar("SELECT updated_at FROM local_issues WHERE id=?")
-                    .bind(issue)
-                    .fetch_one(&remote.pool)
-                    .await
-                    .unwrap();
-            let mut input = json!({"project_id":target.project_id,"issue_id":issue,"request_id":Uuid::new_v4(),"expected_revision":revision,"title":"keep requirements"});
+            let observed = super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":target.project_id,"issue_id":issue}),
+            )
+            .await
+            .unwrap();
+            let mut input = json!({"project_id":target.project_id,"issue_id":issue,"request_id":Uuid::new_v4(),"edit_token":observed["edit_token"],"title":"keep requirements"});
             if let Some(value) = &priority {
                 input["priority"] = value.clone();
             }
@@ -1562,7 +1564,14 @@ mod tests {
             .await
             .unwrap();
         for priority in [None, Some(Value::Null), Some(json!("medium"))] {
-            let mut input = json!({"issue_id":issue,"title":"stdio priority"});
+            let observed = super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":target.project_id,"issue_id":issue}),
+            )
+            .await
+            .unwrap();
+            let mut input = json!({"issue_id":issue,"title":"stdio priority","edit_token":observed["edit_token"]});
             if let Some(value) = &priority {
                 input["priority"] = value.clone();
             }
