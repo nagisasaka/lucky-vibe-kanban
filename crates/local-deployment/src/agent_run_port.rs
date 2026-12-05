@@ -1,5 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
     sync::{Arc, Weak},
     time::Duration,
@@ -7,6 +8,7 @@ use std::{
 
 use async_trait::async_trait;
 use chrono::Utc;
+use client_info::ClientInfo;
 use command_group::AsyncGroupChild;
 use db::{
     DBService,
@@ -97,6 +99,7 @@ pub(crate) struct AgentRunTerminalEvent {
 pub struct LocalAgentRunPort {
     db: DBService,
     config: Arc<RwLock<services::services::config::Config>>,
+    client_info: Arc<ClientInfo>,
     process_registry: AgentProcessRegistry,
     children: Arc<RwLock<HashMap<Uuid, SharedChild>>>,
     launching_attempts: Arc<Mutex<HashSet<Uuid>>>,
@@ -247,23 +250,36 @@ fn direct_intent(intent: AgentRunIntent, mode: RunAttemptMode) -> DirectIntent {
     }
 }
 
+fn loopback_listener(address: SocketAddr) -> Option<SocketAddr> {
+    let ip = match address.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip if ip.is_loopback() => ip,
+        _ => return None,
+    };
+    Some(SocketAddr::new(ip, address.port()))
+}
+
 impl LocalAgentRunPort {
     #[cfg(test)]
     fn new(db: DBService) -> Self {
         Self::with_config(
             db,
             Arc::new(RwLock::new(services::services::config::Config::default())),
+            Arc::new(ClientInfo::new()),
         )
     }
 
     pub(crate) fn with_config(
         db: DBService,
         config: Arc<RwLock<services::services::config::Config>>,
+        client_info: Arc<ClientInfo>,
     ) -> Self {
         let (terminal_event_sender, _) = broadcast::channel(TERMINAL_EVENT_CHANNEL_CAPACITY);
         Self {
             db,
             config,
+            client_info,
             process_registry: AgentProcessRegistry::default(),
             children: Arc::new(RwLock::new(HashMap::new())),
             launching_attempts: Arc::new(Mutex::new(HashSet::new())),
@@ -901,7 +917,12 @@ impl LocalAgentRunPort {
         let mut openwiki_maintenance = false;
         let mut openwiki_reviewer = false;
         let mut bootstrap_review_instructions = None;
-        let local_api_port = utils::port_file::read_port_file("vibe-kanban").await.ok();
+        // Use this process's bound listener, including during startup recovery.
+        // A retained port file can still refer to an earlier server process.
+        let local_api = self
+            .client_info
+            .get_server_addr()
+            .and_then(loopback_listener);
         let integration: Option<db::models::integration::IntegrationRun> =
             sqlx::query_as("SELECT * FROM integration_runs WHERE workspace_id=?")
                 .bind(workspace.id)
@@ -1086,10 +1107,7 @@ impl LocalAgentRunPort {
             if !openwiki_maintenance && !openwiki_reviewer {
                 parallel_contexts.push(
                     services::services::parallel_context::identity_instructions(
-                        repo,
-                        workspace,
-                        &root,
-                        local_api_port,
+                        repo, workspace, &root, local_api,
                     ),
                 );
             }
@@ -1187,17 +1205,26 @@ impl LocalAgentRunPort {
         env.insert("VK_AGENT_RUN_ID", request.agent_run_id.to_string());
         env.insert("VK_RUN_ATTEMPT_ID", attempt.run_attempt_id.to_string());
         env.insert("OPENWIKI_TELEMETRY_DISABLED", "1");
+        if let Some(address) = local_api {
+            use utils::mcp_connection::{BACKEND_URL_ENV, INTERNAL_TOKEN_FILE, TOKEN_FILE_ENV};
+            let data = utils::assets::asset_dir_path().map_err(|error| {
+                AgentRunPortError::Unavailable(format!("MCP instance path: {error}"))
+            })?;
+            env.insert(BACKEND_URL_ENV, format!("http://{address}"));
+            env.insert(
+                TOKEN_FILE_ENV,
+                data.join(INTERNAL_TOKEN_FILE).to_string_lossy(),
+            );
+        }
         if integration.is_some() {
+            if local_api.is_none() {
+                return Err(AgentRunPortError::Unavailable(
+                    "Integration MCP backend port unavailable".into(),
+                ));
+            }
             let mcp = integration_mcp_executable(&resolve_process_host_executable()?)?;
             env.insert("LVK_INTEGRATION_WORKER", "1");
             env.insert("LVK_INTEGRATION_MCP_COMMAND", mcp.to_string_lossy());
-            let instance = utils::instance::instance_dir();
-            env.insert("LVK_INSTANCE_DIR", instance.to_string_lossy());
-            let port = local_api_port.ok_or_else(|| {
-                AgentRunPortError::Unavailable("Integration MCP backend port unavailable".into())
-            })?;
-            env.insert("MCP_HOST", "127.0.0.1");
-            env.insert("MCP_PORT", port.to_string());
         }
         if openwiki_maintenance {
             env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
@@ -4474,6 +4501,22 @@ mod tests {
         ));
         env.insert("VK_AGENT_RUN_ID", "frozen-run");
         env
+    }
+
+    #[test]
+    fn workspace_loopback_listener_preserves_bound_address_family() {
+        for (bound, expected) in [
+            ("0.0.0.0:4021", "127.0.0.1:4021"),
+            ("127.0.0.1:4021", "127.0.0.1:4021"),
+            ("[::]:4021", "[::1]:4021"),
+            ("[::1]:4021", "[::1]:4021"),
+        ] {
+            assert_eq!(
+                super::loopback_listener(bound.parse().unwrap()),
+                Some(expected.parse().unwrap())
+            );
+        }
+        assert!(super::loopback_listener("192.0.2.1:4021".parse().unwrap()).is_none());
     }
 
     #[tokio::test]

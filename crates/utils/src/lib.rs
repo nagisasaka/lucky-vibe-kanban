@@ -14,6 +14,7 @@ pub mod execution_logs;
 pub mod http_headers;
 pub mod log_msg;
 pub mod lvk_directory;
+pub mod mcp_connection;
 pub mod mcp_error;
 pub mod msg_store;
 pub mod native_audit;

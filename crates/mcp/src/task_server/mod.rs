@@ -224,18 +224,57 @@ impl McpServer {
     }
 }
 
-// Authenticate local stdio calls explicitly. Never send the local capability to
-// a configurable external backend, a redirect target, or browser-origin traffic.
+// Authenticate local stdio calls explicitly. Keep the Workspace capability
+// bound to its managed endpoint even when native MCP settings select another.
 fn internal_client(base_url: &str) -> reqwest::Client {
-    let mut headers = reqwest::header::HeaderMap::new();
-    if reqwest::Url::parse(base_url).is_ok_and(|u| {
-        u.scheme() == "http"
-            && matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-            && u.username().is_empty()
-            && u.password().is_none()
-    }) {
-        if let Ok(token) =
-            std::fs::read_to_string(utils::assets::asset_dir().join("access-internal.token"))
+    use utils::mcp_connection::{BACKEND_URL_ENV, INTERNAL_TOKEN_FILE, TOKEN_FILE_ENV};
+
+    let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+    if let Ok(target) = reqwest::Url::parse(base_url)
+        && target.scheme() == "http"
+        && matches!(target.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
+        && target.username().is_empty()
+        && target.password().is_none()
+    {
+        let managed = std::env::var(BACKEND_URL_ENV)
+            .ok()
+            .and_then(|url| reqwest::Url::parse(&url).ok());
+        let mut managed_target = managed
+            .as_ref()
+            .is_some_and(|url| url.origin() == target.origin());
+        // Match a saved "localhost" URL to the bound loopback listener, without
+        // passing the credential to another address returned by DNS.
+        if target.host_str() == Some("localhost")
+            && std::env::var_os("LVK_INSTANCE_DIR").is_none()
+            && let Some(url) = &managed
+            && url.scheme() == "http"
+            && url.port_or_known_default() == target.port_or_known_default()
+            && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
+            && let Some(address) = url
+                .socket_addrs(|| None)
+                .ok()
+                .and_then(|mut addresses| addresses.pop())
+        {
+            client = client.resolve("localhost", address);
+            managed_target = true;
+        }
+        let token_file = if managed_target {
+            std::env::var_os(TOKEN_FILE_ENV)
+                .map(std::path::PathBuf::from)
+                .filter(|path| path.is_absolute())
+        } else if std::env::var_os("LVK_INSTANCE_DIR").is_some()
+            || std::env::var_os(BACKEND_URL_ENV).is_none()
+        {
+            utils::instance::instance_dir_for_stdio()
+                .ok()
+                .map(|root| root.join("data").join(INTERNAL_TOKEN_FILE))
+        } else {
+            None
+        };
+
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(path) = token_file
+            && let Ok(token) = std::fs::read_to_string(path)
             && let Ok(mut value) = reqwest::header::HeaderValue::from_str(&token)
         {
             value.set_sensitive(true);
@@ -245,10 +284,7 @@ fn internal_client(base_url: &str) -> reqwest::Client {
             "x-lvk-csrf",
             reqwest::header::HeaderValue::from_static("local"),
         );
+        client = client.no_proxy().default_headers(headers);
     }
-    reqwest::Client::builder()
-        .default_headers(headers)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .expect("MCP HTTP client")
+    client.build().expect("MCP HTTP client")
 }

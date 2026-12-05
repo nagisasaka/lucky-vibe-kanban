@@ -66,7 +66,14 @@ async fn terminal_ws(
         let working_dir = tokio::fs::canonicalize(repo.path).await?;
         return Ok(ws
             .on_upgrade(move |socket| {
-                handle_terminal_ws(socket, deployment, working_dir, query.cols, query.rows)
+                handle_terminal_ws(
+                    socket,
+                    deployment,
+                    working_dir,
+                    query.cols,
+                    query.rows,
+                    false,
+                )
             })
             .into_response());
     }
@@ -119,7 +126,14 @@ async fn terminal_ws(
 
     Ok(ws
         .on_upgrade(move |socket| {
-            handle_terminal_ws(socket, deployment, working_dir, query.cols, query.rows)
+            handle_terminal_ws(
+                socket,
+                deployment,
+                working_dir,
+                query.cols,
+                query.rows,
+                true,
+            )
         })
         .into_response())
 }
@@ -147,10 +161,11 @@ async fn handle_terminal_ws(
     working_dir: PathBuf,
     cols: u16,
     rows: u16,
+    workspace: bool,
 ) {
     let (session_id, mut output_rx) = match deployment
         .pty()
-        .create_session(working_dir, cols, rows)
+        .create_session(working_dir, cols, rows, workspace)
         .await
     {
         Ok(result) => result,

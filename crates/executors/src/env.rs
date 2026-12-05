@@ -183,6 +183,10 @@ impl ExecutionEnv {
         for (key, value) in &self.vars {
             command.env(key, value);
         }
+        if self.contains_key("VK_WORKSPACE_ID") {
+            command.env_remove("LVK_INSTANCE_DIR");
+            command.env("LVK_REQUIRE_ISOLATED_INSTANCE", "1");
+        }
     }
 
     pub fn contains_key(&self, key: &str) -> bool {
@@ -197,6 +201,31 @@ impl ExecutionEnv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_stdio_child_drops_instance_even_after_profile_overrides() {
+        let mut env = ExecutionEnv::new(RepoContext::default());
+        env.insert("VK_WORKSPACE_ID", "workspace");
+        let env = env.with_overrides(&HashMap::from([
+            ("LVK_INSTANCE_DIR".into(), "/parent".into()),
+            ("LVK_MCP_BACKEND_URL".into(), "http://127.0.0.1:3000".into()),
+        ]));
+        let mut child = Command::new("fixture");
+        env.apply_to_command(&mut child);
+        let vars = child.as_std().get_envs().collect::<HashMap<_, _>>();
+        assert_eq!(
+            vars.get(std::ffi::OsStr::new("LVK_INSTANCE_DIR")),
+            Some(&None)
+        );
+        assert_eq!(
+            vars.get(std::ffi::OsStr::new("LVK_REQUIRE_ISOLATED_INSTANCE")),
+            Some(&Some(std::ffi::OsStr::new("1")))
+        );
+        assert_eq!(
+            vars.get(std::ffi::OsStr::new("LVK_MCP_BACKEND_URL")),
+            Some(&Some(std::ffi::OsStr::new("http://127.0.0.1:3000")))
+        );
+    }
 
     #[test]
     fn mode_receipts_follow_the_current_contract_across_reentry_and_compaction() {

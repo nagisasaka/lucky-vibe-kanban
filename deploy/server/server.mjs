@@ -432,6 +432,11 @@ export function supervise(
 }
 
 async function main() {
+  if (process.argv.length > 2) {
+    console.error("The public LVK entrypoint accepts no arguments. Use the server binary for CLI commands.");
+    process.exitCode = 2;
+    return;
+  }
   const settings = await withMcpIngress(
     serverSettings({ ...process.env, LVK_ACCESS_DEPLOYMENT: "public" }),
     process.env,
