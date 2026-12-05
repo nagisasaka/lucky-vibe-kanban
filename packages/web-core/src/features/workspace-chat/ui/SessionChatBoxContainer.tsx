@@ -32,6 +32,7 @@ import {
 } from 'shared/types';
 import { AgentIcon } from '@/shared/components/AgentIcon';
 import { useHostId } from '@/shared/providers/HostIdProvider';
+import type { StartNewSession } from '@/shared/hooks/workspaceSessionSelection';
 import { workspaceSessionKeys } from '@/shared/hooks/workspaceSessionKeys';
 import { useWorkspaceExecution } from '@/shared/hooks/useWorkspaceExecution';
 import { useWorkspaceRepo } from '@/shared/hooks/useWorkspaceRepo';
@@ -194,7 +195,7 @@ interface NewSessionProps extends SharedProps {
   workspaceId?: string;
   /** Called when a session is selected */
   onSelectSession: (sessionId: string) => void;
-  onNewSessionDraft?: () => void;
+  onNewSessionDraft?: StartNewSession;
 }
 
 /** Props for placeholder mode (no workspace selected) */
@@ -636,9 +637,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     getDraftRevision,
   } = useSessionMessageEditor({ scratchId });
 
-  // A restored draft or an attachment also expresses intent to keep composing.
+  // Guard restoration until the first authoritative list confirms it is empty.
+  // Keystrokes and attachments record new-session intent as they happen.
   useEffect(() => {
-    if (localMessage.trim()) onNewSessionDraft?.();
+    if (localMessage.trim()) onNewSessionDraft?.('restored-draft');
   }, [localMessage, onNewSessionDraft]);
 
   // Ref to access current message value for attachment handler
@@ -654,9 +656,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       const newMessage = currentMessage.trim()
         ? `${currentMessage}\n\n${markdown}`
         : markdown;
+      if (newMessage.trim()) onNewSessionDraft?.();
       setLocalMessage(newMessage);
     },
-    [setLocalMessage]
+    [onNewSessionDraft, setLocalMessage]
   );
 
   const {

@@ -176,6 +176,7 @@ impl Session {
             data.executor,
             agent_working_dir
         )
+        // Drain SQLite RETURNING through SQLITE_DONE before the caller commits.
         .fetch_all(connection)
         .await?
         .into_iter()

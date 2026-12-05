@@ -5,7 +5,11 @@ import { useHostId } from '@/shared/providers/HostIdProvider';
 import { workspaceSessionKeys } from '@/shared/hooks/workspaceSessionKeys';
 import type { Session } from 'shared/types';
 import { useWorkspaceSessionSync } from './useWorkspaceSessionSync';
-import { resolveSessionSelection } from './workspaceSessionSelection';
+import {
+  enterNewSession,
+  resolveSessionSelection,
+  type StartNewSession,
+} from './workspaceSessionSelection';
 
 interface UseWorkspaceSessionsOptions {
   enabled?: boolean;
@@ -35,7 +39,7 @@ interface UseWorkspaceSessionsResult {
   /** Whether user is creating a new session */
   isNewSessionMode: boolean;
   /** Enter new session mode */
-  startNewSession: () => void;
+  startNewSession: StartNewSession;
 }
 
 /**
@@ -58,14 +62,14 @@ export function useWorkspaceSessions(
     options.preferredSessionId ?? getRequestedSessionId();
   const prevRequestedSessionRef = useRef(requestedSessionId);
 
-  const { data: sessions = EMPTY_SESSIONS, isLoading } = useQuery<Session[]>({
+  const { data, isLoading } = useQuery<Session[]>({
     queryKey: workspaceSessionKeys.byWorkspace(workspaceId, hostId),
     queryFn: ({ signal }) =>
       sessionsApi.getByWorkspace(workspaceId!, hostId, signal),
     enabled: enabled && !!workspaceId,
-    refetchOnMount: false,
-    refetchOnReconnect: false,
   });
+  const sessions = data ?? EMPTY_SESSIONS;
+  const confirmedEmpty = data?.length === 0;
   useWorkspaceSessionSync(enabled ? workspaceId : undefined, hostId);
 
   // Combined effect: handle workspace changes and auto-select sessions
@@ -107,9 +111,12 @@ export function useWorkspaceSessions(
     }
   }, [sessions]);
 
-  const startNewSession = useCallback(() => {
-    setSelection({ mode: 'new' });
-  }, []);
+  const startNewSession = useCallback<StartNewSession>(
+    (source) => {
+      setSelection((prev) => enterNewSession(prev, source, confirmedEmpty));
+    },
+    [confirmedEmpty]
+  );
 
   return {
     sessions,

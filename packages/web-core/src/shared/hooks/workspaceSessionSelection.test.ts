@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { resolveSessionSelection as select } from './workspaceSessionSelection';
+import {
+  enterNewSession,
+  resolveSessionSelection as select,
+} from './workspaceSessionSelection';
 
 describe('saved session inspection selection', () => {
   const sessions = [{ id: 'latest' }, { id: 'older' }];
@@ -29,6 +32,28 @@ describe('saved session inspection selection', () => {
       mode: 'existing',
       sessionId: 'latest',
     });
+  });
+  it('restores drafts only after an empty list, and retains edits during initial loading', () => {
+    const restoredBeforeList = enterNewSession(
+      undefined,
+      'restored-draft',
+      false
+    );
+    expect(select(sessions, restoredBeforeList, null, false)).toEqual({
+      mode: 'existing',
+      sessionId: 'latest',
+    });
+    expect(select(sessions, restoredBeforeList, 'older', false)).toEqual({
+      mode: 'existing',
+      sessionId: 'older',
+    });
+    const emptyDraft = enterNewSession(undefined, 'restored-draft', true);
+    const editedBeforeList = enterNewSession(undefined, undefined, false);
+    for (const draft of [emptyDraft, editedBeforeList]) {
+      expect(draft).toEqual({ mode: 'new' });
+      expect(select(sessions, draft, null, false)).toBe(draft);
+      expect(enterNewSession(draft, undefined, false)).toBe(draft);
+    }
   });
   it('uses latest on a new workspace/host and honours explicit session links', () => {
     expect(select(sessions, { mode: 'new' }, null, true)).toEqual({

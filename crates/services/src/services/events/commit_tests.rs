@@ -252,7 +252,10 @@ async fn workspace_process_models_filters_and_cascade_converge_in_delete_and_wal
         let added = next_patch(&mut workspaces).await;
         assert_eq!(added[0]["value"]["id"], id.to_string());
         let session_id = Uuid::new_v4();
-        Session::create(
+        let mut session_changes = ui_changes::subscribe(&pool, UiChange::WorkspaceSessions(id));
+        let unrelated_sessions =
+            ui_changes::subscribe(&pool, UiChange::WorkspaceSessions(Uuid::new_v4()));
+        let session = Session::create(
             &pool,
             &CreateSession {
                 executor: None,
@@ -263,6 +266,46 @@ async fn workspace_process_models_filters_and_cascade_converge_in_delete_and_wal
         )
         .await
         .unwrap();
+        assert!(session_changes.has_changed().unwrap());
+        session_changes.borrow_and_update();
+        assert_eq!(
+            Session::find_by_id(&pool, session_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            session_id
+        );
+
+        Session::update(&pool, &session, Some("Renamed fixture"))
+            .await
+            .unwrap();
+        assert!(session_changes.has_changed().unwrap());
+        session_changes.borrow_and_update();
+        assert_eq!(
+            Session::find_by_id(&pool, session_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .name
+                .as_deref(),
+            Some("Renamed fixture")
+        );
+
+        Session::update_executor(&pool, &session, "CODEX")
+            .await
+            .unwrap();
+        assert!(session_changes.has_changed().unwrap());
+        session_changes.borrow_and_update();
+        assert_eq!(
+            Session::find_by_id(&pool, session_id)
+                .await
+                .unwrap()
+                .unwrap()
+                .executor
+                .as_deref(),
+            Some("CODEX")
+        );
         let mut processes = service
             .stream_execution_processes_for_session_raw(session_id, false)
             .await
@@ -280,6 +323,8 @@ async fn workspace_process_models_filters_and_cascade_converge_in_delete_and_wal
         ExecutionProcess::create(&pool, &process_data(session_id), process_id, &[])
             .await
             .unwrap();
+        assert!(session_changes.has_changed().unwrap());
+        session_changes.borrow_and_update();
         assert_eq!(
             next_patch(&mut processes).await[0]["value"]["status"],
             "running"
@@ -301,6 +346,7 @@ async fn workspace_process_models_filters_and_cascade_converge_in_delete_and_wal
         )
         .await
         .unwrap();
+        assert!(!session_changes.has_changed().unwrap());
         assert_eq!(
             next_patch(&mut processes).await[0]["value"]["status"],
             "completed"
@@ -340,6 +386,8 @@ async fn workspace_process_models_filters_and_cascade_converge_in_delete_and_wal
         ExecutionProcess::drop_at_and_after(&pool, session_id, process_id)
             .await
             .unwrap();
+        assert!(session_changes.has_changed().unwrap());
+        session_changes.borrow_and_update();
         assert_eq!(next_patch(&mut processes).await[0]["op"], "remove");
         assert_eq!(
             next_patch(&mut including_dropped).await[0]["value"]["dropped"],
@@ -351,6 +399,8 @@ async fn workspace_process_models_filters_and_cascade_converge_in_delete_and_wal
         Workspace::set_archived(&pool, id, false).await.unwrap();
         assert_eq!(next_patch(&mut workspaces).await[0]["op"], "add");
         Workspace::delete(&pool, id).await.unwrap();
+        assert!(session_changes.has_changed().unwrap());
+        assert!(!unrelated_sessions.has_changed().unwrap());
         let removed = next_patch(&mut including_dropped).await;
         assert_eq!(removed[0]["op"], "remove");
         assert_eq!(
