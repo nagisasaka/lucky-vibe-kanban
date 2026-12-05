@@ -46,7 +46,6 @@ test("Claude uses the common approval UI and returns decisions to the original r
       ...info.config,
       disclaimer_acknowledged: true,
       onboarding_acknowledged: true,
-      show_release_notes: false,
     },
     "PUT",
   );

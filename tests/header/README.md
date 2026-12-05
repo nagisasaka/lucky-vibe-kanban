@@ -19,17 +19,11 @@ It never connects to the running development instance.
 
 Real backend operations create a project and independent workspace in SQLite,
 configure onboarding, and exercise both routes and their sidebar navigation.
-Only GitHub's external API is intercepted: zero, 1,234 stars, HTTP 403, negative
-count, missing count, and network failure; delayed loading also must not show zero prematurely.
-Expected badges are `0`, `1.2k`, and
-no badge for failures/invalid data. Assertions require the official LVK link,
-absence of Feedback/Discord/standalone Local, no obsolete external requests,
-and retained project/create-project/workspaces navigation. The zero case uses
-dark theme, subsequent cases use light theme. The command bar must also omit
-Feedback. At 390px width, the project drawer must navigate to Workspaces and
-back. The local ConfigProvider always bypasses onboarding: its redirect to
-the first project is tested, while the unreachable LandingPage social changes are
-checked statically, not claimed as browser coverage.
+Browser requests outside the isolated server are blocked and reported as test
+failures. Both themes must display the GitHub link without a star-count badge and
+load the bundled fonts. The retired releases API returns 404. The command bar
+omits Feedback, and the 390px drawer still navigates between Workspaces and
+Projects. Local onboarding redirects to the first project.
 
-Results, cleanup receipt (`cleanup.json`), screenshots and server/build logs are retained under ignored
-`.build/header-validation/`. Mock results do not prove live GitHub availability.
+Results, cleanup receipt and screenshots default to `.build/header-validation/`.
+Set `LVK_HEADER_EVIDENCE` to choose a different directory.

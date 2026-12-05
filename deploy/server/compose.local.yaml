@@ -8,6 +8,7 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     environment:
+      DO_NOT_TRACK:
       LVK_INSTANCE_DIR: /lvk
       LVK_ACCESS_DEPLOYMENT: local
       HOST: 0.0.0.0

@@ -61,9 +61,6 @@ pub fn router() -> Router<DeploymentImpl> {
 #[derive(Debug, Serialize, Deserialize, TS)]
 pub struct Environment {
     pub os_type: String,
-    pub os_version: String,
-    pub os_architecture: String,
-    pub bitness: String,
 }
 
 impl Default for Environment {
@@ -74,12 +71,8 @@ impl Default for Environment {
 
 impl Environment {
     pub fn new() -> Self {
-        let info = os_info::get();
-        Environment {
-            os_type: info.os_type().to_string(),
-            os_version: info.version().to_string(),
-            os_architecture: info.architecture().unwrap_or("unknown").to_string(),
-            bitness: info.bitness().to_string(),
+        Self {
+            os_type: std::env::consts::OS.to_owned(),
         }
     }
 }

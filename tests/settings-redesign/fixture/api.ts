@@ -209,9 +209,6 @@ export function installFixtureApi() {
         version: "settings-prototype",
         environment: {
           os_type: "linux",
-          os_version: "fixture",
-          os_architecture: "x86_64",
-          bitness: "64",
         },
         executors: { CODEX: { DEFAULT: {} } },
         capabilities: {},

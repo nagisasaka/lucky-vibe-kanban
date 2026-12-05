@@ -1678,26 +1678,6 @@ export const queueApi = {
 
 // Relay API
 
-// Releases API (GitHub releases proxy)
-export interface GitHubRelease {
-  name: string;
-  tag_name: string;
-  published_at: string;
-  body: string;
-}
-
-interface ReleasesResponse {
-  releases: GitHubRelease[];
-}
-
-export const releasesApi = {
-  list: async (): Promise<GitHubRelease[]> => {
-    const response = await makeRequest('/api/releases');
-    const result = await handleApiResponse<ReleasesResponse>(response);
-    return result.releases;
-  },
-};
-
 // Search API (multi-repo file search)
 export const searchApi = {
   searchFiles: async (

@@ -84,7 +84,6 @@ test("shared review comments retain attribution, show older targets and allow or
       onboarding_acknowledged: true,
       disclaimer_acknowledged: true,
       language: "EN",
-      show_release_notes: false,
       showcases: { seen_features: ["workspaces-guide"] },
     },
     "PUT",

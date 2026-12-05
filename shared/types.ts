@@ -631,7 +631,7 @@ export type UserSystemInfo = { version: string, build_info?: BuildInfo, config: 
  */
 capabilities: { [key in string]?: Array<BaseAgentCapability> }, executors: { [key in BaseCodingAgent]?: ExecutorProfile }, };
 
-export type Environment = { os_type: string, os_version: string, os_architecture: string, bitness: string, };
+export type Environment = { os_type: string, };
 
 export type McpServerQuery = { executor: BaseCodingAgent, confirmed_sensitive_read: boolean, };
 
@@ -885,7 +885,7 @@ light_color_theme: LightColorTheme,
 /**
  * Instance-wide colour theme for the dark appearance.
  */
-dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, notifications: NotificationConfig, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, last_app_version: string | null, show_release_notes: boolean, language: string,
+dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, notifications: NotificationConfig, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, language: string,
 /**
  * Last browser locale supplied with an explicit server-wide config save.
  * This is a notification hint, not a user preference or UI language override.

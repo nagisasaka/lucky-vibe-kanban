@@ -91,3 +91,54 @@ test(
     }
   },
 );
+
+test(
+  "Public and local Compose pass DO_NOT_TRACK through without a default",
+  { skip: !available && "Docker Compose is unavailable" },
+  async () => {
+    const temporary = await mkdtemp(join(tmpdir(), "lvk-compose-test-"));
+    try {
+      const envFile = join(temporary, ".env");
+      await writeFile(envFile, "");
+      const env = {
+        PATH: process.env.PATH,
+        LVK_IMAGE: "ghcr.io/example/lvk:test",
+        LVK_HOST: "192.0.2.1",
+      };
+      for (const file of ["compose.yaml", "compose.local.yaml"]) {
+        for (const value of [undefined, "", "test-value"]) {
+          const config = JSON.parse(
+            execFileSync(
+              command,
+              [
+                ...prefix,
+                "--env-file",
+                envFile,
+                "-f",
+                file,
+                "config",
+                "--format",
+                "json",
+              ],
+              {
+                cwd: fileURLToPath(new URL("./", import.meta.url)),
+                env:
+                  value === undefined ? env : { ...env, DO_NOT_TRACK: value },
+                encoding: "utf8",
+              },
+            ),
+          );
+          const resolved = config.services.lvk.environment;
+          if (value === undefined) {
+            // Compose versions can report an unresolved entry as null or omit it.
+            assert.equal(resolved.DO_NOT_TRACK ?? null, null);
+          } else {
+            assert.equal(resolved.DO_NOT_TRACK, value);
+          }
+        }
+      }
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
+  },
+);

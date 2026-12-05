@@ -1735,13 +1735,6 @@
           "unconfirmed": "The save result could not be confirmed. Your input is preserved. Review the latest saved content before making another change."
         }
       },
-      "releaseNotes": {
-        "title": "What’s New",
-        "failed": "Unable to load release notes.",
-        "viewOnGitHub": "View on GitHub",
-        "openOnGitHub": "Open on GitHub",
-        "link": "Link"
-      },
       "editorToolbar": {
         "undo": "Undo",
         "bold": "Bold",

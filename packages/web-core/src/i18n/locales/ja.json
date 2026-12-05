@@ -1729,13 +1729,6 @@
           "unconfirmed": "保存結果を確認できませんでした。入力は保持しています。別の変更を行う前に、最新の保存内容を確認してください。"
         }
       },
-      "releaseNotes": {
-        "title": "更新情報",
-        "failed": "リリースノートを読み込めませんでした。",
-        "viewOnGitHub": "GitHubで確認",
-        "openOnGitHub": "GitHubを開く",
-        "link": "リンク"
-      },
       "editorToolbar": {
         "undo": "元に戻す",
         "bold": "太字",

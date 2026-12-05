@@ -61,7 +61,6 @@ with sqlite3.connect(root/'data/db.v2.sqlite') as db: db.execute(sys.argv[2],arg
       onboarding_acknowledged: true,
       disclaimer_acknowledged: true,
       language: "EN",
-      show_release_notes: false,
       showcases: { seen_features: ["workspaces-guide"] },
     },
     "PUT",

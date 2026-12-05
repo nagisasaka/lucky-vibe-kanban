@@ -20,7 +20,6 @@ import { AppBarUserPopoverContainer } from './AppBarUserPopoverContainer';
 import { useUserOrganizations } from '@/shared/hooks/useUserOrganizations';
 import { useOrganizationStore } from '@/shared/stores/useOrganizationStore';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
-import { useGitHubStars } from '@/shared/hooks/useGitHubStars';
 import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import { useAppUpdateStore } from '@/shared/stores/useAppUpdateStore';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -72,7 +71,6 @@ export function SharedAppLayout() {
   const { buildInfo } = useUserSystem();
   const updateVersion = useAppUpdateStore((s) => s.updateVersion);
   const restartForUpdate = useAppUpdateStore((s) => s.restart);
-  const { data: starCount } = useGitHubStars();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isAppBarHovered, setIsAppBarHovered] = useState(false);
   const navigate = useNavigate();
@@ -288,7 +286,6 @@ export function SharedAppLayout() {
             onHoverEnd={() => setIsAppBarHovered(false)}
             notificationBell={<AppBarNotificationBellContainer />}
             userPopover={<AppBarUserPopoverContainer />}
-            starCount={starCount}
             buildInfo={buildInfo}
             updateVersion={updateVersion}
             onUpdateClick={restartForUpdate ?? undefined}

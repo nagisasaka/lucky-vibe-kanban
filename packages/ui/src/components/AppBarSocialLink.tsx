@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { Tooltip } from './Tooltip';
 
@@ -6,14 +5,12 @@ interface AppBarSocialLinkProps {
   href: string;
   label: string;
   iconPath: string;
-  badge?: ReactNode;
 }
 
 export function AppBarSocialLink({
   href,
   label,
   iconPath,
-  badge,
 }: AppBarSocialLinkProps) {
   return (
     <Tooltip content={label} side="right">
@@ -37,11 +34,6 @@ export function AppBarSocialLink({
         >
           <path d={iconPath} />
         </svg>
-        {badge != null && badge !== false && (
-          <span className="absolute -top-2 -right-1 min-w-[18px] h-[18px] px-1 flex items-center justify-center gap-0.5 rounded-full bg-brand-secondary text-[10px] font-medium text-white">
-            {badge}
-          </span>
-        )}
       </a>
     </Tooltip>
   );
