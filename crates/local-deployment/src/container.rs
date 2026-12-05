@@ -1881,7 +1881,6 @@ impl ContainerService for LocalContainerService {
     async fn stream_diff(
         &self,
         workspace: &Workspace,
-        stats_only: bool,
     ) -> Result<futures::stream::BoxStream<'static, Result<LogMsg, std::io::Error>>, ContainerError>
     {
         let lifecycle = services::services::workspace_lifecycle::lock(workspace.id).await;
@@ -1927,7 +1926,6 @@ impl ContainerService for LocalContainerService {
                 worktree_path,
                 branch,
                 target_branch,
-                stats_only,
                 path_prefix: Some(repo.worktree_name().to_owned()),
             };
             if committed {

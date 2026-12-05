@@ -148,9 +148,6 @@ function computeExecutionStatus(params: {
 interface SharedProps {
   /** Available sessions for this workspace */
   sessions: Session[];
-  /** Number of files changed in current session */
-  /** Number of lines added */
-  /** Number of lines removed */
   /** Callback to scroll to previous user message */
   onScrollToPreviousMessage: () => void;
   /** Callback to scroll to bottom of conversation */

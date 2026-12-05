@@ -23,7 +23,7 @@ use ts_rs::TS;
 use utils::response::ApiResponse;
 use uuid::Uuid;
 
-use super::streams::{DiffStreamQuery, stream_workspace_diff_ws};
+use super::streams::stream_workspace_diff_ws;
 use crate::{DeploymentImpl, error::ApiError, middleware::websocket::LocalWsUpgrade};
 
 #[derive(Debug, Deserialize, Serialize, TS)]
@@ -160,11 +160,10 @@ async fn require_git_workspace(
 #[axum::debug_handler]
 pub async fn stream_diff_ws(
     ws: LocalWsUpgrade,
-    query: axum::extract::Query<DiffStreamQuery>,
     workspace: Extension<Workspace>,
     deployment: State<DeploymentImpl>,
 ) -> impl IntoResponse {
-    stream_workspace_diff_ws(ws, query, workspace, deployment).await
+    stream_workspace_diff_ws(ws, workspace, deployment).await
 }
 
 pub async fn push_workspace_branch(

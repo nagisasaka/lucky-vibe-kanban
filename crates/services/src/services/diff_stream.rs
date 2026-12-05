@@ -100,7 +100,6 @@ pub struct DiffStreamArgs {
     pub worktree_path: PathBuf,
     pub branch: String,
     pub target_branch: String,
-    pub stats_only: bool,
     pub path_prefix: Option<String>,
 }
 
@@ -116,7 +115,7 @@ pub fn archived_snapshot(args: &DiffStreamArgs) -> Result<Vec<LogMsg>, DiffStrea
     let cumulative = Arc::new(AtomicUsize::new(0));
     for mut diff in diffs {
         let raw_path = GitService::diff_path(&diff);
-        apply_stream_omit_policy(&mut diff, &cumulative, args.stats_only);
+        apply_stream_omit_policy(&mut diff, &cumulative);
         diff.old_path = diff
             .old_path
             .map(|path| prefix_path(path, args.path_prefix.as_deref()));
@@ -416,7 +415,6 @@ impl DiffStreamManager {
             .current_base_commit
             .clone()
             .expect("base set before refreshing diffs");
-        let stats_only = self.args.stats_only;
         let cumulative = self.cumulative.clone();
 
         tokio::task::spawn_blocking(move || {
@@ -424,7 +422,7 @@ impl DiffStreamManager {
             let mut processed_diffs = Vec::with_capacity(diffs.len());
             for (mut diff, binary) in diffs {
                 set_binary_line_counts(&mut diff, binary);
-                apply_stream_omit_policy(&mut diff, &cumulative, stats_only);
+                apply_stream_omit_policy(&mut diff, &cumulative);
                 processed_diffs.push(diff);
             }
             Ok(processed_diffs)
@@ -444,7 +442,6 @@ impl DiffStreamManager {
             .clone()
             .expect("base set before refreshing diffs");
         let cumulative = self.cumulative.clone();
-        let stats_only = self.args.stats_only;
         let prefix = self.args.path_prefix.clone();
         let repo_id = self.args.repo_id;
         let repo_path = self.args.repo_path.clone();
@@ -462,7 +459,6 @@ impl DiffStreamManager {
                 &base,
                 &changed_paths,
                 &cumulative,
-                stats_only,
                 prefix.as_deref(),
                 repo_id,
                 &mut last_paths,
@@ -496,12 +492,7 @@ fn prefix_path(path: String, prefix: Option<&str>) -> String {
     }
 }
 
-pub fn apply_stream_omit_policy(diff: &mut Diff, sent_bytes: &Arc<AtomicUsize>, stats_only: bool) {
-    if stats_only {
-        omit_diff_contents(diff);
-        return;
-    }
-
+fn apply_stream_omit_policy(diff: &mut Diff, sent_bytes: &Arc<AtomicUsize>) {
     let mut size = 0usize;
     if let Some(ref s) = diff.old_content {
         size += s.len();
@@ -561,7 +552,6 @@ fn process_file_changes(
     base_commit: &Commit,
     changed_paths: &[String],
     cumulative_bytes: &Arc<AtomicUsize>,
-    stats_only: bool,
     path_prefix: Option<&str>,
     repo_id: Uuid,
     last_paths: &mut PathStamps,
@@ -581,7 +571,7 @@ fn process_file_changes(
             raw_file_path.clone(),
             path_stamp(&worktree_path.join(&raw_file_path)),
         );
-        apply_stream_omit_policy(&mut diff, cumulative_bytes, stats_only);
+        apply_stream_omit_policy(&mut diff, cumulative_bytes);
 
         if let Some(old) = diff.old_path {
             diff.old_path = Some(prefix_path(old, path_prefix));

@@ -13,12 +13,6 @@ use crate::{
 };
 
 #[derive(Debug, Deserialize)]
-pub struct DiffStreamQuery {
-    #[serde(default)]
-    pub stats_only: bool,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct WorkspaceStreamQuery {
     pub archived: Option<bool>,
     pub limit: Option<i64>,
@@ -39,13 +33,11 @@ pub async fn stream_workspaces_ws(
 
 pub async fn stream_workspace_diff_ws(
     ws: LocalWsUpgrade,
-    Query(params): Query<DiffStreamQuery>,
     Extension(workspace): Extension<db::models::workspace::Workspace>,
     State(deployment): State<DeploymentImpl>,
 ) -> impl IntoResponse {
-    let stats_only = params.stats_only;
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = handle_workspace_diff_ws(socket, deployment, workspace, stats_only).await {
+        if let Err(e) = handle_workspace_diff_ws(socket, deployment, workspace).await {
             tracing::warn!("diff WS closed: {}", e);
         }
     })
@@ -55,16 +47,11 @@ async fn handle_workspace_diff_ws(
     mut socket: LocalWebSocket,
     deployment: DeploymentImpl,
     workspace: db::models::workspace::Workspace,
-    stats_only: bool,
 ) -> anyhow::Result<()> {
     use futures_util::StreamExt;
     use utils::log_msg::LogMsg;
 
-    let mut stream = match deployment
-        .container()
-        .stream_diff(&workspace, stats_only)
-        .await
-    {
+    let mut stream = match deployment.container().stream_diff(&workspace).await {
         Ok(stream) => stream,
         Err(error) => {
             send_diff_unavailable(&mut socket).await?;
