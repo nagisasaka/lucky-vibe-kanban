@@ -84,7 +84,7 @@ impl Projection {
                 }
                 rows
             }
-            UiChange::All | UiChange::IssueSearch => {
+            UiChange::All | UiChange::IssueSearch | UiChange::WorkspaceSessions(_) => {
                 unreachable!("SSE subscribes to individual UI projections")
             }
         };

@@ -32,6 +32,7 @@ import {
 } from 'shared/types';
 import { AgentIcon } from '@/shared/components/AgentIcon';
 import { useHostId } from '@/shared/providers/HostIdProvider';
+import type { StartNewSession } from '@/shared/hooks/workspaceSessionSelection';
 import { workspaceSessionKeys } from '@/shared/hooks/workspaceSessionKeys';
 import { useWorkspaceExecution } from '@/shared/hooks/useWorkspaceExecution';
 import { useWorkspaceRepo } from '@/shared/hooks/useWorkspaceRepo';
@@ -188,6 +189,7 @@ interface NewSessionProps extends SharedProps {
   workspaceId?: string;
   /** Called when a session is selected */
   onSelectSession: (sessionId: string) => void;
+  onNewSessionDraft?: StartNewSession;
 }
 
 /** Props for placeholder mode (no workspace selected) */
@@ -264,6 +266,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     mode === 'placeholder' ? undefined : props.onSelectSession;
   const onStartNewSession =
     mode === 'existing-session' ? props.onStartNewSession : undefined;
+  const onNewSessionDraft =
+    mode === 'new-session' ? props.onNewSessionDraft : undefined;
 
   const sessionId = session?.id;
   const userContext = useContext(UserContext);
@@ -628,6 +632,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     getDraftRevision,
   } = useSessionMessageEditor({ scratchId });
 
+  // Guard restoration until the first authoritative list confirms it is empty.
+  // Keystrokes and attachments record new-session intent as they happen.
+  useEffect(() => {
+    if (localMessage.trim()) onNewSessionDraft?.('restored-draft');
+  }, [localMessage, onNewSessionDraft]);
+
   // Ref to access current message value for attachment handler
   const localMessageRef = useRef(localMessage);
   useEffect(() => {
@@ -641,9 +651,10 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       const newMessage = currentMessage.trim()
         ? `${currentMessage}\n\n${markdown}`
         : markdown;
+      if (newMessage.trim()) onNewSessionDraft?.();
       setLocalMessage(newMessage);
     },
-    [setLocalMessage]
+    [onNewSessionDraft, setLocalMessage]
   );
 
   const {
@@ -1069,6 +1080,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   // Editor change handler
   const handleEditorChange = useCallback(
     (value: string) => {
+      if (value.trim()) onNewSessionDraft?.();
       if (executorConfig) {
         handleMessageChange(value, executorConfig);
       } else {
@@ -1079,6 +1091,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     [
       handleMessageChange,
       executorConfig,
+      onNewSessionDraft,
       sendError,
       clearError,
       setLocalMessage,

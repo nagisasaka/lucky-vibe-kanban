@@ -4,7 +4,12 @@ import { sessionsApi } from '@/shared/lib/api';
 import { useHostId } from '@/shared/providers/HostIdProvider';
 import { workspaceSessionKeys } from '@/shared/hooks/workspaceSessionKeys';
 import type { Session } from 'shared/types';
-import { resolveSessionSelection } from './workspaceSessionSelection';
+import { useWorkspaceSessionSync } from './useWorkspaceSessionSync';
+import {
+  enterNewSession,
+  resolveSessionSelection,
+  type StartNewSession,
+} from './workspaceSessionSelection';
 
 interface UseWorkspaceSessionsOptions {
   enabled?: boolean;
@@ -15,6 +20,8 @@ interface UseWorkspaceSessionsOptions {
 export type SessionSelection =
   | { mode: 'existing'; sessionId: string }
   | { mode: 'new' };
+
+const EMPTY_SESSIONS: Session[] = [];
 
 function getRequestedSessionId(): string | null {
   if (typeof window === 'undefined') return null;
@@ -32,7 +39,7 @@ interface UseWorkspaceSessionsResult {
   /** Whether user is creating a new session */
   isNewSessionMode: boolean;
   /** Enter new session mode */
-  startNewSession: () => void;
+  startNewSession: StartNewSession;
 }
 
 /**
@@ -55,11 +62,15 @@ export function useWorkspaceSessions(
     options.preferredSessionId ?? getRequestedSessionId();
   const prevRequestedSessionRef = useRef(requestedSessionId);
 
-  const { data: sessions = [], isLoading } = useQuery<Session[]>({
+  const { data, isLoading } = useQuery<Session[]>({
     queryKey: workspaceSessionKeys.byWorkspace(workspaceId, hostId),
-    queryFn: () => sessionsApi.getByWorkspace(workspaceId!),
+    queryFn: ({ signal }) =>
+      sessionsApi.getByWorkspace(workspaceId!, hostId, signal),
     enabled: enabled && !!workspaceId,
   });
+  const sessions = data ?? EMPTY_SESSIONS;
+  const confirmedEmpty = data?.length === 0;
+  useWorkspaceSessionSync(enabled ? workspaceId : undefined, hostId);
 
   // Combined effect: handle workspace changes and auto-select sessions
   // This replaces two separate effects that had a race condition where the reset
@@ -71,21 +82,14 @@ export function useWorkspaceSessions(
     prevWorkspaceIdRef.current = scopeKey;
     prevRequestedSessionRef.current = requestedSessionId;
 
-    if (sessions.length > 0) {
-      // Workflow run links can request a specific session; otherwise sessions
-      // are ordered by most recent use, so the first session is the default.
-      // Only preserve new session mode within the same workspace.
-      setSelection((prev) =>
-        resolveSessionSelection(
-          sessions,
-          prev,
-          requestedSessionId,
-          workspaceChanged
-        )
-      );
-    } else {
-      setSelection(undefined);
-    }
+    setSelection((prev) =>
+      resolveSessionSelection(
+        sessions,
+        prev,
+        requestedSessionId,
+        workspaceChanged
+      )
+    );
   }, [scopeKey, sessions, requestedSessionId]);
 
   const isNewSessionMode = selection?.mode === 'new' || sessions.length === 0;
@@ -107,9 +111,12 @@ export function useWorkspaceSessions(
     }
   }, [sessions]);
 
-  const startNewSession = useCallback(() => {
-    setSelection({ mode: 'new' });
-  }, []);
+  const startNewSession = useCallback<StartNewSession>(
+    (source) => {
+      setSelection((prev) => enterNewSession(prev, source, confirmedEmpty));
+    },
+    [confirmedEmpty]
+  );
 
   return {
     sessions,

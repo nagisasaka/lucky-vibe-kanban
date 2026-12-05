@@ -680,7 +680,8 @@ impl Workspace {
         let result = sqlx::query!("DELETE FROM workspaces WHERE id = $1", id)
             .execute(&mut *tx)
             .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::All).await?;
+        use crate::ui_changes::{UiChange, commit_many};
+        commit_many(tx, pool, [UiChange::All, UiChange::WorkspaceSessions(id)]).await?;
         Ok(result.rows_affected())
     }
 

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import type { StartNewSession } from '@/shared/hooks/workspaceSessionSelection';
 import type { Workspace, Session, RepoWithTargetBranch } from 'shared/types';
 import { createWorkspaceWithSession } from '@/shared/types/attempt';
 import { WorkspacesMain } from '@vibe/ui/components/WorkspacesMain';
@@ -45,7 +46,7 @@ function WorkspaceChatBox({
   isNewSessionMode: boolean;
   sessions: Session[];
   onSelectSession: (sessionId: string) => void;
-  onStartNewSession: () => void;
+  onStartNewSession: StartNewSession;
   onScrollToPreviousMessage: () => void;
   onScrollToBottom: (behavior?: 'auto' | 'smooth') => void;
   onScrollToUserMessage: (patchKey: string) => void;
@@ -58,6 +59,7 @@ function WorkspaceChatBox({
             mode: 'new-session' as const,
             workspaceId,
             onSelectSession,
+            onNewSessionDraft: onStartNewSession,
           }
         : session
           ? {
@@ -106,7 +108,7 @@ interface WorkspacesMainContainerProps {
   isLoading: boolean;
   isSessionsLoading?: boolean;
   isNewSessionMode: boolean;
-  onStartNewSession: () => void;
+  onStartNewSession: StartNewSession;
 }
 
 export const WorkspacesMainContainer = forwardRef<

@@ -320,9 +320,15 @@ export const handleApiResponse = async <T, E = T>(
 
 // Sessions API
 export const sessionsApi = {
-  getByWorkspace: async (workspaceId: string): Promise<Session[]> => {
-    const response = await makeRequest(
-      `/api/sessions?workspace_id=${workspaceId}`
+  getByWorkspace: async (
+    workspaceId: string,
+    hostId?: string | null,
+    signal?: AbortSignal
+  ): Promise<Session[]> => {
+    const response = await makeHostAwareRequest(
+      `/api/sessions?workspace_id=${workspaceId}`,
+      hostId,
+      { signal }
     );
     return handleApiResponse<Session[]>(response);
   },

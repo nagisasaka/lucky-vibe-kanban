@@ -3,9 +3,14 @@ use axum::{
     extract::{Query, State, ws::Message},
     response::IntoResponse,
 };
+use db::{
+    models::workspace::Workspace,
+    ui_changes::{self, UiChange},
+};
 use deployment::Deployment;
 use serde::Deserialize;
 use services::services::container::ContainerService;
+use utils::log_msg::LogMsg;
 
 use crate::{
     DeploymentImpl,
@@ -27,6 +32,43 @@ pub async fn stream_workspaces_ws(
         if let Err(e) = handle_workspaces_ws(socket, deployment, query.archived, query.limit).await
         {
             tracing::warn!("workspaces WS closed: {}", e);
+        }
+    })
+}
+
+pub async fn stream_workspace_session_changes(
+    ws: LocalWsUpgrade,
+    Extension(workspace): Extension<Workspace>,
+    State(deployment): State<DeploymentImpl>,
+) -> impl IntoResponse {
+    let pool = deployment.db().pool.clone();
+    ws.on_upgrade(move |mut socket| async move {
+        let mut changes = ui_changes::subscribe(&pool, UiChange::WorkspaceSessions(workspace.id));
+        // The first wakeup (including on reconnect) follows subscription. Every
+        // wakeup instructs the client to fetch the committed list via GET.
+        loop {
+            if socket
+                .send(LogMsg::Ready.to_ws_message_unchecked())
+                .await
+                .is_err()
+            {
+                break;
+            }
+            loop {
+                tokio::select! {
+                    _ = pool.close_event() => return,
+                    changed = changes.changed() => {
+                        if changed.is_err() { return; }
+                        break;
+                    }
+                    incoming = socket.recv() => {
+                        match incoming {
+                            Ok(Some(Message::Close(_)) | None) | Err(_) => return,
+                            Ok(Some(_)) => {}
+                        }
+                    }
+                }
+            }
         }
     })
 }

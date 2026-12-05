@@ -2,6 +2,7 @@
 import '@/integrations/vscode/bridge';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { StartNewSession } from '@/shared/hooks/workspaceSessionSelection';
 import type { Session } from 'shared/types';
 import { useTranslation } from 'react-i18next';
 import { AppWithStyleOverride } from '@/shared/lib/StyleOverride';
@@ -39,7 +40,7 @@ function VSCodeChatBox({
   isNewSessionMode: boolean;
   sessions: Session[];
   onSelectSession: (sessionId: string) => void;
-  onStartNewSession: () => void;
+  onStartNewSession: StartNewSession;
   onScrollToPreviousMessage: () => void;
   onScrollToBottom: (behavior?: 'auto' | 'smooth') => void;
   onScrollToUserMessage: (patchKey: string) => void;
@@ -52,6 +53,7 @@ function VSCodeChatBox({
             mode: 'new-session' as const,
             workspaceId,
             onSelectSession,
+            onNewSessionDraft: onStartNewSession,
           }
         : session
           ? {

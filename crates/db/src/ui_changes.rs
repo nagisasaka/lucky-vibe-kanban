@@ -6,14 +6,19 @@
 //! are wakeups, not row events: subscribers read committed state and retain their
 //! previous snapshot to identify deletions, including cascades. A watch channel
 //! coalesces bursts without losing the obligation to refresh.
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, Mutex, Weak},
+};
 
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 use tokio::sync::watch;
+use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug)]
 pub enum UiChange {
     Workspaces,
+    WorkspaceSessions(Uuid),
     ExecutionProcesses,
     Scratch,
     IssueSearch,
@@ -25,6 +30,7 @@ struct PoolSubscriptions {
     // stopped instance from being retained by the process-local registry.
     options: Weak<SqliteConnectOptions>,
     workspaces: watch::Sender<()>,
+    workspace_sessions: HashMap<Uuid, watch::Sender<()>>,
     execution_processes: watch::Sender<()>,
     scratch: watch::Sender<()>,
     issue_search: watch::Sender<()>,
@@ -39,6 +45,7 @@ impl PoolSubscriptions {
         Self {
             options: Arc::downgrade(options),
             workspaces: watch::channel(()).0,
+            workspace_sessions: HashMap::new(),
             execution_processes: watch::channel(()).0,
             scratch: watch::channel(()).0,
             issue_search: watch::channel(()).0,
@@ -68,9 +75,19 @@ pub fn subscribe(pool: &SqlitePool, change: UiChange) -> watch::Receiver<()> {
             entries.len() - 1
         }
     };
-    let entry = &entries[index];
+    let entry = &mut entries[index];
     match change {
         UiChange::Workspaces => entry.workspaces.subscribe(),
+        UiChange::WorkspaceSessions(id) => {
+            entry
+                .workspace_sessions
+                .retain(|_, tx| tx.receiver_count() != 0);
+            entry
+                .workspace_sessions
+                .entry(id)
+                .or_insert_with(|| watch::channel(()).0)
+                .subscribe()
+        }
         UiChange::ExecutionProcesses => entry.execution_processes.subscribe(),
         UiChange::Scratch => entry.scratch.subscribe(),
         UiChange::IssueSearch => entry.issue_search.subscribe(),
@@ -92,6 +109,12 @@ pub fn notify(pool: &SqlitePool, change: UiChange) {
     match change {
         UiChange::Workspaces => {
             entry.workspaces.send_replace(());
+        }
+        UiChange::WorkspaceSessions(id) => {
+            if let Some(tx) = entry.workspace_sessions.get(&id) {
+                tx.send_replace(());
+            }
+            return;
         }
         UiChange::ExecutionProcesses => {
             entry.execution_processes.send_replace(());
@@ -123,10 +146,28 @@ pub async fn commit(
     pool: &SqlitePool,
     change: UiChange,
 ) -> Result<(), sqlx::Error> {
+    commit_many(transaction, pool, [change]).await
+}
+
+pub async fn commit_many(
+    transaction: sqlx::Transaction<'static, sqlx::Sqlite>,
+    pool: &SqlitePool,
+    changes: impl IntoIterator<Item = UiChange> + Send + 'static,
+) -> Result<(), sqlx::Error> {
     let pool = pool.clone();
     tokio::spawn(async move {
         let result = transaction.commit().await;
-        notify(&pool, change);
+        for change in changes {
+            // A Session wakeup carries no rows. Re-read on uncertain outcomes
+            // too, but avoid a list fetch for a definitely rejected commit.
+            if !matches!(change, UiChange::WorkspaceSessions(_))
+                || !result
+                    .as_ref()
+                    .is_err_and(crate::commit_definitely_rejected)
+            {
+                notify(&pool, change);
+            }
+        }
         result
     })
     .await
@@ -158,6 +199,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn session_wakeups_are_scoped_to_the_pool_and_workspace() {
+        let pool = SqlitePool::connect_lazy("sqlite::memory:").unwrap();
+        let other_pool = SqlitePool::connect_lazy("sqlite::memory:").unwrap();
+        let target = UiChange::WorkspaceSessions(Uuid::new_v4());
+        let other_workspace = subscribe(&pool, UiChange::WorkspaceSessions(Uuid::new_v4()));
+        let other_host = subscribe(&other_pool, target);
+        let global = subscribe(&pool, UiChange::All);
+        let mut first = subscribe(&pool, target);
+        let second = subscribe(&pool, target);
+        notify(&pool, target);
+        notify(&pool, target);
+        assert!(first.has_changed().unwrap());
+        first.borrow_and_update();
+        assert!(!first.has_changed().unwrap());
+        assert!(second.has_changed().unwrap());
+        for unaffected in [other_workspace, other_host, global] {
+            assert!(!unaffected.has_changed().unwrap());
+        }
+    }
+
+    #[tokio::test]
     async fn rejected_commit_refreshes_without_exposing_rolled_back_rows() {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
@@ -167,14 +229,21 @@ mod tests {
         sqlx::raw_sql("PRAGMA foreign_keys=ON; CREATE TABLE parent(id PRIMARY KEY); CREATE TABLE child(id PRIMARY KEY, parent REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);")
             .execute(&pool).await.unwrap();
         let mut rx = subscribe(&pool, UiChange::Workspaces);
+        let scope = UiChange::WorkspaceSessions(Uuid::new_v4());
+        let sessions = subscribe(&pool, scope);
         let mut tx = pool.begin().await.unwrap();
         sqlx::query("INSERT INTO child VALUES(1,999)")
             .execute(&mut *tx)
             .await
             .unwrap();
         assert!(!rx.has_changed().unwrap());
-        assert!(commit(tx, &pool, UiChange::Workspaces).await.is_err());
+        assert!(
+            commit_many(tx, &pool, [UiChange::Workspaces, scope])
+                .await
+                .is_err()
+        );
         rx.changed().await.unwrap();
+        assert!(!sessions.has_changed().unwrap());
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM child")
             .fetch_one(&pool)
             .await

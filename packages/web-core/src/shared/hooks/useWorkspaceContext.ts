@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import { createHmrContext } from '@/shared/lib/hmrContext';
+import type { StartNewSession } from '@/shared/hooks/workspaceSessionSelection';
 import type {
   Session,
   RepoWithTargetBranch,
@@ -49,7 +50,7 @@ export interface WorkspaceContextValue {
   /** Whether user is creating a new session */
   isNewSessionMode: boolean;
   /** Enter new session mode */
-  startNewSession: () => void;
+  startNewSession: StartNewSession;
   /** Repos for the current workspace */
   repos: RepoWithTargetBranch[];
   isReposLoading: boolean;

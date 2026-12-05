@@ -134,14 +134,17 @@ impl Session {
         workspace_id: Uuid,
     ) -> Result<Self, SessionError> {
         let agent_working_dir = Self::resolve_agent_working_dir(pool, workspace_id).await?;
-        Self::create_with_working_dir(
-            &mut *pool.acquire().await?,
-            data,
-            id,
-            workspace_id,
-            agent_working_dir,
+        let mut tx = pool.begin().await?;
+        let session =
+            Self::create_with_working_dir(&mut tx, data, id, workspace_id, agent_working_dir)
+                .await?;
+        crate::ui_changes::commit(
+            tx,
+            pool,
+            crate::ui_changes::UiChange::WorkspaceSessions(workspace_id),
         )
-        .await
+        .await?;
+        Ok(session)
     }
 
     /// Insert into the caller's transaction using the same Session creation
@@ -173,8 +176,12 @@ impl Session {
             data.executor,
             agent_working_dir
         )
-        .fetch_one(connection)
-        .await?)
+        // Drain SQLite RETURNING through SQLITE_DONE before the caller commits.
+        .fetch_all(connection)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or(sqlx::Error::RowNotFound)?)
     }
 
     pub async fn resolve_agent_working_dir(
@@ -189,39 +196,55 @@ impl Session {
 
     pub async fn update(
         pool: &SqlitePool,
-        id: Uuid,
+        session: &Self,
         name: Option<&str>,
     ) -> Result<(), sqlx::Error> {
+        let mut tx = pool.begin().await?;
         let name_value = name.filter(|s| !s.is_empty());
         let name_provided = name.is_some();
 
-        sqlx::query!(
+        let result = sqlx::query!(
             r#"UPDATE sessions SET
                 name = CASE WHEN $1 THEN $2 ELSE name END,
                 updated_at = datetime('now', 'subsec')
             WHERE id = $3"#,
             name_provided,
             name_value,
-            id
+            session.id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(())
+        crate::ui_changes::commit_many(
+            tx,
+            pool,
+            (result.rows_affected() != 0).then_some(
+                crate::ui_changes::UiChange::WorkspaceSessions(session.workspace_id),
+            ),
+        )
+        .await
     }
 
     pub async fn update_executor(
         pool: &SqlitePool,
-        id: Uuid,
+        session: &Self,
         executor: &str,
     ) -> Result<(), sqlx::Error> {
-        sqlx::query!(
+        let mut tx = pool.begin().await?;
+        let result = sqlx::query!(
             r#"UPDATE sessions SET executor = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2"#,
             executor,
-            id
+            session.id
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(())
+        crate::ui_changes::commit_many(
+            tx,
+            pool,
+            (result.rows_affected() != 0).then_some(
+                crate::ui_changes::UiChange::WorkspaceSessions(session.workspace_id),
+            ),
+        )
+        .await
     }
 }
 
