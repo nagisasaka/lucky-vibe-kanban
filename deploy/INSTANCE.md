@@ -6,6 +6,13 @@ path to select it. Run server commands such as `server setup-token` and
 `ports/vibe-kanban.port` in that instance. Use an explicit backend address only
 when it names the intended instance.
 
+Workspace provider processes receive `LVK_MCP_BACKEND_URL` and
+`LVK_MCP_TOKEN_FILE` for the managed stdio connection. These variables have no
+effect on server storage. Start a separate server from a Workspace by setting
+`LVK_INSTANCE_DIR` to a dedicated absolute path for that launch. Native stdio
+clients outside a Workspace can still use the instance root for port and
+authentication discovery.
+
 | Launch | Default root | Other placement |
 | --- | --- | --- |
 | Native server and CLI, any build profile | Linux `~/.local/share/lucky-vibe-kanban` (or `$XDG_DATA_HOME/lucky-vibe-kanban` with an absolute XDG path), macOS `~/Library/Application Support/com.luckyvibekanban.lucky-vibe-kanban`, Windows `%APPDATA%\luckyvibekanban\lucky-vibe-kanban\data` | Absolute `LVK_INSTANCE_DIR` |

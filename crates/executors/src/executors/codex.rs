@@ -1154,13 +1154,24 @@ impl Codex {
             );
             // MCP stdio has its own environment allowlist: inherited host bindings
             // must be explicit, without replacing user env_vars or other servers.
-            for key in ["LVK_INSTANCE_DIR", "MCP_HOST", "MCP_PORT"] {
+            for key in [
+                workspace_utils::mcp_connection::BACKEND_URL_ENV,
+                workspace_utils::mcp_connection::TOKEN_FILE_ENV,
+            ] {
                 if let Some(value) = env.get(key) {
                     config.insert(
                         format!("mcp_servers.vibe_kanban.env.{key}"),
                         Value::String(value.clone()),
                     );
                 }
+            }
+            if let Some(url) = env.get(workspace_utils::mcp_connection::BACKEND_URL_ENV) {
+                // Integration targets this LVK even if a native MCP definition
+                // has explicit overrides for a different deployment.
+                config.insert(
+                    "mcp_servers.vibe_kanban.env.VIBE_BACKEND_URL".into(),
+                    Value::String(url.clone()),
+                );
             }
             config.insert(
                 "mcp_servers.vibe_kanban.env.VK_AGENT_RUN_ID".into(),
@@ -1375,6 +1386,14 @@ impl Codex {
         }
         let resume_session = resume_session.map(|s| s.to_string());
         let additional_user_input = self.append_prompt.get();
+        let lvk_mcp = if env.get("LVK_INTEGRATION_WORKER").is_none() && !workflow_read_only {
+            use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
+            env.get(BACKEND_URL_ENV)
+                .cloned()
+                .zip(env.get(TOKEN_FILE_ENV).cloned())
+        } else {
+            None
+        };
 
         self.spawn_app_server(
             current_dir,
@@ -1389,7 +1408,7 @@ impl Codex {
                 let disable_openwiki = params.config.as_ref().is_some_and(|config| {
                     config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
                 });
-                if disable_openwiki {
+                if disable_openwiki || lvk_mcp.is_some() {
                     // Discover the effective inherited configuration before
                     // disabling each MCP/plugin for this thread only. Empty
                     // tables alone would not remove layered configuration.
@@ -1397,7 +1416,12 @@ impl Codex {
                         serde_json::to_value(client.config_read(params.cwd.clone()).await?.config)
                             .map_err(|e| ExecutorError::Io(std::io::Error::other(e)))?;
                     let config = params.config.get_or_insert_with(HashMap::new);
-                    omit_absent_openwiki_disable(config, &effective);
+                    if disable_openwiki {
+                        omit_absent_openwiki_disable(config, &effective);
+                    }
+                    if let Some((url, token_file)) = &lvk_mcp {
+                        bind_configured_lvk_mcp(config, &effective, url, token_file);
+                    }
                     if workflow_read_only {
                         for section in ["mcp_servers", "plugins"] {
                             if let Some(entries) = effective.get(section).and_then(Value::as_object)
@@ -1966,6 +1990,39 @@ fn fallback_models() -> Vec<ModelInfo> {
 
 // A disabled MCP entry still needs a transport in Codex. Do not create an
 // incomplete server merely to disable one that was never configured.
+fn bind_configured_lvk_mcp(
+    config: &mut HashMap<String, Value>,
+    effective: &Value,
+    url: &str,
+    token_file: &str,
+) {
+    use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
+
+    let Some(servers) = effective.get("mcp_servers").and_then(Value::as_object) else {
+        return;
+    };
+    for (name, server) in servers {
+        let command = server.get("command").and_then(Value::as_str).map(Path::new);
+        if command
+            .and_then(Path::file_name)
+            .is_none_or(|binary| binary != "vibe-kanban-mcp" && binary != "vibe-kanban-mcp.exe")
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        {
+            continue;
+        }
+        for (key, value) in [(BACKEND_URL_ENV, url), (TOKEN_FILE_ENV, token_file)] {
+            if server.get("env").and_then(|env| env.get(key)).is_none() {
+                config.insert(
+                    format!("mcp_servers.{name}.env.{key}"),
+                    Value::String(value.into()),
+                );
+            }
+        }
+    }
+}
+
 fn omit_absent_openwiki_disable(config: &mut HashMap<String, Value>, effective: &Value) {
     if config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
         && effective
@@ -1979,6 +2036,32 @@ fn omit_absent_openwiki_disable(config: &mut HashMap<String, Value>, effective: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn workspace_stdio_binding_only_applies_to_existing_lvk_mcp() {
+        use super::{HashMap, Value, bind_configured_lvk_mcp};
+        let mut config = HashMap::new();
+        let effective = serde_json::json!({
+            "mcp_servers": {
+                "local_lvk": {"command": "/fixture/vibe-kanban-mcp", "env": {"LVK_MCP_TOKEN_FILE": "/explicit"}},
+                "other": {"command": "other"},
+                "remote": {"url": "https://example.invalid/mcp"}
+            }
+        });
+        bind_configured_lvk_mcp(
+            &mut config,
+            &effective,
+            "http://127.0.0.1:3000",
+            "/fixture/token",
+        );
+        assert_eq!(
+            config,
+            HashMap::from([(
+                "mcp_servers.local_lvk.env.LVK_MCP_BACKEND_URL".into(),
+                Value::String("http://127.0.0.1:3000".into())
+            )])
+        );
+    }
+
     #[test]
     fn openwiki_disable_does_not_create_a_transportless_server() {
         for effective in [serde_json::json!({}), serde_json::json!({"mcp_servers":{}})] {
@@ -3087,9 +3170,8 @@ mod integration_worker_tests {
             "LVK_INTEGRATION_MCP_COMMAND",
             "/runtime release/vibe-kanban-mcp",
         );
-        env.insert("LVK_INSTANCE_DIR", "/instance");
-        env.insert("MCP_HOST", "127.0.0.1");
-        env.insert("MCP_PORT", "4020");
+        env.insert("LVK_MCP_BACKEND_URL", "http://127.0.0.1:4020");
+        env.insert("LVK_MCP_TOKEN_FILE", "/instance/data/access-internal.token");
         let still_normal =
             codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
         assert_eq!(normal.config, still_normal.config);
@@ -3109,11 +3191,18 @@ mod integration_worker_tests {
             "/runtime release/vibe-kanban-mcp"
         );
         assert_eq!(
-            config["mcp_servers.vibe_kanban.env.LVK_INSTANCE_DIR"],
-            "/instance"
+            config["mcp_servers.vibe_kanban.env.LVK_MCP_TOKEN_FILE"],
+            "/instance/data/access-internal.token"
         );
-        assert_eq!(config["mcp_servers.vibe_kanban.env.MCP_HOST"], "127.0.0.1");
-        assert_eq!(config["mcp_servers.vibe_kanban.env.MCP_PORT"], "4020");
+        assert_eq!(
+            config["mcp_servers.vibe_kanban.env.LVK_MCP_BACKEND_URL"],
+            "http://127.0.0.1:4020"
+        );
+        assert_eq!(
+            config["mcp_servers.vibe_kanban.env.VIBE_BACKEND_URL"],
+            "http://127.0.0.1:4020"
+        );
+        assert!(!config.contains_key("mcp_servers.vibe_kanban.env.LVK_INSTANCE_DIR"));
         assert!(!config.contains_key("mcp_servers.vibe_kanban.env_vars"));
         assert!(!config.contains_key("mcp_servers.other.command"));
         assert_eq!(config["profile"], "worker-profile");

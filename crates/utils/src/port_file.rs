@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tokio::fs;
@@ -20,13 +20,8 @@ pub async fn write_port_file(main_port: u16) -> std::io::Result<PathBuf> {
     Ok(path)
 }
 
-pub async fn read_port_file(app_name: &str) -> std::io::Result<u16> {
-    read_port_info(app_name).await.map(|info| info.main_port)
-}
-
-pub async fn read_port_info(app_name: &str) -> std::io::Result<PortInfo> {
-    let dir = crate::instance::instance_dir_read_only()?.join("ports");
-    let path = dir.join(format!("{app_name}.port"));
+pub async fn read_port_info(root: &Path, app_name: &str) -> std::io::Result<PortInfo> {
+    let path = root.join("ports").join(format!("{app_name}.port"));
     tracing::debug!("Reading port from {:?}", path);
 
     let content = fs::read_to_string(&path).await?;

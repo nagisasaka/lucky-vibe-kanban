@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{ffi::OsStr, process::ExitCode, sync::Arc};
 
 use anyhow::{self, Error as AnyhowError};
 use deployment::{Deployment, DeploymentError};
@@ -34,26 +34,81 @@ pub enum VibeKanbanError {
     Other(#[from] AnyhowError),
 }
 
-#[tokio::main]
-async fn main() -> Result<(), VibeKanbanError> {
-    if std::env::args().nth(1).as_deref() == Some("embedding-smoke") {
-        server::issue_embedding::verify_packaged_model()?;
-        println!("Packaged vector inference verified");
-        return Ok(());
+const USAGE: &str = "Usage: server [--help | --version | embedding-smoke | runtime-payload | setup-token | recovery-token]";
+
+fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    let command = match (first.as_deref().and_then(OsStr::to_str), args.next()) {
+        (None, None) if first.is_none() => None,
+        (Some("--help"), None) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        (Some("--version"), None) => {
+            print!("server {}", env!("CARGO_PKG_VERSION"));
+            for (name, value) in [
+                ("revision", env!("LVK_BUILD_REVISION")),
+                ("kind", env!("LVK_BUILD_KIND")),
+                ("release_tag", env!("LVK_BUILD_RELEASE_TAG")),
+                ("dirty", env!("LVK_BUILD_DIRTY")),
+            ] {
+                if !value.is_empty() {
+                    print!(" {name}={value}");
+                }
+            }
+            println!();
+            return ExitCode::SUCCESS;
+        }
+        (
+            Some(
+                command
+                @ ("embedding-smoke" | "runtime-payload" | "setup-token" | "recovery-token"),
+            ),
+            None,
+        ) => Some(command),
+        _ => {
+            eprintln!("Unknown or extra argument. {USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match run(command) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error}");
+            ExitCode::FAILURE
+        }
     }
-    if std::env::args().nth(1).as_deref() == Some("runtime-payload") {
-        println!("{}", server::runtime_payload::inspect()?);
-        return Ok(());
+}
+
+fn run(command: Option<&str>) -> Result<(), VibeKanbanError> {
+    match command {
+        Some("embedding-smoke") => {
+            server::issue_embedding::verify_packaged_model()?;
+            println!("Packaged vector inference verified");
+            return Ok(());
+        }
+        Some("runtime-payload") => {
+            println!("{}", server::runtime_payload::inspect()?);
+            return Ok(());
+        }
+        _ => {}
     }
+    utils::instance::instance_dir_read_only()?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run_with_instance(command))
+}
+
+async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError> {
     // Install rustls crypto provider before any TLS operations
     rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .expect("Failed to install rustls crypto provider");
 
     // Operator commands do not start agents, listeners or ordinary application logs.
-    if let Some(command) = std::env::args().nth(1)
-        && matches!(command.as_str(), "setup-token" | "recovery-token")
-    {
+    if let Some(command @ ("setup-token" | "recovery-token")) = command {
         let database = db::DBService::new().await?;
         let token = server_access::issue_key(
             &database.pool,
@@ -76,14 +131,10 @@ async fn main() -> Result<(), VibeKanbanError> {
         .with(tracing_subscriber::fmt::layer().with_filter(env_filter))
         .init();
 
-    // Create asset directory if it doesn't exist
-    if !asset_dir().exists() {
-        std::fs::create_dir_all(asset_dir())?;
-    }
-
     // Copy old database to new location for safe downgrades
-    let old_db = asset_dir().join("db.sqlite");
-    let new_db = asset_dir().join("db.v2.sqlite");
+    let data = asset_dir();
+    let old_db = data.join("db.sqlite");
+    let new_db = data.join("db.v2.sqlite");
     if !new_db.exists() && old_db.exists() {
         tracing::info!(
             "Copying database to new location: {:?} -> {:?}",
@@ -96,7 +147,32 @@ async fn main() -> Result<(), VibeKanbanError> {
 
     let shutdown_token = CancellationToken::new();
 
-    let deployment = DeploymentImpl::new(shutdown_token.clone()).await?;
+    let port = std::env::var("BACKEND_PORT")
+        .or_else(|_| std::env::var("PORT"))
+        .ok()
+        .and_then(|s| {
+            // Remove any ANSI codes, then turn into String
+            let cleaned =
+                String::from_utf8(strip(s.as_bytes())).expect("UTF-8 after stripping ANSI");
+            cleaned.trim().parse::<u16>().ok()
+        })
+        .unwrap_or_else(|| {
+            tracing::info!("No PORT environment variable set, using port 0 for auto-assignment");
+            0
+        }); // Use 0 to find free port if no specific port provided
+
+    server::startup::warn_retired_preview_settings();
+
+    let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
+
+    let main_listener = tokio::net::TcpListener::bind(format!("{host}:{port}")).await?;
+    let actual_main_port = main_listener.local_addr()?.port();
+
+    let deployment = DeploymentImpl::new_with_server_address(
+        shutdown_token.clone(),
+        Some(main_listener.local_addr()?),
+    )
+    .await?;
     // Report the engine on the server's own pool, not the host's sqlite3 CLI.
     let (sqlite_version, fts5, preupdate_hook, unlock_notify): (String, bool, bool, bool) =
         sqlx::query_as(
@@ -170,36 +246,10 @@ async fn main() -> Result<(), VibeKanbanError> {
     tokio::spawn(async move {
         executors::executors::utils::preload_global_executor_options_cache().await;
     });
-    let port = std::env::var("BACKEND_PORT")
-        .or_else(|_| std::env::var("PORT"))
-        .ok()
-        .and_then(|s| {
-            // Remove any ANSI codes, then turn into String
-            let cleaned =
-                String::from_utf8(strip(s.as_bytes())).expect("UTF-8 after stripping ANSI");
-            cleaned.trim().parse::<u16>().ok()
-        })
-        .unwrap_or_else(|| {
-            tracing::info!("No PORT environment variable set, using port 0 for auto-assignment");
-            0
-        }); // Use 0 to find free port if no specific port provided
-
-    server::startup::warn_retired_preview_settings();
-
-    let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
-
-    let main_listener = tokio::net::TcpListener::bind(format!("{host}:{port}")).await?;
-    let actual_main_port = main_listener.local_addr()?.port();
-
     if let Err(e) = write_port_file(actual_main_port).await {
         tracing::warn!("Failed to write port file: {}", e);
     }
     tracing::info!("Main server on :{}", actual_main_port);
-
-    deployment
-        .client_info()
-        .set_server_addr(main_listener.local_addr()?)
-        .expect("client server address already set");
 
     let access = server_access::Access::from_env(deployment.db().pool.clone(), asset_dir())?;
     let app_router = routes::router(deployment.clone(), access.clone()).await;

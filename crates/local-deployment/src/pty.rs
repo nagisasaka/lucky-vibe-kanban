@@ -56,6 +56,7 @@ impl PtyService {
         working_dir: PathBuf,
         cols: u16,
         rows: u16,
+        workspace: bool,
     ) -> Result<(Uuid, mpsc::UnboundedReceiver<Vec<u8>>), PtyError> {
         let session_id = Uuid::new_v4();
         let (output_tx, output_rx) = mpsc::unbounded_channel();
@@ -80,6 +81,10 @@ impl PtyService {
 
             let mut cmd = CommandBuilder::new(&shell);
             cmd.cwd(&working_dir);
+            if workspace {
+                cmd.env_remove("LVK_INSTANCE_DIR");
+                cmd.env("LVK_REQUIRE_ISOLATED_INSTANCE", "1");
+            }
 
             // Configure shell-specific options
             let shell_name = shell.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -398,11 +403,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let service = PtyService::new();
         let (id, _output) = service
-            .create_session(dir.path().into(), 80, 24)
+            .create_session(dir.path().into(), 80, 24, false)
             .await
             .unwrap();
         let (other, mut other_output) = service
-            .create_session(dir.path().into(), 80, 24)
+            .create_session(dir.path().into(), 80, 24, false)
             .await
             .unwrap();
         let mut unrelated = tokio::process::Command::new("sleep")
@@ -451,7 +456,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let service = PtyService::new();
         let (id, _output) = service
-            .create_session(dir.path().into(), 80, 24)
+            .create_session(dir.path().into(), 80, 24, false)
             .await
             .unwrap();
         let record = dir.path().join("exit-pids");
@@ -466,7 +471,7 @@ mod tests {
         .unwrap();
         assert!(ids.iter().all(|pid| !running(*pid)));
         let (idle, _output) = service
-            .create_session(dir.path().into(), 80, 24)
+            .create_session(dir.path().into(), 80, 24, false)
             .await
             .unwrap();
         service.request_close(idle);

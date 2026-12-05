@@ -42,11 +42,6 @@ impl ServerHandle {
 
     /// Run the main server until the shutdown token is cancelled.
     pub async fn serve(self) -> anyhow::Result<()> {
-        // Publish the bound addresses for local client connections.
-        self.deployment
-            .client_info()
-            .set_server_addr(self.main_listener.local_addr()?)
-            .expect("client server address already set");
         let access =
             server_access::Access::from_env(self.deployment.db().pool.clone(), asset_dir())?;
         let app_router = routes::router(self.deployment.clone(), access.clone()).await;
@@ -112,10 +107,11 @@ pub async fn start_with_bind(
     main_addr: &str,
     shutdown_token: CancellationToken,
 ) -> anyhow::Result<ServerHandle> {
-    let deployment = initialize_deployment(shutdown_token.clone()).await?;
-
     let listener = tokio::net::TcpListener::bind(main_addr).await?;
-    let port = listener.local_addr()?.port();
+    let address = listener.local_addr()?;
+    let port = address.port();
+    let deployment =
+        initialize_deployment_with_address(shutdown_token.clone(), Some(address)).await?;
 
     warn_retired_preview_settings();
     tracing::info!("Server on :{port}");
@@ -150,6 +146,13 @@ pub fn warn_retired_preview_settings() {
 pub async fn initialize_deployment(
     shutdown: CancellationToken,
 ) -> Result<DeploymentImpl, DeploymentError> {
+    initialize_deployment_with_address(shutdown, None).await
+}
+
+async fn initialize_deployment_with_address(
+    shutdown: CancellationToken,
+    address: Option<std::net::SocketAddr>,
+) -> Result<DeploymentImpl, DeploymentError> {
     // Create asset directory if it doesn't exist
     if !asset_dir().exists() {
         std::fs::create_dir_all(asset_dir()).map_err(|e| {
@@ -170,7 +173,7 @@ pub async fn initialize_deployment(
         tracing::info!("Database copy complete");
     }
 
-    let deployment = DeploymentImpl::new(shutdown).await?;
+    let deployment = DeploymentImpl::new_with_server_address(shutdown, address).await?;
     migrate_legacy_attachment_directories().await?;
 
     // Runtime recovery is ordered from the real process owner outward.

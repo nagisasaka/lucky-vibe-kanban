@@ -1,7 +1,9 @@
 use mcp::task_server::McpServer;
 use rmcp::{ServiceExt, transport::stdio};
 use tracing_subscriber::{EnvFilter, prelude::*};
-use utils::port_file::read_port_file;
+use utils::{
+    instance::instance_dir_for_stdio, mcp_connection::BACKEND_URL_ENV, port_file::read_port_info,
+};
 
 const HOST_ENV: &str = "MCP_HOST";
 const PORT_ENV: &str = "MCP_PORT";
@@ -17,14 +19,26 @@ struct LaunchConfig {
 }
 
 fn main() -> anyhow::Result<()> {
-    if std::env::args().nth(1).as_deref() == Some("runtime-payload") {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "runtime-payload") {
+        args.next();
+        anyhow::ensure!(
+            args.next().is_none(),
+            "Usage: vibe-kanban-mcp runtime-payload"
+        );
         println!(
             "{}",
             serde_json::json!({"component": "vibe-kanban-mcp", "protocol": 1})
         );
         return Ok(());
     }
-    let launch_config = resolve_launch_config()?;
+    let args = args
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| anyhow::anyhow!("Invalid argument encoding"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let launch_config = resolve_launch_config_from_iter(args.into_iter())?;
 
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -51,10 +65,6 @@ fn main() -> anyhow::Result<()> {
         })
 }
 
-fn resolve_launch_config() -> anyhow::Result<LaunchConfig> {
-    resolve_launch_config_from_iter(std::env::args().skip(1))
-}
-
 fn resolve_launch_config_from_iter<I>(mut args: I) -> anyhow::Result<LaunchConfig>
 where
     I: Iterator<Item = String>,
@@ -64,6 +74,7 @@ where
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--mode" => {
+                anyhow::ensure!(mode.is_none(), "--mode may only be specified once");
                 mode = Some(args.next().ok_or_else(|| {
                     anyhow::anyhow!("Missing value for --mode. Expected 'global'")
                 })?);
@@ -77,6 +88,10 @@ where
                 }
             }
             "-h" | "--help" => {
+                anyhow::ensure!(
+                    mode.is_none() && args.next().is_none(),
+                    "--help must be used by itself"
+                );
                 println!("Usage: vibe-kanban-mcp --mode <global>");
                 std::process::exit(0);
             }
@@ -119,6 +134,14 @@ async fn resolve_base_url(log_prefix: &str) -> anyhow::Result<String> {
         return Ok(url);
     }
 
+    if std::env::var_os(HOST_ENV).is_none()
+        && std::env::var_os(PORT_ENV).is_none()
+        && std::env::var_os("LVK_INSTANCE_DIR").is_none()
+        && let Ok(url) = std::env::var(BACKEND_URL_ENV)
+    {
+        return Ok(url);
+    }
+
     let host = std::env::var(HOST_ENV)
         .or_else(|_| std::env::var("HOST"))
         .unwrap_or_else(|_| "127.0.0.1".to_string());
@@ -134,7 +157,9 @@ async fn resolve_base_url(log_prefix: &str) -> anyhow::Result<String> {
                 .map_err(|error| anyhow::anyhow!("Invalid port value '{}': {}", port_str, error))?
         }
         Err(_) => {
-            let port = read_port_file("vibe-kanban").await?;
+            let port = read_port_info(&instance_dir_for_stdio()?, "vibe-kanban")
+                .await?
+                .main_port;
             tracing::info!("[{}] Using port from port file: {}", log_prefix, port);
             port
         }
@@ -182,6 +207,17 @@ mod tests {
                 .mode,
             McpLaunchMode::Global
         );
+    }
+
+    #[test]
+    fn rejects_mixed_help_and_repeated_mode() {
+        for args in [
+            &["--help", "--typo"][..],
+            &["--mode", "global", "--help"][..],
+            &["--mode", "typo", "--mode", "global"][..],
+        ] {
+            assert!(resolve_launch_config_from_iter(args.iter().map(|arg| (*arg).into())).is_err());
+        }
     }
 
     #[test]

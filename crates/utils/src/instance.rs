@@ -36,6 +36,15 @@ pub fn instance_dir_read_only() -> io::Result<PathBuf> {
     resolve_instance_dir(configured.as_deref(), &stable, isolated)
 }
 
+/// Legacy stdio discovery can read an explicitly selected instance, including
+/// the stable root, even when its parent requires isolation for server launches.
+pub fn instance_dir_for_stdio() -> io::Result<PathBuf> {
+    let configured = configured_override();
+    let isolated =
+        configured.is_none() && std::env::var_os("LVK_REQUIRE_ISOLATED_INSTANCE").is_some();
+    resolve_instance_dir(configured.as_deref(), &default_instance_dir(), isolated)
+}
+
 /// Managed development restart and preview ownership require an explicit root.
 pub fn explicit_instance_dir_read_only() -> io::Result<Option<PathBuf>> {
     configured_override()
@@ -48,6 +57,11 @@ fn resolve_instance_dir(
     stable: &Path,
     isolated: bool,
 ) -> io::Result<PathBuf> {
+    if isolated && configured.is_none() {
+        return Err(io::Error::other(
+            "Set LVK_INSTANCE_DIR to an absolute path for a dedicated instance",
+        ));
+    }
     let requested = configured.unwrap_or(stable);
     if !requested.is_absolute() {
         return Err(io::Error::other("LVK_INSTANCE_DIR must be absolute"));
@@ -117,6 +131,7 @@ mod tests {
             );
             assert!(!expected.exists());
         }
+        assert!(resolve_instance_dir(None, &stable, true).is_err());
         assert!(resolve_instance_dir(Some(&stable), &stable, true).is_err());
         assert!(resolve_instance_dir(Some(Path::new("relative")), &stable, false).is_err());
         assert!(resolve_instance_dir(Some(&base), &stable, false).is_err());

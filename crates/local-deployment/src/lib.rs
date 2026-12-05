@@ -51,14 +51,16 @@ pub struct LocalDeployment {
     file_search_cache: Arc<FileSearchCache>,
     approvals: Approvals,
     queued_message_service: QueuedMessageService,
-    client_info: ClientInfo,
+    client_info: Arc<ClientInfo>,
     pty: PtyService,
     pr_sync_notify: Arc<Notify>,
 }
 
-#[async_trait]
-impl Deployment for LocalDeployment {
-    async fn new(_shutdown: CancellationToken) -> Result<Self, DeploymentError> {
+impl LocalDeployment {
+    pub async fn new_with_server_address(
+        shutdown: CancellationToken,
+        address: Option<std::net::SocketAddr>,
+    ) -> Result<Self, DeploymentError> {
         let mut raw_config = load_config_from_file(&config_path()).await;
 
         let profiles = ExecutorConfigs::get_cached();
@@ -104,7 +106,7 @@ impl Deployment for LocalDeployment {
         let file = FileService::new(db.pool.clone());
         {
             let file = file.clone();
-            let shutdown = _shutdown.clone();
+            let shutdown = shutdown.clone();
             tokio::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
                 loop {
@@ -123,11 +125,19 @@ impl Deployment for LocalDeployment {
         let approvals = Approvals::new();
         let queued_message_service = QueuedMessageService::new();
 
-        let client_info = ClientInfo::new();
+        let client_info = Arc::new(ClientInfo::new());
+        if let Some(address) = address {
+            client_info
+                .set_server_addr(address)
+                .expect("new client info");
+        }
 
         let workspace_manager = WorkspaceManager::new(db.clone());
-        let agent_run_port =
-            agent_run_port::LocalAgentRunPort::with_config(db.clone(), config.clone());
+        let agent_run_port = agent_run_port::LocalAgentRunPort::with_config(
+            db.clone(),
+            config.clone(),
+            client_info.clone(),
+        );
         let container = LocalContainerService::new(
             db.clone(),
             agent_run_port.clone(),
@@ -140,7 +150,7 @@ impl Deployment for LocalDeployment {
         .await;
         container.spawn_agent_run_terminal_monitor();
         agent_run_port.reconcile_process_hosts().await;
-        agent_run_port.spawn_prelaunch_reconciliation(_shutdown.clone());
+        agent_run_port.spawn_prelaunch_reconciliation(shutdown.clone());
 
         let file_search_cache = Arc::new(FileSearchCache::new());
 
@@ -168,6 +178,13 @@ impl Deployment for LocalDeployment {
         };
 
         Ok(deployment)
+    }
+}
+
+#[async_trait]
+impl Deployment for LocalDeployment {
+    async fn new(shutdown: CancellationToken) -> Result<Self, DeploymentError> {
+        Self::new_with_server_address(shutdown, None).await
     }
 
     fn config(&self) -> &Arc<RwLock<Config>> {
