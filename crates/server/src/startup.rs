@@ -110,8 +110,7 @@ pub async fn start_with_bind(
     let listener = tokio::net::TcpListener::bind(main_addr).await?;
     let address = listener.local_addr()?;
     let port = address.port();
-    let deployment =
-        initialize_deployment_with_address(shutdown_token.clone(), Some(address)).await?;
+    let deployment = initialize_deployment_with_address(shutdown_token.clone(), address).await?;
 
     warn_retired_preview_settings();
     tracing::info!("Server on :{port}");
@@ -141,17 +140,10 @@ pub fn warn_retired_preview_settings() {
     }
 }
 
-/// Initialize the deployment: create asset directory, run migrations, backfill data,
-/// and pre-warm caches. Shared between the standalone server and the Tauri app.
-pub async fn initialize_deployment(
-    shutdown: CancellationToken,
-) -> Result<DeploymentImpl, DeploymentError> {
-    initialize_deployment_with_address(shutdown, None).await
-}
-
+/// Initialize storage and recover runtime state for the bound server.
 async fn initialize_deployment_with_address(
     shutdown: CancellationToken,
-    address: Option<std::net::SocketAddr>,
+    address: std::net::SocketAddr,
 ) -> Result<DeploymentImpl, DeploymentError> {
     // Create asset directory if it doesn't exist
     if !asset_dir().exists() {
@@ -173,7 +165,7 @@ async fn initialize_deployment_with_address(
         tracing::info!("Database copy complete");
     }
 
-    let deployment = DeploymentImpl::new_with_server_address(shutdown, address).await?;
+    let deployment = DeploymentImpl::new_with_server_address(shutdown, Some(address)).await?;
     migrate_legacy_attachment_directories().await?;
 
     // Runtime recovery is ordered from the real process owner outward.

@@ -1988,8 +1988,6 @@ fn fallback_models() -> Vec<ModelInfo> {
     models
 }
 
-// A disabled MCP entry still needs a transport in Codex. Do not create an
-// incomplete server merely to disable one that was never configured.
 fn bind_configured_lvk_mcp(
     config: &mut HashMap<String, Value>,
     effective: &Value,
@@ -2023,6 +2021,8 @@ fn bind_configured_lvk_mcp(
     }
 }
 
+// A disabled MCP entry still needs a transport in Codex. Do not create an
+// incomplete server merely to disable one that was never configured.
 fn omit_absent_openwiki_disable(config: &mut HashMap<String, Value>, effective: &Value) {
     if config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
         && effective

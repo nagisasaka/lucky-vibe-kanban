@@ -1,6 +1,6 @@
 //! Read-only discovery over existing records. No semantic index, transcripts,
 //! peer-private memory or implicit worktree recreation.
-use std::path::Path;
+use std::{net::SocketAddr, path::Path};
 
 use chrono::{DateTime, Utc};
 use db::models::{
@@ -138,17 +138,14 @@ pub fn identity_instructions(
     repo: &Repo,
     workspace: &Workspace,
     root: &Path,
-    port: Option<u16>,
+    address: Option<SocketAddr>,
 ) -> String {
     if workspace.workspace_kind == WorkspaceKind::DirectFolder {
         return "LVK parallel context: direct-folder workspaces do not automatically provide shared links or peer discovery. For test-only combinations use a separate temporary worktree, never this target checkout.".into();
     }
-    let endpoint = port.map(|port| {
-        format!(
-            "http://127.0.0.1:{port}/api/repos/{}/parallel-context",
-            repo.id
-        )
-    });
+    let endpoint = address
+        .filter(|address| address.ip().is_loopback())
+        .map(|address| format!("http://{address}/api/repos/{}/parallel-context", repo.id));
     let header = serde_json::json!({
         "repository_id":repo.id, "workspace_id":workspace.id,
         "repository_path":root,
@@ -282,12 +279,24 @@ mod tests {
                 .is_empty()
         );
 
-        let current = identity_instructions(&repo, &ws, &root, Some(4021));
-        assert!(current.contains("CURRENT identity"));
-        assert!(current.contains(&format!("/repos/{}/parallel-context", repo.id)));
-        assert!(!current.contains(INSTRUCTIONS));
+        for address in ["127.0.0.1:4021", "[::1]:4021"] {
+            let current = identity_instructions(&repo, &ws, &root, Some(address.parse().unwrap()));
+            assert!(current.contains("CURRENT identity"));
+            assert!(current.contains(&format!(
+                "http://{address}/api/repos/{}/parallel-context",
+                repo.id
+            )));
+            assert!(!current.contains(INSTRUCTIONS));
+        }
+        assert!(
+            identity_instructions(&repo, &ws, &root, Some("192.0.2.1:4021".parse().unwrap()))
+                .contains(r#""discovery_url":null"#)
+        );
         let mut direct = ws.clone();
         direct.workspace_kind = WorkspaceKind::DirectFolder;
-        assert!(!identity_instructions(&repo, &direct, &root, Some(4021)).contains("http://"));
+        assert!(
+            !identity_instructions(&repo, &direct, &root, Some("[::1]:4021".parse().unwrap()))
+                .contains("http://")
+        );
     }
 }

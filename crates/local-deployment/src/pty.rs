@@ -399,6 +399,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn workspace_terminal_drops_inherited_instance() {
+        const FIXTURE: &str = "LVK_PTY_ENV_TEST_ROOT";
+        const EXPECTED: &str = "unset\n1\n";
+        if let Some(root) = std::env::var_os(FIXTURE).map(PathBuf::from) {
+            assert_eq!(
+                std::env::var_os("LVK_INSTANCE_DIR"),
+                Some(root.join("parent-instance").into_os_string())
+            );
+            assert!(std::env::var_os("LVK_REQUIRE_ISOLATED_INSTANCE").is_none());
+            let service = PtyService::new();
+            let (id, _output) = service
+                .create_session(root.clone(), 80, 24, true)
+                .await
+                .unwrap();
+            service.write(
+                id,
+                br#"printf '%s\n' "${LVK_INSTANCE_DIR-unset}" "${LVK_REQUIRE_ISOLATED_INSTANCE-unset}" > pty-env.tmp && mv pty-env.tmp pty-env
+"#
+            ).await.unwrap();
+            let values = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if let Ok(values) = tokio::fs::read_to_string(root.join("pty-env")).await {
+                        break values;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await;
+            service.close_session(id).await.unwrap();
+            assert_eq!(values.unwrap(), EXPECTED);
+            return;
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(15),
+            tokio::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "pty::tests::workspace_terminal_drops_inherited_instance",
+                    "--nocapture",
+                ])
+                .env_clear()
+                .env(FIXTURE, root.path())
+                .env("LVK_INSTANCE_DIR", root.path().join("parent-instance"))
+                .env("HOME", root.path())
+                .env("SHELL", "/bin/sh")
+                .env("PATH", "/usr/bin:/bin")
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("pty-env")).unwrap(),
+            EXPECTED
+        );
+        assert!(!root.path().join("parent-instance").exists());
+    }
+
+    #[tokio::test]
     async fn close_reaps_shell_and_stops_foreground_children_without_touching_other_execution() {
         let dir = tempfile::tempdir().unwrap();
         let service = PtyService::new();

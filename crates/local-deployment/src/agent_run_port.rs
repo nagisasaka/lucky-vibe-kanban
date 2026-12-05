@@ -250,6 +250,16 @@ fn direct_intent(intent: AgentRunIntent, mode: RunAttemptMode) -> DirectIntent {
     }
 }
 
+fn loopback_listener(address: SocketAddr) -> Option<SocketAddr> {
+    let ip = match address.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip if ip.is_loopback() => ip,
+        _ => return None,
+    };
+    Some(SocketAddr::new(ip, address.port()))
+}
+
 impl LocalAgentRunPort {
     #[cfg(test)]
     fn new(db: DBService) -> Self {
@@ -909,15 +919,10 @@ impl LocalAgentRunPort {
         let mut bootstrap_review_instructions = None;
         // Use this process's bound listener, including during startup recovery.
         // A retained port file can still refer to an earlier server process.
-        let local_api = self.client_info.get_server_addr().and_then(|address| {
-            let ip = match address.ip() {
-                IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
-                IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
-                ip if ip.is_loopback() => ip,
-                _ => return None,
-            };
-            Some(SocketAddr::new(ip, address.port()))
-        });
+        let local_api = self
+            .client_info
+            .get_server_addr()
+            .and_then(loopback_listener);
         let integration: Option<db::models::integration::IntegrationRun> =
             sqlx::query_as("SELECT * FROM integration_runs WHERE workspace_id=?")
                 .bind(workspace.id)
@@ -1102,12 +1107,7 @@ impl LocalAgentRunPort {
             if !openwiki_maintenance && !openwiki_reviewer {
                 parallel_contexts.push(
                     services::services::parallel_context::identity_instructions(
-                        repo,
-                        workspace,
-                        &root,
-                        local_api
-                            .filter(|addr| addr.is_ipv4())
-                            .map(|addr| addr.port()),
+                        repo, workspace, &root, local_api,
                     ),
                 );
             }
@@ -4501,6 +4501,22 @@ mod tests {
         ));
         env.insert("VK_AGENT_RUN_ID", "frozen-run");
         env
+    }
+
+    #[test]
+    fn workspace_loopback_listener_preserves_bound_address_family() {
+        for (bound, expected) in [
+            ("0.0.0.0:4021", "127.0.0.1:4021"),
+            ("127.0.0.1:4021", "127.0.0.1:4021"),
+            ("[::]:4021", "[::1]:4021"),
+            ("[::1]:4021", "[::1]:4021"),
+        ] {
+            assert_eq!(
+                super::loopback_listener(bound.parse().unwrap()),
+                Some(expected.parse().unwrap())
+            );
+        }
+        assert!(super::loopback_listener("192.0.2.1:4021".parse().unwrap()).is_none());
     }
 
     #[tokio::test]
