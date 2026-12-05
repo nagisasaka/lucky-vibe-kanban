@@ -29,7 +29,6 @@ const fixture = () => ({
         total_bytes: 1000e9,
         used_bytes: 900e9,
         available_bytes: 50e9,
-        filesystem_id: '2',
       }),
     },
   ],

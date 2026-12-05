@@ -31,7 +31,6 @@ const fixture = (cpu = 42, ram = 42, disk = 42) => ({
         total_bytes: 1000e9,
         used_bytes: disk * 10e9,
         available_bytes: (100 - disk) * 5e9,
-        filesystem_id: '202',
       }),
     },
   ],
