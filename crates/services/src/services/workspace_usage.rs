@@ -293,6 +293,19 @@ pub fn inspection_root(workspace: &Workspace) -> anyhow::Result<PathBuf> {
     Ok(root)
 }
 
+/// Resolve and verify an existing registered worktree without preparing it.
+pub fn inspection_worktree(
+    workspace: &Workspace,
+    repo: &db::models::repo::Repo,
+) -> anyhow::Result<PathBuf> {
+    let path = repo.worktree_dir(&inspection_root(workspace)?);
+    ensure!(
+        worktree_manager::WorktreeManager::owned_worktree_or_absent(&repo.path, &path)?,
+        "Worktree is unavailable"
+    );
+    Ok(path)
+}
+
 pub async fn validate_script_owner(
     pool: &SqlitePool,
     workspace_id: Uuid,

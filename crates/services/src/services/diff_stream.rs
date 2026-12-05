@@ -15,127 +15,39 @@ use db::{
 };
 use executors::logs::utils::ConversationPatch;
 use futures::StreamExt;
-use git::{Commit, GitService, GitServiceError, compute_line_change_counts};
+use git::{Commit, GitService, GitServiceError};
 use json_patch::Patch;
 use notify::{RecommendedWatcher, RecursiveMode};
 use notify_debouncer_full::{
     DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer,
 };
-use sqlx::SqlitePool;
 use thiserror::Error;
 use tokio::{sync::mpsc, task::JoinHandle};
-use tokio_stream::wrappers::{IntervalStream, ReceiverStream};
+use tokio_stream::wrappers::ReceiverStream;
 use utils::{diff::Diff, log_msg::LogMsg};
 use uuid::Uuid;
 
-use crate::services::filesystem_watcher::{self, FilesystemWatcherError};
-
-type SentFileStats = Arc<std::sync::RwLock<HashMap<String, (SystemTime, u64)>>>;
-
-#[derive(Debug, Clone)]
-pub struct DiffStats {
-    pub files_changed: usize,
-    pub lines_added: Option<usize>,
-    pub lines_removed: Option<usize>,
-}
-
-impl Default for DiffStats {
-    fn default() -> Self {
-        Self {
-            files_changed: 0,
-            lines_added: Some(0),
-            lines_removed: Some(0),
-        }
-    }
-}
-
-impl DiffStats {
-    fn include(&mut self, diff: &Diff, binary: bool) {
-        self.files_changed += 1;
-        // Binary files still count as changed files, but have no text lines.
-        if binary {
-            return;
-        }
-        self.lines_added = self
-            .lines_added
-            .zip(diff.additions)
-            .map(|(total, n)| total + n);
-        self.lines_removed = self
-            .lines_removed
-            .zip(diff.deletions)
-            .map(|(total, n)| total + n);
-    }
-}
-
-/// Computes diff stats for a workspace by comparing against target branches.
-pub async fn compute_diff_stats(
-    pool: &SqlitePool,
-    git: &GitService,
-    workspace: &Workspace,
-) -> Option<DiffStats> {
-    let container_ref = workspace.container_ref.as_ref()?;
-
-    let workspace_repos =
-        WorkspaceRepo::find_repos_with_target_branch_for_workspace(pool, workspace.id)
-            .await
-            .ok()?;
-
-    let mut stats = DiffStats::default();
-
-    for repo_with_branch in workspace_repos {
-        let worktree_path =
-            PathBuf::from(container_ref).join(repo_with_branch.repo.worktree_name());
-        let repo_path = repo_with_branch.repo.path.clone();
-
-        let base_commit_result = tokio::task::spawn_blocking({
-            let git = git.clone();
-            let repo_path = repo_path.clone();
-            let workspace_branch = workspace.branch.clone();
-            let target_branch = repo_with_branch.target_branch.clone();
-            move || git.get_base_commit(&repo_path, &workspace_branch, &target_branch)
-        })
-        .await;
-
-        let base_commit = match base_commit_result {
-            Ok(Ok(commit)) => commit,
-            _ => return None,
-        };
-
-        let diffs_result = tokio::task::spawn_blocking({
-            let git = git.clone();
-            let worktree = worktree_path.clone();
-            move || git.get_diffs_with_binary_flags(&worktree, &base_commit, None)
-        })
-        .await;
-
-        // Never present a partial multi-repository sum as a complete result.
-        let diffs = diffs_result.ok()?.ok()?;
-        for (diff, binary) in diffs {
-            stats.include(&diff, binary);
-        }
-    }
-
-    Some(stats)
-}
+use crate::services::filesystem_watcher;
 
 /// Maximum cumulative diff bytes to stream before omitting content (200MB)
 pub const MAX_CUMULATIVE_DIFF_BYTES: usize = 200 * 1024 * 1024;
 
 const DIFF_STREAM_CHANNEL_CAPACITY: usize = 1000;
+const REF_CHECK_INTERVAL: Duration = Duration::from_secs(5);
+const WATCH_RECOVERY_INTERVAL: Duration = Duration::from_secs(30);
+const DISCOVERY_INTERVAL: Duration = Duration::from_secs(60);
+
+type PathStamps = HashMap<String, Option<(SystemTime, u64)>>;
 
 /// Errors that can occur during diff stream creation and operation
 #[derive(Error, Debug)]
 pub enum DiffStreamError {
     #[error("Git service error: {0}")]
     GitService(#[from] GitServiceError),
-    #[error("Filesystem watcher error: {0}")]
-    FilesystemWatcher(#[from] FilesystemWatcherError),
     #[error("Task join error: {0}")]
     TaskJoin(#[from] tokio::task::JoinError),
     #[error("IO error: {0}")]
     Io(#[from] io::Error),
-    #[error("Notify error: {0}")]
-    Notify(#[from] notify::Error),
 }
 
 /// Diff stream that owns the filesystem watcher task.
@@ -188,21 +100,22 @@ pub struct DiffStreamArgs {
     pub worktree_path: PathBuf,
     pub branch: String,
     pub target_branch: String,
-    pub base_commit: Commit,
-    pub stats_only: bool,
     pub path_prefix: Option<String>,
 }
 
 /// Archived workspaces have no filesystem watcher or recreation side effects.
 pub fn archived_snapshot(args: &DiffStreamArgs) -> Result<Vec<LogMsg>, DiffStreamError> {
-    let diffs =
+    let base =
         args.git_service
-            .get_branch_diffs(&args.repo_path, &args.base_commit, &args.branch)?;
+            .get_base_commit(&args.repo_path, &args.branch, &args.target_branch)?;
+    let diffs = args
+        .git_service
+        .get_branch_diffs(&args.repo_path, &base, &args.branch)?;
     let mut entries = HashMap::new();
     let cumulative = Arc::new(AtomicUsize::new(0));
     for mut diff in diffs {
         let raw_path = GitService::diff_path(&diff);
-        apply_stream_omit_policy(&mut diff, &cumulative, args.stats_only);
+        apply_stream_omit_policy(&mut diff, &cumulative);
         diff.old_path = diff
             .old_path
             .map(|path| prefix_path(path, args.path_prefix.as_deref()));
@@ -217,6 +130,14 @@ pub fn archived_snapshot(args: &DiffStreamArgs) -> Result<Vec<LogMsg>, DiffStrea
             args.path_prefix.as_deref().unwrap_or("_"),
             entries,
         )),
+        LogMsg::JsonPatch(Patch(vec![json_patch::PatchOperation::Add(
+            json_patch::AddOperation {
+                path: "/includesCommittedSnapshot"
+                    .parse()
+                    .expect("valid patch path"),
+                value: serde_json::Value::Bool(true),
+            },
+        )])),
         LogMsg::Ready,
     ])
 }
@@ -225,23 +146,17 @@ struct DiffStreamManager {
     args: DiffStreamArgs,
     tx: mpsc::Sender<Result<LogMsg, io::Error>>,
     cumulative: Arc<AtomicUsize>,
-    known_paths: Arc<std::sync::RwLock<HashSet<String>>>,
-    sent_file_stats: SentFileStats,
-    current_base_commit: Commit,
-    current_target_branch: String,
-    last_head_commit: Option<Commit>,
-    reconcile_cycle: u8,
-    base_lookup_error_logged: bool,
-    needs_post_reset_discovery: bool,
-    pending_reset_since: Option<tokio::time::Instant>,
+    current_base_commit: Option<Commit>,
+    last_refs: Option<(String, String, String)>,
+    last_paths: PathStamps,
+    renamed_paths: HashSet<String>,
+    last_full_scan: tokio::time::Instant,
 }
 
 enum DiffEvent {
-    Filesystem(DebounceEventResult),
-    GitStateChange,
-    CheckTarget,
+    Filesystem(Option<DebounceEventResult>),
+    Index(Option<bool>),
     Reconcile,
-    DebouncedReset,
 }
 
 pub async fn create(args: DiffStreamArgs) -> Result<DiffStreamHandle, DiffStreamError> {
@@ -265,102 +180,183 @@ pub async fn create(args: DiffStreamArgs) -> Result<DiffStreamHandle, DiffStream
 impl DiffStreamManager {
     fn new(args: DiffStreamArgs, tx: mpsc::Sender<Result<LogMsg, io::Error>>) -> Self {
         Self {
-            current_base_commit: args.base_commit.clone(),
-            current_target_branch: args.target_branch.clone(),
+            current_base_commit: None,
             args,
             tx,
             cumulative: Arc::new(AtomicUsize::new(0)),
-            known_paths: Arc::new(std::sync::RwLock::new(HashSet::new())),
-            sent_file_stats: Arc::new(std::sync::RwLock::new(HashMap::new())),
-            last_head_commit: None,
-            reconcile_cycle: 0,
-            base_lookup_error_logged: false,
-            needs_post_reset_discovery: false,
-            pending_reset_since: None,
+            last_refs: None,
+            last_paths: HashMap::new(),
+            renamed_paths: HashSet::new(),
+            last_full_scan: tokio::time::Instant::now(),
         }
     }
 
     async fn run(&mut self) -> Result<(), DiffStreamError> {
-        self.reset_stream().await?;
-        self.last_head_commit = self.resolve_head_commit().await;
-        // Send Ready once the initial snapshot has been pushed.
-        let _ready_error = self.tx.send(Ok(LogMsg::Ready)).await;
-
-        let (fs_debouncer, mut fs_rx, canonical_worktree) =
-            filesystem_watcher::async_watcher(self.args.worktree_path.clone())
-                .map_err(|e| io::Error::other(e.to_string()))?;
-        let _fs_guard = fs_debouncer;
-
-        let (git_debouncer, mut git_rx) =
-            match setup_git_watcher(&self.args.git_service, &self.args.worktree_path) {
-                Some((d, rx)) => (Some(d), Some(rx)),
-                None => (None, None),
-            };
-        let _git_guard = git_debouncer;
-
-        let mut target_interval =
-            IntervalStream::new(tokio::time::interval(Duration::from_secs(1)));
-        let mut reconcile_interval =
-            IntervalStream::new(tokio::time::interval(Duration::from_secs(5)));
+        // Start watching before the snapshot so events racing the read are queued.
+        let mut fs_watch = filesystem_watcher::async_watcher(self.args.worktree_path.clone()).ok();
+        let mut index_watch = setup_git_watcher(&self.args.git_service, &self.args.worktree_path);
+        self.refresh_snapshot().await?;
+        let _ = self.tx.send(Ok(LogMsg::Ready)).await;
+        let tick = REF_CHECK_INTERVAL;
+        let mut reconcile = tokio::time::interval_at(tokio::time::Instant::now() + tick, tick);
+        reconcile.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             let event = tokio::select! {
-                Some(res) = fs_rx.next() => DiffEvent::Filesystem(res),
-                Ok(()) = async {
-                    match git_rx.as_mut() {
-                        Some(rx) => rx.changed().await,
+                event = async {
+                    match &mut fs_watch {
+                        Some((_, rx, _)) => rx.next().await,
                         None => std::future::pending().await,
                     }
-                } => DiffEvent::GitStateChange,
-                _ = target_interval.next() => DiffEvent::CheckTarget,
-                _ = reconcile_interval.next() => DiffEvent::Reconcile,
-                _ = async {
-                    match self.pending_reset_since {
-                        Some(since) => tokio::time::sleep_until(since + Duration::from_secs(1)).await,
+                } => DiffEvent::Filesystem(event),
+                event = async {
+                    match &mut index_watch {
+                        Some((_, rx)) => rx.changed().await.ok().map(|_| *rx.borrow_and_update()),
                         None => std::future::pending().await,
                     }
-                } => DiffEvent::DebouncedReset,
-                else => break,
+                } => DiffEvent::Index(event),
+                _ = reconcile.tick() => DiffEvent::Reconcile,
+                _ = self.tx.closed() => return Ok(()),
             };
-
             match event {
-                DiffEvent::Filesystem(res) => match res {
-                    Ok(events) => {
-                        if let Err(e) = self.handle_fs_events(events, &canonical_worktree).await {
-                            tracing::warn!(
-                                "FS event processing failed, reconcile will catch up: {e}"
-                            );
+                DiffEvent::Filesystem(Some(Ok(events))) => {
+                    let root = &fs_watch.as_ref().expect("received from watcher").2;
+                    // A path-limited Git diff cannot reliably pair both sides of a rename.
+                    let paths = extract_changed_paths(&events, root, &self.args.worktree_path);
+                    if events.iter().all(|event| {
+                        matches!(
+                            event.kind,
+                            notify::EventKind::Modify(notify::event::ModifyKind::Data(_))
+                        )
+                    }) && !paths.iter().any(|path| self.renamed_paths.contains(path))
+                    {
+                        if let Err(error) = self.handle_fs_paths(paths).await {
+                            tracing::debug!("Incremental diff failed, retrying snapshot: {error}");
+                            self.refresh_snapshot().await?;
                         }
+                    } else {
+                        self.refresh_snapshot().await?;
                     }
-                    Err(e) => {
-                        tracing::error!("Filesystem watcher error: {e:?}");
-                        return Err(io::Error::other(format!("{e:?}")).into());
-                    }
-                },
-                DiffEvent::GitStateChange => {
-                    self.handle_git_state_change().await?;
                 }
-                DiffEvent::CheckTarget => {
-                    self.handle_target_check().await?;
+                DiffEvent::Filesystem(_) => {
+                    fs_watch = None;
+                    self.refresh_snapshot().await?;
+                }
+                DiffEvent::Index(Some(true)) => self.refresh_snapshot().await?,
+                DiffEvent::Index(_) => {
+                    index_watch = None;
+                    self.refresh_snapshot().await?;
                 }
                 DiffEvent::Reconcile => {
-                    if let Err(e) = self.handle_reconcile().await {
-                        tracing::warn!("Reconcile failed: {e}");
+                    let refs = self.read_refs().await?;
+                    let healthy = fs_watch.is_some() && index_watch.is_some();
+                    let interval = if healthy {
+                        DISCOVERY_INTERVAL
+                    } else {
+                        WATCH_RECOVERY_INTERVAL
+                    };
+                    if self.last_refs.as_ref() != Some(&refs) {
+                        self.reset_for_refs(refs).await?;
+                    } else if self.last_full_scan.elapsed() >= interval {
+                        if fs_watch.is_none() {
+                            fs_watch =
+                                filesystem_watcher::async_watcher(self.args.worktree_path.clone())
+                                    .ok();
+                        }
+                        if index_watch.is_none() {
+                            index_watch =
+                                setup_git_watcher(&self.args.git_service, &self.args.worktree_path);
+                        }
+                        if !healthy || self.paths_have_changed().await? {
+                            self.reset_for_refs(refs).await?;
+                        }
+                        self.last_full_scan = tokio::time::Instant::now();
                     }
-                }
-                DiffEvent::DebouncedReset => {
-                    if let Some(new_base) = self
-                        .recompute_base_commit(&self.current_target_branch)
-                        .await
-                    {
-                        self.current_base_commit = new_base;
-                    }
-                    self.last_head_commit = self.resolve_head_commit().await;
-                    self.reset_stream().await?;
                 }
             }
         }
+    }
+
+    async fn read_refs(&mut self) -> Result<(String, String, String), DiffStreamError> {
+        let repo = WorkspaceRepo::find_by_workspace_and_repo_id(
+            &self.args.db.pool,
+            self.args.workspace_id,
+            self.args.repo_id,
+        )
+        .await
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::other("Repository no longer attached"))?;
+        let workspace = Workspace::find_by_id(&self.args.db.pool, self.args.workspace_id)
+            .await
+            .map_err(io::Error::other)?
+            .ok_or_else(|| io::Error::other("Workspace is unavailable"))?;
+        let git = self.args.git_service.clone();
+        let worktree = self.args.worktree_path.clone();
+        let repo_path = self.args.repo_path.clone();
+        let target = repo.target_branch;
+        self.args.branch = workspace.branch;
+        self.args.target_branch = target.clone();
+        if workspace.worktree_deleted
+            || workspace
+                .container_ref
+                .as_deref()
+                .is_none_or(|root| worktree.parent() != Some(Path::new(root)))
+        {
+            return Err(io::Error::other("Worktree is unavailable").into());
+        }
+        let branch = self.args.branch.clone();
+        tokio::task::spawn_blocking(move || {
+            if !worktree_manager::WorktreeManager::owned_worktree_or_absent(&repo_path, &worktree)
+                .map_err(io::Error::other)?
+            {
+                return Err(io::Error::other("Worktree is unavailable").into());
+            }
+            let head = git.get_head_info(&worktree)?.oid;
+            let source = git.get_branch_oid(&repo_path, &branch)?;
+            let target_oid = git.get_branch_oid(&repo_path, &target)?;
+            Ok((head, source, target_oid))
+        })
+        .await?
+    }
+
+    async fn refresh_snapshot(&mut self) -> Result<(), DiffStreamError> {
+        let refs = self.read_refs().await?;
+        self.reset_for_refs(refs).await
+    }
+
+    async fn reset_for_refs(
+        &mut self,
+        refs: (String, String, String),
+    ) -> Result<(), DiffStreamError> {
+        if self.last_refs.as_ref() != Some(&refs) {
+            let git = self.args.git_service.clone();
+            let repo = self.args.repo_path.clone();
+            let branch = self.args.branch.clone();
+            let target = self.args.target_branch.clone();
+            self.current_base_commit = Some(
+                tokio::task::spawn_blocking(move || git.get_base_commit(&repo, &branch, &target))
+                    .await??,
+            );
+        }
+        self.reset_stream().await?;
+        self.last_refs = Some(refs);
+        self.last_full_scan = tokio::time::Instant::now();
         Ok(())
+    }
+
+    async fn paths_have_changed(&self) -> Result<bool, DiffStreamError> {
+        let git = self.args.git_service.clone();
+        let worktree = self.args.worktree_path.clone();
+        let base = self.current_base_commit.clone().expect("initialized base");
+        let known = self.last_paths.clone();
+        tokio::task::spawn_blocking(move || {
+            let paths = git.get_diff_file_paths(&worktree, &base)?;
+            Ok(paths.len() != known.len()
+                || paths
+                    .into_iter()
+                    .any(|path| known.get(&path) != Some(&path_stamp(&worktree.join(&path)))))
+        })
+        .await?
     }
 
     async fn send_patch(&self, patch: Patch) -> Result<bool, DiffStreamError> {
@@ -371,29 +367,29 @@ impl DiffStreamManager {
     }
 
     async fn reset_stream(&mut self) -> Result<(), DiffStreamError> {
-        self.needs_post_reset_discovery = true;
-        self.pending_reset_since = None;
         self.cumulative.store(0, Ordering::Relaxed);
-        self.sent_file_stats.write().unwrap().clear();
-        self.known_paths.write().unwrap().clear();
 
         let diffs = self.fetch_diffs().await?;
         let mut entries = HashMap::new();
-
+        self.last_paths.clear();
+        self.renamed_paths.clear();
         for mut diff in diffs {
             let raw_path = GitService::diff_path(&diff);
-            self.known_paths.write().unwrap().insert(raw_path.clone());
-
-            let abs = self.args.worktree_path.join(&raw_path);
-            if let Ok(meta) = std::fs::metadata(&abs)
-                && let Ok(mtime) = meta.modified()
+            for path in [diff.old_path.as_ref(), diff.new_path.as_ref()]
+                .into_iter()
+                .flatten()
             {
-                self.sent_file_stats
-                    .write()
-                    .unwrap()
-                    .insert(raw_path.clone(), (mtime, meta.len()));
+                self.last_paths.insert(
+                    path.clone(),
+                    path_stamp(&self.args.worktree_path.join(path)),
+                );
+                if matches!(
+                    diff.change,
+                    utils::diff::DiffChangeKind::Renamed | utils::diff::DiffChangeKind::Copied
+                ) {
+                    self.renamed_paths.insert(path.clone());
+                }
             }
-
             if let Some(old) = diff.old_path {
                 diff.old_path = Some(prefix_path(old, self.args.path_prefix.as_deref()));
             }
@@ -415,15 +411,18 @@ impl DiffStreamManager {
     async fn fetch_diffs(&self) -> Result<Vec<Diff>, DiffStreamError> {
         let git = self.args.git_service.clone();
         let worktree = self.args.worktree_path.clone();
-        let base = self.current_base_commit.clone();
-        let stats_only = self.args.stats_only;
+        let base = self
+            .current_base_commit
+            .clone()
+            .expect("base set before refreshing diffs");
         let cumulative = self.cumulative.clone();
 
         tokio::task::spawn_blocking(move || {
-            let diffs = git.get_diffs(&worktree, &base, None)?;
+            let diffs = git.get_diffs_with_binary_flags(&worktree, &base, None)?;
             let mut processed_diffs = Vec::with_capacity(diffs.len());
-            for mut diff in diffs {
-                apply_stream_omit_policy(&mut diff, &cumulative, stats_only);
+            for (mut diff, binary) in diffs {
+                set_binary_line_counts(&mut diff, binary);
+                apply_stream_omit_policy(&mut diff, &cumulative);
                 processed_diffs.push(diff);
             }
             Ok(processed_diffs)
@@ -431,277 +430,46 @@ impl DiffStreamManager {
         .await?
     }
 
-    async fn handle_fs_events(
-        &self,
-        events: Vec<DebouncedEvent>,
-        canonical_worktree: &Path,
-    ) -> Result<(), DiffStreamError> {
-        let changed_paths =
-            extract_changed_paths(&events, canonical_worktree, &self.args.worktree_path);
-
+    async fn handle_fs_paths(&mut self, changed_paths: Vec<String>) -> Result<(), DiffStreamError> {
         if changed_paths.is_empty() {
             return Ok(());
         }
 
         let git = self.args.git_service.clone();
         let worktree = self.args.worktree_path.clone();
-        let base = self.current_base_commit.clone();
+        let base = self
+            .current_base_commit
+            .clone()
+            .expect("base set before refreshing diffs");
         let cumulative = self.cumulative.clone();
-        let known_paths = self.known_paths.clone();
-        let sent_file_stats = self.sent_file_stats.clone();
-        let stats_only = self.args.stats_only;
         let prefix = self.args.path_prefix.clone();
         let repo_id = self.args.repo_id;
+        let repo_path = self.args.repo_path.clone();
 
-        let patch = tokio::task::spawn_blocking(move || {
-            process_file_changes(
+        let mut last_paths = std::mem::take(&mut self.last_paths);
+        let (patch, last_paths) = tokio::task::spawn_blocking(move || {
+            if !worktree_manager::WorktreeManager::owned_worktree_or_absent(&repo_path, &worktree)
+                .map_err(io::Error::other)?
+            {
+                return Err(io::Error::other("Worktree is unavailable").into());
+            }
+            let patch = process_file_changes(
                 &git,
                 &worktree,
                 &base,
                 &changed_paths,
                 &cumulative,
-                &known_paths,
-                &sent_file_stats,
-                stats_only,
                 prefix.as_deref(),
                 repo_id,
-            )
+                &mut last_paths,
+            )?;
+            Ok::<_, DiffStreamError>((patch, last_paths))
         })
         .await??;
 
+        self.last_paths = last_paths;
         self.send_patch(patch).await?;
         Ok(())
-    }
-
-    async fn handle_git_state_change(&mut self) -> Result<(), DiffStreamError> {
-        if self.is_child_of_current_head().await {
-            return Ok(()); // Simple commit — reconcile handles via forced discovery
-        }
-        // Non-commit (checkout/reset/rebase) — debounce reset to batch rapid HEAD changes
-        self.pending_reset_since = Some(tokio::time::Instant::now());
-        Ok(())
-    }
-
-    async fn is_child_of_current_head(&self) -> bool {
-        let Some(ref last) = self.last_head_commit else {
-            return false;
-        };
-        let git = self.args.git_service.clone();
-        let wt = self.args.worktree_path.clone();
-        let last_oid = last.as_oid();
-        tokio::task::spawn_blocking(move || git.is_head_child_of(&wt, last_oid))
-            .await
-            .ok()
-            .unwrap_or(false)
-    }
-
-    async fn handle_target_check(&mut self) -> Result<(), DiffStreamError> {
-        let Ok(Some(repo)) = WorkspaceRepo::find_by_workspace_and_repo_id(
-            &self.args.db.pool,
-            self.args.workspace_id,
-            self.args.repo_id,
-        )
-        .await
-        else {
-            return Ok(());
-        };
-
-        if repo.target_branch != self.current_target_branch
-            && let Some(new_base) = self.recompute_base_commit(&repo.target_branch).await
-        {
-            self.current_target_branch = repo.target_branch;
-            self.current_base_commit = new_base;
-            self.reset_stream().await?;
-        }
-        Ok(())
-    }
-
-    async fn handle_reconcile(&mut self) -> Result<(), DiffStreamError> {
-        // Skip reconciliation if a debounced reset is pending — it will handle the full reset
-        if self.pending_reset_since.is_some() {
-            return Ok(());
-        }
-
-        let current_head = self.resolve_head_commit().await;
-        let head_changed = match (&current_head, &self.last_head_commit) {
-            (Some(a), Some(b)) => a.as_oid() != b.as_oid(),
-            (None, None) => false,
-            _ => true,
-        };
-
-        if head_changed {
-            let new_base = self
-                .recompute_base_commit(&self.current_target_branch)
-                .await;
-
-            match new_base {
-                Some(base) if base.as_oid() != self.current_base_commit.as_oid() => {
-                    if self.base_lookup_error_logged {
-                        tracing::info!("Base commit lookup recovered after HEAD change");
-                        self.base_lookup_error_logged = false;
-                    }
-                    self.last_head_commit = current_head;
-                    self.current_base_commit = base;
-                    self.reset_stream().await?;
-                    return Ok(());
-                }
-                Some(_) => {
-                    if self.base_lookup_error_logged {
-                        tracing::info!("Base commit lookup recovered after HEAD change");
-                        self.base_lookup_error_logged = false;
-                    }
-                    // Check parent BEFORE updating last_head_commit
-                    let is_commit = self.is_child_of_current_head().await;
-                    self.last_head_commit = current_head;
-
-                    if !is_commit {
-                        self.reset_stream().await?;
-                        return Ok(());
-                    }
-                }
-                None => {
-                    if !self.base_lookup_error_logged {
-                        tracing::error!(
-                            "Failed to recompute base commit after HEAD change, will keep retrying"
-                        );
-                        self.base_lookup_error_logged = true;
-                    }
-                }
-            }
-        }
-
-        let force_discovery = head_changed;
-
-        let known: HashSet<String> = self.known_paths.read().unwrap().clone();
-        let worktree_for_stat = self.args.worktree_path.clone();
-        let sent_stats = self.sent_file_stats.clone();
-
-        let stat_changed: Vec<String> = tokio::task::spawn_blocking(move || {
-            let stats_guard = sent_stats.read().unwrap();
-            known
-                .iter()
-                .filter(|path| {
-                    let abs = worktree_for_stat.join(path);
-                    let cur = std::fs::metadata(&abs)
-                        .ok()
-                        .and_then(|m| m.modified().ok().map(|mt| (mt, m.len())));
-                    match (cur, stats_guard.get(path.as_str())) {
-                        (Some(c), Some(p)) => c != *p,
-                        (None, Some(_)) => true,
-                        (Some(_), None) => true,
-                        (None, None) => false,
-                    }
-                })
-                .cloned()
-                .collect()
-        })
-        .await?;
-
-        self.reconcile_cycle = self.reconcile_cycle.wrapping_add(1);
-        let run_discovery = force_discovery
-            || self.needs_post_reset_discovery
-            || !stat_changed.is_empty()
-            || self.reconcile_cycle.is_multiple_of(6);
-
-        if stat_changed.is_empty() && !run_discovery {
-            return Ok(());
-        }
-
-        let git = self.args.git_service.clone();
-        let wt = self.args.worktree_path.clone();
-        let base = self.current_base_commit.clone();
-        let fresh_paths =
-            tokio::task::spawn_blocking(move || git.get_diff_file_paths(&wt, &base)).await??;
-        self.needs_post_reset_discovery = false;
-
-        // Batch remove ops
-        let removed: Vec<String> = self
-            .known_paths
-            .read()
-            .unwrap()
-            .difference(&fresh_paths)
-            .cloned()
-            .collect();
-        if !removed.is_empty() {
-            let repo_key = self.repo_key();
-            let mut ops = Vec::new();
-            for path in &removed {
-                let patch = ConversationPatch::remove_repo_diff(&repo_key, path);
-                ops.extend(patch.0);
-                self.known_paths.write().unwrap().remove(path);
-                self.sent_file_stats.write().unwrap().remove(path);
-            }
-            self.send_patch(Patch(ops)).await?;
-        }
-
-        let new_files: Vec<String> = fresh_paths
-            .difference(&self.known_paths.read().unwrap())
-            .cloned()
-            .collect();
-        let mut paths_to_diff: Vec<String> = stat_changed
-            .into_iter()
-            .filter(|p| fresh_paths.contains(p))
-            .collect();
-        paths_to_diff.extend(new_files);
-
-        if !paths_to_diff.is_empty() {
-            self.rediff_paths(&paths_to_diff).await?;
-        }
-
-        Ok(())
-    }
-
-    async fn rediff_paths(&self, paths: &[String]) -> Result<(), DiffStreamError> {
-        let git = self.args.git_service.clone();
-        let worktree = self.args.worktree_path.clone();
-        let base = self.current_base_commit.clone();
-        let cumulative = self.cumulative.clone();
-        let known_paths = self.known_paths.clone();
-        let sent_file_stats = self.sent_file_stats.clone();
-        let stats_only = self.args.stats_only;
-        let prefix = self.args.path_prefix.clone();
-        let repo_id = self.args.repo_id;
-        let paths = paths.to_vec();
-
-        let patch = tokio::task::spawn_blocking(move || {
-            process_file_changes(
-                &git,
-                &worktree,
-                &base,
-                &paths,
-                &cumulative,
-                &known_paths,
-                &sent_file_stats,
-                stats_only,
-                prefix.as_deref(),
-                repo_id,
-            )
-        })
-        .await??;
-
-        self.send_patch(patch).await?;
-        Ok(())
-    }
-
-    async fn recompute_base_commit(&self, target_branch: &str) -> Option<Commit> {
-        let git = self.args.git_service.clone();
-        let repo_path = self.args.repo_path.clone();
-        let branch = self.args.branch.clone();
-        let target = target_branch.to_string();
-
-        tokio::task::spawn_blocking(move || git.get_base_commit(&repo_path, &branch, &target).ok())
-            .await
-            .ok()
-            .flatten()
-    }
-
-    async fn resolve_head_commit(&self) -> Option<Commit> {
-        let git = self.args.git_service.clone();
-        let wt = self.args.worktree_path.clone();
-        tokio::task::spawn_blocking(move || git.get_head_commit(&wt))
-            .await
-            .ok()
-            .flatten()
     }
 
     fn repo_key(&self) -> String {
@@ -712,6 +480,11 @@ impl DiffStreamManager {
     }
 }
 
+fn path_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    Some((metadata.modified().ok()?, metadata.len()))
+}
+
 fn prefix_path(path: String, prefix: Option<&str>) -> String {
     match prefix {
         Some(p) => format!("{p}/{path}"),
@@ -719,12 +492,7 @@ fn prefix_path(path: String, prefix: Option<&str>) -> String {
     }
 }
 
-pub fn apply_stream_omit_policy(diff: &mut Diff, sent_bytes: &Arc<AtomicUsize>, stats_only: bool) {
-    if stats_only {
-        omit_diff_contents(diff);
-        return;
-    }
-
+fn apply_stream_omit_policy(diff: &mut Diff, sent_bytes: &Arc<AtomicUsize>) {
     let mut size = 0usize;
     if let Some(ref s) = diff.old_content {
         size += s.len();
@@ -746,20 +514,17 @@ pub fn apply_stream_omit_policy(diff: &mut Diff, sent_bytes: &Arc<AtomicUsize>, 
 }
 
 fn omit_diff_contents(diff: &mut Diff) {
-    if diff.additions.is_none()
-        && diff.deletions.is_none()
-        && (diff.old_content.is_some() || diff.new_content.is_some())
-    {
-        let old = diff.old_content.as_deref().unwrap_or("");
-        let new = diff.new_content.as_deref().unwrap_or("");
-        let (add, del) = compute_line_change_counts(old, new);
-        diff.additions = Some(add);
-        diff.deletions = Some(del);
-    }
-
     diff.old_content = None;
     diff.new_content = None;
     diff.content_omitted = true;
+}
+
+// Line counts are text-only. A classified binary is a known zero.
+fn set_binary_line_counts(diff: &mut Diff, binary: bool) {
+    if binary {
+        diff.additions = Some(0);
+        diff.deletions = Some(0);
+    }
 }
 
 fn extract_changed_paths(
@@ -787,34 +552,26 @@ fn process_file_changes(
     base_commit: &Commit,
     changed_paths: &[String],
     cumulative_bytes: &Arc<AtomicUsize>,
-    known_paths: &Arc<std::sync::RwLock<HashSet<String>>>,
-    sent_file_stats: &SentFileStats,
-    stats_only: bool,
     path_prefix: Option<&str>,
     repo_id: Uuid,
+    last_paths: &mut PathStamps,
 ) -> Result<Patch, DiffStreamError> {
     let path_filter: Vec<&str> = changed_paths.iter().map(|s| s.as_str()).collect();
-    let current_diffs = git_service.get_diffs(worktree_path, base_commit, Some(&path_filter))?;
+    let current_diffs =
+        git_service.get_diffs_with_binary_flags(worktree_path, base_commit, Some(&path_filter))?;
 
     let mut ops = Vec::new();
     let mut files_with_diffs = HashSet::new();
 
-    for mut diff in current_diffs {
+    for (mut diff, binary) in current_diffs {
+        set_binary_line_counts(&mut diff, binary);
         let raw_file_path = GitService::diff_path(&diff);
         files_with_diffs.insert(raw_file_path.clone());
-        known_paths.write().unwrap().insert(raw_file_path.clone());
-
-        let abs = worktree_path.join(&raw_file_path);
-        if let Ok(meta) = std::fs::metadata(&abs)
-            && let Ok(mtime) = meta.modified()
-        {
-            sent_file_stats
-                .write()
-                .unwrap()
-                .insert(raw_file_path.clone(), (mtime, meta.len()));
-        }
-
-        apply_stream_omit_policy(&mut diff, cumulative_bytes, stats_only);
+        last_paths.insert(
+            raw_file_path.clone(),
+            path_stamp(&worktree_path.join(&raw_file_path)),
+        );
+        apply_stream_omit_policy(&mut diff, cumulative_bytes);
 
         if let Some(old) = diff.old_path {
             diff.old_path = Some(prefix_path(old, path_prefix));
@@ -831,66 +588,52 @@ fn process_file_changes(
 
     for changed_path in changed_paths {
         if !files_with_diffs.contains(changed_path) {
+            last_paths.remove(changed_path);
             let repo_key = path_prefix.unwrap_or("_");
             let patch = ConversationPatch::remove_repo_diff(repo_key, changed_path);
             ops.extend(patch.0);
-            known_paths.write().unwrap().remove(changed_path);
-            sent_file_stats.write().unwrap().remove(changed_path);
         }
     }
 
     Ok(Patch(ops))
 }
 
-/// Watches `.git/HEAD` and `.git/logs/HEAD` for changes.
-/// Correctly resolves gitdir even for worktrees.
+/// Watch the worktree-specific gitdir so atomic replacements of index and HEAD
+/// continue to be observed. Other Git metadata writes do not invalidate diffs.
 fn setup_git_watcher(
     git: &GitService,
     worktree_path: &Path,
 ) -> Option<(
     Debouncer<RecommendedWatcher, RecommendedCache>,
-    tokio::sync::watch::Receiver<()>,
+    tokio::sync::watch::Receiver<bool>,
 )> {
-    let Ok(gitdir) = git.get_git_dir(worktree_path) else {
-        tracing::warn!(
-            "Failed to open git repo at {:?}, git events will be ignored",
-            worktree_path
-        );
-        return None;
-    };
-
-    // For worktrees, gitdir points to the actual gitdir (e.g. `.git/worktrees/name` or `.git/`).
-    let paths_to_watch = vec![gitdir.join("HEAD"), gitdir.join("logs").join("HEAD")];
-
-    let (tx, rx) = tokio::sync::watch::channel(());
-
-    // Use a short debounce because git operations often touch both files in quick succession.
+    let gitdir = git.get_git_dir(worktree_path).ok()?;
+    let head = gitdir.join("HEAD");
+    let index = gitdir.join("index");
+    let (tx, rx) = tokio::sync::watch::channel(true);
     let mut debouncer = new_debouncer(
         Duration::from_millis(200),
         None,
-        move |res: DebounceEventResult| {
-            if res.is_ok() {
-                let _ = tx.send(());
+        move |res: DebounceEventResult| match res {
+            Ok(events)
+                if events.iter().any(|event| {
+                    !event.kind.is_access()
+                        && event
+                            .paths
+                            .iter()
+                            .any(|path| path == &head || path == &index)
+                }) =>
+            {
+                tx.send_if_modified(|healthy| *healthy);
             }
+            Err(_) => {
+                let _ = tx.send(false);
+            }
+            _ => {}
         },
     )
     .ok()?;
-
-    let mut watched_any = false;
-    for path in paths_to_watch {
-        if path.exists() {
-            if let Err(e) = debouncer.watch(&path, RecursiveMode::NonRecursive) {
-                tracing::debug!("Failed to watch git path {:?}: {}", path, e);
-            } else {
-                watched_any = true;
-            }
-        }
-    }
-
-    if !watched_any {
-        return None;
-    }
-
+    debouncer.watch(&gitdir, RecursiveMode::NonRecursive).ok()?;
     Some((debouncer, rx))
 }
 

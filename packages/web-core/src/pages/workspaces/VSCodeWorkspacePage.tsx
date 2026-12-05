@@ -9,11 +9,6 @@ import { useStyleOverrideThemeSetter } from '@/shared/lib/StyleOverride';
 import { WebviewContextMenu } from '@/integrations/vscode/ContextMenu';
 import { ArrowDownIcon } from '@phosphor-icons/react';
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
-import {
-  useDiffStats,
-  useDiffError,
-  useIsDiffInitialized,
-} from '@/shared/stores/useWorkspaceDiffStore';
 import { usePageTitle } from '@/shared/hooks/usePageTitle';
 import { SessionChatBoxContainer } from '@/features/workspace-chat/ui/SessionChatBoxContainer';
 import {
@@ -50,10 +45,6 @@ function VSCodeChatBox({
   onScrollToUserMessage: (patchKey: string) => void;
   getActiveTurnPatchKey: () => string | null;
 }) {
-  const diffStats = useDiffStats();
-  const diffError = useDiffError();
-  const diffReady = useIsDiffInitialized();
-
   return (
     <SessionChatBoxContainer
       {...(isNewSessionMode && workspaceId
@@ -73,18 +64,6 @@ function VSCodeChatBox({
               mode: 'placeholder' as const,
             })}
       sessions={sessions}
-      filesChanged={diffStats.files_changed}
-      diffStatsStatus={
-        diffError
-          ? diffReady
-            ? 'degraded'
-            : 'error'
-          : diffReady
-            ? 'ready'
-            : 'loading'
-      }
-      linesAdded={diffStats.lines_added}
-      linesRemoved={diffStats.lines_removed}
       disableViewCode
       showOpenWorkspaceButton={false}
       onScrollToPreviousMessage={onScrollToPreviousMessage}

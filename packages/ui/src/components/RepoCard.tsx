@@ -46,6 +46,7 @@ interface RepoCardProps {
   isPushSuccess?: boolean;
   isPushError?: boolean;
   isTargetRemote?: boolean;
+  remoteStatusUnavailable?: boolean;
   branchDropdownContent?: ReactNode;
   selectedAction?: RepoAction;
   onSelectedActionChange?: (action: RepoAction) => void;
@@ -60,8 +61,8 @@ export function RepoCard({
   readOnly = false,
   name,
   targetBranch,
-  commitsAhead = 0,
-  commitsBehind = 0,
+  commitsAhead,
+  commitsBehind,
   prNumber,
   prUrl,
   prStatus,
@@ -70,6 +71,7 @@ export function RepoCard({
   isPushSuccess = false,
   isPushError = false,
   isTargetRemote = false,
+  remoteStatusUnavailable,
   branchDropdownContent,
   selectedAction = 'pull-request',
   onSelectedActionChange,
@@ -100,7 +102,11 @@ export function RepoCard({
         label: t('repoCard.linkPullRequest'),
         icon: LinkIcon,
       },
-      { value: 'auto-merge', label: t('repoCard.autoMerge'), icon: GitMergeIcon },
+      {
+        value: 'auto-merge',
+        label: t('repoCard.autoMerge'),
+        icon: GitMergeIcon,
+      },
     ];
     return options.filter((opt) => {
       if (opt.value === 'pull-request' && hasPrOpen) return false;
@@ -160,17 +166,29 @@ export function RepoCard({
         </div>
 
         {/* Commits ahead/behind indicators */}
-        {commitsAhead > 0 && (
+        {commitsAhead !== undefined && commitsAhead > 0 && (
           <span className="inline-flex items-center gap-0.5 text-xs text-success shrink-0">
             <ArrowUpIcon className="size-icon-xs" weight="bold" />
             <span className="font-medium">{number.format(commitsAhead)}</span>
           </span>
         )}
-        {commitsBehind > 0 && (
+        {commitsBehind !== undefined && commitsBehind > 0 && (
           <span className="inline-flex items-center gap-0.5 text-xs text-error shrink-0">
             <ArrowDownIcon className="size-icon-xs" weight="bold" />
             <span className="font-medium">{number.format(commitsBehind)}</span>
           </span>
+        )}
+
+        {remoteStatusUnavailable ||
+        commitsAhead === undefined ||
+        commitsBehind === undefined ? (
+          <span className="text-xs text-low" title={t('git.statusUnavailable')}>
+            —
+          </span>
+        ) : (
+          (isTargetRemote || prStatus === 'open') && (
+            <span className="text-xs text-low">{t('git.lastFetchedRef')}</span>
+          )
         )}
 
         {!readOnly && (

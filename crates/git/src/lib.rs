@@ -10,9 +10,9 @@ use thiserror::Error;
 use ts_rs::TS;
 use utils::diff::{Diff, DiffChangeKind};
 
+pub mod change_history;
 mod cli;
 mod identity;
-pub mod change_history;
 pub mod publication;
 pub mod reference;
 pub mod repository_push;
@@ -502,10 +502,9 @@ impl GitService {
             let new_blob = (!deleted)
                 .then(|| repo.find_blob(entry.new_file().id()).ok())
                 .flatten();
-            let content_omitted = old_blob
-                .iter()
-                .chain(new_blob.iter())
-                .any(|b| b.is_binary() || b.size() > MAX_INLINE_DIFF_BYTES);
+            let blobs = || old_blob.iter().chain(new_blob.iter());
+            let binary = blobs().any(|blob| blob.is_binary());
+            let content_omitted = binary || blobs().any(|blob| blob.size() > MAX_INLINE_DIFF_BYTES);
             let old_content = if content_omitted {
                 None
             } else {
@@ -516,12 +515,13 @@ impl GitService {
             } else {
                 new_blob.as_ref().and_then(Self::blob_to_string)
             };
-            let counts = (!content_omitted).then(|| {
-                compute_line_change_counts(
-                    old_content.as_deref().unwrap_or(""),
-                    new_content.as_deref().unwrap_or(""),
-                )
-            });
+            let counts = match (binary, old_content.as_deref(), new_content.as_deref()) {
+                (true, _, _) => Some((0, 0)),
+                (_, Some(old), Some(new)) => Some(compute_line_change_counts(old, new)),
+                (_, None, Some(new)) if added => Some((new.lines().count(), 0)),
+                (_, Some(old), None) if deleted => Some((0, old.lines().count())),
+                _ => None,
+            };
             result.push(Diff {
                 change: if added {
                     DiffChangeKind::Added
@@ -943,25 +943,121 @@ impl GitService {
         Ok(Commit::new(oid))
     }
 
-    pub fn get_remote_branch_status(
+    pub fn get_upstream_status(
         &self,
         repo_path: &Path,
         branch_name: &str,
-        base_branch_name: Option<&str>,
     ) -> Result<(usize, usize), GitServiceError> {
-        let repo = Repository::open(repo_path)?;
-        let branch_ref = Self::find_branch(&repo, branch_name)?.into_reference();
-        // base branch is either given or upstream of branch_name
-        let base_branch_ref = if let Some(bn) = base_branch_name {
-            Self::find_branch(&repo, bn)?
-        } else {
-            repo.find_branch(branch_name, BranchType::Local)?
-                .upstream()?
+        let repo = self.open_repo(repo_path)?;
+        let branch = repo.find_branch(branch_name, BranchType::Local)?;
+        self.get_branch_status_inner(&repo, branch.get(), branch.upstream()?.get())
+    }
+
+    /// Refresh only the remote-tracking refs that this panel displays.
+    pub fn refresh_branch_status_refs(
+        &self,
+        repo_path: &Path,
+        branch_name: &str,
+        target_branch: &str,
+        show_upstream: bool,
+    ) -> Result<(), GitServiceError> {
+        let repo = self.open_repo(repo_path)?;
+        let mut refs = std::collections::BTreeSet::new();
+        if let Some(target) = Self::status_remote_target(&repo, target_branch)? {
+            refs.insert(target);
         }
-        .into_reference();
-        let remote = self.get_remote_from_branch_ref(&repo, &base_branch_ref)?;
-        self.fetch_all_from_remote(&repo, &remote)?;
-        self.get_branch_status_inner(&repo, &branch_ref, &base_branch_ref)
+        if show_upstream {
+            let local = repo.find_branch(branch_name, BranchType::Local)?;
+            if let Some(name) = local.get().name()
+                && let Ok(upstream) = repo.branch_upstream_name(name)
+                && let Some(upstream) = upstream.as_str()
+                && upstream.starts_with("refs/remotes/")
+            {
+                refs.insert(upstream.to_owned());
+            }
+        }
+
+        for dest in refs {
+            let remote_name = repo.branch_remote_name(&dest)?;
+            let remote = repo.find_remote(remote_name.as_str().ok_or_else(|| {
+                GitServiceError::InvalidRepository("Invalid remote name".into())
+            })?)?;
+            let source = remote
+                .refspecs()
+                .find(|spec| spec.direction() == git2::Direction::Fetch && spec.dst_matches(&dest))
+                .ok_or_else(|| {
+                    GitServiceError::InvalidRepository("Missing fetch refspec for target".into())
+                })?
+                .rtransform(&dest)?;
+            let source = source
+                .as_str()
+                .filter(|name| name.starts_with("refs/heads/"))
+                .ok_or_else(|| {
+                    GitServiceError::InvalidRepository("Invalid remote branch name".into())
+                })?;
+            self.fetch_from_remote(&repo, &remote, &format!("+{source}:{dest}"), true)?;
+        }
+        Ok(())
+    }
+
+    /// Infer a remote-tracking target from its configured mapping even when no
+    /// local copy of that ref is available yet.
+    pub fn status_target_is_remote(
+        &self,
+        repo: &Path,
+        target: &str,
+    ) -> Result<bool, GitServiceError> {
+        Ok(Self::status_remote_target(&self.open_repo(repo)?, target)?.is_some())
+    }
+
+    fn status_remote_target(
+        repo: &Repository,
+        target: &str,
+    ) -> Result<Option<String>, GitServiceError> {
+        if repo.find_branch(target, BranchType::Local).is_ok() {
+            return Ok(None);
+        }
+        if let Ok(branch) = repo.find_branch(target, BranchType::Remote) {
+            let reference = branch.get().resolve()?;
+            return Ok(reference.name().map(str::to_owned));
+        }
+        let reference = format!("refs/remotes/{target}");
+        Ok((git2::Reference::is_valid_name(&reference)
+            && repo.branch_remote_name(&reference).is_ok())
+        .then_some(reference))
+    }
+
+    /// Read operation markers and index conflicts in a linked worktree.
+    pub fn worktree_operation(
+        &self,
+        worktree: &Path,
+    ) -> Result<(Option<ConflictOp>, Vec<String>), GitServiceError> {
+        use git2::RepositoryState;
+        let repo = self.open_repo(worktree)?;
+        let op = match repo.state() {
+            RepositoryState::Rebase
+            | RepositoryState::RebaseInteractive
+            | RepositoryState::RebaseMerge
+            | RepositoryState::ApplyMailbox
+            | RepositoryState::ApplyMailboxOrRebase => Some(ConflictOp::Rebase),
+            RepositoryState::Merge => Some(ConflictOp::Merge),
+            RepositoryState::CherryPick | RepositoryState::CherryPickSequence => {
+                Some(ConflictOp::CherryPick)
+            }
+            RepositoryState::Revert | RepositoryState::RevertSequence => Some(ConflictOp::Revert),
+            _ => None,
+        };
+        let mut paths = std::collections::BTreeSet::new();
+        for conflict in repo.index()?.conflicts()? {
+            let conflict = conflict?;
+            for entry in [conflict.ancestor, conflict.our, conflict.their]
+                .into_iter()
+                .flatten()
+            {
+                paths.insert(String::from_utf8_lossy(&entry.path).into_owned());
+            }
+        }
+        Ok((op, paths.into_iter().collect()))
     }
 
     pub fn is_worktree_clean(&self, worktree_path: &Path) -> Result<bool, GitServiceError> {
@@ -1024,17 +1120,6 @@ impl GitService {
         let repo = self.open_repo(repo_path).ok()?;
         let head = repo.head().ok()?;
         head.target().map(Commit::new)
-    }
-
-    /// Returns true if HEAD's first parent is `expected_parent_oid` (i.e., HEAD is a simple commit on top of it).
-    pub fn is_head_child_of(&self, repo_path: &Path, expected_parent_oid: git2::Oid) -> bool {
-        let check = || -> Option<bool> {
-            let repo = self.open_repo(repo_path).ok()?;
-            let oid = repo.head().ok()?.target()?;
-            let parent = repo.find_commit(oid).ok()?.parent(0).ok()?;
-            Some(parent.id() == expected_parent_oid)
-        };
-        check().unwrap_or(false)
     }
 
     /// Get current HEAD information including branch name and commit OID
@@ -1744,6 +1829,7 @@ impl GitService {
         repo: &Repository,
         remote: &Remote,
         refspec: &str,
+        only_requested_ref: bool,
     ) -> Result<(), GitServiceError> {
         // Get the remote
         let remote_url = remote
@@ -1751,7 +1837,7 @@ impl GitService {
             .ok_or_else(|| GitServiceError::InvalidRepository("Remote has no URL".to_string()))?;
 
         let git_cli = GitCli::new();
-        if let Err(e) = git_cli.fetch_with_refspec(repo.path(), remote_url, refspec) {
+        if let Err(e) = git_cli.fetch_ref(repo.path(), remote_url, refspec, only_requested_ref) {
             tracing::error!("Fetch from GitHub failed: {}", e);
             return Err(e.into());
         }
@@ -1773,19 +1859,7 @@ impl GitService {
         let remote_prefix = format!("refs/remotes/{remote_name}/");
         let src_ref = dest_ref.replacen(&remote_prefix, "refs/heads/", 1);
         let refspec = format!("+{src_ref}:{dest_ref}");
-        self.fetch_from_remote(repo, &remote, &refspec)
-    }
-
-    /// Fetch from remote repository using native git authentication
-    fn fetch_all_from_remote(
-        &self,
-        repo: &Repository,
-        remote: &Remote,
-    ) -> Result<(), GitServiceError> {
-        let default_remote = self.default_remote(repo, repo.path())?;
-        let remote_name = remote.name().unwrap_or(&default_remote.name);
-        let refspec = format!("+refs/heads/*:refs/remotes/{remote_name}/*");
-        self.fetch_from_remote(repo, remote, &refspec)
+        self.fetch_from_remote(repo, &remote, &refspec, false)
     }
 
     /// Collect file statistics from recent commits for ranking purposes
@@ -1895,6 +1969,97 @@ pub fn compute_line_change_counts(old: &str, new: &str) -> (usize, usize) {
 #[cfg(test)]
 mod summary_read_failure_tests {
     use super::*;
+
+    #[test]
+    fn panel_refresh_fetches_only_selected_ref_with_custom_mapping() {
+        let remote_dir = tempfile::tempdir().unwrap();
+        let checkout_dir = tempfile::tempdir().unwrap();
+        let remote = Repository::init_bare(remote_dir.path()).unwrap();
+        let checkout = Repository::init(checkout_dir.path()).unwrap();
+        let sig = git2::Signature::now("Fixture", "fixture@example.invalid").unwrap();
+        let tree_id = remote.treebuilder(None).unwrap().write().unwrap();
+        let tree = remote.find_tree(tree_id).unwrap();
+        let old = remote
+            .commit(Some("refs/heads/main"), &sig, &sig, "base", &tree, &[])
+            .unwrap();
+        let parent = remote.find_commit(old).unwrap();
+        let new = remote
+            .commit(
+                Some("refs/heads/main"),
+                &sig,
+                &sig,
+                "advance",
+                &tree,
+                &[&parent],
+            )
+            .unwrap();
+        remote
+            .reference("refs/heads/other", new, true, "fixture")
+            .unwrap();
+        remote
+            .reference("refs/tags/auto", new, true, "fixture")
+            .unwrap();
+
+        let mut config = checkout.config().unwrap();
+        config
+            .set_str("remote.origin.url", remote_dir.path().to_str().unwrap())
+            .unwrap();
+        config
+            .set_str(
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/mirror/*",
+            )
+            .unwrap();
+        config.set_bool("fetch.prune", true).unwrap();
+        config.set_bool("fetch.pruneTags", true).unwrap();
+        checkout
+            .odb()
+            .unwrap()
+            .write(git2::ObjectType::Tree, b"")
+            .unwrap();
+        let remote_odb = remote.odb().unwrap();
+        let base = remote_odb.read(old).unwrap();
+        checkout
+            .odb()
+            .unwrap()
+            .write(git2::ObjectType::Commit, base.data())
+            .unwrap();
+        for name in [
+            "refs/heads/main",
+            "refs/remotes/origin/mirror/main",
+            "refs/remotes/origin/mirror/obsolete",
+        ] {
+            checkout.reference(name, old, true, "fixture").unwrap();
+        }
+        let git = GitService::new();
+        git.refresh_branch_status_refs(checkout_dir.path(), "main", "main", false)
+            .unwrap();
+        assert_eq!(
+            checkout
+                .refname_to_id("refs/remotes/origin/mirror/main")
+                .unwrap(),
+            old
+        );
+        git.refresh_branch_status_refs(checkout_dir.path(), "main", "origin/mirror/main", false)
+            .unwrap();
+        assert_eq!(
+            checkout
+                .refname_to_id("refs/remotes/origin/mirror/main")
+                .unwrap(),
+            new
+        );
+        assert!(
+            checkout
+                .find_reference("refs/remotes/origin/mirror/obsolete")
+                .is_ok()
+        );
+        assert!(
+            checkout
+                .find_reference("refs/remotes/origin/mirror/other")
+                .is_err()
+        );
+        assert!(checkout.find_reference("refs/tags/auto").is_err());
+    }
 
     #[test]
     fn missing_modified_content_is_not_a_deletion() {

@@ -161,10 +161,6 @@ interface ToolbarActionsProps {
 }
 
 interface StatsProps {
-  filesChanged?: number;
-  diffStatsStatus?: 'loading' | 'error' | 'degraded' | 'ready';
-  linesAdded?: number;
-  linesRemoved?: number;
   hasConflicts?: boolean;
   conflictedFilesCount?: number;
   onResolveConflicts?: () => void;
@@ -357,8 +353,7 @@ export function SessionChatBox<TExecutor extends string = string>({
   isMobile,
   runningActionLabel,
 }: SessionChatBoxProps<TExecutor>) {
-  const { t, i18n } = useTranslation('tasks');
-  const number = new Intl.NumberFormat(i18n.resolvedLanguage ?? 'en');
+  const { t } = useTranslation('tasks');
   const getActionButtonA11yProps = (
     label: string,
     decision: SessionRuntimeActionDecision
@@ -544,11 +539,6 @@ export function SessionChatBox<TExecutor extends string = string>({
       : isLatestSelected
         ? t('conversation.sessions.latest')
         : t('conversation.sessions.previous');
-
-  // Stats
-  const filesChanged = stats?.filesChanged ?? 0;
-  const linesAdded = stats?.linesAdded;
-  const linesRemoved = stats?.linesRemoved;
 
   // Render action buttons based on status
   const renderActionButtons = () => {
@@ -991,80 +981,14 @@ export function SessionChatBox<TExecutor extends string = string>({
                       actionIcon={ArrowsOutIcon}
                       className="min-w-0"
                     />
-                  ) : stats?.diffStatsStatus &&
-                    stats.diffStatsStatus !== 'ready' ? (
-                    <span
-                      role="status"
-                      className="text-sm text-low truncate"
-                      title={
-                        stats.diffStatsStatus === 'degraded'
-                          ? t('diff.degraded')
-                          : stats.diffStatsStatus === 'loading'
-                            ? t('common:states.loading')
-                            : t('diff.unavailable')
-                      }
-                    >
-                      {stats.diffStatsStatus === 'loading'
-                        ? t('common:states.loading')
-                        : t('diff.unavailable')}
-                      {stats.diffStatsStatus === 'degraded' &&
-                        ` (${t('diff.filesChanged', { count: filesChanged, formattedCount: number.format(filesChanged) })})`}
-                    </span>
                   ) : onViewCode ? (
                     <PrimaryButton
                       variant="tertiary"
                       onClick={onViewCode}
+                      value={t('common:sections.viewChanges')}
                       className="min-w-0"
-                    >
-                      <span className="text-sm space-x-half whitespace-nowrap truncate">
-                        <span>
-                          {t('diff.filesChanged', {
-                            count: filesChanged,
-                            formattedCount: number.format(filesChanged),
-                          })}
-                        </span>
-                        {(linesAdded !== undefined ||
-                          linesRemoved !== undefined) && (
-                          <span className="space-x-half">
-                            {linesAdded !== undefined && (
-                              <span className="text-success">
-                                +{number.format(linesAdded)}
-                              </span>
-                            )}
-                            {linesRemoved !== undefined && (
-                              <span className="text-error">
-                                -{number.format(linesRemoved)}
-                              </span>
-                            )}
-                          </span>
-                        )}
-                      </span>
-                    </PrimaryButton>
-                  ) : (
-                    <span className="text-sm text-low space-x-half whitespace-nowrap truncate min-w-0">
-                      <span>
-                        {t('diff.filesChanged', {
-                          count: filesChanged,
-                          formattedCount: number.format(filesChanged),
-                        })}
-                      </span>
-                      {(linesAdded !== undefined ||
-                        linesRemoved !== undefined) && (
-                        <span className="space-x-half">
-                          {linesAdded !== undefined && (
-                            <span className="text-success">
-                              +{number.format(linesAdded)}
-                            </span>
-                          )}
-                          {linesRemoved !== undefined && (
-                            <span className="text-error">
-                              -{number.format(linesRemoved)}
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </span>
-                  )}
+                    />
+                  ) : null}
                 </>
               )}
             </>

@@ -39,7 +39,7 @@ use executors::{
         RunAttemptRequest, WorkspaceMode, WorkspaceReference,
     },
 };
-use futures::{FutureExt, TryStreamExt, stream::select};
+use futures::{FutureExt, StreamExt, TryStreamExt, stream::select};
 use git::GitService;
 use services::services::{
     approvals::Approvals,
@@ -1869,102 +1869,81 @@ impl ContainerService for LocalContainerService {
     async fn stream_diff(
         &self,
         workspace: &Workspace,
-        stats_only: bool,
     ) -> Result<futures::stream::BoxStream<'static, Result<LogMsg, std::io::Error>>, ContainerError>
     {
-        if workspace.is_direct_folder() {
-            return Ok(Box::pin(futures::stream::empty()));
-        }
-        let workspace_repos =
-            WorkspaceRepo::find_by_workspace_id(&self.db.pool, workspace.id).await?;
-        let target_branches: HashMap<_, _> = workspace_repos
-            .iter()
-            .map(|wr| (wr.repo_id, wr.target_branch.clone()))
-            .collect();
-
-        let repositories =
-            WorkspaceRepo::find_repos_for_workspace(&self.db.pool, workspace.id).await?;
-
-        let mut streams = Vec::new();
-
         let lifecycle = services::services::workspace_lifecycle::lock(workspace.id).await;
         let workspace = Workspace::find_by_id(&self.db.pool, workspace.id)
             .await?
             .ok_or_else(|| ContainerError::Other(anyhow!("Workspace missing")))?;
-        let archived = workspace.archived;
-        let workspace_root = if archived {
-            PathBuf::from(workspace.container_ref.as_deref().unwrap_or(""))
-        } else if workspace.is_execution_only() {
-            services::services::workspace_usage::inspection_root(&workspace)
-                .map_err(ContainerError::Other)?
-        } else {
-            PathBuf::from(
-                self.ensure_container_exists_locked(&workspace, &lifecycle)
-                    .await?,
-            )
-        };
+        let repositories =
+            WorkspaceRepo::find_repos_with_target_branch_for_workspace(&self.db.pool, workspace.id)
+                .await?;
         drop(lifecycle);
+        if repositories.is_empty() {
+            return Err(ContainerError::Other(anyhow!(
+                "No Git repositories available"
+            )));
+        }
 
-        for repo in repositories {
-            let worktree_path = repo.worktree_dir(&workspace_root);
-            let branch = &workspace.branch;
-
-            let Some(target_branch) = target_branches.get(&repo.id) else {
-                tracing::warn!(
-                    "Skipping diff stream for repo {}: no target branch configured",
-                    repo.name
-                );
-                continue;
+        type RepoDiffStream = futures::stream::BoxStream<'static, Result<LogMsg, std::io::Error>>;
+        let mut streams: Vec<RepoDiffStream> = Vec::with_capacity(repositories.len());
+        for entry in repositories {
+            let repo = entry.repo;
+            let inspected =
+                services::services::workspace_usage::inspection_worktree(&workspace, &repo);
+            let committed = workspace.archived
+                && (workspace.worktree_deleted
+                    || workspace.container_ref.as_ref().is_none_or(|root| {
+                        matches!(repo.worktree_dir(Path::new(root)).symlink_metadata(),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+                    }));
+            let worktree_path = if committed {
+                PathBuf::new()
+            } else {
+                inspected.map_err(ContainerError::Other)?
             };
-
-            let base_commit = match self
-                .git()
-                .get_base_commit(&repo.path, branch, target_branch)
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    tracing::warn!(
-                        "Skipping diff stream for repo {}: failed to get base commit: {}",
-                        repo.name,
-                        e
-                    );
-                    continue;
-                }
-            };
-
+            let branch = workspace.branch.clone();
+            let target_branch = entry.target_branch;
+            let git = self.git().clone();
             let args = diff_stream::DiffStreamArgs {
-                git_service: self.git().clone(),
+                git_service: git,
                 db: self.db().clone(),
                 workspace_id: workspace.id,
                 repo_id: repo.id,
                 repo_path: repo.path.clone(),
-                worktree_path: worktree_path.clone(),
-                branch: branch.to_string(),
-                target_branch: target_branch.clone(),
-                base_commit: base_commit.clone(),
-                stats_only,
+                worktree_path,
+                branch,
+                target_branch,
                 path_prefix: Some(repo.worktree_name().to_owned()),
             };
-            let stream: futures::stream::BoxStream<'static, Result<LogMsg, std::io::Error>> =
-                if archived && (workspace.worktree_deleted || !args.worktree_path.is_dir()) {
-                    Box::pin(futures::stream::iter(
-                        diff_stream::archived_snapshot(&args)
-                            .map_err(|error| ContainerError::Other(anyhow!(error)))?
-                            .into_iter()
-                            .map(Ok),
-                    ))
-                } else {
-                    Box::pin(self.create_live_diff_stream(args).await?)
-                };
-            streams.push(stream);
+            if committed {
+                let messages =
+                    tokio::task::spawn_blocking(move || diff_stream::archived_snapshot(&args))
+                        .await
+                        .map_err(|error| ContainerError::Other(error.into()))?
+                        .map_err(|error| ContainerError::Other(error.into()))?;
+                streams.push(Box::pin(futures::stream::iter(
+                    messages.into_iter().map(Ok),
+                )));
+            } else {
+                streams.push(Box::pin(self.create_live_diff_stream(args).await?));
+            }
         }
 
-        if streams.is_empty() {
-            return Ok(Box::pin(futures::stream::empty()));
-        }
-
-        // Merge all streams into one
-        Ok(Box::pin(futures::stream::select_all(streams)))
+        // An incomplete initial snapshot cannot be presented as an empty diff.
+        let mut remaining = streams.len();
+        let stream = futures::stream::select_all(streams).filter_map(move |message| {
+            let message = if matches!(message, Ok(LogMsg::Ready)) {
+                remaining -= 1;
+                (remaining == 0).then_some(message)
+            } else {
+                Some(message)
+            };
+            futures::future::ready(message)
+        });
+        Ok(Box::pin(stream.chain(futures::stream::once(async {
+            Ok(LogMsg::Finished)
+        }))))
     }
 
     async fn try_commit_changes(&self, ctx: &ExecutionContext) -> Result<bool, ContainerError> {

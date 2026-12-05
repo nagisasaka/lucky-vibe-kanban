@@ -116,6 +116,7 @@ export const RightSidebar = memo(function RightSidebar({
         expanded: gitExpanded,
         content: (
           <GitPanelContainer
+            key={selectedWorkspace?.id}
             selectedWorkspace={selectedWorkspace}
             repos={repos}
           />

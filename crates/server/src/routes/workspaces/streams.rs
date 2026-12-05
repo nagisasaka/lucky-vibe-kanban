@@ -13,12 +13,6 @@ use crate::{
 };
 
 #[derive(Debug, Deserialize)]
-pub struct DiffStreamQuery {
-    #[serde(default)]
-    pub stats_only: bool,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct WorkspaceStreamQuery {
     pub archived: Option<bool>,
     pub limit: Option<i64>,
@@ -39,14 +33,11 @@ pub async fn stream_workspaces_ws(
 
 pub async fn stream_workspace_diff_ws(
     ws: LocalWsUpgrade,
-    Query(params): Query<DiffStreamQuery>,
     Extension(workspace): Extension<db::models::workspace::Workspace>,
     State(deployment): State<DeploymentImpl>,
 ) -> impl IntoResponse {
-    let _ = deployment.container().touch(&workspace).await;
-    let stats_only = params.stats_only;
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = handle_workspace_diff_ws(socket, deployment, workspace, stats_only).await {
+        if let Err(e) = handle_workspace_diff_ws(socket, deployment, workspace).await {
             tracing::warn!("diff WS closed: {}", e);
         }
     })
@@ -56,28 +47,32 @@ async fn handle_workspace_diff_ws(
     mut socket: LocalWebSocket,
     deployment: DeploymentImpl,
     workspace: db::models::workspace::Workspace,
-    stats_only: bool,
 ) -> anyhow::Result<()> {
-    use futures_util::{StreamExt, TryStreamExt};
+    use futures_util::StreamExt;
     use utils::log_msg::LogMsg;
 
-    let stream = deployment
-        .container()
-        .stream_diff(&workspace, stats_only)
-        .await?;
-
-    let mut stream = stream.map_ok(|msg: LogMsg| msg.to_ws_message_unchecked());
-
+    let mut stream = match deployment.container().stream_diff(&workspace).await {
+        Ok(stream) => stream,
+        Err(error) => {
+            send_diff_unavailable(&mut socket).await?;
+            return Err(error.into());
+        }
+    };
+    let mut ready = false;
     loop {
         tokio::select! {
             item = stream.next() => {
                 match item {
                     Some(Ok(msg)) => {
-                        if socket.send(msg).await.is_err() {
+                        ready |= matches!(msg, LogMsg::Ready);
+                        if socket.send(msg.to_ws_message_unchecked()).await.is_err() {
                             break;
                         }
                     }
                     Some(Err(e)) => {
+                        if !ready {
+                            send_diff_unavailable(&mut socket).await?;
+                        }
                         tracing::error!("stream error: {}", e);
                         break;
                     }
@@ -93,6 +88,17 @@ async fn handle_workspace_diff_ws(
                 }
             }
         }
+    }
+    Ok(())
+}
+
+async fn send_diff_unavailable(socket: &mut LocalWebSocket) -> anyhow::Result<()> {
+    use utils::log_msg::LogMsg;
+    let unavailable = LogMsg::JsonPatch(serde_json::from_value(serde_json::json!([
+        { "op": "add", "path": "/unavailable", "value": true }
+    ]))?);
+    for message in [unavailable, LogMsg::Ready, LogMsg::Finished] {
+        socket.send(message.to_ws_message_unchecked()).await?;
     }
     Ok(())
 }

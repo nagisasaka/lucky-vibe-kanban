@@ -23,23 +23,12 @@ import { MessageEditProvider } from '@/features/workspace-chat/model/contexts/Me
 import { RetryUiProvider } from '@/features/workspace-chat/model/contexts/RetryUiContext';
 import { ApprovalFeedbackProvider } from '@/features/workspace-chat/model/contexts/ApprovalFeedbackContext';
 import { forwardWheelToScroller } from '@/features/workspace-chat/ui/forwardWheelToScroller';
-import {
-  useDiffStats,
-  useDiffError,
-  useIsDiffInitialized,
-} from '@/shared/stores/useWorkspaceDiffStore';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
 import { useHostId } from '@/shared/providers/HostIdProvider';
 import { WorkspaceWorkflowLink } from '@/shared/components/WorkspaceWorkflowLink';
 import { ExecutionInspectionPanel } from '@/features/workspace-chat/ui/ExecutionInspectionPanel';
 
-/**
- * Isolated component that reads diffStats from WorkspaceContext.
- * By pushing the context subscription down to this leaf, the parent
- * WorkspacesMainContainer (and its ConversationList child) no longer
- * rerenders when diffs/comments/repos stream in.
- */
-function ChatBoxWithDiffStats({
+function WorkspaceChatBox({
   session,
   workspaceId,
   isNewSessionMode,
@@ -62,10 +51,6 @@ function ChatBoxWithDiffStats({
   onScrollToUserMessage: (patchKey: string) => void;
   getActiveTurnPatchKey: () => string | null;
 }) {
-  const diffStats = useDiffStats();
-  const diffError = useDiffError();
-  const diffReady = useIsDiffInitialized();
-
   return (
     <SessionChatBoxContainer
       {...(isNewSessionMode && workspaceId
@@ -85,18 +70,6 @@ function ChatBoxWithDiffStats({
               mode: 'placeholder' as const,
             })}
       sessions={sessions}
-      filesChanged={diffStats.files_changed}
-      diffStatsStatus={
-        diffError
-          ? diffReady
-            ? 'degraded'
-            : 'error'
-          : diffReady
-            ? 'ready'
-            : 'loading'
-      }
-      linesAdded={diffStats.lines_added}
-      linesRemoved={diffStats.lines_removed}
       disableViewCode={false}
       showOpenWorkspaceButton={false}
       onScrollToPreviousMessage={onScrollToPreviousMessage}
@@ -264,7 +237,7 @@ export const WorkspacesMainContainer = forwardRef<
       onSelectSession={onSelectSession}
     />
   ) : selectedWorkspace.usage === 'interactive' ? (
-    <ChatBoxWithDiffStats
+    <WorkspaceChatBox
       session={session}
       workspaceId={workspaceWithSession?.id}
       isNewSessionMode={isNewSessionMode}

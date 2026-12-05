@@ -23,16 +23,28 @@ pub async fn load_workspace_middleware(
         axum::http::Method::GET | axum::http::Method::HEAD | axum::http::Method::OPTIONS
     );
     let owner_stop = request.uri().path().ends_with("/execution/stop");
-    let _admission =
-        if mutating && !owner_stop && !request.uri().path().ends_with("/archive/confirm") {
-            Some(
-                services::services::integration_admission::MUTATIONS
-                    .lock()
-                    .await,
-            )
-        } else {
-            None
-        };
+    // The Git panel only refreshes remote-tracking refs. Keep Workspace
+    // authorization below, without blocking unrelated mutations on Git I/O.
+    let remote_status_refresh = request.method() == axum::http::Method::POST
+        && request
+            .extensions()
+            .get::<axum::extract::OriginalUri>()
+            .is_some_and(|uri| {
+                uri.0.path() == format!("/api/workspaces/{workspace_id}/git/status/refresh")
+            });
+    let _admission = if mutating
+        && !owner_stop
+        && !remote_status_refresh
+        && !request.uri().path().ends_with("/archive/confirm")
+    {
+        Some(
+            services::services::integration_admission::MUTATIONS
+                .lock()
+                .await,
+        )
+    } else {
+        None
+    };
     load_workspace_from_pool(
         State(deployment.db().pool.clone()),
         Path(workspace_id),

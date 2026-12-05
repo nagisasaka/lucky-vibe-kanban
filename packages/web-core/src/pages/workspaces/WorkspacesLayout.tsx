@@ -384,7 +384,7 @@ export function WorkspacesLayout() {
                     mobileTab !== 'changes' && 'hidden'
                   )}
                 >
-                  {selectedWorkspace?.id && (
+                  {mobileTab === 'changes' && selectedWorkspace?.id && (
                     <ChangesPanelContainer
                       className=""
                       workspaceId={selectedWorkspace.id}

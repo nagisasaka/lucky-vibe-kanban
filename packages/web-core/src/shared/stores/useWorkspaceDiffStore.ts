@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Diff, DiffStats, UnifiedPrComment } from 'shared/types';
+import type { Diff, UnifiedPrComment } from 'shared/types';
 import type { NormalizedGitHubComment } from '@/shared/hooks/useWorkspaceContext';
 
 // ---------------------------------------------------------------------------
@@ -10,11 +10,6 @@ import type { NormalizedGitHubComment } from '@/shared/hooks/useWorkspaceContext
 
 const EMPTY_DIFFS: Diff[] = [];
 const EMPTY_DIFF_PATHS: Set<string> = new Set();
-const EMPTY_DIFF_STATS: DiffStats = {
-  files_changed: 0,
-  lines_added: 0,
-  lines_removed: 0,
-};
 const EMPTY_COMMENTS: UnifiedPrComment[] = [];
 const EMPTY_NORMALIZED: NormalizedGitHubComment[] = [];
 const EMPTY_FILES: string[] = [];
@@ -34,7 +29,8 @@ interface WorkspaceDiffData {
   isDiffInitialized: boolean;
   diffs: Diff[];
   diffPaths: Set<string>;
-  diffStats: DiffStats;
+  refreshDiff: () => void;
+  includesCommittedSnapshot: boolean;
   gitHubComments: UnifiedPrComment[];
   isGitHubCommentsLoading: boolean;
   showGitHubComments: boolean;
@@ -46,6 +42,8 @@ interface WorkspaceDiffData {
 }
 
 interface WorkspaceDiffState extends WorkspaceDiffData {
+  visibleChangesWorkspaceId: string | null;
+  setVisibleChangesWorkspace: (id: string, visible: boolean) => void;
   /** Batch-update all diff data fields. Called by WorkspaceProvider. */
   setWorkspaceDiffData: (data: WorkspaceDiffData) => void;
   /** Reset to defaults. Called on workspace switch / unmount. */
@@ -57,7 +55,8 @@ const DEFAULT_DATA: WorkspaceDiffData = {
   isDiffInitialized: false,
   diffs: EMPTY_DIFFS,
   diffPaths: EMPTY_DIFF_PATHS,
-  diffStats: EMPTY_DIFF_STATS,
+  refreshDiff: () => {},
+  includesCommittedSnapshot: false,
   gitHubComments: EMPTY_COMMENTS,
   isGitHubCommentsLoading: false,
   showGitHubComments: false,
@@ -74,6 +73,14 @@ const DEFAULT_DATA: WorkspaceDiffData = {
 
 export const useWorkspaceDiffStore = create<WorkspaceDiffState>()((set) => ({
   ...DEFAULT_DATA,
+  visibleChangesWorkspaceId: null,
+  setVisibleChangesWorkspace: (id, visible) =>
+    set((state) => {
+      if (visible) return { visibleChangesWorkspaceId: id };
+      return state.visibleChangesWorkspaceId === id
+        ? { visibleChangesWorkspaceId: null }
+        : state;
+    }),
 
   setWorkspaceDiffData: (data) => set(data),
 
@@ -91,7 +98,9 @@ export const useIsDiffInitialized = () =>
 
 export const useDiffPaths = () => useWorkspaceDiffStore((s) => s.diffPaths);
 
-export const useDiffStats = () => useWorkspaceDiffStore((s) => s.diffStats);
+export const useRefreshDiff = () => useWorkspaceDiffStore((s) => s.refreshDiff);
+export const useIncludesCommittedSnapshot = () =>
+  useWorkspaceDiffStore((s) => s.includesCommittedSnapshot);
 
 export const useStoreDiffGitHubComments = () =>
   useWorkspaceDiffStore((s) => s.gitHubComments);

@@ -1,6 +1,8 @@
-import { useCallback, useMemo } from 'react';
-import type { Diff, PatchType } from 'shared/types';
+import { useCallback, useMemo, useState } from 'react';
+import type { PatchType } from 'shared/types';
 import { useJsonPatchWsStream } from '@/shared/hooks/useJsonPatchWsStream';
+import { useHostId } from '@/shared/providers/HostIdProvider';
+import { useTranslation } from 'react-i18next';
 
 interface RepoDiffEntries {
   [filePath: string]: PatchType;
@@ -12,34 +14,22 @@ interface DiffEntries {
 
 type DiffStreamEvent = {
   entries: DiffEntries;
+  includesCommittedSnapshot?: boolean;
+  unavailable?: boolean;
 };
-
-export interface UseDiffStreamOptions {
-  statsOnly?: boolean;
-}
-
-interface UseDiffStreamResult {
-  diffs: Diff[];
-  error: string | null;
-  isInitialized: boolean;
-}
 
 export const useDiffStream = (
   workspaceId: string | null,
   enabled: boolean,
-  options?: UseDiffStreamOptions
-): UseDiffStreamResult => {
-  const endpoint = (() => {
-    if (!workspaceId) return undefined;
-    const query = `/api/workspaces/${workspaceId}/git/diff/ws`;
-    if (typeof options?.statsOnly === 'boolean') {
-      const params = new URLSearchParams();
-      params.set('stats_only', String(options.statsOnly));
-      return `${query}?${params.toString()}`;
-    } else {
-      return query;
-    }
-  })();
+  snapshotKey: string
+) => {
+  const hostId = useHostId();
+  const { t } = useTranslation('tasks');
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const endpoint = workspaceId
+    ? `/api/workspaces/${workspaceId}/git/diff/ws?${new URLSearchParams({ revision: String(revision), host: hostId ?? '', snapshot: snapshotKey })}`
+    : undefined;
 
   const initialData = useCallback(
     (): DiffStreamEvent => ({
@@ -56,6 +46,7 @@ export const useDiffStream = (
   );
 
   const diffs = useMemo(() => {
+    if (data?.unavailable) return [];
     return Object.values(data?.entries ?? {})
       .flatMap((repoEntries) => Object.values(repoEntries ?? {}))
       .filter(
@@ -65,5 +56,13 @@ export const useDiffStream = (
       .map((entry) => entry.content);
   }, [data?.entries]);
 
-  return { diffs, error, isInitialized };
+  return {
+    diffs,
+    error: data?.unavailable ? t('diff.unavailable') : error,
+    isInitialized,
+    refresh,
+    includesCommittedSnapshot: Boolean(
+      !data?.unavailable && data?.includesCommittedSnapshot
+    ),
+  };
 };

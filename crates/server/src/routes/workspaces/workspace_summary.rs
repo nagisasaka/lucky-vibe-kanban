@@ -11,7 +11,6 @@ use db::models::{
 use deployment::Deployment;
 use executors::runtime::AgentRunStatus;
 use serde::{Deserialize, Serialize};
-use services::services::diff_stream::DiffStats as WorkspaceDiffStats;
 use ts_rs::TS;
 use utils::response::ApiResponse;
 use uuid::Uuid;
@@ -38,12 +37,6 @@ pub struct WorkspaceSummary {
     pub has_pending_input: bool,
     /// Whether a current run's Goal is interrupted.
     pub has_blocked_goal: bool,
-    /// Number of files with changes
-    pub files_changed: Option<usize>,
-    /// Total lines added across all files
-    pub lines_added: Option<usize>,
-    /// Total lines removed across all files
-    pub lines_removed: Option<usize>,
     /// Creation time of the latest canonical AgentRun (including waits and retries).
     #[ts(optional)]
     pub latest_process_started_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -72,23 +65,21 @@ pub struct WorkspaceSummaryResponse {
     pub summaries: Vec<WorkspaceSummary>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, TS)]
-pub struct DiffStats {
-    pub files_changed: usize,
-    pub lines_added: usize,
-    pub lines_removed: usize,
-}
-
-/// Fetch summary information for workspaces filtered by archived status.
-/// This endpoint returns data that cannot be efficiently included in the streaming endpoint.
 #[axum::debug_handler]
 pub async fn get_workspace_summaries(
     State(deployment): State<DeploymentImpl>,
     Json(request): Json<WorkspaceSummaryRequest>,
 ) -> Result<ResponseJson<ApiResponse<WorkspaceSummaryResponse>>, ApiError> {
-    let pool = &deployment.db().pool;
-    let archived = request.archived;
+    let summaries = workspace_summaries(&deployment.db().pool, request.archived).await?;
+    Ok(ResponseJson(ApiResponse::success(
+        WorkspaceSummaryResponse { summaries },
+    )))
+}
 
+async fn workspace_summaries(
+    pool: &sqlx::SqlitePool,
+    archived: bool,
+) -> Result<Vec<WorkspaceSummary>, sqlx::Error> {
     // 1. Fetch all workspaces with the given archived status
     let workspace_statuses = Workspace::find_all_with_status(pool, Some(archived), None).await?;
     // The legacy workspace patch stream does not observe AgentRun transitions.
@@ -105,9 +96,7 @@ pub async fn get_workspace_summaries(
         .collect();
 
     if workspaces.is_empty() {
-        return Ok(ResponseJson(ApiResponse::success(
-            WorkspaceSummaryResponse { summaries: vec![] },
-        )));
+        return Ok(vec![]);
     }
 
     // 2. Fetch canonical AgentRun state for workspaces with this archived status
@@ -155,36 +144,11 @@ pub async fn get_workspace_summaries(
     // 6. Get PR status for each workspace
     let pr_statuses = PullRequest::get_latest_for_workspaces(pool, archived).await?;
 
-    // 7. Compute diff stats for each workspace (in parallel)
-    let diff_futures: Vec<_> = workspaces
-        .iter()
-        .map(|ws| {
-            let workspace = ws.clone();
-            let deployment = deployment.clone();
-            async move {
-                if workspace.container_ref.is_some() {
-                    compute_workspace_diff_stats(&deployment, &workspace)
-                        .await
-                        .map(|stats| (workspace.id, stats))
-                } else {
-                    None
-                }
-            }
-        })
-        .collect();
-
-    let diff_results: Vec<Option<(Uuid, WorkspaceDiffStats)>> =
-        futures_util::future::join_all(diff_futures).await;
-    let diff_stats: HashMap<Uuid, WorkspaceDiffStats> =
-        diff_results.into_iter().flatten().collect();
-
-    // 8. Assemble response
-    let summaries: Vec<WorkspaceSummary> = workspaces
+    Ok(workspaces
         .iter()
         .map(|ws| {
             let id = ws.id;
             let latest = latest_agent_runs.get(&id);
-            let stats = diff_stats.get(&id);
 
             WorkspaceSummary {
                 workspace_id: id,
@@ -194,9 +158,6 @@ pub async fn get_workspace_summaries(
                 has_pending_run_approval: pending_run_approval_workspaces.contains(&id),
                 has_pending_input: workspace_waits.get(&id).is_some_and(|wait| wait.0),
                 has_blocked_goal: workspace_waits.get(&id).is_some_and(|wait| wait.1),
-                files_changed: stats.map(|s| s.files_changed),
-                lines_added: stats.and_then(|s| s.lines_added),
-                lines_removed: stats.and_then(|s| s.lines_removed),
                 latest_process_started_at: latest.and_then(|p| p.started_at),
                 latest_process_completed_at: latest
                     .filter(|p| p.status.is_terminal())
@@ -209,22 +170,5 @@ pub async fn get_workspace_summaries(
                 pr_url: pr_statuses.get(&id).map(|pr| pr.pr_url.clone()),
             }
         })
-        .collect();
-
-    Ok(ResponseJson(ApiResponse::success(
-        WorkspaceSummaryResponse { summaries },
-    )))
-}
-
-/// Compute diff stats for a workspace.
-pub async fn compute_workspace_diff_stats(
-    deployment: &DeploymentImpl,
-    workspace: &Workspace,
-) -> Option<WorkspaceDiffStats> {
-    services::services::diff_stream::compute_diff_stats(
-        &deployment.db().pool,
-        deployment.git(),
-        workspace,
-    )
-    .await
+        .collect())
 }

@@ -6,6 +6,8 @@ import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { usePush } from '@/shared/hooks/usePush';
 import { useRenameBranch } from '@/shared/hooks/useRenameBranch';
 import { useBranchStatus } from '@/shared/hooks/useBranchStatus';
+import { useHostId } from '@/shared/providers/HostIdProvider';
+import { workspacesApi } from '@/shared/lib/api';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { ConfirmDialog } from '@vibe/ui/components/ConfirmDialog';
 import { ForcePushDialog } from '@/shared/dialogs/command-bar/ForcePushDialog';
@@ -34,7 +36,46 @@ export function GitPanelContainer({
 
   // Hooks for branch management (moved from WorkspacesLayout)
   const renameBranch = useRenameBranch(selectedWorkspace?.id);
-  const { data: branchStatus } = useBranchStatus(selectedWorkspace?.id);
+  const workspaceId = selectedWorkspace?.id;
+  const hostId = useHostId();
+  const { data: branchStatus, refetch } = useBranchStatus(workspaceId);
+  const [refreshError, setRefreshError] = useState<{
+    scope: string;
+    message: string;
+  } | null>(null);
+  const refreshKey = `${hostId ?? ''}:${workspaceId ?? ''}`;
+  const refreshAttempt = useRef<string | null>(null);
+  const currentScope = useRef(refreshKey);
+  currentScope.current = refreshKey;
+  const refreshRequired =
+    selectedWorkspace?.usage === 'interactive' &&
+    !selectedWorkspace.archived &&
+    branchStatus?.some(
+      (repo) =>
+        repo.is_target_remote ||
+        (repo.merges[0]?.type === 'pr' &&
+          repo.merges[0].pr_info.status === 'open')
+    );
+
+  useEffect(() => {
+    if (!workspaceId || !branchStatus || refreshAttempt.current === refreshKey)
+      return;
+    refreshAttempt.current = refreshKey;
+    if (!refreshRequired) return;
+    setRefreshError(null);
+    void workspacesApi
+      .refreshBranchStatus(workspaceId)
+      .catch((error: unknown) => {
+        if (currentScope.current === refreshKey)
+          setRefreshError({
+            scope: refreshKey,
+            message: errorDiagnostic(error),
+          });
+      })
+      .finally(() => {
+        if (currentScope.current === refreshKey) void refetch();
+      });
+  }, [workspaceId, branchStatus, refreshRequired, refreshKey, refetch]);
 
   // Get PR info from workspace summary (available immediately, no git calls needed)
   const summaryPr = useMemo(() => {
@@ -97,9 +138,9 @@ export function GitPanelContainer({
               ? `${repo.display_name || repo.name} (${repo.worktree_name})`
               : repo.display_name || repo.name,
           targetBranch: repo.target_branch || 'main',
-          commitsAhead: repoStatus?.commits_ahead ?? 0,
-          commitsBehind: repoStatus?.commits_behind ?? 0,
-          remoteCommitsAhead: repoStatus?.remote_commits_ahead ?? 0,
+          commitsAhead: repoStatus?.commits_ahead ?? undefined,
+          commitsBehind: repoStatus?.commits_behind ?? undefined,
+          remoteCommitsAhead: repoStatus?.remote_commits_ahead ?? undefined,
           prNumber,
           prUrl,
           prStatus,
@@ -263,6 +304,7 @@ export function GitPanelContainer({
     <GitPanel
       readOnly={selectedWorkspace?.usage !== 'interactive'}
       repos={repoInfosWithPushButton}
+      error={refreshError?.scope === refreshKey ? refreshError.message : null}
       repoSelectedActions={repoActions}
       workingBranchName={selectedWorkspace?.branch ?? ''}
       onWorkingBranchNameChange={handleBranchNameChange}

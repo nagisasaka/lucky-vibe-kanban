@@ -21,11 +21,11 @@ import {
 } from '../../packages/web-core/src/features/kanban/ui/KanbanGrid';
 import enCatalog from '../../packages/web-core/src/i18n/locales/en.json';
 
-const common = enCatalog.translations.common;
+const { common, tasks } = enCatalog.translations;
 
 i18n
   .use(initReactI18next)
-  .init({ lng: 'en', resources: { en: { common } }, initImmediate: false });
+  .init({ lng: 'en', resources: { en: { common, tasks } }, initImmediate: false });
 const description =
   '# Specification\n**Readable** [link](https://example.invalid)\n```ts\nlet value = 1;\n```\n![photo.png](attachment://1)\nhttps://example.invalid/' +
   'long-url'.repeat(60);
@@ -35,9 +35,6 @@ const workspace = (n: number): WorkspaceWithStats => ({
   localWorkspaceId: String(n),
   name: `Workspace ${n}`,
   archived: false,
-  filesChanged: n === 2 ? undefined : n,
-  linesAdded: n === 2 || n === 3 ? undefined : n * 100000,
-  linesRemoved: n === 2 || n === 3 ? undefined : n * 200000,
   prs: [],
   owner: null,
   updatedAt: new Date().toISOString(),

@@ -92,6 +92,7 @@ import {
 } from '@/shared/components/AgentSessionResumePicker';
 import {
   useWorkspacePanelState,
+  useMobileActiveTab,
   RIGHT_MAIN_PANEL_MODES,
 } from '@/shared/stores/useUiPreferencesStore';
 import { Actions } from '@/shared/actions';
@@ -147,13 +148,6 @@ function computeExecutionStatus(params: {
 interface SharedProps {
   /** Available sessions for this workspace */
   sessions: Session[];
-  /** Number of files changed in current session */
-  filesChanged: number;
-  diffStatsStatus?: 'loading' | 'error' | 'degraded' | 'ready';
-  /** Number of lines added */
-  linesAdded: number;
-  /** Number of lines removed */
-  linesRemoved: number;
   /** Callback to scroll to previous user message */
   onScrollToPreviousMessage: () => void;
   /** Callback to scroll to bottom of conversation */
@@ -248,10 +242,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const {
     mode,
     sessions,
-    filesChanged,
-    diffStatsStatus,
-    linesAdded,
-    linesRemoved,
     onScrollToPreviousMessage,
     onScrollToBottom,
     onScrollToUserMessage,
@@ -316,13 +306,19 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const { rightMainPanelMode, setRightMainPanelMode } =
     useWorkspacePanelState(workspaceId);
 
+  const isMobile = useIsMobile();
+  const [, setMobileTab] = useMobileActiveTab();
   const handleViewCode = useCallback(() => {
+    if (isMobile) {
+      setMobileTab('changes');
+      return;
+    }
     setRightMainPanelMode(
       rightMainPanelMode === RIGHT_MAIN_PANEL_MODES.CHANGES
         ? null
         : RIGHT_MAIN_PANEL_MODES.CHANGES
     );
-  }, [rightMainPanelMode, setRightMainPanelMode]);
+  }, [isMobile, rightMainPanelMode, setMobileTab, setRightMainPanelMode]);
 
   const handleOpenWorkspace = useCallback(() => {
     if (!workspaceId) return;
@@ -413,7 +409,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   const isStandaloneScriptActive = processes.some(isChatBlockingScriptActive);
 
   // Mobile layout — enables the enlarged approval footer + one-tap deny
-  const isMobile = useIsMobile();
 
   // Pending approval for this workspace (shared with the mobile approval banner)
   const pendingApproval = useWorkspacePendingApproval();
@@ -1647,11 +1642,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           isNewSessionMode: false,
           onNewSession: undefined,
         }}
-        stats={{
-          filesChanged: 0,
-          linesAdded: 0,
-          linesRemoved: 0,
-        }}
         onViewCode={disableViewCode ? undefined : handleViewCode}
       />
     );
@@ -1889,10 +1879,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           actionCtx.hasOpenPR ? handleInsertPrComments : undefined
         }
         stats={{
-          filesChanged,
-          diffStatsStatus,
-          linesAdded,
-          linesRemoved,
           hasConflicts,
           conflictedFilesCount,
           onResolveConflicts: handleResolveConflicts,

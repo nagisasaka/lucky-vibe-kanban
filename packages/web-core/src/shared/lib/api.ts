@@ -607,6 +607,14 @@ export const workspacesApi = {
     return handleApiResponse<RepoBranchStatus[]>(response);
   },
 
+  refreshBranchStatus: async (workspaceId: string): Promise<void> => {
+    const response = await makeRequest(
+      `/api/workspaces/${workspaceId}/git/status/refresh`,
+      { method: 'POST' }
+    );
+    await handleApiResponse<void>(response);
+  },
+
   getRepos: async (workspaceId: string): Promise<RepoWithTargetBranch[]> => {
     const response = await makeRequest(`/api/workspaces/${workspaceId}/repos`);
     return handleApiResponse<RepoWithTargetBranch[]>(response);

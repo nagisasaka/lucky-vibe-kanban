@@ -25,9 +25,13 @@ import {
   useDiffs,
   useDiffError,
   useIsDiffInitialized,
+  useIncludesCommittedSnapshot,
+  useRefreshDiff,
+  useWorkspaceDiffStore,
   useShowGitHubComments,
   useGetGitHubCommentsForFile,
 } from '@/shared/stores/useWorkspaceDiffStore';
+import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import {
   useDiffViewMode,
@@ -600,6 +604,13 @@ const DiffFileItem = memo(function DiffFileItem({
   );
 });
 
+function sumDiffLines(diffs: Diff[], field: 'additions' | 'deletions') {
+  return diffs.reduce<number | null>((total, diff) => {
+    const count = diff[field];
+    return total == null || count == null ? null : total + count;
+  }, 0);
+}
+
 interface ChangesPanelContainerProps {
   className: string;
   workspaceId: string;
@@ -614,7 +625,40 @@ export const ChangesPanelContainer = memo(function ChangesPanelContainer({
   const diffs = useDiffs();
   const error = useDiffError();
   const isInitialized = useIsDiffInitialized();
-  const { t } = useTranslation('common');
+  const includesCommittedSnapshot = useIncludesCommittedSnapshot();
+  const refresh = useRefreshDiff();
+  const counts = useMemo(
+    () => ({
+      added: sumDiffLines(diffs, 'additions'),
+      removed: sumDiffLines(diffs, 'deletions'),
+    }),
+    [diffs]
+  );
+  const { t } = useTranslation(['common', 'tasks']);
+  const { workspace } = useWorkspaceContext();
+  const supportsGit = workspace?.workspace_kind === 'worktree';
+  const visibilityRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = visibilityRef.current;
+    if (!supportsGit || !element) return;
+    const { setVisibleChangesWorkspace } = useWorkspaceDiffStore.getState();
+    const update = () => {
+      const { width, height } = element.getBoundingClientRect();
+      setVisibleChangesWorkspace(
+        workspaceId,
+        document.visibilityState === 'visible' && width > 0 && height > 0
+      );
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    document.addEventListener('visibilitychange', update);
+    update();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', update);
+      setVisibleChangesWorkspace(workspaceId, false);
+    };
+  }, [workspaceId, supportsGit]);
   const { registerScrollToFile } = useChangesView();
   const [processedPaths] = useState(() => new Set<string>());
   const [mountedCount, setMountedCount] = useState(0);
@@ -868,41 +912,76 @@ export const ChangesPanelContainer = memo(function ChangesPanelContainer({
     };
   }, [registerScrollToFile, handleScrollToFile]);
 
+  if (workspace?.workspace_kind === 'direct_folder') {
+    return (
+      <div className="p-base text-low">{t('empty.changesUnavailable')}</div>
+    );
+  }
+
   return (
-    <WorkerPoolContextProvider
-      poolOptions={POOL_OPTIONS}
-      highlighterOptions={HIGHLIGHTER_OPTIONS}
-    >
-      <Virtualizer
-        {...({ ref: virtualizerRef } as Record<string, unknown>)}
-        className={`w-full h-full overflow-auto bg-secondary px-base pt-1 ${className}`}
-        contentClassName="flex flex-col gap-1"
-        style={{ contain: 'layout style paint' }}
+    <div ref={visibilityRef} className="h-full min-h-0">
+      <WorkerPoolContextProvider
+        poolOptions={POOL_OPTIONS}
+        highlighterOptions={HIGHLIGHTER_OPTIONS}
       >
-        {error ? (
-          <div role="alert" className="p-base text-error">
-            {t('diffStreamError', { message: error })}
-            {isInitialized && <p>{t('empty.cachedChanges')}</p>}
+        <Virtualizer
+          {...({ ref: virtualizerRef } as Record<string, unknown>)}
+          className={`w-full h-full overflow-auto bg-secondary px-base pt-1 ${className}`}
+          contentClassName="flex flex-col gap-1"
+          style={{ contain: 'layout style paint' }}
+        >
+          <div className="flex items-center gap-base p-base text-sm text-low">
+            {isInitialized && !error && (
+              <>
+                <span>
+                  {t('tasks:diff.filesChanged', {
+                    count: diffs.length,
+                    formattedCount: diffs.length.toLocaleString(),
+                  })}
+                </span>
+                <span title={t('workspaces.textLineCounts')}>
+                  +{counts.added ?? '—'} / -{counts.removed ?? '—'}
+                </span>
+              </>
+            )}
+            {includesCommittedSnapshot && (
+              <span>{t('empty.committedChanges')}</span>
+            )}
+            <button
+              type="button"
+              className="ml-auto underline"
+              onClick={refresh}
+            >
+              {t('empty.refreshChanges')}
+            </button>
           </div>
-        ) : !isInitialized ? (
-          <div role="status" className="p-base text-low">
-            {t('states.loading')}
-          </div>
-        ) : diffs.length === 0 ? (
-          <div className="p-base text-low">{t('empty.noChanges')}</div>
-        ) : null}
-        {itemsToRender.map(({ diff, initialExpanded }) => {
-          const path = diff.newPath || diff.oldPath || '';
-          return (
-            <DiffFileItem
-              key={path}
-              diff={diff}
-              initialExpanded={initialExpanded}
-              workspaceId={workspaceId}
-            />
-          );
-        })}
-      </Virtualizer>
-    </WorkerPoolContextProvider>
+          {error ? (
+            <div role="alert" className="p-base text-error">
+              {t('diffStreamError', { message: error })}
+              {isInitialized && diffs.length > 0 && (
+                <p>{t('empty.cachedChanges')}</p>
+              )}
+            </div>
+          ) : !isInitialized ? (
+            <div role="status" className="p-base text-low">
+              {t('states.loading')}
+            </div>
+          ) : diffs.length === 0 ? (
+            <div className="p-base text-low">{t('empty.noChanges')}</div>
+          ) : null}
+          {itemsToRender.map(({ diff, initialExpanded }) => {
+            const path = diff.newPath || diff.oldPath || '';
+            return (
+              <DiffFileItem
+                key={path}
+                diff={diff}
+                initialExpanded={initialExpanded}
+                workspaceId={workspaceId}
+              />
+            );
+          })}
+        </Virtualizer>
+      </WorkerPoolContextProvider>
+    </div>
   );
 });
