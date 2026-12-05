@@ -323,6 +323,7 @@ pub struct Codex {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_token_budget: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(title = "Goal Native Subagent Limit")]
     pub goal_max_concurrent_agents: Option<u16>,
     #[serde(flatten)]
     pub cmd: CmdOverrides,
