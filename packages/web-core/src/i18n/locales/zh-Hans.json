@@ -126,7 +126,6 @@
         "unlinkConfirmMessage": "确定要将此工作区与问题取消关联吗？工作区仍将存在，但不再与此问题关联。",
         "unlinkError": "取消关联工作区失败",
         "deleteError": "删除工作区失败",
-        "filesChanged": "{{count}} 个文件",
         "deleteDialog": {
           "title": "删除工作区",
           "description": "删除此工作区及其附件原件？此操作无法撤销。",

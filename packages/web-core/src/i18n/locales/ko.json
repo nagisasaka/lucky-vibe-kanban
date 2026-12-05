@@ -125,7 +125,6 @@
         "unlinkConfirmMessage": "이 워크스페이스를 이슈에서 연결 해제하시겠습니까? 워크스페이스는 그대로 유지되지만 이 이슈와의 연결이 끊어집니다.",
         "unlinkError": "워크스페이스 연결 해제 실패",
         "deleteError": "워크스페이스 삭제 실패",
-        "filesChanged": "{{count}}개 파일",
         "deleteDialog": {
           "title": "워크스페이스 삭제",
           "description": "이 작업 공간과 첨부 파일 원본을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",

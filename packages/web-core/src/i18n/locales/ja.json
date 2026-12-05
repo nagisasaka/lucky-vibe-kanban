@@ -148,8 +148,6 @@
         "unlinkConfirmMessage": "このワークスペースを課題からリンク解除してもよろしいですか？ワークスペースは引き続き存在しますが、この課題との関連付けは解除されます。",
         "unlinkError": "Workspaceのリンク解除結果を確認できませんでした。再試行する前に現在のリンクを確認してください。",
         "deleteError": "Workspaceの削除結果を確認できませんでした。再試行する前に一覧を確認してください。",
-        "filesChanged": "{{count}}ファイル",
-        "filesChangedUnknown": "— ファイル",
         "textLineCounts": "テキストの追加・削除行数です。バイナリファイルは行数に含みません。",
         "deleteDialog": {
           "title": "ワークスペースを削除",
@@ -4017,8 +4015,7 @@
       },
       "diff": {
         "unavailable": "差分を取得できません",
-        "filesChanged": "変更ファイル{{formattedCount}}件",
-        "degraded": "一部の差分を読み込めませんでした"
+        "filesChanged": "変更ファイル{{formattedCount}}件"
       },
       "followUp": {
         "queuedMessage": "メッセージがキューに追加されました - 現在の実行が完了すると実行されます"

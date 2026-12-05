@@ -125,7 +125,6 @@
         "unlinkConfirmMessage": "Êtes-vous sûr de vouloir dissocier cet espace de travail du problème ? L'espace de travail existera toujours mais ne sera plus associé à ce problème.",
         "unlinkError": "Échec de la dissociation de l'espace de travail",
         "deleteError": "Échec de la suppression de l'espace de travail",
-        "filesChanged": "{{count}} fichiers",
         "deleteDialog": {
           "title": "Supprimer l'espace de travail",
           "description": "Supprimer cet espace de travail et les originaux de ses pièces jointes ? Cette action est irréversible.",
