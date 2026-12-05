@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fff8b7eb95eae38ab4cfa7574a2c278cc924dfbd05e4d83596686467b06c1697",
+  "pageVersion": "sha256:ff255af6a00df2ceba8ad32cb9be54b33139e904dd2ceaac766156895e0a5546",
   "claims": [
     {
       "id": "claim_2083e94acfeb4dbf85f4139c60604190",
@@ -27,7 +27,7 @@
       "statement": "管理共通rootのAGENTS v2は旧生成v1を更新し、利用者独自指示書・symlink・子Repository指示書を上書きせず、子AGENTSの有無に応じた参照とRepositoryごとの指示スコープを維持する。",
       "evidence": [
         {
-          "resource": "repo://crates/local-deployment/src/container.rs#L1020-L1088",
+          "resource": "repo://crates/local-deployment/src/container.rs#L1012-L1080",
           "version": "repo-lines-v1:sha256:857f1fb531c44dddb720fbcc3c767b0787e2dc96e36c9e42f7c9feb5c6f5952d:eyJzZWxlY3RlZExpbmVDb3VudCI6NjksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFkODAxNzQyMDlhMGRkYjlkYzcyOWM2OTA1YTMzMzZkMjZkMWE0YmQ1MGM3OWM1YzFjMjMwYWYxOTk1OWJkMWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJiMTQxZGYzMWRmZWYyNDM4MjA0MWEyNmZjNjg2ZmY2MDIyZmFmZjc5YTMzYTU3NzViZGE5ZjUzZThjNzRlNmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE5MWVmZmY5ZDUxODFjMTM3Zjk0NmUxZDUyMjE3ZmNlOTY0NzY1MDZjMjY1OTcwZWE0NTAzZGQzNzVlN2VjMTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4NDI2YjQ0ZTFmMzEwZjI2MWU0NjEyNDEyYjI2MGFjOWE5NTc1Y2VhZWM5YmYyNTYyMDEyNDA2ZDI5NzVlNDgifQ"
         }
       ]
@@ -41,7 +41,7 @@
           "version": "repo-lines-v1:sha256:b2650876bae444b90a0be14eed39b1202d2c9b4714e38dfe428245ef8e1ba6db:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhOWVkN2YwNjgyOTY5MWFjM2Q5ODQ5Y2YyMTc0MzQwNDNhZDFkODFkMWNlNWI1MGYzY2RiNDAyZjA5OGJjZDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3MTI0ODVlZTBmMmEyZmY3NDQ5YmQ3NmI2ZjI2ZDE3YzUzOGI2MzEzNjE3YzI1Yzg3NWRhMzMyNmM4OTFiMmMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3OTFiNDgzY2ZjNjA3NWNhYWFjMTE1Nzc4OWVlOWRhYWY3NTI4NjNjOTY5NTgxNDMyMTNkMWM4NDgxNzEwZmYifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/container.rs#L980-L1019",
+          "resource": "repo://crates/local-deployment/src/container.rs#L972-L1011",
           "version": "repo-lines-v1:sha256:e545894093a1b7c7e2ef40e1f2621b7a91a3545e08b5b8ccd15557329c999a40:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQwY2FmODY5NTJmODhhNTZkNGFlOTRjMjkzYWQwNmY1ZTc4OGM2N2RmZDgxMjgyZmM4YzJhZWMxMWVhYjY1NTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwNGU0ZTg0OWE1OGM4NTZkMDcwODEzZTU5NDY1MjVjZDc1MzA3MTdkMmMxZmNlNjg3MjIxNDk1YTU0MDEwNTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYzNzJiZWMwNzIzZmY3MTQyYzJiMGQwNTQzMDViOWQyYmZmNzZlNmE4MzIwOWRhMDQyYWZiYmM2MWY1MDVjMTIifQ"
         },
         {
@@ -91,11 +91,11 @@
           "version": "repo-lines-v1:sha256:94b53f5311fbc94361eb93a46826ac018a82ca34d6b2e1836e6370f7c79e911c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3ZDUyZTRjM2NiZmIyZDA2ZWU2MWEyYjljY2M0MGI2NGNmY2YyOTExODQ3MzVhZTI0ZGQwOTk0NGQ5NTRiYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4MWZkYmYyOGFiYWUzN2UyYWFjOTI1MTUwYWIwMTE0ZjIwOTgxMTNlYTc3MzFlZTU2MzFjZWU2ODZiMWQ3NzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliZWJhMWU2MjE1NzE3MTA1Zjg1ZGQwMWQwOTM3OGFjNGFiNzRkZTY1NTgzZGFkZmFjZWI3MmM4OTcxMjMwM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhNThmNWJkZmM2M2MxZWYxMDdlZmE2ZmFiOGY2MzgzNzZiMTVlNTg1MzJiNWE2NmY0N2FjNGZhZDViZmRkMTEifQ"
         },
         {
-          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L548-L567",
+          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L554-L573",
           "version": "repo-lines-v1:sha256:f56a2287be7ebf99977a637ab3f0d6fa94749e5afa777e179c550d89b3266f28:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0OGU1YzRkYTM5NTQ4MmIzNzk1NGY0MDM1MGU3NTI5ZWRlYjk5YmQ4MGYwNWM2NmE4Y2Y5MmVhYmJiYjdlNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MDMyZTk2NGQwOTMyMzUxZTVkMTg1MjY5MjgxYjE3MWEzYTA5YjA4YjI4NmU2NjFlYTQ3MDMyM2M4MmViNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY1ZGIyOTA5OTEwMWQyODljMTQ4MWU1OGVlNTJlZDIyNGE0Yzc1N2FhZmQ3ODM2MTE0MzZlYTA0M2JjMTVhMDciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2NTlkMzZhMzc3NGVjMGZhNjMyNDRjOThjNjYxMDEzZTdiODRjZmM4M2EwMWFhMjRmNTRlZmRlNzJiMTVkYTEifQ"
         },
         {
-          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L624-L655",
+          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L630-L661",
           "version": "repo-lines-v1:sha256:272e50b0cc8492348ca3c7190851616306c5249f91e06ed8b30a0ad34289e4a0:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5Zjg5NjQ2ZjcyNDNiNmM4ZTJlNDI5MmU3NzViZDg4NTY5ZWE2ZTY4MjQ0NjlhZDgyNzczY2MyODQzNTk5NjciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjZGZlNzRmYTgyNmY2NTkxZGM0Y2Y0ZDM0YzUwY2JiMjU2YTQ5M2M4OTRkNTJjMjAyNzFlOTJkM2Y5MmEzNWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzODEyYzFhZjA0OWUwMjFiN2JiMTA3MTdhNGUyNWMxMDE3Yzg3OWIzMjViZDgwMmEyYTNjN2NhY2QwYzAyZGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhOWY4NmQyOGU3ODRmOWZkMzFmYjcyZDE1ZjYwY2JjZWFhZmRkNjY5Y2JkNWI2ZGE3ODg4YTAyMzMyMWViYjkifQ"
         }
       ]
@@ -105,18 +105,36 @@
       "statement": "旧式の単一 Repository の共通 root worktree は自動移行せず、準備が失敗しても旧 worktree と資料は保持される。",
       "evidence": [
         {
-          "resource": "repo://crates/local-deployment/src/container.rs#L2279-L2296",
+          "resource": "repo://crates/local-deployment/src/container.rs#L2246-L2263",
           "version": "repo-lines-v1:sha256:4d6b8ba74c0ba3adf19af1a419f6540cb71bffd7e23461d97f6e07fee9a6e5ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4YjI5M2E0NTY0OTcxMmJjYjljZjdlNTdiNzRlM2UwZTQ1Y2Q5OGQ5OTkyZjU1ZDNjZmIwYzA0MjY5ZjEyZTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFlNzVjNzBkOTQ2MzYyNWUxMDc5ZmQ4ZmM4ZWU2MmFkMmU5MmM0MmJlYWFiZmQ4NWI3OGQ4ZTBhNDk3OWI5NGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEwNzAyZDFlNjQzMDA3YzljZWZjOTk2ZmUwZTJhMmJmZGFiMWRmYzJjNzJkMTFmNThjYWM3MGU0ZTZhYzg0ZGUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE3YTU4MDA3MGY1NTVjNGE5NWI4M2E2ZTA0NTk1NzVkODg1NGQ1YzEzODQ1MGJkNDMwZjE5NmM2NzcwNTcyYTkifQ"
         },
         {
-          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L618-L655",
+          "resource": "repo://crates/workspace-manager/src/workspace_manager.rs#L624-L661",
           "version": "repo-lines-v1:sha256:c69e17adb04906fb38d98e667de929dc9eba9e93a23f9971878b57a0f876eaf5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE5ZDMxMmEzOGZjMWRkNGY1NjE2MzNkY2E2NDFiNDYyMTM4Yjc3M2U2M2I5YWEwZWQyNTYxYmNlMzhjYzMwYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjZGZlNzRmYTgyNmY2NTkxZGM0Y2Y0ZDM0YzUwY2JiMjU2YTQ5M2M4OTRkNTJjMjAyNzFlOTJkM2Y5MmEzNWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzOTdkMzI1NGQxNzQ0YWU1OWJlMjQxZTEzOWMzZDlkZjcwYjY0Y2ZkOTA0M2VkYWI5ZTEzZDk5YjA1NzI2ZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhOWY4NmQyOGU3ODRmOWZkMzFmYjcyZDE1ZjYwY2JjZWFhZmRkNjY5Y2JkNWI2ZGE3ODg4YTAyMzMyMWViYjkifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_87fc0b04b578495c9c367c546d919e5a",
+      "statement": "Workspace の定期 Summary は DB 状態を返し、Git 差分と監視は詳細ストリームの対象 Workspace と接続の寿命に限定される。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/workspaces/streams.rs#L75-L119",
+          "version": "repo-lines-v1:sha256:f9036eaf783d0c6010869bb73ca5bdeb59a484a78e7b275bf2a0cb6d6160d461:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1OTUzNTQ5ZDdmNTg0YmRkMjIzNTZkMjViODU2ZTVmMjBhYmNmZjU4NDZmNGZiZGZkMDA3ZTE0OGIwZmIyMjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlMGY4MmUzZjI2M2U1M2NkMDExNTNjZjkyMjNkMGRhYmQxZjM2MTY5MDBiOWE0YWYxZDE5NTczODlhZmM1NWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhZjliYzc1OTFmNDcxMWUzZjBkYjQ4OTk2OTM3MjFhZGQ1ZWViMTcxNWQwNDg3ZTliOTRiNzE0M2Y1NWIyZWIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L69-L172",
+          "version": "repo-lines-v1:sha256:ee59ea2faae6dbe39ed2e84c56a869cc035fc2b59909b0aaf9907bbc6f599fdd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmYmY0N2Q4ZTI2YThhZjlkZmY5ZGFiN2ZkYzM2Y2VhZDdkOWFjYjY3ZjAwYTBiNTAzNmEyNTIzYzk0ZDUwODljIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmOWIxOTgyZThkZDc0ODExODE0NmIzOWEyZDAwNjJmNDA4MWUzNDc3OWI4Njc1YzIzNGM0ZmIxMjRkYzM5MzkwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjMGJlNGZjZTMyZjdhNWRmMGM2NDMyZTU3ZTdiZmQ0YjY3M2FjMTVmZjBiMWIwMzEzYTY2MTdlZTM1ZTg0ZTM4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MiwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiM2JkMjk3ZjE1Zjg5Y2FiYzMwYThiYmMxY2ZmY2I3ZTQ2NjgyM2ZkN2ZjNGNiYzQ2ODk4YjA4Y2Q2YTc1NmExIn0"
+        },
+        {
+          "resource": "repo://crates/services/src/services/diff_stream.rs#L190-L272",
+          "version": "repo-lines-v1:sha256:1285ed2b8a4a5516b3174bc020f3b7ade00c6cd7e00a0aa6f5784a9918404702:eyJzZWxlY3RlZExpbmVDb3VudCI6ODMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmMDQ0Y2JiNjI3ZjdmNjAwOTUxODc3ZjA5MGNkZmE0MzM0NDYxYTZiZGZiMjY5ZjJmY2M4YTAwZGZmOTYwMzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU3YTVmZmEzZTA5NWRmMDViNmIzMzMzODcxYWJhMWMxYjNlMjVhYjNkYmYxZDQ5MmYxNTRjMmNjMmIxMjJmNTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE4MjVjMDdkMjM3NjQ5NmJiOTQzMTcyYWViZmFmMGFlYTIxZDBmZDc3NTkyNTEzMjM4NTQ1YzJiNTkyZGY3MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZjZTVhYWRmNDI0MGRmNTNmNmYxNGZmOGFlNDVlNGFlOTgzNzI3YjM3ODk0Nzg0MmFmMDIzOWE1ZjVhN2FkZjgifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-04T10:48:44.167Z"
+    "at": "2026-12-05T19:11:57.275Z"
   }
 }

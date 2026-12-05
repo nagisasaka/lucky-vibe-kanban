@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -13,6 +13,12 @@ sources:
     resource: repo://crates/api-types/src/tag.rs
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
+  - id: openwiki-source-a3956271cbf62ae0786e7fc7
+    resource: repo://crates/executors/src/env.rs
+  - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
+    resource: repo://crates/local-deployment/src/agent_run_port.rs
+  - id: openwiki-source-773e3d7e88410badd1cab059
+    resource: repo://crates/mcp/src/task_server/mod.rs
   - id: openwiki-source-5ce88898ec4225382b342eec
     resource: repo://crates/mcp/src/task_server/tools/issue_relationships.rs
   - id: openwiki-source-e6df904bc2a995f3b07e5804
@@ -73,7 +79,7 @@ sources:
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # 外部アクセス・MCP
@@ -87,6 +93,10 @@ generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 | 接続・認証 | server の Auth0 MCP 設定と token の audience・scope |
 | 仕事を探す、依頼する | Project 許可範囲と対象の ID |
 | 変更結果が不明 | request ID の receipt と対象の現在状態 |
+
+## Workspace の stdio 接続
+
+管理下の子プロセスには `LVK_INSTANCE_DIR` を引き継がず、サーバーを起動する場合は専用の保存先を明示する。同梱 stdio MCP には実際に bind した loopback の接続先 `LVK_MCP_BACKEND_URL` と `LVK_MCP_TOKEN_FILE` のパスを渡す。内部認証は指定の loopback オリジンに限定し、リダイレクトやプロキシを使わない。単独で起動する stdio の明示設定と保存先の詳細はインスタンス手順を参照する。[子環境](../../crates/executors/src/env.rs)・[接続と認証](../../crates/mcp/src/task_server/mod.rs)・[保存先](../../deploy/INSTANCE.md)
 
 ## 受付と receipt
 
@@ -192,9 +202,11 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 ## MCP で版と受入記録を扱う
 
 1. `get_issue` は Project 内の Issue UUID または `simple_id` を一つ指定し、現在版の本文と受入条件を読む。次ページでは返却された `next_offset` と `page_revision` を `offset` と `expected_revision` に渡す。版が変わった場合は最初のページから取得し直す。
-2. `list_issue_versions` は既定でメタデータを返す。従来の本文を含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
+2. `list_issue_versions` は既定でメタデータを返す。本文も含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
 3. `update_issue` で内容を編集するときは `revision` を `expected_revision` として送り、`current_version_id` と `version_revision` を `expected_version_id` と `expected_version_revision` に渡す。結果を含む更新は結果時刻も照合する。別版は `update_issue_version` で対象版を指定する。
-4. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると現在版を直前に作られた版と比べる。続きのページには返却された版 ID と revision を指定する。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較と更新](../../crates/server/src/remote_mcp/issue_versions.rs)
+4. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。続きのページには返却された版 ID と revision を指定する。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較と更新](../../crates/server/src/remote_mcp/issue_versions.rs)
+
+5. `create_issue_version` は元の版 ID と安定した `request_id` を指定して複製する。最大番号の次が現在版になり、元の版とその受入結果を保持する。対象を確認するには同じ要求を再送するか、remote の operation receipt を読む。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
 
 remote の Issue、コメント、タグ、関係、Notes などの短い書込みは既存の operation receipt を待ち、確定時には状態と結果を返す。処理中または応答不明の場合は同じ `request_id` と入力で receipt を確認する。子 Issue は `list_issues` の `parent_issue_id` で一覧できる。stdio で関係を追加するときは応答の `relationship_id` を保存し、その関係の削除に使う。[Issue 書込み](../../crates/server/src/remote_mcp/issue_write.rs)・[stdio の関係](../../crates/mcp/src/task_server/tools/issue_relationships.rs)
 

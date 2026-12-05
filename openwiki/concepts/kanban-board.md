@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
@@ -61,7 +61,7 @@ sources:
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-02T17:28:13.489Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Kanban board
@@ -107,7 +107,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 初期ベースラインは追加取得せず、再接続や非表示からの復帰のベースラインでは取りこぼしを補うため1回取得する。非表示タブではカード側の購読を外し、音声オフなら観測を止める。音声オンならその購読は続く。ボード離脱や Project 切替で以前の購読を終了する。[表示状態と購読](../../packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts)
 
-30秒周期のフォールバックでは購読中の一覧スコープを更新する。約1秒の Run 観測と Issue サマリー取得は別の通信であり、音声オフでも表示中のボードに観測通信は発生する。一覧の追加取得は上記の遷移・再接続・可視化復帰で行う。音声の発話直前に行う活動状態・未回答確認のリクエストも、共有ポーリングとは別に残る。[一覧同期](../../packages/web-core/src/shared/lib/electric/collections.ts)・[音声直前の確認](../../packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx)
+30秒周期のフォールバックでは購読中の一覧スコープを更新する。約1秒の Run 観測と Issue サマリー取得は別の通信であり、音声オフでも表示中のボードに観測通信は発生する。一覧の追加取得は上記の遷移・再接続・可視化復帰で行う。音声の活動状態・未回答の判定にも同じ観測応答を使う。[一覧同期](../../packages/web-core/src/shared/lib/electric/collections.ts)・[音声直前の確認](../../packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx)
 
 ## 未回答のノンブロッキング質問に気づく
 
@@ -146,7 +146,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 選好は `speech-synthesis-preferences` として localStorage に保存する。保存音声が一時的に存在しなくても選好を消さない。一件の候補は保存値より優先し、複数候補では保存値と一致する音声を使う。それ以外はブラウザ既定へ戻す。音声は URI・名前・言語の組で識別する。別タブの変更も次の発話生成時に読み直し、現在の音声と速度を適用する。速度の体感はブラウザと音声エンジンに依存する。[保存と発話生成](../../packages/web-core/src/shared/lib/speechSynthesis.ts)
 
-「結果と要対応だけ」は終了・失敗・停止・回答待ちを残し、開始・中間報告を除く。イベントの状態更新と重複排除は継続し、キューの排出時と非同期の有効性確認後の発話直前に最新モードを確認する。除外した待機分は破棄し、後で「すべて」に戻しても過去分を再生しない。読み始めた発話はモード切替では中断しない。[内容の選別](../../packages/web-core/src/features/kanban/model/runSpeechQueue.ts)
+「結果と要対応だけ」は終了・失敗・停止・回答待ちを残し、開始・中間報告を除く。イベントの状態更新と重複排除は継続し、キューの排出時と共有観測で有効性を確認した後の発話直前に最新モードを確認する。除外した待機分は破棄し、後で「すべて」に戻しても過去分を再生しない。読み始めた発話はモード切替では中断しない。[内容の選別](../../packages/web-core/src/features/kanban/model/runSpeechQueue.ts)
 
 試聴とボードは共通の発話生成処理で音声・速度を解決する。音声もブラウザ優先言語も得られない場合だけ、試聴はアプリ表示言語、ボードは `ja-JP` を使う。「試聴」は固定文を現在の音声・速度でブラウザの発話列へ追加し、ボードをオンにしない。試聴や設定画面を閉じる操作は、ボードの発話を cancel せず、ボード内の待ち行列も破棄しない。内容モードにかかわらず試聴できる。非対応ブラウザでは試聴とボード切替を無効にする。[試聴](../../packages/web-core/src/shared/lib/speechSynthesis.ts)
 
@@ -160,7 +160,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 | 中 | 開始 | 未再生のまま終了した場合は終了だけを読む |
 | 低 | commentary | Run ごとに最新一件を残す。終了済み Run の未再生分を除去する |
 
-再生直前にも開始・中間は Run の活動状態、回答待ちは未回答の存在を問い合わせる。問い合わせ失敗時はその発話を見送る。別 Run の優先イベントが到着しても、既に読み始めた文は割り込まない。明示的なオフは即時停止する。[待ち行列](../../packages/web-core/src/features/kanban/model/runSpeechQueue.ts)
+開始・中間と回答待ちは発話可能になった後に送った共有観測の活動中 Run と未回答一覧で確かめる。終端は確定 event を受けた時点から順番を待てる。発話生成・送信の同期例外は完了として扱い、次の候補の処理を続ける。古い世代や重複の callback は現在のキューを動かさない。明示的なオフは即時停止する。[待ち行列](../../packages/web-core/src/features/kanban/model/runSpeechQueue.ts)
 
 ### Canonical イベントからの取得
 
@@ -178,7 +178,7 @@ commentary の分類は provider が明示した情報に基づく。Codex は `
 - Claude の終了理由を受け取る前に切断した場合、誤読を避けるため未確定本文は読み上げない。
 - 再接続後は新着から再開する。切断中の報告を取り戻す機能ではない。
 
-[キュー試験](../../packages/web-core/src/features/kanban/model/runSpeechQueue.test.ts)、[接続試験](../../packages/web-core/src/features/kanban/model/runObservationPolling.test.ts)、[切替試験](../../packages/web-core/src/features/kanban/ui/RunSpeechToggle.test.tsx)、[音声設定ブラウザ試験](../../tests/speech-synthesis/settings.spec.ts)、[ボード寿命ブラウザ試験](../../tests/kanban/run-speech-lifetime.mjs)と API・adapter の試験は分類、順序、再接続、Project 分離、選好のライブ反映、旧イベント非再生と試聴の独立を扱う。ブラウザ fixture の音声APIはモックであり、実音声の聴取や利用者環境の音声品質を証明しない。
+[キュー試験](../../packages/web-core/src/features/kanban/model/runSpeechQueue.test.ts)、[接続試験](../../packages/web-core/src/features/kanban/model/runObservationPolling.test.ts)、[切替試験](../../packages/web-core/src/features/kanban/ui/RunSpeechToggle.test.tsx)、[音声設定ブラウザ試験](../../tests/speech-synthesis/settings.spec.ts)、[ボード寿命ブラウザ試験](../../tests/kanban/run-speech-lifetime.mjs)と API・adapter の試験は分類、順序、再接続、Project 分離、選好のライブ反映、旧イベント非再生と試聴の独立を扱う。ブラウザ fixture の音声APIはモックであり、実音声の聴取、端末の音声品質、Music Duck を伴う停止の根本原因は実機確認の範囲に残る。
 
 [カード更新ブラウザ試験](../../tests/kanban/run-observation-refresh.mjs)は mock HTTP・音声・visibility を使い、ミュート中の開始と終了、待機入りと再通知、音声切替時の単一観測、復帰と通信回数を確認する。30秒タイマーは登録を確認して発火を抑え、周期動作は[一覧同期単体](../../packages/web-core/src/shared/lib/electric/collections.test.ts)の fake timer で扱う。実 provider の開始から表示までの時間や実データ規模での観測 SQL 負荷は未計測である。
 

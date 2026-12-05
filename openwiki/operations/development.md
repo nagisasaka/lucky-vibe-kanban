@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T18:07:43.507Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -23,6 +23,8 @@ sources:
     resource: repo://crates/db/migrations/20261126030000_board_run_observation_indexes.sql
   - id: openwiki-source-165dc49c4cb09f48d247e817
     resource: repo://crates/db/migrations/20261201000000_remove_saved_filters.sql
+  - id: openwiki-source-aaff0d54f55624d2d38d871b
+    resource: repo://crates/db/migrations/20261204000000_number_issue_versions.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-7b783ec1a704bf9dadb9c003
@@ -37,6 +39,8 @@ sources:
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
+  - id: openwiki-source-0a300791bc056c6eee6a577a
+    resource: repo://crates/mcp/src/bin/vibe_kanban_mcp.rs
   - id: openwiki-source-f7346e9342137becc30af2f6
     resource: repo://crates/mcp/src/task_server/tools/self_restart.rs
   - id: openwiki-source-d4130322a85c68ce2ddc220a
@@ -55,8 +59,6 @@ sources:
     resource: repo://crates/utils/src/assets.rs
   - id: openwiki-source-06fe728b6644f76e4e63a8f4
     resource: repo://crates/utils/src/instance.rs
-  - id: openwiki-source-19419edea1d312cc9f07ef2d
-    resource: repo://crates/utils/src/path.rs
   - id: openwiki-source-87fc3a6f60741204860e55f9
     resource: repo://crates/utils/src/port_file.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
@@ -103,7 +105,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-03T18:07:43.507Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # 開発と検証
@@ -163,7 +165,7 @@ OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイ�
 
 server と CLI は同じインスタンス root を使う。直接起動では OS の LVK 用データディレクトリが既定で、Linux は `$XDG_DATA_HOME/lucky-vibe-kanban` または `~/.local/share/lucky-vibe-kanban` を使う。絶対パスの `LVK_INSTANCE_DIR` で指定できる。開発用の分離指定は、別名を介した既定インスタンスとの重なりも拒否する。OS ユーザーのファイル権限はこの設定で変わらない。[root の解決](../../crates/utils/src/instance.rs)・[プラットフォーム別の場所](../../deploy/INSTANCE.md)
 
-`data/` は DB・設定・添付等、`runtime/` は worktree・共有領域・実行記録、`ports/` は接続先の検出に使う。サーバーが `ports/vibe-kanban.port` を書き、stdio MCP は同じ root から読み取る。起動にまだ使われていない runtime は必要時に作られる。Git worktree の所有者と寿命は [Workspace](../concepts/workspace.md) の契約に従う。[データ](../../crates/utils/src/assets.rs)・[ポート検出](../../crates/utils/src/port_file.rs)
+`data/` は DB・設定・添付等、`runtime/` は worktree・共有領域・実行記録、`ports/` は接続先の検出に使う。単独の stdio は明示の管理接続情報がないときに port ファイルを読み、照会だけでディレクトリを作らない。Workspace の子は既定で親の `LVK_INSTANCE_DIR` を継承せず、管理 stdio は [loopback 接続情報](../integrations/remote-access.md#workspace-の-stdio-接続)を受け取る。[データ](../../crates/utils/src/assets.rs)・[ポート検出](../../crates/utils/src/port_file.rs)・[子環境](../../crates/executors/src/env.rs)
 
 ソース開発の watcher は checkout の正規化パスの SHA-256 を使い、`~/.lvk-dev/<hash>` を選ぶ。別の専用 root を使う場合は `LVK_DEV_INSTANCE_DIR` を指定する。親 server の `LVK_INSTANCE_DIR` は引き継がない。既存の共有 dev は保持した明示 root を使う。[watcher の起動](../../scripts/dev-cargo.mjs)・[共有 dev の切替](../../deploy/developer/switch/README.md)
 
@@ -237,6 +239,14 @@ built preview は実行中の backend に接続する frontend のビルド結�
 3. エラーの場合は対象と checksum を確認し、履歴を手修正せず原因を調査する。[互換選択](../../crates/db/src/migration_compat.rs)
 
 注意: 互換版の適用後、raw `cargo sqlx migrate run` は元の SQL しか知らず checksum 不一致となる。旧 server も互換 checksum を拒否するため、単純な旧版への切り戻しはサポートされない。`_sqlx_migrations` の手修正で回避しない。[保守資料](../../crates/db/migration_compat/README.md)
+
+## Issue 版と Web Push の移行
+
+`20261204000000` は採用版の UUID と本文・受入記録を保ち、採用版を最大番号にして名前と旧現在版 revision 欄を削除する。`20261204000001` は旧 Push 配送を廃棄し、購読・同意・管理鍵識別子を保持する。[Issue 版の移行](../../crates/db/migrations/20261204000000_number_issue_versions.sql)・[配送の移行](../../crates/db/migrations/20261204000001_web_push_apalis.sql)
+
+1. 共有 dev への適用前に全 writer を止め、主 DB と sidecar、鍵、設定、対応する旧成果物を同じ復元点として保全する。別の停止中 instance に復元できることを確認する。[バックアップと独立復元](server-container.md#整合backupと独立復元)
+2. 空 DB と、基点まで適用した代表データを含むコピーに、候補 server の通常起動または `migrate_compat` で移行を適用する。使い捨ての `LVK_INSTANCE_DIR` と HOME・XDG を指定し、継承した保存先・接続設定を外し、待受を loopback にする。`migrate_compat` には隔離先を指す `DATABASE_URL` を明示する。[移行入口](../../crates/db/src/bin/migrate_compat.rs)・[起動入口](../../crates/server/src/main.rs)
+3. 台帳で両番号と SQL の checksum が一致し、再起動・再実行で変化しないことを確認する。FK と integrity、採用版の ID、本文と連番、購読・鍵・設定を比較する。切替失敗から旧版へ復帰する場合は、移行前の整合 DB・鍵・設定を対応する旧成果物と一緒に復元する。旧バイナリで移行済み DB を起動しない。
 
 ## 廃止スキーマを含むDBの更新検証
 

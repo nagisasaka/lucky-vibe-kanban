@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -17,10 +17,16 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-92a1ceb146fe14016a595480
     resource: repo://crates/db/tests/retire_project_chat.rs
+  - id: openwiki-source-190ea4aff3773f72dcf4935b
+    resource: repo://crates/local-deployment/src/lib.rs
   - id: openwiki-source-0a300791bc056c6eee6a577a
     resource: repo://crates/mcp/src/bin/vibe_kanban_mcp.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
+  - id: openwiki-source-8eb245a586a88c8ce0dfd2b5
+    resource: repo://crates/server/src/resource_observation/disk.rs
+  - id: openwiki-source-a9b6d4be264787a78357c9d6
+    resource: repo://crates/server/src/routes/config.rs
   - id: openwiki-source-ed8c84278dba8a1f45af40e9
     resource: repo://crates/server/src/startup.rs
   - id: openwiki-source-eb873d94d8055fac8e86afb4
@@ -35,7 +41,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # システム境界と起動順序
@@ -73,11 +79,15 @@ Web と stdio MCP は同じローカル Board データを別の応答契約で�
 
 LVK の利用統計と障害の自動送信は廃止された。server はローカルの tracing を出力し、独立 stdio MCP は診断ログを標準エラーへ出力する。利用者は必要に応じて診断内容を選び、GitHub Issues で報告できる。利用者が使う provider の通信と、インスタンス内で参照する監査記録や利用量は引き続き利用できる。[報告方針](../../README.md)・[server のログ](../../crates/server/src/main.rs)・[stdio MCP のログ](../../crates/mcp/src/bin/vibe_kanban_mcp.rs)・[監査と表示](agent-runtime.md#監査と表示の経路)・[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)
 
+`DO_NOT_TRACK` が設定された通常起動では、停止対象の追跡がない旨をログに表示する。`GET /api/info` の環境欄は OS 種別に絞る。ディスク容量の観測は worktree 保存先の1件を対象とする。[起動ログ](../../crates/server/src/main.rs)・[情報 API](../../crates/server/src/routes/config.rs)・[資源観測](../../crates/server/src/resource_observation/disk.rs)
+
 MCP のプロトコルログは server と stdio の両方で警告以上に制限し、通常の debug ログへの添付引数・バイナリ応答の出力を抑える。[server のフィルタ](../../crates/server/src/main.rs)・[stdio のフィルタ](../../crates/mcp/src/bin/vibe_kanban_mcp.rs)
 
 ## 起動と回復
 
 Standalone とライブラリーの起動経路は共通の local deployment を組み立てる。現行配布は Docker のサーバーであり、ライブラリー API の存在を退役した desktop shell の稼働と混同しない。[配布](../../README.md)・[起動 API](../../crates/server/src/startup.rs)
+
+Standalone の help・version・不正引数は同期入口で処理する。通常起動は実際に bind したアドレスを Deployment に渡してから回復へ進む。主 DB の移行後に認証と任意の Web Push worker を準備する。[CLI](../../crates/server/src/main.rs)・[組立](../../crates/server/src/startup.rs)
 
 回復は実プロセスの所有者から外側へ進む。
 

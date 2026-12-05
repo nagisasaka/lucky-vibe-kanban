@@ -5,7 +5,7 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
@@ -33,12 +33,12 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Issue 検索
 
-[Issue](issue.md) の一覧は現在の盤面を把握するために使う。キーワード検索はタイトルと現在版の本文・受入条件・受入結果を探す。意味検索は現在のコメントも対象にし、アーカイブ済みの判断や関連する作業を見つけるために使う。候補の仕様は `get_issue` で読む。受入結果を読むときは `section=acceptance_result` を指定する。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
+[Issue](issue.md) の一覧は現在の盤面を把握するために使う。キーワード検索はタイトルと最大番号の現在版に保存した本文・受入条件・受入結果を探す。意味検索は現在のコメントも対象にし、アーカイブ済みの判断や関連する作業を見つけるために使う。候補の仕様は `get_issue` で読む。受入結果を読むときは `section=acceptance_result` を指定する。[検索の実装](../../crates/server/src/remote_mcp/issue_search.rs)・[操作の段階](../quickstart.md#操作の段階)
 
 ## MCP から検索する
 

@@ -5,7 +5,7 @@ description: Sidebar Pet の形式、安全な取込、保存と帰属。
 tags: [pets, sprites, security, persistence, attribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-91c0084d6f10928dd2a0ccbe
     resource: repo://crates/db/migrations/20261201140000_pet_images.sql
@@ -19,6 +19,8 @@ sources:
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
   - id: openwiki-source-90a2a35d8d7168bc3a592d51
     resource: repo://crates/services/src/services/pet_images.rs
+  - id: openwiki-source-72c47715f7c5cb04796dd198
+    resource: repo://deploy/INSTANCE.md
   - id: openwiki-source-1285123801a8b473da2dd17f
     resource: repo://packages/web-core/src/features/kanban/ui/usePendingAsyncQuestions.ts
   - id: openwiki-source-72cc5d6937055777a10186c1
@@ -37,7 +39,7 @@ sources:
     resource: repo://packages/web-core/src/pages/workspaces/RightSidebar.tsx
   - id: openwiki-source-235a3eb75f22fdecdbd66a8f
     resource: repo://packages/web-core/src/shared/components/EnvironmentPanel.tsx
-generated: { by: "codex", at: "2026-12-01T15:03:07.075Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Pet の形式・安全な取込・保存と帰属
@@ -83,6 +85,8 @@ ZIP は8 MiB、32 entries、実展開合計12 MiB、単一 file 8 MiB、manifest
 画像の管理情報は `pet_images`、ファイルは `$LVK_INSTANCE_DIR/data/pets/` に保存する。UI preferences Scratch は画像 ID を参照する。画像の登録後に設定保存が失敗すると未参照画像が残り得る。Pet の削除は設定の参照を外す。画像欠損や不正な v2 は同梱 Rabbit を表示し、選択 metadata を保持する。[画像保存](../../crates/services/src/services/pet_images.rs)・[表示と設定](../../packages/web-core/src/features/pets/SidebarPet.tsx)
 
 既存の設定に参照された旧画像だけを migration が記録する。次の起動で旧 cache の画像を検証して新しい保存先へコピーし、画像 ID は保つ。欠損や不整合がある画像はログで確認でき、未移行の記録は次の起動で再確認される。旧 cache のファイルは保持する。[移行 SQL](../../crates/db/migrations/20261201140000_pet_images.sql)・[起動時移行](../../crates/services/src/services/pet_images.rs)
+
+通知で使う Pet は、選択を保存したアカウントが通知の受取人と一致する場合に採用する。更新前の選択はサイドバーで引き続き使える。通知に出す場合は設定で選択し直してアカウントを結び付ける。未関連付け時の通知アイコンは LVK のクローバーになる。[Pet 選択](../../packages/web-core/src/features/pets/SidebarPet.tsx)・[通知運用](../../deploy/INSTANCE.md#browser-web-push)
 
 ## 同梱素材と検証
 

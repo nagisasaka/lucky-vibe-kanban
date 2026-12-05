@@ -5,7 +5,7 @@ description: コメント、レビュー、関係と添付の境界。
 tags: [issue, collaboration, review, attachments]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-f5f659b5e0c86d185f07d584
     resource: repo://crates/db/migrations/20261201140100_owned_attachments.sql
@@ -23,7 +23,7 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_relations.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
-generated: { by: "codex", at: "2026-12-01T18:05:27.440Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Issue のコメント・レビュー・添付・通知
@@ -38,7 +38,7 @@ Assignee と Follower は Issue と user の別々の関連である。Follower 
 
 `reviewer_label` は自己申告であり、検証済み model identity ではない。`recorded_principal` は記録した認証主体で、同じ OAuth account を共有する client は同じ所有者となる。`review_target` は観測した Issue の `updated_at` revision であり、過去本文の保存や実際に読んだ証明ではない。現在 revision との差は status 等でも生じ、本文差分の証明にはならない。[入力と一覧](../../crates/server/src/remote_mcp/issue_comments.rs)・[コメント型](../../crates/api-types/src/issue_comment.rs)
 
-コメントは Issue 全体に属し、名前付き本文版へ移し替えない。現在仕様を切り替えても保存済み review target を現在版へ付け替えない。[本文版](project-and-issue.md)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
+コメントは Issue 全体に属する。新版を複製しても保存済み review target は観測時の参照を保つ。[本文版](project-and-issue.md)・[版 API](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 ## コメントの全文を読み、編集する
 
@@ -58,6 +58,6 @@ Issue のみを archive した場合は原本を保持する。Workspace も含�
 
 旧 Project・共有添付の DB 関連表は退役した。旧添付 cache のファイルは自動で削除されない。新しい保存場所と Run のコピー、会話履歴の扱いは [Workspace の添付](../operations/workspace-inspection.md#workspace-の添付)にある。[所有モデルへの移行](../../crates/db/migrations/20261201140100_owned_attachments.sql)
 
-OS notifier とブラウザーの Web Push は別の経路である。OS 通知の受信先は server 実行環境に依存し、呼出し成功は人が読んだ証明ではない。Web Push は browser と Project の明示登録を使い、Agent Run の特定 event を対象とする。Issue の Follower やコメントを保存しただけで Cloud inbox 配送が成立するわけではない。[通知 service](../../crates/services/src/services/notification.rs)・[Web Push](../integrations/web-push.md)
+ブラウザーの Web Push は Project と端末の明示登録を使い、Agent Run の特定 event を対象とする。コメント保存や Follower 追加で配送を開始する機能はない。旧サーバーホスト通知は退役した。[Web Push](../integrations/web-push.md)
 
 コメントの scope・所有者・再送・長文の fixture と隔離 browser 試験は、実 Auth0 / ChatGPT との相互運用を証明しない。[handler tests](../../crates/server/src/remote_mcp/issue_comments.rs)・[browser spec](../../tests/server/specs/issue-comment-reviews.spec.ts)

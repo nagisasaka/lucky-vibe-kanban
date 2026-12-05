@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-04T10:48:44.167Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-ccd357b1781e6e90e56fd858
     resource: repo://crates/db/src/models/repo.rs
@@ -15,6 +15,12 @@ sources:
     resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-498da2dbf76bb4301140bd25
     resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
+  - id: openwiki-source-bcd989e83d0e0bd2de096f8f
+    resource: repo://crates/server/src/routes/workspaces/streams.rs
+  - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
+    resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
+  - id: openwiki-source-b04f793d57fd8b570d4984e3
+    resource: repo://crates/services/src/services/diff_stream.rs
   - id: openwiki-source-2a2f483b690a2eb00cd79616
     resource: repo://crates/services/src/services/workspace_lifecycle.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
@@ -25,7 +31,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-04T10:48:44.167Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Workspace と Repository
@@ -46,6 +52,12 @@ Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存�
 ## 操作用途と実行所有者
 
 `interactive` は通常開発、`execution_only` は [正式 Integration](formal-integration.md) や [OpenWiki 保守](../operations/openwiki-maintenance.md) の所有者が確保した実行環境である。用途は kind、ownership、archive と別の軸である。予約中は通常の chat、Git、terminal や変更操作を制限し、所有者専用の入口で制御する。終了後も履歴と owner を残し、process と cleanup の収束を確認してから用途を戻す。blocked や recovery_required を通常編集に解放しない。[用途](../../crates/db/src/models/workspace_usage.rs)・[境界](../../crates/services/src/services/workspace_usage.rs)
+
+## 一覧と差分の更新
+
+一覧の Summary は Run・質問・承認・PR などの保存状態をまとめる。Git 差分は開いた Workspace 詳細で取得する。
+
+詳細の接続は worktree と Git index の監視を開始して初回差分を読み、変更通知で更新する。監視が弱くなった場合は限定された再照合で回復し、取得が不完全な場合は差分を利用不可として表示する。[一覧](../../crates/server/src/routes/workspaces/workspace_summary.rs)・[監視と再照合](../../crates/services/src/services/diff_stream.rs)・[画面の同期](../architecture/web-and-sync.md#workspace-一覧と-session-一覧)
 
 ## Git commit identity
 

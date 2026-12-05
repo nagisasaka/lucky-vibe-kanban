@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -21,8 +21,14 @@ sources:
     resource: repo://crates/server/src/routes/events.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
+  - id: openwiki-source-bcd989e83d0e0bd2de096f8f
+    resource: repo://crates/server/src/routes/workspaces/streams.rs
+  - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
+    resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
   - id: openwiki-source-68786e4ae3141d3d011de2cd
     resource: repo://crates/services/src/services/config/versions/v10.rs
+  - id: openwiki-source-b04f793d57fd8b570d4984e3
+    resource: repo://crates/services/src/services/diff_stream.rs
   - id: openwiki-source-aefdcbd63774b51cc0942dda
     resource: repo://crates/services/src/services/events/sse.rs
   - id: openwiki-source-107fe9a2c7b3ba6b34968c0c
@@ -43,13 +49,15 @@ sources:
     resource: repo://packages/web-core/src/i18n/languages.ts
   - id: openwiki-source-38ac4aed2e999e223dc98b99
     resource: repo://packages/web-core/src/shared/hooks/useIssueDetail.ts
+  - id: openwiki-source-068e77f9ba869ebe312eff93
+    resource: repo://packages/web-core/src/shared/hooks/useWorkspaceSessionSync.ts
   - id: openwiki-source-b545013ff8542aa7df74f020
     resource: repo://packages/web-core/src/shared/lib/electric/collections.test.ts
   - id: openwiki-source-e665e0fe8e478ec542e0ace4
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-12-01T17:59:48.855Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Web の実行環境と同期
@@ -82,7 +90,7 @@ Bootstrap の `AppErrorBoundary` は配下の描画例外をブラウザーの c
 
 保存設定 v10 は旧列挙値を文字列へ移行する。異常な言語値はその項目を `BROWSER` に戻す。構造検査を通った未対応タグは保存し、設定画面では現在値と実効言語を表示する。UI の照合は Intl で完全一致、文字体系が一致する互換候補、英語の順に解決する。ブラウザー優先順は `BROWSER` で使い、未翻訳や空文字は英語にフォールバックする。[設定型](../../crates/services/src/services/config/versions/v10.rs)・[言語の照合](../../packages/web-core/src/i18n/languages.ts)・[i18next 設定](../../packages/web-core/src/i18n/config.ts)
 
-OS 通知は明示した日本語、または `BROWSER` で保存済み通知ヒントが日本語の場合に日本語を使い、その他は英語を使う。通知ヒントの保存は設定 API が担う。[通知言語](../../crates/services/src/services/config/versions/v10.rs)・[設定 API](../../crates/server/src/routes/config.rs)
+サーバーホストの OS 通知は廃止された。現在のブラウザー向け通知は購読ごとの言語タグで文面を選ぶ。[Web Push と通知](../integrations/web-push.md)
 
 ## 共有 dev の配信世代と稼働 SHA
 
@@ -135,6 +143,12 @@ Scratchは `id` と `payload.type` の組で管理する。既存の `/scratch` 
 - 読取エラーで終了したら、再接続してresetから復元する。Agent Runのdurable cursor契約とは別である。
 
 DELETE/WAL両モードのcommit・rollback・cancel、cascade、初回read前後の削除、再接続、通知集約を[commit回帰](../../crates/services/src/services/events/commit_tests.rs)と[SSE回帰](../../crates/services/src/services/events/sse_tests.rs)で確認する。合成stream試験は実ブラウザーや外部clientの受入を保証しない。
+
+## Workspace 一覧と Session 一覧
+
+Workspace Summary は DB の Run・質問・承認・PR 等を返し、全 Workspace の Git 差分を定期取得する責任を持たない。詳細の差分監視は対象 Workspace とその接続の寿命に従う。[一覧](../../crates/server/src/routes/workspaces/workspace_summary.rs)・[差分監視](../../crates/services/src/services/diff_stream.rs)
+
+Session 一覧の WebSocket は接続直後と対象 Workspace の commit 後に `Ready` を送る。ブラウザーは host と Workspace の完全一致の一覧キーだけを再取得する。進行中の GET が確定前に始まっていれば完了を待ち、その後に GET し直す。再接続時も同じ初回通知が入る。確実に拒否された commit は Session 通知を省き、成否不明なら確定一覧を読み直す。[接続](../../crates/server/src/routes/workspaces/streams.rs)・[commit 所有者](../../crates/db/src/ui_changes.rs)・[再取得](../../packages/web-core/src/shared/hooks/useWorkspaceSessionSync.ts)
 
 ## Agent Run の会話
 

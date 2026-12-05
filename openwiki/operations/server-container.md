@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -23,6 +23,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/issue_search.rs
   - id: openwiki-source-9f045353c7181629a52b5199
     resource: repo://crates/server/src/routes/web_push/vapid.rs
+  - id: openwiki-source-c82a14245c57e427b0a0b226
+    resource: repo://crates/server/src/routes/web_push/worker.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-417b2b5ecb26c89c1b06df88
@@ -53,7 +55,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # サーバーコンテナー運用
@@ -155,7 +157,7 @@ provider CLI の login は LVK 認証と別である。コンテナー内の実�
 
 1. Agent を完了または停止し、Goal とコンテナー外の実 process を確認してから LVK を停止する。停止の要求だけを終了の証拠にしない。
 2. 同じ停止期間に instance、home、repos、work の全 volume と custom mount を保全する。SQLite 本体と存在する WAL／SHM、Git repository／worktree metadata、native session と journal を含める。配置 `.env`、Compose、TLS 等の secrets、ACME volume、access key／marker、provider／Git credentials も対応する組として保存する。秘密を含むため private な暗号化先を使う。[volume](../../deploy/server/compose.yaml)
-   Web Push を使う場合は管理 VAPID 鍵 `data/web-push-vapid.pem` または明示設定の鍵も含め、SQLite と server-access 鍵に対応する組で保存する。[鍵の設定と復旧](../integrations/web-push.md#設定と同意)
+   Web Push 用の管理 VAPID 鍵 `data/web-push-vapid.pem` は、購読を含む主 DB と server-access 鍵に対応する組で保全する。未配信ジョブも復元する場合は、全 writer の停止中に `data/jobs.sqlite` とその sidecar を同時点から保存する。空のキューで復元する場合は対象のキュー本体と sidecar を復元に含めない。[鍵の設定と復旧](../integrations/web-push.md#設定と同意)・[キューの復元](../../deploy/INSTANCE.md#queue-recovery-and-backups)
 3. 各 archive の成功、読取・展開可能性と checksum を検証し、Compose project／volume 名、内部 path、image digest、source identity と DB 版を記録する。失敗した archive を復元可能な backup としない。
 4. 停止して backup した後は、同じ配置と Compose オプションで `docker compose start` を行う。`docker compose ps` とログ、`docker compose exec lvk node /opt/lvk-server/healthcheck.mjs`、HTTPS、認証、既存データを確認してから通常操作を再開する。更新する場合は選択した image を起動後、ログと小さい agent 実行も確認する。
 5. 復元／rollback は対応する旧 image と同時点の全 volume・設定を、同じ内部 path を持つ隔離 recovery deployment へ戻す。元 volume を同時に別 writer に mount しない。DB 整合性、認証、Repo／worktree、会話と小さな agent 実行を確認してから切り替える。migration 済み DB に互換性未確認の旧 binary だけを向けず、確認まで元環境と backup を保持する。[updater の保存と復元](../../deploy/developer/updater.py)
@@ -189,7 +191,7 @@ WALでも同時writerは1つで、長いread transactionはcheckpointを妨げ�
 2. DB、必要data、認証・暗号鍵、起動設定を同じ組で復元する。単独DBを既存DBへ上書きして古いsidecarを残したり、別時点のsidecarを混ぜたりしない。
 3. 復元コピーの `PRAGMA integrity_check` が `ok`、`PRAGMA foreign_key_check` が空であることを確認し、必要データ・通知・認証・Repo/worktreeを隔離環境で検証する。
 4. 検索機能を持つ版の復元では、停止中の検査用コピーを `contentless_delete` 対応の同梱版相当の SQLite で開き、`INSERT INTO issue_search_fts(issue_search_fts) VALUES('integrity-check');` の成功を確認する。そこから独立 instance を起動し、対応版の MCP の両検索と coverage を確かめる。復元コピーの物理整合性・外部キーの確認に加え、同梱版相当の SQLite で FTS5 の実体を検査する。[FTS5 migration](../../crates/db/migrations/20261127000000_issue_search_fts.sql)・[モデル付き版の復元](development.md#モデルを含む版への更新)・[Issue 検索](../concepts/issue-search.md)
-5. 旧版へ戻す場合は旧schemaに対応する切替前backupを使う。接続を閉じた独立復元DBで排他的に `PRAGMA journal_mode=DELETE` を実行し、返値と整合性、旧版の隔離読書きを確認してから復帰を判断する。
+5. 旧版へ戻す場合は旧schemaに対応する切替前backupを使う。Issue 連番化を適用済みの DB を旧バイナリで起動しない。両 SQL の移行と独立復元の確認は [Issue 版と Web Push の移行](development.md#issue-版と-web-push-の移行)を参照する。接続を閉じた独立復元DBで排他的に `PRAGMA journal_mode=DELETE` を実行し、返値と整合性、旧版の隔離読書きを確認してから復帰を判断する。
 
 注意点:
 

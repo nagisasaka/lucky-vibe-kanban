@@ -5,7 +5,7 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-05T19:11:57.275Z
 sources:
   - id: openwiki-source-ec36c5bab6078f91cd1145d4
     resource: repo://crates/db/PROJECT_TRANSFER.md
@@ -19,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 ---
 
 # Project の SQLite 移送
@@ -30,7 +30,7 @@ Project 移送は [Project](project.md) の一部の LVK 所有記録を単一 S
 
 ## 対象と除外
 
-固定 allowlist は Project の名前・時刻、status、Issue 本文・名前付き版とその受入条件・受入結果および結果の更新時刻・コメント・内部関係・Tag、対応に必要な Repo identity と表示名を含む。内部 ID は新しい ID に対応付け、Issue 番号を保ち、`simple_id` は明示した新 Project key を使う。外部への関係や親・返信等は除外数に記録し、残った参照が不正なら拒否する。[snapshot](../../crates/db/src/project_transfer.rs)
+固定 allowlist は Project の名前・時刻、status、Issue 本文・番号付き版とその受入条件・受入結果および結果の更新時刻・コメント・内部関係・Tag、対応に必要な Repo identity と表示名を含む。内部 ID は新しい ID に対応付け、Issue 番号を保ち、`simple_id` は明示した新 Project key を使う。外部への関係や親・返信等は除外数に記録し、残った参照が不正なら拒否する。[snapshot](../../crates/db/src/project_transfer.rs)
 
 Notes、TODO、Workflow 定義、担当者・Follower・reaction、Git object・branch・worktree・未 commit 差分、Repo path・script、認証、環境、provider の native session や memory は含まれない。添付の欠落概要には、選択された完了 Workspace が所有する添付と、選択された Workspace のチャットで同じ Project の Issue に投稿した添付の名前・サイズだけを含める。同一 Project 内で再紐づけしても概要は残り、複数 Run が選ばれても Workspace 一つにつき一度集める。会話本文を含めるかどうかで概要は変わらない。Issue 詳細からの直接添付、別 Project と非選択 Workspace の添付、原本・パス・URL・ハッシュは対象外である。[coverage](../../crates/db/src/project_transfer.rs)・[移送詳細](../../crates/db/PROJECT_TRANSFER.md)
 
@@ -56,7 +56,7 @@ DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・�
 
 ## 形式と失敗
 
-形式 `lvk-project-issues` は固定 `package` table の一行 JSON で、現行の export は v3 を使う。Import は v1・v2・v3 を読める。旧 v1・v2 の受入欄は空のまま取り込む。ファイルは32 MiB、JSON は16 MiBまで。未知 field/version、実行可能 schema、参照不正・cycle、symlink・非通常ファイル・過大入力を拒否する。read-only immutable、trusted schema 無効、query-only で開き、入力 schema SQL を移送先で実行しない。[入力検証](../../crates/db/src/project_transfer.rs)
+形式 `lvk-project-issues` は固定 `package` table の一行 JSON で、export と import は v4 専用である。版は Issue ごとの連番を保存し、最大番号の版が現在仕様であることを検査する。旧形式のファイルは受付で拒否する。移送元で利用可能な現行版を使って改めて export する。ファイルは32 MiB、JSON は16 MiBまで。未知 field/version、実行可能 schema、参照不正・cycle、symlink・非通常ファイル・過大入力を拒否する。read-only immutable、trusted schema 無効、query-only で開き、入力 schema SQL を移送先で実行しない。[入力検証](../../crates/db/src/project_transfer.rs)
 
 Export は一つの source read transaction から snapshot を作り、既存出力を置換しない。Import は全検証後に `BEGIN IMMEDIATE` で新 Project、archive、receipt を一括保存する。途中や最終制約失敗は receipt を含め rollback する。export UUID または canonical 内容 hash の重複は拒否し、receipt は Project 削除後も残る。[transaction](../../crates/db/src/project_transfer.rs)
 

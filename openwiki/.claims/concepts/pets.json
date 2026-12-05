@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5fa8d1820242b83219e0729b178ae58cc1d07adee1c4f15deab457e390039909",
+  "pageVersion": "sha256:12d5f9d47dcee356b5e315d7cc32f287798cbf7e1ded56111f7f407a32ac56a3",
   "claims": [
     {
       "id": "claim_705ad1d021d34e96ba4bf859c50c1380",
@@ -53,7 +53,7 @@
           "version": "repo-lines-v1:sha256:544af81ee7e07a7d14a481f59a90eaa2b09c12fb3e73064f1fe3050176716c8b:eyJzZWxlY3RlZExpbmVDb3VudCI6NDgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVhY2UyYjM3YjgwMzJjM2Q4Yzg5NjMyM2I4MWNjZmVkMzUyZTNlZDczNzExNzM3ZjA3YzhiOWY4YTYzZTRlM2IiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE2MGY2MmU0ZGU2ZDljOWRlMDc2MDBkZmVkZDFiMDFlZGUzZDc0YjM4MWNiZDMxNmYzNDZiNjQ5Zjg0NDAyOWMifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L125-L134",
+          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L114-L123",
           "version": "repo-lines-v1:sha256:606a205c4dae5b89546741497e764c1ffe6e48a0b6b01fd90086e21b79f22da1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhYWRmMzU1YTcyYzhkNDlhMDc0YmJjZmUzZjE0YmFkNDc1ODZhYWZlZGI2MWIyZjhlYTNmOWYyZGI2MmIzNTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMWQ3OTlhODZhZDM1YzUzNTE5ZGQ3ZjYzOGE1OTI2NzJhYmViNWQ3NDdhMTZlMmUxOGZkOTdjYzc2OWQxMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImIxZDMzODkzMzI4NmRkY2YzNDc3NGE1OWM0NDRhOWYzODc0NjQ5OWUxYzc3MTgzYmUyYjUxOWNlMjA2ODY5YzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlkMGI2MzUwZWZkMTgxYmE2ODdlNDIwNTVmMmU1ZDI3MjZjZDI1MmNjZmEzNGIxZmMxOWIyNzM5NDk5NzU2NTQifQ"
         }
       ]
@@ -109,20 +109,16 @@
       "statement": "Pet画像は専用APIと pet_images の記録を使い、インスタンスの data/pets に保存する。UI preferences は画像 ID を参照し、選択の削除は設定の参照を外す。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/pet_images.rs#L16-L55",
-          "version": "repo-lines-v1:sha256:3ccf0a0ec183a00f8de664c8cf98bb9775dc8e6121461ada86286840ffbfd741:eyJzZWxlY3RlZExpbmVDb3VudCI6NDAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MjM5ZWE4YzY2NzFmOGMzMmY1YjM2MzNjYmE1ZmQxMDBkYTliZGEzYjA3ZDNjMGU3MzUzYTU0MDIyNThhMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5YjE5ODJlOGRkNzQ4MTE4MTQ2YjM5YTJkMDA2MmY0MDgxZTM0Nzc5Yjg2NzVjMjM0YzRmYjEyNGRjMzkzOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ4Y2I3NzAyZTIyZDg3MDE3Mzc1OTE5NmYyYjNjZjI5NWEyNjljZWQyMjhkMzU3MGMxZDhmODQ4NGRlOTgwNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+          "resource": "repo://crates/server/src/routes/pet_images.rs",
+          "version": "repo-file-v1:sha256:6bdba11e07314cbc024a5a363d57ad601259db7e992c839fd7a20b441c7b54fb"
         },
         {
-          "resource": "repo://crates/services/src/services/pet_images.rs#L28-L79",
-          "version": "repo-lines-v1:sha256:b2487339c8b98c581db62b611f6af40a1e480771b26226e35c98f1262f8d197d:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzNmVmOGRkNmM3ZTYxYWYxNGNjNTdiODZlNzliYTY1Mzc1ZGI3ZWI0N2U4Yzk2MWYyZTkyNjg1MWJiZTg1MTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkMTZmMTY3ODY4ZjY5OTgzZDJjOTU0NDNjOWVkNWIzYTNjM2I0NmM1MmQwNzE5MWQxNTM5NjM2ZWM4M2E2MzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYzNDljYTMxYTQxODIzMmZlMGJjYTZiMTc4MDRhZTY3MjY3MGY4ZTg2MTE3MmE1NTg2ZWZiNjMwMjhiMGNlMzcifQ"
+          "resource": "repo://crates/services/src/services/pet_images.rs",
+          "version": "repo-file-v1:sha256:aa25897b603d1b58b926b3365666c9045a33f0aab856594c9b437ad419fe3259"
         },
         {
-          "resource": "repo://packages/web-core/src/features/pets/SidebarPet.tsx#L116-L147",
-          "version": "repo-lines-v1:sha256:041d310d0e95845c8787c83d035a900457da5743cb428fb4889dd4cfcea6c6c1:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIyM2UyMDU2NGNlOTY1NzZiYWJkZjJiZjgyODYxOTZjMTA1ZmRiMmE0MzlkYmJkMTBkYmQyMzBjOGE3NWNhOTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkYTU5M2ViODNjNzlmZTljNmQyNjhkMWMxYjg3ODdhMDkyODEwODYyYjIxZmU4YTFkMTYyZjRmMWQxZjMxMWEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkzNTdkN2QxMWI2ZWFkY2RhZjQ3ZWY0YTgwYTNmNGFhZTliZGNkZWYwYjYyZmYzZjUwZjBlZWY1MWI1YjhhOGYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwYzZkMmM1NWIxZmU5ODZiYjMwOGMwMGY5ODNhMjM0NjUyNDg1NGQ0NzYxNTk2Njk4YzljNTNjMWFlNjUyYjYifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/features/pets/SidebarPet.tsx#L76-L106",
-          "version": "repo-lines-v1:sha256:83a8d0aee6d68494dee703ec40071d2f41287d40a22fe50c4cc4962212dcd4a6:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4MjE4MGMyYTkwMDkyNTExM2NmNTgxMDZmMzFmMjQ4MmQxZTM2ZDdiZTBlMGQxOGUxYjM4NTE3NjA3MDY3ZTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxN2FmMTEwMWM5N2I3YzJmNTI1NDA3ODJlNjM0Y2M0NDQwZjBlOTcwMzQxZTUyZjk3NTIzMTFkNzhiN2Q3ZDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImFhMzM0YTM5YjYxMGIyZDY3OGQ4ZjczNWRmNzQ1NDgxYjE3NWVjZjJmZTA3YTkyOGRiNDBiMDM2ZmM0ZjQ4MjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjkwZWExNzAxZGNjNGQ4YzFkMDZjZTdhMThlOGJiNGVmMWFjYTAyMjE1MjJiNzAwNmFjZTU1MjkzNTJiZDU1NGUifQ"
+          "resource": "repo://packages/web-core/src/features/pets/SidebarPet.tsx",
+          "version": "repo-file-v1:sha256:b21a57917cc402e5853635b8adb357479a614834a6f919f7d945e78a74434ac2"
         }
       ]
     },
@@ -131,22 +127,36 @@
       "statement": "旧 Pet 移行は保存設定から参照されている画像 ID を保持し、起動時に旧 cache のファイルを検証してインスタンスへコピーする。失敗分は次回起動時の対象に残り、旧 cache を削除しない。",
       "evidence": [
         {
-          "resource": "repo://crates/db/migrations/20261201140000_pet_images.sql#L1-L26",
-          "version": "repo-lines-v1:sha256:84259f9f79305ca4deadd5a76132f1384ba1c7a67e757de331e86d6012d97787:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI1MWU3NGQyNmVjOTc1ZmU2Njg1YzE3ODM5OGJkYjVhMDQ0NjU5MzFiZDUyNmE1NjkyZGVlM2NhNGQ4NmE5N2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ5OTY3ZWMxZWQzODM2ZjhlYjE3YWZmMTcyYjViZmVmN2RlNjA0ODVhNDM5YzZjYTExYzU5MWUxNzU1NzM5YWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://crates/db/migrations/20261201140000_pet_images.sql",
+          "version": "repo-file-v1:sha256:84259f9f79305ca4deadd5a76132f1384ba1c7a67e757de331e86d6012d97787"
         },
         {
-          "resource": "repo://crates/local-deployment/src/lib.rs#L96-L104",
-          "version": "repo-lines-v1:sha256:df172916f9f48b5282cb361f4e67243b0fd678976f3ff69767cc5a55dee87709:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNzQyODIyMTVjOTgzZDU3Y2JkOGM0ZDhiNTNjN2YwMzA3OGFjM2JiZDg4NjkxN2RkYTFlN2ZhN2ZlZjI2ZmQyNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQ5YjZkOGQ1ZGEwMmIyYTEzMGNkZTRkYWU1MmU5MDE0MzliZjc5MTFkYTc1ZjM3MDEwYjJkZWM1YzljODcwOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNjk3MzA5NjA0MTY5OWQzNjVhMWE5OTIwYTBkYTg5ZjNkZTQ4YTM4YjhhZmMzZGQ2YThiZGUzOWIwZGViMjYzNyJ9"
+          "resource": "repo://crates/local-deployment/src/lib.rs#L91-L102",
+          "version": "repo-lines-v1:sha256:b486e5d60a8db06c1cec408cae7ac4550d20380bff91c6ae7ad4c8418f1a8e2e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0MTlkMmI0NDgwOTNmNzczMGJmYTE2MmM3YWQxZTc0N2QwZGE3NTJiYmNhOWJlMzQ4OGNmMGExMzViNjIwMTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc0MjgyMjE1Yzk4M2Q1N2NiZDhjNGQ4YjUzYzdmMDMwNzhhYzNiYmQ4ODY5MTdkZGExZTdmYTdmZWYyNmZkMjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZhZDAxNTcyMDYxYzU3MWY1MGVhZWUzNzk0N2FhZGVjMWUxMzFlMGMzYzc3NDhhZmMxZTMzNWY5YTg5YzEwMDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRlNmZhMGVlZjYzMDE4NzA3MTYzMTQ1NWFkMzQ2OWZjM2UxZDdkODBiYzc3YzhkNzA2NmRiMTlhNzE1Mjk4YWQifQ"
         },
         {
-          "resource": "repo://crates/services/src/services/pet_images.rs#L81-L153",
-          "version": "repo-lines-v1:sha256:bd5cd4e4610fde6e19deee95b852afe1a08ab3e8c2bfe476eb1c7fd92a4ed8c0:eyJzZWxlY3RlZExpbmVDb3VudCI6NzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImExMDRmMjRjNGFkMGNjMzJmZmExOWJlZTBiYzFmZTljZmY2OTZiZjVlNDdmYjc3YWJmNmIxZjllYmZlMjJhZTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1N2NjNWM3NzgxNGQ1ZjJkYjdiYmVjZWFjOThiYzNiNjlhNDUyMDBmMTU5YTQ4ZDVmMDJkZmI3Zjc2ODJhMDIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVkNzg5YmNlMzU0MmYwOTQxM2ZlMGIyNGU2NTc5MmMwN2QwZjkxNTlhZDk1NzJiNzhhNDE1YjA1N2RmNTFhOGIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJhZTAzMmJjZGI4ZTE3OGIzMDcxZTMxYWEzNWU1OGM2NDM4ODkzZWQ1NGMyNDYzNDYwMjBlN2Y4MGE3N2U1OWEifQ"
+          "resource": "repo://crates/services/src/services/pet_images.rs",
+          "version": "repo-file-v1:sha256:aa25897b603d1b58b926b3365666c9045a33f0aab856594c9b437ad419fe3259"
+        }
+      ]
+    },
+    {
+      "id": "claim_f9ee7407a93748829a9576399dc7fcfa",
+      "statement": "Web Push の Pet は選択に結び付いた受取アカウントで利用し、旧選択の未関連付け時はクローバーを表示する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/INSTANCE.md#L151-L155",
+          "version": "repo-lines-v1:sha256:62008c22581cae9dedca81de85fcd330d8ffe414ff5aee10bbee865b24fdb00d:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYTEwZDg3Mjc3MDM4NjVkMTViMGY1ZTdmN2FlNTgyZjJlNjk2YjU2Y2JmZGI5MzYxNmRhMzhjNjk3ZjIxNmMyZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMDQzOTAyNGZhZTU0OWNhN2E0MTZjYWYxYTllZWUwNDM2ZWViMmZjY2M3ODU0YThlNTc0NTZhZDAyOWQyZjRkMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMWM3NjFkNjcxMDFhOWQ0ZjNlZjQxZTNhOTlkMzBmOTA0YzgwOTA5MDE2NTdhYWE1MzkwOWMzMDgyMWFhMDdiYiJ9"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/pets/SidebarPet.tsx",
+          "version": "repo-file-v1:sha256:b21a57917cc402e5853635b8adb357479a614834a6f919f7d945e78a74434ac2"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T15:03:07.075Z"
+    "at": "2026-12-05T19:11:57.275Z"
   }
 }
