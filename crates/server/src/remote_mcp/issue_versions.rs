@@ -339,9 +339,10 @@ pub(super) async fn reconcile_clone(
         return Ok(receipt);
     }
     let targets: Value = serde_json::from_str(&receipt.targets)?;
-    let issue: Uuid = serde_json::from_value(targets["issue_id"].clone())?;
-    let can_close = close_if_uncommitted && targets["atomic_clone"] == true;
-    let mut tx = if can_close {
+    if targets["atomic_clone"] != true {
+        return Ok(receipt);
+    }
+    let mut tx = if close_if_uncommitted {
         pool.begin_with("BEGIN IMMEDIATE").await?
     } else {
         pool.begin().await?
@@ -356,25 +357,9 @@ pub(super) async fn reconcile_clone(
         receipt.status = status;
         receipt.result = result;
         receipt.updated_at = updated_at;
-    } else if sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id
-                        WHERE i.project_id=? AND i.id=? AND v.id=?)",
-    )
-    .bind(receipt.project_id)
-    .bind(issue)
-    .bind(receipt.id)
-    .fetch_one(&mut *tx)
-    .await?
-    {
-        // Legacy receipts can still prove success by their reserved UUID.
-        let mut state = versions::state_on(&mut tx, issue, false).await?;
-        state.created_version_id = Some(receipt.id);
-        let (status, result) = version_result(Ok(state));
-        receipt.status = status.into();
-        receipt.result = Some(result.to_string());
-    } else if can_close {
-        // Absence plus an atomic success receipt rules out an earlier commit.
-        // Closing the receipt under the same writer lock rules out any later commit.
+    } else if close_if_uncommitted {
+        // Success and the new version commit together. Closing the receipt
+        // under the writer lock also prevents any delayed writer from committing.
         let result = json!({
             "code": CLONE_NOT_CREATED,
             "message": "No version was created. Submit a new request to duplicate the version."
@@ -948,14 +933,6 @@ mod tests {
         let mut different = request.clone();
         different["source_version_id"] = second.clone();
         assert!(run(different).await.is_err());
-        let lost = sqlx::query(
-            "UPDATE remote_mcp_operations SET status='uncertain',result=NULL WHERE id=?",
-        )
-        .bind(serde_json::from_value::<Uuid>(second.clone()).unwrap())
-        .execute(&remote.pool)
-        .await
-        .unwrap();
-        assert_eq!(lost.rows_affected(), 1);
         let operation = super::super::issue_write::call(
             &remote,
             &principal,

@@ -1,7 +1,7 @@
 //! Project transfer uses only task-owned SQLite databases and Git fixtures.
 use std::{collections::BTreeMap, path::Path};
 
-use db::project_transfer::{export_project, import_project};
+use db::project_transfer::{export_project, import_project, inspect_package};
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
@@ -377,6 +377,9 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
         "UPDATE package SET payload=json_set(payload,'$.format','unknown')",
         "UPDATE package SET payload=json_set(payload,'$.version',999)",
         "UPDATE package SET payload=json_set(payload,'$.data.issues[0].created_at','invalid timestamp')",
+        "UPDATE package SET payload=json_set(payload,'$.data.versions[0].version_number',9)",
+        "UPDATE package SET payload=json_remove(payload,'$.data.versions[0].version_number')",
+        "UPDATE package SET payload=json_set(payload,'$.data.versions[0].name','obsolete')",
         "UPDATE package SET payload=json_set(payload,'$.unknown_field',1)",
         "UPDATE package SET payload=json_set(payload,'$.data.issues[0].current_version_id','00000000-0000-0000-0000-000000000000')",
         "CREATE VIEW executable AS SELECT * FROM package",
@@ -429,6 +432,47 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
             .await
             .is_err()
     );
+    // A former-format envelope fails before looking at its obsolete data layout.
+    let prior = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO project_transfer_receipts VALUES(?,'prior-format-fingerprint',?,'{}')",
+    )
+    .bind(prior)
+    .bind(Uuid::new_v4())
+    .execute(&dest)
+    .await
+    .unwrap();
+    for old in 1..=3 {
+        let legacy = temp.path().join(format!("unsupported-{old}.sqlite"));
+        std::fs::copy(&package, &legacy).unwrap();
+        let edit = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&legacy))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE package SET payload=json_set(payload,'$.version',?,'$.data.versions[0].name','old name')")
+            .bind(old).execute(&edit).await.unwrap();
+        edit.close().await;
+        let preview = inspect_package(&legacy).await.unwrap_err();
+        let import = import_project(&dest, &legacy, "OLD", org, &BTreeMap::new())
+            .await
+            .unwrap_err();
+        for error in [preview, import] {
+            assert!(error.to_string().contains("only v4 is supported"));
+        }
+    }
+    assert_eq!(count(&dest, "projects").await, 1);
+    assert_eq!(count(&dest, "project_transfer_receipts").await, 2);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT content_hash FROM project_transfer_receipts WHERE export_id=?"
+        )
+        .bind(prior)
+        .fetch_one(&dest)
+        .await
+        .unwrap(),
+        "prior-format-fingerprint"
+    );
+
     // The original identity is rejected even if its content has changed.
     let changed_identity = temp.path().join("changed-identity.sqlite");
     std::fs::copy(&package, &changed_identity).unwrap();
@@ -959,11 +1003,11 @@ async fn attachment_summaries_follow_selected_chat_origins_after_relink() {
 }
 
 #[tokio::test]
-async fn portable_history_rejects_untrusted_closure_and_preserves_v1_duplicate_receipts() {
+async fn portable_history_rejects_untrusted_closure_and_rolls_back() {
     use db::project_transfer::export_project_with_options;
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
-    let (p, _, issue) = project(&source, "OLD", "v1 source").await;
+    let (p, _, issue) = project(&source, "SRC", "history source").await;
     let rp = repo(&source, &temp.path().join("git")).await;
     link(&source, p, rp).await;
     completed_run(&source, p, issue, rp, "succeeded").await;
@@ -995,52 +1039,10 @@ async fn portable_history_rejects_untrusted_closure_and_preserves_v1_duplicate_r
     );
     assert_eq!(count(&dest, "projects").await, 0);
     assert_eq!(count(&dest, "project_transfer_receipts").await, 0);
-    sqlx::query("DROP TRIGGER fail_history")
-        .execute(&dest)
-        .await
-        .unwrap();
-    // Build a genuine v1-shaped no-history package and verify the old fingerprint.
-    let v1 = temp.path().join("v1.sqlite");
-    export_project(&source, p, &v1).await.unwrap();
-    let payload = rewrite_as_legacy_package(&v1, 1).await;
-    // json_remove retains the original ordered serialized Snapshot bytes.
-    let start = payload.find("\"data\":").unwrap() + 7;
-    let legacy_data = &payload[start..payload.len() - 1];
-    use sha2::{Digest, Sha256};
-    let old_hash = format!("{:x}", Sha256::digest(legacy_data.as_bytes()));
-    let report = import_project(&dest, &v1, "OLDNEW", org, &map)
-        .await
-        .unwrap();
-    let stored_hash: String =
-        sqlx::query_scalar("SELECT content_hash FROM project_transfer_receipts WHERE export_id=?")
-            .bind(report.export_id)
-            .fetch_one(&dest)
-            .await
-            .unwrap();
-    assert_eq!(stored_hash, old_hash);
-    let retry = temp.path().join("v1-retry.sqlite");
-    std::fs::copy(&v1, &retry).unwrap();
-    let edit = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(SqliteConnectOptions::new().filename(&retry))
-        .await
-        .unwrap();
-    sqlx::query("UPDATE package SET payload=json_set(payload,'$.export_id',?)")
-        .bind(Uuid::new_v4().to_string())
-        .execute(&edit)
-        .await
-        .unwrap();
-    edit.close().await;
-    assert!(
-        import_project(&dest, &retry, "DUP", org, &map)
-            .await
-            .is_err()
-    );
-    assert_eq!(count(&dest, "projects").await, 1);
 }
 
 #[tokio::test]
-async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual_column() {
+async fn v4_package_adopts_confirmed_statuses_and_preserves_same_name_manual_column() {
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
     let destination = database(&temp.path().join("destination.sqlite")).await;
@@ -1089,9 +1091,8 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
             .bind(status == manual).execute(&source).await.unwrap();
     }
 
-    let package = temp.path().join("legacy.sqlite");
+    let package = temp.path().join("project-v4.sqlite");
     export_project(&source, project, &package).await.unwrap();
-    rewrite_as_legacy_package(&package, 1).await;
 
     let report = import_project(
         &destination,
@@ -1151,63 +1152,6 @@ async fn legacy_package_adopts_confirmed_statuses_and_preserves_same_name_manual
     assert_eq!(count(&destination, "local_project_statuses").await, 7);
 }
 
-// Turn an export without acceptance records into a genuine old wire shape.
-// SQLite's JSON edits retain the serialized field order for the v1 hash check.
-async fn rewrite_as_legacy_package(path: &Path, version: i64) -> String {
-    let pool = SqlitePoolOptions::new()
-        .connect_with(SqliteConnectOptions::new().filename(path))
-        .await
-        .unwrap();
-    let version_count: i64 =
-        sqlx::query_scalar("SELECT json_array_length(payload,'$.data.versions') FROM package")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    for index in 0..version_count {
-        let slot = format!("$.data.versions[{index}]");
-        sqlx::query(
-            "UPDATE package SET payload=json_set(payload, ?1, json_object(
-                'id',json_extract(payload,?1||'.id'),
-                'issue_id',json_extract(payload,?1||'.issue_id'),
-                'name','Initial',
-                'description',json_extract(payload,?1||'.description'),
-                'revision',json_extract(payload,?1||'.revision')
-             ))",
-        )
-        .bind(slot)
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-    let issue_count: i64 =
-        sqlx::query_scalar("SELECT json_array_length(payload,'$.data.issues') FROM package")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    for index in 0..issue_count {
-        sqlx::query("UPDATE package SET payload=json_set(payload,?,0)")
-            .bind(format!("$.data.issues[{index}].current_version_revision"))
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    if version == 1 {
-        sqlx::query("UPDATE package SET payload=json_remove(payload,'$.data.history','$.data.history_included')")
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    let payload = sqlx::query_scalar(
-        "UPDATE package SET payload=json_set(payload,'$.version',?) RETURNING payload",
-    )
-    .bind(version)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    pool.close().await;
-    payload
-}
-
 async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
     let pool = SqlitePoolOptions::new()
         .connect_with(SqliteConnectOptions::new().filename(path).read_only(true))
@@ -1222,7 +1166,7 @@ async fn acceptance_package_payload(path: &Path) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn numbered_transfer_preserves_legacy_adoption_and_result_timestamps() {
+async fn numbered_transfer_preserves_adoption_and_result_timestamps() {
     let temp = tempfile::tempdir().unwrap();
     let source = database(&temp.path().join("source.sqlite")).await;
     let destination = database(&temp.path().join("destination.sqlite")).await;
@@ -1236,18 +1180,6 @@ async fn numbered_transfer_preserves_legacy_adoption_and_result_timestamps() {
     let third = Uuid::from_u128(2);
     let org = Uuid::new_v4();
     let repos = BTreeMap::new();
-    let legacy = temp.path().join("legacy-v2.sqlite");
-    export_project(&source, project, &legacy).await.unwrap();
-    rewrite_as_legacy_package(&legacy, 2).await;
-    import_project(&destination, &legacy, "V2", org, &repos)
-        .await
-        .unwrap();
-    assert!(
-        import_project(&destination, &legacy, "RETRY", org, &repos)
-            .await
-            .is_err()
-    );
-
     for (id, number, body) in [(second, 2, "earlier body"), (third, 3, "current body")] {
         sqlx::query(
             "INSERT INTO issue_versions(id,issue_id,version_number,description) VALUES(?,?,?,?)",
@@ -1292,58 +1224,23 @@ async fn numbered_transfer_preserves_legacy_adoption_and_result_timestamps() {
             .is_err()
     );
 
-    let v3 = temp.path().join("v3.sqlite");
-    std::fs::copy(&v4, &v3).unwrap();
-    let portable = SqlitePoolOptions::new()
-        .connect_with(SqliteConnectOptions::new().filename(&v3))
-        .await
-        .unwrap();
-    let mut v3_data = payload;
-    v3_data["version"] = serde_json::json!(3);
-    v3_data["export_id"] = serde_json::json!(Uuid::new_v4());
-    let legacy_issue = &mut v3_data["data"]["issues"][0];
-    legacy_issue["current_version_id"] = serde_json::json!(second);
-    legacy_issue["description"] = serde_json::json!("earlier body");
-    legacy_issue["current_version_revision"] = serde_json::json!(6);
-    for version in v3_data["data"]["versions"].as_array_mut().unwrap() {
-        let number = version
-            .as_object_mut()
-            .unwrap()
-            .remove("version_number")
-            .unwrap();
-        version["creation_order"] = number;
-        version["name"] = serde_json::json!("duplicated legacy name");
-    }
-    sqlx::query("UPDATE package SET payload=?")
-        .bind(v3_data.to_string())
-        .execute(&portable)
-        .await
-        .unwrap();
-    portable.close().await;
-    let migrated = import_project(&destination, &v3, "V3", org, &repos)
-        .await
-        .unwrap();
     let rows = |project_id| {
-        sqlx::query_as::<_, (i64, Option<String>, Option<String>, Option<String>, bool)>(
-        "SELECT v.version_number,v.description,v.acceptance_result,v.acceptance_result_updated_at,v.id=i.current_version_id
+        sqlx::query_as::<_, (i64, Option<String>, Option<String>, Option<String>, Option<String>, bool)>(
+        "SELECT v.version_number,v.description,v.acceptance_criteria,v.acceptance_result,v.acceptance_result_updated_at,v.id=i.current_version_id
          FROM issue_versions v JOIN local_issues i ON i.id=v.issue_id WHERE i.project_id=? ORDER BY v.version_number",
     ).bind(project_id).fetch_all(&destination)
     };
     let normal = rows(report.project_id).await.unwrap();
-    let reordered = rows(migrated.project_id).await.unwrap();
-    assert_eq!(normal[1].2.as_deref(), Some("reviewed judgment"));
-    assert_eq!(normal[2].3.as_deref(), Some("2026-01-01T01:02:03.005Z"));
-    assert!(normal[2].4);
-    assert_eq!(reordered[1].1.as_deref(), Some("current body"));
-    assert_eq!(reordered[2].1.as_deref(), Some("earlier body"));
-    assert_eq!(reordered[2].2, normal[1].2);
-    assert!(reordered[2].4);
-    assert!(!reordered[1].4);
-    assert!(
-        import_project(&destination, &v3, "RETRY", org, &repos)
-            .await
-            .is_err()
-    );
+    assert_eq!(normal.iter().map(|v| v.0).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(normal[1].1.as_deref(), Some("earlier body"));
+    assert_eq!(normal[1].2.as_deref(), Some("expected"));
+    assert_eq!(normal[1].3.as_deref(), Some("reviewed judgment"));
+    assert_eq!(normal[1].4.as_deref(), Some("2026-01-01T01:02:03.004Z"));
+    assert!(!normal[1].5);
+    assert_eq!(normal[2].1.as_deref(), Some("current body"));
+    assert_eq!(normal[2].3, None);
+    assert_eq!(normal[2].4.as_deref(), Some("2026-01-01T01:02:03.005Z"));
+    assert!(normal[2].5);
     assert!(
         sqlx::query("PRAGMA foreign_key_check")
             .fetch_all(&destination)

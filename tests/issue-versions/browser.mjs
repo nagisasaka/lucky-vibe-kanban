@@ -93,6 +93,7 @@ try {
   let failSave = false;
   let saveStarted = false;
   let gets = 0;
+  let getsA = 0;
   const patches = [];
   const cloneRequests = [];
   let failCloneResponse = false;
@@ -175,6 +176,7 @@ try {
       if (request.method() === "GET") {
         gets++;
         const id = url.pathname.split("/").at(-1);
+        if (id === "a") getsA++;
         if (id === "a" && failNextDetail) {
           failNextDetail = false;
           return route.fulfill({
@@ -264,7 +266,6 @@ try {
         });
         if (loseAcknowledgment) {
           loseAcknowledgment = false;
-          failNextDetail = true;
           return route.abort();
         }
         return route.fulfill({ json: versionList() });
@@ -347,7 +348,7 @@ try {
   await expect.poll(() => state.versions[0].description).toBe("A second");
   await tabB.click();
 
-  // Unknown PATCH and an unavailable readback preserve a revert to the old base.
+  // A lost ACK leaves the reverted draft unconfirmed until manual review.
   await tabA.click();
   await expect(body).toHaveText("A second");
   releaseAcknowledgment = null;
@@ -358,12 +359,26 @@ try {
   await expect.poll(() => !!releaseAcknowledgment).toBe(true);
   await body.fill("A second");
   delayAcknowledgment = false;
+  const beforeAckLoss = getsA;
   releaseAcknowledgment();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Could not confirm the save");
   await expect(body).toHaveText("A second");
-  await page.getByRole("button", { name: "Review saved version" }).click();
-  await expect(page.getByRole("region", { name: "Review saved version" })).toContainText("A temporary");
-  await page.getByRole("button", { name: "Reapply my changes" }).click();
+  await page.clock.fastForward(30_000);
+  assert.equal(getsA, beforeAckLoss);
+  const review = page.getByRole("button", { name: "Review saved version" });
+  const saved = page.getByRole("region", { name: "Review saved version" });
+  const reapply = page.getByRole("button", { name: "Reapply my changes" });
+  await review.click();
+  await expect(saved).toContainText("A temporary");
+  state.versions[0].description = "A peer edit after review";
+  state.versions[0].revision++;
+  await reapply.click();
+  await expect(page.getByRole("alert")).toContainText("Version conflict");
+  assert.equal(state.versions[0].description, "A peer edit after review");
+  await expect(body).toHaveText("A second");
+  await review.click();
+  await expect(saved).toContainText("A peer edit after review");
+  await reapply.click();
   await expect.poll(() => state.versions[0].description).toBe("A second");
   await tabB.click();
 
@@ -384,9 +399,19 @@ try {
   await blocked.getByRole("button", { name: "Open v2" }).click();
   await expect(body).toHaveText("B local");
   failSave = false;
-  await page.getByRole("button", {name: "Review saved version"}).click();
-  await expect(page.getByRole("region", {name: "Review saved version"})).toContainText("B original");
-  await page.getByRole("button", {name: "Reapply my changes"}).click();
+  state.versions[1].description = "B local";
+  state.versions[1].revision++;
+  await review.click();
+  await expect(saved).toContainText("B local");
+  state.versions[1].description = "B peer edit";
+  state.versions[1].revision++;
+  await reapply.click();
+  await expect(page.getByRole("alert").filter({hasText: "Version conflict"})).toBeVisible();
+  assert.equal(state.versions[1].description, "B peer edit");
+  await expect(body).toHaveText("B local");
+  await review.click();
+  await expect(saved).toContainText("B peer edit");
+  await reapply.click();
   await expect.poll(() => state.versions[1].description).toBe("B local");
   await page.getByRole("link", { name: "Open another Issue" }).click();
   await expect(page.getByRole("heading", { name: "Another Issue" })).toBeVisible();
@@ -470,7 +495,7 @@ try {
   };
   state = { ...state, current_version_id: external.id, versions: [...state.versions, external] };
   await page.clock.fastForward(30_000);
-  await expect(page.getByRole("status").filter({ hasText: "v4 is no longer the current specification" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "v4 is a past version" })).toBeVisible();
   await expect(tabD).toHaveAttribute("aria-selected", "true");
   const beforeLong = patches.length;
   await hidden();

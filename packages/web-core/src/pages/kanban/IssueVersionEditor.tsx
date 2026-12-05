@@ -39,6 +39,12 @@ interface VersionError {
   message: string;
 }
 
+interface SaveFailure {
+  message: string;
+  fields: VersionField[];
+  reviewed?: VersionDetail;
+}
+
 class VersionRequestError extends Error {
   constructor(
     message: string,
@@ -87,10 +93,8 @@ export function IssueVersionEditor({
   const [selected, setSelected] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, VersionDraft>>({});
   const draftsRef = useRef(drafts);
-  const failures = useRef<Record<string, string>>({});
-  const failedFields = useRef(new Map<string, VersionField[]>());
-  const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
-  const [reviewed, setReviewed] = useState<Record<string, VersionDetail>>({});
+  const [saveErrors, setSaveErrors] = useState<Record<string, SaveFailure>>({});
+  const failures = useRef(saveErrors);
   const queued = useRef(new Map<string, Partial<VersionDraft['values']>>());
   const saving = useRef<Promise<void> | null>(null);
   const activeSave = useRef<{
@@ -113,7 +117,6 @@ export function IssueVersionEditor({
   const cloneInFlight = useRef(false);
   const [cloning, setCloning] = useState(false);
   const [cloneError, setCloneError] = useState<VersionError | null>(null);
-  const [formerCurrent, setFormerCurrent] = useState<VersionMetadata>();
   const [navigationBlocked, setNavigationBlocked] = useState(false);
   const [busyVersion, setBusyVersion] = useState<string | null>(null);
   const observedState = useRef<VersionState | null>(null);
@@ -131,13 +134,10 @@ export function IssueVersionEditor({
     draftsRef.current = { ...draftsRef.current, [id]: draft };
     setDrafts(draftsRef.current);
   }, []);
-  function saveError(id: string, message?: string) {
+  function saveError(id: string, failure?: SaveFailure) {
     const next = { ...failures.current };
-    if (message) next[id] = message;
-    else {
-      delete next[id];
-      failedFields.current.delete(id);
-    }
+    if (failure) next[id] = failure;
+    else delete next[id];
     failures.current = next;
     setSaveErrors(next);
   }
@@ -189,7 +189,6 @@ export function IssueVersionEditor({
       const after = next.versions.find(
         (item) => item.id === next.current_version_id
       );
-      if (before && after && before.id !== after.id) setFormerCurrent(before);
       if (before?.id !== after?.id || before?.revision !== after?.revision)
         onCurrentDescription(undefined);
       observedState.current = next;
@@ -245,7 +244,7 @@ export function IssueVersionEditor({
   const selectedIsCurrent = selected === currentId;
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || failures.current[selected]) return;
     retrySelectedDetail.current = false;
     let active = true;
     void request<VersionDetail>(`/${selected}`)
@@ -374,8 +373,9 @@ export function IssueVersionEditor({
         const draft = draftsRef.current[id];
         if (!draft || failures.current[id]) continue;
         const captured = { ...draft, values: { ...draft.base, ...fields } };
-        const submitted = changedVersionFields(captured);
-        if (!submitted.length) continue;
+        const submitted = versionFields.filter((field) =>
+          Object.hasOwn(fields, field)
+        );
         requestSequence.current += 1;
         setBusyVersion(id);
         activeSave.current = { id, values: fields };
@@ -383,7 +383,7 @@ export function IssueVersionEditor({
           // The UUID stays fixed even if a different version has become current.
           const next = await request<VersionState>(
             `/${id}`,
-            versionPatch(captured),
+            versionPatch(captured, submitted),
             'PATCH'
           );
           const saved = next.versions.find((item) => item.id === id);
@@ -394,38 +394,13 @@ export function IssueVersionEditor({
           );
           accept(next);
         } catch (error) {
-          // A transport failure may have lost the reply after COMMIT. Only
-          // acknowledge the submitted fields after a read proves their values.
-          if (!(error instanceof VersionRequestError) || error.status >= 500) {
-            try {
-              const detail = await request<VersionDetail>(`/${id}`);
-              if (
-                submitted.every(
-                  (field) => (detail[field] ?? '') === captured.values[field]
-                )
-              ) {
-                const latest = draftsRef.current[id];
-                const acknowledged = acknowledgeVersionSave(
-                  latest,
-                  captured,
-                  detail
-                );
-                const remaining = changedVersionFields(acknowledged);
-                putDraft(
-                  id,
-                  remaining.length ? acknowledged : receiveVersionDetail(detail)
-                );
-                if (remaining.length)
-                  saveError(id, t('issueVersions.checkDraft'));
-                retrySelectedDetail.current = true;
-                continue;
-              }
-            } catch {
-              // Keep the captured draft and present the original failure.
-            }
-          }
-          failedFields.current.set(id, submitted);
-          saveError(id, String(error));
+          saveError(id, {
+            message:
+              error instanceof VersionRequestError && error.status < 500
+                ? error.message
+                : t('issueVersions.unknownSave'),
+            fields: submitted,
+          });
         } finally {
           activeSave.current = null;
         }
@@ -477,44 +452,44 @@ export function IssueVersionEditor({
     };
   }, []);
 
-  async function reviewSaved(id: string) {
+  async function reviewSaved(id: string, failure: SaveFailure) {
     try {
-      const detail = await request<VersionDetail>(`/${id}`);
-      setReviewed((previous) => ({ ...previous, [id]: detail }));
+      const reviewed = await request<VersionDetail>(`/${id}`);
+      if (failures.current[id] === failure)
+        saveError(id, { ...failure, reviewed });
     } catch (error) {
-      saveError(id, String(error));
+      if (failures.current[id] === failure)
+        saveError(id, { ...failure, message: String(error) });
     }
   }
 
-  function fieldsToReview(id: string, draft: VersionDraft) {
-    return [
-      ...new Set([
-        ...changedVersionFields(draft),
-        ...(failedFields.current.get(id) ?? []),
-      ]),
-    ];
-  }
-
-  function resolveDraft(id: string, detail: VersionDetail, apply: boolean) {
-    // Use exactly the observation the user reviewed. Another intervening
-    // edit must still be rejected by CAS.
+  function resolveDraft(
+    id: string,
+    reviewed: VersionDetail,
+    fields: VersionField[]
+  ) {
     const local = draftsRef.current[id];
-    const observed = receiveVersionDetail(detail);
-    if (apply) {
-      for (const field of fieldsToReview(id, local))
-        observed.values[field] = local.values[field];
-    }
-    putDraft(id, observed);
-    setReviewed((previous) => {
-      const next = { ...previous };
-      delete next[id];
-      return next;
-    });
+    // Let a just-edited field appear in the review before applying it.
+    if (
+      fields.length &&
+      changedVersionFields(local, failures.current[id]?.fields).some(
+        (field) => !fields.includes(field)
+      )
+    )
+      return;
+    const draft = receiveVersionDetail(reviewed);
+    for (const field of fields) draft.values[field] = local.values[field];
+    putDraft(id, draft);
     saveError(id);
-    if (apply) {
-      enqueue(id, versionFields);
+    if (fields.length) {
+      // The explicit reapply must check the reviewed CAS even for equal text.
+      queued.current.set(
+        id,
+        Object.fromEntries(fields.map((field) => [field, draft.values[field]]))
+      );
       void saveQueued();
     } else {
+      queued.current.delete(id);
       setDetailRetry((count) => count + 1);
     }
   }
@@ -597,7 +572,9 @@ export function IssueVersionEditor({
 
   const hasChanges = draft ? changedVersionFields(draft).length > 0 : false;
   const failure = selected ? saveErrors[selected] : undefined;
-  const savedForReview = selected ? reviewed[selected] : undefined;
+  const savedForReview = failure?.reviewed;
+  const reviewFields =
+    draft && failure ? changedVersionFields(draft, failure.fields) : [];
   const blockedVersion = state.versions.find((item) => saveErrors[item.id]);
 
   return (
@@ -637,11 +614,9 @@ export function IssueVersionEditor({
           )}
         </div>
       )}
-      {formerCurrent?.id === selected && (
+      {version && !selectedIsCurrent && (
         <p className="px-base text-low" role="status">
-          {t('issueVersions.formerCurrent', {
-            number: formerCurrent.version_number,
-          })}
+          {t('issueVersions.pastVersion', { number: version.version_number })}
         </p>
       )}
       <div
@@ -670,7 +645,9 @@ export function IssueVersionEditor({
             {item.id === state.current_version_id
               ? ` · ${t('issueVersions.current')}`
               : ''}
-            {drafts[item.id] && changedVersionFields(drafts[item.id]).length > 0
+            {saveErrors[item.id] ||
+            (drafts[item.id] &&
+              changedVersionFields(drafts[item.id]).length > 0)
               ? ' *'
               : ''}
           </PrimaryButton>
@@ -705,15 +682,15 @@ export function IssueVersionEditor({
       )}
       {(failure || error) && (
         <div className="px-base text-error" role="alert">
-          {failure || error?.message}
-          {(failure || error !== cloneError) && (
+          {failure?.message || error?.message}
+          {(failure ? !savedForReview : error !== cloneError) && (
             <PrimaryButton
               variant="tertiary"
               type="button"
               disabled={!!busyVersion}
               onClick={() => {
                 if (!selected) return;
-                if (failure) void reviewSaved(selected);
+                if (failure) void reviewSaved(selected, failure);
                 else setDetailRetry((count) => count + 1);
               }}
             >
@@ -724,12 +701,12 @@ export function IssueVersionEditor({
           )}
         </div>
       )}
-      {selected && draft && failure && savedForReview && (
+      {selected && savedForReview && (
         <section
           className="space-y-half px-base"
           aria-label={t('issueVersions.reviewSaved')}
         >
-          {fieldsToReview(selected, draft).map((field) => (
+          {reviewFields.map((field) => (
             <div key={field}>
               <div>
                 {t(
@@ -750,14 +727,16 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            onClick={() => resolveDraft(selected, savedForReview, true)}
+            disabled={!!busyVersion}
+            onClick={() => resolveDraft(selected, savedForReview, reviewFields)}
           >
             {t('issueVersions.retryDraft')}
           </PrimaryButton>
           <PrimaryButton
             variant="tertiary"
             type="button"
-            onClick={() => resolveDraft(selected, savedForReview, false)}
+            disabled={!!busyVersion}
+            onClick={() => resolveDraft(selected, savedForReview, [])}
           >
             {t('issueVersions.useSaved')}
           </PrimaryButton>

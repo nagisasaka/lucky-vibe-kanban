@@ -89,13 +89,6 @@ describe('version drafts', () => {
       expected_acceptance_result_updated_at: null,
       acceptance_result: 'my review',
     });
-    expect(
-      versionPatch(receiveVersionDetail(incoming, refreshed, true))
-    ).toEqual({
-      expected_revision: 2,
-      expected_acceptance_result_updated_at: resultTime,
-      acceptance_result: 'my review',
-    });
   });
   it('observes new tokens when another editor saved the same text', () => {
     const draft = receiveVersionDetail(first);
