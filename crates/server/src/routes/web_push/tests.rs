@@ -300,7 +300,7 @@ async fn migration_discards_deliveries_and_preserves_consent_and_archive_trigger
         .bind(subscription).bind(run).execute(&pool).await.unwrap();
 
     sqlx::raw_sql(include_str!(
-        "../../../../db/migrations/20261204000000_web_push_apalis.sql"
+        "../../../../db/migrations/20261204000001_web_push_apalis.sql"
     ))
     .execute(&pool)
     .await
