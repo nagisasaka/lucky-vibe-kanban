@@ -194,6 +194,7 @@ interface NewSessionProps extends SharedProps {
   workspaceId?: string;
   /** Called when a session is selected */
   onSelectSession: (sessionId: string) => void;
+  onNewSessionDraft?: () => void;
 }
 
 /** Props for placeholder mode (no workspace selected) */
@@ -274,6 +275,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     mode === 'placeholder' ? undefined : props.onSelectSession;
   const onStartNewSession =
     mode === 'existing-session' ? props.onStartNewSession : undefined;
+  const onNewSessionDraft =
+    mode === 'new-session' ? props.onNewSessionDraft : undefined;
 
   const sessionId = session?.id;
   const userContext = useContext(UserContext);
@@ -632,6 +635,11 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     handleMessageChange,
     getDraftRevision,
   } = useSessionMessageEditor({ scratchId });
+
+  // A restored draft or an attachment also expresses intent to keep composing.
+  useEffect(() => {
+    if (localMessage.trim()) onNewSessionDraft?.();
+  }, [localMessage, onNewSessionDraft]);
 
   // Ref to access current message value for attachment handler
   const localMessageRef = useRef(localMessage);
@@ -1074,6 +1082,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   // Editor change handler
   const handleEditorChange = useCallback(
     (value: string) => {
+      if (value.trim()) onNewSessionDraft?.();
       if (executorConfig) {
         handleMessageChange(value, executorConfig);
       } else {
@@ -1084,6 +1093,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     [
       handleMessageChange,
       executorConfig,
+      onNewSessionDraft,
       sendError,
       clearError,
       setLocalMessage,

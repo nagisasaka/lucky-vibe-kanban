@@ -4,6 +4,7 @@ import { sessionsApi } from '@/shared/lib/api';
 import { useHostId } from '@/shared/providers/HostIdProvider';
 import { workspaceSessionKeys } from '@/shared/hooks/workspaceSessionKeys';
 import type { Session } from 'shared/types';
+import { useWorkspaceSessionSync } from './useWorkspaceSessionSync';
 import { resolveSessionSelection } from './workspaceSessionSelection';
 
 interface UseWorkspaceSessionsOptions {
@@ -15,6 +16,8 @@ interface UseWorkspaceSessionsOptions {
 export type SessionSelection =
   | { mode: 'existing'; sessionId: string }
   | { mode: 'new' };
+
+const EMPTY_SESSIONS: Session[] = [];
 
 function getRequestedSessionId(): string | null {
   if (typeof window === 'undefined') return null;
@@ -55,11 +58,15 @@ export function useWorkspaceSessions(
     options.preferredSessionId ?? getRequestedSessionId();
   const prevRequestedSessionRef = useRef(requestedSessionId);
 
-  const { data: sessions = [], isLoading } = useQuery<Session[]>({
+  const { data: sessions = EMPTY_SESSIONS, isLoading } = useQuery<Session[]>({
     queryKey: workspaceSessionKeys.byWorkspace(workspaceId, hostId),
-    queryFn: () => sessionsApi.getByWorkspace(workspaceId!),
+    queryFn: ({ signal }) =>
+      sessionsApi.getByWorkspace(workspaceId!, hostId, signal),
     enabled: enabled && !!workspaceId,
+    refetchOnMount: false,
+    refetchOnReconnect: false,
   });
+  useWorkspaceSessionSync(enabled ? workspaceId : undefined, hostId);
 
   // Combined effect: handle workspace changes and auto-select sessions
   // This replaces two separate effects that had a race condition where the reset
@@ -71,21 +78,14 @@ export function useWorkspaceSessions(
     prevWorkspaceIdRef.current = scopeKey;
     prevRequestedSessionRef.current = requestedSessionId;
 
-    if (sessions.length > 0) {
-      // Workflow run links can request a specific session; otherwise sessions
-      // are ordered by most recent use, so the first session is the default.
-      // Only preserve new session mode within the same workspace.
-      setSelection((prev) =>
-        resolveSessionSelection(
-          sessions,
-          prev,
-          requestedSessionId,
-          workspaceChanged
-        )
-      );
-    } else {
-      setSelection(undefined);
-    }
+    setSelection((prev) =>
+      resolveSessionSelection(
+        sessions,
+        prev,
+        requestedSessionId,
+        workspaceChanged
+      )
+    );
   }, [scopeKey, sessions, requestedSessionId]);
 
   const isNewSessionMode = selection?.mode === 'new' || sessions.length === 0;

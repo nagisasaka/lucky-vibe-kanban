@@ -899,6 +899,8 @@ async fn commit_workflow_edit(
         desired.id, expected_revision,
     )))?;
     let updated = workflow_template_from_row(&row)?;
+    let changed_workspaces: std::collections::HashSet<_> =
+        pending.iter().map(|session| session.workspace_id).collect();
     for session in pending {
         let usage: Option<String> = sqlx::query_scalar("SELECT usage FROM workspaces WHERE id = ?")
             .bind(session.workspace_id)
@@ -923,7 +925,14 @@ async fn commit_workflow_edit(
     }
     sqlx::query("UPDATE workflow_attempts SET status = 'ready', updated_at = datetime('now', 'subsec') WHERE workflow_id = ? AND status = 'draft'")
         .bind(desired.id).execute(&mut *tx).await?;
-    tx.commit().await?;
+    db::ui_changes::commit_many(
+        tx,
+        pool,
+        changed_workspaces
+            .into_iter()
+            .map(db::ui_changes::UiChange::WorkspaceSessions),
+    )
+    .await?;
     Ok(updated)
 }
 
@@ -2117,6 +2126,89 @@ fn workflow_event_to_sse_event(event: workflow::WorkflowEvent) -> Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn workflow_session_changes_follow_the_graph_commit() {
+        use db::{
+            models::workspace::CreateWorkspace,
+            ui_changes::{UiChange, subscribe},
+        };
+
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        db::run_migrations(&pool).await.unwrap();
+        let workspace_id = Uuid::new_v4();
+        Workspace::create(
+            &pool,
+            &CreateWorkspace {
+                branch: "fixture".into(),
+                name: None,
+            },
+            workspace_id,
+        )
+        .await
+        .unwrap();
+        let workflow_id = Uuid::new_v4();
+        let graph_json = r#"{"version":1,"nodes":[],"edges":[]}"#;
+        sqlx::query("INSERT INTO workflows (id, source, name, graph_json) VALUES (?, 'system', 'fixture', ?)")
+            .bind(workflow_id).bind(graph_json).execute(&pool).await.unwrap();
+        let workflow = get_workflow_template(&pool, workflow_id).await.unwrap();
+        let graph = serde_json::from_str(graph_json).unwrap();
+        let mut changes = subscribe(&pool, UiChange::WorkspaceSessions(workspace_id));
+        let session_id = Uuid::new_v4();
+        let pending = |id, workspace_id| PendingWorkflowSession {
+            id,
+            workspace_id,
+            name: "Workflow session".into(),
+            working_dir: None,
+        };
+        // The first row is inserted before the second node fails. Both the
+        // graph update and the Session must roll back without a wakeup.
+        assert!(
+            commit_workflow_edit(
+                &pool,
+                &workflow,
+                workflow.revision,
+                &graph,
+                vec![
+                    pending(session_id, workspace_id),
+                    pending(Uuid::new_v4(), Uuid::new_v4())
+                ],
+            )
+            .await
+            .is_err()
+        );
+        assert!(!changes.has_changed().unwrap());
+        assert!(
+            Session::find_by_workspace_id(&pool, workspace_id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let saved = commit_workflow_edit(
+            &pool,
+            &workflow,
+            workflow.revision,
+            &graph,
+            vec![pending(session_id, workspace_id)],
+        )
+        .await
+        .unwrap();
+        assert_eq!(saved.revision, workflow.revision + 1);
+        assert!(changes.has_changed().unwrap());
+        changes.borrow_and_update();
+        assert_eq!(
+            Session::find_by_workspace_id(&pool, workspace_id)
+                .await
+                .unwrap()[0]
+                .id,
+            session_id
+        );
+        assert!(!changes.has_changed().unwrap());
+    }
 
     #[tokio::test]
     async fn repository_workflow_lookup_retains_terminal_runs_and_isolates_workspaces() {

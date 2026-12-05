@@ -1277,8 +1277,16 @@ impl AgentRunRecord {
         .execute(&mut *transaction)
         .await?;
 
-        crate::ui_changes::commit(transaction, pool, crate::ui_changes::UiChange::Workspaces)
-            .await?;
+        use crate::ui_changes::{UiChange, commit_many};
+        commit_many(
+            transaction,
+            pool,
+            [
+                UiChange::Workspaces,
+                UiChange::WorkspaceSessions(request.workspace.workspace_id),
+            ],
+        )
+        .await?;
         Ok(PersistedAgentRunIdentity {
             agent_run_id: request.agent_run_id,
             turn_id: request.turn_id,

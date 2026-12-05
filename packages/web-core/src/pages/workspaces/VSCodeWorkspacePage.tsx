@@ -61,6 +61,7 @@ function VSCodeChatBox({
             mode: 'new-session' as const,
             workspaceId,
             onSelectSession,
+            onNewSessionDraft: onStartNewSession,
           }
         : session
           ? {

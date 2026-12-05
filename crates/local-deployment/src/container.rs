@@ -1165,7 +1165,7 @@ impl LocalContainerService {
         if session.executor.is_none() {
             Session::update_executor(
                 &self.db.pool,
-                session.id,
+                &session,
                 &executor_profile_id.executor.to_string(),
             )
             .await?;

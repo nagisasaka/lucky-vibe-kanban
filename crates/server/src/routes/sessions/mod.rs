@@ -184,7 +184,7 @@ pub async fn update_session(
 ) -> Result<ResponseJson<ApiResponse<Session>>, ApiError> {
     let pool = &deployment.db().pool;
 
-    Session::update(pool, session.id, request.name.as_deref()).await?;
+    Session::update(pool, &session, request.name.as_deref()).await?;
 
     let updated = Session::find_by_id(pool, session.id)
         .await?

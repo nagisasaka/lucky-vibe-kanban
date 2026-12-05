@@ -22,6 +22,14 @@ describe('saved session inspection selection', () => {
       sessionId: 'older',
     });
   });
+  it('keeps an edited empty composer while allowing an untouched one to select the first Session', () => {
+    const editing = select([], { mode: 'new' }, null, false);
+    expect(select(sessions, editing, null, false)).toEqual({ mode: 'new' });
+    expect(select(sessions, undefined, null, false)).toEqual({
+      mode: 'existing',
+      sessionId: 'latest',
+    });
+  });
   it('uses latest on a new workspace/host and honours explicit session links', () => {
     expect(select(sessions, { mode: 'new' }, null, true)).toEqual({
       mode: 'existing',

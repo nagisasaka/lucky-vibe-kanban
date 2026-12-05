@@ -382,6 +382,7 @@ export function WorkspaceSessionPanel({
                           mode: 'new-session' as const,
                           workspaceId,
                           onSelectSession: chooseSession,
+                          onNewSessionDraft: startNewSession,
                         }
                       : selectedSession
                         ? {

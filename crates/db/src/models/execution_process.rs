@@ -16,6 +16,18 @@ use super::{
     workspace::Workspace,
     workspace_repo::WorkspaceRepo,
 };
+use crate::ui_changes::{UiChange, commit_many};
+
+async fn session_order_change(
+    connection: &mut sqlx::SqliteConnection,
+    session_id: Uuid,
+) -> Result<UiChange, sqlx::Error> {
+    sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id = ?")
+        .bind(session_id)
+        .fetch_one(connection)
+        .await
+        .map(UiChange::WorkspaceSessions)
+}
 
 #[derive(Debug, Error)]
 pub enum ExecutionProcessError {
@@ -366,8 +378,19 @@ impl ExecutionProcess {
         )
         .execute(&mut *tx)
         .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::ExecutionProcesses)
-            .await?;
+        let order_change = if data.run_reason != ExecutionProcessRunReason::DevServer {
+            Some(session_order_change(&mut tx, data.session_id).await?)
+        } else {
+            None
+        };
+        commit_many(
+            tx,
+            pool,
+            [UiChange::ExecutionProcesses]
+                .into_iter()
+                .chain(order_change),
+        )
+        .await?;
 
         ExecutionProcessRepoState::create_many(pool, process_id, repo_states).await?;
 
@@ -446,8 +469,19 @@ impl ExecutionProcess {
         )
         .execute(&mut *tx)
         .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::ExecutionProcesses)
-            .await?;
+        let order_change = if result.rows_affected() != 0 {
+            Some(session_order_change(&mut tx, session_id).await?)
+        } else {
+            None
+        };
+        commit_many(
+            tx,
+            pool,
+            [UiChange::ExecutionProcesses]
+                .into_iter()
+                .chain(order_change),
+        )
+        .await?;
         Ok(result.rows_affected() as i64)
     }
 

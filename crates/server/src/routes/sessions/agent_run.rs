@@ -93,7 +93,7 @@ pub(super) async fn validate_session_executor(
         }));
     }
     if session.executor.is_none() {
-        Session::update_executor(pool, session.id, &requested).await?;
+        Session::update_executor(pool, session, &requested).await?;
     }
     Ok(())
 }

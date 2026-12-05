@@ -73,6 +73,7 @@ function ChatBoxWithDiffStats({
             mode: 'new-session' as const,
             workspaceId,
             onSelectSession,
+            onNewSessionDraft: onStartNewSession,
           }
         : session
           ? {

@@ -395,7 +395,12 @@ where
         .bind(request.project_id)
         .execute(&mut *tx)
         .await?;
-    if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::All).await {
+    use db::ui_changes::{UiChange, commit_many};
+    let changes = contexts
+        .iter()
+        .map(|context| UiChange::WorkspaceSessions(context.workspace_id))
+        .collect::<Vec<_>>();
+    if let Err(error) = commit_many(tx, pool, [UiChange::All].into_iter().chain(changes)).await {
         return Ok(
             json!({"outcome":"uncertain","issue_deleted":null,"attachment_cleanup_completed":null,"message":error.to_string(),"workspaces":[]}),
         );

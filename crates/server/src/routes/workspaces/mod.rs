@@ -38,6 +38,10 @@ pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
         .route("/archive/confirm", post(archive::confirm))
         .route("/messages/first", get(core::get_first_user_message))
         .route("/seen", axum::routing::put(core::mark_seen))
+        .route(
+            "/sessions/changes/ws",
+            get(streams::stream_workspace_session_changes),
+        )
         .route("/usage", get(usage::get))
         .route("/tokens", get(usage::tokens))
         .nest("/git", git::router())
