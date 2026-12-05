@@ -8,8 +8,8 @@ import uuid
 from datetime import datetime, timezone
 
 root = Path(sys.argv[1]).resolve()
-assert root.parent == Path('.build/kanban-validation').resolve()
-assert root.name.startswith('instance-')
+assert root.parent.parent == Path('.build/kanban-validation').resolve()
+assert root.parent.name.startswith('instance-') and root.name == 'lvk'
 ids = json.loads(sys.argv[2])
 assert len(ids) == 3
 

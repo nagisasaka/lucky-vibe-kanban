@@ -46,6 +46,7 @@ export const useDiffStream = (
   );
 
   const diffs = useMemo(() => {
+    if (data?.unavailable) return [];
     return Object.values(data?.entries ?? {})
       .flatMap((repoEntries) => Object.values(repoEntries ?? {}))
       .filter(
@@ -60,6 +61,8 @@ export const useDiffStream = (
     error: data?.unavailable ? t('diff.unavailable') : error,
     isInitialized,
     refresh,
-    includesCommittedSnapshot: data?.includesCommittedSnapshot ?? false,
+    includesCommittedSnapshot: Boolean(
+      !data?.unavailable && data?.includesCommittedSnapshot
+    ),
   };
 };

@@ -14,18 +14,22 @@ const root = process.cwd();
 const output = path.join(root, process.env.LVK_SERVER_MOTION_E2E === '1' ? '.build/server-motion-api' : process.env.LVK_CROSS_COLUMN_E2E === '1' ? `.build/cross-column-api-${process.env.VITE_KANBAN_MOTION || 'crisp'}` : process.env.LVK_DND_BASELINE === '1' ? '.build/kanban-drop-baseline' : process.env.LVK_DND_REGRESSION === '1' ? '.build/kanban-drop-validation' : '.build/kanban-validation');
 await mkdir(output, { recursive: true });
 await mkdir(path.join(root, '.build/kanban-validation'), { recursive: true });
-const instance = await mkdtemp(path.join(root, '.build/kanban-validation/instance-'));
 const binary = process.env.LVK_TEST_SERVER;
 assert.ok(binary, 'Set LVK_TEST_SERVER to a compatible prebuilt backend');
+const sandbox = await mkdtemp(path.join(root, '.build/kanban-validation/instance-'));
+const instance = path.join(sandbox, 'lvk');
+await mkdir(instance, { mode: 0o700 });
 const env = isolatedEnvironment(process.env, instance, root);
-const home = path.join(instance, 'home');
-const config = path.join(instance, 'xdg-config');
-const cache = path.join(instance, 'xdg-cache');
-const data = path.join(instance, 'xdg-data');
-const tmp = path.join(instance, 'tmp');
+const home = path.join(sandbox, 'home');
+const config = path.join(sandbox, 'xdg-config');
+const cache = path.join(sandbox, 'xdg-cache');
+const data = path.join(sandbox, 'xdg-data');
+const tmp = path.join(sandbox, 'tmp');
 for (const dir of [home, config, cache, data, tmp]) await mkdir(dir);
 Object.assign(env, {
   LVK_REQUIRE_ISOLATED_INSTANCE: '1',
+  DATABASE_URL: `sqlite://${path.join(instance, 'data', 'db.v2.sqlite')}`,
+  GIT_CONFIG_NOSYSTEM: '1',
   HOME: home,
   XDG_CONFIG_HOME: config,
   XDG_CACHE_HOME: cache,
@@ -39,7 +43,17 @@ for (const name of ['codex', 'claude'])
 const gitCalls = path.join(instance, 'git-calls');
 const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
 await writeFile(path.join(fixtureBin, 'git'),
-  '#!/bin/sh\nprintf "git\\n" >> "$LVK_TEST_GIT_CALLS"\nexec "$LVK_TEST_REAL_GIT" "$@"\n',
+  [
+    '#!/bin/sh',
+    'case "$1:$3" in',
+    '  -C:read-tree|-C:diff|-C:status|-C:rev-parse|-C:fetch|-C:worktree|-C:config|-C:branch|-C:for-each-ref) kind="$3" ;;',
+    '  --version:*) kind=version ;;',
+    '  *) kind=other ;;',
+    'esac',
+    'printf "%s\\n" "$kind" >> "$LVK_TEST_GIT_CALLS"',
+    'exec "$LVK_TEST_REAL_GIT" "$@"',
+    '',
+  ].join('\n'),
   { mode: 0o755 }
 );
 env.LVK_TEST_GIT_CALLS = gitCalls;
@@ -178,7 +192,7 @@ try {
       instance,
       JSON.stringify(workspaceIds),
     ],
-    { cwd: root }
+    { cwd: root, env }
   );
   await writeFile(gitCalls, '');
   for (const archived of [false, true]) {
@@ -214,7 +228,7 @@ try {
   });
   await vite.listen();
   const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
-  browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+  browser = await chromium.launch({ headless: true, env, args: ['--no-sandbox'] });
   const context = await browser.newContext({
     viewport: { width: 2560, height: 1440 },
     deviceScaleFactor: 1.5,
@@ -225,12 +239,32 @@ try {
   page = await context.newPage();
   page.setDefaultTimeout(20000);
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-  await page.goto(`${url}/projects/${project}`);
+  const summaryOnly = process.env.LVK_KANBAN_SUMMARY_ONLY === '1';
+  const isActiveSummary = (response) =>
+    new URL(response.url()).pathname === '/api/workspaces/summaries' &&
+    response.request().method() === 'POST' &&
+    response.request().postDataJSON()?.archived === false &&
+    response.ok();
+  const [summaryResponse] = await Promise.all([
+    summaryOnly ? page.waitForResponse(isActiveSummary, { timeout: 90000 }) : null,
+    page.goto(`${url}/projects/${project}`),
+  ]);
   const columns = page.locator('[data-kanban-column]');
-  await expect(columns).toHaveCount(4, { timeout: 90000 });
+  await expect(columns).toHaveCount(statuses.length, { timeout: 90000 });
   const card = (id) => page.locator(`[data-kanban-card="${id}"]`);
   await expect(card(issues[0].id)).toBeVisible();
-  if (process.env.LVK_SERVER_MOTION_E2E === '1') {
+  if (summaryResponse) {
+    const { data: { summaries } } = await summaryResponse.json();
+    assert.ok(summaries.some(({ workspace_id }) => workspace_id === workspaceIds[0]));
+    await expect(card(issues[0].id).getByText(/^\d+ files$/)).toHaveCount(0);
+    const startupGit = await readFile(gitCalls, 'utf8');
+    await page.waitForResponse(isActiveSummary, { timeout: 35000 });
+    const steadyGit = (await readFile(gitCalls, 'utf8')).slice(startupGit.length);
+    console.log('Kanban Git command classes', { startupGit, steadyGit });
+    assert.doesNotMatch(startupGit, /^(?:read-tree|diff)$/m);
+    assert.equal(steadyGit, '', 'The repeated Kanban Summary must not invoke Git');
+    evidence.push({ label: 'Real Kanban card and repeat Summary without Git', startupGit });
+  } else if (process.env.LVK_SERVER_MOTION_E2E === '1') {
     const { runServerMotionApi } = await import('./server-motion-api.mjs');
     await runServerMotionApi({ page, columns, card, api, project, statuses, issues, output, evidence, root });
   } else if (process.env.LVK_CROSS_COLUMN_E2E === '1') {
@@ -446,7 +480,7 @@ try {
   await page.keyboard.press('Enter', { delay: 100 });
   await expect(page).toHaveURL(new RegExp(moving));
   await page.goBack();
-  await expect(columns).toHaveCount(4);
+  await expect(columns).toHaveCount(statuses.length);
   // The source title typography is unchanged and long titles still ellipsize.
   const typography = await card(moving)
     .locator('span.text-base.truncate')
@@ -550,7 +584,7 @@ try {
     language: 'JA',
   });
   await page.reload();
-  await expect(columns).toHaveCount(4);
+  await expect(columns).toHaveCount(statuses.length);
   await expect(statusCard.getByText('承認待ち', { exact: true })).toBeVisible();
   await page.screenshot({ path: path.join(output, 'light-ja-2560.png') });
   }
@@ -587,7 +621,7 @@ try {
       'Retained isolated fixture instance for locked preview; no test process remains'
     );
   } else {
-    await rm(instance, { recursive: true, force: true });
+    await rm(sandbox, { recursive: true, force: true });
   }
   process.chdir(root);
   console.log(
