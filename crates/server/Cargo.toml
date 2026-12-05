@@ -8,11 +8,14 @@ default-run = "server"
 uninlined-format-args = "allow"
 
 [dependencies]
+apalis = "=1.3.0"
+apalis-core = "=1.3.0"
+apalis-sqlite = { version = "=1.2.0", default-features = false, features = ["json", "migrate"] }
 serde_yaml = "0.9"
 web-push = { version = "0.11", default-features = false }
 libc = "0.2"
 server-access = { path = "../server-access" }
-tower = { version = "0.5", features = ["util"] }
+tower = { version = "0.5", features = ["util", "retry", "limit"] }
 api-types = { path = "../api-types" }
 deployment = { path = "../deployment" }
 executors = { path = "../executors" }
@@ -56,7 +59,7 @@ futures-util = "0.3"
 http = "1"
 base64 = "0.22"
 mime_guess = "2.0"
-rust-embed = "8.2"
+rust-embed = { version = "8.2", features = ["debug-embed"] }
 url = "2.5"
 rand = { version = "0.8", features = ["std"] }
 tempfile = "3"
@@ -71,7 +74,7 @@ rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] 
 rmcp = { version = "1.8.0", features = ["server", "transport-streamable-http-server"] }
 
 [features]
-developer-runtime = ["rust-embed/debug-embed", "utils/embedded-assets"]
+developer-runtime = []
 default = []
 qa-mode = ["services/qa-mode", "executors/qa-mode"]
 

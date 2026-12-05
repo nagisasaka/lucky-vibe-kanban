@@ -3,6 +3,15 @@
   "name": "Español",
   "translations": {
     "common": {
+      "webPush": {
+        "started": "Ejecución iniciada",
+        "succeeded": "Ejecución completada",
+        "failed": "Error en la ejecución",
+        "cancelled": "Ejecución cancelada",
+        "input_requested": "Se requiere una respuesta",
+        "async_questions": "Nueva pregunta",
+        "approval_requested": "Se requiere aprobación"
+      },
       "branchSelector": {
         "badges": {
           "current": "actual",
@@ -1191,21 +1200,6 @@
             "customPrompt": {
               "useCustom": "Usar prompt personalizado",
               "helper": "Prompt personalizado para el agente de IA al generar descripciones de PR. Usa {pr_number} y {pr_url} como marcadores de posición."
-            }
-          },
-          "notifications": {
-            "title": "Notificaciones",
-            "description": "Controla cuándo y cómo recibes notificaciones.",
-            "sound": {
-              "label": "Notificaciones de Sonido",
-              "helper": "Reproduce un sonido cuando una tarea termina de ejecutarse.",
-              "fileLabel": "Sonido",
-              "filePlaceholder": "Seleccionar sonido",
-              "fileHelper": "Elige el sonido que se reproducirá al completar las tareas. Haz clic en el botón de volumen para escucharlo."
-            },
-            "push": {
-              "label": "Notificaciones Push",
-              "helper": "Muestra notificaciones del sistema cuando las tareas terminan de ejecutarse."
             }
           },
           "messageInput": {

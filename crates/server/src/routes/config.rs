@@ -3,13 +3,11 @@ use std::collections::HashMap;
 use api_types::LoginStatus;
 use axum::{
     Json, Router,
-    body::Body,
-    extract::{Path, Query, State, ws::Message},
-    http,
-    response::{IntoResponse, Json as ResponseJson, Response},
+    extract::{Query, State, ws::Message},
+    response::{IntoResponse, Json as ResponseJson},
     routing::{get, put},
 };
-use deployment::{Deployment, DeploymentError};
+use deployment::Deployment;
 use executors::{
     executors::{
         AvailabilityInfo, BaseAgentCapability, BaseCodingAgent, StandardCodingAgentExecutor,
@@ -21,7 +19,7 @@ use executors::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use services::services::{
-    config::{Config, ConfigError, SoundFile, save_config_to_file},
+    config::{Config, ConfigError, save_config_to_file},
     container::ContainerService,
 };
 use sha2::{Digest, Sha256};
@@ -44,7 +42,6 @@ pub fn router() -> Router<DeploymentImpl> {
     Router::new()
         .route("/info", get(get_user_system_info))
         .route("/config", put(update_config))
-        .route("/sounds/{sound}", get(get_sound))
         .route("/mcp-config", get(get_mcp_servers).post(update_mcp_servers))
         .route("/profiles", get(get_profiles).put(update_profiles))
         .route("/profiles/recent-models", put(update_recent_models))
@@ -170,7 +167,6 @@ async fn get_user_system_info(
 
 async fn update_config(
     State(deployment): State<DeploymentImpl>,
-    headers: axum::http::HeaderMap,
     Json(mut new_config): Json<Config>,
 ) -> ResponseJson<ApiResponse<Config>> {
     let config_path = config_path();
@@ -186,16 +182,7 @@ async fn update_config(
         ));
     }
 
-    // Get old config state before updating
-    let old_config = deployment.config().read().await.clone();
     new_config.config_version = Config::VERSION.into();
-    new_config.capture_browser_notification_language(
-        headers
-            .get("x-lvk-browser-language")
-            .and_then(|value| value.to_str().ok()),
-        &old_config,
-    );
-
     match save_config_to_file(&new_config, &config_path).await {
         Ok(_) => {
             *deployment.config().write().await = new_config.clone();
@@ -204,19 +191,6 @@ async fn update_config(
         }
         Err(e) => ResponseJson(ApiResponse::error(&format!("Failed to save config: {}", e))),
     }
-}
-
-async fn get_sound(Path(sound): Path<SoundFile>) -> Result<Response, ApiError> {
-    let sound = sound.serve().await.map_err(DeploymentError::Other)?;
-    let response = Response::builder()
-        .status(http::StatusCode::OK)
-        .header(
-            http::header::CONTENT_TYPE,
-            http::HeaderValue::from_static("audio/wav"),
-        )
-        .body(Body::from(sound.data.into_owned()))
-        .unwrap();
-    Ok(response)
 }
 
 #[derive(TS, Debug, Deserialize)]

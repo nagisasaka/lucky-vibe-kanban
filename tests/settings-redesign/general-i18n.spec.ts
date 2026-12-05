@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 
 for (const language of ["en", "ja"]) {
   const ja = language === "ja";
-  test(`Browser notification hint ${language}: follows explicit save and preserves Browser preference`, async ({
+  test(`Web Push load error switches language and preserves request status (${language})`, async ({
     page,
   }) => {
     await page.addInitScript((language) => {
@@ -20,33 +20,6 @@ for (const language of ["en", "ja"]) {
       `/?lang=${language}&section=notifications&browserLanguage=true&web-push-load-error`,
     );
     await page.getByRole("button", { name: "設定を開く", exact: true }).click();
-    await page.locator("#sound-enabled").check();
-    expect(
-      await page.evaluate(
-        () =>
-          (window as unknown as { __fixtureLocaleSaves: unknown[] })
-            .__fixtureLocaleSaves.length,
-      ),
-    ).toBe(0);
-    await page
-      .getByRole("button", { name: ja ? "保存" : "Save", exact: true })
-      .click();
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (window as unknown as { __fixtureLocaleSaves: unknown[] })
-              .__fixtureLocaleSaves.length,
-        ),
-      )
-      .toBe(1);
-    expect(
-      await page.evaluate(
-        () =>
-          (window as unknown as { __fixtureLocaleSaves: unknown[] })
-            .__fixtureLocaleSaves[0],
-      ),
-    ).toEqual({ language: "BROWSER", browserLanguage: language });
     await expect(page.getByRole("alert")).toContainText(
       ja
         ? "Web Pushの登録を読み込めませんでした。再実行する前に接続と権限を確認してください。"

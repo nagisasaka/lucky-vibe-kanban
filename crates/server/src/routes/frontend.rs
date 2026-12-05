@@ -1,3 +1,6 @@
+#[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+use std::path::Path;
+
 use axum::{
     Router,
     body::Body,
@@ -6,11 +9,38 @@ use axum::{
     routing::get,
 };
 use reqwest::{StatusCode, header};
+#[cfg(any(not(debug_assertions), feature = "developer-runtime"))]
 use rust_embed::RustEmbed;
 
+pub(crate) const DEBUG_FRONTEND_DIST: &str =
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/local-web/dist");
+
+#[cfg(any(not(debug_assertions), feature = "developer-runtime"))]
 #[derive(RustEmbed)]
 #[folder = "../../packages/local-web/dist"]
 pub struct Assets;
+
+#[cfg(any(not(debug_assertions), feature = "developer-runtime"))]
+fn frontend_bytes(path: &str) -> Option<Vec<u8>> {
+    Assets::get(path).map(|asset| asset.data.into_owned())
+}
+
+#[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+fn frontend_bytes(path: &str) -> Option<Vec<u8>> {
+    // Staging can compile the binary before building the Vite files. Read
+    // dist from its checkout on demand, independent of the embedded catalogs.
+    read_frontend_dist(Path::new(DEBUG_FRONTEND_DIST), path)
+}
+
+#[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+fn read_frontend_dist(root: &Path, path: &str) -> Option<Vec<u8>> {
+    let root = root.canonicalize().ok()?;
+    let path = root.join(path.replace('\\', "/")).canonicalize().ok()?;
+    if !path.starts_with(&root) || !path.is_file() {
+        return None;
+    }
+    std::fs::read(path).ok()
+}
 
 pub(super) fn router(api_routes: Router) -> Router {
     Router::new()
@@ -66,9 +96,7 @@ async fn serve_file(path: &str) -> Response {
             }
         };
     }
-    let file = Assets::get(path);
-
-    match file {
+    match frontend_bytes(path) {
         Some(content) => {
             let mime = mime_guess::from_path(path).first_or_octet_stream();
 
@@ -78,16 +106,16 @@ async fn serve_file(path: &str) -> Response {
                     header::CONTENT_TYPE,
                     HeaderValue::from_str(mime.as_ref()).unwrap(),
                 )
-                .body(Body::from(content.data.into_owned()))
+                .body(Body::from(content))
                 .unwrap()
         }
         None => {
             // For SPA routing, serve index.html for unknown routes
-            if let Some(index) = Assets::get("index.html") {
+            if let Some(index) = frontend_bytes("index.html") {
                 Response::builder()
                     .status(StatusCode::OK)
                     .header(header::CONTENT_TYPE, HeaderValue::from_static("text/html"))
-                    .body(Body::from(index.data.into_owned()))
+                    .body(Body::from(index))
                     .unwrap()
             } else {
                 Response::builder()
@@ -102,6 +130,37 @@ async fn serve_file(path: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(debug_assertions, not(feature = "developer-runtime")))]
+    #[test]
+    fn debug_frontend_reads_the_current_dist_and_rejects_escapes() {
+        let directory = tempfile::tempdir().unwrap();
+        let dist = directory.path().join("dist");
+        std::fs::create_dir(&dist).unwrap();
+        assert!(read_frontend_dist(&dist, "index.html").is_none());
+
+        let index = dist.join("index.html");
+        std::fs::write(&index, "built after Cargo").unwrap();
+        assert_eq!(
+            read_frontend_dist(&dist, "index.html").unwrap(),
+            b"built after Cargo"
+        );
+        std::fs::write(&index, "replacement frontend").unwrap();
+        assert_eq!(
+            read_frontend_dist(&dist, "index.html").unwrap(),
+            b"replacement frontend"
+        );
+
+        let private = directory.path().join("private");
+        std::fs::write(&private, "outside dist").unwrap();
+        assert!(read_frontend_dist(&dist, "../private").is_none());
+        assert!(read_frontend_dist(&dist, "..\\private").is_none());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&private, dist.join("alias")).unwrap();
+            assert!(read_frontend_dist(&dist, "alias").is_none());
+        }
+    }
 
     #[tokio::test]
     async fn production_fallback_keeps_api_misses_out_of_spa() {
@@ -155,8 +214,7 @@ mod tests {
                     .contains("application/json")
             );
         }
-        let index =
-            Assets::get("index.html").expect("dev frontend assets used by the production server");
+        let index = frontend_bytes("index.html").expect("frontend entry");
         for path in [
             "/",
             "/workspaces/example",
@@ -165,19 +223,16 @@ mod tests {
         ] {
             let response = client.get(format!("{base}{path}")).send().await.unwrap();
             assert_eq!(response.status(), StatusCode::OK, "{path}");
-            assert_eq!(
-                response.bytes().await.unwrap().as_ref(),
-                index.data.as_ref()
-            );
+            assert_eq!(response.bytes().await.unwrap().as_ref(), index.as_slice());
         }
-        let asset = Assets::iter()
-            .find(|name| name.ends_with(".js") || name.ends_with(".css"))
-            .expect("bundled asset");
+        let asset = "lvk-push-sw.js";
         let response = client.get(format!("{base}/{asset}")).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(
             response.bytes().await.unwrap().as_ref(),
-            Assets::get(&asset).unwrap().data.as_ref()
+            frontend_bytes(asset)
+                .expect("built frontend asset")
+                .as_slice()
         );
         server.abort();
     }

@@ -3,13 +3,13 @@ import { readFileSync } from "node:fs";
 import { strict as assert } from "node:assert";
 import test from "node:test";
 
-// Preserve the current pre-redesign cards, including subsequent i18n fixes.
+// Preserve the current cards around the removal of host notifications.
 // Compare whole card bodies, including handlers/defaults, rather than just labels.
 const file =
   "packages/web-core/src/shared/dialogs/settings/settings/GeneralSettingsSection.tsx";
 const baseline = execFileSync(
   "git",
-  ["show", `43774ca91388b9b4b0f2b78f23e3099f1eea6825:${file}`],
+  ["show", `fd23417109f161b20382b8192c1758d2261aa34d:${file}`],
   { encoding: "utf8" },
 );
 const current = readFileSync(file, "utf8");
@@ -25,7 +25,11 @@ const cards = (source) =>
         .replace(/,([}\]])/g, "$1"),
   );
 
-test("all twelve General cards retain controls, defaults and handlers after presentation redesign", () => {
-  assert.equal(cards(baseline).length, 12);
-  assert.deepEqual(cards(current), cards(baseline));
+test("settings retain controls, defaults and handlers outside host notifications", () => {
+  const before = cards(baseline);
+  const retained = before.filter(
+    (card) => !card.includes("settings.general.notifications.title"),
+  );
+  assert.equal(retained.length, before.length - 1);
+  assert.deepEqual(cards(current), retained);
 });

@@ -12,7 +12,6 @@ pub mod filesystem;
 pub mod filesystem_watcher;
 pub mod integration_admission;
 pub mod kanban_code_history;
-pub mod notification;
 pub mod openwiki;
 pub mod orchestration;
 pub mod parallel_context;

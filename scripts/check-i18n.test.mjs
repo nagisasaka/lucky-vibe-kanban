@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { webPushTitleSource } from "./web-push-i18n-keys.mjs";
 
 function inspect(
   source,
@@ -12,7 +13,10 @@ function inspect(
   allowlist = [],
   schemas = {},
   otherLocales = {},
-  checker = "scripts/check-i18n.mjs",
+  {
+    checker = "scripts/check-i18n.mjs",
+    rustTitles = [],
+  } = {},
 ) {
   ja ??= en;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "lvk-i18n-check-"));
@@ -59,6 +63,14 @@ function inspect(
         path.join(root, "shared/schemas", `${name}.json`),
         JSON.stringify(schema),
       );
+    if (rustTitles.length) {
+      const source = path.join(root, webPushTitleSource);
+      fs.mkdirSync(path.dirname(source), { recursive: true });
+      fs.writeFileSync(
+        source,
+        `const TITLE_KEYS: &[&str] = &${JSON.stringify(rustTitles)};`,
+      );
+    }
     const result = spawnSync(
       process.execPath,
       [checker, "--root", root, "--json"],
@@ -356,10 +368,28 @@ test("unused inventory distinguishes namespace static references from dynamic pr
       },
     },
     {},
-    "scripts/check-unused-i18n-keys.mjs",
+    { checker: "scripts/check-unused-i18n-keys.mjs" },
   );
   assert.equal(report.status, 1);
   assert.deepEqual(report.unusedByNs, { tasks: ["active.obsolete"] });
+});
+
+test("checks exact Rust push title references and allows optional locale fallback", () => {
+  const en = { common: { webPush: { started: "Run started", unused: "Unused" } } };
+  const ja = { common: { webPush: { started: "実行開始", unused: "未使用" } } };
+  const rustTitles = ["started", "failed"];
+  const absent = inspect("", en, ja, [], {}, {}, { rustTitles });
+  assert.equal(absent.summary["missing-web-push-title"], 2);
+  assert(absent.findings.some(({ value }) => value === "en:webPush.failed"));
+  assert(absent.findings.some(({ value }) => value === "ja:webPush.failed"));
+
+  const optional = { fr: { common: { webPush: { started: "" } } } };
+  assert.equal(inspect("", en, ja, [], {}, optional, { rustTitles: ["started"] }).status, 0);
+  const unused = inspect("", en, ja, [], {}, {}, {
+    checker: "scripts/check-unused-i18n-keys.mjs",
+    rustTitles,
+  });
+  assert.deepEqual(unused.unusedByNs, { common: ["webPush.unused"] });
 });
 
 test("rejects Japanese-only stale keys while preserving locale plural differences", () => {

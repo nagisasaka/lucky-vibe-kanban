@@ -139,45 +139,78 @@ restart and container recreation. Pass a previous image that already uses
 
 ## Browser Web Push
 
-For an instance with a configured public HTTPS origin (`LVK_PUBLIC_URL`), Web
-Push uses that origin as the default VAPID subject. The server creates a P-256
-key in `data/web-push-vapid.pem` on first use of the managed configuration.
-Keep this file private. Back it up and restore it together with SQLite and the
-server-access encryption key. Back up any separately configured VAPID key too.
+Web Push is optional and requires outbound HTTPS to browser Push services.
+Administrators can set the VAPID contact URI under **Settings → Notifications
+→ Advanced settings**. Use an HTTPS contact URL or a `mailto:` address. The
+Push service receives this contact information. An empty setting uses the
+configured public HTTPS origin (`LVK_PUBLIC_URL`). A local instance can use a
+contact URI without publishing LVK. Subject changes take effect immediately
+with the same key and device registrations. Apple can continue using the
+previous Subject until its cached JWT's one-hour reuse window ends.
 
-An explicit `LVK_WEB_PUSH_PRIVATE_KEY_FILE` takes precedence over the managed
-key. Keep this setting when upgrading an instance with existing subscriptions
-using a manual key. Set `LVK_WEB_PUSH_SUBJECT` to a valid HTTPS contact URL or
-`mailto:` contact if the public origin is unavailable or a vendor rejects the
-default. Restart after configuration changes. The Notifications settings show
-configuration failures. The server logs rejected delivery status codes without
-including endpoint URLs or credentials.
+Web Push can use the Pet selected in the existing Pet settings. Selections
+saved before the upgrade have no account association. To use one for
+notifications, select it again in Pet settings. Until then the notification
+uses the LVK clover, and the sidebar continues to show the saved Pet.
 
-If the managed key is lost or corrupt, restore the original key from the
-matching backup and restart. If recovery is impossible, configure a replacement
-P-256 key explicitly and restart. Have each affected user remove their old
-registration and choose **Enable / re-register this device** on each Project
-and browser. Replacing a VAPID key requires browser resubscription because the
-Push service binds the subscription to the original public key. A registration
-created after removal starts with all seven events enabled.
+LVK manages its P-256 key in `data/web-push-vapid.pem`. Keep this file private
+and save it with the matching `data/db.v2.sqlite` and server-access encryption
+key. If this file is missing, corrupt or replaced and an identity is already
+recorded, restore the original key from the matching backup before restarting.
+The Push service binds the subscription to its original public key, so a
+replacement key requires the affected browsers to subscribe again.
 
-### Outbox recovery
+### Upgrade an instance that previously used a separate VAPID key
 
-The registration worker reads committed Run and question state separately from
-the delivery worker. An Outbox registration error leaves that state available
-for normal Run execution and answers. Check the server log for
-`Web Push registration unavailable` and resolve the Outbox or storage error.
+Existing automatically managed keys and their device registrations carry over
+on upgrade. If the old installation loaded a separate private key file, retain
+that key through these steps to keep its registrations.
 
-On the next healthy pass, including after restart, the worker can recover jobs
-from the previous hour for subscriptions that were already opted in. It uses
-the original event age, the source IDs present at each opt-in boundary,
-and retained Outbox receipts to avoid replay. Events
-older than an hour, removed subscriptions, and events before the current opt-in
-or Workspace link are outside that recovery window. The worker only sees
-committed source state that is still recorded. A replaced attempt's completion,
-or a question that was answered or expired during the outage, is ineligible for
-delivery. The existing limits on delivery age and retries also apply during
-recovery. Outbox recovery does not guarantee delivery to a device.
+1. Before stopping the old installation, record `public_key` from the
+   authenticated `GET /api/web-push` response and retain the configured
+   contact URI. Stop all instance writers and take a restricted backup of the
+   complete instance.
+2. Confirm the old PEM derives the recorded public key. The following prints
+   the base64url-encoded uncompressed public point of a P-256 key.
+
+   ```sh
+   openssl ec -in /path/to/old.pem -pubout -conv_form uncompressed -outform DER |
+     tail -c 65 | openssl base64 -A | sed 'y|+/|-_|; s/=*$//'
+   ```
+
+3. On the stopped instance, copy the verified PEM to
+   `data/web-push-vapid.pem` with mode `0600` and the server account as owner.
+   Record the same public key in the instance's `data/db.v2.sqlite` using
+   SQLite. Replace the placeholder below with the verified public value.
+
+   ```sql
+   BEGIN IMMEDIATE;
+   INSERT INTO web_push_managed_key (singleton, public_key)
+   VALUES (1, 'VERIFIED_PUBLIC_KEY')
+   ON CONFLICT (singleton) DO UPDATE SET public_key = excluded.public_key;
+   COMMIT;
+   ```
+
+4. Start the new version and save the contact URI in Advanced settings if
+   needed. Verify reception on a browser subscribed with that key. Browsers
+   that had subscribed with another key need to unsubscribe and register again.
+
+### Queue recovery and backups
+
+LVK queues notifications after the event commits. An enqueue failure leaves
+the Run and its questions available. Restart recovery handles jobs already
+stored in `data/jobs.sqlite`. It attempts eligible jobs for up to one hour
+after the event, using current subscription settings and Run state. An
+unacknowledged attempt can be repeated. Old pending deliveries are discarded
+at upgrade.
+
+A stopped-instance backup can include `jobs.sqlite` and any SQLite sidecars
+from the same stop. Follow the local storage and consistency requirements in
+[SQLite WAL backups](SQLITE.md). To restore a past backup with an empty queue,
+restore the matching primary DB, VAPID and access keys while the target is
+stopped. Leave out the queue database and its sidecars from the restored
+instance. LVK creates a new queue on start and resumes deliveries for new
+events.
 
 ### Mobile verification
 
@@ -192,7 +225,9 @@ The server needs outbound HTTPS access to the browsers' Push services.
    tab or Home Screen window closed and record the two outcomes separately.
    Launch a test run from another signed-in client in each case. Exercise start,
    success, failure, cancellation, a nonblocking question, a blocking PLAN
-   question and an execution approval. Verify the generic lock-screen text.
+   question and an execution approval. Verify the localized event name and
+   Issue number and title on the lock screen. Repeat on Windows Chrome, and
+   check the enabled standard and custom Pet icons and the fallback icon.
    With the default subject still configured, record whether the Apple device
    receives several consecutive notifications. LVK reuses the Apple VAPID
    token for at least one hour per key. Servers sharing the instance data
@@ -222,7 +257,8 @@ service accepts a notification, LVK cannot guarantee withdrawal. Tapping the
 notification opens current LVK state. A nonblocking question expires when its
 run ends. LVK suppresses queued notifications for questions that were answered
 or expired before delivery. The Push service's TTL controls its retention of
-the notification independently of question expiry. Browser Web Push is scoped to subscribed
-browsers. The separate OS notification settings apply to the server host.
+the notification independently of question expiry. Subscribed browsers receive
+the notifications on their own devices. The server host no longer displays
+native notifications or plays notification sounds.
 
 [Apple Web Push requirements](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers) · [HTTP Web Push, RFC 8030](https://www.rfc-editor.org/rfc/rfc8030.html)

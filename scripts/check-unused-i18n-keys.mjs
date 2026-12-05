@@ -14,6 +14,7 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { webPushTitleKeys } from "./web-push-i18n-keys.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootIndex = process.argv.indexOf("--root");
@@ -143,13 +144,17 @@ for (const name of fs
   }
 }
 const src = loadSourceContent(srcDirs) + schemaReferences;
+const webPushTitles = new Set(webPushTitleKeys(ROOT));
 let totalUnused = 0;
 const unusedByNs = {};
 
 for (const [ns, data] of Object.entries(english)) {
   const keys = flattenKeys(data);
   const unused = keys.filter(
-    (k) => !isStaticKeyUsed(k, ns, src) && !isDynamicallyUsed(k, ns, src),
+    (k) =>
+      !(ns === "common" && webPushTitles.has(k)) &&
+      !isStaticKeyUsed(k, ns, src) &&
+      !isDynamicallyUsed(k, ns, src),
   );
 
   if (unused.length > 0) {

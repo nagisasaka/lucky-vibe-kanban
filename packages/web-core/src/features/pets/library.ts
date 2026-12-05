@@ -18,6 +18,9 @@ export type PetPreferences = {
   selected: string;
   hidden: boolean;
   pets: SavedPet[];
+  // The sidebar preferences are instance-wide. Only the user who chose
+  // this specific Pet may reuse that selection for personal Push icons.
+  notificationOwner?: string;
 };
 export const DEFAULT_PET = 'lvk-rabbit';
 export const DEFAULT_PREFERENCES: PetPreferences = {
@@ -49,12 +52,19 @@ export function restorePreferences(value: unknown): PetPreferences {
         return false;
       }
     });
+    const explicitSelection =
+      p.selected === DEFAULT_PET || pets.some((pet) => pet.key === p.selected);
     return {
-      selected: pets.some((pet) => pet.key === p.selected)
-        ? p.selected
-        : DEFAULT_PET,
+      selected: explicitSelection ? p.selected : DEFAULT_PET,
       hidden: p.hidden === true,
       pets,
+      ...(explicitSelection &&
+      typeof p.hidden === 'boolean' &&
+      pets.length === p.pets.length &&
+      typeof p.notificationOwner === 'string' &&
+      uuid.test(p.notificationOwner)
+        ? { notificationOwner: p.notificationOwner }
+        : {}),
     };
   } catch {
     return DEFAULT_PREFERENCES;

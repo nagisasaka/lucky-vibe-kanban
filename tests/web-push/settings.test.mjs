@@ -18,18 +18,17 @@ for (const language of ["en", "ja"]) {
       const script = join(scratch, "fixture.js");
       await build({
         stdin: {
-          contents: `import React, {useState} from 'react';
+          contents: `import React from 'react';
           import {createRoot} from 'react-dom/client';
-          import i18n from './src/i18n/config';
+          import {updateLanguageFromConfig} from './src/i18n/config';
           import {WebPushSettings} from './src/shared/components/web-push/WebPushSettings';
           import {useWebPushLocale} from './src/shared/components/web-push/useWebPushLocale';
-          window.__switchPushLanguage = (language) => i18n.changeLanguage(language);
-          import {OsNotificationEvents} from './src/shared/dialogs/settings/settings/OsNotificationEvents';
-          function App() { const [mask,setMask] = useState(15); useWebPushLocale(true);
+          window.__switchPushLanguage = updateLanguageFromConfig;
+          function App() { useWebPushLocale(true);
             return <main className="p-base space-y-double" style={{maxWidth:768,marginInline:"auto"}}>
-              <WebPushSettings/><section aria-label="OS通知"><OsNotificationEvents mask={mask} onChange={setMask}/></section>
+              <WebPushSettings/>
             </main> }
-          i18n.changeLanguage(${JSON.stringify(language)}).then(() => createRoot(document.getElementById('root')).render(<App/>));`,
+          updateLanguageFromConfig('BROWSER').then(() => createRoot(document.getElementById('root')).render(<App/>));`,
           resolveDir: resolve("packages/web-core"),
           loader: "tsx",
         },
@@ -88,7 +87,8 @@ for (const language of ["en", "ja"]) {
           ? { executablePath: process.env.LVK_CHROMIUM_PATH }
           : {}),
       });
-      const page = await browser.newPage();
+      const browserLocale = language === "ja" ? "ja-JP" : "en-US";
+      const page = await browser.newPage({ locale: browserLocale });
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       const registrations = [
@@ -104,6 +104,10 @@ for (const language of ["en", "ja"]) {
       ];
       let failSave = false;
       let keyUnavailable = false;
+      let requiresSubject = false;
+      let administrator = true;
+      let subject = null;
+      const subjects = [];
       let subscribeCalls = 0;
       const subscribePayloads = [];
       const localeUpdates = [];
@@ -112,6 +116,16 @@ for (const language of ["en", "ja"]) {
         if (url.origin !== origin) return route.abort();
         if (!url.pathname.startsWith("/api/web-push")) return route.continue();
         const request = route.request();
+        if (url.pathname.endsWith("/vapid-subject")) {
+          assert.equal(request.method(), "PUT");
+          if (!administrator) return route.fulfill({ status: 403 });
+          const proposed = request.postDataJSON().subject;
+          if (proposed !== null && !/^(https:\/\/|mailto:)/.test(proposed))
+            return route.fulfill({ status: 400 });
+          subject = proposed;
+          subjects.push(subject);
+          return route.fulfill({ status: 204 });
+        }
         if (url.pathname.endsWith("/locale")) {
           localeUpdates.push({
             id: url.pathname.split("/")[3],
@@ -132,8 +146,11 @@ for (const language of ["en", "ja"]) {
         }
         return route.fulfill({
           json: {
-            public_key: keyUnavailable ? null : "BA",
-            configuration_error: keyUnavailable ? "managed_key_unavailable" : null,
+            public_key: keyUnavailable || (requiresSubject && !subject) ? null : "BA",
+            configuration_error: keyUnavailable
+              ? "managed_key_unavailable"
+              : requiresSubject && !subject ? "subject_required" : null,
+            ...(administrator ? { vapid_subject: subject } : {}),
             registrations,
             projects: [
               { id: "p1", name: "Project One" },
@@ -176,6 +193,40 @@ for (const language of ["en", "ja"]) {
         ),
       ).toBeVisible();
       keyUnavailable = false;
+      requiresSubject = true;
+      await page.reload();
+      const advanced = page.getByText(
+        language === "ja" ? "詳細設定" : "Advanced settings",
+        { exact: true },
+      );
+      const uri = page.getByRole("textbox", {
+        name: language === "ja"
+          ? "Web Pushの連絡先URI（VAPID Subject）"
+          : "Web Push contact URI (VAPID Subject)",
+      });
+      const save = page.getByRole("button", {
+        name: language === "ja" ? "保存" : "Save",
+        exact: true,
+      });
+      await expect(advanced).toBeVisible();
+      await expect(uri).toBeHidden();
+      await advanced.click();
+      await uri.fill("http://invalid.example");
+      await save.click();
+      await expect(page.getByRole("alert")).toBeVisible();
+      for (const value of ["mailto:admin@example.com", "https://example.com/help", ""]) {
+        await uri.fill(value);
+        await save.click();
+        await expect(page.getByRole("status")).toBeVisible();
+      }
+      assert.deepEqual(subjects, ["mailto:admin@example.com", "https://example.com/help", null]);
+      administrator = false;
+      await page.reload();
+      await expect(advanced).toHaveCount(0);
+      await expect(page.getByText(
+        language === "ja" ? /設定を管理者に依頼してください/ : /Ask your administrator/,
+      )).toBeVisible();
+      requiresSubject = false;
       await page.reload();
       const inputs = page.locator("fieldset").first().getByRole("checkbox");
       await inputs.first().waitFor();
@@ -247,6 +298,7 @@ for (const language of ["en", "ja"]) {
           value: "granted",
         });
         const registration = {
+          update: async () => {},
           pushManager: {
             getSubscription: async () => current,
             subscribe: async () => {
@@ -274,6 +326,7 @@ for (const language of ["en", "ja"]) {
         })
         .click();
       await expect.poll(() => subscribeCalls).toBe(1);
+      assert.equal(await page.evaluate(() => navigator.language), browserLocale);
       assert.equal(subscribePayloads[0].locale, language);
       assert.equal(subscribePayloads[0].project_id, "p1");
       assert.equal(
@@ -292,22 +345,12 @@ for (const language of ["en", "ja"]) {
         localeUpdates.every((update) => update.id === "one"),
         "never updates another device",
       );
-      await page.evaluate(
-        (language) => window.__switchPushLanguage(language),
-        language,
-      );
+      await page.evaluate(() => window.__switchPushLanguage("BROWSER"));
       await expect.poll(() => localeUpdates.at(-1)?.locale).toBe(language);
       failSave = false;
       await inputs.nth(1).click();
       await expect(inputs.nth(1)).toBeChecked();
       await expect(page.getByRole("alert")).toHaveCount(0);
-      const os = page
-        .getByRole("region", { name: "OS通知" })
-        .getByRole("checkbox");
-      for (let i = 0; i < 4; i++) {
-        await os.nth(i).uncheck();
-        assert.equal(await os.nth(i).isChecked(), false);
-      }
       const output = resolve(".build/web-push-settings");
       await mkdir(output, { recursive: true });
       for (const [width, theme] of [

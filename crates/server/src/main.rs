@@ -5,7 +5,7 @@ use deployment::{Deployment, DeploymentError};
 use server::{
     DeploymentImpl, routes,
     routes::sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
-    startup::finish_http_shutdown,
+    startup::{deployment_with_web_push, finish_http_shutdown},
     workflow_runtime::runner::{
         DeploymentAgentRunReconciliationBoundary, recover_stale_workflow_runs_with_boundary,
         spawn_workflow_completion_watcher,
@@ -174,11 +174,8 @@ async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError>
     let main_listener = tokio::net::TcpListener::bind(format!("{host}:{port}")).await?;
     let actual_main_port = main_listener.local_addr()?.port();
 
-    let deployment = DeploymentImpl::new_with_server_address(
-        shutdown_token.clone(),
-        Some(main_listener.local_addr()?),
-    )
-    .await?;
+    let (deployment, access, push) =
+        deployment_with_web_push(shutdown_token.clone(), main_listener.local_addr()?).await?;
     // Report the engine on the server's own pool, not the host's sqlite3 CLI.
     let (sqlite_version, fts5, preupdate_hook, unlock_notify): (String, bool, bool, bool) =
         sqlx::query_as(
@@ -257,8 +254,7 @@ async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError>
     }
     tracing::info!("Main server on :{}", actual_main_port);
 
-    let access = server_access::Access::from_env(deployment.db().pool.clone(), asset_dir())?;
-    let app_router = routes::router(deployment.clone(), access.clone()).await;
+    let app_router = routes::router(deployment.clone(), access, &push).await;
 
     // Production only: open browser
     if !cfg!(debug_assertions) {
@@ -299,6 +295,7 @@ async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError>
     finish_http_shutdown(&mut main_handle).await;
 
     perform_cleanup_actions(&deployment).await;
+    push.join().await;
 
     Ok(())
 }

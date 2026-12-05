@@ -13,6 +13,7 @@ use crate::{
     routes::{
         self,
         sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
+        web_push::WebPushRuntime,
     },
     workflow_runtime::runner::{
         DeploymentAgentRunReconciliationBoundary, recover_stale_workflow_runs_with_boundary,
@@ -27,6 +28,8 @@ pub struct ServerHandle {
     pub deployment: DeploymentImpl,
     shutdown_token: CancellationToken,
     main_listener: tokio::net::TcpListener,
+    access: server_access::Access,
+    push: WebPushRuntime,
 }
 
 impl ServerHandle {
@@ -42,9 +45,7 @@ impl ServerHandle {
 
     /// Run the main server until the shutdown token is cancelled.
     pub async fn serve(self) -> anyhow::Result<()> {
-        let access =
-            server_access::Access::from_env(self.deployment.db().pool.clone(), asset_dir())?;
-        let app_router = routes::router(self.deployment.clone(), access.clone()).await;
+        let app_router = routes::router(self.deployment.clone(), self.access, &self.push).await;
         let main_shutdown = self.shutdown_token.clone();
 
         let main_server = axum::serve(self.main_listener, app_router)
@@ -64,6 +65,7 @@ impl ServerHandle {
         finish_http_shutdown(&mut main_handle).await;
 
         perform_cleanup_actions(&self.deployment).await;
+        self.push.join().await;
         result?;
         Ok(())
     }
@@ -110,7 +112,8 @@ pub async fn start_with_bind(
     let listener = tokio::net::TcpListener::bind(main_addr).await?;
     let address = listener.local_addr()?;
     let port = address.port();
-    let deployment = initialize_deployment_with_address(shutdown_token.clone(), address).await?;
+    let (deployment, access, push) =
+        initialize_deployment_with_address(shutdown_token.clone(), address).await?;
 
     warn_retired_preview_settings();
     tracing::info!("Server on :{port}");
@@ -120,6 +123,8 @@ pub async fn start_with_bind(
         deployment,
         shutdown_token,
         main_listener: listener,
+        access,
+        push,
     })
 }
 
@@ -140,11 +145,32 @@ pub fn warn_retired_preview_settings() {
     }
 }
 
-/// Initialize storage and recover runtime state for the bound server.
+/// Initialize the deployment: create asset directory, run migrations, backfill data,
+/// and pre-warm caches. Shared between the standalone server and the Tauri app.
+pub async fn deployment_with_web_push(
+    shutdown: CancellationToken,
+    address: std::net::SocketAddr,
+) -> Result<(DeploymentImpl, server_access::Access, WebPushRuntime), DeploymentError> {
+    let (deployment, (access, push)) = DeploymentImpl::new_with_domain_events(
+        shutdown.clone(),
+        Some(address),
+        |pool| async move {
+            let data_dir = asset_dir();
+            let access = server_access::Access::from_env(pool.clone(), data_dir.clone())
+                .map_err(DeploymentError::Other)?;
+            let (push, publisher) =
+                WebPushRuntime::start(pool, access.clone(), data_dir, shutdown).await;
+            Ok((publisher, (access, push)))
+        },
+    )
+    .await?;
+    Ok((deployment, access, push))
+}
+
 async fn initialize_deployment_with_address(
     shutdown: CancellationToken,
     address: std::net::SocketAddr,
-) -> Result<DeploymentImpl, DeploymentError> {
+) -> Result<(DeploymentImpl, server_access::Access, WebPushRuntime), DeploymentError> {
     // Create asset directory if it doesn't exist
     if !asset_dir().exists() {
         std::fs::create_dir_all(asset_dir()).map_err(|e| {
@@ -165,7 +191,7 @@ async fn initialize_deployment_with_address(
         tracing::info!("Database copy complete");
     }
 
-    let deployment = DeploymentImpl::new_with_server_address(shutdown, Some(address)).await?;
+    let (deployment, access, push) = deployment_with_web_push(shutdown, address).await?;
     migrate_legacy_attachment_directories().await?;
 
     // Runtime recovery is ordered from the real process owner outward.
@@ -228,7 +254,7 @@ async fn initialize_deployment_with_address(
         executors::executors::utils::preload_global_executor_options_cache().await;
     });
 
-    Ok(deployment)
+    Ok((deployment, access, push))
 }
 
 /// Gracefully shut down running execution processes.

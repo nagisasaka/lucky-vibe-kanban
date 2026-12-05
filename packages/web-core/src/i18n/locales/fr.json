@@ -3,6 +3,15 @@
   "name": "Français",
   "translations": {
     "common": {
+      "webPush": {
+        "started": "Exécution démarrée",
+        "succeeded": "Exécution terminée",
+        "failed": "Échec de l’exécution",
+        "cancelled": "Exécution annulée",
+        "input_requested": "Réponse requise",
+        "async_questions": "Nouvelle question",
+        "approval_requested": "Approbation requise"
+      },
       "buttons": {
         "save": "Enregistrer",
         "cancel": "Annuler",
@@ -1191,21 +1200,6 @@
             "customPrompt": {
               "useCustom": "Utiliser un prompt personnalisé",
               "helper": "Prompt personnalisé pour l'agent IA lors de la génération des descriptions de PR. Utilisez {pr_number} et {pr_url} comme variables."
-            }
-          },
-          "notifications": {
-            "title": "Notifications",
-            "description": "Contrôlez quand et comment vous recevez des notifications.",
-            "sound": {
-              "label": "Notifications sonores",
-              "helper": "Jouer un son lorsque les tentatives de tâches sont terminées.",
-              "fileLabel": "Son",
-              "filePlaceholder": "Sélectionner un son",
-              "fileHelper": "Choisissez le son à jouer lorsque les tâches sont terminées. Cliquez sur le bouton volume pour prévisualiser."
-            },
-            "push": {
-              "label": "Notifications push",
-              "helper": "Afficher les notifications système lorsque les tentatives de tâches sont terminées."
             }
           },
           "messageInput": {

@@ -47,7 +47,6 @@ use services::services::{
     container::{ContainerError, ContainerRef, ContainerService},
     diff_stream::{self, DiffStreamHandle},
     execution_process::{ExecutionCompletedEvent, publish_execution_completed},
-    notification::NotificationService,
     queued_message::QueuedMessageService,
 };
 use sqlx::{SqlitePool, types::Json};
@@ -116,7 +115,6 @@ pub struct LocalContainerService {
     config: Arc<RwLock<Config>>,
     git: GitService,
     queued_message_service: QueuedMessageService,
-    notification_service: NotificationService,
 }
 
 impl LocalContainerService {
@@ -136,7 +134,6 @@ impl LocalContainerService {
         let exit_monitor_handles = Arc::new(RwLock::new(HashMap::new()));
         let agent_process_registry = AgentProcessRegistry::default();
         let workspace_touch_times = Arc::new(RwLock::new(HashMap::new()));
-        let notification_service = NotificationService::new(config.clone());
 
         let container = LocalContainerService {
             db,
@@ -151,7 +148,6 @@ impl LocalContainerService {
             config,
             git,
             queued_message_service,
-            notification_service,
         };
 
         // A service restart must observe and re-associate persisted processes;
@@ -835,13 +831,9 @@ impl LocalContainerService {
                         tracing::error!("Failed to start next action after completion: {}", e);
                     }
                 }
-
-                if container.should_finalize(&ctx) {
-                    container.finalize_task(&ctx).await;
-                }
             }
 
-            // Now that commit/next-action/finalization steps for this process are complete,
+            // Now that commit and next-action steps for this process are complete,
             // capture the HEAD OID as the definitive "after" state (best-effort).
             container.update_after_head_commits(exec_id).await;
 
@@ -1375,10 +1367,6 @@ impl ContainerService for LocalContainerService {
 
     fn git(&self) -> &GitService {
         &self.git
-    }
-
-    fn notification_service(&self) -> &NotificationService {
-        &self.notification_service
     }
 
     async fn touch(&self, workspace: &Workspace) -> Result<(), ContainerError> {

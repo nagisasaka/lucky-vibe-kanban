@@ -41,6 +41,8 @@ jobs:
               - 'scripts/check-i18n.test.mjs'
               - 'scripts/i18n-allowlist.json'
               - 'scripts/check-unused-i18n-keys.mjs'
+              - 'scripts/web-push-i18n-keys.mjs'
+              - 'crates/server/src/routes/web_push/payload.rs'
               - 'scripts/check-legacy-frontend-paths.sh'
               - 'scripts/legacy-frontend-paths-allowlist.txt'
               - 'pnpm-lock.yaml'

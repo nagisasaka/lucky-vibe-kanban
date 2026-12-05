@@ -185,7 +185,14 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
     deployment.client_info().set_server_addr(address).unwrap();
     let access =
         server_access::Access::from_env(deployment.db().pool.clone(), utils::assets::asset_dir())?;
-    let router = crate::routes::router(deployment.clone(), access).await;
+    let (push, _) = crate::routes::web_push::WebPushRuntime::start(
+        deployment.db().pool.clone(),
+        access.clone(),
+        utils::assets::asset_dir(),
+        shutdown.clone(),
+    )
+    .await;
+    let router = crate::routes::router(deployment.clone(), access, &push).await;
     let stop = shutdown.clone();
     let server = tokio::spawn(async move {
         axum::serve(listener, router)

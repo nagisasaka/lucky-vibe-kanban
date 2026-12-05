@@ -1,10 +1,7 @@
 import LanguageDetector from 'i18next-browser-languagedetector';
 import { createInstance } from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import configuredI18n, {
-  detectBrowserNotificationLanguage,
-  updateLanguageFromConfig,
-} from './config';
+import configuredI18n, { updateLanguageFromConfig } from './config';
 import { supportedLocales } from './languages';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -98,25 +95,6 @@ describe('shipped UI dictionaries', () => {
     expect(documentElement.lang).toBe('en');
   });
 });
-
-it.each([
-  [['ja-JP'], 'ja'],
-  [['en-US'], 'en'],
-  [['qaa', 'ja-JP'], 'ja'],
-  [['fr-FR', 'ja-JP'], 'en'],
-  [['zh-TW'], 'en'],
-] as const)(
-  'uses the same first-supported browser preference for notification hints (%s)',
-  (languages, expected) => {
-    vi.stubGlobal('navigator', {
-      languages: [...languages],
-      language: languages[0],
-    });
-    const before = configuredI18n.language;
-    expect(detectBrowserNotificationLanguage()).toBe(expected);
-    expect(configuredI18n.language).toBe(before);
-  }
-);
 
 it('keeps explicit settings ahead of browser preferences and resets browser mode to detection', async () => {
   const documentElement = { lang: '' };

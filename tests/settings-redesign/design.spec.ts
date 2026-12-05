@@ -11,7 +11,7 @@ for (const width of [360, 768, 1440])
         const errors: string[] = [];
         page.on('pageerror', (e) => errors.push(e.message));
         await page.goto(
-          `/?section=notifications&lang=${language}&theme=${theme}`
+          `/?section=execution&lang=${language}&theme=${theme}`
         );
         await page
           .getByRole('button', { name: '設定を開く', exact: true })
@@ -50,8 +50,8 @@ for (const width of [360, 768, 1440])
           path: `${directory}/${width}-${language}-${theme}.png`,
           animations: 'disabled',
         });
-        const sound = page.locator('#sound-enabled');
-        await sound.check();
+        const manifest = page.locator('#manifest-in-commit-body');
+        await manifest.check();
         const save = page.getByRole('button', {
           name: language === 'ja' ? '保存' : 'Save',
           exact: true,
@@ -61,15 +61,15 @@ for (const width of [360, 768, 1440])
         expect(saveBox!.x).toBeGreaterThanOrEqual(0);
         expect(saveBox!.x + saveBox!.width).toBeLessThanOrEqual(width);
         await save.click();
-        await expect(sound).toBeChecked();
-        await sound.uncheck();
+        await expect(manifest).toBeChecked();
+        await manifest.uncheck();
         await page
           .getByRole('button', {
             name: language === 'ja' ? '破棄' : 'Discard',
             exact: true,
           })
           .click();
-        await expect(sound).toBeChecked();
+        await expect(manifest).toBeChecked();
         expect(errors).toEqual([]);
         await writeFile(
           `${directory}/${width}-${language}-${theme}.json`,

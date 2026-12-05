@@ -316,9 +316,9 @@ export type WorkspaceSortStateData = { sort_by: WorkspaceSortByData, sort_order:
 
 export type UiPreferencesData = {
 /**
- * Shared decorative pet selection and visibility preferences
+ * Omission during an update preserves the Pet selection. Explicit null clears it.
  */
-pet_preferences: JsonValue,
+pet_preferences?: JsonValue,
 /**
  * Preferred repo actions per repo
  */
@@ -885,12 +885,7 @@ light_color_theme: LightColorTheme,
 /**
  * Instance-wide colour theme for the dark appearance.
  */
-dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, notifications: NotificationConfig, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, language: string,
-/**
- * Last browser locale supplied with an explicit server-wide config save.
- * This is a notification hint, not a user preference or UI language override.
- */
-notification_browser_language?: string, git_branch_prefix: string, showcases: ShowcaseState, pr_auto_description_enabled: boolean, pr_auto_description_prompt: string | null,
+dark_color_theme: DarkColorTheme, executor_profile: ExecutorProfileId, disclaimer_acknowledged: boolean, onboarding_acknowledged: boolean, editor: EditorConfig, github: GitHubConfig, workspace_dir: string | null, language: string, git_branch_prefix: string, showcases: ShowcaseState, pr_auto_description_enabled: boolean, pr_auto_description_prompt: string | null,
 /**
  * Include semantic intent in normal LVK-created source commits (shared through Git).
  */
@@ -903,8 +898,6 @@ issue_archive_enabled: boolean, send_message_shortcut: SendMessageShortcut, hidd
  * Default for new Auto-merge runs, including chat/MCP submissions.
  */
 integration_skip_validation: boolean, };
-
-export type NotificationConfig = { sound_enabled: boolean, push_enabled: boolean, push_event_mask: number, sound_file: SoundFile, };
 
 export enum ThemeMode { LIGHT = "LIGHT", DARK = "DARK", SYSTEM = "SYSTEM" }
 
@@ -926,8 +919,6 @@ export type EditorLink = { name: string, url: string | null, unavailable_reason:
 export type EditorOpenError = { message: string, };
 
 export type GitHubConfig = { pat: string | null, oauth_token: string | null, default_pr_base: string | null, };
-
-export enum SoundFile { ABSTRACT_SOUND1 = "ABSTRACT_SOUND1", ABSTRACT_SOUND2 = "ABSTRACT_SOUND2", ABSTRACT_SOUND3 = "ABSTRACT_SOUND3", ABSTRACT_SOUND4 = "ABSTRACT_SOUND4", COW_MOOING = "COW_MOOING", FAHHHHH = "FAHHHHH", PHONE_VIBRATION = "PHONE_VIBRATION", ROOSTER = "ROOSTER" }
 
 export type ShowcaseState = { seen_features: Array<string>, };
 

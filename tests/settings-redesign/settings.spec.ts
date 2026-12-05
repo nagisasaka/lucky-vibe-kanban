@@ -32,16 +32,7 @@ test("grouped navigation, storage scope, notifications and unchanged configurati
     .click();
   await expect(page.getByText("Web Push", { exact: true })).toBeVisible();
   await expect(page.locator('input[value="fixture"]')).toHaveCount(0);
-  const sound = page.locator("#sound-enabled");
-  await expect(sound).not.toBeChecked();
-  await sound.click();
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: "保存", exact: true }),
-  ).toHaveCount(0);
-  await sound.click();
-  await page.getByRole("button", { name: "破棄", exact: true }).click();
-  await expect(sound).toBeChecked();
+  await expect(page.getByRole("button", { name: "保存", exact: true })).toHaveCount(0);
 });
 
 test("unsaved edits survive cancelled navigation, discard on confirmed navigation and protect close", async ({
@@ -230,22 +221,22 @@ test("every legacy settings destination remains navigable without render errors"
   expect(errors).toEqual([]);
 });
 
-test("save failure preserves the notification draft and leave protection", async ({
+test("save failure preserves the execution defaults draft and leave protection", async ({
   page,
 }) => {
-  await open(page, "?section=notifications&failSave=true");
-  await page.locator("#sound-enabled").click();
+  await open(page, "?section=execution&failSave=true");
+  await page.locator("#manifest-in-commit-body").click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(
     page.getByText("Fixture save rejected", { exact: false }),
   ).toBeVisible();
-  await expect(page.locator("#sound-enabled")).toBeChecked();
+  await expect(page.locator("#manifest-in-commit-body")).toBeChecked();
   await expect(
     page.getByRole("button", { name: "保存", exact: true }),
   ).toBeVisible();
   await page
     .getByRole("navigation")
-    .getByRole("button", { name: "作業の既定値", exact: true })
+    .getByRole("button", { name: "通知", exact: true })
     .click();
   await expect(
     page.getByRole("button", { name: "編集を続ける", exact: true }),
@@ -354,54 +345,3 @@ test("a successful authentication handoff does not warn about an already committ
   await expect(page).toHaveURL("http://127.0.0.1:4196/");
   expect(dialogs).toEqual([]);
 });
-
-for (const failSave of [false, true]) {
-  test(`merged OS event controls preserve save scope and drafts (failure=${failSave})`, async ({
-    page,
-  }) => {
-    await open(page, `?section=notifications&failSave=${failSave}`);
-    const event = page.locator("#os-push-event-1");
-    await expect(event).toBeChecked();
-    await expect(page.locator('[id^="os-push-event-"]')).toHaveCount(4);
-    const persisted = () =>
-      page.evaluate(async () => {
-        const response = await fetch("/api/info");
-        return (await response.json()).data.config;
-      });
-    const before = await persisted();
-    await event.click();
-    await expect(event).not.toBeChecked();
-    expect(await persisted()).toEqual(before);
-    await page.getByRole("button", { name: "破棄", exact: true }).click();
-    await expect(event).toBeChecked();
-    await event.click();
-    await page.getByRole("button", { name: "保存", exact: true }).click();
-    if (failSave) {
-      await expect(
-        page.getByText("Fixture save rejected", { exact: false }),
-      ).toBeVisible();
-      await expect(event).not.toBeChecked();
-      expect(await persisted()).toEqual(before);
-      await page.getByRole("button", { name: "破棄", exact: true }).click();
-      await expect(event).toBeChecked();
-    } else {
-      await expect(
-        page.getByRole("button", { name: "保存", exact: true }),
-      ).toHaveCount(0);
-      expect(await persisted()).toEqual({
-        ...before,
-        notifications: { ...before.notifications, push_event_mask: 14 },
-      });
-      await page
-        .getByRole("navigation")
-        .getByRole("button", { name: "表示・操作とプライバシー", exact: true })
-        .click();
-      await expect(event).toHaveCount(0);
-      await page
-        .getByRole("navigation")
-        .getByRole("button", { name: "通知", exact: true })
-        .click();
-      await expect(event).not.toBeChecked();
-    }
-  });
-}

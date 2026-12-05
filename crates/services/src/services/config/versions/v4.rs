@@ -1,7 +1,7 @@
 use anyhow::Error;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
-pub use v3::{EditorConfig, GitHubConfig, NotificationConfig, SoundFile, ThemeMode};
+pub use v3::{EditorConfig, GitHubConfig, ThemeMode};
 
 use crate::services::config::versions::v3;
 
@@ -36,7 +36,6 @@ pub(crate) struct Config {
     pub onboarding_acknowledged: bool,
     pub github_login_acknowledged: bool,
     pub telemetry_acknowledged: bool,
-    pub notifications: NotificationConfig,
     pub editor: EditorConfig,
     pub github: GitHubConfig,
     pub analytics_enabled: Option<bool>,
@@ -77,7 +76,6 @@ impl Config {
             onboarding_acknowledged,
             github_login_acknowledged: old_config.github_login_acknowledged,
             telemetry_acknowledged: old_config.telemetry_acknowledged,
-            notifications: old_config.notifications,
             editor: old_config.editor,
             github: old_config.github,
             analytics_enabled: old_config.analytics_enabled,
@@ -117,7 +115,6 @@ impl Default for Config {
             onboarding_acknowledged: false,
             github_login_acknowledged: false,
             telemetry_acknowledged: false,
-            notifications: NotificationConfig::default(),
             editor: EditorConfig::default(),
             github: GitHubConfig::default(),
             analytics_enabled: None,

@@ -3,6 +3,15 @@
   "name": "English",
   "translations": {
     "common": {
+      "webPush": {
+        "started": "Run started",
+        "succeeded": "Run completed",
+        "failed": "Run failed",
+        "cancelled": "Run cancelled",
+        "input_requested": "Answer required",
+        "async_questions": "New question",
+        "approval_requested": "Approval required"
+      },
       "buildInfo": {
         "details": "Build information",
         "development": "Development build",
@@ -1771,24 +1780,12 @@
         "loading": "Loading...",
         "learnMore": "Learn more",
         "codingAgent": "Coding Agent",
-        "notificationSound": "Notification Sound",
-        "noSound": "No sound",
         "saving": "Saving...",
         "continue": "Continue",
         "safetyBefore": "Lucky Vibe Kanban runs AI coding agents with",
         "safetyAfter": "by default. Always review what agents are doing.",
         "saveUnconfirmed": "Saving could not be confirmed. Check the current settings before retrying.",
         "safetyEnd": "."
-      },
-      "notificationSounds": {
-        "ABSTRACT_SOUND1": "Abstract Sound 1",
-        "ABSTRACT_SOUND2": "Abstract Sound 2",
-        "ABSTRACT_SOUND3": "Abstract Sound 3",
-        "ABSTRACT_SOUND4": "Abstract Sound 4",
-        "COW_MOOING": "Cow Mooing",
-        "PHONE_VIBRATION": "Phone Vibration",
-        "ROOSTER": "Rooster",
-        "FAHHHHH": "Fahhhhh"
       },
       "workspaceWiki": {
         "qualityWarnings": "Published Wiki — quality warnings",
@@ -2413,20 +2410,6 @@
             }
           },
           "notifications": {
-            "title": "Notifications",
-            "description": "Control when and how you receive notifications.",
-            "sound": {
-              "label": "Sound Notifications",
-              "helper": "Play a sound when workspaces finish running.",
-              "fileLabel": "Sound",
-              "filePlaceholder": "Select sound",
-              "fileHelper": "Choose the sound to play when tasks complete. Click the volume button to preview.",
-              "preview": "Preview sound"
-            },
-            "push": {
-              "label": "OS notifications (master switch)",
-              "helper": "Show selected events on the device running the LVK server. Web Push registrations are separate."
-            },
             "webPush": "Web Push"
           },
           "messageInput": {
@@ -2849,7 +2832,7 @@
           "account": "Connection status and sign-out for this browser. No configuration values are changed.",
           "general": "Most settings apply to this LVK instance. Device-only storage and immediate actions are marked below.",
           "execution": "Defaults for new work in this LVK instance. Existing Run inputs are unaffected.",
-          "notifications": "Sound and OS notifications apply to the instance. Web Push manages the selected Project and this device subscription.",
+          "notifications": "Manage Web Push events for the selected Project and subscriptions for this browser.",
           "agents": "LVK Configurations define launch defaults. Native settings edit the agent’s User / Project files; Profiles are named agent settings. Files shows source text; Effective Config shows resolved values.",
           "agent-tools": "Manage MCP servers and Skills individually in agent native User / Project storage. Whole MCP JSON and tools links inside native settings share these targets; check the latest values after changing them.",
           "remote-projects": "Saved to the selected Project: name, colour, default Workspace and Kanban columns.",
@@ -2960,26 +2943,6 @@
         "loadError": "Editor links could not be loaded. Check the integration settings and access before trying again."
       },
       "notifications": {
-        "os": {
-          "scope": "OS notifications appear on the device running the server. These settings apply to every user and project on this LVK server, independently of Web Push registrations above. Use Save to apply changes. Questions and approvals remain available even with all events off. The existing sound settings apply.",
-          "question": {
-            "label": "Question awaiting an answer",
-            "description": "When a running agent requests an answer."
-          },
-          "approval": {
-            "label": "Approval required",
-            "description": "When an action by a running agent requires approval."
-          },
-          "success": {
-            "label": "Execution succeeded",
-            "description": "When a workspace execution process exits successfully. This does not guarantee a successful run, passing tests, or auto-merge publication."
-          },
-          "failure": {
-            "label": "Execution failed",
-            "description": "When a workspace execution process fails. User-initiated stops do not trigger a notification."
-          },
-          "languageHint": "With Browser default selected, OS notifications use the browser language from the latest settings save for this server. Until a browser language is saved, they use English."
-        },
         "web": {
           "started": {
             "label": "Run started",
@@ -3010,11 +2973,17 @@
             "description": "When a run is canceled."
           },
           "title": "Browser Web Push notifications",
-          "scope": "Receive questions, approval requests, and run starts and outcomes for each user, project, and registered device. Event changes are saved immediately for that registration only. Notifications do not show issue titles or question text. You can use LVK without allowing notifications.",
+          "scope": "Receive questions, approval requests, and run starts and outcomes for each user, project, and registered device. Event changes are saved for that registration only. Notifications show the issue number and title, including on the lock screen.",
           "unsupported": "Unavailable in this environment. Use a supported browser over HTTPS.",
           "serverRequired": "Web Push must be configured on the server.",
-          "subjectRequired": "Web Push is unavailable. Ask your administrator to configure the public HTTPS URL or a valid LVK_WEB_PUSH_SUBJECT.",
-          "explicitKeyUnavailable": "Web Push is unavailable. Ask your administrator to check the configured VAPID key.",
+          "subjectRequired": "Web Push is unavailable. Ask your administrator to configure the Web Push contact URI.",
+          "subjectRequiredAdmin": "Set a Web Push contact URI in Advanced settings to enable notices.",
+          "advanced": "Advanced settings",
+          "subjectLabel": "Web Push contact URI (VAPID Subject)",
+          "subjectHint": "Push services receive this contact URI. Enter an HTTPS URL or mailto: address, or leave it blank to use this server’s public HTTPS URL.",
+          "subjectSaved": "Web Push contact URI saved.",
+          "invalidSubject": "Enter an HTTPS URL or a mailto: address.",
+          "deliveryUnavailable": "Web Push delivery is unavailable. Contact your server administrator.",
           "managedKeyUnavailable": "Web Push is unavailable. Ask your administrator to check or restore the instance’s VAPID key.",
           "enable": "Enable / re-register this device",
           "disable": "Disable / unsubscribe",

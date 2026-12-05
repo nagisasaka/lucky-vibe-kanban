@@ -4,6 +4,7 @@ import {
   toAccessRequestError,
 } from '@/shared/lib/accessErrorMessage';
 import { setLocalServerUserId } from '@/shared/lib/localIdentity';
+import { setWebPushPetAccount } from '@/shared/components/web-push/petNotificationCache';
 export interface AccessStatus {
   mode: 'locked' | 'local' | 'basic' | 'auth0';
   deployment: 'local' | 'public';
@@ -30,7 +31,10 @@ export async function loadAccessStatus(): Promise<AccessStatus> {
   status = (await response.json().catch((error) => {
     throw toAccessRequestError(error, 'auth.errors.statusFailed');
   })) as AccessStatus;
-  if (status.user) setLocalServerUserId(status.user.id);
+  if (status.user) {
+    setLocalServerUserId(status.user.id);
+    await setWebPushPetAccount(status.user.id);
+  }
   return status;
 }
 export async function currentServerUser() {

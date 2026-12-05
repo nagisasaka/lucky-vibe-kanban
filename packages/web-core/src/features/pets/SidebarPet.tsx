@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { JsonValue } from 'shared/types';
 import { petImagesApi } from '@/shared/lib/api';
+import { currentLocalUserId } from '@/shared/lib/localIdentity';
 import { persistPetPreferences } from '@/shared/lib/petPreferencesPersistence';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { usePetBehavior } from './usePetBehavior';
@@ -56,9 +57,10 @@ function PetContent({
     ? 'LVK Rabbit'
     : (selected?.manifest.displayName ?? 'LVK Rabbit');
   const commit = async (next: PetPreferences) => {
+    const owner = currentLocalUserId();
     const value = JSON.parse(JSON.stringify(next)) as JsonValue;
     await persistPetPreferences(value);
-    save(value);
+    if (currentLocalUserId() === owner) save(value);
   };
   const update = async (next: PetPreferences) => {
     setFileName('');
@@ -74,6 +76,7 @@ function PetContent({
     }
   };
   const upload = async (file: File) => {
+    const owner = currentLocalUserId();
     setFileName(file.name);
     setImported('');
     setBusy(true);
@@ -83,6 +86,7 @@ function PetContent({
         throw new PetError('collection_size', preferences.pets.length, 12);
       const pet = await importPet(file);
       const imageId = await petImagesApi.upload(pet.image);
+      if (currentLocalUserId() !== owner) throw new PetError('storage');
       // Read latest preferences after the asynchronous import; never lose a concurrent selection.
       const current = restorePreferences(
         useUiPreferencesStore.getState().petPreferences
@@ -93,6 +97,7 @@ function PetContent({
       await commit({
         selected: key,
         hidden: false,
+        notificationOwner: owner,
         pets: [
           ...current.pets,
           {
@@ -160,7 +165,11 @@ function PetContent({
             value={preferences.selected}
             disabled={busy}
             onChange={(e) => {
-              void update({ ...preferences, selected: e.target.value });
+              void update({
+                ...preferences,
+                selected: e.target.value,
+                notificationOwner: currentLocalUserId(),
+              });
               setPreview('idle');
               setError('');
             }}
@@ -243,6 +252,7 @@ function PetContent({
               ...preferences,
               selected: DEFAULT_PET,
               hidden: false,
+              notificationOwner: currentLocalUserId(),
             });
             setPreview('idle');
           }}
@@ -258,6 +268,7 @@ function PetContent({
               void update({
                 ...preferences,
                 selected: DEFAULT_PET,
+                notificationOwner: undefined,
                 pets: preferences.pets.filter((p) => p.key !== selected.key),
               });
               setPreview('idle');

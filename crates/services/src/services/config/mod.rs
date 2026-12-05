@@ -31,12 +31,10 @@ pub enum ConfigError {
 }
 
 pub type Config = versions::v10::Config;
-pub type NotificationConfig = versions::v10::NotificationConfig;
 pub type EditorConfig = versions::v10::EditorConfig;
 pub type ThemeMode = versions::v10::ThemeMode;
 pub type LightColorTheme = versions::v10::LightColorTheme;
 pub type DarkColorTheme = versions::v10::DarkColorTheme;
-pub type SoundFile = versions::v10::SoundFile;
 pub type GitHubConfig = versions::v10::GitHubConfig;
 pub type ShowcaseState = versions::v10::ShowcaseState;
 pub type SendMessageShortcut = versions::v10::SendMessageShortcut;

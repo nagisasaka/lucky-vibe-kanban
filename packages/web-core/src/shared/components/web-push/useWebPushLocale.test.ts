@@ -11,12 +11,13 @@ it('updates only authenticated registrations matching this browser endpoint', as
   const hash = createHash('sha256').update(endpoint).digest('hex');
   vi.stubGlobal('window', { isSecureContext: true, Notification: {} });
   vi.stubGlobal('Notification', { permission: 'granted' });
+  const update = vi.fn(async () => {});
+  const registration = {
+    pushManager: { getSubscription: async () => ({ endpoint }) },
+    update,
+  };
   vi.stubGlobal('navigator', {
-    serviceWorker: {
-      getRegistration: async () => ({
-        pushManager: { getSubscription: async () => ({ endpoint }) },
-      }),
-    },
+    serviceWorker: { getRegistration: async () => registration },
   });
   const fetch = vi.fn(async (url: string) =>
     url === '/api/web-push'
@@ -33,7 +34,7 @@ it('updates only authenticated registrations matching this browser endpoint', as
       : { ok: true }
   );
   vi.stubGlobal('fetch', fetch);
-  await synchronizeWebPushLocale('ja-JP');
+  await synchronizeWebPushLocale('ja');
   expect(fetch.mock.calls.map((call) => call[0])).toEqual([
     '/api/web-push',
     '/api/web-push/one/locale',
@@ -42,8 +43,10 @@ it('updates only authenticated registrations matching this browser endpoint', as
   expect(fetch.mock.calls[1][1]).toMatchObject({
     method: 'POST',
     credentials: 'same-origin',
-    body: '{"locale":"ja-JP"}',
+    body: '{"locale":"ja"}',
   });
+  await synchronizeWebPushLocale('en');
+  expect(update).toHaveBeenCalledTimes(1);
 });
 
 it('does not request permission, subscribe or fetch when permission is absent', async () => {
