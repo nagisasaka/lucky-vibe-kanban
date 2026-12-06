@@ -34,8 +34,8 @@ struct ConfirmArgs {
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     [
-        definition::<PrepareArgs>("prepare_workspace_archive", "Prepare manual archive for one explicit Project/Workspace. No deletion or archived change. Show the returned target and exact message to the user once; only after confirmation call confirm_workspace_archive with this caller-bound expiring token. Cancel by not confirming."),
-        definition::<ConfirmArgs>("confirm_workspace_archive", "After the user's single confirmation, archive and physically remove the prepared worktree while retaining history and Git branch. Busy targets are refused. Reuse the exact request_id after response loss; inspect get_operation. archived and worktree_deleted are separate outcomes; deletion failure still archives and requires manual cleanup."),
+        definition::<PrepareArgs>("prepare_workspace_archive", "Prepare manual archive for one explicit Project/Workspace. Also prepares cleanup retry for an archived managed Workspace with worktree_deleted=false. No deletion or archived change. Show the returned target and exact message to the user once; only after confirmation call confirm_workspace_archive with this caller-bound expiring token. Cancel by not confirming."),
+        definition::<ConfirmArgs>("confirm_workspace_archive", "After the user's single confirmation, archive and physically remove the prepared worktree while retaining history and Git branch. Busy targets are refused. Reuse the exact request_id after response loss; inspect get_operation. archived and worktree_deleted are separate outcomes; deletion failure still archives. Inspect the result and use a fresh prepare and confirmation for a cleanup retry."),
     ].into_iter().enumerate().map(|(index, tool)| {
         let mut tool = serde_json::to_value(tool).unwrap();
         tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":index==1,"idempotentHint":index==1,"openWorldHint":false});
@@ -88,7 +88,7 @@ pub(super) async fn call(
         .await?;
         Ok(
             json!({"project_id":args.project_id,"workspace_id":args.workspace_id,"branch":workspace.branch,
-            "confirmation_token":prepared.confirmation_token,"expires_at":prepared.expires_at,"message":archive::CONFIRMATION}),
+            "confirmation_token":prepared.confirmation_token,"expires_at":prepared.expires_at,"message":prepared.message}),
         )
     } else {
         ensure!(

@@ -35,7 +35,7 @@ def package(server, host, mcp, output, frontend=None):
         if not source.is_file() or not os.access(source, os.X_OK):
             raise ValueError("Missing executable")
         shutil.copy2(source, output / name)
-        (output / name).chmod(0o500)
+        (output / name).chmod(0o700)
     result = subprocess.run(
         [str(output / "server"), "runtime-payload"],
         check=True,
@@ -70,8 +70,7 @@ def package(server, host, mcp, output, frontend=None):
         manifest["frontend"] = frontend_bundle.inspect(frontend)
         frontend_bundle.require(manifest.get("backend_revision") == manifest["frontend"]["revision"],
                "Paired artifacts must be built from the same commit")
-        shutil.copytree(frontend, output / "frontend", symlinks=True)
-        frontend_bundle.validate(output / "frontend", manifest["frontend"])
+        frontend_bundle.copy_assets(frontend, output / "frontend", manifest["frontend"])
     (output / "bundle.json").write_text(json.dumps(manifest, indent=2))
     return manifest
 

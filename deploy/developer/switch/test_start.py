@@ -1,6 +1,8 @@
 """Isolated smoke for the operator start script."""
 import json
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import tempfile
 import time
@@ -8,6 +10,39 @@ import unittest
 
 
 class StartTest(unittest.TestCase):
+    def test_frontend_release_keeps_new_modes_and_reuses_old_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            instance = root / 'dev'
+            old_sha, new_sha = 'a' * 40, 'b' * 40
+            releases = instance / 'frontend-releases'
+            old = releases / old_sha
+            old.mkdir(parents=True)
+            current = instance / 'current.json'
+            current.write_text('{}')
+            (old / 'frontend.json').write_text(json.dumps({'revision': old_sha}))
+            (old / 'index.html').write_text('retained')
+            (old / 'index.html').chmod(0o400)
+            old.chmod(0o500)
+            candidate = root / 'frontend'
+            candidate.mkdir(mode=0o700)
+            (candidate / 'index.html').write_text('new')
+            (candidate / 'index.html').chmod(0o600)
+            command = [str(Path(__file__).with_name('start.sh').resolve()), '--instance', str(instance),
+                       '--frontend', str(candidate)]
+            for sha in (new_sha, old_sha):
+                (candidate / 'frontend.json').write_text(json.dumps({'revision': sha}))
+                subprocess.run(command, check=True, timeout=10)
+                self.assertEqual(json.loads(current.read_text())['frontend']['revision'], sha)
+            shutil.rmtree(candidate)
+            new = releases / new_sha
+            self.assertEqual((new / 'index.html').read_text(), 'new')
+            self.assertEqual(stat.S_IMODE(new.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE((new / 'index.html').stat().st_mode), 0o600)
+            self.assertEqual((old / 'index.html').read_text(), 'retained')
+            self.assertEqual(stat.S_IMODE(old.stat().st_mode), 0o500)
+            self.assertEqual(stat.S_IMODE((old / 'index.html').stat().st_mode), 0o400)
+
     def test_applies_bundle_after_old_server_stops_its_preview(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

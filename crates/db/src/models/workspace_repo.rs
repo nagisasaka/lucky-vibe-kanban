@@ -171,8 +171,8 @@ impl WorkspaceRepo {
         .await
     }
 
-    pub async fn find_repos_for_workspace(
-        pool: &SqlitePool,
+    pub async fn find_repos_for_workspace<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
     ) -> Result<Vec<Repo>, sqlx::Error> {
         sqlx::query_as!(
@@ -198,7 +198,7 @@ impl WorkspaceRepo {
                ORDER BY r.display_name ASC"#,
             workspace_id
         )
-        .fetch_all(pool)
+        .fetch_all(executor)
         .await
     }
 
