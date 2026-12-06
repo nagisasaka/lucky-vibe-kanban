@@ -542,7 +542,7 @@ impl ServerHandler for Remote {
             Some(native_issue::Native(Some(_)))
         ) && let Some(instructions) = &mut info.instructions
         {
-            instructions.push_str(" Use get_issue() to read this Workspace’s linked Issue.");
+            instructions.push_str(" For this Workspace’s linked Issue, get_issue() takes an empty argument object ({}). The Run supplies the target.");
         }
         context.peer.set_peer_info(request);
         Ok(info)
