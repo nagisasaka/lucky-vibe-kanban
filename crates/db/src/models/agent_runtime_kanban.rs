@@ -3,6 +3,8 @@ use executors::runtime::{AgentEventEnvelope, AgentEventPayload, AgentRunStatus, 
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use super::ISSUE_REVIEW_ONLY_SQL;
+
 /// Apply board effects alongside canonical event persistence, never on process exit
 /// or projection rebuild. Status writes invalidate ownership, so replay and manual
 /// edits cannot complete/reopen a card on behalf of an earlier run.
@@ -74,6 +76,7 @@ struct IssueStatus {
     project_id: Uuid,
     status_id: Uuid,
     in_progress: bool,
+    review_only: bool,
     agent_status_owner: Option<Uuid>,
     agent_status_return_id: Option<Uuid>,
     agent_status_manual_changed_at: Option<DateTime<Utc>>,
@@ -106,23 +109,25 @@ async fn sync_status(
     status: AgentRunStatus,
     can_acquire: bool,
 ) -> Result<bool, sqlx::Error> {
-    let issue: Option<IssueStatus> = sqlx::query_as(
+    let issue: Option<IssueStatus> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         r#"
         SELECT i.id, i.project_id, i.status_id, s.kind = 'in_progress' AS in_progress, i.agent_status_owner,
-               i.agent_status_return_id, i.agent_status_manual_changed_at
+               i.agent_status_return_id, i.agent_status_manual_changed_at,
+               {ISSUE_REVIEW_ONLY_SQL} AS review_only
         FROM agent_runs r
         JOIN local_workspace_links l ON l.workspace_id = r.workspace_id
         JOIN local_issues i ON i.id = l.issue_id
         JOIN local_project_statuses s ON s.id = i.status_id AND s.project_id = i.project_id
         WHERE r.id = ? AND r.execution_mode IN ('code','goal','plan','review')
-          AND s.kind IN ('ready','in_progress','in_review','done')
+          AND s.kind IN ('todo','ready','in_progress','in_review','done')
+          AND (r.execution_mode = 'review' OR NOT review_only)
           AND NOT EXISTS (
               SELECT 1 FROM generated_issue_workspaces g
               JOIN generated_issue_status gs ON gs.workspace_id = g.workspace_id
               WHERE g.issue_id = i.id
           )
         "#,
-    )
+    )))
     .bind(event.agent_run_id)
     .fetch_optional(&mut **tx)
     .await?;
@@ -142,6 +147,7 @@ async fn sync_status(
         JOIN agent_run_attempts a ON a.agent_run_id = r.id
         LEFT JOIN agent_process_registry p ON p.run_attempt_id = a.id
         WHERE l.issue_id = ? AND r.execution_mode IN ('code','goal','plan','review')
+          AND (NOT ? OR r.execution_mode = 'review')
           AND (a.id IN (?, ?) OR (
               r.id != ? AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')
               AND a.attempt_number = (
@@ -151,6 +157,7 @@ async fn sync_status(
         "#,
     )
     .bind(issue.id)
+    .bind(issue.review_only)
     .bind(event.run_attempt_id)
     .bind(issue.agent_status_owner)
     .bind(event.agent_run_id)
@@ -247,7 +254,7 @@ async fn sync_status(
         project_status(tx, issue.project_id, "in_review").await?
     } else {
         sqlx::query_scalar(
-            "SELECT id FROM local_project_statuses WHERE id = ? AND project_id = ? AND kind IN ('ready','in_review','done')",
+            "SELECT id FROM local_project_statuses WHERE id = ? AND project_id = ? AND kind IN ('todo','ready','in_review','done')",
         )
         .bind(return_id)
         .bind(issue.project_id)

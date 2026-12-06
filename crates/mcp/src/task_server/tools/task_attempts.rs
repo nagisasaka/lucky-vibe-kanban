@@ -49,7 +49,7 @@ struct StartWorkspaceRequest {
     #[schemars(description = "Optional executor variant, if needed")]
     variant: Option<String>,
     #[schemars(
-        description = "Codex supports Code, Review, standalone Plan, and Goal. Claude Code supports Code and Review. Review investigates and reports under existing permissions. Plan ends with a plan."
+        description = "Codex supports Code, Review, standalone Plan, and Goal. Claude Code supports Code and Review. Review investigates and reports under existing permissions. TODO allows Review only, including while a TODO Review is temporarily In Progress. Plan ends with a plan."
     )]
     execution_mode: Option<ExecutionMode>,
     #[schemars(description = "Repository selection for the workspace")]

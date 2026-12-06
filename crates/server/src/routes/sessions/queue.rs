@@ -5,9 +5,16 @@ use axum::{
     response::{IntoResponse, Json as ResponseJson},
     routing::{get, post},
 };
-use db::models::{scratch::DraftFollowUpData, session::Session};
+use db::models::{
+    agent_runtime::{AgentRuntimePersistenceError, RunIssue, check_issue_run_mode},
+    scratch::DraftFollowUpData,
+    session::Session,
+};
 use deployment::Deployment;
-use executors::{actions::SelectedSkill, profile::ExecutorConfig};
+use executors::{
+    actions::SelectedSkill, executors::provider_adapter::resolve_execution_mode,
+    profile::ExecutorConfig,
+};
 use serde::Deserialize;
 use services::services::queued_message::QueueStatus;
 use ts_rs::TS;
@@ -38,14 +45,6 @@ async fn queue_message(
         .queued_message_service()
         .lock_session(session.id)
         .await;
-    super::validate_queued_follow_up_profile(
-        &deployment.db().pool,
-        &session,
-        &payload.executor_config,
-        payload.selected_skills.as_ref(),
-    )
-    .await?;
-
     let _admission = services::services::integration_admission::MUTATIONS
         .lock()
         .await;
@@ -57,6 +56,23 @@ async fn queue_message(
         ));
     }
     db::models::integration::guard_workspace(&deployment.db().pool, session.workspace_id).await?;
+    check_issue_run_mode(
+        &mut *deployment.db().pool.acquire().await?,
+        RunIssue::LinkedWorkspace(session.workspace_id),
+        resolve_execution_mode(&payload.executor_config),
+    )
+    .await
+    .map_err(|error| match error {
+        AgentRuntimePersistenceError::Database(error) => ApiError::Database(error),
+        other => ApiError::BadRequest(other.to_string()),
+    })?;
+    super::validate_queued_follow_up_profile(
+        &deployment.db().pool,
+        &session,
+        &payload.executor_config,
+        payload.selected_skills.as_ref(),
+    )
+    .await?;
     let data = DraftFollowUpData {
         message: payload.message,
         executor_config: payload.executor_config,

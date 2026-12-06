@@ -23,7 +23,7 @@ use axum::{
     routing::{delete, get, patch, post},
 };
 use chrono::{DateTime, Utc};
-use db::models::workspace::Workspace as DbWorkspace;
+use db::models::{agent_runtime::ISSUE_REVIEW_ONLY_SQL, workspace::Workspace as DbWorkspace};
 use deployment::Deployment;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -52,6 +52,7 @@ enum BoardIssueScope {
     #[default]
     Active,
     All,
+    Selected,
 }
 
 #[derive(Debug, Deserialize)]
@@ -691,6 +692,7 @@ fn issue_summary_from_row(row: &SqliteRow) -> Result<IssueSummary, sqlx::Error> 
         issue_number: row.try_get("issue_number")?,
         simple_id: row.try_get("simple_id")?,
         status_id: row.try_get("status_id")?,
+        review_only: row.try_get("review_only")?,
         archived: row.try_get("archived")?,
         title: row.try_get("title")?,
         description_preview: row.try_get("description_preview")?,
@@ -716,7 +718,7 @@ async fn list_project_issue_summaries(
     scope: BoardIssueScope,
     selected_issue_id: Option<Uuid>,
 ) -> Result<Vec<IssueSummary>, ApiError> {
-    let rows = sqlx::query(
+    let sql = format!(
         r#"
         WITH seed AS (
             SELECT id, parent_issue_id FROM local_issues
@@ -734,17 +736,22 @@ async fn list_project_issue_summaries(
             title, substr(description, 1, 512) AS description_preview, priority,
             start_date, target_date, completed_at, sort_order, parent_issue_id,
             parent_issue_sort_order, extension_metadata, creator_user_id,
-            created_at, updated_at
-        FROM local_issues
-        WHERE project_id = ?1 AND (?2 OR id IN (SELECT id FROM visible_ids))
+            created_at, updated_at, {ISSUE_REVIEW_ONLY_SQL} AS review_only
+        FROM local_issues i
+        WHERE project_id = ?1 AND CASE
+            WHEN ?4 THEN id = ?3
+            ELSE ?2 OR id IN (SELECT id FROM visible_ids)
+        END
         ORDER BY sort_order ASC, created_at ASC
         "#,
-    )
-    .bind(project_id)
-    .bind(matches!(scope, BoardIssueScope::All))
-    .bind(selected_issue_id)
-    .fetch_all(pool)
-    .await?;
+    );
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(project_id)
+        .bind(matches!(scope, BoardIssueScope::All))
+        .bind(selected_issue_id)
+        .bind(matches!(scope, BoardIssueScope::Selected))
+        .fetch_all(pool)
+        .await?;
     rows.iter()
         .map(issue_summary_from_row)
         .collect::<Result<Vec<_>, _>>()
@@ -3185,6 +3192,37 @@ mod tests {
         assert_eq!(
             selected.iter().map(|issue| issue.id).collect::<Vec<_>>(),
             vec![ids[0], ids[1], ids[2], ids[3], ids[4], ids[6], ids[7]]
+        );
+        let todo = Uuid::new_v4();
+        let in_progress = Uuid::new_v4();
+        for (id, kind) in [(todo, "todo"), (in_progress, "in_progress")] {
+            sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,kind) VALUES(?,?,?,'blue',0,?)")
+                .bind(id).bind(project).bind(kind).bind(kind)
+                .execute(&pool).await.unwrap();
+        }
+        sqlx::query("UPDATE local_issues SET status_id=?,agent_status_owner=?,agent_status_return_id=? WHERE id=?")
+            .bind(in_progress)
+            .bind(Uuid::new_v4())
+            .bind(todo)
+            .bind(ids[6])
+            .execute(&pool)
+            .await
+            .unwrap();
+        let selected =
+            list_project_issue_summaries(&pool, project, BoardIssueScope::Selected, Some(ids[6]))
+                .await
+                .unwrap();
+        assert_eq!(
+            selected.iter().map(|issue| issue.id).collect::<Vec<_>>(),
+            vec![ids[6]]
+        );
+        assert_eq!(selected[0].status_id, in_progress);
+        assert!(selected[0].review_only);
+        assert!(
+            list_project_issue_summaries(&pool, project, BoardIssueScope::Selected, Some(ids[8]))
+                .await
+                .unwrap()
+                .is_empty()
         );
         let all = list_project_issue_summaries(&pool, project, BoardIssueScope::All, None)
             .await

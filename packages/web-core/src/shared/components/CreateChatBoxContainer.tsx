@@ -1,5 +1,4 @@
 import {
-  useContext,
   useMemo,
   useCallback,
   useState,
@@ -38,7 +37,8 @@ import {
   WorkspaceTargetDialog,
   type WorkspaceTargetMode,
 } from '@/shared/dialogs/shared/WorkspaceTargetDialog';
-import { ProjectContext } from '@/shared/hooks/useProjectContext';
+import { useIssueRunPolicy } from '@/shared/hooks/useIssueRunPolicy';
+import { applyIssueRunPolicy } from '@/shared/lib/issueRunPolicy';
 import { ModelSelectorContainer } from '@/shared/components/ModelSelectorContainer';
 import {
   AgentSessionResumeChip,
@@ -98,15 +98,10 @@ export function CreateChatBoxContainer({
     setExecutorConfig: setDraftConfig,
   } = useCreateMode();
 
-  const project = useContext(ProjectContext);
-  const currentIssue =
-    linkedIssue && project?.projectId === linkedIssue.remoteProjectId
-      ? project.getIssue(linkedIssue.issueId)
-      : undefined;
-  const linkedIssueStatus = currentIssue?.status_id;
-  const reviewOnly =
-    !!linkedIssueStatus &&
-    project?.getStatus(linkedIssueStatus)?.kind === 'todo';
+  const { reviewOnly, loadingIssueRunPolicy } = useIssueRunPolicy(
+    linkedIssue?.remoteProjectId,
+    linkedIssue?.issueId
+  );
   const { createWorkspace } = useCreateWorkspace();
   const destination = useCurrentAppDestination();
   const hostId = useMemo(
@@ -146,7 +141,7 @@ export function CreateChatBoxContainer({
   }, [hasInitialValue, draftConfig]);
 
   const {
-    executorConfig,
+    executorConfig: resolvedConfig,
     effectiveExecutor,
     selectedVariant,
     executorOptions,
@@ -161,6 +156,8 @@ export function CreateChatBoxContainer({
     hiddenAgents: config?.hidden_agents,
     onPersist: (cfg) => setDraftConfig(cfg),
   });
+
+  const executorConfig = applyIssueRunPolicy(resolvedConfig, reviewOnly);
 
   useEffect(() => {
     setStagedResumeSession(null);
@@ -200,6 +197,7 @@ export function CreateChatBoxContainer({
   const needsGoalChoice =
     canUseIssueGoal && issuePrefill === undefined && !!message.trim();
   const canSubmit =
+    !loadingIssueRunPolicy &&
     hasValidWorkspaceTarget &&
     (message.trim().length > 0 || canUseIssueGoal) &&
     effectiveExecutor !== null;
@@ -568,7 +566,7 @@ export function CreateChatBoxContainer({
                     />
                   }
                   onSend={() => void handleSubmit()}
-                  sendDisabled={needsGoalChoice}
+                  sendDisabled={needsGoalChoice || loadingIssueRunPolicy}
                   allowEmptyPrompt={canUseIssueGoal}
                   isSending={createWorkspace.isPending}
                   disabled={!hasWorkspaceTarget}

@@ -759,6 +759,22 @@ pub enum AgentRuntimePersistenceError {
 
 pub const TODO_RUN_REJECTION: &str = "TODO Issues can start only REVIEW Runs. Select REVIEW to investigate, or move the Issue to Ready before starting implementation.";
 
+/// Run policy for an Issue row aliased as `i`. Shared by admission, the
+/// lifecycle projection, and the read-only board projection.
+pub const ISSUE_REVIEW_ONLY_SQL: &str = "
+    EXISTS (
+        SELECT 1 FROM local_project_statuses s
+        WHERE s.id = i.status_id AND s.project_id = i.project_id
+          AND (s.kind = 'todo' OR (
+              s.kind = 'in_progress' AND i.agent_status_owner IS NOT NULL
+              AND EXISTS (
+                  SELECT 1 FROM local_project_statuses origin
+                  WHERE origin.id = i.agent_status_return_id
+                    AND origin.project_id = i.project_id AND origin.kind = 'todo'
+              )
+          ))
+    )";
+
 pub enum RunIssue {
     LinkedWorkspace(Uuid),
     Explicit { project_id: Uuid, issue_id: Uuid },
@@ -772,11 +788,8 @@ pub async fn check_issue_run_mode(
     if mode == executors::profile::ExecutionMode::Review {
         return Ok(());
     }
-    let mut query = sqlx::QueryBuilder::new(
-        "SELECT EXISTS(SELECT 1 FROM local_issues i
-         JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id
-         WHERE s.kind='todo' AND ",
-    );
+    let mut query = sqlx::QueryBuilder::new("SELECT EXISTS(SELECT 1 FROM local_issues i WHERE ");
+    query.push(ISSUE_REVIEW_ONLY_SQL).push(" AND ");
     match issue {
         RunIssue::LinkedWorkspace(id) => {
             query
@@ -795,12 +808,12 @@ pub async fn check_issue_run_mode(
                 .push_bind(project_id);
         }
     }
-    let is_todo: bool = query
+    let review_only: bool = query
         .push(")")
         .build_query_scalar()
         .fetch_one(connection)
         .await?;
-    if is_todo {
+    if review_only {
         return Err(AgentRuntimePersistenceError::TodoRequiresReview);
     }
     Ok(())
@@ -2486,11 +2499,11 @@ mod tests {
     }
 
     async fn setup_schema(pool: &SqlitePool) {
-        setup_schema_before_kanban_lifecycle(pool).await;
-        migrate_kanban_lifecycle(pool).await;
+        setup_schema_before_kanban_start_guard(pool).await;
+        migrate_kanban_start_guard(pool).await;
     }
 
-    async fn setup_schema_before_kanban_lifecycle(pool: &SqlitePool) {
+    async fn setup_schema_before_kanban_start_guard(pool: &SqlitePool) {
         sqlx::query("PRAGMA foreign_keys = ON")
             .execute(pool)
             .await
@@ -2566,16 +2579,12 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
-    }
-
-    async fn migrate_kanban_lifecycle(pool: &SqlitePool) {
         sqlx::raw_sql(include_str!(
             "../../migrations/20261202020000_kanban_run_lifecycle.sql"
         ))
         .execute(pool)
         .await
         .unwrap();
-        migrate_kanban_start_guard(pool).await;
     }
 
     async fn migrate_kanban_start_guard(pool: &SqlitePool) {

@@ -85,7 +85,8 @@ import {
   type ExecutionStatus,
   type SessionChatBoxEditorRenderProps,
 } from '@vibe/ui/components/SessionChatBox';
-import { ProjectContext } from '@/shared/hooks/useProjectContext';
+import { useIssueRunPolicy } from '@/shared/hooks/useIssueRunPolicy';
+import { applyIssueRunPolicy } from '@/shared/lib/issueRunPolicy';
 import { ModelSelectorContainer } from '@/shared/components/ModelSelectorContainer';
 import {
   AgentSessionResumeChip,
@@ -275,17 +276,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     (w) => w.local_workspace_id === workspaceId
   );
   const approvalProjectId = linkedWorkspace?.project_id;
-  const project = useContext(ProjectContext);
-  const linkedIssueStatus =
-    linkedWorkspace?.issue_id &&
-    project?.projectId === linkedWorkspace.project_id
-      ? project.getIssue(linkedWorkspace.issue_id)?.status_id
-      : undefined;
+  const { reviewOnly: issueReviewOnly, loadingIssueRunPolicy: loadingIssue } =
+    useIssueRunPolicy(linkedWorkspace?.project_id, linkedWorkspace?.issue_id);
+  const loadingIssueRunPolicy =
+    loadingIssue || Boolean(workspaceId && userContext?.isLoading);
   const consultation = props.consultation;
-  const reviewOnly =
-    Boolean(consultation) ||
-    (!!linkedIssueStatus &&
-      project?.getStatus(linkedIssueStatus)?.kind === 'todo');
+  const reviewOnly = Boolean(consultation) || issueReviewOnly;
   const queryClient = useQueryClient();
   const hostId = useHostId();
 
@@ -837,17 +833,18 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     [getDraftRevision]
   );
 
-  const isConsultation = Boolean(consultation);
   const submissionConfig = useMemo(
-    () =>
-      isConsultation && executorConfig
-        ? { ...executorConfig, execution_mode: ExecutionMode.review }
-        : executorConfig,
-    [isConsultation, executorConfig]
+    () => applyIssueRunPolicy(executorConfig, reviewOnly),
+    [executorConfig, reviewOnly]
   );
 
   const handleSend = useCallback(async () => {
-    if (!isSessionConfigReady || attachmentUploadInProgress()) return;
+    if (
+      !isSessionConfigReady ||
+      loadingIssueRunPolicy ||
+      attachmentUploadInProgress()
+    )
+      return;
     if (!executorConfig || (consultation && !localMessage.trim())) return;
     const submission = {
       ...currentDraft.current,
@@ -897,6 +894,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   }, [
     onScrollToBottom,
     isSessionConfigReady,
+    loadingIssueRunPolicy,
     attachmentUploadInProgress,
     executorConfig,
     getDraftRevision,
@@ -945,6 +943,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       if (
         attachmentUploadInProgress() ||
         !isSessionConfigReady ||
+        (!steer && loadingIssueRunPolicy) ||
         (consultation &&
           (steer || consultationQueuePending.current || !localMessage.trim()))
       )
@@ -1050,6 +1049,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     },
     [
       isSessionConfigReady,
+      loadingIssueRunPolicy,
       attachmentUploadInProgress,
       isCurrentSubmission,
       getDraftRevision,
@@ -1169,11 +1169,16 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
 
   // Handle edit submission
   const handleSubmitEdit = useCallback(async () => {
-    if (!editContext.activeEdit || !localMessage.trim() || !executorConfig)
+    if (
+      !editContext.activeEdit ||
+      !localMessage.trim() ||
+      !submissionConfig ||
+      loadingIssueRunPolicy
+    )
       return;
     editRetryMutation.mutate({
       message: localMessage,
-      executorConfig,
+      executorConfig: submissionConfig,
       executionProcessId: editContext.activeEdit.processId,
       branchStatus,
       processes,
@@ -1181,7 +1186,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   }, [
     editContext.activeEdit,
     localMessage,
-    executorConfig,
+    submissionConfig,
+    loadingIssueRunPolicy,
     branchStatus,
     processes,
     editRetryMutation,
@@ -1454,7 +1460,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         hasWorkspace: !!workspaceId,
         canPrepareInitialWorkspace,
         hasSession: !!sessionId,
-        hasExecutor: !!executorConfig && isSessionConfigReady,
+        hasExecutor:
+          !!executorConfig && isSessionConfigReady && !loadingIssueRunPolicy,
         isNewSessionMode,
         hasPriorAgentRun: (canonicalTimeline?.runs.length ?? 0) > 0,
         isAgentRunActive,
@@ -1482,6 +1489,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       sessionId,
       executorConfig,
       isSessionConfigReady,
+      loadingIssueRunPolicy,
       isNewSessionMode,
       canonicalTimeline?.runs.length,
       canonicalTimeline?.isTerminal,
@@ -1594,7 +1602,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             selectedPreset={selectedVariant}
             onPresetSelect={setSelectedVariant}
             onOverrideChange={setExecutorOverrides}
-            executorConfig={executorConfig}
+            executorConfig={submissionConfig}
             presetOptions={presetOptions}
           />
         )}
@@ -1677,7 +1685,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         sendError
       }
       onResumeSaved={
-        !consultation &&
+        !reviewOnly &&
+        !loadingIssueRunPolicy &&
         !isNewSessionMode &&
         sessionId &&
         session?.executor === 'CODEX'

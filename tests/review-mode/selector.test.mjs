@@ -94,6 +94,39 @@ test("Chromium: Review selection, persisted restoration and submission; Code/Pla
         page.getByRole("button", { name: "Review", exact: true }),
       ).toBeVisible();
       assert.equal((await read("config")).execution_mode, "review");
+      await page.getByRole("button", { name: "Review", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Goal", exact: true }).click();
+      await page.getByRole("button", { name: "Goal settings", exact: true }).click();
+      await page.getByRole("spinbutton", { name: "Token budget" }).fill("123");
+      await page.keyboard.press("Escape");
+      assert.equal((await read("config")).goal_token_budget, 123);
+      const savedGoal = await page.evaluate(() => localStorage.getItem("review-config"));
+      await page.getByRole("button", { name: "Toggle Issue policy" }).click();
+      await page.getByRole("button", { name: "Review", exact: true }).click();
+      await expect(page.getByRole("menuitem")).toHaveCount(1);
+      await page.getByRole("menuitem", { name: "Review", exact: true }).click();
+      await page.getByRole("button", { name: "Submit", exact: true }).click();
+      const {
+        goal_token_budget: _budget,
+        goal_max_concurrent_agents: _agents,
+        ...savedConfig
+      } = await read("config");
+      assert.deepEqual(await read("submitted"), {
+        ...savedConfig,
+        execution_mode: "review",
+      });
+      assert.equal(await page.evaluate(() => localStorage.getItem("review-config")), savedGoal);
+      await page.getByRole("button", { name: "Toggle Issue policy" }).click();
+      await expect(page.getByRole("button", { name: "Goal", exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Toggle Issue policy" }).click();
+      await page.getByRole("button", { name: "Switch to Claude Code" }).click();
+      await page.getByRole("button", { name: "Review", exact: true }).click();
+      await expect(page.getByRole("menuitem")).toHaveCount(1);
+      await page.getByRole("menuitem", { name: "Review", exact: true }).click();
+      assert.deepEqual(errors, []);
+      await page.getByRole("button", { name: "Submit", exact: true }).click();
+      assert.equal((await read("submitted")).executor, "CLAUDE_CODE");
+      assert.equal((await read("submitted")).execution_mode, "review");
       assert.deepEqual(errors, []);
       await page.close();
     }
