@@ -612,8 +612,7 @@ async fn handle_agent_run_events_ws(
     // the replay window are buffered. They never affect the durable cursor.
     let mut live_events = deployment
         .agent_run_port()
-        .subscribe_live_events(agent_run_id)
-        .await;
+        .subscribe_live_events(agent_run_id);
     let mut cursor = match query.cursor() {
         Ok(cursor) => cursor,
         Err(error) => {

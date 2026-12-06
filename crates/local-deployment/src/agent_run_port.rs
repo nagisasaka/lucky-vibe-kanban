@@ -1,8 +1,8 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     path::{Path, PathBuf},
-    sync::{Arc, Weak},
+    sync::{Arc, Mutex as SyncMutex, Weak},
     time::Duration,
 };
 
@@ -96,6 +96,68 @@ pub(crate) struct AgentRunTerminalEvent {
     pub status: AgentRunStatus,
 }
 
+struct RunEventChannels<T> {
+    capacity: usize,
+    senders: SyncMutex<HashMap<Uuid, broadcast::Sender<T>>>,
+}
+
+impl<T: Clone> RunEventChannels<T> {
+    fn new(capacity: usize) -> Arc<Self> {
+        Arc::new(Self {
+            capacity,
+            senders: SyncMutex::new(HashMap::new()),
+        })
+    }
+
+    fn subscribe(self: &Arc<Self>, run_id: Uuid) -> RunEventReceiver<T> {
+        let mut senders = self.senders.lock().unwrap();
+        let receiver = senders
+            .entry(run_id)
+            .or_insert_with(|| broadcast::Sender::new(self.capacity))
+            .subscribe();
+        RunEventReceiver {
+            channels: Arc::downgrade(self),
+            run_id,
+            receiver: Some(receiver),
+        }
+    }
+
+    fn send(&self, run_id: Uuid, event: T) {
+        if let Some(sender) = self.senders.lock().unwrap().get(&run_id) {
+            let _ = sender.send(event);
+        }
+    }
+}
+
+pub struct RunEventReceiver<T> {
+    channels: Weak<RunEventChannels<T>>,
+    run_id: Uuid,
+    receiver: Option<broadcast::Receiver<T>>,
+}
+
+impl<T: Clone> RunEventReceiver<T> {
+    pub async fn recv(&mut self) -> Result<T, broadcast::error::RecvError> {
+        self.receiver.as_mut().unwrap().recv().await
+    }
+}
+
+impl<T> Drop for RunEventReceiver<T> {
+    fn drop(&mut self) {
+        // Serialize the final disconnect with subscribe and send so all
+        // overlapping subscriptions (including across retries) share one ring.
+        let Some(channels) = self.channels.upgrade() else {
+            return;
+        };
+        let mut senders = channels.senders.lock().unwrap();
+        drop(self.receiver.take());
+        if let Entry::Occupied(entry) = senders.entry(self.run_id)
+            && entry.get().receiver_count() == 0
+        {
+            entry.remove();
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct LocalAgentRunPort {
     db: DBService,
@@ -106,8 +168,8 @@ pub struct LocalAgentRunPort {
     launching_attempts: Arc<Mutex<HashSet<Uuid>>>,
     observing_attempts: Arc<Mutex<HashSet<Uuid>>>,
     audit_writers: Arc<Mutex<HashMap<Uuid, NativeAuditWriter>>>,
-    event_senders: Arc<RwLock<HashMap<Uuid, broadcast::Sender<AgentEventEnvelope>>>>,
-    live_event_senders: Arc<RwLock<HashMap<Uuid, broadcast::Sender<AgentLiveEvent>>>>,
+    event_senders: Arc<RunEventChannels<AgentEventEnvelope>>,
+    live_event_senders: Arc<RunEventChannels<AgentLiveEvent>>,
     terminal_event_sender: broadcast::Sender<AgentRunTerminalEvent>,
     event_write_lock: Arc<Mutex<()>>,
     domain_events: Option<DomainEventPublisher>,
@@ -287,8 +349,8 @@ impl LocalAgentRunPort {
             launching_attempts: Arc::new(Mutex::new(HashSet::new())),
             observing_attempts: Arc::new(Mutex::new(HashSet::new())),
             audit_writers: Arc::new(Mutex::new(HashMap::new())),
-            event_senders: Arc::new(RwLock::new(HashMap::new())),
-            live_event_senders: Arc::new(RwLock::new(HashMap::new())),
+            event_senders: RunEventChannels::new(256),
+            live_event_senders: RunEventChannels::new(512),
             terminal_event_sender,
             event_write_lock: Arc::new(Mutex::new(())),
             domain_events: None,
@@ -314,11 +376,8 @@ impl LocalAgentRunPort {
         self.terminal_event_sender.subscribe()
     }
 
-    pub async fn subscribe_live_events(
-        &self,
-        agent_run_id: Uuid,
-    ) -> broadcast::Receiver<AgentLiveEvent> {
-        self.live_sender(agent_run_id).await.subscribe()
+    pub fn subscribe_live_events(&self, agent_run_id: Uuid) -> RunEventReceiver<AgentLiveEvent> {
+        self.live_event_senders.subscribe(agent_run_id)
     }
 
     /// Reconnect to every persisted durable process host during application startup.
@@ -663,7 +722,6 @@ impl LocalAgentRunPort {
             }
             _ => None,
         };
-        let sender = self.sender(request.agent_run_id).await;
         let notification = if self.domain_events.is_some()
             && matches!(
                 applied,
@@ -674,7 +732,7 @@ impl LocalAgentRunPort {
         } else {
             None
         };
-        let _ = sender.send(event);
+        self.event_senders.send(request.agent_run_id, event);
         if let Some(terminal_event) = terminal_event {
             let _ = self.terminal_event_sender.send(terminal_event);
         }
@@ -762,22 +820,6 @@ impl LocalAgentRunPort {
                 );
             }
         }
-    }
-
-    async fn sender(&self, agent_run_id: Uuid) -> broadcast::Sender<AgentEventEnvelope> {
-        let mut senders = self.event_senders.write().await;
-        senders
-            .entry(agent_run_id)
-            .or_insert_with(|| broadcast::channel(256).0)
-            .clone()
-    }
-
-    async fn live_sender(&self, agent_run_id: Uuid) -> broadcast::Sender<AgentLiveEvent> {
-        let mut senders = self.live_event_senders.write().await;
-        senders
-            .entry(agent_run_id)
-            .or_insert_with(|| broadcast::channel(512).0)
-            .clone()
     }
 
     async fn load_request(
@@ -2673,8 +2715,6 @@ impl LocalAgentRunPort {
         };
         drop(_guard);
 
-        let sender = self.sender(request.agent_run_id).await;
-        let live_sender = self.live_sender(request.agent_run_id).await;
         let mut inserted_by_id: HashMap<Uuid, AgentEventEnvelope> = inserted
             .into_iter()
             .map(|event| (event.event_id, event))
@@ -2700,11 +2740,11 @@ impl LocalAgentRunPort {
                 {
                     published.push(notification);
                 }
-                let _ = sender.send(event);
+                self.event_senders.send(request.agent_run_id, event);
             }
             for staged in group_live {
                 if let Some(event) = live_by_id.remove(&staged.event_id) {
-                    let _ = live_sender.send(event);
+                    self.live_event_senders.send(request.agent_run_id, event);
                 }
             }
         }
@@ -4084,7 +4124,7 @@ impl AgentRunPort for LocalAgentRunPort {
 
     async fn subscribe(&self, agent_run_id: Uuid) -> Result<AgentEventStream, AgentRunPortError> {
         self.query(agent_run_id).await?;
-        let receiver = self.sender(agent_run_id).await.subscribe();
+        let receiver = self.event_senders.subscribe(agent_run_id);
         let history: Vec<Json<AgentEventEnvelope>> = sqlx::query_scalar(
             "SELECT event_envelope FROM agent_events WHERE agent_run_id = ? ORDER BY run_attempt_number, sequence",
         )
@@ -4325,6 +4365,72 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+
+    #[test]
+    fn run_event_channels_release_rings_after_history_subscriptions() {
+        let channels = RunEventChannels::new(512);
+        let runs: Vec<_> = (0..92).map(|_| Uuid::new_v4()).collect();
+        for range in [0..4, 0..4, 4..28] {
+            let subscriptions: Vec<_> = runs[range]
+                .iter()
+                .map(|&run| channels.subscribe(run))
+                .collect();
+            assert_eq!(channels.senders.lock().unwrap().len(), subscriptions.len());
+            drop(subscriptions);
+            assert!(channels.senders.lock().unwrap().is_empty());
+        }
+        for &run in &runs[28..] {
+            drop(channels.subscribe(run));
+            channels.send(run, 0);
+            assert!(channels.senders.lock().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn run_event_channels_share_one_ring_during_concurrent_send_and_disconnect() {
+        let channels = RunEventChannels::new(512);
+        let run = Uuid::new_v4();
+        let mut existing = channels.subscribe(run);
+        let barrier = std::sync::Barrier::new(2);
+        let mut replacement = std::thread::scope(|scope| {
+            let joining = scope.spawn(|| {
+                barrier.wait();
+                for _ in 0..92 {
+                    drop(channels.subscribe(run));
+                }
+                barrier.wait();
+                channels.subscribe(run)
+            });
+            barrier.wait();
+            for value in 0..92 {
+                channels.send(run, value);
+            }
+            barrier.wait();
+            joining.join().unwrap()
+        });
+        channels.send(Uuid::new_v4(), 100);
+        channels.send(run, 92);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            assert_eq!(replacement.recv().await.unwrap(), 92);
+            for value in 0..=92 {
+                assert_eq!(existing.recv().await.unwrap(), value);
+            }
+        })
+        .await
+        .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(move || drop(existing));
+            scope.spawn(move || drop(replacement));
+        });
+        assert!(channels.senders.lock().unwrap().is_empty());
+
+        let mut receiver = channels.subscribe(run);
+        drop(channels);
+        assert!(matches!(
+            receiver.recv().await,
+            Err(broadcast::error::RecvError::Closed)
+        ));
+    }
 
     async fn setup_runtime_db() -> DBService {
         let pool = SqlitePoolOptions::new()
@@ -5367,9 +5473,25 @@ mod tests {
     async fn prelaunch_retry_failure_does_not_inherit_previous_terminal_status() {
         let port = LocalAgentRunPort::new(setup_runtime_db().await);
         let (request, first) = persisted_codex_run(&port.db).await;
+        let mut existing = port.subscribe(request.agent_run_id).await.unwrap();
         port.append_lifecycle(&request, &first, AgentRunStatus::Cancelled)
             .await
             .unwrap();
+        let mut reconnect = port.subscribe(request.agent_run_id).await.unwrap();
+        let replay = reconnect.next().await.unwrap();
+        assert!(matches!(
+            replay.payload,
+            AgentEventPayload::LifecycleChanged {
+                status: AgentRunStatus::Cancelled
+            }
+        ));
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), existing.next())
+                .await
+                .unwrap()
+                .unwrap(),
+            replay
+        );
         let retry = RunAttemptRequest {
             run_attempt_id: Uuid::new_v4(),
             request_id: Uuid::new_v4(),
@@ -5391,6 +5513,25 @@ mod tests {
         assert_eq!(state.last_run_attempt_id, Some(retry.run_attempt_id));
         assert_eq!(state.last_event_sequence, 2);
         assert!(state.last_error.is_some());
+
+        for sequence in 1..=2 {
+            let event = tokio::time::timeout(Duration::from_secs(2), existing.next())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(event.run_attempt_id, retry.run_attempt_id);
+            assert_eq!(event.sequence, sequence);
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(2), reconnect.next())
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                event
+            );
+        }
+        drop(existing);
+        drop(reconnect);
+        assert!(port.event_senders.senders.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -6070,14 +6211,27 @@ mod tests {
         let (request, attempt) = persisted_codex_run(&port.db).await;
         let mut terminal = port.terminal_event_sender.subscribe();
         let (_, _, events) =
-            replay_fixture(root.path(), &request, &attempt, i32::MAX as u32, 0, true).await;
+            replay_fixture(root.path(), &request, &attempt, i32::MAX as u32, 1, true).await;
         port.apply_host_events(&request, &attempt, vec![events[0].clone()])
             .await
             .unwrap();
         assert!(terminal.try_recv().is_err());
+        let mut live = port.subscribe_live_events(request.agent_run_id);
         port.apply_host_events(&request, &attempt, events[1..].to_vec())
             .await
             .unwrap();
+        let delta = tokio::time::timeout(Duration::from_secs(2), live.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(delta.run_attempt_id, attempt.run_attempt_id);
+        assert!(matches!(
+            delta.payload,
+            executors::runtime::AgentLiveEventPayload::MessageDelta { .. }
+        ));
+        drop(live);
+        assert!(port.live_event_senders.senders.lock().unwrap().is_empty());
+        assert!(port.event_senders.senders.lock().unwrap().is_empty());
         let notification = terminal.try_recv().unwrap();
         assert_eq!(notification.status, AgentRunStatus::Succeeded);
         let status: String = sqlx::query_scalar(
