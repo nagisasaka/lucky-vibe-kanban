@@ -198,7 +198,9 @@ try {
   const currentCriteria = section(page, "Acceptance criteria");
   await currentCriteria.getByRole("textbox").click();
   await currentCriteria.getByRole("textbox").fill("Verify a second criterion");
-  await currentCriteria.getByRole("textbox").evaluate((editor) => editor.blur());
+  await currentCriteria
+    .getByRole("textbox")
+    .evaluate((editor) => editor.blur());
   await expect
     .poll(async () => (await version(withCriteria.id)).acceptance_criteria)
     .toBe("Verify a second criterion");
@@ -211,10 +213,23 @@ try {
   const internalToken = (
     await readFile(path.join(instance, "data/access-internal.token"), "utf8")
   ).trim();
-  const stdio = async (name,input) => {
-    const reply=await api("/api/mcp/native","POST",{jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:{project_id:projectId,...input}}},
-      {Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-03-26","X-LVK-Internal-Token":internalToken});
-    assert.ok(!reply.error,JSON.stringify(reply.error));
+  const stdio = async (name, input) => {
+    const reply = await api(
+      "/api/mcp/native",
+      "POST",
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: { project_id: projectId, ...input } },
+      },
+      {
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2025-03-26",
+        "X-LVK-Internal-Token": internalToken,
+      },
+    );
+    assert.ok(!reply.error, JSON.stringify(reply.error));
     return reply.result.structuredContent;
   };
 
@@ -273,16 +288,22 @@ try {
   assert.equal(Object.hasOwn(full.versions[0], "description"), true);
   assert.equal(Object.hasOwn(full.versions[0], "acceptance_result"), false);
   const [cloneResponse] = await Promise.all([
-    page.waitForResponse((response) =>
-      response.url().endsWith(`/issues/${withCriteria.id}/versions`) &&
-      response.request().method() === "POST"
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/issues/${withCriteria.id}/versions`) &&
+        response.request().method() === "POST",
     ),
-    page.getByRole("button", { name: "Copy the saved version", exact: true }).click(),
+    page
+      .getByRole("button", { name: "Copy the saved version", exact: true })
+      .click(),
   ]);
   assert.equal(cloneResponse.status(), 200, await cloneResponse.text());
   const cloned = await cloneResponse.json();
   assert.equal(cloned.created_version_id, cloned.current_version_id);
-  await expect(page.getByRole("tab", { name: /^v2/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /^v2/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   const adopted = await version(withCriteria.id);
   assert.equal(adopted.version_number, 2);
   assert.equal(adopted.acceptance_criteria, "Verify a second criterion");
@@ -294,9 +315,13 @@ try {
   );
   assert.equal(replayed.created_version_id, cloned.created_version_id);
   assert.equal(replayed.versions.length, 2);
-  const old = await api(`/api/local/v1/issues/${withCriteria.id}/versions/${afterCriteria.id}`);
+  const old = await api(
+    `/api/local/v1/issues/${withCriteria.id}/versions/${afterCriteria.id}`,
+  );
   assert.equal(old.acceptance_result, "MCP review evidence");
-  console.log("PASS: Board clone adopts v2, replays the same request, and preserves the old result");
+  console.log(
+    "PASS: Board clone adopts v2, replays the same request, and preserves the old result",
+  );
   console.log(
     "PASS: stdio title-only, short write receipts, simple ID, specification, result CAS and pages, metadata and full version list",
   );

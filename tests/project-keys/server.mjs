@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { access, mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
+import {
+  access,
+  mkdtemp,
+  mkdir,
+  readFile,
+  writeFile,
+  rm,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -96,18 +103,43 @@ try {
   const localOrg = "00000000-0000-0000-0000-000000000002";
   const localUser = "00000000-0000-0000-0000-000000000001";
   const projects = (await api("/api/local/v1/fallback/projects")).projects;
-  assert.equal(projects.find(({ id }) => id === project.id).organization_id, undefined);
+  assert.equal(
+    projects.find(({ id }) => id === project.id).organization_id,
+    undefined,
+  );
   assert.deepEqual((await api("/api/local/v1/members")).members, [
     { user_id: localUser, display_name: "Local", role: "ADMIN" },
   ]);
   await api("/api/local/v1/organizations", "GET", undefined, 404);
-  await api(`/api/local/v1/organizations/${localOrg}/members`, "GET", undefined, 404);
-  await api("/api/local/v1/fallback/organization_members", "GET", undefined, 404);
+  await api(
+    `/api/local/v1/organizations/${localOrg}/members`,
+    "GET",
+    undefined,
+    404,
+  );
+  await api(
+    "/api/local/v1/fallback/organization_members",
+    "GET",
+    undefined,
+    404,
+  );
   await api("/api/local/v1/fallback/users", "GET", undefined, 404);
-  await api("/api/board/organizations","GET",undefined,404);
-  assert.equal((await api("/api/board/projects/"+project.id)).data.key,project.key);
-  assert.ok((await api("/api/board/projects")).data.projects.some(({id})=>id===project.id));
-  await api("/api/board/projects?organization_id="+localOrg,"GET",undefined,400);
+  await api("/api/board/organizations", "GET", undefined, 404);
+  assert.equal(
+    (await api("/api/board/projects/" + project.id)).data.key,
+    project.key,
+  );
+  assert.ok(
+    (await api("/api/board/projects")).data.projects.some(
+      ({ id }) => id === project.id,
+    ),
+  );
+  await api(
+    "/api/board/projects?organization_id=" + localOrg,
+    "GET",
+    undefined,
+    400,
+  );
 
   await api("/api/local/v1/projects", "POST", { ...create, key: "lvk" }, 409);
   const changed = (
@@ -154,7 +186,10 @@ try {
     "TYPO",
   );
 
-  const mcp=start("lvk-mcp",[],{LVK_MCP_BACKEND_URL:base,LVK_MCP_TOKEN_FILE:resolve(instance,"data/access-internal.token")});
+  const mcp = start("lvk-mcp", [], {
+    LVK_MCP_BACKEND_URL: base,
+    LVK_MCP_TOKEN_FILE: resolve(instance, "data/access-internal.token"),
+  });
   let sequence = 0;
   const pending = new Map();
   createInterface({ input: mcp.stdout }).on("line", (line) => {
@@ -192,7 +227,9 @@ try {
   async function call(name, args) {
     const result = await rpc("tools/call", {
       name,
-      arguments: ["list_members","list_projects"].includes(name)?args:{project_id:project.key,...args},
+      arguments: ["list_members", "list_projects"].includes(name)
+        ? args
+        : { project_id: project.key, ...args },
     });
     assert.ok(!result.isError, JSON.stringify(result));
     return (
@@ -200,11 +237,28 @@ try {
       JSON.parse(result.content.find((c) => c.type === "text").text)
     );
   }
-  const names=(await rpc("tools/list",{})).tools.map(tool=>tool.name);
-  for(const retired of ["get_context","get_connection","list_organizations","list_org_members","list_project_statuses","delete_issue"]) assert.ok(!names.includes(retired));
-  assert.ok((await call("list_projects",{})).items.some(item=>item.key===project.key));
-  assert.deepEqual((await call("list_members",{})).members,[{user_id:localUser,display_name:"Local",role:"ADMIN"}]);
-  const summary=await call("list_issues",{project_id:project.key,simple_id:"lvk-1"});
+  const names = (await rpc("tools/list", {})).tools.map((tool) => tool.name);
+  for (const retired of [
+    "get_context",
+    "get_connection",
+    "list_organizations",
+    "list_org_members",
+    "list_project_statuses",
+    "delete_issue",
+  ])
+    assert.ok(!names.includes(retired));
+  assert.ok(
+    (await call("list_projects", {})).items.some(
+      (item) => item.key === project.key,
+    ),
+  );
+  assert.deepEqual((await call("list_members", {})).members, [
+    { user_id: localUser, display_name: "Local", role: "ADMIN" },
+  ]);
+  const summary = await call("list_issues", {
+    project_id: project.key,
+    simple_id: "lvk-1",
+  });
   assert.equal(summary.items[0].simple_id, "LVK-1");
   console.log(
     "PASS: isolated REST validation, missing key, uniqueness, immutable key, 12 concurrent issues, search, key reuse; real stdio MCP search returns LVK-1.",
@@ -225,12 +279,21 @@ try {
   const related = issues.find(
     ({ data }) => ![issue.issue_id, child].includes(data.id),
   ).data.id;
-  const made=await call("create_issue_relationship",{...issue,related_issue_id:related,relationship_type:"related",request_id:randomUUID()});
-  assert.equal(made.status,"succeeded");
-  const relationship_id=made.result.relationship.id;
-  const cleared=await call("delete_issue_relationship",{...issue,relationship_id,request_id:randomUUID()});
-  assert.equal(cleared.result.relationship_id,relationship_id);
-  assert.equal(cleared.result.present,false);
+  const made = await call("create_issue_relationship", {
+    ...issue,
+    related_issue_id: related,
+    relationship_type: "related",
+    request_id: randomUUID(),
+  });
+  assert.equal(made.status, "succeeded");
+  const relationship_id = made.result.relationship.id;
+  const cleared = await call("delete_issue_relationship", {
+    ...issue,
+    relationship_id,
+    request_id: randomUUID(),
+  });
+  assert.equal(cleared.result.relationship_id, relationship_id);
+  assert.equal(cleared.result.present, false);
   console.log(
     "PASS: real stdio MCP lists direct children and deletes a relationship by its create receipt ID.",
   );
@@ -247,14 +310,25 @@ try {
     ...issue,
     request_id: randomUUID(),
     version_id: to_version_id,
-    edit_token: (await call("get_issue_version", { ...issue, version_id: to_version_id })).edit_token,
+    edit_token: (
+      await call("get_issue_version", { ...issue, version_id: to_version_id })
+    ).edit_token,
     description: "stdio経由の仕様\n",
   });
   assert.equal(edited.status, "succeeded");
-  const versionsFirst = await call("list_issue_versions", { ...issue, limit: 1 });
+  const versionsFirst = await call("list_issue_versions", {
+    ...issue,
+    limit: 1,
+  });
   assert.equal(versionsFirst.has_more, true);
-  const versionsNext = await call("list_issue_versions", { ...issue, cursor: versionsFirst.next_cursor });
-  assert.deepEqual(versionsNext.versions.map(v=>v.id), [to_version_id]);
+  const versionsNext = await call("list_issue_versions", {
+    ...issue,
+    cursor: versionsFirst.next_cursor,
+  });
+  assert.deepEqual(
+    versionsNext.versions.map((v) => v.id),
+    [to_version_id],
+  );
   const diff = await call("diff_issue_versions", {
     ...issue,
     from_version_id: initial.current_version_id,
@@ -275,7 +349,9 @@ try {
     ...issue,
     request_id: randomUUID(),
     version_id: to_version_id,
-    edit_token: (await call("get_issue_version", { ...issue, version_id: to_version_id })).edit_token,
+    edit_token: (
+      await call("get_issue_version", { ...issue, version_id: to_version_id })
+    ).edit_token,
     acceptance_criteria: criteria,
     acceptance_result: evidence,
   });
@@ -303,12 +379,15 @@ try {
       result.version.acceptance_result_updated_at;
     assert.equal(typeof observedTime, "string");
     observedEvidence += "。";
-    const saved = await call(tool === "get_issue" ? "update_issue" : "update_issue_version", {
-      ...args,
-      request_id: randomUUID(),
-      edit_token: result.edit_token,
-      acceptance_result: observedEvidence,
-    });
+    const saved = await call(
+      tool === "get_issue" ? "update_issue" : "update_issue_version",
+      {
+        ...args,
+        request_id: randomUUID(),
+        edit_token: result.edit_token,
+        acceptance_result: observedEvidence,
+      },
+    );
     assert.equal(saved.status, "succeeded");
     const continuation = {
       ...args,
@@ -349,7 +428,9 @@ try {
   assert.match(receipt.result.simple_id, /^LVK-\d+$/);
   assert.ok(!("issue_id" in receipt) && !("simple_id" in receipt));
   assert.deepEqual(await call("create_issue", createArgs), receipt);
-  const observed = await call("get_issue", { issue_id: receipt.result.issue_id });
+  const observed = await call("get_issue", {
+    issue_id: receipt.result.issue_id,
+  });
   const updated = await call("update_issue", {
     project_id: undefined,
     edit_token: observed.edit_token,
@@ -361,29 +442,81 @@ try {
   assert.equal(updated.result.issue_id, receipt.result.issue_id);
   assert.ok(!("issue" in updated));
   const keyed = { project_id: undefined, issue_id: receipt.result.simple_id };
-  assert.equal((await call("get_issue_version", { ...keyed, version_id: 1 })).version.version_number, 1);
-  assert.equal((await call("assign_issue", { ...keyed, user_id: localUser, request_id: randomUUID() })).status, "succeeded");
-  assert.equal((await call("list_issue_assignees", keyed)).items[0].user_id, localUser);
-  assert.equal((await call("unassign_issue", { ...keyed, user_id: localUser, request_id: randomUUID() })).status, "succeeded");
+  assert.equal(
+    (await call("get_issue_version", { ...keyed, version_id: 1 })).version
+      .version_number,
+    1,
+  );
+  assert.equal(
+    (
+      await call("assign_issue", {
+        ...keyed,
+        user_id: localUser,
+        request_id: randomUUID(),
+      })
+    ).status,
+    "succeeded",
+  );
+  assert.equal(
+    (await call("list_issue_assignees", keyed)).items[0].user_id,
+    localUser,
+  );
+  assert.equal(
+    (
+      await call("unassign_issue", {
+        ...keyed,
+        user_id: localUser,
+        request_id: randomUUID(),
+      })
+    ).status,
+    "succeeded",
+  );
   const message = "履歴😀".repeat(301);
-  const comment = await call("create_issue_comment", { ...keyed, message, request_id: randomUUID() });
-  assert.equal((await call("list_issue_comments", keyed)).items[0].message, message);
-  const detail = await call("get_issue_comment", { project_id: undefined, comment_id: comment.result.comment_id });
+  const comment = await call("create_issue_comment", {
+    ...keyed,
+    message,
+    request_id: randomUUID(),
+  });
+  assert.equal(
+    (await call("list_issue_comments", keyed)).items[0].message,
+    message,
+  );
+  const detail = await call("get_issue_comment", {
+    project_id: undefined,
+    comment_id: comment.result.comment_id,
+  });
   assert.equal(detail.message_page, message);
-  for (const [name,fields] of [["archive_issue", {archive_workspaces:false}], ["unarchive_issue",{}]]) {
-    assert.equal((await call(name, { ...keyed, ...fields, request_id: randomUUID() })).status,"succeeded");
+  for (const [name, fields] of [
+    ["archive_issue", { archive_workspaces: false }],
+    ["unarchive_issue", {}],
+  ]) {
+    assert.equal(
+      (await call(name, { ...keyed, ...fields, request_id: randomUUID() }))
+        .status,
+      "succeeded",
+    );
   }
-  const preview = await call("prepare_issue_delete",keyed);
-  assert.deepEqual(preview.history,{comments:1,versions:1,originals:0});
-  const removeArgs = { project_id:undefined, confirmation_token: preview.confirmation_token, request_id: randomUUID() };
+  const preview = await call("prepare_issue_delete", keyed);
+  assert.deepEqual(preview.history, { comments: 1, versions: 1, originals: 0 });
+  const removeArgs = {
+    project_id: undefined,
+    confirmation_token: preview.confirmation_token,
+    request_id: randomUUID(),
+  };
   const removed = await call("confirm_issue_delete", removeArgs);
   assert.deepEqual(await call("confirm_issue_delete", removeArgs), removed);
-  const recovered = await call("get_operation", {project_id:undefined,request_id:removeArgs.request_id});
+  const recovered = await call("get_operation", {
+    project_id: undefined,
+    request_id: removeArgs.request_id,
+  });
   assert.equal(recovered.operation_id, removed.operation_id);
-  const conflict = await rpc("tools/call", {name:"confirm_issue_delete",arguments:{...removeArgs,confirmation_token:randomUUID()}});
+  const conflict = await rpc("tools/call", {
+    name: "confirm_issue_delete",
+    arguments: { ...removeArgs, confirmation_token: randomUUID() },
+  });
   assert.equal(conflict.structuredContent.error.category, "conflict");
   assert.equal(removed.status, "succeeded");
-  assert.equal(removed.result.issue_deleted,true);
+  assert.equal(removed.result.issue_deleted, true);
   assert.ok(!("deleted_issue_id" in removed));
   console.log(
     "PASS: real stdio MCP diff, default specification paging, explicit result reads and durable receipts.",

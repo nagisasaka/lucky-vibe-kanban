@@ -2663,9 +2663,6 @@ fn merged_runtime_file_write_and_conversation_integration_scopes() {
 #[ignore = "run alone in a fresh lvk-tag-fixture-* local instance"]
 async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Result<()> {
     use axum::Router;
-    use mcp::task_server::McpServer;
-    use rmcp::ServiceExt;
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
     let root = std::path::PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
     anyhow::ensure!(
@@ -2700,6 +2697,7 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
     let data = utils::assets::asset_dir();
     let access = server_access::Access::from_env(pool.clone(), data.clone())?;
     let token = std::fs::read_to_string(data.join("access-internal.token"))?;
+    let native = configured_router(deployment.clone(), access.clone())?;
     let app = access.layer(
         Router::new()
             .nest(
@@ -2708,7 +2706,8 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
                     .nest("/local", crate::routes::local_remote::router(&deployment))
                     .nest("/board", crate::routes::local_remote::board_api::router()),
             )
-            .with_state(deployment),
+            .with_state(deployment)
+            .merge(native),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base = format!("http://{}", listener.local_addr()?);
@@ -2723,43 +2722,33 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
     remote.pool = pool.clone();
     let external = super::environment_tests::serve(remote, auth).await;
 
-    let (client, server) = tokio::io::duplex(16_384);
-    let (read, write) = tokio::io::split(server);
-    let stdio = McpServer::new_global(&base);
-    let stdio_task = tokio::spawn(async move {
-        stdio.serve((read, write)).await?.waiting().await?;
-        Ok::<_, anyhow::Error>(())
-    });
-    let (read, mut write) = tokio::io::split(client);
-    let mut read = BufReader::new(read);
-    async fn stdio_exchange(
-        read: &mut (impl AsyncBufReadExt + Unpin),
-        write: &mut (impl AsyncWriteExt + Unpin),
-        request: Value,
-    ) -> anyhow::Result<Value> {
-        write.write_all(format!("{request}\n").as_bytes()).await?;
-        let mut line = String::new();
-        anyhow::ensure!(
-            read.read_line(&mut line).await? > 0,
-            "stdio response missing"
-        );
-        let body: Value = serde_json::from_str(&line)?;
-        anyhow::ensure!(body.get("error").is_none(), "{body}");
-        Ok(body["result"].clone())
-    }
+    let endpoint = format!("{base}{}", native_issue::PATH);
+    let stdio_exchange = |request: Value| {
+        let send = reqwest::Client::new()
+            .post(&endpoint)
+            .header("x-lvk-internal-token", token.trim())
+            .header("mcp-protocol-version", "2025-03-26")
+            .header("accept", "application/json, text/event-stream")
+            .json(&request)
+            .send();
+        async move {
+            let reply: Value = send.await?.error_for_status()?.json().await?;
+            anyhow::ensure!(reply.get("error").is_none(), "{reply}");
+            Ok::<_, anyhow::Error>(reply["result"].clone())
+        }
+    };
     let stdio_call = |id, tool, args| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":tool,"arguments":args}});
     let stdio_value = |result: &Value| -> Value {
         serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
     };
 
     let result = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        let init = stdio_exchange(&mut read, &mut write, json!({
+        let init = stdio_exchange(json!({
             "jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"tag-test","version":"1"}}
         })).await?;
         assert_eq!(init["protocolVersion"], "2025-03-26");
-        write.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await?;
-        let list = stdio_exchange(&mut read, &mut write, json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await?;
+        let list = stdio_exchange(json!({"jsonrpc":"2.0","id":2,"method":"tools/list"})).await?;
         let tool = list["tools"].as_array().unwrap().iter().find(|t| t["name"] == "create_tag").unwrap();
         assert_eq!(tool["annotations"]["destructiveHint"], false);
         assert_eq!(tool["annotations"]["idempotentHint"], true);
@@ -2808,19 +2797,19 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
         })).await;
         assert_eq!(changed["isError"], true);
 
-        let create = |id, name| stdio_call(id, "create_tag", json!({"project_id":project,"name":name}));
+        let create = |id, name| stdio_call(id, "create_tag", json!({"project_id":project,"name":name,"request_id":Uuid::new_v4()}));
         // Discard the first reply to simulate response loss from the caller's perspective.
-        let first = stdio_exchange(&mut read, &mut write, create(3, "New tag")).await?;
-        let found = stdio_exchange(&mut read, &mut write, create(4, " new TAG\u{0085}")).await?;
-        let first = stdio_value(&first);
-        let found = stdio_value(&found);
+        let first = stdio_exchange(create(3, "New tag")).await?;
+        let found = stdio_exchange(create(4, " new TAG\u{0085}")).await?;
+        let first = stdio_value(&first)["result"].clone();
+        let found = stdio_value(&found)["result"].clone();
         assert_eq!(first["created"], true);
         assert_eq!(found["created"], false);
         assert_eq!(found["id"], first["id"]);
         assert_eq!(found["color"], db::models::board_tag::DEFAULT_TAG_COLOR);
-        let reused = stdio_exchange(&mut read, &mut write, create(5, "RELEASE")).await?;
-        assert_eq!(stdio_value(&reused)["id"], web["data"]["id"]);
-        let disallowed = stdio_exchange(&mut read, &mut write, stdio_call(6, "create_tag", json!({
+        let reused = stdio_exchange(create(5, "RELEASE")).await?;
+        assert_eq!(stdio_value(&reused)["result"]["id"], web["data"]["id"]);
+        let disallowed = stdio_exchange(stdio_call(6, "create_tag", json!({
             "project_id":project,"name":"color input","color":"red"
         }))).await?;
         assert_eq!(disallowed["isError"], true);
@@ -2831,25 +2820,25 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
 
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM local_issue_tags").fetch_one(&pool).await?;
         assert_eq!(count, 0);
-        let add = stdio_exchange(&mut read, &mut write, stdio_call(7, "add_issue_tag", json!({
-            "issue_id":issue,"tag_id":found["id"]
+        let add = stdio_exchange(stdio_call(7, "add_issue_tag", json!({
+            "issue_id":issue,"tag_id":found["id"],"request_id":Uuid::new_v4()
         }))).await?;
-        assert_ne!(add["isError"], true);
+        assert_eq!(add["structuredContent"]["status"], "succeeded");
         let search = external.value("list_issues", json!({"project_id":project,"tag_name":"NEW TAG","tag_id":found["id"]})).await;
         assert_eq!(search["items"][0]["id"], json!(issue));
-        let removed = stdio_exchange(&mut read, &mut write, stdio_call(8, "remove_issue_tag", json!({
-            "issue_tag_id":stdio_value(&add)["issue_tag_id"]
+        let removed = stdio_exchange(stdio_call(8, "remove_issue_tag", json!({
+            "issue_id":issue,"tag_id":"new tag","request_id":Uuid::new_v4()
         }))).await?;
-        assert_ne!(removed["isError"], true);
+        assert_eq!(removed["structuredContent"]["status"], "succeeded");
 
         for name in ["\u{3000}legacy", " LEGACY "] {
             sqlx::query("INSERT INTO local_tags(id,project_id,name,color) VALUES(?,?,?,'blue')")
                 .bind(Uuid::new_v4()).bind(project).bind(name).execute(&pool).await?;
         }
-        let ambiguous = stdio_exchange(&mut read, &mut write, create(9, "legacy")).await?;
-        let rejection = &ambiguous["structuredContent"];
-        assert_eq!(ambiguous["isError"], true);
-        assert_eq!(rejection["diagnostic"]["category"], "validation");
+        let ambiguous = stdio_exchange(create(9, "legacy")).await?;
+        let rejection = &ambiguous["structuredContent"]["result"];
+        assert_eq!(ambiguous["structuredContent"]["status"], "failed");
+        assert_eq!(rejection["error"]["category"], "validation");
         assert_eq!(rejection["rejection"]["candidates"].as_array().unwrap().len(), 2);
         let failed_id = Uuid::new_v4();
         external.value("create_tag", json!({"project_id":project,"name":"legacy","request_id":failed_id})).await;
@@ -2859,8 +2848,6 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
         Ok::<_, anyhow::Error>(())
     }).await;
 
-    drop(write);
-    stdio_task.abort();
     drop(external);
     provider.abort();
     shutdown.cancel();

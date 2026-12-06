@@ -160,7 +160,9 @@ try {
       `${method} ${retired}: ${response.status}`,
     );
   }
-  evidence.push("Legacy Project TODO HTTP routes use the generic 404/405 fallback");
+  evidence.push(
+    "Legacy Project TODO HTTP routes use the generic 404/405 fallback",
+  );
   const notePath = `/api/projects/${project}/design-notes`;
   const notes = [];
   for (const [title, body] of [
@@ -182,7 +184,11 @@ try {
     ["--mode", "global"],
     {
       cwd: root,
-      env: { ...env, LVK_MCP_BACKEND_URL: base, LVK_MCP_TOKEN_FILE: path.join(instance,"data/access-internal.token") },
+      env: {
+        ...env,
+        LVK_MCP_BACKEND_URL: base,
+        LVK_MCP_TOKEN_FILE: path.join(instance, "data/access-internal.token"),
+      },
       stdio: ["pipe", "pipe", "pipe"],
     },
   );
@@ -222,11 +228,23 @@ try {
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
       "\n",
   );
-  const legacyRPC=rpc;
-  const nativeRPC=async (method,params)=>{
-    if(!["list_issues","get_issue","search_issues"].includes(params.name)) return legacyRPC(method,params);
-    const token=(await readFile(path.join(instance,"data/access-internal.token"),"utf8")).trim();
-    const res=await fetch(base+"/api/mcp/native",{method:"POST",headers:{Accept:"application/json, text/event-stream","Content-Type":"application/json","MCP-Protocol-Version":"2025-03-26","X-LVK-Internal-Token":token},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+  const legacyRPC = rpc;
+  const nativeRPC = async (method, params) => {
+    if (!["list_issues", "get_issue", "search_issues"].includes(params.name))
+      return legacyRPC(method, params);
+    const token = (
+      await readFile(path.join(instance, "data/access-internal.token"), "utf8")
+    ).trim();
+    const res = await fetch(base + "/api/mcp/native", {
+      method: "POST",
+      headers: {
+        Accept: "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": "2025-03-26",
+        "X-LVK-Internal-Token": token,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
     return (await res.json()).result;
   };
   async function tool(name, args) {
@@ -303,18 +321,15 @@ try {
   assert.equal(listing.has_more, false);
   assert.equal(listing.next_cursor, null);
   assert.equal(listing.total_count, 1);
-  const withoutInternalAuth = await fetch(
-    base + "/api/mcp/native",
-    {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-lvk-csrf": "local" },
-      body: JSON.stringify({
-        project_id: project,
-        mode: "keyword",
-        keywords: ["needle"],
-      }),
-    },
-  );
+  const withoutInternalAuth = await fetch(base + "/api/mcp/native", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-lvk-csrf": "local" },
+    body: JSON.stringify({
+      project_id: project,
+      mode: "keyword",
+      keywords: ["needle"],
+    }),
+  });
   assert.equal(withoutInternalAuth.status, 403);
   assert.equal(
     (

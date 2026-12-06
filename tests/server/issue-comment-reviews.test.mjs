@@ -136,8 +136,17 @@ test("production SQL bounds 50 previews and reconstructs long Unicode/UI comment
       }
       assert.equal(Buffer.concat(chunks).toString("utf8"), expected);
     }
-    db.prepare("UPDATE local_issue_comments SET message=? WHERE id=?").run("短い😀",id(32));
-    assert.equal(db.prepare(previewSql).all(id(3), null, null, null, 51).find(row=>row.id[0]===32).message, "短い😀");
+    db.prepare("UPDATE local_issue_comments SET message=? WHERE id=?").run(
+      "短い😀",
+      id(32),
+    );
+    assert.equal(
+      db
+        .prepare(previewSql)
+        .all(id(3), null, null, null, 51)
+        .find((row) => row.id[0] === 32).message,
+      "短い😀",
+    );
     assert.deepEqual(
       db.prepare("SELECT * FROM local_issues WHERE id=x'03'").get(),
       before,
