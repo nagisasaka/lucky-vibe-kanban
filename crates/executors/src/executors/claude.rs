@@ -1088,6 +1088,7 @@ impl ClaudeCode {
         let control = Arc::new(protocol_peer.clone());
 
         // Spawn task to initialize the SDK client and send the first message.
+        let native_mcp = env.native_mcp();
         let prompt_clone = combined_prompt.clone();
         let cancel_startup = cancel.clone();
         tokio::spawn(async move {
@@ -1096,6 +1097,17 @@ impl ClaudeCode {
                     .initialize(hooks)
                     .await
                     .map_err(|e| ("initialize", protocol::ControlFailureKind::from_error(&e)))?;
+                if let Some(native) = native_mcp {
+                    protocol_peer
+                        .connect_native_mcp(native)
+                        .await
+                        .map_err(|e| {
+                            (
+                                "native_lvk_mcp",
+                                protocol::ControlFailureKind::from_error(&e),
+                            )
+                        })?;
+                }
                 protocol_peer
                     .set_permission_mode(permission_mode)
                     .await

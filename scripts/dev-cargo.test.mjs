@@ -144,7 +144,7 @@ test('development policy, shared intermediates, runtime boundary, lock and clean
     const watched = JSON.parse(readFileSync(join(dir, 'watch-args'), 'utf8'));
     assert.equal(watched.args.length, 5);
     assert.deepEqual(watched.args.slice(0, 4), ['watch', '-w', 'crates', '-s']);
-    assert.match(watched.args[4], /dev-cargo.mjs.*--purpose preview build --bin server --bin agent-process-host && .*dev-cargo.mjs.*run --bin server/);
+    assert.match(watched.args[4], /dev-cargo.mjs.*--purpose preview build --bin server --bin agent-process-host --bin lvk-mcp && .*dev-cargo.mjs.*run --bin server/);
     assert.equal(watched.cache, undefined);
     const checkout = createHash('sha256').update(realpathSync(a)).digest('hex');
     assert.equal(watched.instance, join(dir, '.lvk-dev', checkout));

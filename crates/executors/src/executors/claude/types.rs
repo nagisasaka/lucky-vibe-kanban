@@ -192,6 +192,10 @@ impl Message {
 #[serde(tag = "subtype", rename_all = "snake_case")]
 pub enum SDKControlRequestType {
     GetSettings {},
+    McpStatus {},
+    McpSetServers {
+        servers: Value,
+    },
     GetUsage {
         skip_behaviors: bool,
     },

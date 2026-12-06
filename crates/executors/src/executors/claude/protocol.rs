@@ -32,6 +32,7 @@ pub(super) enum ControlFailureKind {
     Rejected,
     Timeout,
     Closed,
+    ConfigurationConflict,
     Io,
     Protocol,
 }
@@ -40,6 +41,7 @@ impl ControlFailureKind {
     pub fn from_error(error: &ExecutorError) -> Self {
         match error {
             ExecutorError::Io(error) => match error.kind() {
+                std::io::ErrorKind::AlreadyExists => Self::ConfigurationConflict,
                 std::io::ErrorKind::Unsupported => Self::Rejected,
                 std::io::ErrorKind::TimedOut => Self::Timeout,
                 std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::BrokenPipe => Self::Closed,
@@ -594,6 +596,75 @@ impl ProtocolPeer {
             .await
             .map(|_| ())
     }
+    pub(super) async fn connect_native_mcp(
+        &self,
+        native: serde_json::Value,
+    ) -> Result<(), ExecutorError> {
+        let status = self
+            .request_control(SDKControlRequestType::McpStatus {})
+            .await?;
+        let servers = status["mcpServers"]
+            .as_array()
+            .ok_or_else(|| std::io::Error::other("Claude MCP status is unavailable"))?;
+        for server in servers {
+            let same_command = server.pointer("/config/command") == native.get("command");
+            if server["name"] == "lvk" {
+                if server["status"] == "disabled" {
+                    return Ok(());
+                }
+                let same_env = native["env"].as_object().is_some_and(|settings| {
+                    settings.iter().all(|(k, v)| {
+                        server.pointer("/config/env").and_then(|env| env.get(k)) == Some(v)
+                    })
+                });
+                if !same_command
+                    || !same_env
+                    || server
+                        .pointer("/config/args")
+                        .and_then(|v| v.as_array())
+                        .is_some_and(|args| !args.is_empty())
+                {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::AlreadyExists,
+                        "Reserved Claude MCP name lvk conflicts with an existing configuration",
+                    )
+                    .into());
+                }
+                if server["status"] != "connected" {
+                    return Err(
+                        std::io::Error::other("Configured native LVK MCP is unavailable").into(),
+                    );
+                }
+                return Ok(());
+            }
+            if same_command {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "Native LVK MCP is already configured under another name",
+                )
+                .into());
+            }
+        }
+        let result = self
+            .request_control(SDKControlRequestType::McpSetServers {
+                servers: serde_json::json!({"lvk":native}),
+            })
+            .await?;
+        if !result["errors"]
+            .as_object()
+            .is_some_and(|errors| errors.is_empty())
+            || !result["added"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|name| name == "lvk"))
+        {
+            return Err(std::io::Error::other(
+                "Claude could not connect its native LVK MCP server",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     pub async fn interrupt(&self) -> Result<(), ExecutorError> {
         self.send_interrupt_once().await.map(|_| ())
     }

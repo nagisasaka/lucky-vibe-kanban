@@ -227,6 +227,12 @@ impl McpServer {
 // Authenticate local stdio calls explicitly. Keep the Workspace capability
 // bound to its managed endpoint even when native MCP settings select another.
 fn internal_client(base_url: &str) -> reqwest::Client {
+    internal_client_builder(base_url)
+        .build()
+        .expect("MCP HTTP client")
+}
+
+pub fn internal_client_builder(base_url: &str) -> reqwest::ClientBuilder {
     use utils::mcp_connection::{BACKEND_URL_ENV, INTERNAL_TOKEN_FILE, TOKEN_FILE_ENV};
 
     let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
@@ -286,5 +292,5 @@ fn internal_client(base_url: &str) -> reqwest::Client {
         );
         client = client.no_proxy().default_headers(headers);
     }
-    client.build().expect("MCP HTTP client")
+    client
 }

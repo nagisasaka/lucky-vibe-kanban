@@ -25,13 +25,12 @@ def verify_embedding_payload(root, manifest):
         frontend_bundle.require(frontend_bundle.digest(entry) == manifest[name], "Embedding payload hash mismatch")
 
 
-def package(server, host, mcp, output, frontend=None):
+def package(server, host, mcp, output, frontend=None, native=None):
     output.mkdir(mode=0o700)
-    for name, source in [
-        ("server", server),
-        ("agent-process-host", host),
-        ("vibe-kanban-mcp", mcp),
-    ]:
+    executables = {"server": server, "agent-process-host": host, "vibe-kanban-mcp": mcp}
+    if native is not None:
+        executables["lvk-mcp"] = native
+    for name, source in executables.items():
         if not source.is_file() or not os.access(source, os.X_OK):
             raise ValueError("Missing executable")
         shutil.copy2(source, output / name)
@@ -52,7 +51,7 @@ def package(server, host, mcp, output, frontend=None):
         "assets": payload["assets"],
         "files": {
             name: frontend_bundle.digest(output / name)
-            for name in ["server", "agent-process-host", "vibe-kanban-mcp"]
+            for name in executables
         },
     }
     if payload.get("revision"):
@@ -80,9 +79,10 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for name in ["server", "agent-host", "mcp", "output"]:
         p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--native-mcp", type=Path)
     p.add_argument("--frontend", type=Path)
     a = p.parse_args()
     os.umask(0o077)
     package(
-        a.server.resolve(), a.agent_host.resolve(), a.mcp.resolve(), a.output.absolute(), a.frontend.absolute() if a.frontend else None
+        a.server.resolve(), a.agent_host.resolve(), a.mcp.resolve(), a.output.absolute(), a.frontend.absolute() if a.frontend else None, a.native_mcp
     )

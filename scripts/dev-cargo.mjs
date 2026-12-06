@@ -31,7 +31,7 @@ if (args[0] === 'watch') {
     LVK_REQUIRE_ISOLATED_INSTANCE: '1',
   };
   const child = spawn('cargo', ['watch', '-w', 'crates', '-s',
-    `${entry} build --bin server --bin agent-process-host && ${entry} run --bin server`],
+    `${entry} build --bin server --bin agent-process-host --bin lvk-mcp && ${entry} run --bin server`],
   { cwd: root, stdio: 'inherit', env });
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => child.kill(signal));
   child.on('error', (error) => fail(error.message));

@@ -166,20 +166,23 @@ async function main() {
       cwd: source,
       env,
     });
+    const binaries = ["server", "agent-process-host"];
+    // Retained revisions can predate the native relay.
+    if (await access(join(source, "crates/mcp/src/bin/lvk_mcp.rs")).then(() => true, (error) => {
+      if (error.code !== "ENOENT") throw error;
+      return false;
+    })) binaries.push("lvk-mcp");
     await run(
       process.execPath,
       [
         join(source, "scripts/dev-cargo.mjs"),
         "build",
         "--locked",
-        "--bin",
-        "server",
-        "--bin",
-        "agent-process-host",
+        ...binaries.flatMap((name) => ["--bin", name]),
       ],
       { cwd: source, env },
     );
-    for (const binary of ["server", "agent-process-host"]) {
+    for (const binary of binaries) {
       await copyFile(
         join(source, "target", "debug", binary),
         join(build, binary),

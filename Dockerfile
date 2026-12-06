@@ -73,7 +73,7 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols \
     CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=3 \
     CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo chef cook --locked --release --recipe-path recipe.json \
-    --bin server --bin agent-process-host --bin vibe-kanban-mcp
+    --bin server --bin agent-process-host --bin vibe-kanban-mcp --bin lvk-mcp
 
 FROM dependencies AS builder
 ARG LVK_BUILD_REVISION=""
@@ -90,9 +90,10 @@ COPY --from=fe-builder /app/packages/local-web/dist packages/local-web/dist
 
 RUN CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols \
     CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=3 \
-    CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo build --locked --release --bin server --bin agent-process-host --bin vibe-kanban-mcp \
+    CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo build --locked --release --bin server --bin agent-process-host --bin vibe-kanban-mcp --bin lvk-mcp \
  && cp /app/target/release/server /usr/local/bin/server \
  && cp /app/target/release/agent-process-host /usr/local/bin/agent-process-host \
+ && cp /app/target/release/lvk-mcp /usr/local/bin/lvk-mcp \
  && cp /app/target/release/vibe-kanban-mcp /usr/local/bin/vibe-kanban-mcp
 
 # Never copy the caller's .git/config, hooks, alternates, credentials or
@@ -163,6 +164,7 @@ ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/server"]
 FROM runtime-base AS runtime
 COPY --from=builder /usr/local/bin/server /usr/local/bin/server
 COPY --from=builder /usr/local/bin/agent-process-host /usr/local/bin/agent-process-host
+COPY --from=builder /usr/local/bin/lvk-mcp /usr/local/bin/lvk-mcp
 COPY --from=builder /usr/local/bin/vibe-kanban-mcp /usr/local/bin/vibe-kanban-mcp
 
 # Server distribution: prebuilt LVK plus a reusable development toolchain.
@@ -235,6 +237,7 @@ LABEL io.lvk.maintenance-queue-barrier="1"
 LABEL io.lvk.maintenance-http-barrier="1"
 COPY --from=builder /usr/local/bin/server /usr/local/bin/server
 COPY --from=builder /usr/local/bin/agent-process-host /usr/local/bin/agent-process-host
+COPY --from=builder /usr/local/bin/lvk-mcp /usr/local/bin/lvk-mcp
 COPY --from=builder /usr/local/bin/vibe-kanban-mcp /usr/local/bin/vibe-kanban-mcp
 COPY deploy/server/server.mjs deploy/server/healthcheck.mjs deploy/server/nginx.conf.template /opt/lvk-server/
 USER appuser

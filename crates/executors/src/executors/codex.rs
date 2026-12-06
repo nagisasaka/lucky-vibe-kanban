@@ -1387,6 +1387,7 @@ impl Codex {
         }
         let resume_session = resume_session.map(|s| s.to_string());
         let additional_user_input = self.append_prompt.get();
+        let native_mcp = env.native_mcp();
         let lvk_mcp = if env.get("LVK_INTEGRATION_WORKER").is_none() && !workflow_read_only {
             use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
             env.get(BACKEND_URL_ENV)
@@ -1422,6 +1423,9 @@ impl Codex {
                     }
                     if let Some((url, token_file)) = &lvk_mcp {
                         bind_configured_lvk_mcp(config, &effective, url, token_file);
+                    }
+                    if let Some(native) = &native_mcp {
+                        bind_native_mcp(config, &effective, native)?;
                     }
                     if workflow_read_only {
                         for section in ["mcp_servers", "plugins"] {
@@ -1989,6 +1993,57 @@ fn fallback_models() -> Vec<ModelInfo> {
     models
 }
 
+fn bind_native_mcp(
+    config: &mut HashMap<String, Value>,
+    effective: &Value,
+    native: &Value,
+) -> Result<(), ExecutorError> {
+    if let Some(servers) = effective.get("mcp_servers").and_then(Value::as_object) {
+        for (name, entry) in servers {
+            if name == "lvk" {
+                if entry.get("enabled") == Some(&Value::Bool(false)) {
+                    return Ok(());
+                }
+                if entry.get("command") != native.get("command")
+                    || entry.get("url").is_some_and(|v| !v.is_null())
+                    || entry
+                        .get("args")
+                        .and_then(Value::as_array)
+                        .is_some_and(|v| !v.is_empty())
+                {
+                    return Err(std::io::Error::other(
+                        "Reserved MCP name lvk conflicts with an existing configuration",
+                    )
+                    .into());
+                }
+            } else if entry.get("command") == native.get("command") {
+                return Err(std::io::Error::other(
+                    "Native LVK MCP is already configured under another name",
+                )
+                .into());
+            }
+        }
+    }
+    if effective.pointer("/mcp_servers/lvk").is_none() {
+        config.insert("mcp_servers.lvk.required".into(), Value::Bool(true));
+    }
+    config.insert("mcp_servers.lvk.command".into(), native["command"].clone());
+    for (key, value) in native["env"].as_object().expect("native stdio env").iter() {
+        if effective
+            .pointer("/mcp_servers/lvk/env")
+            .and_then(|env| env.get(key))
+            .is_some_and(|existing| existing != value)
+        {
+            return Err(std::io::Error::other(
+                "Reserved MCP name lvk has conflicting connection context",
+            )
+            .into());
+        }
+        config.insert(format!("mcp_servers.lvk.env.{key}"), value.clone());
+    }
+    Ok(())
+}
+
 fn bind_configured_lvk_mcp(
     config: &mut HashMap<String, Value>,
     effective: &Value,
@@ -2037,6 +2092,37 @@ fn omit_absent_openwiki_disable(config: &mut HashMap<String, Value>, effective: 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_binding_respects_provider_settings_and_rejects_collisions() {
+        use serde_json::json;
+        let native = json!({"command":"/managed/lvk-mcp","args":[],"env":{"LVK_MCP_BACKEND_URL":"http://127.0.0.1:4011"}});
+        for existing in [
+            json!({"lvk":{"command":"other"}}),
+            json!({"custom":{"command":"/managed/lvk-mcp"}}),
+            json!({"lvk":{"command":"/managed/lvk-mcp","env":{"LVK_MCP_BACKEND_URL":"http://127.0.0.1:4022"}}}),
+        ] {
+            assert!(
+                super::bind_native_mcp(
+                    &mut Default::default(),
+                    &json!({"mcp_servers":existing}),
+                    &native
+                )
+                .is_err()
+            );
+        }
+        let mut config = super::HashMap::new();
+        super::bind_native_mcp(
+            &mut config,
+            &json!({"mcp_servers":{"lvk":{"enabled":false}}}),
+            &native,
+        )
+        .unwrap();
+        assert!(config.is_empty());
+        super::bind_native_mcp(&mut config,&json!({"mcp_servers":{"lvk":{"command":"/managed/lvk-mcp","disabled_tools":["get_issue"],"tools":{"get_issue":{"approval_mode":"approve"}}},"external":{"command":"other"}}}),&native).unwrap();
+        assert!(config.keys().all(|key| key == "mcp_servers.lvk.command"
+            || key == "mcp_servers.lvk.env.LVK_MCP_BACKEND_URL"));
+    }
+
     #[test]
     fn workspace_stdio_binding_only_applies_to_existing_lvk_mcp() {
         use super::{HashMap, Value, bind_configured_lvk_mcp};

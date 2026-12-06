@@ -1166,6 +1166,14 @@ impl LocalAgentRunPort {
                 }
             }
         }
+        let native_mcp = integration.is_none()
+            && !openwiki_maintenance
+            && !openwiki_reviewer
+            && !reporting
+            && local_api.is_some();
+        if native_mcp {
+            memory_instructions.push("For a question about this Workspace’s linked Issue, call native lvk get_issue with exactly {}. Omit all IDs, including IDs in the launch context. Answer from the result without shell or repository lookup.".into());
+        }
         let mut current_instructions = memory_instructions.clone();
         let mut fixed_instructions = Vec::<String>::new();
         current_instructions.extend(parallel_contexts.clone());
@@ -1235,6 +1243,11 @@ impl LocalAgentRunPort {
         env.insert("VK_AGENT_RUN_ID", request.agent_run_id.to_string());
         env.insert("VK_RUN_ATTEMPT_ID", attempt.run_attempt_id.to_string());
         env.insert("OPENWIKI_TELEMETRY_DISABLED", "1");
+        if native_mcp {
+            let command = resolve_process_host_executable()?
+                .with_file_name(format!("lvk-mcp{}", std::env::consts::EXE_SUFFIX));
+            env.insert("LVK_NATIVE_MCP_COMMAND", command.to_string_lossy());
+        }
         if let Some(address) = local_api {
             use utils::mcp_connection::{BACKEND_URL_ENV, INTERNAL_TOKEN_FILE, TOKEN_FILE_ENV};
             let data = utils::assets::asset_dir_path().map_err(|error| {

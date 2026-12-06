@@ -1749,6 +1749,13 @@ fn plugin_tool_catalog() {
     let tools = super::tools();
     let names: BTreeSet<_> = tools.iter().map(|tool| &tool.name).collect();
     assert_eq!(names.len(), tools.len(), "Tool names must be unique");
+    for tool in &tools {
+        assert!(
+            declared_scopes(tool).is_some(),
+            "Missing valid scopes for {}",
+            tool.name
+        );
+    }
     for retired in [
         "list_todos",
         "get_todo",
@@ -1875,6 +1882,10 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert_eq!(receipt.status, "succeeded");
     }
     db::run_migrations(&data_pool).await.unwrap();
+    let status_id = Uuid::new_v4();
+    let issue_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status_id).bind(project).execute(&data_pool).await.unwrap();
+    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'FIX-1',?,'Native fixture',0)").bind(issue_id).bind(project).bind(status_id).execute(&data_pool).await.unwrap();
     let app = access.layer(
         access_router(
             data_pool,
@@ -1906,6 +1917,31 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
+    for args in [
+        json!({"issue_id":"FIX-1"}),
+        json!({"issue_id":issue_id}),
+        json!({"project_id":"FIX","simple_id":"fix-1","issue_id":null}),
+    ] {
+        let result: Value = request_with_args(&token, "get_issue", args.clone())
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let native: Value = client.post(format!("{base}{}",native_issue::PATH))
+            .header("x-lvk-internal-token", server_access::test_support::internal_token(&access))
+            .header("accept","application/json, text/event-stream")
+            .header("MCP-Protocol-Version","2025-03-26")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_issue","arguments":args}}))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(native["result"], result["result"]);
+        assert_eq!(
+            result["result"]["structuredContent"]["id"],
+            json!(issue_id),
+            "{result}"
+        );
+    }
     let response = request(&token, "list_projects").send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let result: Value = response.json().await.unwrap();

@@ -2,8 +2,8 @@
 //! initialise metadata, reconcile jobs, or invoke a model.
 use anyhow::ensure;
 use api_types::issue_search_mcp::{
-    IssueMechanicalFilters, IssuePageArgs, IssueTextPage, IssueTextSection, McpGetIssueArgs,
-    McpIssueListArgs, McpIssueSearchArgs,
+    IssueMechanicalFilters, IssuePageArgs, IssueTextPage, IssueTextSection, McpIssueListArgs,
+    McpIssueSearchArgs,
 };
 use rmcp::model::Tool;
 use schemars::JsonSchema;
@@ -57,10 +57,7 @@ pub(super) fn tools() -> Vec<Tool> {
             "search_issues",
             "Find work by keyword or semantic query. archived defaults to 'all'; false selects unarchived and true selects archived. Keyword mode combines literal terms (2+ Unicode code points each after normalization) with AND or OR. Semantic mode ranks Issues by their closest title, selected specification, acceptance result, or current comment chunk. For an acceptance_result match, read get_issue_version with section=acceptance_result. Mechanical filters are applied first. Default 50, maximum 200. Follow next_cursor with identical conditions. Coverage describes indexing of the eligible Issues. Combine candidates by ID and read their bodies with get_issue. To share a chosen subset, use the response ui_origin plus /projects/<project_id>/graph?issues=<comma-separated Issue UUIDs>. Optional title is URL-encoded plain text, issue focuses one UUID, and scope=all retains the selection while showing the whole graph. If ui_origin is null, no canonical UI origin is configured.",
         ),
-        definition::<McpGetIssueArgs>(
-            "get_issue",
-            "Read the current body and acceptance criteria by UUID or simple_id. Use section=acceptance_result for recorded evidence. Continue with next_offset and page_revision as expected_revision. Pass edit_token back to update_issue when editing.",
-        ),
+        super::native_issue::tool(),
         definition::<WorkspaceListArgs>(
             "list_issue_workspaces",
             "List every attempt for one Issue in pages up to 50. Choose an explicit Workspace; do not assume all attempts should be continued or merged.",
@@ -88,7 +85,7 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                 Query::from_args(args).map_err(|error| error.as_diagnostic())?;
             remote.issues(project, page, filters, query).await
         }
-        "get_issue" => remote.issue(arguments(args)?).await,
+        super::native_issue::NAME => super::native_issue::get(remote, None, args).await,
         "list_issue_workspaces" => remote.issue_workspaces(arguments(args)?).await,
         _ => Err(super::errors::rejection(Category::Validation)),
     }
@@ -194,22 +191,6 @@ impl Remote {
         )
         .await
         .map_err(|error| error.as_diagnostic())
-    }
-
-    async fn issue(&self, args: McpGetIssueArgs) -> anyhow::Result<Value> {
-        self.require_project(args.project_id).await?;
-        let mut conn = self.pool.acquire().await?;
-        let mut value = read_issue(
-            &mut conn,
-            Some(args.project_id),
-            args.issue_id,
-            args.simple_id,
-            &args.text,
-        )
-        .await?;
-        let issue: Uuid = serde_json::from_value(value["id"].clone())?;
-        value["url"] = json!(self.config.issue_url(args.project_id, issue));
-        Ok(value)
     }
 
     async fn issue_workspaces(&self, args: WorkspaceListArgs) -> anyhow::Result<Value> {
