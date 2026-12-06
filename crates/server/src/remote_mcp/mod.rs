@@ -717,8 +717,14 @@ impl Remote {
             let binding = native.and_then(|n| n.0);
             let request_key =
                 board_input::request_key(self, &request.name, &mut args, binding).await?;
-            let hash = (mutation && board_input::shared(&request.name))
-                .then(|| operations::fingerprint(&args));
+            let hash = (mutation && board_input::shared(&request.name)).then(|| {
+                let hash = operations::fingerprint(&args);
+                if request.name == attachments::UPLOAD {
+                    format!("{}{hash}", attachments::REQUEST_HASH_PREFIX)
+                } else {
+                    hash
+                }
+            });
             let board_result = |mut result: CallToolResult| {
                 if let Some(receipt) = &result.structured_content
                     && receipt.get("operation_id").is_some()
@@ -749,19 +755,30 @@ impl Remote {
                 match self.operations().by_request(&owner, id).await {
                     Ok(saved) => {
                         let targets: Value = serde_json::from_str(&saved.targets)?;
-                        if let Some(original) = targets["board_request_hash"].as_str() {
-                            anyhow::ensure!(
-                                self.config.project_ids.contains(&saved.project_id),
-                                errors::rejection(utils::mcp_error::Category::Permission)
-                            );
-                            anyhow::ensure!(
-                                saved.operation == request.name.as_ref(),
-                                errors::rejection(utils::mcp_error::Category::Conflict)
-                            );
-                            replay = Some((saved, original == raw_hash));
-                        } else {
-                            legacy_upload = saved.operation == attachments::UPLOAD
-                                && request.name == attachments::UPLOAD;
+                        anyhow::ensure!(
+                            self.config.project_ids.contains(&saved.project_id),
+                            errors::rejection(utils::mcp_error::Category::Permission)
+                        );
+                        anyhow::ensure!(
+                            saved.operation == request.name.as_ref(),
+                            errors::rejection(utils::mcp_error::Category::Conflict)
+                        );
+                        let original = targets["board_request_hash"].as_str();
+                        legacy_upload = request.name == attachments::UPLOAD
+                            && original
+                                .is_none_or(|h| !h.starts_with(attachments::REQUEST_HASH_PREFIX));
+                        if let Some(original) = original {
+                            let submitted = if legacy_upload {
+                                raw_hash
+                                    .strip_prefix(attachments::REQUEST_HASH_PREFIX)
+                                    .unwrap_or(raw_hash)
+                            } else {
+                                raw_hash
+                            };
+                            let identical = original == submitted;
+                            if identical || !legacy_upload {
+                                replay = Some((saved, identical));
+                            }
                         }
                     }
                     Err(error)

@@ -30,6 +30,9 @@ use crate::{
     routes::{attachments::AttachmentResponse, local_remote::issue_attachments},
 };
 
+// A tagged raw fingerprint means the companion admission hash covers the resolved
+// request. Older upload receipts used the file name and content digest instead.
+pub(super) const REQUEST_HASH_PREFIX: &str = "upload-args-v1:";
 pub(super) const UPLOAD: &str = "upload_issue_attachment";
 pub(super) const LIST: &str = "list_issue_attachments";
 pub(super) const GET: &str = "get_issue_attachment";
@@ -299,7 +302,7 @@ async fn upload(
 
     let service = FileService::new(pool.clone());
     let owned = store.clone();
-    // Pre-Board receipts store only the content digest and original name. Reuse
+    // Older uploads used the content digest and original name for admission. Reuse
     // precisely that recorded identity when the authenticated owner already has one.
     let input = if legacy_upload {
         json!({"project_id":project,"issue_id":issue,"original_name":args.original_name,"sha256":hash})
