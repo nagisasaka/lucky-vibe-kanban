@@ -6,7 +6,7 @@ import { build } from "../build-fixture.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
-test("an unresolved linked Issue policy blocks sending until synchronization recovers", async () => {
+test("unknown links and Issue policies use REVIEW while SessionChatBox still sends, queues and steers", async () => {
   const result = await build({
     entryPoints: [`${root}tests/review-mode/issue-policy.fixture.tsx`],
     bundle: true,
@@ -19,14 +19,22 @@ test("an unresolved linked Issue policy blocks sending until synchronization rec
       {
         name: "fixture-transport",
         setup(builder) {
-          builder.onResolve({ filter: /\/remoteApi$/ }, () => ({
-            path: "remoteApi",
-            namespace: "fixture",
-          }));
-          builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-            contents:
-              "export const makeRequest = (path, options) => fetch(path, options);",
-          }));
+          builder.onResolve(
+            { filter: /\/(remoteApi|useAuth)$/ },
+            ({ path }) => ({
+              path: path.split("/").at(-1),
+              namespace: "fixture",
+            }),
+          );
+          builder.onLoad(
+            { filter: /.*/, namespace: "fixture" },
+            ({ path }) => ({
+              contents:
+                path === "useAuth"
+                  ? "export const useAuth = () => ({ isSignedIn: true });"
+                  : "export const makeRequest = (path, options) => fetch(path, options);",
+            }),
+          );
         },
       },
     ],
@@ -36,6 +44,8 @@ test("an unresolved linked Issue policy blocks sending until synchronization rec
   try {
     const page = await browser.newPage();
     await page.clock.install();
+    let linkError = true;
+    let normalError = false;
     let snapshot = "error";
     const requests = new Set();
     await page.route("http://policy.test/**", (route) => {
@@ -46,10 +56,35 @@ test("an unresolved linked Issue policy blocks sending until synchronization rec
           body: '<div id="root"></div>',
         });
       }
+      if (url.pathname.endsWith("/user_workspaces")) {
+        return linkError
+          ? route.fulfill({ status: 503, json: { message: "links offline" } })
+          : route.fulfill({
+              json: {
+                workspaces: [
+                  {
+                    id: "review-workspace",
+                    local_workspace_id: "Existing Session",
+                    project_id: "project",
+                    issue_id: "review",
+                  },
+                  {
+                    id: "ready-workspace",
+                    local_workspace_id: "Normal Issue",
+                    project_id: "project",
+                    issue_id: "normal",
+                  },
+                ],
+              },
+            });
+      }
       const id = url.searchParams.get("selected_issue_id");
       requests.add(id);
       assert.equal(url.searchParams.get("scope"), "selected");
-      if (id === "review" && snapshot === "error") {
+      if (
+        (id === "review" && snapshot === "error") ||
+        (id === "normal" && normalError)
+      ) {
         return route.fulfill({ status: 503, json: { message: "offline" } });
       }
       return route.fulfill({
@@ -62,38 +97,70 @@ test("an unresolved linked Issue policy blocks sending until synchronization rec
       });
     });
     await page.goto("http://policy.test/");
+    const failedLinks = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/user_workspaces") &&
+        response.status() === 503,
+    );
     await page.addScriptTag({ content: result.outputFiles[0].text });
+    await failedLinks;
     const existing = page.getByRole("region", { name: "Existing Session" });
-    await expect(existing.getByLabel("Issue policy")).toHaveText("Unavailable");
-    await expect(existing.getByRole("button", { name: "Send" })).toBeDisabled();
-    await expect(
-      existing.getByRole("button", { name: "Queue" }),
-    ).toBeDisabled();
-    await expect(existing.getByRole("button", { name: "Steer" })).toBeEnabled();
+    const normal = page.getByRole("region", { name: "Normal Issue" });
+    const orphan = page.getByRole("region", { name: "Orphan Workspace" });
+    await expect(existing.getByLabel("Mode")).toHaveText("review");
+    assert.equal(requests.size, 0);
+    await existing.getByRole("button", { name: "Steer", exact: true }).click();
+    await expect(existing.getByLabel("Action")).toHaveText("steered");
+    await existing.getByRole("button", { name: "Queue", exact: true }).click();
+    await expect(existing.getByLabel("Action")).toHaveText("queue:review");
+    await orphan.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(orphan.getByLabel("Action")).toHaveText("send:review");
 
-    for (const name of ["Normal Issue", "Orphan Workspace"]) {
-      const composer = page.getByRole("region", { name });
+    linkError = false;
+    const failedIssue = page.waitForResponse(
+      (response) =>
+        response.url().includes("selected_issue_id=review") &&
+        response.status() === 503,
+    );
+    await page.clock.fastForward(31_000);
+    await failedIssue;
+    for (const composer of [normal, orphan]) {
       await expect(composer.getByLabel("Mode")).toHaveText("code");
-      await expect(
-        composer.getByRole("button", { name: "Send" }),
-      ).toBeEnabled();
+      await composer.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(composer.getByLabel("Action")).toHaveText("send:code");
     }
+    await expect(existing.getByLabel("Mode")).toHaveText("review");
+    await existing.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(existing.getByLabel("Action")).toHaveText("stopped");
 
     snapshot = "empty";
-    const emptyResponse = page.waitForResponse(
+    const emptyIssue = page.waitForResponse(
       (response) =>
         response.url().includes("selected_issue_id=review") && response.ok(),
     );
     await page.clock.fastForward(31_000);
-    await emptyResponse;
-    await expect(existing.getByLabel("Issue policy")).toHaveText("Unavailable");
-    await expect(existing.getByRole("button", { name: "Send" })).toBeDisabled();
+    await emptyIssue;
+    await expect(existing.getByLabel("Mode")).toHaveText("review");
+    await existing.getByRole("button", { name: "Steer", exact: true }).click();
+    await expect(existing.getByLabel("Action")).toHaveText("steered");
 
     snapshot = "review";
+    const recoveredIssue = page.waitForResponse(
+      (response) =>
+        response.url().includes("selected_issue_id=review") && response.ok(),
+    );
     await page.clock.fastForward(31_000);
+    await recoveredIssue;
     await expect(existing.getByLabel("Mode")).toHaveText("review");
-    await expect(existing.getByRole("button", { name: "Send" })).toBeEnabled();
-    await expect(existing.getByRole("button", { name: "Queue" })).toBeEnabled();
+    await expect(existing.getByText("Saved CODE draft")).toBeVisible();
+    normalError = true;
+    await page.clock.fastForward(31_000);
+    await expect(normal.getByLabel("Mode")).toHaveText("review");
+    await normal.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(normal.getByLabel("Action")).toHaveText("send:review");
+    normalError = false;
+    await page.clock.fastForward(31_000);
+    await expect(normal.getByLabel("Mode")).toHaveText("code");
     assert.deepEqual(requests, new Set(["normal", "review"]));
   } finally {
     await browser.close();

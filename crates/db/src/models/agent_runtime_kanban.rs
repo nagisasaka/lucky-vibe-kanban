@@ -58,22 +58,17 @@ pub(super) async fn sync_kanban_lifecycle(
     if !(can_acquire || terminal || promote) {
         return Ok(());
     }
-    let link: Option<(Uuid, bool, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT l.issue_id, COALESCE(r.execution_mode = 'review', 0), r.created_at, l.created_at
+    let link: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT l.issue_id, COALESCE(r.execution_mode = 'review', 0)
          FROM local_workspace_links l JOIN agent_runs r ON r.workspace_id = l.workspace_id
          WHERE r.id = ?",
     )
     .bind(event.agent_run_id)
     .fetch_optional(&mut **tx)
     .await?;
-    let Some((issue_id, review, run_created_at, linked_at)) = link else {
+    let Some((issue_id, review)) = link else {
         return Ok(());
     };
-    // A review admitted under an earlier link cannot move or promote its new Issue.
-    if review && run_created_at < linked_at {
-        return Ok(());
-    }
-
     let moved = if can_acquire || terminal {
         sync_status(tx, issue_id, review, event, status, can_acquire).await?
     } else {
@@ -106,8 +101,6 @@ struct Attempt {
     run_status: AgentRunStatus,
     process_started_at: Option<DateTime<Utc>>,
     kanban_start_at_upgrade: Option<String>,
-    run_created_at: DateTime<Utc>,
-    linked_at: DateTime<Utc>,
 }
 
 impl Attempt {
@@ -170,7 +163,7 @@ async fn sync_status(
         .filter(|attempt| issue.participates(attempt));
     let mut owner = peers
         .clone()
-        .find(|a| issue.owns(a) && (issue.review_only || a.process_started_at.is_some()));
+        .find(|a| issue.owns(a) && a.process_started_at.is_some());
 
     let mut return_id = issue.agent_status_return_id;
     let mut moved = false;
@@ -211,6 +204,19 @@ async fn sync_status(
         }
     }
 
+    // The saved TODO return marks the transition even if the original owner
+    // was unlinked or deleted. The current event overrides stored Run status.
+    if issue.review_only && (issue.in_progress || moved) {
+        if !status.is_terminal()
+            || attempts
+                .iter()
+                .any(|a| a.run_id != current.run_id && !a.run_status.is_terminal())
+        {
+            return Ok(moved);
+        }
+        return Ok(finish_transition(tx, &issue, false, return_id).await? || moved);
+    }
+
     // An ineligible Started can resolve an apparent pending peer once the host
     // supplies evidence that it started before the edit. It cannot supply an owner.
     if (issue.participates(current) && !status.is_terminal())
@@ -242,7 +248,7 @@ async fn linked_attempts(
         r#"
         SELECT a.id, r.id AS run_id, r.execution_mode AS mode, a.status,
                r.status AS run_status, p.process_started_at,
-               p.kanban_start_at_upgrade, r.created_at AS run_created_at, l.created_at AS linked_at
+               p.kanban_start_at_upgrade
         FROM local_workspace_links l
         JOIN agent_runs r ON r.workspace_id = l.workspace_id
         JOIN agent_run_attempts a ON a.agent_run_id = r.id
@@ -282,10 +288,9 @@ impl IssueStatus {
     }
 
     fn participates(&self, attempt: &Attempt) -> bool {
-        (attempt.mode != "review" || attempt.run_created_at >= attempt.linked_at)
-            && (self.can_own(attempt)
-                || (self.agent_status_manual_changed_at.is_none()
-                    && attempt.kanban_start_at_upgrade.as_deref() == Some("projected")))
+        self.can_own(attempt)
+            || (self.agent_status_manual_changed_at.is_none()
+                && attempt.kanban_start_at_upgrade.as_deref() == Some("projected"))
     }
 }
 
@@ -307,23 +312,8 @@ pub async fn unlink_workspace_from_issue(
             .filter(|issue| issue.in_progress && issue.review_only)
         {
             let attempts = linked_attempts(&mut tx, &issue, None).await?;
-            let active = attempts
-                .iter()
-                .filter(|a| issue.participates(a) && !a.run_status.is_terminal());
-            if let Some(peer) = active.max_by_key(|a| (issue.owns(a), a.start_order(), a.id)) {
-                if !issue.owns(peer) {
-                    // An already admitted peer can keep this transition alive even
-                    // if it finishes before it ever acquires a process.
-                    set_owner(
-                        &mut tx,
-                        issue.id,
-                        Some(peer.id),
-                        issue.agent_status_return_id,
-                    )
-                    .await?;
-                }
-            } else if finish_transition(&mut tx, &issue, false, issue.agent_status_return_id)
-                .await?
+            if attempts.iter().all(|a| a.run_status.is_terminal())
+                && finish_transition(&mut tx, &issue, false, issue.agent_status_return_id).await?
             {
                 super::super::issue_order::promote(&mut tx, issue.id).await?;
             }

@@ -1,6 +1,7 @@
 import { useContext } from 'react';
 import { PROJECT_ISSUES_SHAPE } from 'shared/remote-types';
 import { ProjectContext } from '@/shared/hooks/useProjectContext';
+import { UserContext } from '@/shared/hooks/useUserContext';
 import { useShape } from '@/shared/integrations/electric/hooks';
 
 export function useIssueRunPolicy(
@@ -26,12 +27,21 @@ export function useIssueRunPolicy(
   );
   const selectedIssue = selected.data.find((row) => row.id === issueId);
 
-  const reviewOnly = boardPolicy ?? selectedIssue?.review_only;
-  const policyPending = Boolean(issueId && reviewOnly === undefined);
+  if (enabled && selected.error) return true;
+  return boardPolicy ?? selectedIssue?.review_only ?? Boolean(issueId);
+}
 
-  return {
-    reviewOnly: reviewOnly ?? false,
-    issueRunPolicyPending: policyPending,
-    issueRunPolicyUnavailable: policyPending && !selected.isLoading,
-  };
+export function useWorkspaceIssueRunPolicy(workspaceId?: string) {
+  const user = useContext(UserContext);
+  const linkedWorkspace = user?.workspaces.find(
+    (workspace) => workspace.local_workspace_id === workspaceId
+  );
+  const reviewOnly = useIssueRunPolicy(
+    linkedWorkspace?.project_id,
+    linkedWorkspace?.issue_id
+  );
+  const linkUnknown = Boolean(
+    workspaceId && !linkedWorkspace && (!user || user.isLoading || user.error)
+  );
+  return { linkedWorkspace, reviewOnly: reviewOnly || linkUnknown };
 }
