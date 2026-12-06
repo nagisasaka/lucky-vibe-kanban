@@ -505,7 +505,6 @@ try {
     request_id: randomUUID(),
   };
   const removed = await call("confirm_issue_delete", removeArgs);
-  assert.deepEqual(await call("confirm_issue_delete", removeArgs), removed);
   const recovered = await call("get_operation", {
     project_id: undefined,
     request_id: removeArgs.request_id,

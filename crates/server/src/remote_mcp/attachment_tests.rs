@@ -366,11 +366,14 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
             ensure!(receipt["result"]["placed"] == false);
             ensure!(receipt["result"]["attachment"]["original_name"] == path.split('/').next_back().unwrap());
             workspace_attachment = receipt["result"]["attachment_id"].clone();
-            let replay = stdio(attachments::UPLOAD, args, Some(workspace)).await?;
+            let replay = stdio(attachments::UPLOAD, args.clone(), Some(workspace)).await?;
             ensure!(replay["structuredContent"]["result"]["attachment_id"] == workspace_attachment);
             let downloaded = stdio(attachments::GET, json!({"issue_id":issue,"attachment_id":workspace_attachment}), None).await?;
             ensure!(downloaded["content"][1]["text"].as_str().unwrap().as_bytes() == expected);
             ensure!(fs::read(source.join(path))? == expected);
+            fs::write(source.join(path), b"changed at the same path")?;
+            let changed = stdio(attachments::UPLOAD, args, Some(workspace)).await?;
+            assert_eq!(changed["structuredContent"]["error"]["category"], "conflict");
         }
         for path in [
             "../outside.txt","/etc/hosts","outside-link",".git","git-alias.txt",

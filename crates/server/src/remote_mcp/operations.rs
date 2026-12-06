@@ -38,17 +38,7 @@ pub(crate) struct Receipt {
     input_hash: String,
 }
 
-impl Receipt {
-    pub(super) fn matches_input(&self, input: &Value) -> bool {
-        self.input_hash == fingerprint(input)
-    }
-}
-
-// An external key may no longer exist on a retry (for example after deletion).
-// Keep only the fingerprint, alongside the existing canonical domain hash.
-tokio::task_local! {pub(super) static BOARD_REQUEST_HASH: String;}
-
-pub(super) fn fingerprint(value: &Value) -> String {
+fn fingerprint(value: &Value) -> String {
     fn canonical(value: &Value) -> Value {
         match value {
             Value::Object(map) => {
@@ -177,10 +167,6 @@ impl Operations {
         F: FnOnce(Uuid) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = (&'static str, Value)> + Send + 'static,
     {
-        let mut safe_targets = safe_targets;
-        if let Ok(hash) = BOARD_REQUEST_HASH.try_with(Clone::clone) {
-            safe_targets["board_request_hash"] = serde_json::Value::String(hash);
-        }
         let store = self.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
         // Owned admission deliberately survives the HTTP request. Preserve the
@@ -272,8 +258,7 @@ impl Operations {
                 utils::mcp_error::Category::Conflict,
                 utils::mcp_error::Outcome::Unknown,
             );
-            diagnostic.message =
-                "Operation key already used with different input; inspect the existing receipt";
+            diagnostic.message = "Operation key already used with different input; check get_operation with the original request ID";
             return Err(diagnostic.into());
         }
         Ok((receipt, inserted))
@@ -299,7 +284,7 @@ impl Operations {
             return Ok(None);
         }
         let receipt = self.by_request(principal, request_id).await?;
-        if receipt.operation != operation || !receipt.matches_input(input) {
+        if receipt.operation != operation || receipt.input_hash != fingerprint(input) {
             return Err(utils::mcp_error::Diagnostic::new(
                 utils::mcp_error::Category::Conflict,
                 utils::mcp_error::Outcome::Unknown,

@@ -1,6 +1,6 @@
 // Called only by the disposable project-keys server harness.
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -68,35 +68,6 @@ export async function checkReceiptRecovery(
       await call("upload_issue_attachment", upload),
       "succeeded",
     );
-    // Both persisted upload formats before this fix admitted by content+name.
-    // The stage-two format additionally recorded the raw input for exact replay.
-    const digest = (text) => createHash("sha256").update(text).digest("hex");
-    const hashed = (obj) =>
-      digest(JSON.stringify(obj, Object.keys(obj).sort()));
-    const original = await lookup(upload);
-    const idBytes = Buffer.from(upload.request_id.replaceAll("-", ""), "hex");
-    const contentHash = hashed({
-      ...ids,
-      original_name: upload.original_name,
-      sha256: digest("abc"),
-    });
-    for (const raw of [hashed(upload), null]) {
-      db.prepare(
-        "UPDATE remote_mcp_operations SET input_hash=?, targets=? WHERE request_id=?",
-      ).run(
-        contentHash,
-        JSON.stringify({ ...ids, ...(raw && { board_request_hash: raw }) }),
-        idBytes,
-      );
-      await triplet("upload_issue_attachment", upload, original, "succeeded");
-      category(
-        await call("upload_issue_attachment", {
-          ...upload,
-          data_base64: "ZGVm",
-        }),
-        "conflict",
-      );
-    }
     const before = await readdir(originals);
     assert.equal(before.length, 1);
     for (const trigger of [
@@ -251,7 +222,6 @@ export async function checkReceiptRecovery(
     for (const changed of [
       { message: "other payload" },
       { issue_id: other.id },
-      { issue_id: "MISSING-999" },
     ])
       category(
         await call("create_issue_comment", { ...comment, ...changed }),
@@ -269,19 +239,8 @@ export async function checkReceiptRecovery(
     };
     const removed = await call("confirm_issue_delete", confirm);
     assert.equal(removed.structuredContent.status, "succeeded");
-    assert.deepEqual(
-      await call("confirm_issue_delete", {
-        ...confirm,
-        project_id: project.id,
-      }),
-      removed,
-    );
-    // Even its Issue key no longer exists. The original request still recovers
-    // the exact receipt without reading or writing the removed attachment.
-    assert.deepEqual(
-      await call("upload_issue_attachment", newUpload),
-      savedUpload,
-    );
+    assert.deepEqual(await lookup(confirm), removed);
+    assert.deepEqual(await lookup(newUpload), savedUpload);
     console.log(
       "PASS: clone fencing/retry, original and receipt rollback, key/UUID and concurrent replay, empty patches, conditional Project diagnostics.",
     );

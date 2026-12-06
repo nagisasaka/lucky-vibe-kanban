@@ -30,9 +30,6 @@ use crate::{
     routes::{attachments::AttachmentResponse, local_remote::issue_attachments},
 };
 
-// A tagged raw fingerprint means the companion admission hash covers the resolved
-// request. Older upload receipts used the file name and content digest instead.
-pub(super) const REQUEST_HASH_PREFIX: &str = "upload-args-v1:";
 pub(super) const UPLOAD: &str = "upload_issue_attachment";
 pub(super) const LIST: &str = "list_issue_attachments";
 pub(super) const GET: &str = "get_issue_attachment";
@@ -69,7 +66,6 @@ pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
     lease: Option<server_access::Lease>,
-    legacy_upload: bool,
     path_context: Option<(Option<super::native_issue::Binding>, &str)>,
     name: &str,
     input: Value,
@@ -84,7 +80,7 @@ pub(super) async fn call(
             let (args, source) = if input.get("path").is_some() {
                 let (binding, cwd) =
                     path_context.ok_or_else(|| errors::rejection(Category::Permission))?;
-                let args: StdioUpload = arguments(input.clone())?;
+                let args: StdioUpload = arguments(input)?;
                 let path = args
                     .path
                     .ok_or_else(|| invalid("Supply a Workspace-relative path"))?;
@@ -125,10 +121,9 @@ pub(super) async fn call(
                     Some(WorkspacePath { workspace_id, path }),
                 )
             } else {
-                (arguments::<Upload>(input.clone())?, None)
+                (arguments::<Upload>(input)?, None)
             };
-            let result =
-                upload(remote, principal, args, source, lease, input, legacy_upload).await?;
+            let result = upload(remote, principal, args, source, lease).await?;
             Ok(CallToolResult::structured(result))
         }
         LIST => list(&remote.pool, arguments(input)?).await,
@@ -259,8 +254,6 @@ async fn upload(
     args: Upload,
     source: Option<WorkspacePath>,
     lease: Option<server_access::Lease>,
-    input: Value,
-    legacy_upload: bool,
 ) -> Result<Value> {
     let (project, issue) = (args.project_id, args.issue_id);
     let store = remote.operations();
@@ -302,19 +295,12 @@ async fn upload(
 
     let service = FileService::new(pool.clone());
     let owned = store.clone();
-    // Older uploads used the content digest and original name for admission. Reuse
-    // precisely that recorded identity when the authenticated owner already has one.
-    let input = if legacy_upload {
-        json!({"project_id":project,"issue_id":issue,"original_name":args.original_name,"sha256":hash})
-    } else {
-        input
-    };
     let receipt = store.submit_and_wait(
         remote.principal_key(principal),
         args.request_id,
         project,
         UPLOAD.into(),
-        input,
+        json!({"project_id":project,"issue_id":issue,"original_name":args.original_name,"sha256":hash}),
         json!({"project_id":project,"issue_id":issue}),
         move |id| async move {
             if let Some(lease) = lease && !lease.is_valid().await {
