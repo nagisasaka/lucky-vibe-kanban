@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
 const workspace = resolve("../.lvk");
 const scratch = await access(workspace).then(
@@ -25,8 +26,9 @@ for (const name of ["codex", "claude"])
 env.PATH = `${fixtureBin}:${env.PATH}`;
 const children = [];
 let logs = "";
-function start(name, args = [], extra = {}) {
+function start(name, args = [], extra = {}, cwd = process.cwd()) {
   const child = spawn(resolve(`target/debug/${name}`), args, {
+    cwd,
     env: { ...env, ...extra },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -81,9 +83,7 @@ try {
     assert.equal(build.dirty, false);
   }
   console.log("Isolated server build:", build);
-  const organization_id = "00000000-0000-0000-0000-000000000002";
   const create = {
-    organization_id,
     name: "Lucky Vibe Kanban",
     color: "210 80% 52%",
   };
@@ -94,6 +94,22 @@ try {
     await api("/api/local/v1/projects", "POST", { ...create, key: " lvk " })
   ).data;
   assert.equal(project.key, "LVK");
+  const localOrg = "00000000-0000-0000-0000-000000000002";
+  const localUser = "00000000-0000-0000-0000-000000000001";
+  const projects = (await api("/api/local/v1/fallback/projects")).projects;
+  assert.equal(projects.find(({ id }) => id === project.id).organization_id, undefined);
+  assert.deepEqual((await api("/api/local/v1/members")).members, [
+    { user_id: localUser, display_name: "Local", role: "ADMIN" },
+  ]);
+  await api("/api/local/v1/organizations", "GET", undefined, 404);
+  await api(`/api/local/v1/organizations/${localOrg}/members`, "GET", undefined, 404);
+  await api("/api/local/v1/fallback/organization_members", "GET", undefined, 404);
+  await api("/api/local/v1/fallback/users", "GET", undefined, 404);
+  assert.equal((await api("/api/board/organizations")).data.organizations[0].id, localOrg);
+  assert.equal((await api(`/api/board/projects/${project.id}`)).data.organization_id, localOrg);
+  assert.equal((await api(`/api/board/projects?organization_id=${localOrg}`)).data.projects[0].id, project.id);
+  assert.deepEqual((await api(`/api/board/projects?organization_id=${randomUUID()}`)).data.projects, []);
+
   await api("/api/local/v1/projects", "POST", { ...create, key: "lvk" }, 409);
   const changed = (
     await api(`/api/local/v1/projects/${project.id}`, "PATCH", {
@@ -139,9 +155,27 @@ try {
     "TYPO",
   );
 
+  // Make the stdio process discover a linked Workspace via its working directory.
+  const linked = (await api("/api/workspaces", "POST", { name: "Stdio context fixture" })).data;
+  await api(`/api/workspaces/${linked.id}/links`, "POST", {
+    project_id: project.id,
+    issue_id: found.data.issues[0].id,
+  });
+  const workspaceDir = resolve(instance, "stdio-workspace");
+  await mkdir(workspaceDir);
+  const database = new DatabaseSync(resolve(instance, "data/db.v2.sqlite"));
+  try {
+    database.exec("PRAGMA busy_timeout = 1000");
+    database.prepare("UPDATE workspaces SET container_ref = ? WHERE id = ?").run(
+      workspaceDir,
+      Buffer.from(linked.id.replaceAll("-", ""), "hex"),
+    );
+  } finally {
+    database.close();
+  }
   const mcp = start("vibe-kanban-mcp", ["--mode", "global"], {
     VIBE_BACKEND_URL: base,
-  });
+  }, workspaceDir);
   let sequence = 0;
   const pending = new Map();
   createInterface({ input: mcp.stdout }).on("line", (line) => {
@@ -187,6 +221,15 @@ try {
       JSON.parse(result.content.find((c) => c.type === "text").text)
     );
   }
+  const context = await call("get_context", {});
+  assert.equal(context.project_id, project.id);
+  assert.equal(context.organization_id, localOrg);
+  const legacyProjects = await call("list_projects", { organization_id: localOrg });
+  assert.ok(legacyProjects.projects.some(({ id }) => id === project.id));
+  const legacyOrganizations = await call("list_organizations", {});
+  assert.equal(legacyOrganizations.organizations[0].id, localOrg);
+  const legacyMembers = await call("list_org_members", { organization_id: localOrg });
+  assert.deepEqual(legacyMembers, { organization_id: localOrg, members: [], count: 0 });
   const summary = await call("list_issues", { simple_id: "lvk-1" });
   assert.equal(summary.issues[0].simple_id, "LVK-1");
   console.log(

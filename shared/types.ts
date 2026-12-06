@@ -368,10 +368,6 @@ workspace_filters: WorkspaceFilterStateData,
  */
 workspace_sort: WorkspaceSortStateData,
 /**
- * Last selected organization ID
- */
-selected_org_id: string | null,
-/**
  * Last selected project ID
  */
 selected_project_id: string | null,
@@ -583,15 +579,9 @@ export type ProviderProfile = { provider: string, username: string | null, displ
 
 export enum MemberRole { ADMIN = "ADMIN", MEMBER = "MEMBER" }
 
-export type Organization = { id: string, name: string, slug: string, is_personal: boolean, issue_prefix: string, created_at: string, updated_at: string, };
+export type BoardMember = { user_id: string, display_name: string, role: MemberRole, };
 
-export type OrganizationWithRole = { id: string, name: string, slug: string, is_personal: boolean, issue_prefix: string, created_at: string, updated_at: string, user_role: MemberRole, };
-
-export type ListOrganizationsResponse = { organizations: Array<OrganizationWithRole>, };
-
-export type OrganizationMemberWithProfile = { user_id: string, role: MemberRole, joined_at: string, first_name: string | null, last_name: string | null, username: string | null, email: string | null, avatar_url: string | null, };
-
-export type ListMembersResponse = { members: Array<OrganizationMemberWithProfile>, };
+export type BoardMembersResponse = { members: Array<BoardMember>, };
 
 export type PushObservation = { remote: string, remote_url: string, branch: string, source_sha: string, destination_branch: string, remote_sha: string | null, unpublished_commits: number, issue_archive_paths: Array<string>, };
 

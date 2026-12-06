@@ -1,8 +1,6 @@
 import { useCallback, useMemo, useRef, useEffect, useState } from 'react';
 import { create, useModal } from '@ebay/nice-modal-react';
 import { useTranslation } from 'react-i18next';
-import type { Project } from 'shared/remote-types';
-import type { OrganizationMemberWithProfile } from 'shared/types';
 import { defineModal } from '@/shared/lib/modals';
 import { CommandDialog } from '@vibe/ui/components/Command';
 import {
@@ -10,12 +8,9 @@ import {
   type MultiSelectOption,
 } from '@vibe/ui/components/MultiSelectCommandBar';
 import { UserAvatar } from '@vibe/ui/components/UserAvatar';
-import { OrgProvider } from '@/shared/providers/remote/OrgProvider';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { useBoardMembers } from '@/shared/hooks/useBoardMembers';
 import { ProjectProvider } from '@/shared/providers/remote/ProjectProvider';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
-import { useOrganizationStore } from '@/shared/stores/useOrganizationStore';
-import { useOrganizationProjects } from '@/shared/hooks/useOrganizationProjects';
 import { useCurrentAppDestination } from '@/shared/hooks/useCurrentAppDestination';
 import {
   getDestinationHostId,
@@ -37,14 +32,6 @@ export interface AssigneeSelectionDialogProps {
   /** Optional additional options for create-mode selection (e.g. "Me", "Unassigned"). */
   additionalOptions?: MultiSelectOption<string>[];
 }
-
-const getUserDisplayName = (user: OrganizationMemberWithProfile): string => {
-  return (
-    [user.first_name, user.last_name].filter(Boolean).join(' ') ||
-    user.username ||
-    'User'
-  );
-};
 
 /** Inner component that uses contexts to render the selection UI */
 function AssigneeSelectionContent({
@@ -79,8 +66,7 @@ function AssigneeSelectionContent({
   }, [resolvedProjectId, projectDestination]);
   const issueComposer = useKanbanIssueComposer(issueComposerKey);
 
-  // Get users from OrgContext - use membersWithProfilesById for OrganizationMemberWithProfile
-  const { membersWithProfilesById } = useOrgContext();
+  const { membersWithProfilesById } = useBoardMembers();
   const users = useMemo(
     () => [...membersWithProfilesById.values()],
     [membersWithProfilesById]
@@ -145,12 +131,12 @@ function AssigneeSelectionContent({
   const options: MultiSelectOption<string>[] = useMemo(() => {
     const userOptions = users.map((user) => ({
       value: user.user_id,
-      label: getUserDisplayName(user),
-      searchValue: `${user.user_id} ${getUserDisplayName(user)} ${user.email ?? ''}`,
+      label: user.display_name || 'User',
+      searchValue: `${user.user_id} ${user.display_name || 'User'}`,
       renderOption: () => (
         <div className="flex items-center gap-base">
           <UserAvatar user={user} className="h-5 w-5 text-[10px]" />
-          <span>{getUserDisplayName(user)}</span>
+          <span>{user.display_name || 'User'}</span>
         </div>
       ),
     }));
@@ -237,7 +223,7 @@ function AssigneeSelectionContent({
   );
 }
 
-/** Wrapper that provides OrgContext and ProjectContext */
+/** Wrapper that provides ProjectContext */
 function AssigneeSelectionWithContext({
   projectId,
   issueIds,
@@ -252,32 +238,21 @@ function AssigneeSelectionWithContext({
     [destination]
   );
   const resolvedProjectId = projectId || projectDestination?.projectId;
-  // Get organization ID from store (set when navigating to project)
-  const selectedOrgId = useOrganizationStore((s) => s.selectedOrgId);
-
-  // Fallback: try to find org from projects if not in store
-  const { data: projects = [] } = useOrganizationProjects(selectedOrgId);
-  const project = projects.find((p: Project) => p.id === resolvedProjectId);
-  const organizationId = project?.organization_id ?? selectedOrgId;
-
-  // If we don't have the required IDs, render nothing
-  if (!organizationId || !resolvedProjectId) {
+  if (!resolvedProjectId) {
     return null;
   }
 
   return (
-    <OrgProvider organizationId={organizationId}>
-      <ProjectProvider projectId={resolvedProjectId}>
-        <AssigneeSelectionContent
-          projectId={resolvedProjectId}
-          issueIds={issueIds}
-          isCreateMode={isCreateMode}
-          createModeAssigneeIds={createModeAssigneeIds}
-          onCreateModeAssigneesChange={onCreateModeAssigneesChange}
-          additionalOptions={additionalOptions}
-        />
-      </ProjectProvider>
-    </OrgProvider>
+    <ProjectProvider projectId={resolvedProjectId}>
+      <AssigneeSelectionContent
+        projectId={resolvedProjectId}
+        issueIds={issueIds}
+        isCreateMode={isCreateMode}
+        createModeAssigneeIds={createModeAssigneeIds}
+        onCreateModeAssigneesChange={onCreateModeAssigneesChange}
+        additionalOptions={additionalOptions}
+      />
+    </ProjectProvider>
   );
 }
 

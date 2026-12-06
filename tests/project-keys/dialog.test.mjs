@@ -67,7 +67,7 @@ test("Project creation suggests keys, preserves manual edits and failed input, a
     const name = page.locator("#project-name");
     const key = page.getByLabel("Projectキー", { exact: true });
     const create = page.getByRole("button", {
-      name: "Create Project",
+      name: "プロジェクトを作成",
       exact: true,
     });
     await name.fill("Lucky Vibe Kanban");
@@ -99,6 +99,7 @@ test("Project creation suggests keys, preserves manual edits and failed input, a
       await page.evaluate(() => window.inputs.at(-1).key),
       "CUSTOM2",
     );
+    assert.equal(await page.evaluate(() => "organization_id" in window.inputs.at(-1)), false);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

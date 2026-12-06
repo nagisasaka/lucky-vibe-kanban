@@ -1,5 +1,5 @@
 """Lightweight SQL smoke tests; NOT a substitute for Rust/API/browser tests.
-Uses production SQL strings and the real migration with synthetic in-memory data.
+Uses production SQL strings and migrations with synthetic in-memory data.
 """
 import json
 from pathlib import Path
@@ -8,6 +8,7 @@ import sqlite3
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
+MIGRATIONS = ROOT / 'crates/db/migrations'
 source = (ROOT / 'crates/db/src/models/design_note_read.rs').read_text()
 delete_source = (ROOT / 'crates/server/src/routes/local_remote.rs').read_text()
 
@@ -20,11 +21,21 @@ def statement(text, prefix):
 
 conn = sqlite3.connect(':memory:')
 conn.row_factory = sqlite3.Row
-conn.executescript('PRAGMA foreign_keys=ON; CREATE TABLE projects(id BLOB PRIMARY KEY, name TEXT DEFAULT "fixture"); CREATE TABLE local_project_metadata(project_id BLOB, organization_id BLOB);'
-                   'CREATE TABLE children(id INTEGER PRIMARY KEY, project_id BLOB REFERENCES projects(id) ON DELETE CASCADE);')
-conn.executescript((ROOT / 'crates/db/migrations/20261023000000_design_notes.sql').read_text())
+conn.executescript('''
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE projects(id BLOB PRIMARY KEY, name TEXT DEFAULT 'fixture');
+    CREATE TABLE local_project_metadata(
+        project_id BLOB PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+        organization_id BLOB NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE children(id INTEGER PRIMARY KEY, project_id BLOB REFERENCES projects(id) ON DELETE CASCADE);
+''')
+conn.executescript((MIGRATIONS / '20251120000001_refactor_to_scratch.sql').read_text())
+conn.executescript((MIGRATIONS / '20261023000000_design_notes.sql').read_text())
 p, empty = uuid.uuid4().bytes, uuid.uuid4().bytes
 conn.executemany('INSERT INTO projects(id) VALUES(?)', [(p,), (empty,)])
+conn.execute('INSERT INTO local_project_metadata(project_id, organization_id) VALUES(?,?)', (p, uuid.UUID(int=2).bytes))
 conn.execute('INSERT INTO children VALUES(1,?)', (p,))
 body = '理😀e\u0301\n' * 20000
 ids = sorted(uuid.uuid4().bytes for _ in range(44))
@@ -100,8 +111,12 @@ def snapshot():
 conn.execute('INSERT INTO design_note_requests VALUES(?,?,?,?,?)', (p, 'human', uuid.uuid4().bytes, '{}', '{}'))
 before = snapshot()
 conn.commit()
-conn.executescript('BEGIN;'+(ROOT / 'crates/db/migrations/20261023110000_retain_design_notes_on_project_delete.sql').read_text()+'COMMIT;')
-assert snapshot() == before
+for migration in ('20261023110000_retain_design_notes_on_project_delete.sql',
+                  '20261206000000_remove_local_organization.sql'):
+    conn.executescript('BEGIN;'+(MIGRATIONS / migration).read_text()+'COMMIT;')
+    assert snapshot() == before
+for table in ('local_project_metadata', 'design_note_projects'):
+    assert 'organization_id' not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}
 delete_query = statement(delete_source, 'DELETE FROM projects WHERE id=?')
 assert conn.execute(delete_query, (p,)).rowcount == 1
 assert snapshot() == before
@@ -111,4 +126,4 @@ assert conn.execute(delete_query, (p,)).rowcount == 0
 assert conn.execute(delete_query, (empty,)).rowcount == 1
 assert conn.execute(delete_query, (empty,)).rowcount == 0
 conn.close()
-print('PASS: bounded metadata SQL, Unicode/pinned snapshot, history continuation, old-schema migration and retained DELETE with exact row equality')
+print('PASS: bounded metadata SQL, Unicode/pinned snapshot, history continuation, retention and Org removal migrations, retained DELETE with exact row equality')

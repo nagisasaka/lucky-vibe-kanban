@@ -14,7 +14,6 @@ import { Tooltip } from '@vibe/ui/components/Tooltip';
 
 interface ProjectWorkspaceDefaultContextProps {
   projectId: string;
-  organizationId: string;
   hostId?: string | null;
   variant?: 'bar' | 'inline' | 'panel';
   className?: string;
@@ -22,7 +21,6 @@ interface ProjectWorkspaceDefaultContextProps {
 
 export function ProjectWorkspaceDefaultContext({
   projectId,
-  organizationId,
   hostId,
   variant = 'bar',
   className,
@@ -67,7 +65,7 @@ export function ProjectWorkspaceDefaultContext({
   const openConfiguration = async () => {
     await SettingsDialog.show({
       initialSection: 'remote-projects',
-      initialState: { organizationId, projectId },
+      initialState: { projectId },
       initialHostId: hostId ?? 'local',
     });
     await queryClient.invalidateQueries({

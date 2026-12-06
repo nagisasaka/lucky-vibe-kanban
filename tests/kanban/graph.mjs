@@ -242,7 +242,6 @@ run: try {
   const otherProjectName = "Graph board fixture";
   const otherProject = await api("/api/local/v1/projects", "POST", {
     key: "GRAPHQA",
-    organization_id: "00000000-0000-0000-0000-000000000002",
     name: otherProjectName,
     color: "210 60% 45%",
   });

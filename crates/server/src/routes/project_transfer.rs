@@ -149,15 +149,9 @@ async fn import(
     require(&actor, "lvk:write")?;
     let bytes = bound_bytes(&input)?;
     let file = upload(&bytes).await?;
-    let result = transfer::import_project(
-        &pool,
-        file.path(),
-        &input.key,
-        Uuid::from_u128(2),
-        &input.repo_map,
-    )
-    .await
-    .map_err(failure)?;
+    let result = transfer::import_project(&pool, file.path(), &input.key, &input.repo_map)
+        .await
+        .map_err(failure)?;
     Ok(json_response(result))
 }
 fn bound_bytes(input: &Import) -> Result<Vec<u8>, ApiError> {

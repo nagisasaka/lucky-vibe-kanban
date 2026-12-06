@@ -1,28 +1,13 @@
 import { PROJECTS_SHAPE, type Project } from 'shared/remote-types';
-import { type OrganizationWithRole } from 'shared/types';
-import { organizationsApi } from '@/shared/lib/api';
 import { createShapeCollection } from '@/shared/lib/electric/collections';
 import { getFirstProjectByOrder } from '@/shared/lib/projectOrder';
+import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import type { AppDestination } from '@/shared/lib/routes/appNavigation';
 
 const FIRST_PROJECT_LOOKUP_TIMEOUT_MS = 3000;
 
-function getFirstOrganization(
-  organizations: OrganizationWithRole[]
-): OrganizationWithRole | null {
-  if (organizations.length === 0) {
-    return null;
-  }
-
-  return organizations[0];
-}
-
-async function getProjectsInOrganization(
-  organizationId: string
-): Promise<Project[] | null> {
-  const collection = createShapeCollection(PROJECTS_SHAPE, {
-    organization_id: organizationId,
-  });
+async function getProjects(): Promise<Project[] | null> {
+  const collection = createShapeCollection(PROJECTS_SHAPE, {});
 
   const getCollectionProjects = () =>
     collection.toArray as unknown as Project[];
@@ -72,43 +57,40 @@ async function getProjectsInOrganization(
   });
 }
 
-export async function getFirstProjectDestination(
-  setSelectedOrgId: (orgId: string | null) => void,
-  savedOrgId?: string | null,
-  savedProjectId?: string | null
-): Promise<AppDestination | null> {
+function waitForSavedProject(): Promise<string | null> {
+  const store = useUiPreferencesStore;
+  const state = store.getState();
+  if (state.hasLoadedUiPreferences)
+    return Promise.resolve(state.selectedProjectId);
+
+  return new Promise((resolve) => {
+    const settle = (projectId: string | null) => {
+      window.clearTimeout(timeout);
+      unsubscribe();
+      resolve(projectId);
+    };
+    const timeout = window.setTimeout(
+      () => settle(store.getState().selectedProjectId),
+      FIRST_PROJECT_LOOKUP_TIMEOUT_MS
+    );
+    const unsubscribe = store.subscribe((next) => {
+      if (next.hasLoadedUiPreferences) settle(next.selectedProjectId);
+    });
+  });
+}
+
+export async function getFirstProjectDestination(): Promise<AppDestination | null> {
   try {
-    const organizationsResponse = await organizationsApi.getUserOrganizations();
-    const organizations = organizationsResponse.organizations ?? [];
+    const [projects, savedProjectId] = await Promise.all([
+      getProjects(),
+      waitForSavedProject(),
+    ]);
+    if (!projects) return null;
 
-    // Prefer saved org if it still exists, otherwise fall back to first org
-    const savedOrg = savedOrgId
-      ? organizations.find((org) => org.id === savedOrgId)
-      : null;
-    const resolvedOrg = savedOrg ?? getFirstOrganization(organizations);
-
-    if (!resolvedOrg) {
-      return null;
-    }
-
-    setSelectedOrgId(resolvedOrg.id);
-
-    const projects = await getProjectsInOrganization(resolvedOrg.id);
-
-    // If we have a saved project in the same saved org, use it if still valid
-    if (savedProjectId && savedOrg && projects) {
-      if (projects.some((p) => p.id === savedProjectId)) {
-        return { kind: 'project', projectId: savedProjectId };
-      }
-    }
-
-    // Fall back to first project by sort order
-    const firstProject = projects ? getFirstProjectByOrder(projects) : null;
-    if (!firstProject) {
-      return null;
-    }
-
-    return { kind: 'project', projectId: firstProject.id };
+    const project =
+      projects.find(({ id }) => id === savedProjectId) ??
+      getFirstProjectByOrder(projects);
+    return project ? { kind: 'project', projectId: project.id } : null;
   } catch (error) {
     console.error('Failed to resolve first project destination:', error);
     return null;

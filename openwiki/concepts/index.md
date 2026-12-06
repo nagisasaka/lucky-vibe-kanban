@@ -17,7 +17,7 @@
 - [Kanban board](kanban-board.md) - Project の Issue を状態別に表示し、Run 観測をカード更新と音声で共有するボード。
 - [カンバングラフ](kanban-graph.md) - Project の Issue を起票日でたどる家系図。表示集合、コード履歴による関係、右ペーンの相談を説明する。
 - [Kanban](kanban.md) - 仕事の流れを可視化して管理する方法。
-- [組織とメンバー](organization-and-membership.md) - local Board の組織、認証主体とメンバーの境界。
+- [ボードのメンバーと認証主体](organization-and-membership.md) - ボードに表示されるメンバー、認証主体と管理権限、旧 Organization の移行。
 - [Pet](pets.md) - Sidebar Pet の形式、安全な取込、保存と帰属。
 - [Project と Issue](project-and-issue.md) - 仕事の識別、本文版、Board 状態と archive。
 - [Project transfer](project-transfer.md) - SQLite 移送の対象、手順、原子性と履歴の限界。

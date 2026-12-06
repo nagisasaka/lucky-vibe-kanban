@@ -1049,7 +1049,6 @@
       "appBar": {
         "kanban": {}
       },
-      "personal": "个人",
       "askQuestion": {
         "title": "代理正在提问",
         "selectMultiple": "多选",
@@ -1556,18 +1555,16 @@
         },
         "remoteProjects": {
           "title": "项目",
-          "description": "管理项目信息、看板，以及当前设备使用的工作空间。",
+          "description": "管理项目详情、看板和此设备使用的工作区。",
           "loading": "正在加载远程项目...",
-          "loadError": "加载组织失败",
+          "loadError": "无法加载项目",
           "noProjects": "暂无项目。创建一个项目后即可开始。",
-          "selectOrg": "选择一个组织",
           "createSuccess": "项目创建成功",
           "deleteSuccess": "项目删除成功",
           "nameRequired": "请输入项目名称",
           "saveSuccess": "项目更新成功",
           "saveError": "更新项目失败",
           "columns": {
-            "organizations": "组织",
             "projects": "项目"
           },
           "actions": {
@@ -1711,7 +1708,7 @@
     "projects": {
       "createProjectDialog": {
         "title": "Create Project",
-        "description": "Create a new project in this organization.",
+        "description": "在此服务器上创建新项目。",
         "nameLabel": "Project name",
         "namePlaceholder": "Enter project name",
         "selectColor": "Select project color",
@@ -2181,38 +2178,6 @@
         "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
         "failed": "Failed"
       }
-    },
-    "organization": {
-      "createDialog": {},
-      "inviteDialog": {},
-      "roles": {
-        "member": "成员",
-        "admin": "管理员"
-      },
-      "memberList": {
-        "you": "您"
-      },
-      "invitationList": {},
-      "settings": {
-        "title": "组织设置",
-        "description": "管理组织成员和权限",
-        "selectLabel": "选择组织",
-        "selectPlaceholder": "选择组织",
-        "selectHelper": "选择要查看和管理其成员的组织",
-        "noOrganizations": "没有可用的组织",
-        "loadingOrganizations": "加载组织中...",
-        "loadError": "加载组织失败",
-        "dangerZone": "危险区域",
-        "dangerZoneDescription": "不可逆和破坏性操作",
-        "deleteOrganization": "删除组织",
-        "deleteOrganizationDescription": "永久删除此组织及其所有数据",
-        "confirmDelete": "您确定要删除 {{orgName}} 吗？此操作无法撤消。",
-        "deleteSuccess": "组织删除成功",
-        "deleteError": "删除组织失败"
-      },
-      "loginRequired": {},
-      "billing": {},
-      "personalOrg": {}
     }
   }
 }

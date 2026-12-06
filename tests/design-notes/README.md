@@ -81,7 +81,8 @@ Markdownの危険リンク、1440/390/320px、再読込を実APIとDOMで照合�
 追加修正時はLOCAL-88との競合を避け軽量チェックのみで停止した。その後ユーザーの
 heavy並行実行承認を受け、Rust/HTTP/MCP、型生成、SQLx、Lint/Clippy/build、隔離E2Eを
 実行して成功。最新の結果・対象commit・未検証範囲は上記の追跡報告を参照。
-軽量SQL smoke: `python3 tests/design-notes/bounded-read-sql.py`。
+軽量SQL smokeは `python3 tests/design-notes/bounded-read-sql.py` で実行する。
+インメモリDBで保持用migrationとOrganization撤去migrationを適用し、Project削除後まで設計メモの保存行が一致することを確認する。
 
 MCP書込みの成功結果は `{note:{id,revision},addition:null|{id,revision}}` のみ。
 stdioは直接これを返し、外部HTTPはoperation receiptのsucceeded resultに保存する。
@@ -91,7 +92,7 @@ UI RESTのDesignNoteResult契約は変更しない。
 ## Project削除時の暫定保持（2026-10-23の明示承認）
 
 設計メモを理由にProject削除を拒否しない。本文・追記・全版・出典・request receiptを
-元Project IDとともに残し、削除時の名称とOrganizationを保持する。
+元Project IDとともに残し、削除時の名称を保持する。
 削除済みProjectのメモは既存REST/MCPから参照・更新できず、同じProject IDの再作成も拒否する。
 他機能のIntegration/MCP operation等による既存の削除制約は維持する。
 保持後の閲覧・持ち出し・再関連付け・保持期限はLOCAL-99

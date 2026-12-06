@@ -5,7 +5,7 @@ import type {
   NotificationPayload,
   NotificationType,
 } from 'shared/remote-types';
-import type { OrganizationMemberWithProfile } from 'shared/types';
+import type { BoardMember } from 'shared/types';
 import { groupNotifications, type GroupedNotification } from './notifications';
 import {
   getGroupedNotificationSegments,
@@ -16,7 +16,6 @@ const row = (
   payload: NotificationPayload = {}
 ): Notification => ({
   id: 'raw-notification',
-  organization_id: 'raw-org',
   user_id: 'raw-recipient',
   notification_type: type,
   payload: {
@@ -38,11 +37,10 @@ const members = new Map([
   [
     'raw-actor',
     {
-      first_name: 'Alex 原文',
-      last_name: null,
-    } as OrganizationMemberWithProfile,
+      display_name: 'Alex 原文',
+    } as BoardMember,
   ],
-  ['raw-assignee', { username: 'User 原文' } as OrganizationMemberWithProfile],
+  ['raw-assignee', { display_name: 'User 原文' } as BoardMember],
 ]);
 const cases: [NotificationType, NotificationPayload, string, string][] = [
   [

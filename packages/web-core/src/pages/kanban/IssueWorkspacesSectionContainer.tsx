@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { LinkIcon, PlusIcon } from '@phosphor-icons/react';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { useBoardMembers } from '@/shared/hooks/useBoardMembers';
 import { useUserContext } from '@/shared/hooks/useUserContext';
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -57,7 +57,8 @@ export function IssueWorkspacesSectionContainer({
     isLoading: projectLoading,
   } = useProjectContext();
   const { activeWorkspaces, archivedWorkspaces } = useWorkspaceContext();
-  const { membersWithProfilesById, isLoading: orgLoading } = useOrgContext();
+  const { membersWithProfilesById, isLoading: membersLoading } =
+    useBoardMembers();
 
   const localWorkspacesById = useMemo(() => {
     const map = new Map<string, (typeof activeWorkspaces)[number]>();
@@ -126,7 +127,7 @@ export function IssueWorkspacesSectionContainer({
     localWorkspacesById,
   ]);
 
-  const isLoading = projectLoading || orgLoading;
+  const isLoading = projectLoading || membersLoading;
   const shouldAnimateCreateButton = useMemo(() => {
     if (issues.length !== 1) {
       return false;

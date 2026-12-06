@@ -895,7 +895,6 @@
       "errors": {
         "dismiss": "エラーを閉じる"
       },
-      "personal": "個人",
       "askQuestion": {
         "title": "エージェントが質問しています",
         "selectMultiple": "複数選択",
@@ -2737,18 +2736,16 @@
         },
         "remoteProjects": {
           "title": "プロジェクト",
-          "description": "Manage cloud-synced projects across organizations.",
+          "description": "プロジェクトの詳細、ボード、この端末で使うワークスペースを管理します。",
           "loading": "リモートプロジェクトを読み込み中…",
-          "loadError": "組織を読み込めませんでした",
+          "loadError": "プロジェクトを読み込めませんでした",
           "noProjects": "プロジェクトはまだありません。最初のプロジェクトを作成してください。",
-          "selectOrg": "組織を選択してください",
           "createSuccess": "プロジェクトを作成しました",
           "deleteSuccess": "プロジェクトを削除しました",
           "nameRequired": "プロジェクト名を入力してください",
           "saveSuccess": "プロジェクトを更新しました",
           "saveError": "プロジェクトの更新結果を確認できませんでした。再試行する前に現在の状態を確認してください。",
           "columns": {
-            "organizations": "組織",
             "projects": "プロジェクト"
           },
           "actions": {
@@ -3858,7 +3855,7 @@
     "projects": {
       "createProjectDialog": {
         "title": "プロジェクトを作成",
-        "description": "この組織に新しいプロジェクトを作成します。",
+        "description": "このサーバーに新しいプロジェクトを作成します。",
         "nameLabel": "プロジェクト名",
         "namePlaceholder": "プロジェクト名を入力",
         "selectColor": "プロジェクトの色を選択",
@@ -4805,39 +4802,6 @@
           "busy": "使用中のため削除不可"
         }
       }
-    },
-    "organization": {
-      "createDialog": {},
-      "inviteDialog": {},
-      "roles": {
-        "member": "メンバー",
-        "admin": "管理者",
-        "unknown": "不明なロール"
-      },
-      "memberList": {
-        "you": "自分"
-      },
-      "invitationList": {},
-      "settings": {
-        "title": "組織の設定",
-        "description": "組織のメンバーと権限を管理します",
-        "selectLabel": "組織を選択",
-        "selectPlaceholder": "組織を選択してください",
-        "selectHelper": "メンバーを表示・管理する組織を選択してください",
-        "noOrganizations": "利用できる組織はありません",
-        "loadingOrganizations": "組織を読み込み中…",
-        "loadError": "組織を読み込めませんでした",
-        "dangerZone": "取り消せない操作",
-        "dangerZoneDescription": "データの削除など、取り消せない操作です",
-        "deleteOrganization": "組織を削除",
-        "deleteOrganizationDescription": "この組織とすべてのデータを完全に削除します",
-        "confirmDelete": "{{orgName}}を削除しますか？この操作は取り消せません。",
-        "deleteSuccess": "組織を削除しました",
-        "deleteError": "組織を削除できませんでした"
-      },
-      "loginRequired": {},
-      "billing": {},
-      "personalOrg": {}
     }
   }
 }

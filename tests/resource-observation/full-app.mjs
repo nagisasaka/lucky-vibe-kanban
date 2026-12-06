@@ -304,14 +304,12 @@ try {
     },
     csrf,
   );
-  const org = (await call("/api/local/v1/organizations")).organizations[0].id;
   const project = (
     await call(
       "/api/local/v1/projects",
       "POST",
       {
         key: "LOCAL",
-        organization_id: org,
         name: "Resource acceptance",
         color: "210 80% 52%",
       },

@@ -91,7 +91,6 @@ try {
   });
   const project = (
     await api('/api/local/v1/projects', 'POST', {
-      organization_id: '00000000-0000-0000-0000-000000000002',
       name: 'Issue archive fixture',
       key: 'ARCHIVE',
       color: '#6366f1',
@@ -99,7 +98,6 @@ try {
   ).data.id;
   const project2 = (
     await api('/api/local/v1/projects', 'POST', {
-      organization_id: '00000000-0000-0000-0000-000000000002',
       name: 'Reset target',
       key: 'RESET',
       color: '#6366f1',

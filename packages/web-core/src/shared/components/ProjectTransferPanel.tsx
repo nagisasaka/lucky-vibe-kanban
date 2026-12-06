@@ -4,10 +4,9 @@ import { Link } from '@tanstack/react-router';
 import { CollapsibleSectionHeader } from '@vibe/ui/components/CollapsibleSectionHeader';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import { TransferArchiveText } from '@/shared/components/TransferArchiveText';
-import { useShape } from '@/shared/integrations/electric/hooks';
+import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
 import { refreshShapeFallback } from '@/shared/lib/electric/collections';
 import { PROJECTS_SHAPE } from 'shared/remote-types';
-import { LOCAL_ORG_ID } from '@/shared/lib/localIdentity';
 import { repoApi } from '@/shared/lib/api';
 import {
   projectTransferApi,
@@ -16,11 +15,9 @@ import {
   type TransferReport,
 } from '@/shared/lib/projectTransferApi';
 
-const importProjectParams = { organization_id: LOCAL_ORG_ID };
-
 export function ProjectTransferPanel({ projectId }: { projectId?: string }) {
   const { t } = useTranslation('common');
-  const projectList = useShape(PROJECTS_SHAPE, importProjectParams);
+  const projectList = useBoardProjects();
   const [importedProjectId, setImportedProjectId] = useState<string | null>(
     null
   );
@@ -240,10 +237,7 @@ export function ProjectTransferPanel({ projectId }: { projectId?: string }) {
                     setPreviewBytes(null);
                     setBytes(null);
                     try {
-                      await refreshShapeFallback(
-                        PROJECTS_SHAPE,
-                        importProjectParams
-                      );
+                      await refreshShapeFallback(PROJECTS_SHAPE, {});
                     } catch {
                       /* The receipt remains successful; show reload guidance until observed. */
                     }

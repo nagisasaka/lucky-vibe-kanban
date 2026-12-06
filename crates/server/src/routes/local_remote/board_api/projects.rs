@@ -1,19 +1,27 @@
-use api_types::{ListProjectsResponse, Project};
+use api_types::Project;
 use axum::{
     Router,
     extract::{Path, Query, State},
     response::Json as ResponseJson,
     routing::get,
 };
-use serde::Deserialize;
+use deployment::Deployment;
+use serde::{Deserialize, Serialize};
 use utils::response::ApiResponse;
 use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
 
 #[derive(Debug, Deserialize)]
-pub(super) struct ListRemoteProjectsQuery {
+struct ListRemoteProjectsQuery {
     pub organization_id: Uuid,
+}
+
+#[derive(Serialize)]
+struct BoardProject {
+    #[serde(flatten)]
+    project: Project,
+    organization_id: Uuid,
 }
 
 pub(super) fn router() -> Router<DeploymentImpl> {
@@ -25,17 +33,31 @@ pub(super) fn router() -> Router<DeploymentImpl> {
 async fn list_remote_projects(
     State(deployment): State<DeploymentImpl>,
     Query(query): Query<ListRemoteProjectsQuery>,
-) -> Result<ResponseJson<ApiResponse<ListProjectsResponse>>, ApiError> {
-    let client = super::Store::new(&deployment);
-    let response = client.list_remote_projects(query.organization_id).await?;
-    Ok(ResponseJson(ApiResponse::success(response)))
+) -> Result<ResponseJson<ApiResponse<serde_json::Value>>, ApiError> {
+    let projects = if query.organization_id == super::local_org_id() {
+        super::super::list_local_projects(&deployment.db().pool)
+            .await?
+            .into_iter()
+            .map(|project| BoardProject {
+                project,
+                organization_id: query.organization_id,
+            })
+            .collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    Ok(ResponseJson(ApiResponse::success(
+        serde_json::json!({ "projects": projects }),
+    )))
 }
 
 async fn get_remote_project(
     State(deployment): State<DeploymentImpl>,
     Path(project_id): Path<Uuid>,
-) -> Result<ResponseJson<ApiResponse<Project>>, ApiError> {
-    let client = super::Store::new(&deployment);
-    let project = client.get_remote_project(project_id).await?;
-    Ok(ResponseJson(ApiResponse::success(project)))
+) -> Result<ResponseJson<ApiResponse<BoardProject>>, ApiError> {
+    let project = super::super::get_local_project(&deployment.db().pool, project_id).await?;
+    Ok(ResponseJson(ApiResponse::success(BoardProject {
+        project,
+        organization_id: super::local_org_id(),
+    })))
 }

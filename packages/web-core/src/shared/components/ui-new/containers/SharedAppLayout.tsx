@@ -1,7 +1,7 @@
 import { RunSpeechProvider } from '@/features/kanban/ui/RunSpeechProvider';
 import { useTranslation } from 'react-i18next';
 import { useKanbanDisplayStore } from '@/shared/stores/useKanbanDisplayStore';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { DropResult } from '@hello-pangea/dnd';
 import { Outlet, useNavigate } from '@tanstack/react-router';
 import { siGithub } from 'simple-icons';
@@ -17,8 +17,6 @@ import { AppBar } from '@vibe/ui/components/AppBar';
 import { BuildInfoLabel } from '@vibe/ui/components/BuildInfoLabel';
 import { MobileDrawer } from '@vibe/ui/components/MobileDrawer';
 import { AppBarUserPopoverContainer } from './AppBarUserPopoverContainer';
-import { useUserOrganizations } from '@/shared/hooks/useUserOrganizations';
-import { useOrganizationStore } from '@/shared/stores/useOrganizationStore';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
 import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import { useAppUpdateStore } from '@/shared/stores/useAppUpdateStore';
@@ -31,18 +29,14 @@ import {
 import {
   CreateRemoteProjectDialog,
   type CreateRemoteProjectResult,
-} from '@/shared/dialogs/org/CreateRemoteProjectDialog';
+} from '@/shared/dialogs/kanban/CreateRemoteProjectDialog';
 
 import { CommandBarDialog } from '@/shared/dialogs/command-bar/CommandBarDialog';
 import { useCommandBarShortcut } from '@/shared/hooks/useCommandBarShortcut';
 import { useWorkspaceSidebarPreviewController } from '@/shared/hooks/useWorkspaceSidebarPreviewController';
-import { useShape } from '@/shared/integrations/electric/hooks';
+import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
 import { sortProjectsByOrder } from '@/shared/lib/projectOrder';
-import {
-  PROJECT_MUTATION,
-  PROJECTS_SHAPE,
-  type Project as RemoteProject,
-} from 'shared/remote-types';
+import { type Project as RemoteProject } from 'shared/remote-types';
 import { AppBarNotificationBellContainer } from '@/pages/workspaces/AppBarNotificationBellContainer';
 import { WorkspacesSidebarContainer } from '@/pages/workspaces/WorkspacesSidebarContainer';
 import { WorkspacesSidebarReopenTag } from '@vibe/ui/components/WorkspacesSidebar';
@@ -94,46 +88,14 @@ export function SharedAppLayout() {
     };
   }, [isMobile, mobileFontScale]);
 
-  // AppBar state - organizations and projects
-  const { data: orgsData } = useUserOrganizations();
-  const organizations = useMemo(
-    () => orgsData?.organizations ?? [],
-    [orgsData?.organizations]
-  );
-
-  const selectedOrgId = useOrganizationStore((s) => s.selectedOrgId);
-  const setSelectedOrgId = useOrganizationStore((s) => s.setSelectedOrgId);
-  const prevOrgIdRef = useRef<string | null>(null);
-
-  // Auto-select first org if none selected or selection is invalid
-  useEffect(() => {
-    if (organizations.length === 0) return;
-
-    const hasValidSelection = selectedOrgId
-      ? organizations.some((org) => org.id === selectedOrgId)
-      : false;
-
-    if (!selectedOrgId || !hasValidSelection) {
-      const firstNonPersonal = organizations.find((org) => !org.is_personal);
-      setSelectedOrgId((firstNonPersonal ?? organizations[0]).id);
-    }
-  }, [organizations, selectedOrgId, setSelectedOrgId]);
-
-  const projectParams = useMemo(
-    () => ({ organization_id: selectedOrgId || '' }),
-    [selectedOrgId]
-  );
   const {
-    data: orgProjects = [],
+    data: projects,
     isLoading,
     updateMany: updateManyProjects,
-  } = useShape(PROJECTS_SHAPE, projectParams, {
-    enabled: isSignedIn && !!selectedOrgId,
-    mutation: PROJECT_MUTATION,
-  });
+  } = useBoardProjects();
   const sortedProjects = useMemo(
-    () => sortProjectsByOrder(orgProjects),
-    [orgProjects]
+    () => sortProjectsByOrder(projects),
+    [projects]
   );
   const [orderedProjects, setOrderedProjects] =
     useState<RemoteProject[]>(sortedProjects);
@@ -145,25 +107,6 @@ export function SharedAppLayout() {
     }
     setOrderedProjects(sortedProjects);
   }, [isSavingProjectOrder, sortedProjects]);
-
-  // Navigate to the first ordered project when org changes
-  useEffect(() => {
-    if (
-      prevOrgIdRef.current !== null &&
-      prevOrgIdRef.current !== selectedOrgId &&
-      selectedOrgId &&
-      !isLoading
-    ) {
-      if (sortedProjects.length > 0) {
-        appNavigation.goToProject(sortedProjects[0].id);
-      } else {
-        appNavigation.goToWorkspaces();
-      }
-      prevOrgIdRef.current = selectedOrgId;
-    } else if (prevOrgIdRef.current === null && selectedOrgId) {
-      prevOrgIdRef.current = selectedOrgId;
-    }
-  }, [selectedOrgId, sortedProjects, isLoading, appNavigation]);
 
   // Navigation state for AppBar active indicators
   const projectDestination = useMemo(
@@ -241,11 +184,9 @@ export function SharedAppLayout() {
   );
 
   const handleCreateProject = useCallback(async () => {
-    if (!selectedOrgId) return;
-
     try {
       const result: CreateRemoteProjectResult =
-        await CreateRemoteProjectDialog.show({ organizationId: selectedOrgId });
+        await CreateRemoteProjectDialog.show();
 
       if (result.action === 'created' && result.project) {
         appNavigation.goToProject(result.project.id);
@@ -253,7 +194,7 @@ export function SharedAppLayout() {
     } catch {
       // Dialog cancelled
     }
-  }, [selectedOrgId, appNavigation]);
+  }, [appNavigation]);
 
   const content = (
     <SyncErrorProvider>

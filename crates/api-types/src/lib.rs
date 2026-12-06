@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Deserializer};
 
+pub mod board_member;
 pub mod identity;
 pub mod issue;
 pub mod issue_assignee;
@@ -19,7 +20,6 @@ pub mod issue_relationship;
 pub mod issue_search_mcp;
 pub mod issue_tag;
 pub mod notification;
-pub mod organization_member;
 pub mod organizations;
 pub mod project;
 pub mod project_status;
@@ -28,10 +28,10 @@ pub mod pull_requests_local;
 pub mod response;
 pub mod selected_skill;
 pub mod tag;
-pub mod user;
 pub mod workspace;
 pub mod workspaces;
 
+pub use board_member::*;
 pub use identity::*;
 pub use issue::*;
 pub use issue_assignee::*;
@@ -42,7 +42,6 @@ pub use issue_follower::*;
 pub use issue_relationship::*;
 pub use issue_tag::*;
 pub use notification::*;
-pub use organization_member::*;
 pub use organizations::*;
 pub use project::*;
 pub use project_status::*;
@@ -51,7 +50,6 @@ pub use pull_requests_local::*;
 pub use response::*;
 pub use selected_skill::*;
 pub use tag::*;
-pub use user::*;
 pub use workspace::*;
 pub use workspaces::*;
 

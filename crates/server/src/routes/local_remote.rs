@@ -7,15 +7,14 @@ pub(crate) mod issue_relations;
 mod issue_update_tests;
 pub(crate) mod issue_versions;
 use api_types::{
-    CreateIssueAssigneeRequest, CreateIssueCommentReactionRequest, CreateIssueCommentRequest,
-    CreateIssueFollowerRequest, CreateIssueRelationshipRequest, CreateIssueRequest,
-    CreateIssueTagRequest, CreateProjectRequest, CreateProjectStatusRequest, CreateTagRequest,
-    DeleteResponse, Issue, IssueAssignee, IssueComment, IssueCommentReaction, IssueFollower,
-    IssuePriority, IssueRelationship, IssueRelationshipType, IssueSummary, IssueTag,
-    ListMembersResponse, ListOrganizationsResponse, MemberRole, MutationResponse,
-    OrganizationMember, OrganizationMemberWithProfile, OrganizationWithRole, Project,
-    ProjectStatus, ProjectStatusKind, Tag, UpdateIssueCommentRequest, UpdateIssueRequest,
-    UpdateProjectRequest, UpdateProjectStatusRequest, UpdateTagRequest, User, Workspace,
+    BoardMember, BoardMembersResponse, CreateIssueAssigneeRequest,
+    CreateIssueCommentReactionRequest, CreateIssueCommentRequest, CreateIssueFollowerRequest,
+    CreateIssueRelationshipRequest, CreateIssueRequest, CreateIssueTagRequest,
+    CreateProjectRequest, CreateProjectStatusRequest, CreateTagRequest, DeleteResponse, Issue,
+    IssueAssignee, IssueComment, IssueCommentReaction, IssueFollower, IssuePriority,
+    IssueRelationship, IssueRelationshipType, IssueSummary, IssueTag, MemberRole, MutationResponse,
+    Project, ProjectStatus, ProjectStatusKind, Tag, UpdateIssueCommentRequest, UpdateIssueRequest,
+    UpdateProjectRequest, UpdateProjectStatusRequest, UpdateTagRequest, Workspace,
 };
 use axum::{
     Router,
@@ -41,11 +40,6 @@ const DEFAULT_TAGS: [(&str, &str); 4] = [
     ("survey", "205 100% 40%"),
     ("system", "0 0% 50%"),
 ];
-
-#[derive(Debug, Deserialize)]
-struct OrganizationQuery {
-    organization_id: Option<Uuid>,
-}
 
 #[derive(Debug, Deserialize)]
 struct ProjectQuery {
@@ -151,13 +145,7 @@ struct BulkUpdateIssuesRequest {
 
 pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {
     Router::new()
-        .route("/v1/organizations", get(list_organizations))
-        .route("/v1/organizations/{org_id}/members", get(list_members))
-        .route(
-            "/v1/fallback/organization_members",
-            get(fallback_organization_members),
-        )
-        .route("/v1/fallback/users", get(fallback_users))
+        .route("/v1/members", get(list_members))
         .route("/v1/fallback/projects", get(fallback_projects))
         .route(
             "/v1/fallback/project_statuses",
@@ -265,10 +253,6 @@ fn local_user_id() -> Uuid {
     server_access::actor_id()
 }
 
-fn local_org_id() -> Uuid {
-    Uuid::from_u128(2)
-}
-
 fn txid() -> i64 {
     Utc::now().timestamp_millis()
 }
@@ -344,12 +328,11 @@ async fn ensure_project_metadata(pool: &SqlitePool) -> Result<(), ApiError> {
         sqlx::query(
             r#"
             INSERT INTO local_project_metadata
-                (project_id, organization_id, color, sort_order)
-            VALUES (?, ?, ?, ?)
+                (project_id, color, sort_order)
+            VALUES (?, ?, ?)
             "#,
         )
         .bind(project_id)
-        .bind(local_org_id())
         .bind(LOCAL_PROJECT_COLOR)
         .bind(sort_order)
         .execute(pool)
@@ -362,7 +345,6 @@ async fn ensure_project_metadata(pool: &SqlitePool) -> Result<(), ApiError> {
 fn project_from_row(row: &SqliteRow) -> Result<Project, sqlx::Error> {
     Ok(Project {
         id: row.try_get("id")?,
-        organization_id: row.try_get("organization_id")?,
         name: row.try_get("name")?,
         key: row.try_get("key")?,
         color: row.try_get("color")?,
@@ -379,7 +361,6 @@ async fn list_local_projects(pool: &SqlitePool) -> Result<Vec<Project>, ApiError
         r#"
         SELECT
             p.id,
-            m.organization_id,
             p.name,
             p.key,
             m.color,
@@ -388,11 +369,9 @@ async fn list_local_projects(pool: &SqlitePool) -> Result<Vec<Project>, ApiError
             p.updated_at
         FROM projects p
         JOIN local_project_metadata m ON m.project_id = p.id
-        WHERE m.organization_id = ?
         ORDER BY m.sort_order ASC, p.created_at ASC
         "#,
     )
-    .bind(local_org_id())
     .fetch_all(pool)
     .await?;
 
@@ -412,7 +391,6 @@ pub(crate) async fn get_local_project(
         r#"
         SELECT
             p.id,
-            m.organization_id,
             p.name,
             p.key,
             m.color,
@@ -463,12 +441,11 @@ async fn create_local_project(
     sqlx::query(
         r#"
         INSERT INTO local_project_metadata
-            (project_id, organization_id, color, sort_order)
-        VALUES (?, ?, ?, ?)
+            (project_id, color, sort_order)
+        VALUES (?, ?, ?)
         "#,
     )
     .bind(project_id)
-    .bind(local_org_id())
     .bind(request.color)
     .bind(sort_order)
     .execute(&mut *tx)
@@ -1556,46 +1533,19 @@ async fn list_user_workspaces(pool: &SqlitePool) -> Result<Vec<Workspace>, ApiEr
     Ok(workspaces)
 }
 
-async fn list_organizations() -> ResponseJson<ListOrganizationsResponse> {
-    let now = Utc::now();
-    ResponseJson(ListOrganizationsResponse {
-        organizations: vec![OrganizationWithRole {
-            id: local_org_id(),
-            name: "Local".to_string(),
-            slug: "local".to_string(),
-            is_personal: true,
-            issue_prefix: "LOCAL".to_string(),
-            created_at: now,
-            updated_at: now,
-            user_role: if server_access::actor_is_admin() {
-                MemberRole::Admin
-            } else {
-                MemberRole::Member
-            },
-        }],
-    })
-}
-
-async fn visible_members(
-    pool: &SqlitePool,
-) -> Result<Vec<OrganizationMemberWithProfile>, ApiError> {
-    if server_access::actor_issuer() == "urn:lvk:local" {
-        return Ok(vec![OrganizationMemberWithProfile {
+async fn visible_members(pool: &SqlitePool, issuer: &str) -> Result<Vec<BoardMember>, ApiError> {
+    if issuer == "urn:lvk:local" {
+        return Ok(vec![BoardMember {
             user_id: Uuid::from_u128(1),
             role: MemberRole::Admin,
-            joined_at: Utc::now(),
-            first_name: Some("Local".into()),
-            last_name: None,
-            username: Some("local".into()),
-            email: None,
-            avatar_url: None,
+            display_name: "Local".into(),
         }]);
     }
     let rows = sqlx::query("SELECT id,display_name,role FROM access_members WHERE issuer=? AND state='active' ORDER BY created_at")
-        .bind(server_access::actor_issuer()).fetch_all(pool).await?;
+        .bind(issuer).fetch_all(pool).await?;
     rows.iter()
         .map(|row| {
-            Ok(OrganizationMemberWithProfile {
+            Ok(BoardMember {
                 user_id: Uuid::parse_str(row.try_get::<&str, _>("id")?)
                     .map_err(|_| ApiError::BadRequest("Invalid member identity".into()))?,
                 role: if row.try_get::<&str, _>("role")? == "admin" {
@@ -1603,88 +1553,22 @@ async fn visible_members(
                 } else {
                     MemberRole::Member
                 },
-                joined_at: Utc::now(),
-                first_name: Some(row.try_get("display_name")?),
-                last_name: None,
-                username: None,
-                email: None,
-                avatar_url: None,
+                display_name: row.try_get("display_name")?,
             })
         })
         .collect()
 }
 async fn list_members(
     State(deployment): State<DeploymentImpl>,
-    Path(_org_id): Path<Uuid>,
-) -> Result<ResponseJson<ListMembersResponse>, ApiError> {
-    Ok(ResponseJson(ListMembersResponse {
-        members: visible_members(&deployment.db().pool).await?,
+) -> Result<ResponseJson<BoardMembersResponse>, ApiError> {
+    Ok(ResponseJson(BoardMembersResponse {
+        members: visible_members(&deployment.db().pool, &server_access::actor_issuer()).await?,
     }))
-}
-async fn fallback_organization_members(
-    State(deployment): State<DeploymentImpl>,
-    Query(query): Query<OrganizationQuery>,
-) -> Result<ResponseJson<Value>, ApiError> {
-    if query.organization_id != Some(local_org_id()) {
-        return Ok(empty_rows("organization_member_metadata"));
-    }
-    let members = visible_members(&deployment.db().pool)
-        .await?
-        .into_iter()
-        .map(|m| OrganizationMember {
-            organization_id: local_org_id(),
-            user_id: m.user_id,
-            role: m.role,
-            joined_at: m.joined_at,
-            last_seen_at: None,
-        })
-        .collect::<Vec<_>>();
-    Ok(ResponseJson(
-        json!({"organization_member_metadata":members}),
-    ))
-}
-async fn fallback_users(
-    State(deployment): State<DeploymentImpl>,
-    Query(query): Query<OrganizationQuery>,
-) -> Result<ResponseJson<Value>, ApiError> {
-    if query.organization_id != Some(local_org_id()) {
-        return Ok(empty_rows("users"));
-    }
-    let mut users = visible_members(&deployment.db().pool)
-        .await?
-        .into_iter()
-        .map(|m| User {
-            id: m.user_id,
-            email: String::new(),
-            first_name: m.first_name,
-            last_name: None,
-            username: m.username,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        })
-        .collect::<Vec<_>>();
-    if !users.iter().any(|u| u.id == Uuid::from_u128(1)) {
-        users.push(User {
-            id: Uuid::from_u128(1),
-            email: String::new(),
-            first_name: Some("Legacy local user (unattributed)".into()),
-            last_name: None,
-            username: None,
-            created_at: Utc::now(),
-            updated_at: Utc::now(),
-        });
-    }
-    Ok(ResponseJson(json!({"users":users})))
 }
 
 async fn fallback_projects(
     State(deployment): State<DeploymentImpl>,
-    Query(query): Query<OrganizationQuery>,
 ) -> Result<ResponseJson<Value>, ApiError> {
-    if query.organization_id != Some(local_org_id()) {
-        return Ok(empty_rows("projects"));
-    }
-
     let projects = list_local_projects(&deployment.db().pool).await?;
     Ok(ResponseJson(json!({ "projects": projects })))
 }
@@ -2508,6 +2392,68 @@ mod tests {
     };
 
     #[tokio::test]
+    async fn board_members_include_only_active_members_of_the_actor_issuer() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../../../db/migrations/20261015000000_server_access.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let owner = Uuid::new_v4();
+        let member = Uuid::new_v4();
+        for (id, issuer, state, role) in [
+            (owner, "issuer-a", "active", "admin"),
+            (member, "issuer-a", "active", "member"),
+            (Uuid::new_v4(), "issuer-a", "disabled", "member"),
+            (Uuid::new_v4(), "issuer-a", "pending", "member"),
+            (Uuid::new_v4(), "issuer-b", "active", "member"),
+        ] {
+            sqlx::query(
+                "INSERT INTO access_members(id,issuer,subject,display_name,state,role,created_at) VALUES(?,?,?,?,?,?,1)",
+            )
+            .bind(id.to_string())
+            .bind(issuer)
+            .bind(id.to_string())
+            .bind(role)
+            .bind(state)
+            .bind(role)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let members = super::visible_members(&pool, "issuer-a").await.unwrap();
+        assert_eq!(members.len(), 2);
+        assert!(
+            members
+                .iter()
+                .any(|row| row.user_id == owner && row.role == api_types::MemberRole::Admin)
+        );
+        assert!(
+            members
+                .iter()
+                .any(|row| row.user_id == member && row.role == api_types::MemberRole::Member)
+        );
+        assert!(
+            super::visible_members(&pool, "urn:lvk:internal")
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let local = super::visible_members(&pool, "urn:lvk:local")
+            .await
+            .unwrap();
+        assert_eq!(local.len(), 1);
+        assert_eq!(local[0].user_id, Uuid::from_u128(1));
+        assert_eq!(local[0].role, api_types::MemberRole::Admin);
+    }
+
+    #[tokio::test]
     async fn project_preset_changes_never_reconfigure_existing_workspace() {
         use db::models::{
             repo::Repo,
@@ -2899,7 +2845,7 @@ mod tests {
         old.run(&pool).await.unwrap();
         let p = Uuid::new_v4();
         let other = Uuid::new_v4();
-        let org = Uuid::new_v4();
+        let org = Uuid::from_u128(2);
         for id in [p, other] {
             sqlx::query("INSERT INTO projects(id,name) VALUES(?,'original project')")
                 .bind(id)
@@ -2971,6 +2917,7 @@ mod tests {
         for (table, rows) in tables.iter().zip(&before) {
             assert_eq!(*rows, dump(&pool, table).await, "migration changed {table}");
         }
+        db::run_migrations(&pool).await.unwrap();
         // Existing non-design-note constraints still reject DELETE, atomically.
         let repo = Uuid::new_v4();
         sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/synthetic/retention','fixture','fixture')").bind(repo).execute(&pool).await.unwrap();
@@ -3013,16 +2960,14 @@ mod tests {
         super::delete_project_preserving_design_history(&pool, p)
             .await
             .unwrap();
-        let identity: (String, Uuid, Option<String>) = sqlx::query_as(
-            "SELECT name,organization_id,deleted_at FROM design_note_projects WHERE id=?",
-        )
-        .bind(p)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+        let identity: (String, Option<String>) =
+            sqlx::query_as("SELECT name,deleted_at FROM design_note_projects WHERE id=?")
+                .bind(p)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(identity.0, "name at deletion");
-        assert_eq!(identity.1, org);
-        assert!(identity.2.is_some());
+        assert!(identity.1.is_some());
         assert_eq!(
             sqlx::query_scalar::<_, i64>(
                 "SELECT count(*) FROM local_project_metadata WHERE project_id=?"
@@ -3106,7 +3051,6 @@ mod tests {
             r#"
             CREATE TABLE local_project_metadata (
                 project_id BLOB PRIMARY KEY,
-                organization_id BLOB NOT NULL,
                 color TEXT NOT NULL DEFAULT '210 80% 52%',
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
@@ -3398,7 +3342,6 @@ mod tests {
     fn project_request(key: &str) -> CreateProjectRequest {
         CreateProjectRequest {
             id: None,
-            organization_id: super::local_org_id(),
             name: "Project".into(),
             key: key.into(),
             color: "blue".into(),
@@ -3451,7 +3394,7 @@ mod tests {
         }
         assert!(
             serde_json::from_value::<CreateProjectRequest>(serde_json::json!({
-                "organization_id":super::local_org_id(),"name":"No key","color":"blue"
+                "name":"No key","color":"blue"
             }))
             .is_err()
         );
@@ -4092,7 +4035,6 @@ mod tests {
                 &pool,
                 CreateProjectRequest {
                     id: None,
-                    organization_id: super::local_org_id(),
                     name: format!("Project {project_index}"),
                     key: format!("PR{project_index}"),
                     color: "210 80% 52%".into(),
@@ -4175,7 +4117,6 @@ mod tests {
             &pool,
             CreateProjectRequest {
                 id: None,
-                organization_id: super::local_org_id(),
                 name: "Tagged Project".to_string(),
                 key: "TAG".into(),
                 color: "210 80% 52%".to_string(),
@@ -4204,7 +4145,6 @@ mod tests {
             &pool,
             CreateProjectRequest {
                 id: None,
-                organization_id: super::local_org_id(),
                 name: "classification".into(),
                 key: "CLASS".into(),
                 color: "blue".into(),

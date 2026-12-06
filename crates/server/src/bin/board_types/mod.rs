@@ -4,12 +4,11 @@ use api_types::{
     CreateIssueTagRequest, CreateProjectRequest, CreateProjectStatusRequest, CreateTagRequest,
     Issue, IssueAssignee, IssueComment, IssueCommentReaction, IssueFollower, IssuePriority,
     IssueRelationship, IssueRelationshipType, IssueSortField, IssueSummary, IssueTag,
-    ListIssuesQuery, ListIssuesResponse, MemberRole, Notification, NotificationGroupKind,
-    NotificationPayload, NotificationType, OrganizationMember, Project, ProjectStatus,
-    ProjectStatusKind, PullRequest, PullRequestIssue, PullRequestStatus, SearchIssuesRequest,
-    SortDirection, Tag, UpdateIssueCommentReactionRequest, UpdateIssueCommentRequest,
-    UpdateIssueRequest, UpdateProjectRequest, UpdateProjectStatusRequest, UpdateTagRequest, User,
-    UserData, Workspace,
+    ListIssuesQuery, ListIssuesResponse, Notification, NotificationGroupKind, NotificationPayload,
+    NotificationType, Project, ProjectStatus, ProjectStatusKind, PullRequest, PullRequestIssue,
+    PullRequestStatus, SearchIssuesRequest, SortDirection, Tag, UpdateIssueCommentReactionRequest,
+    UpdateIssueCommentRequest, UpdateIssueRequest, UpdateProjectRequest,
+    UpdateProjectStatusRequest, UpdateTagRequest, Workspace,
 };
 mod contracts;
 use contracts::{all_mutation_definitions, all_shape_routes};
@@ -55,10 +54,6 @@ pub fn export_shapes() -> String {
         PullRequest::decl(),
         PullRequestIssue::decl(),
         SortDirection::decl(),
-        UserData::decl(),
-        User::decl(),
-        MemberRole::decl(),
-        OrganizationMember::decl(),
         // Mutation request types
         CreateProjectRequest::decl(),
         UpdateProjectRequest::decl(),

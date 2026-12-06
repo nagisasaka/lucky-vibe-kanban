@@ -104,7 +104,6 @@ try {
   });
   const projectId = (
     await api("/api/local/v1/projects", "POST", {
-      organization_id: "00000000-0000-0000-0000-000000000002",
       name: "Issue acceptance fixture",
       key: "ACCEPT",
       color: "#6366f1",

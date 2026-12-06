@@ -1,31 +1,55 @@
 ---
 type: concept
-title: 組織とメンバー
-description: local Board の組織、認証主体とメンバーの境界。
-tags: [organization, membership, authorization]
+title: ボードのメンバーと認証主体
+description: ボードに表示されるメンバー、認証主体と管理権限、旧 Organization の移行。
+tags: [membership, authorization, board, organization]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-06T12:22:54.417Z
 sources:
+  - id: openwiki-source-da6831e80a76b71f64f2a718
+    resource: repo://crates/db/migrations/20261206000000_remove_local_organization.sql
+  - id: openwiki-source-0927a386291f6153c004ae53
+    resource: repo://crates/mcp/src/task_server/tools/organizations.rs
+  - id: openwiki-source-20b72970921fabf5b536668c
+    resource: repo://crates/server-access/src/handlers.rs
   - id: openwiki-source-9d15c737f5e087237387893e
     resource: repo://crates/server-access/src/store.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-1ffb01d1ba3953937e0771bf
+    resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-699012344cbfd472d165f098
+    resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
+  - id: openwiki-source-ad2aad6bbf739a7df88e9f48
+    resource: repo://crates/server/src/routes/local_remote/board_api/projects.rs
+  - id: openwiki-source-b37734697a06dd5ddb19a3dc
+    resource: repo://packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx
+  - id: openwiki-source-385ab201194f6ae1e9ac21c7
+    resource: repo://packages/web-core/src/shared/hooks/useBoardMembers.ts
+  - id: openwiki-source-5ea1902fdf1213351e6386d9
+    resource: repo://packages/web-core/src/shared/lib/api.ts
+generated: { by: "codex", at: "2026-12-06T12:22:54.417Z" }
 ---
 
-# Organization と Member
+# ボードのメンバーと認証主体
 
-LVK の local Board は固定 Organization を使い、公開配置の本人は [サーバー認証](server-access.md) の actor で識別する。所属、権限、過去の所有者表示を変更するときに読む。認証の受付と作業の完了は[別の段階](../quickstart.md#操作の段階)である。[Board API](../../crates/server/src/routes/local_remote.rs)・[access](../../crates/server-access/src/lib.rs)
+LVK はボードの表示用メンバーを [サーバー認証](server-access.md) の主体から解決し、[Project](project.md) の一覧は直接取得する。担当者やコメントの表示、アクセス管理、旧 Organization からの移行を確認するときに読む。[ボード API](../../crates/server/src/routes/local_remote.rs)
 
 ## メンバーを識別する
 
-Local mode の user は固定 local identity である。Basic と Auth0 は認証済み actor の ID を使い、UI も access gate が得た本人 ID を使う。過去の Workspace の固定所有者を現在の利用者へ書き換えない。[local identity](../../packages/web-core/src/shared/lib/localIdentity.ts)・[access](../../crates/server-access/src/lib.rs)
+Local モードでは固定の Local ユーザーを使う。Basic と Auth0 では認証済みの主体の ID を使い、Web もサーバー認証から得た本人 ID を使う。Auth0 の新規メンバーは issuer と subject の組で記録し、管理者の承認まで pending になる。ブラウザーセッションは active メンバーと認証設定のリビジョンに結び付く。最後の active 管理者は無効化・降格できない。[本人情報](../../packages/web-core/src/shared/lib/localIdentity.ts)・[認証ストア](../../crates/server-access/src/store.rs)・[メンバー管理](../../crates/server-access/src/handlers.rs)
 
-Auth0 の本人は issuer と subject で識別する。初回ログインだけでは active にならず、管理者の承認を待つ。最後の active admin は無効化・降格できない。固定 Organization は tenant 分離や全員が admin である証明ではない。[identity](../../crates/server-access/src/store.rs)・[member 管理](../../crates/server-access/src/handlers.rs)
+Web の表示用一覧は `GET /api/local/v1/members` を使う。Local 主体には固定の Local メンバーを返し、他の主体には同じ issuer の active メンバーだけを返す。応答は ID、表示名、ロールを含む。承認待ちや無効化済みのメンバーを確認・管理する操作には管理者権限が要る。[表示用 API](../../crates/server/src/routes/local_remote.rs)・[管理 API](../../crates/server-access/src/handlers.rs)
 
-Board の member 表示は現在 actor の issuer に属する active member を読む。過去の固定 ID は帰属不明の legacy user として残す。旧 Cloud の Invitation、組織単位の隔離や同じメールによるアカウント統合を現行機能と扱わない。[表示](../../crates/server/src/routes/local_remote.rs)
+旧 `fallback_users` が補っていた `Legacy local user (unattributed)` は現行一覧から廃止された。コメントの表示は保存済みの著者 ID でメンバーを引き、見つからない場合は不明なユーザーとして表示する。[メンバー参照](../../packages/web-core/src/shared/hooks/useBoardMembers.ts)・[コメント表示](../../packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx)
+
+## 旧 Organization からの移行
+
+前進マイグレーションは Project と保持用 Design Note Project の Organization 列、UI 設定の旧選択キーを取り除く。想定外の値を検出した場合は移行を中止し、保持用行では既存の NULL を許容する。Project 削除時の名前と削除時刻の記録は、作り直したトリガーで保持する。共有 dev に適用する前に、移行前の版へ回復できるよう整合したバックアップと復旧方法を確認する。[マイグレーション](../../crates/db/migrations/20261206000000_remove_local_organization.sql)・[バックアップと復元](../operations/server-container.md#更新前のバックアップと復元検証)
+
+既存 stdio が使う旧 Board HTTP 読み取りでは、Organization の一覧・メンバーと Project の一覧・詳細に従来の外形を残す。固定 UUID はこの互換経路で合成される。消費側の移行と旧入口の撤去は LOCAL-610 が扱う。[旧 Board 入口](../../crates/server/src/routes/local_remote/board_api/mod.rs)・[旧 Project 入口](../../crates/server/src/routes/local_remote/board_api/projects.rs)
 
 ## 無効化時の確認
 
-Member の無効化や session 失効は新規要求と継続接続の認証に影響する。すでに受理された agent 作業の自動取消を意味せず、同じ OS 実行ユーザーのファイル権限も別である。[WebSocket](../../crates/server/src/middleware/websocket.rs)・[運用境界](../operations/server-container.md)
+メンバーの無効化やセッション失効は新規要求と継続接続の認証に影響する。すでに受理されたエージェントの作業と、同じ OS 実行ユーザーのファイル権限は、それぞれの仕組みで管理される。認証の受付と作業の完了は[操作の別段階](../quickstart.md#操作の段階)にあたる。[WebSocket](../../crates/server/src/middleware/websocket.rs)・[運用境界](../operations/server-container.md)
 
-実 Auth0・外部 client の受入は fixture の成功と別に確認する。初期設定と回復、provider ログインの違いは[サーバー認証](server-access.md)と[provider](../integrations/agent-providers.md)を参照する。[access tests](../../crates/server-access/src/tests.rs)
+実 Auth0・外部クライアントでの受入は fixture の検証範囲外である。初期設定と回復、provider ログインは[サーバー認証](server-access.md)と[エージェント provider](../integrations/agent-providers.md)を参照する。[認証テスト](../../crates/server-access/src/tests.rs)

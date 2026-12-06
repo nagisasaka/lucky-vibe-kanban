@@ -39,7 +39,6 @@ function inspect(
         settings: {},
         projects: {},
         tasks: {},
-        organization: {},
         ...namespaces,
       };
       const namespaceJson = Object.entries(translations).map(
@@ -442,7 +441,7 @@ test("requires English and validates catalog metadata, namespace names and leave
   assert.equal(report.summary["invalid-name"], 1);
   assert.equal(report.summary["empty-or-invalid"], 1);
   assert.equal(report.summary["invalid-catalog"], 1);
-  assert.equal(report.summary["missing-namespace"], 4);
+  assert.equal(report.summary["missing-namespace"], 3);
 });
 
 test("checks interpolation and unknown keys in partial dictionaries, including new plural forms", () => {

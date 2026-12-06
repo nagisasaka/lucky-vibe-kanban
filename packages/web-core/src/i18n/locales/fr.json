@@ -558,7 +558,6 @@
       "appBar": {
         "kanban": {}
       },
-      "personal": "Personal",
       "askQuestion": {
         "title": "L'agent pose une question",
         "selectMultiple": "sélection multiple",
@@ -1515,18 +1514,16 @@
         },
         "remoteProjects": {
           "title": "Projets",
-          "description": "Manage cloud-synced projects across organizations.",
+          "description": "Gérez les projets, les tableaux et l’espace de travail utilisé sur cet appareil.",
           "loading": "Loading remote projects...",
-          "loadError": "Failed to load organizations",
+          "loadError": "Impossible de charger les projets",
           "noProjects": "No projects yet. Create one to get started.",
-          "selectOrg": "Select an organization",
           "createSuccess": "Project created successfully",
           "deleteSuccess": "Project deleted successfully",
           "nameRequired": "Project name is required",
           "saveSuccess": "Project updated successfully",
           "saveError": "Failed to update project",
           "columns": {
-            "organizations": "Organizations",
             "projects": "Projects"
           },
           "actions": {
@@ -1669,7 +1666,7 @@
     "projects": {
       "createProjectDialog": {
         "title": "Create Project",
-        "description": "Create a new project in this organization.",
+        "description": "Créez un projet sur ce serveur.",
         "nameLabel": "Project name",
         "namePlaceholder": "Enter project name",
         "selectColor": "Select project color",
@@ -2166,38 +2163,6 @@
         "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
         "failed": "Failed"
       }
-    },
-    "organization": {
-      "createDialog": {},
-      "inviteDialog": {},
-      "roles": {
-        "member": "Membre",
-        "admin": "Administrateur"
-      },
-      "memberList": {
-        "you": "Vous"
-      },
-      "invitationList": {},
-      "settings": {
-        "title": "Paramètres de l'organisation",
-        "description": "Gérez les membres et les permissions de l'organisation",
-        "selectLabel": "Sélectionner une organisation",
-        "selectPlaceholder": "Sélectionner une organisation",
-        "selectHelper": "Choisissez une organisation pour voir et gérer ses membres",
-        "noOrganizations": "Aucune organisation disponible",
-        "loadingOrganizations": "Chargement des organisations...",
-        "loadError": "Échec du chargement des organisations",
-        "dangerZone": "Zone de danger",
-        "dangerZoneDescription": "Actions irréversibles et destructives",
-        "deleteOrganization": "Supprimer l'organisation",
-        "deleteOrganizationDescription": "Supprime définitivement cette organisation et toutes ses données",
-        "confirmDelete": "Êtes-vous sûr de vouloir supprimer {{orgName}} ? Cette action est irréversible.",
-        "deleteSuccess": "Organisation supprimée avec succès",
-        "deleteError": "Échec de la suppression de l'organisation"
-      },
-      "loginRequired": {},
-      "billing": {},
-      "personalOrg": {}
     }
   }
 }

@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-06T12:22:54.417Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs
@@ -39,7 +39,11 @@ sources:
     resource: repo://packages/web-core/src/features/kanban/model/hooks/useKanbanFilters.ts
   - id: openwiki-source-e0c2de9e01617a8949b78360
     resource: repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+  - id: openwiki-source-b08bc4b26d5050081ad17d9b
+    resource: repo://packages/web-core/src/shared/hooks/useBoardProjects.ts
+  - id: openwiki-source-d7fe437fc18ac571f2423f37
+    resource: repo://shared/remote-types.ts
+generated: { by: "codex", at: "2026-12-06T12:22:54.417Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -47,6 +51,8 @@ generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 [Project](project.md) は関連する仕事、状態列、分類を集める単位である。[Issue](issue.md) は達成したい仕事で、Board の Card として表示する。作業場所は [Workspace](workspace.md)、会話と実行は [Session・Agent Run](session-and-agent-run.md) が持ち、一つの Issue に複数の実施を関連付けられる。[schema](../../crates/db/migrations/20260427000000_local_kanban.sql)・[操作の段階](../quickstart.md#操作の段階)
 
 ## Project と仕事の識別
+
+Web は認証後に Organization の選択を介さず Project 一覧を取得する。一覧は Project 設定の並び順と作成時刻で整列する。表示用メンバーと旧 stdio の扱いは [ボードのメンバーと認証主体](organization-and-membership.md) を参照する。[Project 購読](../../packages/web-core/src/shared/hooks/useBoardProjects.ts)・[Project 一覧](../../crates/server/src/routes/local_remote.rs)
 
 Project の Repo 群は新規 Workspace の作成プリセットであり、既存 Workspace の branch や Repo 構成を所有しない。作成時に選んだ Repo と target branch は Workspace に保存する。プリセットを後で変更しても既存作業場所は変わらない。[Workspace 作成](../../crates/server/src/routes/workspaces/create.rs)・[Workspace](workspace.md)
 

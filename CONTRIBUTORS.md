@@ -23,8 +23,8 @@ A maintainer must review pull requests before they are merged into any productio
    the reference. Add one JSON file in that directory, named after its
    canonical BCP 47 tag, such as `pt-BR.json` with `"locale": "pt-BR"`.
    Set `name` to the language name as its speakers write it.
-3. In `translations`, include the five namespace objects `common`, `settings`,
-   `projects`, `tasks`, and `organization`. Copy the keys you translate from
+3. In `translations`, include the four namespace objects `common`, `settings`,
+   `projects`, and `tasks`. Copy the keys you translate from
    English and preserve interpolation variables such as `{{name}}`.
    Use the [i18next plural forms](https://www.i18next.com/translation-function/plurals)
    for your locale. Leave untranslated keys out or use empty strings to display

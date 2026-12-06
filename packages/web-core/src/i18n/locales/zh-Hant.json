@@ -1022,7 +1022,6 @@
       "appBar": {
         "kanban": {}
       },
-      "personal": "個人",
       "askQuestion": {
         "title": "代理正在提問",
         "selectMultiple": "多選",
@@ -1524,18 +1523,16 @@
         },
         "remoteProjects": {
           "title": "專案",
-          "description": "管理跨組織同步的雲端專案。",
+          "description": "管理專案詳細資料、看板和此裝置使用的工作區。",
           "loading": "正在載入遠端專案...",
-          "loadError": "載入組織失敗",
+          "loadError": "無法載入專案",
           "noProjects": "尚無專案。建立一個專案後即可開始。",
-          "selectOrg": "選擇一個組織",
           "createSuccess": "專案建立成功",
           "deleteSuccess": "專案刪除成功",
           "nameRequired": "請輸入專案名稱",
           "saveSuccess": "專案更新成功",
           "saveError": "更新專案失敗",
           "columns": {
-            "organizations": "組織",
             "projects": "專案"
           },
           "actions": {
@@ -1679,7 +1676,7 @@
     "projects": {
       "createProjectDialog": {
         "title": "Create Project",
-        "description": "Create a new project in this organization.",
+        "description": "在此伺服器上建立新專案。",
         "nameLabel": "Project name",
         "namePlaceholder": "Enter project name",
         "selectColor": "Select project color",
@@ -2149,38 +2146,6 @@
         "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
         "failed": "Failed"
       }
-    },
-    "organization": {
-      "createDialog": {},
-      "inviteDialog": {},
-      "roles": {
-        "member": "成員",
-        "admin": "管理員"
-      },
-      "memberList": {
-        "you": "您"
-      },
-      "invitationList": {},
-      "settings": {
-        "title": "組織設定",
-        "description": "管理組織成員與權限",
-        "selectLabel": "選擇組織",
-        "selectPlaceholder": "選擇組織",
-        "selectHelper": "選擇要查看與管理成員的組織",
-        "noOrganizations": "沒有可用的組織",
-        "loadingOrganizations": "載入組織中...",
-        "loadError": "載入組織失敗",
-        "dangerZone": "危險區域",
-        "dangerZoneDescription": "不可逆且具破壞性的操作",
-        "deleteOrganization": "刪除組織",
-        "deleteOrganizationDescription": "永久刪除此組織及其所有資料",
-        "confirmDelete": "您確定要刪除 {{orgName}} 嗎？此操作無法復原。",
-        "deleteSuccess": "組織刪除成功",
-        "deleteError": "刪除組織失敗"
-      },
-      "loginRequired": {},
-      "billing": {},
-      "personalOrg": {}
     }
   }
 }

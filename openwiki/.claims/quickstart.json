@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f9c12a280a1c4e0a56fe31f201510219dd3ff5c5c0a55603d707ed8c45a78c04",
+  "pageVersion": "sha256:a7d84a8d256168ad81b3567563eeefd4944e420eca9c47c4c5f7d78ab8fd71ad",
   "claims": [
     {
       "id": "claim_ca95919679ac4cc897fed6ae0d11c36e",
@@ -32,7 +32,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx",
-          "version": "repo-file-v1:sha256:7b077148099edfb57980a1f98ea8e8361d0b131fc892fa6b6e9b05026f15baa7"
+          "version": "repo-file-v1:sha256:e5f7cf99cbb6c40fb6c622c474ced8319d852d3882564a27c181d443f06fb9fc"
         }
       ]
     },
@@ -41,15 +41,15 @@
       "statement": "起票フォームは画面から指定された列を初期値に使い、指定がない場合は固定 TODO を使う。各列の追加ボタンからはその列の ID を渡す。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1190-L1201",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1197-L1208",
           "version": "repo-lines-v1:sha256:0f62cf4d3574eee2395ad0537cb137e89f2bd63ab6e6f2f1043c36c8039193f1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMmEyMWY5YWNkYWY3OWJhOGIxNjQzYzM0ZGQ0YWFlMGJjNzU1YmFlNmM2NWNhOWNiYTZhMDFjY2IzZDQzOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYwMzI4ZTRiNTEwZjUzYWVkMTQ0ZDk0OWIwMTA1ZjZhODk5YjJmMDkxNTNlMDQ1MzlhNGE0Y2UwNWM4NmFhYTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE0M2Y1Y2QwNDJmOWU1OTE2MzI2OGM0ZDU2ZGU3ZTA3NjM2N2U2ZTk4NjIyZjEwOGY5NTdlZWI2Yzg2ODJmM2MifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1644-L1652",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L1643-L1651",
           "version": "repo-lines-v1:sha256:2db3cb4857a1935104e54f6f6cbc98112751d5c228e5054f06bdbfe3ba0cc204:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMGIzMGQ0ZjUxNWFhY2MzZGNmM2RlYmNhYTZlNmYxZDI5YjQ3MThkNWMyODNlZDM2MmM1NzQ2ZDFjMDg3OWFlZSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMTE5OTdmZTUzOTc1YzA3MDIyM2ZjZWU2OGI1MzJiYWJhODI4N2NkY2M1Yzg5OTBkYWFiOTgxMzA3MGJiYTE4MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzE3ZWU1ZjY2NTgyYTAyNjU2MzRlYzc2MDI2MWUwOWNhY2M0YjIxZDA4NTc5NjZmZDc3ZjU3ZDU5NTBhYjIzZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOGEyNzE0NjIxOTRkMTgzYmJlOTVmZWViY2JmY2RjMDZhYzk1YTQ2NDg3OGJiMzc1MDdjMzE0ODBlOGI5NjkyZiJ9"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L275-L293",
+          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L294-L312",
           "version": "repo-lines-v1:sha256:8b1ddb14044b5a6f78060631ab86719e68664b6aa73a6c173ae017730bff1a31:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMyZmQyNWY3ZTZhZDFlMjQ4YzRjMzFiODgxMTczN2FlMWFiMGY3NGVhZDIxMDViYzc0MTUxMjg0NDhhNTdiZDYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImVhYjRhMWMxYzgxYmE1NTA1MmFmMzZkNjRhZDM0ODQwNWY4ZjdlNTk3NTNjZDFiZDBmMTViMTQ0ZDAyNTMwMTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA0YjQ1MDU2YzQyNjM0NmQ1NzQ5MGY1ZmFlNmJlMjUwM2E1NzAxZDAwZDBlZjE5MzVjNTJkYmVhODc3NDY5MjkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY0OGM0YTQwMjIyM2IxOTYzYzczMWI2NTI0N2YwOTIwMGM1N2FkZmQxOTljOGU1ZWQ1ZjMwZTQxMjY4ZDVjNGYifQ"
         }
       ]
@@ -57,6 +57,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T23:56:25.347Z"
+    "at": "2026-12-06T12:22:54.417Z"
   }
 }

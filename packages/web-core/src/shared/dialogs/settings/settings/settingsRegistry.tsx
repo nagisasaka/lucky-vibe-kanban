@@ -93,9 +93,7 @@ export type SettingsSectionInitialState = {
   access: undefined;
   account: undefined;
   repos: { repoId?: string } | undefined;
-  'remote-projects':
-    | { organizationId?: string; projectId?: string }
-    | undefined;
+  'remote-projects': { projectId?: string } | undefined;
   agents: { executor?: string; variant?: string } | undefined;
   mcp: undefined;
   'mcp-integration': undefined;

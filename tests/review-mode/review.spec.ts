@@ -168,9 +168,7 @@ async function preparePushFixture(request: APIRequestContext, key: string, mask:
     expect(response.ok(), body).toBeTruthy();
     return JSON.parse(body);
   };
-  const { organizations } = await board("/organizations");
   const { data: project } = await board("/projects", {
-    organization_id: organizations[0].id,
     key,
     name: "PLAN Push fixture",
     color: "#008855",
@@ -743,9 +741,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect(response.ok(), text).toBeTruthy();
     return JSON.parse(text);
   };
-  const { organizations } = await board("/organizations");
   const { data: project } = await board("/projects", {
-    organization_id: organizations[0].id,
     key: "GOAL542",
     name: "Long Issue Goal fixture",
     color: "#008855",

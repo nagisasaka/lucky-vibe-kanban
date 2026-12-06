@@ -26,7 +26,7 @@ const counts = {
 };
 const add = (kind, file, line, value) =>
   findings.push({ kind, file, line, value });
-const namespaces = ["common", "settings", "projects", "tasks", "organization"];
+const namespaces = ["common", "settings", "projects", "tasks"];
 const requiredLocales = ["en", "ja"];
 const locales = Object.create(null);
 const catalogObjectPaths = new Map();

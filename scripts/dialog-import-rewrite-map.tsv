@@ -5,10 +5,7 @@
 @/features/command-bar/ui/dialogs/commandBar/	@/dialogs/command-bar/commandBar/
 @/features/command-bar/ui/dialogs/selections/	@/dialogs/command-bar/selections/
 @/features/command-bar/ui/dialogs/	@/dialogs/command-bar/
-@/features/settings/ui/dialogs/CreateOrganizationDialog	@/dialogs/org/CreateOrganizationDialog
-@/features/settings/ui/dialogs/CreateRemoteProjectDialog	@/dialogs/org/CreateRemoteProjectDialog
-@/features/settings/ui/dialogs/DeleteRemoteProjectDialog	@/dialogs/org/DeleteRemoteProjectDialog
-@/features/settings/ui/dialogs/InviteMemberDialog	@/dialogs/org/InviteMemberDialog
+@/features/settings/ui/dialogs/CreateRemoteProjectDialog	@/dialogs/kanban/CreateRemoteProjectDialog
 @/features/settings/ui/dialogs/GhCliSetupDialog	@/dialogs/auth/GhCliSetupDialog
 @/features/settings/ui/dialogs/OAuthDialog	@/dialogs/global/OAuthDialog
 @/features/settings/ui/dialogs/settings/	@/dialogs/settings/settings/
@@ -41,10 +38,7 @@
 @/components/ui-new/dialogs/settings/	@/dialogs/settings/settings/
 @/components/dialogs/global/OAuthDialog	@/dialogs/global/OAuthDialog
 @/components/dialogs/auth/GhCliSetupDialog	@/dialogs/auth/GhCliSetupDialog
-@/components/dialogs/org/CreateOrganizationDialog	@/dialogs/org/CreateOrganizationDialog
-@/components/dialogs/org/InviteMemberDialog	@/dialogs/org/InviteMemberDialog
-@/components/dialogs/org/CreateRemoteProjectDialog	@/dialogs/org/CreateRemoteProjectDialog
-@/components/dialogs/org/DeleteRemoteProjectDialog	@/dialogs/org/DeleteRemoteProjectDialog
+@/components/dialogs/org/CreateRemoteProjectDialog	@/dialogs/kanban/CreateRemoteProjectDialog
 @/components/dialogs/settings/CreateConfigurationDialog	@/dialogs/settings/CreateConfigurationDialog
 @/components/dialogs/settings/DeleteConfigurationDialog	@/dialogs/settings/DeleteConfigurationDialog
 @/components/dialogs/git/ForcePushDialog	@/dialogs/command-bar/ForcePushDialog

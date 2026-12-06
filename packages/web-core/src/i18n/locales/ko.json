@@ -558,7 +558,6 @@
       "appBar": {
         "kanban": {}
       },
-      "personal": "Personal",
       "askQuestion": {
         "title": "에이전트가 질문하고 있습니다",
         "selectMultiple": "복수 선택",
@@ -1514,18 +1513,16 @@
         },
         "remoteProjects": {
           "title": "프로젝트",
-          "description": "Manage cloud-synced projects across organizations.",
+          "description": "프로젝트 정보, 보드, 이 기기의 작업 공간을 관리합니다.",
           "loading": "Loading remote projects...",
-          "loadError": "Failed to load organizations",
+          "loadError": "프로젝트를 불러오지 못했습니다",
           "noProjects": "No projects yet. Create one to get started.",
-          "selectOrg": "Select an organization",
           "createSuccess": "Project created successfully",
           "deleteSuccess": "Project deleted successfully",
           "nameRequired": "Project name is required",
           "saveSuccess": "Project updated successfully",
           "saveError": "Failed to update project",
           "columns": {
-            "organizations": "Organizations",
             "projects": "Projects"
           },
           "actions": {
@@ -1668,7 +1665,7 @@
     "projects": {
       "createProjectDialog": {
         "title": "Create Project",
-        "description": "Create a new project in this organization.",
+        "description": "이 서버에 새 프로젝트를 만듭니다.",
         "nameLabel": "Project name",
         "namePlaceholder": "Enter project name",
         "selectColor": "Select project color",
@@ -2138,38 +2135,6 @@
         "addressHint": "This address belongs to the server. On a remote host or WSL, use a reachable application URL or forward its port with an SSH tunnel. Running does not prove application readiness.",
         "failed": "Failed"
       }
-    },
-    "organization": {
-      "createDialog": {},
-      "inviteDialog": {},
-      "roles": {
-        "member": "Member",
-        "admin": "Admin"
-      },
-      "memberList": {
-        "you": "You"
-      },
-      "invitationList": {},
-      "settings": {
-        "title": "Organization Settings",
-        "description": "Manage organization members and permissions",
-        "selectLabel": "Select Organization",
-        "selectPlaceholder": "Select an organization",
-        "selectHelper": "Choose an organization to view and manage its members",
-        "noOrganizations": "No organizations available",
-        "loadingOrganizations": "Loading organizations...",
-        "loadError": "Failed to load organizations",
-        "dangerZone": "Danger Zone",
-        "dangerZoneDescription": "Irreversible and destructive actions",
-        "deleteOrganization": "Delete Organization",
-        "deleteOrganizationDescription": "Permanently delete this organization and all its data",
-        "confirmDelete": "Are you sure you want to delete {{orgName}}? This action cannot be undone.",
-        "deleteSuccess": "Organization deleted successfully",
-        "deleteError": "Failed to delete organization"
-      },
-      "loginRequired": {},
-      "billing": {},
-      "personalOrg": {}
     }
   }
 }

@@ -12,7 +12,7 @@ import { IssueProvider } from '@/integrations/remote/IssueProvider';
 import { useIssueContext } from '@/shared/hooks/useIssueContext';
 import { useScratch } from '@/shared/hooks/useScratch';
 import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { useBoardMembers } from '@/shared/hooks/useBoardMembers';
 
 import { useCurrentUser } from '@/shared/hooks/auth/useCurrentUser';
 
@@ -24,7 +24,7 @@ import {
 } from '@vibe/ui/components/IssueCommentsSection';
 import type { WYSIWYGEditorRef } from '@/shared/components/WYSIWYGEditor';
 import { ProjectIssueEditor } from '@/shared/components/ProjectIssueEditor';
-import { MemberRole } from 'shared/remote-types';
+import { MemberRole } from 'shared/types';
 import { ScratchType } from 'shared/types';
 
 interface IssueCommentsSectionContainerProps {
@@ -49,7 +49,7 @@ export function IssueCommentsSectionContainer({
 
 function IssueCommentsSectionContent({ projectId }: { projectId: string }) {
   const { t } = useTranslation('common');
-  const { membersWithProfilesById } = useOrgContext();
+  const { membersWithProfilesById } = useBoardMembers();
   const issueContext = useIssueContext();
   const { data: currentUser } = useCurrentUser();
   const currentUserId = currentUser?.user_id ?? '';
@@ -152,11 +152,7 @@ function IssueCommentsSectionContent({ projectId }: { projectId: string }) {
           id: comment.id,
           authorId: comment.author_id,
           authorName: comment.author_id
-            ? author
-              ? `${author.first_name ?? ''} ${author.last_name ?? ''}`.trim() ||
-                author.email ||
-                t('kanban.unknownUser')
-              : t('kanban.unknownUser')
+            ? author?.display_name.trim() || t('kanban.unknownUser')
             : t('kanban.deletedUser'),
           message: comment.message,
           review: comment.recorded_principal
@@ -230,11 +226,7 @@ function IssueCommentsSectionContent({ projectId }: { projectId: string }) {
           reactionId: data.reactionId,
           userNames: data.userIds.map((userId) => {
             const member = membersWithProfilesById.get(userId);
-            return member
-              ? `${member.first_name ?? ''} ${member.last_name ?? ''}`.trim() ||
-                  member.email ||
-                  t('kanban.unknownUser')
-              : t('kanban.unknownUser');
+            return member?.display_name.trim() || t('kanban.unknownUser');
           }),
         })
       );

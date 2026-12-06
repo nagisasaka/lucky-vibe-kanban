@@ -26,10 +26,9 @@ export function seedIssueComments(instance, { reviews = true } = {}) {
       "Review sharing fixture",
     );
     db.prepare(
-      "INSERT INTO local_project_metadata(project_id,organization_id,color,sort_order) VALUES(?,?,?,0)",
+      "INSERT INTO local_project_metadata(project_id,color,sort_order) VALUES(?,?,0)",
     ).run(
       bytes(project),
-      bytes("00000000-0000-0000-0000-000000000002"),
       "210 80% 52%",
     );
     db.prepare(

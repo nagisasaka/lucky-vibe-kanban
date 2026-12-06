@@ -5,7 +5,7 @@ description: SQLite 移送の対象、手順、原子性と履歴の限界。
 tags: [project, transfer, sqlite, privacy, history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-06T12:22:54.417Z
 sources:
   - id: openwiki-source-ec36c5bab6078f91cd1145d4
     resource: repo://crates/db/PROJECT_TRANSFER.md
@@ -19,7 +19,7 @@ sources:
     resource: repo://packages/web-core/src/shared/components/ProjectTransferPanel.tsx
   - id: openwiki-source-00110cdcfec890895b99690a
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/RemoteProjectsSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-06T12:22:54.417Z" }
 ---
 
 # Project の SQLite 移送
@@ -38,7 +38,7 @@ Notes、TODO、Workflow 定義、担当者・Follower・reaction、Git object・
 
 DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・登録 Repo と payload が一致するものを選ぶ。import 後は専用の read-only archive に置き、実行可能な Run、provider Session、queue や process registry を復元しない。移送先 Repo の canonical Manifest / Wiki 消費 stream にも再公開しない。[履歴](../../crates/db/src/project_transfer/history.rs)・[Repository Memory](repository-memory.md)
 
-旧 package の列は、元 Project と列の ID の組で固定種別の由来を判定してから再採番する。由来が不明な同名列は手動列として保ち、予約名と重なる場合は識別子を名前に添える。既存の Issue は対応する移送先の列を参照し、不足する固定列を補う。[固定列と旧データ](column.md#既存-project-の移行)・[取込の列変換](../../crates/db/src/project_transfer.rs)
+v4 パッケージ内の列は、明示された固定種別を使う。種別が未指定の列は、元 Project と列の ID の組で確認済みの由来を照合してから再採番する。由来が不明な同名列は手動列として保ち、予約名と重なる場合は識別子を名前に添える。既存の Issue は対応する移送先の列を参照し、不足する固定列を補う。[固定列と旧データ](column.md#既存-project-の移行)・[取込の列変換](../../crates/db/src/project_transfer.rs)
 
 移送先では Issue の取込と同じトランザクションでキーワード索引を作り、ベクトル索引は保存済みのタイトル、現在仕様、現在版の受入結果と現在のコメントから通常のワーカーが生成する。[取込処理](../../crates/db/src/project_transfer.rs)・[Issue 検索](issue-search.md)
 
@@ -46,7 +46,7 @@ DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・�
 
 1. 移送先に必要な Git Repo を別途準備し、LVK に登録する。必要な commit や Git の移送は別の操作であり、この機能は clone、commit、push をしない。
 2. 移送元のプロジェクト設定で Project を選び、「Project の移送」（英語では Project transfer）から export する。会話を含める場合だけ明示し、対象外データと欠落添付を確認する。
-3. 移送先のプロジェクト設定の同じパネルでファイルを選んで preview し、件数、除外参照、欠落と coverage を確認する。一意の新 Project key と、各元 Repo に対応する登録済み Repo を一対一で指定する。既存 Project がなくても設定画面から import を始められる。
+3. 移送先のプロジェクト設定の同じパネルでファイルを選んで preview し、件数、除外参照、欠落と coverage を確認する。一意の新 Project key と、各元 Repo に対応する登録済み Repo を一対一で指定する。必要な移送先の指定は Project key と Repo の対応付けである。既存 Project がなくても設定画面から import を始められる。
 4. preview と同じ bytes を import する。ファイルを選び直したら preview をやり直す。SHA-256 は bytes の一致確認であり真正性署名ではない。
 5. 成功後に Project 一覧の更新を待ち、追加された Project と専用履歴を確認する。更新が遅くても commit 済み import を失敗と判断して再実行しない。[UI](../../packages/web-core/src/shared/components/ProjectTransferPanel.tsx)・[API](../../crates/server/src/routes/project_transfer.rs)
 
@@ -56,7 +56,7 @@ DB 確定 Manifest は会話 opt-in と独立して、対象 Run・Workspace・�
 
 ## 形式と失敗
 
-形式 `lvk-project-issues` は固定 `package` table の一行 JSON で、export と import は v4 専用である。版は Issue ごとの連番を保存し、最大番号の版が現在仕様であることを検査する。旧形式のファイルは受付で拒否する。移送元で利用可能な現行版を使って改めて export する。ファイルは32 MiB、JSON は16 MiBまで。未知 field/version、実行可能 schema、参照不正・cycle、symlink・非通常ファイル・過大入力を拒否する。read-only immutable、trusted schema 無効、query-only で開き、入力 schema SQL を移送先で実行しない。[入力検証](../../crates/db/src/project_transfer.rs)
+形式 `lvk-project-issues` は固定 `package` table の一行 JSON で、export と import は v4 専用である。版は Issue ごとの連番、版ごとの受入条件・受入結果と結果時刻を保存し、最大番号の版が現在仕様であることを検査する。旧形式のファイルは受付で拒否する。移送元で利用可能な現行版を使って改めて export する。ファイルは32 MiB、JSON は16 MiBまで。未知 field/version、実行可能 schema、参照不正・cycle、symlink・非通常ファイル・過大入力を拒否する。read-only immutable、trusted schema 無効、query-only で開き、入力 schema SQL を移送先で実行しない。[入力検証](../../crates/db/src/project_transfer.rs)
 
 Export は一つの source read transaction から snapshot を作り、既存出力を置換しない。Import は全検証後に `BEGIN IMMEDIATE` で新 Project、archive、receipt を一括保存する。途中や最終制約失敗は receipt を含め rollback する。export UUID または canonical 内容 hash の重複は拒否し、receipt は Project 削除後も残る。[transaction](../../crates/db/src/project_transfer.rs)
 

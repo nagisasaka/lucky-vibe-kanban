@@ -10,11 +10,13 @@ import {
 } from 'react';
 
 import { useTranslation } from 'react-i18next';
-import type { OrganizationMemberWithProfile } from 'shared/types';
 import type { Issue, IssuePriority } from 'shared/remote-types';
 import { useDebouncedCallback } from '@/shared/hooks/useDebouncedCallback';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import {
+  useBoardMembers,
+  type BoardMemberProfile,
+} from '@/shared/hooks/useBoardMembers';
 import { useProjectWorkspaceCreateDraft } from '@/shared/hooks/useProjectWorkspaceCreateDraft';
 import { ProjectIssueEditor } from '@/shared/components/ProjectIssueEditor';
 import { IssueVersionEditor } from './IssueVersionEditor';
@@ -72,8 +74,8 @@ interface KanbanIssuePanelContainerProps {
 
 /**
  * KanbanIssuePanelContainer manages the issue detail/create panel.
- * Uses ProjectContext and OrgContext for data and mutations.
- * Must be rendered within both OrgProvider and ProjectProvider.
+ * Uses ProjectContext for data and mutations.
+ * Must be rendered within ProjectProvider.
  */
 export function KanbanIssuePanelContainer({
   issueResolution,
@@ -208,11 +210,8 @@ export function KanbanIssuePanelContainer({
     resetKanbanIssueComposer(issueComposerKey);
   }, [issueComposerKey]);
 
-  const {
-    organizationId,
-    isLoading: orgLoading,
-    membersWithProfilesById,
-  } = useOrgContext();
+  const { isLoading: membersLoading, membersWithProfilesById } =
+    useBoardMembers();
 
   // Get action methods from actions context
   const { openStatusSelection, openPrioritySelection, openAssigneeSelection } =
@@ -401,7 +400,7 @@ export function KanbanIssuePanelContainer({
   const displayAssigneeUsers = useMemo(() => {
     return displayData.assigneeIds
       .map((id) => membersWithProfilesById.get(id))
-      .filter((m): m is OrganizationMemberWithProfile => m != null);
+      .filter((m): m is BoardMemberProfile => m != null);
   }, [displayData.assigneeIds, membersWithProfilesById]);
 
   const isSubmitting = issueComposer?.submission?.saving ?? false;
@@ -848,7 +847,7 @@ export function KanbanIssuePanelContainer({
   }, [selectedKanbanIssueId, projectId]);
 
   // Loading state
-  const isLoading = orgLoading || (projectLoading && !selectedIssue);
+  const isLoading = membersLoading || (projectLoading && !selectedIssue);
   const isResolvingExpectedIssue =
     mode === 'edit' &&
     selectedKanbanIssueId !== null &&
@@ -1024,7 +1023,6 @@ export function KanbanIssuePanelContainer({
             ? () => (
                 <ProjectWorkspaceDefaultContext
                   projectId={projectId}
-                  organizationId={organizationId}
                   hostId={routeState.hostId}
                   variant="panel"
                 />

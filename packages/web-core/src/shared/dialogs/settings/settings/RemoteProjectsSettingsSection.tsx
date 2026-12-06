@@ -46,16 +46,14 @@ import {
 } from '@vibe/ui/components/Popover';
 
 import { Switch } from '@vibe/ui/components/Switch';
-import { useUserOrganizations } from '@/shared/hooks/useUserOrganizations';
+import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
-import { CreateRemoteProjectDialog } from '@/shared/dialogs/org/CreateRemoteProjectDialog';
-import { DeleteRemoteProjectDialog } from '@/shared/dialogs/org/DeleteRemoteProjectDialog';
+import { CreateRemoteProjectDialog } from '@/shared/dialogs/kanban/CreateRemoteProjectDialog';
+import { DeleteRemoteProjectDialog } from '@/shared/dialogs/kanban/DeleteRemoteProjectDialog';
 import { useShape } from '@/shared/integrations/electric/hooks';
 import { bulkUpdateProjectStatuses } from '@/shared/lib/remoteApi';
 
 import {
-  PROJECTS_SHAPE,
-  PROJECT_MUTATION,
   PROJECT_PROJECT_STATUSES_SHAPE,
   PROJECT_STATUS_MUTATION,
   PROJECT_ISSUES_SHAPE,
@@ -70,10 +68,8 @@ import {
   SettingsField,
   SettingsInput,
   SettingsSaveBar,
-  TwoColumnPicker,
   TwoColumnPickerColumn,
   TwoColumnPickerItem,
-  TwoColumnPickerBadge,
   TwoColumnPickerEmpty,
 } from './SettingsComponents';
 import { useSettingsDirty } from './SettingsDirtyContext';
@@ -99,7 +95,7 @@ interface FormState {
 }
 
 interface RemoteProjectsSettingsSectionProps {
-  initialState?: { organizationId?: string; projectId?: string };
+  initialState?: { projectId?: string };
 }
 
 interface StatusItem {
@@ -369,9 +365,6 @@ export function RemoteProjectsSettingsSection({
   const repoDefaultsHostId = machineClient?.target.apiHostId;
 
   // Selection state - initialize with provided values
-  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(
-    initialState?.organizationId ?? null
-  );
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
     initialState?.projectId ?? null
   );
@@ -397,44 +390,13 @@ export function RemoteProjectsSettingsSection({
   );
   const [repoConfigDirty, setRepoConfigDirty] = useState(false);
 
-  // Fetch organizations
-  const {
-    data: orgsResponse,
-    isLoading: orgsLoading,
-    error: orgsError,
-  } = useUserOrganizations();
-
-  const organizations = useMemo(
-    () => orgsResponse?.organizations ?? [],
-    [orgsResponse?.organizations]
-  );
-
-  // Auto-select first org when loaded (only if no initial org was provided)
-  useEffect(() => {
-    if (
-      !initialState?.organizationId &&
-      organizations.length > 0 &&
-      !selectedOrgId
-    ) {
-      setSelectedOrgId(organizations[0].id);
-    }
-  }, [organizations, selectedOrgId, initialState?.organizationId]);
-
-  // Fetch projects for selected org
-  const params = useMemo(
-    () => ({ organization_id: selectedOrgId || '' }),
-    [selectedOrgId]
-  );
-
   const {
     data: projects,
     isLoading: projectsLoading,
+    error: projectsError,
     update,
     remove,
-  } = useShape(PROJECTS_SHAPE, params, {
-    enabled: !!selectedOrgId,
-    mutation: PROJECT_MUTATION,
-  });
+  } = useBoardProjects();
 
   // Initialize form state when project is pre-selected and projects are loaded
   useEffect(() => {
@@ -862,26 +824,6 @@ export function RemoteProjectsSettingsSection({
   ]);
 
   // Handlers
-  const handleOrgSelect = (orgId: string) => {
-    if (orgId === selectedOrgId) return;
-    if (isDirty || repoConfigDirty) {
-      const confirmed = window.confirm(
-        t('settings.common.discardChangesConfirm', 'Discard unsaved changes?')
-      );
-      if (!confirmed) return;
-    }
-    setSelectedOrgId(orgId);
-    setSelectedProjectId(null);
-    setFormState(null);
-    setLocalStatuses([]);
-    setHasStatusChanges(false);
-    setEditingStatusId(null);
-    setEditingStatusColorId(null);
-    setError(null);
-    setErrorDetail(null);
-    setSuccess(null);
-  };
-
   const handleProjectSelect = (projectId: string) => {
     if (projectId === selectedProjectId) return;
     if (isDirty || repoConfigDirty) {
@@ -902,12 +844,8 @@ export function RemoteProjectsSettingsSection({
   };
 
   const handleCreateProject = async () => {
-    if (!selectedOrgId) return;
-
     try {
-      const result = await CreateRemoteProjectDialog.show({
-        organizationId: selectedOrgId,
-      });
+      const result = await CreateRemoteProjectDialog.show();
 
       if (result.action === 'created' && result.project) {
         setSelectedProjectId(result.project.id);
@@ -1049,7 +987,7 @@ export function RemoteProjectsSettingsSection({
   };
 
   // Loading state
-  if (!isLoaded || orgsLoading) {
+  if (!isLoaded) {
     return (
       <div className="flex items-center justify-center py-8 gap-2">
         <SpinnerIcon
@@ -1066,11 +1004,11 @@ export function RemoteProjectsSettingsSection({
   // Auth check - show sign-in prompt if not signed in
 
   // Error state
-  if (orgsError) {
+  if (projectsError) {
     return (
       <div className="py-8">
         <div className="bg-error/10 border border-error/50 rounded-sm p-4 text-error">
-          {t('settings.remoteProjects.loadError')}
+          {t('settings.remoteProjects.loadError', 'Failed to load projects')}
         </div>
       </div>
     );
@@ -1110,96 +1048,58 @@ export function RemoteProjectsSettingsSection({
           'Manage project details, boards, and the workspace used on this device.'
         )}
       >
-        {/* Two-column picker */}
-        <TwoColumnPicker>
-          {/* Organizations column */}
-          <TwoColumnPickerColumn
-            label={t(
-              'settings.remoteProjects.columns.organizations',
-              'Organizations'
-            )}
-            isFirst
-          >
-            {organizations.map((org) => (
+        <TwoColumnPickerColumn
+          label={t('settings.remoteProjects.columns.projects', 'Projects')}
+          isFirst
+          headerAction={
+            <button
+              className="p-half rounded-sm hover:bg-secondary text-low hover:text-normal"
+              onClick={handleCreateProject}
+              disabled={isSaving}
+              title={t(
+                'settings.remoteProjects.actions.addProject',
+                'Add Project'
+              )}
+            >
+              <PlusIcon className="size-icon-2xs" weight="bold" />
+            </button>
+          }
+        >
+          {projectsLoading ? (
+            <div className="flex items-center justify-center py-double gap-base">
+              <SpinnerIcon className="size-icon-sm animate-spin" />
+            </div>
+          ) : projects.length > 0 ? (
+            projects.map((project) => (
               <TwoColumnPickerItem
-                key={org.id}
-                selected={selectedOrgId === org.id}
-                onClick={() => handleOrgSelect(org.id)}
+                key={project.id}
+                selected={selectedProjectId === project.id}
+                onClick={() => handleProjectSelect(project.id)}
+                leading={
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0"
+                    style={{ backgroundColor: `hsl(${project.color})` }}
+                  />
+                }
                 trailing={
-                  org.is_personal && (
-                    <TwoColumnPickerBadge>
-                      {t('common:personal', 'Personal')}
-                    </TwoColumnPickerBadge>
-                  )
+                  <ProjectActionsDropdown
+                    project={project}
+                    onDelete={handleDeleteProject}
+                  />
                 }
               >
-                {org.name}
+                {project.name}
               </TwoColumnPickerItem>
-            ))}
-          </TwoColumnPickerColumn>
-
-          {/* Projects column */}
-          <TwoColumnPickerColumn
-            label={t('settings.remoteProjects.columns.projects', 'Projects')}
-            headerAction={
-              selectedOrgId && (
-                <button
-                  className="p-half rounded-sm hover:bg-secondary text-low hover:text-normal"
-                  onClick={handleCreateProject}
-                  disabled={isSaving}
-                  title={t(
-                    'settings.remoteProjects.actions.addProject',
-                    'Add Project'
-                  )}
-                >
-                  <PlusIcon className="size-icon-2xs" weight="bold" />
-                </button>
-              )
-            }
-          >
-            {projectsLoading ? (
-              <div className="flex items-center justify-center py-double gap-base">
-                <SpinnerIcon className="size-icon-sm animate-spin" />
-              </div>
-            ) : selectedOrgId && projects.length > 0 ? (
-              projects.map((project) => (
-                <TwoColumnPickerItem
-                  key={project.id}
-                  selected={selectedProjectId === project.id}
-                  onClick={() => handleProjectSelect(project.id)}
-                  leading={
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: `hsl(${project.color})` }}
-                    />
-                  }
-                  trailing={
-                    <ProjectActionsDropdown
-                      project={project}
-                      onDelete={handleDeleteProject}
-                    />
-                  }
-                >
-                  {project.name}
-                </TwoColumnPickerItem>
-              ))
-            ) : selectedOrgId ? (
-              <TwoColumnPickerEmpty>
-                {t(
-                  'settings.remoteProjects.noProjects',
-                  'No projects yet. Create one to get started.'
-                )}
-              </TwoColumnPickerEmpty>
-            ) : (
-              <TwoColumnPickerEmpty>
-                {t(
-                  'settings.remoteProjects.selectOrg',
-                  'Select an organization'
-                )}
-              </TwoColumnPickerEmpty>
-            )}
-          </TwoColumnPickerColumn>
-        </TwoColumnPicker>
+            ))
+          ) : (
+            <TwoColumnPickerEmpty>
+              {t(
+                'settings.remoteProjects.noProjects',
+                'No projects yet. Create one to get started.'
+              )}
+            </TwoColumnPickerEmpty>
+          )}
+        </TwoColumnPickerColumn>
 
         {/* Edit form (when project selected) */}
         {selectedProjectId && formState && (

@@ -617,14 +617,13 @@ fn validate_parents(parents: BTreeMap<Uuid, Option<Uuid>>) -> Result<()> {
     Ok(())
 }
 
-/// Adds a new Project only. Caller supplies destination organization and a
-/// unique key, plus an exact mapping to already registered destination Repos.
+/// Adds a new Project only. Caller supplies a unique key and an exact mapping
+/// to already registered destination Repos.
 /// Caller must NOT register/clone Repos as a side effect of this transaction.
 pub async fn import_project(
     pool: &SqlitePool,
     input: &Path,
     key: &str,
-    organization: Uuid,
     repositories: &BTreeMap<Uuid, Uuid>,
 ) -> Result<TransferReport> {
     if !(2..=10).contains(&key.len())
@@ -636,9 +635,6 @@ pub async fn import_project(
         return Err(invalid(
             "Specify a unique Project key (2–10 uppercase letters/digits, starting with a letter)",
         ));
-    }
-    if organization.is_nil() {
-        return Err(invalid("Destination organization is required"));
     }
     let package = read_package(input).await?;
     let data = &package.data;
@@ -703,7 +699,17 @@ pub async fn import_project(
     let id = |source: Uuid| remap[&source];
     let optional = |source: Option<Uuid>| source.map(id);
     sqlx::query("INSERT INTO projects(id,name,key,issue_number_high_water,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(project_id).bind(&data.project.name).bind(key).bind(data.project.issue_number_high_water).bind(data.project.created_at).bind(data.project.updated_at).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO local_project_metadata(project_id,organization_id,color,sort_order) VALUES(?,?,?,?)").bind(project_id).bind(organization).bind(data.metadata.as_ref().map(|m|m.color.as_str()).unwrap_or("210 80% 52%")).bind(data.metadata.as_ref().map(|m|m.sort_order).unwrap_or(0)).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO local_project_metadata(project_id,color,sort_order) VALUES(?,?,?)")
+        .bind(project_id)
+        .bind(
+            data.metadata
+                .as_ref()
+                .map(|m| m.color.as_str())
+                .unwrap_or("210 80% 52%"),
+        )
+        .bind(data.metadata.as_ref().map(|m| m.sort_order).unwrap_or(0))
+        .execute(&mut *tx)
+        .await?;
     // Resolve legacy provenance using source identities, before this copy gets new IDs.
     let confirmed_kinds: BTreeMap<Uuid, api_types::ProjectStatusKind> = sqlx::query_as(
         "SELECT status_id,kind FROM confirmed_legacy_project_statuses WHERE project_id=?",

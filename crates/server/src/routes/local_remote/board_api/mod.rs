@@ -47,21 +47,6 @@ impl<'a> Store<'a> {
     fn pool(&self) -> &sqlx::SqlitePool {
         &self.deployment.db().pool
     }
-    async fn list_remote_projects(
-        &self,
-        organization_id: Uuid,
-    ) -> Result<ListProjectsResponse, ApiError> {
-        Ok(ListProjectsResponse {
-            projects: if organization_id == super::local_org_id() {
-                super::list_local_projects(self.pool()).await?
-            } else {
-                vec![]
-            },
-        })
-    }
-    async fn get_remote_project(&self, id: Uuid) -> Result<Project, ApiError> {
-        super::get_local_project(self.pool(), id).await
-    }
     async fn list_project_statuses(
         &self,
         id: Uuid,
@@ -308,17 +293,54 @@ fn search(
         offset,
     }
 }
+// These Board routes are still consumed by the existing stdio tools (LOCAL-610).
+fn local_org_id() -> Uuid {
+    Uuid::from_u128(2)
+}
+
 async fn organizations() -> Json<utils::response::ApiResponse<ListOrganizationsResponse>> {
+    let now = chrono::Utc::now();
     Json(utils::response::ApiResponse::success(
-        super::list_organizations().await.0,
+        ListOrganizationsResponse {
+            organizations: vec![OrganizationWithRole {
+                id: local_org_id(),
+                name: "Local".into(),
+                slug: "local".into(),
+                is_personal: true,
+                issue_prefix: "LOCAL".into(),
+                created_at: now,
+                updated_at: now,
+                user_role: if server_access::actor_is_admin() {
+                    MemberRole::Admin
+                } else {
+                    MemberRole::Member
+                },
+            }],
+        },
     ))
 }
+
 async fn members(
-    deployment: State<DeploymentImpl>,
-    id: Path<Uuid>,
+    State(deployment): State<DeploymentImpl>,
+    Path(_org_id): Path<Uuid>,
 ) -> Result<Json<utils::response::ApiResponse<ListMembersResponse>>, ApiError> {
+    let issuer = server_access::actor_issuer();
+    let members = super::visible_members(&deployment.db().pool, &issuer)
+        .await?
+        .into_iter()
+        .map(|member| OrganizationMemberWithProfile {
+            user_id: member.user_id,
+            role: member.role,
+            joined_at: chrono::Utc::now(),
+            first_name: Some(member.display_name),
+            last_name: None,
+            username: (issuer == "urn:lvk:local").then(|| "local".into()),
+            email: None,
+            avatar_url: None,
+        })
+        .collect();
     Ok(Json(utils::response::ApiResponse::success(
-        super::list_members(deployment, id).await?.0,
+        ListMembersResponse { members },
     )))
 }
 

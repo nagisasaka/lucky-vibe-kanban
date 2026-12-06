@@ -322,6 +322,7 @@ export type PersistKey =
 
 type State = {
   // UI preferences
+  hasLoadedUiPreferences: boolean;
   petPreferences: JsonValue;
   repoActions: Record<string, RepoAction>;
   expanded: Record<string, boolean>;
@@ -364,8 +365,7 @@ type State = {
   // Mobile font scale
   mobileFontScale: MobileFontScale;
 
-  // Last selected organization and project (persisted via scratch store)
-  selectedOrgId: string | null;
+  // Last selected project (persisted via scratch store)
   selectedProjectId: string | null;
   createDraftWorkspaceByDefault: boolean;
 
@@ -452,15 +452,14 @@ type State = {
   // Mobile font scale actions
   setMobileFontScale: (scale: MobileFontScale) => void;
 
-  // Last selected organization and project actions
-  setSelectedOrgId: (orgId: string | null) => void;
-  clearSelectedOrgId: () => void;
+  // Last selected project actions
   setSelectedProjectId: (projectId: string | null) => void;
   setCreateDraftWorkspaceByDefault: (value: boolean) => void;
 };
 
 export const useUiPreferencesStore = create<State>()((set, get) => ({
   // UI preferences state
+  hasLoadedUiPreferences: false,
   petPreferences: null,
   repoActions: {},
   expanded: {},
@@ -496,8 +495,7 @@ export const useUiPreferencesStore = create<State>()((set, get) => ({
   // Mobile font scale
   mobileFontScale: loadMobileFontScale(),
 
-  // Last selected organization and project
-  selectedOrgId: null,
+  // Last selected project
   selectedProjectId: null,
   createDraftWorkspaceByDefault: DEFAULT_CREATE_DRAFT_WORKSPACE_BY_DEFAULT,
 
@@ -848,9 +846,7 @@ export const useUiPreferencesStore = create<State>()((set, get) => ({
     set({ mobileFontScale: scale });
   },
 
-  // Last selected organization and project actions
-  setSelectedOrgId: (orgId) => set({ selectedOrgId: orgId }),
-  clearSelectedOrgId: () => set({ selectedOrgId: null }),
+  // Last selected project actions
   setSelectedProjectId: (projectId) => set({ selectedProjectId: projectId }),
   setCreateDraftWorkspaceByDefault: (value) =>
     set({ createDraftWorkspaceByDefault: value }),

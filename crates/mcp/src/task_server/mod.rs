@@ -218,7 +218,11 @@ impl McpServer {
             return None;
         }
 
-        let api_response: ApiResponseEnvelope<api_types::Project> = response.json().await.ok()?;
+        #[derive(Deserialize)]
+        struct ProjectOrganization {
+            organization_id: Uuid,
+        }
+        let api_response: ApiResponseEnvelope<ProjectOrganization> = response.json().await.ok()?;
         let project = api_response.data?;
         Some(project.organization_id)
     }

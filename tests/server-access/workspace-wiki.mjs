@@ -204,9 +204,7 @@ try {
     assert.ok(response.ok, `${path}: ${response.status}`);
     return response.json();
   };
-  const organizations = await local('organizations');
   const { data: project } = await local('projects', {
-    organization_id: organizations.organizations[0].id,
     name: 'Utilities project',
     key: 'UTIL',
     color: '210 80% 52%',

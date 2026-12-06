@@ -33,7 +33,11 @@ import { useProjectContext } from '@/shared/hooks/useProjectContext';
 import { isLocalRemoteApiEnabled } from '@/shared/lib/remoteApi';
 import { IntegrationPanel } from './IntegrationPanel';
 import { RunSpeechToggle } from './RunSpeechToggle';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
+import {
+  useBoardMembers,
+  type BoardMemberProfile,
+} from '@/shared/hooks/useBoardMembers';
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { useActions } from '@/shared/hooks/useActions';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
@@ -70,10 +74,7 @@ import {
   useKanbanIssueComposer,
   useKanbanIssueComposerStore,
 } from '@/shared/stores/useKanbanIssueComposerStore';
-import type {
-  OrganizationMemberWithProfile,
-  WorkflowAttemptResponse,
-} from 'shared/types';
+import type { WorkflowAttemptResponse } from 'shared/types';
 import {
   KanbanProvider,
   KanbanBoard,
@@ -184,8 +185,8 @@ function LoadingState() {
 }
 
 /**
- * KanbanContainer displays the kanban board using data from ProjectContext and OrgContext.
- * Must be rendered within both OrgProvider and ProjectProvider.
+ * KanbanContainer displays the kanban board using data from ProjectContext and the member roster.
+ * Must be rendered within ProjectProvider.
  */
 export function KanbanContainer({
   graphPopulation,
@@ -232,12 +233,9 @@ export function KanbanContainer({
     isLoading: projectLoading,
   } = useProjectContext();
 
-  const {
-    organizationId,
-    projects,
-    membersWithProfilesById,
-    isLoading: orgLoading,
-  } = useOrgContext();
+  const { membersWithProfilesById, isLoading: membersLoading } =
+    useBoardMembers();
+  const { data: projects } = useBoardProjects();
   const { activeWorkspaces } = useWorkspaceContext();
   const { userId } = useAuth();
   const storedView = useProjectViewStore(
@@ -898,9 +896,9 @@ export function KanbanContainer({
     return map;
   }, [issues]);
 
-  // Create a lookup map for issue assignees (issue_id -> OrganizationMemberWithProfile[])
+  // Create a lookup map for issue assignees (issue_id -> BoardMemberProfile[])
   const issueAssigneesMap = useMemo(() => {
-    const map: Record<string, OrganizationMemberWithProfile[]> = {};
+    const map: Record<string, BoardMemberProfile[]> = {};
     for (const assignee of issueAssignees) {
       const member = membersWithProfilesById.get(assignee.user_id);
       if (member) {
@@ -1267,7 +1265,7 @@ export function KanbanContainer({
     [createTag]
   );
 
-  const isLoading = projectLoading || orgLoading;
+  const isLoading = projectLoading || membersLoading;
 
   if (isLoading) {
     return <LoadingState />;
@@ -1301,7 +1299,6 @@ export function KanbanContainer({
 
           <ProjectWorkspaceDefaultContext
             projectId={projectId}
-            organizationId={organizationId}
             hostId={routeState.hostId}
             variant="inline"
             className={cn(
