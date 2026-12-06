@@ -18,7 +18,7 @@ CARGO_BUILD_JOBS=2 node scripts/dev-cargo.mjs test -p executors executors::codex
 CARGO_BUILD_JOBS=2 node scripts/dev-cargo.mjs test -p local-deployment process_host
 CARGO_BUILD_JOBS=2 node scripts/dev-cargo.mjs test -p services services::approvals
 pnpm install --frozen-lockfile
-CARGO_BUILD_JOBS=2 node scripts/dev-cargo.mjs build --bin server --bin agent-process-host
+CARGO_BUILD_JOBS=2 node scripts/dev-cargo.mjs build --bin server --bin agent-process-host --bin lvk-mcp
 python3 tests/supervised/run_isolated.py
 ```
 

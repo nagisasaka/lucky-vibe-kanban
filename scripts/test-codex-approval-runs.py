@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Isolated real LVK normal/Auto-merge admission + native Codex, offline model.
 
-Requires checkout-local server, agent-process-host and vibe-kanban-mcp builds.
+Requires checkout-local server, agent-process-host, lvk-mcp and vibe-kanban-mcp builds.
 Never requests integration_action/publication, merges, pushes or restarts.
 All instance/config/Git/wire data is disposable; only concise results print.
 """
@@ -47,7 +47,7 @@ def main():
     version = subprocess.check_output(["codex", "--version"], text=True).strip()
     assert version == "codex-cli 0.163.0", version
     print(version, flush=True)
-    for name in ["server", "agent-process-host", "vibe-kanban-mcp"]:
+    for name in ["server", "agent-process-host", "lvk-mcp", "vibe-kanban-mcp"]:
         path = ROOT / "target/debug" / name
         assert path.exists(), f"Build {name} first"
         with path.open("rb") as file:

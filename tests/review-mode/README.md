@@ -20,7 +20,7 @@ For the full application path, build the workspace's server, process host and st
 then run the isolated fixture:
 
 ```bash
-CARGO_BUILD_JOBS=4 node scripts/dev-cargo.mjs build --bin server --bin agent-process-host --bin vibe-kanban-mcp
+CARGO_BUILD_JOBS=4 node scripts/dev-cargo.mjs build --bin server --bin agent-process-host --bin lvk-mcp --bin vibe-kanban-mcp
 python3 tests/review-mode/run_isolated.py
 ```
 

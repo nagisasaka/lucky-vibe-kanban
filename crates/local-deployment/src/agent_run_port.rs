@@ -1172,7 +1172,7 @@ impl LocalAgentRunPort {
             && !reporting
             && local_api.is_some();
         if native_mcp {
-            memory_instructions.push("For a question about this Workspace’s linked Issue, call native lvk get_issue with exactly {}. Omit all IDs, including IDs in the launch context. Answer from the result without shell or repository lookup.".into());
+            memory_instructions.push("Native lvk get_issue() reads this Workspace’s linked Issue without IDs. Reading the Issue alone needs no shell or repository lookup.".into());
         }
         let mut current_instructions = memory_instructions.clone();
         let mut fixed_instructions = Vec::<String>::new();
@@ -1244,8 +1244,7 @@ impl LocalAgentRunPort {
         env.insert("VK_RUN_ATTEMPT_ID", attempt.run_attempt_id.to_string());
         env.insert("OPENWIKI_TELEMETRY_DISABLED", "1");
         if native_mcp {
-            let command = resolve_process_host_executable()?
-                .with_file_name(format!("lvk-mcp{}", std::env::consts::EXE_SUFFIX));
+            let command = paired_mcp_executable(&resolve_process_host_executable()?, "lvk-mcp")?;
             env.insert("LVK_NATIVE_MCP_COMMAND", command.to_string_lossy());
         }
         if let Some(address) = local_api {
@@ -1265,7 +1264,8 @@ impl LocalAgentRunPort {
                     "Integration MCP backend port unavailable".into(),
                 ));
             }
-            let mcp = integration_mcp_executable(&resolve_process_host_executable()?)?;
+            let mcp =
+                paired_mcp_executable(&resolve_process_host_executable()?, "vibe-kanban-mcp")?;
             env.insert("LVK_INTEGRATION_WORKER", "1");
             env.insert("LVK_INTEGRATION_MCP_COMMAND", mcp.to_string_lossy());
         }
@@ -4128,19 +4128,14 @@ impl AgentRunPort for LocalAgentRunPort {
     }
 }
 
-// Pair the worker MCP with the selected process-host distribution, never PATH.
-fn integration_mcp_executable(host: &Path) -> Result<PathBuf, AgentRunPortError> {
-    let name = if cfg!(windows) {
-        "vibe-kanban-mcp.exe"
-    } else {
-        "vibe-kanban-mcp"
-    };
-    let mcp = host.with_file_name(name);
+// Both MCP executables belong to the selected process-host distribution.
+fn paired_mcp_executable(host: &Path, binary: &str) -> Result<PathBuf, AgentRunPortError> {
+    let mcp = host.with_file_name(format!("{binary}{}", std::env::consts::EXE_SUFFIX));
     if mcp.is_absolute() && mcp.is_file() {
         Ok(mcp)
     } else {
         Err(AgentRunPortError::Unavailable(format!(
-            "Integration MCP executable missing next to process host: {}",
+            "MCP executable missing next to process host: {}",
             mcp.display()
         )))
     }
@@ -4154,16 +4149,16 @@ mod integration_mcp_tests {
     fn uses_paired_runtime_binary_and_refuses_missing_binary() {
         let root = tempfile::tempdir().unwrap();
         let host = root.path().join("agent-process-host");
-        assert!(integration_mcp_executable(&host).is_err());
-        let name = if cfg!(windows) {
-            "vibe-kanban-mcp.exe"
-        } else {
-            "vibe-kanban-mcp"
-        };
-        let mcp = root.path().join(name);
-        std::fs::write(&mcp, b"fixture").unwrap();
-        assert_eq!(integration_mcp_executable(&host).unwrap(), mcp);
-        assert!(integration_mcp_executable(Path::new("relative/agent-process-host")).is_err());
+        for binary in ["lvk-mcp", "vibe-kanban-mcp"] {
+            let mcp = host.with_file_name(format!("{binary}{}", std::env::consts::EXE_SUFFIX));
+            let error = paired_mcp_executable(&host, binary).unwrap_err();
+            assert!(error.to_string().contains(&*mcp.to_string_lossy()));
+            std::fs::write(&mcp, b"fixture").unwrap();
+            assert_eq!(paired_mcp_executable(&host, binary).unwrap(), mcp);
+            assert!(
+                paired_mcp_executable(Path::new("relative/agent-process-host"), binary).is_err()
+            );
+        }
     }
 }
 

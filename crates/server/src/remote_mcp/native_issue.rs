@@ -5,7 +5,7 @@ use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use utils::mcp_error::Category;
+use utils::mcp_error::{Category, Diagnostic, Outcome};
 use uuid::Uuid;
 
 use super::{Remote, errors, read};
@@ -85,7 +85,11 @@ pub(super) async fn get(
                AND r.status IN ('starting','running','awaiting_input','awaiting_approval')
                AND NOT EXISTS(SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at,newer.rowid)>(r.created_at,r.rowid))")
             .bind(b.run).bind(b.workspace).bind(b.attempt).fetch_optional(&mut *tx).await?
-            .ok_or_else(||errors::rejection_with_message(Category::Conflict,"Workspace Run context mismatch"))?;
+            .ok_or_else(|| Diagnostic {
+                recovery: "reconnect_current_run",
+                message: "Workspace Run context mismatch. Reconnect from the current Workspace Run.",
+                ..Diagnostic::new(Category::Conflict, Outcome::Failed)
+            })?;
         current
     } else {
         None

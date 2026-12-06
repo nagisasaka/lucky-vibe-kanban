@@ -1917,6 +1917,44 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
+    let internal = || {
+        client.post(format!("{base}{}", native_issue::PATH)).header(
+            "x-lvk-internal-token",
+            server_access::test_support::internal_token(&access),
+        )
+    };
+    let bound = || {
+        internal()
+            .header("x-lvk-workspace", project.to_string())
+            .header("x-lvk-run", Uuid::nil().to_string())
+            .header("x-lvk-attempt", Uuid::nil().to_string())
+    };
+    for (request, workspace_hint) in [
+        (
+            client
+                .post(format!("{base}/mcp"))
+                .header("host", "203.0.113.7:8443")
+                .bearer_auth(&token),
+            false,
+        ),
+        (internal(), false),
+        (bound(), true),
+    ] {
+        let reply: Value = request.header("accept", "application/json, text/event-stream")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                "protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"test","version":"1"}
+            }})).send().await.unwrap().json().await.unwrap();
+        let instructions = reply["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("Read current IDs"));
+        assert_eq!(instructions.contains("get_issue()"), workspace_hint);
+    }
+    let stale: Value = bound().header("accept","application/json, text/event-stream")
+        .header("MCP-Protocol-Version","2025-03-26")
+        .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_issue","arguments":{}}}))
+        .send().await.unwrap().json().await.unwrap();
+    let error = &stale["result"]["structuredContent"]["error"];
+    assert_eq!(error["category"], "conflict");
+    assert_eq!(error["recovery"], "reconnect_current_run");
     for args in [
         json!({"issue_id":"FIX-1"}),
         json!({"issue_id":issue_id}),

@@ -6,6 +6,7 @@ from pathlib import Path
 import queue
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -88,7 +89,7 @@ def main():
         token.write_text("fixture-token")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("LVK_", "VK_"))}
         env.update(LVK_MCP_BACKEND_URL=f"http://127.0.0.1:{server.server_port}", LVK_MCP_TOKEN_FILE=str(token))
-        with subprocess.Popen([ROOT / "target/debug/lvk-mcp"], env=env, stdin=subprocess.PIPE,
+        with subprocess.Popen([sys.argv[1] if len(sys.argv) > 1 else ROOT / "target/debug/lvk-mcp"], env=env, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
             replies = queue.Queue()
             def read():

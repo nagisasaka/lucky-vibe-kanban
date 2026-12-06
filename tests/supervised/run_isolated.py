@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the changed server/host and Chromium with disposable instance state.
-Build binaries and install pnpm dependencies first. No live instance is used.
+Build server, agent-process-host and lvk-mcp, and install pnpm dependencies first. No live instance is used.
 """
 import json
 import os
@@ -13,6 +13,8 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
+if not (ROOT / "target/debug/lvk-mcp").is_file():
+    raise SystemExit("Build lvk-mcp next to target/debug/agent-process-host first")
 PROVIDER = os.environ.get('LVK_APPROVAL_TEST_PROVIDER', 'CODEX')
 if PROVIDER not in ('CODEX', 'CLAUDE_CODE'):
     raise ValueError('Unsupported approval fixture provider')

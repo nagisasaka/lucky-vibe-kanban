@@ -30,7 +30,7 @@ From the repository root, with the repository toolchain and dependencies install
 ```sh
 cargo test -p local-deployment process_host::tests -- --nocapture
 pnpm --dir packages/local-web run build
-cargo build --bin server --bin agent-process-host
+cargo build --bin server --bin agent-process-host --bin lvk-mcp
 python3 tests/terminal-latency/run.py
 ```
 

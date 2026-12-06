@@ -908,6 +908,39 @@ while True:
     }
 
     #[tokio::test]
+    async fn connect_native_mcp_respects_disabled_and_rejects_collisions() {
+        let script = r#"
+import json, sys
+for name, status, command in [('lvk','disabled','other'), ('lvk','connected','other'), ('alias','connected','paired')]:
+    q = json.loads(sys.stdin.readline())
+    assert q['request']['subtype'] == 'mcp_status'
+    server = {'name':name,'status':status,'config':{'command':command}}
+    print(json.dumps({'type':'control_response','response':{'subtype':'success',
+          'request_id':q['request_id'],'response':{'mcpServers':[server]}}}), flush=True)
+"#;
+        let mut child = Command::new("python3")
+            .args(["-c", script])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let (peer, reader) = ProtocolPeer::spawn_passive(
+            child.stdin.take().unwrap(),
+            child.stdout.take().unwrap(),
+            CancellationToken::new(),
+        );
+        let native = serde_json::json!({"command":"paired","env":{},"args":[]});
+        peer.connect_native_mcp(native.clone()).await.unwrap();
+        for expected in ["Reserved Claude MCP name", "under another name"] {
+            let error = peer.connect_native_mcp(native.clone()).await.unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
+        }
+        assert!(child.wait().await.unwrap().success());
+        reader.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn instruction_mock_control_rejection_and_timeout_are_distinct_safe_categories() {
         for (mode, expected) in [
             ("reject", ControlFailureKind::Rejected),

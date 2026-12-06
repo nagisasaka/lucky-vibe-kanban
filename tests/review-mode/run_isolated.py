@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run the changed server/host and Chromium with disposable instance state.
-Build binaries and install pnpm dependencies first. No live instance is used.
+Build server, agent-process-host and lvk-mcp, and install pnpm dependencies first. No live instance is used.
 """
 import json
 import os
@@ -14,6 +14,8 @@ import time
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
+if not (ROOT / "target/debug/lvk-mcp").is_file():
+    raise SystemExit("Build lvk-mcp next to target/debug/agent-process-host first")
 evidence_root = Path(os.environ.get('LVK_REVIEW_EVIDENCE_DIR', ROOT / '.build/review-mode'))
 evidence_root.mkdir(parents=True, exist_ok=True)
 EVIDENCE = evidence_root / f'e2e-{time.time_ns()}'

@@ -1,5 +1,5 @@
 // Isolated production UI manager + HTTP remote MCP + real stdio binary.
-// Prerequisites: build vibe-kanban-mcp and agent-process-host with dev-cargo.
+// Prerequisites: build vibe-kanban-mcp, lvk-mcp and agent-process-host with dev-cargo.
 // LVK_DEV_SERVER_REAL_AGENT=1 also starts one real LVK Codex Session (status only).
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';

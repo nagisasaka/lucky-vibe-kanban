@@ -1,7 +1,7 @@
 """Run the built workspace app and Chromium against task-owned loopback state.
 
 Build first: pnpm --dir packages/local-web run build
-             cargo build --bin server --bin agent-process-host
+             cargo build --bin server --bin agent-process-host --bin lvk-mcp
 Run: python3 tests/terminal-latency/run.py
 Only the Codex subprocess is replaced with a deterministic protocol fixture.
 """
@@ -33,7 +33,7 @@ server = None
 provenance = {
     'base_commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip(),
     'source_sha256': hashlib.sha256((repo / 'crates/local-deployment/src/process_host.rs').read_bytes()).hexdigest(),
-    'binaries': {name: {'path': str(repo / f'target/debug/{name}'), 'sha256': hashlib.file_digest((repo / f'target/debug/{name}').open('rb'), 'sha256').hexdigest()} for name in ('server', 'agent-process-host')},
+    'binaries': {name: {'path': str(repo / f'target/debug/{name}'), 'sha256': hashlib.file_digest((repo / f'target/debug/{name}').open('rb'), 'sha256').hexdigest()} for name in ('server', 'agent-process-host', 'lvk-mcp')},
 }
 (evidence / 'provenance.json').write_text(json.dumps(provenance, indent=2))
 

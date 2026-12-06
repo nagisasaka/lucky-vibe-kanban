@@ -32,7 +32,7 @@ cargo test -p executors executors::codex
 cargo test -p local-deployment process_host::tests
 pnpm run generate-types
 pnpm run generate-types:check
-cargo build --bin server --bin agent-process-host
+cargo build --bin server --bin agent-process-host --bin lvk-mcp
 pnpm --dir packages/local-web run build
 python3 tests/claude-subscription/run_isolated.py
 ```

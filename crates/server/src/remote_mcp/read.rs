@@ -70,7 +70,17 @@ pub(super) fn arguments<T: serde::de::DeserializeOwned>(args: Value) -> anyhow::
         .map_err(|_| super::errors::rejection(utils::mcp_error::Category::Validation))
 }
 
+#[cfg(test)]
 pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
+    call_with_context(remote, name, args, None).await
+}
+
+pub(super) async fn call_with_context(
+    remote: &Remote,
+    name: &str,
+    args: Value,
+    binding: Option<super::native_issue::Binding>,
+) -> anyhow::Result<Value> {
     match name {
         "get_project" => remote.project(arguments(args)?).await,
         "list_issues" => {
@@ -85,7 +95,7 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                 Query::from_args(args).map_err(|error| error.as_diagnostic())?;
             remote.issues(project, page, filters, query).await
         }
-        super::native_issue::NAME => super::native_issue::get(remote, None, args).await,
+        super::native_issue::NAME => super::native_issue::get(remote, binding, args).await,
         "list_issue_workspaces" => remote.issue_workspaces(arguments(args)?).await,
         _ => Err(super::errors::rejection(Category::Validation)),
     }
