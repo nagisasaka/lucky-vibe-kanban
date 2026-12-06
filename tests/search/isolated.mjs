@@ -186,6 +186,7 @@ try {
       cwd: root,
       env: {
         ...env,
+        VIBE_BACKEND_URL: base,
         LVK_MCP_BACKEND_URL: base,
         LVK_MCP_TOKEN_FILE: path.join(instance, "data/access-internal.token"),
       },
@@ -323,11 +324,16 @@ try {
   assert.equal(listing.total_count, 1);
   const withoutInternalAuth = await fetch(base + "/api/mcp/native", {
     method: "POST",
-    headers: { "content-type": "application/json", "x-lvk-csrf": "local" },
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "x-lvk-csrf": "local",
+    },
     body: JSON.stringify({
-      project_id: project,
-      mode: "keyword",
-      keywords: ["needle"],
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/list",
+      params: {},
     }),
   });
   assert.equal(withoutInternalAuth.status, 403);
@@ -353,7 +359,7 @@ try {
     1,
   );
   evidence.push(
-    "Real stdio MCP: design-note cursor metadata/body search, Issue list/keyword filters/counts and coverage",
+    "Legacy stdio Notes and native HTTP Board: design-note cursor metadata/body search, Issue list/keyword filters/counts and coverage",
   );
   const pagingProject = (
     await api("/api/local/v1/projects", "POST", {
@@ -396,7 +402,7 @@ try {
     205,
   );
   evidence.push(
-    `Real stdio MCP: 200-issue keyword page (${Buffer.byteLength(JSON.stringify(firstPage))} compact JSON bytes), remaining 5 on next cursor`,
+    `Native HTTP MCP: 200-issue keyword page (${Buffer.byteLength(JSON.stringify(firstPage))} compact JSON bytes), remaining 5 on next cursor`,
   );
 
   if (

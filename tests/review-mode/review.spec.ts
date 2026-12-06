@@ -752,6 +752,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       env: {
         ...process.env,
         LVK_MCP_TOKEN_FILE: join(process.env.LVK_INSTANCE_DIR!, "data/access-internal.token"),
+        VIBE_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
         LVK_MCP_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
       },
       stdio: ["pipe", "pipe", "pipe"],
@@ -780,7 +781,8 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
   const { child, lines, rpc, stopped } = openStdio();
   const workspaceTools = openStdio(undefined, "vibe-kanban-mcp");
   const tool = async (name: string, args: unknown, expectError = false) => {
-    const result = await (name === "start_workspace" ? workspaceTools.rpc : rpc)("tools/call", { name, arguments: args });
+    const call = name === "start_workspace" ? workspaceTools.rpc : rpc;
+    const result = await call("tools/call", { name, arguments: args });
     expect(result.isError === true, JSON.stringify(result)).toBe(expectError);
     return result.structuredContent ?? JSON.parse(result.content[0].text);
   };
@@ -794,8 +796,14 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
         "\n",
     );
-    await workspaceTools.rpc("initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"workspace-fixture",version:"1"}});
-    workspaceTools.child.stdin.write(JSON.stringify({jsonrpc:"2.0",method:"notifications/initialized"})+"\n");
+    await workspaceTools.rpc("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: {},
+      clientInfo: { name: "workspace-fixture", version: "1" },
+    });
+    workspaceTools.child.stdin.write(
+      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n",
+    );
     const catalog = await rpc("tools/list", {});
     const uploadTool = catalog.tools.find(
       (item: { name: string }) => item.name === "upload_issue_attachment",
@@ -965,16 +973,14 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     await openIssueDraft(issue, description);
     const initial = await board(versionsPath);
     const createdVersion = await board(versionsPath, {
-      name: "Updated while drafting",
+      request_id: randomUUID(),
+      source_version_id: initial.current_version_id,
     });
     const versionId = createdVersion.created_version_id;
+    const created = await board(`${versionsPath}/${versionId}`);
     const latestDescription = `${description}\n## Latest selected specification`;
-    await editVersion(issue.id, versionId, 0, latestDescription);
-    const before = await board(`${versionsPath}/current`, {
-      expected_current_revision: initial.current_revision,
-      version_id: versionId,
-      expected_version_revision: 1,
-    });
+    await editVersion(issue.id, versionId, created.revision, latestDescription);
+    const before = await board(versionsPath);
     expect(before.current_version_id).toBe(versionId);
     expect((await readIssue()).description).toBe(latestDescription);
     await page.reload();
@@ -1170,7 +1176,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       issue_id: issue.id,
       request_id: randomUUID(),
       version_id: current.id,
-      expected_revision: current.revision,
+      edit_token: (await tool("get_issue_version", { version_id: current.id })).edit_token,
       description: changed,
     });
     expect(updated.status).toBe("succeeded");
@@ -1261,7 +1267,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
               issue_id: editedIssue.id,
               remote_project_id: project.id,
               title: editedIssue.title,
-              issue_id: editedIssue.simple_id,
+              simple_id: editedIssue.simple_id,
             },
             executor_config: { executor: "CODEX", execution_mode: "goal" },
           },
@@ -1299,7 +1305,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     });
     const stdioStart = {
       issue_id: stdioIssue.id,
-      expected_revision: stdioIssue.updated_at,
+      expected_revision: (await tool("get_issue", { issue_id: stdioIssue.id })).revision,
       name: stdioIssue.title,
       executor: "CODEX",
       repositories: [{ repo_id: repo.id, branch: "main" }],
@@ -1329,6 +1335,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     const manual = "Outline the browser investigation and stop.";
     const explicitStart = {
       ...stdioStart,
+      expected_revision: (await tool("get_issue", { issue_id: stdioIssue.id })).revision,
       request_id: randomUUID(),
       execution_mode: "plan",
       prompt: manual,
@@ -1353,6 +1360,6 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     workspaceTools.lines.close();
     workspaceTools.child.stdin.end();
     workspaceTools.child.kill("SIGTERM");
-    await Promise.all([stopped,workspaceTools.stopped]);
+    await Promise.all([stopped, workspaceTools.stopped]);
   }
 });

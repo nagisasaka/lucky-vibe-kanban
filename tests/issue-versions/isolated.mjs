@@ -213,7 +213,7 @@ try {
   const internalToken = (
     await readFile(path.join(instance, "data/access-internal.token"), "utf8")
   ).trim();
-  const stdio = async (name, input) => {
+  const native = async (name, input) => {
     const reply = await api(
       "/api/mcp/native",
       "POST",
@@ -233,17 +233,17 @@ try {
     return reply.result.structuredContent;
   };
 
-  const fromStdio = await stdio("create_issue", {
+  const fromNative = await native("create_issue", {
     request_id: crypto.randomUUID(),
     status_id: titleOnly.status_id,
     title: "Stdio title only",
   });
-  assert.equal(fromStdio.status, "succeeded");
-  assert.match(fromStdio.result.simple_id, /^ACCEPT-\d+$/);
-  assert.equal((await version(fromStdio.result.issue_id)).description, null);
+  assert.equal(fromNative.status, "succeeded");
+  assert.match(fromNative.result.simple_id, /^ACCEPT-\d+$/);
+  assert.equal((await version(fromNative.result.issue_id)).description, null);
 
   const issueInput = { issue_id: withCriteria.id };
-  const spec = await stdio("get_issue", {
+  const spec = await native("get_issue", {
     issue_id: withCriteria.simple_id.toLowerCase(),
   });
   assert.equal(spec.id, withCriteria.id);
@@ -253,7 +253,7 @@ try {
   assert.equal(Object.hasOwn(spec, "acceptance_result_page"), false);
 
   const resultArgs = { ...issueInput, section: "acceptance_result", limit: 4 };
-  const firstPage = await stdio("get_issue", resultArgs);
+  const firstPage = await native("get_issue", resultArgs);
   assert.equal(firstPage.acceptance_result_page, "Peer");
   const continuation = {
     ...resultArgs,
@@ -262,24 +262,24 @@ try {
     expected_acceptance_result_updated_at:
       firstPage.acceptance_result_updated_at,
   };
-  const secondPage = await stdio("get_issue", continuation);
+  const secondPage = await native("get_issue", continuation);
   assert.equal(secondPage.acceptance_result_page, " rev");
-  const updated = await stdio("update_issue", {
+  const updated = await native("update_issue", {
     ...issueInput,
     request_id: crypto.randomUUID(),
     edit_token: firstPage.edit_token,
     acceptance_result: "MCP review evidence",
   });
   assert.equal(updated.status, "succeeded");
-  const conflict = await stdio("get_issue", continuation);
+  const conflict = await native("get_issue", continuation);
   assert.equal(conflict.error.category, "conflict");
   await page.clock.fastForward(30_000);
   await expect(section(page, "Acceptance result")).toContainText(
     "MCP review evidence",
   );
 
-  const metadata = await stdio("list_issue_versions", issueInput);
-  const full = await stdio("list_issue_versions", {
+  const metadata = await native("list_issue_versions", issueInput);
+  const full = await native("list_issue_versions", {
     ...issueInput,
     include_description: true,
   });
@@ -323,7 +323,7 @@ try {
     "PASS: Board clone adopts v2, replays the same request, and preserves the old result",
   );
   console.log(
-    "PASS: stdio title-only, short write receipts, simple ID, specification, result CAS and pages, metadata and full version list",
+    "PASS: native MCP title-only, short write receipts, Issue key, specification, result CAS and pages, metadata and full version list",
   );
 
   console.log(

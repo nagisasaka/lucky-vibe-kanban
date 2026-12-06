@@ -329,7 +329,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 .collect();
             assert_eq!(
                 required,
-                BTreeSet::from(["confirmation_token", "issue_id", "request_id"])
+                BTreeSet::from(["confirmation_token", "request_id"])
             );
             let integration = body["result"]["tools"]
                 .as_array()

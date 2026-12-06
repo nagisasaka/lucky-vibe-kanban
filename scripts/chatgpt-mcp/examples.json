@@ -399,8 +399,8 @@
       "project_id": "00000000-0000-0000-0000-000000000001",
       "request_id": "00000000-0000-0000-0000-000000000007",
       "issue_id": "00000000-0000-0000-0000-000000000005",
-      "expected_revision": "fixture-revision",
-      "title": "Revised fixture"
+      "title": "Revised fixture",
+      "edit_token": "fixture-revision"
     },
     "scopes": [
       "lvk:read",
@@ -581,7 +581,6 @@
       "issue_id": "00000000-0000-0000-0000-000000000002",
       "related_issue_id": "00000000-0000-0000-0000-000000000003",
       "relationship_type": "blocking",
-      "expected_revision": "2026-11-06 00:00:00.000",
       "request_id": "00000000-0000-0000-0000-000000000004"
     },
     "scopes": [
@@ -595,7 +594,6 @@
       "project_id": "00000000-0000-0000-0000-000000000001",
       "issue_id": "00000000-0000-0000-0000-000000000002",
       "relationship_id": "00000000-0000-0000-0000-000000000003",
-      "expected_revision": "2026-11-06 00:00:00.000",
       "request_id": "00000000-0000-0000-0000-000000000004"
     },
     "scopes": [
@@ -609,7 +607,38 @@
       "project_id": "00000000-0000-0000-0000-000000000001",
       "issue_id": "00000000-0000-0000-0000-000000000002",
       "clear_parent": true,
-      "expected_revision": "2026-11-06 00:00:00.000",
+      "request_id": "00000000-0000-0000-0000-000000000004",
+      "edit_token": "2026-11-06 00:00:00.000"
+    },
+    "scopes": [
+      "lvk:read",
+      "lvk:write"
+    ]
+  },
+  {
+    "tool": "get_issue_version",
+    "arguments": {
+      "issue_id": "FIX-1",
+      "version_id": 1
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "list_tags",
+    "arguments": {
+      "project_id": "FIX"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
+    "tool": "create_tag",
+    "arguments": {
+      "project_id": "FIX",
+      "name": "Evidence",
       "request_id": "00000000-0000-0000-0000-000000000004"
     },
     "scopes": [

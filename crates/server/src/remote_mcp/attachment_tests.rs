@@ -238,7 +238,7 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         let turn=Uuid::new_v4();
         sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')").bind(turn).bind(run).bind(Uuid::new_v4()).execute(pool).await?;
         sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await?;
-        sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json,last_run_attempt_id) VALUES(?,1,1,1,0,'{}',?)").bind(run).bind(attempt).execute(pool).await?;
+        sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json,last_run_attempt_id) VALUES(?,1,1,1,1,'{}',?)").bind(run).bind(attempt).execute(pool).await?;
         let app = access.layer(configured_router(deployment.clone(),access.clone())?.merge(Router::new().nest("/api", execution_router()
             .nest("/local", issue_attachments::router()))
             .with_state(deployment.clone())));
@@ -406,8 +406,8 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
             ensure!(wrong["isError"] == true);
         }
         ensure!(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM workspaces").fetch_one(pool).await? == 1);
-        ensure!(sqlx::query_scalar::<_, i64>("SELECT (SELECT COUNT(*) FROM sessions) + (SELECT COUNT(*) FROM agent_runs)")
-            .fetch_one(pool).await? == 0);
+        ensure!(sqlx::query_scalar::<_, Uuid>("SELECT id FROM sessions").fetch_all(pool).await? == [session]);
+        ensure!(sqlx::query_scalar::<_, Uuid>("SELECT id FROM agent_runs").fetch_all(pool).await? == [run]);
         ensure!(sqlx::query_scalar::<_, String>("SELECT description FROM local_issues WHERE id=?").bind(issue).fetch_one(pool).await? == "agreed body");
         ensure!(version().await? == initial_version);
         for (path, body) in [
