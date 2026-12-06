@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-06T14:57:11.002Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -69,6 +69,8 @@ sources:
     resource: repo://deploy/developer/switch/bundle.py
   - id: openwiki-source-6c34da0ea16f48ea0096fb57
     resource: repo://deploy/developer/switch/EXTERNAL_FRONTEND.md
+  - id: openwiki-source-696c9278ff376ffa7004ec3f
+    resource: repo://deploy/developer/switch/frontend_bundle.py
   - id: openwiki-source-417b2b5ecb26c89c1b06df88
     resource: repo://deploy/developer/switch/README.md
   - id: openwiki-source-2758bb34326b1b28e1aa7e73
@@ -105,7 +107,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-06T14:57:11.002Z" }
 ---
 
 # 開発と検証
@@ -186,6 +188,8 @@ launcher は preview 専用の instance と認証・接続設定を server と V
 | `frontend` | Vite dist を生成する。適用時は稼働中の backend を保持する |
 | `backend` | Rust の server・agent-process-host・vibe-kanban-mcp をビルドする。適用時は現在の frontend 選択を保持する |
 | `both`（既定） | 同じ固定 checkout から Rust と Vite dist を生成して一組にする。API や共有型の変更を同時に適用するときに使う |
+
+新規 frontend 成果物はディレクトリを `0700`、通常ファイルと `frontend.json` を `0600` で用意する。backend の実行ファイルは `0700`。旧 mode の frontend を同梱するときは manifest とハッシュを照合し、新規コピーにだけ新しい mode を適用する。切替時に同一 revision の frontend が配備済みなら既存世代を再利用するため、その mode は移行されない。旧成果物が管理 Workspace の削除を妨げた場合は、[物理削除失敗時の手順](workspace-inspection.md#物理削除に失敗したとき)を参照する。[frontend packager](../../deploy/developer/switch/frontend_bundle.py)・[backend bundle](../../deploy/developer/switch/bundle.py)・[配備世代の選択](../../deploy/developer/switch/start.sh)
 
 1. レビュー済みでクリーンな固定 checkout、locked dependencies、指定 toolchain を準備する。`python3 deploy/developer/switch/build.py --source /absolute/pinned-checkout --output /absolute/Workspace/.lvk/local/candidate --mode both --reason "対象 SHA と互換性の判断"` で候補を作る。mode は表に従って選ぶ。成功時に完成候補名へ変更し、失敗した `.pending-*` は診断に使う。[ビルド実装](../../deploy/developer/switch/build.py)
 2. operator は隔離試験と DB 互換性を確認し、適用の承認を得て、必要なデータ・設定・旧成果物を保全する。対象の `server.pid`、`launch.json`、`current.json` を把握する。[SQLite の保全と独立復元](server-container.md#整合backupと独立復元)

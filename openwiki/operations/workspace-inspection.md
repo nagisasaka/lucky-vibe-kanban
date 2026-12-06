@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-06T14:57:11.002Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -19,19 +19,25 @@ sources:
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-ff720f92402319bc9a7731c7
     resource: repo://crates/server/src/routes/local_remote/issue_attachments.rs
+  - id: openwiki-source-15fe6957ffd50a6292794c19
+    resource: repo://crates/server/src/routes/workspaces/archive.rs
   - id: openwiki-source-75b2a3e21f7d8cbca4f8565a
     resource: repo://crates/server/src/routes/workspaces/attachments.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-7d788a7c8b1c5bf5122bab53
     resource: repo://crates/utils/src/assets.rs
+  - id: openwiki-source-965b490de6f8364cb7695944
+    resource: repo://crates/workspace-manager/src/workspace_manager.rs
+  - id: openwiki-source-421d43a906fe5d0b0295abc6
+    resource: repo://docs/changes/2026-12-06-LOCAL-590-5c2324b1.md
   - id: openwiki-source-25553b508ee8f5da5e6dbb67
     resource: repo://packages/web-core/src/features/workspace-files/model/markdownFrontmatter.ts
   - id: openwiki-source-a37c8f73174e9393571f496d
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-06T14:57:11.002Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -47,6 +53,12 @@ generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
 ## 実行専用 Workspace の確認
 
 `execution_only` では owner、状態、Session と公開結果を閲覧し、Stop は所有者の処理に委ねる。AgentRun の成功と Integration／Wiki の公開は別の結果である。archived や実行専用環境の閲覧は削除済み worktree を再生成しない。[inspection](../../packages/web-core/src/features/workspace-chat/ui/ExecutionInspectionPanel.tsx)・[状態](../../crates/server/src/routes/workspaces/usage.rs)・[読取](../../crates/services/src/services/container.rs)
+
+## 物理削除に失敗したとき
+
+1. 対象 Workspace の ID、管理種別、receipt、`archived`、`worktree_deleted`、`deletion_error` を照合する。 `archived=true` かつ `worktree_deleted=false` なら、Git checkout が消えていても共通 root に実体が残り得る。サーバーログの削除段階、対象パス、OS エラーから原因を確認する。[削除結果](../../crates/server/src/routes/workspaces/archive.rs)・[remote receipt](../integrations/remote-access.md#受付と-receipt)
+2. 旧 `0500` のビルドディレクトリが原因の場合は、対象の管理 UID、所有範囲、実体、mount、他 Workspace・共有領域・稼働中の配備からの参照を読み取りで確認する。個別承認を得た場合に限り、管理者が必要な旧成果物ディレクトリに所有者の書き込み権限を足す。LVK の標準 cleanup は権限を自動調整しない。Git 所有証明を失った checkout が残る場合は再試行が拒否されるため、管理者の個別判断が必要になる。[削除実装](../../crates/workspace-manager/src/workspace_manager.rs)・[採用時の運用方針](../../docs/changes/2026-12-06-LOCAL-590-5c2324b1.md)
+3. archive 済みの対象は単体の prepare で確認を取り直し、利用者の承認後に confirm する。`worktree_deleted=true` と `deletion_error` の有無を確認する。未 archive の Workspace を削除する判断は個別に行う。[MCP と確認の流れ](../integrations/remote-access.md#受付と-receipt)・[所有境界](../concepts/workspace.md#物理削除の再試行)
 
 ## ファイル・差分と Wiki
 
@@ -87,3 +99,5 @@ terminal、script、dev server はファイル閲覧と別の副作用を持つ�
 チャット末尾の Workspace 累積トークンは保存された報告の部分集計であり、料金や現在の context 使用率ではない。[集計](../concepts/workspace.md#workspace-累積トークン)
 
 [解析試験](../../packages/web-core/src/features/workspace-files/model/markdownFrontmatter.test.ts)と[ブラウザfixture](../../tests/file-viewer/frontmatter.test.mjs)は一般MarkdownとIssue控えの閉状態・展開・ソース表示、壊れた入力と明暗/画面幅を扱う。隔離部品の確認であり、稼働サービス全体の閲覧E2Eを証明しない。
+
+[アーカイブの回帰試験](../../crates/server/src/routes/workspaces/archive.rs)は隔離した非 root の fixture で、旧 mode の削除失敗と限定補正後の再試行を扱う。実環境の残存物の救済や実 bind mount の作成は試験範囲外。

@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-06T14:57:11.002Z
 sources:
   - id: openwiki-source-ccd357b1781e6e90e56fd858
     resource: repo://crates/db/src/models/repo.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://crates/local-deployment/src/container.rs
   - id: openwiki-source-498da2dbf76bb4301140bd25
     resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
+  - id: openwiki-source-15fe6957ffd50a6292794c19
+    resource: repo://crates/server/src/routes/workspaces/archive.rs
   - id: openwiki-source-bcd989e83d0e0bd2de096f8f
     resource: repo://crates/server/src/routes/workspaces/streams.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
@@ -23,6 +25,8 @@ sources:
     resource: repo://crates/services/src/services/diff_stream.rs
   - id: openwiki-source-2a2f483b690a2eb00cd79616
     resource: repo://crates/services/src/services/workspace_lifecycle.rs
+  - id: openwiki-source-d98456ec60951213ad83559f
+    resource: repo://crates/workspace-manager/src/archive_mounts.rs
   - id: openwiki-source-7d5590729f3e0f42d994b0e8
     resource: repo://crates/workspace-manager/src/shared_resources.rs
   - id: openwiki-source-965b490de6f8364cb7695944
@@ -31,7 +35,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-06T14:57:11.002Z" }
 ---
 
 # Workspace と Repository
@@ -68,6 +72,12 @@ Git author／committer は LVK の actor や provider の identity と別であ�
 [Project shared storage](repository-shared-storage.md) の persistent/cache は同じ Project の Workspace 間で使い、入口を共通 root に置く。`.lvk/local/` は同じ Workspace の Session 間だけの作業領域で、Run・Session の完了や通常再起動では消えず、管理 Workspace の実体削除で消える。必要な結果は削除前に保持先へ移す。Project 未確定時は共有なしとし、Repository 登録先から推測しない。実機・DB の共有は worktree 分離とは別であり、必要に応じて環境や作業順序を分ける。
 
 archive は明示操作で、忙しい処理や所有中の環境を確認する。archive 状態と worktree 物理削除は別の結果であり、削除失敗や filesystem 操作後の DB 失敗では実状態と receipt を確認する。履歴閲覧は worktree を再生成せず、未 commit 内容が削除後に復元される保証はない。明示削除は process や監査ログも削除対象になり得る。[archive](../../crates/server/src/routes/workspaces/archive.rs)・[削除](../../crates/workspace-manager/src/workspace_manager.rs)・[確認手順](../operations/workspace-inspection.md)
+
+### 物理削除の再試行
+
+単体 archive は `archived=true` かつ `worktree_deleted=false` の管理 Workspace を、新たな確認で再試行できる。prepare と confirm は管理 root 内の配置、他の登録との重なり、残存 checkout の Git 所有証明を検査する。確認は対象の状態と root の存在・device・inode に結び付き、対象が変われば再確認を求める。既削除済み、External、DirectFolder は再試行の対象外。実体がすでに消失した管理 root も、所有境界を満たせば標準 cleanup で整合できる。[再試行の条件](../../crates/server/src/routes/workspaces/archive.rs)・[所有確認](../../crates/server/src/routes/local_remote/issue_delete.rs)
+
+Linux の標準 cleanup は Git 操作の前に現在の mount namespace を読み、管理 root 自体や配下にある mount point を拒否する。同じ device の bind mount もパスで判定する。検査は実行時点のスナップショットであり、検査後に特権プロセスが mount を追加する競合は対象外となる。削除が失敗した場合、内部ログは段階・パス・原因を記録し、同じ状態での再失敗では Workspace の更新時刻を保持する。[mount 検査](../../crates/workspace-manager/src/archive_mounts.rs)・[削除実装](../../crates/workspace-manager/src/workspace_manager.rs)・[結果の保存](../../crates/server/src/routes/workspaces/archive.rs)
 
 ## 共通rootの指示書
 
