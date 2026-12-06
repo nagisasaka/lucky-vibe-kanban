@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:38d075b7f424774026555aeb169631f8dfcf2e8e3c375f000487f224e86bd7a6",
+  "pageVersion": "sha256:6265817f6353b31dcac9ac30cf22fa882f3df79869fd14d8b20f6cd9eb98256c",
   "claims": [
     {
       "id": "claim_d88d2a4c445a4f5a8e6a4237d6e46824",
@@ -21,10 +21,76 @@
           "version": "repo-lines-v1:sha256:ba5f1f9fef5acd10991dbbee0d4dedb715f791aa418b14c86caca86a9da8457f:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVjZjI1ZWZmNGM0NmJlNzFhZTg0YjMyMTgwOTJmYTNhYzkxMzU2YTkwMTQ2Yjc1MzQxMzI4ZmQ0MGIzM2RhODEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmYTNjODgzNTUwODg3NTcyZmVmNzU4YjU0NzgxMmUzYWUyYTkwZTY5YTViMTg1ODVmMGU0NDNhZDVjOTlkOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjljOTY2NjQ3MjQ0ZTUyZjQxN2M4MTFiYTIwY2I2MzNlZDk3OTMzOWMwNzY2ZGU0YjExZGJiMTg1NWY2MWI3OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFjYjI1N2IyNTRkNmUyN2ViMjkxOWE0OGZmNzc0NjM3NzUwNTA0NWI3ODAyMzI0NTdmZDFiNmVkM2RjYzJiZWQifQ"
         }
       ]
+    },
+    {
+      "id": "claim_079161a07695421f970f10248cef4927",
+      "statement": "ボードの表示用メンバー API は Local 主体には固定の Local メンバーを返し、それ以外の主体には同じ issuer の active メンバーの ID・表示名・ロールを返す。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L1536-L1567",
+          "version": "repo-lines-v1:sha256:1ecf99ced1e17e666e06f60707a6b4e29f9ff62d0279492f1ba924947007fcac:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NjRmMjZiOGMyN2E3ZGRlODc4NTVkZmZmOTI0M2FlNzU4Y2NiZmEzNjY1ZmFjY2RlMjcxMDE2YmQ1MjBmMjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyM2Q1ODA5ODUxMDRlOWI2ZjI3N2M5Y2Y1YjUyNGIyNDYwYjI5MjE0YTI2OWJhYmI1YTc3ODM3NmM3NjI4YmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5ZjcwMDNiMWFlNjg2YmFlODg5YTUwOGM1ODA0MWU0YTllOTc4MjVhYTQzNzUyZmMxZWU5ODNiZDU5OWY5ZTUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/lib/api.ts#L1416-L1420",
+          "version": "repo-lines-v1:sha256:92444eb75210aeed35244186415d15bfa66f1d87e68c2dd686dc6f3b1ec55aca:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2JiYTQxNjJkZTQyYTg0Y2ZlOWUwODgzZjIyNjRjMzMxMjAzMzdmZGM4Y2Q2ZjlkYzAwZThlYWNjZjAwMmUwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmVkODg2OTY0ZjU5ZmVhMWY4MzYzMzExZTMzOTc2ZDI2ODdhYTMxMDEzNmIwNjMyZDM5MjgwYTI2MzNmNTU1YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2U5NTliMjVjNjcyM2MyYzY5NTY4OTEyYWIzOTM3YjZhZDFmMDNkY2NhZjM5ZjY1OGYzZjFlNjc0MDI3ZmJlYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_2b17213f4a5d48688a3c481bb08e2990",
+      "statement": "承認待ちや無効化済みのメンバーを含むアクセス管理の一覧には管理者権限が必要である。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server-access/src/handlers.rs#L551-L574",
+          "version": "repo-lines-v1:sha256:c6ceea9273498f68803339df33bc7a4d04495b3f5de2bfd06a1c52a00dac5364:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2MGQ4NGE2NDdlNjZhN2I4ZDIwMDkyYmRiOGMyYjFkZmQyMGMwOTQ2MzE2ZmVmZDRlYjAwNTdkOGZlZjg2ODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1ZjZjZmM5MDcyYmFmMThkOGNkNTA1N2I4MDljMDYzYzcyMmM4MGYzZTM3ZGQ3ZWQ5MWI1MmMwYjNmYjMxYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhjM2ZhYTYwYzc0MjkwNDM0NmQyYWQxOWVjMTE0MWYxMGJlMmRkZDM1NDY1NmMxNjA2MjBhYzAwZjA3NWUxZDEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_ecc639ff5ef14c5aa5d435e3c242f1af",
+      "statement": "コメントは保存された著者 ID から現行の表示用メンバーを引き、著者 ID が一覧に無ければ不明なユーザーとして表示する。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx#L145-L157",
+          "version": "repo-lines-v1:sha256:8c1ca8dee8d0e299d7c41e25bf695cc1ca8350df276daaf9f6d1697d895b7a01:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzNzk0NTQzM2Q0ZjE0NWJhOTUzYTgyMjMxNDg0ZjliNWVlZjdkNTc0NzUxM2JkNGQ3MGEzYTgxZTlmYjZjODMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhMTEyYjY4NmMwZGM3MzZkZGUyZWI2MTg0YjU4ODI2YjcxZmE4ZDY2MWUxNTNhYTc4MDY0YzI0YWNiNTI2M2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1ZWE5MGNhNTVhODY2NGNhZDYyZmFmNGEyNWUzMDU4ZjBjZjhmY2YzMTQxZGIyYTU3MmNlYjc3NDU0YWM1OWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZkZTBhMzY2NTcwNTI4NTdjYjVjYWIyMWU3N2I5MTBmMDNjN2I0MDQ1OTM0NzRiZGJmZTdjNzBhNjkyODI3MGUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/hooks/useBoardMembers.ts#L10-L28",
+          "version": "repo-lines-v1:sha256:5a9b977294827016332e0afbc570ef7499e252bee84ff5f6fd9953fb45c4636d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiM2NhNDhhMWI5OGQ4ZTNjNzFkMzllMjQ1NzM5YjM5ODlmM2RiYzRkMjdjZTVkNzVjM2E5MjZkMzE0Mjc5NzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUzNmFmYTk4ZDhjNGRhYTdmNDAzOTA1ZmM0YWY4N2EyYTRjZGY2NGUwZWQ2ZTcyN2FmMTI0NzZiY2ZhMWJmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM3NDNjNGVjZmQ1YjE0YWU3NzRhNzQ4MmYyMzE4NzhkYTY5ZGQwYWY3NThhNmVhNjJhMzYwNTdjYjJhYWU2NzMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_3f2908d0b8244b29bbd8438a15a5ee05",
+      "statement": "前進マイグレーションは固定値を検査してから Organization の永続列を削除し、保持用 Design Note Project の既存の NULL と削除時の履歴を保つ。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261206000000_remove_local_organization.sql#L1-L39",
+          "version": "repo-lines-v1:sha256:a869c7628ad259a3a8f3960ffb0a1349ad608af11f669ace5856a8732eda32ed:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlN2E4NGFiMzFkNjk1ZTQyOTRjOWQyNTAzMDRhNzhiY2VlNmRlMmMzMWE0ZGQzZTE0OTA5OTk0ZDUwOTA3NTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZjNzgyZTQ4MGQ0NDNlMzM5ODk3NzljNjJjOTQ4Njg0OTliYTU2MmRhYTI5NzdiNWQ4ZWJkMmE0N2JmOGM0MDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhMmYxMjc2YjdkNjQ4MTEyNTQ4ODZhNmYwYmExNWM5ZTJlNWE4MTM0OTFjMWJiZGUxMWViYWFkYTY2ZjgwZTcifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d9f7f4284d1849ffaafbac15768965d4",
+      "statement": "Organization の固定 UUID は旧 stdio が使う Board HTTP の Organization・Project 読み取りで合成される。",
+      "evidence": [
+        {
+          "resource": "repo://crates/mcp/src/task_server/tools/organizations.rs#L64-L113",
+          "version": "repo-lines-v1:sha256:5826d9bf976fb5c114e87d5aebd1e4ea93495ff64cae440841d844c2933e4da9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZGM2OGExZGVlOGJhMDcyNzY4NzJjZGIyODA2MWNkYzdmZWJjMTJhYmRlOWQyNjhlOGYwZjIyZDg1NDc2ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1Y2RlZjgwODVhZTc0YWI2MzZkNjQ1OWY1YzZkNWZiZmIwZGIyNjRmMWIwZDc1YmFjNTE5YzliM2Y2NzE3YWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxZTg0YzlmZTIyZDc3OTE5NjdhMDkyOTcyOWU1NTZiNTdmMTM0ZDVhMWM4YTNjM2ZkYjg3MTIyNmI5NmVlYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFhZWZjMzZiYzhkYjNlZTQ5MWU2Mzg3ZmJiNGRjNTY2ZmVmYWQxZGNmNzQxZTE3ZGM2OGZkMTQ1ZjM5YTA0MGYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/local_remote/board_api/mod.rs#L296-L339",
+          "version": "repo-lines-v1:sha256:3f0598a3158ccda9d126476bfcb44ea3d5fbc2bf0de6f9da8ad95ad0d6781940:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjNTk1MzBjZjM1MjQ0YjM3NWZkN2M3ODdmMDZhYWNlYmU4YjNmOGQ2ZmU4NDQwM2U0MTAwNjY4N2ExZmIzY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxOTVmYjJkNzU4NWZhNjhhZjVmODIwYmQ5MWU3Y2Y1N2Q0NmRjYzE5ZTY3OGMzNmQzMTZiOGQ0MDU5YTFjYjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkNWJhNmE4ZWY5NjgyZGU1MDAyOGJlOWFhMzE1N2MxMjliYjZmNjZmZWViMDQ3YWY3ZjAwMmEyNDFiNTJkMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2ZmQyNWRhNTllYmI5ZWQ3OTVkMzUzNzBiNWU4MGYxNDA3M2I1MWUyYzI3MTM5YjMwNjU5ZDM4OWJmMzhlNzgifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/local_remote/board_api/projects.rs#L27-L62",
+          "version": "repo-lines-v1:sha256:2ac97d38cf49b2d2e2f658ef1279b07458088f025b9b5514fc519deccbb3a7ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MjM5ZWE4YzY2NzFmOGMzMmY1YjM2MzNjYmE1ZmQxMDBkYTliZGEzYjA3ZDNjMGU3MzUzYTU0MDIyNThhMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZGQyOThmODg2ZTlmYTU1NDg0ZGJhNDI5NmQ5MTRjNGUwNDIyNDg2YWEyZjg5NGY4NmJjNTYxNzdjOWEwZGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUyYmJlNGRlODUzMGYyODJjOGYyZjU5ZmE3ZjExOTJmOWNkODFiNzcwNTkwZDIxZDU2NmQxMzZiNzc5NDlkYzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-06T12:22:54.417Z"
   }
 }

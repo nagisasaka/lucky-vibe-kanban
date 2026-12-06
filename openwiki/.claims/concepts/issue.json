@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:f23a3af6f83fdef222990707e664b51a29013964a069bc0f0069ec664ded7c44",
+  "pageVersion": "sha256:3cff958f9b98b30abdbe5e71d63c9120a4f68f2abffb6b317e9a742f4ab58841",
   "claims": [
     {
       "id": "claim_d2f4eebc51114e16859cf2736a7e4a92",
@@ -28,7 +28,7 @@
       "evidence": [
         {
           "resource": "repo://packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx",
-          "version": "repo-file-v1:sha256:39586c457da4228484e203510e09f2d75534da72fa151188d880c9a4bb8313d0"
+          "version": "repo-file-v1:sha256:86603841de805045722498be5929087ccfd60732f86a2e0a989b4fa925250f53"
         },
         {
           "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx",
@@ -123,6 +123,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-05T19:11:57.275Z"
+    "at": "2026-12-06T12:22:54.417Z"
   }
 }
