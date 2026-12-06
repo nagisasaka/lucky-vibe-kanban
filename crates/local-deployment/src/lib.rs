@@ -36,6 +36,7 @@ pub mod process_host;
 mod process_supervisor;
 pub mod pty;
 mod transport;
+mod workspace_diff_stats;
 
 #[derive(Clone)]
 pub struct LocalDeployment {
@@ -146,7 +147,14 @@ impl LocalDeployment {
         )
         .await;
         container.spawn_agent_run_terminal_monitor();
+        let diff_terminal_events = agent_run_port.subscribe_terminal_events();
         agent_run_port.reconcile_process_hosts().await;
+        workspace_diff_stats::spawn(
+            db.pool.clone(),
+            git.clone(),
+            diff_terminal_events,
+            shutdown.clone(),
+        );
         agent_run_port.spawn_prelaunch_reconciliation(shutdown.clone());
 
         let file_search_cache = Arc::new(FileSearchCache::new());

@@ -4,6 +4,7 @@ import {
   HandIcon,
   TriangleIcon,
   PlayIcon,
+  FileIcon,
   CircleIcon,
   GitPullRequestIcon,
   DotsThreeIcon,
@@ -16,6 +17,9 @@ import { RunningDots } from './RunningDots';
 export interface WorkspaceSummaryProps {
   name: string;
   workspaceId?: string;
+  filesChanged?: number;
+  linesAdded?: number;
+  linesRemoved?: number;
   isActive?: boolean;
   isRunning?: boolean;
   isPinned?: boolean;
@@ -38,6 +42,9 @@ export interface WorkspaceSummaryProps {
 export function WorkspaceSummary({
   name,
   workspaceId,
+  filesChanged,
+  linesAdded,
+  linesRemoved,
   isActive = false,
   isRunning = false,
   isPinned = false,
@@ -57,6 +64,7 @@ export function WorkspaceSummary({
 }: WorkspaceSummaryProps) {
   const { t, i18n } = useTranslation('common');
   const locale = i18n.resolvedLanguage || i18n.language;
+  const number = new Intl.NumberFormat(locale);
   const isPreparing = ['pending', 'starting'].includes(
     latestProcessStatus ?? ''
   );
@@ -202,6 +210,24 @@ export function WorkspaceSummary({
 
             {/* Spacer when running (no elapsed time shown) */}
             {isRunning && <span className="flex-1" />}
+
+            {/* File count + lines changed on the right */}
+            {filesChanged !== undefined && filesChanged > 0 && (
+              <span className="shrink-0 text-right flex items-center gap-half">
+                <FileIcon className="size-icon-xs" weight="fill" />
+                <span>{number.format(filesChanged)}</span>
+                {linesAdded !== undefined && (
+                  <span className="text-success">
+                    +{number.format(linesAdded)}
+                  </span>
+                )}
+                {linesRemoved !== undefined && (
+                  <span className="text-error">
+                    -{number.format(linesRemoved)}
+                  </span>
+                )}
+              </span>
+            )}
           </div>
         )}
       </button>

@@ -411,6 +411,26 @@ impl GitService {
         base_commit: &Commit,
         path_filter: Option<&[&str]>,
     ) -> Result<Vec<(Diff, bool)>, GitServiceError> {
+        let mut diffs = Vec::new();
+        self.visit_diffs_with_binary_flags(
+            worktree_path,
+            base_commit,
+            path_filter,
+            |diff, binary| {
+                diffs.push((diff, binary));
+            },
+        )?;
+        Ok(diffs)
+    }
+
+    /// Visit one file at a time so callers that only need counts can drop its contents immediately.
+    pub fn visit_diffs_with_binary_flags(
+        &self,
+        worktree_path: &Path,
+        base_commit: &Commit,
+        path_filter: Option<&[&str]>,
+        mut visit: impl FnMut(Diff, bool),
+    ) -> Result<(), GitServiceError> {
         // Use Git CLI to compute diff vs base to avoid sparse false deletions
         let repo = Repository::open(worktree_path)?;
         let base_tree = repo
@@ -427,15 +447,13 @@ impl GitService {
         let entries = git
             .diff_status(worktree_path, base_commit, cli_opts)
             .map_err(|e| GitServiceError::InvalidRepository(format!("git diff failed: {e}")))?;
-        Ok(entries
-            .into_iter()
-            .map(|e| {
-                let diff = Self::status_entry_to_diff(&repo, &base_tree, e);
-                let binary = (diff.additions.is_none() || diff.deletions.is_none())
-                    && Self::diff_is_binary(&repo, &base_tree, &diff);
-                (diff, binary)
-            })
-            .collect())
+        for entry in entries {
+            let diff = Self::status_entry_to_diff(&repo, &base_tree, entry);
+            let binary = (diff.additions.is_none() || diff.deletions.is_none())
+                && Self::diff_is_binary(&repo, &base_tree, &diff);
+            visit(diff, binary);
+        }
+        Ok(())
     }
 
     fn diff_is_binary(repo: &Repository, base_tree: &git2::Tree, diff: &Diff) -> bool {

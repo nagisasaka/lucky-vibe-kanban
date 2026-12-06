@@ -396,6 +396,11 @@ export function WorkspaceSessionPanel({
                           })}
                   sessions={sessions}
                   consultation={consultation}
+                  workspaceDiffStats={{
+                    filesChanged: workspaceSummary?.filesChanged,
+                    linesAdded: workspaceSummary?.linesAdded,
+                    linesRemoved: workspaceSummary?.linesRemoved,
+                  }}
                   disableViewCode
                   showOpenWorkspaceButton={!consultation}
                   onScrollToPreviousMessage={handleScrollToPreviousMessage}

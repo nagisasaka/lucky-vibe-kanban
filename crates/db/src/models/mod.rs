@@ -16,6 +16,7 @@ pub mod session;
 pub mod tag;
 pub mod workflow;
 pub mod workspace;
+pub mod workspace_diff_stats;
 pub mod workspace_repo;
 pub mod workspace_usage;
 

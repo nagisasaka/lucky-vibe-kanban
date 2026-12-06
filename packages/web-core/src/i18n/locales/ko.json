@@ -132,7 +132,9 @@
           "cannotDeleteOpenPr": "PR이 열려 있는 동안에는 브랜치를 삭제할 수 없습니다",
           "unlinkFromIssueLabel": "이슈에서도 연결 해제"
         },
-        "linkError": "Failed to link workspace"
+        "linkError": "Failed to link workspace",
+        "filesChanged": "{{count}}개 파일",
+        "filesChangedUnknown": "파일 —개"
       },
       "attempts": {
         "workflowDescription": "여러 단계를 조합하여 진행",

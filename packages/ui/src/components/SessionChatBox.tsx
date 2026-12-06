@@ -160,7 +160,14 @@ interface ToolbarActionsProps {
   items: SessionToolbarActionItem[];
 }
 
+export interface SessionWorkspaceDiffStats {
+  filesChanged?: number;
+  linesAdded?: number;
+  linesRemoved?: number;
+}
+
 interface StatsProps {
+  workspaceDiff?: SessionWorkspaceDiffStats;
   hasConflicts?: boolean;
   conflictedFilesCount?: number;
   onResolveConflicts?: () => void;
@@ -353,7 +360,11 @@ export function SessionChatBox<TExecutor extends string = string>({
   isMobile,
   runningActionLabel,
 }: SessionChatBoxProps<TExecutor>) {
-  const { t } = useTranslation('tasks');
+  const { t, i18n } = useTranslation('tasks');
+  const workspaceDiff = stats?.workspaceDiff;
+  const number = workspaceDiff
+    ? new Intl.NumberFormat(i18n.resolvedLanguage || i18n.language)
+    : undefined;
   const getActionButtonA11yProps = (
     label: string,
     decision: SessionRuntimeActionDecision
@@ -972,6 +983,35 @@ export function SessionChatBox<TExecutor extends string = string>({
                         })}
                       </span>
                     </button>
+                  )}
+                  {workspaceDiff && number && (
+                    <span
+                      className="text-sm text-low space-x-half whitespace-nowrap truncate min-w-0"
+                      title={t('common:workspaces.textLineCounts')}
+                    >
+                      <span>
+                        {workspaceDiff.filesChanged == null
+                          ? t('common:workspaces.filesChangedUnknown')
+                          : t('diff.filesChanged', {
+                              count: workspaceDiff.filesChanged,
+                              formattedCount: number.format(
+                                workspaceDiff.filesChanged
+                              ),
+                            })}
+                      </span>
+                      <span className="text-success">
+                        +
+                        {workspaceDiff.linesAdded == null
+                          ? '—'
+                          : number.format(workspaceDiff.linesAdded)}
+                      </span>
+                      <span className="text-error">
+                        -
+                        {workspaceDiff.linesRemoved == null
+                          ? '—'
+                          : number.format(workspaceDiff.linesRemoved)}
+                      </span>
+                    </span>
                   )}
                   {onOpenWorkspace ? (
                     <PrimaryButton

@@ -132,7 +132,9 @@
           "cannotDeleteOpenPr": "No se puede eliminar la rama mientras el PR está abierto",
           "unlinkFromIssueLabel": "También desvincular del issue"
         },
-        "linkError": "Failed to link workspace"
+        "linkError": "Failed to link workspace",
+        "filesChanged": "{{count}} archivos",
+        "filesChangedUnknown": "— archivos"
       },
       "attempts": {
         "workflowDescription": "Trabaja mediante una secuencia de pasos",

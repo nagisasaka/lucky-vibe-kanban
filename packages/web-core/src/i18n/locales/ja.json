@@ -157,6 +157,8 @@
           "unlinkFromIssueLabel": "イシューからもリンク解除する"
         },
         "linkError": "Workspaceのリンク結果を確認できませんでした。再試行する前に現在のリンクを確認してください。",
+        "filesChanged": "{{count}}ファイル",
+        "filesChangedUnknown": "— ファイル",
         "createDraftError": "ワークスペースの下書きを準備できませんでした。もう一度お試しください。",
         "preparing": "準備中…",
         "scrollToBottom": "末尾へ移動",

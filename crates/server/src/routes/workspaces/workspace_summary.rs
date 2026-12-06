@@ -7,6 +7,7 @@ use db::models::{
     merge::MergeStatus,
     pull_request::PullRequest,
     workspace::Workspace,
+    workspace_diff_stats::WorkspaceDiffStats,
 };
 use deployment::Deployment;
 use executors::runtime::AgentRunStatus;
@@ -27,6 +28,12 @@ pub struct WorkspaceSummaryRequest {
 #[derive(Debug, Serialize, TS)]
 pub struct WorkspaceSummary {
     pub workspace_id: Uuid,
+    #[ts(type = "number | null")]
+    pub files_changed: Option<i64>,
+    #[ts(type = "number | null")]
+    pub lines_added: Option<i64>,
+    #[ts(type = "number | null")]
+    pub lines_removed: Option<i64>,
     /// Session ID of the latest canonical AgentRun
     pub latest_session_id: Option<Uuid>,
     /// Whether a run approval or Integration intervention is pending.
@@ -144,14 +151,20 @@ async fn workspace_summaries(
     // 6. Get PR status for each workspace
     let pr_statuses = PullRequest::get_latest_for_workspaces(pool, archived).await?;
 
+    let diff_stats = WorkspaceDiffStats::for_archived_status(pool, archived).await?;
+
     Ok(workspaces
         .iter()
         .map(|ws| {
             let id = ws.id;
             let latest = latest_agent_runs.get(&id);
+            let stats = diff_stats.get(&id);
 
             WorkspaceSummary {
                 workspace_id: id,
+                files_changed: stats.and_then(|stats| stats.files_changed),
+                lines_added: stats.and_then(|stats| stats.lines_added),
+                lines_removed: stats.and_then(|stats| stats.lines_removed),
                 is_running: running_workspaces.contains(&id),
                 latest_session_id: latest.map(|p| p.session_id),
                 has_pending_approval: pending_approval_workspaces.contains(&id),

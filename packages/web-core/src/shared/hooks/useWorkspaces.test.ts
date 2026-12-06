@@ -84,6 +84,27 @@ describe('workspace sidebar runtime state', () => {
     });
   });
 
+  it('preserves zero counts and keeps unmeasured totals unknown', () => {
+    fixture.summaries.set('workspace', {
+      workspace_id: 'workspace',
+      files_changed: 1,
+      lines_added: 0,
+      lines_removed: null,
+    } as WorkspaceSummary);
+    expect(readWorkspaces().workspaces[0]).toMatchObject({
+      filesChanged: 1,
+      linesAdded: 0,
+      linesRemoved: undefined,
+    });
+
+    fixture.summaries.clear();
+    expect(readWorkspaces().workspaces[0]).toMatchObject({
+      filesChanged: undefined,
+      linesAdded: undefined,
+      linesRemoved: undefined,
+    });
+  });
+
   it('updates the dedicated Run approval flag independently of Integration attention', () => {
     for (const pending of [false, true, true, false]) {
       fixture.summaries.set('workspace', {

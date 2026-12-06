@@ -133,7 +133,9 @@
           "cannotDeleteOpenPr": "PR 開啟時無法刪除分支",
           "unlinkFromIssueLabel": "同時取消與議題的關聯"
         },
-        "linkError": "關聯工作區失敗"
+        "linkError": "關聯工作區失敗",
+        "filesChanged": "{{count}} 個檔案",
+        "filesChangedUnknown": "— 個檔案"
       },
       "attempts": {
         "workflowDescription": "組合多個步驟來處理任務",

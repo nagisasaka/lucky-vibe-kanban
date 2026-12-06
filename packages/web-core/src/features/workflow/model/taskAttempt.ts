@@ -26,6 +26,9 @@ export interface TaskAttemptView {
   workflowAttemptId?: string;
   latestRunId?: string | null;
   workspaceId?: string | null;
+  filesChanged?: number;
+  linesAdded?: number;
+  linesRemoved?: number;
   isOwnedByCurrentUser?: boolean;
 }
 
@@ -104,6 +107,9 @@ function workspaceToTaskAttempt(
     updatedAt: workspace.latestProcessCompletedAt ?? workspace.updatedAt,
     primaryActionLabel: t('attempts.openSession'),
     localWorkspaceId: workspace.localWorkspaceId,
+    filesChanged: workspace.filesChanged,
+    linesAdded: workspace.linesAdded,
+    linesRemoved: workspace.linesRemoved,
     isOwnedByCurrentUser: workspace.isOwnedByCurrentUser,
   };
 }

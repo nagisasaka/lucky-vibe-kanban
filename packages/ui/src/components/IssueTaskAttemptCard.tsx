@@ -35,6 +35,9 @@ export interface IssueTaskAttemptCardData {
   statusTone: IssueTaskAttemptStatusTone;
   updatedAt: string;
   primaryActionLabel: string;
+  filesChanged?: number;
+  linesAdded?: number;
+  linesRemoved?: number;
 }
 
 export interface IssueTaskAttemptCardProps {
@@ -121,6 +124,23 @@ export function IssueTaskAttemptCard({
       <div className="flex items-center justify-between gap-base">
         <div className="min-w-0 text-xs text-low">
           <span className="truncate">{attempt.subtitle}</span>
+          {attempt.filesChanged != null && attempt.filesChanged > 0 && (
+            <span className="ml-half whitespace-nowrap">
+              {t('workspaces.filesChanged', {
+                count: attempt.filesChanged,
+              })}
+              {(attempt.linesAdded ?? 0) > 0 && (
+                <span className="ml-half text-success">
+                  +{attempt.linesAdded}
+                </span>
+              )}
+              {(attempt.linesRemoved ?? 0) > 0 && (
+                <span className="ml-half text-error">
+                  -{attempt.linesRemoved}
+                </span>
+              )}
+            </span>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-half">
           {onRun && (

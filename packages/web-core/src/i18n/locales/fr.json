@@ -132,7 +132,9 @@
           "cannotDeleteOpenPr": "Impossible de supprimer la branche tant que la PR est ouverte",
           "unlinkFromIssueLabel": "Également dissocier du ticket"
         },
-        "linkError": "Failed to link workspace"
+        "linkError": "Failed to link workspace",
+        "filesChanged": "{{count}} fichiers",
+        "filesChangedUnknown": "— fichiers"
       },
       "attempts": {
         "workflowDescription": "Avancez en suivant plusieurs étapes",
