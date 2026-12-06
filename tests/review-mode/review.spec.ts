@@ -1332,6 +1332,9 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
         `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}`,
       );
 
+    // Completion of the first Run can move the linked Issue on the Board.
+    // Observe its revision after that transition before the next launch.
+    await expect.poll(async () => (await runState(saved.result.agent_run_id)).status).toBe("succeeded");
     const manual = "Outline the browser investigation and stop.";
     const explicitStart = {
       ...stdioStart,
