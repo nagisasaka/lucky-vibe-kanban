@@ -49,7 +49,7 @@ import { Switch } from '@vibe/ui/components/Switch';
 import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
 import { CreateRemoteProjectDialog } from '@/shared/dialogs/kanban/CreateRemoteProjectDialog';
-import { DeleteRemoteProjectDialog } from '@/shared/dialogs/org/DeleteRemoteProjectDialog';
+import { DeleteRemoteProjectDialog } from '@/shared/dialogs/kanban/DeleteRemoteProjectDialog';
 import { useShape } from '@/shared/integrations/electric/hooks';
 import { bulkUpdateProjectStatuses } from '@/shared/lib/remoteApi';
 
