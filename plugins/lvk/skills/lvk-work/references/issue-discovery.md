@@ -21,3 +21,5 @@ candidates by Issue ID, then read selected specifications with `get_issue`. Foll
 When `complete` is false, missing matches can be awaiting indexing. Treat tool
 errors separately from zero results. Semantic distance ranks candidates for
 review. Live updates can change later pages.
+
+For a linked result, substitute its UUID in the returned `issue_url_template`. Read `get_issue` for an edit token or `get_project` for status IDs. Omitted `workspace_count` means zero. Omitted `title_truncated` means the title is complete.

@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use api_types::{Issue, ListProjectStatusesResponse, ProjectStatus};
+use api_types::Issue;
 use executors::executors::BaseCodingAgent;
 use rmcp::{
     ErrorData,
@@ -43,22 +43,13 @@ impl ToolError {
     }
 }
 
-mod attachments;
-mod context;
 mod design_notes;
 mod dev_server;
 #[cfg(test)]
 mod error_contract_tests;
 mod integration;
-mod issue_assignees;
-mod issue_relationships;
-mod issue_tags;
 mod model_capabilities;
-mod operations;
-mod organizations;
 mod provider_usage;
-mod remote_issues;
-mod remote_projects;
 mod repos;
 mod repository_read;
 mod self_restart;
@@ -69,10 +60,7 @@ mod workspaces;
 
 impl McpServer {
     pub fn global_mode_router() -> rmcp::handler::server::tool::ToolRouter<Self> {
-        Self::context_tools_router()
-            + Self::operation_tools_router()
-            + Self::attachment_tools_router()
-            + Self::integration_tools_router()
+        Self::integration_tools_router()
             + Self::model_capabilities_tools_router()
             + Self::provider_usage_tools_router()
             + Self::workflow_tools_router()
@@ -80,14 +68,8 @@ impl McpServer {
             + Self::dev_server_tools_router()
             + Self::self_restart_tools_router()
             + Self::workspaces_tools_router()
-            + Self::organizations_tools_router()
             + Self::repos_tools_router()
-            + Self::remote_projects_tools_router()
-            + Self::remote_issues_tools_router()
             + Self::design_note_tools_router()
-            + Self::issue_assignees_tools_router()
-            + Self::issue_tags_tools_router()
-            + Self::issue_relationships_tools_router()
             + Self::task_attempts_tools_router()
             + Self::session_tools_router()
     }
@@ -253,52 +235,6 @@ impl McpServer {
         ))
     }
 
-    // Expands @tagname references in text by replacing them with tag content.
-
-    // Resolves a project_id from an explicit parameter or falls back to context.
-    fn resolve_project_id(&self, explicit: Option<Uuid>) -> Result<Uuid, ToolError> {
-        if let Some(id) = explicit {
-            return Ok(id);
-        }
-        if let Some(ctx) = &self.context
-            && let Some(id) = ctx.project_id
-        {
-            return Ok(id);
-        }
-        Err(ToolError::message(
-            "project_id is required (not available from workspace context)",
-        ))
-    }
-
-    // Resolves an organization_id from an explicit parameter or falls back to context.
-    fn resolve_organization_id(&self, explicit: Option<Uuid>) -> Result<Uuid, ToolError> {
-        if let Some(id) = explicit {
-            return Ok(id);
-        }
-        if let Some(ctx) = &self.context
-            && let Some(id) = ctx.organization_id
-        {
-            return Ok(id);
-        }
-        Err(ToolError::message(
-            "organization_id is required (not available from workspace context)",
-        ))
-    }
-
-    // Fetches project statuses for a project.
-    async fn fetch_project_statuses(
-        &self,
-        project_id: Uuid,
-    ) -> Result<Vec<ProjectStatus>, ToolError> {
-        let url = self.url(&format!(
-            "/api/board/project-statuses?project_id={}",
-            project_id
-        ));
-        let response: ListProjectStatusesResponse = self.send_json(self.client.get(&url)).await?;
-        Ok(response.project_statuses)
-    }
-
-    // Resolves a status_id to its display name. Falls back to UUID string if lookup fails.
     // Links a workspace to a remote issue by fetching issue.project_id and calling link endpoint.
     async fn link_workspace_to_issue(
         &self,
@@ -358,7 +294,7 @@ mod tests {
         ] {
             assert!(actual.contains(name));
         }
-        assert!(actual.contains("get_operation"));
+        assert!(!actual.contains("get_operation"));
         assert!(actual.contains("list_workspaces"));
         assert!(actual.contains("delete_workspace"));
         assert!(!actual.contains("output_markdown"));

@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    issue_mutations::{domain_failure, parse_revision},
+    issue_mutations::domain_failure,
     read::{arguments, definition, page},
 };
 use crate::routes::local_remote::issue_relations::{self, Guard};
@@ -41,8 +41,6 @@ struct CreateArgs {
     issue_id: Uuid,
     related_issue_id: Uuid,
     relationship_type: Kind,
-    /// Revision from get_issue for the source Issue.
-    expected_revision: String,
     request_id: Uuid,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -52,7 +50,6 @@ struct DeleteArgs {
     /// Either endpoint, as read with list_issue_relationships.
     issue_id: Uuid,
     relationship_id: Uuid,
-    expected_revision: String,
     request_id: Uuid,
 }
 pub(super) fn tools() -> Vec<Tool> {
@@ -63,11 +60,11 @@ pub(super) fn tools() -> Vec<Tool> {
     for tool in [
         definition::<CreateArgs>(
             "create_issue_relationship",
-            "Add related or blocking using the source Issue revision from get_issue. For A blocks B use issue_id=A, related_issue_id=B once; B reads the same row as target/blocked_by. Related is undirected and reverse duplicates reuse the existing row. Blocking cycles between different Issues are allowed. Preserves other relationships and never starts implementation. Read relations before/after and reuse request_id/get_operation after uncertainty.",
+            "Add related or blocking. For A blocks B use issue_id=A, related_issue_id=B once; B reads the same row as target/blocked_by. Related is undirected and reverse duplicates reuse the existing row. Blocking cycles between different Issues are allowed. Preserves other relationships and never starts implementation. Read relations before/after and reuse request_id/get_operation after uncertainty.",
         ),
         definition::<DeleteArgs>(
             "delete_issue_relationship",
-            "Explicitly remove only the specified relationship_id from either endpoint, using its get_issue revision. Preserves Issues, parents, other relationships and Workspaces. Read list_issue_relationships before/after; use stable request_id/get_operation after uncertainty.",
+            "Explicitly remove only the specified relationship_id from either endpoint. Preserves Issues, parents, other relationships and Workspaces. Read list_issue_relationships before/after; use stable request_id/get_operation after uncertainty.",
         ),
     ] {
         let mut value = serde_json::to_value(tool).expect("relationship tool");
@@ -126,7 +123,6 @@ pub(super) async fn call(
     let receipt = match name {
         "create_issue_relationship" => {
             let args: CreateArgs = arguments(input.clone())?;
-            let revision = parse_revision(&args.expected_revision)?;
             remote.require_project(args.project_id).await?;
             remote
                 .operations()
@@ -147,21 +143,29 @@ pub(super) async fn call(
                                 Kind::Blocking => IssueRelationshipType::Blocking,
                             },
                         };
-                        match issue_relations::create(
-                            &owned.pool,
-                            &request,
-                            Some(Guard {
-                                project: args.project_id,
-                                issue: args.issue_id,
-                                revision,
-                            }),
-                        )
-                        .await
-                        {
-                            Ok(relation) => (
-                                "succeeded",
-                                json!({"relationship":relation,"implementation_started":false}),
-                            ),
+                        let result: Result<_, crate::routes::local_remote::IssueMutationError> =
+                            async {
+                                let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                                let relation = issue_relations::create_on(
+                                    &mut tx,
+                                    &request,
+                                    Some(Guard {
+                                        project: args.project_id,
+                                        issue: args.issue_id,
+                                    }),
+                                )
+                                .await?;
+                                let value =
+                                    json!({"relationship":relation,"implementation_started":false});
+                                owned.operations().succeed_in(&mut tx, id, &value).await?;
+                                tx.commit()
+                                    .await
+                                    .map_err(crate::routes::local_remote::issue_commit_failure)?;
+                                Ok(value)
+                            }
+                            .await;
+                        match result {
+                            Ok(value) => ("succeeded", value),
                             Err(error) => domain_failure(error),
                         }
                     },
@@ -170,13 +174,17 @@ pub(super) async fn call(
         }
         "delete_issue_relationship" => {
             let args: DeleteArgs = arguments(input.clone())?;
-            let revision = parse_revision(&args.expected_revision)?;
             remote.require_project(args.project_id).await?;
-            remote.operations().submit_and_wait(remote.principal_key(principal),args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id,"relationship_id":args.relationship_id}),move |_| async move {
-                match issue_relations::delete(&owned.pool,args.relationship_id,Some(Guard {project:args.project_id,issue:args.issue_id,revision})).await {
-                    Ok(())=>("succeeded",json!({"relationship_id":args.relationship_id,"present":false,"implementation_started":false})),
-                    Err(error)=>domain_failure(error),
-                }
+            remote.operations().submit_and_wait(remote.principal_key(principal),args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id,"relationship_id":args.relationship_id}),move |id| async move {
+                let result:Result<_,crate::routes::local_remote::IssueMutationError>=async {
+                    let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                    issue_relations::delete_on(&mut tx,args.relationship_id,Some(Guard{project:args.project_id,issue:args.issue_id})).await?;
+                    let value=json!({"relationship_id":args.relationship_id,"present":false,"implementation_started":false});
+                    owned.operations().succeed_in(&mut tx,id,&value).await?;
+                    tx.commit().await.map_err(crate::routes::local_remote::issue_commit_failure)?;
+                    Ok(value)
+                }.await;
+                match result {Ok(value)=>("succeeded",value),Err(error)=>domain_failure(error)}
             }).await?
         }
         _ => return Err(super::errors::rejection(Category::Validation)),
@@ -232,7 +240,7 @@ mod tests {
         changes: Value,
     ) -> Value {
         let current = read_issue(remote, project, issue).await;
-        let mut input = json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"expected_revision":current["revision"]});
+        let mut input = json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"edit_token":current["edit_token"]});
         input
             .as_object_mut()
             .unwrap()
@@ -326,7 +334,7 @@ mod tests {
                 .parent_issue_id,
             None
         );
-        let invalid = json!({"project_id":project,"issue_id":child,"expected_revision":after["revision"],"request_id":Uuid::new_v4(),"parent_issue_id":root,"clear_parent":true});
+        let invalid = json!({"project_id":project,"issue_id":child,"edit_token":after["edit_token"],"request_id":Uuid::new_v4(),"parent_issue_id":root,"clear_parent":true});
         assert!(
             issue_write::call(&remote, &principal, "update_issue", invalid)
                 .await
@@ -371,8 +379,7 @@ mod tests {
         let b = make(&remote, &principal, project, status, Some(a)).await;
         let c = make(&remote, &principal, project, status, None).await;
         let original = read_issue(&remote, project, b).await;
-        let revision = read_issue(&remote, project, a).await["revision"].clone();
-        let add = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"blocking","expected_revision":revision,"request_id":Uuid::new_v4()});
+        let add = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"blocking","request_id":Uuid::new_v4()});
         let first = write(
             &remote,
             &principal,
@@ -400,12 +407,10 @@ mod tests {
             "a request_id cannot be reused for different input"
         );
         let relation = first["result"]["relationship"]["id"].clone();
-        let b_revision = original["revision"].clone();
-        let related = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"related","expected_revision":revision,"request_id":Uuid::new_v4()});
+        let related = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"related","request_id":Uuid::new_v4()});
         let mut reverse = related.clone();
         reverse["issue_id"] = json!(b);
         reverse["related_issue_id"] = json!(a);
-        reverse["expected_revision"] = b_revision.clone();
         reverse["request_id"] = json!(Uuid::new_v4());
         let (left, right) = tokio::join!(
             write(
@@ -453,8 +458,7 @@ mod tests {
         );
         // Intentional blocking cycles, including three nodes, are accepted.
         for (source, target) in [(b, a), (b, c), (c, a)] {
-            let rev = read_issue(&remote, project, source).await["revision"].clone();
-            let result=write(&remote,&principal,"create_issue_relationship",json!({"project_id":project,"issue_id":source,"related_issue_id":target,"relationship_type":"blocking","expected_revision":rev,"request_id":Uuid::new_v4()})).await;
+            let result=write(&remote,&principal,"create_issue_relationship",json!({"project_id":project,"issue_id":source,"related_issue_id":target,"relationship_type":"blocking","request_id":Uuid::new_v4()})).await;
             assert_eq!(result["status"], "succeeded");
         }
         for (issue, other, direction) in [(a, b, "source"), (b, a, "target")] {
@@ -484,7 +488,7 @@ mod tests {
             }
             assert!(found);
         }
-        let remove = json!({"project_id":project,"issue_id":b,"relationship_id":relation,"expected_revision":b_revision,"request_id":Uuid::new_v4()});
+        let remove = json!({"project_id":project,"issue_id":b,"relationship_id":relation,"request_id":Uuid::new_v4()});
         let removed = write(
             &remote,
             &principal,
@@ -555,12 +559,11 @@ mod tests {
         );
         let failed_create=write(&remote,&principal,"create_issue",json!({"project_id":project,"status_id":status,"parent_issue_id":foreign,"request_id":Uuid::new_v4(),"title":"invalid child","description":"agreed"})).await;
         assert_eq!(failed_create["status"], "failed");
-        let revision = read_issue(&remote, project, a).await["revision"].clone();
         for target in [a, foreign, Uuid::new_v4()] {
-            let result=write(&remote,&principal,"create_issue_relationship",json!({"project_id":project,"issue_id":a,"related_issue_id":target,"relationship_type":"related","expected_revision":revision,"request_id":Uuid::new_v4()})).await;
+            let result=write(&remote,&principal,"create_issue_relationship",json!({"project_id":project,"issue_id":a,"related_issue_id":target,"relationship_type":"related","request_id":Uuid::new_v4()})).await;
             assert_eq!(result["status"], "failed");
         }
-        let input = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"related","expected_revision":revision,"request_id":Uuid::new_v4()});
+        let input = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"related","request_id":Uuid::new_v4()});
         let mut readonly = principal.clone();
         readonly.scopes = ["lvk:read".into()].into_iter().collect();
         assert!(
@@ -573,12 +576,12 @@ mod tests {
             .await
             .is_err()
         );
-        let mut stale = input.clone();
-        stale["expected_revision"] = json!("2000-01-01T00:00:00Z");
-        stale["request_id"] = json!(Uuid::new_v4());
-        assert_eq!(
-            write(&remote, &principal, "create_issue_relationship", stale).await["result"]["code"],
-            "revision_conflict"
+        let mut obsolete = input.clone();
+        obsolete["expected_revision"] = json!("obsolete CAS");
+        assert!(
+            call(&remote, &principal, "create_issue_relationship", obsolete)
+                .await
+                .is_err()
         );
         let result = write(
             &remote,
@@ -589,8 +592,7 @@ mod tests {
         .await;
         let id = result["result"]["relationship"]["id"].clone();
         let c = make(&remote, &principal, project, status, None).await;
-        let c_revision = read_issue(&remote, project, c).await["revision"].clone();
-        let remove = json!({"project_id":project,"issue_id":c,"relationship_id":id,"expected_revision":c_revision,"request_id":Uuid::new_v4()});
+        let remove = json!({"project_id":project,"issue_id":c,"relationship_id":id,"request_id":Uuid::new_v4()});
         assert!(
             call(
                 &remote,
@@ -717,15 +719,8 @@ mod http_tests {
         )
         .await;
         assert!(detail["parent_issue_id"].is_null());
-        let a_detail = invoke(
-            &client,
-            &base,
-            "get_issue",
-            json!({"project_id":project,"issue_id":a}),
-        )
-        .await;
         let request = Uuid::new_v4();
-        let input = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"blocking","expected_revision":a_detail["revision"],"request_id":request});
+        let input = json!({"project_id":project,"issue_id":a,"related_issue_id":b,"relationship_type":"blocking","request_id":request});
         invoke(&client, &base, "create_issue_relationship", input.clone()).await;
         let receipt = tests::settled_operation(&remote, &principal, project, request).await;
         assert_eq!(receipt["status"], "succeeded", "{receipt}");
@@ -751,7 +746,7 @@ mod http_tests {
         assert_eq!(incoming["items"][0]["related_issue_id"], json!(a));
         assert_eq!(outgoing["items"][0]["id"], incoming["items"][0]["id"]);
         let request = Uuid::new_v4();
-        invoke(&client,&base,"delete_issue_relationship",json!({"project_id":project,"issue_id":b,"relationship_id":relation,"expected_revision":detail["revision"],"request_id":request})).await;
+        invoke(&client,&base,"delete_issue_relationship",json!({"project_id":project,"issue_id":b,"relationship_id":relation,"request_id":request})).await;
         assert_eq!(
             tests::settled_operation(&remote, &principal, project, request).await["status"],
             "succeeded"

@@ -101,24 +101,10 @@ impl Query {
     }
 }
 
-pub(super) enum Projection<'a> {
-    Remote(&'a str),
-    Stdio(&'a str),
-}
-
-impl Projection<'_> {
-    fn base_url(&self) -> &str {
-        match self {
-            Self::Remote(url) | Self::Stdio(url) => url,
-        }
-    }
-
-    fn ui_origin(&self) -> Option<&str> {
-        let url = self.base_url();
-        server_access::validate_public_url(url)
-            .is_ok()
-            .then_some(url)
-    }
+fn ui_origin(url: &str) -> Option<&str> {
+    server_access::validate_public_url(url)
+        .is_ok()
+        .then_some(url)
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -174,7 +160,7 @@ pub(super) async fn read(
     page: IssuePageArgs,
     mut filters: IssueMechanicalFilters,
     query: Query,
-    projection: Projection<'_>,
+    base_url: &str,
 ) -> Result<Value, Error> {
     if !(1..=200).contains(&page.limit) {
         return Err(Error::Input(IssueQueryFailure::InvalidLimit));
@@ -211,7 +197,7 @@ pub(super) async fn read(
         }
     };
     read_index(
-        pool, project, page.limit, archived, &filters, scope, position, index, projection,
+        pool, project, page.limit, archived, &filters, scope, position, index, base_url,
     )
     .await
 }
@@ -226,7 +212,7 @@ async fn read_index(
     scope: [u8; 32],
     position: Option<Position>,
     index: Index,
-    projection: Projection<'_>,
+    base_url: &str,
 ) -> Result<Value, Error> {
     let mut tx = pool.begin().await?;
     ensure_project(&mut *tx, project).await?;
@@ -263,7 +249,7 @@ async fn read_index(
         }
     };
     select.push(
-        " SELECT i.id,i.archived,i.simple_id,i.status_id,i.parent_issue_id,i.created_at,i.updated_at,
+        " SELECT i.id,i.archived,i.simple_id,
          coalesce(i.priority,'medium') AS priority,m.distance,",
     );
     let semantic = matches!(index, Index::Semantic(_));
@@ -272,15 +258,12 @@ async fn read_index(
     } else {
         select.push(CREATED_TIME_KEY).push(" AS created_key,");
     }
-    match projection {
-        Projection::Remote(_) => select.push(
-            "substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
+    select.push(
+        "substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
              substr(s.name,1,100) AS status_name,
              (SELECT count(*) FROM local_workspace_links l JOIN workspaces w ON w.id=l.workspace_id
               WHERE l.issue_id=i.id AND l.project_id=i.project_id) AS workspace_count",
-        ),
-        Projection::Stdio(_) => select.push("i.title,s.name AS status_name"),
-    };
+    );
     select.push(
         " FROM matches m JOIN local_issues i ON i.id=m.id
          LEFT JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id",
@@ -333,7 +316,7 @@ async fn read_index(
     };
     let items = rows
         .iter()
-        .map(|row| summary(row, project, &projection, semantic))
+        .map(|row| summary(row, semantic))
         .collect::<Result<Vec<_>, _>>()?;
     let mut result = json!({
         "total_count": total_count,
@@ -343,7 +326,8 @@ async fn read_index(
         "next_cursor": next,
         "limit": limit,
         "observed_at": chrono::Utc::now(),
-        "ui_origin": projection.ui_origin(),
+        "ui_origin": ui_origin(base_url),
+        "issue_url_template":format!("{}/projects/{project}/issues/{{id}}",base_url.trim_end_matches('/')),
         "consistency": "live; restart after concurrent edits, additions, deletions, or index changes",
     });
     if let Some((total, indexed)) = coverage {
@@ -359,13 +343,7 @@ async fn read_index(
             result["coverage"]["state"] = json!(state);
         }
     }
-    if matches!(projection, Projection::Stdio(_)) {
-        result["project_id"] = json!(project);
-        result["returned_count"] = json!(items.len());
-        result["issues"] = json!(items);
-    } else {
-        result["items"] = json!(items);
-    }
+    result["items"] = json!(items);
     Ok(result)
 }
 
@@ -457,46 +435,22 @@ async fn counts(
     Ok((matched, archived, coverage))
 }
 
-fn summary(
-    row: &SqliteRow,
-    project: Uuid,
-    projection: &Projection<'_>,
-    semantic: bool,
-) -> Result<Value, Error> {
+fn summary(row: &SqliteRow, semantic: bool) -> Result<Value, Error> {
     let id: Uuid = row.try_get("id")?;
-    let base_url = projection.base_url().trim_end_matches('/');
     let mut item = json!({
         "id":id,
         "archived":row.try_get::<bool,_>("archived")?,
         "simple_id":row.try_get::<String,_>("simple_id")?,
         "title":row.try_get::<String,_>("title")?,
         "priority":row.try_get::<String,_>("priority")?,
-        "url":format!("{base_url}/projects/{project}/issues/{id}"),
+        "status_name":row.try_get::<Option<&str>,_>("status_name")?,
     });
-    let status_id: Uuid = row.try_get("status_id")?;
-    let status_name: Option<String> = row.try_get("status_name")?;
-    match projection {
-        Projection::Remote(_) => {
-            item["status_id"] = json!(status_id);
-            item["status_name"] = json!(status_name);
-            item["revision"] = json!(row.try_get::<String, _>("updated_at")?);
-            item["title_truncated"] = json!(row.try_get::<bool, _>("title_truncated")?);
-            item["workspace_count"] = json!(row.try_get::<i64, _>("workspace_count")?);
-        }
-        Projection::Stdio(_) => {
-            item["status"] = json!(status_name.unwrap_or_else(|| status_id.to_string()));
-            item["parent_issue_id"] = json!(row.try_get::<Option<Uuid>, _>("parent_issue_id")?);
-            for field in ["created_at", "updated_at"] {
-                item[field] = json!(
-                    row.try_get::<chrono::DateTime<chrono::Utc>, _>(field)?
-                        .to_rfc3339()
-                );
-            }
-            // The local Board has no Issue/PR join records.
-            item["pull_request_count"] = json!(0);
-            item["latest_pr_url"] = Value::Null;
-            item["latest_pr_status"] = Value::Null;
-        }
+    if row.try_get::<bool, _>("title_truncated")? {
+        item["title_truncated"] = json!(true);
+    }
+    let workspaces = row.try_get::<i64, _>("workspace_count")?;
+    if workspaces > 0 {
+        item["workspace_count"] = json!(workspaces);
     }
     if semantic {
         item["distance"] = json!(distance(row)?);

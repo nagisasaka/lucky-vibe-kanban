@@ -81,7 +81,7 @@ struct LinkWorkspaceIssueResponse {
 #[tool_router(router = task_attempts_tools_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Create a Workspace and start its first Session. Optional request_id gives same-principal durable replay protection (requires Project context or linked Issue); omission gives none. Optional expected_revision checks the linked Issue revision. Acceptance is not implementation completion; inspect get_operation after response loss."
+        description = "Create a Workspace and start its first Session. Optional request_id gives same-principal durable replay protection (requires Project context or linked Issue); omission gives none. Optional expected_revision checks the linked Issue revision. Acceptance is not implementation completion; inspect the native lvk get_operation after response loss."
     )]
     async fn start_workspace(
         &self,

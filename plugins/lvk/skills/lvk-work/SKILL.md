@@ -25,10 +25,9 @@ Use live LVK state to carry the user's requested work through the existing Issue
 Workspace and execution workflow. Explicit user instructions take precedence
 within the permissions enforced by LVK and the conversation host.
 
-- Use `get_connection` when connection permissions are unclear.
 - Identify the Project with `list_projects` and `get_project`. Resolve only
   genuinely ambiguous targets. Use returned IDs and links; never invent them.
-  Use `list_project_statuses` for status IDs and `list_project_sessions` to locate
+  Use the Project’s `statuses` for status IDs and `list_project_sessions` to locate
   active work and unanswered questions across the Project.
 - For discussion or status, read only the needed summaries. Use `list_issues`,
   `list_issue_workspaces`, `get_workspace` and `list_workspace_runs` to select an
@@ -120,21 +119,12 @@ Skip diagrams for simple changes and short specifications when prose is clear.
 
 ## Issue deletion
 
-`delete_issue` physically deletes the Issue and related database records using
-existing Board foreign-key and trigger rules. Unlike Issue archive, deletion
-cannot be undone by unarchive. It does not physically delete Workspace directories
-or worktrees. Obtain explicit user authorization for the exact target; respect
-host confirmation controls. Implementation or merge permission is not deletion
-permission.
-
-Remote MCP requires `project_id`, `issue_id` and a stable `request_id`, with
-`lvk:read`, `lvk:write` and current Project access. After a lost response, inspect
-`get_operation(project_id, request_id)` or resend the identical request with the
-same ID. Check the receipt status: accepted/running is not success, failed is not
-deleted, and uncertain requires inspection of the original receipt and target.
-Never retry an unknown outcome with a new ID. A missing target is a failed receipt,
-while a replay of a successful deletion returns its original success.
-stdio retains its existing `delete_issue(issue_id)` HTTP contract.
+`prepare_issue_delete` previews permanent deletion. By default it deletes only
+the Issue and its history and attachment originals. Include directly linked
+managed Workspaces only when explicitly requested. Present the returned targets
+and obtain human authorization for that scope. Call `confirm_issue_delete` with
+the token and a stable request ID. Inspect database and physical cleanup results
+individually. Recover a lost response with `get_operation` and the original ID.
 
 ## Manual Workspace archive
 
@@ -312,7 +302,7 @@ changes, merge, publish or alter permissions; retain the user's authorization sc
 
 - Read the Project's tags with `list_tags` before proposing a new definition. Follow all pages and prefer existing terms, including synonyms and spelling variants. Exclude `system` from AI classification. Existing tag reads, attachment, removal and search follow the user's delegated scope.
 - If a new tag serves a shared classification purpose, propose its name and purpose, then wait for explicit human approval before using `create_tag`. A direct human request to create a specific named tag is approval; still check the vocabulary and avoid asking twice. Ambiguous classification requests and permission to implement a parent Goal authorize proposals only.
-- Define the tag with the default color and attach it separately when requested or within scope. Remote uses the original `request_id` and input or `get_operation` to recover the original result. With stdio, check current tags after uncertainty; same-name retry reuses a definition that still exists under that name. The approval rule guides agent behavior; server permissions follow the connected host.
+- Define the tag with the default color and attach it separately when requested or within scope. Recover a lost result with `get_operation` and the original request ID. The approval rule guides agent behavior; server permissions follow the connected host.
 
 ## Issue parents, related Issues and blocking
 
@@ -323,7 +313,7 @@ reasons and responsibilities in prose where useful; a URL in prose is not a
 registered relationship. Do not replace related with parent/dependency/duplicate
 without the user's intent.
 
-With remote MCP, read `get_issue` and all `list_issue_relationships` pages before
+Read `get_issue` and all `list_issue_relationships` pages before
 changing a relationship. A failed or incomplete read does not establish absence.
 `get_issue.parent_issue_id: null` means no parent after a successful read.
 For B-type child-Issue delegation, use `create_issue(parent_issue_id=..., status_id=...)`.
@@ -339,12 +329,9 @@ with `issue_id=A`, `related_issue_id=B`, `relationship_type=blocking`. Both
 views refer to this one row: source on A, target on B. Do not insert a reverse
 row just to display blocked_by. Intentional blocking cycles between different
 Issues are allowed. `related` is undirected; do not add its reverse either.
-With remote MCP, use the source's `get_issue` revision for creation and either
-endpoint's revision for deletion by relationship ID. Use stable request IDs and
-inspect operation receipts after uncertain writes. Read the endpoints to verify
-the result.
-With stdio, keep the `relationship_id` returned by creation for deletion. The
-stdio connection cannot list existing relationships. List children with
+Keep the relationship ID from creation or listing. Delete that ID from either
+endpoint. Use stable request IDs and inspect the original receipt after a lost
+response. Read the endpoints to verify the result. List children with
 `list_issues(parent_issue_id=...)`. Preserve all other links.
 None of these operations creates a Workspace or starts implementation.
 

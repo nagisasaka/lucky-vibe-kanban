@@ -26,6 +26,9 @@ struct ReadArgs {
     /// Include each version's description. Omit for a lightweight list of versions.
     #[serde(default)]
     include_description: bool,
+    cursor: Option<Uuid>,
+    #[serde(default = "super::default_limit")]
+    limit: u32,
 }
 #[derive(Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -115,7 +118,7 @@ pub(super) fn tools() -> Vec<Tool> {
     let mut tools = vec![
         definition::<ReadArgs>(
             "list_issue_versions",
-            "List IDs and numbers of saved versions and identify the latest version. Use include_description=true for the previous body-inclusive list, or get_issue_version for one version.",
+            "List IDs and numbers of saved versions and identify the latest version. Follow next_cursor. Set include_description for bodies within the page budget; read get_issue_version when description_omitted is true.",
         ),
         definition::<McpGetIssueVersionArgs>(
             "get_issue_version",
@@ -181,19 +184,7 @@ pub(super) async fn execute(
         .map_err(|_| ApiError::BadRequest("Issue required".into()))?;
     if is_read(name) {
         return match name {
-            "list_issue_versions" => {
-                let args: ReadArgs = arguments(input)?;
-                let mut tx = store.pool.begin().await?;
-                scoped(&mut *tx, args.project_id, args.issue_id).await?;
-                let state =
-                    versions::state_on(&mut tx, args.issue_id, args.include_description).await?;
-                tx.commit().await?;
-                Ok(if args.include_description {
-                    json!(state)
-                } else {
-                    state.metadata()
-                })
-            }
+            "list_issue_versions" => list(&store.pool, arguments(input)?).await,
             "get_issue_version" => detail(&store.pool, arguments(input)?).await,
             "diff_issue_versions" => diff(&store.pool, arguments(input)?).await,
             _ => unreachable!("read-only version tool"),
@@ -215,7 +206,7 @@ pub(super) async fn execute(
                 )
                 .into());
             }
-            let pool = store.pool.clone();
+            let owned = store.clone();
             store
                 .submit_and_wait(
                     principal,
@@ -224,11 +215,12 @@ pub(super) async fn execute(
                     name.into(),
                     input,
                     json!({"project_id":project,"issue_id":issue,"version_id":args.version_id}),
-                    move |_| async move {
+                    move |id| async move {
                         let result = async {
-                            scoped(&pool, project, issue).await?;
-                            versions::edit_outcome(
-                                &pool,
+                            let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                            scoped(&mut *tx, project, issue).await?;
+                            let (state, search_changed) = versions::edit_on(
+                                &mut tx,
                                 issue,
                                 args.version_id,
                                 versions::EditVersion {
@@ -242,7 +234,17 @@ pub(super) async fn execute(
                                 },
                                 false,
                             )
-                            .await
+                            .await?;
+                            let value =
+                                json!({"state":state.metadata(),"implementation_started":false});
+                            owned.succeed_in(&mut tx, id, &value).await?;
+                            if search_changed {
+                                db::issue_search::commit(tx, &owned.pool).await
+                            } else {
+                                tx.commit().await
+                            }
+                            .map_err(crate::routes::local_remote::issue_commit_failure)?;
+                            Ok(state)
                         }
                         .await;
                         version_result(result)
@@ -448,6 +450,68 @@ pub(crate) async fn board_clone(
             "Clone outcome unavailable; retry the same request".into(),
         )),
     }
+}
+
+async fn list(pool: &sqlx::SqlitePool, args: ReadArgs) -> anyhow::Result<Value> {
+    const BUDGET: usize = 32768;
+    ensure!(
+        (1..=50).contains(&args.limit),
+        super::errors::rejection(Category::Validation)
+    );
+    let mut tx = pool.begin().await?;
+    scoped(&mut *tx, args.project_id, args.issue_id).await?;
+    let current = versions::pointer_on(&mut tx, args.issue_id).await?;
+    let after: i64 = match args.cursor {
+        None => 0,
+        Some(id) => sqlx::query_scalar(
+            "SELECT version_number FROM issue_versions WHERE id=? AND issue_id=?",
+        )
+        .bind(id)
+        .bind(args.issue_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| super::errors::rejection(Category::Conflict))?,
+    };
+    let rows = sqlx::query_as::<_,(Uuid,i64,i64,Option<String>,Option<String>,bool)>(
+        "SELECT id,version_number,revision,acceptance_result_updated_at,
+         CASE WHEN ?1 AND length(CAST(description AS BLOB)) <= ?2 THEN description END,
+         coalesce(length(CAST(description AS BLOB)) > ?2,0)
+         FROM issue_versions WHERE issue_id=?3 AND version_number>?4 ORDER BY version_number LIMIT ?5")
+         .bind(args.include_description).bind(BUDGET as i64).bind(args.issue_id).bind(after)
+         .bind(args.limit+1).fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    let mut more = rows.len() > args.limit as usize;
+    let mut remaining = BUDGET;
+    let mut items = Vec::new();
+    for (id, version_number, revision, acceptance_result_updated_at, description, oversize) in
+        rows.into_iter().take(args.limit as usize)
+    {
+        let version = versions::IssueVersion {
+            id,
+            issue_id: args.issue_id,
+            version_number,
+            revision,
+            acceptance_result_updated_at,
+            description,
+        };
+        let mut item = version.metadata();
+        if args.include_description {
+            item["description"] = json!(version.description);
+            if oversize || serde_json::to_vec(&item)?.len() + 1 > BUDGET {
+                item["description"] = Value::Null;
+                item["description_omitted"] = json!(true);
+            }
+        }
+        let size = serde_json::to_vec(&item)?.len() + 1;
+        if size > remaining && !items.is_empty() {
+            more = true;
+            break;
+        }
+        remaining = remaining.saturating_sub(size);
+        items.push(item);
+    }
+    let next = more.then(|| items.last().expect("nonempty page")["id"].clone());
+    Ok(json!({"versions":items,"current_version_id":current,"next_cursor":next,"has_more":more}))
 }
 
 async fn detail(pool: &sqlx::SqlitePool, args: McpGetIssueVersionArgs) -> anyhow::Result<Value> {
@@ -787,7 +851,7 @@ mod tests {
         let review = super::super::issue_comments::call(
             &remote,
             &principal,
-            "add_issue_comment",
+            "create_issue_comment",
             json!({
                 "project_id": target.project_id, "issue_id": issue, "request_id": Uuid::new_v4(),
                 "message": "Observed before autosaving", "reviewer_label": "Fixture reviewer",
@@ -1071,15 +1135,15 @@ mod tests {
         let project = target.project_id;
         let other_project = allow_other_project(&mut remote).await;
         let read = |args| super::super::read::call(&remote, "get_issue", args);
-        let key = json!({"project_id":project,"simple_id":"test-1","limit":4});
+        let key = json!({"project_id":project,"issue_id":"test-1","limit":4});
         let uuid = json!({"project_id":project,"issue_id":issue,"limit":4});
         for (input, category) in [
             (
-                json!({"project_id":project,"simple_id":"TEST-999"}),
+                json!({"project_id":project,"issue_id":"TEST-999"}),
                 Category::NotFound,
             ),
             (
-                json!({"project_id":other_project,"simple_id":"TEST-1"}),
+                json!({"project_id":other_project,"issue_id":"TEST-1"}),
                 Category::NotFound,
             ),
             (
@@ -1164,7 +1228,7 @@ mod tests {
         .unwrap();
         let switched = read(key.clone()).await.unwrap();
         assert_eq!(switched["current_version_id"], json!(fork_id));
-        crate::routes::local_remote::issue_archive::unarchive(&remote.pool, project, issue)
+        crate::routes::local_remote::issue_archive::unarchive(&remote.pool, project, issue, None)
             .await
             .unwrap();
         let restored = read(key.clone()).await.unwrap();
@@ -1184,9 +1248,14 @@ mod tests {
                 .execute(&remote.pool)
                 .await
                 .unwrap();
-            crate::routes::local_remote::issue_archive::unarchive(&remote.pool, project, issue)
-                .await
-                .unwrap();
+            crate::routes::local_remote::issue_archive::unarchive(
+                &remote.pool,
+                project,
+                issue,
+                None,
+            )
+            .await
+            .unwrap();
             read(key.clone()).await.unwrap()
         };
         let reused = reissue().await;

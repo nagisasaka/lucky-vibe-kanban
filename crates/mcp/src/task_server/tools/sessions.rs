@@ -152,7 +152,7 @@ struct GetExecutionResponse {
 #[tool_router(router = session_tools_router, vis = "pub")]
 impl McpServer {
     #[tool(
-        description = "Create a new conversation. Optional request_id gives durable replay protection (requires a Project context or linked Workspace); omission gives none. Read get_operation after response loss. In an existing workspace, optionally selecting its engine. Does not inherit another Session native conversation; include relevant goals, decisions and remaining work in its first prompt."
+        description = "Create a new conversation. Optional request_id gives durable replay protection (requires a Project context or linked Workspace); omission gives none. Read the native lvk get_operation after response loss. In an existing workspace, optionally selecting its engine. Does not inherit another Session native conversation; include relevant goals, decisions and remaining work in its first prompt."
     )]
     async fn create_session(
         &self,

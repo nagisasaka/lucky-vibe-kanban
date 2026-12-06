@@ -1,7 +1,7 @@
 //! Bounded tag reads and receipt-backed, additive mutations. No set replacement.
 use anyhow::ensure;
 use api_types::CreateTagRequest;
-use db::models::board_tag::{DEFAULT_TAG_COLOR, DefinitionError, create_definition};
+use db::models::board_tag::{DEFAULT_TAG_COLOR, DefinitionError, create_definition_on};
 use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -26,20 +26,11 @@ struct ListArgs {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct IssueListArgs {
-    project_id: Uuid,
-    issue_id: Uuid,
-    #[serde(default = "super::default_limit")]
-    #[schemars(range(min = 1, max = 50))]
-    limit: u32,
-    cursor: Option<Uuid>,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct MutationArgs {
     project_id: Uuid,
     issue_id: Uuid,
-    tag_id: Uuid,
+    /// Tag UUID or Project tag name.
+    tag_id: String,
     request_id: Uuid,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -64,10 +55,6 @@ pub(super) fn tools() -> Vec<Tool> {
         definition::<ListArgs>(
             "list_tags",
             "List available Project tags in pages. Exclude system from AI classification; it is managed by LVK. Follow next_cursor.",
-        ),
-        definition::<IssueListArgs>(
-            "list_issue_tags",
-            "List current Issue tag relations in pages, including protected system labels. Follow next_cursor.",
         ),
         write_tool(
             definition::<CreateArgs>(
@@ -122,21 +109,6 @@ pub(super) async fn call(
         let items = rows.iter().map(|r| Ok(json!({"id":r.try_get::<Uuid,_>("id")?,"name":r.try_get::<String,_>("name")?,"name_truncated":r.try_get::<bool,_>("name_truncated")?,"color":r.try_get::<String,_>("color")?,"system":db::models::board_tag::is_system(&r.try_get::<String,_>("name")?)}))).collect::<anyhow::Result<Vec<_>>>()?;
         return Ok(page(items, args.limit));
     }
-    if name == "list_issue_tags" {
-        let args: IssueListArgs = arguments(input)?;
-        remote.require_issue(args.project_id, args.issue_id).await?;
-        ensure!(
-            (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "Invalid tag page limit"
-            )
-        );
-        let rows = sqlx::query("SELECT it.id,it.tag_id,substr(t.name,1,500) AS name FROM local_issue_tags it JOIN local_tags t ON t.id=it.tag_id AND t.project_id=? WHERE it.issue_id=? AND (? IS NULL OR it.id>?) ORDER BY it.id LIMIT ?")
-            .bind(args.project_id).bind(args.issue_id).bind(args.cursor).bind(args.cursor).bind(args.limit+1).fetch_all(&remote.pool).await?;
-        let items = rows.iter().map(|r| Ok(json!({"id":r.try_get::<Uuid,_>("id")?,"tag_id":r.try_get::<Uuid,_>("tag_id")?,"name":r.try_get::<String,_>("name")?}))).collect::<anyhow::Result<Vec<_>>>()?;
-        return Ok(page(items, args.limit));
-    }
     ensure!(
         principal.allows("lvk:write"),
         super::errors::rejection_with_message(
@@ -152,9 +124,9 @@ pub(super) async fn call(
     let owned = remote.clone();
     let add = name == "add_issue_tag";
     let receipt = remote.operations().submit_and_wait(remote.principal_key(principal), args.request_id, args.project_id, name.into(), input,
-        json!({"project_id":args.project_id,"issue_id":args.issue_id,"tag_id":args.tag_id}), move |_| async move {
-            match mutate(&owned, &args, add).await {
-                Ok(relation) => ("succeeded", json!({"issue_id":args.issue_id,"tag_id":args.tag_id,"issue_tag_id":relation,"present":add,"implementation_started":false})),
+        json!({"project_id":args.project_id,"issue_id":args.issue_id,"tag_id":args.tag_id}), move |id| async move {
+            match mutate(&owned, &args, add,id).await {
+                Ok(value) => ("succeeded", value),
                 Err(error) => {
                     use utils::mcp_error::{Category, Diagnostic, Outcome};
                     let (unknown, category) = match error {
@@ -174,7 +146,7 @@ pub(super) async fn call(
 async fn create(remote: &Remote, principal: &Principal, input: Value) -> anyhow::Result<Value> {
     let args: CreateArgs = arguments(input.clone())?;
     remote.require_project(args.project_id).await?;
-    let pool = remote.pool.clone();
+    let store = remote.operations();
     let receipt = remote
         .operations()
         .submit_and_wait(
@@ -184,14 +156,22 @@ async fn create(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
             "create_tag".into(),
             input,
             json!({"project_id":args.project_id}),
-            move |_| async move {
+            move |id| async move {
                 let request = CreateTagRequest {
                     id: None,
                     project_id: args.project_id,
                     name: args.name,
                     color: DEFAULT_TAG_COLOR.into(),
                 };
-                match create_definition(&pool, request).await {
+                let result: Result<_, DefinitionError> = async {
+                    let mut tx = store.pool.begin_with("BEGIN IMMEDIATE").await?;
+                    let value = create_definition_on(&mut tx, request).await?;
+                    store.succeed_in(&mut tx, id, &json!(value)).await?;
+                    tx.commit().await.map_err(DefinitionError::Commit)?;
+                    Ok(value)
+                }
+                .await;
+                match result {
                     Ok(result) => ("succeeded", json!(result)),
                     Err(error) => definition_failure(error),
                 }
@@ -247,10 +227,29 @@ async fn mutate(
     remote: &Remote,
     args: &MutationArgs,
     add: bool,
-) -> Result<Option<Uuid>, MutationError> {
+    id: Uuid,
+) -> Result<Value, MutationError> {
     let mut tx = remote.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let tag_id = match args.tag_id.parse::<Uuid>() {
+        Ok(id) => id,
+        Err(_) => {
+            let matches = db::models::board_tag::matching_definitions(
+                &mut tx,
+                args.project_id,
+                args.tag_id.trim(),
+            )
+            .await?;
+            let [tag] = matches.as_slice() else {
+                return Err(db::models::board_tag::TagError::Validation(
+                    "Select one tag from this Project",
+                )
+                .into());
+            };
+            tag.id
+        }
+    };
     let name: Option<String> = sqlx::query_scalar("SELECT t.name FROM local_tags t JOIN local_issues i ON i.project_id=t.project_id WHERE t.id=? AND t.project_id=? AND i.id=?")
-        .bind(args.tag_id).bind(args.project_id).bind(args.issue_id).fetch_optional(&mut *tx).await?;
+        .bind(tag_id).bind(args.project_id).bind(args.issue_id).fetch_optional(&mut *tx).await?;
     let name = name.ok_or(db::models::board_tag::TagError::Validation(
         "Tag not in Issue Project",
     ))?;
@@ -260,12 +259,12 @@ async fn mutate(
         );
     }
     let relation = if add {
-        Some(db::models::board_tag::add(&mut tx, args.issue_id, args.tag_id, None).await?)
+        Some(db::models::board_tag::add(&mut tx, args.issue_id, tag_id, None).await?)
     } else {
         let id: Option<Uuid> =
             sqlx::query_scalar("SELECT id FROM local_issue_tags WHERE issue_id=? AND tag_id=?")
                 .bind(args.issue_id)
-                .bind(args.tag_id)
+                .bind(tag_id)
                 .fetch_optional(&mut *tx)
                 .await?;
         if let Some(id) = id {
@@ -273,8 +272,10 @@ async fn mutate(
         }
         id
     };
+    let value = json!({"issue_id":args.issue_id,"tag_id":tag_id,"issue_tag_id":relation,"present":add,"implementation_started":false});
+    remote.operations().succeed_in(&mut tx, id, &value).await?;
     tx.commit().await.map_err(MutationError::Commit)?;
-    Ok(relation)
+    Ok(value)
 }
 
 #[cfg(test)]
@@ -337,7 +338,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(first["priority"], "medium");
-        let high = json!({"project_id":project,"issue_id":issue,"expected_revision":first["revision"],"request_id":Uuid::new_v4(),"priority":"high"});
+        let high = json!({"project_id":project,"issue_id":issue,"edit_token":first["edit_token"],"request_id":Uuid::new_v4(),"priority":"high"});
         assert_eq!(
             write(&remote, &principal, "update_issue", high.clone()).await["status"],
             "succeeded"
@@ -361,7 +362,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(current["priority"], "high");
-        let null = json!({"project_id":project,"issue_id":issue,"expected_revision":current["revision"],"request_id":Uuid::new_v4(),"priority":null});
+        let null = json!({"project_id":project,"issue_id":issue,"edit_token":current["edit_token"],"request_id":Uuid::new_v4(),"priority":null});
         assert_eq!(
             write(&remote, &principal, "update_issue", null).await["status"],
             "succeeded"
@@ -418,19 +419,18 @@ mod tests {
                 "succeeded"
             );
         }
-        let current = call(
+        let current = read::call(
             &remote,
-            &principal,
-            "list_issue_tags",
+            "get_issue",
             json!({"project_id":project,"issue_id":issue}),
         )
         .await
         .unwrap();
-        let tag_ids: Vec<_> = current["items"]
+        let tag_ids: Vec<_> = current["tags"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|v| v["tag_id"].clone())
+            .map(|v| v["id"].clone())
             .collect();
         assert!(tag_ids.contains(&json!(system)) && tag_ids.contains(&json!(survey)));
         assert!(!tag_ids.contains(&json!(bug)));

@@ -3,8 +3,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-pub const STDIO_WORKSPACE_HEADER: &str = "x-lvk-stdio-workspace";
-
 pub const INLINE_LIMIT: usize = 2 * 1024 * 1024;
 pub const IMAGE_LIMIT: i64 = 4 * 1024 * 1024;
 pub const DOCUMENT_LIMIT: i64 = 2 * 1024 * 1024;

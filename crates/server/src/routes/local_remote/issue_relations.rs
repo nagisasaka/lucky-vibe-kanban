@@ -31,23 +31,20 @@ pub(super) async fn validate_parent(
     Ok(())
 }
 
-// Remote supplies the observed source Issue revision and Project scope. UI and
-// stdio retain their existing unversioned Board contract.
+// The Project and endpoint are checked under the same writer lock as the relation.
 pub(crate) struct Guard {
     pub project: Uuid,
     pub issue: Uuid,
-    pub revision: DateTime<Utc>,
 }
 async fn guard(conn: &mut sqlx::SqliteConnection, guard: &Guard) -> Result<(), ApiError> {
-    let row = sqlx::query("SELECT project_id,julianday(updated_at)=julianday(?) AS current FROM local_issues WHERE id=?")
-        .bind(guard.revision).bind(guard.issue).fetch_one(&mut *conn).await?;
-    if row.try_get::<Uuid, _>("project_id")? != guard.project {
-        return Err(ApiError::BadRequest("Issue not found".into()));
-    }
-    if !row.try_get::<bool, _>("current")? {
-        return Err(ApiError::Conflict(
-            "Issue changed while the update was being submitted".into(),
-        ));
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_issues WHERE id=? AND project_id=?)")
+            .bind(guard.issue)
+            .bind(guard.project)
+            .fetch_one(conn)
+            .await?;
+    if !exists {
+        return Err(ApiError::BadRequest("Issue not found in Project".into()));
     }
     Ok(())
 }
@@ -73,13 +70,23 @@ pub(crate) async fn create(
     expected: Option<Guard>,
 ) -> Result<IssueRelationship, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let result = create_on(&mut tx, request, expected).await?;
+    tx.commit().await.map_err(issue_commit_failure)?;
+    Ok(result)
+}
+
+pub(crate) async fn create_on(
+    conn: &mut sqlx::SqliteConnection,
+    request: &CreateIssueRelationshipRequest,
+    expected: Option<Guard>,
+) -> Result<IssueRelationship, IssueMutationError> {
     if let Some(expected) = &expected {
-        guard(&mut tx, expected).await?;
+        guard(conn, expected).await?;
         if expected.issue != request.issue_id {
             return Err(ApiError::BadRequest("Relationship source mismatch".into()).into());
         }
     }
-    let project = endpoints(&mut tx, request.issue_id, request.related_issue_id).await?;
+    let project = endpoints(conn, request.issue_id, request.related_issue_id).await?;
     if expected.as_ref().is_some_and(|g| g.project != project) {
         return Err(ApiError::BadRequest("Issue not found".into()).into());
     }
@@ -90,7 +97,7 @@ pub(crate) async fn create(
     let row = sqlx::query("SELECT * FROM local_issue_relationships WHERE relationship_type=? AND ((issue_id=? AND related_issue_id=?) OR (?='related' AND issue_id=? AND related_issue_id=?)) ORDER BY id LIMIT 1")
         .bind(kind).bind(request.issue_id).bind(request.related_issue_id)
         .bind(kind).bind(request.related_issue_id).bind(request.issue_id)
-        .fetch_optional(&mut *tx).await?;
+        .fetch_optional(&mut *conn).await?;
     let data = if let Some(row) = row {
         issue_relationship_from_row(&row)?
     } else {
@@ -98,14 +105,13 @@ pub(crate) async fn create(
         // An unrelated primary-key collision is an error, never a retry success.
         sqlx::query("INSERT INTO local_issue_relationships(id,issue_id,related_issue_id,relationship_type) VALUES(?,?,?,?)")
             .bind(id).bind(request.issue_id).bind(request.related_issue_id).bind(kind)
-            .execute(&mut *tx).await?;
+            .execute(&mut *conn).await?;
         let row = sqlx::query("SELECT * FROM local_issue_relationships WHERE id=?")
             .bind(id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await?;
         issue_relationship_from_row(&row)?
     };
-    tx.commit().await.map_err(issue_commit_failure)?;
     Ok(data)
 }
 
@@ -115,16 +121,26 @@ pub(crate) async fn delete(
     expected: Option<Guard>,
 ) -> Result<(), IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let result = delete_on(&mut tx, id, expected).await?;
+    tx.commit().await.map_err(issue_commit_failure)?;
+    Ok(result)
+}
+
+pub(crate) async fn delete_on(
+    conn: &mut sqlx::SqliteConnection,
+    id: Uuid,
+    expected: Option<Guard>,
+) -> Result<(), IssueMutationError> {
     if let Some(expected) = &expected {
-        guard(&mut tx, expected).await?;
+        guard(conn, expected).await?;
     }
     let row = sqlx::query("SELECT * FROM local_issue_relationships WHERE id=?")
         .bind(id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await?;
     if let Some(row) = row {
         let relation = issue_relationship_from_row(&row)?;
-        let project = endpoints(&mut tx, relation.issue_id, relation.related_issue_id).await?;
+        let project = endpoints(conn, relation.issue_id, relation.related_issue_id).await?;
         if expected.as_ref().is_some_and(|g| {
             g.project != project
                 || (g.issue != relation.issue_id && g.issue != relation.related_issue_id)
@@ -133,9 +149,8 @@ pub(crate) async fn delete(
         }
         sqlx::query("DELETE FROM local_issue_relationships WHERE id=?")
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
     }
-    tx.commit().await.map_err(issue_commit_failure)?;
     Ok(())
 }

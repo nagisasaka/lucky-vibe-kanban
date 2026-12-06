@@ -1,4 +1,4 @@
-//! Opt-in single-Issue deletion. Existing DELETE and MCP contracts stay unchanged.
+//! Shared Board and MCP deletion of one Issue and its selected managed Workspaces.
 //! DB changes commit atomically before awaited cleanup; receipts retain unknown outcomes.
 use std::{
     collections::HashMap,
@@ -51,15 +51,51 @@ struct Target {
 }
 #[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
+    history: History,
     revision: i64,
     issue_revision: i64,
     targets: Vec<Target>,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+struct History {
+    versions: usize,
+    comments: usize,
+    originals: usize,
+    #[serde(skip)]
+    fingerprint: [u8; 32],
+}
+
+async fn deletion_history(conn: &mut SqliteConnection, issue: Uuid) -> Result<History, ApiError> {
+    use futures_util::TryStreamExt;
+    use sha2::{Digest, Sha256};
+    let mut history = History::default();
+    let mut hash = Sha256::new();
+    // Bind the confirmation to the identities of the records that will be lost.
+    let mut rows = sqlx::query_as::<_, (i64, Uuid)>(
+        "SELECT 0 AS kind,id FROM issue_versions WHERE issue_id=?1 UNION ALL
+         SELECT 1,id FROM local_issue_comments WHERE issue_id=?1 UNION ALL
+         SELECT 2,id FROM attachments WHERE issue_id=?1 AND deleted_at IS NULL ORDER BY 1,2",
+    )
+    .bind(issue)
+    .fetch(conn);
+    while let Some((kind, id)) = rows.try_next().await? {
+        match kind {
+            0 => history.versions += 1,
+            1 => history.comments += 1,
+            _ => history.originals += 1,
+        }
+        hash.update(kind.to_be_bytes());
+        hash.update(id.as_bytes());
+    }
+    history.fingerprint = hash.finalize().into();
+    Ok(history)
 }
 struct Confirmation {
     principal: String,
     project: Uuid,
     issue: Uuid,
     snapshot: Snapshot,
+    delete_workspaces: bool,
     expires: Instant,
 }
 static CONFIRMATIONS: LazyLock<Mutex<HashMap<Uuid, Confirmation>>> = LazyLock::new(Mutex::default);
@@ -68,10 +104,10 @@ struct Prepare {
     project_id: Uuid,
 }
 #[derive(Deserialize, Serialize)]
-struct Confirm {
-    project_id: Uuid,
-    confirmation_token: Uuid,
-    request_id: Uuid,
+pub(crate) struct Confirm {
+    pub project_id: Uuid,
+    pub confirmation_token: Uuid,
+    pub request_id: Uuid,
 }
 fn conflict(message: impl ToString) -> ApiError {
     ApiError::Conflict(message.to_string())
@@ -185,9 +221,19 @@ async fn snapshot(
     project: Uuid,
     issue: Uuid,
     base: &Path,
+    delete_workspaces: bool,
 ) -> Result<Snapshot, ApiError> {
     let row = sqlx::query("SELECT archive_link_revision,integration_revision FROM local_issues WHERE id=? AND project_id=?")
         .bind(issue).bind(project).fetch_optional(&mut *conn).await?.ok_or_else(|| conflict("Issue not found in Project"))?;
+    let history = deletion_history(conn, issue).await?;
+    if !delete_workspaces {
+        return Ok(Snapshot {
+            history,
+            revision: row.try_get("archive_link_revision")?,
+            issue_revision: row.try_get("integration_revision")?,
+            targets: vec![],
+        });
+    }
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT workspace_id FROM local_workspace_links WHERE issue_id=? ORDER BY workspace_id",
     )
@@ -268,24 +314,35 @@ async fn snapshot(
         });
     }
     Ok(Snapshot {
+        history,
         revision: row.try_get("archive_link_revision")?,
         issue_revision: row.try_get("integration_revision")?,
         targets,
     })
 }
 
-async fn prepare_for_pool(
+pub(crate) async fn prepared_issue(token: Uuid, principal: &str) -> Option<Uuid> {
+    CONFIRMATIONS
+        .lock()
+        .await
+        .get(&token)
+        .filter(|c| c.expires > Instant::now() && c.principal == principal)
+        .map(|c| c.issue)
+}
+
+pub(crate) async fn prepare_for_pool(
     pool: &SqlitePool,
     project: Uuid,
     issue: Uuid,
     actor: String,
     base: &Path,
+    delete_workspaces: bool,
 ) -> Result<Value, ApiError> {
     let mut tx = pool.begin().await?;
-    let snapshot = snapshot(&mut tx, project, issue, base).await?;
+    let snapshot = snapshot(&mut tx, project, issue, base, delete_workspaces).await?;
     tx.rollback().await?;
     let token = Uuid::new_v4();
-    let response = json!({"confirmation_token":token,"deletes_issue_attachment_originals":true,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
+    let response = json!({"issue_id":issue,"project_id":project,"delete_workspaces":delete_workspaces,"history":snapshot.history,"deletes_issue_history":true,"confirmation_token":token,"deletes_issue_attachment_originals":true,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
     let mut tokens = CONFIRMATIONS.lock().await;
     tokens.retain(|_, c| c.expires > Instant::now());
     tokens.insert(
@@ -295,13 +352,14 @@ async fn prepare_for_pool(
             project,
             issue,
             snapshot,
+            delete_workspaces,
             expires: Instant::now() + Duration::from_secs(600),
         },
     );
     Ok(response)
 }
 
-async fn delete_for_pool<F, Fut, C, CFut>(
+pub(crate) async fn delete_for_pool<F, Fut, C, CFut>(
     pool: &SqlitePool,
     issue: Uuid,
     request: &Confirm,
@@ -349,10 +407,17 @@ where
         }
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current = snapshot(&mut tx, request.project_id, issue, base).await?;
+    let current = snapshot(
+        &mut tx,
+        request.project_id,
+        issue,
+        base,
+        confirmation.delete_workspaces,
+    )
+    .await?;
     if current != confirmation.snapshot {
         return Err(conflict(
-            "Workspace targets changed; refresh and confirm again",
+            "Deletion targets changed; refresh and confirm again",
         ));
     }
     let mut contexts = Vec::new();
@@ -459,7 +524,15 @@ async fn prepare(
 ) -> Result<Json<ApiResponse<Value>>, ApiError> {
     let base = worktree_manager::WorktreeManager::get_worktree_base_dir_read_only()?;
     Ok(Json(ApiResponse::success(
-        prepare_for_pool(&d.db().pool, request.project_id, issue, principal(), &base).await?,
+        prepare_for_pool(
+            &d.db().pool,
+            request.project_id,
+            issue,
+            principal(),
+            &base,
+            true,
+        )
+        .await?,
     )))
 }
 async fn confirm(
@@ -609,9 +682,16 @@ mod tests {
         }
     }
     async fn prepare(f: &Fixture) -> Confirm {
-        let p = prepare_for_pool(&f.pool, f.project, f.issue, "fixture".into(), f.root.path())
-            .await
-            .unwrap();
+        let p = prepare_for_pool(
+            &f.pool,
+            f.project,
+            f.issue,
+            "fixture".into(),
+            f.root.path(),
+            true,
+        )
+        .await
+        .unwrap();
         Confirm {
             project_id: f.project,
             confirmation_token: serde_json::from_value(p["confirmation_token"].clone()).unwrap(),

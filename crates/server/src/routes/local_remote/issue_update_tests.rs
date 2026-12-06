@@ -700,7 +700,7 @@ async fn issue_revision_survives_lifecycle_clock_regression_and_rejects_stale_ve
     let next_id = duplicate(&f, original_id).await;
     let selected_revision = f.read().await.updated_at;
     assert!(selected_revision > observed_revision);
-    super::issue_archive::unarchive(&f.pool, f.issue.project_id, issue)
+    super::issue_archive::unarchive(&f.pool, f.issue.project_id, issue, None)
         .await
         .unwrap();
     let restored_revision = f.read().await.updated_at;

@@ -38,7 +38,11 @@ pub(crate) struct Receipt {
     input_hash: String,
 }
 
-fn fingerprint(value: &Value) -> String {
+// An external key may no longer exist on a retry (for example after deletion).
+// Keep only the fingerprint, alongside the existing canonical domain hash.
+tokio::task_local! {pub(super) static BOARD_REQUEST_HASH: String;}
+
+pub(super) fn fingerprint(value: &Value) -> String {
     fn canonical(value: &Value) -> Value {
         match value {
             Value::Object(map) => {
@@ -57,7 +61,13 @@ fn project_archive_diagnostics(value: &mut Value) {
     match value {
         Value::Object(object) => {
             for (key, value) in object {
-                if key == "deletion_error" && !value.is_null() {
+                if key == "cleanup_errors" && value.is_array() {
+                    if !value.as_array().unwrap().is_empty() {
+                        *value = serde_json::json!([
+                            "Workspace cleanup failed; inspect the target before recovery"
+                        ]);
+                    }
+                } else if key == "deletion_error" && !value.is_null() {
                     *value = serde_json::json!(
                         "Worktree cleanup failed; inspect the existing target and receipt before recovery"
                     );
@@ -161,6 +171,10 @@ impl Operations {
         F: FnOnce(Uuid) -> Fut + Send + 'static,
         Fut: std::future::Future<Output = (&'static str, Value)> + Send + 'static,
     {
+        let mut safe_targets = safe_targets;
+        if let Ok(hash) = BOARD_REQUEST_HASH.try_with(Clone::clone) {
+            safe_targets["board_request_hash"] = serde_json::Value::String(hash);
+        }
         let store = self.clone();
         let (sender, receiver) = tokio::sync::oneshot::channel();
         // Owned admission deliberately survives the HTTP request. Preserve the
@@ -244,7 +258,13 @@ impl Operations {
         let inserted = sqlx::query("INSERT INTO remote_mcp_operations(id,principal,request_id,project_id,operation,input_hash,targets,process_instance) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(principal,request_id) DO NOTHING")
             .bind(Uuid::new_v4()).bind(principal).bind(request_id).bind(project_id).bind(operation).bind(&hash).bind(safe_targets.to_string()).bind(self.process_instance).execute(&self.pool).await?.rows_affected() == 1;
         let receipt = self.by_request(principal, request_id).await?;
-        if receipt.project_id != project_id
+        let submitted_hash = safe_targets.get("board_request_hash");
+        let saved_targets: Value = serde_json::from_str(&receipt.targets).unwrap_or_default();
+        let different_submission = submitted_hash
+            .zip(saved_targets.get("board_request_hash"))
+            .is_some_and(|(a, b)| a != b);
+        if different_submission
+            || receipt.project_id != project_id
             || receipt.operation != operation
             || receipt.input_hash != hash
         {
@@ -317,7 +337,11 @@ impl Operations {
         // stored evidence, including local stdio receipt responses.
         if matches!(
             receipt.operation.as_str(),
-            "confirm_issue_archive" | "unarchive_issue" | "confirm_workspace_archive"
+            "confirm_issue_archive"
+                | "archive_issue"
+                | "confirm_issue_delete"
+                | "unarchive_issue"
+                | "confirm_workspace_archive"
         ) && let Some(raw) = receipt.result.as_deref()
             && let Ok(mut value) = serde_json::from_str::<Value>(raw)
             && value.is_object()
@@ -351,6 +375,26 @@ impl Operations {
             .bind(id).bind(self.process_instance).execute(&self.pool).await?.rows_affected() == 1)
     }
 
+    /// Record a successful short Board mutation in its own domain transaction.
+    pub(crate) async fn succeed_in(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        id: Uuid,
+        result: &Value,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query_scalar::<_, Uuid>(
+            "UPDATE remote_mcp_operations SET status='succeeded', result=?,
+             updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id=? AND process_instance=? AND status='running' RETURNING id",
+        )
+        .bind(result.to_string())
+        .bind(id)
+        .bind(self.process_instance)
+        .fetch_one(conn)
+        .await?;
+        Ok(())
+    }
+
     pub async fn finish(&self, id: Uuid, status: &str, safe_result: &Value) -> anyhow::Result<()> {
         anyhow::ensure!(
             matches!(status, "succeeded" | "failed" | "uncertain"),
@@ -361,7 +405,7 @@ impl Operations {
         }
         let updated = sqlx::query("UPDATE remote_mcp_operations SET status=?,result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND process_instance=? AND status='running'")
             .bind(status).bind(safe_result.to_string()).bind(id).bind(self.process_instance).execute(&self.pool).await?.rows_affected();
-        // A clone can settle its receipt in the same transaction as its effects.
+        // A short Board mutation may already have settled its receipt in the domain transaction.
         let already_succeeded = if updated == 0 && status == "succeeded" {
             sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations

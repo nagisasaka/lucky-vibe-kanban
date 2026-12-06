@@ -230,26 +230,33 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         let data = utils::assets::asset_dir();
         let access = server_access::Access::from_env(pool.clone(), data.clone())?;
         let token = fs::read_to_string(data.join("access-internal.token"))?;
-        let app = access.layer(Router::new().nest("/api", execution_router()
+        let session=Uuid::new_v4();
+        let run=Uuid::new_v4();
+        let attempt=Uuid::new_v4();
+        sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES(?,?)").bind(session).bind(workspace).execute(pool).await?;
+        super::runtime_write_tests::insert_run(pool,session,workspace,run).await;
+        let turn=Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(?,?,?,'initial','{}')").bind(turn).bind(run).bind(Uuid::new_v4()).execute(pool).await?;
+        sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) VALUES(?,?,?,?,?,1,'launch','stdio_rpc',1,1,'{}','{}','running')").bind(attempt).bind(run).bind(turn).bind(Uuid::new_v4()).bind(attempt.to_string()).execute(pool).await?;
+        sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json,last_run_attempt_id) VALUES(?,1,1,1,0,'{}',?)").bind(run).bind(attempt).execute(pool).await?;
+        let app = access.layer(configured_router(deployment.clone(),access.clone())?.merge(Router::new().nest("/api", execution_router()
             .nest("/local", issue_attachments::router()))
-            .with_state(deployment.clone()));
+            .with_state(deployment.clone())));
         let stdio = |tool: &str, args: Value, context: Option<Uuid>| {
             let app = app.clone();
             let token = token.clone();
-            let url = format!("/api/mcp-stdio/attachments/{tool}");
+            let cwd=source.to_str().unwrap().to_owned();
+            let rpc=json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}});
             async move {
-                let mut req = Request::post(url)
-                    .header("host", "127.0.0.1")
-                    .header("content-type", "application/json")
-                    .header("x-lvk-internal-token", token.trim())
-                    .header("x-lvk-csrf", "local");
-                if let Some(id) = context {
-                    req = req.header(api_types::issue_attachments_mcp::STDIO_WORKSPACE_HEADER, id.to_string());
-                }
-                let response = app.oneshot(req.body(Body::from(args.to_string()))?).await?;
-                ensure!(response.status() == StatusCode::OK, "{}", response.status());
-                let value: Value = serde_json::from_slice(&to_bytes(response.into_body(), 12 * 1024 * 1024).await?)?;
-                Ok::<_, anyhow::Error>(value["data"].clone())
+                let mut req = Request::post(native_issue::PATH).header("host","127.0.0.1")
+                    .header("content-type","application/json").header("accept","application/json, text/event-stream")
+                    .header("mcp-protocol-version","2025-03-26").header("x-lvk-internal-token",token.trim());
+                if let Some(workspace)=context {req=req.header("x-lvk-workspace",workspace.to_string())
+                    .header("x-lvk-run",run.to_string()).header("x-lvk-attempt",attempt.to_string()).header("x-lvk-stdio-cwd",reqwest::Url::from_directory_path(cwd).unwrap().as_str());}
+                let response=app.oneshot(req.body(Body::from(rpc.to_string()))?).await?;
+                ensure!(response.status()==StatusCode::OK,"{}",response.status());
+                let value:Value=serde_json::from_slice(&to_bytes(response.into_body(),16*1024*1024).await?)?;
+                Ok::<_,anyhow::Error>(value["result"].clone())
             }
         };
         let (mut remote, auth, provider) = tests::fixture().await;

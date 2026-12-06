@@ -3,8 +3,8 @@ use std::path::{Component, Path};
 
 use anyhow::Result;
 use api_types::issue_attachments_mcp::{
-    DOCUMENT_LIMIT, GET_DESCRIPTION, Get, IMAGE_LIMIT, LIST_DESCRIPTION, List, UPLOAD_DESCRIPTION,
-    Upload, host_file_schema,
+    DOCUMENT_LIMIT, GET_DESCRIPTION, Get, IMAGE_LIMIT, LIST_DESCRIPTION, List,
+    STDIO_UPLOAD_DESCRIPTION, StdioUpload, UPLOAD_DESCRIPTION, Upload, host_file_schema,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use db::models::{file::File, workspace::Workspace};
@@ -51,10 +51,23 @@ pub(super) fn tools() -> Vec<Tool> {
     ]
 }
 
+pub(super) fn native_tool(mut tool: Tool) -> Tool {
+    if tool.name == UPLOAD {
+        let mut schema = super::read::definition::<StdioUpload>(UPLOAD, STDIO_UPLOAD_DESCRIPTION);
+        std::sync::Arc::make_mut(&mut schema.input_schema)["properties"]["file"] =
+            host_file_schema();
+        tool.input_schema = schema.input_schema;
+        tool.description = schema.description;
+        super::board_input::describe(&mut tool);
+    }
+    tool
+}
+
 pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
     lease: Option<server_access::Lease>,
+    path_context: Option<(Option<super::native_issue::Binding>, &str)>,
     name: &str,
     input: Value,
 ) -> Result<CallToolResult> {
@@ -65,12 +78,57 @@ pub(super) async fn call(
     remote.require_project(project_id).await?;
     match name {
         UPLOAD => {
-            let args: Upload = arguments(input)?;
+            let (args, source) = if input.get("path").is_some() {
+                let (binding, cwd) =
+                    path_context.ok_or_else(|| errors::rejection(Category::Permission))?;
+                let args: StdioUpload = arguments(input)?;
+                let path = args
+                    .path
+                    .ok_or_else(|| invalid("Supply a Workspace-relative path"))?;
+                let filename = workspace_filename(&path)?;
+                let workspace_id = Workspace::resolve_container_ref_by_prefix(&remote.pool, cwd)
+                    .await
+                    .map_err(|_| errors::rejection(Category::Permission))?
+                    .workspace_id;
+                if let Some(binding) = binding {
+                    anyhow::ensure!(
+                        binding.workspace() == workspace_id
+                            && binding
+                                .linked_issue(&mut *remote.pool.acquire().await?)
+                                .await?
+                                == Some(args.issue_id),
+                        errors::rejection(Category::Permission)
+                    );
+                }
+                let ws = Workspace::find_by_id(&remote.pool, workspace_id)
+                    .await?
+                    .ok_or_else(|| errors::rejection(Category::NotFound))?;
+                let root =
+                    inspection_root(&ws).map_err(|_| errors::rejection(Category::Unavailable))?;
+                anyhow::ensure!(
+                    Path::new(cwd).is_absolute() && Path::new(cwd).starts_with(&root),
+                    errors::rejection(Category::Permission)
+                );
+                (
+                    Upload {
+                        project_id,
+                        issue_id: args.issue_id,
+                        request_id: args.request_id,
+                        original_name: args.original_name.unwrap_or_else(|| filename.to_owned()),
+                        data_base64: args.data_base64,
+                        file: args.file,
+                        expected_sha256: args.expected_sha256,
+                    },
+                    Some(WorkspacePath { workspace_id, path }),
+                )
+            } else {
+                (arguments::<Upload>(input)?, None)
+            };
             upload(
                 remote.operations(),
                 remote.principal_key(principal),
                 args,
-                None,
+                source,
                 lease,
                 |project| remote.config.project_url(project),
             )

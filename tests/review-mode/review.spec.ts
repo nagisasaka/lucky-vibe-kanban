@@ -746,12 +746,13 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     name: "Long Issue Goal fixture",
     color: "#008855",
   });
-  const openStdio = (cwd?: string) => {
-    const child = spawn(resolve("target/debug/vibe-kanban-mcp"), [], {
+  const openStdio = (cwd?: string, binary = "lvk-mcp") => {
+    const child = spawn(resolve("target/debug", binary), [], {
       cwd,
       env: {
         ...process.env,
-        VIBE_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
+        LVK_MCP_TOKEN_FILE: join(process.env.LVK_INSTANCE_DIR!, "data/access-internal.token"),
+        LVK_MCP_BACKEND_URL: `http://127.0.0.1:${process.env.BACKEND_PORT}`,
       },
       stdio: ["pipe", "pipe", "pipe"],
     });
@@ -777,8 +778,9 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     return { child, lines, rpc, stopped };
   };
   const { child, lines, rpc, stopped } = openStdio();
+  const workspaceTools = openStdio(undefined, "vibe-kanban-mcp");
   const tool = async (name: string, args: unknown, expectError = false) => {
-    const result = await rpc("tools/call", { name, arguments: args });
+    const result = await (name === "start_workspace" ? workspaceTools.rpc : rpc)("tools/call", { name, arguments: args });
     expect(result.isError === true, JSON.stringify(result)).toBe(expectError);
     return result.structuredContent ?? JSON.parse(result.content[0].text);
   };
@@ -792,6 +794,8 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
         "\n",
     );
+    await workspaceTools.rpc("initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"workspace-fixture",version:"1"}});
+    workspaceTools.child.stdin.write(JSON.stringify({jsonrpc:"2.0",method:"notifications/initialized"})+"\n");
     const catalog = await rpc("tools/list", {});
     const uploadTool = catalog.tools.find(
       (item: { name: string }) => item.name === "upload_issue_attachment",
@@ -807,7 +811,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
         catalog.tools.map((item: { name: string }) => item.name),
       ).not.toContain(old);
     }
-    const { project_statuses } = await tool("list_project_statuses", {
+    const { statuses: project_statuses } = await tool("get_project", {
       project_id: project.id,
     });
     const ready = project_statuses.find(
@@ -1257,7 +1261,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
               issue_id: editedIssue.id,
               remote_project_id: project.id,
               title: editedIssue.title,
-              simple_id: editedIssue.simple_id,
+              issue_id: editedIssue.simple_id,
             },
             executor_config: { executor: "CODEX", execution_mode: "goal" },
           },
@@ -1346,6 +1350,9 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     lines.close();
     child.stdin.end();
     child.kill("SIGTERM");
-    await stopped;
+    workspaceTools.lines.close();
+    workspaceTools.child.stdin.end();
+    workspaceTools.child.kill("SIGTERM");
+    await Promise.all([stopped,workspaceTools.stopped]);
   }
 });

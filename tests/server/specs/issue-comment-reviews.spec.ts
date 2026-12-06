@@ -50,11 +50,11 @@ test("shared review comments retain attribution, show older targets and allow or
     review_target: issue.review_target,
   }));
   const receipts = await Promise.all(
-    inputs.map((input) => mcp("add_issue_comment", input)),
+    inputs.map((input) => mcp("create_issue_comment", input)),
   );
   for (const receipt of receipts) expect(receipt.status).toBe("succeeded");
   fixture.comments = receipts.map((receipt) => receipt.result.comment_id);
-  expect((await mcp("add_issue_comment", inputs[0])).result.comment_id).toBe(
+  expect((await mcp("create_issue_comment", inputs[0])).result.comment_id).toBe(
     fixture.comments[0],
   );
   expect((await mcp("list_issue_comments", target, true)).items).toHaveLength(

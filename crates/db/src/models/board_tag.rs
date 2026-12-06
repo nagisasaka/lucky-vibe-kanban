@@ -70,7 +70,7 @@ async fn definition_by_id(
         .transpose()
 }
 
-async fn matching_definitions(
+pub async fn matching_definitions(
     conn: &mut SqliteConnection,
     project_id: Uuid,
     name: &str,
@@ -98,10 +98,19 @@ pub async fn create_definition(
     pool: &SqlitePool,
     request: CreateTagRequest,
 ) -> Result<CreateBoardTagResult, DefinitionError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let result = create_definition_on(&mut tx, request).await?;
+    tx.commit().await.map_err(DefinitionError::Commit)?;
+    Ok(result)
+}
+
+pub async fn create_definition_on(
+    conn: &mut SqliteConnection,
+    request: CreateTagRequest,
+) -> Result<CreateBoardTagResult, DefinitionError> {
     use TagDefinitionRejection::*;
     let name = normal_name(&request.name)?;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let mut matches = matching_definitions(&mut tx, request.project_id, name).await?;
+    let mut matches = matching_definitions(conn, request.project_id, name).await?;
     if matches.len() > 1 {
         return Err(DefinitionError::Validation(AmbiguousName {
             candidates: matches
@@ -114,7 +123,7 @@ pub async fn create_definition(
         }));
     }
     if let Some(id) = request.id
-        && let Some(existing) = definition_by_id(&mut tx, id).await?
+        && let Some(existing) = definition_by_id(conn, id).await?
         && (existing.project_id != request.project_id
             || existing.name.trim() != name
             || existing.color != request.color)
@@ -122,7 +131,6 @@ pub async fn create_definition(
         return Err(DefinitionError::Validation(IdConflict));
     }
     if let Some(tag) = matches.pop() {
-        tx.rollback().await?;
         return Ok(CreateBoardTagResult {
             tag,
             created: false,
@@ -131,7 +139,7 @@ pub async fn create_definition(
     let project_exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id = ?)")
             .bind(request.project_id)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await?;
     if !project_exists {
         return Err(DefinitionError::Validation(ProjectNotFound));
@@ -147,9 +155,8 @@ pub async fn create_definition(
         .bind(tag.project_id)
         .bind(&tag.name)
         .bind(&tag.color)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await.map_err(DefinitionError::Commit)?;
     Ok(CreateBoardTagResult { tag, created: true })
 }
 

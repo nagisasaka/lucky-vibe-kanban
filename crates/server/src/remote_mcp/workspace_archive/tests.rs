@@ -567,11 +567,7 @@ async fn remote_archive_http_confirmation_authorization_races_and_results() {
     assert!(invalid.exists());
     // Issue archive uses the same authenticated transport and receipt store.
     // Existing child Workspaces are archived already; they must stay untouched.
-    for name in [
-        "prepare_issue_archive",
-        "confirm_issue_archive",
-        "unarchive_issue",
-    ] {
+    for name in ["archive_issue", "unarchive_issue"] {
         assert_eq!(
             request(
                 &reader,
@@ -584,38 +580,9 @@ async fn remote_archive_http_confirmation_authorization_races_and_results() {
             403
         );
     }
-    let prepared: Value = request(
-        &writer,
-        tool(
-            "prepare_issue_archive",
-            json!({"project_id":project,"issue_id":issue,"archive_workspaces":true}),
-        ),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
-    let token = &prepared["result"]["structuredContent"]["confirmation_token"];
-    assert!(token.is_string(), "{prepared}");
     let issue_request = Uuid::new_v4();
-    let confirm_args = json!({"project_id":project,"issue_id":issue,"confirmation_token":token,"request_id":issue_request});
-    let refused: Value = request(
-        &foreign,
-        tool("confirm_issue_archive", confirm_args.clone()),
-    )
-    .send()
-    .await
-    .unwrap()
-    .json()
-    .await
-    .unwrap();
-    assert_eq!(
-        refused["result"]["structuredContent"]["status"], "failed",
-        "{refused}"
-    );
-    let confirmed: Value = request(&writer, tool("confirm_issue_archive", confirm_args.clone()))
+    let confirm_args = json!({"project_id":project,"issue_id":issue,"archive_workspaces":true,"request_id":issue_request});
+    let confirmed: Value = request(&writer, tool("archive_issue", confirm_args.clone()))
         .send()
         .await
         .unwrap()
@@ -630,7 +597,7 @@ async fn remote_archive_http_confirmation_authorization_races_and_results() {
         confirmed["result"]["structuredContent"]["result"]["workspaces"],
         json!([])
     );
-    let repeated: Value = request(&writer, tool("confirm_issue_archive", confirm_args))
+    let repeated: Value = request(&writer, tool("archive_issue", confirm_args))
         .send()
         .await
         .unwrap()

@@ -8,7 +8,6 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpListener,
 };
-use uuid::Uuid;
 
 use super::McpServer;
 
@@ -18,8 +17,6 @@ async fn stdio_codec_initialises_lists_existing_tools_and_calls_the_existing_api
     tokio::time::timeout(Duration::from_secs(10), async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let project = Uuid::new_v4();
-        let organization = Uuid::new_v4();
         let backend = tokio::spawn(async move {
             let mut paths = Vec::new();
             for _ in 0..2 {
@@ -36,13 +33,8 @@ async fn stdio_codec_initialises_lists_existing_tools_and_calls_the_existing_api
                 let (status, body) = if line.starts_with("GET /api/containers/attempt-context?") {
                     ("404 Not Found", "{}".to_owned())
                 } else {
-                    assert_eq!(line, format!("GET /api/board/projects?organization_id={organization} HTTP/1.1"));
-                    ("200 OK", json!({"success":true,"data":{"projects":[{
-                        "id":project,"organization_id":organization,"name":"Stdio fixture",
-                        "key":"STDIO",
-                        "color":"blue","sort_order":0,"created_at":"2026-10-13T00:00:00Z",
-                        "updated_at":"2026-10-13T00:00:00Z"
-                    }]},"message":null}).to_string())
+                    assert_eq!(line,"GET /api/repos HTTP/1.1");
+                    ("200 OK", json!({"success":true,"data":[],"message":null}).to_string())
                 };
                 socket.write_all(format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
@@ -60,7 +52,7 @@ async fn stdio_codec_initialises_lists_existing_tools_and_calls_the_existing_api
         for (id, method, params) in [
             (1, "initialize", json!({"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"stdio-compatibility-fixture","version":"1"}})),
             (2, "tools/list", json!({})),
-            (3, "tools/call", json!({"name":"list_projects","arguments":{"organization_id":organization}})),
+            (3, "tools/call", json!({"name":"list_repos","arguments":{}})),
         ] {
             write.write_all(format!("{}\n",json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})).as_bytes()).await.unwrap();
             let reply: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
@@ -74,25 +66,23 @@ async fn stdio_codec_initialises_lists_existing_tools_and_calls_the_existing_api
                 }
                 2 => {
                     let tools=reply["result"]["tools"].as_array().unwrap();
-                    for name in ["self_restart","start_dev_server","stop_dev_server","get_dev_server_status","list_projects","list_workspaces","delete_workspace","prepare_issue_archive","confirm_issue_archive","unarchive_issue","get_issue_archive_operation"] {
+                    for name in ["self_restart","start_dev_server","stop_dev_server","get_dev_server_status","list_repos","list_workspaces","delete_workspace"] {
                         assert!(tools.iter().any(|tool| tool["name"]==name), "missing {name}");
                     }
-                    for name in ["get_context","get_connection","start_integration","list_todos","get_todo","create_todo","update_todo","delete_todo"] {
+                    for name in ["get_context","get_connection","list_projects","delete_issue","prepare_issue_archive","start_integration","list_todos","get_todo","create_todo","update_todo","delete_todo"] {
                         assert!(!tools.iter().any(|tool| tool["name"]==name), "unexpected {name}");
                     }
                 }
                 3 => {
                     assert_ne!(reply["result"]["isError"], true);
                     let body:Value=serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-                    assert_eq!(body["count"],1);
-                    assert_eq!(body["projects"][0]["id"],project.to_string());
-                    assert_eq!(body["projects"][0]["name"],"Stdio fixture");
+                    assert_eq!(body,json!({"repos":[],"count":0}));
                 }
                 _ => unreachable!(),
             }
         }
         // Protocol validation keeps its standard code but never echoes input.
-        write.write_all(format!("{}\n",json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"list_projects","arguments":{"organization_id":"/private/credential-SECRET"}}})).as_bytes()).await.unwrap();
+        write.write_all(format!("{}\n",json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_repo","arguments":{"repo_id":"/private/credential-SECRET"}}})).as_bytes()).await.unwrap();
         let reply: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(reply["result"]["isError"], true);
         assert_eq!(reply["result"]["structuredContent"]["error"]["category"], "validation");
@@ -102,81 +92,4 @@ async fn stdio_codec_initialises_lists_existing_tools_and_calls_the_existing_api
         serving.await.unwrap();
         assert_eq!(backend.await.unwrap().len(),2);
     }).await.expect("stdio compatibility fixture timed out");
-}
-
-#[tokio::test]
-async fn coding_context_details_remain_available_over_global_stdio() {
-    super::tests::install_rustls_provider();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        let workspace = Uuid::new_v4();
-        let mut server = McpServer::new_global("http://127.0.0.1:1");
-        server.context = Some(crate::task_server::McpContext {
-            organization_id: None, project_id: None, issue_id: None, workspace_id: workspace,
-            workspace_branch: "fixture".into(), workspace_repos: vec![],
-        });
-        let (client, transport) = tokio::io::duplex(65536);
-        let (read, write) = tokio::io::split(transport);
-        let serving = tokio::spawn(async move {
-            server.serve((read, write)).await.unwrap().waiting().await.unwrap();
-        });
-        let (read, mut write) = tokio::io::split(client);
-        let mut lines = BufReader::new(read).lines();
-        for (id, method, params) in [
-            (1, "initialize", json!({"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"coding-details-fixture","version":"1"}})),
-            (2, "tools/list", json!({})),
-            (3, "tools/call", json!({"name":"get_context","arguments":{"guide":"coding"}})),
-            (4, "tools/call", json!({"name":"get_context","arguments":{"guide":"parallel"}})),
-            (6, "tools/call", json!({"name":"get_context","arguments":{}})),
-        ] {
-            write.write_all(format!("{}\n", json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})).as_bytes()).await.unwrap();
-            let reply: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
-            assert!(reply.get("error").is_none(), "{reply}");
-            match id {
-                1 => {
-                    let instructions = reply["result"]["instructions"].as_str().unwrap();
-                    assert!(instructions.contains("get_context"));
-                    assert!(!instructions.contains("TOOLS:"));
-                    write.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.unwrap();
-                }
-                2 => {
-                    let catalog = reply["result"]["tools"].as_array().unwrap();
-                    let context = catalog.iter().find(|t| t["name"] == "get_context").unwrap();
-                    assert_eq!(context["annotations"]["readOnlyHint"], true);
-                    assert_eq!(context["annotations"]["destructiveHint"], false);
-                    assert_eq!(context["annotations"]["openWorldHint"], false);
-                    for name in ["delete_workspace", "confirm_issue_archive"] {
-                        let tool = catalog.iter().find(|t| t["name"] == name).unwrap();
-                        assert_ne!(tool["annotations"]["readOnlyHint"], true, "{name}");
-                    }
-                    for name in ["run_resource_operation", "list_shared_resources", "run_process", "read_runtime_path", "change_runtime_path"] {
-                        assert!(!catalog.iter().any(|tool| tool["name"] == name), "unexpected {name}");
-                    }
-                }
-                3 => {
-                    assert_ne!(reply["result"]["isError"], true);
-                    let details: Value = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-                    assert_eq!(details["workspace_id"], workspace.to_string());
-                    let guide = details["coding_run_guide"].as_str().unwrap();
-                    assert!(guide.contains("behavioral_changes"));
-                    assert!(guide.contains("rationale"));
-                    assert!(details.get("resource_access_guide").is_none());
-                    assert!(details.get("parallel_api_guide").is_none());
-                }
-                4 | 6 => {
-                    assert_ne!(reply["result"]["isError"], true);
-                    let details: Value = serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-                    assert_eq!(details["workspace_id"], workspace.to_string());
-                    assert!(details.get("coding_run_guide").is_none());
-                    match id {
-                        4 => assert_eq!(details["parallel_api_guide"].as_str().unwrap(), utils::agent_guides::parallel_guide().unwrap()),
-                        6 => { assert!(details.get("parallel_api_guide").is_none()); assert!(details.get("resource_access_guide").is_none()); },
-                        _ => unreachable!(),
-                    }
-                }
-                _ => unreachable!(),
-            }
-        }
-        drop(write); drop(lines);
-        serving.await.unwrap();
-    }).await.expect("coding guide stdio timeout");
 }

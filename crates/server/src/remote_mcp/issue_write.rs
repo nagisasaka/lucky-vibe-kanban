@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    issue_mutations::{Mutation, domain_failure},
+    issue_mutations::domain_failure,
     operations::{Operations, Receipt},
     read::{arguments, definition},
 };
@@ -29,8 +29,8 @@ struct CreateArgs {
     #[schemars(length(min = 1, max = 500))]
     title: String,
     /// Self-contained agreed requirements and acceptance criteria. No execution starts.
-    #[schemars(length(min = 1, max = 64000))]
-    description: String,
+    #[schemars(length(max = 64000))]
+    description: Option<String>,
     /// Expected conditions for accepting the implementation.
     #[schemars(length(max = 64000))]
     acceptance_criteria: Option<String>,
@@ -71,15 +71,8 @@ struct UpdateArgs {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct DeleteArgs {
-    project_id: Uuid,
-    request_id: Uuid,
-    issue_id: Uuid,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct OperationArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
     request_id: Uuid,
 }
 
@@ -88,10 +81,6 @@ pub(super) fn tools() -> Vec<Tool> {
         definition::<CreateArgs>(
             "create_issue",
             "Create an Issue with an explicit status_id from the Project. Choose TODO for candidates or investigation and Ready for agreed implementation. Creating an Issue alone does not start a Run. Optional parent_issue_id creates a subissue in the same Project. Read get_issue to verify its parent. Success includes the Issue UUID and simple_id. Use one stable request_id and inspect get_operation after a lost response.",
-        ),
-        definition::<DeleteArgs>(
-            "delete_issue",
-            "Permanently delete an Issue and related database records according to existing Board constraints. Unlike archive, the Issue cannot be restored. Does not physically delete Workspace directories or worktrees. Obtain explicit user authorization for this target and respect host confirmation controls. Reuse the exact request_id after response loss and inspect get_operation; never retry an unknown outcome with a new ID.",
         ),
         definition::<UpdateArgs>(
             "update_issue",
@@ -140,7 +129,19 @@ impl Remote {
         Ok(())
     }
     pub(super) fn receipt_value(&self, receipt: Receipt) -> Value {
-        super::issue_mutations::receipt_value(receipt, |project| self.config.project_url(project))
+        let project = receipt.project_id;
+        let mut value = super::issue_mutations::receipt_value(receipt, |project| {
+            self.config.project_url(project)
+        });
+        let issue = value
+            .pointer("/targets/issue_id")
+            .or_else(|| value.pointer("/result/issue_id"))
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok());
+        if let Some(issue) = issue {
+            value["url"] = json!(self.config.issue_url(project, issue));
+        }
+        value
     }
 }
 
@@ -183,13 +184,37 @@ pub(super) async fn call(
     );
     if name == "get_operation" {
         let args: OperationArgs = arguments(input)?;
-        remote.require_project(args.project_id).await?;
-        let receipt = remote
-            .operations()
+
+        let store = remote.operations();
+        let receipt = match store
             .by_request(&remote.principal_key(principal), args.request_id)
-            .await?;
+            .await
+        {
+            Ok(receipt) => receipt,
+            Err(error)
+                if error
+                    .downcast_ref::<utils::mcp_error::Diagnostic>()
+                    .is_some_and(|d| d.category == utils::mcp_error::Category::NotFound) =>
+            {
+                let actor = server_access::ACTOR
+                    .try_with(Clone::clone)
+                    .map_err(|_| super::errors::rejection(utils::mcp_error::Category::NotFound))?;
+                let owner = format!("issue-archive-local:{}:{}", actor.issuer, actor.user_id);
+                let old = store.by_request(&owner, args.request_id).await?;
+                ensure!(
+                    matches!(
+                        old.operation.as_str(),
+                        "confirm_issue_archive" | "unarchive_issue"
+                    ),
+                    super::errors::rejection(utils::mcp_error::Category::NotFound)
+                );
+                old
+            }
+            Err(error) => return Err(error),
+        };
         ensure!(
-            receipt.project_id == args.project_id,
+            args.project_id.is_none_or(|id| id == receipt.project_id)
+                && remote.config.project_ids.contains(&receipt.project_id),
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::NotFound,
                 "Operation not found in this Project"
@@ -231,40 +256,24 @@ pub(super) async fn call(
                 )
             );
             validate_text(&args.title, 500, true)?;
-            validate_text(&args.description, 64000, true)?;
+            if let Some(text) = &args.description {
+                validate_text(text, 64000, false)?;
+            }
             remote.require_project(args.project_id).await?;
             remote.operations().submit_and_wait(key, args.request_id, args.project_id, name.into(), input, json!({"project_id":args.project_id,"status_id":args.status_id}), move |id| async move {
                 if let Err(error) = owned.require_status(args.project_id, args.status_id).await { return validation_failure(error); }
                 // The receipt ID is also the domain's client-generated Issue ID.
                 let request: CreateIssueRequest = serde_json::from_value(json!({"id":id,"project_id":args.project_id,"status_id":args.status_id,"title":args.title,"description":args.description,"acceptance_criteria":args.acceptance_criteria,"priority":args.priority,"extension_metadata":null,"parent_issue_id":args.parent_issue_id})).expect("Issue request fields");
-                let (status, mut value) = Mutation::Create { request, tag_ids: args.tag_ids }.apply(&owned.pool, id).await;
-                if status == "succeeded" { value["url"] = json!(owned.config.issue_url(args.project_id, id)); }
-                (status, value)
+                let result:Result<_,local_remote::IssueMutationError>=async {
+                    let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                    let issue=local_remote::create_issue_on(&mut tx,request,&args.tag_ids).await?;
+                    let value=json!({"issue_id":issue.id,"simple_id":issue.simple_id,"url":owned.config.issue_url(args.project_id,id),"implementation_started":false});
+                    owned.operations().succeed_in(&mut tx,id,&value).await?;
+                    db::issue_search::commit(tx,&owned.pool).await.map_err(local_remote::issue_commit_failure)?;
+                    Ok(value)
+                }.await;
+                match result {Ok(value)=>("succeeded",value),Err(error)=>domain_failure(error)}
             }).await?
-        }
-        "delete_issue" => {
-            let args: DeleteArgs = arguments(input.clone())?;
-            remote.require_project(args.project_id).await?;
-            remote
-                .operations()
-                .submit(
-                    key,
-                    args.request_id,
-                    args.project_id,
-                    name.into(),
-                    input,
-                    json!({"project_id":args.project_id,"issue_id":args.issue_id}),
-                    move |_| async move {
-                        Mutation::Delete {
-                            issue_id: args.issue_id,
-                            project_id: args.project_id,
-                            missing_is_success: false,
-                        }
-                        .apply(&owned.pool, Uuid::nil())
-                        .await
-                    },
-                )
-                .await?
         }
         "update_issue" => {
             let args: UpdateArgs = arguments(input.clone())?;
@@ -302,7 +311,7 @@ pub(super) async fn call(
                     name.into(),
                     input,
                     json!({"project_id":args.project_id,"issue_id":args.issue_id}),
-                    move |_| async move {
+                    move |id| async move {
                         if let Err(error) =
                             owned.require_issue(args.project_id, args.issue_id).await
                         {
@@ -351,18 +360,16 @@ pub(super) async fn call(
                         };
                         let request: UpdateIssueRequest =
                             serde_json::from_value(changes).expect("Issue update fields");
-                        let (status, mut value) = Mutation::Update {
-                            issue_id: args.issue_id,
-                            changes: request,
-                            expected_revision: Some(revision),
-                        }
-                        .apply(&owned.pool, Uuid::nil())
-                        .await;
-                        if status == "succeeded" {
-                            value["url"] =
-                                json!(owned.config.issue_url(args.project_id, args.issue_id));
-                        }
-                        (status, value)
+                        let result:Result<_,local_remote::IssueMutationError>=async {
+                            let expected=super::issue_mutations::parse_revision(&revision).map_err(|_|crate::error::ApiError::BadRequest("Invalid Issue edit token".into()))?;
+                            let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                            let (issue,search_changed)=local_remote::update_issue_on(&mut tx,args.issue_id,request,Some(expected),None).await?;
+                            let value=json!({"issue_id":issue.id,"url":owned.config.issue_url(args.project_id,issue.id),"implementation_started":false});
+                            owned.operations().succeed_in(&mut tx,id,&value).await?;
+                            if search_changed {db::issue_search::commit(tx,&owned.pool).await}else{tx.commit().await}.map_err(local_remote::issue_commit_failure)?;
+                            Ok(value)
+                        }.await;
+                        match result {Ok(value)=>("succeeded",value),Err(error)=>domain_failure(error)}
                     },
                 )
                 .await?

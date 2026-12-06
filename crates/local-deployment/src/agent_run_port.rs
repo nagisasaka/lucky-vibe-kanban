@@ -1172,7 +1172,7 @@ impl LocalAgentRunPort {
             && !reporting
             && local_api.is_some();
         if native_mcp {
-            memory_instructions.push("Native lvk get_issue({}) returns the current specification of this Workspace’s linked Issue. Reading the Issue alone needs no shell or repository lookup.".into());
+            memory_instructions.push("Native lvk get_issue({}) (mcp__lvk__get_issue) returns the current specification of this Workspace’s linked Issue. Reading the Issue alone needs no shell or repository lookup.".into());
         }
         let mut current_instructions = memory_instructions.clone();
         let mut fixed_instructions = Vec::<String>::new();

@@ -122,21 +122,12 @@ test("production SQL bounds 50 previews and reconstructs long Unicode/UI comment
     bodies.forEach((body, i) => insert.run(id(i + 32), body));
     const previews = db.prepare(previewSql).all(id(3), null, null, null, 51);
     assert.equal(previews.length, 50);
-    let previewCharacters = 0;
     for (const row of previews) {
-      assert.ok(row.preview_bytes.length <= 1024);
       const expected = bodies[row.id[0] - 32];
-      const decoder = new TextDecoder("utf-8", { fatal: true });
-      const preview = Array.from(
-        decoder.decode(row.preview_bytes, { stream: true }),
-      )
-        .slice(0, 256)
-        .join("");
-      previewCharacters += Array.from(preview).length;
-      assert.equal(preview, Array.from(expected).slice(0, 256).join(""));
-      assert.equal(row.total_bytes, Buffer.byteLength(expected));
+      assert.equal(row.message, null);
+      const totalBytes = Buffer.byteLength(expected);
       const chunks = [];
-      for (let offset = 0; offset < row.total_bytes; offset += 16384) {
+      for (let offset = 0; offset < totalBytes; offset += 16384) {
         const chunk = db
           .prepare(chunkSql)
           .get(offset + 1, 16384, row.id, id(3), id(1)).chunk;
@@ -145,7 +136,8 @@ test("production SQL bounds 50 previews and reconstructs long Unicode/UI comment
       }
       assert.equal(Buffer.concat(chunks).toString("utf8"), expected);
     }
-    assert.equal(previewCharacters, 12800);
+    db.prepare("UPDATE local_issue_comments SET message=? WHERE id=?").run("短い😀",id(32));
+    assert.equal(db.prepare(previewSql).all(id(3), null, null, null, 51).find(row=>row.id[0]===32).message, "短い😀");
     assert.deepEqual(
       db.prepare("SELECT * FROM local_issues WHERE id=x'03'").get(),
       before,

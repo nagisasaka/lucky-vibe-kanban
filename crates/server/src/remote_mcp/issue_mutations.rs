@@ -1,92 +1,11 @@
 //! Shared Issue mutation/CAS/receipt service. Authentication and legacy input
 //! resolution belong to the adapters; no caller-provided identity is accepted here.
-use api_types::{CreateIssueRequest, UpdateIssueRequest};
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
 use utils::mcp_error::Category;
 use uuid::Uuid;
 
 use super::operations::Receipt;
 use crate::{error::ApiError, routes::local_remote};
-
-pub(super) enum Mutation {
-    Create {
-        request: CreateIssueRequest,
-        tag_ids: Vec<Uuid>,
-    },
-    Update {
-        issue_id: Uuid,
-        changes: UpdateIssueRequest,
-        expected_revision: Option<String>,
-    },
-    Delete {
-        issue_id: Uuid,
-        project_id: Uuid,
-        missing_is_success: bool,
-    },
-}
-impl Mutation {
-    pub(super) async fn apply(self, pool: &SqlitePool, id: Uuid) -> (&'static str, Value) {
-        let create = matches!(&self, Self::Create { .. });
-        let result = match self {
-            Self::Create {
-                mut request,
-                tag_ids,
-            } => {
-                request.id = Some(id);
-                local_remote::create_local_issue_with_tags_outcome(pool, request, &tag_ids).await
-            }
-            Self::Update {
-                issue_id,
-                changes,
-                expected_revision,
-            } => {
-                let revision = match expected_revision.as_deref().map(parse_revision).transpose() {
-                    Ok(value) => value,
-                    Err(_) => {
-                        return domain_failure(local_remote::IssueMutationError::Failed(
-                            ApiError::BadRequest("Invalid revision".into()),
-                        ));
-                    }
-                };
-                local_remote::update_local_issue_checked_outcome(pool, issue_id, changes, revision)
-                    .await
-            }
-            Self::Delete {
-                issue_id,
-                project_id,
-                missing_is_success,
-            } => {
-                return match local_remote::delete_local_issue_outcome(
-                    pool,
-                    issue_id,
-                    Some(project_id),
-                )
-                .await
-                {
-                    Ok(result) if result.deleted || missing_is_success => (
-                        "succeeded",
-                        json!({"deleted_issue_id":issue_id,"attachment_cleanup_completed":result.attachment_cleanup_completed}),
-                    ),
-                    Ok(_) => domain_failure(local_remote::IssueMutationError::Failed(
-                        ApiError::BadRequest("Issue not found".into()),
-                    )),
-                    Err(error) => domain_failure(error),
-                };
-            }
-        };
-        match result {
-            Ok(issue) => {
-                let mut result = json!({"issue_id":issue.id,"implementation_started":false});
-                if create {
-                    result["simple_id"] = json!(issue.simple_id);
-                }
-                ("succeeded", result)
-            }
-            Err(error) => domain_failure(error),
-        }
-    }
-}
 
 pub(super) fn receipt_value(receipt: Receipt, project_url: impl Fn(Uuid) -> String) -> Value {
     let object = |raw: &str| {
@@ -95,6 +14,9 @@ pub(super) fn receipt_value(receipt: Receipt, project_url: impl Fn(Uuid) -> Stri
             .filter(Value::is_object)
     };
     let mut targets = object(&receipt.targets);
+    if let Some(targets) = targets.as_mut().and_then(Value::as_object_mut) {
+        targets.remove("board_request_hash");
+    }
     if receipt.operation == "create_issue_version"
         && let Some(targets) = targets.as_mut().and_then(Value::as_object_mut)
     {

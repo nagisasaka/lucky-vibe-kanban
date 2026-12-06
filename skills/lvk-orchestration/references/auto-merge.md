@@ -40,19 +40,11 @@ Apply these rules to every Issue or Workspace archive, including ordinary archiv
 
 ## Explicit Issue deletion
 
-Verify the deployed catalog before using `delete_issue`. This physically deletes
-the Issue and related database records under existing Board constraints; unlike
-archive, it cannot be reversed by unarchive. It does not physically delete
-Workspace directories or worktrees. Obtain explicit authorization for the exact
-Issue and respect host confirmation controls; implementation, merge or transfer
-permission does not authorize deletion.
-
-Remote MCP takes `project_id`, `issue_id` and a stable `request_id`, requiring
-`lvk:read`, `lvk:write` and current Project access. Recover a lost response with
-`get_operation(project_id, request_id)` or the identical original request.
-Accepted/running/uncertain is not successful deletion. A new request for an absent
-Issue fails; replaying a successful request returns the original receipt. Never
-use a new request ID to retry an unknown outcome. stdio retains `delete_issue(issue_id)`.
+Use `prepare_issue_delete` to identify the Issue history, attachment originals and
+optional directly linked Workspaces subject to permanent deletion. Obtain explicit
+human authorization for the returned targets before `confirm_issue_delete`.
+Follow the original receipt with `get_operation` after a lost response. Inspect
+the database result and each physical cleanup outcome.
 
 ## Cleanup completion gate
 

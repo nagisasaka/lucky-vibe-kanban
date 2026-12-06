@@ -150,13 +150,6 @@ impl IssueQueryFailure {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum StdioIssueReadReply {
-    Page(serde_json::Value),
-    Failure(IssueQueryFailure),
-}
-
 /// Select only the text needed for the current decision.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -191,18 +184,6 @@ pub struct IssueTextPage<Revision> {
 
 fn is_zero(value: &u32) -> bool {
     *value == 0
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct McpGetIssueArgs<Project = Uuid> {
-    /// Project ID. In stdio an omitted ID can use the linked Workspace.
-    pub project_id: Project,
-    pub issue_id: Option<Uuid>,
-    /// Exact, case-insensitive Issue key in the Project. Supply only one Issue identifier.
-    pub simple_id: Option<String>,
-    #[serde(flatten)]
-    pub text: IssueTextPage<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]

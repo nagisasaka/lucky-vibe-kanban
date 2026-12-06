@@ -142,16 +142,17 @@ pub(super) async fn fixture() -> (Remote, Auth, tokio::task::JoinHandle<()>) {
         .await
         .unwrap();
     sqlx::query(
-        "CREATE TABLE projects(id BLOB PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL)",
+        "CREATE TABLE projects(id BLOB PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL, key TEXT NOT NULL)",
     )
     .execute(&pool)
     .await
     .unwrap();
     for id in 1..=106 {
-        sqlx::query("INSERT INTO projects VALUES(?,?,?)")
+        sqlx::query("INSERT INTO projects VALUES(?,?,?,?)")
             .bind(Uuid::from_u128(id))
             .bind(format!("Project {id}"))
             .bind("2026-10-13T00:00:00Z")
+            .bind(format!("P{id}"))
             .execute(&pool)
             .await
             .unwrap();
@@ -288,10 +289,10 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
         assert!(body.get("error").is_none(), "{body}");
         if request["id"] == 2 {
             for name in [
-                "delete_issue",
+                "confirm_issue_delete",
                 "create_tag",
                 "list_tags",
-                "list_issue_tags",
+                "list_issue_assignees",
                 "list_issue_relationships",
                 "create_issue_relationship",
                 "delete_issue_relationship",
@@ -312,7 +313,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|tool| tool["name"] == "delete_issue")
+                .find(|tool| tool["name"] == "confirm_issue_delete")
                 .unwrap();
             assert_eq!(deletion["annotations"]["destructiveHint"], true);
             assert_eq!(deletion["annotations"]["idempotentHint"], true);
@@ -328,7 +329,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 .collect();
             assert_eq!(
                 required,
-                BTreeSet::from(["project_id", "issue_id", "request_id"])
+                BTreeSet::from(["confirmation_token", "issue_id", "request_id"])
             );
             let integration = body["result"]["tools"]
                 .as_array()
@@ -401,13 +402,13 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
     }
     for (tool, scope) in [
         ("create_issue", "lvk:write"),
-        ("delete_issue", "lvk:write"),
+        ("confirm_issue_delete", "lvk:write"),
         ("create_issue_relationship", "lvk:write"),
         ("delete_issue_relationship", "lvk:write"),
         ("add_issue_tag", "lvk:write"),
         ("remove_issue_tag", "lvk:write"),
-        ("add_issue_comment", "lvk:write"),
-        ("edit_issue_comment", "lvk:write"),
+        ("create_issue_comment", "lvk:write"),
+        ("update_issue_comment", "lvk:write"),
         ("write_design_note", "lvk:write"),
         ("start_integration", "lvk:merge"),
         ("cancel_integration", "lvk:merge"),
@@ -734,15 +735,19 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
                             "medium"
                         }
                     );
-                    for key in [
-                        "url",
-                        "revision",
-                        "workspace_count",
-                        "status_id",
-                        "status_name",
-                        "title_truncated",
-                    ] {
-                        assert!(item.get(key).is_some(), "{key}");
+                    assert!(item["status_name"].is_string());
+                    assert!(
+                        result["issue_url_template"]
+                            .as_str()
+                            .unwrap()
+                            .ends_with("/issues/{id}")
+                    );
+                    assert_eq!(
+                        item["title_truncated"].as_bool().unwrap_or(false),
+                        [1050, 1100].contains(&id.as_u128())
+                    );
+                    for redundant in ["url", "revision", "status_id"] {
+                        assert!(item.get(redundant).is_none());
                     }
                     assert!(item["title"].as_str().unwrap().chars().count() <= 500);
                     assert!(item.get("distance").is_none());
@@ -1424,6 +1429,10 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
         .as_object_mut()
         .unwrap()
         .remove("description");
+    missing_description["request_id"] = json!(Uuid::new_v4());
+    // Title-only candidates are supported. Keep the expected Issue number for the main assertion below.
+    missing_description["project_id"] = json!(foreign);
+    missing_description["status_id"] = json!(foreign_status);
     assert!(
         issue_write::call(&remote, &principal, "create_issue", missing_description)
             .await
@@ -1603,136 +1612,100 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
         .execute(&pool)
         .await
         .unwrap();
-    let delete_request = Uuid::new_v4();
-    let deletion = json!({"project_id":project,"issue_id":issue,"request_id":delete_request});
+    let args = json!({"project_id":project,"issue_id":issue});
+    let preview = issue_archive::call(&remote, &principal, "prepare_issue_delete", args.clone())
+        .await
+        .unwrap();
+    assert_eq!(preview["delete_workspaces"], false);
+    assert!(preview["workspaces"].as_array().unwrap().is_empty());
+    let request = Uuid::new_v4();
+    let confirmation = json!({"confirmation_token":preview["confirmation_token"],"project_id":project,"issue_id":issue,"request_id":request});
     assert!(
-        issue_write::call(&remote, &read_only, "delete_issue", deletion.clone())
-            .await
-            .is_err()
+        issue_archive::call(
+            &remote,
+            &read_only,
+            "confirm_issue_delete",
+            confirmation.clone()
+        )
+        .await
+        .is_err()
     );
-    let mut forbidden = deletion.clone();
-    forbidden["project_id"] = json!(foreign);
-    assert!(
-        issue_write::call(&remote, &principal, "delete_issue", forbidden)
-            .await
-            .is_err()
+    let mut other = principal.clone();
+    other.subject.push_str("-other");
+    assert_eq!(
+        issue_archive::call(
+            &remote,
+            &other,
+            "confirm_issue_delete",
+            confirmation.clone()
+        )
+        .await
+        .unwrap()["status"],
+        "failed"
     );
-    // A permitted Project cannot be used to delete another Project's Issue.
-    let foreign_issue = Uuid::new_v4();
-    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'PR2-1',?,'foreign',0)")
-        .bind(foreign_issue).bind(foreign).bind(foreign_status).execute(&pool).await.unwrap();
-    let wrong_request = Uuid::new_v4();
-    issue_write::call(
+    sqlx::query("CREATE TRIGGER fixture_reject_delete BEFORE DELETE ON local_issues BEGIN SELECT RAISE(ABORT,'fixture constraint'); END").execute(&pool).await.unwrap();
+    let failed = issue_archive::call(
         &remote,
         &principal,
-        "delete_issue",
-        json!({"project_id":project,"issue_id":foreign_issue,"request_id":wrong_request}),
+        "confirm_issue_delete",
+        confirmation.clone(),
     )
     .await
     .unwrap();
-    let wrong = settled_operation(&remote, &principal, project, wrong_request).await;
-    assert_eq!(wrong["status"], "failed");
-    assert_eq!(wrong["error"]["category"], "not_found");
-    assert!(
-        crate::routes::local_remote::get_local_issue(&pool, foreign_issue)
-            .await
-            .is_ok()
-    );
-
-    // Existing database constraints still veto deletion and produce a terminal
-    // failed receipt. Removing the constraint never replays that failed write.
-    sqlx::query("CREATE TRIGGER fixture_reject_delete BEFORE DELETE ON local_issues BEGIN SELECT RAISE(ABORT,'fixture constraint'); END")
-        .execute(&pool).await.unwrap();
-    let blocked_request = Uuid::new_v4();
-    let mut blocked = deletion.clone();
-    blocked["request_id"] = json!(blocked_request);
-    issue_write::call(&remote, &principal, "delete_issue", blocked.clone())
-        .await
-        .unwrap();
-    let failed = settled_operation(&remote, &principal, project, blocked_request).await;
     assert_eq!(failed["status"], "failed");
-    assert!(
-        crate::routes::local_remote::get_local_issue(&pool, issue)
-            .await
-            .is_ok()
-    );
     sqlx::query("DROP TRIGGER fixture_reject_delete")
         .execute(&pool)
         .await
         .unwrap();
     assert_eq!(
-        issue_write::call(&remote, &principal, "delete_issue", blocked)
+        issue_archive::call(&remote, &principal, "confirm_issue_delete", confirmation)
             .await
             .unwrap(),
         failed
     );
-
-    let (a, b) = tokio::join!(
-        issue_write::call(&remote, &principal, "delete_issue", deletion.clone()),
-        issue_write::call(&remote, &principal, "delete_issue", deletion.clone())
-    );
-    assert_eq!(a.unwrap()["operation_id"], b.unwrap()["operation_id"]);
-    let deleted = settled_operation(&remote, &principal, project, delete_request).await;
-    assert_eq!(deleted["status"], "succeeded", "{deleted}");
-    assert_eq!(deleted["result"]["deleted_issue_id"], json!(issue));
-    assert!(
-        crate::routes::local_remote::get_local_issue(&pool, issue)
+    let preview = issue_archive::call(&remote, &principal, "prepare_issue_delete", args)
+        .await
+        .unwrap();
+    let request = Uuid::new_v4();
+    let confirmation = json!({"confirmation_token":preview["confirmation_token"],"project_id":project,"issue_id":issue,"request_id":request});
+    let deleted = issue_archive::call(
+        &remote,
+        &principal,
+        "confirm_issue_delete",
+        confirmation.clone(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(deleted["result"]["issue_deleted"], true, "{deleted}");
+    assert_eq!(
+        issue_archive::call(&remote, &principal, "confirm_issue_delete", confirmation)
             .await
-            .is_err()
+            .unwrap(),
+        deleted
+    );
+    assert_eq!(
+        settled_operation(&remote, &principal, project, request).await,
+        deleted
     );
     for table in ["local_workspace_links", "local_issue_comments"] {
-        let count: i64 =
-            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(count, 0, "{table}");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
+                "SELECT count(*) FROM {table} WHERE issue_id=?"
+            )))
+            .bind(issue)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
     }
-    let retained: (bool, bool) =
-        sqlx::query_as("SELECT archived,worktree_deleted FROM workspaces WHERE id=?")
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workspaces WHERE id=?")
             .bind(workspace)
             .fetch_one(&pool)
             .await
-            .unwrap();
-    assert_eq!(retained, (false, false));
-    // Recovery also works after a process restart, without looking up the now
-    // absent Issue and without re-executing the domain mutation.
-    let restarted = Remote {
-        process_instance: Uuid::new_v4(),
-        ..remote.clone()
-    };
-    let replay = issue_write::call(&restarted, &principal, "delete_issue", deletion.clone())
-        .await
-        .unwrap();
-    assert_eq!(replay, deleted);
-    let mut changed = deletion.clone();
-    changed["issue_id"] = json!(foreign_issue);
-    assert!(
-        issue_write::call(&remote, &principal, "delete_issue", changed)
-            .await
-            .is_err()
-    );
-    let missing_request = Uuid::new_v4();
-    let mut missing = deletion;
-    missing["request_id"] = json!(missing_request);
-    issue_write::call(&remote, &principal, "delete_issue", missing.clone())
-        .await
-        .unwrap();
-    let absent = settled_operation(&remote, &principal, project, missing_request).await;
-    assert_eq!(absent["status"], "failed");
-    assert_eq!(absent["error"]["category"], "not_found");
-    assert_eq!(
-        issue_write::call(&remote, &principal, "delete_issue", missing)
-            .await
             .unwrap(),
-        absent
-    );
-    // HTTP's shared helper still treats an absent Issue as a successful no-op.
-    assert!(
-        !crate::routes::local_remote::delete_local_issue_outcome(&pool, issue, None)
-            .await
-            .unwrap()
-            .deleted
+        1
     );
 }
 
@@ -1746,10 +1719,15 @@ fn plugin_tool_catalog() {
     )))
     .unwrap();
     configuration.validate().unwrap();
-    let tools = super::tools();
+    let tools = &*super::CATALOG;
+    assert_eq!(
+        tools.len(),
+        super::tools().len(),
+        "Every registration requires valid scopes"
+    );
     let names: BTreeSet<_> = tools.iter().map(|tool| &tool.name).collect();
     assert_eq!(names.len(), tools.len(), "Tool names must be unique");
-    for tool in &tools {
+    for tool in tools {
         assert!(
             declared_scopes(tool).is_some(),
             "Missing valid scopes for {}",
@@ -1771,7 +1749,7 @@ fn plugin_tool_catalog() {
         "start_dev_server",
         "stop_dev_server",
         "get_dev_server_status",
-        "edit_issue_comment",
+        "update_issue_comment",
     ] {
         assert!(
             names.iter().any(|actual| actual.as_ref() == name),
@@ -1958,7 +1936,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     for args in [
         json!({"issue_id":"FIX-1"}),
         json!({"issue_id":issue_id}),
-        json!({"project_id":"FIX","simple_id":"fix-1","issue_id":null}),
+        json!({"project_id":"FIX","issue_id":"fix-1"}),
     ] {
         let result: Value = request_with_args(&token, "get_issue", args.clone())
             .send()

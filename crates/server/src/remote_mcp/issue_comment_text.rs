@@ -1,18 +1,5 @@
 //! Bounded UTF-8 decoding shared by comment reads. Kept dependency-free so its
 //! Unicode/offset contract can be checked without building the server.
-pub(super) fn preview(bytes: &[u8]) -> Result<String, &'static str> {
-    let valid_length = match std::str::from_utf8(bytes) {
-        Ok(text) => text.len(),
-        Err(error) if error.error_len().is_none() => error.valid_up_to(),
-        Err(_) => return Err("Comment body is not valid UTF-8"),
-    };
-    Ok(std::str::from_utf8(&bytes[..valid_length])
-        .map_err(|_| "Comment body is not valid UTF-8")?
-        .chars()
-        .take(256)
-        .collect())
-}
-
 pub(super) struct TextPage {
     pending: Vec<u8>,
     total: u64,
@@ -98,20 +85,5 @@ mod tests {
         let mut incomplete = TextPage::new(0, 1);
         incomplete.push(&[0xf0]).unwrap();
         assert!(incomplete.finish().is_err());
-    }
-    #[test]
-    fn previews_are_bounded_and_preserve_embedded_nul() {
-        let body = "界😀\0e\u{301}".repeat(1000);
-        for size in [0, 1, 2, 3, 1024] {
-            let bytes = &body.as_bytes()[..size];
-            let text = preview(bytes).unwrap();
-            assert!(body.starts_with(&text));
-            assert!(text.chars().count() <= 256);
-        }
-        assert_eq!(
-            preview(&body.as_bytes()[..1024]).unwrap(),
-            body.chars().take(256).collect::<String>()
-        );
-        assert!(preview(&[0xff]).is_err());
     }
 }

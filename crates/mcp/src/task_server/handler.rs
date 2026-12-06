@@ -65,13 +65,6 @@ impl ServerHandler for McpServer {
             "{} Use list/read tools first when you need IDs or current state.",
             preamble
         );
-        if self.context.is_some() {
-            instruction = format!(
-                "Use 'get_context' to fetch project, issue, and workspace metadata for the active MCP context when available. {}",
-                instruction
-            );
-        }
-
         instruction.push_str(" Error diagnostics separate category from outcome. Unknown outcomes require the original receipt and target state; reuse the original request ID with identical input only for tools promising durable deduplication. Never automatically replay under a new ID. Accepted/running is not completed success.");
 
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())

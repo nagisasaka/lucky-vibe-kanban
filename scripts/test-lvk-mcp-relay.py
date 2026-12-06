@@ -48,7 +48,7 @@ class Fixture(BaseHTTPRequestHandler):
                 HOLD.set()
                 assert CLOSED.wait(8)
                 return
-            if method == "disconnect":
+            if method in ("disconnect","tools/call"):
                 self.connection.shutdown(socket.SHUT_RDWR)
                 self.connection.close()
                 return
@@ -57,6 +57,8 @@ class Fixture(BaseHTTPRequestHandler):
             if method == "initialize":
                 result["result"] = {"protocolVersion": VERSION, "capabilities": {"tools": {}},
                                     "serverInfo": {"name": "fixture", "version": "1"}, "instructions": "fixture"}
+            elif method == "attachment-text":
+                result["result"] = {"content":[{"type":"text","text":"\0" * (2*1024*1024)}]}
             elif method == "slow":
                 assert FAST.wait(5)
             elif method == "http-error":
@@ -97,8 +99,10 @@ def main():
                     replies.put(json.loads(line))
             reader = threading.Thread(target=read, daemon=True)
             reader.start()
-            def send(method, ident=None):
+            def send(method, ident=None, params=None):
                 msg = {"method": method, "jsonrpc": "2.0"}
+                if params is not None:
+                    msg["params"] = params
                 if ident is not None:
                     msg["id"] = ident
                 proc.stdin.write(json.dumps(msg) + "\n")
@@ -117,6 +121,11 @@ def main():
                     reply = replies.get(timeout=8)
                     assert reply["id"] == method
                     assert reply["error"]["code"] == (-32602 if method == "rpc-error" else -32603)
+                send("tools/call", 12, {"name":"create_issue","arguments":{"request_id":"saved-key"}})
+                failure = replies.get(timeout=8)["error"]["data"]
+                assert failure["error"]["outcome"] == "unknown" and failure["request_id"] == "saved-key"
+                send("attachment-text", 13)
+                assert replies.get(timeout=12)["result"]["content"][0]["text"] == "\0"*(2*1024*1024)
                 send("in-flight", 11)
                 assert HOLD.wait(5)
                 proc.stdin.close()
@@ -124,7 +133,7 @@ def main():
                 CLOSED.set()
                 reader.join(2)
                 assert replies.empty() and ERRORS.empty()
-                assert all(count == 1 for count in COUNTS.values()) and len(COUNTS) == 11, COUNTS
+                assert all(count == 1 for count in COUNTS.values()) and len(COUNTS) == 13, COUNTS
                 diagnostics = proc.stderr.read()
                 assert "fixture-token" not in diagnostics and "HTTP 403" in diagnostics
             finally:

@@ -6,6 +6,7 @@ mod attachment_input;
 mod attachment_tests;
 mod attachments;
 mod auth;
+mod board_input;
 mod code_read;
 mod config;
 mod design_notes;
@@ -29,6 +30,7 @@ mod integration_write;
 #[cfg(test)]
 pub(crate) mod integration_write_tests;
 mod issue_archive;
+mod issue_assignees;
 mod issue_comment_text;
 mod issue_comments;
 #[cfg(all(test, unix))]
@@ -188,6 +190,7 @@ fn access_router(
                         return axum::http::StatusCode::BAD_REQUEST.into_response();
                     };
                     request.extensions_mut().insert(context);
+                    request.extensions_mut().insert(access.clone());
                 }
                 let ids = match sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects")
                     .fetch_all(&pool)
@@ -273,6 +276,10 @@ fn transport_at(remote: Remote, native: bool) -> Router {
 static CATALOG: std::sync::LazyLock<Vec<Tool>> = std::sync::LazyLock::new(|| {
     tools()
         .into_iter()
+        .map(|mut tool| {
+            board_input::describe(&mut tool);
+            tool
+        })
         .filter(|tool| declared_scopes(tool).is_some())
         .collect()
 });
@@ -412,6 +419,44 @@ fn default_limit() -> u32 {
 }
 
 impl Remote {
+    async fn members(
+        &self,
+        context: &RequestContext<RoleServer>,
+        args: Value,
+    ) -> anyhow::Result<Value> {
+        anyhow::ensure!(
+            args == json!({}),
+            errors::rejection(utils::mcp_error::Category::Validation)
+        );
+        let issuer = self.member_issuer(context).await?;
+        Ok(
+            json!({"members":crate::routes::local_remote::visible_members(&self.pool,&issuer).await?}),
+        )
+    }
+
+    async fn member_issuer(&self, context: &RequestContext<RoleServer>) -> anyhow::Result<String> {
+        let issuer = if let Some(access) = context
+            .extensions
+            .get::<http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<server_access::Access>())
+        {
+            match access
+                .configuration()
+                .await
+                .map_err(|_| errors::rejection(utils::mcp_error::Category::Unavailable))?
+                .0
+            {
+                Some(server_access::Config::Local) => "urn:lvk:local".to_owned(),
+                Some(server_access::Config::Basic { .. }) => "urn:lvk:basic".to_owned(),
+                Some(server_access::Config::Auth0 { issuer, .. }) => issuer,
+                None => return Err(errors::rejection(utils::mcp_error::Category::Unavailable)),
+            }
+        } else {
+            self.config.issuer.clone()
+        };
+        Ok(issuer)
+    }
+
     async fn projects(&self, page: Page) -> anyhow::Result<Value> {
         anyhow::ensure!(
             (1..=50).contains(&page.limit),
@@ -429,7 +474,8 @@ impl Remote {
                     .await?;
             anyhow::ensure!(present, "Stale cursor: restart project listing");
         }
-        let mut query = QueryBuilder::new("SELECT id,name,updated_at FROM projects WHERE id IN (");
+        let mut query =
+            QueryBuilder::new("SELECT id,key,name,updated_at FROM projects WHERE id IN (");
         let mut ids = query.separated(",");
         for id in &self.config.project_ids {
             ids.push_bind(id);
@@ -444,7 +490,7 @@ impl Remote {
         let items = rows.iter().take(page.limit as usize).map(|row| -> anyhow::Result<Value> {
             let id: Uuid = row.try_get("id")?;
             let name: String = row.try_get("name")?;
-            Ok(json!({"id": id, "name": name.chars().take(500).collect::<String>(), "name_truncated": name.chars().count() > 500, "updated_at": row.try_get::<String,_>("updated_at")?, "url": self.config.project_url(id)}))
+            Ok(json!({"id": id, "key": row.try_get::<String,_>("key")?, "name": name.chars().take(500).collect::<String>(), "name_truncated": name.chars().count() > 500, "updated_at": row.try_get::<String,_>("updated_at")?, "url": self.config.project_url(id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
         let next = if more {
             items.last().map(|v| v["id"].clone())
@@ -459,7 +505,7 @@ impl Remote {
 
 fn tools() -> Vec<Tool> {
     let mut tools: Vec<Tool> = [
-        json!({"name":"get_connection", "description":"Read LVK connection capabilities and granted permissions.", "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
+        json!({"name":"list_members", "description":"List visible active members for assigning Issues.", "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
         json!({"name":"list_projects", "description":"List permitted local projects with canonical links. Follow next_cursor when has_more is true.", "inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string","format":"uuid"}},"additionalProperties":false}}),
     ].into_iter().map(|mut value| {
         value["annotations"] = json!({"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false});
@@ -480,6 +526,7 @@ fn tools() -> Vec<Tool> {
     tools.extend(issue_write::tools());
     tools.extend(issue_versions::tools());
     tools.extend(issue_tags::tools());
+    tools.extend(issue_assignees::tools());
     tools.extend(issue_relationships::tools());
     tools.extend(issue_comments::tools());
     tools.extend(design_notes::tools());
@@ -563,8 +610,15 @@ impl ServerHandler for Remote {
         Ok(ListToolsResult::with_all_items(
             CATALOG
                 .iter()
-                .filter(|tool| !native || tool.name == native_issue::NAME)
+                .filter(|tool| !native || board_input::shared(&tool.name))
                 .cloned()
+                .map(|tool| {
+                    if native {
+                        attachments::native_tool(tool)
+                    } else {
+                        tool
+                    }
+                })
                 .collect(),
         ))
     }
@@ -614,7 +668,7 @@ impl Remote {
             return Err(ErrorData::invalid_request("Read permission required", None));
         }
         let native = native_context(&context)?;
-        if native.is_some() && request.name != native_issue::NAME {
+        if native.is_some() && !board_input::shared(&request.name) {
             return Err(ErrorData::invalid_params("Unknown tool", None));
         }
         if let Some(scopes) = scope_challenge(request.name.as_ref(), principal) {
@@ -658,120 +712,247 @@ impl Remote {
                 Some("lvk:write" | "lvk:runtime:execute" | "lvk:merge")
             )
         });
-        let args = Value::Object(request.arguments.unwrap_or_default());
-        let result = match request.name.as_ref() {
-            name @ (attachments::UPLOAD | attachments::LIST | attachments::GET) => {
-                let lease = context.extensions.get::<http::request::Parts>()
-                    .and_then(|parts| parts.extensions.get::<server_access::Lease>())
-                    .cloned();
-                attachments::call(self, principal, lease, name, args).await
-            }
-            _ => (match request.name.as_ref() {
-            "get_execution_approval" => execution_approvals::status(self, args).await,
-            "decide_execution_approval" => execution_approvals::call(self, principal, args).await,
-            "prepare_issue_archive" | "confirm_issue_archive" | "unarchive_issue" => {
-                issue_archive::call(self, principal, request.name.as_ref(), args).await
-            }
-            "prepare_workspace_archive" | "confirm_workspace_archive" => {
-                workspace_archive::call(self, principal, request.name.as_ref(), args).await
-            }
-            name if goals::tools().iter().any(|tool| tool.name == name) => {
-                goals::call(self, principal, name, args).await
-            }
-            "start_dev_server" | "stop_dev_server" | "get_dev_server_status" => {
-                dev_server::call(self, principal, request.name.as_ref(), args).await
-            }
-            "get_resource_observation" => resource_observation::call(args).await,
-            "query_repository" => repository_read::call(self, args).await,
-            "preview_repository_push" | "push_repository_branch" | "verify_repository_push" => repository_push::call(self, principal, context.extensions.get::<http::request::Parts>().and_then(|parts| parts.extensions.get::<server_access::Lease>()).cloned(), request.name.as_ref(), args).await,
-            "ask_help" | "get_help_conversation" | "cancel_help_conversation" | "delete_help_conversation" => help::call(self, request.name.as_ref(), args).await,
-            "list_run_events" => run_events::call(self, args).await,
-            "get_connection" if args.as_object().is_some_and(|args| args.is_empty()) => {
-                Ok(crate::host_display_name::connection_metadata(json!({"server":"LVK", "permissions":principal.scopes, "automatic_notifications":false, "monitoring":false})).await)
-            },
-            name if environment::tools().iter().any(|tool| tool.name == name) => {
-                environment::call(self, principal, name, args).await
-            }
-            "list_projects" => match serde_json::from_value::<Page>(args) {
-                Ok(page) => self.projects(page).await,
-                Err(_) => Err(errors::rejection(utils::mcp_error::Category::Validation)),
-            },
-            name if design_notes::tools().iter().any(|tool| tool.name == name) => {
-                design_notes::call(self, principal, name, args).await
-            }
-            name if issue_comments::tools().iter().any(|tool| tool.name == name) => {
-                issue_comments::call(self, principal, name, args).await
-            }
-            name if issue_relationships::tools().iter().any(|tool| tool.name == name) => {
-                issue_relationships::call(self, principal, name, args).await
-            }
-            name if issue_tags::tools().iter().any(|tool| tool.name == name) => {
-                issue_tags::call(self, principal, name, args).await
-            }
-            name if issue_versions::tools().iter().any(|tool| tool.name == name) => {
-                issue_versions::call(self, principal, name, args).await
-            }
-            name if issue_write::tools().iter().any(|tool| tool.name == name) => {
-                issue_write::call(self, principal, name, args).await
-            }
-            name if repository_wiki::tools()
-                .iter()
-                .any(|tool| tool.name == name) =>
+        let mut args = Value::Object(request.arguments.unwrap_or_default());
+        let result: anyhow::Result<CallToolResult> = async {
+            let binding = native.and_then(|n| n.0);
+            let request_key =
+                board_input::request_key(self, &request.name, &mut args, binding).await?;
+            let hash = (mutation && board_input::shared(&request.name))
+                .then(|| operations::fingerprint(&args));
+            let with_key = |mut result: CallToolResult| {
+                if let Some(key) = &request_key
+                    && let Some(receipt) = result.structured_content.as_mut()
+                    && receipt.get("request_id").is_some()
+                {
+                    receipt["request_key"] = json!(key);
+                    result.content = vec![rmcp::model::Content::text(receipt.to_string())];
+                }
+                result
+            };
+            if let Some(hash) = &hash
+                && let Some(id) = args["request_id"].as_str().and_then(|s| s.parse().ok())
             {
-                repository_wiki::call(self, principal, name, args).await
+                let owner = self.principal_key(principal);
+                match self.operations().by_request(&owner, id).await {
+                    Ok(saved) => {
+                        let targets: Value = serde_json::from_str(&saved.targets)?;
+                        if let Some(original) = targets["board_request_hash"].as_str() {
+                            anyhow::ensure!(
+                                self.config.project_ids.contains(&saved.project_id),
+                                errors::rejection(utils::mcp_error::Category::Permission)
+                            );
+                            anyhow::ensure!(
+                                saved.operation == request.name.as_ref() && original == hash,
+                                errors::rejection(utils::mcp_error::Category::Conflict)
+                            );
+                            return Ok(with_key(CallToolResult::structured(
+                                self.receipt_value(saved),
+                            )));
+                        }
+                    }
+                    Err(error)
+                        if error
+                            .downcast_ref::<utils::mcp_error::Diagnostic>()
+                            .is_some_and(|d| {
+                                d.category == utils::mcp_error::Category::NotFound
+                            }) => {}
+                    Err(error) => return Err(error),
+                }
             }
-            name if launch::tools().iter().any(|tool| tool.name == name) => {
-                launch::call(self, principal, name, args).await
+            if request.name == "confirm_issue_delete" && args["issue_id"].is_null() {
+                let token = args["confirmation_token"]
+                    .as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Validation))?;
+                let issue = crate::routes::local_remote::issue_delete::prepared_issue(
+                    token,
+                    &self.principal_key(principal),
+                )
+                .await
+                .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Conflict))?;
+                args["issue_id"] = json!(issue);
             }
-            name if runtime_write::tools().iter().any(|tool| tool.name == name) => {
-                runtime_write::call(self, principal, name, args).await
+            board_input::resolve(self, &request.name, &mut args, binding).await?;
+            let dispatch = async {
+                match request.name.as_ref() {
+                    name @ (attachments::UPLOAD | attachments::LIST | attachments::GET) => {
+                        let lease = context
+                            .extensions
+                            .get::<http::request::Parts>()
+                            .and_then(|parts| parts.extensions.get::<server_access::Lease>())
+                            .cloned();
+                        let cwd = context
+                            .extensions
+                            .get::<http::request::Parts>()
+                            .and_then(|parts| parts.headers.get("x-lvk-stdio-cwd"))
+                            .and_then(|v| v.to_str().ok())
+                            .and_then(|v| reqwest::Url::parse(v).ok())
+                            .filter(|url| url.scheme() == "file" && url.host().is_none())
+                            .and_then(|url| url.to_file_path().ok());
+                        attachments::call(
+                            self,
+                            principal,
+                            lease,
+                            native
+                                .map(|n| n.0)
+                                .zip(cwd.as_deref().and_then(std::path::Path::to_str)),
+                            name,
+                            args,
+                        )
+                        .await
+                    }
+                    _ => (match request.name.as_ref() {
+                        "get_execution_approval" => execution_approvals::status(self, args).await,
+                        "decide_execution_approval" => {
+                            execution_approvals::call(self, principal, args).await
+                        }
+                        "prepare_issue_delete"
+                        | "confirm_issue_delete"
+                        | "archive_issue"
+                        | "unarchive_issue" => {
+                            issue_archive::call(self, principal, request.name.as_ref(), args).await
+                        }
+                        "prepare_workspace_archive" | "confirm_workspace_archive" => {
+                            workspace_archive::call(self, principal, request.name.as_ref(), args)
+                                .await
+                        }
+                        name if goals::tools().iter().any(|tool| tool.name == name) => {
+                            goals::call(self, principal, name, args).await
+                        }
+                        "start_dev_server" | "stop_dev_server" | "get_dev_server_status" => {
+                            dev_server::call(self, principal, request.name.as_ref(), args).await
+                        }
+                        "get_resource_observation" => resource_observation::call(args).await,
+                        "query_repository" => repository_read::call(self, args).await,
+                        "preview_repository_push"
+                        | "push_repository_branch"
+                        | "verify_repository_push" => {
+                            repository_push::call(
+                                self,
+                                principal,
+                                context
+                                    .extensions
+                                    .get::<http::request::Parts>()
+                                    .and_then(|parts| {
+                                        parts.extensions.get::<server_access::Lease>()
+                                    })
+                                    .cloned(),
+                                request.name.as_ref(),
+                                args,
+                            )
+                            .await
+                        }
+                        "ask_help"
+                        | "get_help_conversation"
+                        | "cancel_help_conversation"
+                        | "delete_help_conversation" => {
+                            help::call(self, request.name.as_ref(), args).await
+                        }
+                        "list_run_events" => run_events::call(self, args).await,
+                        name @ ("assign_issue" | "unassign_issue" | "list_issue_assignees") => {
+                            match self.member_issuer(&context).await {
+                                Ok(issuer) => {
+                                    issue_assignees::call(self, principal, &issuer, name, args)
+                                        .await
+                                }
+                                Err(error) => Err(error),
+                            }
+                        }
+                        "list_members" => self.members(&context, args).await,
+                        name if environment::tools().iter().any(|tool| tool.name == name) => {
+                            environment::call(self, principal, name, args).await
+                        }
+                        "list_projects" => match serde_json::from_value::<Page>(args) {
+                            Ok(page) => self.projects(page).await,
+                            Err(_) => {
+                                Err(errors::rejection(utils::mcp_error::Category::Validation))
+                            }
+                        },
+                        name if design_notes::tools().iter().any(|tool| tool.name == name) => {
+                            design_notes::call(self, principal, name, args).await
+                        }
+                        name if issue_comments::tools().iter().any(|tool| tool.name == name) => {
+                            issue_comments::call(self, principal, name, args).await
+                        }
+                        name if issue_relationships::tools()
+                            .iter()
+                            .any(|tool| tool.name == name) =>
+                        {
+                            issue_relationships::call(self, principal, name, args).await
+                        }
+                        name if issue_tags::tools().iter().any(|tool| tool.name == name) => {
+                            issue_tags::call(self, principal, name, args).await
+                        }
+                        name if issue_versions::tools().iter().any(|tool| tool.name == name) => {
+                            issue_versions::call(self, principal, name, args).await
+                        }
+                        name if issue_write::tools().iter().any(|tool| tool.name == name) => {
+                            issue_write::call(self, principal, name, args).await
+                        }
+                        name if repository_wiki::tools()
+                            .iter()
+                            .any(|tool| tool.name == name) =>
+                        {
+                            repository_wiki::call(self, principal, name, args).await
+                        }
+                        name if launch::tools().iter().any(|tool| tool.name == name) => {
+                            launch::call(self, principal, name, args).await
+                        }
+                        name if runtime_write::tools().iter().any(|tool| tool.name == name) => {
+                            runtime_write::call(self, principal, name, args).await
+                        }
+                        name if code_read::tools().iter().any(|tool| tool.name == name) => {
+                            code_read::call(self, name, args).await
+                        }
+                        name if evidence_read::tools().iter().any(|tool| tool.name == name) => {
+                            evidence_read::call(self, name, args).await
+                        }
+                        "workflow" => workflow::call(self, principal, args).await,
+                        "read_provider_usage" => provider_usage::call(self, args).await,
+                        name if read::tools().iter().any(|tool| tool.name == name) => {
+                            read::call_with_context(self, name, args, native.and_then(|n| n.0))
+                                .await
+                        }
+                        name if merge_read::tools().iter().any(|tool| tool.name == name) => {
+                            merge_read::call(self, name, args).await
+                        }
+                        name if project_read::tools().iter().any(|tool| tool.name == name) => {
+                            project_read::call(self, name, args).await
+                        }
+                        name if runtime_read::tools().iter().any(|tool| tool.name == name) => {
+                            runtime_read::call(self, name, args).await
+                        }
+                        name if questions::tools().iter().any(|tool| tool.name == name) => {
+                            questions::call(self, name, args).await
+                        }
+                        name if activity::tools().iter().any(|tool| tool.name == name) => {
+                            activity::call(self, name, args).await
+                        }
+                        name if integration_write::tools()
+                            .iter()
+                            .any(|tool| tool.name == name) =>
+                        {
+                            integration_write::call(self, principal, name, args).await
+                        }
+                        name if integration_read::tools()
+                            .iter()
+                            .any(|tool| tool.name == name) =>
+                        {
+                            integration_read::call(self, name, args).await
+                        }
+                        _ => Err(errors::rejection(utils::mcp_error::Category::Validation)),
+                    })
+                    .map(CallToolResult::structured),
+                }
+            };
+            if let Some(hash) = hash {
+                operations::BOARD_REQUEST_HASH.scope(hash, dispatch).await
+            } else {
+                dispatch.await
             }
-            name if code_read::tools().iter().any(|tool| tool.name == name) => {
-                code_read::call(self, name, args).await
-            }
-            name if evidence_read::tools().iter().any(|tool| tool.name == name) => {
-                evidence_read::call(self, name, args).await
-            }
-            "workflow" => workflow::call(self,principal,args).await,
-            "read_provider_usage" => provider_usage::call(self, args).await,
-            name if read::tools().iter().any(|tool| tool.name == name) => {
-                read::call_with_context(self, name, args, native.and_then(|n| n.0)).await
-            }
-            name if merge_read::tools().iter().any(|tool| tool.name == name) => {
-                merge_read::call(self, name, args).await
-            }
-            name if project_read::tools().iter().any(|tool| tool.name == name) => {
-                project_read::call(self, name, args).await
-            }
-            name if runtime_read::tools().iter().any(|tool| tool.name == name) => {
-                runtime_read::call(self, name, args).await
-            }
-            name if questions::tools().iter().any(|tool| tool.name == name) => {
-                questions::call(self, name, args).await
-            }
-            name if activity::tools().iter().any(|tool| tool.name == name) => {
-                activity::call(self, name, args).await
-            }
-            name if integration_write::tools()
-                .iter()
-                .any(|tool| tool.name == name) =>
-            {
-                integration_write::call(self, principal, name, args).await
-            }
-            name if integration_read::tools()
-                .iter()
-                .any(|tool| tool.name == name) =>
-            {
-                integration_read::call(self, name, args).await
-            }
-            _ => {
-                return Err(ErrorData::invalid_params(
-                    "Unknown tool or invalid arguments",
-                    None,
-                ));
-            }
-            }).map(CallToolResult::structured),
-        };
+            .map(with_key)
+        }
+        .await;
         if let Some(id) = audit_id {
             let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
                 .bind(

@@ -56,6 +56,15 @@ impl Connection {
             context.is_empty() || context.len() == 3,
             "Incomplete launch context"
         );
+        // The former stdio file adapter only admitted path input from a cwd inside
+        // its Workspace. Preserve that condition without inspecting tool messages.
+        if let Ok(path) = std::env::current_dir().and_then(|cwd| cwd.canonicalize())
+            && let Ok(url) =
+                reqwest::Url::from_directory_path(utils::path::normalize_macos_private_alias(&path))
+            && let Ok(value) = header::HeaderValue::from_str(url.as_str())
+        {
+            context.insert("x-lvk-stdio-cwd", value);
+        }
         Ok(Self {
             url: url.join("/api/mcp/native")?,
             client,
@@ -132,7 +141,12 @@ async fn exchange(
             if message.get("method").is_none() {
                 return None;
             }
-            message.get("id").map(|id|json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":e.to_string()}}))
+            message.get("id").map(|id| {
+                let outcome = if message["method"] == "tools/call" { utils::mcp_error::Outcome::Unknown } else { utils::mcp_error::Outcome::Failed };
+                let diagnostic = utils::mcp_error::Diagnostic::new(utils::mcp_error::Category::Unavailable, outcome);
+                json!({"jsonrpc":"2.0","id":id,"error":{"code":-32603,"message":e.to_string(),
+                    "data":{"error":diagnostic,"request_id":message.pointer("/params/arguments/request_id")}}})
+            })
         }
     }
 }

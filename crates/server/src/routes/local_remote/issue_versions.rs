@@ -349,22 +349,37 @@ pub(crate) async fn edit_outcome(
     include_description: bool,
 ) -> Result<VersionState, IssueMutationError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let current = pointer_on(&mut tx, issue).await?;
-    let saved = save_on(&mut tx, issue, version, request).await?;
-    if version == current && saved.specification_changed {
-        sqlx::query("UPDATE local_issues SET description=(SELECT description FROM issue_versions WHERE id=?),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=?")
-            .bind(version).bind(issue).execute(&mut *tx).await?;
-        db::models::issue_order::promote(&mut tx, issue).await?;
-    }
-    let state = state_on(&mut tx, issue, include_description).await?;
-    let commit = if version == current && saved.search_changed {
-        db::issue_search::sync(&mut tx, issue).await?;
+    let (state, search_changed) =
+        edit_on(&mut tx, issue, version, request, include_description).await?;
+    if search_changed {
         db::issue_search::commit(tx, pool).await
     } else {
         tx.commit().await
-    };
-    commit.map_err(super::issue_commit_failure)?;
+    }
+    .map_err(super::issue_commit_failure)?;
     Ok(state)
+}
+
+pub(crate) async fn edit_on(
+    conn: &mut SqliteConnection,
+    issue: Uuid,
+    version: Uuid,
+    request: EditVersion,
+    include_description: bool,
+) -> Result<(VersionState, bool), IssueMutationError> {
+    let current = pointer_on(conn, issue).await?;
+    let saved = save_on(conn, issue, version, request).await?;
+    if version == current && saved.specification_changed {
+        sqlx::query("UPDATE local_issues SET description=(SELECT description FROM issue_versions WHERE id=?),updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=?")
+            .bind(version).bind(issue).execute(&mut *conn).await?;
+        db::models::issue_order::promote(conn, issue).await?;
+    }
+    let state = state_on(conn, issue, include_description).await?;
+    let search_changed = version == current && saved.search_changed;
+    if search_changed {
+        db::issue_search::sync(conn, issue).await?;
+    }
+    Ok((state, search_changed))
 }
 
 pub(super) fn router() -> Router<DeploymentImpl> {

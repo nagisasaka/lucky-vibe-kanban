@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use super::{
     Remote,
-    issue_search::{self, Projection, Query},
+    issue_search::{self, Query},
 };
 
 #[derive(Deserialize, JsonSchema)]
@@ -47,11 +47,11 @@ pub(super) fn tools() -> Vec<Tool> {
     vec![
         definition::<ProjectArgs>(
             "get_project",
-            "Read current Project totals and status counts. Counts are facts, not evidence of test, merge or Wiki success. Use list_issues for individual work.",
+            "Read Project attributes, Issue, Workspace and Session counts, and all statuses with Issue counts.",
         ),
         definition::<McpIssueListArgs>(
             "list_issues",
-            "Inspect the board with mechanical conditions. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use search_issues to find past or related work and get_issue to read a body.",
+            "Inspect the board with mechanical conditions. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use issue_url_template with the returned id. Missing workspace_count means zero and missing title_truncated means false. Use get_issue for the edit token and full text.",
         ),
         definition::<McpIssueSearchArgs>(
             "search_issues",
@@ -164,22 +164,34 @@ impl Remote {
 
     async fn project(&self, args: ProjectArgs) -> anyhow::Result<Value> {
         self.require_project(args.project_id).await?;
-        let project = sqlx::query("SELECT substr(name,1,500) AS name,length(name)>500 AS name_truncated,updated_at FROM projects WHERE id=?").bind(args.project_id).fetch_one(&self.pool).await?;
-        let statuses = self
-            .project_statuses(super::project_read::ListArgs {
-                project_id: args.project_id,
-                limit: 50,
-                cursor: None,
-            })
+        let mut tx = self.pool.begin().await?;
+        let project = sqlx::query("SELECT key,name,updated_at FROM projects WHERE id=?")
+            .bind(args.project_id)
+            .fetch_one(&mut *tx)
             .await?;
-        let activity = self.project_activity(args.project_id).await?;
-        let merges = self.project_merges(args.project_id).await?;
+        let rows = sqlx::query("SELECT s.id,s.name,s.color,s.sort_order,s.hidden,s.kind,count(i.id) AS issue_count
+            FROM local_project_statuses s LEFT JOIN local_issues i ON i.status_id=s.id AND i.project_id=s.project_id
+            WHERE s.project_id=? GROUP BY s.id ORDER BY s.sort_order,s.id")
+            .bind(args.project_id).fetch_all(&mut *tx).await?;
+        let statuses = rows.iter().map(|row| -> anyhow::Result<Value> {
+            Ok(json!({"id":row.try_get::<Uuid,_>("id")?, "name":row.try_get::<String,_>("name")?,
+                "color":row.try_get::<String,_>("color")?, "sort_order":row.try_get::<i64,_>("sort_order")?,
+                "hidden":row.try_get::<bool,_>("hidden")?, "kind":row.try_get::<Option<String>,_>("kind")?,
+                "issue_count":row.try_get::<i64,_>("issue_count")?}))
+        }).collect::<anyhow::Result<Vec<_>>>()?;
+        let (workspaces,sessions): (i64,i64) = sqlx::query_as("SELECT count(DISTINCT w.id),count(s.id)
+            FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id
+            JOIN workspaces w ON w.id=l.workspace_id LEFT JOIN sessions s ON s.workspace_id=w.id WHERE l.project_id=?")
+            .bind(args.project_id).fetch_one(&mut *tx).await?;
         let total: i64 = sqlx::query_scalar("SELECT count(*) FROM local_issues WHERE project_id=?")
             .bind(args.project_id)
-            .fetch_one(&self.pool)
+            .fetch_one(&mut *tx)
             .await?;
+        tx.commit().await?;
         Ok(
-            json!({"id":args.project_id,"name":project.try_get::<String,_>("name")?,"name_truncated":project.try_get::<bool,_>("name_truncated")?,"revision":project.try_get::<String,_>("updated_at")?,"issue_count":total,"statuses":statuses["items"],"statuses_incomplete":statuses["has_more"],"statuses_next_cursor":statuses["next_cursor"],"statuses_tool":"list_project_statuses","activity":activity,"merges":merges,"url":self.config.project_url(args.project_id),"observed_at":chrono::Utc::now()}),
+            json!({"id":args.project_id,"key":project.try_get::<String,_>("key")?,"name":project.try_get::<String,_>("name")?,
+            "revision":project.try_get::<String,_>("updated_at")?, "issue_count":total,"statuses":statuses,
+            "workspace_count":workspaces,"session_count":sessions,"url":self.config.project_url(args.project_id)}),
         )
     }
 
@@ -197,7 +209,7 @@ impl Remote {
             page,
             filters,
             query,
-            Projection::Remote(&self.config.public_base_url),
+            &self.config.public_base_url,
         )
         .await
         .map_err(|error| error.as_diagnostic())
@@ -251,6 +263,8 @@ pub(super) async fn read_issue(
         "SELECT i.id,i.project_id,i.simple_id,i.status_id,s.name AS status_name,i.archived,i.parent_issue_id,
                 substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
                 coalesce(i.priority,'medium') AS priority,i.updated_at,
+                (SELECT count(*) FROM local_issue_comments c WHERE c.issue_id=i.id) AS comment_count,
+                (SELECT count(*) FROM attachments a WHERE a.issue_id=i.id) AS attachment_count,
                 i.current_version_id,v.version_number,v.revision AS version_revision,
                 v.acceptance_result_updated_at, nullif(v.acceptance_result, '') IS NOT NULL AS has_acceptance_result,
                 CASE WHEN ? THEN v.description END AS description,
@@ -266,7 +280,7 @@ pub(super) async fn read_issue(
     .bind(!reading_result)
     .bind(reading_result)
     .bind(project).bind(project).bind(issue).bind(issue).bind(&simple_id).bind(&simple_id)
-    .fetch_all(conn).await?;
+    .fetch_all(&mut *conn).await?;
     let row = match rows.as_slice() {
         [row] => row,
         [] => return Err(super::errors::rejection(Category::NotFound)),
@@ -278,6 +292,14 @@ pub(super) async fn read_issue(
         }
     };
     let issue: Uuid = row.try_get("id")?;
+    let tags: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT t.id,t.name FROM local_issue_tags it JOIN local_tags t ON t.id=it.tag_id
+         WHERE it.issue_id=? AND t.project_id=? ORDER BY t.name,t.id",
+    )
+    .bind(issue)
+    .bind(row.try_get::<Uuid, _>("project_id")?)
+    .fetch_all(&mut *conn)
+    .await?;
     let revision: String = row.try_get("updated_at")?;
     let version_id: Uuid = row.try_get("current_version_id")?;
     let version_revision: i64 = row.try_get("version_revision")?;
@@ -298,7 +320,9 @@ pub(super) async fn read_issue(
         .expect("text page projection")
         .extend(
             json!({
-                "id":issue,
+                "id":issue, "tags":tags.iter().map(|(id,name)|json!({"id":id,"name":name,"system":db::models::board_tag::is_system(name)})).collect::<Vec<_>>(),
+                "comment_count":row.try_get::<i64,_>("comment_count")?,
+                "attachment_count":row.try_get::<i64,_>("attachment_count")?,
                 "project_id":row.try_get::<Uuid,_>("project_id")?,
                 "archived":row.try_get::<bool,_>("archived")?,
                 "simple_id":row.try_get::<String,_>("simple_id")?,

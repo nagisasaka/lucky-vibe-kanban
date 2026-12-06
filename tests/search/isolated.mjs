@@ -182,7 +182,7 @@ try {
     ["--mode", "global"],
     {
       cwd: root,
-      env: { ...env, VIBE_BACKEND_URL: base },
+      env: { ...env, LVK_MCP_BACKEND_URL: base, LVK_MCP_TOKEN_FILE: path.join(instance,"data/access-internal.token") },
       stdio: ["pipe", "pipe", "pipe"],
     },
   );
@@ -222,8 +222,15 @@ try {
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
       "\n",
   );
+  const legacyRPC=rpc;
+  const nativeRPC=async (method,params)=>{
+    if(!["list_issues","get_issue","search_issues"].includes(params.name)) return legacyRPC(method,params);
+    const token=(await readFile(path.join(instance,"data/access-internal.token"),"utf8")).trim();
+    const res=await fetch(base+"/api/mcp/native",{method:"POST",headers:{Accept:"application/json, text/event-stream","Content-Type":"application/json","MCP-Protocol-Version":"2025-03-26","X-LVK-Internal-Token":token},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+    return (await res.json()).result;
+  };
   async function tool(name, args) {
-    const r = await rpc("tools/call", { name, arguments: args });
+    const r = await nativeRPC("tools/call", { name, arguments: args });
     assert.ok(!r.isError, JSON.stringify(r));
     return (
       r.structuredContent ??
@@ -255,8 +262,8 @@ try {
     limit: 1,
   });
   assert.equal(issues.total_count, 1);
-  assert.equal(issues.issues[0].id, issue.id);
-  assert.equal(issues.returned_count, 1);
+  assert.equal(issues.items[0].id, issue.id);
+  assert.equal(issues.items.length, 1);
   assert.equal(issues.archived, "all");
   assert.equal(issues.archived_count, 0);
   assert.deepEqual(issues.coverage, {
@@ -265,7 +272,7 @@ try {
     complete: true,
   });
   assert.equal(
-    (await tool("get_issue", { issue_id: issues.issues[0].id }))
+    (await tool("get_issue", { issue_id: issues.items[0].id }))
       .description_page,
     "needle body",
   );
@@ -279,7 +286,7 @@ try {
     ).total_count,
     0,
   );
-  const invalid = await rpc("tools/call", {
+  const invalid = await nativeRPC("tools/call", {
     name: "search_issues",
     arguments: {
       project_id: project,
@@ -289,7 +296,7 @@ try {
     },
   });
   assert.equal(invalid.isError, true);
-  assert.match(invalid.structuredContent.error, /at least 2 Unicode/);
+  assert.equal(invalid.structuredContent.error.category, "validation");
   const listing = await tool("list_issues", { project_id: project });
   assert.equal(listing.limit, 50);
   assert.equal(listing.archived, false);
@@ -297,7 +304,7 @@ try {
   assert.equal(listing.next_cursor, null);
   assert.equal(listing.total_count, 1);
   const withoutInternalAuth = await fetch(
-    base + "/api/mcp-stdio/issues/search_issues",
+    base + "/api/mcp/native",
     {
       method: "POST",
       headers: { "content-type": "application/json", "x-lvk-csrf": "local" },
@@ -360,17 +367,17 @@ try {
   };
   const firstPage = await tool("search_issues", pagingArgs);
   assert.equal(firstPage.total_count, 205);
-  assert.equal(firstPage.issues.length, 200);
+  assert.equal(firstPage.items.length, 200);
   assert.equal(firstPage.has_more, true);
   const lastPage = await tool("search_issues", {
     ...pagingArgs,
     cursor: firstPage.next_cursor,
   });
   assert.equal(lastPage.total_count, 205);
-  assert.equal(lastPage.issues.length, 5);
+  assert.equal(lastPage.items.length, 5);
   assert.equal(lastPage.has_more, false);
   assert.equal(
-    new Set([...firstPage.issues, ...lastPage.issues].map(({ id }) => id)).size,
+    new Set([...firstPage.items, ...lastPage.items].map(({ id }) => id)).size,
     205,
   );
   evidence.push(
@@ -403,20 +410,20 @@ try {
     };
     const semantic = await tool("search_issues", query);
     assert.equal(semantic.total_count, 1);
-    assert.equal(semantic.issues[0].id, issue.id);
-    assert.ok(Number.isFinite(semantic.issues[0].distance));
+    assert.equal(semantic.items[0].id, issue.id);
+    assert.ok(Number.isFinite(semantic.items[0].distance));
     assert.equal(semantic.coverage.complete, true);
-    assert.ok(!("description" in semantic.issues[0]));
+    assert.ok(!("description" in semantic.items[0]));
     assert.deepEqual(
-      [...new Set([...issues.issues, ...semantic.issues].map(({ id }) => id))],
+      [...new Set([...issues.items, ...semantic.items].map(({ id }) => id))],
       [issue.id],
     );
-    const invalidQuery = await rpc("tools/call", {
+    const invalidQuery = await nativeRPC("tools/call", {
       name: "search_issues",
       arguments: { ...query, query: " test".repeat(2048) },
     });
     assert.equal(invalidQuery.isError, true);
-    assert.match(invalidQuery.structuredContent.error, /2048 model tokens/);
+    assert.equal(invalidQuery.structuredContent.error.category, "validation");
 
     const regenerated = await fetch(base + "/api/vector-search/regenerate", {
       method: "POST",
@@ -442,7 +449,7 @@ try {
       }),
     ]);
     await settle();
-    assert.equal((await tool("search_issues", query)).issues[0].id, issue.id);
+    assert.equal((await tool("search_issues", query)).items[0].id, issue.id);
     evidence.push(
       `Real vector search: all projects regenerated; ordinary HTTP ${timings[0].toFixed(1)} ms, semantic MCP ${timings[1].toFixed(1)} ms during indexing`,
     );
@@ -452,12 +459,12 @@ try {
     const status = (await api("/api/vector-search/status")).data;
     assert.equal(status.state, "error");
     assert.equal(status.error, "initialization_failed");
-    const failed = await rpc("tools/call", {
+    const failed = await nativeRPC("tools/call", {
       name: "search_issues",
       arguments: { project_id: project, mode: "semantic", query: "needle" },
     });
     assert.equal(failed.isError, true);
-    assert.match(failed.structuredContent.error, /unavailable/);
+    assert.equal(failed.structuredContent.error.category, "unavailable");
     evidence.push(
       "Model initialization failed explicitly; Issue list and keyword search still passed.",
     );

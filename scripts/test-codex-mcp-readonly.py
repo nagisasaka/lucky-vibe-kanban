@@ -25,7 +25,7 @@ def mcp():
         if method == "initialize":
             result = {"protocolVersion": request["params"]["protocolVersion"], "capabilities": {"tools": {}}, "serverInfo": {"name": "approval-fixture", "version": "1"}}
         elif method == "tools/list":
-            result = {"tools": [{"name": name, "description": "Offline approval fixture", "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": readonly}} for name, readonly in [("get_context", True), ("write_fixture", False)]]}
+            result = {"tools": [{"name": name, "description": "Offline approval fixture", "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": readonly}} for name, readonly in [("get_initial_model_capabilities", True), ("write_fixture", False)]]}
         elif method == "tools/call":
             name = request["params"]["name"]
             with open("calls.jsonl", "a") as output:
@@ -37,7 +37,7 @@ def mcp():
 
 
 class Responses(http.server.BaseHTTPRequestHandler):
-    tool = "get_context"
+    tool = "get_initial_model_capabilities"
     issued = False
 
     def log_message(self, *_):
@@ -82,7 +82,7 @@ def probe(command, policy, tool):
             '[mcp_servers.vibe_kanban]', f'command = {json.dumps(sys.executable)}',
             f'args = {json.dumps([str(Path(__file__).resolve()), "--mcp"])}',
             f'cwd = {json.dumps(directory)}',
-            '[mcp_servers.vibe_kanban.tools.get_context]', 'approval_mode = "auto"',
+            '[mcp_servers.vibe_kanban.tools.get_initial_model_capabilities]', 'approval_mode = "auto"',
             '[mcp_servers.vibe_kanban.tools.write_fixture]', 'approval_mode = "auto"',
         ]))
         events = queue.Queue()
@@ -127,7 +127,7 @@ def probe(command, policy, tool):
                         break
                 calls = (root / "calls.jsonl").read_text() if (root / "calls.jsonl").exists() else ""
                 assert approvals == int(tool == "write_fixture" and policy == "on-request"), approvals
-                assert bool(calls) == (tool == "get_context"), calls
+                assert bool(calls) == (tool == "get_initial_model_capabilities"), calls
                 print(json.dumps({"policy": policy, "tool": tool, "approvals": approvals, "executed": bool(calls)}))
             finally:
                 process.stdin.close()
@@ -152,5 +152,5 @@ if __name__ == "__main__":
         assert version == "codex-cli 0.163.0", version
         print(version, flush=True)
         for policy in ["on-request", "never"]:
-            for tool in ["get_context", "write_fixture"]:
+            for tool in ["get_initial_model_capabilities", "write_fixture"]:
                 probe(command, policy, tool)

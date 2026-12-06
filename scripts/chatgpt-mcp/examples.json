@@ -7,13 +7,6 @@
     ]
   },
   {
-    "tool": "get_connection",
-    "arguments": {},
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
     "tool": "list_projects",
     "arguments": {},
     "scopes": [
@@ -22,15 +15,6 @@
   },
   {
     "tool": "get_project",
-    "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001"
-    },
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
-    "tool": "list_project_statuses",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001"
     },
@@ -61,7 +45,10 @@
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
       "mode": "keyword",
-      "keywords": ["DB", "廃止"],
+      "keywords": [
+        "DB",
+        "廃止"
+      ],
       "operator": "or"
     },
     "scopes": [

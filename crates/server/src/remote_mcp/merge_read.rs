@@ -229,41 +229,6 @@ impl Remote {
         }
         Ok(page(items, args.limit))
     }
-    pub(super) async fn project_merges(&self, project: Uuid) -> anyhow::Result<Value> {
-        let sql = format!("{MEMBERS} ORDER BY wr.id");
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(project)
-            .fetch_all(&self.pool)
-            .await?;
-        let mut counts = json!({"included":0,"unmerged":0,"unknown":0});
-        let mut items = Vec::new();
-        for row in &rows {
-            let mut result = self
-                .merge_status(Target {
-                    project_id: project,
-                    workspace_id: row.try_get("workspace_id")?,
-                    repository_id: row.try_get("repo_id")?,
-                })
-                .await?;
-            let status = result["status"].as_str().unwrap_or("unknown");
-            counts[status] = json!(counts[status].as_u64().unwrap_or(0) + 1);
-            if items.len() < 20 {
-                result["id"] = json!(row.try_get::<Uuid, _>("id")?);
-                items.push(result);
-            }
-        }
-        let missing:i64=sqlx::query_scalar("SELECT count(*) FROM workspaces w JOIN local_workspace_links l ON l.workspace_id=w.id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.project_id=? AND NOT EXISTS(SELECT 1 FROM workspace_repos wr WHERE wr.workspace_id=w.id)")
-            .bind(project).fetch_one(&self.pool).await?;
-        let more = rows.len() > items.len();
-        let next = if more {
-            items.last().map(|item| item["id"].clone())
-        } else {
-            None
-        };
-        Ok(
-            json!({"unit":"workspace_repository","counts":counts,"workspaces_without_repository":missing,"items":items,"has_more":more,"next_cursor":next,"next_tool":"list_project_merge_status","consistency":"live; refresh before any publication request"}),
-        )
-    }
 }
 
 #[cfg(test)]
@@ -473,83 +438,5 @@ mod tests {
                 0
             );
         }
-    }
-
-    #[tokio::test]
-    async fn project_merge_pages_count_unknown_checkouts_without_claiming_success() {
-        let (temp, remote, target, issue) = fixture().await;
-        for n in 0..104 {
-            let repo = Repo::find_or_create(
-                &remote.pool,
-                &temp.path().join(format!("absent-{n}")),
-                "Missing",
-            )
-            .await
-            .unwrap();
-            WorkspaceRepo::create_many(
-                &remote.pool,
-                target.workspace_id,
-                &[CreateWorkspaceRepo {
-                    repo_id: repo.id,
-                    target_branch: "main".into(),
-                }],
-            )
-            .await
-            .unwrap();
-        }
-        let summary = remote.project_merges(target.project_id).await.unwrap();
-        assert_eq!(
-            summary["counts"],
-            json!({"included":1,"unmerged":0,"unknown":104})
-        );
-        assert_eq!(summary["items"].as_array().unwrap().len(), 20);
-        assert_eq!(summary["has_more"], true);
-        let mut args = json!({"project_id":target.project_id,"limit":50});
-        let mut ids = std::collections::HashSet::new();
-        loop {
-            let result = call(&remote, "list_project_merge_status", args.clone())
-                .await
-                .unwrap();
-            assert!(result["items"].as_array().unwrap().len() <= 50);
-            assert!(!result.to_string().contains(temp.path().to_str().unwrap()));
-            for item in result["items"].as_array().unwrap() {
-                assert!(ids.insert(item["id"].as_str().unwrap().to_owned()));
-            }
-            if result["has_more"] == false {
-                break;
-            }
-            args["cursor"] = result["next_cursor"].clone();
-        }
-        assert_eq!(ids.len(), 105);
-        let next = call(
-            &remote,
-            "list_project_merge_status",
-            json!({"project_id":target.project_id,"cursor":summary["next_cursor"]}),
-        )
-        .await
-        .unwrap();
-        assert_eq!(next["items"].as_array().unwrap().len(), 20);
-        args["cursor"] = json!(Uuid::new_v4());
-        assert!(
-            call(&remote, "list_project_merge_status", args)
-                .await
-                .is_err()
-        );
-        let project2 = Uuid::new_v4();
-        sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Other','FOREIGN')")
-            .bind(project2)
-            .execute(&remote.pool)
-            .await
-            .unwrap();
-        sqlx::query("UPDATE local_issues SET project_id=? WHERE id=?")
-            .bind(project2)
-            .bind(issue)
-            .execute(&remote.pool)
-            .await
-            .unwrap();
-        assert_eq!(
-            remote.project_merges(target.project_id).await.unwrap()["items"],
-            json!([])
-        );
     }
 }

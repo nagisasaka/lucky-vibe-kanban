@@ -265,7 +265,7 @@ async fn isolated_issue_attachment_http() -> anyhow::Result<()> {
             } else {
                 ensure!(confirmed["attachment_cleanup_completed"].is_null());
             }
-            unarchive(pool, project, issue).await?;
+            unarchive(pool, project, issue, None).await?;
         }
         let list = app.clone().oneshot(Request::get(&base).body(Body::empty())?).await?;
         let listed: serde_json::Value = serde_json::from_slice(&to_bytes(list.into_body(),1024*1024).await?)?;

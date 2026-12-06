@@ -255,10 +255,67 @@ where
             .remove(&request.confirmation_token)
             .expect("validated token")
     };
+    apply_archive(
+        pool,
+        request.project_id,
+        issue,
+        confirmation.archive_workspaces,
+        confirmation.snapshot,
+        None,
+        settled,
+    )
+    .await
+}
+
+// Public Board MCP archives take their target snapshot while the lifecycle locks are held.
+pub(crate) async fn archive_current<F, Fut>(
+    pool: &SqlitePool,
+    project: Uuid,
+    issue: Uuid,
+    archive_workspaces: bool,
+    operation: (&Operations, Uuid),
+    settled: F,
+) -> Result<Value, ApiError>
+where
+    F: Fn(Uuid) -> Fut,
+    Fut: std::future::Future<Output = Result<bool, ApiError>>,
+{
+    let _admission = services::services::integration_admission::MUTATIONS
+        .lock()
+        .await;
+    let _issue = lock_issue(issue).await;
+    let mut tx = pool.begin().await?;
+    let before = snapshot(&mut tx, project, issue, false).await?;
+    tx.rollback().await?;
+    apply_archive(
+        pool,
+        project,
+        issue,
+        archive_workspaces,
+        before,
+        Some(operation),
+        settled,
+    )
+    .await
+}
+
+async fn apply_archive<F, Fut>(
+    pool: &SqlitePool,
+    project: Uuid,
+    issue: Uuid,
+    archive_workspaces: bool,
+    before: Snapshot,
+    operation: Option<(&Operations, Uuid)>,
+    settled: F,
+) -> Result<Value, ApiError>
+where
+    F: Fn(Uuid) -> Fut,
+    Fut: std::future::Future<Output = Result<bool, ApiError>>,
+{
     let mut guards = Vec::new();
     let mut workspaces = Vec::new();
-    if confirmation.archive_workspaces {
-        for target in confirmation.snapshot.targets.iter().filter(|t| !t.archived) {
+    if archive_workspaces {
+        for target in before.targets.iter().filter(|t| !t.archived) {
             guards.push(services::services::workspace_lifecycle::lock(target.workspace_id).await);
             if !settled(target.workspace_id).await? {
                 return Err(failure("使用中のWorkspaceはarchiveできません。"));
@@ -271,7 +328,7 @@ where
         }
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    if snapshot(&mut tx, request.project_id, issue, false).await? != confirmation.snapshot {
+    if snapshot(&mut tx, project, issue, false).await? != before {
         return Err(failure("Workspace links or targets changed; confirm again"));
     }
     // Complete all checks before the first logical or physical mutation.
@@ -280,8 +337,8 @@ where
         archive_processes::check(ws.container_ref.as_deref()).await?;
     }
     sqlx::query("UPDATE local_issues SET archived=1,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
-        .bind(issue).bind(request.project_id).execute(&mut *tx).await?;
-    if confirmation.archive_workspaces {
+        .bind(issue).bind(project).execute(&mut *tx).await?;
+    if archive_workspaces {
         sqlx::query("UPDATE attachments SET deleted_at=datetime('now','subsec') WHERE issue_id=? AND deleted_at IS NULL")
             .bind(issue).execute(&mut *tx).await?;
     }
@@ -299,6 +356,10 @@ where
             Err(error) => return Err(error),
         }
     }
+    if !archive_workspaces && let Some((store, id)) = operation {
+        let value = json!({"issue_id":issue,"archived":true,"workspaces":outcomes,"attachment_cleanup_completed":null});
+        store.succeed_in(&mut tx, id, &value).await?;
+    }
     if let Err(error) = db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await
     {
         if !physical_effects_possible && db::commit_definitely_rejected(&error) {
@@ -306,7 +367,7 @@ where
         }
         return Ok(uncertain(error, outcomes));
     }
-    let attachment_cleanup_completed = if confirmation.archive_workspaces {
+    let attachment_cleanup_completed = if archive_workspaces {
         Some(
             FileService::new(pool.clone())
                 .cleanup_originals(Some(AttachmentOwner::Issue(issue)))
@@ -338,6 +399,7 @@ pub(crate) async fn unarchive(
     pool: &SqlitePool,
     project: Uuid,
     issue: Uuid,
+    operation: Option<(&Operations, Uuid)>,
 ) -> Result<Value, ApiError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let result = sqlx::query("UPDATE local_issues SET archived=0,updated_at=(SELECT next_updated_at FROM local_issue_next_revision WHERE id=local_issues.id) WHERE id=? AND project_id=?")
@@ -345,13 +407,17 @@ pub(crate) async fn unarchive(
     if result.rows_affected() != 1 {
         return Err(failure("Issue not found in Project"));
     }
+    let value = json!({"issue_id":issue,"archived":false});
+    if let Some((store, id)) = operation {
+        store.succeed_in(&mut tx, id, &value).await?;
+    }
     if let Err(error) = tx.commit().await {
         if db::commit_definitely_rejected(&error) {
             return Err(error.into());
         }
         return Ok(uncertain(error, vec![]));
     }
-    Ok(json!({"issue_id":issue,"archived":false}))
+    Ok(value)
 }
 pub(crate) fn outcome(result: Result<Value, ApiError>) -> (&'static str, Value) {
     match result {
@@ -430,21 +496,28 @@ async fn restore(
 ) -> Result<Json<ApiResponse<Receipt>>, ApiError> {
     let store = local_operations(&d.db().pool);
     let input = json!({"issue_id":issue,"project_id":request.project_id});
-    let receipt =
-        store
-            .submit_and_wait(
-                local_principal(),
-                request.request_id,
-                request.project_id,
-                "unarchive_issue".into(),
-                input,
-                json!({"issue_id":issue}),
-                move |_| async move {
-                    outcome(unarchive(&d.db().pool, request.project_id, issue).await)
-                },
-            )
-            .await
-            .map_err(failure)?;
+    let receipt = store
+        .submit_and_wait(
+            local_principal(),
+            request.request_id,
+            request.project_id,
+            "unarchive_issue".into(),
+            input,
+            json!({"issue_id":issue}),
+            move |id| async move {
+                outcome(
+                    unarchive(
+                        &d.db().pool,
+                        request.project_id,
+                        issue,
+                        Some((&local_operations(&d.db().pool), id)),
+                    )
+                    .await,
+                )
+            },
+        )
+        .await
+        .map_err(failure)?;
     Ok(Json(ApiResponse::success(receipt)))
 }
 async fn receipt(
@@ -772,7 +845,7 @@ mod tests {
         let archived = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         assert!(archived.archived && archived.worktree_deleted);
         // Mechanical publication has no AgentRun; downstream Wiki is irrelevant.
-        unarchive(&pool, project, id).await.unwrap();
+        unarchive(&pool, project, id, None).await.unwrap();
         Workspace::set_archived(&pool, ws.id, false).await.unwrap();
         archive_generated_for_pool(&pool, &ws, || async {
             panic!("replay must not attempt cleanup")
@@ -944,7 +1017,7 @@ mod tests {
                         .execute(&pool)
                         .await
                         .unwrap();
-                    unarchive(&pool, project, id).await.unwrap();
+                    unarchive(&pool, project, id, None).await.unwrap();
                 }
                 "ordinary" => {
                     sqlx::query("DELETE FROM generated_issue_workspaces")
@@ -997,7 +1070,7 @@ mod tests {
                 assert_eq!(started, "attempt started; outcome may be uncertain");
                 match intervention {
                     "unarchive" => {
-                        unarchive(&pool, project, id).await.unwrap();
+                        unarchive(&pool, project, id, None).await.unwrap();
                     }
                     "archive_unarchive" => {
                         sqlx::query("UPDATE local_issues SET archived=1 WHERE id=?")
@@ -1005,7 +1078,7 @@ mod tests {
                             .execute(&pool)
                             .await
                             .unwrap();
-                        unarchive(&pool, project, id).await.unwrap();
+                        unarchive(&pool, project, id, None).await.unwrap();
                     }
                     "link_aba" => {
                         sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
@@ -1124,7 +1197,7 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(revision, "2100-01-01 00:00:00.001");
-            unarchive(&pool, project, id).await.unwrap();
+            unarchive(&pool, project, id, None).await.unwrap();
             assert_issue(&pool, id, status, false).await;
         }
         assert!(
@@ -1167,7 +1240,7 @@ mod tests {
         assert_revision().await;
 
         seed_leap_second().await.unwrap();
-        unarchive(&pool, project, id).await.unwrap();
+        unarchive(&pool, project, id, None).await.unwrap();
         assert_issue(&pool, id, status, false).await;
         assert_revision().await;
     }
@@ -1275,7 +1348,7 @@ mod tests {
         .unwrap();
         assert_eq!(result["workspaces"].as_array().unwrap().len(), 2);
         assert_issue(&pool, id, status, true).await;
-        unarchive(&pool, project, id).await.unwrap();
+        unarchive(&pool, project, id, None).await.unwrap();
         assert!(
             Workspace::find_by_id(&pool, ws.id)
                 .await

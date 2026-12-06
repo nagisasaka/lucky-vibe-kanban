@@ -67,32 +67,6 @@ pub(crate) async fn hostname() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-pub(crate) async fn connection_metadata(connection: serde_json::Value) -> serde_json::Value {
-    let settings = match path() {
-        Ok(path) => load(&path).await.ok(),
-        Err(_) => None,
-    };
-    append_connection_fields(connection, settings, hostname().await)
-}
-fn append_connection_fields(
-    mut connection: serde_json::Value,
-    settings: Option<HostDisplayName>,
-    hostname: Option<String>,
-) -> serde_json::Value {
-    if let Some(object) = connection.as_object_mut() {
-        object.insert(
-            "host_display_name".into(),
-            serde_json::json!(settings.as_ref().and_then(|s| s.host_display_name.as_ref())),
-        );
-        object.insert("hostname".into(), serde_json::json!(hostname));
-        object.insert(
-            "host_display_name_available".into(),
-            serde_json::json!(settings.is_some()),
-        );
-    }
-    connection
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,23 +96,6 @@ mod tests {
                 .await
                 .is_err()
         );
-    }
-    #[test]
-    fn host_display_name_connection_preserves_legacy_identity() {
-        let legacy = serde_json::json!({"server":"LVK","permissions":["read"],"automatic_notifications":false,"monitoring":false});
-        let value = append_connection_fields(
-            legacy.clone(),
-            Some(normalize(Some("Rabbit".into())).unwrap()),
-            Some("real-host".into()),
-        );
-        for (key, expected) in legacy.as_object().unwrap() {
-            assert_eq!(&value[key], expected);
-        }
-        assert_eq!(value["host_display_name"], "Rabbit");
-        assert_eq!(value["hostname"], "real-host");
-        let unavailable = append_connection_fields(legacy, None, Some("real-host".into()));
-        assert!(unavailable["host_display_name"].is_null());
-        assert_eq!(unavailable["host_display_name_available"], false);
     }
     #[test]
     fn host_display_name_validation() {

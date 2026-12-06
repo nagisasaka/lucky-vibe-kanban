@@ -136,7 +136,7 @@ async fn list_and_keyword_continue_past_200_with_identical_creation_times() {
         args.clone(),
         IssueMechanicalFilters::default(),
         Query::List,
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -156,7 +156,7 @@ async fn list_and_keyword_continue_past_200_with_identical_creation_times() {
         list_page.clone(),
         IssueMechanicalFilters::default(),
         Query::List,
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -169,7 +169,7 @@ async fn list_and_keyword_continue_past_200_with_identical_creation_times() {
         },
         IssueMechanicalFilters::default(),
         Query::List,
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -193,7 +193,7 @@ async fn list_and_keyword_continue_past_200_with_identical_creation_times() {
         },
         IssueMechanicalFilters::default(),
         query(),
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -216,7 +216,7 @@ async fn list_and_keyword_continue_past_200_with_identical_creation_times() {
         second_args.clone(),
         IssueMechanicalFilters::default(),
         query(),
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -255,7 +255,7 @@ async fn list_and_keyword_continue_past_200_with_identical_creation_times() {
         ),
     ] {
         assert!(matches!(
-            read(&pool, project, page, filters, query, Projection::Remote("")).await,
+            read(&pool, project, page, filters, query, "").await,
             Err(Error::Input(IssueQueryFailure::InvalidCursor))
         ));
     }
@@ -320,7 +320,7 @@ async fn semantic_filters_and_minimum_chunk_distance_precede_keyset_paging() {
         scope,
         None,
         index(),
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -347,7 +347,7 @@ async fn semantic_filters_and_minimum_chunk_distance_precede_keyset_paging() {
         scope,
         Some(cursor),
         index(),
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -374,7 +374,7 @@ async fn semantic_filters_and_minimum_chunk_distance_precede_keyset_paging() {
         scope,
         None,
         index(),
-        Projection::Remote(""),
+        "",
     )
     .await
     .unwrap();
@@ -476,30 +476,18 @@ async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
         )
     };
     let canonical = "https://board.example:8443";
-    let remote = read_project(Projection::Remote(canonical), vector(1.0, 0.0))
-        .await
-        .unwrap();
-    let stdio = read_project(Projection::Stdio(canonical), vector(1.0, 0.0))
-        .await
-        .unwrap();
+    let remote = read_project(canonical, vector(1.0, 0.0)).await.unwrap();
     assert_eq!(remote["ui_origin"], canonical);
-    assert_eq!(stdio["ui_origin"], canonical);
-    assert_eq!(
-        Projection::Remote("https://board.example/unconfirmed").ui_origin(),
-        None
-    );
-    assert_eq!(Projection::Stdio("").ui_origin(), None);
+    assert_eq!(ui_origin("https://board.example/unconfirmed"), None);
+    assert_eq!(ui_origin(""), None);
     let expected_comment = json!({"kind":"comment","comment_id":comment});
     assert_eq!(remote["total_count"], 1);
     assert_eq!(remote["items"][0]["match_source"], expected_comment);
-    assert_eq!(stdio["issues"][0]["match_source"], expected_comment);
     assert_eq!(ids(&remote), [visible]);
     assert_eq!(remote["items"][0]["distance"], 0.0);
     assert!(remote["items"][0].get("message").is_none());
 
-    let body = read_project(Projection::Remote(""), vector(0.0, 1.0))
-        .await
-        .unwrap();
+    let body = read_project("", vector(0.0, 1.0)).await.unwrap();
     assert_eq!(
         body["items"][0]["match_source"],
         json!({"kind":"specification","version_id":specification})
@@ -510,9 +498,7 @@ async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
         .execute(&pool)
         .await
         .unwrap();
-    let dirty = read_project(Projection::Remote(""), vector(1.0, 0.0))
-        .await
-        .unwrap();
+    let dirty = read_project("", vector(1.0, 0.0)).await.unwrap();
     assert_eq!(dirty["coverage"]["indexed_issues"], 0);
     assert_eq!(dirty["items"], json!([]));
     let issue = issue_embedding::pending(&pool, None, fingerprint)
@@ -544,9 +530,7 @@ async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
             .await
             .unwrap()
     );
-    let recovered = read_project(Projection::Remote(""), vector(1.0, 0.0))
-        .await
-        .unwrap();
+    let recovered = read_project("", vector(1.0, 0.0)).await.unwrap();
     assert_eq!(recovered["coverage"]["indexed_issues"], 1);
     assert_eq!(recovered["items"][0]["distance"], 1.0);
     assert_eq!(
@@ -586,14 +570,9 @@ async fn semantic_match_source_is_shared_and_recovers_after_comment_changes() {
         .await
         .unwrap()
     );
-    for (projection, items) in [
-        (Projection::Remote(canonical), "items"),
-        (Projection::Stdio(canonical), "issues"),
-    ] {
-        let report = read_project(projection, vector(0.0, -1.0)).await.unwrap();
-        assert_eq!(
-            report[items][0]["match_source"],
-            json!({"kind":"acceptance_result","version_id":specification})
-        );
-    }
+    let report = read_project(canonical, vector(0.0, -1.0)).await.unwrap();
+    assert_eq!(
+        report["items"][0]["match_source"],
+        json!({"kind":"acceptance_result","version_id":specification})
+    );
 }

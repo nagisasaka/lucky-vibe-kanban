@@ -211,18 +211,12 @@ try {
   const internalToken = (
     await readFile(path.join(instance, "data/access-internal.token"), "utf8")
   ).trim();
-  const stdio = async (operation, input) =>
-    (
-      await api(
-        `/api/mcp-stdio/issues/${operation}`,
-        "POST",
-        {
-          project_id: projectId,
-          ...input,
-        },
-        { "X-LVK-Internal-Token": internalToken },
-      )
-    ).data;
+  const stdio = async (name,input) => {
+    const reply=await api("/api/mcp/native","POST",{jsonrpc:"2.0",id:1,method:"tools/call",params:{name,arguments:{project_id:projectId,...input}}},
+      {Accept:"application/json, text/event-stream","MCP-Protocol-Version":"2025-03-26","X-LVK-Internal-Token":internalToken});
+    assert.ok(!reply.error,JSON.stringify(reply.error));
+    return reply.result.structuredContent;
+  };
 
   const fromStdio = await stdio("create_issue", {
     request_id: crypto.randomUUID(),
@@ -235,7 +229,7 @@ try {
 
   const issueInput = { issue_id: withCriteria.id };
   const spec = await stdio("get_issue", {
-    simple_id: withCriteria.simple_id.toLowerCase(),
+    issue_id: withCriteria.simple_id.toLowerCase(),
   });
   assert.equal(spec.id, withCriteria.id);
   assert.ok(spec.status_name);

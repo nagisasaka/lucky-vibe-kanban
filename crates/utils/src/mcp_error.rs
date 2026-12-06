@@ -34,6 +34,14 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    pub fn run_context_mismatch() -> Self {
+        Self {
+            recovery: "reconnect_current_run",
+            message: "Workspace Run context mismatch. Reconnect from the current Workspace Run.",
+            ..Self::new(Category::Conflict, Outcome::Failed)
+        }
+    }
+
     pub fn new(category: Category, outcome: Outcome) -> Self {
         let (recovery, message) = if outcome == Outcome::Unknown {
             (

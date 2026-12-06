@@ -900,17 +900,28 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     request: CreateIssueRequest,
     tag_ids: &[Uuid],
 ) -> Result<Issue, IssueMutationError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let created = create_issue_on(&mut tx, request, tag_ids).await?;
+    db::issue_search::commit(tx, pool)
+        .await
+        .map_err(issue_commit_failure)?;
+    Ok(created)
+}
+
+pub(crate) async fn create_issue_on(
+    conn: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    request: CreateIssueRequest,
+    tag_ids: &[Uuid],
+) -> Result<Issue, IssueMutationError> {
     let criteria = request
         .acceptance_criteria
         .map(|value| issue_versions::acceptance_text("acceptance_criteria", value))
         .transpose()?
         .flatten();
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let id = request.id.unwrap_or_else(Uuid::new_v4);
-    issue_relations::validate_parent(&mut tx, id, request.project_id, request.parent_issue_id)
-        .await?;
+    issue_relations::validate_parent(conn, id, request.project_id, request.parent_issue_id).await?;
     let (issue_number, simple_id) =
-        db::models::issue_number::next_issue_number(&mut tx, request.project_id)
+        db::models::issue_number::next_issue_number(conn, request.project_id)
             .await
             .map_err(|error| match error {
                 db::models::issue_number::IssueNumberError::Database(error) => {
@@ -964,26 +975,23 @@ pub(crate) async fn create_local_issue_with_tags_outcome(
     .bind(request.parent_issue_sort_order)
     .bind(extension_metadata)
     .bind(local_user_id())
-    .execute(&mut *tx)
+    .execute(&mut **conn)
     .await?;
 
     if let Some(criteria) = criteria {
         sqlx::query("UPDATE issue_versions SET acceptance_criteria=? WHERE issue_id=? AND id=(SELECT current_version_id FROM local_issues WHERE id=?)")
-            .bind(criteria).bind(id).bind(id).execute(&mut *tx).await?;
+            .bind(criteria).bind(id).bind(id).execute(&mut **conn).await?;
     }
     if request.sort_order.is_none() {
-        db::models::issue_order::promote_new(&mut tx, id).await?;
+        db::models::issue_order::promote_new(conn, id).await?;
     }
-    db::issue_search::sync(&mut tx, id).await?;
+    db::issue_search::sync(conn, id).await?;
     for tag in tag_ids {
-        db::models::board_tag::add(&mut tx, id, *tag, None)
+        db::models::board_tag::add(conn, id, *tag, None)
             .await
             .map_err(board_tag_error)?;
     }
-    let created = get_local_issue_on(&mut *tx, id).await?;
-    db::issue_search::commit(tx, pool)
-        .await
-        .map_err(issue_commit_failure)?;
+    let created = get_local_issue_on(&mut **conn, id).await?;
     Ok(created)
 }
 
@@ -1002,16 +1010,6 @@ pub(crate) async fn update_local_issue_checked(
     expected_updated_at: Option<DateTime<Utc>>,
 ) -> Result<Issue, ApiError> {
     update_local_issue_with_order_guard(pool, issue_id, changes, expected_updated_at, None).await
-}
-
-pub(crate) async fn update_local_issue_checked_outcome(
-    pool: &SqlitePool,
-    issue_id: Uuid,
-    changes: UpdateIssueRequest,
-    expected_updated_at: Option<DateTime<Utc>>,
-) -> Result<Issue, IssueMutationError> {
-    update_local_issue_with_order_guard_outcome(pool, issue_id, changes, expected_updated_at, None)
-        .await
 }
 
 async fn update_local_issue_with_order_guard(
@@ -1035,10 +1033,35 @@ async fn update_local_issue_with_order_guard(
 async fn update_local_issue_with_order_guard_outcome(
     pool: &SqlitePool,
     issue_id: Uuid,
-    mut changes: UpdateIssueRequest,
+    changes: UpdateIssueRequest,
     expected_updated_at: Option<DateTime<Utc>>,
     expected_sort_order: Option<f64>,
 ) -> Result<Issue, IssueMutationError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let (issue, search_changed) = update_issue_on(
+        &mut tx,
+        issue_id,
+        changes,
+        expected_updated_at,
+        expected_sort_order,
+    )
+    .await?;
+    if search_changed {
+        db::issue_search::commit(tx, pool).await
+    } else {
+        tx.commit().await
+    }
+    .map_err(issue_commit_failure)?;
+    Ok(issue)
+}
+
+pub(crate) async fn update_issue_on(
+    conn: &mut sqlx::SqliteConnection,
+    issue_id: Uuid,
+    mut changes: UpdateIssueRequest,
+    expected_updated_at: Option<DateTime<Utc>>,
+    expected_sort_order: Option<f64>,
+) -> Result<(Issue, bool), IssueMutationError> {
     let description = changes.description.take();
     let acceptance_criteria = changes.acceptance_criteria.take();
     let expected_updated_at = expected_updated_at.or(changes.expected_updated_at.take());
@@ -1053,8 +1076,7 @@ async fn update_local_issue_with_order_guard_outcome(
     // Reserve the writer before reading: a DEFERRED read transaction can fail
     // its write upgrade immediately despite busy_timeout when another writer
     // is reserved. Keep revision/rank checks on the snapshot acquired here.
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let existing = get_local_issue_on(&mut *tx, issue_id).await?;
+    let existing = get_local_issue_on(&mut *conn, issue_id).await?;
     if metadata_saved && expected_updated_at.is_some_and(|revision| revision != existing.updated_at)
     {
         return Err(ApiError::Conflict(
@@ -1069,7 +1091,7 @@ async fn update_local_issue_with_order_guard_outcome(
     let mut specification_changed = false;
     if has_version_changes {
         let saved = issue_versions::save_current_on(
-            &mut tx,
+            conn,
             issue_id,
             expected_version_id,
             expected_version_revision,
@@ -1087,17 +1109,13 @@ async fn update_local_issue_with_order_guard_outcome(
     }
     // Retrospective records and unchanged version patches leave the Issue revision alone.
     if has_version_changes && !metadata_saved && !specification_changed {
-        let commit = if search_text_changed {
-            db::issue_search::sync(&mut tx, issue_id).await?;
-            db::issue_search::commit(tx, pool).await
-        } else {
-            tx.commit().await
-        };
-        commit.map_err(issue_commit_failure)?;
-        return Ok(existing);
+        if search_text_changed {
+            db::issue_search::sync(conn, issue_id).await?;
+        }
+        return Ok((existing, search_text_changed));
     }
     if let Some(parent) = changes.parent_issue_id {
-        issue_relations::validate_parent(&mut tx, issue_id, existing.project_id, parent).await?;
+        issue_relations::validate_parent(conn, issue_id, existing.project_id, parent).await?;
     }
     let extension_metadata = changes
         .extension_metadata
@@ -1162,7 +1180,7 @@ async fn update_local_issue_with_order_guard_outcome(
     )
     .bind(extension_metadata)
     .bind(issue_id)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
 
     if updated.rows_affected() == 0 {
@@ -1172,19 +1190,15 @@ async fn update_local_issue_with_order_guard_outcome(
         .into());
     }
     if specification_changed || carry_activity {
-        db::models::issue_order::promote(&mut tx, issue_id).await?;
+        db::models::issue_order::promote(conn, issue_id).await?;
     }
     if search_text_changed {
-        db::issue_search::sync(&mut tx, issue_id).await?;
-        db::issue_search::commit(tx, pool)
-            .await
-            .map_err(issue_commit_failure)?;
-    } else {
-        tx.commit().await.map_err(issue_commit_failure)?;
+        db::issue_search::sync(conn, issue_id).await?;
     }
-    get_local_issue(pool, issue_id)
-        .await
-        .map_err(IssueMutationError::OutcomeUnknown)
+    Ok((
+        get_local_issue_on(&mut *conn, issue_id).await?,
+        search_text_changed,
+    ))
 }
 
 async fn list_project_tags(pool: &SqlitePool, project_id: Uuid) -> Result<Vec<Tag>, ApiError> {
@@ -1533,7 +1547,10 @@ async fn list_user_workspaces(pool: &SqlitePool) -> Result<Vec<Workspace>, ApiEr
     Ok(workspaces)
 }
 
-async fn visible_members(pool: &SqlitePool, issuer: &str) -> Result<Vec<BoardMember>, ApiError> {
+pub(crate) async fn visible_members(
+    pool: &SqlitePool,
+    issuer: &str,
+) -> Result<Vec<BoardMember>, ApiError> {
     if issuer == "urn:lvk:local" {
         return Ok(vec![BoardMember {
             user_id: Uuid::from_u128(1),
@@ -1977,7 +1994,6 @@ async fn delete_issue(
 }
 
 pub(crate) struct IssueDeletion {
-    pub deleted: bool,
     pub attachment_cleanup_completed: bool,
 }
 
@@ -2013,7 +2029,6 @@ pub(crate) async fn delete_local_issue_outcome(
         true
     };
     Ok(IssueDeletion {
-        deleted,
         attachment_cleanup_completed,
     })
 }
@@ -2120,23 +2135,29 @@ async fn create_issue_assignee(
     State(deployment): State<DeploymentImpl>,
     Json(request): Json<CreateIssueAssigneeRequest>,
 ) -> Result<ResponseJson<MutationResponse<IssueAssignee>>, ApiError> {
-    let id = request.id.unwrap_or_else(Uuid::new_v4);
-    sqlx::query(
-        "INSERT OR IGNORE INTO local_issue_assignees (id, issue_id, user_id) VALUES (?, ?, ?)",
+    let mut tx = deployment.db().pool.begin().await?;
+    let data = assign_issue_on(
+        &mut tx,
+        request.id.unwrap_or_else(Uuid::new_v4),
+        request.issue_id,
+        request.user_id,
     )
-    .bind(id)
-    .bind(request.issue_id)
-    .bind(request.user_id)
-    .execute(&deployment.db().pool)
     .await?;
-
-    let data = IssueAssignee {
-        id,
-        issue_id: request.issue_id,
-        user_id: request.user_id,
-        assigned_at: Utc::now(),
-    };
+    tx.commit().await?;
     Ok(ResponseJson(MutationResponse { data, txid: txid() }))
+}
+
+pub(crate) async fn assign_issue_on(
+    conn: &mut sqlx::SqliteConnection,
+    id: Uuid,
+    issue: Uuid,
+    user: Uuid,
+) -> Result<IssueAssignee, sqlx::Error> {
+    sqlx::query("INSERT INTO local_issue_assignees(id,issue_id,user_id) VALUES(?,?,?) ON CONFLICT(issue_id,user_id) DO NOTHING")
+        .bind(id).bind(issue).bind(user).execute(&mut *conn).await?;
+    let row = sqlx::query("SELECT id,issue_id,user_id,assigned_at FROM local_issue_assignees WHERE issue_id=? AND user_id=?")
+        .bind(issue).bind(user).fetch_one(conn).await?;
+    issue_assignee_from_row(&row)
 }
 
 async fn delete_issue_assignee(
