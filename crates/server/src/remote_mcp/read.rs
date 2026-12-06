@@ -114,6 +114,15 @@ pub(super) fn page(items: Vec<Value>, limit: u32) -> Value {
 
 impl Remote {
     pub(super) async fn require_project(&self, project: Uuid) -> anyhow::Result<()> {
+        self.require_project_on(&mut *self.pool.acquire().await?, project)
+            .await
+    }
+
+    pub(super) async fn require_project_on(
+        &self,
+        conn: &mut SqliteConnection,
+        project: Uuid,
+    ) -> anyhow::Result<()> {
         if !self.config.project_ids.contains(&project) {
             return Err(super::errors::rejection_with_message(
                 utils::mcp_error::Category::Permission,
@@ -122,7 +131,7 @@ impl Remote {
         }
         let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
             .bind(project)
-            .fetch_one(&self.pool)
+            .fetch_one(conn)
             .await
             .map_err(|error| super::errors::rejection(super::errors::database_category(&error)))?;
         if !exists {
@@ -245,21 +254,12 @@ impl Remote {
 
 pub(super) async fn read_issue(
     conn: &mut SqliteConnection,
-    project: Option<Uuid>,
-    issue: Option<Uuid>,
-    simple_id: Option<String>,
+    project: Uuid,
+    issue: Uuid,
     page: &IssueTextPage<String>,
 ) -> anyhow::Result<Value> {
-    ensure!(
-        issue.is_some() != simple_id.is_some() && (project.is_some() || issue.is_some()),
-        super::errors::rejection_with_message(
-            Category::Validation,
-            "Supply one Issue ID and a Project for simple_id"
-        )
-    );
-    let simple_id = simple_id.map(|id| id.to_ascii_lowercase());
     let reading_result = page.section == Some(IssueTextSection::AcceptanceResult);
-    let rows = sqlx::query(
+    let row = sqlx::query(
         "SELECT i.id,i.project_id,i.simple_id,i.status_id,s.name AS status_name,i.archived,i.parent_issue_id,
                 substr(i.title,1,500) AS title,length(i.title)>500 AS title_truncated,
                 coalesce(i.priority,'medium') AS priority,i.updated_at,
@@ -273,25 +273,14 @@ pub(super) async fn read_issue(
          FROM local_issues i
          JOIN issue_versions v ON v.id=i.current_version_id AND v.issue_id=i.id
          LEFT JOIN local_project_statuses s ON s.id=i.status_id AND s.project_id=i.project_id
-         WHERE (? IS NULL OR i.project_id=?) AND
-               ((? IS NOT NULL AND i.id=?) OR (? IS NOT NULL AND lower(i.simple_id)=?)) LIMIT 2",
+         WHERE i.project_id=? AND i.id=?",
     )
     .bind(!reading_result)
     .bind(!reading_result)
     .bind(reading_result)
-    .bind(project).bind(project).bind(issue).bind(issue).bind(&simple_id).bind(&simple_id)
-    .fetch_all(&mut *conn).await?;
-    let row = match rows.as_slice() {
-        [row] => row,
-        [] => return Err(super::errors::rejection(Category::NotFound)),
-        _ => {
-            return Err(super::errors::rejection_with_message(
-                Category::Conflict,
-                "Issue identifier is ambiguous",
-            ));
-        }
-    };
-    let issue: Uuid = row.try_get("id")?;
+    .bind(project).bind(issue)
+    .fetch_optional(&mut *conn).await?
+    .ok_or_else(|| super::errors::rejection(utils::mcp_error::Category::NotFound))?;
     let tags: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT t.id,t.name FROM local_issue_tags it JOIN local_tags t ON t.id=it.tag_id
          WHERE it.issue_id=? AND t.project_id=? ORDER BY t.name,t.id",

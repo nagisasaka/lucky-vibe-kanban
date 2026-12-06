@@ -289,7 +289,7 @@ pub(super) async fn call(
                     || args.acceptance_criteria.is_some()
                     || args.acceptance_result.is_some()
                     || args.status_id.is_some()
-                    || input.get("priority").is_some()
+                    || args.priority.is_some()
                     || args.parent_issue_id.is_some()
                     || args.clear_parent == Some(true),
                 super::errors::rejection_with_message(

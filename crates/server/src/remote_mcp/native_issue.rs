@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use utils::mcp_error::{Category, Diagnostic};
 use uuid::Uuid;
 
-use super::{Remote, errors, read};
+use super::{Remote, board_input, errors, read};
 
 pub(super) const NAME: &str = "get_issue";
 pub(super) const SCOPE: &str = "lvk:read";
@@ -18,9 +18,9 @@ pub(super) const PATH: &str = "/api/mcp/native";
 #[serde(deny_unknown_fields)]
 struct GetIssue {
     /// UUID or complete stored key for an explicitly requested Issue. Omit for the linked Issue.
-    issue_id: Option<String>,
+    issue_id: Option<Uuid>,
     /// Optional Project UUID or key to disambiguate or assert membership.
-    project_id: Option<String>,
+    project_id: Option<Uuid>,
     #[serde(flatten)]
     text: IssueTextPage<String>,
 }
@@ -93,74 +93,18 @@ impl Binding {
 pub(super) async fn get(
     remote: &Remote,
     binding: Option<Binding>,
-    input: Value,
+    mut input: Value,
 ) -> anyhow::Result<Value> {
-    let args: GetIssue = read::arguments(input)?;
     let mut tx = remote.pool.begin().await?;
-    let link = match binding {
-        Some(binding) => binding.linked_issue(&mut tx).await?,
-        None => None,
-    };
-
-    let missing = || errors::rejection(Category::NotFound);
-    let project = match args.project_id {
-        Some(id) => Some(match Uuid::parse_str(&id) {
-            Ok(id) => id,
-            Err(_) => sqlx::query_scalar("SELECT id FROM projects WHERE key=? COLLATE NOCASE")
-                .bind(id)
-                .fetch_optional(&mut *tx)
-                .await?
-                .ok_or_else(missing)?,
-        }),
-        None => None,
-    };
-    let target = match args.issue_id {
-        Some(id) => id,
-        None => link
-            .ok_or_else(|| {
-                errors::rejection_with_message(
-                    Category::Validation,
-                    "target_required: provide issue_id or link this Workspace",
-                )
-            })?
-            .to_string(),
-    };
-    let id = Uuid::parse_str(&target).ok();
-    let project = match project {
-        Some(p) => p,
-        None => {
-            // Resolve the stored key, including historical prefixes, inside the authorized set.
-            let query = match id {
-                Some(uuid) => {
-                    sqlx::query_scalar("SELECT project_id FROM local_issues WHERE id=?").bind(uuid)
-                }
-                None => sqlx::query_scalar(
-                    "SELECT project_id FROM local_issues WHERE simple_id=? COLLATE NOCASE",
-                )
-                .bind(&target),
-            };
-            let candidates: Vec<Uuid> = query.fetch_all(&mut *tx).await?;
-            let mut visible = candidates
-                .into_iter()
-                .filter(|p| remote.config.project_ids.contains(p));
-            let p = visible.next().ok_or_else(missing)?;
-            anyhow::ensure!(
-                visible.next().is_none(),
-                errors::rejection_with_message(
-                    Category::Conflict,
-                    "project_required: supply project_id"
-                )
-            );
-            p
-        }
-    };
-    anyhow::ensure!(
-        remote.config.project_ids.contains(&project),
-        errors::rejection(Category::Permission)
-    );
-    let key = id.is_none().then_some(target);
-    let mut value = read::read_issue(&mut tx, Some(project), id, key, &args.text).await?;
-    let issue: Uuid = serde_json::from_value(value["id"].clone())?;
+    board_input::resolve(remote, &mut tx, NAME, &mut input, binding).await?;
+    let args: GetIssue = read::arguments(input)?;
+    let project = args
+        .project_id
+        .ok_or_else(|| errors::rejection(Category::Validation))?;
+    let issue = args
+        .issue_id
+        .ok_or_else(|| errors::rejection(Category::Validation))?;
+    let mut value = read::read_issue(&mut tx, project, issue, &args.text).await?;
     value["url"] = json!(remote.config.issue_url(project, issue));
     tx.commit().await?;
     Ok(value)

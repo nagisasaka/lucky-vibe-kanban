@@ -38,6 +38,12 @@ pub(crate) struct Receipt {
     input_hash: String,
 }
 
+impl Receipt {
+    pub(super) fn matches_input(&self, input: &Value) -> bool {
+        self.input_hash == fingerprint(input)
+    }
+}
+
 // An external key may no longer exist on a retry (for example after deletion).
 // Keep only the fingerprint, alongside the existing canonical domain hash.
 tokio::task_local! {pub(super) static BOARD_REQUEST_HASH: String;}
@@ -258,13 +264,7 @@ impl Operations {
         let inserted = sqlx::query("INSERT INTO remote_mcp_operations(id,principal,request_id,project_id,operation,input_hash,targets,process_instance) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(principal,request_id) DO NOTHING")
             .bind(Uuid::new_v4()).bind(principal).bind(request_id).bind(project_id).bind(operation).bind(&hash).bind(safe_targets.to_string()).bind(self.process_instance).execute(&self.pool).await?.rows_affected() == 1;
         let receipt = self.by_request(principal, request_id).await?;
-        let submitted_hash = safe_targets.get("board_request_hash");
-        let saved_targets: Value = serde_json::from_str(&receipt.targets).unwrap_or_default();
-        let different_submission = submitted_hash
-            .zip(saved_targets.get("board_request_hash"))
-            .is_some_and(|(a, b)| a != b);
-        if different_submission
-            || receipt.project_id != project_id
+        if receipt.project_id != project_id
             || receipt.operation != operation
             || receipt.input_hash != hash
         {
@@ -299,7 +299,7 @@ impl Operations {
             return Ok(None);
         }
         let receipt = self.by_request(principal, request_id).await?;
-        if receipt.operation != operation || receipt.input_hash != fingerprint(input) {
+        if receipt.operation != operation || !receipt.matches_input(input) {
             return Err(utils::mcp_error::Diagnostic::new(
                 utils::mcp_error::Category::Conflict,
                 utils::mcp_error::Outcome::Unknown,

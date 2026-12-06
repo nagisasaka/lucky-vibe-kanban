@@ -719,7 +719,18 @@ impl Remote {
                 board_input::request_key(self, &request.name, &mut args, binding).await?;
             let hash = (mutation && board_input::shared(&request.name))
                 .then(|| operations::fingerprint(&args));
-            let with_key = |mut result: CallToolResult| {
+            let board_result = |mut result: CallToolResult| {
+                if let Some(receipt) = &result.structured_content
+                    && receipt.get("operation_id").is_some()
+                    && receipt["operation"]
+                        .as_str()
+                        .is_some_and(board_input::shared)
+                {
+                    result.is_error = Some(matches!(
+                        receipt["status"].as_str(),
+                        Some("failed" | "uncertain")
+                    ));
+                }
                 if let Some(key) = &request_key
                     && let Some(receipt) = result.structured_content.as_mut()
                     && receipt.get("request_id").is_some()
@@ -729,7 +740,9 @@ impl Remote {
                 }
                 result
             };
-            if let Some(hash) = &hash
+            let mut replay = None;
+            let mut legacy_upload = false;
+            if let Some(raw_hash) = &hash
                 && let Some(id) = args["request_id"].as_str().and_then(|s| s.parse().ok())
             {
                 let owner = self.principal_key(principal);
@@ -742,12 +755,13 @@ impl Remote {
                                 errors::rejection(utils::mcp_error::Category::Permission)
                             );
                             anyhow::ensure!(
-                                saved.operation == request.name.as_ref() && original == hash,
+                                saved.operation == request.name.as_ref(),
                                 errors::rejection(utils::mcp_error::Category::Conflict)
                             );
-                            return Ok(with_key(CallToolResult::structured(
-                                self.receipt_value(saved),
-                            )));
+                            replay = Some((saved, original == raw_hash));
+                        } else {
+                            legacy_upload = saved.operation == attachments::UPLOAD
+                                && request.name == attachments::UPLOAD;
                         }
                     }
                     Err(error)
@@ -759,20 +773,55 @@ impl Remote {
                     Err(error) => return Err(error),
                 }
             }
-            if request.name == "confirm_issue_delete" && args["issue_id"].is_null() {
-                let token = args["confirmation_token"]
-                    .as_str()
-                    .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Validation))?;
-                let issue = crate::routes::local_remote::issue_delete::prepared_issue(
-                    token,
-                    &self.principal_key(principal),
-                )
-                .await
-                .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Conflict))?;
-                args["issue_id"] = json!(issue);
+            // Identical submitted input remains recoverable even after its target disappears.
+            // For another spelling require the persisted canonical input to match.
+            if !matches!(replay, Some((_, true))) {
+                if request.name == "confirm_issue_delete" && args["issue_id"].is_null() {
+                    if let Some((saved, _)) = &replay {
+                        // Confirmation consumes the preview. The owner's saved target may
+                        // reconstruct the original input, but cannot authorize another delete.
+                        let targets: Value = serde_json::from_str(&saved.targets)?;
+                        args["issue_id"] = targets["issue_id"].clone();
+                        if args.get("project_id").is_none() {
+                            args["project_id"] = json!(saved.project_id);
+                        }
+                    } else {
+                        let token = args["confirmation_token"]
+                            .as_str()
+                            .and_then(|s| s.parse().ok())
+                            .ok_or_else(|| {
+                                errors::rejection(utils::mcp_error::Category::Validation)
+                            })?;
+                        let issue = crate::routes::local_remote::issue_delete::prepared_issue(
+                            token,
+                            &self.principal_key(principal),
+                        )
+                        .await
+                        .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Conflict))?;
+                        args["issue_id"] = json!(issue);
+                    }
+                }
+                if board_input::shared(&request.name) && request.name != native_issue::NAME {
+                    board_input::resolve(
+                        self,
+                        &mut *self.pool.acquire().await?,
+                        &request.name,
+                        &mut args,
+                        binding,
+                    )
+                    .await?;
+                }
             }
-            board_input::resolve(self, &request.name, &mut args, binding).await?;
+            if let Some((saved, identical)) = replay {
+                anyhow::ensure!(
+                    identical || saved.matches_input(&args),
+                    errors::rejection(utils::mcp_error::Category::Conflict)
+                );
+                let saved = issue_versions::reconcile_clone(&self.pool, saved, true).await?;
+                return Ok(board_result(CallToolResult::structured(
+                    self.receipt_value(saved),
+                )));
+            }
             let dispatch = async {
                 match request.name.as_ref() {
                     name @ (attachments::UPLOAD | attachments::LIST | attachments::GET) => {
@@ -793,6 +842,7 @@ impl Remote {
                             self,
                             principal,
                             lease,
+                            legacy_upload,
                             native
                                 .map(|n| n.0)
                                 .zip(cwd.as_deref().and_then(std::path::Path::to_str)),
@@ -950,7 +1000,7 @@ impl Remote {
             } else {
                 dispatch.await
             }
-            .map(with_key)
+            .map(board_result)
         }
         .await;
         if let Some(id) = audit_id {

@@ -50,8 +50,20 @@ pub(super) fn shared(name: &str) -> bool {
     )
 }
 
+fn project_from_run(name: &str) -> bool {
+    matches!(
+        name,
+        "get_project"
+            | "list_issues"
+            | "list_tags"
+            | "search_issues"
+            | "create_issue"
+            | "create_tag"
+    )
+}
+
 pub(super) fn describe(tool: &mut Tool) {
-    if !shared(&tool.name) || tool.name == "get_issue" {
+    if !shared(&tool.name) {
         return;
     }
     let schema = Arc::make_mut(&mut tool.input_schema);
@@ -70,11 +82,13 @@ pub(super) fn describe(tool: &mut Tool) {
                 property.remove("format");
             }
             prop["description"] = json!(match field {
-                "project_id" =>
-                    "Project UUID or key. Optional when the selected entity identifies its Project.",
-                "request_id" =>
-                    "Stable UUID, or a short key within a managed Run. Recover with the original UUID or origin-run-UUID/key.",
-                _ => "Issue UUID or complete Issue key.",
+                "project_id" if project_from_run(&tool.name) =>
+                    "Project UUID/key. Omit only in an Issue-linked Run.",
+                "project_id" => "Project UUID/key, if needed.",
+                "request_id" if tool.name == "get_operation" =>
+                    "Original UUID or origin-run-UUID/key; short key in the original Run.",
+                "request_id" => "Stable UUID or Run-local key.",
+                _ => "Issue UUID or key.",
             });
         }
     }
@@ -123,17 +137,22 @@ fn request_uuid(run: Uuid, key: &str) -> anyhow::Result<Uuid> {
     Ok(Uuid::from_bytes(bytes))
 }
 
-async fn issue(remote: &Remote, key: &str, project: Option<Uuid>) -> anyhow::Result<(Uuid, Uuid)> {
+async fn issue(
+    remote: &Remote,
+    conn: &mut sqlx::SqliteConnection,
+    key: &str,
+    project: Option<Uuid>,
+) -> anyhow::Result<(Uuid, Uuid)> {
     let uuid = key.parse::<Uuid>().ok();
     let rows: Vec<(Uuid, Uuid)> = if let Some(id) = uuid {
         sqlx::query_as("SELECT id,project_id FROM local_issues WHERE id=?")
             .bind(id)
-            .fetch_all(&remote.pool)
+            .fetch_all(&mut *conn)
             .await?
     } else {
         sqlx::query_as("SELECT id,project_id FROM local_issues WHERE simple_id=? COLLATE NOCASE")
             .bind(key)
-            .fetch_all(&remote.pool)
+            .fetch_all(&mut *conn)
             .await?
     };
     let mut visible = rows.into_iter().filter(|(_, p)| {
@@ -153,7 +172,7 @@ pub(super) async fn request_key(
     input: &mut Value,
     binding: Option<Binding>,
 ) -> anyhow::Result<Option<String>> {
-    if name == "get_issue" || !shared(name) {
+    if !shared(name) {
         return Ok(None);
     }
     let mut key = None;
@@ -183,12 +202,45 @@ pub(super) async fn request_key(
 
 pub(super) async fn resolve(
     remote: &Remote,
+    conn: &mut sqlx::SqliteConnection,
     name: &str,
     input: &mut Value,
     binding: Option<Binding>,
 ) -> anyhow::Result<()> {
-    if name == "get_issue" || !shared(name) {
+    if !shared(name) {
         return Ok(());
+    }
+    if let Some(project) = input.get("project_id") {
+        anyhow::ensure!(project.is_string() || project.is_null(), invalid());
+        if project_from_run(name) && project.is_null() {
+            return Err(errors::rejection_with_message(
+                Category::Validation,
+                "project_required: supply project_id",
+            ));
+        }
+    }
+    if name == "get_issue" || (project_from_run(name) && input.get("project_id").is_none()) {
+        let link = match binding {
+            Some(b) => b.linked_issue(conn).await?,
+            None => None,
+        };
+        if name == "get_issue" {
+            if input["issue_id"].is_null() {
+                input["issue_id"] = json!(link.ok_or_else(|| errors::rejection_with_message(
+                    Category::Validation,
+                    "target_required: provide issue_id or link this Workspace",
+                ))?);
+            }
+        } else {
+            let id = link.ok_or_else(|| {
+                errors::rejection_with_message(
+                    Category::Validation,
+                    "project_required: supply project_id",
+                )
+            })?;
+            let (_, owner) = issue(remote, conn, &id.to_string(), None).await?;
+            input["project_id"] = json!(owner);
+        }
     }
     let mut project = None;
     if let Some(raw) = input.get("project_id").and_then(Value::as_str) {
@@ -196,11 +248,11 @@ pub(super) async fn resolve(
             Ok(id) => id,
             Err(_) => sqlx::query_scalar("SELECT id FROM projects WHERE key=? COLLATE NOCASE")
                 .bind(raw)
-                .fetch_optional(&remote.pool)
+                .fetch_optional(&mut *conn)
                 .await?
                 .ok_or_else(missing)?,
         };
-        remote.require_project(id).await?;
+        remote.require_project_on(conn, id).await?;
         project = Some(id);
         input["project_id"] = json!(id);
     }
@@ -226,7 +278,7 @@ pub(super) async fn resolve(
             let id: Uuid = raw.parse().map_err(|_| invalid())?;
             let parent: Uuid = sqlx::query_scalar(sql)
                 .bind(id)
-                .fetch_optional(&remote.pool)
+                .fetch_optional(&mut *conn)
                 .await?
                 .ok_or_else(missing)?;
             input["issue_id"] = json!(parent);
@@ -240,7 +292,7 @@ pub(super) async fn resolve(
                 // The domain checks membership under its transaction. Explicit UUIDs also allow receipt replay after deletion.
                 input[field] = json!(id);
             } else {
-                let (id, p) = issue(remote, raw, project).await?;
+                let (id, p) = issue(remote, conn, raw, project).await?;
                 input[field] = json!(id);
                 if field == "issue_id" || (field == "parent_issue_id" && project.is_none()) {
                     project = Some(p);
@@ -262,30 +314,10 @@ pub(super) async fn resolve(
         )
         .bind(issue_id)
         .bind(number)
-        .fetch_optional(&remote.pool)
+        .fetch_optional(&mut *conn)
         .await?
         .ok_or_else(missing)?;
         input["version_id"] = json!(id);
-    }
-    if project.is_none()
-        && input.get("project_id").is_none()
-        && input.get("issue_id").is_none()
-        && matches!(
-            name,
-            "list_issues"
-                | "search_issues"
-                | "get_project"
-                | "create_issue"
-                | "list_tags"
-                | "create_tag"
-        )
-        && let Some(binding) = binding
-        && let Some(link) = binding
-            .linked_issue(&mut *remote.pool.acquire().await?)
-            .await?
-    {
-        let (_, owner) = issue(remote, &link.to_string(), None).await?;
-        input["project_id"] = json!(owner);
     }
     Ok(())
 }

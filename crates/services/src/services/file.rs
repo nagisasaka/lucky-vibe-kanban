@@ -128,12 +128,25 @@ impl FileService {
         source: Option<(Uuid, &str)>,
     ) -> Result<File, FileError> {
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let file = Self::insert_issue_file(&mut tx, data, name, project, issue, source).await?;
+        self.commit_issue_original(tx, &file, data).await?;
+        Ok(file)
+    }
+
+    pub async fn insert_issue_file(
+        conn: &mut SqliteConnection,
+        data: &[u8],
+        name: &str,
+        project: Uuid,
+        issue: Uuid,
+        source: Option<(Uuid, &str)>,
+    ) -> Result<File, FileError> {
         let exists: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM local_issues WHERE id=? AND project_id=? AND archived=0)",
         )
         .bind(issue)
         .bind(project)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?;
         if !exists {
             return Err(FileError::NotFound);
@@ -149,22 +162,32 @@ impl FileService {
             .bind(root)
             .bind(project)
             .bind(issue)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut *conn)
             .await?;
             if !linked {
                 return Err(FileError::WorkspaceSourceChanged);
             }
         }
-        let file = Self::insert(&mut tx, data, name, AttachmentOwner::Issue(issue), None).await?;
-        let original = self.write_original(&file, data)?;
+        Self::insert(conn, data, name, AttachmentOwner::Issue(issue), None).await
+    }
+
+    /// Publish this unique original before committing its metadata and any caller receipt.
+    /// On an ambiguous commit keep the bytes, since the DB row may be durable.
+    pub async fn commit_issue_original(
+        &self,
+        tx: sqlx::Transaction<'_, sqlx::Sqlite>,
+        file: &File,
+        data: &[u8],
+    ) -> Result<(), FileError> {
+        let original = self.write_original(file, data)?;
         if let Err(error) = tx.commit().await {
             if db::commit_definitely_rejected(&error) {
-                remove_failed_upload(&file, &original);
+                remove_failed_upload(file, &original);
                 return Err(error.into());
             }
             return Err(FileError::IssueCommitUncertain(error));
         }
-        Ok(file)
+        Ok(())
     }
 
     pub async fn store_workspace_file(

@@ -171,12 +171,13 @@ async fn scoped<'e>(
     Ok(())
 }
 
-pub(super) async fn execute(
-    store: Operations,
+async fn execute(
+    remote: &Remote,
     principal: String,
     name: &str,
     input: Value,
 ) -> anyhow::Result<Value> {
+    let store = remote.operations();
     let project: Uuid =
         serde_json::from_value(input.get("project_id").cloned().unwrap_or(Value::Null))
             .map_err(|_| ApiError::BadRequest("Project required".into()))?;
@@ -197,6 +198,15 @@ pub(super) async fn execute(
         }
         "update_issue_version" => {
             let args: EditArgs = arguments(input.clone())?;
+            ensure!(
+                args.description.is_some()
+                    || args.acceptance_criteria.is_some()
+                    || args.acceptance_result.is_some(),
+                super::errors::rejection_with_message(
+                    Category::Validation,
+                    "No version changes supplied"
+                )
+            );
             let observation =
                 EditObservation::decode(&args.edit_token, args.project_id, args.issue_id)?;
             if observation.version != args.version_id || observation.issue_revision.is_some() {
@@ -254,9 +264,7 @@ pub(super) async fn execute(
         }
         _ => return Err(ApiError::BadRequest("Unknown version operation".into()).into()),
     };
-    Ok(super::issue_mutations::receipt_value(receipt, |p| {
-        format!("/projects/{p}")
-    }))
+    Ok(remote.receipt_value(receipt))
 }
 
 fn version_result(
@@ -652,13 +660,7 @@ pub(super) async fn call(
     let project: Uuid =
         arguments::<ReadProject>(json!({"project_id":input.get("project_id")}))?.project_id;
     remote.require_project(project).await?;
-    execute(
-        remote.operations(),
-        remote.principal_key(principal),
-        name,
-        input,
-    )
-    .await
+    execute(remote, remote.principal_key(principal), name, input).await
 }
 #[derive(Deserialize)]
 struct ReadProject {

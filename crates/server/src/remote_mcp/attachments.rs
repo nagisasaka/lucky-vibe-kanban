@@ -23,7 +23,6 @@ use super::{
     Remote,
     auth::Principal,
     errors,
-    operations::Operations,
     read::{arguments, definition},
 };
 use crate::{
@@ -67,6 +66,7 @@ pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
     lease: Option<server_access::Lease>,
+    legacy_upload: bool,
     path_context: Option<(Option<super::native_issue::Binding>, &str)>,
     name: &str,
     input: Value,
@@ -81,7 +81,7 @@ pub(super) async fn call(
             let (args, source) = if input.get("path").is_some() {
                 let (binding, cwd) =
                     path_context.ok_or_else(|| errors::rejection(Category::Permission))?;
-                let args: StdioUpload = arguments(input)?;
+                let args: StdioUpload = arguments(input.clone())?;
                 let path = args
                     .path
                     .ok_or_else(|| invalid("Supply a Workspace-relative path"))?;
@@ -122,17 +122,11 @@ pub(super) async fn call(
                     Some(WorkspacePath { workspace_id, path }),
                 )
             } else {
-                (arguments::<Upload>(input)?, None)
+                (arguments::<Upload>(input.clone())?, None)
             };
-            upload(
-                remote.operations(),
-                remote.principal_key(principal),
-                args,
-                source,
-                lease,
-                |project| remote.config.project_url(project),
-            )
-            .await
+            let result =
+                upload(remote, principal, args, source, lease, input, legacy_upload).await?;
+            Ok(CallToolResult::structured(result))
         }
         LIST => list(&remote.pool, arguments(input)?).await,
         GET => get(&remote.pool, arguments(input)?).await,
@@ -256,15 +250,17 @@ async fn workspace_bytes(
     ))
 }
 
-pub(super) async fn upload(
-    store: Operations,
-    principal: String,
+async fn upload(
+    remote: &Remote,
+    principal: &Principal,
     args: Upload,
     source: Option<WorkspacePath>,
     lease: Option<server_access::Lease>,
-    project_url: impl Fn(Uuid) -> String,
-) -> Result<CallToolResult> {
+    input: Value,
+    legacy_upload: bool,
+) -> Result<Value> {
     let (project, issue) = (args.project_id, args.issue_id);
+    let store = remote.operations();
     let pool = &store.pool;
     require_writable_issue(pool, project, issue).await?;
     anyhow::ensure!(
@@ -302,26 +298,37 @@ pub(super) async fn upload(
     );
 
     let service = FileService::new(pool.clone());
+    let owned = store.clone();
+    // Pre-Board receipts store only the content digest and original name. Reuse
+    // precisely that recorded identity when the authenticated owner already has one.
+    let input = if legacy_upload {
+        json!({"project_id":project,"issue_id":issue,"original_name":args.original_name,"sha256":hash})
+    } else {
+        input
+    };
     let receipt = store.submit_and_wait(
-        principal,
+        remote.principal_key(principal),
         args.request_id,
         project,
         UPLOAD.into(),
-        json!({"project_id":project,"issue_id":issue,"original_name":args.original_name,"sha256":hash}),
+        input,
         json!({"project_id":project,"issue_id":issue}),
-        move |_| async move {
+        move |id| async move {
             if let Some(lease) = lease && !lease.is_valid().await {
                 return save_failure(Category::Permission, "Upload authorization expired or was revoked");
             }
             let source = workspace_source.as_ref().map(|(workspace, root)| (*workspace, root.as_str()));
-            match service.store_issue_file_with_source(&bytes, &args.original_name, project, issue, source).await {
-                Ok(file) => ("succeeded", json!({
-                    "attachment_id":file.id,
-                    "attachment":AttachmentResponse::from_file(file),
-                    "saved":true,
-                    "placed":false,
-                    "execution_started":false,
-                })),
+            let saved = async {
+                let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                let file = FileService::insert_issue_file(&mut tx, &bytes, &args.original_name, project, issue, source).await?;
+                let result = json!({"attachment_id":file.id, "attachment":AttachmentResponse::from_file(file.clone()),
+                    "saved":true,"placed":false,"execution_started":false});
+                owned.succeed_in(&mut tx, id, &result).await?;
+                service.commit_issue_original(tx, &file, &bytes).await?;
+                Ok::<_, FileError>(result)
+            }.await;
+            match saved {
+                Ok(result) => ("succeeded", result),
                 Err(FileError::WorkspaceSourceChanged) => save_failure(
                     Category::Conflict, "Workspace link, root, or archive state changed before saving",
                 ),
@@ -331,14 +338,7 @@ pub(super) async fn upload(
             }
         },
     ).await?;
-    let value = super::issue_mutations::receipt_value(receipt, project_url);
-    if matches!(value["status"].as_str(), Some("failed" | "uncertain")) {
-        let mut result = CallToolResult::error(vec![Content::text(value.to_string())]);
-        result.structured_content = Some(value);
-        Ok(result)
-    } else {
-        Ok(CallToolResult::structured(value))
-    }
+    Ok(remote.receipt_value(receipt))
 }
 
 fn save_failure(category: Category, message: &'static str) -> (&'static str, Value) {
