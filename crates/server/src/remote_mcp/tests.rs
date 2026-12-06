@@ -2841,10 +2841,12 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
         assert_eq!(rejection["error"]["category"], "validation");
         assert_eq!(rejection["rejection"]["candidates"].as_array().unwrap().len(), 2);
         let failed_id = Uuid::new_v4();
-        external.value("create_tag", json!({"project_id":project,"name":"legacy","request_id":failed_id})).await;
-        let failed = external.settle(failed_id).await;
-        assert_eq!(failed["status"], "failed");
-        assert_eq!(failed["result"]["rejection"], rejection["rejection"]);
+        let failed = external.call("runtime", "create_tag", json!({"project_id":project,"name":"legacy","request_id":failed_id})).await;
+        let observed = external.call("runtime", "get_operation", json!({"request_id":failed_id})).await;
+        assert_eq!(failed["isError"], true);
+        assert_eq!(observed, failed);
+        assert_eq!(failed["structuredContent"]["status"], "failed");
+        assert_eq!(failed["structuredContent"]["result"]["rejection"], rejection["rejection"]);
         Ok::<_, anyhow::Error>(())
     }).await;
 
