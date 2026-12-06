@@ -198,7 +198,7 @@ impl McpServer {
     }
 
     #[tool(
-        description = "Update a workspace's archived, pinned, or name fields. `workspace_id` is optional if running inside that workspace context."
+        description = "Update a workspace's archived, pinned, or name fields. `workspace_id` is optional inside that workspace context. For an archived managed Workspace with incomplete deletion, pass its explicit ID and archived=true to prepare a cleanup retry. Confirm with a fresh token only after the user approves."
     )]
     async fn update_workspace(
         &self,

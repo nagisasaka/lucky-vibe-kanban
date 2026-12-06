@@ -266,7 +266,10 @@ impl Workspace {
         Ok(())
     }
 
-    pub async fn find_by_id(pool: &SqlitePool, id: Uuid) -> Result<Option<Self>, sqlx::Error> {
+    pub async fn find_by_id<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
+        id: Uuid,
+    ) -> Result<Option<Self>, sqlx::Error> {
         sqlx::query_as!(
             Workspace,
             r#"SELECT  id                AS "id!: Uuid",
@@ -286,7 +289,7 @@ impl Workspace {
                WHERE   id = $1"#,
             id
         )
-        .fetch_optional(pool)
+        .fetch_optional(executor)
         .await
     }
 

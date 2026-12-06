@@ -2,13 +2,18 @@
 //! changes Workspace state. A token authorizes one attempt for one exact target.
 use std::{
     collections::HashMap,
+    os::unix::fs::MetadataExt,
+    path::Path,
     sync::LazyLock,
     time::{Duration, Instant},
 };
 
 use axum::{Extension, Json, extract::State};
 use db::models::{
-    repository_state::RepositoryMemoryStore, workspace::Workspace, workspace_repo::WorkspaceRepo,
+    repo::Repo,
+    repository_state::RepositoryMemoryStore,
+    workspace::{ContainerOwnership, Workspace, WorkspaceKind},
+    workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
@@ -22,6 +27,8 @@ use workspace_manager::WorkspaceManager;
 use crate::{DeploymentImpl, error::ApiError};
 
 pub const CONFIRMATION: &str = "ワークツリーが削除されます";
+pub(crate) const RETRY_CONFIRMATION: &str =
+    "アーカイブ済みWorkspaceの残存ワークツリーを物理削除します。";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ConfirmationScope {
     Local,
@@ -32,6 +39,11 @@ struct Confirmation {
     workspace_id: Uuid,
     container_ref: Option<String>,
     branch: String,
+    archived: bool,
+    worktree_deleted: bool,
+    ownership: ContainerOwnership,
+    kind: WorkspaceKind,
+    retry_root: Option<(u64, u64)>,
     expires: Instant,
 }
 static CONFIRMATIONS: LazyLock<Mutex<HashMap<Uuid, Confirmation>>> = LazyLock::new(Mutex::default);
@@ -40,7 +52,7 @@ static CONFIRMATIONS: LazyLock<Mutex<HashMap<Uuid, Confirmation>>> = LazyLock::n
 pub struct PreparedArchive {
     pub(crate) confirmation_token: Uuid,
     pub(crate) expires_at: chrono::DateTime<chrono::Utc>,
-    message: &'static str,
+    pub(crate) message: &'static str,
 }
 #[derive(Deserialize)]
 pub struct ConfirmArchive {
@@ -108,7 +120,11 @@ pub async fn prepare(
             "使用中のWorkspaceはarchiveできません。".into(),
         ));
     }
-    prepare_for_pool(&deployment.db().pool, &workspace)
+    let pool = &deployment.db().pool;
+    let workspace = Workspace::find_by_id(pool, workspace.id)
+        .await?
+        .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
+    prepare_for_pool(pool, &workspace)
         .await
         .map(|v| Json(ApiResponse::success(v)))
 }
@@ -128,10 +144,13 @@ pub(crate) async fn prepare_scoped(
     let mut connection = pool.acquire().await?;
     check_project(&mut connection, workspace.id, &scope).await?;
     check_idle(&mut connection, workspace.id).await?;
+    let retry_root = if workspace.archived {
+        let repos = WorkspaceRepo::find_repos_for_workspace(&mut *connection, workspace.id).await?;
+        retry_root_identity(&mut connection, workspace, &repos).await?
+    } else {
+        None
+    };
     drop(connection);
-    if workspace.archived {
-        return Err(ApiError::Conflict("Workspace is already archived".into()));
-    }
     super::archive_processes::check(workspace.container_ref.as_deref()).await?;
     let token = Uuid::new_v4();
     let mut confirmations = CONFIRMATIONS.lock().await;
@@ -143,14 +162,68 @@ pub(crate) async fn prepare_scoped(
             workspace_id: workspace.id,
             container_ref: workspace.container_ref.clone(),
             branch: workspace.branch.clone(),
+            archived: workspace.archived,
+            worktree_deleted: workspace.worktree_deleted,
+            ownership: workspace.container_ownership,
+            kind: workspace.workspace_kind,
+            retry_root,
             expires: Instant::now() + Duration::from_secs(600),
         },
     );
     Ok(PreparedArchive {
         confirmation_token: token,
         expires_at: chrono::Utc::now() + chrono::Duration::seconds(600),
-        message: CONFIRMATION,
+        message: if workspace.archived {
+            RETRY_CONFIRMATION
+        } else {
+            CONFIRMATION
+        },
     })
+}
+
+/// An archived path can have been repurposed since the first attempt. Apply the
+/// stronger placement checks only to retries, and bind confirmation to the observed root.
+async fn retry_root_identity(
+    conn: &mut SqliteConnection,
+    workspace: &Workspace,
+    repos: &[Repo],
+) -> Result<Option<(u64, u64)>, ApiError> {
+    use crate::routes::local_remote::issue_delete::{
+        checkouts_are_owned, owned_container_path, registered_path_conflict,
+    };
+
+    if workspace.worktree_deleted
+        || workspace.is_direct_folder()
+        || !workspace.can_delete_container_path()
+    {
+        return Err(ApiError::Conflict("Workspace is already archived".into()));
+    }
+    let base = worktree_manager::WorktreeManager::get_worktree_base_dir_read_only()?;
+    let target = owned_container_path(workspace, repos, &base)
+        .filter(|physical| {
+            // Workspace creation may have saved the configured base through an alias.
+            let recorded = workspace.container_ref.as_deref().map(Path::new);
+            recorded == Some(physical.as_path())
+                || recorded.and_then(Path::parent) == Some(base.as_path())
+        })
+        .ok_or_else(|| ApiError::Conflict("Cannot verify the archived Workspace path".into()))?;
+    if registered_path_conflict(conn, workspace.id, &target)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::Conflict(
+            "Workspace path is referenced elsewhere".into(),
+        ));
+    }
+    match std::fs::symlink_metadata(&target) {
+        Ok(meta) if meta.is_dir() && checkouts_are_owned(workspace, repos, &target) => {
+            Ok(Some((meta.dev(), meta.ino())))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        _ => Err(ApiError::Conflict(
+            "Cannot verify the archived Workspace path".into(),
+        )),
+    }
 }
 
 pub async fn confirm(
@@ -292,22 +365,30 @@ where
             .remove(&token)
             .expect("validated confirmation")
     };
-    let workspace = Workspace::find_by_id(pool, id)
+    if !settled().await? {
+        return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    check_project(&mut tx, id, &scope).await?;
+    let workspace = Workspace::find_by_id(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
-    if workspace.archived
+    if workspace.archived != confirmation.archived
+        || workspace.worktree_deleted != confirmation.worktree_deleted
+        || workspace.container_ownership != confirmation.ownership
+        || workspace.workspace_kind != confirmation.kind
         || workspace.container_ref != confirmation.container_ref
         || workspace.branch != confirmation.branch
     {
         return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
     }
-    if !settled().await? {
-        return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
-    }
-    let repos = WorkspaceRepo::find_repos_for_workspace(pool, id).await?;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    check_project(&mut tx, id, &scope).await?;
     check_idle(&mut tx, id).await?;
+    let repos = WorkspaceRepo::find_repos_for_workspace(&mut *tx, id).await?;
+    if workspace.archived
+        && retry_root_identity(&mut tx, &workspace, &repos).await? != confirmation.retry_root
+    {
+        return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
+    }
     super::archive_processes::check(workspace.container_ref.as_deref()).await?;
     let mut physical_effects_possible = false;
     let deletion_error =
@@ -363,7 +444,7 @@ pub(crate) async fn archive_checked_observed(
     physical_effects_possible: &mut bool,
 ) -> Result<Option<String>, ApiError> {
     let id = workspace.id;
-    sqlx::query("UPDATE workspaces SET archived=1, updated_at=datetime('now','subsec') WHERE id=?")
+    sqlx::query("UPDATE workspaces SET archived=1, updated_at=datetime('now','subsec') WHERE id=? AND archived=0")
         .bind(id)
         .execute(&mut *conn)
         .await?;
@@ -377,12 +458,17 @@ pub(crate) async fn archive_checked_observed(
     } else {
         Ok(())
     };
-    let deletion_error = deletion.err().map(|_| {
-        "ワークツリーの物理削除に失敗しました。対象の状態を確認して手動で削除してください。"
-            .to_owned()
+    let deletion_error = deletion.err().map(|error| {
+        tracing::warn!(
+            workspace_id = %id,
+            path = workspace.container_ref.as_deref(),
+            %error,
+            "Workspace physical deletion failed"
+        );
+        "ワークツリーの物理削除に失敗しました。対象の状態を確認してください。".to_owned()
     });
     if workspace.can_delete_container_path() {
-        sqlx::query("UPDATE workspaces SET worktree_deleted=? WHERE id=?")
+        sqlx::query("UPDATE workspaces SET worktree_deleted=?1, updated_at=datetime('now','subsec') WHERE id=?2 AND worktree_deleted!=?1")
             .bind(deletion_error.is_none())
             .bind(id)
             .execute(&mut *conn)
@@ -442,6 +528,43 @@ pub(crate) mod tests {
     }
 
     pub(crate) async fn fixture() -> (tempfile::TempDir, SqlitePool, Workspace, Repo, Session) {
+        fixture_in(None).await
+    }
+
+    // Retry uses the configured instance's real managed base. Isolate the
+    // process-wide instance selection without changing other parallel tests.
+    pub(crate) fn in_retry_test_instance() -> bool {
+        let thread = std::thread::current();
+        let test = thread.name().unwrap();
+        const CHILD: &str = "LVK_ARCHIVE_TEST_CHILD";
+        if std::env::var(CHILD).as_deref() == Ok(test) {
+            return true;
+        }
+        let isolated = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(CHILD, test)
+            .env("LVK_INSTANCE_DIR", isolated.path().canonicalize().unwrap())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        false
+    }
+
+    pub(crate) fn retry_base() -> std::path::PathBuf {
+        let base = worktree_manager::WorktreeManager::get_worktree_base_dir_read_only().unwrap();
+        std::fs::create_dir_all(&base).unwrap();
+        base
+    }
+
+    async fn fixture_in(
+        base: Option<&Path>,
+    ) -> (tempfile::TempDir, SqlitePool, Workspace, Repo, Session) {
         let root = tempfile::tempdir().unwrap();
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(1)
@@ -488,7 +611,13 @@ pub(crate) mod tests {
         )
         .await
         .unwrap();
-        let worktree = root.path().join("workspace");
+        let worktree = match base {
+            Some(base) => base.join(format!(
+                "{}-archive",
+                utils::text::short_uuid(&workspace.id)
+            )),
+            None => root.path().join("workspace"),
+        };
         std::fs::create_dir(&worktree).unwrap();
         git(
             &source,
@@ -921,14 +1050,14 @@ pub(crate) mod tests {
         let message = result.deletion_error.unwrap();
         assert_eq!(
             message,
-            "ワークツリーの物理削除に失敗しました。対象の状態を確認して手動で削除してください。"
+            "ワークツリーの物理削除に失敗しました。対象の状態を確認してください。"
         );
         assert!(!message.contains(invalid.to_string_lossy().as_ref()));
         assert!(invalid.exists());
     }
 
     #[tokio::test]
-    async fn manual_archive_token_is_bound_to_target_and_existing_archived_is_retained() {
+    async fn manual_archive_token_is_bound_to_target_and_archive_state() {
         let (_root, pool, ws, _repo, _session) = fixture().await;
         let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
         assert!(
@@ -943,9 +1072,305 @@ pub(crate) mod tests {
         );
         Workspace::set_archived(&pool, ws.id, true).await.unwrap();
         let archived = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+        assert!(
+            archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+                Ok(true)
+            })
+            .await
+            .is_err()
+        );
+        // This legacy fixture is outside the configured managed base.
         assert!(prepare_for_pool(&pool, &archived).await.is_err());
         assert!(Path::new(ws.container_ref.as_ref().unwrap()).exists());
         assert!(!archived.worktree_deleted);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn manual_archive_retries_old_bundle_after_operator_correction() {
+        use std::{
+            fs,
+            os::unix::fs::{PermissionsExt, symlink},
+        };
+
+        use tracing::instrument::WithSubscriber;
+
+        // A privileged process bypasses the directory write-bit check.
+        if unsafe { libc::geteuid() } == 0 || !in_retry_test_instance() {
+            return;
+        }
+        let (root, pool, ws, repo, session) = fixture_in(Some(&retry_base())).await;
+        let path = Path::new(ws.container_ref.as_ref().unwrap());
+        let bundle = path.join(".lvk/local/frontend");
+        fs::create_dir_all(&bundle).unwrap();
+        let retained = root.path().join("retained");
+        fs::write(&retained, "keep").unwrap();
+        fs::set_permissions(&retained, fs::Permissions::from_mode(0o400)).unwrap();
+        fs::hard_link(&retained, bundle.join("chunk.js")).unwrap();
+        symlink(&retained, bundle.join("external-link")).unwrap();
+        fs::create_dir(path.join(".lvk/shared")).unwrap();
+        symlink(root.path(), path.join(".lvk/shared/persistent")).unwrap();
+        fs::set_permissions(&bundle, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        let logfile = root.path().join("archive.log");
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(fs::File::create(&logfile).unwrap()))
+            .finish();
+        let failed = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .with_subscriber(subscriber)
+        .await
+        .unwrap();
+        assert!(failed.workspace.archived && !failed.workspace.worktree_deleted);
+        assert!(failed.deletion_error.is_some());
+        assert!(!repo.worktree_dir(path).exists());
+        assert_eq!(
+            fs::metadata(&bundle).unwrap().permissions().mode() & 0o777,
+            0o500
+        );
+        let log = fs::read_to_string(logfile).unwrap();
+        for field in [
+            ws.id.to_string().as_str(),
+            path.to_str().unwrap(),
+            "Workspace directory removal",
+            "os error 13",
+        ] {
+            assert!(log.contains(field), "Missing {field}: {log}");
+        }
+
+        let prepared = prepare_for_pool(&pool, &failed.workspace).await.unwrap();
+        assert_eq!(prepared.message, RETRY_CONFIRMATION);
+        busy(&pool, &session, "devserver").await;
+        assert!(prepare_for_pool(&pool, &failed.workspace).await.is_err());
+        assert!(
+            archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+                Ok(true)
+            })
+            .await
+            .is_err()
+        );
+        sqlx::query("UPDATE execution_processes SET status='completed'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let prepared = prepare_for_pool(&pool, &failed.workspace).await.unwrap();
+        let still_failed = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert!(still_failed.workspace.archived && !still_failed.workspace.worktree_deleted);
+        assert!(still_failed.deletion_error.is_some());
+        assert_eq!(
+            still_failed.workspace.updated_at,
+            failed.workspace.updated_at
+        );
+
+        // The operator fixes only the directory on the isolated fixture.
+        fs::set_permissions(&bundle, fs::Permissions::from_mode(0o700)).unwrap();
+        let prepared = prepare_for_pool(&pool, &failed.workspace).await.unwrap();
+        let result = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert!(result.workspace.archived && result.workspace.worktree_deleted);
+        assert!(result.deletion_error.is_none());
+        assert!(!path.exists());
+        assert_eq!(fs::read_to_string(&retained).unwrap(), "keep");
+        assert_eq!(
+            fs::metadata(retained).unwrap().permissions().mode() & 0o777,
+            0o400
+        );
+        git(
+            &repo.path,
+            &["show-ref", "--verify", "refs/heads/archive-fixture"],
+        );
+        assert!(
+            Session::find_by_id(&pool, session.id)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(prepare_for_pool(&pool, &result.workspace).await.is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn manual_archive_checkout_residue_requires_git_ownership_after_correction() {
+        use std::{fs, os::unix::fs::PermissionsExt};
+
+        if unsafe { libc::geteuid() } == 0 || !in_retry_test_instance() {
+            return;
+        }
+        let (_root, pool, ws, repo, _session) = fixture_in(Some(&retry_base())).await;
+        let path = Path::new(ws.container_ref.as_ref().unwrap());
+        let checkout = repo.worktree_dir(path);
+        let bundle = checkout.join("old-bundle");
+        fs::create_dir(&bundle).unwrap();
+        let asset = bundle.join("chunk.js");
+        fs::write(&asset, "retained").unwrap();
+        fs::set_permissions(&asset, fs::Permissions::from_mode(0o400)).unwrap();
+        fs::set_permissions(&bundle, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        let failed = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert!(failed.workspace.archived && !failed.workspace.worktree_deleted);
+        assert!(failed.deletion_error.is_some());
+        fs::set_permissions(&bundle, fs::Permissions::from_mode(0o700)).unwrap();
+        let retry = prepare_for_pool(&pool, &failed.workspace).await;
+        // Git can dismantle registration before returning a directory removal error.
+        if git2::Repository::open(&checkout).is_ok_and(|r| r.is_worktree()) {
+            let result =
+                archive_for_pool(&pool, ws.id, retry.unwrap().confirmation_token, || async {
+                    Ok(true)
+                })
+                .await
+                .unwrap();
+            assert!(result.workspace.worktree_deleted && !path.exists());
+            assert!(result.deletion_error.is_none());
+        } else {
+            assert!(retry.is_err());
+            assert_eq!(fs::read(asset).unwrap(), b"retained");
+            let stored = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+            assert!(stored.archived && !stored.worktree_deleted);
+        }
+    }
+
+    #[tokio::test]
+    async fn manual_archive_retry_rechecks_absent_root_and_other_workspace_claims() {
+        if !in_retry_test_instance() {
+            return;
+        }
+        // Workspace creation preserves the spelling of a configured, symlinked base.
+        let config = tempfile::tempdir().unwrap();
+        let real = config.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        let alias = config.path().join("alias");
+        std::os::unix::fs::symlink(real, &alias).unwrap();
+        worktree_manager::WorktreeManager::set_workspace_dir_override(alias);
+        let (root, pool, ws, repo, _session) = fixture_in(Some(&retry_base())).await;
+        let path = Path::new(ws.container_ref.as_ref().unwrap());
+        WorkspaceManager::cleanup_workspace_strict(path, std::slice::from_ref(&repo))
+            .await
+            .unwrap();
+        Workspace::set_archived(&pool, ws.id, true).await.unwrap();
+        let ws = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        std::fs::create_dir(path).unwrap();
+        assert!(
+            archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+                Ok(true)
+            })
+            .await
+            .is_err()
+        );
+        assert!(path.is_dir());
+
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        let other = Workspace::create(
+            &pool,
+            &CreateWorkspace {
+                branch: "other".into(),
+                name: None,
+            },
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        Workspace::update_container_ref(&pool, other.id, path.to_str().unwrap())
+            .await
+            .unwrap();
+        assert!(
+            archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+                Ok(true)
+            })
+            .await
+            .is_err()
+        );
+        assert!(prepare_for_pool(&pool, &ws).await.is_err());
+        assert!(path.is_dir());
+        assert!(
+            !Workspace::find_by_id(&pool, ws.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .worktree_deleted
+        );
+        sqlx::query("UPDATE workspaces SET container_ref=NULL WHERE id=?")
+            .bind(other.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        std::fs::remove_dir(path).unwrap();
+        // Reconcile the absent Workspace even if its registered source is now offline.
+        std::fs::rename(&repo.path, root.path().join("offline-source")).unwrap();
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        let result = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert!(result.workspace.archived && result.workspace.worktree_deleted);
+        assert!(result.deletion_error.is_none());
+        assert!(!path.exists());
+        assert!(prepare_for_pool(&pool, &result.workspace).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn manual_archive_retry_reconciles_absent_root_with_git_registration() {
+        if !in_retry_test_instance() {
+            return;
+        }
+        let (_root, pool, ws, repo, _session) = fixture_in(Some(&retry_base())).await;
+        let path = Path::new(ws.container_ref.as_ref().unwrap());
+        let registrations = repo.path.join(".git/worktrees");
+        std::fs::remove_dir_all(path).unwrap();
+        assert!(registrations.read_dir().unwrap().next().is_some());
+        Workspace::set_archived(&pool, ws.id, true).await.unwrap();
+        let ws = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        let result = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert!(result.workspace.archived && result.workspace.worktree_deleted);
+        assert!(result.deletion_error.is_none());
+        assert!(registrations.read_dir().unwrap().next().is_none());
+        git(
+            &repo.path,
+            &["show-ref", "--verify", "refs/heads/archive-fixture"],
+        );
+    }
+
+    #[tokio::test]
+    async fn manual_archive_keeps_external_folder_and_refuses_cleanup_retry() {
+        let (root, pool, ws, _repo, _session) = fixture().await;
+        let external = root.path().join("external");
+        std::fs::create_dir(&external).unwrap();
+        std::fs::write(external.join("keep"), b"retained").unwrap();
+        sqlx::query("UPDATE workspaces SET container_ownership='external',workspace_kind='direct_folder',container_ref=? WHERE id=?")
+            .bind(external.to_str().unwrap()).bind(ws.id).execute(&pool).await.unwrap();
+        let ws = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
+        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
+        let result = archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
+            Ok(true)
+        })
+        .await
+        .unwrap();
+        assert!(result.workspace.archived && !result.workspace.worktree_deleted);
+        assert!(result.deletion_error.is_none());
+        assert!(prepare_for_pool(&pool, &result.workspace).await.is_err());
+        assert_eq!(std::fs::read(external.join("keep")).unwrap(), b"retained");
     }
     #[tokio::test]
     async fn manual_archive_rejects_agent_and_integration_and_unsettled_script() {
