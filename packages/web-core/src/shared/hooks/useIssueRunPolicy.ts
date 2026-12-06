@@ -41,7 +41,8 @@ export function useWorkspaceIssueRunPolicy(workspaceId?: string) {
     linkedWorkspace?.issue_id
   );
   const linkUnknown = Boolean(
-    workspaceId && !linkedWorkspace && (!user || user.isLoading || user.error)
+    workspaceId &&
+      (user?.error || (!linkedWorkspace && (!user || user.isLoading)))
   );
   return { linkedWorkspace, reviewOnly: reviewOnly || linkUnknown };
 }

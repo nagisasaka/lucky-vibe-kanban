@@ -161,6 +161,32 @@ test("unknown links and Issue policies use REVIEW while SessionChatBox still sen
     normalError = false;
     await page.clock.fastForward(31_000);
     await expect(normal.getByLabel("Mode")).toHaveText("code");
+
+    linkError = true;
+    const failedLinkRefresh = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/user_workspaces") &&
+        response.status() === 503,
+    );
+    await page.clock.fastForward(31_000);
+    await failedLinkRefresh;
+    await expect(normal.getByLabel("Mode")).toHaveText("review");
+    await expect(normal.getByText("Saved CODE draft")).toBeVisible();
+    await normal.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(normal.getByLabel("Action")).toHaveText("send:review");
+    await existing.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(existing.getByLabel("Action")).toHaveText("stopped");
+    await existing.getByRole("button", { name: "Steer", exact: true }).click();
+    await expect(existing.getByLabel("Action")).toHaveText("steered");
+
+    linkError = false;
+    const recoveredLinks = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/user_workspaces") && response.ok(),
+    );
+    await page.clock.fastForward(31_000);
+    await recoveredLinks;
+    await expect(normal.getByLabel("Mode")).toHaveText("code");
     assert.deepEqual(requests, new Set(["normal", "review"]));
   } finally {
     await browser.close();
