@@ -21,7 +21,7 @@ async fn board_fixture(pool: &SqlitePool, workspace: Uuid) -> Uuid {
     }
     sqlx::query("INSERT INTO local_issues(id,project_id,status_id) SELECT ?,project_id,id FROM local_project_statuses WHERE project_id=? AND name='Ready'")
         .bind(issue).bind(project).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(pool)
@@ -237,7 +237,7 @@ async fn kanban_old_workspace_cannot_overwrite_newer_run() {
         .unwrap();
     lifecycle(&pool, &old, &old_attempt, 1, AgentRunStatus::Running, true).await;
     let (session, workspace) = insert_anchors(&pool).await;
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(&pool)
@@ -322,7 +322,7 @@ async fn kanban_newest_success_waits_for_older_active_run_to_settle() {
             .unwrap();
         lifecycle(&pool, &old, &old_attempt, 1, AgentRunStatus::Running, true).await;
         let (session, workspace) = insert_anchors(&pool).await;
-        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+        sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
             .bind(workspace)
             .bind(issue)
             .execute(&pool)
@@ -477,7 +477,7 @@ async fn kanban_unstarted_newer_failure_does_not_block_older_actual_start() {
         .await
         .unwrap();
     let (session, workspace) = insert_anchors(&pool).await;
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(&pool)
@@ -513,7 +513,7 @@ async fn kanban_actual_start_order_ignores_admission_delivery_and_completion_ord
                     .await
                     .unwrap();
                 let (session, workspace) = insert_anchors(&pool).await;
-                sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+                sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
                     .bind(workspace)
                     .bind(issue)
                     .execute(&pool)
@@ -1166,7 +1166,7 @@ async fn linked_run(
     mode: executors::profile::ExecutionMode,
 ) -> (AgentRunRequestEnvelope, RunAttemptRequest) {
     let (session, workspace) = insert_anchors(pool).await;
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(pool)
@@ -2226,6 +2226,149 @@ async fn todo_review_ownership_keeps_all_launch_paths_review_only() {
     )
     .await;
     assert_eq!(board_status(&pool, issue).await, "Ready");
+}
+
+#[tokio::test]
+async fn todo_review_unlink_restores_or_transfers_to_a_linked_peer() {
+    use executors::profile::ExecutionMode::Review;
+
+    for peer_phase in [
+        None,
+        Some(AgentRunStatus::Running),
+        Some(AgentRunStatus::Starting),
+    ] {
+        let pool = setup_pool().await;
+        let (session, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        manual_status(&pool, issue, "TODO").await;
+        let (owner, attempt) = linked_run(&pool, issue, "detached-owner", Review).await;
+        lifecycle(&pool, &owner, &attempt, 1, AgentRunStatus::Running, true).await;
+        let mut next_owner = None;
+        if let Some(phase) = peer_phase {
+            let (peer, peer_attempt) = linked_run(&pool, issue, "remaining-review", Review).await;
+            lifecycle(&pool, &peer, &peer_attempt, 1, phase, true).await;
+            next_owner = Some((peer, peer_attempt));
+        }
+
+        unlink_workspace_from_issue(&pool, owner.workspace.workspace_id)
+            .await
+            .unwrap();
+        let expected_column = if next_owner.is_some() {
+            "In Progress"
+        } else {
+            "TODO"
+        };
+        assert_eq!(board_status(&pool, issue).await, expected_column);
+        let actual_owner: Option<Uuid> =
+            sqlx::query_scalar("SELECT agent_status_owner FROM local_issues WHERE id = ?")
+                .bind(issue)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            actual_owner,
+            next_owner
+                .as_ref()
+                .map(|(_, attempt)| attempt.run_attempt_id)
+        );
+        if next_owner.is_none() {
+            assert_eq!(board_rank(&pool, issue).await, -2.0);
+        }
+        unlink_workspace_from_issue(&pool, owner.workspace.workspace_id)
+            .await
+            .unwrap();
+
+        // A run on the detached workspace may still be executing. Late events
+        // must stay out of the replacement Issue, including before Running was projected.
+        let (late, mut late_attempt) = requests(session, workspace, "late-review");
+        late_attempt.executor_config.execution_mode = Some(Review);
+        AgentRunRecord::persist_identity_before_launch(&pool, &late, &late_attempt)
+            .await
+            .unwrap();
+        unlink_workspace_from_issue(&pool, workspace).await.unwrap();
+        let (_, other_workspace) = insert_anchors(&pool).await;
+        let replacement = board_fixture(&pool, other_workspace).await;
+        manual_status(&pool, replacement, "TODO").await;
+        sqlx::query("INSERT INTO local_workspace_links (workspace_id,issue_id,created_at) VALUES (?,?,'2099-01-01T00:00:00Z')")
+            .bind(workspace).bind(replacement).execute(&pool).await.unwrap();
+        lifecycle(
+            &pool,
+            &late,
+            &late_attempt,
+            1,
+            AgentRunStatus::Running,
+            true,
+        )
+        .await;
+        assert_eq!(board_status(&pool, replacement).await, "TODO");
+        assert_eq!(board_rank(&pool, replacement).await, 0.0);
+
+        // Relinking the original owner to the original Issue also starts a new
+        // association. Its old terminal event cannot replace the remaining owner.
+        sqlx::query("INSERT INTO local_workspace_links (workspace_id,issue_id,created_at) VALUES (?,?,'2099-01-01T00:00:00Z')")
+            .bind(owner.workspace.workspace_id).bind(issue).execute(&pool).await.unwrap();
+        let mut terminal = event(&owner, &attempt, 2);
+        terminal.payload = AgentEventPayload::LifecycleChanged {
+            status: AgentRunStatus::Succeeded,
+        };
+        assert_eq!(
+            AgentEventRecord::append_and_project(&pool, &terminal)
+                .await
+                .unwrap(),
+            ReducerApply::Applied
+        );
+        assert_eq!(
+            AgentEventRecord::append_and_project(&pool, &terminal)
+                .await
+                .unwrap(),
+            ReducerApply::Duplicate
+        );
+        assert_eq!(board_status(&pool, issue).await, expected_column);
+        if let Some((peer, peer_attempt)) = next_owner {
+            lifecycle(
+                &pool,
+                &peer,
+                &peer_attempt,
+                2,
+                AgentRunStatus::Cancelled,
+                true,
+            )
+            .await;
+            assert_eq!(board_status(&pool, issue).await, "TODO");
+        }
+    }
+}
+
+#[tokio::test]
+async fn todo_review_unlink_of_last_peer_settles_terminal_owner_unless_manually_moved() {
+    use executors::profile::ExecutionMode::Review;
+
+    for (manual, unlink_owner) in [(false, false), (true, false), (false, true)] {
+        let pool = setup_pool().await;
+        let (_, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        manual_status(&pool, issue, "TODO").await;
+        let (owner, attempt) = linked_run(&pool, issue, "terminal-owner", Review).await;
+        let (peer, peer_attempt) = linked_run(&pool, issue, "last-peer", Review).await;
+        lifecycle(&pool, &owner, &attempt, 1, AgentRunStatus::Running, true).await;
+        lifecycle(&pool, &owner, &attempt, 2, AgentRunStatus::Succeeded, true).await;
+        assert_eq!(board_status(&pool, issue).await, "In Progress");
+        if manual {
+            manual_status(&pool, issue, "Ready").await;
+        }
+        let detached = if unlink_owner { &owner } else { &peer };
+        unlink_workspace_from_issue(&pool, detached.workspace.workspace_id)
+            .await
+            .unwrap();
+        if unlink_owner {
+            assert_eq!(board_status(&pool, issue).await, "In Progress");
+        }
+        lifecycle(&pool, &peer, &peer_attempt, 1, AgentRunStatus::Failed, true).await;
+        assert_eq!(
+            board_status(&pool, issue).await,
+            if manual { "Ready" } else { "TODO" }
+        );
+    }
 }
 
 #[tokio::test]

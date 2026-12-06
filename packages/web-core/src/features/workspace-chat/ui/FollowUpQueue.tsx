@@ -12,7 +12,7 @@ type Props = {
   running: boolean;
   error?: string;
   onEdit: (operation: Parameters<typeof queueApi.edit>[1]) => Promise<void>;
-  onResume: () => Promise<void>;
+  onResume?: () => Promise<void>;
 };
 
 export function FollowUpQueue({
@@ -47,7 +47,7 @@ export function FollowUpQueue({
           {t('followUpQueue.title', { count: messages.length })}
           {paused ? ` · ${t('followUpQueue.paused')}` : ''}
         </strong>
-        {!running && messages.length > 0 && (
+        {onResume && !running && messages.length > 0 && (
           <button
             type="button"
             disabled={busy}

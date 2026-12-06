@@ -4389,7 +4389,10 @@ mod tests {
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB,
                                        updated_at TEXT NOT NULL DEFAULT (datetime('now','subsec')),
                                        sort_order REAL NOT NULL DEFAULT 0);
-            CREATE TABLE local_workspace_links (workspace_id BLOB, issue_id BLOB);
+            CREATE TABLE local_workspace_links (
+                workspace_id BLOB, issue_id BLOB,
+                created_at TEXT NOT NULL DEFAULT (datetime('now','subsec'))
+            );
             ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT NOT NULL DEFAULT 'code';
             CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
             CREATE TABLE generated_issue_status (workspace_id BLOB PRIMARY KEY);

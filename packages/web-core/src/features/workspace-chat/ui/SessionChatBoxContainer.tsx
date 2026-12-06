@@ -276,10 +276,13 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     (w) => w.local_workspace_id === workspaceId
   );
   const approvalProjectId = linkedWorkspace?.project_id;
-  const { reviewOnly: issueReviewOnly, loadingIssueRunPolicy: loadingIssue } =
-    useIssueRunPolicy(linkedWorkspace?.project_id, linkedWorkspace?.issue_id);
-  const loadingIssueRunPolicy =
-    loadingIssue || Boolean(workspaceId && userContext?.isLoading);
+  const {
+    reviewOnly: issueReviewOnly,
+    issueRunPolicyPending,
+    issueRunPolicyUnavailable,
+  } = useIssueRunPolicy(linkedWorkspace?.project_id, linkedWorkspace?.issue_id);
+  const waitingForIssuePolicy =
+    issueRunPolicyPending || Boolean(workspaceId && userContext?.isLoading);
   const consultation = props.consultation;
   const reviewOnly = Boolean(consultation) || issueReviewOnly;
   const queryClient = useQueryClient();
@@ -595,6 +598,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     isNewSessionMode ? undefined : sessionId
   );
   const isSessionConfigReady = isNewSessionMode || sessionConfig.isSuccess;
+  const canSubmitRun = isSessionConfigReady && !waitingForIssuePolicy;
   // Restore only this Session's immutable launch settings. A fresh Session
   // starts with an explicit preference or the user's defaults, not a sibling.
   const latestConfig = useMemo(() => {
@@ -839,12 +843,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
   );
 
   const handleSend = useCallback(async () => {
-    if (
-      !isSessionConfigReady ||
-      loadingIssueRunPolicy ||
-      attachmentUploadInProgress()
-    )
-      return;
+    if (!canSubmitRun || attachmentUploadInProgress()) return;
     if (!executorConfig || (consultation && !localMessage.trim())) return;
     const submission = {
       ...currentDraft.current,
@@ -893,8 +892,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     }
   }, [
     onScrollToBottom,
-    isSessionConfigReady,
-    loadingIssueRunPolicy,
+    canSubmitRun,
     attachmentUploadInProgress,
     executorConfig,
     getDraftRevision,
@@ -942,8 +940,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     async (steer: boolean) => {
       if (
         attachmentUploadInProgress() ||
-        !isSessionConfigReady ||
-        (!steer && loadingIssueRunPolicy) ||
+        !(steer ? isSessionConfigReady : canSubmitRun) ||
         (consultation &&
           (steer || consultationQueuePending.current || !localMessage.trim()))
       )
@@ -1049,7 +1046,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     },
     [
       isSessionConfigReady,
-      loadingIssueRunPolicy,
+      canSubmitRun,
       attachmentUploadInProgress,
       isCurrentSubmission,
       getDraftRevision,
@@ -1173,7 +1170,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       !editContext.activeEdit ||
       !localMessage.trim() ||
       !submissionConfig ||
-      loadingIssueRunPolicy
+      waitingForIssuePolicy
     )
       return;
     editRetryMutation.mutate({
@@ -1187,7 +1184,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     editContext.activeEdit,
     localMessage,
     submissionConfig,
-    loadingIssueRunPolicy,
+    waitingForIssuePolicy,
     branchStatus,
     processes,
     editRetryMutation,
@@ -1460,8 +1457,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         hasWorkspace: !!workspaceId,
         canPrepareInitialWorkspace,
         hasSession: !!sessionId,
-        hasExecutor:
-          !!executorConfig && isSessionConfigReady && !loadingIssueRunPolicy,
+        hasExecutor: !!executorConfig && canSubmitRun,
         isNewSessionMode,
         hasPriorAgentRun: (canonicalTimeline?.runs.length ?? 0) > 0,
         isAgentRunActive,
@@ -1488,8 +1484,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       workspaceId,
       sessionId,
       executorConfig,
-      isSessionConfigReady,
-      loadingIssueRunPolicy,
+      canSubmitRun,
       isNewSessionMode,
       canonicalTimeline?.runs.length,
       canonicalTimeline?.isTerminal,
@@ -1589,7 +1584,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
             {t('modelSelector.modeReview')}
           </span>
         )}
-        {effectiveExecutor && (
+        {effectiveExecutor && !waitingForIssuePolicy && (
           <ModelSelectorContainer
             discovery={discovery}
             agent={effectiveExecutor}
@@ -1686,7 +1681,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
       }
       onResumeSaved={
         !reviewOnly &&
-        !loadingIssueRunPolicy &&
+        !waitingForIssuePolicy &&
         !isNewSessionMode &&
         sessionId &&
         session?.executor === 'CODEX'
@@ -1772,7 +1767,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         running={isAgentRunActive || isStandaloneScriptActive}
         error={consultationQueueError ?? queueError}
         onEdit={editQueue}
-        onResume={resumeQueue}
+        onResume={waitingForIssuePolicy ? undefined : resumeQueue}
       />
       {steerMutation.error && (
         <p role="alert" className="text-error">
@@ -1908,10 +1903,12 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
         error={
           sessionConfig.error
             ? t('tasks:sessionRuntime.configUnavailable')
-            : (sendError ??
-              (attachmentUploadFailed
-                ? t('common:kanban.attachments.placementFailed')
-                : undefined))
+            : issueRunPolicyUnavailable
+              ? t('common:modelSelector.issuePolicyUnavailable')
+              : (sendError ??
+                (attachmentUploadFailed
+                  ? t('common:kanban.attachments.placementFailed')
+                  : undefined))
         }
         agent={effectiveExecutor}
         todos={todos}

@@ -1808,6 +1808,7 @@ fn merge_provider_session_metadata(
 #[path = "agent_runtime_kanban.rs"]
 mod kanban;
 use kanban::sync_kanban_lifecycle;
+pub use kanban::unlink_workspace_from_issue;
 
 impl AgentEventRecord {
     /// Atomically append all durable semantics from one process-host response,
@@ -2562,7 +2563,10 @@ mod tests {
             CREATE TABLE scratch (id BLOB, scratch_type TEXT, payload TEXT);
             CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, name TEXT, color TEXT, sort_order INTEGER, hidden INTEGER, kind TEXT);
             CREATE TABLE local_issues (id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB, updated_at TEXT NOT NULL DEFAULT (datetime('now','subsec')), sort_order REAL NOT NULL DEFAULT 0);
-            CREATE TABLE local_workspace_links (workspace_id BLOB, issue_id BLOB);
+            CREATE TABLE local_workspace_links (
+                workspace_id BLOB, issue_id BLOB,
+                created_at TEXT NOT NULL DEFAULT (datetime('now','subsec'))
+            );
             ALTER TABLE agent_runs ADD COLUMN execution_mode TEXT;
             CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
             CREATE TABLE generated_issue_status (workspace_id BLOB PRIMARY KEY);

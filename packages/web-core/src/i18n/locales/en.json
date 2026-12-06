@@ -1426,6 +1426,7 @@
         "planHint": "Prepare a plan and stop. Start a separate Code or Goal run to implement it.",
         "modeGoal": "Goal",
         "reviewHint": "Review and investigate; report findings and stop. Implementation requires a separate instruction.",
+        "issuePolicyUnavailable": "The Issue’s run policy is unavailable. Sending will be available after synchronization recovers.",
         "todoRunHint": "Only Review is available. Move the Issue to Ready to start implementation.",
         "executionMode": "Execution mode",
         "goalSettings": "Goal settings",

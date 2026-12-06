@@ -26,8 +26,12 @@ export function useIssueRunPolicy(
   );
   const selectedIssue = selected.data.find((row) => row.id === issueId);
 
+  const reviewOnly = boardPolicy ?? selectedIssue?.review_only;
+  const policyPending = Boolean(issueId && reviewOnly === undefined);
+
   return {
-    reviewOnly: boardPolicy ?? selectedIssue?.review_only ?? false,
-    loadingIssueRunPolicy: enabled && selected.isLoading,
+    reviewOnly: reviewOnly ?? false,
+    issueRunPolicyPending: policyPending,
+    issueRunPolicyUnavailable: policyPending && !selected.isLoading,
   };
 }

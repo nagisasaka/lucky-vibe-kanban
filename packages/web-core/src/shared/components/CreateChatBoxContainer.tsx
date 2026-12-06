@@ -98,10 +98,8 @@ export function CreateChatBoxContainer({
     setExecutorConfig: setDraftConfig,
   } = useCreateMode();
 
-  const { reviewOnly, loadingIssueRunPolicy } = useIssueRunPolicy(
-    linkedIssue?.remoteProjectId,
-    linkedIssue?.issueId
-  );
+  const { reviewOnly, issueRunPolicyPending, issueRunPolicyUnavailable } =
+    useIssueRunPolicy(linkedIssue?.remoteProjectId, linkedIssue?.issueId);
   const { createWorkspace } = useCreateWorkspace();
   const destination = useCurrentAppDestination();
   const hostId = useMemo(
@@ -197,7 +195,7 @@ export function CreateChatBoxContainer({
   const needsGoalChoice =
     canUseIssueGoal && issuePrefill === undefined && !!message.trim();
   const canSubmit =
-    !loadingIssueRunPolicy &&
+    !issueRunPolicyPending &&
     hasValidWorkspaceTarget &&
     (message.trim().length > 0 || canUseIssueGoal) &&
     effectiveExecutor !== null;
@@ -317,7 +315,7 @@ export function CreateChatBoxContainer({
   const modelSelectorNode =
     effectiveExecutor || stagedResumeSession ? (
       <>
-        {effectiveExecutor && (
+        {effectiveExecutor && !issueRunPolicyPending && (
           <ModelSelectorContainer
             agent={effectiveExecutor}
             reviewOnly={reviewOnly}
@@ -566,7 +564,7 @@ export function CreateChatBoxContainer({
                     />
                   }
                   onSend={() => void handleSubmit()}
-                  sendDisabled={needsGoalChoice || loadingIssueRunPolicy}
+                  sendDisabled={needsGoalChoice || issueRunPolicyPending}
                   allowEmptyPrompt={canUseIssueGoal}
                   isSending={createWorkspace.isPending}
                   disabled={!hasWorkspaceTarget}
@@ -577,7 +575,11 @@ export function CreateChatBoxContainer({
                     afterSelector: resumePickerNode,
                   }}
                   formatExecutorLabel={toPrettyCase}
-                  error={displayError}
+                  error={
+                    issueRunPolicyUnavailable
+                      ? t('modelSelector.issuePolicyUnavailable')
+                      : displayError
+                  }
                   repoIds={
                     workspaceMode === 'worktree' && selectedRepo
                       ? repos.map((r) => r.id)
