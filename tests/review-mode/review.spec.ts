@@ -1337,8 +1337,9 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect(planned.status, JSON.stringify(planned)).toBe("succeeded");
     await expect
       .poll(() => initialPrompt(planned.result.agent_run_id))
-      .toContain(`stdio MCP get_issue with issue_id=${stdioIssue.id}`);
+      .toContain("stdio MCP get_issue({})");
     const explicitPrompt = (await initialPrompt(planned.result.agent_run_id))!;
+    expect(explicitPrompt).toContain(`returned id=${stdioIssue.id}`);
     expect(explicitPrompt.startsWith(`${manual}\n\n`)).toBe(true);
     expect(explicitPrompt).not.toContain(stdioBody);
     expect(explicitPrompt).not.toContain(stdioCriteria);

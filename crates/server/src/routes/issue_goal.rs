@@ -122,7 +122,7 @@ impl IssueLaunchSpec {
 
     fn specification_read_hint(&self) -> String {
         format!(
-            "Before working, use stdio MCP get_issue with issue_id={} and verify project_id={}. Read the complete current specification (body and acceptance criteria). Follow next_offset with page_revision as expected_revision when paged.",
+            "The linked Issue is available through stdio MCP get_issue({{}}). Before working, verify the returned id={} and project_id={} and read the complete current specification (body and acceptance criteria). Follow next_offset with page_revision as expected_revision when paged.",
             self.issue_id, self.project_id
         )
     }
@@ -262,7 +262,11 @@ mod tests {
                 .workspace_prompt(&config, manual, false, None)
                 .unwrap();
             assert!(explicit.starts_with(manual));
-            assert!(explicit.contains("stdio MCP get_issue"));
+            assert!(explicit.contains("stdio MCP get_issue({})"));
+            assert!(explicit.contains(&format!(
+                "returned id={} and project_id={}",
+                issue.issue_id, issue.project_id
+            )));
             assert!(!explicit.contains("仕様書"));
             assert!(!explicit.contains("独立した受入条件"));
             assert_eq!(
