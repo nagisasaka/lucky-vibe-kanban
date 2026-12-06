@@ -15,6 +15,7 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createInterface } from "node:readline";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
+import { checkReceiptRecovery } from "./receipt-recovery.mjs";
 const workspace = resolve("../.lvk");
 const scratch = await access(workspace).then(
   () => resolve(workspace, "local"),
@@ -520,6 +521,13 @@ try {
   assert.ok(!("deleted_issue_id" in removed));
   console.log(
     "PASS: real stdio MCP diff, default specification paging, explicit result reads and durable receipts.",
+  );
+  await checkReceiptRecovery(
+    rpc,
+    instance,
+    project,
+    issues[9].data,
+    issues[10].data,
   );
 } catch (error) {
   await writeFile(resolve(scratch, "project-keys-server.log"), logs);

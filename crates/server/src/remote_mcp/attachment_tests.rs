@@ -262,6 +262,13 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         let (mut remote, auth, provider) = tests::fixture().await;
         remote.pool = pool.clone();
         let http = environment_tests::serve(remote.clone(), auth).await;
+        // Exercise the native HTTP context and issuer boundary on the same linked fixture.
+        let self_issue = stdio("get_issue", json!({}), Some(workspace)).await?;
+        assert_eq!(self_issue["structuredContent"]["id"], json!(issue));
+        let self_project = stdio("get_project", json!({}), Some(workspace)).await?;
+        assert_eq!(self_project["structuredContent"]["id"], json!(project));
+        let stale = stdio("get_issue", json!({"issue_id":"MAT-1"}), Some(Uuid::new_v4())).await?;
+        assert_eq!(stale["structuredContent"]["error"]["recovery"], "reconnect_current_run");
         let png = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../packages/public/favicon.png"))?;
         let attach_url = format!("/api/local/projects/{project}/issues/{issue}/attachments");
         let boundary = "lvk-test-image-boundary";
@@ -302,6 +309,15 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         ensure!(settled["result"]["attachment_id"] == document_id);
         let repeat = http.value(attachments::UPLOAD, upload.clone()).await;
         ensure!(repeat["result"]["attachment_id"] == document_id);
+        let mut by_key = upload.clone();
+        by_key["project_id"] = json!("MAT");
+        by_key["issue_id"] = json!("mat-1");
+        assert_eq!(http.value(attachments::UPLOAD, by_key).await, *saved);
+        let lookup = stdio("get_operation", json!({"request_id":request_id}), Some(workspace)).await?;
+        assert_eq!(lookup["structuredContent"]["error"]["category"], "not_found");
+        let (denied, _) = http.rpc("foreign", "tools/call", json!({"name":"create_issue_version",
+            "arguments":{"request_id":request_id,"issue_id":issue,"source_version_id":initial_version.0}})).await;
+        assert!(matches!(denied, 401 | 403));
 
         for (field, value) in [
             ("issue_id", json!(other_issue)),
@@ -380,6 +396,11 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         sqlx::query("UPDATE workspaces SET archived=0 WHERE id=?").bind(workspace).execute(pool).await?;
         sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?").bind(workspace).execute(pool).await?;
         ensure!(stdio(attachments::UPLOAD, args, Some(workspace)).await?["isError"] == true);
+        let unlinked = stdio("get_issue", json!({}), Some(workspace)).await?;
+        assert!(unlinked["structuredContent"]["error"]["message"].as_str().unwrap().contains("target_required"));
+        assert_eq!(stdio("get_issue", json!({"issue_id":"MAT-1"}), Some(workspace)).await?["structuredContent"]["id"], json!(issue));
+        let missing = stdio("get_project", json!({}), Some(workspace)).await?;
+        assert_eq!(missing["structuredContent"]["error"]["message"], "project_required: supply project_id");
 
         // The same preflight snapshot must fail under the write transaction if
         // linkage changes before saving, even if the file was already read.
