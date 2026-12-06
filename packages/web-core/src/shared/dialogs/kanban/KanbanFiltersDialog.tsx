@@ -7,7 +7,7 @@ import {
   UsersIcon,
 } from '@phosphor-icons/react';
 import type { IssuePriority, Tag } from 'shared/remote-types';
-import type { OrganizationMemberWithProfile } from 'shared/types';
+import type { BoardMemberProfile } from '@/shared/hooks/useBoardMembers';
 import { cn } from '@/shared/lib/utils';
 import {
   KANBAN_ASSIGNEE_FILTER_VALUES,
@@ -43,7 +43,7 @@ interface KanbanFiltersDialogProps {
   projectId: string;
   currentUserId: string | null;
   tags: Tag[];
-  users: OrganizationMemberWithProfile[];
+  users: BoardMemberProfile[];
   filters: KanbanFilterState;
   showSubIssues: boolean;
   showWorkspaces: boolean;
@@ -143,7 +143,7 @@ export function KanbanFiltersDialog({
   );
 
   const usersById = useMemo(() => {
-    const map = new Map<string, OrganizationMemberWithProfile>();
+    const map = new Map<string, BoardMemberProfile>();
     for (const user of users) {
       map.set(user.user_id, user);
     }
@@ -161,7 +161,7 @@ export function KanbanFiltersDialog({
 
           return usersById.get(id);
         })
-        .filter((member): member is OrganizationMemberWithProfile => !!member);
+        .filter((member): member is BoardMemberProfile => !!member);
 
       if (resolved.length === 0) {
         return (

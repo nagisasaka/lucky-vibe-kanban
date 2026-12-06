@@ -6,6 +6,7 @@ import {
   type WorkspaceTokenUsage,
   type ReplaceProfilesRequest,
   type RecentModelsPatch,
+  type BoardMembersResponse,
   ApprovalStatus,
   ApiResponse,
   Config,
@@ -53,9 +54,6 @@ import {
   WorkspaceFileContent,
   WorkspaceFileDirectoryResponse,
   WorkspaceFileTreeResponse,
-  ListOrganizationsResponse,
-  OrganizationMemberWithProfile,
-  ListMembersResponse,
   OpenEditorResponse,
   OpenEditorRequest,
   PrError,
@@ -90,7 +88,6 @@ import {
   NativeSessionDiscoveryState,
   WorkspaceWikiSnapshot,
 } from 'shared/types';
-import type { Project as RemoteProject } from 'shared/remote-types';
 import type { WorkspaceWithSession } from '@/shared/types/attempt';
 import { createWorkspaceWithSession } from '@/shared/types/attempt';
 import { resolveHostRequestScope } from '@/shared/lib/hostRequestScope';
@@ -182,35 +179,6 @@ export interface NativeAgentSessionPreview {
 
 // Result type for endpoints that need typed errors
 export type Result<T, E> = Ok<T> | Err<E>;
-
-type ListRemoteProjectsResponse = {
-  projects: RemoteProject[];
-};
-
-export type OrganizationBillingStatus =
-  | 'free'
-  | 'active'
-  | 'past_due'
-  | 'cancelled'
-  | 'requires_subscription';
-
-export interface OrganizationBillingStatusResponse {
-  status: OrganizationBillingStatus;
-  billing_enabled: boolean;
-  can_manage_billing: boolean;
-  seat_info: {
-    current_members: number;
-    free_seats: number;
-    requires_subscription: boolean;
-    subscription: {
-      status: string;
-      current_period_end: string;
-      cancel_at_period_end: boolean;
-      quantity: number;
-      unit_amount: number;
-    } | null;
-  } | null;
-}
 
 // Special handler for Result-returning endpoints
 const handleApiResponseAsResult = async <T, E>(
@@ -1445,36 +1413,11 @@ const handleRemoteResponse = async <T>(response: Response): Promise<T> => {
   return response.json() as Promise<T>;
 };
 
-// Organizations API
-export const organizationsApi = {
-  getMembers: async (
-    orgId: string
-  ): Promise<OrganizationMemberWithProfile[]> => {
-    const response = await makeRemoteRequest(
-      `/v1/organizations/${orgId}/members`
-    );
-    const result = await handleRemoteResponse<ListMembersResponse>(response);
-    return result.members;
-  },
-
-  getUserOrganizations: async (): Promise<ListOrganizationsResponse> => {
-    const response = await makeRemoteRequest('/v1/organizations');
-    return handleRemoteResponse<ListOrganizationsResponse>(response);
-  },
-};
-
-export const remoteProjectsApi = {
-  listByOrganization: async (
-    organizationId: string
-  ): Promise<RemoteProject[]> => {
-    const response = await makeRequest(
-      `/api/board/projects?organization_id=${encodeURIComponent(organizationId)}`
-    );
-    const result =
-      await handleApiResponse<ListRemoteProjectsResponse>(response);
-    return result.projects;
-  },
-};
+export async function listBoardMembers() {
+  const response = await makeRemoteRequest('/v1/members');
+  const result = await handleRemoteResponse<BoardMembersResponse>(response);
+  return result.members;
+}
 
 // Scratch API
 export const scratchApi = {

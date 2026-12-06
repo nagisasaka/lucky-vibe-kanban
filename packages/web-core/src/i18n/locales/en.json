@@ -104,7 +104,6 @@
         "currentDisabled": "Cannot select the current branch"
       },
       "orgSwitcher": {},
-      "personal": "Personal",
       "oauth": {},
       "onboardingSignIn": {},
       "toolbar": {
@@ -2764,16 +2763,14 @@
           "title": "Projects",
           "description": "Manage project details, boards, and the workspace used on this device.",
           "loading": "Loading remote projects...",
-          "loadError": "Failed to load organizations",
+          "loadError": "Failed to load projects",
           "noProjects": "No projects yet. Create one to get started.",
-          "selectOrg": "Select an organization",
           "createSuccess": "Project created successfully",
           "deleteSuccess": "Project deleted successfully",
           "nameRequired": "Project name is required",
           "saveSuccess": "Project updated successfully",
           "saveError": "Project update could not be confirmed. Check the current project before trying again.",
           "columns": {
-            "organizations": "Organizations",
             "projects": "Projects"
           },
           "actions": {
@@ -3874,7 +3871,7 @@
     "projects": {
       "createProjectDialog": {
         "title": "Create Project",
-        "description": "Create a new project in this organization.",
+        "description": "Create a new project on this server.",
         "nameLabel": "Project name",
         "namePlaceholder": "Enter project name",
         "selectColor": "Select project color",
@@ -4850,39 +4847,6 @@
           "busy": "Workspace is in use; deletion blocked"
         }
       }
-    },
-    "organization": {
-      "createDialog": {},
-      "inviteDialog": {},
-      "roles": {
-        "member": "Member",
-        "admin": "Admin",
-        "unknown": "Unknown role"
-      },
-      "memberList": {
-        "you": "You"
-      },
-      "invitationList": {},
-      "settings": {
-        "title": "Organization Settings",
-        "description": "Manage organization members and permissions",
-        "selectLabel": "Select Organization",
-        "selectPlaceholder": "Select an organization",
-        "selectHelper": "Choose an organization to view and manage its members",
-        "noOrganizations": "No organizations available",
-        "loadingOrganizations": "Loading organizations...",
-        "loadError": "Failed to load organizations",
-        "dangerZone": "Danger Zone",
-        "dangerZoneDescription": "Irreversible and destructive actions",
-        "deleteOrganization": "Delete Organization",
-        "deleteOrganizationDescription": "Permanently delete this organization and all its data",
-        "confirmDelete": "Are you sure you want to delete {{orgName}}? This action cannot be undone.",
-        "deleteSuccess": "Organization deleted successfully",
-        "deleteError": "Failed to delete organization"
-      },
-      "loginRequired": {},
-      "billing": {},
-      "personalOrg": {}
     }
   }
 }

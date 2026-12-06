@@ -31,21 +31,17 @@ import { KanbanContainer } from '@/features/kanban/ui/KanbanContainer';
 import { useRunObservationIssueRefresh } from '@/features/kanban/ui/useRunObservationIssueRefresh';
 import { useActions } from '@/shared/hooks/useActions';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
+import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
 import { useCurrentKanbanRouteState } from '@/shared/hooks/useCurrentKanbanRouteState';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
-import { useOrganizationProjects } from '@/shared/hooks/useOrganizationProjects';
 import { usePageTitle } from '@/shared/hooks/usePageTitle';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
-import { useUserOrganizations } from '@/shared/hooks/useUserOrganizations';
 import { ProjectProvider } from '@/shared/providers/remote/ProjectProvider';
-import { OrgProvider } from '@/shared/providers/remote/OrgProvider';
 import {
   buildKanbanIssueComposerKey,
   closeKanbanIssueComposer,
 } from '@/shared/stores/useKanbanIssueComposerStore';
-import { useOrganizationStore } from '@/shared/stores/useOrganizationStore';
 import {
   PERSIST_KEYS,
   usePaneSize,
@@ -521,7 +517,7 @@ function ProjectKanbanPanes({
 
 function ProjectKanbanInner({ projectId }: { projectId: string }) {
   const { t } = useTranslation('common');
-  const { projects, isLoading } = useOrgContext();
+  const { data: projects, isLoading } = useBoardProjects();
 
   const project = projects.find((candidate) => candidate.id === projectId);
 
@@ -548,34 +544,6 @@ function ProjectKanbanInner({ projectId }: { projectId: string }) {
       </ProjectMutationsRegistration>
     </ProjectProvider>
   );
-}
-
-/**
- * Hook to find a project by ID, using orgId from Zustand store
- */
-function useFindProjectById(projectId: string | undefined) {
-  const { isLoaded: authLoaded } = useAuth();
-  const { data: orgsData, isLoading: orgsLoading } = useUserOrganizations();
-  const selectedOrgId = useOrganizationStore((s) => s.selectedOrgId);
-  const organizations = orgsData?.organizations ?? [];
-
-  // Use stored org ID, or fall back to first org
-  const orgIdToUse = selectedOrgId ?? organizations[0]?.id ?? null;
-
-  const { data: projects = [], isLoading: projectsLoading } =
-    useOrganizationProjects(orgIdToUse);
-
-  const project = useMemo(() => {
-    if (!projectId) return undefined;
-    return projects.find((candidate) => candidate.id === projectId);
-  }, [projectId, projects]);
-
-  return {
-    project,
-    organizationId: project?.organization_id ?? selectedOrgId,
-    // Include auth loading state - we can't determine project access until auth loads
-    isLoading: !authLoaded || orgsLoading || projectsLoading,
-  };
 }
 
 /**
@@ -626,13 +594,8 @@ export function ProjectKanban() {
     }
   }, [projectId, hasInvalidWorkspaceCreateDraftId, appNavigation]);
 
-  // Find the project and get its organization
-  const { organizationId, isLoading } = useFindProjectById(
-    projectId ?? undefined
-  );
-
   // Show loading while auth state is being determined
-  if (!authLoaded || isLoading) {
+  if (!authLoaded) {
     return (
       <div className="flex items-center justify-center h-full w-full">
         <p className="text-low">{t('states.loading')}</p>
@@ -640,9 +603,7 @@ export function ProjectKanban() {
     );
   }
 
-  // If not signed in, prompt user to log in
-
-  if (!projectId || !organizationId) {
+  if (!projectId) {
     return (
       <div className="flex items-center justify-center h-full w-full">
         <p className="text-low">{t('kanban.noProjectFound')}</p>
@@ -650,9 +611,5 @@ export function ProjectKanban() {
     );
   }
 
-  return (
-    <OrgProvider organizationId={organizationId}>
-      <ProjectKanbanInner projectId={projectId} />
-    </OrgProvider>
-  );
+  return <ProjectKanbanInner projectId={projectId} />;
 }

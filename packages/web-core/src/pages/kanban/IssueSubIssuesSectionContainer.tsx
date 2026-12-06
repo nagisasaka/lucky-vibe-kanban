@@ -4,7 +4,7 @@ import { useParams } from '@tanstack/react-router';
 import { DragDropContext, type DropResult } from '@hello-pangea/dnd';
 import { PlusIcon, LinkIcon } from '@phosphor-icons/react';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { useBoardMembers } from '@/shared/hooks/useBoardMembers';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useActions } from '@/shared/hooks/useActions';
 import { Actions } from '@/shared/actions';
@@ -47,7 +47,8 @@ export function IssueSubIssuesSectionContainer({
     isLoading: projectLoading,
   } = useProjectContext();
 
-  const { membersWithProfilesById, isLoading: orgLoading } = useOrgContext();
+  const { membersWithProfilesById, isLoading: membersLoading } =
+    useBoardMembers();
 
   // Create lookup maps for efficient access
   const statusesById = useMemo(() => {
@@ -143,7 +144,7 @@ export function IssueSubIssuesSectionContainer({
     [subIssues]
   );
 
-  const isLoading = projectLoading || orgLoading;
+  const isLoading = projectLoading || membersLoading;
 
   // Handle clicking '+' to create new sub-issue immediately
   const handleCreateNewSubIssue = useCallback(() => {

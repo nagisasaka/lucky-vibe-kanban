@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { GroupedNotification } from '@/shared/lib/notifications';
 import { getPayload } from '@/shared/lib/notifications';
-import type { OrganizationMemberWithProfile } from 'shared/types';
+import type { BoardMember } from 'shared/types';
 
 export type MessageSegment =
   | { type: 'text'; value: string }
@@ -16,12 +16,8 @@ const emphasis = (value: string): MessageSegment => ({
 });
 const user = (userId: string): MessageSegment => ({ type: 'user', userId });
 
-function getMemberLabel(member?: OrganizationMemberWithProfile): string | null {
-  if (!member) return null;
-  const fullName = [member.first_name, member.last_name]
-    .filter((value): value is string => Boolean(value && value.trim()))
-    .join(' ');
-  return fullName || (member.username?.trim() ? member.username : null);
+function getMemberLabel(member?: BoardMember): string | null {
+  return member?.display_name.trim() || null;
 }
 
 // Translate sentence order before inserting raw segments. Raw payload values are
@@ -176,7 +172,7 @@ export function getGroupedNotificationText(
   group: GroupedNotification,
   t: TFunction<'common'>,
   locale: string,
-  membersByUserId?: Map<string, OrganizationMemberWithProfile>
+  membersByUserId?: Map<string, BoardMember>
 ): string {
   return getGroupedNotificationSegments(group, t, locale)
     .map((segment) =>

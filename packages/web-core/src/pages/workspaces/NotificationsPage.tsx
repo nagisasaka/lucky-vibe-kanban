@@ -4,7 +4,7 @@ import { useRouter } from '@tanstack/react-router';
 import { BellIcon, CheckIcon, ChecksIcon } from '@phosphor-icons/react';
 import { UserAvatar } from '@vibe/ui/components/UserAvatar';
 import { useNotifications } from '@/shared/hooks/useNotifications';
-import { useNotificationMembers } from '@/shared/hooks/useNotificationMembers';
+import { useBoardMembers } from '@/shared/hooks/useBoardMembers';
 import type { GroupedNotification } from '@/shared/lib/notifications';
 import {
   getGroupedNotificationSegments,
@@ -18,7 +18,9 @@ function NotificationMessage({
   membersByUserId,
 }: {
   segments: MessageSegment[];
-  membersByUserId: ReturnType<typeof useNotificationMembers>['membersByUserId'];
+  membersByUserId: ReturnType<
+    typeof useBoardMembers
+  >['membersWithProfilesById'];
 }) {
   const { t } = useTranslation('common');
   return (
@@ -72,7 +74,9 @@ export function NotificationsPage() {
     error,
     retry,
   } = useNotifications();
-  const { membersByUserId } = useNotificationMembers(data);
+  const { membersWithProfilesById: membersByUserId } = useBoardMembers(
+    data.length > 0
+  );
 
   const markSeen = useCallback(
     (ids: string[]) => {

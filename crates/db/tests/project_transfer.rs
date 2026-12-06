@@ -186,18 +186,17 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
     let git_head = std::fs::read(prepared_repo.join(".git/HEAD")).unwrap();
     let destination_repo = repo(&dest, &prepared_repo).await;
     let mapping = BTreeMap::from([(shared, destination_repo)]);
-    let org = Uuid::new_v4();
     assert!(
-        import_project(&dest, &package, "TAKEN", org, &mapping)
+        import_project(&dest, &package, "TAKEN", &mapping)
             .await
             .is_err()
     );
     assert!(
-        import_project(&dest, &package, "NEW", org, &BTreeMap::new())
+        import_project(&dest, &package, "NEW", &BTreeMap::new())
             .await
             .is_err()
     );
-    let report = import_project(&dest, &package, "NEW", org, &mapping)
+    let report = import_project(&dest, &package, "NEW", &mapping)
         .await
         .unwrap();
     assert_eq!(report.export_id, export_id);
@@ -217,12 +216,12 @@ async fn portable_roundtrip_reopens_without_old_root_and_preserves_owned_closure
     .unwrap();
     assert_eq!(matched, "NEW-1");
     assert!(
-        import_project(&dest, &package, "DUP", org, &mapping)
+        import_project(&dest, &package, "DUP", &mapping)
             .await
             .is_err()
     );
     assert!(
-        import_project(&dest, &second_package, "DUP", org, &mapping)
+        import_project(&dest, &second_package, "DUP", &mapping)
             .await
             .is_err()
     );
@@ -296,9 +295,8 @@ async fn invalid_packages_and_mid_transaction_failure_leave_destination_unchange
     // Fail after Project, status and Issue insertion; prove all are rolled back.
     sqlx::query("CREATE TRIGGER reject_comments BEFORE INSERT ON local_issue_comments BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&dest).await.unwrap();
     sqlx::query("CREATE TRIGGER reject_versions BEFORE INSERT ON issue_versions WHEN NEW.version_number=1 BEGIN SELECT RAISE(ABORT,'fixture failure'); END").execute(&dest).await.unwrap();
-    let org = Uuid::new_v4();
     assert!(
-        import_project(&dest, &package, "NEW", org, &BTreeMap::new())
+        import_project(&dest, &package, "NEW", &BTreeMap::new())
             .await
             .is_err()
     );
@@ -315,13 +313,13 @@ async fn invalid_packages_and_mid_transaction_failure_leave_destination_unchange
         .execute(&dest)
         .await
         .unwrap();
-    import_project(&dest, &package, "NEW", org, &BTreeMap::new())
+    import_project(&dest, &package, "NEW", &BTreeMap::new())
         .await
         .unwrap();
     let broken = temp.path().join("broken.sqlite");
     std::fs::write(&broken, b"not a sqlite package").unwrap();
     assert!(
-        import_project(&dest, &broken, "BAD", org, &BTreeMap::new())
+        import_project(&dest, &broken, "BAD", &BTreeMap::new())
             .await
             .is_err()
     );
@@ -339,7 +337,7 @@ async fn invalid_packages_and_mid_transaction_failure_leave_destination_unchange
         .unwrap();
     tampered_pool.close().await;
     assert!(
-        import_project(&dest, &tampered, "BAD", org, &BTreeMap::new())
+        import_project(&dest, &tampered, "BAD", &BTreeMap::new())
             .await
             .is_err()
     );
@@ -347,7 +345,7 @@ async fn invalid_packages_and_mid_transaction_failure_leave_destination_unchange
     let hostile_db = database(&hostile).await;
     hostile_db.close().await;
     assert!(
-        import_project(&dest, &hostile, "BAD", org, &BTreeMap::new())
+        import_project(&dest, &hostile, "BAD", &BTreeMap::new())
             .await
             .is_err()
     );
@@ -367,12 +365,6 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
     let package = temp.path().join("package.sqlite");
     export_project(&source, project, &package).await.unwrap();
     let dest = database(&temp.path().join("destination.sqlite")).await;
-    let org = Uuid::new_v4();
-    assert!(
-        import_project(&dest, &package, "NEW", Uuid::nil(), &BTreeMap::new())
-            .await
-            .is_err()
-    );
     for (index, mutation) in [
         "UPDATE package SET payload=json_set(payload,'$.format','unknown')",
         "UPDATE package SET payload=json_set(payload,'$.version',999)",
@@ -389,10 +381,10 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
         std::fs::copy(&package,&path).unwrap();
         let edit=SqlitePoolOptions::new().max_connections(1).connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();
         sqlx::query(*mutation).execute(&edit).await.unwrap(); edit.close().await;
-        assert!(import_project(&dest,&path,"NEW",org,&BTreeMap::new()).await.is_err(),"accepted mutation {index}");
+        assert!(import_project(&dest,&path,"NEW",&BTreeMap::new()).await.is_err(),"accepted mutation {index}");
     }
     assert_eq!(count(&dest, "projects").await, 0);
-    import_project(&dest, &package, "NEW", org, &BTreeMap::new())
+    import_project(&dest, &package, "NEW", &BTreeMap::new())
         .await
         .unwrap();
     let reordered = temp.path().join("reordered.sqlite");
@@ -428,7 +420,7 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
         .unwrap();
     edit.close().await;
     assert!(
-        import_project(&dest, &reordered, "DUP", org, &BTreeMap::new())
+        import_project(&dest, &reordered, "DUP", &BTreeMap::new())
             .await
             .is_err()
     );
@@ -453,7 +445,7 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
             .bind(old).execute(&edit).await.unwrap();
         edit.close().await;
         let preview = inspect_package(&legacy).await.unwrap_err();
-        let import = import_project(&dest, &legacy, "OLD", org, &BTreeMap::new())
+        let import = import_project(&dest, &legacy, "OLD", &BTreeMap::new())
             .await
             .unwrap_err();
         for error in [preview, import] {
@@ -489,7 +481,7 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
     .unwrap();
     edit.close().await;
     assert!(
-        import_project(&dest, &changed_identity, "DUP", org, &BTreeMap::new())
+        import_project(&dest, &changed_identity, "DUP", &BTreeMap::new())
             .await
             .is_err()
     );
@@ -501,7 +493,7 @@ async fn rejects_unknown_envelopes_executable_schema_and_invalid_identity() {
         .unwrap();
     let changed = temp.path().join("changed.sqlite");
     export_project(&source, project, &changed).await.unwrap();
-    import_project(&dest, &changed, "NEXT", org, &BTreeMap::new())
+    import_project(&dest, &changed, "NEXT", &BTreeMap::new())
         .await
         .unwrap();
     let names: Vec<String> = sqlx::query_scalar("SELECT name FROM projects ORDER BY key")
@@ -792,10 +784,10 @@ async fn completed_display_history_is_opt_in_read_only_and_reopens_without_old_r
     let destination = database(&destination_path).await;
     let dest_repo = repo(&destination, &dest_dir.path().join("git")).await;
     let mapping = BTreeMap::from([(rp, dest_repo)]);
-    let imported = import_project(&destination, &package, "PORT", Uuid::new_v4(), &mapping)
+    let imported = import_project(&destination, &package, "PORT", &mapping)
         .await
         .unwrap();
-    let excluded = import_project(&destination, &opt_out, "NOCHAT", Uuid::new_v4(), &mapping)
+    let excluded = import_project(&destination, &opt_out, "NOCHAT", &mapping)
         .await
         .unwrap();
     assert_eq!(count(&destination, "agent_runs").await, 0);
@@ -1018,7 +1010,6 @@ async fn portable_history_rejects_untrusted_closure_and_rolls_back() {
     let dest = database(&temp.path().join("destination.sqlite")).await;
     let dr = repo(&dest, &temp.path().join("dest-git")).await;
     let map = BTreeMap::from([(rp, dr)]);
-    let org = Uuid::new_v4();
     for (index,mutation) in [
         "UPDATE package SET payload=json_set(payload,'$.data.history[0].issue_id','00000000-0000-0000-0000-000000000001')",
         "UPDATE package SET payload=json_set(payload,'$.data.history[0].run_id',json_extract(payload,'$.data.issues[0].id'))",
@@ -1029,14 +1020,10 @@ async fn portable_history_rejects_untrusted_closure_and_rolls_back() {
         "UPDATE package SET payload=json_set(payload,'$.data.history[0].manifests[0].repo_id','00000000-0000-0000-0000-000000000001')",
         "UPDATE package SET payload=json_set(payload,'$.data.history[0].manifests[0].semantics.auth','fixture-unknown-auth')",
         "UPDATE package SET payload=json_set(payload,'$.data.history[0].manifests[0].changed_paths[0]','../escape')",
-    ].into_iter().enumerate(){let path=temp.path().join(format!("bad-history-{index}.sqlite"));std::fs::copy(&package,&path).unwrap();let edit=SqlitePoolOptions::new().max_connections(1).connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();sqlx::query(mutation).execute(&edit).await.unwrap();edit.close().await;assert!(import_project(&dest,&path,"BAD",org,&map).await.is_err(),"accepted mutation {index}");assert_eq!(count(&dest,"projects").await,0);assert_eq!(count(&dest,"project_transfer_history").await,0);}
+    ].into_iter().enumerate(){let path=temp.path().join(format!("bad-history-{index}.sqlite"));std::fs::copy(&package,&path).unwrap();let edit=SqlitePoolOptions::new().max_connections(1).connect_with(SqliteConnectOptions::new().filename(&path)).await.unwrap();sqlx::query(mutation).execute(&edit).await.unwrap();edit.close().await;assert!(import_project(&dest,&path,"BAD",&map).await.is_err(),"accepted mutation {index}");assert_eq!(count(&dest,"projects").await,0);assert_eq!(count(&dest,"project_transfer_history").await,0);}
     // Failure after the normal Project/Issue inserts still rolls back everything.
     sqlx::query("CREATE TRIGGER fail_history BEFORE INSERT ON project_transfer_history BEGIN SELECT RAISE(ABORT,'fixture history failure'); END").execute(&dest).await.unwrap();
-    assert!(
-        import_project(&dest, &package, "BAD", org, &map)
-            .await
-            .is_err()
-    );
+    assert!(import_project(&dest, &package, "BAD", &map).await.is_err());
     assert_eq!(count(&dest, "projects").await, 0);
     assert_eq!(count(&dest, "project_transfer_receipts").await, 0);
 }
@@ -1094,15 +1081,9 @@ async fn v4_package_adopts_confirmed_statuses_and_preserves_same_name_manual_col
     let package = temp.path().join("project-v4.sqlite");
     export_project(&source, project, &package).await.unwrap();
 
-    let report = import_project(
-        &destination,
-        &package,
-        "COPY",
-        Uuid::new_v4(),
-        &BTreeMap::new(),
-    )
-    .await
-    .unwrap();
+    let report = import_project(&destination, &package, "COPY", &BTreeMap::new())
+        .await
+        .unwrap();
     #[derive(sqlx::FromRow)]
     struct ImportedIssue {
         status_id: Uuid,
@@ -1178,7 +1159,6 @@ async fn numbered_transfer_preserves_adoption_and_result_timestamps() {
         .unwrap();
     let second = Uuid::from_u128(1);
     let third = Uuid::from_u128(2);
-    let org = Uuid::new_v4();
     let repos = BTreeMap::new();
     for (id, number, body) in [(second, 2, "earlier body"), (third, 3, "current body")] {
         sqlx::query(
@@ -1215,11 +1195,11 @@ async fn numbered_transfer_preserves_adoption_and_result_timestamps() {
             .iter()
             .all(|v| v.get("name").is_none())
     );
-    let report = import_project(&destination, &v4, "V4", org, &repos)
+    let report = import_project(&destination, &v4, "V4", &repos)
         .await
         .unwrap();
     assert!(
-        import_project(&destination, &v4, "RETRY", org, &repos)
+        import_project(&destination, &v4, "RETRY", &repos)
             .await
             .is_err()
     );

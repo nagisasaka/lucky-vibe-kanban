@@ -20,9 +20,9 @@ for table in ['design_notes', 'design_note_revisions', 'design_note_additions',
     rows = conn.execute('SELECT ' + fields + ' FROM ' + table + ' ORDER BY rowid').fetchall()
     tables[table] = {'rows': len(rows), 'sha256': hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()}
 project = uuid.UUID(sys.argv[2]).bytes
-identity = conn.execute('SELECT hex(id),name,hex(organization_id),deleted_at FROM design_note_projects WHERE id=?', (project,)).fetchone()
+identity = conn.execute('SELECT hex(id),name,deleted_at FROM design_note_projects WHERE id=?', (project,)).fetchone()
 print(json.dumps({'tables': tables,
  'project_exists': bool(conn.execute('SELECT 1 FROM projects WHERE id=?',(project,)).fetchone()),
- 'identity': dict(zip(['id','name','organization_id','deleted_at'], identity)) if identity else None,
+ 'identity': dict(zip(['id','name','deleted_at'], identity)) if identity else None,
  'foreign_key_check': conn.execute('PRAGMA foreign_key_check').fetchall()}, ensure_ascii=False))
 conn.close()

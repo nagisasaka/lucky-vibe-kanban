@@ -44,24 +44,7 @@ fn shape<T: TS>(
 }
 pub fn all_shape_routes() -> Vec<ShapeRoute> {
     vec![
-        shape::<Project>(
-            "PROJECTS_SHAPE",
-            "projects",
-            &["organization_id"],
-            "/fallback/projects",
-        ),
-        shape::<OrganizationMember>(
-            "ORGANIZATION_MEMBERS_SHAPE",
-            "organization_member_metadata",
-            &["organization_id"],
-            "/fallback/organization_members",
-        ),
-        shape::<User>(
-            "USERS_SHAPE",
-            "users",
-            &["organization_id"],
-            "/fallback/users",
-        ),
+        shape::<Project>("PROJECTS_SHAPE", "projects", &[], "/fallback/projects"),
         shape::<Tag>(
             "PROJECT_TAGS_SHAPE",
             "tags",

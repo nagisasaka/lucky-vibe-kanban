@@ -46,7 +46,6 @@ function storeToScratchData(state: {
   workspacePanelStates: Record<string, WorkspacePanelState>;
   workspaceFilters: WorkspaceFilterState;
   workspaceSort: WorkspaceSortState;
-  selectedOrgId: string | null;
   selectedProjectId: string | null;
   createDraftWorkspaceByDefault: boolean;
   kanbanProjectViewSelections: Record<string, KanbanProjectViewSelection>;
@@ -82,7 +81,6 @@ function storeToScratchData(state: {
       sort_by: state.workspaceSort.sortBy,
       sort_order: state.workspaceSort.sortOrder,
     },
-    selected_org_id: state.selectedOrgId,
     selected_project_id: state.selectedProjectId,
     create_draft_workspace_by_default: state.createDraftWorkspaceByDefault,
     kanban_project_view_selections: state.kanbanProjectViewSelections as Record<
@@ -111,7 +109,6 @@ function scratchDataToStore(data: UiPreferencesData): {
   workspacePanelStates: Record<string, WorkspacePanelState>;
   workspaceFilters: WorkspaceFilterState;
   workspaceSort: WorkspaceSortState;
-  selectedOrgId: string | null;
   selectedProjectId: string | null;
   createDraftWorkspaceByDefault: boolean;
   kanbanProjectViewSelections: Record<string, KanbanProjectViewSelection>;
@@ -170,7 +167,6 @@ function scratchDataToStore(data: UiPreferencesData): {
       sortOrder:
         (data.workspace_sort?.sort_order as WorkspaceSortOrder) ?? 'desc',
     },
-    selectedOrgId: data.selected_org_id ?? null,
     selectedProjectId: data.selected_project_id ?? null,
     createDraftWorkspaceByDefault:
       data.create_draft_workspace_by_default ??
@@ -212,7 +208,6 @@ export function useUiPreferencesScratch() {
     workspacePanelStates: state.workspacePanelStates,
     workspaceFilters: state.workspaceFilters,
     workspaceSort: state.workspaceSort,
-    selectedOrgId: state.selectedOrgId,
     selectedProjectId: state.selectedProjectId,
     createDraftWorkspaceByDefault: state.createDraftWorkspaceByDefault,
     kanbanProjectViewSelections: state.kanbanProjectViewSelections,
@@ -263,6 +258,7 @@ export function useUiPreferencesScratch() {
 
       // Merge server state into the store
       useUiPreferencesStore.setState({
+        hasLoadedUiPreferences: true,
         petPreferences: serverState.petPreferences,
         repoActions: serverState.repoActions,
         expanded: serverState.expanded,
@@ -276,7 +272,6 @@ export function useUiPreferencesScratch() {
         workspacePanelStates: serverState.workspacePanelStates,
         workspaceFilters: serverState.workspaceFilters,
         workspaceSort: serverState.workspaceSort,
-        selectedOrgId: serverState.selectedOrgId,
         selectedProjectId: serverState.selectedProjectId,
         createDraftWorkspaceByDefault:
           serverState.createDraftWorkspaceByDefault,
@@ -288,6 +283,8 @@ export function useUiPreferencesScratch() {
       setTimeout(() => {
         isApplyingServerDataRef.current = false;
       }, 100);
+    } else {
+      useUiPreferencesStore.setState({ hasLoadedUiPreferences: true });
     }
   }, [isLoading, isConnected, scratchData]);
 
@@ -307,7 +304,11 @@ export function useUiPreferencesScratch() {
   useEffect(() => {
     const unsubscribe = useUiPreferencesStore.subscribe((state, previous) => {
       // Pet changes are already acknowledged by the explicit writer above.
-      if (state.petPreferences !== previous.petPreferences) return;
+      if (
+        state.petPreferences !== previous.petPreferences ||
+        !previous.hasLoadedUiPreferences
+      )
+        return;
       if (!isApplyingServerDataRef.current && hasInitializedRef.current) {
         const sortState = (value: typeof state) =>
           JSON.stringify({

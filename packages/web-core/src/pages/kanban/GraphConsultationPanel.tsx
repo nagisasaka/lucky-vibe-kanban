@@ -1,5 +1,4 @@
 import { ApiError } from '@/shared/lib/api';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
 import { SettingsDialog } from '@/shared/dialogs/settings/SettingsDialog';
 import { useCallback, useState, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -28,7 +27,6 @@ export function GraphConsultationPanel({
   toolbar: HTMLElement | null;
 }) {
   const { t } = useTranslation('common');
-  const { organizationId } = useOrgContext();
   const [needsWorkingLocation, setNeedsWorkingLocation] = useState(false);
   const queryClient = useQueryClient();
   const queryKey = ['graph-consultation', projectId, viewerId] as const;
@@ -171,7 +169,7 @@ export function GraphConsultationPanel({
                   onClick={() =>
                     void SettingsDialog.show({
                       initialSection: 'remote-projects',
-                      initialState: { organizationId, projectId },
+                      initialState: { projectId },
                       initialHostId: 'local',
                     })
                   }

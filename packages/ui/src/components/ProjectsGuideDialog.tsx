@@ -72,7 +72,7 @@ const ProjectsGuideDialogImpl = NiceModal.create<GuideProps>((props) => {
       imageSrc: '/guide-images/projects-workspaces.png',
     },
     {
-      id: 'organizations',
+      id: 'server-access',
       title: t('kanban.projectsGuide.serverAccess.title'),
       content: t('kanban.projectsGuide.serverAccess.content'),
     },

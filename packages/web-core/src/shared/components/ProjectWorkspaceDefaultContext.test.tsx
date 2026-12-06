@@ -48,7 +48,6 @@ describe('project workspace context', () => {
             { client },
             createElement(ProjectWorkspaceDefaultContext, {
               projectId: 'project-1',
-              organizationId: 'org-1',
             })
           )
         );

@@ -4,9 +4,9 @@
 // Local board row types
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
 
-export type Project = { id: string, organization_id: string, name: string, key: string, color: string, sort_order: number, created_at: string, updated_at: string, };
+export type Project = { id: string, name: string, key: string, color: string, sort_order: number, created_at: string, updated_at: string, };
 
-export type Notification = { id: string, organization_id: string, user_id: string, notification_type: NotificationType, payload: NotificationPayload, issue_id: string | null, comment_id: string | null, seen: boolean, dismissed_at: string | null, created_at: string, };
+export type Notification = { id: string, user_id: string, notification_type: NotificationType, payload: NotificationPayload, issue_id: string | null, comment_id: string | null, seen: boolean, dismissed_at: string | null, created_at: string, };
 
 export type NotificationGroupKind = "single" | "issue_changes" | "status_changes" | "comments" | "reactions" | "issue_deleted";
 
@@ -70,20 +70,12 @@ export type PullRequestIssue = { id: string, pull_request_id: string, issue_id: 
 
 export type SortDirection = "asc" | "desc";
 
-export type UserData = { user_id: string, first_name: string | null, last_name: string | null, username: string | null, };
-
-export type User = { id: string, email: string, first_name: string | null, last_name: string | null, username: string | null, created_at: string, updated_at: string, };
-
-export enum MemberRole { ADMIN = "ADMIN", MEMBER = "MEMBER" }
-
-export type OrganizationMember = { organization_id: string, user_id: string, role: MemberRole, joined_at: string, last_seen_at: string | null, };
-
 export type CreateProjectRequest = {
 /**
  * Optional client-generated ID. If not provided, server generates one.
  * Using client-generated IDs enables stable optimistic updates.
  */
-id?: string, organization_id: string, name: string, key: string, color: string, };
+id?: string, name: string, key: string, color: string, };
 
 export type UpdateProjectRequest = { name: string | null, color: string | null, sort_order: number | null, };
 
@@ -192,20 +184,8 @@ function defineShape<T>(
 // Individual shape definitions with embedded types
 export const PROJECTS_SHAPE = defineShape<Project>(
   'projects',
-  ['organization_id'] as const,
+  [] as const,
   '/v1/fallback/projects'
-);
-
-export const ORGANIZATION_MEMBERS_SHAPE = defineShape<OrganizationMember>(
-  'organization_member_metadata',
-  ['organization_id'] as const,
-  '/v1/fallback/organization_members'
-);
-
-export const USERS_SHAPE = defineShape<User>(
-  'users',
-  ['organization_id'] as const,
-  '/v1/fallback/users'
 );
 
 export const PROJECT_TAGS_SHAPE = defineShape<Tag>(

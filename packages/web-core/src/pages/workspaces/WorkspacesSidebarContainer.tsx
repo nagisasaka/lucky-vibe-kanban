@@ -7,10 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { useUserContext } from '@/shared/hooks/useUserContext';
 import { useScratch } from '@/shared/hooks/useScratch';
-import { useAllOrganizationProjects } from '@/shared/hooks/useAllOrganizationProjects';
-import { useUserOrganizations } from '@/shared/hooks/useUserOrganizations';
+import { useBoardProjects } from '@/shared/hooks/useBoardProjects';
 import { ScratchType, type DraftWorkspaceData } from 'shared/types';
-import type { Project } from 'shared/remote-types';
 import { matchesWorkspaceSearch } from './workspaceSearch';
 import { splitMessageToTitleDescription } from '@/shared/lib/string';
 import { cn } from '@/shared/lib/utils';
@@ -314,15 +312,9 @@ export function WorkspacesSidebarContainer({
     (s) => s.setWorkspaceSortOrder
   );
 
-  // Remote data for project filter (all orgs)
+  // Project options for linked workspaces
   const { workspaces: remoteWorkspaces } = useUserContext();
-  const { data: allRemoteProjects } = useAllOrganizationProjects();
-  const { data: orgsData } = useUserOrganizations();
-  const organizations = useMemo(
-    () => orgsData?.organizations ?? [],
-    [orgsData?.organizations]
-  );
-
+  const { data: allRemoteProjects } = useBoardProjects();
   // Map local workspace ID → remote project ID
   const remoteProjectByLocalId = useMemo(() => {
     const map = new Map<string, string>();
@@ -344,37 +336,12 @@ export function WorkspacesSidebarContainer({
     return map;
   }, [remoteWorkspaces]);
 
-  // Build org name lookup
-  const orgNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const org of organizations) {
-      map.set(org.id, org.name);
-    }
-    return map;
-  }, [organizations]);
-
-  // Group projects by org, only including projects with linked workspaces
-  const projectGroups = useMemo(() => {
+  const linkedProjects = useMemo(() => {
     const linkedProjectIds = new Set(remoteProjectByLocalId.values());
-    const relevant = allRemoteProjects.filter((p) =>
-      linkedProjectIds.has(p.id)
-    );
-
-    const groupMap = new Map<string, Project[]>();
-    for (const project of relevant) {
-      const arr = groupMap.get(project.organization_id) ?? [];
-      arr.push(project);
-      groupMap.set(project.organization_id, arr);
-    }
-
-    return Array.from(groupMap.entries())
-      .map(([orgId, projects]) => ({
-        orgId,
-        orgName: orgNameById.get(orgId) ?? 'Unknown',
-        projects: projects.sort((a, b) => a.name.localeCompare(b.name)),
-      }))
-      .sort((a, b) => a.orgName.localeCompare(b.orgName));
-  }, [allRemoteProjects, remoteProjectByLocalId, orgNameById]);
+    return allRemoteProjects
+      .filter((project) => linkedProjectIds.has(project.id))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [allRemoteProjects, remoteProjectByLocalId]);
 
   // Build flat project options for MultiSelectDropdown
   const projectOptions = useMemo<MultiSelectDropdownOption<string>[]>(
@@ -383,23 +350,21 @@ export function WorkspacesSidebarContainer({
         value: NO_PROJECT_ID,
         label: t('kanban.workspaceSidebar.noProject'),
       },
-      ...projectGroups.flatMap((g) =>
-        g.projects.map((p) => ({
-          value: p.id,
-          label: p.name,
-          renderOption: () => (
-            <div className="flex items-center gap-base">
-              <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: `hsl(${p.color})` }}
-              />
-              {p.name}
-            </div>
-          ),
-        }))
-      ),
+      ...linkedProjects.map((p) => ({
+        value: p.id,
+        label: p.name,
+        renderOption: () => (
+          <div className="flex items-center gap-base">
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: `hsl(${p.color})` }}
+            />
+            {p.name}
+          </div>
+        ),
+      })),
     ],
-    [projectGroups, t]
+    [linkedProjects, t]
   );
 
   const hasActiveFilters =

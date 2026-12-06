@@ -14,7 +14,7 @@ import { workflowPresetsApi } from '@/shared/lib/workflowApi';
 import { LinkIcon } from '@phosphor-icons/react';
 import { useProjectContext } from '@/shared/hooks/useProjectContext';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
-import { useOrgContext } from '@/shared/hooks/useOrgContext';
+import { useBoardMembers } from '@/shared/hooks/useBoardMembers';
 import { useUserContext } from '@/shared/hooks/useUserContext';
 import { useWorkspaceContext } from '@/shared/hooks/useWorkspaceContext';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
@@ -76,7 +76,8 @@ export function IssueTaskAttemptsSectionContainer({
     isLoading: projectLoading,
   } = useProjectContext();
   const { activeWorkspaces, archivedWorkspaces } = useWorkspaceContext();
-  const { membersWithProfilesById, isLoading: orgLoading } = useOrgContext();
+  const { membersWithProfilesById, isLoading: membersLoading } =
+    useBoardMembers();
   const { data: workflowAttemptData, isLoading: workflowAttemptsLoading } =
     useWorkflowAttempts(projectId, issueId, { enabled: !!projectId });
   const { deleteAttempt: deleteWorkflowAttempt } =
@@ -444,7 +445,7 @@ export function IssueTaskAttemptsSectionContainer({
     <div>
       <IssueTaskAttemptsSection
         attempts={attempts}
-        isLoading={projectLoading || orgLoading || workflowAttemptsLoading}
+        isLoading={projectLoading || membersLoading || workflowAttemptsLoading}
         actions={actions}
         onOpenAttempt={handleOpenAttempt}
         onUnlinkAttempt={handleUnlinkAttempt}

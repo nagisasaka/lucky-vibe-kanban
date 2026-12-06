@@ -477,7 +477,6 @@ export const Actions = {
       await SettingsDialog.show({
         initialSection: 'remote-projects',
         initialState: {
-          organizationId: ctx.kanbanOrgId,
           projectId: ctx.kanbanProjectId,
         },
       });

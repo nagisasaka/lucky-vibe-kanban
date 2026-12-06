@@ -127,8 +127,7 @@ def main():
                 base = git("rev-parse", "HEAD")
                 registered = api("/api/repos", {"path": str(repo), "display_name": "approval-fixture"})
                 api(f'/api/repos/{registered["id"]}/memory', {"enabled": False, "target_branch": "main", "output_language": "en"}, "PUT")
-                org = api("/api/local/v1/organizations")["organizations"][0]["id"]
-                project = api("/api/local/v1/projects", {"organization_id": org, "name": "Approval fixture", "key": "APR", "color": "blue"})
+                project = api("/api/local/v1/projects", {"name": "Approval fixture", "key": "APR", "color": "blue"})
                 statuses = api(f'/api/board/project-statuses?project_id={project["id"]}')["project_statuses"]
                 status = statuses[0]["id"]
                 for policy, variant, expected in [("on-request", "DEFAULT", "on-request"), ("never", "DEFAULT", "never"), (None, "DEFAULT", "on-request"), ("never", "AUTO", "on-request"), ("on-request", "EXPLICIT", "never")]:

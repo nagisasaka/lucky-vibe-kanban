@@ -50,9 +50,15 @@ impl Fixture {
             .await
             .unwrap();
         db::run_migrations(&pool).await.unwrap();
-        let project = super::create_local_project(&pool, serde_json::from_value(serde_json::json!({
-            "organization_id": super::local_org_id(), "key": "BUSY", "name": "Writer regression", "color": "blue"
-        })).unwrap()).await.unwrap();
+        let project = super::create_local_project(
+            &pool,
+            serde_json::from_value(serde_json::json!({
+                "key": "BUSY", "name": "Writer regression", "color": "blue"
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
         let statuses = super::list_project_statuses(&pool, project.id)
             .await
             .unwrap();

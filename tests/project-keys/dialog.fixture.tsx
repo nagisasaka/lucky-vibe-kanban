@@ -1,11 +1,12 @@
 import React from "react";
+import { AuthContext } from "../../packages/web-core/src/shared/hooks/auth/useAuth";
 import { KanbanCardContent } from "@vibe/ui/components/KanbanCardContent";
 import { createRoot } from "react-dom/client";
 import NiceModal from "@ebay/nice-modal-react";
 import { HotkeysProvider } from "react-hotkeys-hook";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { CreateRemoteProjectDialog } from "../../packages/web-core/src/shared/dialogs/org/CreateRemoteProjectDialog";
+import { CreateRemoteProjectDialog } from "../../packages/web-core/src/shared/dialogs/kanban/CreateRemoteProjectDialog";
 import jaCatalog from "../../packages/web-core/src/i18n/locales/ja.json";
 
 const projects = jaCatalog.translations.projects;
@@ -17,6 +18,7 @@ void i18n.use(initReactI18next).init({
   initImmediate: false,
 });
 createRoot(document.getElementById("root")!).render(
+  <AuthContext.Provider value={{ isLoaded: true, isSignedIn: true, userId: "local" }}>
   <HotkeysProvider>
     <NiceModal.Provider>
       <KanbanCardContent
@@ -28,11 +30,12 @@ createRoot(document.getElementById("root")!).render(
       />
       <button
         onClick={() =>
-          void CreateRemoteProjectDialog.show({ organizationId: "org" })
+          void CreateRemoteProjectDialog.show()
         }
       >
         Open
       </button>
     </NiceModal.Provider>
-  </HotkeysProvider>,
+  </HotkeysProvider>
+  </AuthContext.Provider>,
 );
