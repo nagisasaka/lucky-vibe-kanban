@@ -809,7 +809,18 @@ impl Remote {
                         &mut args,
                         binding,
                     )
-                    .await?;
+                    .await
+                    .map_err(|error| {
+                        if replay.is_some()
+                            && error
+                                .downcast_ref::<utils::mcp_error::Diagnostic>()
+                                .is_some_and(|d| d.category == utils::mcp_error::Category::NotFound)
+                        {
+                            errors::rejection(utils::mcp_error::Category::Conflict)
+                        } else {
+                            error
+                        }
+                    })?;
                 }
             }
             if let Some((saved, identical)) = replay {

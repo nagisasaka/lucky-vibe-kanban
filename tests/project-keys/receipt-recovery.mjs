@@ -51,6 +51,10 @@ export async function checkReceiptRecovery(
         /project_required: supply project_id/,
       );
     }
+    const children = await call("list_issues", {
+      parent_issue_id: issue.simple_id,
+    });
+    assert.equal(children.isError, false);
     // An original already on disk must survive both kinds of rollback.
     const upload = {
       ...keys,
@@ -218,6 +222,7 @@ export async function checkReceiptRecovery(
     for (const changed of [
       { message: "other payload" },
       { issue_id: other.id },
+      { issue_id: "MISSING-999" },
     ])
       category(
         await call("create_issue_comment", { ...comment, ...changed }),

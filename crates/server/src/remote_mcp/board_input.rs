@@ -70,6 +70,7 @@ pub(super) fn describe(tool: &mut Tool) {
     let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) else {
         return;
     };
+    let accepts_parent = props.contains_key("parent_issue_id");
     for field in [
         "project_id",
         "issue_id",
@@ -82,9 +83,11 @@ pub(super) fn describe(tool: &mut Tool) {
                 property.remove("format");
             }
             prop["description"] = json!(match field {
+                "project_id" if project_from_run(&tool.name) && accepts_parent =>
+                    "Project UUID/key. Omit with parent_issue_id or in an Issue-linked Run.",
                 "project_id" if project_from_run(&tool.name) =>
                     "Project UUID/key. Omit only in an Issue-linked Run.",
-                "project_id" => "Project UUID/key, if needed.",
+                "project_id" => "Project UUID/key; omit if implied by target.",
                 "request_id" if tool.name == "get_operation" =>
                     "Original UUID or origin-run-UUID/key; short key in the original Run.",
                 "request_id" => "Stable UUID or Run-local key.",
@@ -161,7 +164,14 @@ async fn issue(
     let target = visible.next().ok_or_else(missing)?;
     anyhow::ensure!(
         visible.next().is_none(),
-        errors::rejection_with_message(Category::Conflict, "project_required: supply project_id")
+        errors::rejection_with_message(
+            Category::Conflict,
+            if project.is_some() {
+                "Issue identifier is ambiguous"
+            } else {
+                "project_required: supply project_id"
+            }
+        )
     );
     Ok(target)
 }
@@ -219,27 +229,16 @@ pub(super) async fn resolve(
             ));
         }
     }
-    if name == "get_issue" || (project_from_run(name) && input.get("project_id").is_none()) {
+    if name == "get_issue" {
         let link = match binding {
             Some(b) => b.linked_issue(conn).await?,
             None => None,
         };
-        if name == "get_issue" {
-            if input["issue_id"].is_null() {
-                input["issue_id"] = json!(link.ok_or_else(|| errors::rejection_with_message(
-                    Category::Validation,
-                    "target_required: provide issue_id or link this Workspace",
-                ))?);
-            }
-        } else {
-            let id = link.ok_or_else(|| {
-                errors::rejection_with_message(
-                    Category::Validation,
-                    "project_required: supply project_id",
-                )
-            })?;
-            let (_, owner) = issue(remote, conn, &id.to_string(), None).await?;
-            input["project_id"] = json!(owner);
+        if input["issue_id"].is_null() {
+            input["issue_id"] = json!(link.ok_or_else(|| errors::rejection_with_message(
+                Category::Validation,
+                "target_required: provide issue_id or link this Workspace",
+            ))?);
         }
     }
     let mut project = None;
@@ -300,6 +299,22 @@ pub(super) async fn resolve(
                 }
             }
         }
+    }
+    // An explicit parent may already identify the Project. Only default from
+    // the current Run when the caller did not supply a target that resolves it.
+    if project.is_none() && project_from_run(name) {
+        let link = match binding {
+            Some(b) => b.linked_issue(conn).await?,
+            None => None,
+        };
+        let id = link.ok_or_else(|| {
+            errors::rejection_with_message(
+                Category::Validation,
+                "project_required: supply project_id",
+            )
+        })?;
+        let (_, owner) = issue(remote, conn, &id.to_string(), None).await?;
+        input["project_id"] = json!(owner);
     }
     if name == "get_issue_version"
         && let Some(number) = input["version_id"].as_i64()
