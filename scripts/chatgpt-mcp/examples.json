@@ -185,19 +185,7 @@
     ]
   },
   {
-    "tool": "get_integration_candidate",
-    "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "repository_id": "00000000-0000-0000-0000-000000000003",
-      "target_branch": "main"
-    },
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
-    "tool": "list_integrations",
+    "tool": "list_auto_merges",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001"
     },
@@ -206,10 +194,9 @@
     ]
   },
   {
-    "tool": "get_integration",
+    "tool": "get_auto_merge",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "integration_id": "00000000-0000-0000-0000-000000000007",
+      "auto_merge_id": "00000000-0000-0000-0000-000000000007",
       "section": "summary"
     },
     "scopes": [
@@ -221,17 +208,6 @@
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
       "request_id": "00000000-0000-0000-0000-000000000007"
-    },
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
-    "tool": "list_workspace_wiki",
-    "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "repository_id": "00000000-0000-0000-0000-000000000003"
     },
     "scopes": [
       "lvk:read"
@@ -255,23 +231,18 @@
     ]
   },
   {
-    "tool": "list_workspace_diff",
+    "tool": "query_repository",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "repository_id": "00000000-0000-0000-0000-000000000003"
-    },
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
-    "tool": "get_workspace_wiki_page",
-    "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
       "repository_id": "00000000-0000-0000-0000-000000000003",
-      "path": "index.md"
+      "target": {
+        "mode": "workspace",
+        "workspace_id": "00000000-0000-0000-0000-000000000002"
+      },
+      "operation": {
+        "kind": "diff",
+        "comparison": "workspace_target"
+      }
     },
     "scopes": [
       "lvk:read"
@@ -302,12 +273,19 @@
     ]
   },
   {
-    "tool": "get_workspace_diff",
+    "tool": "query_repository",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
       "repository_id": "00000000-0000-0000-0000-000000000003",
-      "path": "index.md"
+      "target": {
+        "mode": "workspace",
+        "workspace_id": "00000000-0000-0000-0000-000000000002"
+      },
+      "operation": {
+        "kind": "diff",
+        "comparison": "workspace_target",
+        "path": "index.md"
+      }
     },
     "scopes": [
       "lvk:read"
@@ -433,7 +411,10 @@
       "request_id": "00000000-0000-0000-0000-000000000007",
       "prompt": "Apply the agreed fixture change.",
       "expected_run_id": "00000000-0000-0000-0000-000000000006",
-      "overrides": { "execution_mode": "review", "reasoning_id": null }
+      "overrides": {
+        "execution_mode": "review",
+        "reasoning_id": null
+      }
     },
     "scopes": [
       "lvk:read",
@@ -456,7 +437,7 @@
     ]
   },
   {
-    "tool": "start_integration",
+    "tool": "start_auto_merge",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
       "request_id": "00000000-0000-0000-0000-000000000007",
@@ -477,20 +458,9 @@
     ]
   },
   {
-    "tool": "list_project_merge_status",
+    "tool": "list_merge_statuses",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001"
-    },
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
-    "tool": "get_workspace_merge_status",
-    "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "repository_id": "00000000-0000-0000-0000-000000000004"
     },
     "scopes": [
       "lvk:read"

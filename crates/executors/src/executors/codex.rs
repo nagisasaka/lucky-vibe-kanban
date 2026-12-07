@@ -1179,7 +1179,7 @@ impl Codex {
                 Value::String(agent.clone()),
             );
             config.insert(
-                "mcp_servers.vibe_kanban.tools.integration_action.approval_mode".into(),
+                "mcp_servers.vibe_kanban.tools.auto_merge_action.approval_mode".into(),
                 Value::String("approve".into()),
             );
         }
@@ -3301,7 +3301,7 @@ mod integration_worker_tests {
         approval_keys.sort_unstable();
         assert_eq!(
             approval_keys,
-            ["mcp_servers.vibe_kanban.tools.integration_action.approval_mode",]
+            ["mcp_servers.vibe_kanban.tools.auto_merge_action.approval_mode",]
         );
         for key in &approval_keys {
             assert_eq!(config[*key], "approve");

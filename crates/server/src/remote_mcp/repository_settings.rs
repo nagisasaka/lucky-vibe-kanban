@@ -1,0 +1,281 @@
+//! Repository settings reuse the same owners and write guards as Repository Settings in the UI.
+use anyhow::ensure;
+use db::models::repo::{Repo, UpdateRepo};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use utils::mcp_error::Category;
+use uuid::Uuid;
+
+use super::{
+    Remote,
+    auth::Principal,
+    errors,
+    read::{arguments, definition},
+    repository_wiki::require_repository,
+};
+use crate::routes::{integration_validation as validation, openwiki};
+
+#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Section {
+    Basic,
+    Wiki,
+    Instructions,
+    Validation,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum Scope {
+    Repository,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(
+    tag = "section",
+    content = "patch",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+enum Patch {
+    Basic(UpdateRepo),
+    Wiki {
+        enabled: bool,
+        target_branch: String,
+        output_language: String,
+    },
+    Instructions {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        content: Option<String>,
+        branch: String,
+        source: String,
+    },
+    Validation {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        content: Option<String>,
+    },
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Edit {
+    scope: Scope,
+    project_id: Uuid,
+    repository_id: Uuid,
+    request_id: Uuid,
+    edit_token: String,
+    #[serde(flatten)]
+    change: Patch,
+}
+pub(super) fn tool() -> rmcp::model::Tool {
+    let mut t=serde_json::to_value(definition::<Edit>("update_settings","Save one repository settings section using its edit_token. Saving does not execute scripts or publish. For instructions use content=null to restore the default.")).unwrap();
+    t["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
+    t["_meta"] = json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
+    serde_json::from_value(t).unwrap()
+}
+fn basic(repo: &Repo) -> Value {
+    json!({"display_name":repo.display_name,"default_target_branch":repo.default_target_branch,"default_working_dir":repo.default_working_dir,"setup_script":repo.setup_script,"cleanup_script":repo.cleanup_script,"archive_script":repo.archive_script,"copy_files":repo.copy_files,"parallel_setup_script":repo.parallel_setup_script,"dev_server_script":repo.dev_server_script})
+}
+fn deployment(remote: &Remote) -> anyhow::Result<&crate::DeploymentImpl> {
+    remote
+        .runtime
+        .as_ref()
+        .and_then(|r| r.deployment())
+        .ok_or_else(|| errors::rejection(Category::Unavailable))
+}
+pub(super) async fn read(
+    remote: &Remote,
+    project: Uuid,
+    id: Uuid,
+    section: Section,
+    offset: usize,
+    limit: u32,
+    expected: Option<String>,
+) -> anyhow::Result<Value> {
+    require_repository(remote, project, id).await?;
+    ensure!(
+        (1..=16000).contains(&limit) && (offset == 0 || expected.is_some()),
+        errors::rejection(Category::Validation)
+    );
+    let (mut data, token) = match section {
+        Section::Basic => {
+            let repo = Repo::find_by_id(&remote.pool, id)
+                .await?
+                .ok_or_else(|| errors::rejection(Category::NotFound))?;
+            let data = basic(&repo);
+            let token = openwiki::instructions_digest(&data.to_string());
+            (data, token)
+        }
+        Section::Validation => {
+            let v = validation::read_settings(&remote.pool, id).await?;
+            (json!({"content":v.content}), v.revision)
+        }
+        Section::Wiki | Section::Instructions => {
+            let (s, source) = openwiki::status_snapshot(deployment(remote)?, id).await?;
+            if matches!(section, Section::Wiki) {
+                (
+                    json!({"enabled":s.enabled,"target_branch":s.target_branch,"output_language":s.output_language}),
+                    openwiki::settings_token(&s),
+                )
+            } else {
+                (
+                    json!({"content":openwiki::select_wiki_instructions(std::path::Path::new(""),s.wiki_instructions.as_deref())?,"override_saved":s.wiki_instructions.is_some(),"branch":s.target_branch,"source":source}),
+                    openwiki::management::instruction_token(s.wiki_instructions.as_deref()),
+                )
+            }
+        }
+    };
+    ensure!(
+        expected.as_ref().is_none_or(|v| *v == token),
+        errors::rejection(Category::Conflict)
+    );
+    if let Some(body) = data["content"].as_str() {
+        let total = body.chars().count();
+        ensure!(offset <= total, errors::rejection(Category::Validation));
+        let page = body
+            .chars()
+            .skip(offset)
+            .take(limit as usize)
+            .collect::<String>();
+        data["content"] = json!(page);
+        let next = offset + limit as usize;
+        data["next_offset"] = json!((next < total).then_some(next));
+        data["total_characters"] = json!(total);
+    } else {
+        ensure!(offset == 0, errors::rejection(Category::Validation));
+    }
+    Ok(
+        json!({"scope":"repository","project_id":project,"repository_id":id,"edit_token":token,"settings":data}),
+    )
+}
+pub(super) async fn update(
+    remote: &Remote,
+    principal: &Principal,
+    input: Value,
+) -> anyhow::Result<Value> {
+    let Edit {
+        scope: Scope::Repository,
+        project_id,
+        repository_id: id,
+        request_id,
+        edit_token,
+        change,
+    } = arguments(input.clone())?;
+    if let Patch::Basic(p) = &change {
+        let fields = serde_json::to_value(p)?;
+        ensure!(
+            fields == input["patch"] && fields != json!({}),
+            errors::rejection(Category::Validation)
+        );
+    }
+    require_repository(remote, project_id, id).await?;
+    ensure!(
+        principal.allows("lvk:write"),
+        errors::rejection(Category::Permission)
+    );
+    let owned = remote.clone();
+    let receipt = remote
+        .operations()
+        .submit_and_wait(
+            remote.principal_key(principal),
+            request_id,
+            project_id,
+            "update_settings".into(),
+            input,
+            json!({"repository_id":id}),
+            move |operation| async move {
+                let result = async {
+                    require_repository(&owned, project_id, id).await?;
+                    let saved = json!({"repository_id":id,"saved":true});
+                    match change {
+                        Patch::Basic(_) | Patch::Validation { .. } => {
+                            let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                            match change {
+                                Patch::Basic(p) => {
+                                    let row = Repo::find_by_id(&mut *tx, id)
+                                        .await?
+                                        .ok_or_else(|| errors::rejection(Category::NotFound))?;
+                                    ensure!(
+                                        openwiki::instructions_digest(&basic(&row).to_string())
+                                            == edit_token,
+                                        errors::rejection(Category::Conflict)
+                                    );
+                                    Repo::update_observed(&mut *tx, row, &p).await?;
+                                }
+                                Patch::Validation { content } => {
+                                    validation::save_settings(
+                                        &mut *tx,
+                                        id,
+                                        validation::SaveValidationSettings {
+                                            expected_revision: edit_token,
+                                            content,
+                                        },
+                                    )
+                                    .await?;
+                                }
+                                _ => unreachable!(),
+                            }
+                            owned
+                                .operations()
+                                .succeed_in(&mut tx, operation, &saved)
+                                .await?;
+                            tx.commit().await?;
+                        }
+                        Patch::Wiki {
+                            enabled,
+                            target_branch,
+                            output_language,
+                        } => {
+                            openwiki::configure_checked(
+                                deployment(&owned)?,
+                                id,
+                                openwiki::ConfigureRepositoryMemory {
+                                    enabled,
+                                    target_branch,
+                                    output_language,
+                                },
+                                Some(&edit_token),
+                            )
+                            .await?
+                        }
+                        Patch::Instructions {
+                            content,
+                            branch,
+                            source,
+                        } => {
+                            let clear = content.is_none();
+                            openwiki::management::save_instructions(
+                                deployment(&owned)?,
+                                id,
+                                openwiki::management::SaveRepositoryWikiFile {
+                                    branch,
+                                    source,
+                                    path: "openwiki/INSTRUCTIONS.md".into(),
+                                    content: content.unwrap_or_default(),
+                                    clear_override: Some(clear),
+                                },
+                                Some(&edit_token),
+                            )
+                            .await?;
+                        }
+                    }
+                    Ok::<_, anyhow::Error>(saved)
+                }
+                .await;
+                match result {
+                    Ok(v) => ("succeeded", v),
+                    Err(e) => {
+                        let d = errors::diagnostic(&e, true);
+                        (
+                            if d.outcome == utils::mcp_error::Outcome::Unknown {
+                                "uncertain"
+                            } else {
+                                "failed"
+                            },
+                            json!({"error":d.value()}),
+                        )
+                    }
+                }
+            },
+        )
+        .await?;
+    Ok(remote.receipt_value(receipt))
+}

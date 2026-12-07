@@ -25,7 +25,8 @@ pub(super) fn accepts_keys(name: &str) -> bool {
     super::board_operation(name)
         || matches!(
             name,
-            "list_workspaces"
+            "list_merge_statuses"
+                | "list_workspaces"
                 | "list_runs"
                 | "list_sessions"
                 | "list_questions"
@@ -43,7 +44,13 @@ fn accepts_request_key(name: &str) -> bool {
     super::board_operation(name)
         || matches!(
             name,
-            "start_workspace"
+            "update_settings"
+                | "start_auto_merge"
+                | "cancel_auto_merge"
+                | "sync_wiki"
+                | "push_repository_branch"
+                | "verify_repository_push"
+                | "start_workspace"
                 | "update_workspace"
                 | "archive_workspace"
                 | "unarchive_workspace"
@@ -68,6 +75,7 @@ pub(super) fn describe(tool: &mut Tool) {
     let Some(props) = schema.get_mut("properties").and_then(Value::as_object_mut) else {
         return;
     };
+    let key_target = accepts_keys(&tool.name);
     let accepts_parent = props.contains_key("parent_issue_id");
     for field in [
         "project_id",
@@ -76,6 +84,9 @@ pub(super) fn describe(tool: &mut Tool) {
         "parent_issue_id",
         "request_id",
     ] {
+        if field != "request_id" && !key_target {
+            continue;
+        }
         if let Some(prop) = props.get_mut(field) {
             if let Some(property) = prop.as_object_mut() {
                 property.remove("format");
@@ -96,7 +107,7 @@ pub(super) fn describe(tool: &mut Tool) {
     if tool.name == "get_issue_version" {
         props.insert("version_id".into(),json!({"oneOf":[{"type":"string","format":"uuid"},{"type":"integer","minimum":1}],"description":"Version UUID, or version number with issue_id."}));
     }
-    let infer_project = props.contains_key("project_id");
+    let infer_project = key_target && props.contains_key("project_id");
     let infer_issue = [
         "comment_id",
         "attachment_id",

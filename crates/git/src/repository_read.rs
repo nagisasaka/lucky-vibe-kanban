@@ -194,6 +194,7 @@ pub enum Comparison {
     Direct,
     MergeBase,
     Worktree,
+    WorkspaceTarget,
 }
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -864,6 +865,23 @@ fn read_with_budget(
     duration: Duration,
     after_stats_paths: impl FnOnce(),
 ) -> Result<Value> {
+    read_scoped(root, request, duration, after_stats_paths, None)
+}
+pub fn read_workspace_target(
+    root: &Path,
+    request: &Request,
+    branch: &str,
+    target: &str,
+) -> Result<Value> {
+    read_scoped(root, request, DEADLINE, || {}, Some((branch, target)))
+}
+fn read_scoped(
+    root: &Path,
+    request: &Request,
+    duration: Duration,
+    after_stats_paths: impl FnOnce(),
+    branches: Option<(&str, &str)>,
+) -> Result<Value> {
     let started = Instant::now();
     ensure!((1..=50).contains(&request.limit), "limit must be 1..50");
     let stats_mode = match &request.operation {
@@ -922,6 +940,34 @@ fn read_with_budget(
         .map(|r| &r.repo)
         .or(standalone.as_ref())
         .unwrap();
+    let endpoints = || -> Result<Option<(String, String)>> {
+        if !matches!(
+            request.operation,
+            Operation::Diff {
+                comparison: Comparison::WorkspaceTarget,
+                ..
+            }
+        ) {
+            return Ok(None);
+        }
+        let (branch, target) = branches
+            .ok_or_else(|| validation("workspace_target requires a registered Workspace"))?;
+        let head = repo.head()?;
+        ensure!(
+            workspace && head.is_branch() && head.shorthand() == Some(branch),
+            "Workspace checkout branch changed"
+        );
+        let target = repo
+            .find_branch(target, git2::BranchType::Local)?
+            .get()
+            .peel_to_commit()?
+            .id();
+        Ok(Some((
+            head.peel_to_commit()?.id().to_string(),
+            target.to_string(),
+        )))
+    };
+    let fixed = endpoints()?;
     let head = if let Some(c) = &prior {
         Oid::from_str(&c.head)?
     } else {
@@ -948,7 +994,11 @@ fn read_with_budget(
                 ..
             } => {
                 ensure!(
-                    workspace == matches!(comparison, Comparison::Worktree),
+                    workspace
+                        == matches!(
+                            comparison,
+                            Comparison::Worktree | Comparison::WorkspaceTarget
+                        ),
                     "Workspace diff requires worktree comparison; commit diff requires direct or merge_base"
                 );
                 ensure!(
@@ -962,7 +1012,13 @@ fn read_with_budget(
                 if let Some(e) = e {
                     end = resolve(repo, e)?;
                 }
-                if let Some(b) = b {
+                if let Some((_, target)) = &fixed {
+                    ensure!(
+                        b.is_none(),
+                        "workspace_target uses the recorded target branch"
+                    );
+                    base = Some(repo.merge_base(head, Oid::from_str(target)?)?);
+                } else if let Some(b) = b {
                     base = Some(resolve(repo, b)?);
                 } else if workspace {
                     base = Some(head);
@@ -1048,6 +1104,7 @@ fn read_with_budget(
             _ => None,
         },
         head.to_string(),
+        &fixed,
         revision_observation,
     ))?);
     ensure!(
@@ -1643,6 +1700,14 @@ fn read_with_budget(
         .transpose()?;
     let live_end = workspace && !matches!(request.operation, Operation::Log { .. });
     let mut result = json!({"items":items,"exclusions":exclusions,"complete":stop.is_none(),"search_complete":stop.is_none() && exclusions_total==0,"exclusions_total":exclusions_total,"stop_reason":stop,"next_cursor":next,"revision":revision,"page_revision":page_revision,"source_head":head.to_string(),"end_commit":if live_end {None}else{Some(end.to_string())},"end_kind":if live_end {"workspace_observation"}else{"commit"},"base_commit":base.map(|b|b.to_string()),"target":request.target,"operation":request.operation,"snapshot":if workspace{"live_metadata_observation_not_atomic"}else{"immutable_commit"},"private_paths_excluded":true,"budgets":{"item_limit":request.limit,"output_bytes":OUTPUT,"scan_bytes":SCAN,"files":FILES,"milliseconds":duration.as_millis(),"maximum_source_bytes":MAX_REFERENCE_BYTES,"history_position_limit":MAX_PATHS,"match_visits":MATCH_VISITS},"matches_visited":matches_visited,"scan_bytes_charged":charged,"attempted_files":scanned,"item_bytes":used,"scan_elapsed_ms":scan_elapsed_ms,"elapsed_ms":started.elapsed().as_millis()});
+    if let Some((source, target)) = &fixed {
+        ensure!(
+            endpoints()? == fixed && source == &head.to_string(),
+            "Workspace refs changed during diff"
+        );
+        result["target_commit"] = json!(target);
+        result["target_branch"] = json!(branches.map(|(_, target)| target));
+    }
     if let Some(stats) = stats {
         result["stats"] = stats;
     }

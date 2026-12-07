@@ -61,8 +61,8 @@ pub(crate) async fn read_settings(
     Ok(ValidationSettings { revision, content })
 }
 
-pub(crate) async fn save_settings(
-    pool: &SqlitePool,
+pub(crate) async fn save_settings<'e>(
+    pool: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     id: Uuid,
     request: SaveValidationSettings,
 ) -> Result<ValidationSettings, ApiError> {

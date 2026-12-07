@@ -38,40 +38,28 @@ pub(super) struct SyncArgs {
     pub repository_id: Uuid,
     pub request_id: Uuid,
     pub expected_target_branch: String,
-    /// Exact source HEAD returned by get_repository_wiki.
+    /// Exact source HEAD returned by get_wiki_status.
     pub expected_source_commit: String,
     /// Omit for current-source reconciliation, as in Repository settings.
     pub from_commit: Option<String>,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ResultArgs {
-    project_id: Uuid,
-    repository_id: Uuid,
-    request_id: Uuid,
-}
-
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut sync = serde_json::to_value(definition::<SyncArgs>("sync_repository_wiki",
-        "Start or retry the existing Repository settings Wiki synchronization for an existing Wiki. Pin the observed branch and source HEAD. Omit from_commit for current source, or select the same since-commit scope as the UI. Never initializes a missing Wiki. Reuse request_id after response loss; acceptance is not Wiki success. Read get_repository_wiki_sync for publication/reconciliation results.")).unwrap();
+    let mut sync = serde_json::to_value(definition::<SyncArgs>("sync_wiki",
+        "Start or retry the existing Repository settings Wiki synchronization for an existing Wiki. Pin the observed branch and source HEAD. Omit from_commit for current source, or select the same since-commit scope as the UI. Never initializes a missing Wiki. Reuse request_id after response loss; acceptance is not Wiki success. Read get_operation for admission, then get_run(section=wiki_result) for retained publication evidence.")).unwrap();
     sync["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     sync["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
     vec![
         definition::<ReadArgs>(
-            "get_repository_wiki",
+            "get_wiki_status",
             "Read saved Wiki target, current source HEAD, freshness and maintenance identities using the UI status contract. No synchronization or initialization. Discover IDs with list_projects/list_project_repositories first.",
         ),
         serde_json::from_value(sync).unwrap(),
-        definition::<ResultArgs>(
-            "get_repository_wiki_sync",
-            "Read the original request admission and its exact retained Wiki execution/publication result, separately from latest repository freshness. Agent success alone never proves Wiki success. Does not retry or reconcile.",
-        ),
     ]
 }
 
-async fn require_repository(
+pub(super) async fn require_repository(
     remote: &Remote,
     project: Uuid,
     repository: Uuid,
@@ -102,7 +90,7 @@ pub(super) async fn call(
             "Read permission required"
         )
     );
-    if name == "sync_repository_wiki" {
+    if name == "sync_wiki" {
         ensure!(
             principal.allows("lvk:write"),
             super::errors::rejection_with_message(
@@ -155,73 +143,13 @@ pub(super) async fn call(
                     Ok(value) => ("succeeded", value),
                     // Preparation may already have reserved a writer. Never
                     // replay an unknown outcome or classify it as safe to retry.
-                    Err(error) => ("uncertain", json!({"code":"wiki_admission_not_confirmed","message":super::errors::message(&error),"next_action":"Read get_repository_wiki and inspect its maintenance execution before any new request; reuse this request_id for receipt recovery","wiki_complete":false})),
+                    Err(error) => ("uncertain", json!({"code":"wiki_admission_not_confirmed","message":super::errors::message(&error),"next_action":"Read get_wiki_status and inspect its maintenance execution before any new request; reuse this request_id for receipt recovery","wiki_complete":false})),
                 }
             }).await?;
         return Ok(remote.receipt_value(receipt));
     }
-    if name == "get_repository_wiki_sync" {
-        let args: ResultArgs = arguments(input)?;
-        require_repository(remote, args.project_id, args.repository_id).await?;
-        let receipt = remote
-            .operations()
-            .by_request(&remote.principal_key(principal), args.request_id)
-            .await?;
-        ensure!(
-            receipt.project_id == Some(args.project_id)
-                && receipt.operation == "sync_repository_wiki",
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::NotFound,
-                "Wiki request not found in this Project"
-            )
-        );
-        let targets: Value = serde_json::from_str(&receipt.targets)?;
-        ensure!(
-            targets["repository_id"] == json!(args.repository_id),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::NotFound,
-                "Wiki request does not target this repository"
-            )
-        );
-        let admission = remote.receipt_value(receipt);
-        let result = &admission["result"];
-        let execution = match (
-            result["workspace_id"].as_str(),
-            result["agent_run_id"].as_str(),
-        ) {
-            (Some(workspace), Some(run)) => {
-                match execution_result(
-                    remote,
-                    args.repository_id,
-                    Uuid::parse_str(workspace)?,
-                    Uuid::parse_str(run)?,
-                )
-                .await
-                {
-                    Ok(value) => value,
-                    Err(error) => json!({"wiki_complete":false,"status":"evidence_unavailable",
-                        "message":super::errors::message(&error),
-                        "next_action":"Inspect the retained admission identities and maintenance execution; unavailable evidence is not success or permission to retry"}),
-                }
-            }
-            _ => {
-                json!({"wiki_complete":false,"status":"admission_not_confirmed","next_action":"Read admission and get_repository_wiki before any new request"})
-            }
-        };
-        let current = match remote
-            .launch
-            .as_ref()
-            .ok_or_else(|| super::errors::rejection(Category::Unavailable))?
-            .wiki_status(args.repository_id)
-            .await
-        {
-            Ok(value) => value,
-            Err(error) => json!({"status":"unavailable","message":super::errors::message(&error)}),
-        };
-        return Ok(json!({"admission":admission,"execution":execution,"repository":current}));
-    }
     ensure!(
-        name == "get_repository_wiki",
+        name == "get_wiki_status",
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Validation,
             "Unknown Wiki tool"
@@ -270,7 +198,7 @@ pub(super) async fn sync(deployment: &DeploymentImpl, args: SyncArgs) -> anyhow:
         json!({"repository_id":args.repository_id,"workspace_id":state.maintenance_workspace_id,
         "session_id":state.maintenance_session_id,"agent_run_id":state.active_run_id,
         "target_branch":state.target_branch,"source_commit":state.active_source_commit,"scope":state.active_sync_scope,
-        "execution_accepted":true,"wiki_complete":false,"next_tool":"get_repository_wiki_sync"}),
+        "execution_accepted":true,"wiki_complete":false,"next_tool":"get_run","section":"wiki_result"}),
     )
 }
 
@@ -290,9 +218,8 @@ fn failure_code(error: &str) -> &'static str {
     }
 }
 
-async fn execution_result(
+pub(super) async fn execution_result(
     remote: &Remote,
-    repository: Uuid,
     workspace: Uuid,
     run_id: Uuid,
 ) -> anyhow::Result<Value> {
@@ -305,7 +232,7 @@ async fn execution_result(
         .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
     ensure!(
         owner.kind == OPENWIKI_SYNC
-            && owner.repository_id == Some(repository)
+            && owner.repository_id.is_some()
             && owner.run_id == Some(run_id),
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Conflict,
@@ -322,6 +249,9 @@ async fn execution_result(
             "Wiki AgentRun workspace mismatch"
         )
     );
+    let repository = owner
+        .repository_id
+        .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
     let repo = Repo::find_by_id(&remote.pool, repository)
         .await?
         .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
@@ -356,7 +286,7 @@ async fn execution_evidence(
         "wiki_commit":result.and_then(|result| result.wiki_commit.as_ref()),
         "reconciliation_status":result.map(|result| result.status),
         "error_code":result.and_then(|result| result.error.as_deref()).map(failure_code),
-        "next_action":if complete {"This execution completed; check repository freshness separately"} else if finalizing || result.is_none() {"Inspect the existing execution; wait for host reconciliation, do not start a duplicate"} else {"Inspect the retained failure, refresh get_repository_wiki, then request an authorized sync with the current source"}}))
+        "next_action":if complete {"This execution completed; check repository freshness separately"} else if finalizing || result.is_none() {"Inspect the existing execution; wait for host reconciliation, do not start a duplicate"} else {"Inspect the retained failure, refresh get_wiki_status, then request an authorized sync with the current source"}}))
 }
 
 #[cfg(test)]

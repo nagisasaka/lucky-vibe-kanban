@@ -67,7 +67,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn help_transport_reports_missing_runtime_and_rejects_extra_target() {
-        let (_temp, remote, _ids) = super::super::code_read::tests::fixture().await;
+        let (_temp, remote, _ids) = super::super::repository_read::tests::fixture().await;
         let error = call(
             &remote,
             "ask_help",

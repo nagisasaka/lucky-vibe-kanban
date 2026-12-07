@@ -25,7 +25,7 @@ fn integration_decisions_have_strict_merge_scoped_mutation_schemas() {
     let schema: Value = serde_json::to_value(integration_read::tools().pop().unwrap()).unwrap();
     assert!(!schema.to_string().contains("pending_gates"));
     assert_eq!(integration_write::tools().len(), 1);
-    assert_eq!(integration_write::tools()[0].name, "cancel_integration");
+    assert_eq!(integration_write::tools()[0].name, "cancel_auto_merge");
 }
 
 /// Runs only from the fresh isolated conversation fixture; no live operation.
@@ -53,29 +53,28 @@ pub(crate) async fn exercise_cancel(
         subject: "fixture-owner".into(),
         scopes: ["lvk:read".into(), "lvk:merge".into()].into(),
     };
-    let input =
-        json!({"project_id":run.project_id,"integration_id":run.id,"request_id":Uuid::new_v4()});
+    let input = json!({"auto_merge_id":run.id,"request_id":Uuid::new_v4()});
     let no_merge = Principal {
         subject: principal.subject.clone(),
         scopes: ["lvk:read".into(), "lvk:write".into()].into(),
     };
     assert!(
-        integration_write::call(&remote, &no_merge, "cancel_integration", input.clone())
+        integration_write::call(&remote, &no_merge, "cancel_auto_merge", input.clone())
             .await
             .is_err()
     );
     let mut foreign = input.clone();
     foreign["project_id"] = json!(Uuid::new_v4());
     assert!(
-        integration_write::call(&remote, &principal, "cancel_integration", foreign)
+        integration_write::call(&remote, &principal, "cancel_auto_merge", foreign)
             .await
             .is_err()
     );
     let before = integration_write::observation(&remote, run.project_id, run.id).await?;
     let a =
-        integration_write::call(&remote, &principal, "cancel_integration", input.clone()).await?;
+        integration_write::call(&remote, &principal, "cancel_auto_merge", input.clone()).await?;
     let b =
-        integration_write::call(&remote, &principal, "cancel_integration", input.clone()).await?;
+        integration_write::call(&remote, &principal, "cancel_auto_merge", input.clone()).await?;
     assert_eq!(a["operation_id"], b["operation_id"]);
     assert_eq!(a["status"], "succeeded");
     assert_eq!(a["result"]["cancellation_requested"], true);
@@ -85,9 +84,9 @@ pub(crate) async fn exercise_cancel(
         before["reservations_released"]
     );
     let mut changed = input;
-    changed["integration_id"] = json!(Uuid::new_v4());
+    changed["auto_merge_id"] = json!(Uuid::new_v4());
     assert!(
-        integration_write::call(&remote, &principal, "cancel_integration", changed)
+        integration_write::call(&remote, &principal, "cancel_auto_merge", changed)
             .await
             .is_err()
     );

@@ -19,7 +19,7 @@ read-only operations, not a shell or a request to start an investigation agent.
 
 ## User-facing feature name
 
-Use **自動マージ** in Japanese and **Auto-merge** in English in normal explanations, start confirmations, progress updates, result reports and agent handoffs. Use the same meaning in other languages. Keep machine identifiers such as `start_integration`, `get_integration`, API paths, DB/type names, stored fields and necessary historical quotations unchanged; do not present those identifiers as the feature name. Auto-merge may merge mechanically without AI and pauses for required decisions or approvals; do not promise unattended success. Report code merge/target publication and subsequent Wiki updates separately. A Wiki-only failure does not mean the code merge failed.
+Use **自動マージ** in Japanese and **Auto-merge** in English in normal explanations, start confirmations, progress updates, result reports and agent handoffs. Use the same meaning in other languages. Keep machine identifiers such as `start_auto_merge`, `get_auto_merge`, API paths, DB/type names, stored fields and necessary historical quotations unchanged; do not present those identifiers as the feature name. Auto-merge may merge mechanically without AI and pauses for required decisions or approvals; do not promise unattended success. Report code merge/target publication and subsequent Wiki updates separately. A Wiki-only failure does not mean the code merge failed.
 
 Use live LVK state to carry the user's requested work through the existing Issue,
 Workspace and execution workflow. Explicit user instructions take precedence
@@ -90,8 +90,8 @@ within the permissions enforced by LVK and the conversation host.
   Auto-merge evidence described in [Result checks](references/result-checks.md).
   Distinguish agent completion, verification, publication and Wiki state.
 - Merge only when requested. Read current candidates with
-  `get_integration_candidate`, select one adopted Workspace per Issue, then call
-  `start_integration` with explicit source/target heads. “All” means the selected
+  `list_merge_statuses`, select one adopted Workspace per Issue, then call
+  `start_auto_merge` with explicit source/target heads. “All” means the selected
   Project's reviewed candidates, not every attempt. Existing Auto-merge validation
   and publication rules still apply; an implementation request is not permission
   to merge or deploy.

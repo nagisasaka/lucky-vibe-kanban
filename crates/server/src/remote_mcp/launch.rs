@@ -211,14 +211,6 @@ struct BranchArgs {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct CandidateArgs {
-    project_id: Uuid,
-    repository_id: Uuid,
-    workspace_id: Uuid,
-    target_branch: String,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct ModelCandidatesArgs {
     project_id: Option<Uuid>,
     session_id: Option<Uuid>,
@@ -411,7 +403,7 @@ impl LaunchActions for ExistingLaunch {
     }
 }
 pub(super) fn integration_result(run: &IntegrationRun) -> Value {
-    json!({"integration_id":run.id,"status":run.status,"integration_accepted":true,"published":run.payload.published,"skip_validation":run.payload.skip_validation,"wiki":"not_verified","issue_id":run.payload.card_id,"workspace_id":run.workspace_id,"session_id":run.session_id,"agent_run_id":run.agent_run_id})
+    json!({"auto_merge_id":run.id,"status":run.status,"auto_merge_accepted":true,"published":run.payload.published,"skip_validation":run.payload.skip_validation,"wiki":"not_verified","issue_id":run.payload.card_id,"workspace_id":run.workspace_id,"session_id":run.session_id,"agent_run_id":run.agent_run_id})
 }
 
 fn branch(value: &str) -> anyhow::Result<()> {
@@ -442,7 +434,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
-    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_integration","Start Auto-merge for an explicitly frozen selection and target HEAD. Call this feature 自動マージ in Japanese and Auto-merge in English in explanations, start confirmations, progress and result reports. Requires merge permission; preserves existing validation, writer settlement, publication and Wiki rules. The assigned Codex starts immediately and continues in one normal conversation; validation may be run or skipped with reasons and risk recorded. Code merge and subsequent Wiki updates are separate outcomes. Does not directly merge branches or mark Issues Done.")).unwrap();
+    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_auto_merge","Start Auto-merge for an explicitly frozen selection and target HEAD. Call this feature 自動マージ in Japanese and Auto-merge in English in explanations, start confirmations, progress and result reports. Requires merge permission; preserves existing validation, writer settlement, publication and Wiki rules. The assigned Codex starts immediately and continues in one normal conversation; validation may be run or skipped with reasons and risk recorded. Code merge and subsequent Wiki updates are separate outcomes. Does not directly merge branches or mark Issues Done.")).unwrap();
     merge["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     merge["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:merge"]}]});
@@ -463,10 +455,6 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         definition::<BranchArgs>(
             "list_repository_branches",
             "List current local branches and exact commit IDs for a permitted repository in bounded pages. Use these names for Workspace creation and target selection; no remote branch fetch occurs.",
-        ),
-        definition::<CandidateArgs>(
-            "get_integration_candidate",
-            "Read exact source and target commit IDs for one linked Workspace/repository. This is selection evidence, not merge eligibility: formal admission still checks idle writers, cleanliness, manifests and all related Workspaces.",
         ),
         definition::<ModelCandidatesArgs>(
             "list_models",
@@ -712,53 +700,6 @@ impl Remote {
         }).await??;
         Ok(page(items, args.limit))
     }
-
-    async fn candidate(&self, args: CandidateArgs) -> anyhow::Result<Value> {
-        let issue = self
-            .require_workspace(args.project_id, args.workspace_id)
-            .await?;
-        branch(&args.target_branch)?;
-        let workspace = Workspace::find_by_id(&self.pool, args.workspace_id)
-            .await?
-            .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
-        ensure!(
-            !workspace.is_direct_folder(),
-            super::errors::rejection_with_message(
-                Category::Validation,
-                "Direct folders do not support Auto-merge"
-            )
-        );
-        let membership = WorkspaceRepo::find_by_workspace_and_repo_id(
-            &self.pool,
-            args.workspace_id,
-            args.repository_id,
-        )
-        .await?
-        .ok_or_else(|| super::errors::rejection(Category::Permission))?;
-        ensure!(
-            membership.target_branch == args.target_branch.trim_start_matches("refs/heads/"),
-            super::errors::rejection_with_message(
-                Category::Validation,
-                "Select the merge target recorded by this Workspace"
-            )
-        );
-        let repo = Repo::find_by_id(&self.pool, args.repository_id)
-            .await?
-            .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
-        let target = args.target_branch.clone();
-        let (head, target_head) = tokio::task::spawn_blocking(move || {
-            let git = git::GitService::new();
-            Ok::<_, git::GitServiceError>((
-                git.get_branch_oid(&repo.path, &workspace.branch)?,
-                git.get_branch_oid(&repo.path, &target)?,
-            ))
-        })
-        .await?
-        .map_err(|_| super::errors::rejection(Category::Unavailable))?;
-        Ok(
-            json!({"project_id":args.project_id,"issue_id":issue,"workspace_id":args.workspace_id,"repository_id":args.repository_id,"source_commit":head,"target_branch":args.target_branch,"target_commit":target_head,"eligibility":"not_validated","formal_validation_on_start":true,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id)}),
-        )
-    }
 }
 pub(super) fn goal_validation_failure(error: ApiError) -> (&'static str, Value) {
     match error {
@@ -816,7 +757,6 @@ pub(super) async fn call(
     );
     match name {
         "list_project_repositories" => return remote.repositories(arguments(input)?).await,
-        "get_integration_candidate" => return remote.candidate(arguments(input)?).await,
         "list_repository_branches" => return remote.branches(arguments(input)?).await,
         "list_models" => {
             let args: ModelCandidatesArgs = arguments(input)?;
@@ -910,7 +850,7 @@ pub(super) async fn call(
         }
         _ => {}
     }
-    let required = if name == "start_integration" {
+    let required = if name == "start_auto_merge" {
         "lvk:merge"
     } else {
         "lvk:write"
@@ -985,7 +925,7 @@ pub(super) async fn call(
                 }
             }).await?
         }
-        "start_integration" => {
+        "start_auto_merge" => {
             let args: MergeArgs = arguments(input.clone())?;
             remote.require_project(args.project_id).await?;
             branch(&args.target_branch)?;
@@ -1020,7 +960,7 @@ pub(super) async fn call(
                 let url=owned.config.project_url(args.project_id);
                 match launch.integration(request,args.expected_target_commit).await {
                     Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
-                    Err(integrations::AdmissionFailure::Rejected {code,message})=>("failed",json!({"code":code,"message":message,"integration_request_id":operation,"integration_accepted":false,"url":url})),
+                    Err(integrations::AdmissionFailure::Rejected {code,message})=>("failed",json!({"code":code,"message":message,"integration_request_id":operation,"auto_merge_accepted":false,"url":url})),
                     Err(integrations::AdmissionFailure::Uncertain)=>("uncertain",json!({"integration_request_id":operation,"url":url,"message":"Inspect Auto-merge records before any new request; admission may have completed"})),
                 }
             }).await?

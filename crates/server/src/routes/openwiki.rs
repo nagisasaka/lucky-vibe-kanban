@@ -224,6 +224,20 @@ pub async fn configure(
     Path(id): Path<Uuid>,
     Json(request): Json<ConfigureRepositoryMemory>,
 ) -> Result<Json<ApiResponse<RepositoryMemoryState>>, ApiError> {
+    configure_checked(&deployment, id, request, None).await?;
+    get_status(State(deployment), Path(id)).await
+}
+pub(crate) fn settings_token(state: &RepositoryMemoryState) -> String {
+    instructions_digest(
+        &serde_json::json!([state.enabled, state.target_branch, state.output_language]).to_string(),
+    )
+}
+pub(crate) async fn configure_checked(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    request: ConfigureRepositoryMemory,
+    expected: Option<&str>,
+) -> Result<(), ApiError> {
     let repo = repo(&deployment, id).await?;
     deployment
         .git()
@@ -234,6 +248,9 @@ pub async fn configure(
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
     let _lock = store.try_lock()?;
     let mut state = store.state().await?;
+    if expected.is_some_and(|v| v != settings_token(&state)) {
+        return Err(ApiError::Conflict("Wiki settings changed; reload".into()));
+    }
     if state.active_run_id.is_some() || state.bootstrap.is_some() || state.file_operation.is_some()
     {
         return Err(api_error(
@@ -263,7 +280,7 @@ pub async fn configure(
     }
     store.save_state(&state).await?;
     drop(_lock);
-    get_status(State(deployment), Path(id)).await
+    Ok(())
 }
 
 pub async fn sync(
@@ -348,7 +365,7 @@ fn check_sync_target(
     if let Some((branch, commit)) = expected {
         anyhow::ensure!(
             state.target_branch.as_deref() == Some(branch) && source == commit,
-            "Wiki target changed; read get_repository_wiki and confirm the current source before a new request"
+            "Wiki target changed; read get_wiki_status and confirm the current source before a new request"
         );
         anyhow::ensure!(
             !initial,

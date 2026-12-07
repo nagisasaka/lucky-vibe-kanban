@@ -182,28 +182,7 @@ pub async fn save_file(
         return Err(api_error("Invalid OpenWiki configuration file or size"));
     }
     if request.path == files::INSTRUCTIONS {
-        let repo = repo(&deployment, id).await?;
-        let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)
-            .map_err(api_error)?;
-        let _lock = store.try_lock().map_err(api_error)?;
-        let mut state = store.state().await.map_err(api_error)?;
-        if state.target_branch.as_deref() != Some(&request.branch)
-            || deployment
-                .git()
-                .get_branch_oid(&repo.path, &request.branch)?
-                != request.source
-        {
-            return Err(api_error(
-                "Repository target changed; reload settings before saving",
-            ));
-        }
-        state.wiki_instructions = if request.clear_override.unwrap_or(false) {
-            None
-        } else {
-            Some(request.content)
-        };
-        store.save_state(&state).await.map_err(api_error)?;
-        drop(_lock);
+        save_instructions(&deployment, id, request, None).await?;
         return get_files(State(deployment), Path(id)).await;
     }
     mutate(
@@ -217,6 +196,48 @@ pub async fn save_file(
     .await
     .map_err(api_error)?;
     get_files(State(deployment), Path(id)).await
+}
+
+pub(crate) fn instruction_token(value: Option<&str>) -> String {
+    instructions_digest(&serde_json::json!(value).to_string())
+}
+pub(crate) async fn save_instructions(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    request: SaveRepositoryWikiFile,
+    token: Option<&str>,
+) -> Result<(), ApiError> {
+    if request.content.len() > 1024 * 1024 {
+        return Err(ApiError::PayloadTooLarge);
+    }
+    let repo = repo(deployment, id).await?;
+    let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)
+        .map_err(api_error)?;
+    let _lock = store.try_lock().map_err(api_error)?;
+    let mut state = store.state().await.map_err(api_error)?;
+    if token.is_some_and(|t| t != instruction_token(state.wiki_instructions.as_deref())) {
+        return Err(ApiError::Conflict(
+            "Wiki instructions changed; reload".into(),
+        ));
+    }
+    if state.target_branch.as_deref() != Some(&request.branch)
+        || deployment
+            .git()
+            .get_branch_oid(&repo.path, &request.branch)?
+            != request.source
+    {
+        return Err(api_error(
+            "Repository target changed; reload settings before saving",
+        ));
+    }
+    state.wiki_instructions = if request.clear_override.unwrap_or(false) {
+        None
+    } else {
+        Some(request.content)
+    };
+    store.save_state(&state).await.map_err(api_error)?;
+    drop(_lock);
+    Ok(())
 }
 
 pub async fn delete_wiki(

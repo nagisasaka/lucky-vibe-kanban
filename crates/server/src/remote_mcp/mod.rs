@@ -7,7 +7,6 @@ mod attachment_tests;
 mod attachments;
 mod auth;
 mod board_input;
-mod code_read;
 mod config;
 mod design_notes;
 mod dev_server;
@@ -51,6 +50,7 @@ mod questions;
 mod read;
 mod repository_push;
 mod repository_read;
+mod repository_settings;
 mod repository_wiki;
 mod resource_observation;
 mod run_events;
@@ -282,7 +282,21 @@ fn native_tool(name: &str) -> bool {
     board_operation(name)
         || matches!(
             name,
-            "archive_workspace"
+            "list_project_repositories"
+                | "update_settings"
+                | "list_repository_branches"
+                | "query_repository"
+                | "preview_repository_push"
+                | "push_repository_branch"
+                | "verify_repository_push"
+                | "list_merge_statuses"
+                | "list_auto_merges"
+                | "get_auto_merge"
+                | "start_auto_merge"
+                | "cancel_auto_merge"
+                | "get_wiki_status"
+                | "sync_wiki"
+                | "archive_workspace"
                 | "unarchive_workspace"
                 | "prepare_workspace_delete"
                 | "confirm_workspace_delete"
@@ -548,9 +562,8 @@ fn tools() -> Vec<Tool> {
     tools.extend(provider_usage::tools());
     tools.extend(workflow::tools());
     tools.extend(merge_read::tools());
-    tools.extend(evidence_read::tools());
-    tools.extend(code_read::tools());
     tools.extend(repository_read::tools());
+    tools.push(repository_settings::tool());
     tools.extend(repository_push::tools());
     tools.extend(help::tools());
     tools.extend(issue_write::tools());
@@ -860,6 +873,7 @@ impl Remote {
                         dev_server::call(self, principal, request.name.as_ref(), args).await
                     }
                     "get_resource_observation" => resource_observation::call(args).await,
+                    "update_settings" => repository_settings::update(self, principal, args).await,
                     "query_repository" => repository_read::call(self, args).await,
                     "preview_repository_push"
                     | "push_repository_branch"
@@ -932,12 +946,6 @@ impl Remote {
                     }
                     name if runtime_write::tools().iter().any(|tool| tool.name == name) => {
                         runtime_write::call(self, principal, name, args).await
-                    }
-                    name if code_read::tools().iter().any(|tool| tool.name == name) => {
-                        code_read::call(self, name, args).await
-                    }
-                    name if evidence_read::tools().iter().any(|tool| tool.name == name) => {
-                        evidence_read::call(self, name, args).await
                     }
                     "workflow" => workflow::call(self, principal, args).await,
                     "get_provider_usage" => provider_usage::call(self, args).await,

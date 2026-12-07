@@ -13,7 +13,7 @@ pub fn worker_context(
     root: &std::path::Path,
 ) -> String {
     format!(
-        "自動マージ {}: repository作業path={} / 候補branch=refs/heads/{} / target={} / 固定base={}。同じ候補で継続し、targetや採用対象を自動追随しない。integration_action inspectで保存された対象・参照資料・検証と公開履歴を確認する。",
+        "自動マージ {}: repository作業path={} / 候補branch=refs/heads/{} / target={} / 固定base={}。同じ候補で継続し、targetや採用対象を自動追随しない。auto_merge_action inspectで保存された対象・参照資料・検証と公開履歴を確認する。",
         run.id,
         root.display(),
         branch,

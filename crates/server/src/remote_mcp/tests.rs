@@ -335,7 +335,7 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .find(|tool| tool["name"] == "start_integration")
+                .find(|tool| tool["name"] == "start_auto_merge")
                 .unwrap();
             let schema = &integration["inputSchema"];
             assert_eq!(
@@ -410,9 +410,9 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
         ("create_issue_comment", "lvk:write"),
         ("update_issue_comment", "lvk:write"),
         ("write_design_note", "lvk:write"),
-        ("start_integration", "lvk:merge"),
-        ("cancel_integration", "lvk:merge"),
-        ("sync_repository_wiki", "lvk:write"),
+        ("start_auto_merge", "lvk:merge"),
+        ("cancel_auto_merge", "lvk:merge"),
+        ("sync_wiki", "lvk:write"),
         ("control_goal", "lvk:write"),
         ("cancel_run", "lvk:write"),
     ] {
@@ -1204,7 +1204,7 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
     let mut args = json!({"project_id":project,"limit":20});
     let mut count = 0;
     loop {
-        let result = integration_read::call(&remote, "list_integrations", args.clone())
+        let result = integration_read::call(&remote, "list_auto_merges", args.clone())
             .await
             .unwrap();
         let items = result["items"].as_array().unwrap();
@@ -1218,8 +1218,8 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
     }
     assert_eq!(count, 105);
     let id = Uuid::from_u128(5001);
-    let summary_args = json!({"project_id":project,"integration_id":id,"section":"summary"});
-    let summary = integration_read::call(&remote, "get_integration", summary_args.clone())
+    let summary_args = json!({"auto_merge_id":id,"section":"summary"});
+    let summary = integration_read::call(&remote, "get_auto_merge", summary_args.clone())
         .await
         .unwrap();
     assert_eq!(summary["status"], "blocked");
@@ -1233,8 +1233,8 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
         .bind(serde_json::to_string(&evidence).unwrap()).bind(id).execute(&pool).await.unwrap();
     let conversation = integration_read::call(
         &remote,
-        "get_integration",
-        json!({"project_id":project,"integration_id":id,"section":"summary"}),
+        "get_auto_merge",
+        json!({"auto_merge_id":id,"section":"summary"}),
     )
     .await
     .unwrap();
@@ -1242,15 +1242,15 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
     assert_eq!(conversation["validation"]["recorded"], 2);
     let first = integration_read::call(
         &remote,
-        "get_integration",
-        json!({"project_id":project,"integration_id":id,"section":"validation","limit":1}),
+        "get_auto_merge",
+        json!({"auto_merge_id":id,"section":"validation","limit":1}),
     )
     .await
     .unwrap();
     assert_eq!(first["items"][0]["code_commit"], "R1");
     assert_eq!(first["items"][0]["result"], "failed");
     assert_eq!(first["next_offset"], 1);
-    let second=integration_read::call(&remote,"get_integration",json!({"project_id":project,"integration_id":id,"section":"validation","limit":1,"offset":1,"expected_revision":first["revision"]})).await.unwrap();
+    let second=integration_read::call(&remote,"get_auto_merge",json!({"auto_merge_id":id,"section":"validation","limit":1,"offset":1,"expected_revision":first["revision"]})).await.unwrap();
     assert_eq!(second["items"][0]["code_commit"], "R2");
     assert_eq!(second["items"][0]["result"], "skipped");
     assert_eq!(second["has_more"], false);
@@ -1258,8 +1258,8 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
     assert!(
         integration_read::call(
             &remote,
-            "get_integration",
-            json!({"project_id":Uuid::new_v4(),"integration_id":id,"section":"summary"})
+            "get_auto_merge",
+            json!({"project_id":Uuid::new_v4(),"auto_merge_id":id,"section":"summary"})
         )
         .await
         .is_err()
@@ -2571,8 +2571,8 @@ fn issue_discovery_schemas_describe_paging_and_separate_search() {
 #[test]
 fn merged_runtime_file_write_and_conversation_integration_scopes() {
     assert_eq!(operation_scope("change_runtime_path"), Some("lvk:write"));
-    assert_eq!(operation_scope("start_integration"), Some("lvk:merge"));
-    assert_eq!(operation_scope("cancel_integration"), Some("lvk:merge"));
+    assert_eq!(operation_scope("start_auto_merge"), Some("lvk:merge"));
+    assert_eq!(operation_scope("cancel_auto_merge"), Some("lvk:merge"));
     assert_eq!(operation_scope("approve_integration"), None);
 }
 

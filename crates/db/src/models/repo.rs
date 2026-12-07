@@ -58,7 +58,7 @@ pub struct Repo {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema, TS)]
 pub struct UpdateRepo {
     #[serde(
         default,
@@ -66,6 +66,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub display_name: Option<Option<String>>,
 
     #[serde(
@@ -74,6 +75,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub setup_script: Option<Option<String>>,
 
     #[serde(
@@ -82,6 +84,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub cleanup_script: Option<Option<String>>,
 
     #[serde(
@@ -90,6 +93,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub archive_script: Option<Option<String>>,
 
     #[serde(
@@ -98,6 +102,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub copy_files: Option<Option<String>>,
 
     #[serde(
@@ -106,6 +111,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "boolean | null")]
+    #[schemars(with = "Option<bool>")]
     pub parallel_setup_script: Option<Option<bool>>,
 
     #[serde(
@@ -114,6 +120,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub dev_server_script: Option<Option<String>>,
 
     #[serde(
@@ -122,6 +129,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub default_target_branch: Option<Option<String>>,
 
     #[serde(
@@ -130,6 +138,7 @@ pub struct UpdateRepo {
         with = "double_option"
     )]
     #[ts(optional, type = "string | null")]
+    #[schemars(with = "Option<String>")]
     pub default_working_dir: Option<Option<String>>,
 }
 
@@ -194,7 +203,10 @@ impl Repo {
         Ok(())
     }
 
-    pub async fn find_by_id(pool: &SqlitePool, id: Uuid) -> Result<Option<Self>, sqlx::Error> {
+    pub async fn find_by_id<'e>(
+        pool: impl Executor<'e, Database = Sqlite>,
+        id: Uuid,
+    ) -> Result<Option<Self>, sqlx::Error> {
         sqlx::query_as!(
             Repo,
             r#"SELECT id as "id!: Uuid",
@@ -376,6 +388,14 @@ impl Repo {
             .await?
             .ok_or(RepoError::NotFound)?;
 
+        Self::update_observed(pool, existing, payload).await
+    }
+    pub async fn update_observed<'e>(
+        pool: impl Executor<'e, Database = Sqlite>,
+        existing: Self,
+        payload: &UpdateRepo,
+    ) -> Result<Self, RepoError> {
+        let id = existing.id;
         // None = don't update (use existing)
         // Some(None) = set to NULL
         // Some(Some(v)) = set to v

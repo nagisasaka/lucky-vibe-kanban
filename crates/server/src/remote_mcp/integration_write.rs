@@ -16,14 +16,13 @@ use super::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct CancelArgs {
-    project_id: Uuid,
-    integration_id: Uuid,
+    auto_merge_id: Uuid,
     request_id: Uuid,
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     [
-        definition::<CancelArgs>("cancel_integration", "Explicitly request cancellation of an Auto-merge through the UI cancellation path. Requires merge permission. Acceptance is NOT stopped execution or released reservations. No Git undo after publication intent. Preserve request_id and input on retry; read get_operation and get_integration until cancellation_complete. Does not control Goals."),
+        definition::<CancelArgs>("cancel_auto_merge", "Explicitly request cancellation of an Auto-merge through the UI cancellation path. Requires merge permission. Acceptance is NOT stopped execution or released reservations. No Git undo after publication intent. Preserve request_id and input on retry; read get_operation and get_auto_merge until cancellation_complete. Does not control Goals."),
     ].into_iter().map(|tool| {
         let mut value = serde_json::to_value(tool).unwrap();
         value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
@@ -65,7 +64,7 @@ pub(super) async fn observation(remote: &Remote, project: Uuid, id: Uuid) -> any
             .await?;
     tx.commit().await?;
     Ok(json!({
-        "integration_id":id,"revision":run.updated_at,"status":run.status,
+        "auto_merge_id":id,"revision":run.updated_at,"status":run.status,
         "cancel_requested":run.cancel_requested,"published":run.payload.published,
         "publication_intent":run.payload.publication_intent,
         "terminal":matches!(run.status.as_str(),"cancelled"|"succeeded"|"failed"),
@@ -88,15 +87,19 @@ pub(super) async fn call(
         )
     );
     ensure!(
-        name == "cancel_integration",
+        name == "cancel_auto_merge",
         super::errors::rejection_with_message(
             utils::mcp_error::Category::Validation,
             "Unknown Auto-merge operation"
         )
     );
     let args: CancelArgs = arguments(input.clone())?;
-    let (project, id, request_id) = (args.project_id, args.integration_id, args.request_id);
-    find(remote, project, id).await?;
+    let (id, request_id) = (args.auto_merge_id, args.request_id);
+    let project = IntegrationRun::find(&remote.pool, id)
+        .await
+        .map_err(|e| super::errors::rejection(super::errors::database_category(&e)))?
+        .project_id;
+    remote.require_project(project).await?;
     let actions = remote
         .launch
         .clone()
@@ -104,7 +107,7 @@ pub(super) async fn call(
     let owned = remote.clone();
     let receipt = remote.operations().submit_and_wait(
         remote.principal_key(principal), request_id, project, name.into(), input,
-        json!({"integration_id":id}), move |_operation| async move {
+        json!({"auto_merge_id":id}), move |_operation| async move {
             if let Err(error) = find(&owned, project, id).await {
                 return ("failed", json!({"message":super::errors::message(&error),"error":super::errors::diagnostic(&error,false).value()}));
             }
@@ -114,15 +117,15 @@ pub(super) async fn call(
                 // typed rejection evidence proves no effect; absence of a DB error does not.
                 let diagnostic = super::errors::diagnostic(&error, true);
                 let status = if diagnostic.outcome == utils::mcp_error::Outcome::Failed { "failed" } else { "uncertain" };
-                return (status, json!({"integration_id":id,"message":super::errors::message(&error),"error":diagnostic.value(),"read_back":"get_integration"}));
+                return (status, json!({"auto_merge_id":id,"message":super::errors::message(&error),"error":diagnostic.value(),"read_back":"get_auto_merge"}));
             }
             match observation(&owned, project, id).await {
                 Ok(mut value) => {
                     value["cancellation_requested"] = json!(value["cancel_requested"] == true);
-                    value["read_back"] = json!("get_integration");
+                    value["read_back"] = json!("get_auto_merge");
                     ("succeeded", value)
                 }
-                Err(_) => ("uncertain", json!({"integration_id":id,"message":"Decision returned; current state unavailable. Read get_integration before any new request."})),
+                Err(_) => ("uncertain", json!({"auto_merge_id":id,"message":"Decision returned; current state unavailable. Read get_auto_merge before any new request."})),
             }
         }
     ).await?;

@@ -354,30 +354,6 @@ async fn preset_removal_keeps_read_scope_but_blocks_new_workspace_admission() {
         "Removed preset must not be inferred from linked history"
     );
     assert!(dispatch.starts.lock().await.is_empty());
-    let candidate = json!({"project_id":target.project_id,"repository_id":repo,"workspace_id":target.workspace_id,"target_branch":"main"});
-    assert!(
-        launch::call(
-            &remote,
-            &principal,
-            "get_integration_candidate",
-            candidate.clone()
-        )
-        .await
-        .is_ok()
-    );
-    sqlx::query(
-        "UPDATE workspace_repos SET target_branch='stable' WHERE workspace_id=? AND repo_id=?",
-    )
-    .bind(target.workspace_id)
-    .bind(repo)
-    .execute(&remote.pool)
-    .await
-    .unwrap();
-    assert!(
-        launch::call(&remote, &principal, "get_integration_candidate", candidate)
-            .await
-            .is_err()
-    );
 }
 
 #[tokio::test]
@@ -815,40 +791,34 @@ async fn repository_discovery_and_merge_admission_use_scoped_exact_heads() {
             .await
             .is_err()
     );
-    let candidate=launch::call(&remote,&principal,"get_integration_candidate",json!({"project_id":target.project_id,"repository_id":repo,"workspace_id":target.workspace_id,"target_branch":"main"})).await.unwrap();
     let head = git(directory.path(), &["rev-parse", "main"]);
-    assert_eq!(candidate["source_commit"], head);
-    assert_eq!(candidate["eligibility"], "not_validated");
-    let input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":candidate["target_commit"],"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":candidate["source_commit"]}]});
+    let input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
     let mut no_merge = principal.clone();
     no_merge.scopes.remove("lvk:merge");
     assert!(
-        launch::call(&remote, &no_merge, "start_integration", input.clone())
+        launch::call(&remote, &no_merge, "start_auto_merge", input.clone())
             .await
             .is_err()
     );
-    let receipt = launch::call(&remote, &principal, "start_integration", input.clone())
+    let receipt = launch::call(&remote, &principal, "start_auto_merge", input.clone())
         .await
         .unwrap();
     assert_eq!(receipt["status"], "succeeded");
     assert_eq!(receipt["result"]["published"], false);
-    launch::call(&remote, &principal, "start_integration", input.clone())
+    launch::call(&remote, &principal, "start_auto_merge", input.clone())
         .await
         .unwrap();
     let requests = dispatch.integrations.lock().await;
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0]["expected_target"], candidate["target_commit"]);
-    assert_eq!(
-        requests[0]["selections"][0]["expected_commit"],
-        candidate["source_commit"]
-    );
+    assert_eq!(requests[0]["expected_target"], head);
+    assert_eq!(requests[0]["selections"][0]["expected_commit"], head);
     assert!(requests[0]["executor_config"].is_null());
     drop(requests);
     let mut bad = input;
     bad["request_id"] = json!(Uuid::new_v4());
     bad["selections"][0]["issue_id"] = json!(Uuid::new_v4());
     assert_eq!(
-        launch::call(&remote, &principal, "start_integration", bad)
+        launch::call(&remote, &principal, "start_auto_merge", bad)
             .await
             .unwrap()["status"],
         "failed"
@@ -873,15 +843,15 @@ async fn integration_failure_receipts_preserve_rejection_or_uncertainty_on_retry
     ] {
         *dispatch.admission_failure.lock().await = Some(failure);
         let input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}]});
-        let first = launch::call(&remote, &principal, "start_integration", input.clone())
+        let first = launch::call(&remote, &principal, "start_auto_merge", input.clone())
             .await
             .unwrap();
         assert_eq!(first["status"], status);
         if status == "failed" {
-            assert_eq!(first["result"]["integration_accepted"], false);
+            assert_eq!(first["result"]["auto_merge_accepted"], false);
             assert_eq!(first["result"]["code"], "target_changed");
         }
-        let repeated = launch::call(&remote, &principal, "start_integration", input)
+        let repeated = launch::call(&remote, &principal, "start_auto_merge", input)
             .await
             .unwrap();
         assert_eq!(first, repeated);
@@ -907,7 +877,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
                 input["skip_validation"] = choice.clone();
             }
             let expected = choice.as_ref().and_then(Value::as_bool).unwrap_or(default);
-            let first = launch::call(&remote, &principal, "start_integration", input.clone())
+            let first = launch::call(&remote, &principal, "start_auto_merge", input.clone())
                 .await
                 .unwrap();
             assert_eq!(first["status"], "succeeded");
@@ -919,12 +889,18 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
             dispatch.skip_default.store(!default, Ordering::SeqCst);
             let mut reconnected = remote.clone();
             reconnected.process_instance = Uuid::new_v4();
-            let replay = launch::call(&reconnected, &principal, "start_integration", input.clone())
+            let replay = launch::call(&reconnected, &principal, "start_auto_merge", input.clone())
                 .await
                 .unwrap();
             assert_eq!(first, replay);
             for section in ["summary", "validation", "sources"] {
-                let read = super::integration_read::call(&reconnected, "get_integration", json!({"project_id":target.project_id,"integration_id":first["result"]["integration_id"],"section":section})).await.unwrap();
+                let read = super::integration_read::call(
+                    &reconnected,
+                    "get_auto_merge",
+                    json!({"auto_merge_id":first["result"]["auto_merge_id"],"section":section}),
+                )
+                .await
+                .unwrap();
                 assert_eq!(read["skip_validation"], expected);
                 if section == "summary" {
                     assert_eq!(read["validation"]["recorded"], 0);
@@ -934,7 +910,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
             let mut mismatch = input.clone();
             mismatch["skip_validation"] = json!(!expected);
             assert!(
-                launch::call(&remote, &principal, "start_integration", mismatch)
+                launch::call(&remote, &principal, "start_auto_merge", mismatch)
                     .await
                     .unwrap_err()
                     .to_string()
@@ -943,7 +919,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
             if choice.is_none() {
                 input["skip_validation"] = Value::Null;
                 assert!(
-                    launch::call(&remote, &principal, "start_integration", input)
+                    launch::call(&remote, &principal, "start_auto_merge", input)
                         .await
                         .unwrap_err()
                         .to_string()
@@ -955,7 +931,7 @@ async fn integration_validation_choice_survives_retry_and_reconnection() {
     for invalid in [json!("true"), json!(0), json!({})] {
         let input = json!({"project_id":target.project_id,"request_id":Uuid::new_v4(),"repository_id":repo,"target_branch":"main","expected_target_commit":head,"selections":[{"issue_id":issue,"workspace_id":target.workspace_id,"expected_commit":head}],"skip_validation":invalid});
         assert!(
-            launch::call(&remote, &principal, "start_integration", input)
+            launch::call(&remote, &principal, "start_auto_merge", input)
                 .await
                 .is_err()
         );
@@ -998,7 +974,7 @@ async fn integration_validation_http_dispatch_and_get_reconnect() {
                 input["skip_validation"] = choice.clone();
             }
             let expected = choice.as_ref().and_then(Value::as_bool).unwrap_or(default);
-            let first: Value = call("start_integration", input.clone(), "merge")
+            let first: Value = call("start_auto_merge", input.clone(), "merge")
                 .send()
                 .await
                 .unwrap()
@@ -1011,12 +987,22 @@ async fn integration_validation_http_dispatch_and_get_reconnect() {
             dispatch
                 .skip_default
                 .store(!default, std::sync::atomic::Ordering::SeqCst);
-            let get: Value = call("get_integration", json!({"project_id":target.project_id,"integration_id":receipt["result"]["integration_id"],"section":"summary"}), "read-only").send().await.unwrap().json().await.unwrap();
+            let get: Value = call(
+                "get_auto_merge",
+                json!({"auto_merge_id":receipt["result"]["auto_merge_id"],"section":"summary"}),
+                "read-only",
+            )
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
             assert_eq!(
                 get["result"]["structuredContent"]["skip_validation"], expected,
                 "{get}"
             );
-            let replay: Value = call("start_integration", input.clone(), "merge")
+            let replay: Value = call("start_auto_merge", input.clone(), "merge")
                 .send()
                 .await
                 .unwrap()
@@ -1025,7 +1011,7 @@ async fn integration_validation_http_dispatch_and_get_reconnect() {
                 .unwrap();
             assert_eq!(&replay["result"]["structuredContent"], receipt);
             input["skip_validation"] = json!(!expected);
-            let mismatch: Value = call("start_integration", input, "merge")
+            let mismatch: Value = call("start_auto_merge", input, "merge")
                 .send()
                 .await
                 .unwrap()
@@ -1052,14 +1038,14 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
     let mut readonly = principal.clone();
     readonly.scopes.remove("lvk:write");
     assert!(
-        call(&remote, &readonly, "sync_repository_wiki", input.clone())
+        call(&remote, &readonly, "sync_wiki", input.clone())
             .await
             .is_err()
     );
     let mut foreign = input.clone();
     foreign["repository_id"] = json!(Uuid::new_v4());
     assert!(
-        call(&remote, &principal, "sync_repository_wiki", foreign)
+        call(&remote, &principal, "sync_wiki", foreign)
             .await
             .is_err()
     );
@@ -1080,7 +1066,7 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
     let mut foreign = input.clone();
     foreign["project_id"] = json!(foreign_project);
     assert!(
-        call(&remote, &principal, "sync_repository_wiki", foreign)
+        call(&remote, &principal, "sync_wiki", foreign)
             .await
             .unwrap_err()
             .to_string()
@@ -1089,16 +1075,16 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
     assert!(dispatch.wiki_requests.lock().await.is_empty());
     let read_args = json!({"project_id":target.project_id,"repository_id":repo});
     assert_eq!(
-        call(&remote, &readonly, "get_repository_wiki", read_args.clone())
+        call(&remote, &readonly, "get_wiki_status", read_args.clone())
             .await
             .unwrap()["status"],
         "stale"
     );
-    let first = call(&remote, &principal, "sync_repository_wiki", input.clone())
+    let first = call(&remote, &principal, "sync_wiki", input.clone())
         .await
         .unwrap();
     dispatch.entered.notified().await;
-    let repeat = call(&remote, &principal, "sync_repository_wiki", input.clone())
+    let repeat = call(&remote, &principal, "sync_wiki", input.clone())
         .await
         .unwrap();
     assert_eq!(first["operation_id"], repeat["operation_id"]);
@@ -1107,31 +1093,10 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
         dispatch.wiki_requests.lock().await[0]["project_id"],
         json!(target.project_id)
     );
-    let result_args =
-        json!({"project_id":target.project_id,"repository_id":repo,"request_id":request});
-    let pending = call(
-        &remote,
-        &readonly,
-        "get_repository_wiki_sync",
-        result_args.clone(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(pending["execution"]["wiki_complete"], false);
     dispatch.release.notify_one();
     let settled = settled_operation(&remote, &principal, target.project_id, request).await;
     assert_eq!(settled["status"], "uncertain");
-    let reread = call(
-        &remote,
-        &readonly,
-        "get_repository_wiki_sync",
-        result_args.clone(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(reread["admission"]["operation_id"], first["operation_id"]);
-    assert_eq!(reread["execution"]["wiki_complete"], false);
-    let replay = call(&remote, &principal, "sync_repository_wiki", input.clone())
+    let replay = call(&remote, &principal, "sync_wiki", input.clone())
         .await
         .unwrap();
     assert_eq!(replay["status"], "uncertain");
@@ -1139,21 +1104,9 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
     let mut changed = input;
     changed["expected_source_commit"] = json!("c".repeat(40));
     assert!(
-        call(&remote, &principal, "sync_repository_wiki", changed)
+        call(&remote, &principal, "sync_wiki", changed)
             .await
             .is_err()
-    );
-    let mut other_actor = principal;
-    other_actor.subject = "other".into();
-    assert!(
-        call(
-            &remote,
-            &other_actor,
-            "get_repository_wiki_sync",
-            result_args
-        )
-        .await
-        .is_err()
     );
 }
 
@@ -1167,7 +1120,7 @@ async fn wiki_accepted_execution_is_not_publication_success() {
     let request = Uuid::new_v4();
     let input = json!({"project_id":target.project_id,"repository_id":repo,"request_id":request,
         "expected_target_branch":"main","expected_source_commit":"a".repeat(40)});
-    call(&remote, &principal, "sync_repository_wiki", input.clone())
+    call(&remote, &principal, "sync_wiki", input.clone())
         .await
         .unwrap();
     let settled = settled_operation(&remote, &principal, target.project_id, request).await;
@@ -1176,20 +1129,12 @@ async fn wiki_accepted_execution_is_not_publication_success() {
     assert_eq!(settled["result"]["wiki_complete"], false);
     assert!(settled["result"]["agent_run_id"].is_string());
     // Missing domain evidence must preserve the receipt and never invent success.
-    let read = call(
-        &remote,
-        &principal,
-        "get_repository_wiki_sync",
-        json!({"project_id":target.project_id,"repository_id":repo,"request_id":request}),
-    )
-    .await
-    .unwrap();
-    assert_eq!(read["admission"]["result"], settled["result"]);
-    assert_eq!(read["execution"]["status"], "evidence_unavailable");
-    assert_eq!(read["execution"]["wiki_complete"], false);
-    let replay = call(&remote, &principal, "sync_repository_wiki", input)
-        .await
-        .unwrap();
+    assert!(
+        super::repository_wiki::execution_result(&remote, target.workspace_id, Uuid::new_v4())
+            .await
+            .is_err()
+    );
+    let replay = call(&remote, &principal, "sync_wiki", input).await.unwrap();
     assert_eq!(replay["result"], settled["result"]);
     assert_eq!(dispatch.wiki_requests.lock().await.len(), 1);
 }

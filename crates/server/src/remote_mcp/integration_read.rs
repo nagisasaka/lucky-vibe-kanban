@@ -14,15 +14,21 @@ use super::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
+    repository_id: Option<Uuid>,
+    issue_id: Option<Uuid>,
+    source_workspace_id: Option<Uuid>,
+    workspace_id: Option<Uuid>,
+    status: Option<String>,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
     cursor: Option<Uuid>,
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum Section {
+    #[default]
     Summary,
     Sources,
     Validation,
@@ -30,8 +36,8 @@ enum Section {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct DetailArgs {
-    project_id: Uuid,
-    integration_id: Uuid,
+    auto_merge_id: Uuid,
+    #[serde(default)]
     section: Section,
     #[serde(default)]
     offset: u32,
@@ -44,26 +50,28 @@ struct DetailArgs {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ListArgs>(
-            "list_integrations",
+            "list_auto_merges",
             "List Auto-merge records for a Project, newest first. Publication and Wiki are separate from the Auto-merge lifecycle; inspect selected records for evidence.",
         ),
         definition::<DetailArgs>(
-            "get_integration",
+            "get_auto_merge",
             "Read an Auto-merge summary, frozen sources or code-SHA verification/skip evidence in bounded pages. Use the assigned Session for questions and instructions. Publication, verification and Wiki commits are distinct facts.",
         ),
     ]
 }
 pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
     match name {
-        "list_integrations" => remote.integrations(arguments(args)?).await,
-        "get_integration" => remote.integration(arguments(args)?).await,
+        "list_auto_merges" => remote.integrations(arguments(args)?).await,
+        "get_auto_merge" => remote.integration(arguments(args)?).await,
         _ => anyhow::bail!("Unknown Auto-merge read tool"),
     }
 }
 
 impl Remote {
     async fn integrations(&self, args: ListArgs) -> anyhow::Result<Value> {
-        self.require_project(args.project_id).await?;
+        if let Some(project) = args.project_id {
+            self.require_project(project).await?;
+        }
         ensure!(
             (1..=50).contains(&args.limit),
             super::errors::rejection_with_message(
@@ -71,29 +79,57 @@ impl Remote {
                 "limit must be between 1 and 50"
             )
         );
-        let before: Option<String> = match args.cursor {
-            Some(cursor) => Some(
-                sqlx::query_scalar(
-                    "SELECT created_at FROM integration_runs WHERE id=? AND project_id=?",
-                )
-                .bind(cursor)
-                .bind(args.project_id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or_else(|| {
-                    anyhow::anyhow!("Stale or foreign Auto-merge cursor; restart listing")
-                })?,
-            ),
-            None => None,
+        let visible = self.visible_projects();
+        let filter = "lower(hex(project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR project_id=?2) AND (?3 IS NULL OR repository_id=?3) AND (?4 IS NULL OR workspace_id=?4) AND (?5 IS NULL OR status=?5) AND ((?6 IS NULL AND ?7 IS NULL) OR EXISTS (SELECT 1 FROM json_each(payload,'$.sources') s WHERE (?6 IS NULL OR json_extract(s.value,'$.selection.card_id')=?6) AND (?7 IS NULL OR json_extract(s.value,'$.selection.workspace_id')=?7)))";
+        let issue = args.issue_id.map(|id| id.to_string());
+        let source = args.source_workspace_id.map(|id| id.to_string());
+        let before = if let Some(cursor) = args.cursor {
+            let sql = format!("SELECT created_at FROM integration_runs WHERE {filter} AND id=?8");
+            Some(
+                sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql))
+                    .bind(&visible)
+                    .bind(args.project_id)
+                    .bind(args.repository_id)
+                    .bind(args.workspace_id)
+                    .bind(&args.status)
+                    .bind(&issue)
+                    .bind(&source)
+                    .bind(cursor)
+                    .fetch_optional(&self.pool)
+                    .await?
+                    .ok_or_else(|| {
+                        super::errors::rejection(utils::mcp_error::Category::Conflict)
+                    })?,
+            )
+        } else {
+            None
         };
-        let rows=sqlx::query("SELECT id,repository_id,status,updated_at,json_extract(payload,'$.published') AS published,json_array_length(payload,'$.sources') AS source_count FROM integration_runs WHERE project_id=? AND (? IS NULL OR created_at<? OR (created_at=? AND id<?)) ORDER BY created_at DESC,id DESC LIMIT ?")
-            .bind(args.project_id).bind(&before).bind(&before).bind(&before).bind(args.cursor).bind(args.limit+1).fetch_all(&self.pool).await?;
-        let items=rows.into_iter().map(|row|->anyhow::Result<Value>{Ok(json!({"id":row.try_get::<Uuid,_>("id")?,"repository_id":row.try_get::<Uuid,_>("repository_id")?,"status":row.try_get::<String,_>("status")?,"published":row.try_get::<Option<bool>,_>("published")?,"source_count":row.try_get::<Option<i64>,_>("source_count")?,"revision":row.try_get::<String,_>("updated_at")?,"wiki_evidence":"not inspected; use get_integration","url":self.config.project_url(args.project_id)}))}).collect::<anyhow::Result<Vec<_>>>()?;
-        Ok(page(items, args.limit))
+        let sql = format!(
+            "SELECT id,project_id,repository_id,target_ref,status,created_at,updated_at,json_extract(payload,'$.published') AS published,json_array_length(payload,'$.sources') AS source_count FROM integration_runs WHERE {filter} AND (?8 IS NULL OR created_at<?8 OR (created_at=?8 AND id<?9)) ORDER BY created_at DESC,id DESC LIMIT ?10"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(visible)
+            .bind(args.project_id)
+            .bind(args.repository_id)
+            .bind(args.workspace_id)
+            .bind(args.status)
+            .bind(issue)
+            .bind(source)
+            .bind(before)
+            .bind(args.cursor)
+            .bind(args.limit + 1)
+            .fetch_all(&self.pool)
+            .await?;
+        let items=rows.into_iter().map(|row|->anyhow::Result<Value>{Ok(json!({"id":row.try_get::<Uuid,_>("id")?,"repository_id":row.try_get::<Uuid,_>("repository_id")?,"target_ref":row.try_get::<String,_>("target_ref")?,"status":row.try_get::<String,_>("status")?,"created_at":row.try_get::<String,_>("created_at")?,"published":row.try_get::<Option<bool>,_>("published")?,"source_count":row.try_get::<Option<i64>,_>("source_count")?,"revision":row.try_get::<String,_>("updated_at")?,"url":self.config.project_url(row.try_get("project_id")?)}))}).collect::<anyhow::Result<Vec<_>>>()?;
+        let mut result = page(items, args.limit);
+        for row in result["items"].as_array_mut().unwrap() {
+            let id = row.as_object_mut().unwrap().remove("id").unwrap();
+            row["auto_merge_id"] = id;
+        }
+        Ok(result)
     }
 
     async fn integration(&self, args: DetailArgs) -> anyhow::Result<Value> {
-        self.require_project(args.project_id).await?;
         ensure!(
             (1..=50).contains(&args.limit),
             super::errors::rejection_with_message(
@@ -101,13 +137,10 @@ impl Remote {
                 "limit must be between 1 and 50"
             )
         );
-        let run: IntegrationRun =
-            sqlx::query_as("SELECT * FROM integration_runs WHERE id=? AND project_id=?")
-                .bind(args.integration_id)
-                .bind(args.project_id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("Auto-merge does not exist in this Project"))?;
+        let run = IntegrationRun::find(&self.pool, args.auto_merge_id)
+            .await
+            .map_err(|error| super::errors::rejection(super::errors::database_category(&error)))?;
+        self.require_project(run.project_id).await?;
         ensure!(
             args.offset == 0 || args.expected_revision.is_some(),
             super::errors::rejection_with_message(
@@ -124,7 +157,7 @@ impl Remote {
                 "Auto-merge changed; restart reading this section"
             )
         );
-        let mut result = json!({"integration_id":run.id,"project_id":run.project_id,"revision":run.updated_at,"status":run.status,"published":run.payload.published,"skip_validation":run.payload.skip_validation,"url":self.config.project_url(run.project_id)});
+        let mut result = json!({"auto_merge_id":run.id,"project_id":run.project_id,"revision":run.updated_at,"status":run.status,"published":run.payload.published,"skip_validation":run.payload.skip_validation,"url":self.config.project_url(run.project_id)});
         result["diagnostics"] = match crate::routes::integrations::conversation::inspection(
             &self.pool, &run,
         )

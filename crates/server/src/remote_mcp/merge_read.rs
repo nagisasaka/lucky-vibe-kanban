@@ -15,42 +15,24 @@ use super::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
+    issue_id: Option<Uuid>,
+    workspace_id: Option<Uuid>,
+    repository_id: Option<Uuid>,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
     cursor: Option<Uuid>,
 }
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct DetailArgs {
-    #[serde(flatten)]
-    target: Target,
-}
-const MEMBERS: &str = "SELECT wr.id,wr.workspace_id,wr.repo_id FROM workspace_repos wr JOIN workspaces w ON w.id=wr.workspace_id JOIN local_workspace_links l ON l.workspace_id=w.id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.project_id=?";
-
+const MEMBERS: &str = "SELECT wr.id,wr.workspace_id,wr.repo_id,l.project_id FROM workspace_repos wr JOIN local_workspace_links l ON l.workspace_id=wr.workspace_id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE lower(hex(l.project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR l.project_id=?2) AND (?3 IS NULL OR i.id=?3) AND (?4 IS NULL OR wr.workspace_id=?4) AND (?5 IS NULL OR wr.repo_id=?5)";
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    vec![
-        definition::<ListArgs>(
-            "list_project_merge_status",
-            "Read bounded Workspace/repository merge observations for a Project. included means current committed source has local target-history evidence and no observed worktree changes; it does not prove tests or Wiki success. Remote refs are not fetched. Follow next_cursor.",
-        ),
-        definition::<DetailArgs>(
-            "get_workspace_merge_status",
-            "Inspect one Workspace repository's local source/target heads, uncommitted counts and matching formal publication evidence. Old merge history alone does not prove the current head is published. This never merges or fetches.",
-        ),
-    ]
+    vec![definition::<ListArgs>(
+        "list_merge_statuses",
+        "Inspect local merge evidence and pinned source/target commits. Filter by at least one Project, Issue, Workspace or repository. No fetch. Publication, validation and Wiki results are separate.",
+    )]
 }
-pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
-    match name {
-        "list_project_merge_status" => remote.merge_list(arguments(args)?).await,
-        "get_workspace_merge_status" => {
-            remote
-                .merge_status(arguments::<DetailArgs>(args)?.target)
-                .await
-        }
-        _ => anyhow::bail!("Unknown merge read tool"),
-    }
+pub(super) async fn call(remote: &Remote, _name: &str, args: Value) -> anyhow::Result<Value> {
+    remote.merge_list(arguments(args)?).await
 }
 impl Remote {
     pub(super) async fn merge_status(&self, target: Target) -> anyhow::Result<Value> {
@@ -167,8 +149,10 @@ impl Remote {
             };
             result["status"] = json!(status);
             result["reason"] = json!(reason);
+            result["source_commit"] = json!(observation.source_head);
+            result["target_commit"] = json!(observation.target_head);
             result["git"] = serde_json::to_value(observation)?;
-            result["matching_integration_id"] = json!(evidence.0);
+            result["matching_auto_merge_id"] = json!(evidence.0);
             result["publication_records_incomplete"] = json!(more);
             result["legacy_merge_history_present"] = json!(legacy);
             result["post_legacy_publication_changes_observed"] = json!(evidence.3);
@@ -177,7 +161,16 @@ impl Remote {
         Ok(result)
     }
     async fn merge_list(&self, args: ListArgs) -> anyhow::Result<Value> {
-        self.require_project(args.project_id).await?;
+        ensure!(
+            args.project_id.is_some()
+                || args.issue_id.is_some()
+                || args.workspace_id.is_some()
+                || args.repository_id.is_some(),
+            super::errors::rejection(utils::mcp_error::Category::Validation)
+        );
+        if let Some(id) = args.project_id {
+            self.require_project(id).await?;
+        }
         ensure!(
             (1..=50).contains(&args.limit),
             super::errors::rejection_with_message(
@@ -189,7 +182,11 @@ impl Remote {
             // SQL fragments are constants; project and cursor values remain bound.
             let sql = format!("SELECT EXISTS(SELECT 1 FROM ({MEMBERS}) WHERE id=?)");
             let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(self.visible_projects())
                 .bind(args.project_id)
+                .bind(args.issue_id)
+                .bind(args.workspace_id)
+                .bind(args.repository_id)
                 .bind(cursor)
                 .fetch_one(&self.pool)
                 .await?;
@@ -204,7 +201,11 @@ impl Remote {
         let sql =
             format!("SELECT * FROM ({MEMBERS}) WHERE (? IS NULL OR id>?) ORDER BY id LIMIT ?");
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(self.visible_projects())
             .bind(args.project_id)
+            .bind(args.issue_id)
+            .bind(args.workspace_id)
+            .bind(args.repository_id)
             .bind(args.cursor)
             .bind(args.cursor)
             .bind(args.limit + 1)
@@ -219,7 +220,7 @@ impl Remote {
             }
             let mut result = self
                 .merge_status(Target {
-                    project_id: args.project_id,
+                    project_id: row.try_get("project_id")?,
                     workspace_id: row.try_get("workspace_id")?,
                     repository_id: row.try_get("repo_id")?,
                 })
@@ -373,7 +374,7 @@ mod tests {
         let included = remote.merge_status(target.clone()).await.unwrap();
         assert_eq!(included["status"], "included");
         assert_eq!(included["git"]["source_in_target_history"], false);
-        assert_eq!(included["matching_integration_id"], json!(integration));
+        assert_eq!(included["matching_auto_merge_id"], json!(integration));
         fs::write(temp.path().join("source.txt"), "more work\n").unwrap();
         assert_eq!(
             remote.merge_status(target.clone()).await.unwrap()["status"],
@@ -383,7 +384,7 @@ mod tests {
         git(temp.path(), &["commit", "-m", "more work"]);
         let newer = remote.merge_status(target.clone()).await.unwrap();
         assert_eq!(newer["status"], "unmerged");
-        assert_eq!(newer["matching_integration_id"], Value::Null);
+        assert_eq!(newer["matching_auto_merge_id"], Value::Null);
         // Historical row fixture: the retired direct-merge writer no longer exists.
         sqlx::query("INSERT INTO merges(id,workspace_id,repo_id,merge_type,merge_commit,target_branch_name) VALUES(?,?,?,'direct',?,'main')")
             .bind(Uuid::new_v4()).bind(target.workspace_id).bind(target.repository_id).bind(git(temp.path(), &["rev-parse", "main"])).execute(&remote.pool).await.unwrap();

@@ -7,7 +7,8 @@ use git::repository_read::{QueryRequest, Request, Target};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
-async fn root(pool: &SqlitePool, request: &Request) -> Result<PathBuf> {
+async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(String, String)>)> {
+    let mut branches = None;
     let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
         .bind(request.project_id)
         .fetch_one(pool)
@@ -28,16 +29,13 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<PathBuf> {
             let linked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=? AND l.project_id=?)")
                 .bind(workspace_id).bind(request.project_id).fetch_one(pool).await?;
             ensure!(linked, "Workspace does not belong to Project");
-            ensure!(
-                WorkspaceRepo::find_by_workspace_and_repo_id(
-                    pool,
-                    *workspace_id,
-                    request.repository_id
-                )
-                .await?
-                .is_some(),
-                "Repository does not belong to Workspace"
-            );
+            let membership = WorkspaceRepo::find_by_workspace_and_repo_id(
+                pool,
+                *workspace_id,
+                request.repository_id,
+            )
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("Repository does not belong to Workspace"))?;
             let repo =
                 WorkspaceRepo::find_repo_for_workspace(pool, *workspace_id, request.repository_id)
                     .await?
@@ -46,6 +44,7 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<PathBuf> {
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("Workspace not found"))?;
             ensure!(!workspace.worktree_deleted, "Workspace checkout deleted");
+            branches = Some((workspace.branch.clone(), membership.target_branch));
             if workspace.is_direct_folder() {
                 repo.path
             } else {
@@ -60,7 +59,7 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<PathBuf> {
     };
     let path = path.canonicalize()?;
     ensure!(path.is_dir(), "Repository unavailable");
-    Ok(path)
+    Ok((path, branches))
 }
 pub(crate) async fn query(pool: &SqlitePool, request: QueryRequest) -> Result<Value> {
     match request {
@@ -106,8 +105,14 @@ pub(crate) async fn read(pool: &SqlitePool, request: Request) -> Result<Value> {
     let before = root(pool, &request).await?;
     let owned_root = before.clone();
     let owned_request = request.clone();
-    let mut value = tokio::task::spawn_blocking(move || {
-        git::repository_read::read(&owned_root, &owned_request)
+    let mut value = tokio::task::spawn_blocking(move || match &owned_root.1 {
+        Some((branch, target)) => git::repository_read::read_workspace_target(
+            &owned_root.0,
+            &owned_request,
+            branch,
+            target,
+        ),
+        None => git::repository_read::read(&owned_root.0, &owned_request),
     })
     .await??;
     ensure!(

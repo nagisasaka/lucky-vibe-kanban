@@ -41,23 +41,29 @@ struct RunListArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-enum SettingsScope {
-    Global,
-    Session,
+#[serde(tag = "scope", rename_all = "snake_case", deny_unknown_fields)]
+#[schemars(extend("type"="object"))]
+enum SettingsArgs {
+    Global {},
+    Session {
+        session_id: Uuid,
+    },
+    Repository {
+        project_id: Uuid,
+        repository_id: Uuid,
+        section: super::repository_settings::Section,
+        #[serde(default)]
+        offset: usize,
+        #[serde(default = "super::read::text_limit")]
+        limit: u32,
+        expected_revision: Option<String>,
+    },
+    Runtime {},
 }
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct SettingsArgs {
-    scope: SettingsScope,
-    /// Required only for scope=session.
-    session_id: Option<Uuid>,
-}
-
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 enum ExecutionSection {
+    WikiResult,
     FinalResponse,
     Plan,
     Input,
@@ -84,7 +90,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         super::usage_read::tool(),
         definition::<SettingsArgs>(
             "get_settings",
-            "Read global launch defaults or a Session's saved execution settings and fixed-model constraints. Use list_models for current provider capabilities.",
+            "Read global launch defaults, Session settings, operator runtime access, or a repository settings section with edit_token. Use offset/limit and expected_revision for long repository text.",
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",
@@ -96,7 +102,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ExecutionArgs>(
             "get_run",
-            "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. goal_usage is cumulative for the Goal, not a per-Run delta. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
+            "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction, Wiki publication evidence (section=wiki_result) or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. goal_usage is cumulative for the Goal, not a per-Run delta. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
         ),
     ]
 }
@@ -105,10 +111,7 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
     match name {
         "get_token_usage" => super::usage_read::call(remote, args).await,
         "get_settings" => match arguments::<SettingsArgs>(args)? {
-            SettingsArgs {
-                scope: SettingsScope::Global,
-                session_id: None,
-            } => {
+            SettingsArgs::Global {} => {
                 let config = remote
                     .launch
                     .as_ref()
@@ -121,10 +124,7 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                     json!({"scope":"global","executor":config.executor,"variant":config.variant,"execution_mode":config.execution_mode.unwrap_or_default(),"model":"configured_profile"}),
                 )
             }
-            SettingsArgs {
-                scope: SettingsScope::Session,
-                session_id: Some(session_id),
-            } => {
+            SettingsArgs::Session { session_id } => {
                 let workspace: Uuid =
                     sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")
                         .bind(session_id)
@@ -143,9 +143,27 @@ pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Re
                 v["scope"] = json!("session");
                 Ok(v)
             }
-            _ => Err(super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "Supply session_id for session scope only",
+            SettingsArgs::Repository {
+                project_id,
+                repository_id,
+                section,
+                offset,
+                limit,
+                expected_revision,
+            } => {
+                super::repository_settings::read(
+                    remote,
+                    project_id,
+                    repository_id,
+                    section,
+                    offset,
+                    limit,
+                    expected_revision,
+                )
+                .await
+            }
+            SettingsArgs::Runtime {} => Err(super::errors::rejection(
+                utils::mcp_error::Category::Permission,
             )),
         },
         "get_workspace" => remote.workspace(arguments(args)?).await,
@@ -297,6 +315,14 @@ impl Remote {
             )
         );
         let expression = match args.section {
+            Some(ExecutionSection::WikiResult) => {
+                return super::repository_wiki::execution_result(
+                    self,
+                    args.workspace_id,
+                    args.agent_run_id,
+                )
+                .await;
+            }
             None => "NULL",
             Some(ExecutionSection::FinalResponse) => {
                 "json_extract(s.state_json,'$.terminal_output.content')"

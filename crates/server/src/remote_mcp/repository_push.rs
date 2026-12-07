@@ -203,7 +203,7 @@ mod tests {
     }
     #[tokio::test]
     async fn repository_push_authority_targets_receipts_and_unknown_are_shared() {
-        let (_temp, remote, ids) = super::super::code_read::tests::fixture().await;
+        let (_temp, remote, ids) = super::super::repository_read::tests::fixture().await;
         let (_auth_temp, auth_pool, actor, lease) = actor().await;
         let project: Uuid = serde_json::from_value(ids["project_id"].clone()).unwrap();
         let repository: Uuid = serde_json::from_value(ids["repository_id"].clone()).unwrap();
