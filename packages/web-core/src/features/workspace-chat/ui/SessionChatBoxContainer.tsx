@@ -81,6 +81,7 @@ import { buildAgentPrompt } from '@/shared/lib/promptMessage';
 import { formatDateShortWithTime } from '@/shared/lib/date';
 import { toPrettyCase } from '@/shared/lib/string';
 import {
+  type SessionWorkspaceDiffStats,
   SessionChatBox,
   type ExecutionStatus,
   type SessionChatBoxEditorRenderProps,
@@ -149,6 +150,7 @@ function computeExecutionStatus(params: {
 interface SharedProps {
   /** Available sessions for this workspace */
   sessions: Session[];
+  workspaceDiffStats?: SessionWorkspaceDiffStats;
   /** Callback to scroll to previous user message */
   onScrollToPreviousMessage: () => void;
   /** Callback to scroll to bottom of conversation */
@@ -1892,6 +1894,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
           actionCtx.hasOpenPR ? handleInsertPrComments : undefined
         }
         stats={{
+          workspaceDiff: props.workspaceDiffStats,
           hasConflicts,
           conflictedFilesCount,
           onResolveConflicts: handleResolveConflicts,

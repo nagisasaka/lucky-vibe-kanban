@@ -133,7 +133,9 @@
           "cannotDeleteOpenPr": "PR 开启时无法删除分支",
           "unlinkFromIssueLabel": "同时取消与议题的关联"
         },
-        "linkError": "关联工作区失败"
+        "linkError": "关联工作区失败",
+        "filesChanged": "{{count}} 个文件",
+        "filesChangedUnknown": "— 个文件"
       },
       "projectWorkspaceDefault": {
         "label": "项目默认工作位置",

@@ -775,7 +775,7 @@ export type UpdateSession = { name: string | null, };
 
 export type WorkspaceSummaryRequest = { archived: boolean, };
 
-export type WorkspaceSummary = { workspace_id: string,
+export type WorkspaceSummary = { workspace_id: string, files_changed: number | null, lines_added: number | null, lines_removed: number | null,
 /**
  * Session ID of the latest canonical AgentRun
  */

@@ -153,6 +153,8 @@
         "unlinkError": "Workspace unlinking could not be confirmed. Check the current links before trying again.",
         "deleteError": "Workspace deletion could not be confirmed. Check the workspace list before trying again.",
         "linkError": "Workspace linking could not be confirmed. Check the current links before trying again.",
+        "filesChanged": "{{count}} files",
+        "filesChangedUnknown": "— files",
         "textLineCounts": "Text lines added/removed; binary files are excluded from line counts.",
         "deleteDialog": {
           "title": "Delete Workspace",
