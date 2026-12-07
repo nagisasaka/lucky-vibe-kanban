@@ -180,7 +180,7 @@ fn shared_root() -> std::io::Result<PathBuf> {
     let path = utils::path::get_vibe_kanban_temp_dir_read_only()?.join("shared");
     Ok(path.canonicalize().unwrap_or(path))
 }
-fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
+pub(crate) fn owned_container_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
     let path = Path::new(ws.container_ref.as_deref()?);
     let physical = physical_path(path).ok()?;
     let base = base.canonicalize().ok()?;
@@ -197,23 +197,70 @@ fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
         return None;
     }
     for repo in repos {
-        let source = repo.path.canonicalize().ok()?;
-        if overlaps(&physical, &source) {
-            return None;
-        }
         let child = repo.worktree_dir(&physical);
         if child.parent()? != physical || child.file_name()?.to_str()? == ".lvk" {
             return None;
         }
-        if let Ok(meta) = std::fs::symlink_metadata(&child)
-            && (meta.file_type().is_symlink()
-                || child.canonicalize().ok()?.parent()? != physical
-                || !owned_worktree(repo, &child, &ws.branch))
-        {
-            return None;
-        }
     }
     Some(physical)
+}
+
+pub(crate) fn checkouts_are_owned(ws: &Workspace, repos: &[Repo], physical: &Path) -> bool {
+    repos.iter().all(|repo| {
+        let Ok(source) = repo.path.canonicalize() else {
+            return false;
+        };
+        let child = repo.worktree_dir(physical);
+        !overlaps(physical, &source)
+            && match std::fs::symlink_metadata(&child) {
+                Ok(meta) => {
+                    !meta.file_type().is_symlink()
+                        && child
+                            .canonicalize()
+                            .is_ok_and(|path| path.parent() == Some(physical))
+                        && owned_worktree(repo, &child, &ws.branch)
+                }
+                Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            }
+    })
+}
+
+fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
+    let path = owned_container_path(ws, repos, base)?;
+    checkouts_are_owned(ws, repos, &path).then_some(path)
+}
+
+/// Prevent deleting a registered repository or another Workspace through an overlapping path.
+pub(crate) async fn registered_path_conflict(
+    conn: &mut SqliteConnection,
+    id: Uuid,
+    path: &Path,
+) -> Result<Option<&'static str>, ApiError> {
+    let others: Vec<String> = sqlx::query_scalar(
+        "SELECT container_ref FROM workspaces WHERE id!=? AND container_ref IS NOT NULL",
+    )
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await?;
+    if others.iter().any(|other| {
+        Path::new(other)
+            .canonicalize()
+            .or_else(|_| physical_path(Path::new(other)))
+            .is_ok_and(|other| overlaps(path, &other))
+    }) {
+        return Ok(Some("shared"));
+    }
+    let sources: Vec<String> = sqlx::query_scalar("SELECT path FROM repos")
+        .fetch_all(conn)
+        .await?;
+    if sources.iter().any(|source| {
+        Path::new(source)
+            .canonicalize()
+            .is_ok_and(|source| overlaps(path, &source))
+    }) {
+        return Ok(Some("ownership"));
+    }
+    Ok(None)
 }
 
 async fn snapshot(
@@ -274,31 +321,10 @@ async fn snapshot(
         if !excluded && physical.is_none() {
             reason = Some("ownership".into());
         }
-        if let Some(path) = &physical {
-            let sources: Vec<String> = sqlx::query_scalar("SELECT path FROM repos")
-                .fetch_all(&mut *conn)
-                .await?;
-            if sources.iter().any(|source| {
-                Path::new(source)
-                    .canonicalize()
-                    .is_ok_and(|source| overlaps(path, &source))
-            }) {
-                reason = Some("ownership".into());
-            }
-            let others: Vec<String> = sqlx::query_scalar(
-                "SELECT container_ref FROM workspaces WHERE id!=? AND container_ref IS NOT NULL",
-            )
-            .bind(id)
-            .fetch_all(&mut *conn)
-            .await?;
-            if others.iter().any(|other| {
-                Path::new(other)
-                    .canonicalize()
-                    .or_else(|_| physical_path(Path::new(other)))
-                    .is_ok_and(|other| overlaps(path, &other))
-            }) {
-                reason = Some("shared".into());
-            }
+        if let Some(path) = &physical
+            && let Some(conflict) = registered_path_conflict(conn, id, path).await?
+        {
+            reason = Some(conflict.into());
         }
         if !excluded && reason.is_none() {
             match archive::check_idle(conn, id).await {

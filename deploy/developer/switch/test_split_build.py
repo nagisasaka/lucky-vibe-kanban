@@ -21,11 +21,6 @@ class SplitBuildTests(unittest.TestCase):
         self.source.mkdir()
         self.sha = 'a' * 40
         self.commands = []
-        self.addCleanup(self.make_writable)
-
-    def make_writable(self):
-        for p in self.root.rglob('*'):
-            if p.is_dir(): p.chmod(0o700)
 
     def git(self, args, **kwargs):
         return self.sha if 'rev-parse' in args else ''

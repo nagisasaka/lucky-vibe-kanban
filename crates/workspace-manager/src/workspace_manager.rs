@@ -60,6 +60,14 @@ pub enum WorkspaceError {
     OrchestrationLinkedAgentRuns { count: i64 },
 }
 
+#[derive(Debug, Error)]
+#[error("{stage} at {path}: {source}")]
+pub struct WorkspaceCleanupError {
+    stage: &'static str,
+    path: PathBuf,
+    source: WorkspaceError,
+}
+
 /// Info about a single repo's worktree within a workspace
 #[derive(Debug, Clone)]
 pub struct RepoWorktree {
@@ -425,7 +433,8 @@ impl WorkspaceManager {
         if let Some(path) = &context.workspace_dir
             && let Err(error) = Self::cleanup_workspace_strict(path, &context.repositories).await
         {
-            errors.push(error.to_string());
+            warn!(workspace_id = %context.workspace_id, %error, "Workspace physical deletion failed");
+            errors.push(error.source.to_string());
         }
         errors
     }
@@ -701,18 +710,34 @@ impl WorkspaceManager {
     pub async fn cleanup_workspace_strict(
         workspace_dir: &Path,
         repos: &[Repo],
-    ) -> Result<(), WorkspaceError> {
+    ) -> Result<(), WorkspaceCleanupError> {
+        #[cfg(target_os = "linux")]
+        crate::archive_mounts::check(workspace_dir)
+            .await
+            .map_err(|source| WorkspaceCleanupError {
+                stage: "Workspace mount check",
+                path: workspace_dir.to_owned(),
+                source: source.into(),
+            })?;
         for repo in repos {
-            WorktreeManager::cleanup_worktree(&WorktreeCleanup::new(
-                repo.worktree_dir(workspace_dir),
-                Some(repo.path.clone()),
-            ))
-            .await?;
+            let checkout =
+                WorktreeCleanup::new(repo.worktree_dir(workspace_dir), Some(repo.path.clone()));
+            WorktreeManager::cleanup_worktree(&checkout)
+                .await
+                .map_err(|source| WorkspaceCleanupError {
+                    stage: "Git worktree cleanup",
+                    path: checkout.worktree_path,
+                    source: source.into(),
+                })?;
         }
         match tokio::fs::remove_dir_all(workspace_dir).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(WorkspaceError::Io(error)),
+            Err(error) => Err(WorkspaceCleanupError {
+                stage: "Workspace directory removal",
+                path: workspace_dir.to_owned(),
+                source: error.into(),
+            }),
         }
     }
 

@@ -100,18 +100,24 @@ def validate(root, manifest):
     return manifest
 
 
+def copy_assets(source, output, manifest):
+    shutil.copytree(source, output, symlinks=True)
+    validate(output, manifest)
+    output.chmod(0o700)
+    for path in output.rglob('*'):
+        path.chmod(0o700 if path.is_dir() else 0o600)
+
+
 def package(dist, sha, output):
     sha = revision(sha)
     # Validate before creating anything at the destination. Revalidate the copy.
     manifest = {'format': 1, 'revision': sha, 'files': inventory(dist)}
     validate(dist, manifest)
     require(not output.exists(), 'Frontend output already exists')
-    shutil.copytree(dist, output, symlinks=True)
-    validate(output, manifest)
-    (output / 'frontend.json').write_text(json.dumps(manifest))
-    for p in output.rglob('*'):
-        p.chmod(0o500 if p.is_dir() else 0o400)
-    output.chmod(0o500)
+    copy_assets(dist, output, manifest)
+    manifest_path = output / 'frontend.json'
+    manifest_path.write_text(json.dumps(manifest))
+    manifest_path.chmod(0o600)
     return manifest
 
 

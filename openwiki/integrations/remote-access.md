@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-06T14:57:11.002Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -31,6 +31,8 @@ sources:
     resource: repo://crates/mcp/src/task_server/tools/remote_issues.rs
   - id: openwiki-source-c6b92f5dd86f9cc046935fa4
     resource: repo://crates/mcp/src/task_server/tools/sessions.rs
+  - id: openwiki-source-9994439c3151f599f949bf7f
+    resource: repo://crates/mcp/src/task_server/tools/workspaces.rs
   - id: openwiki-source-ccf7690609b45d9a3aae8cdf
     resource: repo://crates/server/src/remote_mcp/attachment_input.rs
   - id: openwiki-source-448d823f6734081b48eb5350
@@ -63,6 +65,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/stdio.rs
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
     resource: repo://crates/server/src/remote_mcp/usage_read.rs
+  - id: openwiki-source-0ce0e179a46d5c36c5f05ecf
+    resource: repo://crates/server/src/remote_mcp/workspace_archive.rs
   - id: openwiki-source-09ada4fdc0507a13f9c42776
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
@@ -73,13 +77,15 @@ sources:
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
+  - id: openwiki-source-15fe6957ffd50a6292794c19
+    resource: repo://crates/server/src/routes/workspaces/archive.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-06T14:57:11.002Z" }
 ---
 
 # 外部アクセス・MCP
@@ -103,6 +109,8 @@ generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
 mutation は principal、安定 request ID、入力に結び付いた durable receipt を使う。同じ ID で異なる入力は拒否する。応答喪失時は同じ入力と ID の再送または `get_operation` で元 receipt を読み、対象の現在状態も確認する。接続切断は受付済み操作の取消ではない。再起動をまたいで結果不明となった処理は uncertain で、自動 replay しない。受付、実行、成果、公開は別々に確認する。[operations](../../crates/server/src/remote_mcp/operations.rs)
 
 Workspace archive は prepare で対象を確認し、利用者の確認後に confirm する。成功 receipt だけで物理削除済みとせず、archived、worktree_deleted、deletion_error を確認する。[archive](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
+
+物理削除未完了の管理 Workspace は remote の `prepare_workspace_archive` に Project と Workspace の ID を渡し、返された対象と文言を示して確認を得てから `confirm_workspace_archive` を呼ぶ。管理 stdio は明示の `workspace_id` と `archived=true` を指定した `update_workspace` で準備し、確認後に同じ入口へ新しい token を渡す。応答を失った remote confirm の照会には元の request ID を使う。実体を再処理する場合は新たに prepare する。[remote](../../crates/server/src/remote_mcp/workspace_archive.rs)・[stdio](../../crates/mcp/src/task_server/tools/workspaces.rs)・[物理削除失敗時の手順](../operations/workspace-inspection.md#物理削除に失敗したとき)
 
 実行承認は対象 Run と単発要求に結び付く。受付と provider による解決、tool 実行完了は別である。[承認](../../crates/server/src/remote_mcp/execution_approvals.rs)
 

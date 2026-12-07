@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:40e0b6f48b4099ed108a21c15bb09537d062e3f542cbf6f706d52716240694f0",
+  "pageVersion": "sha256:308d1ae0f54b417c9777bb3a8c33b5107dbf4b6e6dc2e8d7783d47255c62811a",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
@@ -36,7 +36,7 @@
         },
         {
           "resource": "repo://deploy/developer/switch/test_split_build.py",
-          "version": "repo-file-v1:sha256:2152b6fd09f6d597bf0150d88df1a45acfe4abbb2fedf65c1239fc1553ed6bec"
+          "version": "repo-file-v1:sha256:6260c715825e788d2a951cc356f17efcb26c158507282ca9506b72f0fc0c6688"
         }
       ]
     },
@@ -523,7 +523,7 @@
           "version": "repo-lines-v1:sha256:1879563fc85cee983136ddde1a8534543e93f81a8f65fcf387f8d420e45b125b:eyJzZWxlY3RlZExpbmVDb3VudCI6NjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4ZjJmZmY2NzM0NTkwNDdjYWJmM2E2ZDZmNjE5NDAwMWRkYjc3OGVjYmNmZjIwMjYzZDk0NzRmMTk0NDQ5ZmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVkZWI3YzI4MmEzMzgwNmE4ZDc2ZGM0MGFiZmI3NzZlMWFkMGI4NTcwYWNlYjlmNjRiMjEyMzMxZGY1NWFmMGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2YmMzMDNhNjNjZDZmMjhjNTQ4M2FhNzBkMTdmNGU3ZTYxYzI0MmZlYWI1NjI5ZDlmZTEwNDBlNjczZGJkMjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUxYjlhNTM4MmQ0ZjM5YmRhNzNkZjgxNjBhMWZlMmExYTdlNTA0ODA2NDg5M2JjNGQxOTE3NzU5NDA3NzBiNWMifQ"
         },
         {
-          "resource": "repo://deploy/developer/switch/test_start.py#L55-L66",
+          "resource": "repo://deploy/developer/switch/test_start.py#L90-L101",
           "version": "repo-lines-v1:sha256:bde01e382ce963b968ea2780b91c74ff55b93e78afd1c801454df354fab91568:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE1MjIyYTFkYTc3ZjVkOTRkMzIxOGFiY2Q5YTk5MmU0ZDA5ZmMxMDRhNTUxNmJhMWE3YmZhY2VjOTRhNDQxZTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxMTJjODA0Y2NjNDZhMGIzODE2MmY1ZGJiZmY2ZGRlNjk3YTA5ZjBhMDkwMDAzOTlkNDJkZDk0MzI3MDliMmEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMxOWU0NGMzNTdkNDg1NzJjOTQ0YmZmNjdmMjVhYTMzNDgwOTIwZjkyNTk0ODc5ZDY4NDc1MDNmNTNkM2QwZTciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU2YWU1NzI4MjgyOGQ1NDA5MjQyOTRiN2UyYmFiNDg5NDYyM2I2ZjcxNzgwMTRjOTdlYzg1NWY0ODQ1ZmExYTgifQ"
         }
       ]
@@ -560,7 +560,7 @@
         },
         {
           "resource": "repo://deploy/developer/switch/bundle.py",
-          "version": "repo-file-v1:sha256:c9206c087bdf9f2271177f79ded180068a9c7782278ffcb6d13ddef5012a8fc9"
+          "version": "repo-file-v1:sha256:e344b9332f4a02a67c7220f89fc473c422ee52ff1d0ab900a76f1c1a3ed99a86"
         }
       ]
     },
@@ -601,10 +601,42 @@
           "version": "repo-file-v1:sha256:02338497b0738473cdf03c9d4539511aff38aba23cf2966d372f34d39d71f363"
         }
       ]
+    },
+    {
+      "id": "claim_771e0374e09449108b5cef476e0426ad",
+      "statement": "新規 frontend 成果物のディレクトリは0700、ファイルと manifest は0600、backend の実行ファイルは0700。旧 frontend を同梱する場合も検証済みの新規コピーだけに mode を適用する。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/switch/bundle.py#L28-L38",
+          "version": "repo-lines-v1:sha256:ac9ca380cee4d78b3d2102f4f3553b77a3af13ba602d019a199bbf4220544d60:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0YjJmNjAxZTEwZjRjOTcxMDgzMDcyZTY2ZTY1ODgxMjE0ZDU3NGYyNTdjYjljZjA4YjcwZWY3NGM1M2UwN2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhiODkxYzM0OGJkMzg1MWQ5ZGQ4MGM3ZDFiOGI3Zjk4YTE4ZDNmZGUwOWQ1MjI3MTY1NDVmYzI0ZDdlNDk4MjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE0MWUyMjNhNGExNTJmZjViMmM0Y2M4YmQ3ODdlYjVjNGI0YzRkYTU4NzFmYjAyMWUzNjljYTFjYjI3ZmRiMDEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFmNDg2YjdhNDA4NjAzODE3MDE5NjhlNDhkYjViYTQyMjE4Y2E4MDM0YTU1NGYwYzRhNTI0NzJkM2YzMjUwMmIifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/bundle.py#L69-L75",
+          "version": "repo-lines-v1:sha256:8ed0b70e427d19ac8cbe648fde3b1117465f00f09f33b0e6c0caf6c3159c6ccb:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDgyMGQ5ZjU0MWQxMzVmNzZkYzBlNGQwNTM2MGZlZDhhMTM4M2YxY2ZhMWU4NGE1YjRlMWY1NDI4YTgwMDZlOSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiN2Q3ZmE1YjUwNWVhM2U1YWIxNzRiNTgwODYzYWQ4OWZhY2RjMjIxMzg0ZjY1MGNmZmU2YmYxMWI5YzkwMjlmNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDE5YWFlZWMxNzc3NjQ3MGJiM2ViMjNkNGJhYWJkZDc4ZDJmN2Q1YTVkOGQwZmMzOTE0ZWUzOGJiMWE5YWE3ZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2Q0MTM0MGNjMjM5YTE1OWNlOWI2MDIyZTlmNjMyMjgzMmUyZWFkNzZjYWU5ZTQ3NTRkMjEwZWI4ZmI2ZDVlOCJ9"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/frontend_bundle.py#L103-L125",
+          "version": "repo-lines-v1:sha256:adb668c88b040e75c157845813cb124e6aa20a5068e24d2067f6709ae4d0b0df:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0NGNlZWNmZGNiOGM2OWZlNGM1Yzk5NWY2NTI2NmYzYTJmODk0NDNmY2NjZjgzOWRkOGE3NmNmYzk1NDcyNTkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNmM2U0M2RkMTlmMDU0ZDA0ZDQ2ZDQ4M2UwNGFkM2JjOTliZWVjMGY1NWFiOTYxYzc2OGEwNGE0NTlhZmJmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVlNjM4NDlhOGQ3NzY5NWJlZGQ3NDM4NzA1NjM3Mjg3NjA5MmUzYzg0M2U0M2I1YTA3Yjk0ZjUxZWE1NGI1MzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIwMjY5NzZiOTI4ZmJjYjU3NjJhZDBiZWYyYzM4MTViNDMyNDRiZDlkMDYwZGRkMjhiM2U5NWNjZmIyNTQxYzEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_4d793afdb3544668964e20a2c94ac1ec",
+      "statement": "共有 dev の切替は同じ revision の frontend 配備世代が既にある場合はそれを再利用し、既存世代の mode を変更しない。",
+      "evidence": [
+        {
+          "resource": "repo://deploy/developer/switch/start.sh#L54-L64",
+          "version": "repo-lines-v1:sha256:d6a025d686a47aa3851c3a6cb997c73d032669511902bd91d3779a8abb36c542:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFhMGQ2MThjNDFmYWY4OTMwNDBiODkwMzMyNDU5ODg4ZWU1ZTBhODgwOGE2ZDRkYWY1ZDJmMGMzNTk3NDE4M2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkMzYyZWE4MjFjOWI3NTQwMzg1Y2YzYjMzNDA2MDBhMjQ0MGIzOTFhZWY1ZmZhNjljNjA2ZGI5NDE4MGM1MjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc4MmY3YjFkNGNlNzc4OWZkYTc4ZDViNjgyZjBmODZhMjNjM2E3NTdjZGFhYjE5NmRmNTA2NjNiZGQxZmNiMTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3Y2NlNjNhZGVjMTczYTIzZTZmZmI4MmM1YmQ5ODg3MWQ3M2RlMDgxZmZhODg3ZTRlZTk0MzliNjNhMzIyZDgifQ"
+        },
+        {
+          "resource": "repo://deploy/developer/switch/test_start.py#L13-L44",
+          "version": "repo-lines-v1:sha256:ef18125b7eea0e3418bbaa28c9e76ed015ab57e8cbb1f2d51c543139d29e57ec:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwZmFlYzk1YjNiYTFiNjU3Y2UzYjg4MTAzNTY2OTlhZjIzZjk4MzI4OWRkYTI3Yjg1ZjJkN2FjMzBhN2EyZjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA2YjE0NGI5NzBhN2ViZTk2NzQwNjQ0MGEzYWQ2ZTk2MDUzZGJlZGRlZTEwMDliOGRiMWMzZDRjY2JiNmE0ZDciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJlOWU3YjEzMWEwZDU5Yjg2NzQ1YzgyN2MyOTRmZGJlZWRiNzllODRmYjJmMmY2YTA4MjU5NmNhMThlOTA1YTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyZTZhMDkwY2U4MmE5MzQyZTExZTcwZWUxYWZhYjUyODYxOTJiMGE0M2RiZTYyMjZiNWVkMzkwMTlkMTkwYWUifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-05T19:11:57.275Z"
+    "at": "2026-12-06T14:57:11.002Z"
   }
 }

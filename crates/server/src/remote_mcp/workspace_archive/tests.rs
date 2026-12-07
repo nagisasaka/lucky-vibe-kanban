@@ -63,6 +63,9 @@ impl Drop for Server {
 
 #[tokio::test]
 async fn remote_archive_http_confirmation_authorization_races_and_results() {
+    if !archive::tests::in_retry_test_instance() {
+        return;
+    }
     let (root, pool, ws, repo, session) = archive::tests::fixture().await;
     sqlx::query("UPDATE workspaces SET usage='execution_only' WHERE id=?")
         .bind(ws.id)
@@ -523,7 +526,8 @@ async fn remote_archive_http_confirmation_authorization_races_and_results() {
     );
 
     // Real deletion failure on another owned fixture, even when running as root.
-    let invalid = root.path().join("not-a-directory");
+    let invalid = archive::tests::retry_base()
+        .join(format!("{}-archive", utils::text::short_uuid(&other.id)));
     std::fs::write(&invalid, "retain").unwrap();
     Workspace::update_container_ref(&pool, other.id, invalid.to_str().unwrap())
         .await
@@ -655,6 +659,45 @@ async fn remote_archive_http_confirmation_authorization_races_and_results() {
             "{listed}"
         );
     }
+    // Removing the fixture's obstruction does not change its archived Issue.
+    // Only a new, single-Workspace confirmation admits the cleanup retry.
+    std::fs::remove_file(&invalid).unwrap();
+    std::fs::create_dir(&invalid).unwrap();
+    let target = json!({"project_id":project,"workspace_id":other.id});
+    let prepare_retry = || request(&writer, tool("prepare_workspace_archive", target.clone()));
+    let prepared: Value = prepare_retry().send().await.unwrap().json().await.unwrap();
+    let retry = &prepared["result"]["structuredContent"];
+    assert_eq!(retry["workspace_id"], json!(other.id), "{prepared}");
+    assert_eq!(retry["message"], archive::RETRY_CONFIRMATION);
+    assert!(invalid.is_dir());
+    let retry_args = json!({"project_id":project,"workspace_id":other.id,
+        "confirmation_token":retry["confirmation_token"],"request_id":Uuid::new_v4()});
+    let confirm_retry = || {
+        request(
+            &writer,
+            tool("confirm_workspace_archive", retry_args.clone()),
+        )
+    };
+    let confirmed: Value = confirm_retry().send().await.unwrap().json().await.unwrap();
+    let receipt = &confirmed["result"]["structuredContent"];
+    assert_eq!(receipt["status"], "succeeded", "{confirmed}");
+    assert_eq!(receipt["result"]["archived"], true);
+    assert_eq!(receipt["result"]["worktree_deleted"], true);
+    assert!(receipt["result"]["deletion_error"].is_null());
+    assert!(!invalid.exists());
+    let replay: Value = confirm_retry().send().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        replay["result"]["structuredContent"]["operation_id"],
+        receipt["operation_id"]
+    );
+    let refused: Value = prepare_retry().send().await.unwrap().json().await.unwrap();
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert!(
+        crate::routes::local_remote::get_local_issue(&pool, issue)
+            .await
+            .unwrap()
+            .archived
+    );
     let restored: Value = request(
         &writer,
         tool(
