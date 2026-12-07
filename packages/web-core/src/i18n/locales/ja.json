@@ -843,7 +843,7 @@
         "planHint": "計画を作成して終了します。実装する場合は、別のRunで実装または目標を選んでください。",
         "modeGoal": "目標",
         "reviewHint": "レビューと調査を行い、結果を報告して停止します。実装には別途指示が必要です。",
-        "todoRunHint": "TODO ではレビューを開始できます。実装に進むには Issue を Ready に移してください。",
+        "todoRunHint": "開始できるのはレビューのみです。実装に進むには Issue を Ready に移してください。",
         "executionMode": "実行モード",
         "goalSettings": "目標の設定",
         "tokenBudget": "トークン予算",

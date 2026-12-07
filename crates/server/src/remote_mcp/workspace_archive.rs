@@ -226,7 +226,7 @@ pub(super) async fn call(
                         ensure!(membership.0.is_none_or(|old|old==project),errors::rejection(Category::Permission));
                         crate::routes::local_remote::issue_archive::require_unarchived(&mut *tx,project,issue).await?;
                         links::upsert_local_workspace_link(&mut *tx,id,project,issue).await?;
-                    }else{links::delete_local_workspace_link(&mut *tx,id).await?;}
+                    }else{db::models::agent_runtime::unlink_workspace_from_issue_in(&mut tx,id).await?;}
                 }
                 Workspace::update_in(&mut tx,id,None,p.pinned,p.name.as_deref().or(clear_name.then_some(""))).await?;
                 let updated=Workspace::find_by_id(&mut *tx,id).await?.ok_or_else(||errors::rejection(Category::NotFound))?;

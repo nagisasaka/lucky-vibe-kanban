@@ -540,7 +540,8 @@ export function ModelSelectorContainer({
     (isCodex && permissionPolicy === PermissionPolicy.PLAN
       ? ExecutionMode.plan
       : ExecutionMode.code);
-  const executionMode = fixedReview ? ExecutionMode.review : savedExecutionMode;
+  const executionMode =
+    fixedReview || reviewOnly ? ExecutionMode.review : savedExecutionMode;
   const isGoalMode = executionMode === ExecutionMode.goal;
   const parallelAgentLimit = executorConfig?.goal_max_concurrent_agents ?? 0;
   const executionModeOptions = [
@@ -554,6 +555,7 @@ export function ModelSelectorContainer({
       : []),
   ];
   const handleExecutionModeChange = (nextMode: ExecutionMode) => {
+    if (reviewOnly) return;
     const usesGoalOptions = nextMode === ExecutionMode.goal;
     onOverrideChange({
       execution_mode: nextMode,

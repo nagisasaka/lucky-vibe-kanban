@@ -5,7 +5,7 @@ use axum::{
     response::Json as ResponseJson,
     routing::{delete, post},
 };
-use db::models::workspace::Workspace;
+use db::models::{agent_runtime::unlink_workspace_from_issue, workspace::Workspace};
 use deployment::Deployment;
 use serde::Deserialize;
 use utils::response::ApiResponse;
@@ -56,18 +56,6 @@ pub(crate) async fn upsert_local_workspace_link<'a>(
     Ok(())
 }
 
-pub(crate) async fn delete_local_workspace_link<'a>(
-    pool: impl sqlx::SqliteExecutor<'a>,
-    workspace_id: Uuid,
-) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id = ?")
-        .bind(workspace_id)
-        .execute(pool)
-        .await?;
-
-    Ok(())
-}
-
 pub(crate) async fn link_workspace_to_issue(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
@@ -113,7 +101,7 @@ pub async fn unlink_workspace(
         db::models::integration::guard_workspace(&deployment.db().pool, workspace_id).await?;
     }
 
-    delete_local_workspace_link(&deployment.db().pool, workspace_id).await?;
+    unlink_workspace_from_issue(&deployment.db().pool, workspace_id).await?;
 
     Ok(ResponseJson(ApiResponse::success(())))
 }
@@ -136,7 +124,7 @@ mod tests {
     use sqlx::{Row, SqlitePool, sqlite::SqlitePoolOptions};
     use uuid::Uuid;
 
-    use super::{delete_local_workspace_link, upsert_local_workspace_link};
+    use super::{unlink_workspace_from_issue, upsert_local_workspace_link};
 
     async fn setup_pool() -> SqlitePool {
         let pool = SqlitePoolOptions::new()
@@ -145,7 +133,7 @@ mod tests {
             .await
             .expect("connect sqlite");
 
-        sqlx::query(
+        sqlx::raw_sql(
             r#"
             CREATE TABLE local_workspace_links (
                 workspace_id BLOB PRIMARY KEY,
@@ -153,7 +141,14 @@ mod tests {
                 issue_id BLOB NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now', 'subsec'))
-            )
+            );
+            CREATE TABLE local_issues (
+                id BLOB PRIMARY KEY, project_id BLOB, status_id BLOB, agent_status_owner BLOB,
+                agent_status_return_id BLOB, agent_status_manual_changed_at TEXT
+            );
+            CREATE TABLE local_project_statuses (id BLOB PRIMARY KEY, project_id BLOB, kind TEXT);
+            CREATE TABLE generated_issue_workspaces (workspace_id BLOB PRIMARY KEY, issue_id BLOB);
+            CREATE TABLE generated_issue_status (workspace_id BLOB PRIMARY KEY);
             "#,
         )
         .execute(&pool)
@@ -207,7 +202,7 @@ mod tests {
             upsert_local_workspace_link(&pool, workspace, project, b)
         );
         assert_ne!(left.is_ok(), right.is_ok());
-        delete_local_workspace_link(&pool, workspace).await.unwrap();
+        unlink_workspace_from_issue(&pool, workspace).await.unwrap();
         upsert_local_workspace_link(&pool, workspace, project, b)
             .await
             .unwrap();
@@ -221,14 +216,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn delete_local_workspace_link_removes_link() {
+    async fn unlink_workspace_from_issue_removes_link() {
         let pool = setup_pool().await;
         let workspace_id = Uuid::new_v4();
 
         upsert_local_workspace_link(&pool, workspace_id, Uuid::new_v4(), Uuid::new_v4())
             .await
             .expect("insert link");
-        delete_local_workspace_link(&pool, workspace_id)
+        unlink_workspace_from_issue(&pool, workspace_id)
             .await
             .expect("delete link");
 

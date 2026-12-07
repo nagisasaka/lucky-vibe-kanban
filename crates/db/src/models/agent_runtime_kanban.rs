@@ -3,6 +3,8 @@ use executors::runtime::{AgentEventEnvelope, AgentEventPayload, AgentRunStatus, 
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use super::ISSUE_REVIEW_ONLY_SQL;
+
 /// Apply board effects alongside canonical event persistence, never on process exit
 /// or projection rebuild. Status writes invalidate ownership, so replay and manual
 /// edits cannot complete/reopen a card on behalf of an earlier run.
@@ -52,18 +54,28 @@ pub(super) async fn sync_kanban_lifecycle(
     let terminal_without_running = terminal && (before_running || was_cancelling);
     let can_acquire =
         starting || waiting_without_running || terminal_without_running || reconcile_start;
+    let promote = current_projection && (starting || entering_wait || terminal);
+    if !(can_acquire || terminal || promote) {
+        return Ok(());
+    }
+    let link: Option<(Uuid, bool)> = sqlx::query_as(
+        "SELECT l.issue_id, COALESCE(r.execution_mode = 'review', 0)
+         FROM local_workspace_links l JOIN agent_runs r ON r.workspace_id = l.workspace_id
+         WHERE r.id = ?",
+    )
+    .bind(event.agent_run_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((issue_id, review)) = link else {
+        return Ok(());
+    };
     let moved = if can_acquire || terminal {
-        sync_status(tx, event, status, can_acquire).await?
+        sync_status(tx, issue_id, review, event, status, can_acquire).await?
     } else {
         false
     };
-    if moved || (current_projection && (starting || entering_wait || terminal)) {
-        let issue_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT l.issue_id FROM local_workspace_links l JOIN agent_runs r ON r.workspace_id = l.workspace_id WHERE r.id = ?",
-        ).bind(event.agent_run_id).fetch_optional(&mut **tx).await?;
-        if let Some(issue_id) = issue_id {
-            super::super::issue_order::promote(tx, issue_id).await?;
-        }
+    if moved || promote {
+        super::super::issue_order::promote(tx, issue_id).await?;
     }
     Ok(())
 }
@@ -74,6 +86,7 @@ struct IssueStatus {
     project_id: Uuid,
     status_id: Uuid,
     in_progress: bool,
+    review_only: bool,
     agent_status_owner: Option<Uuid>,
     agent_status_return_id: Option<Uuid>,
     agent_status_manual_changed_at: Option<DateTime<Utc>>,
@@ -100,94 +113,61 @@ impl Attempt {
     }
 }
 
-async fn sync_status(
+async fn load_issue(
     tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-    event: &AgentEventEnvelope,
-    status: AgentRunStatus,
-    can_acquire: bool,
-) -> Result<bool, sqlx::Error> {
-    let issue: Option<IssueStatus> = sqlx::query_as(
+    issue_id: Uuid,
+) -> Result<Option<IssueStatus>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         r#"
         SELECT i.id, i.project_id, i.status_id, s.kind = 'in_progress' AS in_progress, i.agent_status_owner,
-               i.agent_status_return_id, i.agent_status_manual_changed_at
-        FROM agent_runs r
-        JOIN local_workspace_links l ON l.workspace_id = r.workspace_id
-        JOIN local_issues i ON i.id = l.issue_id
+               i.agent_status_return_id, i.agent_status_manual_changed_at,
+               {ISSUE_REVIEW_ONLY_SQL} AS review_only
+        FROM local_issues i
         JOIN local_project_statuses s ON s.id = i.status_id AND s.project_id = i.project_id
-        WHERE r.id = ? AND r.execution_mode IN ('code','goal','plan','review')
-          AND s.kind IN ('ready','in_progress','in_review','done')
+        WHERE i.id = ? AND s.kind IN ('todo','ready','in_progress','in_review','done')
           AND NOT EXISTS (
               SELECT 1 FROM generated_issue_workspaces g
               JOIN generated_issue_status gs ON gs.workspace_id = g.workspace_id
               WHERE g.issue_id = i.id
           )
         "#,
-    )
-    .bind(event.agent_run_id)
+    )))
+    .bind(issue_id)
     .fetch_optional(&mut **tx)
-    .await?;
-    let Some(issue) = issue else {
+    .await
+}
+
+async fn sync_status(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    issue_id: Uuid,
+    review: bool,
+    event: &AgentEventEnvelope,
+    status: AgentRunStatus,
+    can_acquire: bool,
+) -> Result<bool, sqlx::Error> {
+    let Some(issue) = load_issue(tx, issue_id)
+        .await?
+        .filter(|issue| review || !issue.review_only)
+    else {
         return Ok(false);
     };
 
     // The current canonical event is applied in memory. In a host batch, even
     // its preceding events can be newer than the stored Run and attempt rows.
-    let attempts: Vec<Attempt> = sqlx::query_as(
-        r#"
-        SELECT a.id, r.id AS run_id, r.execution_mode AS mode, a.status,
-               r.status AS run_status, p.process_started_at,
-               p.kanban_start_at_upgrade
-        FROM local_workspace_links l
-        JOIN agent_runs r ON r.workspace_id = l.workspace_id
-        JOIN agent_run_attempts a ON a.agent_run_id = r.id
-        LEFT JOIN agent_process_registry p ON p.run_attempt_id = a.id
-        WHERE l.issue_id = ? AND r.execution_mode IN ('code','goal','plan','review')
-          AND (a.id IN (?, ?) OR (
-              r.id != ? AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')
-              AND a.attempt_number = (
-                  SELECT MAX(peer.attempt_number) FROM agent_run_attempts peer WHERE peer.agent_run_id = r.id
-              )
-          ))
-        "#,
-    )
-    .bind(issue.id)
-    .bind(event.run_attempt_id)
-    .bind(issue.agent_status_owner)
-    .bind(event.agent_run_id)
-    .fetch_all(&mut **tx)
-    .await?;
-    // Compare the timestamp recorded by Host Started, at its stored precision.
-    // Started can be delivered late, and equal time gives the manual edit priority.
-    let is_owner = |attempt: &Attempt| Some(attempt.id) == issue.agent_status_owner;
-    let after_manual_edit = |attempt: &Attempt| {
-        attempt.process_started_at.is_none_or(|started| {
-            issue
-                .agent_status_manual_changed_at
-                .is_none_or(|edited| started > edited)
-        })
-    };
-    let can_own = |attempt: &Attempt| {
-        after_manual_edit(attempt)
-            && (issue.agent_status_manual_changed_at.is_some()
-                || attempt.kanban_start_at_upgrade.is_none()
-                || is_owner(attempt))
-    };
-    let participates = |attempt: &Attempt| {
-        can_own(attempt)
-            || (issue.agent_status_manual_changed_at.is_none()
-                && attempt.kanban_start_at_upgrade.as_deref() == Some("projected"))
-    };
+    let attempts = linked_attempts(tx, &issue, Some(event)).await?;
     let Some(current) = attempts.iter().find(|a| a.id == event.run_attempt_id) else {
         return Ok(false);
     };
-    let mut peers = attempts.iter().filter(|attempt| participates(attempt));
+    let mut peers = attempts
+        .iter()
+        .filter(|attempt| issue.participates(attempt));
     let mut owner = peers
         .clone()
-        .find(|a| Some(a.id) == issue.agent_status_owner && a.process_started_at.is_some());
+        .find(|a| issue.owns(a) && a.process_started_at.is_some());
 
     let mut return_id = issue.agent_status_return_id;
     let mut moved = false;
-    if can_acquire && can_own(current) && current.process_started_at.is_some() {
+    if can_acquire && issue.can_own(current) && current.process_started_at.is_some() {
         // The current Started proves that the card can move now. Pick the
         // newest known implementation start independently, including a peer
         // whose Running notification has yet to be projected.
@@ -195,7 +175,7 @@ async fn sync_status(
             peers
                 .clone()
                 .filter(|a| {
-                    can_own(a)
+                    issue.can_own(a)
                         && a.implements()
                         && (a.id == current.id
                             || Some(a.id) == owner.map(|owner| owner.id)
@@ -224,9 +204,22 @@ async fn sync_status(
         }
     }
 
+    // The saved TODO return marks the transition even if the original owner
+    // was unlinked or deleted. The current event overrides stored Run status.
+    if issue.review_only && (issue.in_progress || moved) {
+        if !status.is_terminal()
+            || attempts
+                .iter()
+                .any(|a| a.run_id != current.run_id && !a.run_status.is_terminal())
+        {
+            return Ok(moved);
+        }
+        return Ok(finish_transition(tx, &issue, false, return_id).await? || moved);
+    }
+
     // An ineligible Started can resolve an apparent pending peer once the host
     // supplies evidence that it started before the edit. It cannot supply an owner.
-    if (participates(current) && !status.is_terminal())
+    if (issue.participates(current) && !status.is_terminal())
         || peers.any(|a| a.run_id != current.run_id && !a.run_status.is_terminal())
     {
         return Ok(moved);
@@ -243,11 +236,111 @@ async fn sync_status(
         return Ok(moved);
     }
 
-    let target = if owner.implements() {
+    Ok(finish_transition(tx, &issue, owner.implements(), return_id).await? || moved)
+}
+
+async fn linked_attempts(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    issue: &IssueStatus,
+    current: Option<&AgentEventEnvelope>,
+) -> Result<Vec<Attempt>, sqlx::Error> {
+    sqlx::query_as(
+        r#"
+        SELECT a.id, r.id AS run_id, r.execution_mode AS mode, a.status,
+               r.status AS run_status, p.process_started_at,
+               p.kanban_start_at_upgrade
+        FROM local_workspace_links l
+        JOIN agent_runs r ON r.workspace_id = l.workspace_id
+        JOIN agent_run_attempts a ON a.agent_run_id = r.id
+        LEFT JOIN agent_process_registry p ON p.run_attempt_id = a.id
+        WHERE l.issue_id = ? AND r.execution_mode IN ('code','goal','plan','review')
+          AND (NOT ? OR r.execution_mode = 'review')
+          AND (a.id IN (?, ?) OR (
+              r.id IS NOT ? AND r.status IN ('pending','starting','running','awaiting_input','awaiting_approval','cancelling')
+              AND a.attempt_number = (
+                  SELECT MAX(peer.attempt_number) FROM agent_run_attempts peer WHERE peer.agent_run_id = r.id
+              )
+          ))
+        "#,
+    )
+    .bind(issue.id)
+    .bind(issue.review_only)
+    .bind(current.map(|event| event.run_attempt_id))
+    .bind(issue.agent_status_owner)
+    .bind(current.map(|event| event.agent_run_id))
+    .fetch_all(&mut **tx)
+    .await
+}
+
+impl IssueStatus {
+    fn owns(&self, attempt: &Attempt) -> bool {
+        self.agent_status_owner == Some(attempt.id)
+    }
+
+    fn can_own(&self, attempt: &Attempt) -> bool {
+        // A manual edit wins over a delayed Host Started at the same timestamp.
+        attempt.process_started_at.is_none_or(|started| {
+            self.agent_status_manual_changed_at
+                .is_none_or(|edited| started > edited)
+        }) && (self.agent_status_manual_changed_at.is_some()
+            || attempt.kanban_start_at_upgrade.is_none()
+            || self.owns(attempt))
+    }
+
+    fn participates(&self, attempt: &Attempt) -> bool {
+        self.can_own(attempt)
+            || (self.agent_status_manual_changed_at.is_none()
+                && attempt.kanban_start_at_upgrade.as_deref() == Some("projected"))
+    }
+}
+
+/// Unlink and settle a TODO review's temporary column in the same write transaction.
+pub async fn unlink_workspace_from_issue(
+    pool: &sqlx::SqlitePool,
+    workspace_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    unlink_workspace_from_issue_in(&mut tx, workspace_id).await?;
+    tx.commit().await
+}
+
+pub async fn unlink_workspace_from_issue_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    workspace_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let issue_id: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM local_workspace_links WHERE workspace_id = ? RETURNING issue_id",
+    )
+    .bind(workspace_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(issue_id) = issue_id {
+        if let Some(issue) = load_issue(tx, issue_id)
+            .await?
+            .filter(|issue| issue.in_progress && issue.review_only)
+        {
+            let attempts = linked_attempts(tx, &issue, None).await?;
+            if attempts.iter().all(|a| a.run_status.is_terminal())
+                && finish_transition(tx, &issue, false, issue.agent_status_return_id).await?
+            {
+                super::super::issue_order::promote(tx, issue.id).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn finish_transition(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    issue: &IssueStatus,
+    implements: bool,
+    return_id: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let target = if implements {
         project_status(tx, issue.project_id, "in_review").await?
     } else {
         sqlx::query_scalar(
-            "SELECT id FROM local_project_statuses WHERE id = ? AND project_id = ? AND kind IN ('ready','in_review','done')",
+            "SELECT id FROM local_project_statuses WHERE id = ? AND project_id = ? AND kind IN ('todo','ready','in_review','done')",
         )
         .bind(return_id)
         .bind(issue.project_id)
@@ -259,7 +352,7 @@ async fn sync_status(
         return Ok(true);
     }
     set_owner(tx, issue.id, None, None).await?;
-    Ok(moved)
+    Ok(false)
 }
 
 async fn project_status(

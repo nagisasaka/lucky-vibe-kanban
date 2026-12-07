@@ -51,6 +51,8 @@ pub struct IssueSummary {
     pub issue_number: i32,
     pub simple_id: String,
     pub status_id: Uuid,
+    /// Whether this Issue permits only REVIEW when starting a Run.
+    pub review_only: bool,
     #[serde(default)]
     pub archived: bool,
     pub title: String,

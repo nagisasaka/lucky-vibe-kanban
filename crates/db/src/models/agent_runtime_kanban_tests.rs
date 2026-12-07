@@ -21,7 +21,7 @@ async fn board_fixture(pool: &SqlitePool, workspace: Uuid) -> Uuid {
     }
     sqlx::query("INSERT INTO local_issues(id,project_id,status_id) SELECT ?,project_id,id FROM local_project_statuses WHERE project_id=? AND name='Ready'")
         .bind(issue).bind(project).execute(pool).await.unwrap();
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(pool)
@@ -237,7 +237,7 @@ async fn kanban_old_workspace_cannot_overwrite_newer_run() {
         .unwrap();
     lifecycle(&pool, &old, &old_attempt, 1, AgentRunStatus::Running, true).await;
     let (session, workspace) = insert_anchors(&pool).await;
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(&pool)
@@ -322,7 +322,7 @@ async fn kanban_newest_success_waits_for_older_active_run_to_settle() {
             .unwrap();
         lifecycle(&pool, &old, &old_attempt, 1, AgentRunStatus::Running, true).await;
         let (session, workspace) = insert_anchors(&pool).await;
-        sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+        sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
             .bind(workspace)
             .bind(issue)
             .execute(&pool)
@@ -477,7 +477,7 @@ async fn kanban_unstarted_newer_failure_does_not_block_older_actual_start() {
         .await
         .unwrap();
     let (session, workspace) = insert_anchors(&pool).await;
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(&pool)
@@ -513,7 +513,7 @@ async fn kanban_actual_start_order_ignores_admission_delivery_and_completion_ord
                     .await
                     .unwrap();
                 let (session, workspace) = insert_anchors(&pool).await;
-                sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+                sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
                     .bind(workspace)
                     .bind(issue)
                     .execute(&pool)
@@ -868,10 +868,14 @@ async fn kanban_activity_promotes_on_start_and_wait_entry_in_all_modes() {
             (ExecutionMode::Goal, "In Progress", "In Review"),
             (ExecutionMode::Plan, "In Progress", "Ready"),
             (ExecutionMode::Review, "In Progress", "Ready"),
+            (ExecutionMode::Review, "In Progress", "TODO"),
         ] {
             let pool = setup_pool().await;
             let (session, workspace) = insert_anchors(&pool).await;
             let issue = board_fixture(&pool, workspace).await;
+            if completed_column == "TODO" {
+                manual_status(&pool, issue, "TODO").await;
+            }
             let (request, mut attempt) = requests(session, workspace, "activity-wait");
             attempt.executor_config.execution_mode = Some(mode);
             AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt)
@@ -916,6 +920,7 @@ async fn kanban_activity_promotes_on_start_and_wait_entry_in_all_modes() {
             ] {
                 lifecycle(&pool, &request, &attempt, seq, status, host).await;
                 assert_eq!(board_rank(&pool, issue).await, 42.0);
+                assert_eq!(board_status(&pool, issue).await, running_column);
             }
             lifecycle(
                 &pool,
@@ -1079,7 +1084,7 @@ async fn kanban_studies_return_to_the_original_column() {
                     .unwrap();
                 lifecycle(&pool, &request, &attempt, 1, AgentRunStatus::Running, false).await;
                 let running_column = match column {
-                    "Ready" | "In Review" | "Done" => "In Progress",
+                    "TODO" | "Ready" | "In Review" | "Done" => "In Progress",
                     _ => column,
                 };
                 assert_eq!(board_status(&pool, issue).await, running_column);
@@ -1161,7 +1166,7 @@ async fn linked_run(
     mode: executors::profile::ExecutionMode,
 ) -> (AgentRunRequestEnvelope, RunAttemptRequest) {
     let (session, workspace) = insert_anchors(pool).await;
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?)")
+    sqlx::query("INSERT INTO local_workspace_links (workspace_id, issue_id) VALUES(?,?)")
         .bind(workspace)
         .bind(issue)
         .execute(pool)
@@ -1225,10 +1230,13 @@ async fn kanban_parallel_modes_keep_owner_until_the_last_run() {
 async fn kanban_unstarted_peer_can_release_a_finished_owner() {
     use executors::profile::ExecutionMode::{Code, Plan, Review};
 
-    for (mode, destination) in [(Code, "In Review"), (Plan, "Ready")] {
+    for (mode, destination) in [(Code, "In Review"), (Plan, "Ready"), (Review, "TODO")] {
         let pool = setup_pool().await;
         let (_, workspace) = insert_anchors(&pool).await;
         let issue = board_fixture(&pool, workspace).await;
+        if destination == "TODO" {
+            manual_status(&pool, issue, "TODO").await;
+        }
         let (owner, owner_attempt) = linked_run(&pool, issue, "owner", mode).await;
         let (pending, pending_attempt) = linked_run(&pool, issue, "pending", Review).await;
         lifecycle(
@@ -1267,7 +1275,7 @@ async fn kanban_unstarted_peer_can_release_a_finished_owner() {
 async fn kanban_manual_edit_compares_host_evidence_at_full_precision_after_reopen() {
     use executors::profile::ExecutionMode::{Code, Plan, Review};
 
-    for column in ["Ready", "In Progress"] {
+    for column in ["TODO", "Ready", "In Progress"] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kanban.sqlite");
         let options = sqlx::sqlite::SqliteConnectOptions::new()
@@ -1737,7 +1745,7 @@ async fn kanban_upgrade_guards_unprojected_old_starts_and_preserves_existing_own
         .connect("sqlite::memory:")
         .await
         .unwrap();
-    setup_schema_before_kanban_lifecycle(&pool).await;
+    setup_schema_before_kanban_start_guard(&pool).await;
     let (_, workspace) = insert_anchors(&pool).await;
     let issue = board_fixture(&pool, workspace).await;
     let (stale, stale_attempt) = linked_run(&pool, issue, "old-implementation", Code).await;
@@ -1764,7 +1772,7 @@ async fn kanban_upgrade_guards_unprojected_old_starts_and_preserves_existing_own
         .await
         .unwrap();
 
-    migrate_kanban_lifecycle(&pool).await;
+    migrate_kanban_start_guard(&pool).await;
     lifecycle(
         &pool,
         &stale,
@@ -2057,6 +2065,314 @@ async fn todo_rejects_new_runs_and_rechecks_deferred_process_reservation() {
             .unwrap();
     }
     assert_eq!(board_status(&pool, issue).await, "TODO");
+}
+
+#[tokio::test]
+async fn todo_review_ownership_keeps_all_launch_paths_review_only() {
+    use executors::profile::ExecutionMode::{Code, Goal, Plan, Review};
+
+    let pool = setup_pool().await;
+    let (_, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    let project_id: Uuid = sqlx::query_scalar("SELECT project_id FROM local_issues WHERE id=?")
+        .bind(issue)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let (code, code_attempt) = linked_run(&pool, issue, "before-todo", Code).await;
+    let (late, late_attempt) = linked_run(&pool, issue, "late-start", Code).await;
+    manual_status(&pool, issue, "TODO").await;
+    let (review, review_attempt) = linked_run(&pool, issue, "review-owner", Review).await;
+    let (peer, peer_attempt) = linked_run(&pool, issue, "parallel-review", Review).await;
+    lifecycle(
+        &pool,
+        &review,
+        &review_attempt,
+        1,
+        AgentRunStatus::Starting,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+
+    lifecycle(
+        &pool,
+        &review,
+        &review_attempt,
+        2,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    for mode in [None, Some(Code), Some(Plan), Some(Goal)] {
+        let (mut request, mut attempt) =
+            requests(peer.session_id, peer.workspace.workspace_id, "blocked");
+        request.intent = executors::runtime::AgentRunIntent::FollowUp;
+        attempt.executor_config.execution_mode = mode;
+        assert!(matches!(
+            AgentRunRecord::persist_identity_before_launch(&pool, &request, &attempt).await,
+            Err(AgentRuntimePersistenceError::TodoRequiresReview)
+        ));
+        assert!(matches!(
+            check_issue_run_mode(
+                &mut *pool.acquire().await.unwrap(),
+                RunIssue::Explicit {
+                    project_id,
+                    issue_id: issue
+                },
+                mode.unwrap_or(Code),
+            )
+            .await,
+            Err(AgentRuntimePersistenceError::TodoRequiresReview)
+        ));
+    }
+    assert!(matches!(
+        AgentRunRecord::check_pending_launch_issue(
+            &mut *pool.acquire().await.unwrap(),
+            code_attempt.run_attempt_id,
+        )
+        .await,
+        Err(AgentRuntimePersistenceError::TodoRequiresReview)
+    ));
+    let mut retry = code_attempt.clone();
+    retry.attempt_number = 2;
+    retry.run_attempt_id = Uuid::new_v4();
+    retry.idempotency_key = "before-todo:attempt:2".into();
+    assert!(matches!(
+        AgentRunRecord::persist_retry_attempt_before_launch(&pool, &code, &retry).await,
+        Err(AgentRuntimePersistenceError::TodoRequiresReview)
+    ));
+
+    // A non-review launch admitted before the manual change may have a late
+    // event. It cannot take ownership or keep the card after the reviews end.
+    lifecycle(
+        &pool,
+        &late,
+        &late_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    lifecycle(
+        &pool,
+        &peer,
+        &peer_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    lifecycle(
+        &pool,
+        &review,
+        &review_attempt,
+        3,
+        AgentRunStatus::Succeeded,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(
+        &pool,
+        &peer,
+        &peer_attempt,
+        2,
+        AgentRunStatus::Crashed,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+    lifecycle(&pool, &late, &late_attempt, 2, AgentRunStatus::Failed, true).await;
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+
+    let (failed, failed_attempt) = linked_run(&pool, issue, "unstarted-review", Review).await;
+    lifecycle(
+        &pool,
+        &failed,
+        &failed_attempt,
+        1,
+        AgentRunStatus::Failed,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+    let (adopted, adopted_attempt) = linked_run(&pool, issue, "explicit-adoption", Review).await;
+    lifecycle(
+        &pool,
+        &adopted,
+        &adopted_attempt,
+        1,
+        AgentRunStatus::Running,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    manual_status(&pool, issue, "Ready").await;
+    AgentRunRecord::check_pending_launch_issue(
+        &mut *pool.acquire().await.unwrap(),
+        code_attempt.run_attempt_id,
+    )
+    .await
+    .unwrap();
+    lifecycle(
+        &pool,
+        &adopted,
+        &adopted_attempt,
+        2,
+        AgentRunStatus::Succeeded,
+        true,
+    )
+    .await;
+    assert_eq!(board_status(&pool, issue).await, "Ready");
+}
+
+#[tokio::test]
+async fn todo_review_unlink_restores_after_the_last_linked_review() {
+    use executors::profile::ExecutionMode::Review;
+
+    for peer_phase in [
+        None,
+        Some(AgentRunStatus::Running),
+        Some(AgentRunStatus::Starting),
+    ] {
+        let pool = setup_pool().await;
+        let (_, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        let manual_edit = Utc::now() - chrono::Duration::seconds(1);
+        manual_status_at(&pool, issue, "TODO", manual_edit).await;
+        sqlx::query("INSERT INTO local_issues(id,project_id,status_id,sort_order) SELECT ?,project_id,status_id,-100 FROM local_issues WHERE id=?")
+            .bind(Uuid::new_v4()).bind(issue).execute(&pool).await.unwrap();
+        let (owner, attempt) = linked_run(&pool, issue, "detached-owner", Review).await;
+        lifecycle(&pool, &owner, &attempt, 1, AgentRunStatus::Running, true).await;
+        let peer = if let Some(phase) = peer_phase {
+            let (peer, attempt) = linked_run(&pool, issue, "remaining-review", Review).await;
+            lifecycle(&pool, &peer, &attempt, 1, phase, true).await;
+            Some((peer, attempt))
+        } else {
+            None
+        };
+
+        unlink_workspace_from_issue(&pool, owner.workspace.workspace_id)
+            .await
+            .unwrap();
+        let expected = if peer.is_some() {
+            Some(attempt.run_attempt_id)
+        } else {
+            None
+        };
+        let saved_owner: Option<Uuid> =
+            sqlx::query_scalar("SELECT agent_status_owner FROM local_issues WHERE id = ?")
+                .bind(issue)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(saved_owner, expected);
+        if let Some((peer, attempt)) = peer {
+            assert_eq!(board_status(&pool, issue).await, "In Progress");
+            let mut sequence = 2;
+            if peer_phase == Some(AgentRunStatus::Starting) {
+                // The pending review is still related when its delayed Started
+                // shows that it did not qualify to acquire ownership.
+                record_start(&pool, &attempt, manual_edit - chrono::Duration::seconds(1)).await;
+                lifecycle(
+                    &pool,
+                    &peer,
+                    &attempt,
+                    sequence,
+                    AgentRunStatus::Running,
+                    true,
+                )
+                .await;
+                assert_eq!(board_status(&pool, issue).await, "In Progress");
+                sequence += 1;
+            }
+            let mut terminal = event(&peer, &attempt, sequence);
+            terminal.payload = AgentEventPayload::LifecycleChanged {
+                status: AgentRunStatus::Cancelled,
+            };
+            assert_eq!(
+                AgentEventRecord::append_and_project(&pool, &terminal)
+                    .await
+                    .unwrap(),
+                ReducerApply::Applied
+            );
+            assert_eq!(
+                AgentEventRecord::append_and_project(&pool, &terminal)
+                    .await
+                    .unwrap(),
+                ReducerApply::Duplicate
+            );
+        }
+        assert_eq!(board_status(&pool, issue).await, "TODO");
+        assert_eq!(board_rank(&pool, issue).await, -101.0);
+    }
+}
+
+#[tokio::test]
+async fn todo_review_restores_after_the_terminal_owners_workspace_is_deleted() {
+    use executors::profile::ExecutionMode::Review;
+
+    let pool = setup_pool().await;
+    let (_, workspace) = insert_anchors(&pool).await;
+    let issue = board_fixture(&pool, workspace).await;
+    manual_status(&pool, issue, "TODO").await;
+    let (owner, attempt) = linked_run(&pool, issue, "deleted-owner", Review).await;
+    let (peer, peer_attempt) = linked_run(&pool, issue, "remaining-review", Review).await;
+    lifecycle(&pool, &owner, &attempt, 1, AgentRunStatus::Running, true).await;
+    lifecycle(&pool, &owner, &attempt, 2, AgentRunStatus::Succeeded, true).await;
+
+    // The Workspace deletion path deletes runs and sessions before deleting
+    // the workspace itself, which cascades to the link.
+    let mut tx = pool.begin().await.unwrap();
+    for query in [
+        "DELETE FROM agent_runs WHERE workspace_id = ?",
+        "DELETE FROM sessions WHERE workspace_id = ?",
+        "DELETE FROM workspaces WHERE id = ?",
+    ] {
+        sqlx::query(query)
+            .bind(owner.workspace.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert_eq!(board_status(&pool, issue).await, "In Progress");
+    lifecycle(&pool, &peer, &peer_attempt, 1, AgentRunStatus::Failed, true).await;
+    assert_eq!(board_status(&pool, issue).await, "TODO");
+}
+
+#[tokio::test]
+async fn todo_review_unlink_of_last_peer_settles_terminal_owner_unless_manually_moved() {
+    use executors::profile::ExecutionMode::Review;
+
+    for (manual, unlink_owner) in [(false, false), (true, false), (false, true)] {
+        let pool = setup_pool().await;
+        let (_, workspace) = insert_anchors(&pool).await;
+        let issue = board_fixture(&pool, workspace).await;
+        manual_status(&pool, issue, "TODO").await;
+        let (owner, attempt) = linked_run(&pool, issue, "terminal-owner", Review).await;
+        let (peer, peer_attempt) = linked_run(&pool, issue, "last-peer", Review).await;
+        lifecycle(&pool, &owner, &attempt, 1, AgentRunStatus::Running, true).await;
+        lifecycle(&pool, &owner, &attempt, 2, AgentRunStatus::Succeeded, true).await;
+        assert_eq!(board_status(&pool, issue).await, "In Progress");
+        if manual {
+            manual_status(&pool, issue, "Ready").await;
+        }
+        let detached = if unlink_owner { &owner } else { &peer };
+        unlink_workspace_from_issue(&pool, detached.workspace.workspace_id)
+            .await
+            .unwrap();
+        if unlink_owner {
+            assert_eq!(board_status(&pool, issue).await, "In Progress");
+        }
+        lifecycle(&pool, &peer, &peer_attempt, 1, AgentRunStatus::Failed, true).await;
+        assert_eq!(
+            board_status(&pool, issue).await,
+            if manual { "Ready" } else { "TODO" }
+        );
+    }
 }
 
 #[tokio::test]

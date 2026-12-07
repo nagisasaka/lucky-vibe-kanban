@@ -62,7 +62,7 @@ within the permissions enforced by LVK and the conversation host.
   `steer_run` for a live run or `continue_session` for a terminal run.
   Do not silently create another attempt. Inspect `list_run_commands` and
   `get_run_command` when direct LVK/Codex instructions may supersede the chat.
-- Codex PLAN ends with a plan and keeps the Issue's column. Read it with
+- Codex PLAN ends with a plan and restores the original column after any temporary move to In Progress. Read it with
   `get_run(section="plan")`. When implementation is authorized, send
   the current instruction in a separate CODE or GOAL Run.
 - After starting PLAN, share the Workspace link where the human can answer
@@ -179,8 +179,9 @@ and orphan directories are never bulk-deleted by this change.
 For bounded review or investigation, use `execution_mode: "review"` with Codex
 or Claude Code and verify connected tool capabilities. File a new investigation
 Issue in TODO unless the user specifies another column, or keep an existing
-Issue in its current column. TODO allows only REVIEW Runs, and REVIEW leaves
-every Issue in its current column. REVIEW reuses CODE's Issue → Workspace →
+Issue in its current column. TODO allows only REVIEW Runs, including during a
+temporary move from TODO to In Progress. Eligible Issues return to their
+original column when the related Runs finish. REVIEW reuses CODE's Issue → Workspace →
 Session execution and existing permissions. Include the review target, scope
 and expected findings. Report in the normal conversation and stop. REVIEW has
 no approval-to-implementation transition or automatic Issue comments. Start

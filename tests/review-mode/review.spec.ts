@@ -152,6 +152,180 @@ test("real UI/SQLite preserves REVIEW through reload and executes a bounded norm
   ).toBeTruthy();
 });
 
+test("TODO Issue starts and queues REVIEW from the board and standalone Workspace", async ({
+  page,
+  request,
+}) => {
+  const api = await configureFixture(request);
+  const access = await (await request.get("/api/access/status")).json();
+  const headers = {
+    "x-lvk-csrf": access.csrf,
+    Origin: process.env.LVK_E2E_BASE_URL!,
+  };
+  const board = async (path: string, data?: unknown) => {
+    const response = await request.fetch(`/api/local/v1${path}`, {
+      method: data === undefined ? "GET" : "POST",
+      data,
+      headers,
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const { data: project } = await board("/projects", {
+    key: "TODO664",
+    name: "TODO REVIEW fixture",
+    color: "#008855",
+  });
+  const { project_statuses: statuses } = await board(
+    `/fallback/project_statuses?project_id=${project.id}`,
+  );
+  const todo = statuses.find(
+    (status: { kind: string }) => status.kind === "todo",
+  );
+  const inProgress = statuses.find(
+    (status: { kind: string }) => status.kind === "in_progress",
+  );
+  const { data: issue } = await board("/issues", {
+    project_id: project.id,
+    status_id: todo.id,
+    title: "Investigate a TODO Issue",
+    description: "Review the fixture and report.",
+    extension_metadata: {},
+  });
+  const source = join(process.env.LVK_REVIEW_TEST_ROOT!, randomUUID());
+  mkdirSync(source);
+  execFileSync("git", ["-C", source, "init", "-b", "main"]);
+  execFileSync("git", [
+    "-C",
+    source,
+    "-c",
+    "user.name=Fixture",
+    "-c",
+    "user.email=fixture@example.invalid",
+    "commit",
+    "--allow-empty",
+    "-m",
+    "initial",
+  ]);
+  const repo = await api("/api/repos", { path: source });
+  await api(
+    `/api/scratch/PROJECT_REPO_DEFAULTS/${project.id}`,
+    {
+      payload: {
+        type: "PROJECT_REPO_DEFAULTS",
+        data: { repos: [{ repo_id: repo.id, target_branch: "main" }] },
+      },
+    },
+    "PUT",
+  );
+  const postRequest = (path: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        new URL(response.url()).pathname === path,
+    );
+  const expectColumn = async (statusId: string) => {
+    await expect
+      .poll(async () => {
+        const { issues } = await board(
+          `/fallback/issues?project_id=${project.id}&scope=selected&selected_issue_id=${issue.id}`,
+        );
+        return issues.map(
+          (item: { status_id: string; review_only: boolean }) => [
+            item.status_id,
+            item.review_only,
+          ],
+        );
+      })
+      .toEqual([[statusId, true]]);
+  };
+
+  page.on("pageerror", (error) => console.error(error.message));
+  await page.goto(`/projects/${project.id}/issues/${issue.id}`);
+  const startWork = page.getByRole("button", { name: /^Start work/ });
+  await expect(startWork).toBeVisible({ timeout: 60_000 });
+  await startWork.click();
+  await page
+    .getByRole("combobox", { name: "Agent engine" })
+    .selectOption("CODEX");
+  const target = page.getByRole("button", {
+    name: "Use this workspace",
+    exact: true,
+  });
+  await target.click();
+  await page.waitForURL(`**/issues/${issue.id}/workspaces/create/*`);
+  await target.click();
+  const mode = page.getByRole("button", { name: "Review", exact: true });
+  await mode.click();
+  await expect(page.getByRole("menuitem")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  const started = postRequest("/api/workspaces/start");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const response = await started;
+  expect(response.request().postDataJSON().executor_config.execution_mode).toBe(
+    "review",
+  );
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { data: created } = await response.json();
+  const runId = created.agent_run.agent_run_id;
+  await expect
+    .poll(async () => (await api(`/api/agent-runs/${runId}`)).status)
+    .toBe("succeeded");
+  await expectColumn(todo.id);
+
+  const session = created.agent_run.state.session_id;
+  await page.goto(`/workspaces/${created.workspace.id}`);
+  await expect(mode).toBeVisible();
+  const editor = page.getByRole("textbox", { name: "Markdown editor" });
+  await editor.fill("Hold CODE for steering: TODO review");
+  const sent = postRequest(`/api/sessions/${session}/follow-up`);
+  await editor.press("Enter");
+  const followUp = await sent;
+  expect(followUp.ok(), await followUp.text()).toBeTruthy();
+  expect(followUp.request().postDataJSON().executor_config.execution_mode).toBe(
+    "review",
+  );
+  await expectColumn(inProgress.id);
+
+  const queuePath = `/api/sessions/${session}/queue`;
+  const rejected = await request.post(queuePath, {
+    headers,
+    data: {
+      message: "Reject explicit CODE while REVIEW is running",
+      executor_config: { executor: "CODEX", execution_mode: "code" },
+    },
+  });
+  expect(rejected.status()).toBe(400);
+  expect(await rejected.text()).toContain("only REVIEW Runs");
+
+  await editor.fill("Queued REVIEW fixture");
+  const queued = postRequest(queuePath);
+  await page.getByRole("button", { name: /^Queue\b/ }).click();
+  const queueResponse = await queued;
+  expect(queueResponse.ok(), await queueResponse.text()).toBeTruthy();
+  expect(
+    queueResponse.request().postDataJSON().executor_config.execution_mode,
+  ).toBe("review");
+  await editor.fill("Finish the held REVIEW");
+  await page.getByRole("button", { name: "Steer", exact: true }).click();
+  await expect
+    .poll(async () => {
+      const runs = await api(`/api/agent-runs/session/${session}`);
+      return Promise.all(
+        runs.map(async (run: { agent_run_id: string; execution_mode: string }) => [
+          (await api(`/api/agent-runs/${run.agent_run_id}`)).status,
+          run.execution_mode,
+        ]),
+      );
+    })
+    .toEqual([
+      ["succeeded", "review"],
+      ["succeeded", "review"],
+      ["succeeded", "review"],
+    ]);
+  await expectColumn(todo.id);
+});
+
 async function preparePushFixture(request: APIRequestContext, key: string, mask: number) {
   const api = await configureFixture(request);
   const access = await (await request.get("/api/access/status")).json();

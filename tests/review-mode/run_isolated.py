@@ -57,11 +57,23 @@ def owned_pids(instance):
 with tempfile.TemporaryDirectory(prefix='lvk-review-') as temporary:
     temp = Path(temporary)
     instance = temp / 'instance'
-    for path in [instance / 'data', temp / 'trace', temp / 'workspaces', temp / 'codex']:
+    for path in [instance / 'data', temp / 'trace', temp / 'workspaces', temp / 'codex', temp / 'home', temp / 'native-bin']:
         path.mkdir(parents=True)
     backend, frontend, proxy = free_port(), free_port(), free_port()
     assert len({backend, frontend, proxy}) == 3
-    env = {key: value for key, value in os.environ.items() if not key.startswith(('LVK_', 'VK_', 'VIBE_KANBAN_')) and key not in ('DATABASE_URL', 'BACKEND_PORT', 'FRONTEND_PORT', 'PREVIEW_PROXY_PORT', 'HOST')}
+    # The UI also reads provider quota. Keep the fixture away from the
+    # operator's credentials and prevent discovery from using a native CLI.
+    for name in ('claude', 'codex'):
+        shim = temp / 'native-bin' / name
+        shim.write_text('#!/bin/sh\nexit 127\n')
+        shim.chmod(0o700)
+    env = {key: os.environ[key] for key in ('LANG', 'LC_ALL', 'PLAYWRIGHT_BROWSERS_PATH') if key in os.environ}
+    env.update({
+        'HOME': str(temp / 'home'),
+        'PATH': f"{temp / 'native-bin'}:{os.environ['PATH']}",
+        'XDG_CONFIG_HOME': str(temp / 'home' / '.config'),
+        'XDG_CACHE_HOME': str(temp / 'home' / '.cache'),
+    })
     env.update({
         'LVK_INSTANCE_DIR': str(instance), 'LVK_ACCESS_DEPLOYMENT': 'local', 'LVK_AUTH_MODE': 'local',
         'VIBE_KANBAN_AGENT_PROCESS_HOST': str(ROOT / 'target/debug/agent-process-host'),
@@ -73,7 +85,10 @@ with tempfile.TemporaryDirectory(prefix='lvk-review-') as temporary:
     })
     profile = {'sandbox': 'workspace-write', 'base_command_override': f'python3 {ROOT}/tests/review-mode/codex_fixture.py',
                'env': {'LVK_REVIEW_FIXTURE_TRACE': str(temp / 'trace'), 'CODEX_HOME': str(temp / 'codex')}}
-    (instance / 'data/profiles.json').write_text(json.dumps({'executors': {'CODEX': {'DEFAULT': {'CODEX': profile}}}}))
+    (instance / 'data/profiles.json').write_text(json.dumps({'executors': {
+        'CODEX': {'DEFAULT': {'CODEX': profile}},
+        'CLAUDE_CODE': {'DEFAULT': {'CLAUDE_CODE': {'base_command_override': '/bin/false'}}},
+    }}))
     processes = []
     logs = []
     code = 1
