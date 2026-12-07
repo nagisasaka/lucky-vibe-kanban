@@ -210,7 +210,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             }
             sqlx::query("UPDATE workspaces SET archived=1 WHERE id=?").bind(target.workspace_id).execute(&deployment.db().pool).await?;
             let archived=Uuid::new_v4();
-            http.value("control_dev_server",start_args(archived)).await;
+            http.call("runtime","control_dev_server",start_args(archived)).await;
             ensure!(http.settle(archived).await["status"]=="failed");
             sqlx::query("UPDATE workspaces SET archived=0 WHERE id=?").bind(target.workspace_id).execute(&deployment.db().pool).await?;
             let initial = http.value("get_workspace",target_args.clone()).await;
@@ -219,7 +219,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             ensure!(bad["isError"]==true);
             let request = Uuid::new_v4();
             let input=start_args(request);
-            http.value("control_dev_server",input.clone()).await;
+            http.call("runtime","control_dev_server",input.clone()).await;
             ensure!(http.settle(request).await["status"]=="failed","missing script must fail");
             sqlx::query("UPDATE repos SET dev_server_script='printf launch\\n >> launches; exec sleep 60' WHERE id=?").bind(repo.id).execute(&deployment.db().pool).await?;
 
@@ -265,7 +265,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             db::models::execution_process::ExecutionProcess::update_completion(&deployment.db().pool,process_id,db::models::execution_process::ExecutionProcessStatus::Killed,None).await?;
             ensure!(http.value("get_workspace",target_args.clone()).await["state"]=="stopping_or_unconfirmed");
             let blocked=Uuid::new_v4();
-            http.value("control_dev_server",start_args(blocked)).await;
+            http.call("runtime","control_dev_server",start_args(blocked)).await;
             ensure!(http.settle(blocked).await["status"]=="failed","unsettled cleanup must block new starts");
             let token=std::fs::read_to_string(utils::assets::asset_dir().join("access-internal.token"))?;
             let response=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?.post(format!("http://{address}/api/execution-processes/{process_id}/stop")).header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local").send().await?;

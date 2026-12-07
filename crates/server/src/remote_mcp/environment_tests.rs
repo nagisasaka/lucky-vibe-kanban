@@ -66,14 +66,20 @@ impl Http {
     pub(super) async fn settle_project(&self, project: Uuid, request: Uuid) -> Value {
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                let value = self
-                    .value(
+                let result = self
+                    .call(
+                        "runtime",
                         "get_operation",
                         json!({"project_id":project,"request_id":request}),
                     )
                     .await;
-                if !matches!(value["status"].as_str(), Some("accepted" | "running")) {
-                    return value;
+                let receipt = &result["structuredContent"];
+                if let Some(status) = receipt["status"].as_str() {
+                    if !matches!(status, "accepted" | "running") {
+                        return receipt.clone();
+                    }
+                } else {
+                    panic!("Expected an operation receipt: {result}");
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }

@@ -764,10 +764,7 @@ async fn disconnected_start_waiter_does_not_cancel_domain_admission() {
     let replay = launch::call(&remote, &principal, "start_workspace", input)
         .await
         .unwrap();
-    assert_eq!(
-        replay["result"]["run_id"],
-        receipt["result"]["run_id"]
-    );
+    assert_eq!(replay["result"]["run_id"], receipt["result"]["run_id"]);
     assert_eq!(dispatch.starts.lock().await.len(), 1);
 }
 
