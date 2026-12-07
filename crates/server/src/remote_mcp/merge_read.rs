@@ -194,7 +194,7 @@ impl Remote {
         );
         if let Some(cursor) = args.cursor {
             // SQL fragments are constants; project and cursor values remain bound.
-            let sql = format!("SELECT EXISTS(SELECT 1 FROM ({MEMBERS}) WHERE id=?)");
+            let sql = format!("SELECT EXISTS(SELECT 1 FROM ({MEMBERS}) WHERE id=?6)");
             let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
                 .bind(self.visible_projects())
                 .bind(args.project_id)
@@ -213,14 +213,13 @@ impl Remote {
             );
         }
         let sql =
-            format!("SELECT * FROM ({MEMBERS}) WHERE (? IS NULL OR id>?) ORDER BY id LIMIT ?");
+            format!("SELECT * FROM ({MEMBERS}) WHERE (?6 IS NULL OR id>?6) ORDER BY id LIMIT ?7");
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(self.visible_projects())
             .bind(args.project_id)
             .bind(args.issue_id)
             .bind(args.workspace_id)
             .bind(args.repository_id)
-            .bind(args.cursor)
             .bind(args.cursor)
             .bind(args.limit + 1)
             .fetch_all(&self.pool)
@@ -322,6 +321,15 @@ mod tests {
         let clean = remote.merge_status(target.clone()).await.unwrap();
         assert_eq!(clean["status"], "included");
         assert_eq!(clean["wiki"], "not_observed");
+        let list = |filter| call(&remote, "list_merge_statuses", filter);
+        let first = list(json!({"project_id":target.project_id,"limit":1}))
+            .await
+            .unwrap();
+        assert_eq!(first["items"][0]["source_commit"], clean["source_commit"]);
+        let end = list(json!({"project_id":target.project_id,"cursor":first["items"][0]["id"]}))
+            .await
+            .unwrap();
+        assert_eq!(end["items"], json!([]));
         let index = fs::read(temp.path().join(".git/index")).unwrap();
         let marker = temp.path().join("fsmonitor-ran");
         git(
