@@ -1332,7 +1332,7 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
     let (remote, dispatch, principal, target, _) = fixture().await;
     let mut args = input(&target);
     args["prompt"] = json!("Continue the agreed work");
-    args["overrides"] = json!({"execution_mode":{"action":"set","value":"review"}});
+    args["overrides"] = json!({"execution_mode":"review"});
     assert!(
         runtime_write::call(&remote, &principal, "steer_run", args.clone())
             .await
@@ -1355,7 +1355,7 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
         .await
         .unwrap();
     assert_eq!(accepted["operation_id"], replay["operation_id"]);
-    args["overrides"] = json!({"execution_mode":{"action":"reset"}});
+    args["overrides"] = json!({"execution_mode":null});
     assert!(
         runtime_write::call(&remote, &principal, "continue_session", args.clone())
             .await
@@ -1371,7 +1371,7 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
         "succeeded"
     );
     assert_eq!(dispatch.calls.lock().await.len(), 2);
-    for overrides in [json!(null), json!({"reasoning_id":null})] {
+    for overrides in [json!(null), json!({"reasoning_id":{"action":"reset"}})] {
         args["request_id"] = json!(Uuid::new_v4());
         args["overrides"] = overrides;
         assert!(

@@ -1,7 +1,7 @@
 # Codex allowance beside server resources
 
 The Navbar uses the existing authenticated `POST /api/provider-usage/read`
-with `provider=codex`, `account_context=server_default`, `include_usage=false`.
+with `engine=codex`, `include_usage=false`.
 It creates no model turn. Resource polling remains independent.
 
 The summary uses only the API-designated default bucket and the minimum of

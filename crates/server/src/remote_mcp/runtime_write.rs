@@ -44,13 +44,22 @@ impl Target {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct ChangeArgs {
+struct SteerArgs {
     #[serde(flatten)]
     target: Target,
     request_id: Uuid,
     #[schemars(length(min = 1, max = 32000))]
     prompt: String,
-    /// Applies only to the next run. Omitted fields preserve saved settings; explicit action=reset removes that override. Null is invalid.
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ContinueArgs {
+    #[serde(flatten)]
+    target: Target,
+    request_id: Uuid,
+    #[schemars(length(min = 1, max = 32000))]
+    prompt: String,
+    /// Next-run settings. Omit a field to keep its saved value or pass null to clear it.
     #[serde(default)]
     overrides: NextRunOverrides,
 }
@@ -487,13 +496,13 @@ async fn validate_target(
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![
-        definition::<ChangeArgs>(
+        definition::<SteerArgs>(
             "steer_run",
             "Send an explicit new instruction to the selected current running Session. Returns an operation receipt; delivery does not prove implementation. Do not answer a specification question with this tool.",
         ),
-        definition::<ChangeArgs>(
+        definition::<ContinueArgs>(
             "continue_session",
-            "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, action=reset removes an override, null is invalid. Engine changes require a new Session. Review investigates and reports. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
+            "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
         ),
         definition::<AnswerArgs>(
             "answer_question",
@@ -502,11 +511,6 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     ];
     for tool in &mut tools {
         let mut value = serde_json::to_value(&*tool).expect("tool schema");
-        if tool.name == "steer_run"
-            && let Some(properties) = value["inputSchema"]["properties"].as_object_mut()
-        {
-            properties.remove("overrides");
-        }
         value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
         value["_meta"] =
             json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -608,34 +612,29 @@ pub(super) async fn call(
             }
         }).await?
     } else {
-        let args: ChangeArgs = arguments(input.clone())?;
-
-        ensure!(
-            name != "steer_run" || input.get("overrides").is_none(),
-            super::errors::rejection_with_message(
-                Category::Validation,
-                "Steering accepts text only; continue a finished run to change settings"
-            )
-        );
-        text(&args.prompt)?;
-        let kind = match name {
-            "steer_run" => Change::Steer,
-            "continue_session" => Change::Continue(args.overrides.clone()),
+        let (target, request_id, prompt, kind) = match name {
+            "steer_run" => {
+                let args: SteerArgs = arguments(input.clone())?;
+                (args.target, args.request_id, args.prompt, Change::Steer)
+            }
+            "continue_session" => {
+                let args: ContinueArgs = arguments(input.clone())?;
+                (
+                    args.target,
+                    args.request_id,
+                    args.prompt,
+                    Change::Continue(args.overrides),
+                )
+            }
             _ => return Err(super::errors::rejection(Category::Validation)),
         };
-        ensure!(
-            !matches!(kind, Change::Steer) || args.overrides.is_empty(),
-            super::errors::rejection_with_message(
-                Category::Validation,
-                "Steering accepts text only; use continuation after the run finishes to change settings"
-            )
-        );
+        text(&prompt)?;
         let issue = remote
-            .require_runtime_workspace(args.target.project_id, args.target.workspace_id)
+            .require_runtime_workspace(target.project_id, target.workspace_id)
             .await?;
-        remote.operations().submit(actor,args.request_id,args.target.project(),name.into(),input,json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id}),move |operation| async move {
-            if let Err(error)=validate_run(&owned.pool,&args.target,matches!(kind,Change::Continue(_))).await {return failure(error);}
-            let kind = match dispatch.prepare_change(&args.target, kind).await {
+        remote.operations().submit(actor,request_id,target.project(),name.into(),input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
+            if let Err(error)=validate_run(&owned.pool,&target,matches!(kind,Change::Continue(_))).await {return failure(error);}
+            let kind = match dispatch.prepare_change(&target, kind).await {
                 Ok(kind) => kind,
                 Err(error) => {
                     let message = match &error {
@@ -645,8 +644,8 @@ pub(super) async fn call(
                     return ("failed",json!({"code":"configuration_rejected","message":message,"execution_accepted":false}));
                 }
             };
-            let url=owned.workspace_link(args.target.project(),issue,args.target.workspace_id);
-            match dispatch.change(args.target,operation,args.prompt,kind).await {
+            let url=owned.workspace_link(target.project(),issue,target.workspace_id);
+            match dispatch.change(target,operation,prompt,kind).await {
                 Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
                 Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
                 Err(_error)=>dispatch_failure(),

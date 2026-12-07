@@ -184,13 +184,11 @@ async fn passive_usage_subprocesses_only_read_and_reap_success_failure_cancel_ti
 #[test]
 fn passive_request_cannot_accept_arbitrary_native_ids_or_ambiguous_accounts() {
     assert!(
-        serde_json::from_value::<Request>(
-            json!({"provider":"codex","account_context":"server_default","thread_id":"external"})
-        )
-        .is_err()
+        serde_json::from_value::<Request>(json!({"engine":"codex","thread_id":"external"}))
+            .is_err()
     );
     assert!(
-        serde_json::from_value::<Request>(json!({"provider":"codex","account_context":"guess"}))
+        serde_json::from_value::<Request>(json!({"engine":"codex","account_context":"guess"}))
             .is_err()
     );
 }

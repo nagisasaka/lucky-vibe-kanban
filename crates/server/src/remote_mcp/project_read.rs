@@ -34,7 +34,7 @@ const SESSIONS: &str = "SELECT s.id,s.name,n.session_number,s.workspace_id,w.pro
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<SessionArgs>(
         "list_sessions",
-        "Find Session, Workspace, Issue and current run IDs within one Project. Returns unresolved question and approval counts without bodies. Use active_only for ongoing work; use list_questions on a selected Session.",
+        "List visible Sessions, including unlinked Workspaces. Filter by Project, Issue or Workspace. Returns unresolved question and approval counts without bodies. Use active_only for ongoing work; use list_questions on a selected Session.",
     )]
 }
 

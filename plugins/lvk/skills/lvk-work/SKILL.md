@@ -27,8 +27,8 @@ within the permissions enforced by LVK and the conversation host.
 
 - Identify the Project with `list_projects` and `get_project`. Resolve only
   genuinely ambiguous targets. Use returned IDs and links; never invent them.
-  Use the Project’s `statuses` for status IDs and `list_project_sessions` to locate
-  active work and unanswered questions across the Project.
+  Use the Project’s `statuses` for status IDs and `list_sessions(project_id, active_only=true)` for active work.
+  Use `list_questions(project_id)` for pending questions.
 - For discussion or status, read only the needed summaries. Use `list_issues`,
   `list_workspaces`, `get_workspace` and `list_runs` to select an
   exact attempt. Fetch details only when needed and honour pagination/revisions.
@@ -68,7 +68,7 @@ within the permissions enforced by LVK and the conversation host.
 - After starting PLAN, share the Workspace link where the human can answer
   questions. Check pending questions when the human reports one or asks for
   status. If a real continuation mechanism is available, use
-  `list_project_sessions` to locate the current Session and check questions
+  `list_questions(project_id)` to locate pending questions
   within the delegated scope. Escalate new decisions to the human.
 - For questions, use `list_questions`, then `get_question` for the complete
   question, options, kind and revision. Send `answer_question` only to that
@@ -77,10 +77,10 @@ within the permissions enforced by LVK and the conversation host.
 - For execution approvals, read every `get_question(kind=approval)` page at the
   same revision, including target, operation, arguments and single-request scope.
   After the user explicitly chooses approve/deny, external authenticated members
-  with read/write permission can use `decide_execution_approval` with that exact
+  with read/write permission can use `decide_approval` with that exact
   approval ID, run, revision and `request_id`. Internal LVK agents cannot approve
   their own pending operations. Keep the LVK link when details are unavailable.
-  Read `get_operation`, `get_execution_approval` and command delivery before any
+  Read `get_operation`, `get_question(kind=approval)` and command delivery before any
   retry. Admission, provider decision, tool completion and publication are separate;
   never widen one decision to session/permanent permission.
 - Return the acceptance IDs and LVK links, then end the request. Acceptance or
@@ -255,11 +255,10 @@ The server validates explicit settings in the actual working directory.
 If startup fails after creation, inspect the returned IDs and saved state.
 
 Use `continue_session` with the Session, latest terminal `expected_run_id`,
-prompt and a stable `request_id` when changing the next Run. `overrides` supports `execution_mode` and
-`reasoning_id`: `{"action":"set","value":...}` sets one field and
-`{"action":"reset"}` removes its saved override and uses preset/provider defaults.
-Omitted fields preserve
-saved settings; `null` is invalid. Read the accepted receipt and execution settings;
+prompt and a stable `request_id` when changing the next Run. Omit either
+`overrides.execution_mode` or `overrides.reasoning_id` to retain its saved value.
+Supply a value to select it for the next Run, or `null` to restore the preset/provider default.
+Read the accepted receipt and execution settings;
 LVK launch configuration is not proof of a provider's unobserved internal choice.
 Check provider/model/CLI capabilities first with `list_models`
 (available through remote and stdio MCP). Unsupported values and native-adopted

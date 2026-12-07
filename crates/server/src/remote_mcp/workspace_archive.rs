@@ -208,7 +208,11 @@ pub(super) async fn call(
         let Some(d) = runtime.deployment() else {
             return ("failed", json!({"code":"runtime_unavailable"}));
         };
-        let _guard = services::services::workspace_lifecycle::lock(id).await;
+        // Container preparation owns the lifecycle lock during unarchive.
+        let _guard = match patch {
+            Some(_) => Some(services::services::workspace_lifecycle::lock(id).await),
+            None => None,
+        };
         let result=async {
             let ws=Workspace::find_by_id(&owned.pool,id).await?.ok_or_else(||errors::rejection(Category::NotFound))?;
             ws.require_interactive()?;

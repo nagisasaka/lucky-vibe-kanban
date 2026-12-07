@@ -10,7 +10,7 @@ use sqlx::SqlitePool;
 
 pub async fn read(pool: &SqlitePool, request: Request, authorized: bool) -> anyhow::Result<Value> {
     ensure!(authorized, "Authorized server account context required");
-    let base = match request.provider {
+    let base = match request.engine {
         Provider::Codex => BaseCodingAgent::Codex,
         Provider::ClaudeCode => BaseCodingAgent::ClaudeCode,
     };
@@ -35,7 +35,7 @@ pub async fn read(pool: &SqlitePool, request: Request, authorized: bool) -> anyh
         CodingAgent::QaMock(_) => anyhow::bail!("Provider profile mismatch"),
     };
     Ok(
-        json!({"provider":request.provider,"account_context":"server_default","scope":scope,"source":"official_cli_control","result":result,"semantics":{"observedAt":"time observed, not provider accounting time or immediate posting guarantee","quota":"account scope; never summed across workers","usage":"cumulative provider snapshot, not added to Workspace tokens; parent/child inclusion unknown","money":"provider estimates; micros are millionths; not subscription invoice amounts","remaining":"if displayed, derived as 100 minus matching usedPercent"}}),
+        json!({"provider":request.engine,"account_context":"server_default","scope":scope,"source":"official_cli_control","result":result,"semantics":{"observedAt":"time observed, not provider accounting time or immediate posting guarantee","quota":"account scope; never summed across workers","usage":"cumulative provider snapshot, not added to Workspace tokens; parent/child inclusion unknown","money":"provider estimates; micros are millionths; not subscription invoice amounts","remaining":"if displayed, derived as 100 minus matching usedPercent"}}),
     )
 }
 
@@ -50,7 +50,7 @@ pub(crate) async fn resolve_native(
             ensure!(request.include_usage, "Session requires include_usage=true");
             let row: Option<(String,String)> = sqlx::query_as("SELECT p.provider_session_id,p.runtime_profile_id FROM agent_provider_sessions p JOIN sessions s ON s.id=p.session_id JOIN local_workspace_links l ON l.workspace_id=s.workspace_id JOIN local_issues i ON i.id=l.issue_id WHERE s.id=? AND s.workspace_id=? AND l.project_id=? AND i.project_id=? AND p.provider_id=?")
                 .bind(session).bind(workspace).bind(project).bind(project)
-                .bind(match request.provider {Provider::Codex=>"codex",Provider::ClaudeCode=>"claude_code"})
+                .bind(match request.engine {Provider::Codex=>"codex",Provider::ClaudeCode=>"claude_code"})
                 .fetch_optional(pool).await?;
             let (native, runtime) = row.ok_or_else(|| {
                 anyhow::anyhow!("Session does not have a matching authorized provider reference")

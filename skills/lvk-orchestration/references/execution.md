@@ -68,11 +68,10 @@ The server validates explicit settings in the actual working directory.
 If startup fails after creation, inspect the returned IDs and saved state.
 
 Use `continue_session` with the Session, latest terminal `expected_run_id`,
-prompt and a stable `request_id` when changing the next Run. `overrides` supports `execution_mode` and
-`reasoning_id`: `{"action":"set","value":...}` sets one field and
-`{"action":"reset"}` removes its saved override and uses preset/provider defaults.
-Omitted fields preserve
-saved settings; `null` is invalid. Read the accepted receipt and execution settings;
+prompt and a stable `request_id` when changing the next Run. Omit either
+`overrides.execution_mode` or `overrides.reasoning_id` to retain its saved value.
+Supply a value to select it for the next Run, or `null` to restore the preset/provider default.
+Read the accepted receipt and execution settings;
 LVK launch configuration is not proof of a provider's unobserved internal choice.
 Check provider/model/CLI capabilities first with `list_models`
 (available through remote and stdio MCP). Unsupported values and native-adopted
@@ -105,8 +104,7 @@ selection in the existing Session, or hand it off to a new Session.
 After starting PLAN, share the Workspace link and tell the human they can
 answer questions there. If you cannot monitor after responding, check the
 current questions when the human reports one or asks for status. If actual
-continuous monitoring is available, use `list_project_sessions`,
-`list_questions` and `get_question` to find the current question. Use
+continuous monitoring is available, use `list_questions(project_id)` and `get_question` to find the current question. Use
 `answer_question` within the agreed delegation and ask the human for a new
 decision when needed. Refresh the question and revision before answering so a
 Workspace answer is never duplicated. A specification answer continues PLAN.

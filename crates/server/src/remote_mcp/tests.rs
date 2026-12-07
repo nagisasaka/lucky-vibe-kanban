@@ -1004,7 +1004,6 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         .unwrap();
     assert_eq!(output["content"].as_str().unwrap().chars().count(), 100);
     assert_eq!(output["has_more"], true);
-    assert_eq!(output["verification"]["status"], "unknown");
     assert_eq!(output["status"], "running");
     let mut other = output_args.clone();
     other["workspace_id"] = json!(workspaces[1]);
@@ -1024,7 +1023,6 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
         .await
         .unwrap();
     assert_eq!(latest["status"], "failed");
-    assert_eq!(latest["verification"]["status"], "unknown");
     assert_activity_reads(&remote, project, workspaces[0], run).await;
 }
 

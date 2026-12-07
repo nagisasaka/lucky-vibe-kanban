@@ -89,7 +89,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ListArgs>(
             "list_questions",
-            "Read unresolved specification questions and execution approvals for one current Session. Preview only; get_question preserves the complete question and options. Read approval details with get_question(kind=approval); use decide_approval for an explicit member decision.",
+            "Read unresolved specification questions and execution approvals in visible Sessions. Filter by Project, Workspace, Session, Run or kind. Preview only; get_question preserves the complete question and options. Read approval details with get_question(kind=approval); use decide_approval for an explicit member decision.",
         ),
         definition::<DetailArgs>(
             "get_question",

@@ -88,11 +88,10 @@ try {
       return route.fulfill({ json: { success: true, data: fixture() } });
     requests++;
     assert.equal(route.request().method(), 'POST');
-    const provider = route.request().postDataJSON().provider;
+    const provider = route.request().postDataJSON().engine;
     assert.ok(['codex', 'claude_code'].includes(provider));
     assert.deepEqual(route.request().postDataJSON(), {
-      provider,
-      account_context: 'server_default',
+      engine: provider,
       include_usage: false,
     });
     const observedNow = await page.evaluate(() => Date.now());

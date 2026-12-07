@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
 
-pub(super) fn router() -> Router<DeploymentImpl> {
+pub(crate) fn router() -> Router<DeploymentImpl> {
     let router = Router::new().route("/mcp-stdio/workflow", post(workflow));
     #[cfg(all(target_os = "linux", feature = "developer-runtime"))]
     let router = router.route("/mcp-stdio/self-restart", post(self_restart));

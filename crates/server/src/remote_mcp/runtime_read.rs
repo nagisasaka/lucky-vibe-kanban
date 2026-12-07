@@ -175,10 +175,10 @@ impl Remote {
         .into_iter()
         .map(|r| json!({"repository_id":r.repo.id,"name":r.repo.display_name,"target_branch":r.target_branch}))
         .collect::<Vec<_>>();
-        let row = sqlx::query("SELECT substr(name,1,500) AS name,length(coalesce(name,''))>500 AS name_truncated,branch,workspace_kind,container_ownership,archived,worktree_deleted,pinned,updated_at,(SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,(SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count FROM workspaces WHERE id=?")
+        let row = sqlx::query("SELECT name,branch,workspace_kind,container_ownership,archived,worktree_deleted,pinned,updated_at,(SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,(SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count FROM workspaces WHERE id=?")
             .bind(args.workspace_id).fetch_one(&self.pool).await?;
         Ok(
-            json!({"repositories":repos,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"name_truncated":row.try_get::<bool,_>("name_truncated")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id),"verification":{"status":"unknown","reason":"Inspect recorded verification and Auto-merge results; run completion alone is not proof"}}),
+            json!({"repositories":repos,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id)}),
         )
     }
 
@@ -200,7 +200,6 @@ impl Remote {
                 ORDER BY created_at DESC,admission_order DESC LIMIT ?9
             )
             , result AS (SELECT r.id,r.admission_order,r.workspace_id,r.project_id,r.issue_id,r.session_id,n.session_number,r.status,r.projection_status,r.created_at,r.updated_at,
-                   s.last_event_sequence,
                    CASE WHEN r.execution_mode IN ('code','review','plan','goal')
                         THEN r.execution_mode END AS execution_mode,
                    CASE WHEN json_type(first.request_envelope,'$.executor_config.model_id')='text'
@@ -263,7 +262,6 @@ impl Remote {
                     "projection_status":row.try_get::<String,_>("projection_status")?,
                     "is_current_run":row.try_get::<bool,_>("is_current_run")?,
                     "goal_status":row.try_get::<Option<String>,_>("goal_status")?,
-                    "last_event_sequence":row.try_get::<Option<i64>,_>("last_event_sequence")?,
                     "execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,
                     "created_at":row.try_get::<String,_>("created_at")?,
                     "updated_at":row.try_get::<String,_>("updated_at")?,
@@ -389,7 +387,7 @@ impl Remote {
             None
         };
         Ok(
-            json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"revision":revision,"content":row.try_get::<String,_>("content")?,"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id),"verification":{"status":"unknown","reason":"Output is an agent report, not independent verification evidence"}}),
+            json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"revision":revision,"content":row.try_get::<String,_>("content")?,"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id)}),
         )
     }
 }

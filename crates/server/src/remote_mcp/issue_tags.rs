@@ -364,8 +364,11 @@ mod tests {
         assert_eq!(current["priority"], "high");
         let null = json!({"project_id":project,"issue_id":issue,"edit_token":current["edit_token"],"request_id":Uuid::new_v4(),"priority":null});
         assert_eq!(
-            write(&remote, &principal, "update_issue", null).await["status"],
-            "succeeded"
+            issue_write::call(&remote, &principal, "update_issue", null)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "No Issue changes supplied"
         );
         let summaries = read::call(&remote, "list_issues", json!({"project_id":project}))
             .await

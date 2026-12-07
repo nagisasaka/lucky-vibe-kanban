@@ -13,8 +13,7 @@ export function useCodexQuota(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          provider,
-          account_context: 'server_default',
+          engine: provider,
           include_usage: false,
         }),
         // Claude retains admission while its bounded process/reader cleanup runs.

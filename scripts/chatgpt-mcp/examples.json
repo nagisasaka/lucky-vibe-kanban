@@ -432,7 +432,8 @@
       "session_id": "00000000-0000-0000-0000-000000000004",
       "request_id": "00000000-0000-0000-0000-000000000007",
       "prompt": "Apply the agreed fixture change.",
-      "expected_run_id": "00000000-0000-0000-0000-000000000006"
+      "expected_run_id": "00000000-0000-0000-0000-000000000006",
+      "overrides": { "execution_mode": "review", "reasoning_id": null }
     },
     "scopes": [
       "lvk:read",

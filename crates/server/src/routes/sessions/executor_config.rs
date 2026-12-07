@@ -367,18 +367,16 @@ pub(crate) async fn apply_next_run_overrides(
     overrides: &executors::profile::NextRunOverrides,
     workdir: &std::path::Path,
 ) -> Result<ExecutorConfig, ApiError> {
-    use executors::profile::{ExecutionMode, SettingOverride};
+    use executors::profile::ExecutionMode;
     let mut config = saved.clone();
-    if let Some(mode) = &overrides.execution_mode {
-        config.execution_mode = match mode {
-            SettingOverride::Set { value } if !value.supported_by(config.executor) => {
-                return Err(ApiError::BadRequest(
-                    "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW.".into(),
-                ));
-            }
-            SettingOverride::Set { value } => Some(*value),
-            SettingOverride::Reset {} => None,
-        };
+    if let Some(mode) = overrides.execution_mode {
+        if mode.is_some_and(|m| !m.supported_by(config.executor)) {
+            return Err(ApiError::BadRequest(
+                "Unsupported execution_mode for this engine. Claude Code supports CODE and REVIEW."
+                    .into(),
+            ));
+        }
+        config.execution_mode = mode;
         // Mode reset also discards Goal-only launch options. Goal is still explicit intent.
         if config.execution_mode != Some(ExecutionMode::Goal) {
             config.goal_token_budget = None;
@@ -386,14 +384,11 @@ pub(crate) async fn apply_next_run_overrides(
         }
     }
     if let Some(reasoning) = &overrides.reasoning_id {
-        config.reasoning_id = match reasoning {
-            SettingOverride::Reset {} => None,
-            SettingOverride::Set { value } => {
-                let capabilities = next_run_capabilities(&config, workdir).await;
-                validate_reasoning(value, &capabilities)?;
-                Some(value.clone())
-            }
-        };
+        if let Some(value) = reasoning {
+            let capabilities = next_run_capabilities(&config, workdir).await;
+            validate_reasoning(value, &capabilities)?;
+        }
+        config.reasoning_id = reasoning.clone();
     }
     Ok(config)
 }
@@ -470,7 +465,7 @@ mod tests {
 
     #[tokio::test]
     async fn next_run_override_preserves_unrelated_fields_and_clears_goal_only_options() {
-        use executors::profile::{ExecutionMode, NextRunOverrides, SettingOverride};
+        use executors::profile::{ExecutionMode, NextRunOverrides};
         let saved = ExecutorConfig {
             model_id: Some("custom-model".into()),
             variant: Some("CUSTOM".into()),
@@ -490,7 +485,7 @@ mod tests {
         );
         for mode in [ExecutionMode::Review, ExecutionMode::Code] {
             let overrides = NextRunOverrides {
-                execution_mode: Some(SettingOverride::Set { value: mode }),
+                execution_mode: Some(Some(mode)),
                 ..Default::default()
             };
             let actual = apply_next_run_overrides(&saved, &overrides, path)
@@ -503,7 +498,7 @@ mod tests {
             assert_eq!(actual, expected);
         }
         let overrides: NextRunOverrides =
-            serde_json::from_value(json!({"reasoning_id":{"action":"reset"}})).unwrap();
+            serde_json::from_value(json!({"reasoning_id":null})).unwrap();
         let actual = apply_next_run_overrides(&saved, &overrides, path)
             .await
             .unwrap();
@@ -511,7 +506,7 @@ mod tests {
         expected.reasoning_id = None;
         assert_eq!(actual, expected);
         let overrides: NextRunOverrides =
-            serde_json::from_value(json!({"execution_mode":{"action":"reset"}})).unwrap();
+            serde_json::from_value(json!({"execution_mode":null})).unwrap();
         let actual = apply_next_run_overrides(&saved, &overrides, path)
             .await
             .unwrap();
@@ -524,8 +519,7 @@ mod tests {
     async fn unsupported_provider_mode_is_rejected() {
         use executors::profile::NextRunOverrides;
         let overrides: NextRunOverrides =
-            serde_json::from_value(json!({"execution_mode":{"action":"set","value":"plan"}}))
-                .unwrap();
+            serde_json::from_value(json!({"execution_mode":"plan"})).unwrap();
         assert!(
             apply_next_run_overrides(
                 &ExecutorConfig::new(BaseCodingAgent::ClaudeCode),
@@ -642,13 +636,10 @@ mod tests {
             ..ExecutorConfig::new(BaseCodingAgent::Codex)
         };
         for (date, input) in [
-            (
-                "2026-11-06T01:00:00Z",
-                json!({"execution_mode":{"action":"set","value":"code"}}),
-            ),
+            ("2026-11-06T01:00:00Z", json!({"execution_mode":"code"})),
             (
                 "2026-11-06T02:00:00Z",
-                json!({"execution_mode":{"action":"reset"},"reasoning_id":{"action":"reset"}}),
+                json!({"execution_mode":null,"reasoning_id":null}),
             ),
         ] {
             let overrides: NextRunOverrides = serde_json::from_value(input).unwrap();
