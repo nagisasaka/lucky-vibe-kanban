@@ -423,17 +423,17 @@ test("each Compose service has a single declared instance volume", async () => {
   }
 });
 
-test("default MCP uses the bundled binary without an npm download", async () => {
+test("optional MCP defaults do not register either managed harness endpoint", async () => {
   const config = JSON.parse(
     await readFile(
       new URL("../../crates/executors/default_mcp.json", import.meta.url),
       "utf8",
     ),
   );
-  assert.deepEqual(config.vibe_kanban, {
-    command: "lvk-auto-merge-mcp",
-    args: [],
-  });
+  assert.equal(config.vibe_kanban, undefined);
+  assert.equal(config.lvk, undefined);
+  assert.ok(Object.values(config).every(({ command }) =>
+    command !== "lvk-auto-merge-mcp" && command !== "lvk-mcp"));
 });
 
 test("MCP Compose override requires explicit configuration and leaves default services unchanged", async () => {

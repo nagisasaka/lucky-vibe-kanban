@@ -48,7 +48,7 @@ pnpm run web-core:check
 pnpm run local-web:check
 pnpm run local-web:lint
 pnpm --dir packages/local-web run build
-cargo build --bin server --bin agent-process-host --bin vibe-kanban-mcp
+cargo build --bin server --bin agent-process-host --bin lvk-mcp --bin lvk-auto-merge-mcp
 node tests/design-notes/isolated.mjs
 ```
 

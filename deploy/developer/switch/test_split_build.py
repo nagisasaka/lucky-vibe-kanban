@@ -57,13 +57,7 @@ class SplitBuildTests(unittest.TestCase):
         self.assertEqual([c[0] for c in self.commands], ['node'])
         self.assertIn('scripts/dev-cargo.mjs', self.commands[0])
         self.assertFalse((self.root / 'output/frontend').exists())
-        self.assertNotIn('lvk-mcp', self.commands[0])
-
-    def test_native_relay_built_with_supporting_revision(self):
-        native = self.source / 'crates/mcp/src/bin/lvk_mcp.rs'
-        native.parent.mkdir(parents=True)
-        native.touch()
-        self.execute('backend')
+        self.assertIn('lvk-auto-merge-mcp', self.commands[0])
         self.assertIn('lvk-mcp', self.commands[0])
 
     def test_both_and_failure_not_published(self):

@@ -1981,12 +1981,14 @@ fn bind_native_mcp(
 ) -> Result<(), ExecutorError> {
     if let Some(servers) = effective.get("mcp_servers").and_then(Value::as_object) {
         for (name, entry) in servers {
-            let legacy = name == "vibe_kanban"
-                || entry
-                    .get("command")
-                    .and_then(Value::as_str)
-                    .and_then(|s| Path::new(s).file_stem())
-                    .is_some_and(|s| s == "vibe-kanban-mcp");
+            let legacy = entry
+                .get("command")
+                .and_then(Value::as_str)
+                .and_then(|s| Path::new(s).file_stem())
+                .is_some_and(|s| s == "vibe-kanban-mcp");
+            if name == "vibe_kanban" && !legacy {
+                return Err(std::io::Error::other("Resolve the old LVK MCP server name vibe_kanban in the effective configuration before starting this Run").into());
+            }
             if legacy {
                 if entry.get("enabled") == Some(&Value::Bool(false))
                     || [

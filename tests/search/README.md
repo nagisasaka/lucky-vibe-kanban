@@ -34,7 +34,7 @@ Set `LVK_EMBEDDING_ASSETS_DIR` to the pinned runtime and model package to exerci
 the native worker through stdio, including index coverage and cosine distance.
 
 ```sh
-node scripts/dev-cargo.mjs build --bin server --bin agent-process-host --bin vibe-kanban-mcp
+node scripts/dev-cargo.mjs build --bin server --bin agent-process-host --bin lvk-mcp --bin lvk-auto-merge-mcp
 LVK_TEST_SERVER="$PWD/target/debug/server" node tests/search/isolated.mjs
 pnpm --filter @vibe/web-core exec vitest run src/shared/lib/listSearch.test.ts
 ```
