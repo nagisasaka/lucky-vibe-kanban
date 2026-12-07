@@ -1,5 +1,5 @@
 // Real local server + SQLite + stdio MCP + Chromium. Never connects to a running
-// LVK instance. Build server, agent-process-host, vibe-kanban-mcp and web first.
+// LVK instance. Build server, agent-process-host, lvk-mcp and web first.
 import { chromium, expect as baseExpect } from "@playwright/test";
 const expect = baseExpect.configure({ timeout: 15000 });
 import assert from "node:assert/strict";
@@ -112,8 +112,9 @@ try {
       color: "#6366f1",
     })
   ).data.id;
-  const mcp = start("vibe-kanban-mcp", ["--mode", "global"], {
-    VIBE_BACKEND_URL: base,
+  const mcp = start("lvk-mcp", [], {
+    LVK_MCP_BACKEND_URL: base,
+    LVK_MCP_TOKEN_FILE: path.join(instance,"data/access-internal.token"),
   });
   let sequence = 0;
   const pending = new Map();
@@ -154,7 +155,8 @@ try {
   const tool = async (name, args, error = false) => {
     const result = await rpc('tools/call', {name, arguments: args});
     assert.equal(!!result.isError, error, JSON.stringify(result));
-    return result.structuredContent ?? JSON.parse(result.content.find(c => c.type === 'text').text);
+    const body = result.structuredContent ?? JSON.parse(result.content.find(c => c.type === 'text').text);
+    return name === 'write_design_note' && !error ? body.result : body;
   };
   const notePath = `/api/projects/${project}/design-notes`;
   const csrfRejected = await fetch(base + notePath, {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({request_id:randomUUID(),operation:{action:'create',title:'CSRF拒否',body:'must not persist'}}),redirect:'error'});

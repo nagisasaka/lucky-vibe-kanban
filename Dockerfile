@@ -73,7 +73,7 @@ COPY --from=planner /app/recipe.json recipe.json
 RUN CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols \
     CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=3 \
     CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo chef cook --locked --release --recipe-path recipe.json \
-    --bin server --bin agent-process-host --bin vibe-kanban-mcp --bin lvk-mcp
+    --bin server --bin agent-process-host --bin lvk-auto-merge-mcp --bin lvk-mcp
 
 FROM dependencies AS builder
 ARG LVK_BUILD_REVISION=""
@@ -90,11 +90,11 @@ COPY --from=fe-builder /app/packages/local-web/dist packages/local-web/dist
 
 RUN CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols \
     CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=off CARGO_PROFILE_RELEASE_OPT_LEVEL=3 \
-    CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo build --locked --release --bin server --bin agent-process-host --bin vibe-kanban-mcp --bin lvk-mcp \
+    CARGO_PROFILE_RELEASE_INCREMENTAL=false cargo build --locked --release --bin server --bin agent-process-host --bin lvk-auto-merge-mcp --bin lvk-mcp \
  && cp /app/target/release/server /usr/local/bin/server \
  && cp /app/target/release/agent-process-host /usr/local/bin/agent-process-host \
  && cp /app/target/release/lvk-mcp /usr/local/bin/lvk-mcp \
- && cp /app/target/release/vibe-kanban-mcp /usr/local/bin/vibe-kanban-mcp
+ && cp /app/target/release/lvk-auto-merge-mcp /usr/local/bin/lvk-auto-merge-mcp
 
 # Never copy the caller's .git/config, hooks, alternates, credentials or
 # unpublished objects. A shallow CI checkout and .dockerignore's .git exclusion
@@ -165,7 +165,7 @@ FROM runtime-base AS runtime
 COPY --from=builder /usr/local/bin/server /usr/local/bin/server
 COPY --from=builder /usr/local/bin/agent-process-host /usr/local/bin/agent-process-host
 COPY --from=builder /usr/local/bin/lvk-mcp /usr/local/bin/lvk-mcp
-COPY --from=builder /usr/local/bin/vibe-kanban-mcp /usr/local/bin/vibe-kanban-mcp
+COPY --from=builder /usr/local/bin/lvk-auto-merge-mcp /usr/local/bin/lvk-auto-merge-mcp
 
 # Server distribution: prebuilt LVK plus a reusable development toolchain.
 # The default final image is this target; --target runtime retains the small,
@@ -238,7 +238,7 @@ LABEL io.lvk.maintenance-http-barrier="1"
 COPY --from=builder /usr/local/bin/server /usr/local/bin/server
 COPY --from=builder /usr/local/bin/agent-process-host /usr/local/bin/agent-process-host
 COPY --from=builder /usr/local/bin/lvk-mcp /usr/local/bin/lvk-mcp
-COPY --from=builder /usr/local/bin/vibe-kanban-mcp /usr/local/bin/vibe-kanban-mcp
+COPY --from=builder /usr/local/bin/lvk-auto-merge-mcp /usr/local/bin/lvk-auto-merge-mcp
 COPY deploy/server/server.mjs deploy/server/healthcheck.mjs deploy/server/nginx.conf.template /opt/lvk-server/
 USER appuser
 ENV HOME=/home/appuser

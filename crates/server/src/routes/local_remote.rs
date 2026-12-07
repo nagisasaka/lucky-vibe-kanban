@@ -751,10 +751,8 @@ async fn list_project_issue_summaries(
         .map_err(ApiError::from)
 }
 
-pub(crate) async fn list_project_issues(
-    pool: &SqlitePool,
-    project_id: Uuid,
-) -> Result<Vec<Issue>, ApiError> {
+#[cfg(test)]
+async fn list_project_issues(pool: &SqlitePool, project_id: Uuid) -> Result<Vec<Issue>, ApiError> {
     let rows = sqlx::query(
         r#"
         SELECT

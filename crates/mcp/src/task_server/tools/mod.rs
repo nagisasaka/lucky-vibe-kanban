@@ -5,7 +5,6 @@ use rmcp::{
 use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 use utils::mcp_error::{Category, Diagnostic, Outcome};
-use uuid::Uuid;
 
 use super::{ApiResponseEnvelope, McpServer};
 
@@ -35,30 +34,11 @@ impl ToolError {
     }
 }
 
-mod design_notes;
 #[cfg(test)]
 mod error_contract_tests;
 mod integration;
-mod repos;
-mod repository_read;
-
-mod workflow;
 
 impl McpServer {
-    pub fn global_mode_router() -> rmcp::handler::server::tool::ToolRouter<Self> {
-        Self::integration_tools_router()
-            + Self::workflow_tools_router()
-            + Self::repository_read_tools_router()
-            + Self::repos_tools_router()
-            + Self::design_note_tools_router()
-    }
-}
-
-impl McpServer {
-    fn scoped_workspace_id(&self) -> Option<Uuid> {
-        self.context.as_ref().map(|ctx| ctx.workspace_id)
-    }
-
     fn success<T: Serialize>(data: &T) -> ToolCallResult {
         match serde_json::to_string_pretty(data) {
             Ok(text) => Ok(CallToolResult::success(vec![Content::text(text)])),
@@ -126,6 +106,7 @@ impl McpServer {
         Ok((response, read))
     }
 
+    #[cfg(test)]
     async fn send_json<T: DeserializeOwned>(
         &self,
         rb: reqwest::RequestBuilder,
@@ -133,6 +114,7 @@ impl McpServer {
         self.send_json_with_effects(rb, false).await
     }
 
+    #[cfg(test)]
     async fn send_read_json<T: DeserializeOwned>(
         &self,
         rb: reqwest::RequestBuilder,
@@ -169,9 +151,7 @@ impl McpServer {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, sync::Once};
-
-    use super::McpServer;
+    use std::sync::Once;
 
     static RUSTLS_PROVIDER: Once = Once::new();
 
@@ -182,34 +162,4 @@ mod tests {
                 .expect("Failed to install rustls crypto provider");
         });
     }
-
-    fn tool_names(router: rmcp::handler::server::tool::ToolRouter<McpServer>) -> BTreeSet<String> {
-        let tools = router.list_all();
-        let names: BTreeSet<_> = tools.iter().map(|tool| tool.name.to_string()).collect();
-        assert_eq!(names.len(), tools.len(), "Tool names must be unique");
-        names
-    }
-
-    #[test]
-    fn global_mode_keeps_workspace_admin_and_discovery_tools() {
-        let actual = tool_names(McpServer::global_mode_router());
-
-        for migrated in [
-            "read_provider_usage",
-            "start_dev_server",
-            "stop_dev_server",
-            "get_dev_server_status",
-            "list_workspaces",
-            "delete_workspace",
-            "start_workspace",
-            "run_session_prompt",
-        ] {
-            assert!(!actual.contains(migrated));
-        }
-        assert!(!actual.contains("get_operation"));
-        assert!(!actual.contains("output_markdown"));
-    }
 }
-
-#[cfg(test)]
-mod stdio_tests;

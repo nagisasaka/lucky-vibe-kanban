@@ -324,9 +324,9 @@ test("Issue to Workspace selects subscription and sends through the real UI", as
     color: "210 80% 52%",
   });
   const statuses = await api(
-    `/api/board/project-statuses?project_id=${project.id}`,
+    `/api/local/v1/fallback/project_statuses?project_id=${project.id}`,
   );
-  const issue = await api("/api/board/issues", {
+  const issue = await api("/api/local/v1/issues", {
     project_id: project.id,
     status_id: statuses.project_statuses[0].id,
     title: "Subscription UI fixture",

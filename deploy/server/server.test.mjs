@@ -431,7 +431,7 @@ test("default MCP uses the bundled binary without an npm download", async () => 
     ),
   );
   assert.deepEqual(config.vibe_kanban, {
-    command: "vibe-kanban-mcp",
+    command: "lvk-auto-merge-mcp",
     args: [],
   });
 });

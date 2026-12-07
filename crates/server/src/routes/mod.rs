@@ -95,7 +95,6 @@ pub async fn router(
         .nest("/local", local_remote::router(&deployment))
         .nest("/board", local_remote::board_api::router())
         .nest("/pets/images", pet_images::router())
-        .merge(crate::remote_mcp::execution_router())
         .with_state(deployment.clone());
 
     let api_routes = Router::new()

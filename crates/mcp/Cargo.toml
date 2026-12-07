@@ -5,8 +5,8 @@ edition = "2024"
 autobins = false
 
 [[bin]]
-name = "vibe-kanban-mcp"
-path = "src/bin/vibe_kanban_mcp.rs"
+name = "lvk-auto-merge-mcp"
+path = "src/bin/lvk_auto_merge_mcp.rs"
 
 [[bin]]
 name = "lvk-mcp"
@@ -18,24 +18,18 @@ uninlined-format-args = "allow"
 [dependencies]
 futures = "0.3"
 tokio-util = { version = "0.7", features = ["codec"] }
-workflow = { path = "../workflow" }
-git = { path = "../git" }
-api-types = { path = "../api-types" }
 db = { path = "../db" }
-executors = { path = "../executors" }
 utils = { path = "../utils" }
 tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
 uuid = { version = "1.0", features = ["v4", "serde"] }
 rmcp = { version = "1.8.0", features = ["server", "transport-io"] }
 schemars = { workspace = true }
 reqwest = { workspace = true }
 rustls = { workspace = true }
-regex = "1"
 thiserror = { workspace = true }
 
 [dev-dependencies]

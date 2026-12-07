@@ -1,10 +1,4 @@
-use api_types::{ListPullRequestsQuery, ListPullRequestsResponse};
-use axum::{
-    Json, Router,
-    extract::{Query, State},
-    response::Json as ResponseJson,
-    routing::{get, post},
-};
+use axum::{Json, Router, extract::State, response::Json as ResponseJson, routing::post};
 use db::models::pull_request::PullRequest;
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
@@ -14,18 +8,7 @@ use utils::response::ApiResponse;
 use crate::{DeploymentImpl, error::ApiError};
 
 pub fn router() -> Router<DeploymentImpl> {
-    Router::new()
-        .route("/pull-requests", get(list_pull_requests))
-        .route("/pull-requests/link", post(link_pr_to_issue))
-}
-
-async fn list_pull_requests(
-    State(deployment): State<DeploymentImpl>,
-    Query(query): Query<ListPullRequestsQuery>,
-) -> Result<ResponseJson<ApiResponse<ListPullRequestsResponse>>, ApiError> {
-    let client = super::Store::new(&deployment);
-    let response = client.list_pull_requests(query.issue_id).await?;
-    Ok(ResponseJson(ApiResponse::success(response)))
+    Router::new().route("/pull-requests/link", post(link_pr_to_issue))
 }
 
 /// Tracks a PR in the local database so `pr_monitor` can poll for status

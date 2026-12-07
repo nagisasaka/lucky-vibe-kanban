@@ -55,14 +55,14 @@ class FrontendBundleTests(unittest.TestCase):
         executable.write_text(f"#!/bin/sh\necho '{payload}'\n")
         executable.chmod(0o555)
         output = self.root / 'backend'
-        manifest = bundle.package(executable, executable, executable, output, source)
+        manifest = bundle.package(executable, executable, executable, output, source, executable)
         self.assertEqual(manifest['frontend'], frontend)
         self.assertEqual(f.inspect(output / 'frontend'), frontend)
         self.assertEqual(stat.S_IMODE(source.stat().st_mode), 0o500)
         self.assertEqual(stat.S_IMODE((source / 'index.html').stat().st_mode), 0o400)
         self.assertEqual(stat.S_IMODE((output / 'frontend').stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE((output / 'frontend/index.html').stat().st_mode), 0o600)
-        for name in ('server', 'agent-process-host', 'vibe-kanban-mcp'):
+        for name in ('server', 'agent-process-host', 'lvk-auto-merge-mcp','lvk-mcp'):
             self.assertEqual(stat.S_IMODE((output / name).stat().st_mode), 0o700)
             self.assertEqual(manifest['files'][name], f.digest(executable))
         shutil.rmtree(output)

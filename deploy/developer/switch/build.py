@@ -37,15 +37,14 @@ def _build(source, output, mode, reason):
             # Cargo's dependency/fingerprint graph decides which binaries need
             # recompilation. Do not guess compatibility from a path whitelist or
             # copy an auxiliary binary from an unrelated checkout.
-            native = (source / 'crates/mcp/src/bin/lvk_mcp.rs').is_file()
             run('backend_build', ['node', 'scripts/dev-cargo.mjs', '--purpose', 'dev', 'build', '--locked',
                 '-p', 'server', '-p', 'local-deployment', '-p', 'mcp',
-                '--bin', 'server', '--bin', 'agent-process-host', '--bin', 'vibe-kanban-mcp', *(['--bin', 'lvk-mcp'] if native else []),
+                '--bin', 'server', '--bin', 'agent-process-host', '--bin', 'lvk-auto-merge-mcp', '--bin','lvk-mcp',
                 '--features', 'server/developer-runtime'])
             target = source / 'target/release'
             manifest = bundle.package(target / 'server', target / 'agent-process-host',
-                target / 'vibe-kanban-mcp', output / 'backend',
-                output / 'frontend' if mode == 'both' else None, target / 'lvk-mcp' if native else None)
+                target / 'lvk-auto-merge-mcp', output / 'backend',
+                output / 'frontend' if mode == 'both' else None, target / 'lvk-mcp')
             report['artifacts'] = manifest['files']
             provenance = {'validated_against_revision': sha, 'original_build_revision': None,
                 'policy': 'Cargo freshness using the same locked checkout and dev profile; original compilation commit is not inferred from reuse; no external binary reuse'}

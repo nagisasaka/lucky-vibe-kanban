@@ -262,7 +262,7 @@ try {
   ).toBeEnabled();
   await dialog.getByRole('button', { name: 'アーカイブ', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  const saved = (await api(`/api/board/issues/${issues[0].id}`)).data;
+  const saved = (await api(`/api/local/v1/issues/${issues[0].id}`)).issue;
   assert.equal(saved.archived, true);
   assert.equal(saved.status_id, issues[0].status_id);
   // API/MCP-backed creation admission must reject before any Workspace/model is created.
@@ -297,7 +297,7 @@ try {
     .click();
   await expect
     .poll(
-      async () => (await api(`/api/board/issues/${issues[0].id}`)).data.archived
+      async () => (await api(`/api/local/v1/issues/${issues[0].id}`)).issue.archived
     )
     .toBe(false);
   assert.equal((await api(`/api/workspaces/${ws}`)).data.archived, false);

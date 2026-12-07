@@ -606,7 +606,17 @@ impl ProtocolPeer {
         let servers = status["mcpServers"]
             .as_array()
             .ok_or_else(|| std::io::Error::other("Claude MCP status is unavailable"))?;
+        let mut connected = false;
         for server in servers {
+            if server["name"] == "vibe_kanban"
+                || server
+                    .pointer("/config/command")
+                    .and_then(|v| v.as_str())
+                    .and_then(|s| std::path::Path::new(s).file_stem())
+                    .is_some_and(|s| s == "vibe-kanban-mcp")
+            {
+                return Err(std::io::Error::other("Migrate the old LVK MCP configuration and its permission rules to lvk before starting this Run").into());
+            }
             let same_command = server.pointer("/config/command") == native.get("command");
             if server["name"] == "lvk" {
                 if server["status"] == "disabled" {
@@ -635,7 +645,8 @@ impl ProtocolPeer {
                         std::io::Error::other("Configured native LVK MCP is unavailable").into(),
                     );
                 }
-                return Ok(());
+                connected = true;
+                continue;
             }
             if same_command {
                 return Err(std::io::Error::new(
@@ -644,6 +655,29 @@ impl ProtocolPeer {
                 )
                 .into());
             }
+        }
+        let settings = self
+            .request_control(SDKControlRequestType::GetSettings {})
+            .await?;
+        let permissions = &settings["effective"]["permissions"];
+        for rule in ["deny", "ask"]
+            .iter()
+            .filter_map(|k| permissions[k].as_array())
+            .flatten()
+            .filter_map(|v| v.as_str())
+        {
+            let name = rule.split('(').next().unwrap_or(rule);
+            if name == "mcp__vibe_kanban"
+                || name.starts_with("mcp__vibe_kanban__")
+                || name
+                    .strip_prefix("mcp__lvk__")
+                    .is_some_and(crate::env::retired_lvk_tool)
+            {
+                return Err(std::io::Error::other("Migrate the old LVK tool in the effective Claude deny/ask rules before using native lvk").into());
+            }
+        }
+        if connected {
+            return Ok(());
         }
         let result = self
             .request_control(SDKControlRequestType::McpSetServers {

@@ -1,17 +1,11 @@
 # LVK instance storage and manual cutover
 
 An LVK process uses one instance root. Set `LVK_INSTANCE_DIR` to an absolute
-path to select it. Run server commands such as `server setup-token` and
-`vibe-kanban-mcp` with the same root as the server. MCP port discovery reads
-`ports/vibe-kanban.port` in that instance. Use an explicit backend address only
-when it names the intended instance.
+path to select it. Use that root for server commands such as `server setup-token`.
 
-Workspace provider processes receive `LVK_MCP_BACKEND_URL` and
-`LVK_MCP_TOKEN_FILE` for the managed stdio connection. These variables have no
-effect on server storage. Start a separate server from a Workspace by setting
-`LVK_INSTANCE_DIR` to a dedicated absolute path for that launch. Native stdio
-clients outside a Workspace can still use the instance root for port and
-authentication discovery.
+Managed Workspace providers receive the paired `lvk-mcp` executable, `LVK_MCP_BACKEND_URL` and `LVK_MCP_TOKEN_FILE`. The paired Auto-merge worker receives its dedicated adapter. For operator stdio, set the trusted LVK origin in `LVK_MCP_BACKEND_URL` and the absolute path to an existing member bearer in `LVK_MCP_MEMBER_BEARER_FILE`. Supply a single credential type. Runtime scopes and developer-runtime availability govern operational access.
+
+Before switching bundles, migrate any user-maintained MCP tool allow, deny or confirmation rules to the current server and tool names. Review restrictions on each source tool when several names map to one. Keep the previous bundle and its matching DB backup for manual recovery. Restoring that DB discards subsequent writes. Use the Web UI, local shell or existing start.sh if MCP is unavailable.
 
 | Launch | Default root | Other placement |
 | --- | --- | --- |

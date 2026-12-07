@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Isolated real LVK normal/Auto-merge admission + native Codex, offline model.
 
-Requires checkout-local server, agent-process-host, lvk-mcp and vibe-kanban-mcp builds.
+Requires checkout-local server, agent-process-host, lvk-mcp and lvk-auto-merge-mcp builds.
 Never requests auto_merge_action/publication, merges, pushes or restarts.
 All instance/config/Git/wire data is disposable; only concise results print.
 """
@@ -47,7 +47,7 @@ def main():
     version = subprocess.check_output(["codex", "--version"], text=True).strip()
     assert version == "codex-cli 0.163.0", version
     print(version, flush=True)
-    for name in ["server", "agent-process-host", "lvk-mcp", "vibe-kanban-mcp"]:
+    for name in ["server", "agent-process-host", "lvk-mcp", "lvk-auto-merge-mcp"]:
         path = ROOT / "target/debug" / name
         assert path.exists(), f"Build {name} first"
         with path.open("rb") as file:
@@ -67,11 +67,6 @@ def main():
             '[model_providers.fixture]', 'name = "Offline fixture"',
             f'base_url = "http://127.0.0.1:{model.server_port}/v1"',
             'wire_api = "responses"', 'requires_openai_auth = false', 'supports_websockets = false',
-            '[mcp_servers.vibe_kanban]',
-            f'command = {json.dumps(str(ROOT / "target/debug/vibe-kanban-mcp"))}',
-            '[mcp_servers.vibe_kanban.env]', f'LVK_MCP_BACKEND_URL = "http://127.0.0.1:{backend}"', f'LVK_MCP_TOKEN_FILE = {json.dumps(str(instance / "data/access-internal.token"))}',
-            f'LVK_INSTANCE_DIR = {json.dumps(str(instance))}',
-            '[mcp_servers.vibe_kanban.tools.get_initial_model_capabilities]', 'approval_mode = "auto"',
         ])
         profile = {"sandbox": "workspace-write", "base_command_override": f"python3 {ROOT}/scripts/lib/codex-audit-proxy.py", "env": {"CODEX_HOME": str(home), "LVK_FIXTURE_WIRE": str(wire), "LVK_FIXTURE_APPROVAL_INPUT": str(root / "input.jsonl"), "LVK_FIXTURE_CODEX": "/usr/local/bin/codex"}}
         (instance / "data/profiles.json").write_text(json.dumps({"executors": {"CODEX": {"DEFAULT": {"CODEX": profile}, "AUTO": {"CODEX": {**profile, "sandbox": "auto"}}, "EXPLICIT": {"CODEX": {**profile, "ask_for_approval": "never"}}}}}))
@@ -128,13 +123,13 @@ def main():
                 registered = api("/api/repos", {"path": str(repo), "display_name": "approval-fixture"})
                 api(f'/api/repos/{registered["id"]}/memory', {"enabled": False, "target_branch": "main", "output_language": "en"}, "PUT")
                 project = api("/api/local/v1/projects", {"name": "Approval fixture", "key": "APR", "color": "blue"})
-                statuses = api(f'/api/board/project-statuses?project_id={project["id"]}')["project_statuses"]
+                statuses = api(f'/api/local/v1/fallback/project_statuses?project_id={project["id"]}')["project_statuses"]
                 status = statuses[0]["id"]
                 for policy, variant, expected in [("on-request", "DEFAULT", "on-request"), ("never", "DEFAULT", "never"), (None, "DEFAULT", "on-request"), ("never", "AUTO", "on-request"), ("on-request", "EXPLICIT", "never")]:
                     (home / "config.toml").write_text((f'approval_policy = "{policy}"\n' if policy else "") + base_config)
                     offline.Responses.issued = False
                     before = wire.stat().st_size if wire.exists() else 0
-                    normal = api("/api/workspaces/start", {"name": "approval fixture", "repos": [{"repo_id": registered["id"], "target_branch": "main"}], "executor_config": {"executor": "CODEX", "variant": variant}, "prompt": "Call get_initial_model_capabilities once, then finish. Do not modify any file.", "linked_issue": None})
+                    normal = api("/api/workspaces/start", {"name": "approval fixture", "repos": [{"repo_id": registered["id"], "target_branch": "main"}], "executor_config": {"executor": "CODEX", "variant": variant}, "prompt": "Call get_resource_observation once, then finish. Do not modify any file.", "linked_issue": None})
                     agent = normal["agent_run"]["agent_run_id"]
                     state = poll(lambda: read_agent(agent), lambda r: r["status"] in ["succeeded", "failed", "crashed", "cancelled"])
                     assert state["status"] == "succeeded", state["status"]
@@ -146,11 +141,11 @@ def main():
                     subprocess.run(["git", "-C", str(checkout), "add", "source"], check=True)
                     subprocess.run(["git", "-C", str(checkout), "commit", "-m", "approval fixture source"], check=True, stdout=subprocess.DEVNULL)
                     source = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
-                    issue = api("/api/board/issues", {"project_id": project["id"], "status_id": status, "title": "approval source", "description": "Fixture only", "sort_order": 0, "extension_metadata": {}})["data"]
+                    issue = api("/api/local/v1/issues", {"project_id": project["id"], "status_id": status, "title": "approval source", "description": "Fixture only", "sort_order": 0, "extension_metadata": {}})
                     api(f'/api/workspaces/{workspace["id"]}/links', {"project_id": project["id"], "issue_id": issue["id"]})
                     offline.Responses.issued = False
                     before = wire.stat().st_size
-                    integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "skip_validation": True, "instructions": "Call get_initial_model_capabilities once, then finish. Never call auto_merge_action. Do not modify files or publish."})
+                    integration = api("/api/integrations", {"request_id": str(uuid.uuid4()), "project_id": project["id"], "repository_id": registered["id"], "target_branch": "main", "selections": [{"card_id": issue["id"], "workspace_id": workspace["id"], "expected_commit": source}], "executor_config": {"executor": "CODEX", "variant": variant}, "skip_validation": True, "instructions": "Call auto_merge_action with action=inspect and a new request_id once, then finish. Never request publication. Do not modify files or publish."})
                     run = poll(lambda: api(f'/api/integrations/{integration["id"]}'), lambda r: r.get("agent_run_id") is not None or r["status"] == "blocked")
                     assert run.get("agent_run_id"), run.get("error")
                     agent = run["agent_run_id"]
@@ -195,10 +190,11 @@ def verify_wire(wire, offset, policy, kind, expected, variant):
         events = [json.loads(line) for line in file]
     effective = [e["result"]["approvalPolicy"] for e in events if "approvalPolicy" in e.get("result", {})]
     assert effective == [expected], effective
-    calls = [e for e in events if e.get("method") == "item/completed" and e.get("params", {}).get("item", {}).get("type") == "mcpToolCall" and e["params"]["item"].get("tool") == "get_initial_model_capabilities"]
-    assert calls and calls[-1]["params"]["item"]["status"] == "completed", "get_initial_model_capabilities did not complete"
+    tool = "auto_merge_action" if kind=="formal-auto-merge" else "get_resource_observation"
+    calls = [e for e in events if e.get("method") == "item/completed" and e.get("params", {}).get("item", {}).get("type") == "mcpToolCall" and e["params"]["item"].get("tool") == tool]
+    assert calls and calls[-1]["params"]["item"]["status"] == "completed", f"{tool} did not complete"
     assert not any(e.get("method") == "mcpServer/elicitation/request" for e in events)
-    print(json.dumps({"kind": kind, "file": policy, "lvk_variant": variant, "effective": effective[0], "get_initial_model_capabilities": "completed"}), flush=True)
+    print(json.dumps({"kind": kind, "file": policy, "lvk_variant": variant, "effective": effective[0], tool: "completed"}), flush=True)
 
 
 if __name__ == "__main__":

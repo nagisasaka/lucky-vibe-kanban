@@ -193,7 +193,7 @@ async fn status(
     .fetch_all(&pool)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    // Same shared local Board access policy as /api/board/projects.
+    // Same shared local Board access policy as the local Project API.
     let projects: Vec<(Uuid, String)> =
         sqlx::query_as("SELECT id,name FROM projects ORDER BY name")
             .fetch_all(&pool)

@@ -101,10 +101,10 @@ with sqlite3.connect(root/'data/db.v2.sqlite') as db: db.execute(sys.argv[2],arg
   const mcp = async (args: unknown) => {
     const base = new URL(testInfo.project.use.baseURL!);
     const child = spawn(
-      resolve("target/debug/vibe-kanban-mcp"),
-      ["--mode", "global"],
+      resolve("target/debug/lvk-mcp"),
+      [],
       {
-        env: { ...process.env, MCP_HOST: base.hostname, MCP_PORT: base.port },
+        env: { ...process.env, LVK_MCP_BACKEND_URL: base.origin, LVK_MCP_TOKEN_FILE: resolve(instance,"data/access-internal.token") },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );

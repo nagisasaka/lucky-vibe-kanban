@@ -279,3 +279,39 @@ pub(super) async fn update(
         .await?;
     Ok(remote.receipt_value(receipt))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn repository_basic_section_uses_snapshot_and_settled_receipt() {
+        let (_dir, remote, ids) = super::super::repository_read::tests::fixture().await;
+        let project = serde_json::from_value(ids["project_id"].clone()).unwrap();
+        let repo = serde_json::from_value(ids["repository_id"].clone()).unwrap();
+        let before = read(&remote, project, repo, Section::Basic, 0, 400, None)
+            .await
+            .unwrap();
+        let actor = Principal {
+            subject: "member".into(),
+            scopes: ["lvk:read".into(), "lvk:write".into()].into(),
+        };
+        let mut input = json!({"scope":"repository","section":"basic","project_id":project,"repository_id":repo,"edit_token":before["edit_token"],"request_id":Uuid::new_v4(),"patch":{"display_name":"new"}});
+        let first = update(&remote, &actor, input.clone()).await.unwrap();
+        assert_eq!(first["status"], "succeeded", "{first}");
+        assert_eq!(
+            update(&remote, &actor, input.clone()).await.unwrap()["operation_id"],
+            first["operation_id"]
+        );
+        input["request_id"] = json!(Uuid::new_v4());
+        assert_eq!(
+            update(&remote, &actor, input).await.unwrap()["status"],
+            "failed"
+        );
+        assert_eq!(
+            read(&remote, project, repo, Section::Basic, 0, 400, None)
+                .await
+                .unwrap()["settings"]["display_name"],
+            "new"
+        );
+    }
+}

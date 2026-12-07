@@ -4314,12 +4314,8 @@ name = "mcp"
 version = "0.1.44"
 dependencies = [
  "anyhow",
- "api-types",
  "db",
- "executors",
  "futures",
- "git",
- "regex",
  "reqwest 0.13.2",
  "rmcp",
  "rustls",
@@ -4331,10 +4327,8 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "utils",
  "uuid",
- "workflow",
 ]
 
 [[package]]

@@ -60,16 +60,9 @@ impl ServerHandler for McpServer {
     }
 
     fn get_info(&self) -> ServerInfo {
-        let preamble = "A Vibe Kanban MCP server for task, issue, repository, workspace, and session management.";
-        let mut instruction = format!(
-            "{} Use list/read tools first when you need IDs or current state.",
-            preamble
-        );
-        instruction.push_str(" Error diagnostics separate category from outcome. Unknown outcomes require the original receipt and target state; reuse the original request ID with identical input only for tools promising durable deduplication. Never automatically replay under a new ID. Accepted/running is not completed success.");
-
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("vibe-kanban-mcp", "1.0.0"))
+            .with_server_info(Implementation::new("lvk-auto-merge-mcp", "1.0.0"))
             .with_protocol_version(ProtocolVersion::V_2025_03_26)
-            .with_instructions(instruction)
+            .with_instructions("Assigned Auto-merge worker. Inspect frozen targets before verification. Publication requests settle after writer exit.")
     }
 }

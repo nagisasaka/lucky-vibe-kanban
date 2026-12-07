@@ -70,7 +70,14 @@ pub(super) async fn call(
         let a: WriteArgs = arguments(input.clone())?;
         remote.require_project(a.project_id).await?;
         let owned = remote.clone();
-        let actor = format!("mcp:{}", remote.principal_key(principal));
+        let actor = if server_access::ACTOR
+            .try_with(|p| p.channel == "internal")
+            .unwrap_or(false)
+        {
+            crate::routes::design_notes::write_actor()
+        } else {
+            format!("mcp:{}", remote.principal_key(principal))
+        };
         let receipt = remote
             .operations()
             .submit_and_wait(

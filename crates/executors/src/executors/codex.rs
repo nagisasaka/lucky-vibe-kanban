@@ -1143,14 +1143,14 @@ impl Codex {
             && let Some(agent) = env.get("VK_AGENT_RUN_ID")
         {
             let config = params.config.get_or_insert_with(HashMap::new);
-            config.insert("mcp_servers.vibe_kanban.enabled".into(), Value::Bool(true));
-            config.insert("mcp_servers.vibe_kanban.required".into(), Value::Bool(true));
+            config.insert("mcp_servers.lvk_worker.enabled".into(), Value::Bool(true));
+            config.insert("mcp_servers.lvk_worker.required".into(), Value::Bool(true));
             config.insert(
-                "mcp_servers.vibe_kanban.command".into(),
+                "mcp_servers.lvk_worker.command".into(),
                 Value::String(
                     env.get("LVK_INTEGRATION_MCP_COMMAND")
                         .cloned()
-                        .unwrap_or_else(|| "vibe-kanban-mcp".into()),
+                        .unwrap_or_else(|| "lvk-auto-merge-mcp".into()),
                 ),
             );
             // MCP stdio has its own environment allowlist: inherited host bindings
@@ -1161,25 +1161,17 @@ impl Codex {
             ] {
                 if let Some(value) = env.get(key) {
                     config.insert(
-                        format!("mcp_servers.vibe_kanban.env.{key}"),
+                        format!("mcp_servers.lvk_worker.env.{key}"),
                         Value::String(value.clone()),
                     );
                 }
             }
-            if let Some(url) = env.get(workspace_utils::mcp_connection::BACKEND_URL_ENV) {
-                // Integration targets this LVK even if a native MCP definition
-                // has explicit overrides for a different deployment.
-                config.insert(
-                    "mcp_servers.vibe_kanban.env.VIBE_BACKEND_URL".into(),
-                    Value::String(url.clone()),
-                );
-            }
             config.insert(
-                "mcp_servers.vibe_kanban.env.VK_AGENT_RUN_ID".into(),
+                "mcp_servers.lvk_worker.env.VK_AGENT_RUN_ID".into(),
                 Value::String(agent.clone()),
             );
             config.insert(
-                "mcp_servers.vibe_kanban.tools.auto_merge_action.approval_mode".into(),
+                "mcp_servers.lvk_worker.tools.auto_merge_action.approval_mode".into(),
                 Value::String("approve".into()),
             );
         }
@@ -1388,14 +1380,6 @@ impl Codex {
         let resume_session = resume_session.map(|s| s.to_string());
         let additional_user_input = self.append_prompt.get();
         let native_mcp = env.native_mcp();
-        let lvk_mcp = if env.get("LVK_INTEGRATION_WORKER").is_none() && !workflow_read_only {
-            use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
-            env.get(BACKEND_URL_ENV)
-                .cloned()
-                .zip(env.get(TOKEN_FILE_ENV).cloned())
-        } else {
-            None
-        };
 
         self.spawn_app_server(
             current_dir,
@@ -1410,7 +1394,7 @@ impl Codex {
                 let disable_openwiki = params.config.as_ref().is_some_and(|config| {
                     config.get("mcp_servers.openwiki.enabled") == Some(&Value::Bool(false))
                 });
-                if disable_openwiki || lvk_mcp.is_some() {
+                if disable_openwiki || native_mcp.is_some() {
                     // Discover the effective inherited configuration before
                     // disabling each MCP/plugin for this thread only. Empty
                     // tables alone would not remove layered configuration.
@@ -1420,9 +1404,6 @@ impl Codex {
                     let config = params.config.get_or_insert_with(HashMap::new);
                     if disable_openwiki {
                         omit_absent_openwiki_disable(config, &effective);
-                    }
-                    if let Some((url, token_file)) = &lvk_mcp {
-                        bind_configured_lvk_mcp(config, &effective, url, token_file);
                     }
                     if let Some(native) = &native_mcp {
                         bind_native_mcp(config, &effective, native)?;
@@ -2000,9 +1981,44 @@ fn bind_native_mcp(
 ) -> Result<(), ExecutorError> {
     if let Some(servers) = effective.get("mcp_servers").and_then(Value::as_object) {
         for (name, entry) in servers {
+            let legacy = name == "vibe_kanban"
+                || entry
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .and_then(|s| Path::new(s).file_stem())
+                    .is_some_and(|s| s == "vibe-kanban-mcp");
+            if legacy {
+                if entry.get("enabled") == Some(&Value::Bool(false))
+                    || [
+                        "enabled_tools",
+                        "disabled_tools",
+                        "tools",
+                        "default_tools_approval_mode",
+                    ]
+                    .iter()
+                    .any(|k| entry.get(k).is_some_and(|v| !v.is_null()))
+                {
+                    return Err(std::io::Error::other("Migrate the old LVK MCP enablement and tool approval settings to lvk before starting this Run").into());
+                }
+                config.insert(format!("mcp_servers.{name}.enabled"), Value::Bool(false));
+                continue;
+            }
             if name == "lvk" {
                 if entry.get("enabled") == Some(&Value::Bool(false)) {
                     return Ok(());
+                }
+                let stale_list = ["enabled_tools", "disabled_tools"]
+                    .iter()
+                    .filter_map(|k| entry[k].as_array())
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .any(crate::env::retired_lvk_tool);
+                if stale_list
+                    || entry["tools"].as_object().is_some_and(|rules| {
+                        rules.keys().any(|name| crate::env::retired_lvk_tool(name))
+                    })
+                {
+                    return Err(std::io::Error::other("Migrate the retired LVK tool names in the effective Codex MCP configuration").into());
                 }
                 if entry.get("command") != native.get("command")
                     || entry.get("url").is_some_and(|v| !v.is_null())
@@ -2042,39 +2058,6 @@ fn bind_native_mcp(
         config.insert(format!("mcp_servers.lvk.env.{key}"), value.clone());
     }
     Ok(())
-}
-
-fn bind_configured_lvk_mcp(
-    config: &mut HashMap<String, Value>,
-    effective: &Value,
-    url: &str,
-    token_file: &str,
-) {
-    use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
-
-    let Some(servers) = effective.get("mcp_servers").and_then(Value::as_object) else {
-        return;
-    };
-    for (name, server) in servers {
-        let command = server.get("command").and_then(Value::as_str).map(Path::new);
-        if command
-            .and_then(Path::file_name)
-            .is_none_or(|binary| binary != "vibe-kanban-mcp" && binary != "vibe-kanban-mcp.exe")
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        {
-            continue;
-        }
-        for (key, value) in [(BACKEND_URL_ENV, url), (TOKEN_FILE_ENV, token_file)] {
-            if server.get("env").and_then(|env| env.get(key)).is_none() {
-                config.insert(
-                    format!("mcp_servers.{name}.env.{key}"),
-                    Value::String(value.into()),
-                );
-            }
-        }
-    }
 }
 
 // A disabled MCP entry still needs a transport in Codex. Do not create an
@@ -2121,32 +2104,6 @@ mod tests {
         super::bind_native_mcp(&mut config,&json!({"mcp_servers":{"lvk":{"command":"/managed/lvk-mcp","disabled_tools":["get_issue"],"tools":{"get_issue":{"approval_mode":"approve"}}},"external":{"command":"other"}}}),&native).unwrap();
         assert!(config.keys().all(|key| key == "mcp_servers.lvk.command"
             || key == "mcp_servers.lvk.env.LVK_MCP_BACKEND_URL"));
-    }
-
-    #[test]
-    fn workspace_stdio_binding_only_applies_to_existing_lvk_mcp() {
-        use super::{HashMap, Value, bind_configured_lvk_mcp};
-        let mut config = HashMap::new();
-        let effective = serde_json::json!({
-            "mcp_servers": {
-                "local_lvk": {"command": "/fixture/vibe-kanban-mcp", "env": {"LVK_MCP_TOKEN_FILE": "/explicit"}},
-                "other": {"command": "other"},
-                "remote": {"url": "https://example.invalid/mcp"}
-            }
-        });
-        bind_configured_lvk_mcp(
-            &mut config,
-            &effective,
-            "http://127.0.0.1:3000",
-            "/fixture/token",
-        );
-        assert_eq!(
-            config,
-            HashMap::from([(
-                "mcp_servers.local_lvk.env.LVK_MCP_BACKEND_URL".into(),
-                Value::String("http://127.0.0.1:3000".into())
-            )])
-        );
     }
 
     #[test]
@@ -3228,12 +3185,9 @@ mod integration_worker_tests {
             assert_eq!(normal.approval_policy, expected);
             assert_eq!(worker.approval_policy, expected);
             let config = worker.config.unwrap();
+            assert!(!config.contains_key("mcp_servers.lvk_worker.tools.get_context.approval_mode"));
             assert!(
-                !config.contains_key("mcp_servers.vibe_kanban.tools.get_context.approval_mode")
-            );
-            assert!(
-                !config
-                    .contains_key("mcp_servers.vibe_kanban.tools.delete_workspace.approval_mode")
+                !config.contains_key("mcp_servers.lvk_worker.tools.delete_workspace.approval_mode")
             );
         }
     }
@@ -3251,11 +3205,11 @@ mod integration_worker_tests {
             normal
                 .config
                 .as_ref()
-                .is_none_or(|c| !c.contains_key("mcp_servers.vibe_kanban.required"))
+                .is_none_or(|c| !c.contains_key("mcp_servers.lvk_worker.required"))
         );
         env.insert(
             "LVK_INTEGRATION_MCP_COMMAND",
-            "/runtime release/vibe-kanban-mcp",
+            "/runtime release/lvk-auto-merge-mcp",
         );
         env.insert("LVK_MCP_BACKEND_URL", "http://127.0.0.1:4020");
         env.insert("LVK_MCP_TOKEN_FILE", "/instance/data/access-internal.token");
@@ -3265,32 +3219,28 @@ mod integration_worker_tests {
         env.insert("LVK_INTEGRATION_WORKER", "1");
         let worker = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
         assert_eq!(
-            worker.config.as_ref().unwrap()["mcp_servers.vibe_kanban.env.VK_AGENT_RUN_ID"],
+            worker.config.as_ref().unwrap()["mcp_servers.lvk_worker.env.VK_AGENT_RUN_ID"],
             "worker"
         );
         assert_eq!(
-            worker.config.as_ref().unwrap()["mcp_servers.vibe_kanban.required"],
+            worker.config.as_ref().unwrap()["mcp_servers.lvk_worker.required"],
             true
         );
         let config = worker.config.as_ref().unwrap();
         assert_eq!(
-            config["mcp_servers.vibe_kanban.command"],
-            "/runtime release/vibe-kanban-mcp"
+            config["mcp_servers.lvk_worker.command"],
+            "/runtime release/lvk-auto-merge-mcp"
         );
         assert_eq!(
-            config["mcp_servers.vibe_kanban.env.LVK_MCP_TOKEN_FILE"],
+            config["mcp_servers.lvk_worker.env.LVK_MCP_TOKEN_FILE"],
             "/instance/data/access-internal.token"
         );
         assert_eq!(
-            config["mcp_servers.vibe_kanban.env.LVK_MCP_BACKEND_URL"],
+            config["mcp_servers.lvk_worker.env.LVK_MCP_BACKEND_URL"],
             "http://127.0.0.1:4020"
         );
-        assert_eq!(
-            config["mcp_servers.vibe_kanban.env.VIBE_BACKEND_URL"],
-            "http://127.0.0.1:4020"
-        );
-        assert!(!config.contains_key("mcp_servers.vibe_kanban.env.LVK_INSTANCE_DIR"));
-        assert!(!config.contains_key("mcp_servers.vibe_kanban.env_vars"));
+        assert!(!config.contains_key("mcp_servers.lvk_worker.env.LVK_INSTANCE_DIR"));
+        assert!(!config.contains_key("mcp_servers.lvk_worker.env_vars"));
         assert!(!config.contains_key("mcp_servers.other.command"));
         assert_eq!(config["profile"], "worker-profile");
         let mut approval_keys: Vec<_> = config
@@ -3301,7 +3251,7 @@ mod integration_worker_tests {
         approval_keys.sort_unstable();
         assert_eq!(
             approval_keys,
-            ["mcp_servers.vibe_kanban.tools.auto_merge_action.approval_mode",]
+            ["mcp_servers.lvk_worker.tools.auto_merge_action.approval_mode",]
         );
         for key in &approval_keys {
             assert_eq!(config[*key], "approve");

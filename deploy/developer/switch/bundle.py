@@ -27,9 +27,8 @@ def verify_embedding_payload(root, manifest):
 
 def package(server, host, mcp, output, frontend=None, native=None):
     output.mkdir(mode=0o700)
-    executables = {"server": server, "agent-process-host": host, "vibe-kanban-mcp": mcp}
-    if native is not None:
-        executables["lvk-mcp"] = native
+    executables = {"server": server, "agent-process-host": host, "lvk-auto-merge-mcp": mcp}
+    executables["lvk-mcp"] = native or server.with_name("lvk-mcp")
     for name, source in executables.items():
         if not source.is_file() or not os.access(source, os.X_OK):
             raise ValueError("Missing executable")

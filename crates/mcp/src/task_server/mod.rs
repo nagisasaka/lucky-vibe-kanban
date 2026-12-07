@@ -12,7 +12,6 @@ pub(crate) use crate::ApiResponseEnvelope;
 
 #[derive(Debug, Clone)]
 struct McpContext {
-    project_id: Option<Uuid>,
     workspace_id: Uuid,
 }
 
@@ -29,7 +28,7 @@ impl McpServer {
         Self {
             client: internal_client(base_url),
             base_url: base_url.to_string(),
-            tool_router: Self::global_mode_router(),
+            tool_router: Self::integration_tools_router(),
             context: None,
         }
     }
@@ -56,14 +55,7 @@ impl McpServer {
             return Ok(None);
         };
         let workspace_id = ctx.workspace.id;
-        let project_id = self
-            .fetch_remote_workspace_context(workspace_id)
-            .await
-            .and_then(|context| context.0);
-        Ok(Some(McpContext {
-            workspace_id,
-            project_id,
-        }))
+        Ok(Some(McpContext { workspace_id }))
     }
 
     async fn try_fetch_attempt_context(
@@ -97,37 +89,6 @@ impl McpServer {
         }
 
         Ok(api_response.data)
-    }
-
-    async fn fetch_remote_workspace_context(
-        &self,
-        local_workspace_id: Uuid,
-    ) -> Option<(Option<Uuid>, Option<Uuid>)> {
-        let url = self.url(&format!(
-            "/api/board/workspaces/by-local-id/{}",
-            local_workspace_id
-        ));
-
-        let response = tokio::time::timeout(
-            std::time::Duration::from_millis(2000),
-            self.client.get(&url).send(),
-        )
-        .await
-        .ok()?
-        .ok()?;
-
-        if !response.status().is_success() {
-            return None;
-        }
-
-        let api_response: ApiResponseEnvelope<api_types::Workspace> = response.json().await.ok()?;
-
-        if !api_response.success {
-            return None;
-        }
-
-        let remote_ws = api_response.data?;
-        Some((Some(remote_ws.project_id), remote_ws.issue_id))
     }
 }
 

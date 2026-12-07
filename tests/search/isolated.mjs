@@ -111,8 +111,8 @@ try {
     })
   ).data.id;
   const statuses = (
-    await api(`/api/board/project-statuses?project_id=${project}`)
-  ).data.project_statuses;
+    await api(`/api/local/v1/fallback/project_statuses?project_id=${project}`)
+  ).project_statuses;
   const issue = (
     await api("/api/local/v1/issues", "POST", {
       project_id: project,
@@ -180,8 +180,8 @@ try {
     );
   }
   mcp = spawn(
-    path.join(path.dirname(binary), "vibe-kanban-mcp"),
-    ["--mode", "global"],
+    path.join(path.dirname(binary), "lvk-mcp"),
+    [],
     {
       cwd: root,
       env: {
@@ -229,27 +229,8 @@ try {
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
       "\n",
   );
-  const legacyRPC = rpc;
-  const nativeRPC = async (method, params) => {
-    if (!["list_issues", "get_issue", "search_issues"].includes(params.name))
-      return legacyRPC(method, params);
-    const token = (
-      await readFile(path.join(instance, "data/access-internal.token"), "utf8")
-    ).trim();
-    const res = await fetch(base + "/api/mcp/native", {
-      method: "POST",
-      headers: {
-        Accept: "application/json, text/event-stream",
-        "Content-Type": "application/json",
-        "MCP-Protocol-Version": "2025-03-26",
-        "X-LVK-Internal-Token": token,
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    });
-    return (await res.json()).result;
-  };
   async function tool(name, args) {
-    const r = await nativeRPC("tools/call", { name, arguments: args });
+    const r = await rpc("tools/call", { name, arguments: args });
     assert.ok(!r.isError, JSON.stringify(r));
     return (
       r.structuredContent ??
@@ -305,7 +286,7 @@ try {
     ).total_count,
     0,
   );
-  const invalid = await nativeRPC("tools/call", {
+  const invalid = await rpc("tools/call", {
     name: "search_issues",
     arguments: {
       project_id: project,
@@ -369,8 +350,8 @@ try {
     })
   ).data.id;
   const [pagingStatus] = (
-    await api(`/api/board/project-statuses?project_id=${pagingProject}`)
-  ).data.project_statuses;
+    await api(`/api/local/v1/fallback/project_statuses?project_id=${pagingProject}`)
+  ).project_statuses;
   for (let i = 0; i < 205; i++) {
     await api("/api/local/v1/issues", "POST", {
       project_id: pagingProject,
@@ -439,7 +420,7 @@ try {
       [...new Set([...issues.items, ...semantic.items].map(({ id }) => id))],
       [issue.id],
     );
-    const invalidQuery = await nativeRPC("tools/call", {
+    const invalidQuery = await rpc("tools/call", {
       name: "search_issues",
       arguments: { ...query, query: " test".repeat(2048) },
     });
@@ -480,7 +461,7 @@ try {
     const status = (await api("/api/vector-search/status")).data;
     assert.equal(status.state, "error");
     assert.equal(status.error, "initialization_failed");
-    const failed = await nativeRPC("tools/call", {
+    const failed = await rpc("tools/call", {
       name: "search_issues",
       arguments: { project_id: project, mode: "semantic", query: "needle" },
     });

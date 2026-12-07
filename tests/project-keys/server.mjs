@@ -126,21 +126,8 @@ try {
   );
   await api("/api/local/v1/fallback/users", "GET", undefined, 404);
   await api("/api/board/organizations", "GET", undefined, 404);
-  assert.equal(
-    (await api("/api/board/projects/" + project.id)).data.key,
-    project.key,
-  );
-  assert.ok(
-    (await api("/api/board/projects")).data.projects.some(
-      ({ id }) => id === project.id,
-    ),
-  );
-  await api(
-    "/api/board/projects?organization_id=" + localOrg,
-    "GET",
-    undefined,
-    400,
-  );
+  assert.equal((await api("/api/local/v1/projects/" + project.id)).key, project.key);
+  await api("/api/board/projects", "GET", undefined, 404);
 
   await api("/api/local/v1/projects", "POST", { ...create, key: "lvk" }, 409);
   const changed = (
@@ -172,11 +159,8 @@ try {
   );
   for (const { data: issue } of issues)
     assert.equal(issue.simple_id, `LVK-${issue.issue_number}`);
-  const found = await api("/api/board/issues/search", "POST", {
-    project_id: project.id,
-    simple_id: "lvk-1",
-  });
-  assert.equal(found.data.issues[0].simple_id, "LVK-1");
+  const stored = await api("/api/local/v1/issues/" + issues[0].data.id);
+  assert.equal(stored.issue.simple_id, issues[0].data.simple_id);
   const empty = (
     await api("/api/local/v1/projects", "POST", { ...create, key: "TYPO" })
   ).data;

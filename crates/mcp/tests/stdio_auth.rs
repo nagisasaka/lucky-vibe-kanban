@@ -14,20 +14,19 @@ async fn observed_token(
     fixture: &Path,
     listener: &TcpListener,
     backend: &str,
-    target: &str,
     legacy: Option<&Path>,
     response: &str,
 ) -> Option<String> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_vibe-kanban-mcp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_lvk-auto-merge-mcp"));
     command
         .env_clear()
         .env("HOME", fixture)
         .env("APPDATA", fixture)
         .env("XDG_DATA_HOME", fixture)
         .env("LVK_REQUIRE_ISOLATED_INSTANCE", "1")
+        .env("VK_AGENT_RUN_ID", uuid::Uuid::new_v4().to_string())
         .env(BACKEND_URL_ENV, backend)
         .env(TOKEN_FILE_ENV, fixture.join("managed.token"))
-        .env("VIBE_BACKEND_URL", target)
         .current_dir(fixture)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -78,8 +77,6 @@ async fn observed_token(
     token
 }
 
-const UNAUTHORIZED: &str = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n";
-
 #[tokio::test]
 async fn stdio_sends_the_managed_token_only_to_its_endpoint_and_refuses_redirects() {
     let fixture = tempfile::tempdir().unwrap();
@@ -102,16 +99,9 @@ async fn stdio_sends_the_managed_token_only_to_its_endpoint_and_refuses_redirect
     );
 
     assert_eq!(
-        observed_token(
-            path,
-            &managed,
-            &managed_url,
-            &managed_url,
-            Some(&legacy),
-            &redirect
-        )
-        .await
-        .as_deref(),
+        observed_token(path, &managed, &managed_url, Some(&legacy), &redirect)
+            .await
+            .as_deref(),
         Some("managed-fixture-token")
     );
     assert!(
@@ -119,67 +109,5 @@ async fn stdio_sends_the_managed_token_only_to_its_endpoint_and_refuses_redirect
             .await
             .is_err()
     );
-    assert_eq!(
-        observed_token(path, &other, &managed_url, &other_url, None, UNAUTHORIZED).await,
-        None
-    );
-    assert_eq!(
-        observed_token(
-            path,
-            &other,
-            &managed_url,
-            &other_url,
-            Some(&legacy),
-            UNAUTHORIZED
-        )
-        .await
-        .as_deref(),
-        Some("legacy-fixture-token")
-    );
-    #[cfg(target_os = "linux")]
-    {
-        // Still a private test listener, but outside the app's approved host list.
-        let unapproved = TcpListener::bind("127.0.0.2:0").await.unwrap();
-        let url = format!("http://{}", unapproved.local_addr().unwrap());
-        assert_eq!(
-            observed_token(path, &unapproved, &url, &url, Some(&legacy), UNAUTHORIZED).await,
-            None
-        );
-    }
     assert!(!path.join("lucky-vibe-kanban").exists());
-}
-
-#[tokio::test]
-async fn stdio_pins_localhost_to_the_ipv6_managed_listener() {
-    let fixture = tempfile::tempdir().unwrap();
-    std::fs::write(fixture.path().join("managed.token"), "ipv6-fixture-token").unwrap();
-    let listener = match TcpListener::bind("[::1]:0").await {
-        Ok(listener) => listener,
-        Err(error)
-            if matches!(
-                error.kind(),
-                std::io::ErrorKind::AddrNotAvailable | std::io::ErrorKind::Unsupported
-            ) =>
-        {
-            eprintln!("IPv6 loopback unavailable: {error}");
-            return;
-        }
-        Err(error) => panic!("IPv6 loopback bind: {error}"),
-    };
-    let addr = listener.local_addr().unwrap();
-    let ipv6 = format!("http://{addr}");
-    let localhost = format!("http://localhost:{}", addr.port());
-    assert_eq!(
-        observed_token(
-            fixture.path(),
-            &listener,
-            &ipv6,
-            &localhost,
-            None,
-            UNAUTHORIZED
-        )
-        .await
-        .as_deref(),
-        Some("ipv6-fixture-token")
-    );
 }

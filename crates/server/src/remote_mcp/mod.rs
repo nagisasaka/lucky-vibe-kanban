@@ -59,8 +59,9 @@ mod runtime_read;
 mod runtime_write;
 #[cfg(all(target_os = "linux", feature = "developer-runtime"))]
 mod self_restart;
-mod stdio;
 pub(crate) mod usage_read;
+#[cfg(test)]
+mod worker_binding_tests;
 mod workflow;
 mod workspace_archive;
 mod workspace_delete;
@@ -107,8 +108,6 @@ pub fn configured_router(
     )
     .merge(settings))
 }
-
-pub(crate) use stdio::router as execution_router;
 
 // Production HTTP entry, shared with the JWT-to-tool integration fixture.
 fn access_router(
@@ -294,7 +293,12 @@ fn native_tool(name: &str) -> bool {
     board_operation(name)
         || matches!(
             name,
-            "get_resource_observation"
+            "workflow"
+                | "get_design_note"
+                | "list_design_notes"
+                | "get_design_note_history"
+                | "write_design_note"
+                | "get_resource_observation"
                 | "list_project_repositories"
                 | "update_settings"
                 | "list_repository_branches"
