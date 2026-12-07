@@ -154,6 +154,40 @@ impl RepositoryMemoryStore {
         if repository_id != self.repository_id {
             return Err(invalid("Manifest discovery repository mismatch"));
         }
+        let (records, next_after) = self.manifest_page(after, limit).await?;
+        let mut page = ManifestDiscoveryPage {
+            next_after,
+            ..Default::default()
+        };
+        for record in records {
+            match record {
+                Ok(event) => page.records.push(ManifestReference {
+                    event_id: event.event_id,
+                    repository_id: event.repository_id,
+                    workspace_id: event.workspace_id,
+                    base_commit: event.base_commit,
+                    source_commit: event.source_commit,
+                    target_branch: event.target_branch,
+                    created_at: event.created_at,
+                    url: format!(
+                        "/api/repos/{repository_id}/change-manifests/{}",
+                        event.event_id
+                    ),
+                }),
+                Err(error) => page.errors.push(error),
+            }
+        }
+        Ok(page)
+    }
+
+    pub async fn manifest_page(
+        &self,
+        after: Option<&str>,
+        limit: usize,
+    ) -> io::Result<(
+        Vec<Result<ChangeManifest, ManifestDiscoveryError>>,
+        Option<String>,
+    )> {
         let after = after
             .map(|cursor| {
                 Uuid::parse_str(cursor.strip_suffix(".json").unwrap_or(cursor)).map_err(invalid)
@@ -164,45 +198,22 @@ impl RepositoryMemoryStore {
         let mut ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM repository_change_manifests WHERE repository_id=? AND (? IS NULL OR id>?) ORDER BY id LIMIT ?")
             .bind(self.repository_id).bind(after).bind(after).bind((limit+1) as i64)
             .fetch_all(&mut *conn).await.map_err(invalid)?;
-        let mut page = ManifestDiscoveryPage::default();
-        if ids.len() > limit {
-            page.next_after = Some(format!("{}.json", ids[limit - 1]));
-            ids.truncate(limit);
-        }
+        let next_after = (ids.len() > limit).then(|| format!("{}.json", ids[limit - 1]));
+        ids.truncate(limit);
+        let mut records = Vec::with_capacity(ids.len());
         for id in ids {
-            match self.event_on(&mut conn, id).await {
-                Ok(Some(event)) => page.records.push(ManifestReference {
-                    event_id: id,
-                    repository_id: event.repository_id,
-                    workspace_id: event.workspace_id,
-                    base_commit: event.base_commit,
-                    source_commit: event.source_commit,
-                    target_branch: event.target_branch,
-                    created_at: event.created_at,
-                    url: format!("/api/repos/{repository_id}/change-manifests/{id}"),
-                }),
-                result => page.errors.push(ManifestDiscoveryError {
+            records.push(match self.event_on(&mut conn, id).await {
+                Ok(Some(event)) => Ok(event),
+                result => Err(ManifestDiscoveryError {
                     filename: format!("{id}.json"),
                     error: match result {
                         Err(error) => error.to_string(),
                         _ => "Manifest disappeared".into(),
                     },
                 }),
-            }
+            });
         }
-        Ok(page)
-    }
-
-    pub(super) async fn validate_receipt_on(
-        &self,
-        conn: &mut SqliteConnection,
-        value: &WikiReconciliationReceipt,
-    ) -> io::Result<()> {
-        files::validate_receipt_identity(value)?;
-        if self.event_on(conn, value.event_id).await?.is_none() {
-            return Err(invalid("Cannot acknowledge an unknown semantic event"));
-        }
-        Ok(())
+        Ok((records, next_after))
     }
 }
 

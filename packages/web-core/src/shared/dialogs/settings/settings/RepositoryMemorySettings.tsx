@@ -24,13 +24,13 @@ export function RepositoryMemorySettings({
   projectId?: string;
   client: MachineClient;
 }) {
-  const { t, i18n } = useTranslation('settings');
+  const { t } = useTranslation('settings');
   const statuses: Record<RepositoryWikiStatus, string> = {
     disabled: t('repositoryMemory.status.disabled'),
     uninitialized: t('repositoryMemory.status.uninitialized'),
     initializing: t('repositoryMemory.status.initializing'),
-    current: t('repositoryMemory.status.current'),
-    stale: t('repositoryMemory.status.stale'),
+    available: t('repositoryMemory.status.available'),
+    unconfirmed: t('repositoryMemory.status.unconfirmed'),
     reconciling: t('repositoryMemory.status.reconciling'),
     error: t('repositoryMemory.status.error'),
   };
@@ -78,9 +78,10 @@ export function RepositoryMemorySettings({
   ]);
 
   const active =
-    state?.active_run_id != null ||
-    state?.bootstrap != null ||
-    state?.file_operation != null;
+    state?.status !== 'unconfirmed' &&
+    (state?.active_run_id != null ||
+      state?.bootstrap != null ||
+      state?.file_operation != null);
   const unsaved =
     state != null &&
     (enabled !== state.enabled ||
@@ -221,9 +222,7 @@ export function RepositoryMemorySettings({
         <PrimaryButton
           value={
             state?.wiki_exists
-              ? state.last_success
-                ? t('repositoryMemory.sync')
-                : t('repositoryMemory.adopt')
+              ? t('repositoryMemory.sync')
               : t('repositoryMemory.initialize')
           }
           disabled={cannotStart}
@@ -248,35 +247,16 @@ export function RepositoryMemorySettings({
           {t('repositoryMemory.files.pendingInstructions')}
         </p>
       )}
-      {!state?.last_success && (
-        <p className="text-sm text-low">{t('repositoryMemory.startHint')}</p>
-      )}
       {unsaved && (
         <p className="text-sm text-low" role="status">
           {t('repositoryMemory.unsaved')}
         </p>
       )}
-      <p className="text-sm text-low">
-        {t('repositoryMemory.lastSuccess', {
-          date: state?.last_success
-            ? new Date(state.last_success).toLocaleString(
-                i18n.resolvedLanguage || i18n.language
-              )
-            : t('repositoryMemory.none'),
-        })}
-      </p>
       <WikiQualityWarnings warnings={state?.quality_warnings} />
       {state?.unverified_before && (
         <p className="break-all text-sm text-low" role="status">
           {t('repositoryMemory.unverifiedBefore', {
             commit: state.unverified_before,
-          })}
-        </p>
-      )}
-      {state?.source_commit && (
-        <p className="break-all text-sm text-low">
-          {t('repositoryMemory.integratedSource', {
-            commit: state.source_commit,
           })}
         </p>
       )}

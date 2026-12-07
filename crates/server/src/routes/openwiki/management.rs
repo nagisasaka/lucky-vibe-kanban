@@ -281,8 +281,10 @@ async fn mutate(
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)?;
     let _lock = store.try_lock()?;
     let mut state = store.state().await?;
+    confirm_interrupted(deployment, &repo, &store, &mut state, false).await?;
     anyhow::ensure!(
         state.active_run_id.is_none()
+            && state.active_source_commit.is_none()
             && state.bootstrap.is_none()
             && state.file_operation.is_none(),
         "Repository maintenance is active"
@@ -299,11 +301,6 @@ async fn mutate(
     if let Some((path, _)) = save {
         ensure_configuration_clean(deployment, &repo, source, &[path])?;
     }
-    recover_integrations(&store, &repo.path).await?;
-    anyhow::ensure!(
-        !unresolved_integration(&store).await?,
-        "Source integration is unresolved"
-    );
     let storage = deployment
         .git()
         .storage_identity(&repo.path)?
@@ -401,7 +398,7 @@ async fn mutate(
         state.maintenance_session_id = None;
         store.save_state(&state).await?;
         drop(preparation);
-        recover(deployment, &repo, &store, &mut state).await
+        finish_file_operation(deployment, &repo, &store, &mut state, true).await
     }
     .await;
     if let Err(error) = &result
@@ -424,15 +421,17 @@ async fn mutate(
             },
         )
         .await?;
+        release_maintenance(deployment, workspace.id);
     }
     result
 }
 
-pub(super) async fn recover(
+pub(super) async fn finish_file_operation(
     deployment: &DeploymentImpl,
     repo: &Repo,
     store: &RepositoryMemoryStore,
     state: &mut RepositoryMemoryState,
+    publish: bool,
 ) -> anyhow::Result<()> {
     let operation = state
         .file_operation
@@ -460,92 +459,61 @@ pub(super) async fn recover(
         source_commit: &operation.source,
         run_id: operation.id,
     };
-    let result = services::services::openwiki::publish_repository_files(
-        deployment.git(),
-        store,
-        &request,
-        Some(&operation.paths),
-    )
-    .await;
-    if let Err(error) = &result {
-        state.error = Some(format!("OpenWiki file publication unresolved: {error:#}"));
-        state.status = RepositoryWikiStatus::Error;
-        if store.publication(operation.id).await?.is_none() {
-            // No durable publication exists, so canonical Git was never touched.
-            // Settle this failed candidate and permit a deliberate fresh request.
-            state.file_operation = None;
-            let outcome = db::models::workspace_usage::WorkspaceExecutionResult {
-                status: db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Failed,
-                completed_at: chrono::Utc::now(),
-                error: state.error.clone(),
-                wiki_commit: None,
-                no_op: false,
-            };
-            let mut tx = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
-            Workspace::save_execution_result_on(
-                &mut tx,
-                operation.workspace_id,
-                db::models::workspace_usage::OPENWIKI_SYNC,
-                Some(operation.id),
-                &outcome,
-            )
-            .await?;
-            store.save_reconciliation_on(&mut tx, state, &[]).await?;
-            db::ui_changes::commit(
-                tx,
-                &deployment.db().pool,
-                db::ui_changes::UiChange::Workspaces,
-            )
-            .await?;
-        } else {
-            store.save_state(state).await?;
+    let mut result = Err(anyhow::anyhow!(
+        "OpenWiki file operation interrupted before publication"
+    ));
+    if publish {
+        result = services::services::openwiki::publish_repository_files(
+            deployment.git(),
+            store,
+            &request,
+            Some(&operation.paths),
+        )
+        .await;
+    }
+    if result.is_err() {
+        match services::services::openwiki::inspect_wiki_publication(
+            deployment.git(),
+            store,
+            &repo.path,
+            &operation.branch,
+            &operation.source,
+            operation.id,
+        )
+        .await
+        {
+            Ok(Some(published)) => result = Ok(published),
+            Ok(None) => {}
+            Err(error) => {
+                state.error = Some(format!("OpenWiki file publication unconfirmed: {error:#}"));
+                store.save_state(state).await?;
+                return Err(error);
+            }
         }
     }
-    let (wiki_commit, no_op) = result?;
-    let outcome = db::models::workspace_usage::WorkspaceExecutionResult {
-        status: db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Succeeded,
-        completed_at: chrono::Utc::now(),
-        error: None,
-        wiki_commit,
-        no_op,
+    use db::models::workspace_usage::{
+        WorkspaceExecutionResult, WorkspaceExecutionTerminalStatus as Status,
     };
-    if operation.delete {
-        state.source_commit = None;
-        state.wiki_commit = None;
-        state.last_success = None;
+    let outcome = WorkspaceExecutionResult {
+        status: if result.is_ok() {
+            Status::Succeeded
+        } else {
+            Status::Failed
+        },
+        completed_at: chrono::Utc::now(),
+        error: result.as_ref().err().map(|error| format!("{error:#}")),
+        wiki_commit: result.as_ref().ok().and_then(|(commit, _)| commit.clone()),
+        no_op: result.as_ref().is_ok_and(|(_, no_op)| *no_op),
+    };
+    if operation.delete && result.is_ok() {
         state.applied_wiki_instructions_digest = None;
         state.applied_wiki_instructions_override = None;
         state.unverified_before = None;
-        state.wiki_exists = false;
         state.generation_suppressed = true;
-        state.rebuild_reference = None;
-        state.active_source_commit = None;
-        state.active_event_ids.clear();
-        state.active_sync_input_digest = None;
-        state.active_sync_scope = RepositoryWikiSyncScope::default();
-        state.maintenance_workspace_id = None;
-        state.maintenance_session_id = None;
-        state.status = if state.enabled {
-            RepositoryWikiStatus::Uninitialized
-        } else {
-            RepositoryWikiStatus::Disabled
-        };
-    }
-    if operation.delete {
         state.quality_warnings.clear();
-    }
-    if !operation.delete {
-        state.status = if !state.enabled {
-            RepositoryWikiStatus::Disabled
-        } else if state.last_success.is_none() {
-            RepositoryWikiStatus::Uninitialized
-        } else {
-            RepositoryWikiStatus::Stale
-        };
     }
     state.file_operation = None;
     state.error = None;
-    state.maintenance_workspace_id = None;
     state.maintenance_session_id = None;
     let mut tx = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
     Workspace::save_execution_result_on(
@@ -556,13 +524,17 @@ pub(super) async fn recover(
         &outcome,
     )
     .await?;
-    store.save_reconciliation_on(&mut tx, state, &[]).await?;
+    store.save_state_on(&mut tx, state).await?;
     db::ui_changes::commit(
         tx,
         &deployment.db().pool,
         db::ui_changes::UiChange::Workspaces,
     )
     .await?;
+    release_maintenance(deployment, operation.workspace_id);
+    if publish {
+        result?;
+    }
     Ok(())
 }
 
@@ -881,11 +853,7 @@ mod tests {
         let visible = super::super::canonical_snapshot(deployment, repo.id).await?;
         assert!(!visible.exists && visible.index.is_none() && visible.pages.is_empty());
         assert_eq!(state.status, RepositoryWikiStatus::Uninitialized);
-        assert!(
-            state.last_success.is_none()
-                && state.wiki_commit.is_none()
-                && state.file_operation.is_none()
-        );
+        assert!(state.file_operation.is_none());
         assert_eq!(
             std::fs::read_to_string(root.join(files::INSTRUCTIONS))?,
             "new saved instructions"
@@ -904,7 +872,9 @@ mod tests {
             git(&root, &["show", &format!("{source}:openwiki/old.md")])
                 .contains("Operational knowledge")
         );
-        super::super::recover_repository(deployment, &repo).await?;
+        let mut interrupted = store.state().await?;
+        super::super::confirm_interrupted(deployment, &repo, &store, &mut interrupted, false)
+            .await?;
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs")
             .fetch_one(&deployment.db().pool)
             .await?;

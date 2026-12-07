@@ -139,12 +139,30 @@ pub async fn ensure_wiki_board_link_for_project(
 /// Release completed reservations only after all processes and product cleanup
 /// have settled. Keep historical ownership/results for inspection and attribution.
 pub async fn release_completed(pool: &SqlitePool) -> anyhow::Result<Vec<Workspace>> {
+    release_execution_workspaces(pool, None).await
+}
+
+pub async fn release_completed_workspace(
+    pool: &SqlitePool,
+    id: Uuid,
+) -> anyhow::Result<Option<Workspace>> {
+    Ok(release_execution_workspaces(pool, Some(id)).await?.pop())
+}
+
+async fn release_execution_workspaces(
+    pool: &SqlitePool,
+    id: Option<Uuid>,
+) -> anyhow::Result<Vec<Workspace>> {
     let mut released = Vec::new();
     // Compare the persisted JSON bytes, not a re-serialized struct: older
     // records may omit optional fields or use a different property order.
-    let rows: Vec<(Uuid, String)> = sqlx::query_as(
-        "SELECT id,execution_owner FROM workspaces WHERE usage='execution_only' AND execution_owner IS NOT NULL",
-    ).fetch_all(pool).await?;
+    let rows: Vec<(Uuid, String)> = if let Some(id) = id {
+        sqlx::query_as("SELECT id,execution_owner FROM workspaces WHERE id=? AND usage='execution_only' AND execution_owner IS NOT NULL")
+            .bind(id).fetch_all(pool).await?
+    } else {
+        sqlx::query_as("SELECT id,execution_owner FROM workspaces WHERE usage='execution_only' AND execution_owner IS NOT NULL")
+            .fetch_all(pool).await?
+    };
     for (id, expected_owner) in rows {
         let Some(workspace) = Workspace::find_by_id(pool, id).await? else {
             continue;

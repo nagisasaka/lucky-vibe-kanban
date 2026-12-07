@@ -796,7 +796,26 @@ impl GitService {
     ) -> Result<String, GitServiceError> {
         // Manual merge and Wiki publication participate in the same short
         // storage-scoped guard as exact-R Integration, even with Memory disabled.
-        let _publication_guard = self.try_publication_guard(base_worktree_path)?;
+        let guard = self.try_publication_guard(base_worktree_path)?;
+        self.merge_changes_guarded(
+            &guard,
+            task_worktree_path,
+            task_branch_name,
+            base_branch_name,
+            commit_message,
+        )
+    }
+
+    /// Publish using the same guard held while preparing the candidate.
+    pub fn merge_changes_guarded(
+        &self,
+        guard: &publication::GitPublicationGuard,
+        task_worktree_path: &Path,
+        task_branch_name: &str,
+        base_branch_name: &str,
+        commit_message: &str,
+    ) -> Result<String, GitServiceError> {
+        let base_worktree_path = &guard.root;
         // Open the repositories
         let task_repo = self.open_repo(task_worktree_path)?;
         let base_repo = self.open_repo(base_worktree_path)?;

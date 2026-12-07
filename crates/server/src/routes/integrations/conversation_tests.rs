@@ -8,28 +8,6 @@ use executors::{executors::BaseCodingAgent, profile::ExecutorConfig};
 
 use super::*;
 
-#[test]
-fn repository_native_wiki_update_keeps_saved_override_pending() {
-    let mut state = utils::repository_memory::RepositoryMemoryState {
-        wiki_instructions: Some("override".into()),
-        applied_wiki_instructions_digest: Some("prior".into()),
-        ..Default::default()
-    };
-    note_repository_native_wiki_update(&mut state, "code", Some("code"), false);
-    assert_eq!(
-        state.applied_wiki_instructions_digest.as_deref(),
-        Some("prior")
-    );
-    note_repository_native_wiki_update(&mut state, "code", Some("wiki"), true);
-    assert_eq!(
-        state.applied_wiki_instructions_digest.as_deref(),
-        Some("prior")
-    );
-    note_repository_native_wiki_update(&mut state, "code", Some("wiki"), false);
-    assert!(state.applied_wiki_instructions_digest.is_none());
-    assert_eq!(state.wiki_instructions.as_deref(), Some("override"));
-}
-
 #[tokio::test]
 #[ignore = "fresh isolated instance only; no provider or live service"]
 async fn isolated_conversation_repair_publication_drift_and_idempotence() -> anyhow::Result<()> {

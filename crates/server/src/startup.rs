@@ -237,7 +237,9 @@ async fn initialize_deployment_with_address(
     recover_stale_workflow_runs_with_boundary(&deployment.db().pool, &workflow_boundary)
         .await
         .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    crate::routes::openwiki::spawn_recovery_monitor(deployment.clone());
+    crate::routes::openwiki::confirm_startup(&deployment)
+        .await
+        .map_err(DeploymentError::Other)?;
     // Start the event-driven workflow completion watcher. This eliminates the
     // need for HTTP polling to advance workflow runs when agent executions
     // complete — instead each execution's exit-monitor publishes an event that

@@ -98,7 +98,8 @@ pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<
         let state = RepositoryMemoryStore::state_on(conn, repo_id).await?;
         if let Some(state) = state
             && state.maintenance_workspace_id == Some(id)
-            && (state.active_run_id.is_some()
+            && (state.active_source_commit.is_some()
+                || state.active_run_id.is_some()
                 || state.bootstrap.is_some()
                 || state.file_operation.is_some())
         {

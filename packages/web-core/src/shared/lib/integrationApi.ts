@@ -64,17 +64,8 @@ export const integrationApi = {
   },
 };
 
-export function integrationCanRecover(
-  status: string,
-  published: boolean,
-  wikiResult: string | null
-): boolean {
-  return (
-    ['recovery_required', 'post_processing'].includes(status) ||
-    (status === 'succeeded' &&
-      published &&
-      !!wikiResult?.startsWith('Wiki receipt pending:'))
-  );
+export function integrationCanRecover(status: string): boolean {
+  return ['recovery_required', 'post_processing'].includes(status);
 }
 
 export function integrationCanCancel(
@@ -135,19 +126,19 @@ export function integrationStatusLabel(
 }
 
 export function integrationWikiLabel(
-  result: string | null,
+  payload: IntegrationRun['payload'],
   t: (key: string) => string
 ): string {
-  if (!result) return t('common:integrationPanel.notScheduled');
-  if (result === 'disabled') return t('common:integrationPanel.wikiDisabled');
-  if (result === 'Wiki included in published candidate')
-    return t('common:integrationPanel.wikiIncluded');
-  if (
-    result.startsWith('Wiki receipt pending:') ||
-    result.startsWith('semantic outbox pending:')
-  )
-    return t('common:integrationPanel.wikiPending');
-  return t('common:integrationPanel.wikiResultRecorded');
+  if (!payload.wiki_enabled) return t('common:integrationPanel.wikiDisabled');
+  const request = payload.publication_request;
+  if (!payload.published) return t('common:integrationPanel.notPublished');
+  if (!request?.wiki_commit)
+    return t('common:integrationPanel.wikiUnconfirmed');
+  return t(
+    request.wiki_commit === request.code_commit
+      ? 'common:integrationPanel.wikiNoChange'
+      : 'common:integrationPanel.wikiIncluded'
+  );
 }
 
 export function integrationSelectionIsCurrent(

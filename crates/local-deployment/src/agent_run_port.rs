@@ -436,13 +436,17 @@ impl LocalAgentRunPort {
         if snapshot.state.status.is_terminal() {
             return Ok(snapshot);
         }
-        if snapshot.state.status != AgentRunStatus::Pending {
+        let (request, attempt) = self.load_request(agent_run_id).await?;
+        if !matches!(
+            snapshot.state.status,
+            AgentRunStatus::Pending | AgentRunStatus::Starting
+        ) || !self.confirmed_prelaunch(&attempt).await?
+        {
             return Err(AgentRunPortError::Rejected(format!(
                 "cannot fail setup gate for active AgentRun {agent_run_id}"
             )));
         }
 
-        let (request, attempt) = self.load_request(agent_run_id).await?;
         self.terminalize_failure(
             &request,
             &attempt,
@@ -1097,11 +1101,7 @@ impl LocalAgentRunPort {
                         || state
                             .active_run_id
                             .is_some_and(|id| id != request.agent_run_id)
-                        || !matches!(
-                            state.status,
-                            utils::repository_memory::RepositoryWikiStatus::Initializing
-                                | utils::repository_memory::RepositoryWikiStatus::Reconciling
-                        )
+                        || state.error.is_some()
                     {
                         return Err(AgentRunPortError::Rejected("This workspace belongs to repository maintenance. Use Sync Wiki to start a fenced maintenance run.".into()));
                     } else {
@@ -3152,7 +3152,10 @@ impl LocalAgentRunPort {
         let runs: Vec<Uuid> = sqlx::query_scalar(
             "SELECT a.agent_run_id FROM agent_process_registry p \
              JOIN agent_run_attempts a ON a.id=p.run_attempt_id \
-             WHERE ((p.launch_requested=1 AND p.registry_status='reserved') \
+             JOIN agent_runs r ON r.id=a.agent_run_id \
+             JOIN workspaces w ON w.id=r.workspace_id \
+             WHERE (COALESCE(json_extract(w.execution_owner,'$.kind'),'')!='openwiki_sync' OR p.starting_failure_pending=1) \
+             AND ((p.launch_requested=1 AND p.registry_status='reserved') \
              OR (p.registry_status='not_started' AND p.starting_failure_pending=1)) AND p.host_endpoint IS NULL \
              AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number) \
              AND (a.status IN ('pending','starting') OR (a.status='failed' AND p.starting_failure_pending=1))")

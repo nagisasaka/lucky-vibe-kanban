@@ -1185,7 +1185,6 @@ async fn integration_reads_separate_validation_publication_and_current_wiki_evid
         .unwrap();
     sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,'/fixture/no-checkout','remote-mcp-test','Test repo')").bind(repo).execute(&pool).await.unwrap();
     let payload = IntegrationPayload {
-        wiki_result: Some("all selected semantic events acknowledged by OpenWiki".into()),
         ..Default::default()
     };
     for index in 1..=105u128 {

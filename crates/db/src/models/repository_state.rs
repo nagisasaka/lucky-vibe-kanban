@@ -8,8 +8,7 @@ use sqlx::{Connection, SqliteConnection, SqlitePool};
 use utils::{
     git_record_paths::GitRecordPaths,
     repository_memory::{
-        self as files, MemoryIntegration, RepositoryMemoryRun, RepositoryMemoryState,
-        WikiPublication, WikiReconciliationReceipt,
+        self as files, RepositoryMemoryRun, RepositoryMemoryState, WikiPublication,
     },
 };
 use uuid::Uuid;
@@ -33,6 +32,21 @@ impl Deref for RepositoryMemoryStore {
 
 fn invalid(error: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+}
+
+fn state_json(state: &RepositoryMemoryState) -> io::Result<String> {
+    let mut payload = serde_json::to_value(state).map_err(invalid)?;
+    if let Some(fields) = payload.as_object_mut() {
+        for field in [
+            "status",
+            "wiki_exists",
+            "wiki_instructions_pending",
+            "coding_errors",
+        ] {
+            fields.remove(field);
+        }
+    }
+    Ok(payload.to_string())
 }
 
 impl RepositoryMemoryStore {
@@ -203,47 +217,24 @@ impl RepositoryMemoryStore {
     pub async fn initialize_defaults(&self, target: Option<String>) -> io::Result<()> {
         let _lock = self.try_lock()?;
         let mut conn = self.connection().await?;
-        sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING").bind(self.repository_id).bind(serde_json::to_string(&RepositoryMemoryState::enabled_defaults(target)).map_err(invalid)?).execute(&mut *conn).await.map_err(invalid)?;
+        sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?) ON CONFLICT(repository_id) DO NOTHING").bind(self.repository_id).bind(state_json(&RepositoryMemoryState::enabled_defaults(target))?).execute(&mut *conn).await.map_err(invalid)?;
         Ok(())
     }
 
     pub async fn save_state(&self, state: &RepositoryMemoryState) -> io::Result<()> {
-        self.save_reconciliation(state, &[]).await
+        self.save_state_on(&mut *self.connection().await?, state)
+            .await
     }
 
-    pub async fn save_reconciliation(
-        &self,
-        state: &RepositoryMemoryState,
-        receipts: &[WikiReconciliationReceipt],
-    ) -> io::Result<()> {
-        let mut conn = self.connection().await?;
-        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(invalid)?;
-        self.save_reconciliation_on(&mut tx, state, receipts)
-            .await?;
-        tx.commit().await.map_err(invalid)
-    }
-
-    pub async fn save_reconciliation_on(
+    pub async fn save_state_on(
         &self,
         conn: &mut SqliteConnection,
         state: &RepositoryMemoryState,
-        receipts: &[WikiReconciliationReceipt],
     ) -> io::Result<()> {
         if state.version != 1 {
             return Err(invalid("Unsupported repository state version"));
         }
-        for receipt in receipts {
-            self.validate_receipt_on(conn, receipt).await?;
-            self.save_on(
-                conn,
-                "repository_wiki_receipts",
-                receipt.event_id,
-                receipt,
-                true,
-            )
-            .await?;
-        }
-        let json = serde_json::to_string(state).map_err(invalid)?;
+        let json = state_json(state)?;
         if json.len() > 128 * 1024 {
             return Err(invalid("Operational state is too large"));
         }
@@ -317,22 +308,6 @@ impl RepositoryMemoryStore {
         tx.commit().await.map_err(invalid)
     }
 
-    pub async fn integrations(&self) -> io::Result<Vec<MemoryIntegration>> {
-        let rows: Vec<String> = sqlx::query_scalar(
-            "SELECT payload FROM repository_integrations WHERE repository_id=? ORDER BY id",
-        )
-        .bind(self.repository_id)
-        .fetch_all(&mut *self.connection().await?)
-        .await
-        .map_err(invalid)?;
-        rows.into_iter()
-            .map(|json| serde_json::from_str(&json).map_err(invalid))
-            .collect()
-    }
-    pub async fn save_integration(&self, value: &MemoryIntegration) -> io::Result<()> {
-        self.save("repository_integrations", value.id, value, true)
-            .await
-    }
     pub async fn publication(&self, id: Uuid) -> io::Result<Option<WikiPublication>> {
         let value: Option<WikiPublication> = self.get("repository_wiki_publications", id).await?;
         if value.as_ref().is_some_and(|value| value.run_id != id) {
@@ -345,33 +320,32 @@ impl RepositoryMemoryStore {
         self.save("repository_wiki_publications", value.run_id, value, false)
             .await
     }
-    pub async fn receipt(&self, id: Uuid) -> io::Result<Option<WikiReconciliationReceipt>> {
-        let value: Option<WikiReconciliationReceipt> =
-            self.get("repository_wiki_receipts", id).await?;
-        if value.as_ref().is_some_and(|value| value.event_id != id) {
-            return Err(invalid("Receipt identity mismatch"));
-        }
-        Ok(value)
-    }
-    pub async fn acknowledge(&self, value: &WikiReconciliationReceipt) -> io::Result<()> {
-        let mut conn = self.connection().await?;
-        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await.map_err(invalid)?;
-        self.validate_receipt_on(&mut tx, value).await?;
-        self.save_on(
-            &mut tx,
-            "repository_wiki_receipts",
-            value.event_id,
-            value,
-            true,
-        )
-        .await?;
-        tx.commit().await.map_err(invalid)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_legacy_state_and_omits_retired_fields_on_save() {
+        let state: RepositoryMemoryState = serde_json::from_value(serde_json::json!({
+            "version": 1, "enabled": true, "status": "stale", "target_branch": "main",
+            "source_commit": "old", "last_success": null, "wiki_instructions": "keep",
+            "active_sync_scope": {"type": "pending_changes"},
+            "generation_suppressed": true
+        }))
+        .unwrap();
+        assert!(state.generation_suppressed);
+        assert_eq!(state.wiki_instructions.as_deref(), Some("keep"));
+        assert!(matches!(
+            state.active_sync_scope,
+            utils::repository_memory::RepositoryWikiSyncScope::PendingChanges
+        ));
+        let stored: serde_json::Value = serde_json::from_str(&state_json(&state).unwrap()).unwrap();
+        for retired in ["status", "source_commit", "last_success", "wiki_exists"] {
+            assert!(stored.get(retired).is_none());
+        }
+    }
+
     #[tokio::test]
     async fn new_repository_memory_is_enabled_without_starting_maintenance_and_preserves_opt_out() {
         let temp = tempfile::tempdir().unwrap();
@@ -384,7 +358,6 @@ mod tests {
         assert!(state.enabled);
         assert_eq!(state.target_branch.as_deref(), Some("main"));
         assert!(state.active_run_id.is_none());
-        assert!(state.last_success.is_none());
         let opted_out = RepositoryMemoryState {
             target_branch: Some("custom".into()),
             ..Default::default()
@@ -397,154 +370,5 @@ mod tests {
         let state = store.state().await.unwrap();
         assert!(!state.enabled);
         assert_eq!(state.target_branch.as_deref(), Some("custom"));
-    }
-
-    #[tokio::test]
-    async fn operational_state_is_atomic_and_durable() {
-        use utils::repository_memory::{
-            ChangeManifest, ReconciliationResult, RepositoryWikiStatus, SemanticChanges,
-        };
-        let temp = tempfile::tempdir().unwrap();
-        let files = files::RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let pool = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(temp.path().join("fixture.sqlite"))
-                    .create_if_missing(true),
-            )
-            .await
-            .unwrap();
-        crate::run_migrations(&pool).await.unwrap();
-        let repo = Uuid::new_v4();
-        sqlx::query("INSERT INTO repos(id,path,name,display_name) VALUES(?,?,'fixture','Fixture')")
-            .bind(repo)
-            .bind(temp.path().to_string_lossy().as_ref())
-            .execute(&pool)
-            .await
-            .unwrap();
-        let event = ChangeManifest {
-            version: 1,
-            event_id: Uuid::new_v4(),
-            repository_id: repo,
-            workspace_id: Uuid::new_v4(),
-            task_id: None,
-            created_at: chrono::Utc::now(),
-            base_commit: "a".repeat(40),
-            source_commit: "b".repeat(40),
-            target_branch: Some("main".into()),
-            changed_paths: vec!["source.rs".into()],
-            semantics: SemanticChanges {
-                goal: "Preserve development intent".into(),
-                summary: "fix: fixture".into(),
-                ..Default::default()
-            },
-        };
-        let state = RepositoryMemoryState::enabled_defaults(Some("main".into()));
-        let integration = MemoryIntegration {
-            id: Uuid::new_v4(),
-            event_ids: vec![event.event_id],
-            target_branch: "main".into(),
-            before_commit: event.base_commit.clone(),
-            integrated_commit: None,
-            source_error: None,
-        };
-        let publication = WikiPublication {
-            quality_warnings: Vec::new(),
-            run_id: Uuid::new_v4(),
-            source_commit: event.source_commit.clone(),
-            target_branch: "main".into(),
-            maintenance_commit: Some("c".repeat(40)),
-            no_op: false,
-        };
-        let receipt = WikiReconciliationReceipt {
-            event_id: event.event_id,
-            reconciled_at: chrono::Utc::now(),
-            target_commit: event.source_commit.clone(),
-            wiki_commit: None,
-            result: ReconciliationResult::Failed,
-            error: Some("retry needed".into()),
-        };
-        let store = RepositoryMemoryStore::with_artifacts(&pool, repo, files);
-        store.publish_event(&event).await.unwrap();
-        store.save_state(&state).await.unwrap();
-        store.save_integration(&integration).await.unwrap();
-        store.save_publication(&publication).await.unwrap();
-        store.acknowledge(&receipt).await.unwrap();
-        assert_eq!(
-            serde_json::to_value(&store.integrations().await.unwrap()[0]).unwrap(),
-            serde_json::to_value(&integration).unwrap()
-        );
-        // Retrying the same publication is idempotent; changing it is rejected.
-        store.save_publication(&publication).await.unwrap();
-        let mut conflicting = publication.clone();
-        conflicting.no_op = true;
-        assert!(store.save_publication(&conflicting).await.is_err());
-        // Receipt and completed Wiki state are one transaction.
-        let mut completed = state.clone();
-        completed.status = RepositoryWikiStatus::Current;
-        let mut success = receipt.clone();
-        success.result = ReconciliationResult::NoOp;
-        success.error = None;
-        sqlx::query("CREATE TRIGGER fail_completion BEFORE UPDATE ON repository_wiki_state BEGIN SELECT RAISE(ABORT,'fixture interruption'); END").execute(&pool).await.unwrap();
-        assert!(
-            store
-                .save_reconciliation(&completed, std::slice::from_ref(&success))
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            store.receipt(event.event_id).await.unwrap().unwrap().result,
-            ReconciliationResult::Failed
-        );
-        sqlx::query("DROP TRIGGER fail_completion")
-            .execute(&pool)
-            .await
-            .unwrap();
-        store
-            .save_reconciliation(&completed, &[success])
-            .await
-            .unwrap();
-        assert_eq!(
-            store.receipt(event.event_id).await.unwrap().unwrap().result,
-            ReconciliationResult::NoOp
-        );
-        pool.close().await;
-        let reopened = sqlx::sqlite::SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(
-                sqlx::sqlite::SqliteConnectOptions::new()
-                    .filename(temp.path().join("fixture.sqlite")),
-            )
-            .await
-            .unwrap();
-        let durable = RepositoryMemoryStore::with_artifacts(
-            &reopened,
-            repo,
-            files::RepositoryMemoryStore::paths_for_repository(repo),
-        );
-        assert_eq!(
-            durable.state().await.unwrap().status,
-            RepositoryWikiStatus::Current
-        );
-        assert_eq!(
-            durable
-                .receipt(event.event_id)
-                .await
-                .unwrap()
-                .unwrap()
-                .result,
-            ReconciliationResult::NoOp
-        );
-        assert_eq!(
-            durable
-                .publication(publication.run_id)
-                .await
-                .unwrap()
-                .unwrap()
-                .maintenance_commit,
-            publication.maintenance_commit
-        );
-        reopened.close().await;
     }
 }

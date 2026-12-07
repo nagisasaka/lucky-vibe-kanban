@@ -17,26 +17,27 @@ use axum::{
 };
 use db::models::{
     agent_runtime::AgentRunRecord,
-    pull_request::PullRequest,
     repo::Repo,
     session::{CreateSession, Session},
     workspace::Workspace,
     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
 };
 use deployment::Deployment;
-use executors::{executors::BaseCodingAgent, profile::ExecutorConfig, runtime::AgentRunStatus};
+use executors::{
+    executors::BaseCodingAgent,
+    profile::ExecutorConfig,
+    runtime::{AgentRunPort, AgentRunPortError, AgentRunStatus},
+};
 use serde::Deserialize;
 use services::services::{
     container::ContainerService,
     openwiki::{OpenWikiAdapter, completion::WriterPhase},
-    repository_memory::{pending_events, recover_integrations, unresolved_integration},
 };
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use utils::{
     repository_memory::{
-        ReconciliationResult, RepositoryMemoryState, RepositoryWikiStatus, RepositoryWikiSyncScope,
-        WikiReconciliationReceipt, reject_symlinks,
+        RepositoryMemoryState, RepositoryWikiStatus, RepositoryWikiSyncScope, reject_symlinks,
     },
     response::ApiResponse,
 };
@@ -98,18 +99,6 @@ pub(crate) fn validate_frozen_instructions(state: &RepositoryMemoryState) -> any
     }
 }
 
-pub(crate) fn instructions_require_force(state: &RepositoryMemoryState) -> bool {
-    matches!(
-        state.active_sync_scope,
-        RepositoryWikiSyncScope::PendingChanges
-    ) && state.active_wiki_instructions.as_ref().is_some_and(|text| {
-        match &state.applied_wiki_instructions_digest {
-            Some(previous) => *previous != instructions_digest(text),
-            None => state.wiki_instructions.is_some(),
-        }
-    })
-}
-
 async fn repo(deployment: &DeploymentImpl, id: Uuid) -> Result<Repo, ApiError> {
     Repo::find_by_id(&deployment.db().pool, id)
         .await?
@@ -150,21 +139,6 @@ pub(crate) async fn status_snapshot(
             Some(digest) => *digest != instructions_digest(&effective),
             None => state.wiki_instructions.is_some(),
         };
-        let pending = match &store {
-            Some(store) => {
-                unresolved_integration(store).await.map_err(api_error)?
-                    || !pending_events(store, branch)
-                        .await
-                        .map_err(api_error)?
-                        .is_empty()
-            }
-            None => false,
-        };
-        let source_matches = state
-            .wiki_commit
-            .as_deref()
-            .or(state.source_commit.as_deref())
-            == Some(&head);
         let exists = if state.generation_suppressed {
             !services::services::openwiki::management::generated_paths(&repo.path, &head)
                 .map_err(api_error)?
@@ -174,13 +148,43 @@ pub(crate) async fn status_snapshot(
                 .map_err(api_error)?
         };
         state.wiki_exists = exists;
-        state.status = state.derived_status(
-            exists,
-            pending || state.wiki_instructions_pending,
-            source_matches,
-        );
         current_source = Some(head);
     }
+    let pool = &deployment.db().pool;
+    let result = match state.maintenance_workspace_id {
+        Some(id) => Workspace::find_by_id(pool, id)
+            .await?
+            .and_then(|ws| ws.execution_owner)
+            .and_then(|owner| owner.0.result),
+        None => None,
+    };
+    let interrupted = match state.active_run_id {
+        Some(id) => AgentRunRecord::find(pool, id)
+            .await?
+            .is_none_or(|run| run.status.is_terminal() || run.status == AgentRunStatus::Pending),
+        None => {
+            state.file_operation.is_some()
+                || (state.active_source_commit.is_some() && state.bootstrap.is_none())
+        }
+    };
+    state.status = if !state.enabled {
+        RepositoryWikiStatus::Disabled
+    } else if state.bootstrap.is_some() {
+        RepositoryWikiStatus::Initializing
+    } else if interrupted || (state.active_run_id.is_some() && state.error.is_some()) {
+        RepositoryWikiStatus::Unconfirmed
+    } else if state.active_run_id.is_some() {
+        RepositoryWikiStatus::Reconciling
+    } else if let Some(result) = result.filter(|result| result.error.is_some()) {
+        state.error = result.error;
+        RepositoryWikiStatus::Error
+    } else if state.error.is_some() {
+        RepositoryWikiStatus::Error
+    } else if state.wiki_exists {
+        RepositoryWikiStatus::Available
+    } else {
+        RepositoryWikiStatus::Uninitialized
+    };
     Ok((state, current_source))
 }
 
@@ -261,33 +265,28 @@ pub(crate) async fn configure_checked(
     if expected.is_some_and(|v| v != settings_token(&state)) {
         return Err(ApiError::Conflict("Wiki settings changed; reload".into()));
     }
-    if state.active_run_id.is_some() || state.bootstrap.is_some() || state.file_operation.is_some()
+    confirm_interrupted(&deployment, &repo, &store, &mut state, false)
+        .await
+        .map_err(api_error)?;
+    if state.active_run_id.is_some()
+        || state.active_source_commit.is_some()
+        || state.bootstrap.is_some()
+        || state.file_operation.is_some()
     {
         return Err(api_error(
             "Repository maintenance is active; stop or finish that AgentRun before changing configuration",
         ));
     }
     let branch_changed = state.target_branch.as_deref() != Some(&request.target_branch);
-    let changed = branch_changed || state.output_language != request.output_language;
     if branch_changed {
-        state.source_commit = None;
-        state.wiki_commit = None;
-        state.last_success = None;
         state.unverified_before = None;
+        state.quality_warnings.clear();
+        state.maintenance_workspace_id = None;
     }
     state.enabled = request.enabled;
     state.target_branch = Some(request.target_branch);
     state.output_language = request.output_language;
-    if !state.enabled {
-        state.status = RepositoryWikiStatus::Disabled;
-    } else if state.last_success.is_none() {
-        state.status = RepositoryWikiStatus::Uninitialized;
-    } else if changed || state.status == RepositoryWikiStatus::Disabled {
-        state.status = RepositoryWikiStatus::Stale;
-    }
-    if state.status != RepositoryWikiStatus::Error {
-        state.error = None;
-    }
+    state.error = None;
     store.save_state(&state).await?;
     drop(_lock);
     Ok(())
@@ -353,7 +352,10 @@ fn check_sync_available(state: &RepositoryMemoryState) -> anyhow::Result<()> {
     if !state.enabled {
         bail!("Enable OpenWiki first");
     }
-    if state.active_run_id.is_some() || state.bootstrap.is_some() || state.file_operation.is_some()
+    if state.active_run_id.is_some()
+        || state.active_source_commit.is_some()
+        || state.bootstrap.is_some()
+        || state.file_operation.is_some()
     {
         bail!(
             "Repository maintenance already has an active AgentRun; inspect its workspace or wait for recovery"
@@ -368,10 +370,6 @@ fn check_sync_target(
     initial: bool,
     expected: Option<(&str, &str)>,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        state.artifact_cleanup.is_none(),
-        "Repository artifact cleanup is pending; let the existing monitor retry before new Wiki work"
-    );
     if let Some((branch, commit)) = expected {
         anyhow::ensure!(
             state.target_branch.as_deref() == Some(branch) && source == commit,
@@ -446,15 +444,14 @@ async fn start_request(
         .into_owned();
     let pending = integration_busy(&deployment.db().pool, &storage).await?;
     if pending {
-        bail!(
-            "Auto-merge publication/semantic outbox is still being reconciled; source is retained"
-        );
+        bail!("Auto-merge publication is still being reconciled; source is retained");
     }
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)?;
     let _lock = store
         .try_lock()
         .context("Another repository maintainer is starting or publishing")?;
     let mut state = store.state().await?;
+    confirm_interrupted(deployment, &repo, &store, &mut state, false).await?;
     check_sync_available(&state)?;
     // Validate user input before reserving a writer or changing error/freshness state.
     let branch = state
@@ -512,7 +509,6 @@ async fn start_request(
     .await;
     if let Err(error) = result {
         state = store.state().await?;
-        state.status = RepositoryWikiStatus::Error;
         state.error = Some(format!("{error:#}"));
         store.save_state(&state).await?;
         return Err(error);
@@ -535,45 +531,10 @@ async fn prepare_run(
         .target_branch
         .clone()
         .context("Choose an integration branch")?;
-    recover_integrations(store, &repo.path).await?;
-    if unresolved_integration(store).await? {
-        bail!(
-            "A source integration has no confirmed outcome. Finish/retry that source merge before Wiki reconciliation; its semantic events have not been acknowledged."
-        );
-    }
     if deployment.git().is_remote_branch(&repo.path, &branch)? {
         bail!("Wiki publication requires a local integrated branch; fetch/integrate source first");
     }
     let source = source.to_owned();
-    for integration in store
-        .integrations()
-        .await?
-        .into_iter()
-        .filter(|record| record.target_branch == branch)
-    {
-        let mut has_pending = false;
-        for id in &integration.event_ids {
-            if store
-                .receipt(*id)
-                .await?
-                .is_none_or(|receipt| receipt.result == ReconciliationResult::Failed)
-            {
-                has_pending = true;
-                break;
-            }
-        }
-        if let Some(commit) = integration.integrated_commit
-            && has_pending
-            && !deployment
-                .git()
-                .is_ancestor(&repo.path, &commit, &source)
-                .unwrap_or(false)
-        {
-            bail!(
-                "A merged source change is not available on the selected local branch. Fetch and integrate that source before Sync Wiki; no model run was started."
-            );
-        }
-    }
     OpenWikiAdapter::default()
         .verify_version(&repo.path)
         .await?;
@@ -631,11 +592,6 @@ async fn prepare_run(
     state.active_wiki_instructions_digest = Some(instructions_digest(&instructions));
     state.active_wiki_instructions_override = state.wiki_instructions.is_some();
     state.active_wiki_instructions = Some(instructions);
-    let events = services::services::openwiki::sync_scope::select_events(
-        &repo.path,
-        &scope,
-        pending_events(store, &branch).await?,
-    )?;
     state.active_sync_scope = if initial { RepositoryWikiSyncScope::CurrentSource } else { scope };
 
     if state.rebuild_reference.is_some() {
@@ -649,13 +605,15 @@ async fn prepare_run(
     if initial {
         state.active_sync_input_digest = None;
         state.active_source_commit = Some(source.clone());
-        state.active_event_ids = events.iter().map(|event| event.event_id).collect();
         state.error = None;
         return crate::workflow_runtime::bootstrap::start(
             deployment, repo, store, state, &workspace, &root,
         )
         .await;
     }
+    let events = services::services::openwiki::sync_scope::manifest_hints(
+        store, &repo.path, &source, &state.active_sync_scope,
+    ).await;
     let (input_digest, hints) = services::services::openwiki::sync_input::prepare(
         store,
         repo.id,
@@ -665,8 +623,7 @@ async fn prepare_run(
         &events,
         &state.active_sync_scope,
     )?;
-    state.active_instructions_force = instructions_require_force(state);
-    let prompt = OpenWikiAdapter::sync_prompt_with_force(&root, &state.output_language, &hints, &state.active_sync_scope, state.active_instructions_force);
+    let prompt = OpenWikiAdapter::sync_prompt(&root, &state.output_language, &hints);
     let skill_path = OpenWikiAdapter::installed_skill_path(&root, project_scope)?;
     let session = Session::create(
         &deployment.db().pool,
@@ -678,12 +635,10 @@ async fn prepare_run(
         workspace.id,
     )
     .await?;
-    state.status = RepositoryWikiStatus::Reconciling;
     state.maintenance_workspace_id = Some(workspace.id);
     state.maintenance_session_id = Some(session.id);
     state.active_sync_input_digest = Some(input_digest);
     state.active_source_commit = Some(source.clone());
-    state.active_event_ids = events.iter().map(|event| event.event_id).collect();
     state.error = None;
     store.save_state(state).await?;
     if let Err(error) =
@@ -719,6 +674,7 @@ async fn prepare_run(
     state.active_run_id = Some(snapshot.agent_run_id);
     store.save_state(state).await?;
     Workspace::bind_execution_owner(&deployment.db().pool, workspace.id, owner_kind, snapshot.agent_run_id).await?;
+    watch_sync_completion(deployment, repo.id, snapshot.agent_run_id).await?;
     super::sessions::launch_reserved_coding_agent_execution(deployment, snapshot.agent_run_id)
         .await?;
     Ok::<(), anyhow::Error>(())
@@ -729,6 +685,7 @@ async fn prepare_run(
         let current = Workspace::find_by_id(&deployment.db().pool, workspace.id).await?;
         if let Some(owner) = current.as_ref().and_then(|ws| ws.execution_owner.as_ref())
             && owner.run_id.is_none()
+            && owner.result.is_none()
         {
             Workspace::save_execution_result(
                 &deployment.db().pool,
@@ -744,292 +701,375 @@ async fn prepare_run(
                 },
             )
             .await?;
+            release_maintenance(deployment, workspace.id);
         }
     }
     preparation
 }
 
-async fn recover_repository(deployment: &DeploymentImpl, repo: &Repo) -> anyhow::Result<()> {
-    let Some(store) =
-        RepositoryMemoryStore::existing_for_repository(&deployment.db().pool, &repo.name, repo.id)
-            .await?
-    else {
+pub(crate) async fn watch_sync_completion(
+    deployment: &DeploymentImpl,
+    repo_id: Uuid,
+    run_id: Uuid,
+) -> anyhow::Result<()> {
+    use futures_util::StreamExt;
+    // Register while admission/startup still holds the Wiki lock. Keep
+    // ownership through the short waits between terminal completion attempts.
+    let Some(subscription) = preparation::subscribe_sync(run_id) else {
         return Ok(());
     };
-    let Ok(_lock) = store.try_lock() else {
-        return Ok(());
-    };
-    let mut state = store.state().await?;
-    if state.file_operation.is_some() {
-        return management::recover(deployment, repo, &store, &mut state).await;
-    }
-    observe_recorded_pr_integrations(deployment, repo, &store).await?;
-    recover_integrations(&store, &repo.path).await?;
-    if let Some(owner) = &state.bootstrap {
-        let id = owner.workflow_run_id;
-        let reserved: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=?)")
-                .bind(id)
-                .fetch_one(&deployment.db().pool)
-                .await?;
-        if !reserved {
-            return crate::workflow_runtime::bootstrap::cleanup(deployment, repo, &store).await;
-        }
-        return Ok(()); // Bootstrap progression/recovery belongs to the common Workflow watcher.
-    }
-    let Some(run_id) = state.active_run_id else {
-        finish_artifact_cleanup(&store, &mut state).await?;
-        // Recovery only resumes an already reserved owner. Source publication,
-        // pending events and direct branch changes never admit new maintenance.
-        return Ok(());
-    };
-    let run = AgentRunRecord::find(&deployment.db().pool, run_id)
-        .await?
-        .context("Maintenance AgentRun identity is missing; keep writer fenced")?;
-    if !run.status.is_terminal() {
-        // Reservation may have survived a server restart before activation.
-        if run.status == AgentRunStatus::Pending {
-            if let Some(instructions) = state.active_wiki_instructions.as_deref() {
-                validate_frozen_instructions(&state)?;
-                let placed = WorkspaceRepo::find_repo_for_workspace(
-                    &deployment.db().pool,
-                    run.workspace_id,
-                    repo.id,
-                )
-                .await?
-                .context("Maintenance repository missing")?;
-                let root = placed.worktree_dir(&run.workspace_path);
-                let source = state
-                    .active_source_commit
-                    .as_deref()
-                    .context("Missing source checkpoint")?;
-                anyhow::ensure!(
-                    store.wiki_setup(run.workspace_id)?.is_some(),
-                    "Missing writer setup journal"
-                );
-                services::services::openwiki::setup::prepare_with_instructions(
-                    &store,
-                    run.workspace_id,
-                    &root,
-                    source,
-                    Some(instructions),
-                )?;
+    let mut events = services::services::orchestration::OrchestrationService::new(
+        deployment.db().pool.clone(),
+        std::sync::Arc::new(deployment.agent_run_port().clone()),
+    )
+    .subscribe_agent_run(run_id)
+    .await?;
+    let deployment = deployment.clone();
+    tokio::spawn(async move {
+        let _subscription = subscription;
+        while let Some(event) = events.next().await {
+            if matches!(event.payload, executors::runtime::AgentEventPayload::LifecycleChanged { status } if status.is_terminal())
+            {
+                // Startup replay can include a terminal event from an older attempt.
+                let snapshot = match deployment.agent_run_port().query(run_id).await {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => {
+                        tracing::warn!(%run_id, %error, "OpenWiki terminal event remains unconfirmed");
+                        break;
+                    }
+                };
+                if snapshot.state.last_run_attempt_id != Some(event.run_attempt_id)
+                    || !snapshot.state.status.is_terminal()
+                {
+                    continue;
+                }
+                for attempt in 0..20 {
+                    match complete_sync(&deployment, repo_id, run_id).await {
+                        Ok(()) => break,
+                        Err(error) if attempt < 19 && retryable_completion(&error) => {
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                        Err(error) => {
+                            tracing::warn!(%run_id, %error, "OpenWiki completion remains unconfirmed");
+                            break;
+                        }
+                    }
+                }
+                break;
             }
-            super::sessions::launch_reserved_coding_agent_execution(deployment, run_id).await?;
         }
+    });
+    Ok(())
+}
+
+pub(crate) fn retryable_completion(error: &anyhow::Error) -> bool {
+    error.is::<completion::CompletionPending>()
+        || error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
+        || matches!(error.downcast_ref::<git::GitServiceError>(),
+            Some(git::GitServiceError::IoError(error))
+              if error.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+async fn complete_sync(
+    deployment: &DeploymentImpl,
+    repo_id: Uuid,
+    run_id: Uuid,
+) -> anyhow::Result<()> {
+    let pool = &deployment.db().pool;
+    let repo = repo(deployment, repo_id).await?;
+    let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
+    let _lock = store.try_lock()?;
+    let mut state = store.state().await?;
+    if state.active_run_id != Some(run_id) {
         return Ok(());
     }
-    let result = finish_run(deployment, repo, &store, &state, &run).await;
+    let run = AgentRunRecord::find(pool, run_id)
+        .await?
+        .context("Missing Wiki AgentRun")?;
+    let owner = Workspace::find_by_id(pool, run.workspace_id)
+        .await?
+        .and_then(|workspace| workspace.execution_owner)
+        .context("Missing Wiki Workspace owner")?;
+    anyhow::ensure!(
+        owner.kind == db::models::workspace_usage::OPENWIKI_SYNC
+            && owner.repository_id == Some(repo_id)
+            && owner.run_id == Some(run_id),
+        "Wiki completion owner mismatch"
+    );
+    let result = finish_run(deployment, &repo, &store, &state, &run).await;
+    if result.as_ref().err().is_some_and(retryable_completion) {
+        return result.map(|_| ());
+    }
     if let Some(error) = result.as_ref().err()
-        && error
-            .downcast_ref::<completion::MaintenanceFenced>()
-            .is_some()
+        && error.is::<completion::MaintenanceFenced>()
     {
-        state.status = RepositoryWikiStatus::Error;
         state.error = Some(format!("{error:#}"));
         store.save_state(&state).await?;
         return Ok(());
     }
-    if result.as_ref().err().is_some_and(|error| {
-        error
-            .downcast_ref::<completion::CompletionPending>()
-            .is_some()
-    }) {
+    settle_sync(
+        deployment,
+        &store,
+        &mut state,
+        run.workspace_id,
+        Some(run.id),
+        run.status,
+        result,
+    )
+    .await
+}
+
+pub(crate) async fn confirm_interrupted(
+    deployment: &DeploymentImpl,
+    repo: &Repo,
+    store: &RepositoryMemoryStore,
+    state: &mut RepositoryMemoryState,
+    reattach: bool,
+) -> anyhow::Result<()> {
+    let pool = &deployment.db().pool;
+    if state.file_operation.is_some() {
+        return management::finish_file_operation(deployment, repo, store, state, false).await;
+    }
+    if let Some(owner) = &state.bootstrap {
+        let registered: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=?)")
+                .bind(owner.workflow_run_id)
+                .fetch_one(pool)
+                .await?;
+        if !registered {
+            crate::workflow_runtime::bootstrap::cleanup(deployment, repo, store).await?;
+            *state = store.state().await?;
+        }
         return Ok(());
     }
-    if result
+    let Some(workspace_id) = state.maintenance_workspace_id else {
+        return Ok(());
+    };
+    if preparation::is_active(workspace_id) {
+        return Ok(());
+    }
+    let workspace = Workspace::find_by_id(pool, workspace_id).await?;
+    if state.active_source_commit.is_none() {
+        let bootstrap = workspace
+            .as_ref()
+            .and_then(|workspace| workspace.execution_owner.as_ref())
+            .filter(|owner| owner.kind == db::models::workspace_usage::OPENWIKI_BOOTSTRAP)
+            .and_then(|owner| owner.run_id);
+        cleanup_artifacts(store, workspace_id, bootstrap);
+        return Ok(());
+    }
+    let ws = workspace.context("Missing Wiki Workspace")?;
+    let owner = ws
+        .execution_owner
         .as_ref()
-        .err()
-        .and_then(|error| error.downcast_ref::<std::io::Error>())
-        .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock)
-    {
-        // Another source merge holds the short publication lock. Keep the
-        // successful host owner/checkpoint and retry; never pay for another run.
-        return Ok(());
-    }
-    let outcome = db::models::workspace_usage::WorkspaceExecutionResult {
-        status: match &result {
-            Ok(_) => db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Succeeded,
-            Err(_) if run.status == AgentRunStatus::Cancelled => {
-                db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Cancelled
+        .context("Missing Wiki Workspace owner")?;
+    anyhow::ensure!(
+        owner.kind == db::models::workspace_usage::OPENWIKI_SYNC
+            && owner.repository_id == Some(repo.id),
+        "Wiki Workspace owner mismatch"
+    );
+    let reserved_id = match (state.active_run_id, state.maintenance_session_id) {
+        (Some(id), _) => Some(id),
+        (None, Some(session)) => sqlx::query_scalar("SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1")
+            .bind(session).fetch_optional(pool).await?,
+        _ => None,
+    };
+    anyhow::ensure!(
+        owner.run_id.is_none() || owner.run_id == reserved_id,
+        "Wiki Run binding mismatch"
+    );
+    let status = if let Some(id) = reserved_id {
+        if preparation::is_sync_subscribed(id) {
+            return Ok(());
+        }
+        let mut run = AgentRunRecord::find(pool, id)
+            .await?
+            .context("Missing Wiki AgentRun")?;
+        anyhow::ensure!(
+            run.workspace_id == workspace_id
+                && Some(run.session_id) == state.maintenance_session_id,
+            "Wiki Run owner mismatch"
+        );
+        if matches!(
+            run.status,
+            AgentRunStatus::Pending | AgentRunStatus::Starting
+        ) {
+            match deployment
+                .agent_run_port()
+                .fail_reserved(
+                    id,
+                    "OpenWiki reservation was interrupted before launch".into(),
+                )
+                .await
+            {
+                Ok(snapshot) => run.status = snapshot.state.status,
+                Err(AgentRunPortError::Rejected(_)) => {} // It may already have a host.
+                Err(error) => return Err(error.into()),
             }
-            Err(_) => db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Failed,
+        }
+        if !run.status.is_terminal() {
+            if reattach
+                && owner.run_id == Some(id)
+                && state.active_run_id == Some(id)
+                && state.active_sync_scope != RepositoryWikiSyncScope::PendingChanges
+            {
+                watch_sync_completion(deployment, repo.id, id).await?;
+            }
+            return Ok(());
+        }
+        completion::ensure_processes_exited(pool, &run).await?;
+        run.status
+    } else {
+        AgentRunStatus::Failed
+    };
+    let source = state
+        .active_source_commit
+        .as_deref()
+        .context("Missing Wiki source")?;
+    let branch = state
+        .target_branch
+        .as_deref()
+        .context("Missing Wiki target")?;
+    let placed = WorkspaceRepo::find_repo_for_workspace(pool, workspace_id, repo.id)
+        .await?
+        .context("Missing maintenance repository")?;
+    let path = ws
+        .container_ref
+        .as_deref()
+        .context("Missing maintenance worktree")?;
+    let root = placed.worktree_dir(path);
+    let published = match reserved_id {
+        Some(id) => {
+            services::services::openwiki::inspect_wiki_publication(
+                deployment.git(),
+                store,
+                &repo.path,
+                branch,
+                source,
+                id,
+            )
+            .await?
+        }
+        None => None,
+    };
+    let result = if let Some(published) = published {
+        Ok(published)
+    } else {
+        if store.wiki_setup(workspace_id)?.is_some_and(|journal| {
+            journal.phase != utils::repository_memory::WikiSetupPhase::Restored
+        }) {
+            services::services::openwiki::setup::restore(store, workspace_id, &root, source)?;
+        }
+        Err(anyhow::anyhow!(state.error.clone().unwrap_or_else(|| {
+            "OpenWiki was interrupted before publication; retry with an explicit Sync".into()
+        })))
+    };
+    settle_sync(
+        deployment,
+        store,
+        state,
+        workspace_id,
+        owner.run_id,
+        status,
+        result,
+    )
+    .await
+}
+
+pub(crate) fn release_maintenance(deployment: &DeploymentImpl, workspace_id: Uuid) {
+    let deployment = deployment.clone();
+    tokio::spawn(async move {
+        super::local_remote::issue_archive::release_generated(&deployment, workspace_id).await;
+    });
+}
+
+async fn settle_sync(
+    deployment: &DeploymentImpl,
+    store: &RepositoryMemoryStore,
+    state: &mut RepositoryMemoryState,
+    workspace_id: Uuid,
+    run_id: Option<Uuid>,
+    agent_status: AgentRunStatus,
+    result: anyhow::Result<(Option<String>, bool)>,
+) -> anyhow::Result<()> {
+    use db::models::workspace_usage::{
+        OPENWIKI_SYNC, WorkspaceExecutionResult, WorkspaceExecutionTerminalStatus as Status,
+    };
+    let outcome = WorkspaceExecutionResult {
+        status: match &result {
+            Ok(_) => Status::Succeeded,
+            Err(_) if agent_status == AgentRunStatus::Cancelled => Status::Cancelled,
+            Err(_) => Status::Failed,
         },
         completed_at: chrono::Utc::now(),
         error: result.as_ref().err().map(|error| format!("{error:#}")),
         wiki_commit: result.as_ref().ok().and_then(|(commit, _)| commit.clone()),
-        no_op: result.as_ref().ok().is_some_and(|(_, no_op)| *no_op),
+        no_op: result.as_ref().is_ok_and(|(_, no_op)| *no_op),
     };
-    let receipts = reconciliation_records(&mut state, result)?;
-    let mut tx = deployment.db().pool.begin_with("BEGIN IMMEDIATE").await?;
-    Workspace::save_execution_result_on(
-        &mut tx,
-        run.workspace_id,
-        db::models::workspace_usage::OPENWIKI_SYNC,
-        Some(run.id),
-        &outcome,
-    )
-    .await?;
-    store
-        .save_reconciliation_on(&mut tx, &state, &receipts)
+    finish_state(state, result.is_ok())?;
+    let pool = &deployment.db().pool;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    Workspace::save_execution_result_on(&mut tx, workspace_id, OPENWIKI_SYNC, run_id, &outcome)
         .await?;
-    db::ui_changes::commit(
-        tx,
-        &deployment.db().pool,
-        db::ui_changes::UiChange::Workspaces,
-    )
-    .await?;
-    finish_artifact_cleanup(&store, &mut state).await?;
+    store.save_state_on(&mut tx, state).await?;
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
+    cleanup_artifacts(store, workspace_id, None);
+    release_maintenance(deployment, workspace_id);
     Ok(())
 }
 
-/// Called with the repository lock after Git/DB publication has been confirmed.
-/// The existing state row retains the exact cleanup identity across crashes.
-pub(crate) async fn finish_artifact_cleanup(
+pub(crate) fn cleanup_artifacts(
     store: &RepositoryMemoryStore,
-    state: &mut RepositoryMemoryState,
-) -> anyhow::Result<()> {
-    let Some(pending) = &state.artifact_cleanup else {
-        return Ok(());
-    };
-    if let Err(error) = store.cleanup_wiki(pending.workspace_id, pending.bootstrap_run_id) {
-        state.error = Some(format!("Artifact cleanup pending: {error}"));
-        store.save_state(state).await?;
-        return Err(error.into());
+    workspace: Uuid,
+    bootstrap: Option<Uuid>,
+) {
+    if let Err(error) = store.cleanup_wiki(workspace, bootstrap) {
+        tracing::warn!(%workspace, %error, "OpenWiki artifacts retained");
     }
-    state.artifact_cleanup = None;
-    state.error = None;
-    store.save_state(state).await?;
-    Ok(())
 }
 
-/// Shared receipt/freshness completion for the single-host Sync and the
-/// Workflow-owned Bootstrap. Call only after publication or confirmed cleanup.
 pub(crate) async fn record_reconciliation_result(
     store: &RepositoryMemoryStore,
     state: &mut RepositoryMemoryState,
     result: anyhow::Result<(Option<String>, bool)>,
 ) -> anyhow::Result<()> {
-    let receipts = reconciliation_records(state, result)?;
-    store.save_reconciliation(state, &receipts).await?;
+    finish_state(state, result.is_ok())?;
+    state.error = result.err().map(|error| format!("{error:#}"));
+    store.save_state(state).await?;
     Ok(())
 }
 
-fn reconciliation_records(
-    state: &mut RepositoryMemoryState,
-    result: anyhow::Result<(Option<String>, bool)>,
-) -> anyhow::Result<Vec<WikiReconciliationReceipt>> {
-    let now = chrono::Utc::now();
-    let mut receipts = Vec::new();
-    match result {
-        Ok((wiki_commit, no_op)) => {
-            validate_frozen_instructions(state)?;
-            if let Some(workspace_id) = state.maintenance_workspace_id {
-                state.artifact_cleanup =
-                    Some(utils::repository_memory::RepositoryArtifactCleanup {
-                        workspace_id,
-                        bootstrap_run_id: state
-                            .bootstrap
-                            .as_ref()
-                            .map(|owner| owner.workflow_run_id),
-                    });
+fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) -> anyhow::Result<()> {
+    if succeeded {
+        validate_frozen_instructions(state)?;
+        match &state.active_sync_scope {
+            RepositoryWikiSyncScope::CurrentSource => state.unverified_before = None,
+            RepositoryWikiSyncScope::SinceCommit { base_commit } => {
+                state.unverified_before = Some(base_commit.clone())
             }
-            for id in &state.active_event_ids {
-                receipts.push(WikiReconciliationReceipt {
-                    event_id: *id,
-                    reconciled_at: now,
-                    target_commit: state
-                        .active_source_commit
-                        .clone()
-                        .context("missing source")?,
-                    wiki_commit: wiki_commit.clone(),
-                    result: if no_op {
-                        ReconciliationResult::NoOp
-                    } else {
-                        ReconciliationResult::Updated
-                    },
-                    error: None,
-                });
-            }
-            state.source_commit = state.active_source_commit.clone();
-            state.wiki_commit = wiki_commit;
-            match &state.active_sync_scope {
-                RepositoryWikiSyncScope::CurrentSource => state.unverified_before = None,
-                RepositoryWikiSyncScope::SinceCommit { base_commit } => {
-                    // A previous success can predate the requested range; it
-                    // does not prove that the intervening source was reviewed.
-                    state.unverified_before = Some(base_commit.clone());
-                }
-                _ => {}
-            }
-            state.last_success = Some(now);
-            if let Some(instructions) = &state.active_wiki_instructions {
-                state.applied_wiki_instructions_digest = Some(instructions_digest(instructions));
-                state.applied_wiki_instructions_override = state
-                    .active_wiki_instructions_override
-                    .then(|| instructions.clone());
-            }
-            state.generation_suppressed = false;
-            state.status = RepositoryWikiStatus::Current;
-            state.error = None;
+            RepositoryWikiSyncScope::PendingChanges => {}
         }
-        Err(error) => {
-            state.status = RepositoryWikiStatus::Error;
-            state.error = Some(format!("{error:#}"));
-            for id in &state.active_event_ids {
-                receipts.push(WikiReconciliationReceipt {
-                    event_id: *id,
-                    reconciled_at: now,
-                    target_commit: state
-                        .active_source_commit
-                        .clone()
-                        .context("missing source")?,
-                    wiki_commit: None,
-                    result: ReconciliationResult::Failed,
-                    error: state.error.clone(),
-                });
-            }
+        if let Some(instructions) = state.active_wiki_instructions.as_ref() {
+            state.applied_wiki_instructions_digest = Some(instructions_digest(instructions));
+            state.applied_wiki_instructions_override = state
+                .active_wiki_instructions_override
+                .then(|| instructions.clone());
         }
+        state.generation_suppressed = false;
     }
     state.active_run_id = None;
     state.bootstrap = None;
-    state.active_event_ids.clear();
     state.active_sync_input_digest = None;
     state.active_source_commit = None;
+    state.maintenance_session_id = None;
     state.active_wiki_instructions = None;
     state.active_wiki_instructions_digest = None;
     state.active_wiki_instructions_override = false;
-    state.active_instructions_force = false;
     state.active_sync_scope = RepositoryWikiSyncScope::default();
-    Ok(receipts)
-}
-
-/// Reuse the PR monitor's durable results, without new network requests. A PR
-/// commit can be known before it is fetched; preparation separately verifies
-/// that the local integrated branch contains it before launching a model.
-async fn observe_recorded_pr_integrations(
-    deployment: &DeploymentImpl,
-    repo: &Repo,
-    store: &RepositoryMemoryStore,
-) -> anyhow::Result<()> {
-    let prs: Vec<PullRequest> = sqlx::query_as("SELECT * FROM pull_requests WHERE repo_id = ? AND pr_status = 'merged' AND merge_commit_sha IS NOT NULL")
-        .bind(repo.id).fetch_all(&deployment.db().pool).await?;
-    for pr in prs {
-        let id = Uuid::parse_str(&pr.id)?;
-        let (Some(workspace_id), Some(merge_commit)) = (pr.workspace_id, pr.merge_commit_sha)
-        else {
-            continue;
-        };
-        services::services::repository_memory::observe_external_integration(
-            store,
-            &repo.path,
-            id,
-            workspace_id,
-            &pr.target_branch_name,
-            &merge_commit,
-        )
-        .await?;
-    }
+    state.rebuild_reference = None;
+    state.error = None;
     Ok(())
 }
 
@@ -1041,7 +1081,7 @@ pub(crate) async fn finish_run(
     run: &AgentRunRecord,
 ) -> anyhow::Result<(Option<String>, bool)> {
     if !run.status.is_terminal() {
-        bail!("Cannot restore OpenWiki instructions while its AgentRun is active");
+        return Err(completion::CompletionPending.into());
     }
     if state.active_run_id != Some(run.id)
         || state.maintenance_workspace_id != Some(run.workspace_id)
@@ -1067,8 +1107,11 @@ pub(crate) async fn finish_run(
         })?;
     let placed =
         WorkspaceRepo::find_repo_for_workspace(&deployment.db().pool, run.workspace_id, repo.id)
-            .await?
-            .context("Maintenance repository missing")?;
+            .await
+            .map_err(|error| completion::MaintenanceFenced(error.to_string()))?
+            .ok_or_else(|| {
+                completion::MaintenanceFenced("Maintenance repository missing".into())
+            })?;
     let root = placed.worktree_dir(&run.workspace_path);
     let source = state
         .active_source_commit
@@ -1077,17 +1120,13 @@ pub(crate) async fn finish_run(
     // Wait for the host to exit before changing its fingerprinted source view.
     // Failed/cancelled hosts get their original instructions back too, but can
     // never publish their partial Wiki. A durable publication is already clean.
-    if store.publication(run.id).await?.is_none() {
+    let publication = store.publication(run.id).await.map_err(|error| {
+        completion::MaintenanceFenced(format!(
+            "Cannot read the Wiki publication checkpoint: {error:#}"
+        ))
+    })?;
+    if publication.is_none() {
         let completion = if run.status == AgentRunStatus::Succeeded {
-            let phase = if !state.active_instructions_force
-                && matches!(
-                    state.active_sync_scope,
-                    RepositoryWikiSyncScope::PendingChanges
-                ) {
-                WriterPhase::Sync
-            } else {
-                WriterPhase::Reconcile
-            };
             let proof = if state.active_wiki_instructions.is_some() {
                 completion::resumable_writer_completion_proof(
                     &deployment.db().pool,
@@ -1096,7 +1135,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    phase,
+                    WriterPhase::Reconcile,
                 )
                 .await
             } else {
@@ -1107,7 +1146,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    phase,
+                    WriterPhase::Reconcile,
                 )
                 .await
             };
@@ -1167,55 +1206,70 @@ pub(crate) async fn finish_run(
         source_commit: source,
         run_id: run.id,
     };
-    let result =
-        services::services::openwiki::publish_validated_wiki(deployment.git(), store, &request)
-            .await;
-    if result.is_err() && store.publication(run.id).await?.is_some() {
-        // Git may report failure after committing the target but before updating
-        // its task ref. One bounded replay resolves that exact publication ID.
-        return services::services::openwiki::publish_validated_wiki(
-            deployment.git(),
-            store,
-            &request,
-        )
-        .await;
+    let error = match services::services::openwiki::publish_validated_wiki(
+        deployment.git(),
+        store,
+        &request,
+    )
+    .await
+    {
+        Ok(published) => return Ok(published),
+        Err(error) if error.is::<services::services::openwiki::PublicationBusy>() => {
+            return Err(completion::MaintenanceFenced(error.to_string()).into());
+        }
+        Err(error) => error,
+    };
+    match services::services::openwiki::inspect_wiki_publication(
+        deployment.git(),
+        store,
+        &repo.path,
+        branch,
+        source,
+        run.id,
+    )
+    .await
+    {
+        Ok(Some(published)) => Ok(published),
+        Ok(None) => Err(anyhow::anyhow!(
+            "Wiki publication was not applied: {error:#}"
+        )),
+        Err(error) if retryable_completion(&error) => Err(error),
+        Err(error) => Err(completion::MaintenanceFenced(format!("{error:#}")).into()),
     }
-    result
 }
 
-pub fn spawn_recovery_monitor(deployment: DeploymentImpl) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(5));
-        loop {
-            interval.tick().await;
-            let repos = match Repo::list_all(&deployment.db().pool).await {
-                Ok(repos) => repos,
-                Err(error) => {
-                    tracing::warn!(%error, "OpenWiki recovery repository lookup failed");
-                    continue;
-                }
-            };
-            for repo in repos {
-                if let Err(error) = recover_repository(&deployment, &repo).await {
-                    tracing::warn!(repository_id = %repo.id, %error, "OpenWiki recovery deferred");
-                }
-            }
-            match services::services::workspace_usage::release_completed(&deployment.db().pool)
-                .await
-            {
-                Ok(released) => {
-                    for workspace in released {
-                        super::local_remote::issue_archive::archive_generated(
-                            &deployment,
-                            workspace,
-                        )
-                        .await;
-                    }
-                }
-                Err(error) => tracing::warn!(%error, "Completed workspace release deferred"),
+pub async fn confirm_startup(deployment: &DeploymentImpl) -> anyhow::Result<()> {
+    let pool = &deployment.db().pool;
+    let repos: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT repository_id FROM repository_wiki_state
+         WHERE json_extract(payload,'$.active_source_commit') IS NOT NULL
+            OR json_extract(payload,'$.bootstrap') IS NOT NULL
+            OR json_extract(payload,'$.file_operation') IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in repos {
+        let result = async {
+            let repo = repo(deployment, id).await?;
+            let store = RepositoryMemoryStore::for_repository(pool, &repo.name, id)?;
+            let _lock = store.try_lock()?;
+            let mut state = store.state().await?;
+            confirm_interrupted(deployment, &repo, &store, &mut state, true).await
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!(repository_id = %id, %error, "Wiki operation remains unconfirmed");
+        }
+    }
+    match services::services::workspace_usage::release_completed(pool).await {
+        Ok(workspaces) => {
+            for workspace in workspaces {
+                super::local_remote::issue_archive::archive_generated(deployment, workspace).await;
             }
         }
-    });
+        Err(error) => tracing::warn!(%error, "Completed Workspace cleanup deferred at startup"),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1296,7 +1350,9 @@ mod adoption_tests {
         state.active_run_id = Some(Uuid::new_v4());
         assert!(check_sync_available(&state).is_err());
         state.active_run_id = None;
-        state.status = RepositoryWikiStatus::Error;
+        state.active_source_commit = Some(source);
+        assert!(check_sync_available(&state).is_err());
+        state.active_source_commit = None;
         state.error = Some("retained failure".into());
         assert!(check_sync_available(&state).is_ok());
         assert_eq!(state.error.as_deref(), Some("retained failure"));
@@ -1323,31 +1379,6 @@ mod adoption_tests {
             "db\n"
         );
         assert_eq!(select_wiki_instructions(temp.path(), Some("")).unwrap(), "");
-    }
-
-    #[test]
-    fn instruction_force_is_limited_to_pending_scope_with_changed_text() {
-        let mut state = RepositoryMemoryState {
-            active_wiki_instructions: Some("A".into()),
-            applied_wiki_instructions_digest: Some(instructions_digest("A")),
-            ..Default::default()
-        };
-        assert!(!instructions_require_force(&state));
-        state.active_wiki_instructions = Some("B".into());
-        assert!(instructions_require_force(&state));
-        state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
-        assert!(!instructions_require_force(&state)); // Existing scope already requires force.
-        state.active_sync_scope = RepositoryWikiSyncScope::PendingChanges;
-        state.applied_wiki_instructions_digest = None;
-        state.wiki_instructions = None;
-        assert!(!instructions_require_force(&state));
-        state.wiki_instructions = Some("B".into());
-        assert!(instructions_require_force(&state)); // Legacy applied value is unknown.
-        state.wiki_instructions = None;
-        state.applied_wiki_instructions_digest = Some(instructions_digest("old Git instructions"));
-        state.active_wiki_instructions =
-            Some(include_str!("../../../../assets/openwiki-instructions.md").into());
-        assert!(instructions_require_force(&state)); // Old Git digest must not skip an explicit update.
     }
 
     #[tokio::test]
@@ -1433,7 +1464,7 @@ mod adoption_tests {
         record_reconciliation_result(&store, &mut state, Ok((None, true)))
             .await
             .unwrap();
-        assert_eq!(state.unverified_before, Some("a".repeat(40)));
+        assert!(state.unverified_before.is_none());
         // A later manual range can leave a gap after the previous successful
         // source. Its own boundary replaces the older coverage claim.
         state.active_source_commit = Some("e".repeat(40));
@@ -1455,77 +1486,5 @@ mod adoption_tests {
             .await
             .unwrap();
         assert!(state.unverified_before.is_none());
-    }
-}
-
-#[cfg(test)]
-mod recovery_tests;
-
-#[cfg(test)]
-mod artifact_cleanup_tests {
-    use utils::repository_memory::{
-        RepositoryArtifactCleanup, WikiSetupCheckpoint, WikiSetupPhase,
-    };
-
-    use super::*;
-
-    #[tokio::test]
-    async fn confirmed_cleanup_retries_from_db_identity_after_restoration_and_partial_failure() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let workspace = Uuid::new_v4();
-        let mut setup = WikiSetupCheckpoint {
-            version: 1,
-            workspace_id: workspace,
-            repository_path: temp.path().join("worktree"),
-            source_commit: "a".repeat(40),
-            phase: WikiSetupPhase::Prepared,
-            files: vec![],
-        };
-        store.save_wiki_setup(&setup).unwrap();
-        let mut state = RepositoryMemoryState {
-            status: RepositoryWikiStatus::Current,
-            artifact_cleanup: Some(RepositoryArtifactCleanup {
-                workspace_id: workspace,
-                bootstrap_run_id: None,
-            }),
-            ..Default::default()
-        };
-        store.save_state(&state).await.unwrap();
-        assert!(finish_artifact_cleanup(&store, &mut state).await.is_err());
-        assert!(store.state().await.unwrap().artifact_cleanup.is_some());
-        assert!(store.wiki_setup(workspace).unwrap().is_some());
-        setup.phase = WikiSetupPhase::Restored;
-        store.save_wiki_setup(&setup).unwrap();
-        #[cfg(unix)]
-        {
-            let user = temp.path().join("user-retained");
-            std::fs::create_dir(&user).unwrap();
-            std::fs::write(user.join("keep"), b"user artifact").unwrap();
-            let path = store
-                .sync_input_path(workspace, None)
-                .parent()
-                .unwrap()
-                .to_path_buf();
-            std::os::unix::fs::symlink(&user, &path).unwrap();
-            // Journal deletion succeeds, then unsafe input cleanup fails. The exact
-            // DB cleanup identity must survive this partial filesystem outcome.
-            assert!(finish_artifact_cleanup(&store, &mut state).await.is_err());
-            assert!(store.wiki_setup(workspace).unwrap().is_none());
-            assert!(store.state().await.unwrap().artifact_cleanup.is_some());
-            assert_eq!(std::fs::read(user.join("keep")).unwrap(), b"user artifact");
-            std::fs::remove_file(path).unwrap();
-        }
-        // Simulate a server restart: reuse only committed DB state and retained files.
-        let reopened = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let mut state = reopened.state().await.unwrap();
-        finish_artifact_cleanup(&reopened, &mut state)
-            .await
-            .unwrap();
-        assert!(reopened.state().await.unwrap().artifact_cleanup.is_none());
-        assert!(reopened.wiki_setup(workspace).unwrap().is_none());
-        finish_artifact_cleanup(&reopened, &mut state)
-            .await
-            .unwrap();
     }
 }

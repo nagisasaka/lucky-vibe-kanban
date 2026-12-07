@@ -54,8 +54,6 @@ pub struct ParallelContextPage {
     pub memory_available: bool,
     pub memory_error: Option<String>,
     pub wiki_target: Option<String>,
-    pub wiki_source_commit: Option<String>,
-    pub wiki_publication_commit: Option<String>,
 }
 
 pub async fn discover(
@@ -106,8 +104,6 @@ pub async fn discover(
         memory_available: false,
         memory_error: None,
         wiki_target: None,
-        wiki_source_commit: None,
-        wiki_publication_commit: None,
     };
     // Failure is an unavailable source, not evidence that no work exists. A bad
     // manifest does not hide healthy observations; strict publication is separate.
@@ -119,8 +115,6 @@ pub async fn discover(
             let state = store.state().await?;
             page.memory_available = state.enabled;
             page.wiki_target = state.target_branch;
-            page.wiki_source_commit = state.source_commit;
-            page.wiki_publication_commit = state.wiki_commit;
             page.manifests = store
                 .discover_events(repo.id, query.after_manifest.as_deref(), limit)
                 .await?;
