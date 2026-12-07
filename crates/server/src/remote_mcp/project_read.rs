@@ -57,7 +57,7 @@ impl Remote {
             .filter(|q| q.kind == Kind::Approval)
             .count();
         Ok(
-            json!({"id":session,"session_id":session,"name":row.try_get::<Option<String>,_>("name")?,"session_number":row.try_get::<Option<i64>,_>("session_number")?,"project_id":project,"workspace_id":workspace,"issue_id":issue,"agent_run_id":row.try_get::<Option<Uuid>,_>("agent_run_id")?,"status":row.try_get::<Option<String>,_>("status")?,"projection_status":row.try_get::<Option<String>,_>("projection_status")?,"workspace_archived":row.try_get::<bool,_>("archived")?,"has_nonterminal_run":row.try_get::<bool,_>("active")?,"pending_specification_questions":questions.len()-approvals,"pending_approvals":approvals,"url":self.workspace_link(project,issue,workspace)}),
+            json!({"id":session,"session_id":session,"name":row.try_get::<Option<String>,_>("name")?,"session_number":row.try_get::<Option<i64>,_>("session_number")?,"project_id":project,"workspace_id":workspace,"issue_id":issue,"run_id":row.try_get::<Option<Uuid>,_>("agent_run_id")?,"status":row.try_get::<Option<String>,_>("status")?,"projection_status":row.try_get::<Option<String>,_>("projection_status")?,"workspace_archived":row.try_get::<bool,_>("archived")?,"has_nonterminal_run":row.try_get::<bool,_>("active")?,"pending_specification_questions":questions.len()-approvals,"pending_approvals":approvals,"url":self.workspace_link(project,issue,workspace)}),
         )
     }
 

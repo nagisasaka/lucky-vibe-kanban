@@ -321,7 +321,7 @@ impl RuntimeActions for ExistingRuntime {
                 )
                 .await?;
                 Ok(
-                    json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation,"instruction_accepted":true,"implementation_complete":false}),
+                    json!({"run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation,"instruction_accepted":true}),
                 )
             }
             Change::Continue(_) => Err(ApiError::BadRequest(
@@ -352,7 +352,7 @@ impl RuntimeActions for ExistingRuntime {
                 .into_data()
                 .ok_or_else(|| ApiError::Conflict("Continuation receipt unavailable".into()))?;
                 Ok(
-                    json!({"agent_run_id":result.agent_run_id,"session_id":target.session_id,"execution_accepted":true,"implementation_complete":false,"conversation":"existing_session","executor_config":accepted_config,"provider_settings_verified":false}),
+                    json!({"run_id":result.agent_run_id,"session_id":target.session_id,"execution_accepted":true,"conversation":"existing_session","executor_config":accepted_config,"provider_settings_verified":false}),
                 )
             }
         }
@@ -411,7 +411,7 @@ impl RuntimeActions for ExistingRuntime {
             }
         };
         Ok(
-            json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"command_id":accepted_command,"reused_answer":accepted_command!=operation,"answer_accepted":true,"implementation_complete":false}),
+            json!({"run_id":target.agent_run_id,"session_id":target.session_id,"command_id":accepted_command,"reused_answer":accepted_command!=operation,"answer_accepted":true}),
         )
     }
 }

@@ -75,7 +75,7 @@ pub(super) async fn status(remote: &Remote, input: Value) -> anyhow::Result<Valu
     transaction.commit().await?;
     Ok(
         json!({"approval_id":args.approval_id,"project_id":args.target.project(),
-        "workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id,
+        "workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"run_id":args.target.agent_run_id,
         "state":if resolved.is_some() {"resolved"} else if !commands.is_empty() {"decision_reserved"} else if pending {"pending"} else {"inactive"},
         "approved":resolved.as_ref().map(|r| r["payload"]["data"]["approved"].clone()),
         "decision_confirmed":resolved.is_some(),"tool_execution_complete":null,"tool_execution_status":"not_observed","commands":commands,
@@ -127,7 +127,7 @@ async fn submit(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
     let receipt = remote.operations().submit(actor,args.request_id,args.target.project(),
         "decide_approval".into(),input,
         json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,
-            "agent_run_id":args.target.agent_run_id,"approval_id":args.approval_id,"approved":args.approved}),
+            "run_id":args.target.agent_run_id,"approval_id":args.approval_id,"approved":args.approved}),
         move |operation| async move {
             if validate_approval_target(&owned.pool, &args.target).await.is_err() {
                 return ("failed",json!({"code":"approval_target_conflict"}));

@@ -128,7 +128,7 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
         scanned += 1;
     }
     Ok(
-        json!({"provider":run.try_get::<String,_>("provider_id")?,"project_id":owner_project,"issue_id":issue,"workspace_id":args.workspace_id,"session_id":args.session_id,"agent_run_id":args.agent_run_id,"status":run.try_get::<String,_>("status")?,"projection_status":run.try_get::<String,_>("projection_status")?,"items":items,"scanned_count":scanned,"omitted_count":scanned-items.len(),"has_more":has_more,"next_cursor":cursor,"observed_at":chrono::Utc::now(),"visibility":"saved commentary and allowlisted metadata; filtered, not a complete transcript","final_response_tool":"get_run"}),
+        json!({"provider":run.try_get::<String,_>("provider_id")?,"project_id":owner_project,"issue_id":issue,"workspace_id":args.workspace_id,"session_id":args.session_id,"run_id":args.agent_run_id,"status":run.try_get::<String,_>("status")?,"projection_status":run.try_get::<String,_>("projection_status")?,"items":items,"scanned_count":scanned,"omitted_count":scanned-items.len(),"has_more":has_more,"next_cursor":cursor,"observed_at":chrono::Utc::now(),"visibility":"saved commentary and allowlisted metadata; filtered, not a complete transcript","final_response_tool":"get_run"}),
     )
 }
 

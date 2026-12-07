@@ -248,7 +248,7 @@ pub(super) async fn dispatch(
         .into_data()
         .ok_or_else(|| ApiError::Conflict("Resume receipt unavailable".into()))?;
         return Ok(
-            json!({"agent_run_id":result.agent_run_id,"session_id":target.session_id,"execution_accepted":true,"goal_transition_confirmed":false,"run_terminal":false}),
+            json!({"run_id":result.agent_run_id,"session_id":target.session_id,"execution_accepted":true,"goal_transition_confirmed":false,"run_terminal":false}),
         );
     }
     let _ = agent_runs::dispatch_control(
@@ -263,7 +263,7 @@ pub(super) async fn dispatch(
     )
     .await?;
     Ok(
-        json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation,"instruction_accepted":true,"goal_transition_confirmed":false,"termination_confirmed":false}),
+        json!({"run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation,"instruction_accepted":true,"goal_transition_confirmed":false,"termination_confirmed":false}),
     )
 }
 

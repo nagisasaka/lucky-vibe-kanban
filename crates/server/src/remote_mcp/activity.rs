@@ -101,7 +101,7 @@ impl Remote {
             .bind(args.agent_run_id).bind(&before).bind(&before).bind(&before).bind(args.cursor).bind(args.limit+1).fetch_all(&self.pool).await?;
         let items=rows.into_iter().map(|row|->anyhow::Result<Value>{
             let kind:Option<String>=row.try_get("kind")?;
-            Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"agent_run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update")),"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}))
+            Ok(json!({"id":row.try_get::<Uuid,_>("command_id")?,"run_id":args.agent_run_id,"workspace_id":args.workspace_id,"kind":kind,"delivery_status":row.try_get::<String,_>("delivery_status")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"instruction_readable":matches!(kind.as_deref(),Some("steer"|"submit_input"|"goal_update")),"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, args.limit))
     }
@@ -132,7 +132,7 @@ impl Remote {
         );
         let end = (args.offset as usize + args.limit as usize).min(total);
         Ok(
-            json!({"command_id":args.command_id,"agent_run_id":args.agent_run_id,"kind":row.try_get::<Option<String>,_>("kind")?,"delivery_status":row.try_get::<String,_>("delivery_status")?,"instruction_available":available,"content":text.chars().skip(args.offset as usize).take(args.limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
+            json!({"command_id":args.command_id,"run_id":args.agent_run_id,"kind":row.try_get::<Option<String>,_>("kind")?,"delivery_status":row.try_get::<String,_>("delivery_status")?,"instruction_available":available,"content":text.chars().skip(args.offset as usize).take(args.limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"implementation_unverified":true,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
         )
     }
 }

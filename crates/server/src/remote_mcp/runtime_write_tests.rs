@@ -160,7 +160,7 @@ impl RuntimeActions for FixtureRuntime {
                 .lock()
                 .await
                 .push(json!({"run":run,"command":operation}));
-            return Ok(json!({"agent_run_id":run,"execution_accepted":true}));
+            return Ok(json!({"run_id":run,"execution_accepted":true}));
         }
         self.record(
             target.agent_run_id,
@@ -175,7 +175,7 @@ impl RuntimeActions for FixtureRuntime {
             return Err(ApiError::Conflict("fixture failed after dispatch".into()));
         }
         Ok(
-            json!({"agent_run_id":target.agent_run_id,"command_id":operation,"instruction_accepted":true,"termination_confirmed":false}),
+            json!({"run_id":target.agent_run_id,"command_id":operation,"instruction_accepted":true,"termination_confirmed":false}),
         )
     }
 
@@ -204,7 +204,7 @@ impl RuntimeActions for FixtureRuntime {
             ));
         }
         Ok(
-            json!({"agent_run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation}),
+            json!({"run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation}),
         )
     }
     async fn answer(

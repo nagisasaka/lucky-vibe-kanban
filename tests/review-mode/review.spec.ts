@@ -746,8 +746,8 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     name: "Long Issue Goal fixture",
     color: "#008855",
   });
-  const openStdio = (cwd?: string, binary = "lvk-mcp") => {
-    const child = spawn(resolve("target/debug", binary), [], {
+  const openStdio = (cwd?: string) => {
+    const child = spawn(resolve("target/debug/lvk-mcp"), [], {
       cwd,
       env: {
         ...process.env,
@@ -779,10 +779,8 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     return { child, lines, rpc, stopped };
   };
   const { child, lines, rpc, stopped } = openStdio();
-  const workspaceTools = openStdio(undefined, "vibe-kanban-mcp");
   const tool = async (name: string, args: unknown, expectError = false) => {
-    const call = name === "start_workspace" ? workspaceTools.rpc : rpc;
-    const result = await call("tools/call", { name, arguments: args });
+    const result = await rpc("tools/call", { name, arguments: args });
     expect(result.isError === true, JSON.stringify(result)).toBe(expectError);
     return result.structuredContent ?? JSON.parse(result.content[0].text);
   };
@@ -795,14 +793,6 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     child.stdin.write(
       JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) +
         "\n",
-    );
-    await workspaceTools.rpc("initialize", {
-      protocolVersion: "2025-03-26",
-      capabilities: {},
-      clientInfo: { name: "workspace-fixture", version: "1" },
-    });
-    workspaceTools.child.stdin.write(
-      JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n",
     );
     const catalog = await rpc("tools/list", {});
     const uploadTool = catalog.tools.find(
@@ -1088,14 +1078,14 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       name: issue.title,
       request_id: randomUUID(),
       expected_revision: (await readIssue()).revision,
-      executor: "CODEX",
+      engine: "CODEX",
       execution_mode: "goal",
-      repositories: [{ repo_id: repo.id, branch: "main" }],
+      repositories: [{ repository_id: repo.id, target_branch: "main" }],
       goal_objective: explicit,
     };
     const started = await tool("start_workspace", input);
     expect(started.status, JSON.stringify(started)).toBe("succeeded");
-    const runId = started.result.agent_run_id;
+    const runId = started.result.run_id;
     await waitForActive(runId);
     const objective = (await runState(runId)).goal.objective;
     expect(objective).toContain(explicit);
@@ -1109,7 +1099,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     expect(placed(workspace.container_ref, directAttachment)).toEqual(png);
     expect(placed(workspace.container_ref, chatAttachment)).toEqual(png);
     expect(placed(workspace.container_ref, mcpAttachment)).toEqual(png);
-    expect((await tool("start_workspace", input)).result.agent_run_id).toBe(
+    expect((await tool("start_workspace", input)).result.run_id).toBe(
       runId,
     );
 
@@ -1160,7 +1150,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       goal_objective: "🌏".repeat(maxSupplied),
     });
     expect(exact.status).toBe("succeeded");
-    const exactId = exact.result.agent_run_id;
+    const exactId = exact.result.run_id;
     await waitForActive(exactId);
     expect([...(await runState(exactId)).goal.objective]).toHaveLength(4_000);
 
@@ -1307,8 +1297,8 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
       issue_id: stdioIssue.id,
       expected_revision: (await tool("get_issue", { issue_id: stdioIssue.id })).revision,
       name: stdioIssue.title,
-      executor: "CODEX",
-      repositories: [{ repo_id: repo.id, branch: "main" }],
+      engine: "CODEX",
+      repositories: [{ repository_id: repo.id, target_branch: "main" }],
     };
     const initialPrompt = async (id: string) => {
       const { events }: AgentRunHistoryPage = await api(
@@ -1327,14 +1317,14 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     });
     expect(saved.status, JSON.stringify(saved)).toBe("succeeded");
     await expect
-      .poll(() => initialPrompt(saved.result.agent_run_id))
+      .poll(() => initialPrompt(saved.result.run_id))
       .toBe(
         `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}`,
       );
 
     // Completion of the first Run can move the linked Issue on the Board.
     // Observe its revision after that transition before the next launch.
-    await expect.poll(async () => (await runState(saved.result.agent_run_id)).status).toBe("succeeded");
+    await expect.poll(async () => (await runState(saved.result.run_id)).status).toBe("succeeded");
     const manual = "Outline the browser investigation and stop.";
     const explicitStart = {
       ...stdioStart,
@@ -1346,23 +1336,20 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     const planned = await tool("start_workspace", explicitStart);
     expect(planned.status, JSON.stringify(planned)).toBe("succeeded");
     await expect
-      .poll(() => initialPrompt(planned.result.agent_run_id))
+      .poll(() => initialPrompt(planned.result.run_id))
       .toContain("stdio MCP get_issue({})");
-    const explicitPrompt = (await initialPrompt(planned.result.agent_run_id))!;
+    const explicitPrompt = (await initialPrompt(planned.result.run_id))!;
     expect(explicitPrompt).toContain(`returned id=${stdioIssue.id}`);
     expect(explicitPrompt.startsWith(`${manual}\n\n`)).toBe(true);
     expect(explicitPrompt).not.toContain(stdioBody);
     expect(explicitPrompt).not.toContain(stdioCriteria);
     expect(
-      (await tool("start_workspace", explicitStart)).result.agent_run_id,
-    ).toBe(planned.result.agent_run_id);
+      (await tool("start_workspace", explicitStart)).result.run_id,
+    ).toBe(planned.result.run_id);
   } finally {
     lines.close();
     child.stdin.end();
     child.kill("SIGTERM");
-    workspaceTools.lines.close();
-    workspaceTools.child.stdin.end();
-    workspaceTools.child.kill("SIGTERM");
-    await Promise.all([stopped, workspaceTools.stopped]);
+    await stopped;
   }
 });

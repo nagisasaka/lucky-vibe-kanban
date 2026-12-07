@@ -127,7 +127,7 @@ impl LaunchActions for FixtureLaunch {
         .await?;
         runtime_write_tests::insert_run(&self.pool, session, workspace_id, run).await;
         Ok(
-            json!({"workspace_id":workspace_id,"session_id":session,"agent_run_id":run,"execution_accepted":true,"implementation_complete":false}),
+            json!({"workspace_id":workspace_id,"session_id":session,"run_id":run,"execution_accepted":true}),
         )
     }
     async fn start_validated(
@@ -167,7 +167,7 @@ impl LaunchActions for FixtureLaunch {
         let run = Uuid::new_v4();
         runtime_write_tests::insert_run(&self.pool, session.id, workspace_id, run).await;
         Ok(
-            json!({"workspace_id":workspace_id,"session_id":session.id,"agent_run_id":run,"new_session":true,"native_conversation_inherited":false}),
+            json!({"workspace_id":workspace_id,"session_id":session.id,"run_id":run,"execution_accepted":true}),
         )
     }
     async fn integration(
@@ -573,7 +573,7 @@ async fn issue_goal_admits_long_current_body_and_validates_final_unicode_length_
         .await
         .unwrap();
     assert_eq!(receipt["status"], "succeeded");
-    let run_id = Uuid::parse_str(receipt["result"]["agent_run_id"].as_str().unwrap()).unwrap();
+    let run_id = Uuid::parse_str(receipt["result"]["run_id"].as_str().unwrap()).unwrap();
     let run_status: String = sqlx::query_scalar("SELECT status FROM agent_runs WHERE id=?")
         .bind(run_id)
         .fetch_one(&remote.pool)
@@ -643,8 +643,8 @@ async fn launch_uses_agreed_revision_native_goal_and_stable_admission_identity()
     assert_eq!(first["status"], "succeeded");
     assert_eq!(first["result"]["workspace_id"], first["operation_id"]);
     assert!(first["result"]["session_id"].is_string());
-    assert!(first["result"]["agent_run_id"].is_string());
-    assert_eq!(first["result"]["implementation_complete"], false);
+    assert!(first["result"]["run_id"].is_string());
+    assert_eq!(first["result"]["execution_accepted"], true);
     let second = launch::call(&remote, &principal, "start_workspace", input.clone())
         .await
         .unwrap();
@@ -765,8 +765,8 @@ async fn disconnected_start_waiter_does_not_cancel_domain_admission() {
         .await
         .unwrap();
     assert_eq!(
-        replay["result"]["agent_run_id"],
-        receipt["result"]["agent_run_id"]
+        replay["result"]["run_id"],
+        receipt["result"]["run_id"]
     );
     assert_eq!(dispatch.starts.lock().await.len(), 1);
 }

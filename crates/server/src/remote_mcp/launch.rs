@@ -365,7 +365,7 @@ impl LaunchActions for ExistingLaunch {
             }
         };
         Ok(
-            json!({"workspace_id":workspace_id,"session_id":session.id,"agent_run_id":run.agent_run_id,"execution_accepted":true,"new_session":true,"native_conversation_inherited":false,"executor_config":config,"provider_settings_verified":false,"implementation_complete":false}),
+            json!({"workspace_id":workspace_id,"session_id":session.id,"run_id":run.agent_run_id,"execution_accepted":true,"executor_config":config,"provider_settings_verified":false}),
         )
     }
     async fn defaults(&self) -> ExecutorConfig {
@@ -397,7 +397,7 @@ impl LaunchActions for ExistingLaunch {
             .into_data()
             .ok_or_else(|| ApiError::Conflict("Workspace acceptance receipt unavailable".into()))?;
         Ok(
-            json!({"workspace_id":result.workspace.id,"session_id":result.agent_run.state.session_id,"agent_run_id":result.agent_run.agent_run_id,"execution_accepted":true,"new_session":true,"native_conversation_inherited":false,"executor_config":executor_config,"provider_settings_verified":false,"implementation_complete":false}),
+            json!({"workspace_id":result.workspace.id,"session_id":result.agent_run.state.session_id,"run_id":result.agent_run.agent_run_id,"execution_accepted":true,"executor_config":executor_config,"provider_settings_verified":false}),
         )
     }
     async fn integration(
