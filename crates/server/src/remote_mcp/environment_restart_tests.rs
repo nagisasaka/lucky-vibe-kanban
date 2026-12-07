@@ -122,7 +122,7 @@ async fn restart_controller() {
     .unwrap();
     let (mut host, http) = start_host(&root).await;
     let request = Uuid::new_v4();
-    let input = json!({"project_id":Uuid::from_u128(1),"request_id":request,"purpose":"Isolated crash test","executable":"/bin/sh","args":["start.sh"],"cwd":root.join("app"),"service":true,"lifetime_seconds":60});
+    let input = json!({"project_id":Uuid::from_u128(1),"request_id":request,"purpose":"Isolated crash test","executable":"/bin/sh","args":["start.sh"],"cwd":root.join("app"),"wait":false,"lifetime_seconds":60});
     http.value("run_process", input.clone()).await;
     let before = http.settle(request).await;
     assert_eq!(before["status"], "succeeded", "{before}");

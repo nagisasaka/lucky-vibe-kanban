@@ -41,7 +41,7 @@ mod error_contract_tests;
 mod integration;
 mod repos;
 mod repository_read;
-mod self_restart;
+
 mod workflow;
 
 impl McpServer {
@@ -49,7 +49,6 @@ impl McpServer {
         Self::integration_tools_router()
             + Self::workflow_tools_router()
             + Self::repository_read_tools_router()
-            + Self::self_restart_tools_router()
             + Self::repos_tools_router()
             + Self::design_note_tools_router()
     }

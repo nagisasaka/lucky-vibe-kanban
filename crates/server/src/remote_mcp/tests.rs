@@ -1969,7 +1969,6 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     );
     // Production Access middleware must require runtime scopes in addition to lvk:read.
     for tool in [
-        "get_runtime_access",
         "read_runtime_path",
         "run_process",
         "stop_process",
@@ -1995,7 +1994,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                 .contains("lvk:runtime:execute")
         );
     }
-    let disabled = client.post(format!("{base}/mcp")).header("host", "203.0.113.7:8443").header("accept", "application/json, text/event-stream").bearer_auth(&runtime_read_token).json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_runtime_access","arguments":{}}})).send().await.unwrap();
+    let disabled = client.post(format!("{base}/mcp")).header("host", "203.0.113.7:8443").header("accept", "application/json, text/event-stream").bearer_auth(&runtime_read_token).json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_settings","arguments":{"scope":"runtime"}}})).send().await.unwrap();
     assert_eq!(disabled.status(), StatusCode::OK);
     assert_eq!(
         disabled.json::<Value>().await.unwrap()["result"]["isError"],

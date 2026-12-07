@@ -148,7 +148,7 @@ async fn settings_browser_authority_defaults_save_reload_and_reset() {
     assert_eq!(reloaded.2.file_roots.len(), 2);
     remote.environment = Some(Arc::new(environment::Environment::managed(pool.clone())));
     let http = environment_tests::serve(remote, auth).await;
-    let cap = http.value("get_runtime_access", json!({})).await;
+    let cap = http.value("get_settings", json!({"scope":"runtime"})).await;
     assert_eq!(cap["settings"]["file_roots"].as_array().unwrap().len(), 2);
     for files in [false, true] {
         for execution in [false, true] {
@@ -158,7 +158,7 @@ async fn settings_browser_authority_defaults_save_reload_and_reset() {
                 request(&app, "PUT", &cookie, &csrf, a).await.0,
                 StatusCode::OK
             );
-            let cap = http.value("get_runtime_access", json!({})).await;
+            let cap = http.value("get_settings", json!({"scope":"runtime"})).await;
             assert_eq!(cap["settings"]["files_enabled"], files);
             assert_eq!(cap["settings"]["execution_enabled"], execution);
         }

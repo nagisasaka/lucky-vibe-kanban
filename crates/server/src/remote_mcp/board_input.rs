@@ -44,7 +44,10 @@ fn accepts_request_key(name: &str) -> bool {
     super::board_operation(name)
         || matches!(
             name,
-            "update_settings"
+            "change_runtime_path"
+                | "run_process"
+                | "stop_process"
+                | "update_settings"
                 | "start_auto_merge"
                 | "cancel_auto_merge"
                 | "sync_wiki"

@@ -358,7 +358,10 @@ pub(super) fn read(root: &Path, args: Value) -> Result<Value> {
 }
 
 fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<Value> {
-    validate(&args, &["path", "max_bytes", "tail", "offset", "cursor"])?;
+    validate(
+        &args,
+        &["path", "max_bytes", "tail", "offset", "cursor", "binary"],
+    )?;
     preflight!(
         Category::Validation,
         args.get("path").is_some(),
@@ -430,23 +433,79 @@ fn read_observed(root: &Path, args: Value, after_read: impl FnOnce()) -> Result<
         offset <= size,
         "offset exceeds current file size"
     );
-    file.seek(SeekFrom::Start(offset)).map_err(io_error)?;
-    let mut bytes = Vec::with_capacity(max_bytes as usize);
+    let binary = args
+        .get("binary")
+        .map(|v| v.as_bool().context("binary must be boolean"))
+        .transpose()?
+        .unwrap_or(false);
+    // Inspect at most one character on each side of the requested byte range.
+    let start = offset.saturating_sub(3);
+    file.seek(SeekFrom::Start(start)).map_err(io_error)?;
+    let mut window = Vec::new();
     (&mut file)
-        .take(max_bytes.min(size - offset))
-        .read_to_end(&mut bytes)
+        .take((offset - start + max_bytes + 3).min(size - start))
+        .read_to_end(&mut window)
         .map_err(io_error)?;
+    let mut first = (offset - start) as usize;
+    preflight!(
+        Category::Conflict,
+        first <= window.len(),
+        "file_truncated: restart reading"
+    );
+    let mut end = (first + max_bytes as usize).min(window.len());
+    let char_at = |i: usize| -> Option<usize> {
+        let len = match *window.get(i)? {
+            0xc2..=0xdf => 2,
+            0xe0..=0xef => 3,
+            0xf0..=0xf4 => 4,
+            _ => return None,
+        };
+        std::str::from_utf8(window.get(i..i + len)?)
+            .ok()
+            .map(|_| len)
+    };
+    if !binary
+        && let Some((i, len)) = (first.saturating_sub(3)..first)
+            .find_map(|i| char_at(i).filter(|len| i + len > first).map(|len| (i, len)))
+    {
+        if !tail {
+            return Ok(
+                json!({"status":"invalid_offset","offset":offset,"next_offset": start + i as u64,"snapshot":before}),
+            );
+        }
+        if i + len == end && len > max_bytes as usize {
+            return Ok(
+                json!({"status":"insufficient_bytes","minimum_bytes":len,"next_offset":start+i as u64,"snapshot":before}),
+            );
+        }
+        first = i + len;
+        offset = start + first as u64;
+    }
+    if !binary
+        && let Err(err) = std::str::from_utf8(&window[first..end])
+        && err.error_len().is_none()
+        && !window[first..end].contains(&0)
+        && let Some(len) = char_at(first + err.valid_up_to())
+    {
+        end = first + err.valid_up_to();
+        if end == first {
+            return Ok(
+                json!({"status":"insufficient_bytes","minimum_bytes":len,"next_offset":offset,"snapshot":before}),
+            );
+        }
+    }
+    let bytes = &window[first..end];
     let next = offset + bytes.len() as u64;
-    let (encoding, content) = match std::str::from_utf8(&bytes) {
-        Ok(text) if !text.contains('\0') => ("utf-8", text.to_owned()),
-        _ => ("base64", STANDARD.encode(&bytes)),
+    let (encoding, content) = match std::str::from_utf8(bytes) {
+        Ok(text) if !binary && !text.contains('\0') => ("utf-8", text.to_owned()),
+        _ => ("base64", STANDARD.encode(bytes)),
     };
     let cursor_anchor = anchor(&mut file, next)?;
     after_read();
     let after = stamp(&file.metadata().map_err(io_error)?);
     let changed = before != after;
     Ok(
-        json!({"path":path,"observed_at":chrono::Utc::now().to_rfc3339(),"encoding":encoding,"content":content,"offset":offset,"bytes":bytes.len(),"snapshot":before,"changed_during_read":changed,"eof_at_snapshot":next >= size,"cursor":if changed {Value::Null} else {json!({"path":path,"snapshot":before,"offset":next,"anchor":cursor_anchor})},"evidence":"observed runtime bytes; not execution authorization; UTF-8 boundary fragments use base64"}),
+        json!({"path":path,"observed_at":chrono::Utc::now().to_rfc3339(),"encoding":encoding,"content":content,"offset":offset,"bytes":bytes.len(),"next_offset":if changed {None}else{Some(next)},"snapshot":before,"changed_during_read":changed,"eof_at_snapshot":next >= size,"cursor":if changed {Value::Null} else {json!({"path":path,"snapshot":before,"offset":next,"anchor":cursor_anchor})},"evidence":"observed runtime bytes; not execution authorization"}),
     )
 }
 
@@ -810,13 +869,31 @@ mod tests {
     }
 
     #[test]
-    fn changed_during_read_invalidates_cursor_and_utf8_fragments_are_binary() {
+    fn utf8_reads_preserve_boundaries_and_changed_snapshots_invalidate_cursor() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("log");
         fs::write(&path, "あいう").unwrap();
         let fragment = read(dir.path(), json!({"path":"log","max_bytes":1})).unwrap();
-        assert_eq!(fragment["encoding"], "base64");
-        assert_eq!(fragment["bytes"], 1);
+        assert_eq!(fragment["minimum_bytes"], 3);
+        let page = read(dir.path(), json!({"path":"log","max_bytes":5})).unwrap();
+        assert_eq!(page["content"], "あ");
+        assert_eq!(page["next_offset"], 3);
+        assert_eq!(
+            read(dir.path(), json!({"path":"log","offset":1})).unwrap()["next_offset"],
+            0
+        );
+        assert_eq!(
+            read(dir.path(), json!({"path":"log","tail":true,"max_bytes":5})).unwrap()["content"],
+            "う"
+        );
+        assert_eq!(
+            read(
+                dir.path(),
+                json!({"path":"log","max_bytes":1,"binary":true})
+            )
+            .unwrap()["encoding"],
+            "base64"
+        );
         let changed = read_observed(dir.path(), json!({"path":"log"}), || {
             fs::OpenOptions::new()
                 .append(true)

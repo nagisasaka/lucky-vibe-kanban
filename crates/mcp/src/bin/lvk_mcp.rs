@@ -21,6 +21,41 @@ impl Connection {
     fn managed() -> Result<Self> {
         let url =
             Url::parse(&std::env::var(BACKEND_URL_ENV).context("Missing managed LVK endpoint")?)?;
+        if let Some(path) = std::env::var_os("LVK_MCP_MEMBER_BEARER_FILE") {
+            ensure!(
+                std::env::var_os(TOKEN_FILE_ENV).is_none()
+                    && std::path::Path::new(&path).is_absolute(),
+                "Specify only the member credential file for operator stdio"
+            );
+            ensure!(
+                (url.scheme() == "https"
+                    || url.scheme() == "http"
+                        && matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost")))
+                    && url.host().is_some()
+                    && url.path() == "/"
+                    && url.query().is_none()
+                    && url.fragment().is_none()
+                    && url.username().is_empty()
+                    && url.password().is_none(),
+                "Invalid operator LVK origin"
+            );
+            let token =
+                std::fs::read_to_string(path).context("Cannot read LVK member credential")?;
+            ensure!(!token.trim().is_empty(), "Empty LVK member credential");
+            let mut value = header::HeaderValue::from_str(&format!("Bearer {}", token.trim()))
+                .context("Invalid LVK member credential")?;
+            value.set_sensitive(true);
+            let mut context = header::HeaderMap::new();
+            context.insert(header::AUTHORIZATION, value);
+            return Ok(Self {
+                url: url.join("/mcp/stdio")?,
+                context,
+                client: Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .retry(reqwest::retry::never())
+                    .build()?,
+            });
+        }
         ensure!(
             url.scheme() == "http"
                 && matches!(url.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"))

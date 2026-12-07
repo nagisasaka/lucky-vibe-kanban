@@ -172,19 +172,19 @@ async fn environment_http_catalog_scopes_projects_and_toggle_matrix() {
                 16384
             );
             assert_eq!(
-                http.value("get_runtime_access", json!({})).await["settings"]["files_enabled"],
+                http.value("get_settings", json!({"scope":"runtime"})).await["settings"]["files_enabled"],
                 files_enabled
             );
             for (token, name, expected) in [
-                ("revoked", "get_runtime_access", 401),
-                ("read-only", "get_runtime_access", 403),
+                ("revoked", "get_settings", 401),
+                ("read-only", "get_settings", 403),
                 ("runtime-read", "run_process", 403),
                 ("runtime-read", "change_runtime_path", 403),
                 ("valid", "change_runtime_path", 403),
                 ("runtime-files", "run_process", 403),
             ] {
                 assert_eq!(
-                    http.rpc(token, "tools/call", json!({"name":name,"arguments":{}}))
+                    http.rpc(token, "tools/call", json!({"name":name,"arguments":if name=="get_settings" {json!({"scope":"runtime"})}else{json!({})}}))
                         .await
                         .0,
                     expected
@@ -231,7 +231,7 @@ async fn environment_http_catalog_scopes_projects_and_toggle_matrix() {
             }
             let req = Uuid::new_v4();
             let launch = project(
-                json!({"request_id":req,"purpose":"matrix","executable":"/bin/echo","args":["hello"],"cwd":dir.path(),"lifetime_seconds":5}),
+                json!({"request_id":req,"purpose":"matrix","executable":"/bin/echo","args":["hello"],"cwd":dir.path(),"wait":false,"lifetime_seconds":5}),
             );
             let result = http.call("runtime", "run_process", launch).await;
             if execution_enabled {
@@ -415,12 +415,12 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
         (sibling.join("alias").as_path(), false),
     ] {
         let id = Uuid::new_v4();
-        http.value("run_process",project(json!({"request_id":id,"purpose":"Workspace boundary","executable":"/bin/echo","cwd":cwd,"lifetime_seconds":5}))).await;
+        http.value("run_process",project(json!({"request_id":id,"purpose":"Workspace boundary","executable":"/bin/echo","cwd":cwd,"wait":false,"lifetime_seconds":5}))).await;
         assert_eq!(http.settle(id).await["status"] == "succeeded", success);
     }
     let request = Uuid::new_v4();
     // Execution file writes are allowed, including inline source. File-root controls do not sandbox them.
-    http.value("run_process",project(json!({"request_id":request,"purpose":"permitted command side effect","executable":"/bin/sh","args":["-c","printf command > command-file"],"cwd":&sibling,"lifetime_seconds":5}))).await;
+    http.value("run_process",project(json!({"request_id":request,"purpose":"permitted command side effect","executable":"/bin/sh","args":["-c","printf command > command-file"],"cwd":&sibling,"wait":false,"lifetime_seconds":5}))).await;
     assert_eq!(http.settle(request).await["status"], "succeeded");
     tokio::time::timeout(Duration::from_secs(3), async {
         while !sibling.join("command-file").exists() {
@@ -430,7 +430,7 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     .await
     .unwrap();
     let moving = Uuid::new_v4();
-    http.value("run_process",project(json!({"request_id":moving,"purpose":"post-launch cwd is not monitored","executable":"/bin/sh","args":["-c","cd \"$1\"; exec /bin/sleep 30","fixture",workspace.to_str().unwrap()],"cwd":sibling,"lifetime_seconds":35}))).await;
+    http.value("run_process",project(json!({"request_id":moving,"purpose":"post-launch cwd is not monitored","executable":"/bin/sh","args":["-c","cd \"$1\"; exec /bin/sleep 30","fixture",workspace.to_str().unwrap()],"cwd":sibling,"wait":false,"lifetime_seconds":35}))).await;
     let moving = http.settle(moving).await["result"].clone();
     let identity = moving["identity"].as_str().unwrap();
     let _cleanup = environment_process::TestProcessCleanup::new(identity).unwrap();
@@ -636,7 +636,7 @@ async fn environment_http_large_file_and_process_output_limits() {
         );
     }
     let id = Uuid::new_v4();
-    http.value("run_process",project(json!({"request_id":id,"purpose":"output limit","executable":"/usr/bin/head","args":["-c","70000","/dev/zero"],"cwd":dir.path(),"lifetime_seconds":5}))).await;
+    http.value("run_process",project(json!({"request_id":id,"purpose":"output limit","executable":"/usr/bin/head","args":["-c","70000","/dev/zero"],"cwd":dir.path(),"wait":false,"lifetime_seconds":5}))).await;
     let run = http.settle(id).await["result"].clone();
     let args = project(
         json!({"action":"output","process_id":run["run_id"],"stream":"stdout","limit":65536}),
@@ -659,5 +659,32 @@ async fn environment_http_large_file_and_process_output_limits() {
         http.call("runtime", "observe_process", args).await["isError"],
         true
     );
+    provider.abort();
+}
+
+#[tokio::test]
+async fn projectless_process_wait_observes_one_child_and_recovers_receipt() {
+    let (mut remote, auth, provider) = runtime_fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
+    let http = serve(remote, auth).await;
+    let request = Uuid::new_v4();
+    let input = json!({"request_id":request,"executable":"/bin/echo","args":["done"],"purpose":"test","cwd":dir.path(),"wait":true});
+    let mut missing = input.clone();
+    missing.as_object_mut().unwrap().remove("wait");
+    assert_eq!(
+        http.call("runtime", "run_process", missing).await["isError"],
+        true
+    );
+    let first = http.value("run_process", input.clone()).await;
+    assert_eq!(first["process"]["exit_code"], 0, "{first}");
+    assert_eq!(first["process"]["stdout"]["text"], "done\n");
+    assert!(first["project_id"].is_null());
+    let replay = http.value("run_process", input).await;
+    assert_eq!(first["result"]["run_id"], replay["result"]["run_id"]);
+    let saved = http
+        .value("get_operation", json!({"request_id":request}))
+        .await;
+    assert_eq!(first["operation_id"], saved["operation_id"]);
     provider.abort();
 }

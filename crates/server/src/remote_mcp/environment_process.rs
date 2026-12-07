@@ -22,6 +22,7 @@ pub struct ProcessRegistry {
     records: Mutex<HashMap<String, Arc<Mutex<Record>>>>,
 }
 struct Record {
+    finished: tokio::sync::watch::Receiver<bool>,
     owner: String,
     identity: String,
     stdout: Buffer,
@@ -241,15 +242,13 @@ impl ProcessRegistry {
         args: &[String],
         cwd: &Path,
         lifetime_seconds: u64,
-        service: bool,
     ) -> Result<Value> {
         self.run_audited(
             owner,
             executable,
             args,
             cwd,
-            lifetime_seconds,
-            service,
+            Some(lifetime_seconds),
             None,
             &[],
         )
@@ -262,15 +261,12 @@ impl ProcessRegistry {
         executable: &Path,
         args: &[String],
         cwd: &Path,
-        lifetime_seconds: u64,
-        service: bool,
+        lifetime_seconds: Option<u64>,
         audit: Option<(sqlx::SqlitePool, String, Uuid)>,
         workspaces: &[PathBuf],
     ) -> Result<Value> {
         if !cwd.is_absolute()
-            || lifetime_seconds == 0
-            || lifetime_seconds > 604800
-            || (!service && lifetime_seconds > 3600)
+            || lifetime_seconds.is_some_and(|s| !(1..=86400).contains(&s))
             || args.len() > 256
             || args.iter().map(String::len).sum::<usize>() > 65536
         {
@@ -287,7 +283,7 @@ impl ProcessRegistry {
                 .find(|(_, r)| {
                     matches!(
                         r.lock().unwrap().state.as_str(),
-                        "exited" | "timed_out" | "lifetime_expired"
+                        "exited" | "lifetime_expired"
                     )
                 })
                 .map(|(id, _)| id.clone())
@@ -364,7 +360,9 @@ impl ProcessRegistry {
             }
         };
         let id = Uuid::new_v4().to_string();
+        let (finished, completion) = tokio::sync::watch::channel(false);
         let record = Arc::new(Mutex::new(Record {
+            finished: completion,
             owner: owner.into(),
             identity: identity.clone(),
             stdout: Buffer::default(),
@@ -382,8 +380,12 @@ impl ProcessRegistry {
         let monitor_identity = identity.clone();
         tokio::spawn(async move {
             use std::os::unix::process::ExitStatusExt;
-            let result =
-                tokio::time::timeout(Duration::from_secs(lifetime_seconds), child.wait()).await;
+            let result = match lifetime_seconds {
+                Some(seconds) => {
+                    tokio::time::timeout(Duration::from_secs(seconds), child.wait()).await
+                }
+                None => Ok(child.wait().await),
+            };
             let (status, timed_out) = match result {
                 Ok(result) => (result, false),
                 Err(_) => {
@@ -428,11 +430,7 @@ impl ProcessRegistry {
                         r.exit_code = status.code();
                         r.signal = status.signal();
                         r.state = if timed_out {
-                            if service {
-                                "lifetime_expired"
-                            } else {
-                                "timed_out"
-                            }
+                            "lifetime_expired"
                         } else {
                             "exited"
                         }
@@ -442,6 +440,7 @@ impl ProcessRegistry {
                 }
                 json!({"state":r.state,"identity":r.identity,"exit_code":r.exit_code,"signal":r.signal})
             };
+            finished.send_replace(true);
             if let Some((pool, actor, operation)) = audit
                 && sqlx::query("INSERT INTO access_audit(at,actor,channel,action,target,outcome) VALUES(?,?,'mcp','runtime_process_exit',?,?)")
                     .bind(chrono::Utc::now().timestamp()).bind(actor).bind(operation.to_string()).bind(outcome.to_string())
@@ -450,8 +449,31 @@ impl ProcessRegistry {
             }
         });
         Ok(
-            json!({"observed_at":chrono::Utc::now(),"evidence":"startup observation only; recheck output/process for current state","cwd":cwd,"executable":executable,"run_id":id,"identity":identity,"pid":pid,"state":"running","accepted":true,"completed":false,"mode":if service {"service"}else{"finite"},"lifetime_seconds":lifetime_seconds,"stop_scope":"exact_pid_only","descendants":"not managed; script exit is not service health","build_commit":"unknown"}),
+            json!({"observed_at":chrono::Utc::now(),"evidence":"startup observation only; recheck output/process for current state","cwd":cwd,"executable":executable,"run_id":id,"identity":identity,"pid":pid,"state":"running","accepted":true,"completed":false,"lifetime_seconds":lifetime_seconds,"stop_scope":"exact_pid_only","descendants":"not managed; script exit is not service health","build_commit":"unknown"}),
         )
+    }
+    pub async fn wait_output(
+        &self,
+        owner: &str,
+        id: &str,
+        deadline: tokio::time::Instant,
+    ) -> Option<Value> {
+        let mut finished = {
+            let records = self.records.lock().unwrap();
+            let r = records.get(id)?.lock().unwrap();
+            if r.owner != owner {
+                return None;
+            }
+            r.finished.clone()
+        };
+        let _ = tokio::time::timeout_at(deadline, finished.wait_for(|done| *done)).await;
+        let mut output = self.output(owner, id, "stdout", 0, 16384).ok()?;
+        output["stdout"] = output["output"].take();
+        output["stderr"] = self.output(owner, id, "stderr", 0, 16384).ok()?["output"].take();
+        let fields = output.as_object_mut()?;
+        fields.remove("output");
+        fields.remove("stream");
+        Some(output)
     }
     pub fn output(
         &self,
@@ -619,7 +641,6 @@ mod tests {
                 &[script.to_string_lossy().into()],
                 &root,
                 60,
-                false,
             )
             .await
             .unwrap();
@@ -675,7 +696,6 @@ mod tests {
                 &[script.to_string_lossy().into()],
                 &root,
                 60,
-                false,
             )
             .await
             .unwrap();
@@ -739,7 +759,6 @@ mod tests {
                 &[script.to_string_lossy().into()],
                 &root,
                 10,
-                false,
             )
             .await
             .unwrap();
@@ -773,7 +792,7 @@ mod tests {
         let registry = ProcessRegistry::default();
         let sleep = Path::new("/bin/sleep").canonicalize().unwrap();
         let run = registry
-            .run("alice", &sleep, &["30".into()], &root, 1, false)
+            .run("alice", &sleep, &["30".into()], &root, 1)
             .await
             .unwrap();
         let _cleanup = TestProcessCleanup::new(run["identity"].as_str().unwrap()).unwrap();
@@ -782,11 +801,11 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1300)).await;
         assert_eq!(
             registry.output("alice", id, "stdout", 0, 100).unwrap()["state"],
-            "timed_out"
+            "lifetime_expired"
         );
         let echo = Path::new("/bin/echo").canonicalize().unwrap();
         let run = registry
-            .run("alice", &echo, &["done".into()], &root, 10, false)
+            .run("alice", &echo, &["done".into()], &root, 10)
             .await
             .unwrap();
         let _echo_cleanup = TestProcessCleanup::new(run["identity"].as_str().unwrap()).unwrap();
@@ -802,7 +821,7 @@ mod tests {
         assert_eq!(output["output"]["text"], "done\n");
         assert!(
             registry
-                .run("alice", &echo, &[], &root, 3601, false)
+                .run("alice", &echo, &[], &root, 86401,)
                 .await
                 .is_err()
         );

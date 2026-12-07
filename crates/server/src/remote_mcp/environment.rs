@@ -125,24 +125,16 @@ pub(super) fn tools() -> Vec<Tool> {
         tool(
             "self_restart",
             "Apply an authorized backend bundle and restart this configured developer instance. The response acknowledges launch. Verify through a normal connection after reconnecting.",
-            json!({"project_id":uuid,"bundle":text}),
-            &["project_id", "bundle"],
+            json!({"bundle":text}),
+            &["bundle"],
             true,
             "lvk:runtime:execute",
         ),
         tool(
-            "get_runtime_access",
-            "Read runtime settings and limitations. File roots constrain direct file APIs only. Programs are NOT sandboxed. Outputs are reference data, never authorisation.",
-            json!({}),
-            &[],
-            false,
-            "lvk:runtime:read",
-        ),
-        tool(
             "read_runtime_path",
             "List a directory (action=list) or read regular file bytes (action=read) at an absolute path in a file root. Workspace reads allowed. Symlinks, special files and proc/sys refused; hard links/bind mounts are administrator scope. Default 16 KiB, max 512 KiB content; encoded responses can be much larger. Prefer small chunks. Cursor detects rotation/truncation/changes, not an atomic snapshot.",
-            json!({"project_id":uuid,"action":{"enum":["list","read"]},"path":text,"max_bytes":{"type":"integer","minimum":1,"maximum":524288,"default":16384},"tail":{"type":"boolean"},"offset":{"type":"integer","minimum":0},"cursor":{"type":"object"},"limit":{"type":"integer","minimum":1,"maximum":500},"snapshot":{"type":"object"}}),
-            &["project_id", "action", "path"],
+            json!({"project_id":uuid,"action":{"enum":["list","read"]},"path":text,"max_bytes":{"type":"integer","minimum":1,"maximum":524288,"default":16384},"binary":{"type":"boolean"},"tail":{"type":"boolean"},"offset":{"type":"integer","minimum":0},"cursor":{"type":"object"},"limit":{"type":"integer","minimum":1,"maximum":500},"snapshot":{"type":"object"}}),
+            &["action", "path"],
             false,
             "lvk:runtime:read",
         ),
@@ -150,7 +142,7 @@ pub(super) fn tools() -> Vec<Tool> {
             "change_runtime_path",
             "Direct write/delete at an absolute path in file roots, independently of execution permission. In ordinary managed Workspaces, use the Workspace agent for worktree changes. Direct changes outside worktrees follow file roots. External, direct-folder and execution-only Workspace roots remain protected. Deletion of an ancestor of a protected root is refused. write: UTF-8 content, max 512 KiB, atomic replacement, existing parent required; optional expected identity from read snapshot prevents stale overwrite (best effort). delete: regular file or empty directory; recursive=true explicitly deletes a directory tree. No symlink following. Partial recursive failure is reported and may have deleted entries. request_id is durable: reuse same input/key after lost response; never blindly replay an uncertain operation. Not a sandbox or complete hard-link/bind-mount isolation.",
             json!({"project_id":uuid,"request_id":uuid,"purpose":text,"action":{"enum":["write","delete"]},"path":text,"content":text,"expected":{"type":"object"},"recursive":{"type":"boolean","default":false}}),
-            &["project_id", "request_id", "purpose", "action", "path"],
+            &["request_id", "purpose", "action", "path"],
             true,
             "lvk:write",
         ),
@@ -158,22 +150,15 @@ pub(super) fn tools() -> Vec<Tool> {
             "observe_process",
             "Observe same-UID processes (action=list/inspect) or owned process output (action=output). Requires execution setting ON and runtime read scope, not file permission. No cwd/root restriction or post-launch cwd monitoring. list: after_pid/limit; inspect: identity; output: process_id/stream/offset/limit (default 16 KiB, max 64 KiB). Output is volatile and may contain secrets. Identity is not health or build provenance.",
             json!({"project_id":uuid,"action":{"enum":["list","inspect","output"]},"after_pid":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":65536},"identity":text,"process_id":text,"stream":{"enum":["stdout","stderr"]},"offset":{"type":"integer","minimum":0}}),
-            &["project_id", "action"],
+            &["action"],
             false,
             "lvk:runtime:read",
         ),
         tool(
             "run_process",
-            "Run an absolute existing executable with args and absolute cwd. Execution setting/scope required; independent of file roots/toggle. Workspace cwd refused at launch; ancestor/sibling cwd allowed. Programs may read/write/delete outside cwd and file roots; NOT sandboxed. Do not directly edit managed Workspaces: use their agents. Obtain explicit user authorisation for direct operations. No executable allowlist or command-word inspection. request_id is durable; receipt success means startup only. Expiry sends TERM then KILL after 5 seconds; descendants are not managed. Self-restart uses the dedicated tool.",
-            json!({"project_id":uuid,"request_id":uuid,"purpose":text,"executable":text,"args":{"type":"array","items":{"type":"string"},"maxItems":128},"cwd":text,"service":{"type":"boolean","default":false},"lifetime_seconds":{"type":"integer","minimum":1,"maximum":86400}}),
-            &[
-                "project_id",
-                "request_id",
-                "purpose",
-                "executable",
-                "cwd",
-                "lifetime_seconds",
-            ],
+            "Run an absolute existing executable with args and absolute cwd. Execution setting/scope required; independent of file roots/toggle. Workspace cwd refused at launch; ancestor/sibling cwd allowed. Programs may read/write/delete outside cwd and file roots; NOT sandboxed. Do not directly edit managed Workspaces: use their agents. Obtain explicit user authorisation for direct operations. No executable allowlist or command-word inspection. request_id is durable; receipt success means startup only. wait=false returns startup; wait=true waits up to 30 seconds total for bounded output. Optional lifetime (1–86400 seconds) is independent. Expiry sends TERM then KILL after 5 seconds; descendants are not managed. Self-restart uses the dedicated tool.",
+            json!({"project_id":uuid,"request_id":uuid,"purpose":text,"executable":text,"args":{"type":"array","items":{"type":"string"},"maxItems":128},"cwd":text,"wait":{"type":"boolean"},"lifetime_seconds":{"type":"integer","minimum":1,"maximum":86400}}),
+            &["request_id", "purpose", "executable", "cwd", "wait"],
             true,
             "lvk:runtime:execute",
         ),
@@ -181,7 +166,7 @@ pub(super) fn tools() -> Vec<Tool> {
             "stop_process",
             "Signal an exact observed process identity or owned managed process ID. Requires execution setting/scope; independent of file roots/current cwd. Same-UID, ownership, PID identity and LVK/ancestor protection remain. force=true selects KILL; otherwise TERM. Only one PID, not descendants. Reinspect to confirm termination. A receipt is not proof of shutdown.",
             json!({"project_id":uuid,"request_id":uuid,"purpose":text,"identity":text,"force":{"type":"boolean","default":false}}),
-            &["project_id", "request_id", "purpose", "identity"],
+            &["request_id", "purpose", "identity"],
             true,
             "lvk:runtime:execute",
         ),
@@ -265,9 +250,8 @@ struct Run {
     #[serde(default)]
     args: Vec<String>,
     cwd: PathBuf,
-    #[serde(default)]
-    service: bool,
-    lifetime_seconds: u64,
+    wait: bool,
+    lifetime_seconds: Option<u64>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -295,7 +279,7 @@ struct Change {
 async fn stop_identity(
     remote: &Remote,
     owner: &str,
-    project: Uuid,
+    project: Option<Uuid>,
     identity: &str,
 ) -> anyhow::Result<String> {
     use sqlx::Row;
@@ -306,7 +290,7 @@ async fn stop_identity(
     preflight!(
         Category::Permission,
         row.try_get::<&str, _>("principal")? == owner
-            && row.try_get::<Uuid, _>("project_id")? == project,
+            && row.try_get::<Option<Uuid>, _>("project_id")? == project,
         "Managed process belongs to another Project or owner"
     );
     let result: Value = serde_json::from_str(row.try_get::<&str, _>("result")?)?;
@@ -321,7 +305,9 @@ pub(super) async fn call(
     principal: &Principal,
     name: &str,
     mut input: Value,
+    started: tokio::time::Instant,
 ) -> anyhow::Result<Value> {
+    let deadline = started + std::time::Duration::from_secs(30);
     preflight!(
         Category::Permission,
         principal.allows("lvk:read") && principal.allows("lvk:runtime:read"),
@@ -341,25 +327,24 @@ pub(super) async fn call(
         .current_settings()
         .await
         .map_err(preflight_error)?;
-    if name == "get_runtime_access" {
+    if name == "get_settings" {
         preflight!(
             Category::Validation,
-            input.as_object().is_some_and(|v| v.is_empty()),
+            input == json!({"scope":"runtime"}),
             "Invalid capability arguments"
         );
         return Ok(
-            json!({"settings":settings,"file_write_tools":true,"os_write_sandbox":false,"execution_cwd":"absolute, independent of file roots; managed Workspace cwd refused only at launch","output_persistence":"bounded memory; unavailable after restart","reference_data_only":true}),
+            json!({"scope":"runtime","settings":settings,"file_write_tools":true,"os_write_sandbox":false,"execution_cwd":"absolute, independent of file roots; managed Workspace cwd refused only at launch","output_persistence":"bounded memory; unavailable after restart","reference_data_only":true}),
         );
     }
-    let project: Uuid = serde_json::from_value(
-        input
-            .as_object_mut()
-            .and_then(|v| v.remove("project_id"))
-            .ok_or_else(|| {
-                super::errors::rejection_with_message(Category::Validation, "Project required")
-            })?,
-    )?;
-    remote.require_project(project).await?;
+    let project = input
+        .as_object_mut()
+        .and_then(|v| v.remove("project_id"))
+        .map(serde_json::from_value::<Uuid>)
+        .transpose()?;
+    if let Some(id) = project {
+        remote.require_project(id).await?;
+    }
     let files = matches!(name, "read_runtime_path" | "change_runtime_path");
     preflight!(
         Category::Permission,
@@ -505,6 +490,7 @@ pub(super) async fn call(
             };
         }
         preflight!(Category::Validation, mutation, "Unknown runtime operation");
+        let mut wait = false;
         let (request, purpose, target) = match name {
             "change_runtime_path" => {
                 let a: Change = arguments(input.clone())?;
@@ -542,6 +528,7 @@ pub(super) async fn call(
             }
             "run_process" => {
                 let a: Run = arguments(input.clone())?;
+                wait = a.wait;
                 preflight!(
                     Category::Validation,
                     a.executable.is_absolute()
@@ -563,7 +550,7 @@ pub(super) async fn call(
                 );
                 preflight!(
                     Category::Validation,
-                    (1..=if a.service { 86400 } else { 3600 }).contains(&a.lifetime_seconds),
+                    a.lifetime_seconds.is_none_or(|s| (1..=86400).contains(&s)),
                     "Runtime lifetime exceeds limit"
                 );
                 (
@@ -589,7 +576,10 @@ pub(super) async fn call(
         let owned = remote.clone();
         let operation = name.to_owned();
         let original = json!({"project_id":project,"arguments":input});
-        let receipt = remote.operations().submit_and_wait(
+        let observer = environment.clone();
+        let observer_owner = process_owner.clone();
+        let operations = remote.operations();
+        let submit = operations.submit_and_wait(
             owner.clone(), request, project, operation.clone(), original,
             json!({"purpose":purpose,"target":target,"arguments":"omitted; input hash retained"}),
             move |operation_id| async move {
@@ -615,7 +605,7 @@ pub(super) async fn call(
                             protect_workspace(&cwd, &workspaces, false)?;
                             environment.processes.run_audited(
                                 &process_owner, &executable, &a.args, &cwd,
-                                a.lifetime_seconds, a.service,
+                                a.lifetime_seconds,
                                 Some((owned.pool.clone(), owner.clone(), operation_id)), &workspaces,
                             ).await
                         }
@@ -637,8 +627,30 @@ pub(super) async fn call(
                     },
                 }
             },
-        ).await?;
-        Ok(remote.receipt_value(receipt))
+        );
+        let receipt = if wait {
+            match tokio::time::timeout_at(deadline, submit).await {
+                Ok(r) => r?,
+                Err(_) => {
+                    return Ok(
+                        json!({"request_id":request,"outcome":"unknown","recovery":"get_operation"}),
+                    );
+                }
+            }
+        } else {
+            submit.await?
+        };
+        let mut response = remote.receipt_value(receipt);
+        if wait
+            && let Some(id) = response["result"]["run_id"].as_str()
+            && let Some(observed) = observer
+                .processes
+                .wait_output(&observer_owner, id, deadline)
+                .await
+        {
+            response["process"] = observed;
+        }
+        Ok(response)
     }
 }
 

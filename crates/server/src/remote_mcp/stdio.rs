@@ -1,107 +1,15 @@
-//! Internal stdio authentication/input adapter. Shares mutations and durable
-//! Operations with HTTP MCP; the common internal principal is NOT Run isolation.
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-use axum::Extension;
 use axum::{Json, Router, extract::State, routing::post};
 use deployment::Deployment;
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-use rmcp::model::{CallToolResult, Content};
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-use serde::Deserialize;
 use serde_json::Value;
-#[cfg(any(test, all(target_os = "linux", feature = "developer-runtime")))]
+#[cfg(test)]
 use serde_json::json;
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-use sqlx::SqlitePool;
 use utils::response::ApiResponse;
 use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
 
 pub(crate) fn router() -> Router<DeploymentImpl> {
-    let router = Router::new().route("/mcp-stdio/workflow", post(workflow));
-    #[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-    let router = router.route("/mcp-stdio/self-restart", post(self_restart));
-    router
-}
-
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-async fn self_restart(
-    State(d): State<DeploymentImpl>,
-    Extension(actor): Extension<server_access::Principal>,
-    Json(args): Json<Restart>,
-) -> Result<Json<ApiResponse<CallToolResult>>, ApiError> {
-    owner(&actor, false)?;
-    let pool = &d.db().pool;
-    if !actor.scopes.contains("lvk:runtime:read")
-        || !actor.scopes.contains("lvk:runtime:execute")
-        || !super::environment_settings::load(pool)
-            .await
-            .map_err(|_| ApiError::BadRequest("Runtime settings unavailable".into()))?
-            .2
-            .execution_enabled
-        || !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?)")
-            .bind(args.project_id)
-            .fetch_one(pool)
-            .await?
-    {
-        return Err(ApiError::Forbidden(
-            "Developer restart permission required".into(),
-        ));
-    }
-    if let Some(workspace) = args.workspace_id
-        && project_for_workspace(pool, workspace, None).await? != Some(args.project_id)
-    {
-        return Err(ApiError::Forbidden(
-            "Workspace is outside stdio Project".into(),
-        ));
-    }
-    let result = match super::self_restart::start(args.bundle) {
-        Ok(value) => CallToolResult::success(vec![Content::text(value.to_string())]),
-        Err(error) => {
-            let mut result =
-                CallToolResult::error(vec![Content::text(super::errors::message(&error))]);
-            result.structured_content =
-                Some(json!({"error":super::errors::diagnostic(&error, true)}));
-            result
-        }
-    };
-    Ok(Json(ApiResponse::success(result)))
-}
-
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Restart {
-    project_id: Uuid,
-    workspace_id: Option<Uuid>,
-    bundle: std::path::PathBuf,
-}
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-fn owner(actor: &server_access::Principal, write: bool) -> Result<String, ApiError> {
-    if actor.channel != "internal"
-        || !actor.scopes.contains("lvk:read")
-        || (write && !actor.scopes.contains("lvk:write"))
-    {
-        return Err(ApiError::Forbidden(
-            "Authenticated internal MCP actor required".into(),
-        ));
-    }
-    Ok(json!([actor.issuer, actor.subject]).to_string())
-}
-#[cfg(all(target_os = "linux", feature = "developer-runtime"))]
-async fn project_for_workspace(
-    pool: &SqlitePool,
-    workspace: Uuid,
-    explicit: Option<Uuid>,
-) -> Result<Option<Uuid>, ApiError> {
-    let linked:Option<Uuid>=sqlx::query_scalar("SELECT l.project_id FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=?").bind(workspace).fetch_optional(pool).await?;
-    if let (Some(a), Some(b)) = (explicit, linked)
-        && a != b
-    {
-        return Err(ApiError::BadRequest("Workspace Project mismatch".into()));
-    }
-    Ok(linked.or(explicit))
+    Router::new().route("/mcp-stdio/workflow", post(workflow))
 }
 async fn workflow(
     State(d): State<DeploymentImpl>,

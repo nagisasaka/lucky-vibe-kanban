@@ -131,7 +131,18 @@ fn access_router(
             let launch = launch.clone();
             let access = access.clone();
             async move {
-                let native = request.uri().path() == native_issue::PATH;
+                let path = match request.uri().path() {
+                    native_issue::PATH => native_issue::PATH,
+                    "/mcp/stdio" => "/mcp/stdio",
+                    _ => "/mcp",
+                };
+                let native = path == native_issue::PATH;
+                if path == "/mcp/stdio" {
+                    if principal.channel != "mcp" {
+                        return axum::http::StatusCode::FORBIDDEN.into_response();
+                    }
+                    request.extensions_mut().insert(native_issue::Native(None));
+                }
                 if native {
                     if principal.channel != "internal"
                         || !principal.scopes.contains(native_issue::SCOPE)
@@ -175,7 +186,7 @@ fn access_router(
                     process_instance: *PROCESS_INSTANCE.get_or_init(Uuid::new_v4),
                     config,
                 };
-                match transport_at(remote, native).oneshot(request).await {
+                match transport_at(remote, path).oneshot(request).await {
                     Ok(response) => response,
                     Err(never) => match never {},
                 }
@@ -184,6 +195,7 @@ fn access_router(
     );
     Router::new()
         .route("/mcp", entry.clone())
+        .route("/mcp/stdio", entry.clone())
         .route(native_issue::PATH, entry)
 }
 pub(crate) static PROCESS_INSTANCE: std::sync::OnceLock<Uuid> = std::sync::OnceLock::new();
@@ -198,12 +210,12 @@ fn bind_access_principal(request: &mut axum::extract::Request) {
     }
 }
 
-fn transport_at(remote: Remote, native: bool) -> Router {
+fn transport_at(remote: Remote, path: &'static str) -> Router {
     let metadata_url = remote.config.metadata_url();
     let transport = StreamableHttpServerConfig::default()
         .with_stateful_mode(false)
         .with_json_response(true);
-    let transport = if native {
+    let transport = if path == native_issue::PATH {
         transport
     } else {
         let url = url::Url::parse(&remote.config.resource()).expect("validated MCP URL");
@@ -216,7 +228,7 @@ fn transport_at(remote: Remote, native: bool) -> Router {
     let service: StreamableHttpService<Remote, LocalSessionManager> =
         StreamableHttpService::new(move || Ok(remote.clone()), Default::default(), transport);
     Router::new()
-        .nest_service(if native { native_issue::PATH } else { "/mcp" }, service)
+        .nest_service(path, service)
         .layer(axum::middleware::from_fn_with_state(
             metadata_url,
             require_operation_scope,
@@ -282,7 +294,8 @@ fn native_tool(name: &str) -> bool {
     board_operation(name)
         || matches!(
             name,
-            "list_project_repositories"
+            "get_resource_observation"
+                | "list_project_repositories"
                 | "update_settings"
                 | "list_repository_branches"
                 | "query_repository"
@@ -401,16 +414,24 @@ async fn require_operation_scope(
     if request.method() != Method::POST {
         return next.run(request).await;
     }
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
+    parts.extensions.insert(tokio::time::Instant::now());
     let bytes = match to_bytes(body, 4 * 1024 * 1024).await {
         Ok(bytes) => bytes,
         Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
     };
     if let Ok(value) = serde_json::from_slice::<Value>(&bytes)
         && value["method"] == "tools/call"
-        && let Some(scopes) = value["params"]["name"]
-            .as_str()
-            .and_then(|name| scope_challenge(name, &principal))
+        && let Some(scopes) = value["params"]["name"].as_str().and_then(|name| {
+            if name == "get_settings"
+                && value["params"]["arguments"]["scope"] == "runtime"
+                && !principal.allows("lvk:runtime:read")
+            {
+                Some("lvk:read lvk:runtime:read".to_owned())
+            } else {
+                scope_challenge(name, &principal)
+            }
+        })
     {
         let challenge = format!(
             "Bearer resource_metadata=\"{metadata_url}\", error=\"insufficient_scope\", scope=\"{scopes}\""
@@ -433,7 +454,7 @@ async fn require_operation_scope(
 fn router(remote: Remote, auth: Auth) -> Router {
     let resource = remote.config.resource();
     let metadata = json!({"resource": resource, "authorization_servers": [remote.config.issuer], "scopes_supported": server_access::SCOPES, "bearer_methods_supported": ["header"]});
-    transport_at(remote, false)
+    transport_at(remote, "/mcp")
         .layer(axum::middleware::from_fn_with_state(auth, auth::require))
         .route(
             "/.well-known/oauth-protected-resource/mcp",
@@ -613,7 +634,22 @@ fn native_context(
                 ErrorData::invalid_request("Native MCP connection context missing", None)
             });
     }
-    Ok(None)
+    Ok(parts.extensions.get::<native_issue::Native>().copied())
+}
+
+fn visible_tool(name: &str, native: bool, principal: &Principal) -> bool {
+    if matches!(
+        name,
+        "read_runtime_path"
+            | "change_runtime_path"
+            | "observe_process"
+            | "run_process"
+            | "stop_process"
+            | "self_restart"
+    ) {
+        return (!native || name == "self_restart") && scope_challenge(name, principal).is_none();
+    }
+    !native || native_tool(name)
 }
 
 impl ServerHandler for Remote {
@@ -650,10 +686,25 @@ impl ServerHandler for Remote {
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let native = native_context(&context)?.is_some();
+        let parts = context
+            .extensions
+            .get::<http::request::Parts>()
+            .ok_or_else(|| ErrorData::invalid_request("Missing connection", None))?;
+        let principal = parts
+            .extensions
+            .get::<Principal>()
+            .ok_or_else(|| ErrorData::invalid_request("Authentication required", None))?;
+        let internal = parts
+            .extensions
+            .get::<server_access::Principal>()
+            .is_some_and(|p| p.channel == "internal");
         Ok(ListToolsResult::with_all_items(
             CATALOG
                 .iter()
-                .filter(|tool| !native || native_tool(&tool.name))
+                .filter(|tool| {
+                    visible_tool(&tool.name, native, principal)
+                        && !(internal && tool.name == "self_restart")
+                })
                 .cloned()
                 .map(|tool| {
                     if native {
@@ -710,8 +761,23 @@ impl Remote {
         if !principal.allows("lvk:read") {
             return Err(ErrorData::invalid_request("Read permission required", None));
         }
+        let started = context
+            .extensions
+            .get::<http::request::Parts>()
+            .and_then(|p| p.extensions.get::<tokio::time::Instant>())
+            .copied()
+            .unwrap_or_else(tokio::time::Instant::now);
         let native = native_context(&context)?;
-        if native.is_some() && !native_tool(&request.name) {
+        let member_stdio = native.is_some()
+            && server_access::ACTOR
+                .try_with(|p| p.channel == "mcp")
+                .unwrap_or(false);
+        if native.is_some()
+            && !native_tool(&request.name)
+            && !(member_stdio
+                && request.name == "self_restart"
+                && visible_tool("self_restart", true, principal))
+        {
             return Err(ErrorData::invalid_params("Unknown tool", None));
         }
         if let Some(scopes) = scope_challenge(request.name.as_ref(), principal) {
@@ -907,8 +973,15 @@ impl Remote {
                         }
                     }
                     "list_members" => self.members(&context, args).await,
+                    "get_settings" if args["scope"] == "runtime" => {
+                        if native.is_some() && !member_stdio {
+                            Err(errors::rejection(utils::mcp_error::Category::Permission))
+                        } else {
+                            environment::call(self, principal, "get_settings", args, started).await
+                        }
+                    }
                     name if environment::tools().iter().any(|tool| tool.name == name) => {
-                        environment::call(self, principal, name, args).await
+                        environment::call(self, principal, name, args, started).await
                     }
                     "list_projects" => match serde_json::from_value::<Page>(args) {
                         Ok(page) => self.projects(page).await,
