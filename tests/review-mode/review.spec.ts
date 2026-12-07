@@ -1493,7 +1493,7 @@ test("Issue Goal uses current specifications and preserves edited draft text", a
     await expect
       .poll(() => initialPrompt(saved.result.run_id))
       .toBe(
-        `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}`,
+        `${stdioIssue.title}\n\n${stdioBody}\n\n## Acceptance Criteria\n\n${stdioCriteria}\n\nLVK MCP operation: ${saved.result.workspace_id}`,
       );
 
     // Completion of the first Run can move the linked Issue on the Board.

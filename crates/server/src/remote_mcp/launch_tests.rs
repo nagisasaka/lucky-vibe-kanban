@@ -1078,7 +1078,7 @@ async fn wiki_admission_is_scoped_durable_and_never_replayed_after_failure() {
         call(&remote, &readonly, "get_wiki_status", read_args.clone())
             .await
             .unwrap()["status"],
-        "stale"
+        "available"
     );
     let first = call(&remote, &principal, "sync_wiki", input.clone())
         .await
