@@ -11,17 +11,22 @@ ALTER TABLE agent_process_registry
 CREATE INDEX idx_agent_process_registry_workspace_diff_pending
     ON agent_process_registry(run_attempt_id) WHERE workspace_diff_pending = 1;
 
--- Adopt only executions already in progress when the feature is installed.
+-- Adopt started executions unless both process exit and attempt completion were recorded.
 UPDATE agent_process_registry
 SET workspace_diff_pending = 1
-WHERE registry_status IN ('spawned', 'running', 'unreachable')
-  AND process_started_at IS NOT NULL
+WHERE process_started_at IS NOT NULL
+  AND (
+      registry_status IN ('spawned', 'running', 'unreachable')
+      OR run_attempt_id IN (
+          SELECT id FROM agent_run_attempts
+          WHERE status IN ('pending', 'starting', 'running', 'awaiting_input', 'awaiting_approval', 'cancelling')
+      )
+  )
   AND run_attempt_id IN (
       SELECT a.id FROM agent_run_attempts a
       JOIN agent_runs r ON r.id = a.agent_run_id
       JOIN workspaces w ON w.id = r.workspace_id
-      WHERE a.status IN ('running', 'awaiting_input', 'awaiting_approval', 'cancelling')
-        AND w.usage = 'interactive'
+      WHERE w.usage = 'interactive'
   );
 
 -- A replayed Started must never re-arm a final sample that has already been saved.

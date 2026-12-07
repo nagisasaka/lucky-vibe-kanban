@@ -62,7 +62,11 @@ pub(crate) fn spawn(
                 running.insert(task.id(), workspace);
             }
 
-            if queued.is_empty() && sweep.is_none() && (next_periodic || next_final) {
+            // A queued follow-up for a running Workspace cannot use an idle slot.
+            let queued_only_running = queued
+                .keys()
+                .all(|id| running.values().any(|running_id| running_id == id));
+            if queued_only_running && sweep.is_none() && (next_periodic || next_final) {
                 sweep = Some((next_periodic, None));
                 next_periodic = false;
                 next_final = false;
@@ -92,7 +96,7 @@ pub(crate) fn spawn(
                         Err(broadcast::error::RecvError::Closed) => terminal_open = false,
                     }
                 }
-                _ = std::future::ready(()), if queued.is_empty() && sweep.is_some() => {
+                _ = std::future::ready(()), if queued_only_running && sweep.is_some() => {
                     let (periodic, after) = sweep.take().expect("candidate sweep");
                     match WorkspaceDiffStats::candidates(&pool, periodic, after).await {
                         Ok(page) => {

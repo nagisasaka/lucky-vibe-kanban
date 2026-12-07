@@ -439,3 +439,184 @@ async fn workspace_diff_stats_measure_idle_active_and_final() {
     shutdown.cancel();
     eprintln!("phase done {}", Utc::now().timestamp_millis());
 }
+
+#[tokio::test]
+async fn workspace_diff_stats_upgrade_adopts_started_attempts_with_unsettled_state() {
+    use std::borrow::Cow;
+
+    use sqlx::migrate::Migrator;
+
+    let temp = tempfile::tempdir().unwrap();
+    let pool = database(&temp.path().join("upgrade.sqlite")).await;
+    let all = sqlx::migrate!("../db/migrations");
+    Migrator {
+        migrations: Cow::Owned(
+            all.iter()
+                .filter(|migration| migration.version < 20261206000001)
+                .cloned()
+                .collect(),
+        ),
+        ..Migrator::DEFAULT
+    }
+    .run(&pool)
+    .await
+    .unwrap();
+
+    let mut cases = Vec::new();
+    for (index, (registry_status, attempt_status, adopted)) in [
+        ("running", "running", true),     // S1
+        ("running", "starting", true),    // S2
+        ("running", "succeeded", true),   // S3
+        ("exited", "running", true),      // S4
+        ("exited", "succeeded", false),   // S5
+        ("reserved", "failed", false),    // S6
+        ("unreachable", "crashed", true), // S7
+        ("running", "running", false),    // Execution-only
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ws = workspace(&pool, temp.path()).await;
+        let (id, _) = attempt(&pool, ws).await;
+        if registry_status != "reserved" {
+            start(&pool, id, (index + 1) as u32).await;
+        }
+        match registry_status {
+            "exited" => AgentRunRecord::mark_process_exited(&pool, id, None, Utc::now())
+                .await
+                .unwrap(),
+            "unreachable" => {
+                sqlx::query("UPDATE agent_process_registry SET registry_status='unreachable' WHERE run_attempt_id=?")
+                    .bind(id).execute(&pool).await.unwrap();
+            }
+            _ => {}
+        }
+        sqlx::query("UPDATE agent_run_attempts SET status=? WHERE id=?")
+            .bind(attempt_status)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if index == 7 {
+            sqlx::query(
+                "UPDATE workspaces SET usage='execution_only', execution_owner='{}' WHERE id=?",
+            )
+            .bind(ws)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        cases.push((ws, id, adopted));
+    }
+
+    db::run_migrations(&pool).await.unwrap();
+    for (index, &(ws, id, adopted)) in cases.iter().enumerate() {
+        let pending: bool = sqlx::query_scalar(
+            "SELECT workspace_diff_pending FROM agent_process_registry WHERE run_attempt_id=?",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(pending, adopted, "case {}", index + 1);
+        assert_eq!(
+            !WorkspaceDiffStats::pending_sample(&pool, ws, false)
+                .await
+                .unwrap()
+                .is_empty(),
+            index == 3,
+            "only S4 is already eligible for a final sample",
+        );
+
+        finish(&pool, id, "succeeded").await;
+        sample(&pool, &GitService::new(), ws, false).await.unwrap();
+        assert_eq!(
+            counts(&pool, ws).await,
+            adopted.then(|| stats(0, Some(0), Some(0))),
+            "case {}",
+            index + 1,
+        );
+        assert!(
+            WorkspaceDiffStats::pending_sample(&pool, ws, false)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[tokio::test]
+async fn workspace_diff_stats_finishes_another_workspace_while_first_save_is_blocked() {
+    let temp = tempfile::tempdir().unwrap();
+    let pool = database(&temp.path().join("fixture.sqlite")).await;
+    db::run_migrations(&pool).await.unwrap();
+
+    let first_root = temp.path().join("first");
+    let second_root = temp.path().join("second");
+    std::fs::create_dir(&first_root).unwrap();
+    std::fs::create_dir(&second_root).unwrap();
+    let a = workspace(&pool, &first_root).await;
+    let b = workspace(&pool, &second_root).await;
+    repo(&pool, b, &second_root.join("repo")).await;
+    std::fs::write(second_root.join("repo/untracked.txt"), "one\ntwo\n").unwrap();
+
+    let (a_attempt, a_terminal) = attempt(&pool, a).await;
+    let (b_attempt, b_terminal) = attempt(&pool, b).await;
+    start(&pool, a_attempt, 41).await;
+    finish(&pool, a_attempt, "succeeded").await;
+
+    let blocked = workspace_lifecycle::lock(a).await;
+    let (sender, receiver) = broadcast::channel(8);
+    let shutdown = CancellationToken::new();
+    spawn(pool.clone(), GitService::new(), receiver, shutdown.clone());
+
+    // Let the initial tick claim A. Additional terminal hints queue A again
+    // while its first sample is still blocked on the lifecycle lock.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for _ in 0..3 {
+        sender.send(a_terminal).unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    start(&pool, b_attempt, 42).await;
+    finish(&pool, b_attempt, "succeeded").await;
+    sender.send(b_terminal).unwrap();
+
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while counts(&pool, b).await.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("B must save in the second slot while A remains blocked");
+    assert_eq!(counts(&pool, b).await, Some(stats(1, Some(2), Some(0))));
+    assert!(counts(&pool, a).await.is_none());
+    assert_eq!(
+        WorkspaceDiffStats::pending_sample(&pool, a, false)
+            .await
+            .unwrap(),
+        [(a_attempt, true)]
+    );
+    assert!(
+        WorkspaceDiffStats::pending_sample(&pool, b, false)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    drop(blocked);
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while counts(&pool, a).await.is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(
+        WorkspaceDiffStats::candidates(&pool, true, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    shutdown.cancel();
+}
