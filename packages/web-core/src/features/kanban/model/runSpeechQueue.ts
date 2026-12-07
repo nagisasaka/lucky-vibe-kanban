@@ -48,6 +48,7 @@ export class RunSpeechQueue {
     this.enabled = true;
   }
   disable() {
+    if (!this.enabled) return false;
     this.enabled = false;
     this.generation++;
     this.pending = [];
@@ -59,6 +60,7 @@ export class RunSpeechQueue {
     this.readyAt = -Infinity;
     this.speaking = false;
     this.speaker.cancel();
+    return true;
   }
 
   accept(
