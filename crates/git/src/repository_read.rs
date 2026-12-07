@@ -959,8 +959,7 @@ fn read_scoped(
             workspace && head.is_branch() && head.shorthand() == Some(branch),
             "Workspace checkout branch changed"
         );
-        let target = repo
-            .find_branch(target, git2::BranchType::Local)?
+        let target = crate::GitService::find_branch(repo, target)?
             .get()
             .peel_to_commit()?
             .id();
@@ -2046,6 +2045,26 @@ mod tests {
         let rows = pages(&f, &mut request);
         assert_eq!(rows[1]["status"], "attribute_unavailable");
         assert!(rows[1]["additions"].is_null());
+    }
+
+    #[test]
+    fn workspace_target_pins_remote_tracking_branch() {
+        let f = Fixture::new();
+        f.repo
+            .reference("refs/remotes/origin/main", f.root, false, "fixture")
+            .unwrap();
+        let mut request = f.request(diff_stats(
+            Comparison::WorkspaceTarget,
+            None,
+            DiffStatsMode::Summary,
+        ));
+        request.target = Target::Workspace {
+            workspace_id: Uuid::from_u128(3),
+        };
+        let summary =
+            read_workspace_target(f.temp.path(), &request, "main", "origin/main").unwrap();
+        assert_eq!(summary["target_commit"], f.root.to_string());
+        assert_eq!(summary["base_commit"], f.root.to_string());
     }
 
     #[cfg(unix)]

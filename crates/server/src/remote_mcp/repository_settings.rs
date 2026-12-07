@@ -96,31 +96,32 @@ pub(super) async fn read(
         errors::rejection(Category::Validation)
     );
     let (mut data, token) = match section {
-        Section::Basic => {
+        Section::Basic | Section::Wiki => {
             let repo = Repo::find_by_id(&remote.pool, id)
                 .await?
                 .ok_or_else(|| errors::rejection(Category::NotFound))?;
-            let data = basic(&repo);
-            let token = openwiki::instructions_digest(&data.to_string());
-            (data, token)
+            if matches!(section, Section::Wiki) {
+                let state = openwiki::saved_state(&remote.pool, &repo).await?;
+                (
+                    json!({"enabled":state.enabled,"target_branch":state.target_branch,"output_language":state.output_language}),
+                    openwiki::settings_token(&state),
+                )
+            } else {
+                let data = basic(&repo);
+                let token = openwiki::instructions_digest(&data.to_string());
+                (data, token)
+            }
         }
         Section::Validation => {
             let v = validation::read_settings(&remote.pool, id).await?;
             (json!({"content":v.content}), v.revision)
         }
-        Section::Wiki | Section::Instructions => {
+        Section::Instructions => {
             let (s, source) = openwiki::status_snapshot(deployment(remote)?, id).await?;
-            if matches!(section, Section::Wiki) {
-                (
-                    json!({"enabled":s.enabled,"target_branch":s.target_branch,"output_language":s.output_language}),
-                    openwiki::settings_token(&s),
-                )
-            } else {
-                (
-                    json!({"content":openwiki::select_wiki_instructions(std::path::Path::new(""),s.wiki_instructions.as_deref())?,"override_saved":s.wiki_instructions.is_some(),"branch":s.target_branch,"source":source}),
-                    openwiki::management::instruction_token(s.wiki_instructions.as_deref()),
-                )
-            }
+            (
+                json!({"content":openwiki::select_wiki_instructions(std::path::Path::new(""),s.wiki_instructions.as_deref())?,"override_saved":s.wiki_instructions.is_some(),"branch":s.target_branch,"source":source}),
+                openwiki::management::instruction_token(s.wiki_instructions.as_deref()),
+            )
         }
     };
     ensure!(
@@ -283,6 +284,31 @@ pub(super) async fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn wiki_settings_read_defaults_and_keep_a_missing_target_editable() {
+        let (_dir, remote, ids) = super::super::repository_read::tests::fixture().await;
+        let project = serde_json::from_value(ids["project_id"].clone()).unwrap();
+        let repo = serde_json::from_value(ids["repository_id"].clone()).unwrap();
+        let initial = read(&remote, project, repo, Section::Wiki, 0, 400, None)
+            .await
+            .unwrap();
+        assert_eq!(initial["settings"]["target_branch"], "main");
+        let state = utils::repository_memory::RepositoryMemoryState::enabled_defaults(Some(
+            "removed".into(),
+        ));
+        sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?)")
+            .bind(repo)
+            .bind(serde_json::to_string(&state).unwrap())
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        let saved = read(&remote, project, repo, Section::Wiki, 0, 400, None)
+            .await
+            .unwrap();
+        assert_eq!(saved["settings"]["target_branch"], "removed");
+        assert_eq!(saved["edit_token"], openwiki::settings_token(&state));
+    }
+
     #[tokio::test]
     async fn repository_basic_section_uses_snapshot_and_settled_receipt() {
         let (_dir, remote, ids) = super::super::repository_read::tests::fixture().await;

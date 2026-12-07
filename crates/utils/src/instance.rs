@@ -36,15 +36,6 @@ pub fn instance_dir_read_only() -> io::Result<PathBuf> {
     resolve_instance_dir(configured.as_deref(), &stable, isolated)
 }
 
-/// Legacy stdio discovery can read an explicitly selected instance, including
-/// the stable root, even when its parent requires isolation for server launches.
-pub fn instance_dir_for_stdio() -> io::Result<PathBuf> {
-    let configured = configured_override();
-    let isolated =
-        configured.is_none() && std::env::var_os("LVK_REQUIRE_ISOLATED_INSTANCE").is_some();
-    resolve_instance_dir(configured.as_deref(), &default_instance_dir(), isolated)
-}
-
 /// Managed development restart and preview ownership require an explicit root.
 pub fn explicit_instance_dir_read_only() -> io::Result<Option<PathBuf>> {
     configured_override()

@@ -137,12 +137,7 @@ pub(crate) async fn status_snapshot(
         id,
     )
     .await?;
-    let mut state = match &store {
-        Some(store) => store.state().await?,
-        None => RepositoryMemoryState::enabled_defaults(
-            workspace_manager::shared_resources::default_memory_target_branch(&repo),
-        ),
-    };
+    let mut state = saved_state(&deployment.db().pool, &repo).await?;
     if let Some(store) = &store {
         state.coding_errors = store.coding_errors().await?;
     }
@@ -227,6 +222,21 @@ pub async fn configure(
     configure_checked(&deployment, id, request, None).await?;
     get_status(State(deployment), Path(id)).await
 }
+pub(crate) async fn saved_state(
+    pool: &sqlx::SqlitePool,
+    repo: &Repo,
+) -> Result<RepositoryMemoryState, ApiError> {
+    Ok(
+        RepositoryMemoryStore::state_on(&mut *pool.acquire().await?, repo.id)
+            .await?
+            .unwrap_or_else(|| {
+                RepositoryMemoryState::enabled_defaults(
+                    workspace_manager::shared_resources::default_memory_target_branch(repo),
+                )
+            }),
+    )
+}
+
 pub(crate) fn settings_token(state: &RepositoryMemoryState) -> String {
     instructions_digest(
         &serde_json::json!([state.enabled, state.target_branch, state.output_language]).to_string(),
@@ -247,7 +257,7 @@ pub(crate) async fn configure_checked(
     }
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
     let _lock = store.try_lock()?;
-    let mut state = store.state().await?;
+    let mut state = saved_state(&deployment.db().pool, &repo).await?;
     if expected.is_some_and(|v| v != settings_token(&state)) {
         return Err(ApiError::Conflict("Wiki settings changed; reload".into()));
     }

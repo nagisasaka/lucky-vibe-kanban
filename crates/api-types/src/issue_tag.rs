@@ -23,8 +23,3 @@ pub struct CreateIssueTagRequest {
 pub struct ListIssueTagsQuery {
     pub issue_id: Uuid,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct ListIssueTagsResponse {
-    pub issue_tags: Vec<IssueTag>,
-}

@@ -38,16 +38,6 @@ pub struct PullRequestIssue {
     pub issue_id: Uuid,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct ListPullRequestsQuery {
-    pub issue_id: Uuid,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct ListPullRequestsResponse {
-    pub pull_requests: Vec<PullRequest>,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct ListPullRequestIssuesResponse {
     pub pull_request_issues: Vec<PullRequestIssue>,

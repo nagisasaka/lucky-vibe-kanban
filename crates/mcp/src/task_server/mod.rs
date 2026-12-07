@@ -101,7 +101,7 @@ fn internal_client(base_url: &str) -> reqwest::Client {
 }
 
 pub fn internal_client_builder(base_url: &str) -> reqwest::ClientBuilder {
-    use utils::mcp_connection::{BACKEND_URL_ENV, INTERNAL_TOKEN_FILE, TOKEN_FILE_ENV};
+    use utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
 
     let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
     if let Ok(target) = reqwest::Url::parse(base_url)
@@ -113,38 +113,14 @@ pub fn internal_client_builder(base_url: &str) -> reqwest::ClientBuilder {
         let managed = std::env::var(BACKEND_URL_ENV)
             .ok()
             .and_then(|url| reqwest::Url::parse(&url).ok());
-        let mut managed_target = managed
-            .as_ref()
-            .is_some_and(|url| url.origin() == target.origin());
-        // Match a saved "localhost" URL to the bound loopback listener, without
-        // passing the credential to another address returned by DNS.
-        if target.host_str() == Some("localhost")
-            && std::env::var_os("LVK_INSTANCE_DIR").is_none()
-            && let Some(url) = &managed
-            && url.scheme() == "http"
-            && url.port_or_known_default() == target.port_or_known_default()
-            && matches!(url.host_str(), Some("127.0.0.1" | "[::1]"))
-            && let Some(address) = url
-                .socket_addrs(|| None)
-                .ok()
-                .and_then(|mut addresses| addresses.pop())
-        {
-            client = client.resolve("localhost", address);
-            managed_target = true;
-        }
-        let token_file = if managed_target {
-            std::env::var_os(TOKEN_FILE_ENV)
-                .map(std::path::PathBuf::from)
-                .filter(|path| path.is_absolute())
-        } else if std::env::var_os("LVK_INSTANCE_DIR").is_some()
-            || std::env::var_os(BACKEND_URL_ENV).is_none()
-        {
-            utils::instance::instance_dir_for_stdio()
-                .ok()
-                .map(|root| root.join("data").join(INTERNAL_TOKEN_FILE))
-        } else {
-            None
-        };
+        let token_file = std::env::var_os(TOKEN_FILE_ENV)
+            .map(std::path::PathBuf::from)
+            .filter(|path| {
+                path.is_absolute()
+                    && managed
+                        .as_ref()
+                        .is_some_and(|url| url.origin() == target.origin())
+            });
 
         let mut headers = reqwest::header::HeaderMap::new();
         if let Some(path) = token_file

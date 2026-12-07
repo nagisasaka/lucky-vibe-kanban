@@ -90,8 +90,3 @@ pub struct UpdateProjectStatusRequest {
 pub struct ListProjectStatusesQuery {
     pub project_id: Uuid,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct ListProjectStatusesResponse {
-    pub project_statuses: Vec<ProjectStatus>,
-}

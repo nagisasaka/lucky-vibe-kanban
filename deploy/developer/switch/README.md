@@ -3,7 +3,7 @@
 ## MCP から適用する
 
 1. 対象の dev に接続し、ビルド済みの backend bundle（`--mode both` でも `candidate/backend`）を指定します。候補の動作・DB 互換性を確認し、適用の承認を得ます。
-2. `self_restart` に `bundle`（server 側の絶対パス）を渡します。実行許可が有効な明示設定済み dev が対象です。remote MCP では `lvk:read`、`lvk:runtime:read`、`lvk:runtime:execute` が必要です。stdio は通常の内部認証と Project／Workspace の紐付けを使います。
+2. `self_restart` に `bundle`（server 側の絶対パス）を渡します。実行許可が有効な明示設定済み dev が対象です。remote MCP では `lvk:read`、`lvk:runtime:read`、`lvk:runtime:execute` が必要です。運用stdioでも同じscopeが必要です。`LVK_MCP_MEMBER_BEARER_FILE` で認可済みmemberの資格を指定します。通常Workspaceの内部資格では呼び出せません。
 3. `accepted: true` は起動処理の受付です。接続が切れた場合も、通常の接続で稼働とリビジョンを確認してから次の操作を判断します。起動ログは `INSTANCE/server.log` に追記されます。
 
 MCP は server に組み込まれたこのディレクトリの `start.sh` を実行します。以後のスクリプト更新は新しい server の bundle に含まれます。

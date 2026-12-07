@@ -185,7 +185,7 @@ impl Remote {
             result["result_commit"] = json!(run.payload.result_commit);
             result["error_present"] = json!(run.error.is_some());
             result["wiki"] = json!({"enabled":run.payload.wiki_enabled,"result":run.payload.wiki_result,"commit":run.payload.publication_request.as_ref().and_then(|r|r.wiki_commit.as_ref())});
-            result["validation"] = json!({"recorded":run.payload.evidence.len(),"details_tool":"get_integration(section=validation)","scope":"code_commit on each evidence; never final Wiki SHA"});
+            result["validation"] = json!({"recorded":run.payload.evidence.len(),"details_tool":"get_auto_merge(section=validation)","scope":"code_commit on each evidence; never final Wiki SHA"});
             return Ok(result);
         }
         if matches!(args.section, Section::Validation) {
