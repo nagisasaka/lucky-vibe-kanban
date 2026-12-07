@@ -3,11 +3,10 @@ import { expect, test, type Page } from "@playwright/test";
 async function fixture(page: Page) {
   const state = {
     enabled: true,
-    status: "current",
+    status: "available",
     wiki_exists: true,
     target_branch: "main",
     output_language: "en",
-    last_success: "2026-11-06T00:00:00Z",
     active_run_id: null,
     bootstrap: null as {
       workflow_run_id: string;

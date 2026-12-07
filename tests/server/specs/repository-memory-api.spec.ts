@@ -40,7 +40,6 @@ test("repository registration defaults on, preserves opt-out, detects imported W
     expect(await state()).toMatchObject({
       enabled: true,
       wiki_exists: false,
-      last_success: null,
       active_run_id: null,
       target_branch: "main",
     });
@@ -71,12 +70,11 @@ test("repository registration defaults on, preserves opt-out, detects imported W
     git("commit", "-m", "import existing Wiki without local sync history");
     expect(await state()).toMatchObject({
       wiki_exists: true,
-      last_success: null,
-      status: "stale",
+      status: "available",
     });
     expect(await configure(true)).toMatchObject({
       wiki_exists: true,
-      status: "stale",
+      status: "available",
     });
     const source = git("rev-parse", "HEAD");
     for (const from_commit of ["HEAD~1", "f".repeat(40)]) {
@@ -86,7 +84,6 @@ test("repository registration defaults on, preserves opt-out, detects imported W
       expect(invalid.status()).toBe(400);
       expect(await state()).toMatchObject({
         active_run_id: null,
-        last_success: null,
         error: null,
       });
     }

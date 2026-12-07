@@ -12,7 +12,7 @@ For current changes use a Workspace target and `comparison:"workspace_target"`; 
 Use `query_repository` with explicit Project/repository and target. `operation.kind=list` discovers paths, `grep` searches, and `read` accepts either the existing single path/start_line/end_line or 1–8 `ranges` (200 lines each, 64 KiB item budget). Check each item status and content revision, complete/exclusions/stop_reason, and follow list/grep cursors. Workspace targets are live and may include index/worktree/untracked data; commit targets are immutable. Retired Workspace file tool revisions/cursors are not interchangeable with query_repository revisions/cursors.
 Binary, oversized or unreadable content is not an empty diff. Renames are shown
 as separate source/destination paths. Read checkout Wiki pages with
-`query_repository` and the path under `openwiki/`. Use `get_wiki_status` for current freshness
+`query_repository` and the path under `openwiki/`. Use `get_wiki_status` for the current source HEAD and Wiki presence
 and `get_run(section="wiki_result")` for a maintenance Run’s publication evidence.
 
 Use `list_merge_statuses` filtered by Project, Issue, Workspace or repository. Counts refer to

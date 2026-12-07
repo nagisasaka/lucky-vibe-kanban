@@ -58,7 +58,7 @@ impl LaunchActions for FixtureLaunch {
 
     async fn wiki_status(&self, repository: Uuid) -> anyhow::Result<Value> {
         Ok(
-            json!({"repository_id":repository,"status":"stale","current_source_commit":"a".repeat(40)}),
+            json!({"repository_id":repository,"status":"available","current_source_commit":"a".repeat(40)}),
         )
     }
     async fn wiki_sync(&self, request: super::repository_wiki::SyncArgs) -> anyhow::Result<Value> {

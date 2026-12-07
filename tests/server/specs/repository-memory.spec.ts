@@ -9,11 +9,10 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   );
   const state = {
     enabled: true,
-    status: "stale",
+    status: "available",
     wiki_exists: true,
     target_branch: "main",
     output_language: "ja",
-    last_success: null,
     active_run_id: null,
     bootstrap: null,
     coding_errors: [],
@@ -28,7 +27,7 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
       } else if (route.request().method() === "PUT") {
         Object.assign(state, route.request().postDataJSON());
         state.wiki_exists = state.target_branch === "main";
-        state.status = state.wiki_exists ? "stale" : "uninitialized";
+        state.status = state.wiki_exists ? "available" : "uninitialized";
       }
       await route.fulfill({ json: { success: true, data: state } });
     },
@@ -44,16 +43,16 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   const panel = page.getByRole("region", {
     name: "Repository memory regression",
   });
-  const adopt = panel.getByRole("button", {
-    name: "Adopt existing Wiki",
+  const sync = panel.getByRole("button", {
+    name: "Sync Wiki",
     exact: true,
   });
-  await expect(adopt).toBeEnabled();
+  await expect(sync).toBeEnabled();
   await expect(
     panel.getByRole("button", { name: "Initialize Wiki", exact: true }),
   ).toHaveCount(0);
   expect(requests).toHaveLength(0);
-  await adopt.click();
+  await sync.click();
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0]).toEqual({ from_commit: null });
   await panel
@@ -62,15 +61,15 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   await page
     .getByRole("menuitem", { name: "Changes since a commit", exact: true })
     .click();
-  await expect(adopt).toBeDisabled();
+  await expect(sync).toBeDisabled();
   await panel.getByPlaceholder("Commit SHA").fill("HEAD~1");
-  await expect(adopt).toBeDisabled();
+  await expect(sync).toBeDisabled();
   await panel.getByPlaceholder("Commit SHA").fill("1bd490d1");
-  await adopt.click();
+  await sync.click();
   await expect.poll(() => requests.length).toBe(2);
   expect(requests[1]).toEqual({ from_commit: "1bd490d1" });
   await panel.getByRole("textbox").first().fill("new-branch");
-  await expect(adopt).toBeDisabled();
+  await expect(sync).toBeDisabled();
   await panel
     .getByRole("button", { name: "Save settings", exact: true })
     .click();
@@ -82,6 +81,6 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
   await expect(panel.getByPlaceholder("Commit SHA")).toHaveCount(0);
   await initialize.click();
   await expect.poll(() => requests.length).toBe(3);
-  expect(requests[2]).toEqual({ from_commit: null });
+  expect(requests[2]).toEqual({ from_commit: null, initialize: true });
   // HTTP is intercepted: no model, maintenance owner or canonical Wiki is touched.
 });
