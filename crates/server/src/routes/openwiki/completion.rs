@@ -10,8 +10,8 @@ use services::services::openwiki::completion::{PhaseCompletionProof, WriterPhase
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
-/// Terminal projection commits just before process-exit registration. The
-/// existing monitor may poll again during this bounded normal handoff.
+/// Terminal projection may precede process-exit registration. Completion
+/// may wait briefly for the host handoff.
 #[derive(Debug, thiserror::Error)]
 #[error("Waiting for OpenWiki process-exit registration")]
 pub(crate) struct CompletionPending;

@@ -76,11 +76,7 @@ export type Repo = { id: string, path: string, name: string, display_name: strin
  */
 worktree_name?: string, setup_script: string | null, cleanup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
 
-export type RepositoryMemoryState = { version: number, enabled: boolean, status: RepositoryWikiStatus, target_branch: string | null, source_commit: string | null, wiki_commit: string | null, last_success: string | null, active_run_id: string | null, bootstrap: OpenWikiBootstrapOwner | null, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>,
-/**
- * Existing monitor retries only this confirmed, no-longer-consumed artifact set.
- */
-artifact_cleanup?: RepositoryArtifactCleanup, output_language: string, active_source_commit: string | null, active_event_ids: Array<string>, active_sync_input_digest: string | null, coding_errors: Array<string>,
+export type RepositoryMemoryState = { version: number, enabled: boolean, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, bootstrap: OpenWikiBootstrapOwner | null, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, coding_errors: Array<string>,
 /**
  * Read-side detection on the saved target branch, independent of receipts.
  */
@@ -117,9 +113,7 @@ applied_wiki_instructions_digest: string | null,
 /**
  * Last explicitly published override, independent of later pending edits.
  */
-applied_wiki_instructions_override: string | null, wiki_instructions_pending: boolean, active_instructions_force: boolean, };
-
-export type RepositoryArtifactCleanup = { workspace_id: string, bootstrap_run_id: string | null, };
+applied_wiki_instructions_override: string | null, wiki_instructions_pending: boolean, };
 
 export type RepositoryWikiFileOperation = { id: string, workspace_id: string, source: string, branch: string, paths: Array<string>, delete: boolean, };
 
@@ -133,7 +127,7 @@ export type DeleteRepositoryWiki = { branch: string, source: string, confirmatio
 
 export type RebuildRepositoryWiki = { branch: string, source: string, project_id?: string, };
 
-export type RepositoryWikiSyncScope = { "type": "pending_changes" } | { "type": "current_source" } | { "type": "since_commit", base_commit: string, };
+export type RepositoryWikiSyncScope = { "type": "current_source" } | { "type": "since_commit", base_commit: string, };
 
 export type OpenWikiBootstrapOwner = { workflow_run_id: string, };
 
@@ -141,7 +135,7 @@ export type WikiQualityWarning = { node_id: string, summary: string, findings: A
 
 export type WikiQualityFinding = { title: string, description: string, evidence_paths: Array<string>, };
 
-export type RepositoryWikiStatus = "disabled" | "uninitialized" | "initializing" | "current" | "stale" | "reconciling" | "error";
+export type RepositoryWikiStatus = "disabled" | "uninitialized" | "initializing" | "available" | "unconfirmed" | "reconciling" | "error";
 
 export type SemanticChanges = { goal: string, summary: string, behavioral_changes: Array<string>, architectural_changes: Array<string>, invariants_affected: Array<string>, decisions: Array<MemoryDecision>, rejected_alternatives: Array<RejectedAlternative>, unresolved_questions: Array<string>, tests: Array<MemoryTest>, };
 
@@ -163,7 +157,7 @@ export type ManifestDiscoveryPage = { records: Array<ManifestReference>, errors:
 
 export type WorkspaceActivity = { workspace_id: string, branch: string, target_branch: string, name: string | null, archived: boolean, worktree_deleted: boolean, current_issue_id: string | null, current_issue_title: string | null, current_issue_status: string | null, latest_session_id: string | null, latest_agent_run_id: string | null, latest_agent_status: string | null, active_agent_runs: bigint, active_scripts: bigint, observed_head_oid: string | null, observation_error: string | null, };
 
-export type ParallelContextPage = { repository_id: string, observed_at: string, activities: Array<WorkspaceActivity>, next_workspace: string | null, manifests: ManifestDiscoveryPage, memory_available: boolean, memory_error: string | null, wiki_target: string | null, wiki_source_commit: string | null, wiki_publication_commit: string | null, };
+export type ParallelContextPage = { repository_id: string, observed_at: string, activities: Array<WorkspaceActivity>, next_workspace: string | null, manifests: ManifestDiscoveryPage, memory_available: boolean, memory_error: string | null, wiki_target: string | null, };
 
 export type PinnedFile = { path: string, object_id: string, mode: number, content: string | null, unavailable_reason: string | null, };
 
@@ -213,7 +207,7 @@ skip_validation: boolean, card_id: string | null, card_done_result: string | nul
 /**
  * DB revision fixed at admission; absent on historical Git-backed runs.
  */
-validation_settings_revision?: string | null, semantic_summary: string | null, publication_intent: boolean, published: boolean, wiki_result: string | null, executor_config: JsonValue | null, };
+validation_settings_revision?: string | null, semantic_summary: string | null, publication_intent: boolean, published: boolean, executor_config: JsonValue | null, };
 
 export type IntegrationStop = { stage: string, category: string, next_action: string, };
 
@@ -224,10 +218,6 @@ export type CreateIntegrationRequest = { request_id: string, project_id: string,
 export type PendingAgentQuestion = { id: string, session_id: string, agent_run_id: string, workspace_id: string, title: string, options: Array<string>, delivery_status: string | null, };
 
 export type AnswerAgentQuestion = { request_id: string, question_id: string, answer: string, retry_unconfirmed: boolean, };
-
-export type WikiReconciliationReceipt = { event_id: string, reconciled_at: string, target_commit: string, wiki_commit: string | null, result: ReconciliationResult, error: string | null, };
-
-export type ReconciliationResult = "updated" | "no_op" | "failed";
 
 export type ConfigureRepositoryMemory = { enabled: boolean, target_branch: string, output_language: string, };
 

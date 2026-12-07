@@ -645,7 +645,7 @@ export function IntegrationPanel({
                       : run.payload.publication_intent
                         ? t('integrationPanel.reconciling')
                         : t('integrationPanel.notPublished')}{' '}
-                    · Wiki: {integrationWikiLabel(run.payload.wiki_result, t)}
+                    · Wiki: {integrationWikiLabel(run.payload, t)}
                   </p>
                   {run.payload.published && (
                     <p className="break-all">
@@ -659,9 +659,7 @@ export function IntegrationPanel({
                       <p>{run.payload.stop.next_action}</p>
                     </div>
                   )}
-                  {(run.error ||
-                    run.payload.stop ||
-                    run.payload.wiki_result) && (
+                  {(run.error || run.payload.stop) && (
                     <details>
                       <summary>{t('integrationPanel.originalDetails')}</summary>
                       <p>
@@ -679,11 +677,6 @@ export function IntegrationPanel({
                           {run.payload.stop.category}
                           {'\n'}
                           {run.payload.stop.next_action}
-                        </pre>
-                      )}
-                      {run.payload.wiki_result && (
-                        <pre className="whitespace-pre-wrap break-all">
-                          {run.payload.wiki_result}
                         </pre>
                       )}
                     </details>
@@ -731,11 +724,7 @@ export function IntegrationPanel({
                           : t('integrationPanel.cancel')}
                       </Button>
                     )}
-                    {integrationCanRecover(
-                      run.status,
-                      run.payload.published,
-                      run.payload.wiki_result
-                    ) && (
+                    {integrationCanRecover(run.status) && (
                       <Button
                         size="sm"
                         variant="outline"

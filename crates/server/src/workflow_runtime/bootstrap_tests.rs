@@ -1060,10 +1060,6 @@ async fn real_bootstrap_dispatch_keeps_frozen_instructions_on_resume() -> anyhow
     assert_eq!(completed.wiki_instructions.as_deref(), Some("B\n"));
     let (shown, _) = crate::routes::openwiki::status_snapshot(&deployment, f.repository_id).await?;
     assert!(shown.wiki_instructions_pending);
-    assert_ne!(
-        shown.status,
-        utils::repository_memory::RepositoryWikiStatus::Current
-    );
     shutdown.cancel();
     Ok(())
 }
@@ -1092,7 +1088,6 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     let mut state = RepositoryMemoryState {
         enabled: true,
         target_branch: Some("main".into()),
-        source_commit: Some(f.source.clone()),
         applied_wiki_instructions_digest: Some(digest(&old)),
         ..Default::default()
     };
@@ -1148,9 +1143,7 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     state.active_wiki_instructions_override = true;
     state.active_wiki_instructions = Some(frozen);
     state.active_source_commit = Some(f.source.clone());
-    state.active_sync_scope = RepositoryWikiSyncScope::PendingChanges;
-    state.active_instructions_force = crate::routes::openwiki::instructions_require_force(&state);
-    assert!(state.active_instructions_force);
+    state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
     state.active_run_id = Some(request.agent_run_id);
     state.maintenance_workspace_id = Some(f.workspace_id);
     state.maintenance_session_id = Some(session.id);
@@ -1273,6 +1266,93 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     assert_eq!(state.wiki_instructions.as_deref(), Some("B\n"));
     let (shown, _) = crate::routes::openwiki::status_snapshot(&deployment, f.repository_id).await?;
     assert!(shown.wiki_instructions_pending);
+    shutdown.cancel();
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires a fresh task-owned lvk-openwiki-files-* LVK_INSTANCE_DIR; run alone"]
+async fn startup_fails_an_unlaunched_wiki_sync_and_releases_its_workspace() -> anyhow::Result<()> {
+    use db::models::{
+        agent_runtime::AgentRunRecord,
+        workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionOwner},
+    };
+    use deployment::Deployment;
+    use utils::repository_memory::RepositoryMemoryState;
+
+    let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
+    anyhow::ensure!(
+        instance.is_absolute()
+            && instance
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("lvk-openwiki-files-")
+            && !instance.join("data/db.v2.sqlite").exists()
+    );
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let deployment = DeploymentImpl::new(shutdown.clone()).await?;
+    let f = Fixture::with_deployment_pool(Some(deployment.db().pool.clone())).await;
+    let session = Session::create(
+        &f.pool,
+        &CreateSession {
+            executor: Some("CODEX".into()),
+            name: None,
+        },
+        Uuid::new_v4(),
+        f.workspace_id,
+    )
+    .await?;
+    let (request, attempt) = dispatch_envelopes(&f, session.id, Uuid::new_v4());
+    let run_id = request.agent_run_id;
+    sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
+        .bind(sqlx::types::Json(WorkspaceExecutionOwner::new(
+            OPENWIKI_SYNC,
+            f.repository_id,
+            Some(run_id),
+        )))
+        .bind(f.workspace_id)
+        .execute(&f.pool)
+        .await?;
+    AgentRunRecord::persist_identity_before_launch(&f.pool, &request, &attempt).await?;
+    f.store
+        .save_state(&RepositoryMemoryState {
+            target_branch: Some("main".into()),
+            active_run_id: Some(run_id),
+            maintenance_workspace_id: Some(f.workspace_id),
+            maintenance_session_id: Some(session.id),
+            active_source_commit: Some(f.source.clone()),
+            ..RepositoryMemoryState::enabled_defaults(None)
+        })
+        .await?;
+    openwiki::setup::prepare_with_instructions(
+        &f.store,
+        f.workspace_id,
+        &f.maintenance,
+        &f.source,
+        Some("temporary instructions"),
+    )?;
+    crate::routes::openwiki::confirm_startup(&deployment).await?;
+    let run = AgentRunRecord::find(&f.pool, run_id).await?.unwrap();
+    assert_eq!(run.status, executors::runtime::AgentRunStatus::Failed);
+    let workspace = db::models::workspace::Workspace::find_by_id(&f.pool, f.workspace_id)
+        .await?
+        .unwrap();
+    assert!(!workspace.is_execution_only());
+    assert!(
+        workspace
+            .execution_owner
+            .as_ref()
+            .unwrap()
+            .result
+            .as_ref()
+            .unwrap()
+            .error
+            .is_some()
+    );
+    assert!(f.store.state().await?.active_run_id.is_none());
+    assert!(!f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
+    assert_eq!(git(&f.root, &["rev-parse", "HEAD"]), f.source);
     shutdown.cancel();
     Ok(())
 }
@@ -1486,7 +1566,6 @@ async fn inventory_preprocessing_failure_before_reservation_releases_owner() {
             && state.active_run_id.is_none()
             && state.active_source_commit.is_none()
     );
-    assert_eq!(state.status, RepositoryWikiStatus::Error);
     assert!(state.error.unwrap().contains("ignore policy"));
     let runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM workflow_runs")
         .fetch_one(&f.pool)
@@ -1603,7 +1682,6 @@ async fn check_bootstrap_cleanup_result(cancelled: bool) {
         .unwrap();
     let result = f.store.state().await.unwrap();
     assert!(result.bootstrap.is_none() && result.active_run_id.is_none());
-    assert_eq!(result.status, RepositoryWikiStatus::Error);
     assert_eq!(
         f.store.wiki_setup(f.workspace_id).unwrap().unwrap().phase,
         utils::repository_memory::WikiSetupPhase::Restored

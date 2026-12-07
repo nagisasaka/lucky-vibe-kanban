@@ -154,7 +154,6 @@ pub struct IntegrationPayload {
     pub semantic_summary: Option<String>,
     pub publication_intent: bool,
     pub published: bool,
-    pub wiki_result: Option<String>,
     pub executor_config: Option<serde_json::Value>,
 }
 

@@ -468,6 +468,19 @@ pub(crate) fn router() -> Router<DeploymentImpl> {
 
 /// One best-effort attempt at the existing owner-release boundary. This is an
 /// internal authority, independent of the human confirmation-token protocol.
+pub(crate) async fn release_generated(deployment: &DeploymentImpl, id: Uuid) {
+    match services::services::workspace_usage::release_completed_workspace(
+        &deployment.db().pool,
+        id,
+    )
+    .await
+    {
+        Ok(Some(workspace)) => archive_generated(deployment, workspace).await,
+        Ok(None) => {}
+        Err(error) => tracing::warn!(workspace_id = %id, %error, "Workspace release failed"),
+    }
+}
+
 pub(crate) async fn archive_generated(deployment: &DeploymentImpl, released: Workspace) {
     let pool = &deployment.db().pool;
     let result = archive_generated_for_pool(pool, &released, || async {

@@ -260,7 +260,12 @@ pub(super) async fn cancel(
     }
     .into();
     run.save(&deployment.db().pool).await?;
-    admission::release(&deployment.db().pool, run.id).await
+    admission::release(&deployment.db().pool, run.id).await?;
+    if let Some(workspace_id) = run.workspace_id {
+        crate::routes::local_remote::issue_archive::release_generated(deployment, workspace_id)
+            .await;
+    }
+    Ok(())
 }
 
 async fn hold(deployment: &DeploymentImpl, id: Uuid, error: String) -> anyhow::Result<()> {
@@ -522,39 +527,25 @@ async fn finish(deployment: &DeploymentImpl, mut run: IntegrationRun) -> anyhow:
         run.payload.published,
         "Post-processing requires confirmed Git publication"
     );
-    // Card effects are independently retryable from Wiki receipt bookkeeping. They
-    // must not be undone or indefinitely reserved when Wiki bookkeeping fails.
     run = complete_cards(deployment, run).await?;
-    let repo = db::models::workspace_repo::WorkspaceRepo::find_repo_for_workspace(
-        pool,
-        run.workspace_id.context("Auto-merge Workspace missing")?,
-        run.repository_id,
-    )
-    .await?
-    .context("Repository missing")?;
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let wiki_result = super::conversation::record_wiki_result(pool, &mut tx, &repo, &run).await;
-    run.status = "succeeded".into();
-    match wiki_result {
-        Ok(result) => {
-            run.payload.wiki_result = Some(result);
-            run.status = "post_processing".into();
-            run.save_on(&mut tx).await?;
-            tx.commit().await?;
-            let store = RepositoryMemoryStore::for_repository(pool, &repo.name, repo.id)?;
-            store.cleanup_integration(run.id)?;
-            run.status = "succeeded".into();
-            run.save(pool).await?;
-        }
-        Err(error) => {
-            tx.rollback().await?;
-            run.payload.wiki_result = Some(format!("Wiki receipt pending: {error:#}"));
-            run.save(pool).await?;
+    if run.payload.wiki_enabled {
+        let cleanup = RepositoryMemoryStore::for_repository(pool, "", run.repository_id)
+            .and_then(|store| store.cleanup_integration(run.id));
+        if let Err(error) = cleanup {
+            tracing::warn!(run_id = %run.id, %error, "Published Auto-merge setup artifacts retained");
         }
     }
-    admission::release(pool, run.id).await?;
-    if let Some(workspace) = Workspace::find_by_id(pool, run.workspace_id.unwrap()).await? {
-        crate::routes::local_remote::issue_archive::archive_generated(deployment, workspace).await;
+    run.status = "succeeded".into();
+    run.save(pool).await?;
+    if let Some(id) = run.workspace_id
+        && let Some(workspace) = Workspace::find_by_id(pool, id).await?
+    {
+        use crate::routes::local_remote::issue_archive;
+        if workspace.is_execution_only() {
+            issue_archive::release_generated(deployment, id).await;
+        } else {
+            issue_archive::archive_generated(deployment, workspace).await;
+        }
     }
     Ok(())
 }

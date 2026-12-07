@@ -35,6 +35,11 @@ pub fn prepare(
     events: &[ChangeManifest],
     scope: &RepositoryWikiSyncScope,
 ) -> anyhow::Result<(String, String)> {
+    let events = if matches!(scope, RepositoryWikiSyncScope::SinceCommit { .. }) {
+        events
+    } else {
+        &[]
+    };
     let mut manifest = InputManifest {
         version: 1,
         repository_id,
@@ -66,7 +71,7 @@ pub fn prepare(
     let path = serde_json::to_string(&store.sync_input_path(workspace_id, None))?;
     let scope_hint = match scope {
         RepositoryWikiSyncScope::CurrentSource => "Compare the existing Wiki against the complete frozen integrated source. Preserve valid content and reconcile outdated claims; this is adoption/synchronization, not regeneration.".to_owned(),
-        RepositoryWikiSyncScope::PendingChanges => "Use the integrated Change Manifests to research affected concepts and update the existing Wiki. Do not claim unrelated historical content was reverified.".to_owned(),
+        RepositoryWikiSyncScope::PendingChanges => anyhow::bail!("Legacy Sync scope cannot start a new operation"),
         RepositoryWikiSyncScope::SinceCommit { base_commit } => format!("Adopt the existing Wiki by reviewing the Git tree difference {base_commit}..{source} (starting commit excluded, frozen source included). Inspect that diff and current source/tests, then update only pages affected by this range. Do not regenerate unrelated pages. An empty diff can legitimately need no prose changes. Earlier Wiki content remains unverified; do not claim whole-repository coverage."),
     };
     let prompt = format!(
@@ -100,7 +105,6 @@ pub fn validate(
             && manifest.maintenance_workspace_id == workspace
             && Some(manifest.source_commit.as_str()) == state.active_source_commit.as_deref()
             && Some(manifest.target_branch.as_str()) == state.target_branch.as_deref()
-            && manifest.event_ids == state.active_event_ids
             && manifest.scope == state.active_sync_scope,
         "Sync input identity does not match maintenance ownership"
     );
@@ -148,6 +152,21 @@ mod tests {
                 },
             })
             .collect();
+        let current = Uuid::new_v4();
+        prepare(
+            &store,
+            repository,
+            current,
+            &"c".repeat(40),
+            "target",
+            &events,
+            &RepositoryWikiSyncScope::CurrentSource,
+        )
+        .unwrap();
+        let input: InputManifest =
+            serde_json::from_slice(&store.read_sync_input(current, None).unwrap()).unwrap();
+        assert!(input.event_ids.is_empty() && input.chunks.is_empty());
+
         let (sha, prompt) = prepare(
             &store,
             repository,
@@ -155,7 +174,9 @@ mod tests {
             &"c".repeat(40),
             "target",
             &events,
-            &RepositoryWikiSyncScope::PendingChanges,
+            &RepositoryWikiSyncScope::SinceCommit {
+                base_commit: "a".repeat(40),
+            },
         )
         .unwrap();
         assert!(prompt.len() < 2000);
@@ -164,8 +185,10 @@ mod tests {
             maintenance_workspace_id: Some(workspace),
             active_source_commit: Some("c".repeat(40)),
             target_branch: Some("target".into()),
-            active_event_ids: events.iter().map(|e| e.event_id).collect(),
             active_sync_input_digest: Some(sha),
+            active_sync_scope: RepositoryWikiSyncScope::SinceCommit {
+                base_commit: "a".repeat(40),
+            },
             ..Default::default()
         };
         validate(&store, repository, &state).unwrap();
@@ -173,14 +196,11 @@ mod tests {
         let manifest: InputManifest = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(manifest.chunks.len(), events.len());
         assert!(validate(&store, Uuid::new_v4(), &state).is_err());
-        state.active_event_ids.pop();
+        state.active_sync_scope = RepositoryWikiSyncScope::CurrentSource;
         assert!(validate(&store, repository, &state).is_err());
-        state.active_event_ids = events.iter().map(|e| e.event_id).collect();
         state.active_sync_scope = RepositoryWikiSyncScope::SinceCommit {
             base_commit: "a".repeat(40),
         };
-        assert!(validate(&store, repository, &state).is_err());
-        state.active_sync_scope = RepositoryWikiSyncScope::PendingChanges;
         std::fs::write(store.sync_input_path(workspace, Some(0)), b"tampered").unwrap();
         assert!(validate(&store, repository, &state).is_err());
     }

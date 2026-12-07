@@ -761,7 +761,7 @@ mod tests {
                 root,
                 "ja",
                 "{}",
-                &RepositoryWikiSyncScope::PendingChanges,
+                &RepositoryWikiSyncScope::CurrentSource,
             ),
         ] {
             assert!(prompt.contains("only through the registered openwiki MCP server"));
@@ -797,12 +797,12 @@ mod tests {
             Path::new("/fixture/repo"),
             "en",
             "{\"change_manifests\":[]}",
-            &RepositoryWikiSyncScope::PendingChanges,
+            &RepositoryWikiSyncScope::CurrentSource,
         );
         assert!(!prompt.contains(DOCUMENTATION_GUIDANCE));
         assert!(!prompt.contains("coverage-findings"));
         assert!(prompt.contains("mode=\"update\", language=\"en\""));
-        assert!(prompt.contains("A begin status=noop is successful"));
+        assert!(prompt.contains("a begin-noop is not sufficient"));
         assert!(prompt.contains("{\"change_manifests\":[]}"));
         assert!(
             prompt.contains("Locate existing canonical explanation homes for changed concepts")
@@ -812,17 +812,8 @@ mod tests {
         assert!(prompt.contains("Do not rebuild the taxonomy or manufacture edits"));
         assert!(prompt.contains("An unchanged, accurate Wiki remains a valid no-op"));
         assert!(prompt.contains("preserve all user-authored instructions"));
-        assert!(!prompt.contains("force=true"));
+        assert!(prompt.contains("force=true"));
         assert!(!prompt.contains("Return ONLY"));
-        let forced = super::super::OpenWikiAdapter::sync_prompt_with_force(
-            Path::new("/fixture/repo"),
-            "en",
-            "",
-            &RepositoryWikiSyncScope::PendingChanges,
-            true,
-        );
-        assert!(forced.contains("force=true"));
-        assert!(!forced.contains("A begin status=noop is successful"));
     }
 
     fn resolution(disposition: &str) -> Value {

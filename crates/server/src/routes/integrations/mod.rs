@@ -181,15 +181,7 @@ async fn recover(
     Path(id): Path<Uuid>,
 ) -> Result<Json<ApiResponse<IntegrationRun>>, ApiError> {
     let run = IntegrationRun::find(&deployment.db().pool, id).await?;
-    let can_recover = matches!(run.status.as_str(), "post_processing" | "recovery_required")
-        || (run.status == "succeeded"
-            && run.payload.published
-            && run
-                .payload
-                .wiki_result
-                .as_deref()
-                .is_some_and(|s| s.starts_with("Wiki receipt pending:")));
-    if !can_recover {
+    if !matches!(run.status.as_str(), "post_processing" | "recovery_required") {
         return Err(error(
             "Only publication reconciliation may be retried on this run; create a new explicit selection for another integration",
         ));

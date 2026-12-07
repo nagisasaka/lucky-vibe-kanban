@@ -1502,8 +1502,10 @@ where
     pub async fn subscribe_agent_run(
         &self,
         agent_run_id: Uuid,
-    ) -> Result<impl Stream<Item = executors::runtime::AgentEventEnvelope>, OrchestrationServiceError>
-    {
+    ) -> Result<
+        impl Stream<Item = executors::runtime::AgentEventEnvelope> + use<P>,
+        OrchestrationServiceError,
+    > {
         Ok(self.port.subscribe(agent_run_id).await?)
     }
 

@@ -361,6 +361,7 @@ pub(super) async fn submit_with_expected_target(
             let state = store.state().await?;
             ensure!(
                 state.file_operation.is_none()
+                    && state.active_source_commit.is_none()
                     && state.active_run_id.is_none()
                     && state.bootstrap.is_none(),
                 "Repository Wiki maintenance is active"

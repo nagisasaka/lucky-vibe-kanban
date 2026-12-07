@@ -110,25 +110,11 @@ describe('formal Integration selection and controls', () => {
   it('does not cancel a blocked publication reconciliation', () => {
     expect(integrationCanCancel('blocked', true)).toBe(false);
   });
-  it('offers receipt recovery for the exact backend prefix and eligible state', () => {
-    expect(
-      integrationCanRecover('succeeded', true, 'Wiki receipt pending: retry')
-    ).toBe(true);
-    expect(
-      integrationCanRecover('succeeded', false, 'Wiki receipt pending: retry')
-    ).toBe(false);
-    expect(
-      integrationCanRecover('blocked', true, 'Wiki receipt pending: retry')
-    ).toBe(false);
-    expect(
-      integrationCanRecover(
-        'succeeded',
-        true,
-        'Wiki included in published candidate'
-      )
-    ).toBe(false);
-    expect(integrationCanRecover('post_processing', true, null)).toBe(true);
-    expect(integrationCanRecover('recovery_required', false, null)).toBe(true);
+  it('offers recovery only for unfinished publication', () => {
+    expect(integrationCanRecover('succeeded')).toBe(false);
+    expect(integrationCanRecover('blocked')).toBe(false);
+    expect(integrationCanRecover('post_processing')).toBe(true);
+    expect(integrationCanRecover('recovery_required')).toBe(true);
   });
   it('describes published work and Done held for source changes separately', () => {
     for (const reason of [
@@ -207,13 +193,15 @@ it('localizes owned integration receipts and statuses without displaying arbitra
     expect(integrationStatusLabel('constructor', t)).toBe(
       integrationStatusLabel('future-status', t)
     );
-    expect(
-      integrationWikiLabel('Wiki receipt pending: Raw secret /internal/path', t)
-    ).toBe(language === 'ja' ? '記録を確認中' : 'receipt pending');
-    expect(integrationWikiLabel('Raw future receipt', t)).not.toContain(
-      'Raw future receipt'
+    const payload = {
+      wiki_enabled: true,
+      published: true,
+      publication_request: { code_commit: 'code', wiki_commit: 'code' },
+    } as Parameters<typeof integrationWikiLabel>[0];
+    expect(integrationWikiLabel(payload, t)).toBe(
+      language === 'ja' ? '変更なし' : 'no changes'
     );
-    expect(integrationWikiLabel('disabled', t)).toBe(
+    expect(integrationWikiLabel({ ...payload, wiki_enabled: false }, t)).toBe(
       language === 'ja' ? '無効' : 'disabled'
     );
   }

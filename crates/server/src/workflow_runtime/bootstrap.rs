@@ -23,8 +23,8 @@ use services::services::{
     orchestration::OrchestrationService,
 };
 use utils::repository_memory::{
-    BootstrapReportKind, OpenWikiBootstrapOwner, RepositoryMemoryState, RepositoryWikiStatus,
-    WikiQualityFinding, WikiQualityWarning,
+    BootstrapReportKind, OpenWikiBootstrapOwner, RepositoryMemoryState, WikiQualityFinding,
+    WikiQualityWarning,
 };
 use uuid::Uuid;
 
@@ -72,32 +72,31 @@ impl WorkflowAgentExecutor for BootstrapExecutor {
         }
     }
     async fn publish_repository(&self, run_id: Uuid) -> Result<Option<String>, ApiError> {
-        match publish(&self.deployment, run_id).await {
-            Ok(result) => Ok(Some(
-                serde_json::json!({"wiki_commit": result.0, "no_op": result.1}).to_string(),
-            )),
-            Err(error)
-                if error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|error| error.kind() == std::io::ErrorKind::WouldBlock) =>
-            {
-                Ok(None)
-            }
+        let result = match publish(&self.deployment, run_id).await {
+            Ok(result) => result,
             Err(error) => {
                 let ctx = context(&self.deployment, run_id).await.map_err(api)?;
-                if ctx.store.publication(run_id).await.map_err(api)?.is_some() {
-                    // Git may already have committed or integrated. Keep the
-                    // existing End node pending for publication-only recovery,
-                    // never mark it failed and strand a durable checkpoint.
-                    let mut state = ctx.store.state().await.map_err(api)?;
-                    state.error = Some(format!("{error:#}"));
-                    ctx.store.save_state(&state).await.map_err(api)?;
-                    Ok(None)
-                } else {
-                    Err(api(error))
+                if ctx.store.publication(run_id).await.map_err(api)?.is_none() {
+                    if crate::routes::openwiki::retryable_completion(&error) {
+                        return Ok(None);
+                    }
+                    return Err(api(error));
+                }
+                match inspect_publication(&self.deployment, &ctx, run_id).await {
+                    Ok(Some(published)) => published,
+                    Ok(None) => return Err(api(error)),
+                    Err(error) => {
+                        let mut state = ctx.store.state().await.map_err(api)?;
+                        state.error = Some(format!("{error:#}"));
+                        ctx.store.save_state(&state).await.map_err(api)?;
+                        return Ok(None);
+                    }
                 }
             }
-        }
+        };
+        Ok(Some(
+            serde_json::json!({"wiki_commit": result.0, "no_op": result.1}).to_string(),
+        ))
     }
 }
 
@@ -118,7 +117,6 @@ pub async fn start(
         run_id,
     )
     .await?;
-    state.status = RepositoryWikiStatus::Initializing;
     state.maintenance_workspace_id = Some(workspace.id);
     state.maintenance_session_id = None;
     state.active_run_id = None;
@@ -1064,6 +1062,28 @@ pub(super) async fn publish(
     .await
 }
 
+async fn inspect_publication(
+    deployment: &DeploymentImpl,
+    ctx: &ContextData,
+    run_id: Uuid,
+) -> anyhow::Result<Option<(Option<String>, bool)>> {
+    openwiki::inspect_wiki_publication(
+        deployment.git(),
+        &ctx.store,
+        &ctx.repo.path,
+        ctx.state
+            .target_branch
+            .as_deref()
+            .context("Bootstrap target missing")?,
+        ctx.state
+            .active_source_commit
+            .as_deref()
+            .context("Bootstrap source missing")?,
+        run_id,
+    )
+    .await
+}
+
 /// Called only by the common watcher under the repository exclusion lock.
 pub async fn reconcile(deployment: &DeploymentImpl, run_id: Uuid) -> anyhow::Result<()> {
     let ctx = context(deployment, run_id).await?;
@@ -1088,14 +1108,17 @@ pub async fn reconcile(deployment: &DeploymentImpl, run_id: Uuid) -> anyhow::Res
                 .context("Missing Wiki publication")?;
             let mut state = ctx.store.state().await?;
             state.quality_warnings = publication.quality_warnings;
-            let result = publish(deployment, run_id).await?;
+            let result = inspect_publication(deployment, &ctx, run_id)
+                .await?
+                .context("Bootstrap publication outcome is unconfirmed")?;
             crate::routes::openwiki::record_reconciliation_result(
                 &ctx.store,
                 &mut state,
                 Ok(result),
             )
             .await?;
-            crate::routes::openwiki::finish_artifact_cleanup(&ctx.store, &mut state).await?;
+            crate::routes::openwiki::cleanup_artifacts(&ctx.store, ctx.workspace.id, Some(run_id));
+            crate::routes::openwiki::release_maintenance(deployment, ctx.workspace.id);
         }
         WorkflowRunStatus::Failed | WorkflowRunStatus::Canceled | WorkflowRunStatus::Cancelling => {
             let mut state = ctx.store.state().await?;
@@ -1122,7 +1145,14 @@ pub(crate) async fn cleanup(
     let pool = &deployment.db().pool;
     let service =
         OrchestrationService::new(pool.clone(), Arc::new(deployment.agent_run_port().clone()));
-    cleanup_with_service(pool, repo, store, &service).await
+    let workspace_id = store.state().await?.maintenance_workspace_id;
+    cleanup_with_service(pool, repo, store, &service).await?;
+    if let Some(workspace_id) = workspace_id
+        && store.state().await?.bootstrap.is_none()
+    {
+        crate::routes::openwiki::release_maintenance(deployment, workspace_id);
+    }
+    Ok(())
 }
 
 /// Keep cleanup on the same durable orchestration service boundary as normal
@@ -1221,15 +1251,19 @@ pub(super) async fn cleanup_with_service<P: executors::runtime::AgentRunPort + '
                 .context("Cannot restore missing Bootstrap path")?,
         )
         .join(repo.worktree_name());
-        openwiki::setup::restore(
-            store,
-            workspace_id,
-            &root,
-            state
-                .active_source_commit
-                .as_deref()
-                .context("Missing Bootstrap source")?,
-        )?;
+        if store.wiki_setup(workspace_id)?.is_some_and(|journal| {
+            journal.phase != utils::repository_memory::WikiSetupPhase::Restored
+        }) {
+            openwiki::setup::restore(
+                store,
+                workspace_id,
+                &root,
+                state
+                    .active_source_commit
+                    .as_deref()
+                    .context("Missing Bootstrap source")?,
+            )?;
+        }
     }
     sqlx::query("UPDATE node_executions SET status = CASE WHEN status = 'pending' THEN 'skipped' ELSE 'cancelled' END, finished_at = datetime('now','subsec'), updated_at = datetime('now','subsec') WHERE run_id = ? AND status IN ('pending','running','awaiting_human','cancelling')")
         .bind(owner.workflow_run_id).execute(pool).await?;

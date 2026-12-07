@@ -16,13 +16,14 @@ use db::models::{
 };
 use executors::runtime::AgentRunRequestEnvelope;
 use sqlx::{SqlitePool, types::Json};
+#[cfg(test)]
 use utils::repository_memory::RepositoryWikiStatus;
 use uuid::Uuid;
 
 mod lifecycle;
 pub use lifecycle::{
     allows_wiki_instruction, ensure_wiki_board_link, ensure_wiki_board_link_for_project,
-    release_completed,
+    release_completed, release_completed_workspace,
 };
 
 /// Only existing, host-owned records establish historical usage. Ordinary
@@ -211,10 +212,7 @@ pub async fn validate_agent_owner(
                 "Maintenance execution identity mismatch"
             );
             ensure!(
-                matches!(
-                    state.status,
-                    RepositoryWikiStatus::Initializing | RepositoryWikiStatus::Reconciling
-                ),
+                owner.kind == OPENWIKI_BOOTSTRAP || state.error.is_none(),
                 "Maintenance is not accepting Agent dispatch"
             );
             if owner.kind == OPENWIKI_BOOTSTRAP {
@@ -364,7 +362,8 @@ pub async fn cleanup_allowed(pool: &SqlitePool, workspace_id: Uuid) -> anyhow::R
             {
                 let state = store.state().await?;
                 if state.maintenance_workspace_id == Some(workspace_id)
-                    && (state.active_run_id.is_some()
+                    && (state.active_source_commit.is_some()
+                        || state.active_run_id.is_some()
                         || state.bootstrap.is_some()
                         || state.file_operation.is_some())
                 {
@@ -589,7 +588,7 @@ mod tests {
             assert!(!cleanup_allowed(&pool, ws.id).await.unwrap());
         }
         state.bootstrap = None;
-        state.status = RepositoryWikiStatus::Current;
+        state.status = RepositoryWikiStatus::Available;
         let lock = store.try_lock().unwrap();
         store.save_state(&state).await.unwrap();
         drop(lock);
@@ -1080,7 +1079,12 @@ mod tests {
     #[tokio::test]
     async fn blocked_integration_stays_reserved_but_completed_one_is_released() {
         let (pool, repo, project) = fixture().await;
-        for (status, reserved) in [("blocked", true), ("succeeded", false), ("failed", false)] {
+        for (status, reserved) in [
+            ("blocked", true),
+            ("succeeded", false),
+            ("failed", false),
+            ("cancelled", false),
+        ] {
             let id = Uuid::new_v4();
             let ws = workspace(
                 &pool,
@@ -1096,7 +1100,13 @@ mod tests {
             // Historical metadata has no result field and a different JSON key order.
             sqlx::query("UPDATE workspaces SET execution_owner=json_object('repository_id',json_extract(execution_owner,'$.repository_id'),'run_id',json_extract(execution_owner,'$.run_id'),'kind','integration') WHERE id=?")
                 .bind(ws.id).execute(&pool).await.unwrap();
-            release_completed(&pool).await.unwrap();
+            assert_eq!(
+                release_completed_workspace(&pool, ws.id)
+                    .await
+                    .unwrap()
+                    .is_none(),
+                reserved
+            );
             assert_eq!(
                 Workspace::find_by_id(&pool, ws.id)
                     .await

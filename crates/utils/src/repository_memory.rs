@@ -283,32 +283,15 @@ fn commit_id(value: &str) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-pub enum ReconciliationResult {
-    Updated,
-    NoOp,
-    Failed,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct WikiReconciliationReceipt {
-    pub event_id: Uuid,
-    pub reconciled_at: DateTime<Utc>,
-    pub target_commit: String,
-    pub wiki_commit: Option<String>,
-    pub result: ReconciliationResult,
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum RepositoryWikiStatus {
     Disabled,
+    #[default]
     Uninitialized,
     Initializing,
-    Current,
-    Stale,
+    Available,
+    Unconfirmed,
     Reconciling,
     Error,
 }
@@ -316,8 +299,9 @@ pub enum RepositoryWikiStatus {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RepositoryWikiSyncScope {
-    #[default]
+    #[ts(skip)]
     PendingChanges,
+    #[default]
     CurrentSource,
     SinceCommit {
         base_commit: String,
@@ -328,11 +312,9 @@ pub enum RepositoryWikiSyncScope {
 pub struct RepositoryMemoryState {
     pub version: u32,
     pub enabled: bool,
+    #[serde(default, skip_deserializing)]
     pub status: RepositoryWikiStatus,
     pub target_branch: Option<String>,
-    pub source_commit: Option<String>,
-    pub wiki_commit: Option<String>,
-    pub last_success: Option<DateTime<Utc>>,
     pub active_run_id: Option<Uuid>,
     // Bootstrap's durable owner is the Workflow, not any individual child.
     #[serde(default)]
@@ -343,16 +325,10 @@ pub struct RepositoryMemoryState {
     pub error: Option<String>,
     #[serde(default)]
     pub quality_warnings: Vec<WikiQualityWarning>,
-    /// Existing monitor retries only this confirmed, no-longer-consumed artifact set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub artifact_cleanup: Option<RepositoryArtifactCleanup>,
     #[serde(default = "default_memory_language")]
     pub output_language: String,
     #[serde(default)]
     pub active_source_commit: Option<String>,
-    #[serde(default)]
-    pub active_event_ids: Vec<Uuid>,
     // Digest of host-frozen, run-scoped Sync hints; old in-flight runs retain
     // their already-frozen inline prompt instead.
     #[serde(default)]
@@ -398,14 +374,6 @@ pub struct RepositoryMemoryState {
     pub applied_wiki_instructions_override: Option<String>,
     #[serde(default)]
     pub wiki_instructions_pending: bool,
-    #[serde(default)]
-    pub active_instructions_force: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct RepositoryArtifactCleanup {
-    pub workspace_id: Uuid,
-    pub bootstrap_run_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -429,19 +397,14 @@ impl Default for RepositoryMemoryState {
             enabled: false,
             status: RepositoryWikiStatus::Disabled,
             target_branch: None,
-            source_commit: None,
-            wiki_commit: None,
-            last_success: None,
             active_run_id: None,
             bootstrap: None,
             quality_warnings: Vec::new(),
             maintenance_workspace_id: None,
             maintenance_session_id: None,
             error: None,
-            artifact_cleanup: None,
             output_language: default_memory_language(),
             active_source_commit: None,
-            active_event_ids: Vec::new(),
             active_sync_input_digest: None,
             coding_errors: Vec::new(),
             wiki_exists: false,
@@ -457,7 +420,6 @@ impl Default for RepositoryMemoryState {
             applied_wiki_instructions_digest: None,
             applied_wiki_instructions_override: None,
             wiki_instructions_pending: false,
-            active_instructions_force: false,
         }
     }
 }
@@ -491,50 +453,6 @@ impl RepositoryMemoryState {
             ..Self::default()
         }
     }
-
-    pub fn derived_status(
-        &self,
-        wiki_exists: bool,
-        pending: bool,
-        source_matches: bool,
-    ) -> RepositoryWikiStatus {
-        if !self.enabled {
-            return RepositoryWikiStatus::Disabled;
-        }
-        if matches!(
-            self.status,
-            RepositoryWikiStatus::Initializing
-                | RepositoryWikiStatus::Reconciling
-                | RepositoryWikiStatus::Error
-        ) {
-            return self.status;
-        }
-        if !wiki_exists {
-            return RepositoryWikiStatus::Uninitialized;
-        }
-        if self.status == RepositoryWikiStatus::Stale
-            || self.unverified_before.is_some()
-            || pending
-            || !source_matches
-            || self.last_success.is_none()
-        {
-            return RepositoryWikiStatus::Stale;
-        }
-        RepositoryWikiStatus::Current
-    }
-}
-
-/// An integration record is written *before* source integration and confirmed
-/// afterward, so a process crash cannot silently acknowledge lost event IDs.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MemoryIntegration {
-    pub id: Uuid,
-    pub event_ids: Vec<Uuid>,
-    pub target_branch: String,
-    pub before_commit: String,
-    pub integrated_commit: Option<String>,
-    #[serde(default)]
-    pub source_error: Option<String>,
 }
 
 /// Written after host finalisation and validation, before publishing to the
@@ -632,7 +550,6 @@ pub struct RepositoryMemoryRun {
     pub target_branch: String,
     pub repository_path: PathBuf,
     pub draft_path: PathBuf,
-    pub wiki_status: RepositoryWikiStatus,
     #[serde(default = "source_completion_default")]
     pub finalize_source: bool,
 }
@@ -669,15 +586,6 @@ pub fn coding_run_instructions(runs: &[RepositoryMemoryRun]) -> Option<String> {
     parts.push("For each repository, its CURRENT identity supersedes earlier LVK run IDs and draft paths for that repository in this conversation. Use its exact draft_path, never a previous run's draft, even when continuing the same task. Run repository-scoped commands in its repository_path, not its parent workspace directory.".into());
     parts.push(CODING_RUN_INSTRUCTIONS.into());
     Some(parts.join("\n\n"))
-}
-
-pub fn validate_receipt_identity(value: &WikiReconciliationReceipt) -> io::Result<()> {
-    if !commit_id(&value.target_commit)
-        || value.wiki_commit.as_ref().is_some_and(|id| !commit_id(id))
-    {
-        return Err(invalid("Receipt contains invalid Git identity"));
-    }
-    Ok(())
 }
 
 pub fn validate_publication(value: &WikiPublication) -> io::Result<()> {
@@ -1034,11 +942,6 @@ impl RepositoryMemoryStore {
         self.lock_file("wiki-reconcile.lock")
     }
 
-    /// Held briefly around source/Wiki publication, never while models run.
-    pub fn try_integration_lock(&self) -> io::Result<RepositoryMemoryLock> {
-        self.lock_file("source-integration.lock")
-    }
-
     /// Duplicate terminal notifications and merge-time recovery must not both
     /// finalise the same workspace. Other workspaces retain independent locks.
     pub fn try_workspace_completion_lock(
@@ -1211,7 +1114,6 @@ mod tests {
             target_branch: "main".into(),
             repository_path: PathBuf::from(format!("/workspace/{repository_id}")),
             draft_path: PathBuf::from(format!("/drafts/{repository_id}/{run_id}.json")),
-            wiki_status: RepositoryWikiStatus::Current,
             finalize_source: true,
         };
         assert!(coding_run_instructions(&[]).is_none());
@@ -1397,43 +1299,6 @@ mod tests {
             store
                 .read_bootstrap_report(run, BootstrapReportKind::Review)
                 .is_err()
-        );
-    }
-
-    #[test]
-    fn changed_branch_without_wiki_is_uninitialized_despite_previous_success() {
-        let state = RepositoryMemoryState {
-            enabled: true,
-            status: RepositoryWikiStatus::Stale,
-            last_success: Some(Utc::now()),
-            ..Default::default()
-        };
-        assert_eq!(
-            state.derived_status(false, false, false),
-            RepositoryWikiStatus::Uninitialized
-        );
-        assert_eq!(
-            state.derived_status(true, false, true),
-            RepositoryWikiStatus::Stale
-        );
-    }
-
-    #[test]
-    fn partial_adoption_does_not_advertise_whole_wiki_freshness() {
-        let mut state = RepositoryMemoryState {
-            status: RepositoryWikiStatus::Current,
-            last_success: Some(Utc::now()),
-            unverified_before: Some("a".repeat(40)),
-            ..RepositoryMemoryState::enabled_defaults(Some("main".into()))
-        };
-        assert_eq!(
-            state.derived_status(true, false, true),
-            RepositoryWikiStatus::Stale
-        );
-        state.unverified_before = None;
-        assert_eq!(
-            state.derived_status(true, false, true),
-            RepositoryWikiStatus::Current
         );
     }
 
@@ -1624,32 +1489,6 @@ mod tests {
                 r#"{"goal":"x","summary":"y","transcript":"raw"}"#
             )
             .is_err()
-        );
-    }
-
-    #[test]
-    fn current_requires_successful_reconciliation() {
-        let mut state = RepositoryMemoryState {
-            enabled: true,
-            status: RepositoryWikiStatus::Current,
-            ..Default::default()
-        };
-        assert_eq!(
-            state.derived_status(true, false, true),
-            RepositoryWikiStatus::Stale
-        );
-        state.last_success = Some(Utc::now());
-        assert_eq!(
-            state.derived_status(true, false, true),
-            RepositoryWikiStatus::Current
-        );
-        assert_eq!(
-            state.derived_status(true, true, true),
-            RepositoryWikiStatus::Stale
-        );
-        assert_eq!(
-            state.derived_status(true, false, false),
-            RepositoryWikiStatus::Stale
         );
     }
 

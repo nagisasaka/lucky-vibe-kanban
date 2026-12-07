@@ -178,29 +178,11 @@ impl OpenWikiAdapter {
         root: &Path,
         language: &str,
         hints: &str,
-        scope: &utils::repository_memory::RepositoryWikiSyncScope,
+        _scope: &utils::repository_memory::RepositoryWikiSyncScope,
     ) -> String {
-        Self::sync_prompt_with_force(root, language, hints, scope, false)
-    }
-
-    pub fn sync_prompt_with_force(
-        root: &Path,
-        language: &str,
-        hints: &str,
-        scope: &utils::repository_memory::RepositoryWikiSyncScope,
-        force: bool,
-    ) -> String {
-        let update_policy = if matches!(
-            scope,
-            utils::repository_memory::RepositoryWikiSyncScope::PendingChanges
-        ) && !force
-        {
-            ". A begin status=noop is successful"
-        } else {
-            ", force=true. This explicit reconciliation must review the requested scope even if OpenWiki's previous source checkpoint matches. Complete the update lifecycle, using an empty plan if no corrections are needed; a begin-noop is not sufficient"
-        };
+        let update_policy = ", force=true. This explicit reconciliation must review the requested scope even if OpenWiki's previous source checkpoint matches. Complete the update lifecycle, using an empty plan if no corrections are needed; a begin-noop is not sufficient";
         let protocol = format!(
-            "Call openwiki_begin with root={}, mode=\"update\", language={}{update_policy}. Follow the installed Skill's plan / next_page / submit_page / finish protocol. Begin path/Claim lists may be truncated: use exact totals and truncation flags, inspect omitted source changes through Git and page-local Claims through next_page; commit messages are planning hints, not evidence. For a focused Sync, set deferUnplannedClaimIssues=true only for unrelated Claim pages outside the requested scope. Their evidence debt remains pending; finish does not prove whole-Wiki reconciliation. A complete-current-source review must include all affected Claim pages. Process pages sequentially in this host; do not create a competing scheduler. Success requires openwiki_finish status=complete with no sourceChanged=true unless the unforced begin-noop policy applies. Never merely declare completion after writing Markdown. Do not edit OpenWiki-managed metadata directly.",
+            "Call openwiki_begin with root={}, mode=\"update\", language={}{update_policy}. Follow the installed Skill's plan / next_page / submit_page / finish protocol. Begin path/Claim lists may be truncated: use exact totals and truncation flags, inspect omitted source changes through Git and page-local Claims through next_page; commit messages are planning hints, not evidence. For a focused Sync, set deferUnplannedClaimIssues=true only for unrelated Claim pages outside the requested scope. Their evidence debt remains pending; finish does not prove whole-Wiki reconciliation. A complete-current-source review must include all affected Claim pages. Process pages sequentially in this host; do not create a competing scheduler. Success requires openwiki_finish status=complete with no sourceChanged=true. Never merely declare completion after writing Markdown. Do not edit OpenWiki-managed metadata directly.",
             serde_json::to_string(&root.to_string_lossy()).expect("path"),
             serde_json::to_string(language).expect("language")
         );
@@ -379,8 +361,8 @@ pub struct WikiPublicationRequest<'a> {
 }
 
 /// Caller has verified successful root-host OpenWiki finalisation. A durable
-/// publication intent precedes the source-branch mutation. Replaying it after
-/// Git succeeded but receipts/state failed never creates another Wiki commit.
+/// publication intent precedes the source-branch mutation. An existing
+/// checkpoint is only inspected, so an interrupted result cannot republish.
 pub async fn publish_validated_wiki(
     git: &git::GitService,
     store: &db::models::repository_state::RepositoryMemoryStore,
@@ -416,7 +398,6 @@ async fn publish_repository_files_with_warnings(
     allowed_paths: Option<&[String]>,
     warnings: &[utils::repository_memory::WikiQualityWarning],
 ) -> anyhow::Result<(Option<String>, bool)> {
-    let _lock = store.try_integration_lock()?;
     let source = request.source_commit;
     let target = request.target_branch;
     let marker = format!("LVK-Wiki-Publication: {}", request.run_id);
@@ -432,12 +413,19 @@ async fn publish_repository_files_with_warnings(
         None => "docs(openwiki): reconcile repository memory",
     };
     let message = format!("{subject}\n\nSource: {source}\n{marker}");
-    let publication = if let Some(publication) = store.publication(request.run_id).await? {
-        if publication.source_commit != source || publication.target_branch != target {
-            anyhow::bail!("Wiki publication checkpoint identity mismatch");
-        }
-        publication
-    } else {
+    if store.publication(request.run_id).await?.is_some() {
+        return inspect_wiki_publication(
+            git,
+            store,
+            request.repository_root,
+            target,
+            source,
+            request.run_id,
+        )
+        .await?
+        .context("Wiki publication was not applied; start a new explicit operation");
+    }
+    let publication = {
         if git.get_branch_oid(request.repository_root, target)? != source {
             anyhow::bail!(
                 "Integrated source advanced during Wiki reconciliation; retry against the new integrated state"
@@ -484,16 +472,52 @@ async fn publish_repository_files_with_warnings(
     };
     let Some(maintenance) = &publication.maintenance_commit else {
         // A durable no-op checkpoint proves this source snapshot was validated,
-        // even if source has advanced since then. Status derives Stale separately.
+        // even if the branch has advanced since then.
         return Ok((Some(source.into()), true));
     };
-    let tree = git_text(
+    if git.get_branch_oid(request.repository_root, target)? != source {
+        anyhow::bail!("Integrated source advanced before Wiki publication; retry reconciliation");
+    }
+    if git.get_head_info(request.maintenance_root)?.oid != *maintenance {
+        anyhow::bail!("Maintenance checkout no longer matches its publication checkpoint");
+    }
+    let commit = git.merge_changes(
         request.repository_root,
-        &["rev-parse", &format!("{maintenance}^{{tree}}")],
+        request.maintenance_root,
+        request.maintenance_branch,
+        target,
+        &message,
     )?;
+    Ok((Some(commit), publication.no_op))
+}
+
+/// Resolve a recorded Wiki publication without creating a commit or updating a ref.
+/// Absence at the unchanged source permits a fresh explicit operation.
+pub async fn inspect_wiki_publication(
+    git: &git::GitService,
+    store: &db::models::repository_state::RepositoryMemoryStore,
+    root: &Path,
+    target: &str,
+    source: &str,
+    id: uuid::Uuid,
+) -> anyhow::Result<Option<(Option<String>, bool)>> {
+    let Some(publication) = store.publication(id).await? else {
+        return Ok(None);
+    };
+    anyhow::ensure!(
+        publication.source_commit == source && publication.target_branch == target,
+        "Wiki publication checkpoint identity mismatch"
+    );
+    let Some(maintenance) = &publication.maintenance_commit else {
+        anyhow::ensure!(publication.no_op, "Missing Wiki publication candidate");
+        return Ok(Some((Some(source.into()), true)));
+    };
+    let _guard = git.try_publication_guard(root)?;
+    let marker = format!("LVK-Wiki-Publication: {id}");
+    let tree = git_text(root, &["rev-parse", &format!("{maintenance}^{{tree}}")])?;
     let range = format!("{source}..{target}");
     let matches = git_text(
-        request.repository_root,
+        root,
         &[
             "log",
             "--format=%H",
@@ -509,33 +533,18 @@ async fn publish_repository_files_with_warnings(
         anyhow::bail!("Ambiguous Wiki publication identity");
     }
     if let Some(commit) = commits.first() {
-        let actual_tree = git_text(
-            request.repository_root,
-            &["rev-parse", &format!("{commit}^{{tree}}")],
-        )?;
-        let parents = git_text(
-            request.repository_root,
-            &["show", "-s", "--format=%P", commit, "--"],
-        )?;
+        let actual_tree = git_text(root, &["rev-parse", &format!("{commit}^{{tree}}")])?;
+        let parents = git_text(root, &["show", "-s", "--format=%P", commit, "--"])?;
         if actual_tree != tree || parents != source {
             anyhow::bail!("Published Wiki does not match its validated checkpoint");
         }
-        return Ok((Some((*commit).into()), publication.no_op));
+        return Ok(Some((Some((*commit).into()), false)));
     }
-    if git.get_branch_oid(request.repository_root, target)? != source {
-        anyhow::bail!("Integrated source advanced before Wiki publication; retry reconciliation");
-    }
-    if git.get_head_info(request.maintenance_root)?.oid != *maintenance {
-        anyhow::bail!("Maintenance checkout no longer matches its publication checkpoint");
-    }
-    let commit = git.merge_changes(
-        request.repository_root,
-        request.maintenance_root,
-        request.maintenance_branch,
-        target,
-        &message,
-    )?;
-    Ok((Some(commit), publication.no_op))
+    anyhow::ensure!(
+        git.get_branch_oid(root, target)? == source,
+        "Wiki publication outcome is unconfirmed; the target has advanced"
+    );
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -825,6 +834,50 @@ mod tests {
             std::fs::read_to_string(root.join("source.txt")).unwrap(),
             "integrated source"
         );
+    }
+
+    #[tokio::test]
+    async fn unfinished_wiki_publication_is_inspected_without_moving_refs() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        let (store, source, maintenance) = publication_fixture(&root);
+        std::fs::write(maintenance.join("openwiki/index.md"), "retained candidate").unwrap();
+        command(&maintenance, &["commit", "-am", "private Wiki candidate"]);
+        let candidate = command(&maintenance, &["rev-parse", "HEAD"]);
+        let id = uuid::Uuid::new_v4();
+        store
+            .save_publication(&utils::repository_memory::WikiPublication {
+                run_id: id,
+                source_commit: source.clone(),
+                target_branch: "main".into(),
+                maintenance_commit: Some(candidate.clone()),
+                no_op: false,
+                quality_warnings: Vec::new(),
+            })
+            .await
+            .unwrap();
+        let git = git::GitService::new();
+        assert!(
+            inspect_wiki_publication(&git, &store, &root, "main", &source, id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let request = WikiPublicationRequest {
+            repository_root: &root,
+            maintenance_root: &maintenance,
+            maintenance_branch: "wiki",
+            target_branch: "main",
+            source_commit: &source,
+            run_id: id,
+        };
+        assert!(
+            publish_validated_wiki(&git, &store, &request)
+                .await
+                .is_err()
+        );
+        assert_eq!(command(&root, &["rev-parse", "HEAD"]), source);
+        assert_eq!(command(&maintenance, &["rev-parse", "HEAD"]), candidate);
     }
 
     #[test]

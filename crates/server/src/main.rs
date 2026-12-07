@@ -237,7 +237,9 @@ async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError>
         .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
     // Start product recovery only after generic startup has fenced/reconciled
     // durable commands and leases, avoiding two concurrent recovery owners.
-    routes::openwiki::spawn_recovery_monitor(deployment.clone());
+    routes::openwiki::confirm_startup(&deployment)
+        .await
+        .map_err(DeploymentError::Other)?;
     routes::integrations::spawn_monitor(deployment.clone());
     spawn_workflow_completion_watcher(deployment.clone());
     deployment

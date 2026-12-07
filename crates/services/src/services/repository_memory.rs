@@ -9,10 +9,7 @@ use db::models::{repo::Repo, repository_state::RepositoryMemoryStore, workspace:
 use git::GitService;
 use utils::{
     git_record_paths::GitRecordPaths,
-    repository_memory::{
-        ChangeManifest, MemoryIntegration, ReconciliationResult, RepositoryMemoryRun,
-        SemanticChanges, SourcePublication,
-    },
+    repository_memory::{ChangeManifest, RepositoryMemoryRun, SemanticChanges, SourcePublication},
 };
 use uuid::Uuid;
 
@@ -42,28 +39,6 @@ pub async fn begin_coding_run(
         return Ok(Some(existing));
     }
     let base_commit = GitService::new().get_head_info(root)?.oid;
-    // Freshness is discovery, not a publication gate. A malformed unrelated
-    // peer event must not prevent normal source work; strict readers below still
-    // reject it when an integration/reconciliation consumes durable evidence.
-    let pending: anyhow::Result<bool> = async {
-        Ok(unresolved_integration(&store).await?
-            || !pending_events(&store, target_branch).await?.is_empty())
-    }
-    .await;
-    let wiki_status = if let Ok(pending) = pending {
-        state.derived_status(
-            root.join("openwiki/index.md").is_file(),
-            pending,
-            state
-                .wiki_commit
-                .as_deref()
-                .or(state.source_commit.as_deref())
-                == Some(&base_commit),
-        )
-    } else {
-        tracing::warn!(repository_id=%repo.id,"Repository Wiki freshness unavailable; strict publication evidence remains required");
-        utils::repository_memory::RepositoryWikiStatus::Error
-    };
     let run = RepositoryMemoryRun {
         run_id,
         repository_id: repo.id,
@@ -80,7 +55,6 @@ pub async fn begin_coding_run(
         target_branch: target_branch.into(),
         repository_path: root.into(),
         draft_path: store.draft_path(run_id),
-        wiki_status,
         finalize_source,
     };
     store.save_run(&run).await?;
@@ -245,7 +219,6 @@ async fn complete_coding_run_inner(
         {
             bail!("Final Manifest does not belong to this Run's repository/Workspace");
         }
-        observe_already_integrated_source(store, run, &existing).await?;
         return Ok(Some(existing));
     }
     if store.completed_without_change(run.run_id).await? {
@@ -444,98 +417,7 @@ async fn finish_source_publication(
         event.source_commit = commit;
     }
     store.publish_event(&event).await?;
-    observe_already_integrated_source(store, run, &event).await?;
     Ok(event)
-}
-
-async fn observe_already_integrated_source(
-    store: &RepositoryMemoryStore,
-    run: &RepositoryMemoryRun,
-    event: &ChangeManifest,
-) -> anyhow::Result<()> {
-    if store.integrations().await?.iter().any(|record| {
-        record.integrated_commit.is_some() && record.event_ids.contains(&event.event_id)
-    }) {
-        return Ok(());
-    }
-    let git = GitService::new();
-    let target = git.get_branch_oid(&run.repository_path, &run.target_branch)?;
-    if git.is_ancestor(&run.repository_path, &event.source_commit, &target)? {
-        // Direct-folder work on the target, or a verified fast-forward, already
-        // integrated this exact source commit. Squashes still need explicit IDs.
-        store
-            .save_integration(&MemoryIntegration {
-                id: event.event_id,
-                event_ids: vec![event.event_id],
-                target_branch: run.target_branch.clone(),
-                before_commit: event.base_commit.clone(),
-                integrated_commit: Some(event.source_commit.clone()),
-                source_error: None,
-            })
-            .await?;
-    }
-    Ok(())
-}
-
-/// External PR observations have no LVK-owned merge transaction carrying an
-/// explicit event set. Use ancestry only as a conservative fallback: timestamps
-/// or shared workspace membership do not prove that a later/unpushed change was
-/// part of the PR. Unknown external squash/rebase membership remains unconsumed.
-pub async fn observe_external_integration(
-    store: &RepositoryMemoryStore,
-    root: &Path,
-    integration_id: Uuid,
-    workspace_id: Uuid,
-    target_branch: &str,
-    merge_commit: &str,
-) -> anyhow::Result<()> {
-    let records = store.integrations().await?;
-    let integrated: HashSet<_> = records
-        .iter()
-        .filter(|record| record.integrated_commit.is_some())
-        .flat_map(|record| record.event_ids.iter().copied())
-        .collect();
-    let mut applicable = Vec::new();
-    for event in
-        store.events().await?.into_iter().filter(|event| {
-            event.workspace_id == workspace_id && !integrated.contains(&event.event_id)
-        })
-    {
-        // A remote merge object may not have been fetched yet. No filesystem or
-        // remote write is needed; defer its membership proof until it is local.
-        if GitService::new()
-            .is_ancestor(root, &event.source_commit, merge_commit)
-            .unwrap_or(false)
-        {
-            applicable.push(event);
-        }
-    }
-    if applicable.is_empty() {
-        return Ok(());
-    }
-    let mut record = records
-        .into_iter()
-        .find(|record| record.id == integration_id)
-        .unwrap_or_else(|| MemoryIntegration {
-            id: integration_id,
-            event_ids: Vec::new(),
-            target_branch: target_branch.into(),
-            before_commit: applicable[0].base_commit.clone(),
-            integrated_commit: Some(merge_commit.into()),
-            source_error: None,
-        });
-    if record.target_branch != target_branch
-        || record.integrated_commit.as_deref() != Some(merge_commit)
-    {
-        bail!(
-            "External source integration identity changed; inspect its PR record before retrying"
-        );
-    }
-    record
-        .event_ids
-        .extend(applicable.into_iter().map(|event| event.event_id));
-    store.save_integration(&record).await?;
-    Ok(())
 }
 
 /// The same completion/guard boundary is used by direct merge, push and PR
@@ -568,151 +450,8 @@ pub async fn prepare_workspace_source(
     complete_successful_coding_runs(pool, &store, workspace.id, None, include_manifest).await
 }
 
-/// Recover the Git/filesystem crash window through an explicit commit trailer,
-/// never by guessing which original task commits survived a squash/rebase.
-pub async fn recover_integrations(
-    store: &RepositoryMemoryStore,
-    root: &Path,
-) -> anyhow::Result<()> {
-    let _lock = store.try_integration_lock()?;
-    let integrations = store.integrations().await?;
-    let confirmed: HashSet<_> = integrations
-        .iter()
-        .filter(|record| record.integrated_commit.is_some())
-        .flat_map(|record| record.event_ids.iter().copied())
-        .collect();
-    for mut record in integrations {
-        if record.integrated_commit.is_some() {
-            continue;
-        }
-        if !record.event_ids.is_empty() && record.event_ids.iter().all(|id| confirmed.contains(id))
-        {
-            record.source_error = Some("Superseded by a confirmed source integration".into());
-            store.save_integration(&record).await?;
-            continue;
-        }
-        let range = format!("{}..{}", record.before_commit, record.target_branch);
-        let marker = format!("LVK-Memory-Integration: {}", record.id);
-        let output = std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args([
-                "log",
-                "--format=%H",
-                "--fixed-strings",
-                "--grep",
-                &marker,
-                &range,
-                "--",
-            ])
-            .output()?;
-        if !output.status.success() {
-            bail!("Cannot inspect source integration history; keep its events pending");
-        }
-        let text = String::from_utf8(output.stdout)?;
-        let commits: Vec<_> = text.lines().collect();
-        if commits.len() > 1 {
-            bail!("Ambiguous source integration identity {}", record.id);
-        }
-        if let Some(commit) = commits.first() {
-            record.integrated_commit = Some((*commit).into());
-            record.source_error = None;
-            store.save_integration(&record).await?;
-        } else if GitService::new().get_branch_oid(root, &record.target_branch)?
-            == record.before_commit
-        {
-            // No integrated change exists at the checkpoint. The source merge
-            // can be retried; an empty intent must not fence Wiki forever.
-            record.source_error =
-                Some("Source integration did not commit; retry the source merge".into());
-            store.save_integration(&record).await?;
-        }
-    }
-    Ok(())
-}
-
-pub async fn unresolved_integration(store: &RepositoryMemoryStore) -> anyhow::Result<bool> {
-    Ok(store
-        .integrations()
-        .await?
-        .iter()
-        .any(|record| record.integrated_commit.is_none() && record.source_error.is_none()))
-}
-
-/// Selection uses explicit integration records, not original commit ancestry
-/// (LVK's direct merge is a squash). Failed receipts remain pending.
-pub async fn pending_events(
-    store: &RepositoryMemoryStore,
-    target_branch: &str,
-) -> anyhow::Result<Vec<ChangeManifest>> {
-    let integrated: HashSet<_> = store
-        .integrations()
-        .await?
-        .into_iter()
-        .filter(|record| {
-            record.target_branch == target_branch && record.integrated_commit.is_some()
-        })
-        .flat_map(|record| record.event_ids)
-        .collect();
-    let mut pending = Vec::new();
-    for event in store
-        .events()
-        .await?
-        .into_iter()
-        .filter(|event| integrated.contains(&event.event_id))
-    {
-        if store
-            .receipt(event.event_id)
-            .await?
-            .is_none_or(|receipt| receipt.result == ReconciliationResult::Failed)
-        {
-            pending.push(event);
-        }
-    }
-    Ok(pending)
-}
-
 #[cfg(test)]
 mod tests {
-    // Historical publication fixtures; no production direct-merge execution path.
-    async fn prepare_integration(
-        store: &RepositoryMemoryStore,
-        workspace_id: Uuid,
-        target_branch: &str,
-        before_commit: String,
-    ) -> anyhow::Result<MemoryIntegration> {
-        let events = store.events().await?;
-        let integrated: HashSet<_> = store
-            .integrations()
-            .await?
-            .into_iter()
-            .filter(|record| record.integrated_commit.is_some())
-            .flat_map(|record| record.event_ids)
-            .collect();
-        let integration = MemoryIntegration {
-            id: Uuid::new_v4(),
-            target_branch: target_branch.into(),
-            before_commit,
-            integrated_commit: None,
-            source_error: None,
-            event_ids: events
-                .into_iter()
-                .filter(|event| {
-                    event.workspace_id == workspace_id && !integrated.contains(&event.event_id)
-                })
-                .map(|event| event.event_id)
-                .collect(),
-        };
-        store.save_integration(&integration).await?;
-        Ok(integration)
-    }
-
-    fn integration_commit_message(summary: &str, integration_id: Uuid) -> String {
-        format!("{summary}\n\nLVK-Memory-Integration: {integration_id}")
-    }
-
-    use utils::repository_memory::{SemanticChanges, WikiReconciliationReceipt};
-
     use super::*;
 
     fn git_command(root: &Path, args: &[&str]) -> String {
@@ -754,269 +493,8 @@ mod tests {
             target_branch: "main".into(),
             repository_path: root.into(),
             draft_path: store.draft_path(run_id),
-            wiki_status: utils::repository_memory::RepositoryWikiStatus::Current,
             finalize_source: true,
         }
-    }
-
-    #[tokio::test]
-    async fn two_worktrees_emit_independently_then_squash_batch_against_integrated_source() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("repo");
-        repository(&root);
-        let persistent = temp.path().join("persistent");
-        std::fs::create_dir(&persistent).unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(&persistent).unwrap();
-        let a_path = temp.path().join("a");
-        let b_path = temp.path().join("b");
-        git_command(
-            &root,
-            &["worktree", "add", "-b", "a", a_path.to_str().unwrap()],
-        );
-        git_command(
-            &root,
-            &["worktree", "add", "-b", "b", b_path.to_str().unwrap()],
-        );
-        let a = run(&store, &a_path);
-        let b = run(&store, &b_path);
-        let before = a.base_commit.clone();
-        for (run, name) in [(&a, "a.txt"), (&b, "b.txt")] {
-            std::fs::write(run.repository_path.join(name), name).unwrap();
-            std::fs::write(
-                &run.draft_path,
-                serde_json::to_vec(&SemanticChanges {
-                    summary: format!("feat: add {name}"),
-                    goal: "parallel source changes".into(),
-                    ..Default::default()
-                })
-                .unwrap(),
-            )
-            .unwrap();
-        }
-        let (a_result, b_result) = tokio::join!(
-            complete_coding_run(&store, &a, false),
-            complete_coding_run(&store, &b, false)
-        );
-        a_result.unwrap();
-        b_result.unwrap();
-        assert_eq!(store.events().await.unwrap().len(), 2);
-        assert!(pending_events(&store, "main").await.unwrap().is_empty());
-        for (run, branch) in [(&a, "a"), (&b, "b")] {
-            assert_eq!(
-                std::fs::read_to_string(run.repository_path.join("openwiki/index.md")).unwrap(),
-                "canonical snapshot\n"
-            );
-            git_command(&run.repository_path, &["rebase", "main"]);
-            let mut integration = prepare_integration(
-                &store,
-                run.workspace_id,
-                "main",
-                GitService::new().get_head_info(&root).unwrap().oid,
-            )
-            .await
-            .unwrap();
-            integration.integrated_commit = Some(
-                GitService::new()
-                    .merge_changes(
-                        &root,
-                        &run.repository_path,
-                        branch,
-                        "main",
-                        &integration_commit_message("integrated source", integration.id),
-                    )
-                    .unwrap(),
-            );
-            if branch == "a" {
-                // Simulate a crash after Git commit, before outbox confirmation.
-                assert!(unresolved_integration(&store).await.unwrap());
-                recover_integrations(&store, &root).await.unwrap();
-                assert!(!unresolved_integration(&store).await.unwrap());
-            } else {
-                store.save_integration(&integration).await.unwrap();
-            }
-        }
-        let events = pending_events(&store, "main").await.unwrap();
-        assert_eq!(events.len(), 2);
-        assert!(root.join("a.txt").exists() && root.join("b.txt").exists());
-        let integrated = GitService::new().get_head_info(&root).unwrap().oid;
-        assert_ne!(integrated, before);
-        let mut receipt = WikiReconciliationReceipt {
-            event_id: a.run_id,
-            reconciled_at: chrono::Utc::now(),
-            target_commit: integrated,
-            wiki_commit: None,
-            result: ReconciliationResult::Failed,
-            error: Some("fixture provider failure".into()),
-        };
-        store.acknowledge(&receipt).await.unwrap();
-        assert_eq!(pending_events(&store, "main").await.unwrap().len(), 2);
-        receipt.result = ReconciliationResult::NoOp;
-        receipt.error = None;
-        store.acknowledge(&receipt).await.unwrap();
-        assert_eq!(pending_events(&store, "main").await.unwrap().len(), 1);
-        // Event replay never re-commits the now-integrated task branch.
-        assert_eq!(
-            complete_coding_run(&store, &a, false)
-                .await
-                .unwrap()
-                .unwrap()
-                .event_id,
-            a.run_id
-        );
-    }
-
-    #[tokio::test]
-    async fn parallel_cards_reconcile_sequentially_from_the_latest_canonical_wiki() {
-        use super::super::openwiki::{WikiPublicationRequest, publish_validated_wiki};
-
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("repo");
-        repository(&root);
-        std::fs::write(
-            root.join("openwiki/INSTRUCTIONS.md"),
-            "Keep user instructions.\n",
-        )
-        .unwrap();
-        git_command(&root, &["add", "openwiki/INSTRUCTIONS.md"]);
-        git_command(&root, &["commit", "-m", "user Wiki instructions"]);
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let git = GitService::new();
-        let mut runs = Vec::new();
-        for name in ["a", "b"] {
-            let path = temp.path().join(name);
-            git_command(
-                &root,
-                &["worktree", "add", "-b", name, path.to_str().unwrap()],
-            );
-            let context = run(&store, &path);
-            std::fs::write(path.join(format!("{name}.txt")), name).unwrap();
-            std::fs::write(
-                &context.draft_path,
-                serde_json::to_vec(&SemanticChanges {
-                    summary: format!("feat: {name}"),
-                    ..Default::default()
-                })
-                .unwrap(),
-            )
-            .unwrap();
-            runs.push((name, context));
-        }
-        for result in futures::future::join_all(
-            runs.iter()
-                .map(|(_, context)| complete_coding_run(&store, context, false)),
-        )
-        .await
-        {
-            result.unwrap();
-        }
-        let original_b = store.event(runs[1].1.run_id).await.unwrap().unwrap();
-        let mut expected_wiki = "canonical snapshot\n".to_string();
-        for (name, context) in runs {
-            // B started before A's source and Wiki publication. Rebasing brings
-            // both upstream artifacts together without branch-local Wiki edits.
-            assert_eq!(
-                std::fs::read_to_string(context.repository_path.join("openwiki/index.md")).unwrap(),
-                "canonical snapshot\n"
-            );
-            git_command(&context.repository_path, &["rebase", "main"]);
-            assert_eq!(
-                std::fs::read_to_string(context.repository_path.join("openwiki/index.md")).unwrap(),
-                expected_wiki
-            );
-            let mut integration = prepare_integration(
-                &store,
-                context.workspace_id,
-                "main",
-                git.get_head_info(&root).unwrap().oid,
-            )
-            .await
-            .unwrap();
-            assert_eq!(integration.event_ids, vec![context.run_id]);
-            let source = git
-                .merge_changes(
-                    &root,
-                    &context.repository_path,
-                    name,
-                    "main",
-                    &integration_commit_message(&format!("feat: {name}"), integration.id),
-                )
-                .unwrap();
-            integration.integrated_commit = Some(source.clone());
-            store.save_integration(&integration).await.unwrap();
-            let events = pending_events(&store, "main").await.unwrap();
-            assert_eq!(events.len(), 1);
-            assert_eq!(events[0].event_id, context.run_id);
-            if name == "b" {
-                assert!(
-                    !git.is_ancestor(&root, &original_b.source_commit, &source)
-                        .unwrap()
-                );
-            }
-
-            let maintenance_branch = format!("wiki-{name}");
-            let maintenance = temp.path().join(&maintenance_branch);
-            git_command(
-                &root,
-                &[
-                    "worktree",
-                    "add",
-                    "-b",
-                    &maintenance_branch,
-                    maintenance.to_str().unwrap(),
-                    "main",
-                ],
-            );
-            assert_eq!(git.get_head_info(&maintenance).unwrap().oid, source);
-            assert_eq!(
-                std::fs::read_to_string(maintenance.join("openwiki/index.md")).unwrap(),
-                expected_wiki
-            );
-            assert!(maintenance.join("a.txt").is_file());
-            assert_eq!(maintenance.join("b.txt").is_file(), name == "b");
-
-            // Publication fixture supplies a validated output; registered MCP/all-attempt
-            // proof is covered through the production gate in server completion tests.
-            expected_wiki = format!("Validated Wiki after {name}\n");
-            std::fs::write(maintenance.join("openwiki/index.md"), &expected_wiki).unwrap();
-            let (wiki_commit, no_op) = publish_validated_wiki(
-                &git,
-                &store,
-                &WikiPublicationRequest {
-                    repository_root: &root,
-                    maintenance_root: &maintenance,
-                    maintenance_branch: &maintenance_branch,
-                    target_branch: "main",
-                    source_commit: &source,
-                    run_id: Uuid::new_v4(),
-                },
-            )
-            .await
-            .unwrap();
-            assert!(!no_op);
-            store
-                .acknowledge(&WikiReconciliationReceipt {
-                    event_id: context.run_id,
-                    reconciled_at: chrono::Utc::now(),
-                    target_commit: source.clone(),
-                    wiki_commit: wiki_commit.clone(),
-                    result: ReconciliationResult::Updated,
-                    error: None,
-                })
-                .await
-                .unwrap();
-            assert!(pending_events(&store, "main").await.unwrap().is_empty());
-            assert_eq!(git.get_head_info(&root).unwrap().oid, wiki_commit.unwrap());
-            assert_eq!(git_command(&root, &["rev-parse", "HEAD^"]), source);
-            assert_eq!(
-                std::fs::read_to_string(root.join("openwiki/index.md")).unwrap(),
-                expected_wiki
-            );
-            assert_eq!(
-                std::fs::read_to_string(root.join("openwiki/INSTRUCTIONS.md")).unwrap(),
-                "Keep user instructions.\n"
-            );
-        }
-        assert_eq!(store.events().await.unwrap().len(), 2);
     }
 
     #[tokio::test]
@@ -1392,10 +870,6 @@ mod tests {
         );
         assert!(store.coding_errors().await.unwrap().is_empty());
         assert_eq!(
-            pending_events(&store, "main").await.unwrap()[0].event_id,
-            event.event_id
-        );
-        assert_eq!(
             git_command(&root, &["rev-parse", "HEAD"]),
             event.source_commit
         );
@@ -1502,30 +976,7 @@ mod tests {
             std::fs::read_to_string(b_path.join("openwiki/index.md")).unwrap(),
             "Wiki after A\n"
         );
-        let mut integration = prepare_integration(
-            &store,
-            context.workspace_id,
-            "main",
-            git_command(&root, &["rev-parse", "HEAD"]),
-        )
-        .await
-        .unwrap();
-        integration.integrated_commit = Some(
-            GitService::new()
-                .merge_changes(
-                    &root,
-                    &b_path,
-                    "b",
-                    "main",
-                    &integration_commit_message("B source", integration.id),
-                )
-                .unwrap(),
-        );
-        store.save_integration(&integration).await.unwrap();
-        let pending = pending_events(&store, "main").await.unwrap();
-        assert_eq!(pending.len(), 1);
-        assert_eq!(pending[0].event_id, event.event_id);
-        assert!(root.join("a.txt").is_file() && root.join("b.txt").is_file());
+        assert!(b_path.join("a.txt").is_file() && b_path.join("b.txt").is_file());
         assert_eq!(
             std::fs::read_to_string(root.join("openwiki/index.md")).unwrap(),
             "Wiki after A\n"
@@ -1877,135 +1328,5 @@ mod tests {
         assert!(canonical_wiki_path("openwiki"));
         assert!(!canonical_wiki_path("src/openwiki.rs"));
         assert!(!canonical_wiki_path("openwiki-example/a.md"));
-    }
-
-    #[tokio::test]
-    async fn external_pr_never_acknowledges_unpushed_changes_by_workspace_or_time() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("repo");
-        repository(&root);
-        let feature = temp.path().join("feature");
-        git_command(
-            &root,
-            &[
-                "worktree",
-                "add",
-                "-b",
-                "feature",
-                feature.to_str().unwrap(),
-            ],
-        );
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let first = run(&store, &feature);
-        std::fs::write(feature.join("first.txt"), "pushed first task").unwrap();
-        std::fs::write(
-            &first.draft_path,
-            serde_json::to_vec(&SemanticChanges {
-                summary: "feat: pushed first task".into(),
-                ..Default::default()
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let first_event = complete_coding_run(&store, &first, false)
-            .await
-            .unwrap()
-            .unwrap();
-        let mut second = run(&store, &feature);
-        second.workspace_id = first.workspace_id;
-        std::fs::write(feature.join("second.txt"), "unpushed second task").unwrap();
-        std::fs::write(
-            &second.draft_path,
-            serde_json::to_vec(&SemanticChanges {
-                summary: "feat: unpushed second task".into(),
-                ..Default::default()
-            })
-            .unwrap(),
-        )
-        .unwrap();
-        let second_event = complete_coding_run(&store, &second, false)
-            .await
-            .unwrap()
-            .unwrap();
-        // Both tasks were completed before the PR merged, in the same workspace.
-        // Only the first commit actually belonged to the merged remote branch.
-        git_command(
-            &root,
-            &[
-                "merge",
-                "--no-ff",
-                &first_event.source_commit,
-                "-m",
-                "remote PR",
-            ],
-        );
-        let merged = git_command(&root, &["rev-parse", "HEAD"]);
-        let pr = Uuid::new_v4();
-        observe_external_integration(&store, &root, pr, first.workspace_id, "main", &merged)
-            .await
-            .unwrap();
-        assert_eq!(
-            pending_events(&store, "main")
-                .await
-                .unwrap()
-                .iter()
-                .map(|event| event.event_id)
-                .collect::<Vec<_>>(),
-            vec![first_event.event_id]
-        );
-        assert!(
-            store
-                .receipt(second_event.event_id)
-                .await
-                .unwrap()
-                .is_none()
-        );
-
-        // A delayed outbox event for an already integrated commit is still
-        // attributable: event creation time is not source integration time.
-        let mut delayed = first_event.clone();
-        delayed.event_id = Uuid::new_v4();
-        delayed.created_at = chrono::Utc::now() + chrono::Duration::days(1);
-        store.publish_event(&delayed).await.unwrap();
-        observe_external_integration(&store, &root, pr, first.workspace_id, "main", &merged)
-            .await
-            .unwrap();
-        assert_eq!(pending_events(&store, "main").await.unwrap().len(), 2);
-        observe_external_integration(&store, &root, pr, first.workspace_id, "main", &merged)
-            .await
-            .unwrap();
-        assert_eq!(store.integrations().await.unwrap()[0].event_ids.len(), 2);
-
-        git_command(
-            &root,
-            &["checkout", "-b", "external-squash", &first.base_commit],
-        );
-        git_command(&root, &["merge", "--squash", &first_event.source_commit]);
-        git_command(
-            &root,
-            &["commit", "-m", "external squash without LVK membership"],
-        );
-        let squash = git_command(&root, &["rev-parse", "HEAD"]);
-        let mut unknown = first_event;
-        unknown.event_id = Uuid::new_v4();
-        unknown.workspace_id = Uuid::new_v4();
-        store.publish_event(&unknown).await.unwrap();
-        observe_external_integration(
-            &store,
-            &root,
-            Uuid::new_v4(),
-            unknown.workspace_id,
-            "external-squash",
-            &squash,
-        )
-        .await
-        .unwrap();
-        assert!(
-            pending_events(&store, "external-squash")
-                .await
-                .unwrap()
-                .is_empty()
-        );
-        assert!(store.receipt(unknown.event_id).await.unwrap().is_none());
     }
 }

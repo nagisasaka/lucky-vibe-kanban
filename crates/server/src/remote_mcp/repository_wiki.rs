@@ -11,7 +11,7 @@ use db::models::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use utils::{mcp_error::Category, repository_memory::RepositoryWikiStatus};
+use utils::mcp_error::Category;
 use uuid::Uuid;
 
 use super::{
@@ -61,12 +61,12 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ReadArgs>(
             "get_repository_wiki",
-            "Read saved Wiki target, current source HEAD, freshness and maintenance identities using the UI status contract. No synchronization or initialization. Discover IDs with list_projects/list_project_repositories first.",
+            "Read saved Wiki target, current source HEAD, Wiki presence and maintenance identities using the UI status contract. No synchronization or initialization. Discover IDs with list_projects/list_project_repositories first.",
         ),
         serde_json::from_value(sync).unwrap(),
         definition::<ResultArgs>(
             "get_repository_wiki_sync",
-            "Read the original request admission and its exact retained Wiki execution/publication result, separately from latest repository freshness. Agent success alone never proves Wiki success. Does not retry or reconcile.",
+            "Read the original request admission and its exact retained Wiki execution/publication result, separately from the current repository state. Agent success alone never proves Wiki success. Does not retry or reconcile.",
         ),
     ]
 }
@@ -241,13 +241,11 @@ pub(super) async fn status(deployment: &DeploymentImpl, repository: Uuid) -> any
     Ok(
         json!({"repository_id":repository,"enabled":state.enabled,"status":state.status,
         "target_branch":state.target_branch,"current_source_commit":head,"wiki_exists":state.wiki_exists,
-        "source_commit":state.source_commit,"wiki_commit":state.wiki_commit,"last_success":state.last_success,
         "active_run_id":state.active_run_id,"maintenance_workspace_id":state.maintenance_workspace_id,
         "maintenance_session_id":state.maintenance_session_id,"bootstrap_active":state.bootstrap.is_some(),
         "active_source_commit":state.active_source_commit,"active_sync_scope":state.active_sync_scope,
         "unverified_before":state.unverified_before,"error_code":state.error.as_deref().map(failure_code),
-        "needs_sync":matches!(state.status, RepositoryWikiStatus::Stale | RepositoryWikiStatus::Error),
-        "next_action":if state.active_run_id.is_some() || state.bootstrap.is_some() {"Inspect the maintenance execution; wait for host reconciliation"} else if !state.enabled {"Enable repository memory through Repository settings"} else if !state.wiki_exists {"Initialize explicitly through Repository settings"} else {"For an authorized sync/retry, confirm current branch/source and submit a new request_id"},
+        "next_action":if state.status == utils::repository_memory::RepositoryWikiStatus::Unconfirmed {"Inspect the existing execution; the next explicit Wiki operation checks the previous result"} else if state.active_run_id.is_some() || state.bootstrap.is_some() {"Inspect the maintenance execution"} else if !state.enabled {"Enable repository memory through Repository settings"} else if !state.wiki_exists {"Initialize explicitly through Repository settings"} else {"For an authorized sync/retry, confirm current branch/source and submit a new request_id"},
         "consistency":"live; admission rechecks branch and source under the existing writer lock"}),
     )
 }
@@ -353,9 +351,10 @@ async fn execution_evidence(
     Ok(json!({"agent_run_id":run_id,"agent_status":agent_status,
         "wiki_complete":complete,"host_finalizing":finalizing,"publication_checkpoint":publication,
         "wiki_commit":result.and_then(|result| result.wiki_commit.as_ref()),
+        "no_op":result.map(|result| result.no_op),
         "reconciliation_status":result.map(|result| result.status),
         "error_code":result.and_then(|result| result.error.as_deref()).map(failure_code),
-        "next_action":if complete {"This execution completed; check repository freshness separately"} else if finalizing || result.is_none() {"Inspect the existing execution; wait for host reconciliation, do not start a duplicate"} else {"Inspect the retained failure, refresh get_repository_wiki, then request an authorized sync with the current source"}}))
+        "next_action":if complete {"This execution completed against its recorded source"} else if finalizing || result.is_none() {"Inspect the existing execution. If its writer stopped, an explicit Sync checks its outcome before accepting a retry"} else {"Inspect the retained failure, refresh get_repository_wiki, then request an authorized sync with the current source"}}))
 }
 
 #[cfg(test)]
@@ -421,10 +420,6 @@ mod tests {
         assert_eq!(failed["wiki_complete"], false);
         assert_eq!(failed["error_code"], "source_validation_failed");
         assert!(!failed.to_string().contains("/private/secret"));
-        assert_eq!(
-            store.state().await.unwrap().status,
-            RepositoryWikiStatus::Error
-        );
         // A later legitimate retry gets a new run; the old run remains failed.
         let retry = Uuid::new_v4();
         state.active_run_id = Some(retry);

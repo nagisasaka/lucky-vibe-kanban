@@ -40,6 +40,46 @@ pub fn resolve(
     Ok(RepositoryWikiSyncScope::SinceCommit { base_commit })
 }
 
+pub async fn manifest_hints(
+    store: &db::models::repository_state::RepositoryMemoryStore,
+    root: &Path,
+    source: &str,
+    scope: &RepositoryWikiSyncScope,
+) -> anyhow::Result<Vec<ChangeManifest>> {
+    if !matches!(scope, RepositoryWikiSyncScope::SinceCommit { .. }) {
+        return Ok(Vec::new());
+    }
+    let mut events = Vec::new();
+    let mut cursor = None;
+    let git = GitService::new();
+    loop {
+        let page = match store
+            .discover_events(store.repository_id(), cursor.as_deref(), 100)
+            .await
+        {
+            Ok(page) => page,
+            Err(error) => {
+                tracing::warn!(%error, "Wiki Sync Manifest discovery unavailable");
+                break;
+            }
+        };
+        for entry in page.records {
+            if git
+                .is_ancestor(root, &entry.source_commit, source)
+                .unwrap_or(false)
+                && let Ok(Some(event)) = store.event(entry.event_id).await
+            {
+                events.push(event);
+            }
+        }
+        cursor = page.next_after;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    select_events(root, scope, events)
+}
+
 pub fn select_events(
     root: &Path,
     scope: &RepositoryWikiSyncScope,

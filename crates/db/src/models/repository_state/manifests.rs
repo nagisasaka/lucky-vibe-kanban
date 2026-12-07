@@ -192,18 +192,6 @@ impl RepositoryMemoryStore {
         }
         Ok(page)
     }
-
-    pub(super) async fn validate_receipt_on(
-        &self,
-        conn: &mut SqliteConnection,
-        value: &WikiReconciliationReceipt,
-    ) -> io::Result<()> {
-        files::validate_receipt_identity(value)?;
-        if self.event_on(conn, value.event_id).await?.is_none() {
-            return Err(invalid("Cannot acknowledge an unknown semantic event"));
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

@@ -147,7 +147,6 @@ mod tests {
             target_branch: "main".into(),
             repository_path: "/nonexistent/fixture-worktree".into(),
             draft_path: store.draft_path(Uuid::new_v4()),
-            wiki_status: files::RepositoryWikiStatus::Current,
             finalize_source: false,
         };
         store.save_run(&run).await.unwrap();

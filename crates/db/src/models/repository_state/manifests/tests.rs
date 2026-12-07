@@ -1,4 +1,4 @@
-use files::{ReconciliationResult, SemanticChanges};
+use files::SemanticChanges;
 
 use super::*;
 
@@ -92,25 +92,6 @@ async fn same_run_in_two_repositories_is_distinct_and_immutable_without_event_fi
         page.records[0].url,
         format!("/api/repos/{}/change-manifests/{id}", store.repository_id)
     );
-    let receipt = WikiReconciliationReceipt {
-        event_id: id,
-        reconciled_at: chrono::Utc::now(),
-        target_commit: a.source_commit,
-        wiki_commit: None,
-        result: ReconciliationResult::NoOp,
-        error: None,
-    };
-    reopened.acknowledge(&receipt).await.unwrap();
-    reopened
-        .save_reconciliation(
-            &files::RepositoryMemoryState::default(),
-            std::slice::from_ref(&receipt),
-        )
-        .await
-        .unwrap();
-    let mut unknown = receipt;
-    unknown.event_id = Uuid::new_v4();
-    assert!(reopened.acknowledge(&unknown).await.is_err());
 }
 
 #[tokio::test]
