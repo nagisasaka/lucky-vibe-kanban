@@ -156,6 +156,20 @@ impl Remote {
             result["publication_records_incomplete"] = json!(more);
             result["legacy_merge_history_present"] = json!(legacy);
             result["post_legacy_publication_changes_observed"] = json!(evidence.3);
+        } else if !source.workspace.is_direct_folder() {
+            // A removed checkout can still have retained local refs. These pins
+            // identify the candidate; they cannot establish cleanliness or inclusion.
+            let path = source.repo.path;
+            let (head, target) = tokio::task::spawn_blocking(move || {
+                let git = git::GitService::new();
+                (
+                    git.get_branch_oid(&path, &branch).ok(),
+                    git.get_branch_oid(&path, &target_branch).ok(),
+                )
+            })
+            .await?;
+            result["source_commit"] = json!(head);
+            result["target_commit"] = json!(target);
         }
         self.evidence_link(&target, &mut result).await?;
         Ok(result)

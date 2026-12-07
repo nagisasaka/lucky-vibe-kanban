@@ -1800,6 +1800,48 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     header.kid = Some("test".into());
     let token=jsonwebtoken::encode(&header,&json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),"exp":server_access::now()+300,"scope":"lvk:read"}),&jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap()).unwrap();
     let client = reqwest::Client::new();
+    let operator = jsonwebtoken::encode(&header,&json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),"exp":server_access::now()+300,"scope":server_access::SCOPES.join(" ")}),&jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap()).unwrap();
+    for (face, path, credential, has_host, has_restart) in [
+        ("remote", "/mcp", &token, false, false),
+        (
+            "operator",
+            "/mcp",
+            &operator,
+            true,
+            cfg!(feature = "developer-runtime"),
+        ),
+        (
+            "member-stdio",
+            "/mcp/stdio",
+            &operator,
+            false,
+            cfg!(feature = "developer-runtime"),
+        ),
+    ] {
+        let response = client
+            .post(format!("{base}{path}"))
+            .header("host", "203.0.113.7:8443")
+            .header("accept", "application/json, text/event-stream")
+            .bearer_auth(credential)
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body: Value = response.json().await.unwrap();
+        let tools = body["result"]["tools"].as_array().unwrap();
+        let publishes = |name: &str| tools.iter().any(|t| t["name"] == name);
+        assert_eq!(publishes("run_process"), has_host);
+        assert_eq!(publishes("self_restart"), has_restart);
+        assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
+        if let Some(root) = std::env::var_os("LVK_MCP_FACE_CATALOG_DIR") {
+            std::fs::write(
+                std::path::Path::new(&root).join(format!("{face}.json")),
+                serde_json::to_vec(tools).unwrap(),
+            )
+            .unwrap();
+        }
+    }
     let request_with_args = |token: &str, tool: &str, args: Value| {
         client.post(format!("{base}/mcp")).header("host","203.0.113.7:8443").header("accept","application/json, text/event-stream").header("MCP-Protocol-Version","2025-03-26").bearer_auth(token).json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}))
     };
