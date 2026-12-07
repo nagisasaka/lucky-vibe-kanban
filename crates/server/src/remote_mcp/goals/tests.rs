@@ -12,6 +12,14 @@ async fn args(remote: &Remote, target: &Target) -> Value {
     let state = observation(&remote.pool, target, None).await.unwrap();
     json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id,"request_id":Uuid::new_v4(),"expected_revision":state["revision"]})
 }
+fn action(mut input: Value, name: &str) -> Value {
+    input["action"] = json!(name);
+    input
+}
+fn cancellation(mut input: Value) -> Value {
+    input.as_object_mut().unwrap().remove("expected_revision");
+    input
+}
 async fn settle(remote: &Remote, principal: &Principal, target: &Target, input: &Value) -> Value {
     settled_operation(
         remote,
@@ -28,8 +36,18 @@ async fn goal_receipts_are_idempotent_and_delivery_is_not_terminal() {
     seed(&remote.pool, &target, "active").await;
     let input = args(&remote, &target).await;
     let (a, b) = tokio::join!(
-        call(&remote, &principal, "pause_goal", input.clone()),
-        call(&remote, &principal, "pause_goal", input.clone())
+        call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(input.clone(), "pause")
+        ),
+        call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(input.clone(), "pause")
+        )
     );
     assert_eq!(a.unwrap()["operation_id"], b.unwrap()["operation_id"]);
     let receipt = settle(&remote, &principal, &target, &input).await;
@@ -47,7 +65,7 @@ async fn goal_receipts_are_idempotent_and_delivery_is_not_terminal() {
     assert_eq!(state["goal_status"], "active");
     assert_eq!(state["run_terminal"], false);
     assert!(
-        call(&remote, &principal, "clear_goal", input)
+        call(&remote, &principal, "control_goal", action(input, "clear"))
             .await
             .is_err()
     );
@@ -60,15 +78,25 @@ async fn goal_actions_reject_stale_parent_revision_projection_and_permission() {
     let input = args(&remote, &target).await;
     principal.scopes.remove("lvk:write");
     assert!(
-        call(&remote, &principal, "pause_goal", input.clone())
-            .await
-            .is_err()
+        call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(input.clone(), "pause")
+        )
+        .await
+        .is_err()
     );
     principal.scopes.insert("lvk:write".into());
     seed(&remote.pool, &target, "paused").await;
-    call(&remote, &principal, "pause_goal", input.clone())
-        .await
-        .unwrap();
+    call(
+        &remote,
+        &principal,
+        "control_goal",
+        action(input.clone(), "pause"),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         settle(&remote, &principal, &target, &input).await["status"],
         "failed"
@@ -87,9 +115,14 @@ async fn goal_actions_reject_stale_parent_revision_projection_and_permission() {
         Uuid::new_v4(),
     )
     .await;
-    call(&remote, &principal, "resume_goal", input.clone())
-        .await
-        .unwrap();
+    call(
+        &remote,
+        &principal,
+        "control_goal",
+        action(input.clone(), "resume"),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         settle(&remote, &principal, &target, &input).await["status"],
         "failed"
@@ -163,8 +196,18 @@ async fn goal_saved_resume_does_not_double_start() {
     let a = args(&remote, &target).await;
     let b = args(&remote, &target).await;
     let (x, y) = tokio::join!(
-        call(&remote, &principal, "resume_goal", a.clone()),
-        call(&remote, &principal, "resume_goal", b.clone())
+        call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(a.clone(), "resume")
+        ),
+        call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(b.clone(), "resume")
+        )
     );
     x.unwrap();
     y.unwrap();
@@ -194,16 +237,26 @@ async fn goal_uncertain_delivery_is_never_replayed() {
         .fail_after_delivery
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let input = args(&remote, &target).await;
-    call(&remote, &principal, "cancel_goal", input.clone())
-        .await
-        .unwrap();
+    call(
+        &remote,
+        &principal,
+        "cancel_run",
+        cancellation(input.clone()),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         settle(&remote, &principal, &target, &input).await["status"],
         "uncertain"
     );
-    call(&remote, &principal, "cancel_goal", input.clone())
-        .await
-        .unwrap();
+    call(
+        &remote,
+        &principal,
+        "cancel_run",
+        cancellation(input.clone()),
+    )
+    .await
+    .unwrap();
     assert_eq!(runtime.calls.lock().await.len(), 1);
 }
 
@@ -266,7 +319,7 @@ async fn goal_missing_degraded_archived_and_wrong_project_are_rejected() {
     let mut input = args(&remote, &target).await;
     input["project_id"] = json!(Uuid::new_v4());
     assert!(
-        call(&remote, &principal, "resume_goal", input)
+        call(&remote, &principal, "control_goal", action(input, "resume"))
             .await
             .is_err()
     );

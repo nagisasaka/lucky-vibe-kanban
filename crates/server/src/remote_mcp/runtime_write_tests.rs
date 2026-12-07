@@ -110,6 +110,9 @@ impl FixtureRuntime {
 }
 #[async_trait]
 impl RuntimeActions for FixtureRuntime {
+    async fn archive_scripts_settled(&self, _: Uuid) -> Result<bool, ApiError> {
+        Ok(true)
+    }
     async fn decide_approval(
         &self,
         target: Target,
@@ -871,13 +874,13 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
     let mut ro = principal.clone();
     ro.scopes.remove("lvk:write");
     assert!(
-        runtime_write::call(&remote, &ro, "steer_execution", args.clone())
+        runtime_write::call(&remote, &ro, "steer_run", args.clone())
             .await
             .is_err()
     );
     let (a, b) = tokio::join!(
-        runtime_write::call(&remote, &principal, "steer_execution", args.clone()),
-        runtime_write::call(&remote, &principal, "steer_execution", args.clone())
+        runtime_write::call(&remote, &principal, "steer_run", args.clone()),
+        runtime_write::call(&remote, &principal, "steer_run", args.clone())
     );
     assert_eq!(a.unwrap()["operation_id"], b.unwrap()["operation_id"]);
     assert_eq!(
@@ -887,7 +890,7 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
     assert_eq!(dispatch.calls.lock().await.len(), 1);
     let mut stale = args.clone();
     stale["request_id"] = json!(Uuid::new_v4());
-    runtime_write::call(&remote, &principal, "continue_execution", stale.clone())
+    runtime_write::call(&remote, &principal, "continue_session", stale.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -900,7 +903,7 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
         .await
         .unwrap();
     stale["request_id"] = json!(Uuid::new_v4());
-    runtime_write::call(&remote, &principal, "continue_execution", stale.clone())
+    runtime_write::call(&remote, &principal, "continue_session", stale.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -916,7 +919,7 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
     )
     .await;
     stale["request_id"] = json!(Uuid::new_v4());
-    runtime_write::call(&remote, &principal, "continue_execution", stale.clone())
+    runtime_write::call(&remote, &principal, "continue_session", stale.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -926,7 +929,7 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
     assert_eq!(dispatch.calls.lock().await.len(), 2);
     stale["request_id"] = json!(Uuid::new_v4());
     stale["session_id"] = json!(Uuid::new_v4());
-    runtime_write::call(&remote, &principal, "steer_execution", stale.clone())
+    runtime_write::call(&remote, &principal, "steer_run", stale.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -935,7 +938,7 @@ async fn runtime_changes_pin_parent_ids_current_run_and_lifecycle() {
     );
     stale["project_id"] = json!(Uuid::from_u128(2));
     assert!(
-        runtime_write::call(&remote, &principal, "steer_execution", stale)
+        runtime_write::call(&remote, &principal, "steer_run", stale)
             .await
             .is_err()
     );
@@ -1209,13 +1212,13 @@ async fn delivered_command_with_lost_domain_response_is_uncertain_and_never_repl
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let mut args = input(&target);
     args["prompt"] = json!("Agreed adjustment");
-    runtime_write::call(&remote, &principal, "steer_execution", args.clone())
+    runtime_write::call(&remote, &principal, "steer_run", args.clone())
         .await
         .unwrap();
     let receipt = settle(&remote, &principal, &target, &args).await;
     assert_eq!(receipt["status"], "uncertain");
     assert!(!receipt.to_string().contains("private diagnostic"));
-    let replay = runtime_write::call(&remote, &principal, "steer_execution", args)
+    let replay = runtime_write::call(&remote, &principal, "steer_run", args)
         .await
         .unwrap();
     assert_eq!(replay["operation_id"], receipt["operation_id"]);
@@ -1241,7 +1244,7 @@ async fn reopened_database_preserves_work_questions_and_uncertain_operation_iden
             &remote.principal_key(&principal),
             request,
             target.project_id,
-            "steer_execution",
+            "steer_run",
             &json!({"prompt":"accepted before interruption"}),
             &json!({"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id}),
         )
@@ -1269,7 +1272,7 @@ async fn reopened_database_preserves_work_questions_and_uncertain_operation_iden
     assert_ne!(restarted.process_instance, old_process);
     let work = super::read::call(
         &restarted,
-        "list_issue_workspaces",
+        "list_workspaces",
         json!({"project_id":target.project_id,"issue_id":issue}),
     )
     .await
@@ -1278,7 +1281,7 @@ async fn reopened_database_preserves_work_questions_and_uncertain_operation_iden
     assert_eq!(work["items"][0]["id"], json!(target.workspace_id));
     let runs = super::runtime_read::call(
         &restarted,
-        "list_workspace_runs",
+        "list_runs",
         json!({"project_id":target.project_id,"workspace_id":target.workspace_id}),
     )
     .await
@@ -1293,7 +1296,7 @@ async fn reopened_database_preserves_work_questions_and_uncertain_operation_iden
             .unwrap()
             .iter()
             .any(|item| item["question_id"] == question
-                && item["agent_run_id"] == json!(target.agent_run_id))
+                && item["run_id"] == json!(target.agent_run_id))
     );
     let operation = super::issue_write::call(
         &restarted,
@@ -1331,7 +1334,7 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
     args["prompt"] = json!("Continue the agreed work");
     args["overrides"] = json!({"execution_mode":{"action":"set","value":"review"}});
     assert!(
-        runtime_write::call(&remote, &principal, "steer_execution", args.clone())
+        runtime_write::call(&remote, &principal, "steer_run", args.clone())
             .await
             .is_err()
     );
@@ -1341,26 +1344,26 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
         .execute(&remote.pool)
         .await
         .unwrap();
-    let accepted = runtime_write::call(&remote, &principal, "continue_execution", args.clone())
+    let accepted = runtime_write::call(&remote, &principal, "continue_session", args.clone())
         .await
         .unwrap();
     assert_eq!(
         settle(&remote, &principal, &target, &args).await["status"],
         "succeeded"
     );
-    let replay = runtime_write::call(&remote, &principal, "continue_execution", args.clone())
+    let replay = runtime_write::call(&remote, &principal, "continue_session", args.clone())
         .await
         .unwrap();
     assert_eq!(accepted["operation_id"], replay["operation_id"]);
     args["overrides"] = json!({"execution_mode":{"action":"reset"}});
     assert!(
-        runtime_write::call(&remote, &principal, "continue_execution", args.clone())
+        runtime_write::call(&remote, &principal, "continue_session", args.clone())
             .await
             .is_err()
     );
     assert_eq!(dispatch.calls.lock().await.len(), 1);
     args["request_id"] = json!(Uuid::new_v4());
-    runtime_write::call(&remote, &principal, "continue_execution", args.clone())
+    runtime_write::call(&remote, &principal, "continue_session", args.clone())
         .await
         .unwrap();
     assert_eq!(
@@ -1372,7 +1375,7 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
         args["request_id"] = json!(Uuid::new_v4());
         args["overrides"] = overrides;
         assert!(
-            runtime_write::call(&remote, &principal, "continue_execution", args.clone())
+            runtime_write::call(&remote, &principal, "continue_session", args.clone())
                 .await
                 .is_err()
         );
@@ -1407,13 +1410,13 @@ async fn native_adopted_execution_settings_explain_fixed_identity_without_discov
         .bind(Uuid::new_v4()).bind(target.session_id)
         .bind(sqlx::types::Json(reference)).bind(chrono::Utc::now())
         .execute(&remote.pool).await.unwrap();
-    let mut args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"session_id":target.session_id});
-    let actual = super::runtime_read::call(&remote, "get_session_execution_settings", args.clone())
+    let mut args = json!({"scope":"session","session_id":target.session_id});
+    let actual = super::runtime_read::call(&remote, "get_settings", args.clone())
         .await
         .unwrap();
     args["session_id"] = json!(Uuid::new_v4());
     assert!(
-        super::runtime_read::call(&remote, "get_session_execution_settings", args)
+        super::runtime_read::call(&remote, "get_settings", args)
             .await
             .is_err()
     );

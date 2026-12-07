@@ -168,7 +168,8 @@ pub(super) async fn call(
             .by_request(&remote.principal_key(principal), args.request_id)
             .await?;
         ensure!(
-            receipt.project_id == args.project_id && receipt.operation == "sync_repository_wiki",
+            receipt.project_id == Some(args.project_id)
+                && receipt.operation == "sync_repository_wiki",
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::NotFound,
                 "Wiki request not found in this Project"

@@ -1,12 +1,8 @@
-use std::str::FromStr;
-
-use api_types::Issue;
-use executors::executors::BaseCodingAgent;
 use rmcp::{
     ErrorData,
     model::{CallToolResult, Content},
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Serialize, de::DeserializeOwned};
 use thiserror::Error;
 use utils::mcp_error::{Category, Diagnostic, Outcome};
 use uuid::Uuid;
@@ -30,10 +26,6 @@ impl ToolError {
         }
     }
 
-    fn message(message: &'static str) -> Self {
-        Self::new(message, None::<String>)
-    }
-
     fn classified(category: Category, outcome: Outcome) -> Self {
         let diagnostic = Diagnostic::new(category, outcome);
         Self {
@@ -44,50 +36,28 @@ impl ToolError {
 }
 
 mod design_notes;
-mod dev_server;
 #[cfg(test)]
 mod error_contract_tests;
 mod integration;
-mod model_capabilities;
-mod provider_usage;
 mod repos;
 mod repository_read;
 mod self_restart;
-mod sessions;
-mod task_attempts;
 mod workflow;
-mod workspaces;
 
 impl McpServer {
     pub fn global_mode_router() -> rmcp::handler::server::tool::ToolRouter<Self> {
         Self::integration_tools_router()
-            + Self::model_capabilities_tools_router()
-            + Self::provider_usage_tools_router()
             + Self::workflow_tools_router()
             + Self::repository_read_tools_router()
-            + Self::dev_server_tools_router()
             + Self::self_restart_tools_router()
-            + Self::workspaces_tools_router()
             + Self::repos_tools_router()
             + Self::design_note_tools_router()
-            + Self::task_attempts_tools_router()
-            + Self::session_tools_router()
     }
 }
 
 impl McpServer {
     fn scoped_workspace_id(&self) -> Option<Uuid> {
         self.context.as_ref().map(|ctx| ctx.workspace_id)
-    }
-
-    fn operation_result(value: serde_json::Value) -> ToolCallResult {
-        if matches!(value["status"].as_str(), Some("failed" | "uncertain")) {
-            let mut result = CallToolResult::error(vec![Content::text(value.to_string())]);
-            result.structured_content = Some(value);
-            Ok(result)
-        } else {
-            Self::success(&value)
-        }
     }
 
     fn success<T: Serialize>(data: &T) -> ToolCallResult {
@@ -196,67 +166,6 @@ impl McpServer {
         }
         api_response.data.ok_or_else(unavailable)
     }
-
-    async fn send_empty_json(&self, rb: reqwest::RequestBuilder) -> Result<(), ToolError> {
-        let (response, read) = self.send_response(rb, false).await?;
-        let unavailable = || {
-            ToolError::classified(
-                Category::Internal,
-                if read {
-                    Outcome::Failed
-                } else {
-                    Outcome::Unknown
-                },
-            )
-        };
-        #[derive(Deserialize)]
-        struct EmptyApiResponse {
-            success: bool,
-        }
-        let value = response
-            .json::<EmptyApiResponse>()
-            .await
-            .map_err(|_| unavailable())?;
-        if !value.success {
-            return Err(unavailable());
-        }
-        Ok(())
-    }
-
-    fn resolve_workspace_id(&self, explicit: Option<Uuid>) -> Result<Uuid, ToolError> {
-        if let Some(id) = explicit {
-            return Ok(id);
-        }
-        if let Some(workspace_id) = self.scoped_workspace_id() {
-            return Ok(workspace_id);
-        }
-        Err(ToolError::message(
-            "workspace_id is required (not available from current MCP context)",
-        ))
-    }
-
-    // Links a workspace to a remote issue by fetching issue.project_id and calling link endpoint.
-    async fn link_workspace_to_issue(
-        &self,
-        workspace_id: Uuid,
-        issue_id: Uuid,
-    ) -> Result<(), ToolError> {
-        let issue_url = self.url(&format!("/api/board/issues/{}", issue_id));
-        let issue: Issue = self.send_json(self.client.get(&issue_url)).await?;
-
-        let link_url = self.url(&format!("/api/workspaces/{}/links", workspace_id));
-        let link_payload = serde_json::json!({
-            "project_id": issue.project_id,
-            "issue_id": issue_id,
-        });
-        self.send_empty_json(self.client.post(&link_url).json(&link_payload))
-            .await
-    }
-
-    fn parse_executor_agent(executor: &str) -> Result<BaseCodingAgent, ToolError> {
-        let normalized = executor.replace('-', "_").to_ascii_uppercase();
-        BaseCodingAgent::from_str(&normalized).map_err(|_| ToolError::message("Unknown executor"))
-    }
 }
 
 #[cfg(test)]
@@ -286,17 +195,19 @@ mod tests {
     fn global_mode_keeps_workspace_admin_and_discovery_tools() {
         let actual = tool_names(McpServer::global_mode_router());
 
-        for name in [
+        for migrated in [
             "read_provider_usage",
             "start_dev_server",
             "stop_dev_server",
             "get_dev_server_status",
+            "list_workspaces",
+            "delete_workspace",
+            "start_workspace",
+            "run_session_prompt",
         ] {
-            assert!(actual.contains(name));
+            assert!(!actual.contains(migrated));
         }
         assert!(!actual.contains("get_operation"));
-        assert!(actual.contains("list_workspaces"));
-        assert!(actual.contains("delete_workspace"));
         assert!(!actual.contains("output_markdown"));
     }
 }

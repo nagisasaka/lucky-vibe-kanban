@@ -7,16 +7,37 @@ use super::{
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tool = definition::<executors::account_usage::Request>(
-        "read_provider_usage",
+        "get_provider_usage",
         "Read official Codex/Claude quota and optional usage in an explicit server_default account context (administrator or authenticated LVK internal agent). Works without a Workspace using a bounded short-lived official CLI control connection. No model turns, transcript scans, login or execution records. Existing-session usage requires project/workspace/session IDs; never pass a native ID. Unknown stays unknown. Snapshots are cumulative; estimated USD is not a subscription invoice.",
     );
+    let schema = std::sync::Arc::make_mut(&mut tool.input_schema);
+    let props = schema["properties"].as_object_mut().unwrap();
+    let engine = props.remove("provider").unwrap();
+    props.insert("engine".into(), engine);
+    if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
+        for k in required {
+            if k == "provider" {
+                *k = serde_json::json!("engine");
+            }
+        }
+    }
     if let Some(annotations) = &mut tool.annotations {
         annotations.open_world_hint = Some(true);
     }
     vec![tool]
 }
-pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
-    let request: executors::account_usage::Request = arguments(args)?;
+pub(super) async fn call(remote: &Remote, mut args: Value) -> anyhow::Result<Value> {
+    let props = args
+        .as_object_mut()
+        .ok_or_else(|| super::errors::rejection(utils::mcp_error::Category::Validation))?;
+    anyhow::ensure!(
+        !props.contains_key("provider"),
+        super::errors::rejection(utils::mcp_error::Category::Validation)
+    );
+    if let Some(engine) = props.remove("engine") {
+        props.insert("provider".into(), engine);
+    }
+    let mut request: executors::account_usage::Request = arguments(args)?;
     // Check delegation before even resolving the server-global launcher/auth.
     let admin = server_access::ACTOR
         .try_with(|p| p.admin && p.scopes.contains("lvk:read"))
@@ -28,6 +49,22 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
             "Administrator required for the server-managed account context"
         )
     );
+    if let Some(session) = request.session_id {
+        let workspace: uuid::Uuid =
+            sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")
+                .bind(session)
+                .fetch_optional(&remote.pool)
+                .await?
+                .ok_or_else(|| super::errors::rejection(utils::mcp_error::Category::NotFound))?;
+        let (project, _) = remote.workspace_membership(workspace).await?;
+        anyhow::ensure!(
+            request.workspace_id.is_none_or(|w| w == workspace)
+                && (request.project_id.is_none() || request.project_id == project),
+            super::errors::rejection(utils::mcp_error::Category::NotFound)
+        );
+        request.workspace_id = Some(workspace);
+        request.project_id = project;
+    }
     if let Some(project) = request.project_id {
         remote.require_project(project).await?;
         if let Some(workspace) = request.workspace_id {

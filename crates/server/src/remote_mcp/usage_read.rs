@@ -26,12 +26,12 @@ const MAX_THREADS_PER_STREAM: usize = 256;
 struct Args {
     project_id: Uuid,
     workspace_id: Uuid,
-    agent_run_ids: Vec<Uuid>,
+    run_ids: Vec<Uuid>,
 }
 
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
-        "get_codex_usage",
+        "get_token_usage",
         "Read partial Codex token accounting for up to 10 runs in one Workspace, including bounded prior audit evidence. Never returns audit frame contents.",
     )
 }
@@ -591,17 +591,14 @@ async fn call_in_root(
 ) -> anyhow::Result<Value> {
     let args: Args = arguments(value)?;
     remote
-        .require_workspace(args.project_id, args.workspace_id)
+        .require_runtime_workspace(args.project_id, args.workspace_id)
         .await?;
     ensure!(
-        !args.agent_run_ids.is_empty() && args.agent_run_ids.len() <= MAX_RUNS,
+        !args.run_ids.is_empty() && args.run_ids.len() <= MAX_RUNS,
         "Select 1 to 10 runs"
     );
-    let unique: BTreeSet<_> = args.agent_run_ids.iter().copied().collect();
-    ensure!(
-        unique.len() == args.agent_run_ids.len(),
-        "Duplicate run IDs"
-    );
+    let unique: BTreeSet<_> = args.run_ids.iter().copied().collect();
+    ensure!(unique.len() == args.run_ids.len(), "Duplicate run IDs");
     let mut streams: Vec<(
         Uuid,
         Uuid,
@@ -611,7 +608,7 @@ async fn call_in_root(
         Stream,
     )> = Vec::new();
     let mut missing = Vec::new();
-    for run in &args.agent_run_ids {
+    for run in &args.run_ids {
         let session: Option<Uuid> =
             sqlx::query_scalar("SELECT session_id FROM agent_runs WHERE id=? AND workspace_id=?")
                 .bind(run)
@@ -732,7 +729,7 @@ async fn call_in_root(
         }
     }
     Ok(
-        json!({"project_id":args.project_id,"workspace_id":args.workspace_id,"completeness":"partial","reason":"Initial cumulative baseline, missing observations, model and cross-stream overlaps may be unknown", "known_tokens":if counted>0 {Some(total)} else {None},"parent_known_tokens":if parent_count>0 {Some(parent)} else {None},"known_tokens_by_model":by_model,"streams":items,"missing":missing}),
+        json!({"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"workspace_id":args.workspace_id,"completeness":"partial","reason":"Initial cumulative baseline, missing observations, model and cross-stream overlaps may be unknown", "known_tokens":if counted>0 {Some(total)} else {None},"parent_known_tokens":if parent_count>0 {Some(parent)} else {None},"known_tokens_by_model":by_model,"streams":items,"missing":missing}),
     )
 }
 
@@ -949,7 +946,7 @@ mod tests {
     #[tokio::test]
     async fn rejects_foreign_or_duplicate_runs_and_reports_missing_audit() {
         let (remote, _, _, target, _) = crate::remote_mcp::runtime_write_tests::fixture().await;
-        let base = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_ids":[target.agent_run_id]});
+        let base = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"run_ids":[target.agent_run_id]});
         let result = call(&remote, base.clone()).await.unwrap();
         assert_eq!(result["completeness"], "partial");
         assert!(result["known_tokens"].is_null());
@@ -965,10 +962,10 @@ mod tests {
             assert!(result.get(removed).is_none(), "unexpected field: {removed}");
         }
         let mut duplicate = base.clone();
-        duplicate["agent_run_ids"] = json!([target.agent_run_id, target.agent_run_id]);
+        duplicate["run_ids"] = json!([target.agent_run_id, target.agent_run_id]);
         assert!(call(&remote, duplicate).await.is_err());
         let mut foreign = base;
-        foreign["agent_run_ids"] = json!([Uuid::new_v4()]);
+        foreign["run_ids"] = json!([Uuid::new_v4()]);
         assert!(call(&remote, foreign).await.is_err());
     }
 
@@ -1031,7 +1028,7 @@ mod tests {
         let r493 = Uuid::parse_str("e1600357-b375-4cf5-b382-6d613c1cf071").unwrap();
         let r = call_in_root(
             &remote,
-            json!({"project_id":project,"workspace_id":w493,"agent_run_ids":[r493]}),
+            json!({"project_id":project,"workspace_id":w493,"run_ids":[r493]}),
             root.clone(),
         )
         .await
@@ -1053,7 +1050,7 @@ mod tests {
         .collect();
         let combined = call_in_root(
             &remote,
-            json!({"project_id":project,"workspace_id":w,"agent_run_ids":ids}),
+            json!({"project_id":project,"workspace_id":w,"run_ids":ids}),
             root.clone(),
         )
         .await
@@ -1066,7 +1063,7 @@ mod tests {
         for id in ids {
             let one = call_in_root(
                 &remote,
-                json!({"project_id":project,"workspace_id":w,"agent_run_ids":[id]}),
+                json!({"project_id":project,"workspace_id":w,"run_ids":[id]}),
                 root.clone(),
             )
             .await

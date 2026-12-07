@@ -6,6 +6,7 @@ use deployment::Deployment;
 use executors::{
     executors::BaseCodingAgent, profile::ExecutorConfig, runtime::ProviderSessionReference,
 };
+use serde_json::{Value, json};
 use sqlx::{SqlitePool, types::Json as SqlJson};
 use utils::response::ApiResponse;
 use uuid::Uuid;
@@ -67,7 +68,21 @@ pub(crate) async fn read_execution_settings(
     pool: &SqlitePool,
     session_id: Uuid,
 ) -> Result<serde_json::Value, ApiError> {
-    use serde_json::json;
+    execution_settings(pool, session_id, true).await
+}
+
+pub(crate) async fn read_saved_execution_settings(
+    pool: &sqlx::SqlitePool,
+    session_id: Uuid,
+) -> Result<Value, ApiError> {
+    execution_settings(pool, session_id, false).await
+}
+
+async fn execution_settings(
+    pool: &sqlx::SqlitePool,
+    session_id: Uuid,
+    discover: bool,
+) -> Result<Value, ApiError> {
     let session = Session::find_by_id(pool, session_id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Session missing".into()))?;
@@ -91,7 +106,7 @@ pub(crate) async fn read_execution_settings(
             .fetch_one(pool)
             .await?;
     let capabilities = match (&config, path) {
-        (Some(config), Some(path)) if !adopted => {
+        (Some(config), Some(path)) if discover && !adopted => {
             Some(next_run_capabilities(config, std::path::Path::new(&path)).await)
         }
         _ => None,

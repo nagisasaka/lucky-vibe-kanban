@@ -413,10 +413,8 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
         ("start_integration", "lvk:merge"),
         ("cancel_integration", "lvk:merge"),
         ("sync_repository_wiki", "lvk:write"),
-        ("pause_goal", "lvk:write"),
-        ("resume_goal", "lvk:write"),
-        ("cancel_goal", "lvk:write"),
-        ("clear_goal", "lvk:write"),
+        ("control_goal", "lvk:write"),
+        ("cancel_run", "lvk:write"),
     ] {
         let response = client.post(format!("{base}/mcp"))
             .header("host", "lvk.example")
@@ -905,7 +903,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     assert_eq!(current["description_page"], "direct UI change");
     let attempts = read::call(
         &remote,
-        "list_issue_workspaces",
+        "list_workspaces",
         json!({"project_id":project,"issue_id":issue}),
     )
     .await
@@ -920,7 +918,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     assert!(
         read::call(
             &remote,
-            "list_issue_workspaces",
+            "list_workspaces",
             json!({"project_id":project,"issue_id":Uuid::from_u128(1002),"cursor":workspaces[0]})
         )
         .await
@@ -982,7 +980,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,state_json) VALUES(?,1,1,?)").bind(run).bind(state.to_string()).execute(&pool).await.unwrap();
     let runs = runtime_read::call(
         &remote,
-        "list_workspace_runs",
+        "list_runs",
         json!({"project_id":project,"workspace_id":workspaces[0]}),
     )
     .await
@@ -990,7 +988,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     assert_eq!(runs["items"][0]["id"], json!(run));
     assert_eq!(runs["items"][0]["goal_status"], "blocked");
     let input_args = json!({"project_id":project,"workspace_id":workspaces[0],"agent_run_id":run,"section":"input"});
-    let input = runtime_read::call(&remote, "get_execution", input_args)
+    let input = runtime_read::call(&remote, "get_run", input_args)
         .await
         .unwrap();
     assert_eq!(input["content"], "Direct instruction from LVK");
@@ -1001,7 +999,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     );
     assert!(!input.to_string().contains("never-return"));
     let output_args = json!({"project_id":project,"workspace_id":workspaces[0],"agent_run_id":run,"section":"final_response","limit":100});
-    let output = runtime_read::call(&remote, "get_execution", output_args.clone())
+    let output = runtime_read::call(&remote, "get_run", output_args.clone())
         .await
         .unwrap();
     assert_eq!(output["content"].as_str().unwrap().chars().count(), 100);
@@ -1010,11 +1008,7 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     assert_eq!(output["status"], "running");
     let mut other = output_args.clone();
     other["workspace_id"] = json!(workspaces[1]);
-    assert!(
-        runtime_read::call(&remote, "get_execution", other)
-            .await
-            .is_err()
-    );
+    assert!(runtime_read::call(&remote, "get_run", other).await.is_err());
     sqlx::query(
         "UPDATE agent_runs SET status='failed',updated_at='2099-01-01T00:00:00Z' WHERE id=?",
     )
@@ -1025,12 +1019,8 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
     let mut stale = output_args.clone();
     stale["offset"] = json!(100);
     stale["expected_revision"] = output["revision"].clone();
-    assert!(
-        runtime_read::call(&remote, "get_execution", stale)
-            .await
-            .is_err()
-    );
-    let latest = runtime_read::call(&remote, "get_execution", output_args)
+    assert!(runtime_read::call(&remote, "get_run", stale).await.is_err());
+    let latest = runtime_read::call(&remote, "get_run", output_args)
         .await
         .unwrap();
     assert_eq!(latest["status"], "failed");
@@ -1040,92 +1030,15 @@ async fn board_reads_use_real_schema_bound_pages_and_reject_mixed_targets() {
 
 #[tokio::test]
 async fn question_reads_preserve_options_distinguish_approvals_and_observe_direct_answers() {
-    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-    sqlx::raw_sql("CREATE TABLE projects(id BLOB); CREATE TABLE local_issues(id BLOB,project_id BLOB); CREATE TABLE workspaces(id BLOB); CREATE TABLE local_workspace_links(workspace_id BLOB,project_id BLOB,issue_id BLOB); CREATE TABLE sessions(id BLOB,workspace_id BLOB);
-      CREATE TABLE agent_runs(id BLOB,session_id BLOB,workspace_id BLOB,status TEXT,request_envelope TEXT,created_at TEXT);
-      CREATE TABLE agent_run_attempts(id BLOB,agent_run_id BLOB,attempt_number INTEGER,status TEXT);
-      CREATE TABLE agent_events(run_attempt_id BLOB,agent_run_id BLOB,session_id BLOB,event_envelope TEXT,created_at TEXT,run_attempt_number INTEGER,sequence INTEGER);
-      CREATE TABLE agent_run_state(agent_run_id BLOB,last_run_attempt_number INTEGER);
-      CREATE TABLE agent_run_commands(command_id BLOB,agent_run_id BLOB,delivery_status TEXT,created_at TEXT,command_envelope TEXT);
-      CREATE TABLE agent_question_answers(question_id TEXT PRIMARY KEY,session_id BLOB,request_id BLOB,result TEXT);").execute(&pool).await.unwrap();
-    let project = Uuid::from_u128(1);
-    let issue = Uuid::new_v4();
-    let workspace = Uuid::new_v4();
-    let session = Uuid::new_v4();
-    let run = Uuid::new_v4();
-    let attempt = Uuid::new_v4();
-    sqlx::query("INSERT INTO projects VALUES(?)")
-        .bind(project)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO local_issues VALUES(?,?)")
-        .bind(issue)
-        .bind(project)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO workspaces VALUES(?)")
-        .bind(workspace)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO local_workspace_links VALUES(?,?,?)")
-        .bind(workspace)
-        .bind(project)
-        .bind(issue)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO sessions VALUES(?,?)")
-        .bind(session)
-        .bind(workspace)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO agent_runs VALUES(?,?,?,'running','{}','2026-10-13')")
-        .bind(run)
-        .bind(session)
-        .bind(workspace)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,1,'running')")
-        .bind(attempt)
-        .bind(run)
-        .execute(&pool)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO agent_run_state VALUES(?,1)")
-        .bind(run)
-        .execute(&pool)
-        .await
-        .unwrap();
-    let payloads = [
-        json!({"type":"provider_extension","data":{"provider_namespace":"codex","provider_event":"async_questions","payload":{"schema_version":1,"message_id":"msg","questions":[{"title":"Which colour?","options":["Blue","自由回答"]}]}}}),
-        json!({"type":"input_requested","data":{"input_id":"blocking-id","prompt":"A or B?"}}),
-        json!({"type":"approval_requested","data":{"approval_id":"approval-id","action":"command","details":{"command":"private-command-do-not-export"}}}),
-    ];
-    for (index, payload) in payloads.into_iter().enumerate() {
-        let envelope = json!({"session_id":session,"agent_run_id":run,"payload":payload});
-        sqlx::query("INSERT INTO agent_events VALUES(?,?,?,?,'2026-10-13',1,?)")
-            .bind(attempt)
-            .bind(run)
-            .bind(session)
-            .bind(envelope.to_string())
-            .bind(index as i64 + 1)
-            .execute(&pool)
-            .await
-            .unwrap();
-    }
-    let remote = Remote {
-        environment: None,
-        launch: None,
-        runtime: None,
-        process_instance: Uuid::new_v4(),
-        pool: pool.clone(),
-        config: Arc::new(config()),
-    };
+    let (remote, _, _, target, issue) = runtime_write_tests::fixture().await;
+    let (project, workspace, session, run) = (
+        target.project_id,
+        target.workspace_id,
+        target.session_id,
+        target.agent_run_id,
+    );
+    let pool = remote.pool.clone();
+    runtime_write_tests::emit_questions(&pool, &target).await;
     let args = json!({"project_id":project,"workspace_id":workspace,"session_id":session});
     let listed = questions::call(&remote, "list_questions", args.clone())
         .await
@@ -1134,15 +1047,16 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
     let mut specification = None;
     for item in listed["items"].as_array().unwrap() {
         let mut detail = args.clone();
-        for key in ["question_id", "kind", "agent_run_id"] {
+        for key in ["question_id", "kind"] {
             detail[key] = item[key].clone();
         }
+        detail["agent_run_id"] = item["run_id"].clone();
         let response = questions::call(&remote, "get_question", detail.clone())
             .await
             .unwrap();
         let content: Value = serde_json::from_str(response["content"].as_str().unwrap()).unwrap();
         if item["kind"] == "async_specification" {
-            assert_eq!(content["options"], json!(["Blue", "自由回答"]));
+            assert_eq!(content["options"], json!(["Blue", "Green"]));
             assert_eq!(content["free_text_allowed"], true);
             specification = Some(detail);
         }
@@ -1155,7 +1069,7 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
         assert_eq!(item["issue_id"], json!(issue));
     }
     let specification = specification.unwrap();
-    sqlx::query("INSERT INTO agent_question_answers VALUES(?,?,?,'{\"accepted\":true}')")
+    sqlx::query("INSERT INTO agent_question_answers(question_id,session_id,request_id,actor,answer,result) VALUES(?,?,?,'member','Blue','{\"accepted\":true}')")
         .bind(specification["question_id"].as_str().unwrap())
         .bind(session)
         .bind(Uuid::new_v4())
@@ -1173,7 +1087,7 @@ async fn question_reads_preserve_options_distinguish_approvals_and_observe_direc
     assert_eq!(fresh["items"].as_array().unwrap().len(), 2);
     // A retry invalidates old blocking questions even while the read projection
     // still reports the previous attempt number.
-    sqlx::query("INSERT INTO agent_run_attempts VALUES(?,?,2,'starting')")
+    sqlx::query("INSERT INTO agent_run_attempts(id,agent_run_id,turn_id,request_id,idempotency_key,attempt_number,mode,transport,schema_version,payload_version,capability_snapshot,request_envelope,status) SELECT ?1,agent_run_id,turn_id,?1,hex(?1),2,mode,transport,1,1,capability_snapshot,request_envelope,'starting' FROM agent_run_attempts WHERE agent_run_id=?2 AND attempt_number=1")
         .bind(Uuid::new_v4())
         .bind(run)
         .execute(&pool)
@@ -1728,6 +1642,12 @@ fn plugin_tool_catalog() {
     let names: BTreeSet<_> = tools.iter().map(|tool| &tool.name).collect();
     assert_eq!(names.len(), tools.len(), "Tool names must be unique");
     for tool in tools {
+        assert_eq!(
+            tool.input_schema.get("type"),
+            Some(&json!("object")),
+            "MCP object schema for {}",
+            tool.name
+        );
         assert!(
             declared_scopes(tool).is_some(),
             "Missing valid scopes for {}",
@@ -1745,10 +1665,9 @@ fn plugin_tool_catalog() {
         assert_eq!(operation_scope(retired), None);
     }
     for name in [
-        "read_provider_usage",
-        "start_dev_server",
-        "stop_dev_server",
-        "get_dev_server_status",
+        "get_provider_usage",
+        "control_dev_server",
+        "get_workspace",
         "update_issue_comment",
     ] {
         assert!(
@@ -2011,7 +1930,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             .contains("Invalid tool parameters")
     );
     assert_eq!(
-        request(&token, "decide_execution_approval")
+        request(&token, "decide_approval")
             .send()
             .await
             .unwrap()
@@ -2019,7 +1938,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         StatusCode::FORBIDDEN
     );
     let write_token=jsonwebtoken::encode(&header,&json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),"exp":server_access::now()+300,"scope":"lvk:read lvk:write"}),&jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap()).unwrap();
-    let permitted: Value = request(&write_token, "decide_execution_approval")
+    let permitted: Value = request(&write_token, "decide_approval")
         .send()
         .await
         .unwrap()
@@ -2031,7 +1950,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         permitted["result"]["structuredContent"]["error"]["category"],
         "validation"
     );
-    let approval_read: Value = request(&token, "get_execution_approval")
+    let approval_read: Value = request(&token, "get_question")
         .send()
         .await
         .unwrap()
@@ -2129,7 +2048,7 @@ async fn run_events_http_read_scope_and_reconnect() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server =
         tokio::spawn(async move { axum::serve(listener, router(remote, auth)).await.unwrap() });
-    let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id,"limit":2});
+    let args = json!({"run_id":target.agent_run_id,"limit":2});
     let request = |token: &str, args: Value| {
         // A fresh HTTP client each time deliberately carries no MCP session state.
         reqwest::Client::new().post(format!("{base}/mcp"))

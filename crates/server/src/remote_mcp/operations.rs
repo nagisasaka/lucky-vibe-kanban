@@ -24,7 +24,7 @@ pub(crate) struct Operations {
 pub(crate) struct Receipt {
     pub id: Uuid,
     pub request_id: Uuid,
-    pub project_id: Uuid,
+    pub project_id: Option<Uuid>,
     pub operation: String,
     pub status: String,
     pub result: Option<String>,
@@ -92,7 +92,7 @@ impl Operations {
         &self,
         principal: String,
         request_id: Uuid,
-        project_id: Uuid,
+        project_id: impl Into<Option<Uuid>>,
         operation: String,
         input: Value,
         safe_targets: Value,
@@ -105,7 +105,7 @@ impl Operations {
         self.submit_timed(
             principal,
             request_id,
-            project_id,
+            project_id.into(),
             operation,
             input,
             safe_targets,
@@ -125,7 +125,7 @@ impl Operations {
         &self,
         principal: String,
         request_id: Uuid,
-        project_id: Uuid,
+        project_id: impl Into<Option<Uuid>>,
         operation: String,
         input: Value,
         safe_targets: Value,
@@ -138,7 +138,7 @@ impl Operations {
         self.submit_timed(
             principal,
             request_id,
-            project_id,
+            project_id.into(),
             operation,
             input,
             safe_targets,
@@ -156,7 +156,7 @@ impl Operations {
         &self,
         principal: String,
         request_id: Uuid,
-        project_id: Uuid,
+        project_id: Option<Uuid>,
         operation: String,
         input: Value,
         safe_targets: Value,
@@ -241,12 +241,13 @@ impl Operations {
         &self,
         principal: &str,
         request_id: Uuid,
-        project_id: Uuid,
+        project_id: impl Into<Option<Uuid>>,
         operation: &str,
         input: &Value,
         safe_targets: &Value,
     ) -> anyhow::Result<(Receipt, bool)> {
         let hash = fingerprint(input);
+        let project_id = project_id.into();
         let inserted = sqlx::query("INSERT INTO remote_mcp_operations(id,principal,request_id,project_id,operation,input_hash,targets,process_instance) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(principal,request_id) DO NOTHING")
             .bind(Uuid::new_v4()).bind(principal).bind(request_id).bind(project_id).bind(operation).bind(&hash).bind(safe_targets.to_string()).bind(self.process_instance).execute(&self.pool).await?.rows_affected() == 1;
         let receipt = self.by_request(principal, request_id).await?;
@@ -456,7 +457,7 @@ mod tests {
         let input = json!({"session_id":Uuid::new_v4(),"prompt":"continue"});
         assert!(
             store
-                .replay("owner", key, "continue_execution", &input)
+                .replay("owner", key, "continue_session", &input)
                 .await
                 .unwrap()
                 .is_none()
@@ -466,7 +467,7 @@ mod tests {
                 "owner".into(),
                 key,
                 project,
-                "continue_execution".into(),
+                "continue_session".into(),
                 input.clone(),
                 json!({}),
                 |_| async { ("succeeded", json!({"execution_accepted":true})) },
@@ -475,14 +476,14 @@ mod tests {
             .unwrap();
         // There need not be a surviving Session/Workspace row to recover its receipt.
         let replay = store
-            .replay("owner", key, "continue_execution", &input)
+            .replay("owner", key, "continue_session", &input)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(first.id, replay.id);
         assert!(
             store
-                .replay("another-owner", key, "continue_execution", &input)
+                .replay("another-owner", key, "continue_session", &input)
                 .await
                 .unwrap()
                 .is_none()
@@ -498,7 +499,7 @@ mod tests {
                 .replay(
                     "owner",
                     key,
-                    "continue_execution",
+                    "continue_session",
                     &json!({"prompt":"different"})
                 )
                 .await

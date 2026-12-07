@@ -146,6 +146,7 @@ impl LaunchActions for FixtureLaunch {
     async fn start_session(
         &self,
         workspace_id: Uuid,
+        name: Option<String>,
         prompt: String,
         config: ExecutorConfig,
     ) -> Result<Value, ApiError> {
@@ -156,7 +157,7 @@ impl LaunchActions for FixtureLaunch {
         let session = Session::create(
             &self.pool,
             &CreateSession {
-                name: None,
+                name,
                 executor: Some(config.executor.to_string()),
             },
             Uuid::new_v4(),
@@ -304,7 +305,7 @@ pub(super) async fn start_args(remote: &Remote, target: &Target, issue: Uuid, re
         .fetch_one(&remote.pool)
         .await
         .unwrap();
-    json!({"project_id":target.project_id,"issue_id":issue,"request_id":Uuid::new_v4(),"expected_revision":revision,"repositories":[{"repository_id":repo,"target_branch":"main"}],"execution_mode":"goal","goal_token_budget":1234})
+    json!({"project_id":target.project_id,"issue_id":issue,"request_id":Uuid::new_v4(),"name":"Check the selected implementation","expected_revision":revision,"repositories":[{"repository_id":repo,"target_branch":"main"}],"execution_mode":"goal","goal_token_budget":1234})
 }
 
 #[tokio::test]

@@ -88,8 +88,8 @@ async fn remote_attachment_scope_and_legacy_parameters_reject_before_side_effect
     });
     for (name, args) in [
         ("start_workspace", old_start),
-        ("continue_execution", old_change.clone()),
-        ("steer_execution", old_change),
+        ("continue_session", old_change.clone()),
+        ("steer_run", old_change),
     ] {
         let result = http.call("runtime", name, args).await;
         assert_eq!(result["isError"], true, "{result}");
@@ -434,17 +434,6 @@ async fn isolated_mcp_issue_attachment_round_trip() -> anyhow::Result<()> {
         ensure!(sqlx::query_scalar::<_, Uuid>("SELECT id FROM agent_runs").fetch_all(pool).await? == [run]);
         ensure!(sqlx::query_scalar::<_, String>("SELECT description FROM local_issues WHERE id=?").bind(issue).fetch_one(pool).await? == "agreed body");
         ensure!(version().await? == initial_version);
-        for (path, body) in [
-            ("/api/mcp-stdio/start-workspace", json!({"request":{"name":"legacy","repos":[],"executor_config":{"executor":"CODEX"},"prompt":"Do not run","attachment_ids":[]}})),
-            ("/api/mcp-stdio/continue", json!({"session_id":Uuid::new_v4(),"prompt":"Do not run","attachment_ids":[Uuid::new_v4()]})),
-        ] {
-            let response = app.clone().oneshot(Request::post(path)
-                .header("host", "127.0.0.1").header("x-lvk-internal-token", token.trim())
-                .header("x-lvk-csrf", "local").header("content-type", "application/json")
-                .body(Body::from(body.to_string()))?).await?;
-            ensure!(response.status() == StatusCode::BAD_REQUEST);
-        }
-
         for (size, reported_as_error) in [(4_194_304, false), (4_194_305, true)] {
             let mut original = png.clone();
             original.resize(size, 0);

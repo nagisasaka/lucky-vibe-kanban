@@ -9,47 +9,6 @@ use uuid::Uuid;
 
 use super::{Remote, errors, native_issue::Binding};
 
-pub(super) fn shared(name: &str) -> bool {
-    matches!(
-        name,
-        "list_projects"
-            | "list_members"
-            | "get_project"
-            | "list_issues"
-            | "search_issues"
-            | "get_issue"
-            | "create_issue"
-            | "update_issue"
-            | "get_operation"
-            | "list_issue_versions"
-            | "get_issue_version"
-            | "diff_issue_versions"
-            | "create_issue_version"
-            | "update_issue_version"
-            | "list_issue_relationships"
-            | "create_issue_relationship"
-            | "delete_issue_relationship"
-            | "list_tags"
-            | "create_tag"
-            | "add_issue_tag"
-            | "remove_issue_tag"
-            | "create_issue_comment"
-            | "update_issue_comment"
-            | "list_issue_comments"
-            | "get_issue_comment"
-            | "list_issue_attachments"
-            | "get_issue_attachment"
-            | "upload_issue_attachment"
-            | "list_issue_assignees"
-            | "assign_issue"
-            | "unassign_issue"
-            | "prepare_issue_delete"
-            | "confirm_issue_delete"
-            | "archive_issue"
-            | "unarchive_issue"
-    )
-}
-
 fn project_from_run(name: &str) -> bool {
     matches!(
         name,
@@ -62,8 +21,47 @@ fn project_from_run(name: &str) -> bool {
     )
 }
 
+pub(super) fn accepts_keys(name: &str) -> bool {
+    super::board_operation(name)
+        || matches!(
+            name,
+            "list_workspaces"
+                | "list_runs"
+                | "list_sessions"
+                | "list_questions"
+                | "start_workspace"
+                | "update_workspace"
+                | "get_workspace"
+                | "start_session"
+                | "list_models"
+                | "get_token_usage"
+                | "control_dev_server"
+        )
+}
+
+fn accepts_request_key(name: &str) -> bool {
+    super::board_operation(name)
+        || matches!(
+            name,
+            "start_workspace"
+                | "update_workspace"
+                | "archive_workspace"
+                | "unarchive_workspace"
+                | "confirm_workspace_delete"
+                | "start_session"
+                | "update_session"
+                | "continue_session"
+                | "steer_run"
+                | "cancel_run"
+                | "control_goal"
+                | "control_dev_server"
+                | "answer_question"
+                | "decide_approval"
+        )
+}
+
 pub(super) fn describe(tool: &mut Tool) {
-    if !shared(&tool.name) {
+    if !accepts_keys(&tool.name) && !accepts_request_key(&tool.name) {
         return;
     }
     let schema = Arc::make_mut(&mut tool.input_schema);
@@ -182,7 +180,7 @@ pub(super) async fn request_key(
     input: &mut Value,
     binding: Option<Binding>,
 ) -> anyhow::Result<Option<String>> {
-    if !shared(name) {
+    if !accepts_request_key(name) {
         return Ok(None);
     }
     let mut key = None;
@@ -217,9 +215,6 @@ pub(super) async fn resolve(
     input: &mut Value,
     binding: Option<Binding>,
 ) -> anyhow::Result<()> {
-    if !shared(name) {
-        return Ok(());
-    }
     if let Some(project) = input.get("project_id") {
         anyhow::ensure!(project.is_string() || project.is_null(), invalid());
         if project_from_run(name) && project.is_null() {

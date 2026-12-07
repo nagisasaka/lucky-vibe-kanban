@@ -54,6 +54,7 @@ mod repository_read;
 mod repository_wiki;
 mod resource_observation;
 mod run_events;
+mod run_input;
 mod runtime_read;
 mod runtime_write;
 #[cfg(all(target_os = "linux", feature = "developer-runtime"))]
@@ -62,6 +63,7 @@ mod stdio;
 pub(crate) mod usage_read;
 mod workflow;
 mod workspace_archive;
+mod workspace_delete;
 
 use std::sync::Arc;
 
@@ -152,7 +154,7 @@ async fn continue_route(
         environment: None,
         process_instance: *PROCESS_INSTANCE.get_or_init(Uuid::new_v4),
     };
-    let value = runtime_write::call(&remote, &principal, "continue_execution", input)
+    let value = runtime_write::call(&remote, &principal, "continue_session", input)
         .await
         .map_err(|error| crate::error::ApiError::BadRequest(errors::message(&error)))?;
     Ok(axum::Json(utils::response::ApiResponse::success(value)))
@@ -278,11 +280,89 @@ static CATALOG: std::sync::LazyLock<Vec<Tool>> = std::sync::LazyLock::new(|| {
         .into_iter()
         .map(|mut tool| {
             board_input::describe(&mut tool);
+            run_input::describe(&mut tool);
             tool
         })
         .filter(|tool| declared_scopes(tool).is_some())
         .collect()
 });
+
+pub(super) fn board_operation(name: &str) -> bool {
+    matches!(
+        name,
+        "list_projects"
+            | "list_members"
+            | "get_project"
+            | "list_issues"
+            | "search_issues"
+            | "get_issue"
+            | "create_issue"
+            | "update_issue"
+            | "get_operation"
+            | "list_issue_versions"
+            | "get_issue_version"
+            | "diff_issue_versions"
+            | "create_issue_version"
+            | "update_issue_version"
+            | "list_issue_relationships"
+            | "create_issue_relationship"
+            | "delete_issue_relationship"
+            | "list_tags"
+            | "create_tag"
+            | "add_issue_tag"
+            | "remove_issue_tag"
+            | "create_issue_comment"
+            | "update_issue_comment"
+            | "list_issue_comments"
+            | "get_issue_comment"
+            | "list_issue_attachments"
+            | "get_issue_attachment"
+            | "upload_issue_attachment"
+            | "list_issue_assignees"
+            | "assign_issue"
+            | "unassign_issue"
+            | "prepare_issue_delete"
+            | "confirm_issue_delete"
+            | "archive_issue"
+            | "unarchive_issue"
+    )
+}
+
+fn native_tool(name: &str) -> bool {
+    board_operation(name)
+        || matches!(
+            name,
+            "archive_workspace"
+                | "unarchive_workspace"
+                | "prepare_workspace_delete"
+                | "confirm_workspace_delete"
+                | "update_workspace"
+                | "update_session"
+                | "list_workspaces"
+                | "get_workspace"
+                | "list_sessions"
+                | "list_runs"
+                | "get_run"
+                | "list_run_commands"
+                | "get_run_command"
+                | "list_run_events"
+                | "get_provider_usage"
+                | "control_dev_server"
+                | "control_goal"
+                | "cancel_run"
+                | "get_token_usage"
+                | "start_session"
+                | "start_workspace"
+                | "continue_session"
+                | "steer_run"
+                | "get_settings"
+                | "list_models"
+                | "list_questions"
+                | "get_question"
+                | "answer_question"
+                | "decide_approval"
+        )
+}
 
 fn declared_scopes(tool: &Tool) -> Option<&[Value]> {
     let scheme = tool
@@ -610,7 +690,7 @@ impl ServerHandler for Remote {
         Ok(ListToolsResult::with_all_items(
             CATALOG
                 .iter()
-                .filter(|tool| !native || board_input::shared(&tool.name))
+                .filter(|tool| !native || native_tool(&tool.name))
                 .cloned()
                 .map(|tool| {
                     if native {
@@ -668,7 +748,7 @@ impl Remote {
             return Err(ErrorData::invalid_request("Read permission required", None));
         }
         let native = native_context(&context)?;
-        if native.is_some() && !board_input::shared(&request.name) {
+        if native.is_some() && !native_tool(&request.name) {
             return Err(ErrorData::invalid_params("Unknown tool", None));
         }
         if let Some(scopes) = scope_challenge(request.name.as_ref(), principal) {
@@ -720,9 +800,7 @@ impl Remote {
             let board_result = |mut result: CallToolResult| {
                 if let Some(receipt) = &result.structured_content
                     && receipt.get("operation_id").is_some()
-                    && receipt["operation"]
-                        .as_str()
-                        .is_some_and(board_input::shared)
+                    && receipt["operation"].as_str().is_some_and(native_tool)
                 {
                     result.is_error = Some(matches!(
                         receipt["status"].as_str(),
@@ -755,7 +833,7 @@ impl Remote {
                     ))?
                 );
             }
-            if board_input::shared(&request.name) && request.name != native_issue::NAME {
+            if board_input::accepts_keys(&request.name) && request.name != native_issue::NAME {
                 board_input::resolve(
                     self,
                     &mut *self.pool.acquire().await?,
@@ -765,6 +843,7 @@ impl Remote {
                 )
                 .await?;
             }
+            run_input::resolve(self, &request.name, &mut args).await?;
             match request.name.as_ref() {
                 name @ (attachments::UPLOAD | attachments::LIST | attachments::GET) => {
                     let lease = context
@@ -793,23 +872,41 @@ impl Remote {
                     .await
                 }
                 _ => (match request.name.as_ref() {
-                    "get_execution_approval" => execution_approvals::status(self, args).await,
-                    "decide_execution_approval" => {
-                        execution_approvals::call(self, principal, args).await
-                    }
+                    "decide_approval" => execution_approvals::call(self, principal, args).await,
                     "prepare_issue_delete"
                     | "confirm_issue_delete"
                     | "archive_issue"
                     | "unarchive_issue" => {
                         issue_archive::call(self, principal, request.name.as_ref(), args).await
                     }
-                    "prepare_workspace_archive" | "confirm_workspace_archive" => {
+                    "prepare_workspace_delete"
+                    | "confirm_workspace_delete"
+                    | "archive_workspace"
+                    | "unarchive_workspace"
+                    | "update_workspace"
+                    | "update_session" => {
                         workspace_archive::call(self, principal, request.name.as_ref(), args).await
                     }
                     name if goals::tools().iter().any(|tool| tool.name == name) => {
                         goals::call(self, principal, name, args).await
                     }
-                    "start_dev_server" | "stop_dev_server" | "get_dev_server_status" => {
+                    "get_workspace" if args["section"] == "dev_server" => {
+                        args.as_object_mut().unwrap().remove("section");
+                        let id =
+                            serde_json::from_value(args["workspace_id"].clone()).map_err(|_| {
+                                errors::rejection(utils::mcp_error::Category::Validation)
+                            })?;
+                        let (project, _) = self.workspace_membership(id).await?;
+                        if let Some(asserted) = args.get("project_id") {
+                            anyhow::ensure!(
+                                *asserted == json!(project),
+                                errors::rejection(utils::mcp_error::Category::NotFound)
+                            );
+                        }
+                        args["project_id"] = json!(project.unwrap_or_default());
+                        dev_server::call(self, principal, "get_dev_server_status", args).await
+                    }
+                    "control_dev_server" => {
                         dev_server::call(self, principal, request.name.as_ref(), args).await
                     }
                     "get_resource_observation" => resource_observation::call(args).await,
@@ -893,7 +990,7 @@ impl Remote {
                         evidence_read::call(self, name, args).await
                     }
                     "workflow" => workflow::call(self, principal, args).await,
-                    "read_provider_usage" => provider_usage::call(self, args).await,
+                    "get_provider_usage" => provider_usage::call(self, args).await,
                     name if read::tools().iter().any(|tool| tool.name == name) => {
                         read::call_with_context(self, name, args, native.and_then(|n| n.0)).await
                     }

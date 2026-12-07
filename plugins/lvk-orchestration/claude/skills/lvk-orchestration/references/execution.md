@@ -61,34 +61,20 @@ For replacement, partial handoff, Issue closure or cleanup, read [auto-merge.md]
 
 ## Next-Run settings and engine selection
 
-For a new Workspace, pass optional `model_id` and `reasoning_id` to
-`start_workspace`; for a new Session use remote `start_session`, or stdio
-`create_session` followed by its first `run_session_prompt`. On that first
-stdio prompt pass the fields directly, not in next-Run `overrides`. Omission or
-`null` preserves each existing profile/provider default; empty strings and
-surrounding whitespace are invalid. `engine` / `executor` selects the provider,
-while `model_id` selects a model within it. Supported initial `execution_mode`,
-including Goal, may be selected on those launch calls. Before launch inspect
-remote `list_execution_models` with the Project and repository or Workspace, or stdio
-`get_initial_model_capabilities` with a repository or Workspace. Discovery uses
-that directory's provider configuration; without a directory the stdio read uses
-the server current directory. For a new Workspace, repository discovery is provisional: the actual Workspace
-root is checked before Session creation. A rejection can leave the Workspace,
-but no Session or Run. Discovery failure or an unsupported combination rejects
-an explicit selection. These are initial settings, distinct from the
-next-Run changes below. Read the saved configuration after acceptance; it is not
-proof of an unobserved provider choice. Reuse the identical request and ID after
-an uncertain response.
+Use `start_workspace` or `start_session` with optional `engine`, `model_id`,
+`reasoning_id` and `execution_mode`. Check `list_models` in the intended
+repository, Workspace or Session. Omission or null uses configured defaults.
+The server validates explicit settings in the actual working directory.
+If startup fails after creation, inspect the returned IDs and saved state.
 
-Use `continue_execution` with the explicit latest terminal Run, or stdio
-`run_session_prompt` with `agent_run_id`, `project_id` and a stable `request_id`,
-when changing the next Run. `overrides` supports `execution_mode` and
+Use `continue_session` with the Session, latest terminal `expected_run_id`,
+prompt and a stable `request_id` when changing the next Run. `overrides` supports `execution_mode` and
 `reasoning_id`: `{"action":"set","value":...}` sets one field and
 `{"action":"reset"}` removes its saved override and uses preset/provider defaults.
 Omitted fields preserve
 saved settings; `null` is invalid. Read the accepted receipt and execution settings;
 LVK launch configuration is not proof of a provider's unobserved internal choice.
-Check provider/model/CLI capabilities first with `get_session_execution_settings`
+Check provider/model/CLI capabilities first with `list_models`
 (available through remote and stdio MCP). Unsupported values and native-adopted
 configuration changes fail; do not bypass them or retry with a new identity after
 an uncertain response. Steer adds text to the live Run and does not apply settings.
@@ -96,12 +82,7 @@ An active Run, stale target or queued work must be resolved explicitly.
 For stdio checked continuation, resend the identical full request with the same
 request_id to recover its latest receipt; never use a new ID for an unknown outcome.
 
-For an engine change, create a new Session in the same Workspace (remote
-`start_session`, stdio `create_session` with `executor`). Remote `start_workspace`
-also accepts optional `engine`; stdio `start_workspace` retains its existing
-required `executor`. Only create a new Workspace when needed. For optional fields,
-omission preserves that entry's existing default behavior. Never rewrite an
-existing Session's engine.
+For an engine change, use `start_session` in the existing Workspace.
 The code state is reused, but native conversations do not transfer across providers.
 Include relevant goals, decisions and remaining work in the new Session's prompt,
 and report its new Session identity. Prefer the existing implementation Session
@@ -111,13 +92,13 @@ REVIEW uses the existing Code execution path for bounded investigation, reportin
 and stopping. Switching Review to Code is not authorization to adopt product
 changes, merge, publish or alter permissions; retain the user's authorization scope.
 
-For verification reports, use `list_workspace_runs` then `get_execution(section="final_response")` and ordinary conversation reads. Run reports are agent reports, not independent Auto-merge validation evidence. Do not create Workspace Memory or dedicated no-change verification records.
+For verification reports, use `list_runs` then `get_run(section="final_response")` and ordinary conversation reads. Run reports are agent reports, not independent Auto-merge validation evidence. Do not create Workspace Memory or dedicated no-change verification records.
 
 ## Run Codex PLAN
 
 Use PLAN to prepare or revise an implementation plan. The Run ends with the
 plan, and keeps the Issue's current column. TODO still admits only REVIEW.
-Read the plan with `get_execution(section="plan")`. When implementation is
+Read the plan with `get_run(section="plan")`. When implementation is
 authorized, send the current instruction with an explicit CODE or GOAL
 selection in the existing Session, or hand it off to a new Session.
 
@@ -149,7 +130,7 @@ main agent. Other Workspaces use LVK capacity and their own settings. Explicit
 human restrictions on parallel work or Workspace launches still apply.
 
 The coding agent reads the current specification in full through stdio
-`get_issue`. Deliver approved changes to an active Run with `steer_execution`
+`get_issue`. Deliver approved changes to an active Run with `steer_run`
 and ask it to re-read the current Issue. The version in the objective records
 what was current at launch.
 
@@ -169,7 +150,7 @@ and clarify any conflict with an explicit column or start request. Permissions
 for actions such as merging and deployment still apply.
 
 For an authorized continuation in an existing Session, send the current request
-in `prompt` and set `overrides.execution_mode` on `continue_execution` when the
+in `prompt` and set `overrides.execution_mode` on `continue_session` when the
 mode must change. If a prior REVIEW-only instruction was temporary, identify it
 as superseded by the current implementation request.
 Body edits alone do not update a running Run.

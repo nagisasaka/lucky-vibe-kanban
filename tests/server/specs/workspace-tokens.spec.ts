@@ -34,10 +34,10 @@ test("Workspace tokens: unknown, partial, refresh, MCP and restart", async ({
   const mcp = async (workspace: string) => {
     const base = new URL(testInfo.project.use.baseURL!);
     const child = spawn(
-      resolve("target/debug/vibe-kanban-mcp"),
-      ["--mode", "global"],
+      resolve("target/debug/lvk-mcp"),
+      [],
       {
-        env: { ...process.env, MCP_HOST: base.hostname, MCP_PORT: base.port },
+        env: { ...process.env, LVK_MCP_BACKEND_URL: base.origin, LVK_MCP_TOKEN_FILE: resolve(instance,"data/access-internal.token") },
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
@@ -66,13 +66,13 @@ test("Workspace tokens: unknown, partial, refresh, MCP and restart", async ({
         }) + "\n",
       );
       send(2, "tools/call", {
-        name: "get_workspace_tokens",
-        arguments: { workspace_id: workspace },
+        name: "get_workspace",
+        arguments: { workspace_id: workspace, section: "token_usage" },
       });
       const result = JSON.parse((await replies.next()).value!);
       expect(result.error).toBeUndefined();
       expect(result.result.isError).not.toBe(true);
-      return JSON.parse(result.result.content[0].text);
+      return result.result.structuredContent.token_usage;
     } finally {
       lines.close();
       child.stdin.end();

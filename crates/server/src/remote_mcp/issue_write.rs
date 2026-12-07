@@ -138,7 +138,14 @@ impl Remote {
             .or_else(|| value.pointer("/result/issue_id"))
             .and_then(Value::as_str)
             .and_then(|s| s.parse().ok());
-        if let Some(issue) = issue {
+        let workspace = value
+            .pointer("/result/workspace_id")
+            .or_else(|| value.pointer("/targets/workspace_id"))
+            .and_then(Value::as_str)
+            .and_then(|s| s.parse().ok());
+        if let Some(workspace) = workspace {
+            value["url"] = json!(self.workspace_link(project, issue, workspace));
+        } else if let Some((project, issue)) = project.zip(issue) {
             value["url"] = json!(self.config.issue_url(project, issue));
         }
         value
@@ -213,8 +220,11 @@ pub(super) async fn call(
             Err(error) => return Err(error),
         };
         ensure!(
-            args.project_id.is_none_or(|id| id == receipt.project_id)
-                && remote.config.project_ids.contains(&receipt.project_id),
+            args.project_id
+                .is_none_or(|id| Some(id) == receipt.project_id)
+                && receipt
+                    .project_id
+                    .is_none_or(|id| remote.config.project_ids.contains(&id)),
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::NotFound,
                 "Operation not found in this Project"
@@ -223,7 +233,13 @@ pub(super) async fn call(
         // Retained self-restart receipts still require their original read scope.
         if matches!(
             receipt.operation.as_str(),
-            "run_process" | "stop_process" | "change_runtime_path" | "self_restart"
+            "run_process"
+                | "stop_process"
+                | "change_runtime_path"
+                | "self_restart"
+                | "start_dev_server"
+                | "stop_dev_server"
+                | "control_dev_server"
         ) {
             ensure!(
                 principal.allows("lvk:runtime:read"),

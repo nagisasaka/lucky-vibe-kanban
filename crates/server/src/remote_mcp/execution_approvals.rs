@@ -28,18 +28,12 @@ struct Decision {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut value = serde_json::to_value(definition::<Decision>("decide_execution_approval",
+    let mut value = serde_json::to_value(definition::<Decision>("decide_approval",
         "Explicitly approve or deny one pending execution approval after reading get_question(kind=approval). Requires an external authenticated member with read/write permission. Does not grant session permission or approve publication. Read get_operation and command/events to distinguish admission, decision and tool completion; never blindly resend an uncertain delivery.")).expect("tool");
     value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     value["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
-    vec![
-        serde_json::from_value(value).expect("tool"),
-        definition::<Status>(
-            "get_execution_approval",
-            "Read current state and command delivery for one execution approval, including after resolution. Pending details and arguments are read with get_question(kind=approval). Admission, provider decision and tool completion are separate; do not resubmit an uncertain delivery.",
-        ),
-    ]
+    vec![serde_json::from_value(value).expect("tool")]
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -54,7 +48,7 @@ pub(super) async fn status(remote: &Remote, input: Value) -> anyhow::Result<Valu
     use sqlx::Row;
     let args: Status = arguments(input)?;
     let issue = remote
-        .require_workspace(args.target.project_id, args.target.workspace_id)
+        .require_runtime_workspace(args.target.project_id, args.target.workspace_id)
         .await?;
     let mut transaction = remote.pool.begin().await?;
     let member: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs r JOIN sessions s ON s.id=r.session_id WHERE r.id=? AND r.session_id=? AND r.workspace_id=? AND s.workspace_id=?)")
@@ -80,12 +74,12 @@ pub(super) async fn status(remote: &Remote, input: Value) -> anyhow::Result<Valu
     .any(|e| e["event_id"] == requested["event_id"]);
     transaction.commit().await?;
     Ok(
-        json!({"approval_id":args.approval_id,"project_id":args.target.project_id,
+        json!({"approval_id":args.approval_id,"project_id":args.target.project(),
         "workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id,
         "state":if resolved.is_some() {"resolved"} else if !commands.is_empty() {"decision_reserved"} else if pending {"pending"} else {"inactive"},
         "approved":resolved.as_ref().map(|r| r["payload"]["data"]["approved"].clone()),
         "decision_confirmed":resolved.is_some(),"tool_execution_complete":null,"tool_execution_status":"not_observed","commands":commands,
-        "url":remote.config.workspace_url(args.target.project_id,issue,args.target.workspace_id)}),
+        "url":remote.workspace_link(args.target.project(),issue,args.target.workspace_id)}),
     )
 }
 
@@ -122,7 +116,7 @@ async fn submit(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
         super::errors::rejection(Category::Validation)
     );
     let issue = remote
-        .require_workspace(args.target.project_id, args.target.workspace_id)
+        .require_runtime_workspace(args.target.project_id, args.target.workspace_id)
         .await?;
     let runtime = remote
         .runtime
@@ -130,8 +124,8 @@ async fn submit(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let owned = remote.clone();
     let actor = remote.principal_key(principal);
-    let receipt = remote.operations().submit(actor,args.request_id,args.target.project_id,
-        "decide_execution_approval".into(),input,
+    let receipt = remote.operations().submit(actor,args.request_id,args.target.project(),
+        "decide_approval".into(),input,
         json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,
             "agent_run_id":args.target.agent_run_id,"approval_id":args.approval_id,"approved":args.approved}),
         move |operation| async move {
@@ -152,7 +146,7 @@ async fn submit(remote: &Remote, principal: &Principal, input: Value) -> anyhow:
             }
             match runtime.decide_approval(args.target.clone(),operation,args.approval_id,args.approved,args.reason,event).await {
                 Ok(mut result) => {
-                    result["url"] = json!(owned.config.workspace_url(args.target.project_id,issue,args.target.workspace_id));
+                    result["url"] = json!(owned.workspace_link(args.target.project(),issue,args.target.workspace_id));
                     ("succeeded",result)
                 },
                 Err(_) => ("uncertain",json!({"code":"approval_delivery_unconfirmed","command_id":operation,
@@ -298,7 +292,7 @@ mod tests {
         reader.scopes.remove("lvk:write");
         assert!(call(&remote, &reader, input).await.is_err());
         assert_eq!(
-            crate::remote_mcp::operation_scope("decide_execution_approval"),
+            crate::remote_mcp::operation_scope("decide_approval"),
             Some("lvk:write")
         );
     }

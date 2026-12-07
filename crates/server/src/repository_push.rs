@@ -173,7 +173,14 @@ pub(crate) async fn push(
         )
         .await?
     {
-        root(pool, receipt.project_id, id).await?;
+        root(
+            pool,
+            receipt
+                .project_id
+                .ok_or_else(|| anyhow::anyhow!("Missing repository Project"))?,
+            id,
+        )
+        .await?;
         return project_receipt(receipt);
     }
     // Never persist client-provided display/URL fields. Reconstruct every
@@ -223,7 +230,14 @@ pub(crate) async fn receipt(
         receipt.operation == "push_repository_branch",
         "Not a repository push operation"
     );
-    root(pool, receipt.project_id, id).await?;
+    root(
+        pool,
+        receipt
+            .project_id
+            .ok_or_else(|| anyhow::anyhow!("Missing repository Project"))?,
+        id,
+    )
+    .await?;
     let result = project_receipt(receipt)?;
     ensure!(
         result.preview.repository_id == id,

@@ -19,8 +19,8 @@ pub struct LinkWorkspaceRequest {
     pub issue_id: Uuid,
 }
 
-pub(crate) async fn upsert_local_workspace_link(
-    pool: &sqlx::SqlitePool,
+pub(crate) async fn upsert_local_workspace_link<'a>(
+    pool: impl sqlx::SqliteExecutor<'a>,
     workspace_id: Uuid,
     project_id: Uuid,
     issue_id: Uuid,
@@ -56,8 +56,8 @@ pub(crate) async fn upsert_local_workspace_link(
     Ok(())
 }
 
-async fn delete_local_workspace_link(
-    pool: &sqlx::SqlitePool,
+pub(crate) async fn delete_local_workspace_link<'a>(
+    pool: impl sqlx::SqliteExecutor<'a>,
     workspace_id: Uuid,
 ) -> Result<(), ApiError> {
     sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id = ?")

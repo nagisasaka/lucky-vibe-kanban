@@ -33,7 +33,7 @@ and clarify any conflict with an explicit column or start request. Permissions
 for actions such as merging and deployment still apply.
 
 For an authorized continuation in an existing Session, send the current request
-in `prompt` and set `overrides.execution_mode` on `continue_execution` when the
+in `prompt` and set `overrides.execution_mode` on `continue_session` when the
 mode must change. If a prior REVIEW-only instruction was temporary, identify it
 as superseded by the current implementation request.
 Body edits alone do not update a running Run.

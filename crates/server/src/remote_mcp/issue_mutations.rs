@@ -14,9 +14,6 @@ pub(super) fn receipt_value(receipt: Receipt, project_url: impl Fn(Uuid) -> Stri
             .filter(Value::is_object)
     };
     let mut targets = object(&receipt.targets);
-    if let Some(targets) = targets.as_mut().and_then(Value::as_object_mut) {
-        targets.remove("board_request_hash");
-    }
     if receipt.operation == "create_issue_version"
         && let Some(targets) = targets.as_mut().and_then(Value::as_object_mut)
     {
@@ -76,7 +73,7 @@ pub(super) fn receipt_value(receipt: Receipt, project_url: impl Fn(Uuid) -> Stri
     } else {
         None
     };
-    let mut value = json!({"operation_id":receipt.id,"request_id":receipt.request_id,"project_id":receipt.project_id,"operation":receipt.operation,"targets":targets,"status":status,"result":result,"created_at":receipt.created_at,"updated_at":receipt.updated_at,"url":project_url(receipt.project_id)});
+    let mut value = json!({"operation_id":receipt.id,"request_id":receipt.request_id,"project_id":receipt.project_id,"operation":receipt.operation,"targets":targets,"status":status,"result":result,"created_at":receipt.created_at,"updated_at":receipt.updated_at,"url":receipt.project_id.map(project_url)});
     if let Some(diagnostic) = diagnostic {
         value["error"] = diagnostic;
         utils::mcp_error::redact_failure_context(&mut value);

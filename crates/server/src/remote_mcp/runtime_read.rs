@@ -11,17 +11,29 @@ use super::{
 };
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceSection {
+    TokenUsage,
+    DevServer,
+}
+
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WorkspaceArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
+    section: Option<WorkspaceSection>,
     workspace_id: Uuid,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct RunListArgs {
-    project_id: Uuid,
-    workspace_id: Uuid,
+    project_id: Option<Uuid>,
+    workspace_id: Option<Uuid>,
+    issue_id: Option<Uuid>,
+    session_id: Option<Uuid>,
+    execution_mode: Option<String>,
+    status: Option<String>,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
@@ -29,11 +41,18 @@ struct RunListArgs {
 }
 
 #[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum SettingsScope {
+    Global,
+    Session,
+}
+
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SettingsArgs {
-    project_id: Uuid,
-    workspace_id: Uuid,
-    session_id: Uuid,
+    scope: SettingsScope,
+    /// Required only for scope=session.
+    session_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -48,10 +67,10 @@ enum ExecutionSection {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ExecutionArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
     workspace_id: Uuid,
     agent_run_id: Uuid,
-    section: ExecutionSection,
+    section: Option<ExecutionSection>,
     #[serde(default)]
     offset: u32,
     #[serde(default = "super::read::text_limit")]
@@ -64,19 +83,19 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         super::usage_read::tool(),
         definition::<SettingsArgs>(
-            "get_session_execution_settings",
-            "Read saved launch settings, current provider/model reasoning choices and next-run mode support. Native-adopted fingerprints are fixed; engine changes require a new Session. Provider adoption is unverified until observed at runtime. For Codex Goal, goal_max_concurrent_agents applies to native subagents only. Omitted lets Codex settings control them, 0 disables them, and a positive value caps their concurrency.",
+            "get_settings",
+            "Read global launch defaults or a Session's saved execution settings and fixed-model constraints. Use list_models for current provider capabilities.",
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",
-            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. Use list_workspace_runs for current execution IDs. An agent turn ending does not prove tests, merge or Wiki completion.",
+            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. Use list_runs for current execution IDs. An agent turn ending does not prove tests, merge or Wiki completion.",
         ),
         definition::<RunListArgs>(
-            "list_workspace_runs",
-            "Read canonical runs newest first, including effective execution_mode, session IDs, lifecycle, projection and Goal status. Times distinguish creation, first observed process start and terminal attempt finish. Model and reasoning are requested overrides from the first saved attempt. Missing records or overrides are null. Page with next_cursor.",
+            "list_runs",
+            "Filter by Issue, Project, Workspace, Session, execution_mode or status. Read canonical runs newest first, including effective execution_mode, session IDs, lifecycle, projection and Goal status. Times distinguish creation, first observed process start and terminal attempt finish. Model and reasoning are requested overrides from the first saved attempt. Missing records or overrides are null. Page with next_cursor.",
         ),
         definition::<ExecutionArgs>(
-            "get_execution",
+            "get_run",
             "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. goal_usage is cumulative for the Goal, not a per-Run delta. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
         ),
     ]
@@ -84,80 +103,103 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
 
 pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
     match name {
-        "get_codex_usage" => super::usage_read::call(remote, args).await,
-        "get_session_execution_settings" => {
-            let args: SettingsArgs = arguments(args)?;
-            remote
-                .require_workspace(args.project_id, args.workspace_id)
-                .await?;
-            let belongs: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND workspace_id=?)",
-            )
-            .bind(args.session_id)
-            .bind(args.workspace_id)
-            .fetch_one(&remote.pool)
-            .await?;
-            ensure!(belongs, "Session does not belong to selected Workspace");
-            crate::routes::sessions::executor_config::read_execution_settings(
-                &remote.pool,
-                args.session_id,
-            )
-            .await
-            .map_err(Into::into)
-        }
+        "get_token_usage" => super::usage_read::call(remote, args).await,
+        "get_settings" => match arguments::<SettingsArgs>(args)? {
+            SettingsArgs {
+                scope: SettingsScope::Global,
+                session_id: None,
+            } => {
+                let config = remote
+                    .launch
+                    .as_ref()
+                    .ok_or_else(|| {
+                        super::errors::rejection(utils::mcp_error::Category::Unavailable)
+                    })?
+                    .defaults()
+                    .await;
+                Ok(
+                    json!({"scope":"global","executor":config.executor,"variant":config.variant,"execution_mode":config.execution_mode.unwrap_or_default(),"model":"configured_profile"}),
+                )
+            }
+            SettingsArgs {
+                scope: SettingsScope::Session,
+                session_id: Some(session_id),
+            } => {
+                let workspace: Uuid =
+                    sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")
+                        .bind(session_id)
+                        .fetch_optional(&remote.pool)
+                        .await?
+                        .ok_or_else(|| {
+                            super::errors::rejection(utils::mcp_error::Category::NotFound)
+                        })?;
+                remote.workspace_membership(workspace).await?;
+                let mut v =
+                    crate::routes::sessions::executor_config::read_saved_execution_settings(
+                        &remote.pool,
+                        session_id,
+                    )
+                    .await?;
+                v["scope"] = json!("session");
+                Ok(v)
+            }
+            _ => Err(super::errors::rejection_with_message(
+                utils::mcp_error::Category::Validation,
+                "Supply session_id for session scope only",
+            )),
+        },
         "get_workspace" => remote.workspace(arguments(args)?).await,
-        "list_workspace_runs" => remote.runs(arguments(args)?).await,
-        "get_execution" => remote.execution(arguments(args)?).await,
+        "list_runs" => remote.runs(arguments(args)?).await,
+        "get_run" => remote.execution(arguments(args)?).await,
         _ => anyhow::bail!("Unknown runtime read tool"),
     }
 }
 
 impl Remote {
     async fn workspace(&self, args: WorkspaceArgs) -> anyhow::Result<Value> {
-        let issue = self
-            .require_workspace(args.project_id, args.workspace_id)
-            .await?;
-        let row = sqlx::query("SELECT substr(name,1,500) AS name,length(coalesce(name,''))>500 AS name_truncated,archived,worktree_deleted,pinned,updated_at,(SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,(SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count FROM workspaces WHERE id=?")
+        let (project, issue) = self.workspace_membership(args.workspace_id).await?;
+        ensure!(
+            args.project_id.is_none() || args.project_id == project,
+            super::errors::rejection(utils::mcp_error::Category::NotFound)
+        );
+        if let Some(WorkspaceSection::TokenUsage) = args.section {
+            return Ok(
+                json!({"workspace_id":args.workspace_id,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?}),
+            );
+        }
+        let repos = db::models::workspace_repo::WorkspaceRepo::find_repos_with_target_branch_for_workspace(
+            &self.pool,
+            args.workspace_id,
+        )
+        .await?
+        .into_iter()
+        .map(|r| json!({"repository_id":r.repo.id,"name":r.repo.display_name,"target_branch":r.target_branch}))
+        .collect::<Vec<_>>();
+        let row = sqlx::query("SELECT substr(name,1,500) AS name,length(coalesce(name,''))>500 AS name_truncated,branch,workspace_kind,container_ownership,archived,worktree_deleted,pinned,updated_at,(SELECT count(*) FROM sessions WHERE workspace_id=workspaces.id) AS session_count,(SELECT count(*) FROM agent_runs WHERE workspace_id=workspaces.id) AS run_count FROM workspaces WHERE id=?")
             .bind(args.workspace_id).fetch_one(&self.pool).await?;
         Ok(
-            json!({"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":args.project_id,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"name_truncated":row.try_get::<bool,_>("name_truncated")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id),"verification":{"status":"unknown","reason":"Inspect recorded verification and Auto-merge results; run completion alone is not proof"}}),
+            json!({"repositories":repos,"branch":row.try_get::<String,_>("branch")?,"kind":row.try_get::<String,_>("workspace_kind")?,"ownership":row.try_get::<String,_>("container_ownership")?,"token_usage":db::models::workspace_tokens::WorkspaceTokenUsage::get(&self.pool,args.workspace_id).await?,"workspace_id":args.workspace_id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"name_truncated":row.try_get::<bool,_>("name_truncated")?,"archived":row.try_get::<bool,_>("archived")?,"worktree_deleted":row.try_get::<bool,_>("worktree_deleted")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"session_count":row.try_get::<i64,_>("session_count")?,"run_count":row.try_get::<i64,_>("run_count")?,"url":self.workspace_link(project,issue,args.workspace_id),"verification":{"status":"unknown","reason":"Inspect recorded verification and Auto-merge results; run completion alone is not proof"}}),
         )
     }
 
     async fn runs(&self, args: RunListArgs) -> anyhow::Result<Value> {
-        let issue = self
-            .require_workspace(args.project_id, args.workspace_id)
-            .await?;
         ensure!(
             (1..=50).contains(&args.limit),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
-            )
+            super::errors::rejection(utils::mcp_error::Category::Validation)
         );
-        let before: Option<(String, i64)> = match args.cursor {
-            Some(cursor) => Some(
-                sqlx::query_as(
-                    "SELECT created_at,rowid FROM agent_runs WHERE id=? AND workspace_id=?",
-                )
-                .bind(cursor)
-                .bind(args.workspace_id)
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or_else(|| anyhow::anyhow!("Stale or foreign run cursor; restart listing"))?,
-            ),
-            None => None,
-        };
-        let rows = sqlx::query(
-            r#"
-            WITH selected AS (
-                SELECT id,session_id,status,projection_status,execution_mode,
-                       created_at,updated_at,rowid AS admission_order
-                FROM agent_runs
-                WHERE workspace_id=? AND (? IS NULL OR created_at<? OR (created_at=? AND rowid<?))
-                ORDER BY created_at DESC,rowid DESC LIMIT ?
+        let sql=format!("{} , filtered AS (
+                SELECT r.id,r.session_id,r.workspace_id,r.status,r.projection_status,r.execution_mode,r.created_at,r.updated_at,r.rowid AS admission_order,w.project_id,w.issue_id
+                FROM agent_runs r JOIN visible w ON w.id=r.workspace_id
+                JOIN sessions sess ON sess.id=r.session_id AND sess.workspace_id=w.id
+                WHERE (?2 IS NULL OR w.project_id=?2) AND (?3 IS NULL OR w.issue_id=?3)
+                  AND (?4 IS NULL OR w.id=?4) AND (?5 IS NULL OR r.session_id=?5)
+                  AND (?6 IS NULL OR r.execution_mode=?6) AND (?7 IS NULL OR r.status=?7)
+            ), selected AS (
+                SELECT * FROM filtered WHERE ?8 IS NULL OR (created_at,admission_order) <
+                  (SELECT created_at,admission_order FROM filtered WHERE id=?8)
+                ORDER BY created_at DESC,admission_order DESC LIMIT ?9
             )
-            SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,
+            , result AS (SELECT r.id,r.admission_order,r.workspace_id,r.project_id,r.issue_id,r.session_id,n.session_number,r.status,r.projection_status,r.created_at,r.updated_at,
                    s.last_event_sequence,
                    CASE WHEN r.execution_mode IN ('code','review','plan','goal')
                         THEN r.execution_mode END AS execution_mode,
@@ -178,30 +220,45 @@ impl Remote {
                                OR (newer.created_at=r.created_at AND newer.rowid>r.admission_order))
                    ) AS is_current_run,
                    json_extract(s.state_json,'$.goal.status') AS goal_status
-            FROM selected r
+            FROM selected r LEFT JOIN numbered_sessions n ON n.session_id=r.session_id
             LEFT JOIN agent_run_state s ON s.agent_run_id=r.id
             LEFT JOIN agent_run_attempts first ON first.id=(
                 SELECT a.id FROM agent_run_attempts a
                 WHERE a.agent_run_id=r.id ORDER BY a.attempt_number LIMIT 1
             ) AND json_valid(first.request_envelope)
-            ORDER BY r.created_at DESC,r.admission_order DESC
-            "#,
-        )
-        .bind(args.workspace_id)
-        .bind(before.as_ref().map(|v| &v.0))
-        .bind(before.as_ref().map(|v| &v.0))
-        .bind(before.as_ref().map(|v| &v.0))
-        .bind(before.as_ref().map(|v| v.1))
-        .bind(args.limit + 1)
-        .fetch_all(&self.pool)
-        .await?;
-        let items = rows
-            .into_iter()
+            ) SELECT result.*,(?8 IS NULL OR EXISTS(SELECT 1 FROM filtered WHERE id=?8)) AS valid_cursor
+            FROM (SELECT 1) LEFT JOIN result ON true ORDER BY created_at DESC,admission_order DESC
+            ",super::read::VISIBLE_WORKSPACES);
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(self.visible_projects())
+            .bind(args.project_id)
+            .bind(args.issue_id)
+            .bind(args.workspace_id)
+            .bind(args.session_id)
+            .bind(args.execution_mode)
+            .bind(args.status)
+            .bind(args.cursor)
+            .bind(args.limit + 1)
+            .fetch_all(&self.pool)
+            .await?;
+        ensure!(
+            rows.first()
+                .is_some_and(|r| r.get::<bool, _>("valid_cursor")),
+            super::errors::rejection_with_message(
+                utils::mcp_error::Category::Conflict,
+                "Stale or foreign Run cursor; restart listing"
+            )
+        );
+        let items = rows.into_iter().filter(|r|r.get::<Option<Uuid>,_>("id").is_some())
             .map(|row| -> anyhow::Result<Value> {
                 Ok(json!({
                     "id":row.try_get::<Uuid,_>("id")?,
                     "session_id":row.try_get::<Uuid,_>("session_id")?,
-                    "workspace_id":args.workspace_id,
+                    "session_number":row.try_get::<Option<i64>,_>("session_number")?,
+                    "workspace_id":row.try_get::<Uuid,_>("workspace_id")?,
+                    "project_id":row.try_get::<Option<Uuid>,_>("project_id")?,
+                    "issue_id":row.try_get::<Option<Uuid>,_>("issue_id")?,
+                    "run_id":row.try_get::<Uuid,_>("id")?,
                     "status":row.try_get::<String,_>("status")?,
                     "projection_status":row.try_get::<String,_>("projection_status")?,
                     "is_current_run":row.try_get::<bool,_>("is_current_run")?,
@@ -214,7 +271,7 @@ impl Remote {
                     "requested_reasoning":row.try_get::<Option<String>,_>("requested_reasoning")?,
                     "started_at":row.try_get::<Option<String>,_>("started_at")?,
                     "finished_at":row.try_get::<Option<String>,_>("finished_at")?,
-                    "url":self.config.workspace_url(args.project_id,issue,args.workspace_id),
+                    "url":self.workspace_link(row.try_get("project_id")?,row.try_get("issue_id")?,row.try_get("workspace_id")?),
                 }))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
@@ -222,9 +279,11 @@ impl Remote {
     }
 
     async fn execution(&self, args: ExecutionArgs) -> anyhow::Result<Value> {
-        let issue = self
-            .require_workspace(args.project_id, args.workspace_id)
-            .await?;
+        let (project, issue) = self.workspace_membership(args.workspace_id).await?;
+        ensure!(
+            project == args.project_id,
+            super::errors::rejection(utils::mcp_error::Category::NotFound)
+        );
         ensure!(
             (1..=16000).contains(&args.limit),
             super::errors::rejection_with_message(
@@ -240,10 +299,11 @@ impl Remote {
             )
         );
         let expression = match args.section {
-            ExecutionSection::FinalResponse => {
+            None => "NULL",
+            Some(ExecutionSection::FinalResponse) => {
                 "json_extract(s.state_json,'$.terminal_output.content')"
             }
-            ExecutionSection::Plan => {
+            Some(ExecutionSection::Plan) => {
                 r#"(SELECT json_extract(e.event_envelope,'$.payload.data.payload.content')
                 FROM agent_events e WHERE e.agent_run_id=r.id
                 AND e.run_attempt_id=s.last_run_attempt_id AND r.provider_id='codex'
@@ -253,12 +313,12 @@ impl Remote {
                 AND json_type(e.event_envelope,'$.payload.data.payload.content')='text'
                 ORDER BY e.sequence DESC LIMIT 1)"#
             }
-            ExecutionSection::Input => "json_extract(r.request_envelope,'$.input.content')",
-            ExecutionSection::Goal => "json_extract(s.state_json,'$.goal.objective')",
+            Some(ExecutionSection::Input) => "json_extract(r.request_envelope,'$.input.content')",
+            Some(ExecutionSection::Goal) => "json_extract(s.state_json,'$.goal.objective')",
         };
         // Only the closed enum selects a SQL expression; caller text is bound.
         let sql = format!(
-            "SELECT r.id,r.session_id,r.status,r.projection_status,r.updated_at,s.last_event_sequence,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr(coalesce({expression},''),?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
+            "SELECT r.id,r.session_id,r.status,r.projection_status,r.created_at,r.updated_at,r.provider_id,(SELECT json_object('model_id',json_extract(a.request_envelope,'$.executor_config.model_id'),'reasoning_id',json_extract(a.request_envelope,'$.executor_config.reasoning_id')) FROM agent_run_attempts a WHERE a.agent_run_id=r.id AND json_valid(a.request_envelope) ORDER BY a.attempt_number LIMIT 1) AS settings,s.last_event_sequence,CASE WHEN r.execution_mode IN ('code','review','plan','goal') THEN r.execution_mode END AS execution_mode,NOT EXISTS (SELECT 1 FROM agent_runs newer WHERE newer.session_id=r.session_id AND (newer.created_at>r.created_at OR (newer.created_at=r.created_at AND newer.rowid>r.rowid))) AS is_current_run,json_extract(s.state_json,'$.goal.status') AS goal_status,json_extract(s.state_json,'$.goal.token_budget') AS goal_token_budget,json_extract(s.state_json,'$.goal.tokens_used') AS goal_tokens_used,json_extract(s.state_json,'$.goal.time_used_seconds') AS goal_time_used_seconds,json_extract(s.state_json,'$.last_error.code') AS error_code,CASE WHEN json_type(s.state_json,'$.last_error.kind')='text' THEN json_extract(s.state_json,'$.last_error.kind') END AS error_kind,CASE WHEN json_type(s.state_json,'$.last_error.provider_code')='text' THEN json_extract(s.state_json,'$.last_error.provider_code') END AS error_provider_code,CASE WHEN json_type(s.state_json,'$.last_error.will_retry') IN ('true','false') THEN json_extract(s.state_json,'$.last_error.will_retry') END AS error_will_retry,substr(coalesce({expression},''),?,?) AS content,length(coalesce({expression},'')) AS total FROM agent_runs r LEFT JOIN agent_run_state s ON s.agent_run_id=r.id WHERE r.id=? AND r.workspace_id=?"
         );
         let row = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(i64::from(args.offset) + 1)
@@ -308,8 +368,28 @@ impl Remote {
             .try_get::<Option<String>, _>("error_provider_code")?
             .and_then(|code| executors::executors::provider_adapter::safe_codex_error_code(&code));
         let error_will_retry = row.try_get::<Option<bool>, _>("error_will_retry")?;
+        let session: Uuid = row.try_get("session_id")?;
+        let goal = if row.try_get::<Option<String>, _>("goal_status")?.is_some()
+            && args.section.is_none()
+        {
+            Some(
+                super::goals::observation(
+                    &self.pool,
+                    &super::runtime_write::Target {
+                        project_id: project.unwrap_or_default(),
+                        workspace_id: args.workspace_id,
+                        session_id: session,
+                        agent_run_id: args.agent_run_id,
+                    },
+                    None,
+                )
+                .await?,
+            )
+        } else {
+            None
+        };
         Ok(
-            json!({"agent_run_id":args.agent_run_id,"session_id":row.try_get::<Uuid,_>("session_id")?,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"revision":revision,"content":row.try_get::<String,_>("content")?,"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.config.workspace_url(args.project_id,issue,args.workspace_id),"verification":{"status":"unknown","reason":"Output is an agent report, not independent verification evidence"}}),
+            json!({"run_id":args.agent_run_id,"provider":row.try_get::<String,_>("provider_id")?,"created_at":row.try_get::<String,_>("created_at")?,"updated_at":row.try_get::<String,_>("updated_at")?,"requested_settings":row.try_get::<Option<sqlx::types::Json<Value>>,_>("settings")?,"goal":goal,"session_id":session,"workspace_id":args.workspace_id,"status":row.try_get::<String,_>("status")?,"projection_status":row.try_get::<String,_>("projection_status")?,"is_current_run":row.try_get::<bool,_>("is_current_run")?,"projection_available":sequence.is_some(),"execution_mode":row.try_get::<Option<String>,_>("execution_mode")?,"goal_status":row.try_get::<Option<String>,_>("goal_status")?,"goal_usage":{"token_budget":row.try_get::<Option<i64>,_>("goal_token_budget")?,"tokens_used":row.try_get::<Option<i64>,_>("goal_tokens_used")?,"time_used_seconds":row.try_get::<Option<i64>,_>("goal_time_used_seconds")?},"error_code":row.try_get::<Option<String>,_>("error_code")?,"error_kind":error_kind,"error_provider_code":error_provider_code,"error_will_retry":error_will_retry,"revision":revision,"content":row.try_get::<String,_>("content")?,"offset":args.offset,"total_characters":total,"has_more":next<total,"next_offset":if next<total {Some(next)} else {None},"url":self.workspace_link(project,issue,args.workspace_id),"verification":{"status":"unknown","reason":"Output is an agent report, not independent verification evidence"}}),
         )
     }
 }
@@ -327,7 +407,7 @@ mod tests {
         let (remote, _, _, target, _) = fixture().await;
         crate::remote_mcp::runtime_write_tests::emit_questions(&remote.pool, &target).await;
         let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":target.agent_run_id,"section":"final_response"});
-        let before = call(&remote, "get_execution", args.clone()).await.unwrap();
+        let before = call(&remote, "get_run", args.clone()).await.unwrap();
         assert!(before["error_code"].is_null());
         assert!(before["error_kind"].is_null());
         for (error, kind, code, retry) in [
@@ -357,7 +437,7 @@ mod tests {
             ),
         ] {
             sqlx::query("UPDATE agent_run_state SET state_json=json_set(state_json,'$.last_error',json(?)) WHERE agent_run_id=?").bind(error.to_string()).bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
-            let result = call(&remote, "get_execution", args.clone()).await.unwrap();
+            let result = call(&remote, "get_run", args.clone()).await.unwrap();
             assert_eq!(result["error_kind"], kind);
             assert_eq!(result["error_provider_code"], code);
             assert_eq!(result["error_will_retry"], retry);
@@ -399,21 +479,21 @@ mod tests {
         }
         let mut args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,
             "agent_run_id":target.agent_run_id,"section":"plan","limit":3});
-        let first = call(&remote, "get_execution", args.clone()).await.unwrap();
+        let first = call(&remote, "get_run", args.clone()).await.unwrap();
         assert_eq!(first["content"], "計画を");
         assert_eq!(first["total_characters"], 5);
         assert_eq!(first["has_more"], true);
         args["offset"] = first["next_offset"].clone();
         args["expected_revision"] = first["revision"].clone();
-        let second = call(&remote, "get_execution", args.clone()).await.unwrap();
+        let second = call(&remote, "get_run", args.clone()).await.unwrap();
         assert_eq!(second["content"], "確認");
         assert_eq!(second["has_more"], false);
         sqlx::query("UPDATE agent_run_state SET last_event_sequence=8,last_run_attempt_id=NULL WHERE agent_run_id=?")
             .bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
-        assert!(call(&remote, "get_execution", args.clone()).await.is_err());
+        assert!(call(&remote, "get_run", args.clone()).await.is_err());
         args["offset"] = json!(0);
         args.as_object_mut().unwrap().remove("expected_revision");
-        let missing = call(&remote, "get_execution", args).await.unwrap();
+        let missing = call(&remote, "get_run", args).await.unwrap();
         assert_eq!(missing["content"], "");
     }
 
@@ -444,7 +524,7 @@ mod tests {
             (target.agent_run_id, json!("review"), false),
             (unknown, serde_json::Value::Null, true),
         ] {
-            let detail = call(&remote, "get_execution", json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":run,"section":"input"})).await.unwrap();
+            let detail = call(&remote, "get_run", json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":run,"section":"input"})).await.unwrap();
             assert_eq!(detail.get("execution_mode"), Some(&mode));
             assert_eq!(detail["is_current_run"], is_current);
         }
@@ -484,9 +564,7 @@ mod tests {
             .bind(target.agent_run_id).execute(pool).await.unwrap();
 
         let args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id});
-        let running = call(&remote, "list_workspace_runs", args.clone())
-            .await
-            .unwrap();
+        let running = call(&remote, "list_runs", args.clone()).await.unwrap();
         assert_eq!(running["items"][0]["status"], "running");
         assert_eq!(running["items"][0]["goal_status"], "active");
         assert!(running["items"][0]["finished_at"].is_null());
@@ -500,7 +578,7 @@ mod tests {
         insert_run(pool, target.session_id, target.workspace_id, later).await;
         sqlx::query("UPDATE agent_runs SET execution_mode='plan',created_at='2026-01-01T00:01:00Z' WHERE id=?")
             .bind(later).execute(pool).await.unwrap();
-        let result = call(&remote, "list_workspace_runs", args).await.unwrap();
+        let result = call(&remote, "list_runs", args).await.unwrap();
         let item = &result["items"][0];
         assert_eq!(item["id"], json!(later));
         assert_eq!(item["execution_mode"], "plan");
@@ -559,9 +637,7 @@ mod tests {
             json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"limit":20});
         let mut actual = Vec::new();
         loop {
-            let result = call(&remote, "list_workspace_runs", args.clone())
-                .await
-                .unwrap();
+            let result = call(&remote, "list_runs", args.clone()).await.unwrap();
             let items = result["items"].as_array().unwrap();
             assert!(items.len() <= 20);
             for item in items {
@@ -588,29 +664,23 @@ mod tests {
             .await
             .unwrap();
         let detail_args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"agent_run_id":original,"section":"input"});
-        let detail = call(&remote, "get_execution", detail_args.clone())
-            .await
-            .unwrap();
+        let detail = call(&remote, "get_run", detail_args.clone()).await.unwrap();
         assert_eq!(detail["is_current_run"], false);
         assert_eq!(detail["goal_usage"]["tokens_used"], Value::Null);
         let mut foreign_revision = detail_args.clone();
         foreign_revision["agent_run_id"] = json!(target.agent_run_id);
         foreign_revision["expected_revision"] = detail["revision"].clone();
-        assert!(
-            call(&remote, "get_execution", foreign_revision)
-                .await
-                .is_err()
-        );
+        assert!(call(&remote, "get_run", foreign_revision).await.is_err());
         let mut wrong_section = detail_args;
         wrong_section["section"] = json!("goal");
         wrong_section["expected_revision"] = detail["revision"].clone();
-        assert!(call(&remote, "get_execution", wrong_section).await.is_err());
+        assert!(call(&remote, "get_run", wrong_section).await.is_err());
         sqlx::query("DELETE FROM agent_runs WHERE id=?")
             .bind(args["cursor"].as_str().unwrap().parse::<Uuid>().unwrap())
             .execute(&remote.pool)
             .await
             .unwrap();
-        assert!(call(&remote, "list_workspace_runs", args).await.is_err());
+        assert!(call(&remote, "list_runs", args).await.is_err());
     }
 }
 

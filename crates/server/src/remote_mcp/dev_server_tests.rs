@@ -21,17 +21,15 @@ async fn dev_server_catalog_scopes_and_target_rejection() {
     );
     principal.scopes.insert("lvk:runtime:read".into());
     assert!(
-        call(&remote, &principal, "start_dev_server", input.clone())
+        call(&remote, &principal, "control_dev_server", input.clone())
             .await
             .is_err()
     );
-    for name in ["start_dev_server", "stop_dev_server"] {
-        assert_eq!(super::operation_scope(name), Some("lvk:runtime:execute"));
-    }
     assert_eq!(
-        super::operation_scope("get_dev_server_status"),
-        Some("lvk:runtime:read")
+        super::operation_scope("control_dev_server"),
+        Some("lvk:runtime:execute")
     );
+    assert!(super::operation_scopes("get_dev_server_status").is_none());
     let mut invalid = input;
     invalid["workspace_id"] = json!(Uuid::new_v4());
     assert!(

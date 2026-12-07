@@ -66,7 +66,7 @@ async fn stdio_codec_initialises_lists_existing_tools_and_calls_the_existing_api
                 }
                 2 => {
                     let tools=reply["result"]["tools"].as_array().unwrap();
-                    for name in ["self_restart","start_dev_server","stop_dev_server","get_dev_server_status","list_repos","list_workspaces","delete_workspace"] {
+                    for name in ["self_restart","list_repos","workflow","integration_action"] {
                         assert!(tools.iter().any(|tool| tool["name"]==name), "missing {name}");
                     }
                     for name in ["get_context","get_connection","list_projects","delete_issue","prepare_issue_archive","start_integration","list_todos","get_todo","create_todo","update_todo","delete_todo"] {

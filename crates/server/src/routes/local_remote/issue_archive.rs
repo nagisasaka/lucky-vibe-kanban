@@ -146,8 +146,8 @@ async fn snapshot(
     })
 }
 
-pub(crate) async fn require_unarchived(
-    pool: &SqlitePool,
+pub(crate) async fn require_unarchived<'a>(
+    pool: impl sqlx::SqliteExecutor<'a>,
     project: Uuid,
     issue: Uuid,
 ) -> Result<(), ApiError> {
@@ -1459,9 +1459,8 @@ mod tests {
                 &pool,
                 id,
                 &request,
-                ConfirmationScope::Remote {
-                    principal: "foreign".into(),
-                    project_id: project
+                ConfirmationScope::WorkspaceOperation {
+                    project: Some(project)
                 },
                 |_| async { Ok(true) }
             )

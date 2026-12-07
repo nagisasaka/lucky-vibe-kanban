@@ -32,7 +32,7 @@ pub(crate) const RETRY_CONFIRMATION: &str =
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ConfirmationScope {
     Local,
-    Remote { principal: String, project_id: Uuid },
+    WorkspaceOperation { project: Option<Uuid> },
 }
 struct Confirmation {
     scope: ConfirmationScope,
@@ -330,7 +330,7 @@ pub(crate) fn archive_rejection(error: &ApiError) -> utils::mcp_error::Diagnosti
 pub(crate) async fn archive_scoped_observed<F, Fut>(
     pool: &SqlitePool,
     id: Uuid,
-    token: Uuid,
+    token: impl Into<Option<Uuid>>,
     scope: ConfirmationScope,
     settled: F,
 ) -> Result<ArchiveResult, ArchiveFailure>
@@ -351,7 +351,7 @@ where
         None
     };
     let _lifecycle = services::services::workspace_lifecycle::lock(id).await;
-    let confirmation = {
+    let confirmation = if let Some(token) = token.into() {
         let mut confirmations = CONFIRMATIONS.lock().await;
         if !confirmations.get(&token).is_some_and(|value| {
             value.workspace_id == id && value.scope == scope && value.expires > Instant::now()
@@ -361,9 +361,13 @@ where
             )
             .into());
         }
-        confirmations
-            .remove(&token)
-            .expect("validated confirmation")
+        Some(
+            confirmations
+                .remove(&token)
+                .expect("validated confirmation"),
+        )
+    } else {
+        None
     };
     if !settled().await? {
         return Err(ApiError::Conflict("使用中のWorkspaceはarchiveできません。".into()).into());
@@ -373,21 +377,23 @@ where
     let workspace = Workspace::find_by_id(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
-    if workspace.archived != confirmation.archived
-        || workspace.worktree_deleted != confirmation.worktree_deleted
-        || workspace.container_ownership != confirmation.ownership
-        || workspace.workspace_kind != confirmation.kind
-        || workspace.container_ref != confirmation.container_ref
-        || workspace.branch != confirmation.branch
+    if let Some(confirmation) = &confirmation
+        && (workspace.archived != confirmation.archived
+            || workspace.worktree_deleted != confirmation.worktree_deleted
+            || workspace.container_ownership != confirmation.ownership
+            || workspace.workspace_kind != confirmation.kind
+            || workspace.container_ref != confirmation.container_ref
+            || workspace.branch != confirmation.branch)
     {
         return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
     }
     check_idle(&mut tx, id).await?;
     let repos = WorkspaceRepo::find_repos_for_workspace(&mut *tx, id).await?;
-    if workspace.archived
-        && retry_root_identity(&mut tx, &workspace, &repos).await? != confirmation.retry_root
-    {
-        return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
+    if workspace.archived {
+        let root = retry_root_identity(&mut tx, &workspace, &repos).await?;
+        if confirmation.as_ref().is_some_and(|c| c.retry_root != root) {
+            return Err(ApiError::Conflict("Workspace changed; confirm again".into()).into());
+        }
     }
     super::archive_processes::check(workspace.container_ref.as_deref()).await?;
     let mut physical_effects_possible = false;
@@ -482,22 +488,14 @@ async fn check_project(
     id: Uuid,
     scope: &ConfirmationScope,
 ) -> Result<(), ApiError> {
-    if let ConfirmationScope::Remote { project_id, .. } = scope {
-        let belongs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id JOIN projects p ON p.id=l.project_id WHERE l.workspace_id=? AND l.project_id=? AND i.project_id=?)")
-            .bind(id).bind(project_id).bind(project_id).fetch_one(conn).await?;
-        if !belongs {
-            return Err(ApiError::Conflict(
-                "Workspace does not exist in this Project".into(),
-            ));
+    if let ConfirmationScope::WorkspaceOperation { project } = scope {
+        let owners:Vec<Uuid>=sqlx::query_scalar("SELECT project_id FROM local_workspace_links WHERE workspace_id=?1 UNION SELECT project_id FROM integration_runs WHERE workspace_id=?1")
+            .bind(id).fetch_all(&mut *conn).await?;
+        if owners.as_slice() != project.as_slice() {
+            return Err(ApiError::Conflict("Workspace membership changed".into()));
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-pub(crate) async fn expire_for_test(token: Uuid) {
-    CONFIRMATIONS.lock().await.get_mut(&token).unwrap().expires =
-        Instant::now() - Duration::from_secs(1);
 }
 
 #[cfg(test)]

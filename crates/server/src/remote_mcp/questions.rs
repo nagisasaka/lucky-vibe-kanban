@@ -14,9 +14,11 @@ use crate::routes::sessions::questions as service;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ListArgs {
-    project_id: Uuid,
-    workspace_id: Uuid,
-    session_id: Uuid,
+    project_id: Option<Uuid>,
+    workspace_id: Option<Uuid>,
+    session_id: Option<Uuid>,
+    run_id: Option<Uuid>,
+    kind: Option<Kind>,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
@@ -87,7 +89,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ListArgs>(
             "list_questions",
-            "Read unresolved specification questions and execution approvals for one current Session. Preview only; get_question preserves the complete question and options. Read approval details with get_question(kind=approval); use decide_execution_approval for an explicit member decision.",
+            "Read unresolved specification questions and execution approvals for one current Session. Preview only; get_question preserves the complete question and options. Read approval details with get_question(kind=approval); use decide_approval for an explicit member decision.",
         ),
         definition::<DetailArgs>(
             "get_question",
@@ -110,8 +112,16 @@ impl Remote {
         project: Uuid,
         workspace: Uuid,
         session: Uuid,
-    ) -> anyhow::Result<(Uuid, Vec<Question>)> {
-        let issue = self.require_workspace(project, workspace).await?;
+    ) -> anyhow::Result<(Option<Uuid>, Vec<Question>)> {
+        let issue = self.require_runtime_workspace(project, workspace).await?;
+        Ok((issue, self.session_questions(workspace, session).await?))
+    }
+
+    pub(super) async fn session_questions(
+        &self,
+        workspace: Uuid,
+        session: Uuid,
+    ) -> anyhow::Result<Vec<Question>> {
         let member: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=? AND workspace_id=?)",
         )
@@ -162,7 +172,7 @@ impl Remote {
             });
         }
         questions.sort_by_key(Question::cursor);
-        Ok((issue, questions))
+        Ok(questions)
     }
 
     async fn questions(&self, args: ListArgs) -> anyhow::Result<Value> {
@@ -173,32 +183,58 @@ impl Remote {
                 "limit must be between 1 and 50"
             )
         );
-        let (issue, questions) = self
-            .pending_questions(args.project_id, args.workspace_id, args.session_id)
-            .await?;
-        let start = match args.cursor {
-            Some(cursor) => {
-                questions
-                    .iter()
-                    .position(|q| q.cursor() == cursor)
-                    .ok_or_else(|| {
-                        anyhow::anyhow!(
-                            "Question cursor expired or changed; refresh pending questions"
-                        )
-                    })?
-                    + 1
+        if let Some(p) = args.project_id {
+            self.require_project(p).await?;
+        }
+        let sql = format!(
+            "{} SELECT s.id,w.id,w.project_id,w.issue_id FROM sessions s JOIN visible w ON w.id=s.workspace_id WHERE (?2 IS NULL OR w.project_id=?2) AND (?3 IS NULL OR w.id=?3) AND (?4 IS NULL OR s.id=?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.id=?5)) ORDER BY s.id",
+            super::read::VISIBLE_WORKSPACES
+        );
+        let sessions: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>)> =
+            sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(self.visible_projects())
+                .bind(args.project_id)
+                .bind(args.workspace_id)
+                .bind(args.session_id)
+                .bind(args.run_id)
+                .fetch_all(&self.pool)
+                .await?;
+        ensure!(
+            args.session_id.is_none() || !sessions.is_empty(),
+            super::errors::rejection(utils::mcp_error::Category::NotFound)
+        );
+        let mut items = Vec::new();
+        let mut after = args.cursor.is_none();
+        let mut last = None;
+        for (session, workspace, project, issue) in sessions {
+            for question in self.session_questions(workspace, session).await? {
+                if args.run_id.is_some_and(|r| r != question.run)
+                    || args.kind.is_some_and(|k| k != question.kind)
+                {
+                    continue;
+                }
+                let key = question.cursor();
+                if !after {
+                    after = args.cursor.as_ref() == Some(&key);
+                    continue;
+                }
+                if items.len() == args.limit as usize {
+                    return Ok(json!({"items":items,"has_more":true,"next_cursor":last}));
+                }
+                let title = question.content["title"]
+                    .as_str()
+                    .or_else(|| question.content["prompt"].as_str())
+                    .or_else(|| question.content["tool_name"].as_str())
+                    .unwrap_or("Execution approval");
+                items.push(json!({"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":session,"workspace_id":workspace,"issue_id":issue,"project_id":project,"scope":question.content["scope"],"state":question.content["state"],"title_preview":title.chars().take(500).collect::<String>(),"preview_truncated":title.chars().count()>500,"revision":question.revision(),"delivery_status":question.delivery_status,"requires_lvk":question.content["requires_lvk"]==true,"url":self.workspace_link(project,issue,workspace)}));
+                last = Some(key);
             }
-            None => 0,
-        };
-        let end = (start + args.limit as usize).min(questions.len());
-        let more = end < questions.len();
-        let items = questions[start..end].iter().map(|question| {
-            let title = question.content["title"].as_str().or_else(||question.content["prompt"].as_str()).or_else(||question.content["tool_name"].as_str()).unwrap_or("Execution approval");
-            json!({"question_id":question.id,"kind":question.kind,"agent_run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"issue_id":issue,"project_id":args.project_id,"scope":question.content["scope"],"state":question.content["state"],"title_preview":title.chars().take(500).collect::<String>(),"preview_truncated":title.chars().count()>500,"revision":question.revision(),"delivery_status":question.delivery_status,"requires_lvk":question.content["requires_lvk"]==true,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id)})
-        }).collect::<Vec<_>>();
-        Ok(
-            json!({"items":items,"has_more":more,"next_cursor":if more {Some(questions[end-1].cursor())} else {None},"observed_at":chrono::Utc::now()}),
-        )
+        }
+        ensure!(
+            after,
+            super::errors::rejection(utils::mcp_error::Category::Conflict)
+        );
+        Ok(json!({"items":items,"has_more":false,"next_cursor":null}))
     }
 
     async fn question(&self, args: DetailArgs) -> anyhow::Result<Value> {
@@ -219,7 +255,17 @@ impl Remote {
         let (issue, questions) = self
             .pending_questions(args.project_id, args.workspace_id, args.session_id)
             .await?;
-        let question = questions.into_iter().find(|q|q.run==args.agent_run_id && q.id==args.question_id && q.kind==args.kind).ok_or_else(||anyhow::anyhow!("Question is answered, expired, or belongs to another target; refresh pending questions"))?;
+        let question = questions.into_iter().find(|q| {
+            q.run == args.agent_run_id && q.id == args.question_id && q.kind == args.kind
+        });
+        let state = if args.kind == Kind::Approval {
+            Some(super::execution_approvals::status(self,json!({"project_id":args.project_id,"workspace_id":args.workspace_id,"session_id":args.session_id,"agent_run_id":args.agent_run_id,"approval_id":args.question_id})).await?)
+        } else {
+            None
+        };
+        let Some(question) = question else {
+            return state.ok_or_else(||anyhow::anyhow!("Question is answered, expired, or belongs to another target; refresh pending questions"));
+        };
         let revision = question.revision();
         ensure!(
             args.expected_revision
@@ -241,7 +287,7 @@ impl Remote {
         );
         let end = (args.offset as usize + args.limit as usize).min(total);
         Ok(
-            json!({"question_id":question.id,"kind":question.kind,"agent_run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"project_id":args.project_id,"revision":revision,"format":"json","content":text.chars().skip(args.offset as usize).take(args.limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"requires_lvk":question.content["requires_lvk"]==true,"delivery_status":question.delivery_status,"url":self.config.workspace_url(args.project_id,issue,args.workspace_id)}),
+            json!({"approval_status":state,"question_id":question.id,"kind":question.kind,"run_id":question.run,"session_id":args.session_id,"workspace_id":args.workspace_id,"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"revision":revision,"format":"json","content":text.chars().skip(args.offset as usize).take(args.limit as usize).collect::<String>(),"offset":args.offset,"has_more":end<total,"next_offset":if end<total {Some(end)} else {None},"requires_lvk":question.content["requires_lvk"]==true,"delivery_status":question.delivery_status,"url":self.workspace_link((!args.project_id.is_nil()).then_some(args.project_id),issue,args.workspace_id)}),
         )
     }
 }

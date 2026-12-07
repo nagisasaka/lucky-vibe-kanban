@@ -29,20 +29,30 @@ use crate::{
 };
 
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ReadArgs {
-    #[serde(flatten)]
-    target: Target,
-    /// Optional command_id returned by get_operation. Delivery is not completion.
-    command_id: Option<Uuid>,
+#[serde(rename_all = "snake_case")]
+enum GoalAction {
+    Pause,
+    Resume,
+    Clear,
 }
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct WriteArgs {
+struct CancelArgs {
     #[serde(flatten)]
     target: Target,
     request_id: Uuid,
-    /// Copy revision from get_goal; refresh after any concurrent Goal change.
+    reason: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WriteArgs {
+    action: GoalAction,
+    #[serde(flatten)]
+    target: Target,
+    request_id: Uuid,
+    /// Copy revision from get_run; refresh after any concurrent Goal change.
     expected_revision: String,
 }
 #[derive(Clone, Copy, Debug)]
@@ -65,7 +75,7 @@ impl Action {
                 token_budget: None,
             },
             Self::Cancel => AgentRunPortCommand::Cancel {
-                reason: "Explicit MCP Goal run cancellation".into(),
+                reason: "Explicit MCP run cancellation".into(),
             },
             Self::Clear => AgentRunPortCommand::GoalClear,
         }
@@ -73,35 +83,18 @@ impl Action {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut result = vec![definition::<ReadArgs>(
-        "get_goal",
-        "Read the selected Goal's recorded status, accounting, run lifecycle, revision and optional command delivery. is_current_run=false means historical state. This is the same persisted projection used by the UI, not a live provider RPC. Read objective with get_execution(section=goal).",
-    )];
-    for (name, description) in [
-        (
-            "pause_goal",
-            "Pause the current active Goal through the UI GoalUpdate command; keeps its objective, budget and accounting. Does not prove the current turn stopped.",
+    let mut result = Vec::new();
+    for tool in [
+        definition::<WriteArgs>(
+            "control_goal",
+            "Pause, resume or clear the selected Goal using its observed revision from get_run. A terminal resume continues the saved Goal in the same Session.",
         ),
-        (
-            "resume_goal",
-            "Resume a paused, blocked (after resolving its cause), usageLimited or budgetLimited Goal. Does not remove limits or resolve approvals. For a finished run, uses the UI /goal resume follow-up in the same Codex Session, retaining its provider Goal and saved permissions (PLAN becomes SUPERVISED). Never creates a new objective.",
-        ),
-        (
-            "cancel_goal",
-            "Request cancellation of the current Goal's AgentRun through the UI Cancel path. This stops execution, not marks the Goal complete or clears it. The provider may retain a saved Goal.",
-        ),
-        (
-            "clear_goal",
-            "Permanently clear the current Goal through the UI Clear Goal command. This ends Goal management, not marks achievement or proves run termination. There is deliberately no finish-as-success operation.",
+        definition::<CancelArgs>(
+            "cancel_run",
+            "Request cancellation of this current Run. Acceptance does not establish termination or process containment.",
         ),
     ] {
-        let tool = definition::<WriteArgs>(
-            name,
-            &format!(
-                "{description} Requires the latest run and get_goal revision. Preserve request_id and identical input on retry. Read get_operation, then get_goal with its command_id (or newly returned agent_run_id). Receipt success means request delivery only; run/Goal terminal states are separate."
-            ),
-        );
-        let mut value = serde_json::to_value(tool).expect("schema");
+        let mut value = serde_json::to_value(tool).unwrap();
         value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
         value["_meta"] =
             json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -146,7 +139,7 @@ pub(super) async fn observation(
         None
     };
     Ok(
-        json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id,
+        json!({"project_id":target.project(),"workspace_id":target.workspace_id,"session_id":target.session_id,"run_id":target.agent_run_id,
         "revision":revision,"is_current_run":row.try_get::<bool,_>("current_run")?,"run_status":status,"run_terminal":terminal(&status),
         "projection_status":row.try_get::<String,_>("projection_status")?,"state_projection_status":row.try_get::<Option<String>,_>("state_projection")?,"provider_id":row.try_get::<String,_>("provider_id")?,
         "goal_status":goal,"goal_complete":goal.as_deref()==Some("complete"),"goal_present":goal.is_some(),
@@ -161,6 +154,10 @@ pub(super) async fn validate(
     action: Action,
     revision: &str,
 ) -> Result<bool, ApiError> {
+    if matches!(action, Action::Cancel) {
+        validate_run(pool, target, false).await?;
+        return Ok(false);
+    }
     let state = observation(pool, target, None).await?;
     let finished = state["run_terminal"] == true;
     validate_run(pool, target, finished).await?;
@@ -186,7 +183,7 @@ pub(super) async fn validate(
         || state["state_projection_status"] != "current"
     {
         return Err(ApiError::Conflict(
-            "Goal state changed or this action is unavailable; refresh get_goal".into(),
+            "Goal state changed or this action is unavailable; refresh get_run".into(),
         ));
     }
     Ok(finished)
@@ -244,7 +241,7 @@ pub(super) async fn dispatch(
                 resume_session_id: None,
                 resume_scope_path: None,
             },
-            Some((target.agent_run_id, Some(target.project_id))),
+            Some((target.agent_run_id, target.project())),
         )
         .await?
         .0
@@ -258,7 +255,11 @@ pub(super) async fn dispatch(
         deployment,
         target.agent_run_id,
         identity(operation, format!("mcp:{operation}")),
-        action.command(),
+        if matches!(action, Action::Cancel) && !revision.is_empty() {
+            AgentRunPortCommand::Cancel { reason: revision }
+        } else {
+            action.command()
+        },
     )
     .await?;
     Ok(
@@ -279,13 +280,6 @@ pub(super) async fn call(
             "Read permission required"
         )
     );
-    if name == "get_goal" {
-        let args: ReadArgs = arguments(input)?;
-        remote
-            .require_workspace(args.target.project_id, args.target.workspace_id)
-            .await?;
-        return Ok(observation(&remote.pool, &args.target, args.command_id).await?);
-    }
     ensure!(
         principal.allows("lvk:write"),
         super::errors::rejection_with_message(
@@ -293,30 +287,39 @@ pub(super) async fn call(
             "Read and write permissions required"
         )
     );
-    let args: WriteArgs = arguments(input.clone())?;
-    let action = match name {
-        "pause_goal" => Action::Pause,
-        "resume_goal" => Action::Resume,
-        "cancel_goal" => Action::Cancel,
-        "clear_goal" => Action::Clear,
-        _ => return Err(super::errors::rejection(Category::Validation)),
+    let (target, request_id, action, revision) = if name == "cancel_run" {
+        let args: CancelArgs = arguments(input.clone())?;
+        (
+            args.target,
+            args.request_id,
+            Action::Cancel,
+            args.reason.unwrap_or_default(),
+        )
+    } else {
+        let args: WriteArgs = arguments(input.clone())?;
+        let action = match args.action {
+            GoalAction::Pause => Action::Pause,
+            GoalAction::Resume => Action::Resume,
+            GoalAction::Clear => Action::Clear,
+        };
+        (args.target, args.request_id, action, args.expected_revision)
     };
     remote
-        .require_workspace(args.target.project_id, args.target.workspace_id)
+        .require_runtime_workspace(target.project_id, target.workspace_id)
         .await?;
     let runtime = remote
         .runtime
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let owned = remote.clone();
-    let receipt = remote.operations().submit(remote.principal_key(principal),args.request_id,args.target.project_id,name.into(),input,json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id}),move |operation| async move {
-        if validate(&owned.pool,&args.target,action,&args.expected_revision).await.is_err() {
-            return ("failed",json!({"code":"goal_state_conflict","message":"Refresh get_goal; target, revision or lifecycle changed"}));
+    let receipt = remote.operations().submit(remote.principal_key(principal),request_id,target.project(),name.into(),input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
+        if validate(&owned.pool,&target,action,&revision).await.is_err() {
+            return ("failed",json!({"code":"goal_state_conflict","message":"Refresh get_run; target, revision or lifecycle changed"}));
         }
-        match runtime.goal(args.target,operation,action,args.expected_revision).await {
+        match runtime.goal(target,operation,action,revision).await {
             Ok(value)=>("succeeded",value),
             Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
-            Err(_)=>("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_goal before a new request; delivery may already have occurred"})),
+            Err(_)=>("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_run before a new request; delivery may already have occurred"})),
         }
     }).await?;
     Ok(remote.receipt_value(receipt))

@@ -30,7 +30,7 @@ within the permissions enforced by LVK and the conversation host.
   Use the Project’s `statuses` for status IDs and `list_project_sessions` to locate
   active work and unanswered questions across the Project.
 - For discussion or status, read only the needed summaries. Use `list_issues`,
-  `list_issue_workspaces`, `get_workspace` and `list_workspace_runs` to select an
+  `list_workspaces`, `get_workspace` and `list_runs` to select an
   exact attempt. Fetch details only when needed and honour pagination/revisions.
 - To recall earlier work or check for duplicates, use [Issue discovery](references/issue-discovery.md).
 - Both MCP transports require the Project's explicit `status_id`. Honour an
@@ -53,17 +53,17 @@ within the permissions enforced by LVK and the conversation host.
   move it from TODO to Ready, and start without asking again. Before
   `update_issue`, read `get_issue` and preserve still-valid requirements. Use
   its `edit_token` unchanged for edits. On conflict, re-read and reconcile your intended changes before retrying.
-  Inspect `get_execution_defaults`, `list_project_repositories` and
+  Inspect `get_settings(scope="global")`, `list_project_repositories` and
   `list_repository_branches`, then use `start_workspace` with the current Issue
   revision when a new Workspace is needed. Additional columns are manually managed.
   Preserve the configured executor and native execution mode; do not
   force a model or simulate Goal by adding `/goal` to a prompt.
 - To change existing work, refresh its exact Workspace, Session and run. Use
-  `steer_execution` for a live run or `continue_execution` for a terminal run.
+  `steer_run` for a live run or `continue_session` for a terminal run.
   Do not silently create another attempt. Inspect `list_run_commands` and
   `get_run_command` when direct LVK/Codex instructions may supersede the chat.
 - Codex PLAN ends with a plan and keeps the Issue's column. Read it with
-  `get_execution(section="plan")`. When implementation is authorized, send
+  `get_run(section="plan")`. When implementation is authorized, send
   the current instruction in a separate CODE or GOAL Run.
 - After starting PLAN, share the Workspace link where the human can answer
   questions. Check pending questions when the human reports one or asks for
@@ -86,7 +86,7 @@ within the permissions enforced by LVK and the conversation host.
 - Return the acceptance IDs and LVK links, then end the request. Acceptance or
   command delivery does not mean implementation is complete. Retrieve progress
   when the user asks; do not start a polling loop or promise automatic notices.
-- For results, consult `get_execution` and the selected code/diff or
+- For results, consult `get_run` and the selected code/diff or
   Auto-merge evidence described in [Result checks](references/result-checks.md).
   Distinguish agent completion, verification, publication and Wiki state.
 - Merge only when requested. Read current candidates with
@@ -248,34 +248,20 @@ report the blocker before implementation.
 
 ## Next-Run settings and engine selection
 
-For a new Workspace, pass optional `model_id` and `reasoning_id` to
-`start_workspace`; for a new Session use remote `start_session`, or stdio
-`create_session` followed by its first `run_session_prompt`. On that first
-stdio prompt pass the fields directly, not in next-Run `overrides`. Omission or
-`null` preserves each existing profile/provider default; empty strings and
-surrounding whitespace are invalid. `engine` / `executor` selects the provider,
-while `model_id` selects a model within it. Supported initial `execution_mode`,
-including Goal, may be selected on those launch calls. Before launch inspect
-remote `list_execution_models` with the Project and repository or Workspace, or stdio
-`get_initial_model_capabilities` with a repository or Workspace. Discovery uses
-that directory's provider configuration; without a directory the stdio read uses
-the server current directory. For a new Workspace, repository discovery is provisional: the actual Workspace
-root is checked before Session creation. A rejection can leave the Workspace,
-but no Session or Run. Discovery failure or an unsupported combination rejects
-an explicit selection. These are initial settings, distinct from the
-next-Run changes below. Read the saved configuration after acceptance; it is not
-proof of an unobserved provider choice. Reuse the identical request and ID after
-an uncertain response.
+Use `start_workspace` or `start_session` with optional `engine`, `model_id`,
+`reasoning_id` and `execution_mode`. Check `list_models` in the intended
+repository, Workspace or Session. Omission or null uses configured defaults.
+The server validates explicit settings in the actual working directory.
+If startup fails after creation, inspect the returned IDs and saved state.
 
-Use `continue_execution` with the explicit latest terminal Run, or stdio
-`run_session_prompt` with `agent_run_id`, `project_id` and a stable `request_id`,
-when changing the next Run. `overrides` supports `execution_mode` and
+Use `continue_session` with the Session, latest terminal `expected_run_id`,
+prompt and a stable `request_id` when changing the next Run. `overrides` supports `execution_mode` and
 `reasoning_id`: `{"action":"set","value":...}` sets one field and
 `{"action":"reset"}` removes its saved override and uses preset/provider defaults.
 Omitted fields preserve
 saved settings; `null` is invalid. Read the accepted receipt and execution settings;
 LVK launch configuration is not proof of a provider's unobserved internal choice.
-Check provider/model/CLI capabilities first with `get_session_execution_settings`
+Check provider/model/CLI capabilities first with `list_models`
 (available through remote and stdio MCP). Unsupported values and native-adopted
 configuration changes fail; do not bypass them or retry with a new identity after
 an uncertain response. Steer adds text to the live Run and does not apply settings.
@@ -283,12 +269,7 @@ An active Run, stale target or queued work must be resolved explicitly.
 For stdio checked continuation, resend the identical full request with the same
 request_id to recover its latest receipt; never use a new ID for an unknown outcome.
 
-For an engine change, create a new Session in the same Workspace (remote
-`start_session`, stdio `create_session` with `executor`). Remote `start_workspace`
-also accepts optional `engine`; stdio `start_workspace` retains its existing
-required `executor`. Only create a new Workspace when needed. For optional fields,
-omission preserves that entry's existing default behavior. Never rewrite an
-existing Session's engine.
+For an engine change, use `start_session` in the existing Workspace.
 The code state is reused, but native conversations do not transfer across providers.
 Include relevant goals, decisions and remaining work in the new Session's prompt,
 and report its new Session identity. Prefer the existing implementation Session

@@ -23,7 +23,7 @@
     ]
   },
   {
-    "tool": "list_project_sessions",
+    "tool": "list_sessions",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001"
     },
@@ -77,7 +77,7 @@
     ]
   },
   {
-    "tool": "list_issue_workspaces",
+    "tool": "list_workspaces",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
       "issue_id": "00000000-0000-0000-0000-000000000005"
@@ -97,7 +97,7 @@
     ]
   },
   {
-    "tool": "list_workspace_runs",
+    "tool": "list_runs",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
       "workspace_id": "00000000-0000-0000-0000-000000000002"
@@ -107,12 +107,10 @@
     ]
   },
   {
-    "tool": "get_execution",
+    "tool": "get_run",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006",
-      "section": "final_response"
+      "section": "final_response",
+      "run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [
       "lvk:read"
@@ -121,9 +119,7 @@
   {
     "tool": "list_run_commands",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006"
+      "run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [
       "lvk:read"
@@ -132,9 +128,6 @@
   {
     "tool": "get_run_command",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006",
       "command_id": "00000000-0000-0000-0000-000000000007"
     },
     "scopes": [
@@ -155,21 +148,18 @@
   {
     "tool": "get_question",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "session_id": "00000000-0000-0000-0000-000000000004",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006",
       "question_id": "question-fixture",
-      "kind": "async_specification"
+      "kind": "async_specification",
+      "run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [
       "lvk:read"
     ]
   },
   {
-    "tool": "get_execution_defaults",
+    "tool": "get_settings",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001"
+      "scope": "global"
     },
     "scopes": [
       "lvk:read"
@@ -338,13 +328,11 @@
     ]
   },
   {
-    "tool": "get_execution_approval",
+    "tool": "get_question",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "session_id": "00000000-0000-0000-0000-000000000003",
-      "agent_run_id": "00000000-0000-0000-0000-000000000004",
-      "approval_id": "00000000-0000-0000-0000-000000000005"
+      "run_id": "00000000-0000-0000-0000-000000000004",
+      "question_id": "00000000-0000-0000-0000-000000000005",
+      "kind": "approval"
     },
     "scopes": [
       "lvk:read"
@@ -360,10 +348,9 @@
     ]
   },
   {
-    "tool": "get_session_execution_settings",
+    "tool": "get_settings",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
+      "scope": "session",
       "session_id": "00000000-0000-0000-0000-000000000003"
     },
     "scopes": [
@@ -371,7 +358,7 @@
     ]
   },
   {
-    "tool": "list_execution_models",
+    "tool": "list_models",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",
       "workspace_id": "00000000-0000-0000-0000-000000000002"
@@ -419,7 +406,8 @@
           "repository_id": "00000000-0000-0000-0000-000000000003",
           "target_branch": "main"
         }
-      ]
+      ],
+      "name": "Implement the approved Issue"
     },
     "scopes": [
       "lvk:read",
@@ -427,14 +415,11 @@
     ]
   },
   {
-    "tool": "steer_execution",
+    "tool": "steer_run",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "session_id": "00000000-0000-0000-0000-000000000004",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006",
       "request_id": "00000000-0000-0000-0000-000000000007",
-      "prompt": "Apply the agreed fixture change."
+      "prompt": "Apply the agreed fixture change.",
+      "run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [
       "lvk:read",
@@ -442,14 +427,12 @@
     ]
   },
   {
-    "tool": "continue_execution",
+    "tool": "continue_session",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
       "session_id": "00000000-0000-0000-0000-000000000004",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006",
       "request_id": "00000000-0000-0000-0000-000000000007",
-      "prompt": "Apply the agreed fixture change."
+      "prompt": "Apply the agreed fixture change.",
+      "expected_run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [
       "lvk:read",
@@ -459,15 +442,12 @@
   {
     "tool": "answer_question",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "session_id": "00000000-0000-0000-0000-000000000004",
-      "agent_run_id": "00000000-0000-0000-0000-000000000006",
       "request_id": "00000000-0000-0000-0000-000000000007",
       "question_id": "question-fixture",
       "kind": "async_specification",
       "expected_revision": "fixture-revision",
-      "answer": "Use option A."
+      "answer": "Use option A.",
+      "run_id": "00000000-0000-0000-0000-000000000006"
     },
     "scopes": [
       "lvk:read",
@@ -518,11 +498,8 @@
   {
     "tool": "list_run_events",
     "arguments": {
-      "project_id": "00000000-0000-0000-0000-000000000001",
-      "workspace_id": "00000000-0000-0000-0000-000000000002",
-      "session_id": "00000000-0000-0000-0000-000000000003",
-      "agent_run_id": "00000000-0000-0000-0000-000000000004",
-      "limit": 20
+      "limit": 20,
+      "run_id": "00000000-0000-0000-0000-000000000004"
     },
     "scopes": [
       "lvk:read"

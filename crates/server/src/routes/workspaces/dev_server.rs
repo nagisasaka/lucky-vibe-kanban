@@ -183,6 +183,20 @@ pub(crate) async fn require_target(
     }
     Ok(())
 }
+async fn require_runtime_target(
+    pool: &sqlx::SqlitePool,
+    project: Uuid,
+    workspace: Uuid,
+) -> Result<(), ApiError> {
+    let owners:Vec<Uuid>=sqlx::query_scalar("SELECT project_id FROM local_workspace_links WHERE workspace_id=?1 UNION SELECT project_id FROM integration_runs WHERE workspace_id=?1").bind(workspace).fetch_all(pool).await?;
+    let belongs = owners.as_slice() == (!project.is_nil()).then_some(project).as_slice();
+    if !belongs {
+        return Err(ApiError::Conflict(
+            "Workspace does not belong to Project".into(),
+        ));
+    }
+    Ok(())
+}
 
 pub(crate) async fn process_records(
     pool: &sqlx::SqlitePool,
@@ -203,7 +217,7 @@ pub(crate) async fn status(
     workspace: Uuid,
 ) -> Result<Value, ApiError> {
     let pool = &deployment.db().pool;
-    require_target(pool, project, workspace).await?;
+    require_runtime_target(pool, project, workspace).await?;
     let current = Workspace::find_by_id(pool, workspace)
         .await?
         .ok_or(ApiError::Workspace(
@@ -250,7 +264,7 @@ async fn change_admitted(
     workspace: Uuid,
     start: bool,
 ) -> Result<Value, ApiError> {
-    require_target(&deployment.db().pool, project, workspace).await?;
+    require_runtime_target(&deployment.db().pool, project, workspace).await?;
     let current = validate(deployment, workspace).await?;
     let mut failure = None;
     let mut effects_possible = false;
@@ -352,6 +366,7 @@ async fn read(
     State(d): State<DeploymentImpl>,
     Query(t): Query<Target>,
 ) -> Result<Json<utils::response::ApiResponse<Value>>, ApiError> {
+    require_target(&d.db().pool, t.project_id, w.id).await?;
     Ok(Json(utils::response::ApiResponse::success(
         status(&d, t.project_id, w.id).await?,
     )))

@@ -35,6 +35,13 @@ pub(super) struct Target {
     /// The explicitly selected latest run in this Session.
     pub agent_run_id: Uuid,
 }
+impl Target {
+    // The existing runtime represents an unlinked target with nil. Its receipt
+    // and URL use the actual nullable Project association.
+    pub(super) fn project(&self) -> Option<Uuid> {
+        (!self.project_id.is_nil()).then_some(self.project_id)
+    }
+}
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ChangeArgs {
@@ -72,6 +79,9 @@ pub(super) enum Change {
 
 #[async_trait]
 pub(super) trait RuntimeActions: Send + Sync {
+    fn deployment(&self) -> Option<&DeploymentImpl> {
+        None
+    }
     async fn help(&self, _action: &str, _args: Value) -> Result<Value, ApiError> {
         Err(ApiError::Conflict("Help runtime unavailable".into()))
     }
@@ -166,6 +176,9 @@ pub(super) fn identity(operation: Uuid, key: String) -> agent_runs::AgentRunCont
 
 #[async_trait]
 impl RuntimeActions for ExistingRuntime {
+    fn deployment(&self) -> Option<&DeploymentImpl> {
+        Some(&self.0)
+    }
     async fn help(&self, action: &str, args: Value) -> Result<Value, ApiError> {
         if action == "ask_help" {
             let request =
@@ -393,7 +406,7 @@ impl RuntimeActions for ExistingRuntime {
             }
             Kind::Approval => {
                 return Err(ApiError::Forbidden(
-                    "Use decide_execution_approval for execution decisions".into(),
+                    "Use decide_approval for execution decisions".into(),
                 ));
             }
         };
@@ -428,21 +441,10 @@ async fn validate_target(
     terminal: bool,
     approval: bool,
 ) -> Result<(), ApiError> {
-    let belongs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=? AND l.project_id=?)")
-        .bind(target.workspace_id).bind(target.project_id).fetch_one(pool).await?;
-    let unlinked_internal_target = target.project_id.is_nil()
-        && !sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS(SELECT 1 FROM local_workspace_links WHERE workspace_id=?)",
-        )
-        .bind(target.workspace_id)
-        .fetch_one(pool)
-        .await?;
-    // Remote adapters require a real Project first. Only the internal adapter
-    // can retain the legacy unlinked Workspace case; this is not a scope grant.
-    if !belongs && !unlinked_internal_target {
-        return Err(ApiError::Conflict(
-            "Workspace no longer belongs to the selected Project".into(),
-        ));
+    let owners:Vec<Uuid>=sqlx::query_scalar("SELECT l.project_id FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=?1 UNION SELECT project_id FROM integration_runs WHERE workspace_id=?1")
+        .bind(target.workspace_id).fetch_all(pool).await?;
+    if owners.as_slice() != target.project().as_slice() {
+        return Err(ApiError::Conflict("Workspace membership changed".into()));
     }
     let row=sqlx::query("SELECT r.id,r.workspace_id,r.status,s.workspace_id AS session_workspace FROM agent_runs r JOIN sessions s ON s.id=r.session_id WHERE r.session_id=? ORDER BY r.created_at DESC,r.rowid DESC LIMIT 1")
         .bind(target.session_id).fetch_optional(pool).await?.ok_or_else(||ApiError::Conflict("Session has no current run".into()))?;
@@ -486,21 +488,21 @@ async fn validate_target(
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![
         definition::<ChangeArgs>(
-            "steer_execution",
+            "steer_run",
             "Send an explicit new instruction to the selected current running Session. Returns an operation receipt; delivery does not prove implementation. Do not answer a specification question with this tool.",
         ),
         definition::<ChangeArgs>(
-            "continue_execution",
+            "continue_session",
             "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, action=reset removes an override, null is invalid. Engine changes require a new Session. Review investigates and reports. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
         ),
         definition::<AnswerArgs>(
             "answer_question",
-            "Answer exactly one current specification question after reading get_question. Requires its ID, kind, run and revision. Already answered or changed questions conflict; execution approvals use decide_execution_approval.",
+            "Answer exactly one current specification question after reading get_question. Requires its ID, kind, run and revision. Already answered or changed questions conflict; execution approvals use decide_approval.",
         ),
     ];
     for tool in &mut tools {
         let mut value = serde_json::to_value(&*tool).expect("tool schema");
-        if tool.name == "steer_execution"
+        if tool.name == "steer_run"
             && let Some(properties) = value["inputSchema"]["properties"].as_object_mut()
         {
             properties.remove("overrides");
@@ -574,7 +576,7 @@ pub(super) async fn call(
             args.kind != Kind::Approval,
             super::errors::rejection_with_message(
                 utils::mcp_error::Category::Permission,
-                "Specification answers cannot grant execution permission; use decide_execution_approval"
+                "Specification answers cannot grant execution permission; use decide_approval"
             )
         );
         ensure!(
@@ -585,9 +587,9 @@ pub(super) async fn call(
             )
         );
         remote
-            .require_workspace(args.target.project_id, args.target.workspace_id)
+            .require_runtime_workspace(args.target.project_id, args.target.workspace_id)
             .await?;
-        remote.operations().submit(actor.clone(),args.request_id,args.target.project_id,name.into(),input,json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id,"question_id":args.question_id}),move |operation| async move {
+        remote.operations().submit(actor.clone(),args.request_id,args.target.project(),name.into(),input,json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id,"question_id":args.question_id}),move |operation| async move {
             if let Err(error)=validate_run(&owned.pool,&args.target,false).await {return failure(error);}
             let pending=owned.pending_questions(args.target.project_id,args.target.workspace_id,args.target.session_id).await;
             let Ok((issue,questions))=pending else {return ("failed",json!({"code":"question_state_unavailable"}));};
@@ -599,7 +601,7 @@ pub(super) async fn call(
                 return ("failed",json!({"code":"question_identity_unavailable"}));
             }
             let event = question.event_id;
-            let url=owned.config.workspace_url(args.target.project_id,issue,args.target.workspace_id);
+            let url=owned.workspace_link(args.target.project(),issue,args.target.workspace_id);
             match dispatch.answer(args.target,operation,args.question_id,args.answer,args.kind,format!("mcp:{actor}"),event).await {
                 Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
                 Err(_error)=>dispatch_failure(),
@@ -609,7 +611,7 @@ pub(super) async fn call(
         let args: ChangeArgs = arguments(input.clone())?;
 
         ensure!(
-            name != "steer_execution" || input.get("overrides").is_none(),
+            name != "steer_run" || input.get("overrides").is_none(),
             super::errors::rejection_with_message(
                 Category::Validation,
                 "Steering accepts text only; continue a finished run to change settings"
@@ -617,8 +619,8 @@ pub(super) async fn call(
         );
         text(&args.prompt)?;
         let kind = match name {
-            "steer_execution" => Change::Steer,
-            "continue_execution" => Change::Continue(args.overrides.clone()),
+            "steer_run" => Change::Steer,
+            "continue_session" => Change::Continue(args.overrides.clone()),
             _ => return Err(super::errors::rejection(Category::Validation)),
         };
         ensure!(
@@ -629,9 +631,9 @@ pub(super) async fn call(
             )
         );
         let issue = remote
-            .require_workspace(args.target.project_id, args.target.workspace_id)
+            .require_runtime_workspace(args.target.project_id, args.target.workspace_id)
             .await?;
-        remote.operations().submit(actor,args.request_id,args.target.project_id,name.into(),input,json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id}),move |operation| async move {
+        remote.operations().submit(actor,args.request_id,args.target.project(),name.into(),input,json!({"workspace_id":args.target.workspace_id,"session_id":args.target.session_id,"agent_run_id":args.target.agent_run_id}),move |operation| async move {
             if let Err(error)=validate_run(&owned.pool,&args.target,matches!(kind,Change::Continue(_))).await {return failure(error);}
             let kind = match dispatch.prepare_change(&args.target, kind).await {
                 Ok(kind) => kind,
@@ -643,7 +645,7 @@ pub(super) async fn call(
                     return ("failed",json!({"code":"configuration_rejected","message":message,"execution_accepted":false}));
                 }
             };
-            let url=owned.config.workspace_url(args.target.project_id,issue,args.target.workspace_id);
+            let url=owned.workspace_link(args.target.project(),issue,args.target.workspace_id);
             match dispatch.change(args.target,operation,args.prompt,kind).await {
                 Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
                 Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),

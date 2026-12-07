@@ -31,8 +31,11 @@ pub(super) fn text_limit() -> u32 {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct WorkspaceListArgs {
-    project_id: Uuid,
-    issue_id: Uuid,
+    project_id: Option<Uuid>,
+    issue_id: Option<Uuid>,
+    archived: Option<bool>,
+    issue_unlinked: Option<bool>,
+    project_unassigned: Option<bool>,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
@@ -59,8 +62,8 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         super::native_issue::tool(),
         definition::<WorkspaceListArgs>(
-            "list_issue_workspaces",
-            "List every attempt for one Issue in pages up to 50. Choose an explicit Workspace; do not assume all attempts should be continued or merged.",
+            "list_workspaces",
+            "List Workspaces by Project, Issue, archive state or missing membership. Omitted filters include linked and unlinked Workspaces.",
         ),
     ]
 }
@@ -96,7 +99,7 @@ pub(super) async fn call_with_context(
             remote.issues(project, page, filters, query).await
         }
         super::native_issue::NAME => super::native_issue::get(remote, binding, args).await,
-        "list_issue_workspaces" => remote.issue_workspaces(arguments(args)?).await,
+        "list_workspaces" => remote.issue_workspaces(arguments(args)?).await,
         _ => Err(super::errors::rejection(Category::Validation)),
     }
 }
@@ -112,7 +115,68 @@ pub(super) fn page(items: Vec<Value>, limit: u32) -> Value {
     json!({"items":items,"has_more":more,"next_cursor":next,"observed_at":chrono::Utc::now(),"consistency":"live; restart listing after concurrent changes"})
 }
 
+pub(super) const VISIBLE_WORKSPACES: &str = include_str!("sql/visible_workspaces.sql");
+
 impl Remote {
+    pub(super) fn visible_projects(&self) -> String {
+        json!(
+            self.config
+                .project_ids
+                .iter()
+                .map(|p| p.simple().to_string())
+                .collect::<Vec<_>>()
+        )
+        .to_string()
+    }
+
+    pub(super) fn workspace_link(
+        &self,
+        project: Option<Uuid>,
+        issue: Option<Uuid>,
+        workspace: Uuid,
+    ) -> String {
+        match project.zip(issue) {
+            Some((p, i)) => self.config.workspace_url(p, i, workspace),
+            None => format!("{}/workspaces/{workspace}", self.config.public_base_url),
+        }
+    }
+
+    pub(super) async fn require_runtime_workspace(
+        &self,
+        project: Uuid,
+        workspace: Uuid,
+    ) -> anyhow::Result<Option<Uuid>> {
+        let (owner, issue) = self.workspace_membership(workspace).await?;
+        ensure!(
+            owner == (!project.is_nil()).then_some(project),
+            super::errors::rejection(Category::NotFound)
+        );
+        Ok(issue)
+    }
+
+    pub(super) async fn workspace_membership(
+        &self,
+        id: Uuid,
+    ) -> anyhow::Result<(Option<Uuid>, Option<Uuid>)> {
+        self.workspace_membership_on(&mut *self.pool.acquire().await?, id)
+            .await
+    }
+
+    pub(super) async fn workspace_membership_on(
+        &self,
+        conn: &mut SqliteConnection,
+        id: Uuid,
+    ) -> anyhow::Result<(Option<Uuid>, Option<Uuid>)> {
+        let sql =
+            format!("{VISIBLE_WORKSPACES} SELECT project_id,issue_id FROM visible WHERE id=?2");
+        sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(self.visible_projects())
+            .bind(id)
+            .fetch_optional(conn)
+            .await?
+            .ok_or_else(|| super::errors::rejection(Category::NotFound))
+    }
+
     pub(super) async fn require_project(&self, project: Uuid) -> anyhow::Result<()> {
         self.require_project_on(&mut *self.pool.acquire().await?, project)
             .await
@@ -225,28 +289,38 @@ impl Remote {
     }
 
     async fn issue_workspaces(&self, args: WorkspaceListArgs) -> anyhow::Result<Value> {
-        self.require_issue(args.project_id, args.issue_id).await?;
         ensure!(
             (1..=50).contains(&args.limit),
+            super::errors::rejection(Category::Validation)
+        );
+        let filter = "SELECT * FROM visible WHERE (?2 IS NULL OR project_id=?2) AND (?3 IS NULL OR issue_id=?3) AND (?4 IS NULL OR archived=?4) AND (?5 IS NULL OR (issue_id IS NULL)=?5) AND (?6 IS NULL OR (project_id IS NULL)=?6)";
+        let sql = format!(
+            "{VISIBLE_WORKSPACES}, filtered AS ({filter}), slice AS (SELECT id,project_id,issue_id,substr(name,1,500) AS name,archived,pinned,updated_at FROM filtered WHERE ?7 IS NULL OR id>?7 ORDER BY id LIMIT ?8) SELECT slice.*, (?7 IS NULL OR EXISTS(SELECT 1 FROM filtered WHERE id=?7)) AS valid_cursor FROM (SELECT 1) LEFT JOIN slice ON true ORDER BY id"
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(self.visible_projects())
+            .bind(args.project_id)
+            .bind(args.issue_id)
+            .bind(args.archived)
+            .bind(args.issue_unlinked)
+            .bind(args.project_unassigned)
+            .bind(args.cursor)
+            .bind(args.limit + 1)
+            .fetch_all(&self.pool)
+            .await?;
+        ensure!(
+            rows.first()
+                .is_some_and(|r| r.get::<bool, _>("valid_cursor")),
             super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "limit must be between 1 and 50"
+                Category::Conflict,
+                "Stale or foreign Workspace cursor; restart listing"
             )
         );
-        if let Some(cursor) = args.cursor {
-            ensure!(
-                self.require_workspace(args.project_id, cursor).await? == args.issue_id,
-                super::errors::rejection_with_message(
-                    utils::mcp_error::Category::Validation,
-                    "Cursor belongs to another Issue; restart listing"
-                )
-            );
-        }
-        let rows = sqlx::query("SELECT w.id,substr(w.name,1,500) AS name,w.archived,w.pinned,w.updated_at FROM workspaces w JOIN local_workspace_links l ON l.workspace_id=w.id WHERE l.project_id=? AND l.issue_id=? AND (? IS NULL OR w.id>?) ORDER BY w.id LIMIT ?")
-            .bind(args.project_id).bind(args.issue_id).bind(args.cursor).bind(args.cursor).bind(args.limit+1).fetch_all(&self.pool).await?;
-        let items = rows.into_iter().map(|row| -> anyhow::Result<Value> {
+        let items = rows.into_iter().filter(|r|r.get::<Option<Uuid>,_>("id").is_some()).map(|row| -> anyhow::Result<Value> {
             let id: Uuid = row.try_get("id")?;
-            Ok(json!({"id":id,"issue_id":args.issue_id,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"url":self.config.workspace_url(args.project_id,args.issue_id,id)}))
+            let project:Option<Uuid>=row.try_get("project_id")?;
+            let issue:Option<Uuid>=row.try_get("issue_id")?;
+            Ok(json!({"id":id,"workspace_id":id,"project_id":project,"issue_id":issue,"name":row.try_get::<Option<String>,_>("name")?,"archived":row.try_get::<bool,_>("archived")?,"pinned":row.try_get::<bool,_>("pinned")?,"updated_at":row.try_get::<String,_>("updated_at")?,"url":self.workspace_link(project,issue,id)}))
         }).collect::<anyhow::Result<Vec<_>>>()?;
         Ok(page(items, args.limit))
     }

@@ -503,6 +503,17 @@ impl Workspace {
         name: Option<&str>,
     ) -> Result<(), sqlx::Error> {
         let mut tx = pool.begin().await?;
+        Self::update_in(&mut tx, workspace_id, archived, pinned, name).await?;
+        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await
+    }
+
+    pub async fn update_in(
+        conn: &mut sqlx::SqliteConnection,
+        workspace_id: Uuid,
+        archived: Option<bool>,
+        pinned: Option<bool>,
+        name: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
         // Convert empty string to None for name field (to store as NULL)
         let name_value = name.filter(|s| !s.is_empty());
         let name_provided = name.is_some();
@@ -520,9 +531,8 @@ impl Workspace {
             name_value,
             workspace_id
         )
-        .execute(&mut *tx)
+        .execute(conn)
         .await?;
-        crate::ui_changes::commit(tx, pool, crate::ui_changes::UiChange::Workspaces).await?;
         Ok(())
     }
 

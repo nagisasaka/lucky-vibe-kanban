@@ -17,7 +17,6 @@ use executors::profile::{ExecutionMode, ExecutorConfig};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
 use utils::mcp_error::Category;
 use uuid::Uuid;
 
@@ -111,7 +110,8 @@ fn apply_mode(
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct StartSessionArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
+    name: Option<String>,
     workspace_id: Uuid,
     request_id: Uuid,
     /// Omit to use the configured default engine/profile. Changing engine starts a new native conversation.
@@ -140,10 +140,14 @@ struct RepositorySelection {
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct StartArgs {
-    project_id: Uuid,
-    issue_id: Uuid,
+    project_id: Option<Uuid>,
+    issue_id: Option<Uuid>,
+    /// Describe this Workspace's task or approach.
+    name: String,
+    /// Required for unlinked work. For an Issue, omission uses its saved instructions.
+    prompt: Option<String>,
     request_id: Uuid,
-    expected_revision: String,
+    expected_revision: Option<String>,
     /// New Session engine; omitted preserves configured default selection.
     engine: Option<Engine>,
     /// Model for the first Run. Omit or null preserves the existing default; empty strings or surrounding whitespace are invalid.
@@ -153,7 +157,7 @@ struct StartArgs {
     #[schemars(length(min = 1))]
     reasoning_id: Option<String>,
     #[schemars(length(min = 1, max = 10))]
-    repositories: Vec<RepositorySelection>,
+    repositories: Option<Vec<RepositorySelection>>,
     /// Omit to preserve the default mode. Codex and Claude Code REVIEW use the existing execution path for bounded review/investigation: include target, scope and expected findings in the Issue. Report in conversation and stop; implementation requires a separate explicit instruction. Existing permissions still apply. Codex PLAN ends with a plan, and GOAL uses native controls.
     execution_mode: Option<ExecutionMode>,
     #[schemars(range(min = 1))]
@@ -215,13 +219,9 @@ struct CandidateArgs {
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct DefaultsArgs {
-    project_id: Uuid,
-}
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 struct ModelCandidatesArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
+    session_id: Option<Uuid>,
     /// Select exactly one repository or existing Workspace as discovery's working directory.
     repository_id: Option<Uuid>,
     workspace_id: Option<Uuid>,
@@ -261,6 +261,7 @@ pub(super) trait LaunchActions: Send + Sync {
     async fn start_session(
         &self,
         _workspace_id: Uuid,
+        _name: Option<String>,
         _prompt: String,
         _config: ExecutorConfig,
     ) -> Result<Value, ApiError> {
@@ -329,6 +330,7 @@ impl LaunchActions for ExistingLaunch {
     async fn start_session(
         &self,
         workspace_id: Uuid,
+        name: Option<String>,
         prompt: String,
         config: ExecutorConfig,
     ) -> Result<Value, ApiError> {
@@ -337,14 +339,14 @@ impl LaunchActions for ExistingLaunch {
             axum::Json(sessions::CreateSessionRequest {
                 workspace_id,
                 executor: Some(config.executor.to_string()),
-                name: None,
+                name,
             }),
         )
         .await?
         .0
         .into_data()
         .ok_or_else(|| ApiError::Conflict("Session receipt unavailable".into()))?;
-        let run = sessions::start_coding_agent_execution_for_session(
+        let run = match sessions::start_coding_agent_execution_for_session(
             &self.0,
             session.clone(),
             prompt,
@@ -353,7 +355,15 @@ impl LaunchActions for ExistingLaunch {
             None,
             None,
         )
-        .await?;
+        .await
+        {
+            Ok(run) => run,
+            Err(error) => {
+                return Ok(
+                    json!({"workspace_id":workspace_id,"session_id":session.id,"execution_accepted":false,"code":if super::errors::is_todo_run_rejection(&error) {"todo_run_rejected"} else {"initial_run_unconfirmed"},"message":"Inspect this Session’s runs before starting again."}),
+                );
+            }
+        };
         Ok(
             json!({"workspace_id":workspace_id,"session_id":session.id,"agent_run_id":run.agent_run_id,"execution_accepted":true,"new_session":true,"native_conversation_inherited":false,"executor_config":config,"provider_settings_verified":false,"implementation_complete":false}),
         )
@@ -428,7 +438,7 @@ fn commit(value: &str) -> anyhow::Result<()> {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Start an Issue in a new Worktree Workspace. TODO allows REVIEW only; choose Ready for agreed implementation. Uses the configured default executor profile unless engine is explicit. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_execution_models to inspect provider options. This is distinct from changing the next Run of an existing Session. Engine selection starts a new Session and native conversation. Pin the Issue revision and explicit repositories/branches from its current Project preset; historical linked repositories do not extend creation choices. Codex and Claude Code can run REVIEW to investigate the Issue scope, report and stop. REVIEW leaves the Issue in its current column. Goal uses native execution_mode. Returns existing execution admission IDs, not completion; use the original request_id after disconnection.")).unwrap();
+    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Start a named Worktree Workspace. With an Issue, pin its revision; otherwise supply an initial prompt. TODO allows REVIEW only; choose Ready for agreed implementation. Uses the configured default executor profile unless engine is explicit. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_models to inspect provider options. This is distinct from changing the next Run of an existing Session. Engine selection starts a new Session and native conversation. Select repositories/branches from the current Project preset or use its defaults. Codex and Claude Code can run REVIEW to investigate the Issue scope, report and stop. REVIEW leaves the Issue in its current column. Goal uses native execution_mode. Returns existing execution admission IDs, not completion; use the original request_id after disconnection.")).unwrap();
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -439,7 +449,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         serde_json::from_value(start).unwrap(),
         {
-            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session in the specified existing Workspace using its current code. Optional engine selects CODEX or CLAUDE_CODE; omitted uses configured defaults. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_execution_models to inspect provider options. TODO allows REVIEW only. Claude Code supports CODE and REVIEW. Codex also supports PLAN and GOAL. This is distinct from changing the next Run of an existing Session. Include purpose, decisions and remaining work in prompt. This starts a new native conversation; it does not migrate or continue another Session. Returns admission IDs, not completion. Reuse request_id after disconnection.")).unwrap();
+            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session in the specified existing Workspace using its current code. Optional engine selects CODEX or CLAUDE_CODE; omitted uses configured defaults. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_models to inspect provider options. TODO allows REVIEW only. Claude Code supports CODE and REVIEW. Codex also supports PLAN and GOAL. This is distinct from changing the next Run of an existing Session. Include purpose, decisions and remaining work in prompt. This starts a new native conversation; it does not migrate or continue another Session. Returns admission IDs, not completion. Reuse request_id after disconnection.")).unwrap();
             tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
             tool["_meta"] =
                 json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -458,19 +468,15 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
             "get_integration_candidate",
             "Read exact source and target commit IDs for one linked Workspace/repository. This is selection evidence, not merge eligibility: formal admission still checks idle writers, cleanliness, manifests and all related Workspaces.",
         ),
-        definition::<DefaultsArgs>(
-            "get_execution_defaults",
-            "Read the same default executor identity used by normal new-Workspace creation. Profile model/authentication settings remain on the server; no model is started.",
-        ),
         definition::<ModelCandidatesArgs>(
-            "list_execution_models",
+            "list_models",
             "Discover models and reasoning options for an engine in a Project repository or Workspace directory without starting a Session. Repository results are provisional for a new Workspace; its actual root is checked before starting the first Run.",
         ),
     ]
 }
 
 async fn prepare_start(
-    pool: &SqlitePool,
+    remote: &Remote,
     args: &StartArgs,
     executor: ExecutorConfig,
     workspace_id: Uuid,
@@ -481,67 +487,113 @@ async fn prepare_start(
         args.model_id.as_deref(),
         args.reasoning_id.as_deref(),
     )?;
+    use db::models::scratch::{Scratch, ScratchPayload, ScratchType};
+    let pool = &remote.pool;
     ensure!(
-        !args.repositories.is_empty() && args.repositories.len() <= 10,
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "Select 1–10 repositories"
-        )
-    );
-    let issue = issue_goal::IssueLaunchSpec::read(pool, args.issue_id)
-        .await
-        .map_err(|_| super::errors::rejection(Category::Unavailable))?;
-    ensure!(
-        issue.project_id == args.project_id,
-        super::errors::rejection_with_message(
-            Category::Permission,
-            "Issue is outside this Project"
-        )
-    );
-    ensure!(
-        issue.revision == args.expected_revision,
-        super::errors::rejection_with_message(
-            Category::Conflict,
-            "Issue changed; read current requirements before starting"
-        )
+        !args.name.trim().is_empty() && args.name.chars().count() <= 500,
+        "Supply a Workspace name of 1–500 characters"
     );
     apply_mode(&mut executor, args.execution_mode, args.goal_token_budget)?;
     let supplied = args.goal_objective.as_deref();
     issue_goal::check_explicit_mode(&executor, supplied)?;
-    let issue_goal_prompt = if issue_goal::is_goal(&executor) {
-        Some(issue.objective(&executor, supplied, Some(workspace_id))?)
-    } else {
-        None
+    ensure!(
+        supplied.is_none() || args.prompt.is_none(),
+        "Supply a prompt or a Goal objective"
+    );
+    let issue = match args.issue_id {
+        Some(id) => {
+            let issue = issue_goal::IssueLaunchSpec::read(pool, id).await?;
+            ensure!(
+                Some(issue.project_id) == args.project_id,
+                super::errors::rejection(Category::Permission)
+            );
+            ensure!(
+                args.expected_revision.as_ref() == Some(&issue.revision),
+                super::errors::rejection_with_message(
+                    Category::Conflict,
+                    "Issue changed; read its current revision"
+                )
+            );
+            Some(issue)
+        }
+        None => {
+            ensure!(
+                args.expected_revision.is_none(),
+                "An Issue revision requires issue_id"
+            );
+            None
+        }
     };
-    let description = issue.description.as_deref().unwrap_or("");
+    let prompt = match &issue {
+        Some(i) if supplied.is_some() => i.objective(&executor, supplied, Some(workspace_id))?,
+        Some(i) if args.prompt.is_none() && !issue_goal::is_goal(&executor) => {
+            ensure!(
+                i.description.as_ref().is_some_and(|d| !d.trim().is_empty()),
+                "Issue needs agreed requirements"
+            );
+            format!(
+                "{}\n\nLVK MCP operation: {workspace_id}",
+                i.saved_prompt(&executor)
+            )
+        }
+        Some(i) => i.workspace_prompt(
+            &executor,
+            args.prompt.as_deref().unwrap_or(""),
+            args.prompt.is_none(),
+            Some(workspace_id),
+        )?,
+        None => supplied.or(args.prompt.as_deref()).unwrap_or("").to_owned(),
+    };
     ensure!(
-        !description.trim().is_empty(),
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "Issue needs self-contained agreed requirements before starting"
-        )
+        !prompt.trim().is_empty() && prompt.len() <= 256000,
+        "Supply a nonempty initial prompt within the launch limit"
     );
+    issue_goal::preflight(&executor, &prompt)?;
+    let repositories = match &args.repositories {
+        Some(repos) => repos.clone(),
+        None => {
+            let project = args.project_id.ok_or_else(|| {
+                super::errors::rejection_with_message(
+                    Category::Validation,
+                    "Supply repositories and target branches for unlinked work",
+                )
+            })?;
+            let defaults =
+                Scratch::find_by_id(pool, project, &ScratchType::ProjectRepoDefaults).await?;
+            match defaults.map(|s| s.payload) {
+                Some(ScratchPayload::ProjectRepoDefaults(d))
+                    if d.directory_path.as_deref().unwrap_or("").is_empty() =>
+                {
+                    d.repos
+                        .into_iter()
+                        .map(|r| RepositorySelection {
+                            repository_id: r.repo_id,
+                            target_branch: r.target_branch,
+                        })
+                        .collect()
+                }
+                _ => anyhow::bail!("Supply repositories with explicit target branches"),
+            }
+        }
+    };
     ensure!(
-        issue_goal_prompt.is_some()
-            || (description.len() <= 256000 && issue.title.len() <= 2000)
-                && issue
-                    .acceptance_criteria
-                    .as_ref()
-                    .is_none_or(|text| text.len() <= 256000),
-        super::errors::rejection_with_message(
-            utils::mcp_error::Category::Validation,
-            "Issue text exceeds execution admission limit"
-        )
+        !repositories.is_empty() && repositories.len() <= 10,
+        "Select 1–10 repositories"
     );
-    let permitted = local_remote::project_creation_repository_ids(pool, args.project_id).await?;
+    let mut permitted = HashSet::new();
+    for project in remote
+        .config
+        .project_ids
+        .iter()
+        .filter(|id| args.project_id.is_none_or(|p| p == **id))
+    {
+        permitted.extend(local_remote::project_creation_repository_ids(pool, *project).await?);
+    }
     let mut seen = HashSet::new();
-    for selection in &args.repositories {
+    for selection in &repositories {
         ensure!(
             seen.insert(selection.repository_id) && permitted.contains(&selection.repository_id),
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::Validation,
-                "Repository duplicated or outside this Project's configured repositories"
-            )
+            super::errors::rejection(Category::Permission)
         );
         branch(&selection.target_branch)?;
         let repo = Repo::find_by_id(pool, selection.repository_id)
@@ -554,19 +606,10 @@ async fn prepare_start(
         .await?
         .map_err(|_| super::errors::rejection(Category::Unavailable))?;
     }
-    let prompt = if let Some(prompt) = issue_goal_prompt {
-        prompt
-    } else {
-        format!(
-            "{}\n\nLVK MCP operation: {workspace_id}",
-            issue.saved_prompt(&executor)
-        )
-    };
     Ok(CreateAndStartWorkspaceRequest {
         mode: CreateWorkspaceMode::Worktree,
-        name: Some(issue.title.clone()),
-        repos: args
-            .repositories
+        name: Some(args.name.clone()),
+        repos: repositories
             .iter()
             .map(|r| WorkspaceRepoInput {
                 repo_id: r.repository_id,
@@ -574,9 +617,9 @@ async fn prepare_start(
             })
             .collect(),
         directory_path: None,
-        linked_issue: Some(LinkedIssueInfo {
-            remote_project_id: args.project_id,
-            issue_id: args.issue_id,
+        linked_issue: issue.map(|i| LinkedIssueInfo {
+            remote_project_id: i.project_id,
+            issue_id: i.issue_id,
         }),
         executor_config: executor,
         prompt,
@@ -752,7 +795,7 @@ fn initial_validation_error(error: ApiError) -> (&'static str, Value) {
         }
         ApiError::BadRequest(_) => super::errors::rejection_with_message(
             Category::Validation,
-            "The requested model and reasoning combination is unsupported or invalid; inspect list_execution_models",
+            "The requested model and reasoning combination is unsupported or invalid; inspect list_models",
         ),
         _ => super::errors::rejection(Category::Unavailable),
     };
@@ -775,39 +818,66 @@ pub(super) async fn call(
         "list_project_repositories" => return remote.repositories(arguments(input)?).await,
         "get_integration_candidate" => return remote.candidate(arguments(input)?).await,
         "list_repository_branches" => return remote.branches(arguments(input)?).await,
-        "get_execution_defaults" => {
-            let args: DefaultsArgs = arguments(input)?;
-            remote.require_project(args.project_id).await?;
-            let launch = remote
-                .launch
-                .as_ref()
-                .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
-            let config = launch.defaults().await;
-            return Ok(
-                json!({"executor":config.executor,"variant":config.variant,"execution_mode":config.execution_mode.unwrap_or_default(),"model":"configured_profile","url":remote.config.project_url(args.project_id)}),
-            );
-        }
-        "list_execution_models" => {
+        "list_models" => {
             let args: ModelCandidatesArgs = arguments(input)?;
-            remote.require_project(args.project_id).await?;
+            if let Some(session) = args.session_id {
+                ensure!(
+                    args.workspace_id.is_none() && args.repository_id.is_none(),
+                    super::errors::rejection(Category::Validation)
+                );
+                let workspace: Uuid =
+                    sqlx::query_scalar("SELECT workspace_id FROM sessions WHERE id=?")
+                        .bind(session)
+                        .fetch_optional(&remote.pool)
+                        .await?
+                        .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
+                let (owner, _) = remote.workspace_membership(workspace).await?;
+                ensure!(
+                    args.project_id.is_none() || owner == args.project_id,
+                    super::errors::rejection(Category::Permission)
+                );
+                let settings = crate::routes::sessions::executor_config::read_execution_settings(
+                    &remote.pool,
+                    session,
+                )
+                .await?;
+                if let Some(engine) = args.engine {
+                    ensure!(
+                        settings["executor_config"]["executor"] == json!(engine.executor()),
+                        super::errors::rejection(Category::Conflict)
+                    );
+                }
+                return Ok(settings);
+            }
             let path = match (args.repository_id, args.workspace_id) {
                 (Some(id), None) => {
-                    ensure!(
-                        local_remote::project_associated_repository_ids(
-                            &remote.pool,
-                            args.project_id
-                        )
-                        .await?
-                        .contains(&id),
-                        super::errors::rejection(Category::Permission)
-                    );
+                    let mut permitted = false;
+                    for project in remote
+                        .config
+                        .project_ids
+                        .iter()
+                        .filter(|p| args.project_id.is_none_or(|id| id == **p))
+                    {
+                        if local_remote::project_associated_repository_ids(&remote.pool, *project)
+                            .await?
+                            .contains(&id)
+                        {
+                            permitted = true;
+                            break;
+                        }
+                    }
+                    ensure!(permitted, super::errors::rejection(Category::Permission));
                     Repo::find_by_id(&remote.pool, id)
                         .await?
                         .ok_or_else(|| super::errors::rejection(Category::NotFound))?
                         .path
                 }
                 (None, Some(id)) => {
-                    remote.require_workspace(args.project_id, id).await?;
+                    let (project, _) = remote.workspace_membership(id).await?;
+                    ensure!(
+                        args.project_id.is_none() || project == args.project_id,
+                        super::errors::rejection(Category::Permission)
+                    );
                     let workspace = Workspace::find_by_id(&remote.pool, id)
                         .await?
                         .ok_or_else(|| super::errors::rejection(Category::NotFound))?;
@@ -861,9 +931,10 @@ pub(super) async fn call(
     let receipt = match name {
         "start_session" => {
             let args: StartSessionArgs = arguments(input.clone())?;
-            remote
-                .require_workspace(args.project_id, args.workspace_id)
-                .await?;
+            ensure!(
+                remote.workspace_membership(args.workspace_id).await?.0 == args.project_id,
+                super::errors::rejection(Category::NotFound)
+            );
             ensure!(
                 !args.prompt.trim().is_empty() && args.prompt.len() <= 256000,
                 super::errors::rejection_with_message(
@@ -872,7 +943,7 @@ pub(super) async fn call(
                 )
             );
             remote.operations().submit_and_wait(actor,args.request_id,args.project_id,name.into(),input,json!({"workspace_id":args.workspace_id}),move|_|async move {
-                let issue = match owned.require_workspace(args.project_id,args.workspace_id).await { Ok(issue)=>issue,Err(error)=>return validation_error(error) };
+                let issue = match owned.workspace_membership(args.workspace_id).await { Ok((project,issue)) if project==args.project_id=>issue,_=>return ("failed",json!({"code":"workspace_scope_changed"})) };
                 let mut config = select_engine(launch.defaults().await, args.engine);
                 if let Err(error) = apply_initial_settings(&mut config, args.model_id.as_deref(), args.reasoning_id.as_deref()).and_then(|()| apply_mode(&mut config, args.execution_mode, args.goal_token_budget)) { return validation_error(error); }
                 if let Err(error) = issue_goal::preflight(&config, &args.prompt) {
@@ -883,9 +954,9 @@ pub(super) async fn call(
                     let Some(path) = path else { return validation_error(super::errors::rejection_with_message(Category::Unavailable, "Workspace path unavailable for model discovery")); };
                     if let Err(error) = launch.validate_initial_config(&config, std::path::Path::new(&path)).await { return initial_validation_error(error); }
                 }
-                let url=owned.config.workspace_url(args.project_id,issue,args.workspace_id);
-                match launch.start_session(args.workspace_id,args.prompt,config).await {
-                    Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
+                let url=owned.workspace_link(args.project_id,issue,args.workspace_id);
+                match launch.start_session(args.workspace_id,args.name,args.prompt,config).await {
+                    Ok(mut value)=>{value["url"]=json!(url);(if value["execution_accepted"]==false {if value["code"]=="todo_run_rejected" {"failed"} else {"uncertain"}} else {"succeeded"},value)},
                     Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
                     Err(_)=>("uncertain",json!({"workspace_id":args.workspace_id,"url":url,"message":"Inspect Workspace Sessions and runs before any new start request; Session creation or execution may have completed"})),
                 }
@@ -894,13 +965,18 @@ pub(super) async fn call(
         "start_workspace" => {
             let args: StartArgs = arguments(input.clone())?;
 
-            remote.require_issue(args.project_id, args.issue_id).await?;
+            if let Some(p) = args.project_id {
+                remote.require_project(p).await?;
+            }
+            if let Some((p, i)) = args.project_id.zip(args.issue_id) {
+                remote.require_issue(p, i).await?;
+            }
             remote.operations().submit_and_wait(actor,args.request_id,args.project_id,name.into(),input,json!({"issue_id":args.issue_id}),move|operation|async move {
-                let request=match prepare_start(&owned.pool,&args,launch.defaults().await,operation).await {Ok(request)=>request,Err(error)=>return match error.downcast::<ApiError>() {
+                let request=match prepare_start(&owned,&args,launch.defaults().await,operation).await {Ok(request)=>request,Err(error)=>return match error.downcast::<ApiError>() {
                     Ok(error) => goal_validation_failure(error),
                     Err(error) => validation_error(error),
                 }};
-                let url=owned.config.workspace_url(args.project_id,args.issue_id,operation);
+                let url=owned.workspace_link(args.project_id,args.issue_id,operation);
                 match launch.start_validated(request,operation,args.model_id.is_some() || args.reasoning_id.is_some()).await {
                     Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
                     Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
