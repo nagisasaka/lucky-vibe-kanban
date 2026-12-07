@@ -260,7 +260,7 @@ async fn mutate(
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, id)?;
     let _lock = store.try_lock()?;
     let mut state = store.state().await?;
-    confirm_interrupted(deployment, &repo, &store, &mut state).await?;
+    confirm_interrupted(deployment, &repo, &store, &mut state, false).await?;
     anyhow::ensure!(
         state.active_run_id.is_none()
             && state.active_source_commit.is_none()
@@ -852,7 +852,8 @@ mod tests {
                 .contains("Operational knowledge")
         );
         let mut interrupted = store.state().await?;
-        super::super::confirm_interrupted(deployment, &repo, &store, &mut interrupted).await?;
+        super::super::confirm_interrupted(deployment, &repo, &store, &mut interrupted, false)
+            .await?;
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_runs")
             .fetch_one(&deployment.db().pool)
             .await?;

@@ -1,5 +1,4 @@
-//! In-flight host preparation has no AgentRun yet (e.g. waiting for the shared
-//! installer). Track only the actual future lifetime, never the usage label.
+//! Track the lifetimes of host preparation and the existing Sync subscription.
 use std::{
     collections::HashSet,
     sync::{LazyLock, Mutex},
@@ -11,9 +10,15 @@ use uuid::Uuid;
 
 use crate::error::ApiError;
 
-static ACTIVE: LazyLock<Mutex<HashSet<Uuid>>> = LazyLock::new(Mutex::default);
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Operation {
+    Preparation(Uuid),
+    SyncSubscription(Uuid),
+}
 
-pub(crate) struct Guard(Uuid);
+static ACTIVE: LazyLock<Mutex<HashSet<Operation>>> = LazyLock::new(Mutex::default);
+
+pub(crate) struct Guard(Operation);
 
 impl Drop for Guard {
     fn drop(&mut self) {
@@ -22,7 +27,23 @@ impl Drop for Guard {
 }
 
 pub(crate) fn is_active(id: Uuid) -> bool {
-    ACTIVE.lock().unwrap().contains(&id)
+    ACTIVE.lock().unwrap().contains(&Operation::Preparation(id))
+}
+
+pub(super) fn is_sync_subscribed(run_id: Uuid) -> bool {
+    ACTIVE
+        .lock()
+        .unwrap()
+        .contains(&Operation::SyncSubscription(run_id))
+}
+
+pub(super) fn subscribe_sync(run_id: Uuid) -> Option<Guard> {
+    let operation = Operation::SyncSubscription(run_id);
+    ACTIVE
+        .lock()
+        .unwrap()
+        .insert(operation)
+        .then(|| Guard(operation))
 }
 
 pub(crate) async fn begin(pool: &SqlitePool, id: Uuid) -> Result<Guard, ApiError> {
@@ -32,10 +53,11 @@ pub(crate) async fn begin(pool: &SqlitePool, id: Uuid) -> Result<Guard, ApiError
     let workspace = Workspace::find_by_id(pool, id)
         .await?
         .ok_or_else(|| ApiError::BadRequest("Workspace missing".into()))?;
-    if workspace.archived || !ACTIVE.lock().unwrap().insert(id) {
+    let operation = Operation::Preparation(id);
+    if workspace.archived || !ACTIVE.lock().unwrap().insert(operation) {
         return Err(ApiError::Conflict(
             "Workspace cannot start maintenance preparation".into(),
         ));
     }
-    Ok(Guard(id))
+    Ok(Guard(operation))
 }

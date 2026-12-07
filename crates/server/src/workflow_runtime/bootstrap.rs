@@ -74,6 +74,7 @@ impl WorkflowAgentExecutor for BootstrapExecutor {
     async fn publish_repository(&self, run_id: Uuid) -> Result<Option<String>, ApiError> {
         let result = match publish(&self.deployment, run_id).await {
             Ok(result) => result,
+            Err(error) if error.is::<openwiki::PublicationBusy>() => return Ok(None),
             Err(error) => {
                 let ctx = context(&self.deployment, run_id).await.map_err(api)?;
                 if ctx.store.publication(run_id).await.map_err(api)?.is_none() {

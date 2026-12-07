@@ -1,7 +1,7 @@
 //! Resolve adoption boundaries from immutable Git commits, never user patches.
 use std::{path::Path, process::Command};
 
-use anyhow::{Context, ensure};
+use anyhow::ensure;
 use git::GitService;
 use utils::repository_memory::{ChangeManifest, RepositoryWikiSyncScope};
 
@@ -45,63 +45,47 @@ pub async fn manifest_hints(
     root: &Path,
     source: &str,
     scope: &RepositoryWikiSyncScope,
-) -> anyhow::Result<Vec<ChangeManifest>> {
-    if !matches!(scope, RepositoryWikiSyncScope::SinceCommit { .. }) {
-        return Ok(Vec::new());
-    }
+) -> Vec<ChangeManifest> {
+    let RepositoryWikiSyncScope::SinceCommit { base_commit } = scope else {
+        return Vec::new();
+    };
     let mut events = Vec::new();
     let mut cursor = None;
     let git = GitService::new();
     loop {
-        let page = match store
-            .discover_events(store.repository_id(), cursor.as_deref(), 100)
-            .await
-        {
+        let (records, next_after) = match store.manifest_page(cursor.as_deref(), 100).await {
             Ok(page) => page,
             Err(error) => {
                 tracing::warn!(%error, "Wiki Sync Manifest discovery unavailable");
                 break;
             }
         };
-        for entry in page.records {
-            if git
-                .is_ancestor(root, &entry.source_commit, source)
-                .unwrap_or(false)
-                && let Ok(Some(event)) = store.event(entry.event_id).await
-            {
-                events.push(event);
-            }
-        }
-        cursor = page.next_after;
+        events.extend(
+            records
+                .into_iter()
+                .flatten()
+                .filter(|event| in_range(&git, root, base_commit, source, event)),
+        );
+        cursor = next_after;
         if cursor.is_none() {
             break;
         }
     }
-    select_events(root, scope, events)
+    events
 }
 
-pub fn select_events(
+fn in_range(
+    git: &GitService,
     root: &Path,
-    scope: &RepositoryWikiSyncScope,
-    events: Vec<ChangeManifest>,
-) -> anyhow::Result<Vec<ChangeManifest>> {
-    let RepositoryWikiSyncScope::SinceCommit { base_commit } = scope else {
-        return Ok(events);
-    };
-    let git = GitService::new();
-    events
-        .into_iter()
-        .filter_map(|event| {
-            match git
-                .is_ancestor(root, base_commit, &event.base_commit)
-                .context("Cannot verify Change Manifest against the requested commit range")
-            {
-                Ok(true) => Some(Ok(event)),
-                Ok(false) => None,
-                Err(error) => Some(Err(error)),
-            }
-        })
-        .collect()
+    base: &str,
+    source: &str,
+    event: &ChangeManifest,
+) -> bool {
+    git.is_ancestor(root, base, &event.base_commit)
+        .unwrap_or(false)
+        && git
+            .is_ancestor(root, &event.source_commit, source)
+            .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -164,21 +148,39 @@ mod tests {
             changed_paths: vec!["src/app.rs".into()],
             semantics: Default::default(),
         };
-        let covered = event(&source, &head);
-        let selected = select_events(
+        let git_service = GitService::new();
+        assert!(in_range(
+            &git_service,
             root,
-            &RepositoryWikiSyncScope::SinceCommit {
-                base_commit: source.clone(),
-            },
-            vec![event(&base, &source), event(&base, &head), covered.clone()],
-        )
-        .unwrap();
-        assert_eq!(selected.len(), 1);
-        assert_eq!(selected[0].event_id, covered.event_id);
+            &source,
+            &head,
+            &event(&source, &head)
+        ));
+        assert!(!in_range(
+            &git_service,
+            root,
+            &source,
+            &head,
+            &event(&base, &source)
+        ));
+        assert!(!in_range(
+            &git_service,
+            root,
+            &source,
+            &head,
+            &event(&base, &head)
+        ));
 
         git(root, &["checkout", "--orphan", "unrelated"]);
         git(root, &["commit", "--allow-empty", "-m", "unrelated"]);
         let unrelated = git(root, &["rev-parse", "HEAD"]);
         assert!(resolve(root, &head, Some(&unrelated)).is_err());
+        assert!(!in_range(
+            &git_service,
+            root,
+            &source,
+            &head,
+            &event(&source, &unrelated)
+        ));
     }
 }

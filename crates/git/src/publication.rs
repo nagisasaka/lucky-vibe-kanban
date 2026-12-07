@@ -10,7 +10,10 @@ use git2::{Oid, Reference, Repository, RepositoryState, StatusOptions};
 use crate::{GitCli, GitService, GitServiceError};
 
 #[derive(Debug)]
-pub struct GitPublicationGuard(File);
+pub struct GitPublicationGuard {
+    file: File,
+    pub(super) root: PathBuf,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExactPublicationState {
@@ -73,7 +76,7 @@ fn guard_checkout_collisions(
 
 impl Drop for GitPublicationGuard {
     fn drop(&mut self) {
-        if let Err(error) = self.0.unlock() {
+        if let Err(error) = self.file.unlock() {
             tracing::warn!(%error, "Could not explicitly release Git publication guard");
         }
     }
@@ -157,7 +160,10 @@ impl GitService {
             .open(path)?;
         file.try_lock()
             .map_err(|error| GitServiceError::IoError(error.into()))?;
-        Ok(GitPublicationGuard(file))
+        Ok(GitPublicationGuard {
+            file,
+            root: root.into(),
+        })
     }
 
     pub fn create_branch_at_commit(

@@ -632,8 +632,6 @@ pub fn writer_prompt(root: &Path, language: &str, review_path: Option<&Path>) ->
 
 #[cfg(test)]
 mod tests {
-    use utils::repository_memory::RepositoryWikiSyncScope;
-
     use super::*;
 
     fn pass() -> Value {
@@ -757,12 +755,7 @@ mod tests {
         for prompt in [
             writer_prompt(root, "ja", None),
             writer_prompt(root, "ja", Some(Path::new("/shared/review.json"))),
-            super::super::OpenWikiAdapter::sync_prompt(
-                root,
-                "ja",
-                "{}",
-                &RepositoryWikiSyncScope::CurrentSource,
-            ),
+            super::super::OpenWikiAdapter::sync_prompt(root, "ja", "{}"),
         ] {
             assert!(prompt.contains("only through the registered openwiki MCP server"));
             assert!(prompt.contains("Do not launch another OpenWiki MCP process"));
@@ -797,7 +790,6 @@ mod tests {
             Path::new("/fixture/repo"),
             "en",
             "{\"change_manifests\":[]}",
-            &RepositoryWikiSyncScope::CurrentSource,
         );
         assert!(!prompt.contains(DOCUMENTATION_GUIDANCE));
         assert!(!prompt.contains("coverage-findings"));

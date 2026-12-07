@@ -561,12 +561,7 @@ mod tests {
         assert!(proof.validate().is_err());
         feed(&mut proof, tmp.path(), finish(id)).unwrap();
         proof.validate().unwrap();
-        let prompt = super::super::OpenWikiAdapter::sync_prompt(
-            tmp.path(),
-            "ja",
-            "frozen scope",
-            &utils::repository_memory::RepositoryWikiSyncScope::CurrentSource,
-        );
+        let prompt = super::super::OpenWikiAdapter::sync_prompt(tmp.path(), "ja", "frozen scope");
         assert!(prompt.contains("force=true"));
         assert!(prompt.contains("empty plan"));
         assert!(!prompt.contains("A begin status=noop is successful"));

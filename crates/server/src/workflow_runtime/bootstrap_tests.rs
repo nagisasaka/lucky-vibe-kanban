@@ -94,6 +94,40 @@ async fn record_stub_audit(
     Ok(())
 }
 
+async fn record_lifecycle(
+    f: &Fixture,
+    request: &AgentRunRequestEnvelope,
+    attempt: &RunAttemptRequest,
+    status: executors::runtime::AgentRunStatus,
+) -> anyhow::Result<()> {
+    use executors::runtime::{
+        AGENT_EVENT_PAYLOAD_VERSION, AGENT_EVENT_SCHEMA_VERSION, AgentEventEnvelope,
+        AgentEventPayload,
+    };
+    db::models::agent_runtime::AgentEventRecord::append_and_project(
+        &f.pool,
+        &AgentEventEnvelope {
+            schema_version: AGENT_EVENT_SCHEMA_VERSION,
+            payload_version: AGENT_EVENT_PAYLOAD_VERSION,
+            event_id: Uuid::new_v4(),
+            session_id: request.session_id,
+            agent_run_id: request.agent_run_id,
+            turn_id: request.turn_id,
+            run_attempt_id: attempt.run_attempt_id,
+            run_attempt_number: attempt.attempt_number,
+            sequence: 1,
+            correlation_id: request.correlation_id,
+            orchestration_run_id: None,
+            orchestration_node_execution_id: None,
+            timestamp: Utc::now(),
+            native_refs: Vec::new(),
+            payload: AgentEventPayload::LifecycleChanged { status },
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 fn stub_wiki_call(
     tool: &str,
     args: serde_json::Value,
@@ -1244,20 +1278,55 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
         json!({"status":"complete"}),
     ));
     record_stub_audit(&f, &request, &retry, frames, "succeeded").await?;
-    let run = db::models::agent_runtime::AgentRunRecord::find(&f.pool, request.agent_run_id)
-        .await?
-        .unwrap();
-    let published =
-        crate::routes::openwiki::finish_run(&deployment, &repo, &f.store, &state, &run).await?;
-    assert!(!published.1);
+    use db::models::workspace_usage::{
+        OPENWIKI_SYNC, WorkspaceExecutionOwner, WorkspaceExecutionTerminalStatus,
+    };
+    use executors::runtime::AgentRunStatus;
+    let run_id = request.agent_run_id;
+    sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
+        .bind(sqlx::types::Json(WorkspaceExecutionOwner::new(
+            OPENWIKI_SYNC,
+            f.repository_id,
+            Some(run_id),
+        )))
+        .bind(f.workspace_id)
+        .execute(&f.pool)
+        .await?;
+    record_lifecycle(&f, &request, &retry, AgentRunStatus::Succeeded).await?;
+    let wiki_guard = f.store.try_lock()?;
+    let git_guard = deployment.git().try_publication_guard(&f.root)?;
+    crate::routes::openwiki::watch_sync_completion(&deployment, f.repository_id, run_id).await?;
+    crate::routes::openwiki::confirm_interrupted(&deployment, &repo, &f.store, &mut state, false)
+        .await?;
+    assert_eq!(state.active_run_id, Some(run_id));
+    assert!(f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
+    drop(wiki_guard);
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while f.maintenance.join("openwiki/INSTRUCTIONS.md").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(git(&f.maintenance, &["rev-parse", "HEAD"]), f.source);
+    assert_eq!(git(&f.root, &["rev-parse", "main"]), f.source);
+    assert!(f.store.publication(run_id).await?.is_none());
+    assert_eq!(f.store.state().await?.active_run_id, Some(run_id));
+    drop(git_guard);
+    let workspace = wait_for_release(&f).await?;
+    let outcome = workspace.execution_owner.unwrap().0.result.unwrap();
+    assert_eq!(outcome.status, WorkspaceExecutionTerminalStatus::Succeeded);
+    assert!(!outcome.no_op);
+    assert_eq!(
+        outcome.wiki_commit.as_deref(),
+        Some(git(&f.root, &["rev-parse", "main"]).as_str())
+    );
     assert!(!f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
     assert!(
         !git(&f.root, &["diff", "--name-only", &f.source, "main"])
             .lines()
             .any(|path| path == "openwiki/INSTRUCTIONS.md")
     );
-    crate::routes::openwiki::record_reconciliation_result(&f.store, &mut state, Ok(published))
-        .await?;
+    let state = f.store.state().await?;
     assert_eq!(state.applied_wiki_instructions_digest, Some(digest("A\n")));
     assert_eq!(
         state.applied_wiki_instructions_override.as_deref(),
@@ -1270,15 +1339,28 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     Ok(())
 }
 
+async fn wait_for_release(f: &Fixture) -> anyhow::Result<Workspace> {
+    Ok(
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let workspace = Workspace::find_by_id(&f.pool, f.workspace_id)
+                    .await?
+                    .unwrap();
+                if !workspace.is_execution_only() {
+                    return Ok::<_, sqlx::Error>(workspace);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await??,
+    )
+}
+
 #[tokio::test]
 #[ignore = "requires a fresh task-owned lvk-openwiki-files-* LVK_INSTANCE_DIR; run alone"]
-async fn startup_fails_an_unlaunched_wiki_sync_and_releases_its_workspace() -> anyhow::Result<()> {
-    use db::models::{
-        agent_runtime::AgentRunRecord,
-        workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionOwner},
-    };
+async fn startup_wiki_sync_only_resubscribes_existing_run_and_releases_terminal_workspaces()
+-> anyhow::Result<()> {
     use deployment::Deployment;
-    use utils::repository_memory::RepositoryMemoryState;
 
     let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
     anyhow::ensure!(
@@ -1292,6 +1374,29 @@ async fn startup_fails_an_unlaunched_wiki_sync_and_releases_its_workspace() -> a
     );
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
+    for already_running in [false, true] {
+        check_sync_startup(&deployment, already_running).await?;
+    }
+    shutdown.cancel();
+    Ok(())
+}
+
+async fn check_sync_startup(
+    deployment: &DeploymentImpl,
+    already_running: bool,
+) -> anyhow::Result<()> {
+    use db::models::{
+        agent_runtime::AgentRunRecord,
+        workspace_usage::{
+            OPENWIKI_SYNC, WorkspaceExecutionOwner, WorkspaceExecutionTerminalStatus,
+        },
+    };
+    use deployment::Deployment;
+    use executors::runtime::{
+        AgentRunPortCommand, AgentRunPortCommandEnvelope, AgentRunStatus,
+        ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+    };
+    use utils::repository_memory::RepositoryMemoryState;
     let f = Fixture::with_deployment_pool(Some(deployment.db().pool.clone())).await;
     let session = Session::create(
         &f.pool,
@@ -1303,7 +1408,14 @@ async fn startup_fails_an_unlaunched_wiki_sync_and_releases_its_workspace() -> a
         f.workspace_id,
     )
     .await?;
-    let (request, attempt) = dispatch_envelopes(&f, session.id, Uuid::new_v4());
+    let (mut request, mut attempt) = dispatch_envelopes(&f, session.id, Uuid::new_v4());
+    request.workspace.path = f
+        .maintenance
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    attempt.workspace.path = request.workspace.path.clone();
     let run_id = request.agent_run_id;
     sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
         .bind(sqlx::types::Json(WorkspaceExecutionOwner::new(
@@ -1332,28 +1444,51 @@ async fn startup_fails_an_unlaunched_wiki_sync_and_releases_its_workspace() -> a
         &f.source,
         Some("temporary instructions"),
     )?;
-    crate::routes::openwiki::confirm_startup(&deployment).await?;
+    if already_running {
+        record_lifecycle(&f, &request, &attempt, AgentRunStatus::Running).await?;
+    }
+    crate::routes::openwiki::confirm_startup(deployment).await?;
     let run = AgentRunRecord::find(&f.pool, run_id).await?.unwrap();
-    assert_eq!(run.status, executors::runtime::AgentRunStatus::Failed);
-    let workspace = db::models::workspace::Workspace::find_by_id(&f.pool, f.workspace_id)
-        .await?
-        .unwrap();
-    assert!(!workspace.is_execution_only());
-    assert!(
-        workspace
-            .execution_owner
-            .as_ref()
-            .unwrap()
-            .result
-            .as_ref()
-            .unwrap()
-            .error
-            .is_some()
+    if already_running {
+        assert_eq!(run.status, AgentRunStatus::Running);
+        assert!(f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
+        // Simulate a hostless fixture reporting cancellation through the real
+        // port after startup, rather than invoking product completion directly.
+        services::services::agent_runtime::AgentRunCommandService::new(
+            &f.pool,
+            deployment.agent_run_port(),
+        )
+        .dispatch(AgentRunPortCommandEnvelope {
+            schema_version: ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+            command_id: Uuid::new_v4(),
+            idempotency_key: format!("fixture-cancel:{run_id}"),
+            agent_run_id: run_id,
+            orchestration_run_id: None,
+            orchestration_node_execution_id: None,
+            correlation_id: request.correlation_id,
+            created_at: Utc::now(),
+            command: AgentRunPortCommand::Cancel {
+                reason: "fixture".into(),
+            },
+        })
+        .await?;
+    } else {
+        assert_eq!(run.status, AgentRunStatus::Failed);
+    }
+    let workspace = wait_for_release(&f).await?;
+    let result = workspace.execution_owner.unwrap().0.result.unwrap();
+    assert_eq!(
+        result.status,
+        if already_running {
+            WorkspaceExecutionTerminalStatus::Cancelled
+        } else {
+            WorkspaceExecutionTerminalStatus::Failed
+        }
     );
+    assert!(result.error.is_some());
     assert!(f.store.state().await?.active_run_id.is_none());
     assert!(!f.maintenance.join("openwiki/INSTRUCTIONS.md").exists());
     assert_eq!(git(&f.root, &["rev-parse", "HEAD"]), f.source);
-    shutdown.cancel();
     Ok(())
 }
 

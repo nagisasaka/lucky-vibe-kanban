@@ -174,12 +174,7 @@ impl OpenWikiAdapter {
         Ok(())
     }
 
-    pub fn sync_prompt(
-        root: &Path,
-        language: &str,
-        hints: &str,
-        _scope: &utils::repository_memory::RepositoryWikiSyncScope,
-    ) -> String {
+    pub fn sync_prompt(root: &Path, language: &str, hints: &str) -> String {
         let update_policy = ", force=true. This explicit reconciliation must review the requested scope even if OpenWiki's previous source checkpoint matches. Complete the update lifecycle, using an empty plan if no corrections are needed; a begin-noop is not sufficient";
         let protocol = format!(
             "Call openwiki_begin with root={}, mode=\"update\", language={}{update_policy}. Follow the installed Skill's plan / next_page / submit_page / finish protocol. Begin path/Claim lists may be truncated: use exact totals and truncation flags, inspect omitted source changes through Git and page-local Claims through next_page; commit messages are planning hints, not evidence. For a focused Sync, set deferUnplannedClaimIssues=true only for unrelated Claim pages outside the requested scope. Their evidence debt remains pending; finish does not prove whole-Wiki reconciliation. A complete-current-source review must include all affected Claim pages. Process pages sequentially in this host; do not create a competing scheduler. Success requires openwiki_finish status=complete with no sourceChanged=true. Never merely declare completion after writing Markdown. Do not edit OpenWiki-managed metadata directly.",
@@ -360,6 +355,32 @@ pub struct WikiPublicationRequest<'a> {
     pub run_id: uuid::Uuid,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("Git publication guard is still busy; no Wiki publication was started")]
+pub struct PublicationBusy;
+
+async fn publication_guard(
+    git: &git::GitService,
+    root: &Path,
+) -> anyhow::Result<git::publication::GitPublicationGuard> {
+    let mut remaining = 19;
+    loop {
+        match git.try_publication_guard(root) {
+            Ok(guard) => return Ok(guard),
+            Err(git::GitServiceError::IoError(error))
+                if error.kind() == std::io::ErrorKind::WouldBlock =>
+            {
+                if remaining == 0 {
+                    return Err(PublicationBusy.into());
+                }
+                remaining -= 1;
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
 /// Caller has verified successful root-host OpenWiki finalisation. A durable
 /// publication intent precedes the source-branch mutation. An existing
 /// checkpoint is only inspected, so an interrupted result cannot republish.
@@ -425,6 +446,7 @@ async fn publish_repository_files_with_warnings(
         .await?
         .context("Wiki publication was not applied; start a new explicit operation");
     }
+    let guard = publication_guard(git, request.repository_root).await?;
     let publication = {
         if git.get_branch_oid(request.repository_root, target)? != source {
             anyhow::bail!(
@@ -481,8 +503,8 @@ async fn publish_repository_files_with_warnings(
     if git.get_head_info(request.maintenance_root)?.oid != *maintenance {
         anyhow::bail!("Maintenance checkout no longer matches its publication checkpoint");
     }
-    let commit = git.merge_changes(
-        request.repository_root,
+    let commit = git.merge_changes_guarded(
+        &guard,
         request.maintenance_root,
         request.maintenance_branch,
         target,
@@ -842,27 +864,8 @@ mod tests {
         let root = temp.path().join("repo");
         let (store, source, maintenance) = publication_fixture(&root);
         std::fs::write(maintenance.join("openwiki/index.md"), "retained candidate").unwrap();
-        command(&maintenance, &["commit", "-am", "private Wiki candidate"]);
-        let candidate = command(&maintenance, &["rev-parse", "HEAD"]);
         let id = uuid::Uuid::new_v4();
-        store
-            .save_publication(&utils::repository_memory::WikiPublication {
-                run_id: id,
-                source_commit: source.clone(),
-                target_branch: "main".into(),
-                maintenance_commit: Some(candidate.clone()),
-                no_op: false,
-                quality_warnings: Vec::new(),
-            })
-            .await
-            .unwrap();
         let git = git::GitService::new();
-        assert!(
-            inspect_wiki_publication(&git, &store, &root, "main", &source, id)
-                .await
-                .unwrap()
-                .is_none()
-        );
         let request = WikiPublicationRequest {
             repository_root: &root,
             maintenance_root: &maintenance,
@@ -871,10 +874,36 @@ mod tests {
             source_commit: &source,
             run_id: id,
         };
+        // The candidate commit and checkpoint are written, then target
+        // publication is refused by the existing staged-file guard.
+        std::fs::write(root.join("source.txt"), "staged boundary").unwrap();
+        command(&root, &["add", "source.txt"]);
         assert!(
             publish_validated_wiki(&git, &store, &request)
                 .await
-                .is_err()
+                .unwrap_err()
+                .is::<git::GitServiceError>()
+        );
+        let candidate = store
+            .publication(id)
+            .await
+            .unwrap()
+            .unwrap()
+            .maintenance_commit
+            .unwrap();
+        assert!(
+            inspect_wiki_publication(&git, &store, &root, "main", &source, id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        command(&root, &["restore", "--staged", "--worktree", "source.txt"]);
+        assert!(
+            publish_validated_wiki(&git, &store, &request)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("start a new explicit operation")
         );
         assert_eq!(command(&root, &["rev-parse", "HEAD"]), source);
         assert_eq!(command(&maintenance, &["rev-parse", "HEAD"]), candidate);

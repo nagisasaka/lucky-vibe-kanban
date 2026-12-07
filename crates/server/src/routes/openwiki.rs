@@ -23,7 +23,11 @@ use db::models::{
     workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
 };
 use deployment::Deployment;
-use executors::{executors::BaseCodingAgent, profile::ExecutorConfig, runtime::AgentRunStatus};
+use executors::{
+    executors::BaseCodingAgent,
+    profile::ExecutorConfig,
+    runtime::{AgentRunPort, AgentRunPortError, AgentRunStatus},
+};
 use serde::Deserialize;
 use services::services::{
     container::ContainerService,
@@ -234,7 +238,7 @@ pub async fn configure(
     let store = RepositoryMemoryStore::for_repository(&deployment.db().pool, &repo.name, repo.id)?;
     let _lock = store.try_lock()?;
     let mut state = store.state().await?;
-    confirm_interrupted(&deployment, &repo, &store, &mut state)
+    confirm_interrupted(&deployment, &repo, &store, &mut state, false)
         .await
         .map_err(api_error)?;
     if state.active_run_id.is_some()
@@ -420,7 +424,7 @@ async fn start_request(
         .try_lock()
         .context("Another repository maintainer is starting or publishing")?;
     let mut state = store.state().await?;
-    confirm_interrupted(deployment, &repo, &store, &mut state).await?;
+    confirm_interrupted(deployment, &repo, &store, &mut state, false).await?;
     check_sync_available(&state)?;
     // Validate user input before reserving a writer or changing error/freshness state.
     let branch = state
@@ -561,9 +565,6 @@ async fn prepare_run(
     state.active_wiki_instructions_digest = Some(instructions_digest(&instructions));
     state.active_wiki_instructions_override = state.wiki_instructions.is_some();
     state.active_wiki_instructions = Some(instructions);
-    let events = services::services::openwiki::sync_scope::manifest_hints(
-        store, &repo.path, &source, &scope,
-    ).await?;
     state.active_sync_scope = if initial { RepositoryWikiSyncScope::CurrentSource } else { scope };
 
     if state.rebuild_reference.is_some() {
@@ -583,6 +584,9 @@ async fn prepare_run(
         )
         .await;
     }
+    let events = services::services::openwiki::sync_scope::manifest_hints(
+        store, &repo.path, &source, &state.active_sync_scope,
+    ).await;
     let (input_digest, hints) = services::services::openwiki::sync_input::prepare(
         store,
         repo.id,
@@ -592,7 +596,7 @@ async fn prepare_run(
         &events,
         &state.active_sync_scope,
     )?;
-    let prompt = OpenWikiAdapter::sync_prompt(&root, &state.output_language, &hints, &state.active_sync_scope);
+    let prompt = OpenWikiAdapter::sync_prompt(&root, &state.output_language, &hints);
     let skill_path = OpenWikiAdapter::installed_skill_path(&root, project_scope)?;
     let session = Session::create(
         &deployment.db().pool,
@@ -676,12 +680,17 @@ async fn prepare_run(
     preparation
 }
 
-async fn watch_sync_completion(
+pub(crate) async fn watch_sync_completion(
     deployment: &DeploymentImpl,
     repo_id: Uuid,
     run_id: Uuid,
 ) -> anyhow::Result<()> {
     use futures_util::StreamExt;
+    // Register while admission/startup still holds the Wiki lock. Keep
+    // ownership through the short waits between terminal completion attempts.
+    let Some(subscription) = preparation::subscribe_sync(run_id) else {
+        return Ok(());
+    };
     let mut events = services::services::orchestration::OrchestrationService::new(
         deployment.db().pool.clone(),
         std::sync::Arc::new(deployment.agent_run_port().clone()),
@@ -690,9 +699,23 @@ async fn watch_sync_completion(
     .await?;
     let deployment = deployment.clone();
     tokio::spawn(async move {
+        let _subscription = subscription;
         while let Some(event) = events.next().await {
             if matches!(event.payload, executors::runtime::AgentEventPayload::LifecycleChanged { status } if status.is_terminal())
             {
+                // Startup replay can include a terminal event from an older attempt.
+                let snapshot = match deployment.agent_run_port().query(run_id).await {
+                    Ok(snapshot) => snapshot,
+                    Err(error) => {
+                        tracing::warn!(%run_id, %error, "OpenWiki terminal event remains unconfirmed");
+                        break;
+                    }
+                };
+                if snapshot.state.last_run_attempt_id != Some(event.run_attempt_id)
+                    || !snapshot.state.status.is_terminal()
+                {
+                    continue;
+                }
                 for attempt in 0..20 {
                     match complete_sync(&deployment, repo_id, run_id).await {
                         Ok(()) => break,
@@ -771,11 +794,12 @@ async fn complete_sync(
     .await
 }
 
-pub(super) async fn confirm_interrupted(
+pub(crate) async fn confirm_interrupted(
     deployment: &DeploymentImpl,
     repo: &Repo,
     store: &RepositoryMemoryStore,
     state: &mut RepositoryMemoryState,
+    reattach: bool,
 ) -> anyhow::Result<()> {
     let pool = &deployment.db().pool;
     if state.file_operation.is_some() {
@@ -830,6 +854,9 @@ pub(super) async fn confirm_interrupted(
         "Wiki Run binding mismatch"
     );
     let status = if let Some(id) = reserved_id {
+        if preparation::is_sync_subscribed(id) {
+            return Ok(());
+        }
         let mut run = AgentRunRecord::find(pool, id)
             .await?
             .context("Missing Wiki AgentRun")?;
@@ -842,23 +869,27 @@ pub(super) async fn confirm_interrupted(
             run.status,
             AgentRunStatus::Pending | AgentRunStatus::Starting
         ) {
-            let unstarted: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM agent_run_attempts a JOIN agent_process_registry p ON p.run_attempt_id=a.id WHERE a.agent_run_id=? AND a.status IN ('pending','starting') AND p.registry_status='reserved' AND p.host_endpoint IS NULL AND p.host_token IS NULL AND p.host_pid IS NULL AND p.pid IS NULL AND NOT EXISTS(SELECT 1 FROM agent_run_attempts newer WHERE newer.agent_run_id=a.agent_run_id AND newer.attempt_number>a.attempt_number))"
-            ).bind(id).fetch_one(pool).await?;
-            if !unstarted {
-                return Ok(());
+            match deployment
+                .agent_run_port()
+                .fail_reserved(
+                    id,
+                    "OpenWiki reservation was interrupted before launch".into(),
+                )
+                .await
+            {
+                Ok(snapshot) => run.status = snapshot.state.status,
+                Err(AgentRunPortError::Rejected(_)) => {} // It may already have a host.
+                Err(error) => return Err(error.into()),
             }
-            super::sessions::fail_reserved_coding_agent_execution(
-                deployment,
-                id,
-                "OpenWiki reservation was interrupted before launch".into(),
-            )
-            .await?;
-            run = AgentRunRecord::find(pool, id)
-                .await?
-                .context("Missing Wiki AgentRun")?;
         }
         if !run.status.is_terminal() {
+            if reattach
+                && owner.run_id == Some(id)
+                && state.active_run_id == Some(id)
+                && state.active_sync_scope != RepositoryWikiSyncScope::PendingChanges
+            {
+                watch_sync_completion(deployment, repo.id, id).await?;
+            }
             return Ok(());
         }
         completion::ensure_processes_exited(pool, &run).await?;
@@ -1069,14 +1100,6 @@ pub(crate) async fn finish_run(
     })?;
     if publication.is_none() {
         let completion = if run.status == AgentRunStatus::Succeeded {
-            let phase = if matches!(
-                state.active_sync_scope,
-                RepositoryWikiSyncScope::PendingChanges
-            ) {
-                WriterPhase::Sync
-            } else {
-                WriterPhase::Reconcile
-            };
             let proof = if state.active_wiki_instructions.is_some() {
                 completion::resumable_writer_completion_proof(
                     &deployment.db().pool,
@@ -1085,7 +1108,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    phase,
+                    WriterPhase::Reconcile,
                 )
                 .await
             } else {
@@ -1096,7 +1119,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    phase,
+                    WriterPhase::Reconcile,
                 )
                 .await
             };
@@ -1164,6 +1187,9 @@ pub(crate) async fn finish_run(
     .await
     {
         Ok(published) => return Ok(published),
+        Err(error) if error.is::<services::services::openwiki::PublicationBusy>() => {
+            return Err(completion::MaintenanceFenced(error.to_string()).into());
+        }
         Err(error) => error,
     };
     match services::services::openwiki::inspect_wiki_publication(
@@ -1201,15 +1227,20 @@ pub async fn confirm_startup(deployment: &DeploymentImpl) -> anyhow::Result<()> 
             let store = RepositoryMemoryStore::for_repository(pool, &repo.name, id)?;
             let _lock = store.try_lock()?;
             let mut state = store.state().await?;
-            confirm_interrupted(deployment, &repo, &store, &mut state).await
+            confirm_interrupted(deployment, &repo, &store, &mut state, true).await
         }
         .await;
         if let Err(error) = result {
             tracing::warn!(repository_id = %id, %error, "Wiki operation remains unconfirmed");
         }
     }
-    for workspace in services::services::workspace_usage::release_completed(pool).await? {
-        super::local_remote::issue_archive::archive_generated(deployment, workspace).await;
+    match services::services::workspace_usage::release_completed(pool).await {
+        Ok(workspaces) => {
+            for workspace in workspaces {
+                super::local_remote::issue_archive::archive_generated(deployment, workspace).await;
+            }
+        }
+        Err(error) => tracing::warn!(%error, "Completed Workspace cleanup deferred at startup"),
     }
     Ok(())
 }
