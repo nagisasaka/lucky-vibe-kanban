@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-06T14:57:11.002Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -25,6 +25,10 @@ sources:
     resource: repo://crates/db/migrations/20261201000000_remove_saved_filters.sql
   - id: openwiki-source-aaff0d54f55624d2d38d871b
     resource: repo://crates/db/migrations/20261204000000_number_issue_versions.sql
+  - id: openwiki-source-ae01a42a343574c064bd9ecf
+    resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
+  - id: openwiki-source-88f6885d7fcaf0caea401b4b
+    resource: repo://crates/db/migrations/20261207000000_unassigned_workspace_receipts.sql
   - id: openwiki-source-5c2565a649f8be059d306209
     resource: repo://crates/db/src/lib.rs
   - id: openwiki-source-7b783ec1a704bf9dadb9c003
@@ -39,16 +43,12 @@ sources:
     resource: repo://crates/db/tests/sqlite_runtime.rs
   - id: openwiki-source-facfb5f5d170cc73c12e1e1d
     resource: repo://crates/db/tests/wal_recovery.rs
-  - id: openwiki-source-0a300791bc056c6eee6a577a
-    resource: repo://crates/mcp/src/bin/vibe_kanban_mcp.rs
-  - id: openwiki-source-f7346e9342137becc30af2f6
-    resource: repo://crates/mcp/src/task_server/tools/self_restart.rs
+  - id: openwiki-source-01f541b4ef43a9a25097e1a3
+    resource: repo://crates/mcp/src/bin/lvk_mcp.rs
   - id: openwiki-source-d4130322a85c68ce2ddc220a
     resource: repo://crates/server/build_metadata.rs
   - id: openwiki-source-f72d699e94c301e4e47d097c
     resource: repo://crates/server/build.rs
-  - id: openwiki-source-0801a7e5bbcc064c12effc80
-    resource: repo://crates/server/src/remote_mcp/environment.rs
   - id: openwiki-source-f0d8bda1798aaa4d71919d5a
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
   - id: openwiki-source-1da98d53f13225e176263ea5
@@ -59,8 +59,6 @@ sources:
     resource: repo://crates/utils/src/assets.rs
   - id: openwiki-source-06fe728b6644f76e4e63a8f4
     resource: repo://crates/utils/src/instance.rs
-  - id: openwiki-source-87fc3a6f60741204860e55f9
-    resource: repo://crates/utils/src/port_file.rs
   - id: openwiki-source-f771a8041ae618a5a49437b9
     resource: repo://deploy/developer/STAGING.md
   - id: openwiki-source-be93997623f6f900b78dd099
@@ -107,7 +105,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-06T14:57:11.002Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # 開発と検証
@@ -167,7 +165,7 @@ OpenWiki 関連の fixture 期待値は現在の provider 設定と起動ガイ�
 
 server と CLI は同じインスタンス root を使う。直接起動では OS の LVK 用データディレクトリが既定で、Linux は `$XDG_DATA_HOME/lucky-vibe-kanban` または `~/.local/share/lucky-vibe-kanban` を使う。絶対パスの `LVK_INSTANCE_DIR` で指定できる。開発用の分離指定は、別名を介した既定インスタンスとの重なりも拒否する。OS ユーザーのファイル権限はこの設定で変わらない。[root の解決](../../crates/utils/src/instance.rs)・[プラットフォーム別の場所](../../deploy/INSTANCE.md)
 
-`data/` は DB・設定・添付等、`runtime/` は worktree・共有領域・実行記録、`ports/` は接続先の検出に使う。単独の stdio は明示の管理接続情報がないときに port ファイルを読み、照会だけでディレクトリを作らない。Workspace の子は既定で親の `LVK_INSTANCE_DIR` を継承せず、管理 stdio は [loopback 接続情報](../integrations/remote-access.md#workspace-の-stdio-接続)を受け取る。[データ](../../crates/utils/src/assets.rs)・[ポート検出](../../crates/utils/src/port_file.rs)・[子環境](../../crates/executors/src/env.rs)
+`data/` は DB・設定・添付等、`runtime/` は worktree・共有領域・実行記録、`ports/` は接続先の検出に使う。`lvk-mcp` は明示した接続先と資格ファイルを使う。`ports/` から MCP 接続先を推定する旧手順は廃止した。Workspace の子は既定で親の `LVK_INSTANCE_DIR` を継承せず、管理 stdio は [loopback 接続情報](../integrations/remote-access.md#workspace-の-stdio-接続)を受け取る。[データ](../../crates/utils/src/assets.rs)・[ポート検出](../../crates/utils/src/port_file.rs)・[子環境](../../crates/executors/src/env.rs)
 
 ソース開発の watcher は checkout の正規化パスの SHA-256 を使い、`~/.lvk-dev/<hash>` を選ぶ。別の専用 root を使う場合は `LVK_DEV_INSTANCE_DIR` を指定する。親 server の `LVK_INSTANCE_DIR` は引き継がない。既存の共有 dev は保持した明示 root を使う。[watcher の起動](../../scripts/dev-cargo.mjs)・[共有 dev の切替](../../deploy/developer/switch/README.md)
 
@@ -186,14 +184,14 @@ launcher は preview 専用の instance と認証・接続設定を server と V
 | mode | ビルドと選択 |
 | --- | --- |
 | `frontend` | Vite dist を生成する。適用時は稼働中の backend を保持する |
-| `backend` | Rust の server・agent-process-host・vibe-kanban-mcp をビルドする。適用時は現在の frontend 選択を保持する |
+| `backend` | Rust の server・agent-process-host・lvk-mcp・lvk-auto-merge-mcp をビルドする。適用時は現在の frontend 選択を保持する |
 | `both`（既定） | 同じ固定 checkout から Rust と Vite dist を生成して一組にする。API や共有型の変更を同時に適用するときに使う |
 
 新規 frontend 成果物はディレクトリを `0700`、通常ファイルと `frontend.json` を `0600` で用意する。backend の実行ファイルは `0700`。旧 mode の frontend を同梱するときは manifest とハッシュを照合し、新規コピーにだけ新しい mode を適用する。切替時に同一 revision の frontend が配備済みなら既存世代を再利用するため、その mode は移行されない。旧成果物が管理 Workspace の削除を妨げた場合は、[物理削除失敗時の手順](workspace-inspection.md#物理削除に失敗したとき)を参照する。[frontend packager](../../deploy/developer/switch/frontend_bundle.py)・[backend bundle](../../deploy/developer/switch/bundle.py)・[配備世代の選択](../../deploy/developer/switch/start.sh)
 
 1. レビュー済みでクリーンな固定 checkout、locked dependencies、指定 toolchain を準備する。`python3 deploy/developer/switch/build.py --source /absolute/pinned-checkout --output /absolute/Workspace/.lvk/local/candidate --mode both --reason "対象 SHA と互換性の判断"` で候補を作る。mode は表に従って選ぶ。成功時に完成候補名へ変更し、失敗した `.pending-*` は診断に使う。[ビルド実装](../../deploy/developer/switch/build.py)
 2. operator は隔離試験と DB 互換性を確認し、適用の承認を得て、必要なデータ・設定・旧成果物を保全する。対象の `server.pid`、`launch.json`、`current.json` を把握する。[SQLite の保全と独立復元](server-container.md#整合backupと独立復元)
-3. 稼働中の新版 dev へ remote または stdio MCP で接続し、`self_restart` に `project_id` と server 側の絶対パス `bundle` を渡す。backend と both のどちらも `candidate/backend` を指定する。対象と権限は [Runtime access](../concepts/runtime-access.md#process-と結果)を参照する。旧固定キットの dev には下記の初回移行を使う。[MCP の起動手順](../../deploy/developer/switch/README.md)
+3. 稼働中の新版 dev へ remote MCP またはメンバー資格の operator stdio で接続し、`self_restart` に server 側の絶対パス `bundle` を渡す。backend と both のどちらも `candidate/backend` を指定する。対象と権限は [Runtime access](../concepts/runtime-access.md#process-と結果)を参照する。旧固定キットの dev には下記の初回移行を使う。[MCP の起動手順](../../deploy/developer/switch/README.md)
 4. `accepted: true` は起動処理の受付を表す。組み込みの `start.sh` は `server.pid` のプロセスに TERM を送り、終了を待つ。候補を `releases/` に配置し、同梱 dist があれば一緒に選択する。続いて `launch.json` の環境とポートで server に `exec` する。DB migration は通常の server 起動処理が行う。起動ログは `INSTANCE/server.log` に追記される。[起動スクリプト](../../deploy/developer/switch/start.sh)・[独立した起動処理](../../crates/server/src/remote_mcp/self_restart.rs)
 5. 接続が切れた場合は再接続し、通常のログと接続で稼働を確認する。対象の backend と frontend の revision、通常の UI・API・WebSocket・MCP を照合する。frontend のみを変えた場合は PID と backend revision も確認する。
 
@@ -215,7 +213,7 @@ launcher は preview 専用の instance と認証・接続設定を server と V
 
 1. 新しい `self_restart` を含むリビジョンの format 1 backend bundle を用意する。旧エンジンは稼働時の `launch.json` との一致を要求するため、初回移行では設定を保持する。旧 dev で外部配信が無効なら backend 単独を選び、有効なら確認済みの同梱 frontend 付き bundle も選べる。
 2. 旧ツールの実行権限を確認し、新規作業を開始しないよう調整する。旧 `self_restart` に `project_id`、server 側の絶対パス `bundle`、新しい `request_id`、`purpose`、`no_new_work: true` を渡す。旧 stdio から呼んだ場合は受付後にその Run を終了する。
-3. 通常の接続で新 server の稼働とリビジョンを確認する。次回からは新版の `project_id` と `bundle` の2引数を使う。
+3. 通常の接続で新 server の稼働とリビジョンを確認する。次回からは新版の `bundle` だけを渡す。
 
 新版 dev で初めて外部配信を有効にする場合は、`developer-runtime` の backend と同梱 dist を `--mode both` で用意する。起動設定の認証、暗号鍵、instance、port を保持して `launch.json.environment.LVK_DEV_EXTERNAL_FRONTEND` に文字列 `"1"` を設定し、上記の新版 `self_restart` で適用する。通常の接続で配信を確認し、埋め込み版を開いたままのタブはリロードする。[外部配信の初回設定](../../deploy/developer/switch/EXTERNAL_FRONTEND.md)
 
@@ -280,6 +278,8 @@ built preview は実行中の backend に接続する frontend のビルド結�
 隔離 fixture は実インスタンスの保存データや旧評価の状態を証明しない。既知の旧開発 seed の移行チェックサム不一致から独立して検証するため、fixture は正規移行で初期化した一時 DB を使う。
 
 ## SQLite と SQLx の更新・互換性検証
+
+未適用の Workspace 差分統計 `20261206000001` は、実開始済みで終了記録が揃っていない対話用 Run を候補に戻す。続く `20261207000000` は MCP receipt の Project を任意にし、元 principal・request ID と保存結果を保持する。更新前の適用台帳を確認し、両移行の順序、既存行・receipt と外部キーの整合を隔離コピーで照合する。旧版への切戻しには対応する移行前 backup が必要であり、移行後の新規書込みの復旧は別途扱う。[差分統計](../../crates/db/migrations/20261206000001_workspace_diff_stats.sql)・[receipt](../../crates/db/migrations/20261207000000_unassigned_workspace_receipts.sql)
 
 LOCAL-495 は SQLite 自体を更新するため、SQLx 0.9.1 と libsqlite3-sys 0.40.0 を [Cargo.lock](../../Cargo.lock) に固定した。サーバーが使用する同梱 SQLite の期待値は 3.54.1 で、FTS5・preupdate hook・unlock notify は [runtime 試験](../../crates/db/tests/sqlite_runtime.rs)で検査する。検索機能や WAL 化はこの変更に含めない。[SQLite の検証入口](../../crates/db/tests/sqlite_runtime.rs)
 

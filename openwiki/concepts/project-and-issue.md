@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-06T12:22:54.417Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs
@@ -31,8 +31,6 @@ sources:
     resource: repo://crates/server/src/remote_mcp/issue_tags.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
-  - id: openwiki-source-699012344cbfd472d165f098
-    resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-36bc16e51274306c238a63a2
@@ -43,7 +41,7 @@ sources:
     resource: repo://packages/web-core/src/shared/hooks/useBoardProjects.ts
   - id: openwiki-source-d7fe437fc18ac571f2423f37
     resource: repo://shared/remote-types.ts
-generated: { by: "codex", at: "2026-12-06T12:22:54.417Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Issue の識別・本文・状態
@@ -82,12 +80,13 @@ Issue の更新時刻を使う revision は、手動編集、複製、列の自�
 
 ## Board の状態と実行
 
-[Column](column.md) の固定種別と保存済みの実効モードが、自動更新を決める。対象は通常 Issue の Ready・In Progress・In Review・Done である。受付や起動要求の段階では列を保ち、Host が保存した実プロセス開始を使う。TODO で許可される REVIEW、Cancelled、手動列は自動で列を移動しない。[通常 Run](../../crates/db/src/models/agent_runtime_kanban.rs)・[実行モード](agent-run.md#実行モードと-plan-の完了)
+[Column](column.md) の固定種別と保存済みの実効モードが、自動更新を決める。通常 Issue の Ready・In Progress・In Review・Done と、TODO から始めた REVIEW を対象とする。受付や起動要求の段階では列を保ち、Host が保存した実プロセス開始を使う。Cancelled と手動列は自動で移動しない。[通常 Run](../../crates/db/src/models/agent_runtime_kanban.rs)・[実行モード](agent-run.md#実行モードと-plan-の完了)
 
 | モード | 実行開始 | 一連の実行の終了 |
 | --- | --- | --- |
 | CODE / GOAL | In Progress に移り、実装 Run が所有権を持つ | 成否を問わず In Review に移る |
 | PLAN / REVIEW | 所有者がいない対象列から一時的に In Progress に移り、元の列を保存する | 保存した列が有効なら復帰する |
+| TODO の REVIEW | 実プロセス開始で一時的に In Progress に移り、REVIEW 限定が続く | 最後の関連 Run の終了またはリンク解除で TODO に戻る |
 
 入力待ち・承認待ち・停止処理中は進行中として扱う。同じ Issue の別 Workspace／Session も含め、該当する進行中 Run が残っている間は終了先を確定しない。実装の開始は調査の所有権を引き継げる。実装の所有者候補は実プロセスの開始時刻で選び、同時刻の UUID は決定的な順序だけを与える。Run の成否は Run 側で確認する。[同期と所有権](../../crates/db/src/models/agent_runtime_kanban.rs)
 
@@ -113,7 +112,7 @@ Issue の `archived` は通常表示から外す属性で、status や Workspace
 
 Archive の確認は Issue とリンク集合、各 Workspace と任意の Workspace archive 指定を固定する。対象 Workspace を含める場合は実 process と idle を再確認し、履歴と Git branch を保ちながら worktree を削除対象にする。確認 token は caller と対象に束縛され10分で失効する。物理変更後の DB 失敗は rollback だけでファイル復元を証明できず、結果不明として receipt と実状態を調べる。[archive](../../crates/server/src/routes/local_remote/issue_archive.rs)・[Workspace archive](workspace.md)
 
-Issue の物理削除は archive と異なり復元操作ではない。単一 Issue の UI では直接リンクした Workspace の削除を任意に選べ、既定は OFF である。選択時は保護条件を検査し DB commit 後に物理 cleanup を記録する。外部 Workspace は除外し、失敗や結果不明を成功と扱わない。既存の複数削除や remote MCP はこの任意削除を使わない。[削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
+Issue の物理削除は archive と異なり復元操作ではない。単一 Issue の UI では直接リンクした Workspace の削除を任意に選べ、既定は OFF である。選択時は保護条件を検査し DB commit 後に物理 cleanup を記録する。外部 Workspace は除外し、失敗や結果不明を成功と扱わない。MCP は `prepare_issue_delete` で直接リンクした管理 Workspace を含む対象を確認できる。表示された対象を人が確認した後に `confirm_issue_delete` を使う。[削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
 
 通常の link は孤立した interactive Workspace を対象とし、既存 link を暗黙に付け替えない。unlink は関連の削除であって作業ファイルの削除ではない。実施から検証・統合までの順序は[作業フロー](../workflows/task-to-integration.md)に置く。[link](../../crates/server/src/routes/workspaces/links.rs)
 

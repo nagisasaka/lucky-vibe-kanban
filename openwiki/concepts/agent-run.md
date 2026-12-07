@@ -5,8 +5,10 @@ description: Session 内の実行依頼と試行、状態の関係。
 tags: [agent-run, session, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
+  - id: openwiki-source-5c693a62e6ccf09ccb60592f
+    resource: repo://crates/db/src/models/agent_runtime_kanban.rs
   - id: openwiki-source-d20a82e2192a07c687b838cb
     resource: repo://crates/db/src/models/agent_runtime.rs
   - id: openwiki-source-bfcf08b9feacd16360e862a4
@@ -23,8 +25,6 @@ sources:
     resource: repo://crates/executors/src/instruction_delivery.rs
   - id: openwiki-source-788fa2f6f1a3d449a1a9efe4
     resource: repo://crates/local-deployment/src/agent_run_port.rs
-  - id: openwiki-source-c6b92f5dd86f9cc046935fa4
-    resource: repo://crates/mcp/src/task_server/tools/sessions.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -55,7 +55,7 @@ sources:
     resource: repo://tests/review-mode/review.spec.ts
   - id: openwiki-source-540291fed63f1f0f52cb1e86
     resource: repo://tests/run-selection/demand.spec.ts
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Agent Run
@@ -71,6 +71,8 @@ Run は待機、起動、実行、入力・承認待ち、取消を経て終端�
 ## TODO の調査と実装への引き渡し
 
 [TODO 列](column.md) の Issue で新しく開始できるのは REVIEW である。初回 Workspace や継続 Run の受付では継承と上書きを解決し、保存した実効モードを遅延起動の直前にも照合する。待機中に Issue を TODO へ戻した場合、待機していた実装 Run は起動しない。プロセスホストも保存済みモードで起動する。[Run の受付と起動](../../crates/db/src/models/agent_runtime.rs)・[ホストへの引き渡し](../../crates/local-deployment/src/agent_run_port.rs)
+
+TODO から始めた REVIEW は、プロセスの実開始で一時的に In Progress へ移動する。その間も新規開始は REVIEW に限る。関連する最後の非終端 REVIEW が終了するかリンクが解除されると TODO へ戻る。明示的な手動列変更を優先する。UI は保存済みの列ポリシーを読み、関連情報が不明な間も表示と送信を REVIEW に揃える。[列の入場と復帰](../../crates/db/src/models/agent_runtime_kanban.rs)・[UI のポリシー](../../packages/web-core/src/shared/hooks/useIssueRunPolicy.ts)
 
 Codex と Claude Code の REVIEW は、その Run の調査と報告を指示する。Claude 専用レビューでモードを省略すると REVIEW になり、CODE などの矛盾する指定は拒否される。[Claude のプロンプト](../../crates/executors/src/executors/claude.rs)・[専用レビューの受付](../../crates/server/src/routes/sessions/review.rs)
 

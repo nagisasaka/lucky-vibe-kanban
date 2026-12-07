@@ -5,7 +5,7 @@ description: Project の Issue を起票日でたどる家系図。表示集合�
 tags: [kanban, graph, issues, git-history]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-a6f7dceb18535694753f151f
     resource: repo://crates/db/migrations/20261130030000_kanban_code_history_cache.sql
@@ -13,8 +13,6 @@ sources:
     resource: repo://crates/server/src/routes/graph_consultation.rs
   - id: openwiki-source-1b4d2dc77c790ecba9cb02b4
     resource: repo://crates/server/src/routes/kanban_graph.rs
-  - id: openwiki-source-1ffb01d1ba3953937e0771bf
-    resource: repo://crates/server/src/routes/local_remote.rs
   - id: openwiki-source-6128ac853294ef1cd994f886
     resource: repo://crates/services/src/services/kanban_code_history/correlate.rs
   - id: openwiki-source-cc85723137747368dc75949f

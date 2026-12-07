@@ -5,7 +5,7 @@ description: browser ごとの同意、配送、失敗と会話への復帰。
 tags: [notifications, web-push]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-6634b10465563c21b3cad8f7
     resource: repo://crates/db/migrations/20261204000001_web_push_apalis.sql

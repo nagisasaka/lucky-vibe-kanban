@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7252952e005563e471ce100b592fc45db7af695c005a850907d2fbee94e8edd0",
+  "pageVersion": "sha256:e555aa0ee5947f7b31ec02d01fc2b264724b5db07e7949d99d215d9552b3c76c",
   "claims": [
     {
       "id": "claim_8591a6756bec409586fb81ccc3044a30",
@@ -27,11 +27,11 @@
       "statement": "共通rootの生成AGENTS v2がある実行では共有/local案内の重複注入を抑え、ない場合はhostのlocal・Project共有フラグに応じて案内する。案内自体は書込権限を付与しない。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/env.rs#L87-L123",
+          "resource": "repo://crates/executors/src/env.rs#L201-L237",
           "version": "repo-lines-v1:sha256:bdce877bde01165da46016cf87d6eec439a2fae196fb604ca41db9d8afdb4ebe:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiOGQwYjVmMDM3M2QyZDM4YmJmZTQwNzA3MDc4YzA1ZWFhMjViY2VhNDI4MDBkZTQxNDNlZTg2NDdlOThiYTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlNzA3NmE5MDg5NGE3MjQwYTcwZWQ3ZmY5ZWJiNGUwYWIzYjI2ZmJkNTNiNzE5OGIyOWM3MjM5ODc1YTJjMDkifQ"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L1195-L1206",
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L1263-L1274",
           "version": "repo-lines-v1:sha256:9ef7995a70ff68e8678be49b6a73d2da3b56b29c3dfc2e1930e3613418659e8d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNlOGE4MTZjMGMyYzUxNGFjZTUyN2MwMTQxYWE1Yjg0ODU1NWQ4NzI1ZDc5ZDAxNTNlYzVmYjk4MmU0OWJjMjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY5NWUzMThiNzM4ODg2MGJhM2I2MmE5MzQ5MzQ2MTQxZDhlMDVlMmI3ZjRiOTA2MGExZjI5ZDFjZmQzMTk5MDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM0MWEzM2E5MDJhOTk4ZGE3MzUxMDRlNTYxMzRkNmY4NTM5MTI5ODFhOTE4YjYxNDNiOTYyYzg3ODNjYzAwYWIifQ"
         },
         {
@@ -39,10 +39,24 @@
           "version": "repo-lines-v1:sha256:e13a64387392f9b2d9f249a26099690bcc120c9057bc150fc171f9bb3a4fbfca:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmVkMjAyZjNmMWNmODg1YWEyODJiNjFmZmM3N2ZjYzQwMzI4NzhkZDVhN2U4N2YxNjI1ZDM0ZDdiMzI2NjliNyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODgxMzJjM2U1NjA0NjM0OTU3MTM1ZmQ5ZjcwOGRlMGM2ZGY1M2MzZWFjODkwMzNkYTY2NjUyYjdmMjQ1NGQ2YSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFlZjFhMTM2NDQ4ZTY1MjBhMDczMTg0MGYwMDFhNjFhOTBlZDhlYjhlZGMzNWEzNGEwZDZmMDgyMGE4YTM0MyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYWMxOTQ2ZTRmN2E2ZWExYTEzNjI1YjJhYWEwMGQwMDQwZjQyYjQzMmNhYjI3YzZiNGU5Zjk4ODM3MGNmN2UyNiJ9"
         }
       ]
+    },
+    {
+      "id": "claim_208692ee5ba341ed9167e546da63e266",
+      "statement": "通常のRun起動は共通root下に内容に対応したガイドを用意し、起動指示に案内を付ける。ガイドの参照にMCP接続は不要である。",
+      "evidence": [
+        {
+          "resource": "repo://crates/executors/src/env.rs#L203-L245",
+          "version": "repo-lines-v1:sha256:4645906c6520acc7a021863db22f81ea14e247ae08ac50cbfae594a02956a636:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5ZjI5Yjk4NGY2NjQyMDgyYzU0MTA5MWUwZjNjYThmN2RmMzc4YzFjNzkyNmNhM2U4ZTQxZmVhMjljNGQ3YjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZmMGQ3NTk1MGRmMGZmOWEzZWU5NjYzOWRjYzhmZjVlYWVkYjQwZDY4MmJlYTkyNjIyYjUyMGRkODg3ZDkzZTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjEyM2QyODY1OTgzYmRiOGIwNTMzOTU2YWIwNDlmNmFjNmRmZmZlOWRlYmIwMzU1YzA1MmY5OWE4MTBiMzhhM2QifQ"
+        },
+        {
+          "resource": "repo://crates/utils/src/agent_guides.rs",
+          "version": "repo-file-v1:sha256:2b1641f0cecb7694d41c0be19a34afafc465d5b9bfb6f620b4a1318c15f73eee"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-01T12:09:18.860Z"
+    "at": "2026-12-07T11:04:48.274Z"
   }
 }

@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
@@ -57,7 +57,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Web の実行環境と同期
@@ -146,7 +146,7 @@ DELETE/WAL両モードのcommit・rollback・cancel、cascade、初回read前後
 
 ## Workspace 一覧と Session 一覧
 
-Workspace Summary は DB の Run・質問・承認・PR 等を返し、全 Workspace の Git 差分を定期取得する責任を持たない。詳細の差分監視は対象 Workspace とその接続の寿命に従う。[一覧](../../crates/server/src/routes/workspaces/workspace_summary.rs)・[差分監視](../../crates/services/src/services/diff_stream.rs)
+Workspace Summary は DB の Run・質問・承認・PR と保存済み差分統計を返す。差分統計は Run に合わせて別に計測する。詳細の差分監視は対象 Workspace とその接続の寿命に従う。[統計の計測と表示](../concepts/workspace.md#一覧と差分の更新)[一覧](../../crates/server/src/routes/workspaces/workspace_summary.rs)・[差分監視](../../crates/services/src/services/diff_stream.rs)
 
 Session 一覧の WebSocket は接続直後と対象 Workspace の commit 後に `Ready` を送る。ブラウザーは host と Workspace の完全一致の一覧キーだけを再取得する。進行中の GET が確定前に始まっていれば完了を待ち、その後に GET し直す。再接続時も同じ初回通知が入る。確実に拒否された commit は Session 通知を省き、成否不明なら確定一覧を読み直す。[接続](../../crates/server/src/routes/workspaces/streams.rs)・[commit 所有者](../../crates/db/src/ui_changes.rs)・[再取得](../../packages/web-core/src/shared/hooks/useWorkspaceSessionSync.ts)
 

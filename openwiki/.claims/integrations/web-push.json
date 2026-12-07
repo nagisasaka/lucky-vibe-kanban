@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7f9a6b6b81daaf33fa84a9e34f5005a4f8444626aa9957d16fa53feafff2678e",
+  "pageVersion": "sha256:2ebd5f20a7ba5a38b49bbd1f1e069eb4ba454b6cb1f3e0053c3e0c03dc03db6c",
   "claims": [
     {
       "id": "claim_e9539633c6b74b55b6595f7ec783cbe6",
@@ -46,15 +46,15 @@
     },
     {
       "id": "claim_77d18972167d479ca80d7f7b23b4affd",
-      "statement": "Apalis への登録は正本 commit 後に行い、再起動は別 DB に保存したジョブを再開する。登録失敗で Run や質問の確定状態を取り消さず、過去イベントの走査で登録し直さない。",
+      "statement": "Apalisは正本commit後に登録された配送を別DBに保持する。登録失敗は正本を取り消さず、再起動時は保存済みジョブを再開する。",
       "evidence": [
         {
           "resource": "repo://crates/db/migrations/20261204000001_web_push_apalis.sql",
           "version": "repo-file-v1:sha256:b237714a5501fe50e4c660991b6b1ea1c64326d9b601b7a80d8a9119b4eec742"
         },
         {
-          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L2683-L2717",
-          "version": "repo-lines-v1:sha256:050ad3815ae6b3857ee2d514764dc6a639406b6d76427a8a73adc5ac5b870655:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFmZWNlNGNhYzc4NDU3NDI0YzExNTA4NDc3MDk4Y2Y0NzFmN2M4YmM4MDAyNGMzYTBhOGI2Yjc3M2YyYjJmNzciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE1YWNmOWQ3ODg5OTQzZjViNGFjOTliNjhmMjY5NzkyYzUwYThkZWI0ODk5ZDhjN2MyMzE2ZTBmMWI5ZWVjOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImJhZjQwNjBlODhhYjhhOWY3MjBmZWY5M2RiMjIyNzE1N2IzNTZiYzVmNTkzMWJmMmU2N2QxMDg2MjEyZGY5ODgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBmODJmOWNkYTU2NDllZDUyNmZlMzUyMThkNjdkN2UyOTNmNGZkODI5NmU3YjRjMWU1ZTVhY2Q2YjlkZjlmZDAifQ"
+          "resource": "repo://crates/local-deployment/src/agent_run_port.rs#L350-L375",
+          "version": "repo-lines-v1:sha256:7400378b929a963e9949ca34ebe1b7aa37bf05ca3adecfb52e0c0af44479d027:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM2Yjg0YTJiMTFjNzFhYjYyOGNhMmNkNTZlY2JlOTM2NWQxZjA2MzFhZjk5MGY0ZmY5ZDZhZTdiYzY4MTZmZTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkZGIzYjY5M2Q3ZGU3YWFiYzJiNDg3YjI5NzJlYjUzNjljNTA0OTFmNGJmZGUxZmU4OGE3OGRmOWY0NDc5NWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM4YWFhODQwNGVhZDM5NzQ0MzZhZmM3MDI1N2ZiMjA4ZDU0OTEzNDQzN2ExODM2NmEzZWI0OTljOTIxNzk2ODciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkNGJmNGY1OGViZTVlNTIzMWM4MzFkMzQ1ODcxZDBiZWNlNTAwN2YzY2JkMjE4OGY0YmQ5ZjIyY2M2MWYwY2YifQ"
         },
         {
           "resource": "repo://crates/server/src/routes/web_push/worker.rs",
@@ -97,6 +97,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-05T19:11:57.275Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

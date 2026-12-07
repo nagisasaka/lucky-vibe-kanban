@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
@@ -15,8 +15,6 @@ sources:
     resource: repo://crates/server/src/routes/board_run_observations.sql
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
-  - id: openwiki-source-699012344cbfd472d165f098
-    resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
   - id: openwiki-source-92cb09ac7279f8310b0dd21e
     resource: repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx
   - id: openwiki-source-5e4c1802d2c1ee81cad7ac45
@@ -61,7 +59,7 @@ sources:
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Kanban board
@@ -83,7 +81,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 ## Issue 一覧と詳細の取得
 
-通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。カンバングラフ、アーカイブ表示、ボード検索では全スコープを要求できる。どのスコープでもカードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
+通常のボードは Project の非アーカイブ Issue、選択中の Issue、直接の親子・関連 Issue のサマリーを取得する。カンバングラフ、アーカイブ表示、ボード検索では全スコープを要求できる。既存Workspaceで列ポリシーを調べる場合は選択 Issue だけを読むスコープを使う。カードの本文プレビューは先頭512文字までである。[スコープの選択](../../packages/web-core/src/shared/hooks/useProjectIssueParams.ts)・[一覧 SQL](../../crates/server/src/routes/local_remote.rs)
 
 詳細パネルと複製は Issue ID から正本の本文を取得する。MCP からタイトル・現在本文や意味を検索するときは、一覧と別の [Issue 検索](issue-search.md) の契約を使う。カード表示から詳細を先読みする必要はない。[詳細 API](../../crates/server/src/routes/local_remote.rs)・[複製](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)・[Board API](../../crates/server/src/routes/local_remote/board_api/mod.rs)
 
@@ -103,7 +101,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 表示中のボードは音声がオフでも、その Project の既存 Run 観測 API を購読する。音声とカード更新は `RunObservationHub` のカーソル付きポーリングを共有し、音声切替で二重購読を起動しない。`RunSpeechProvider` が Hub を提供し、カード側は詳細パネルや loading の再マウントより上の `ProjectKanbanLayout` で購読する。[共有観測](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)・[カード側の寿命](../../packages/web-core/src/pages/kanban/ProjectKanban.tsx)
 
-カード側は実行開始、新たな入力・承認待ち、終了を含む観測ページごとに最大1回、Issue 一覧を再取得する。`starting`、commentary、同じ待機状態の再通知、観測済み attempt の待機解除では直前の一覧を維持する。再取得はサーバーが canonical イベントと同じトランザクションで確定した状態と順位を読み直す処理である。列の移動には Run の所有者や他の活動 Run などの条件がある。[更新の契機](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)・[状態同期](../../crates/db/src/models/agent_runtime_kanban.rs)
+カード側は実行開始、新たな入力・承認待ち、終了を含む観測ページごとに最大1回、Issue 一覧を再取得する。`starting`、commentary、同じ待機状態の再通知、観測済み attempt の待機解除では直前の一覧を維持する。再取得はサーバーが canonical イベントと同じトランザクションで確定した状態と順位を読み直す処理である。列の移動には Run の実開始や関連 Run の状態などの条件がある。TODO の REVIEW と復帰は [Agent Run](agent-run.md#todo-の調査と実装への引き渡し)を参照する。カードの Workspace に保存済みの差分統計があれば、変更ファイルと増減行数も表示する。[差分統計](workspace.md#一覧と差分の更新)[更新の契機](../../packages/web-core/src/features/kanban/model/runObservationPolling.ts)・[状態同期](../../crates/db/src/models/agent_runtime_kanban.rs)
 
 初期ベースラインは追加取得せず、再接続や非表示からの復帰のベースラインでは取りこぼしを補うため1回取得する。非表示タブではカード側の購読を外し、音声オフなら観測を止める。音声オンならその購読は続く。ボード離脱や Project 切替で以前の購読を終了する。[表示状態と購読](../../packages/web-core/src/features/kanban/ui/useRunObservationIssueRefresh.ts)
 

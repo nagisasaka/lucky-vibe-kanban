@@ -5,20 +5,24 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-06T14:57:11.002Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
+  - id: openwiki-source-ae01a42a343574c064bd9ecf
+    resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
   - id: openwiki-source-ccd357b1781e6e90e56fd858
     resource: repo://crates/db/src/models/repo.rs
+  - id: openwiki-source-12c2e39f5a2cfcb667d93428
+    resource: repo://crates/db/src/models/workspace_diff_stats.rs
   - id: openwiki-source-5f083da2f629bcd57e386ad4
     resource: repo://crates/db/src/models/workspace.rs
   - id: openwiki-source-343f68138e6e2d3312d2774c
     resource: repo://crates/local-deployment/src/container.rs
+  - id: openwiki-source-6d66be7b3be70d60d66532e4
+    resource: repo://crates/local-deployment/src/workspace_diff_stats.rs
   - id: openwiki-source-498da2dbf76bb4301140bd25
     resource: repo://crates/server/src/remote_mcp/usage_read/workspace.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
     resource: repo://crates/server/src/routes/workspaces/archive.rs
-  - id: openwiki-source-bcd989e83d0e0bd2de096f8f
-    resource: repo://crates/server/src/routes/workspaces/streams.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
     resource: repo://crates/server/src/routes/workspaces/workspace_summary.rs
   - id: openwiki-source-b04f793d57fd8b570d4984e3
@@ -35,7 +39,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-06T14:57:11.002Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Workspace と Repository
@@ -59,7 +63,13 @@ Worktree は LVK 管理の場所、DirectFolder は利用者が選んだ既存�
 
 ## 一覧と差分の更新
 
-一覧の Summary は Run・質問・承認・PR などの保存状態をまとめる。Git 差分は開いた Workspace 詳細で取得する。
+一覧の Summary は Run・質問・承認・PR と保存済み差分統計を DB からまとめる。ボードの Workspace、サイドバー、チャット欄では同じ保存値を使う。未計測や不明な増減は空のまま扱い、計測済みの 0 と区別する。
+
+対話用 Workspace の差分統計はプロセスの実開始を契機に登録し、稼働中は約15秒ごと、終端時は最後に計測して保存する。同じ Workspace の計測から保存までは直列化し、全体で最大2件を処理する。アイドル時に候補 DB を確認しても、対象がなければ Git を起動しない。短い Run や終端通知の欠落は保存された候補から回収する。実体が削除済みなら前回値を保つ。[計測と保存](../../crates/local-deployment/src/workspace_diff_stats.rs)・[候補の記録](../../crates/db/src/models/workspace_diff_stats.rs)
+
+移行では開始済みでプロセス終了か Attempt 終端の記録が揃っていない対話用実行を対象にする。到達不能の旧プロセスは、終了が記録されたときの値を最後に保存できる。[移行](../../crates/db/migrations/20261206000001_workspace_diff_stats.sql)
+
+ファイル単位の Git 差分は開いた Workspace 詳細で取得する。
 
 詳細の接続は worktree と Git index の監視を開始して初回差分を読み、変更通知で更新する。監視が弱くなった場合は限定された再照合で回復し、取得が不完全な場合は差分を利用不可として表示する。[一覧](../../crates/server/src/routes/workspaces/workspace_summary.rs)・[監視と再照合](../../crates/services/src/services/diff_stream.rs)・[画面の同期](../architecture/web-and-sync.md#workspace-一覧と-session-一覧)
 

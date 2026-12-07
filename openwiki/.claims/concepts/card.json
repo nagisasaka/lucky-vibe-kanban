@@ -1,20 +1,20 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:187dec67613b2fa18c78b29d788657c6925dc5836edf571d2f812fb4a0ed82f9",
+  "pageVersion": "sha256:aa49cdb1774740eafc7a49988f2fec588c04fa2b98783519fbb7f9e4e77c09b9",
   "claims": [
     {
       "id": "claim_1c08ea47a2314d4c9d5848d963a768c4",
-      "statement": "Board API は Project の Issue を取得し、指定時には archive 属性で結果を絞り込む。",
+      "statement": "BoardのIssue概要はProjectで絞り、active、all、選択Issue単独の各scopeを扱う。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote/board_api/issues.rs#L17-L39",
-          "version": "repo-lines-v1:sha256:e7c9d4458d07fd99e651d0f116e84907d5b21561d5e9820a0770d98b720bb14e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MjM5ZWE4YzY2NzFmOGMzMmY1YjM2MzNjYmE1ZmQxMDBkYTliZGEzYjA3ZDNjMGU3MzUzYTU0MDIyNThhMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkNWMyNjU0ZmI0NjA5ZWU4YzgyY2FiZjQwNTdhZGRmMWE0ZThiOGU2YzY2MDhiMTRjNDQyNTAyZTcwMmU2YTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ4Y2I3NzAyZTIyZDg3MDE3Mzc1OTE5NmYyYjNjZjI5NWEyNjljZWQyMjhkMzU3MGMxZDhmODQ4NGRlOTgwNTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQzNDEwMTE2OWFkYmRlZDdmZGYxZDVkOWVhYmE2MzM3Y2VhZjE4ODMxNjcyZTQ2MTkyZjk1NTE5OGQ4ODUxODEifQ"
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L715-L757",
+          "version": "repo-lines-v1:sha256:650cbe2e912237ba98916e60ae95205efa460280000595627384953e67439911:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3MDZlOTdmOTQ2NWQzNTg0NzE1ZjYyOTA0NTZhN2Y4ZWNlYTEyZjdjMWNlN2ZiMzg5ZmZjMjRkYjVmNTAyZTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzM2ZhYjg1NzQ4NjBjNWUwMWYzMGEyZmU1NjdhYWEwZDVlYWIwMTZkODg4NWY5ZDI3OWM0ZDNlNTllMDY2MGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwNTU2MzdkMWQ4ZTY4ZTMxNzQ5NDFjNWZkYTU3MmEyOTIxZTE0Y2E5OWY0NjcxM2Y5MWYyYTFjYWY0Yjc0OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0NDg1NTQzNjA2ODhlZWEzYjI5ZjU0NDI5NmZhZWI3ZTUyZDk2MGFkZGM3MDQ3MzRmYmFkZGFiNGUwYmNmZGQifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

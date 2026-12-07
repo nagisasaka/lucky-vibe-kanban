@@ -1,20 +1,34 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b6cd2914028dda09c7739c01bda0364a31b01334ba01f66f34c1941f6e8230bc",
+  "pageVersion": "sha256:18b51939cab5686df32ecf0f37b046da494af025c0999ffb5cb8684cfe9e3e06",
   "claims": [
     {
       "id": "claim_54cb1d3cb1bb400d83a2d7716ef6c370",
       "statement": "外部 MCP の Wiki sync は観測した branch と source を固定し、欠落 Wiki を暗黙に bootstrap しない。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/openwiki.rs#L309-L325",
+          "resource": "repo://crates/server/src/routes/openwiki.rs#L335-L351",
           "version": "repo-lines-v1:sha256:009719a9f646bcf0f59445ac14f4cf5de945c70f98c745469f08c7e07385a6fb:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4N2E0MGIxN2IxZWIyZDQxY2MxZjUzYTFjNTM3MTU4YzEzMGUyMjA0Mzg1ODVlNjU0ZDg5NDI1ODBlMTgyMWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwMDZhYmViNDQxODFkMGE5MmFiMTEwNjNkMmI0MGNiYmNiNGFjYzYxMGVjZDdjZmE0Yzg5MDQwYWY0YWM5YzUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY2ZTcwNDhlOWQ3NWY3YWU1OGFjNGVkNTYxMWY4MDk4MGQzMWY0N2U0ODE2ZWVjMDRhMzI3MDgyZDQwNjQzYTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVmNmRhNTAxZmQ0MjY4OGViMDJkOTU3Y2UzM2Q5ODBmMDVmMGZjODY1YjZiNjkxY2NhOWRiMzlmNWI3NjFjZTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_aa0d041d62064b638c74b4cae54ba412",
+      "statement": "現在のWiki状態は対象branchのGitに基づく。個々のSync結果はRunのWiki公開証拠で確認する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L184-L215",
+          "version": "repo-lines-v1:sha256:d0d8622fb7ac081080ab3556ad4fce2996c2ffffa6bcea982fed07f78145bb24:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg1NDI1NzY2MGEyMDUyNTY4MDdkM2VhMTc2YWExMTgwMjgzZWEwZTJjMzM2ZTRhYmViYTNmOGIxMjljZTdiYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0NTk4NGIxN2ZhOTVkNjdiNGZjYjljMzRhMGIxMDdiZmM4ODVkNjZjMWQ1Zjg3NDY5MTBiNDYwNDk1MDIzYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQzY2U5YmNjYjA0N2NkOWViZTU3YzM3ZTQwOGQ1MTdhN2I1ZGY1MGVhZGIyZTZlYzBhYzJiMGMxMzI1ODhjZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU5NmY4Y2IwODNmYTgwMGE0ZGNkMjk2OTcyMmQ3YjkyNjg2YWRkOWViZTM2NTU0OTJmYTY3MmIxYTdjZWQyNDIifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/remote_mcp/repository_wiki.rs#L281-L306",
+          "version": "repo-lines-v1:sha256:f93295e53dd4bbf63c1df136c1b2fb1b7b5f489952b1b57ae1b163604e06d930:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMGEzYjE4MTc3YWZhMDU5ZjU0MzQzZWEyYzQ1NTBiMTBmODE0NDBlNTk0MmUyN2UyNDdiMmFlYzBmYmFiNTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliNjA1M2UzMWU0Yzk0MTBlYTk3ZmVlMTdmZmQ0YTcyMjI4MTVkNTNlNjA0NmU0ZDYzYTI1NjkyZTJjOGI0MzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM2NGJjMzg4MTI4MmVjYWQ4ZGI2ODkyMDhlNzg4MDVjMTZhNDU0ZTdmZDJlYTg4OTFhODdkNDU0MDE5NjdmMTIifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

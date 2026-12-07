@@ -5,7 +5,7 @@ description: 保存本文、並列参照と固定 source の境界。
 tags: [issue, context, parallel-work, repository-memory]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T12:09:18.860Z
+    at: 2026-12-07T11:04:48.274Z
 sources:
   - id: openwiki-source-a3956271cbf62ae0786e7fc7
     resource: repo://crates/executors/src/env.rs
@@ -13,9 +13,11 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-391f34050223d13f679b3793
     resource: repo://crates/server/src/routes/parallel_context.rs
+  - id: openwiki-source-8dd059d50335f535b6d49e83
+    resource: repo://crates/utils/src/agent_guides.rs
   - id: openwiki-source-19419edea1d312cc9f07ef2d
     resource: repo://crates/utils/src/path.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-07T11:04:48.274Z" }
 ---
 
 # 保存済み本文と並列作業の参照
@@ -32,7 +34,7 @@ generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
 
 ## 現在の identity とガイド
 
-通常起動では現在の Run・Repo identity と短い契約を組み立て、Manifest と並列参照の詳細を内容に対応した on-demand guide に置く。ガイドは既存の内容と一致すれば再利用し、未知の内容や symlink を上書きしない。stdio `get_context` は引数なしでは metadata を返し、`coding`、`parallel` を明示した場合に該当案内を返す。[ガイド](../../crates/utils/src/agent_guides.rs)・[context tool](../../crates/mcp/src/task_server/tools/context.rs)・[実行時指示](../../crates/executors/src/env.rs)
+通常起動では現在の Run・Repo identity と短い契約を組み立て、Manifest と並列参照の詳細を内容に対応した on-demand guide に置く。ガイドは既存の内容と一致すれば再利用し、未知の内容や symlink を上書きしない。現在は起動指示に `LVK_EXECUTION_GUIDE` のファイルが案内される。必要になった節を Workspace の添付から読む。[ガイド](../../crates/utils/src/agent_guides.rs)・[実行時指示](../../crates/executors/src/env.rs)
 
 [Project shared storage](repository-shared-storage.md) は Workspace 共通 root から使う persistent/cache であり、共有 tmp はない。書込みが許可された agent の一時生成物は同じ root の `.lvk/local/` に置く。local は同じ Workspace の Session 間で使え、Run 終了では消えない。Git の著者 identity と [Change Manifest](repository-memory.md) の現在 identity は別である。[README](../../README.md)
 

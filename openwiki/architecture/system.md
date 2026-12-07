@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-06T12:22:54.417Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -17,16 +17,16 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-92a1ceb146fe14016a595480
     resource: repo://crates/db/tests/retire_project_chat.rs
-  - id: openwiki-source-190ea4aff3773f72dcf4935b
-    resource: repo://crates/local-deployment/src/lib.rs
-  - id: openwiki-source-0a300791bc056c6eee6a577a
-    resource: repo://crates/mcp/src/bin/vibe_kanban_mcp.rs
+  - id: openwiki-source-01f541b4ef43a9a25097e1a3
+    resource: repo://crates/mcp/src/bin/lvk_mcp.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
     resource: repo://crates/server/src/main.rs
   - id: openwiki-source-8eb245a586a88c8ce0dfd2b5
     resource: repo://crates/server/src/resource_observation/disk.rs
   - id: openwiki-source-a9b6d4be264787a78357c9d6
     resource: repo://crates/server/src/routes/config.rs
+  - id: openwiki-source-231241ac3c842dcd67525890
+    resource: repo://crates/server/src/routes/openwiki.rs
   - id: openwiki-source-ed8c84278dba8a1f45af40e9
     resource: repo://crates/server/src/startup.rs
   - id: openwiki-source-eb873d94d8055fac8e86afb4
@@ -41,7 +41,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # システム境界と起動順序
@@ -75,13 +75,13 @@ WALはreaderとwriterの並行性を改善するが、同時writerは1つであ�
 
 Workspace・ExecutionProcess・ScratchのUI投影は、commit完了後の通知を受けて確定DBを読み直す。旧update/preupdate hookから行イベントを配信する方式は使用しない。通知は同一pool内で共有され、独立したDB writer間の同期機構ではない。[通知所有者](../../crates/db/src/ui_changes.rs)・[Web同期](web-and-sync.md#commit後のui投影とsse)
 
-Web と stdio MCP は同じローカル Board データを別の応答契約で利用する。歴史的な `local_remote` や `remote-types.ts` という名前は Cloud backend の存在を意味しない。[router](../../crates/server/src/routes/mod.rs)・[Web の同期](web-and-sync.md)
+Web と stdio MCP は同じローカル Board データを利用する。通常 stdio の `lvk-mcp` はサーバーの共通 MCP dispatcher へ中継する。自動マージ専用の `lvk-auto-merge-mcp` はホストに割り当てられた候補を扱う。歴史的な `local_remote` や `remote-types.ts` という名前は Cloud backend の存在を意味しない。[router](../../crates/server/src/routes/mod.rs)・[Web の同期](web-and-sync.md)
 
-LVK の利用統計と障害の自動送信は廃止された。server はローカルの tracing を出力し、独立 stdio MCP は診断ログを標準エラーへ出力する。利用者は必要に応じて診断内容を選び、GitHub Issues で報告できる。利用者が使う provider の通信と、インスタンス内で参照する監査記録や利用量は引き続き利用できる。[報告方針](../../README.md)・[server のログ](../../crates/server/src/main.rs)・[stdio MCP のログ](../../crates/mcp/src/bin/vibe_kanban_mcp.rs)・[監査と表示](agent-runtime.md#監査と表示の経路)・[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)
+LVK の利用統計と障害の自動送信は廃止された。server はローカルの tracing を出力し、独立 stdio MCP は診断ログを標準エラーへ出力する。利用者は必要に応じて診断内容を選び、GitHub Issues で報告できる。利用者が使う provider の通信と、インスタンス内で参照する監査記録や利用量は引き続き利用できる。[報告方針](../../README.md)・[server のログ](../../crates/server/src/main.rs)・[stdio MCP のログ](../../crates/mcp/src/bin/lvk_mcp.rs)・[監査と表示](agent-runtime.md#監査と表示の経路)・[Workspace のトークン集計](../concepts/workspace.md#workspace-累積トークン)
 
 `DO_NOT_TRACK` が設定された通常起動では、停止対象の追跡がない旨をログに表示する。`GET /api/info` の環境欄は OS 種別に絞る。ディスク容量の観測は worktree 保存先の1件を対象とする。[起動ログ](../../crates/server/src/main.rs)・[情報 API](../../crates/server/src/routes/config.rs)・[資源観測](../../crates/server/src/resource_observation/disk.rs)
 
-MCP のプロトコルログは server と stdio の両方で警告以上に制限し、通常の debug ログへの添付引数・バイナリ応答の出力を抑える。[server のフィルタ](../../crates/server/src/main.rs)・[stdio のフィルタ](../../crates/mcp/src/bin/vibe_kanban_mcp.rs)
+MCP の共通処理を実行する server は rmcp のログを警告以上に制限する。通常 stdio は JSON-RPC を中継し、接続設定エラーを標準エラーへ出す。[server のフィルタ](../../crates/server/src/main.rs)・[stdio のフィルタ](../../crates/mcp/src/bin/lvk_mcp.rs)
 
 ## 起動と回復
 
@@ -95,7 +95,7 @@ Standalone の help・version・不正引数は同期入口で処理する。通
 2. 永続化された Agent Run command を再照合する。
 3. Setup watcher を起動し、永続化された setup launch gate を再照合する。
 4. orchestration の outbox・inbox・lease と Workflow Run を再照合する。
-5. OpenWiki と Integration の監視、Workflow 完了 watcher を起動する。
+5. OpenWiki の既存所有者と Run を照合し、継続中の Sync を再購読する。Integration の監視と Workflow 完了 watcher を起動する。
 
 旧 ExecutionProcess の孤児処理は、新しい Agent Run の生存中 host を誤判定し得るため、この回復には流用しない。Standalone とライブラリーの両入口を変更時に確認し、片方の monitor 配線を他方にもあると仮定しない。[embedded 起動](../../crates/server/src/startup.rs)・[standalone 起動](../../crates/server/src/main.rs)
 

@@ -5,13 +5,25 @@ description: Run の意味記録、Git、Wiki と回復 artifact の境界。
 tags: [repository-memory, manifest, openwiki, reconciliation]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-01T15:03:07.075Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-21149aa9001849998cda42a2
     resource: repo://crates/db/src/models/repository_state/manifests.rs
+  - id: openwiki-source-3ec71fa8cd8936e31e523736
+    resource: repo://crates/server/src/remote_mcp/integration_read.rs
+  - id: openwiki-source-0545bff1ae2507a92137efaf
+    resource: repo://crates/server/src/remote_mcp/repository_wiki.rs
+  - id: openwiki-source-595d5d0308d670e38ef27fbf
+    resource: repo://crates/server/src/routes/integrations/admission.rs
+  - id: openwiki-source-231241ac3c842dcd67525890
+    resource: repo://crates/server/src/routes/openwiki.rs
+  - id: openwiki-source-110c99f4b05152335c067c71
+    resource: repo://crates/services/src/services/openwiki/sync_input.rs
+  - id: openwiki-source-8769f7f91e6dd954b9b6bf58
+    resource: repo://crates/services/src/services/openwiki/sync_scope.rs
   - id: openwiki-source-6067be8d6f85caa8ac03638f
     resource: repo://crates/services/src/services/repository_memory.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Change Manifest・Run 完了と Wiki
@@ -40,15 +52,15 @@ Git 変更前には staged tree と Manifest を publication record に固定す
 
 [Auto-merge](formal-integration.md) は受付時に source commit と選択 event を固定し、同じ専用会話で候補・検証・有効な Wiki 更新を行う。Host は code SHA、Wiki SHA、完成候補と証拠を照合してから公開する。source 統合、Wiki 完了、Git 公開、receipt と現在の鮮度は別の事実である。
 
-通常 Sync の入力は Repo、maintenance Workspace、source commit、target、scope と選択 Manifest を固定した manifest と番号付き chunk である。Host は identity と各 SHA-256 を照合する。空 chunk は調査不要の証明ではなく、scope に応じて現在の source または差分を確認する。[Sync 入力](../../crates/services/src/services/openwiki/sync_input.rs)
+通常 Sync の入力は Repo、maintenance Workspace、source commit、target、scope と選択 Manifest を固定した manifest と番号付き chunk である。Host は identity と各 SHA-256 を照合する。全体 Sync は Manifest を渡さず、指定 SHA からの Sync は対象範囲内の Manifest を手掛かりにする。自動マージは今回の固定採用イベントを使う。空の入力でも指定 source または差分を確認する。[Sync 入力](../../crates/services/src/services/openwiki/sync_input.rs)
 
-Receipt は Updated / NoOp / Failed を区別し、失敗を成功した acknowledge と扱わない。検証済み no-op は成功になり得る。Current は Wiki ファイルの存在だけでなく、設定、成功履歴、pending と source の一致を踏まえる。過去の成功 receipt は、その後の source 変更に対する現在の鮮度を保証しない。[状態と receipt](../../crates/utils/src/repository_memory.rs)・[Wiki API](../../crates/server/src/routes/openwiki.rs)
+対象 branch の Git は現在の Wiki 本文と存在の正本である。Sync の結果は該当 Run と Workspace に、正式自動マージの公開は既存の自動マージに記録する。正常な no-op も結果として保持される。`Available` は Wiki の存在を表し、全範囲の鮮度や個別 Manifest の反映完了を保証しない。[Wiki の状態](../../crates/server/src/routes/openwiki.rs)・[Run の公開証拠](../../crates/server/src/remote_mcp/repository_wiki.rs)
 
 ## 保存先と回復
 
 Wiki の指示設定は DB に保存され、保存や解除だけでは Git や公開 Wiki を変更しない。明示更新の受付時に DB の上書き、なければ同梱の既定テンプレートを選び、Run 全体で固定する。成功した明示更新だけが適用済みの指示を進め、自動マージは未反映の編集ではなく最後に適用した上書き、なければ既定テンプレートを使う。repository の `openwiki/INSTRUCTIONS.md` は暗黙の入力ではなく、設定画面からの明示取り込みと一時配置後の原状復元に使う。[設定](../../crates/server/src/routes/openwiki/management.rs)・[選択と完了](../../crates/server/src/routes/openwiki.rs)・[保守](../operations/openwiki-maintenance.md)
 
-確定 Manifest、Wiki の可変 state・receipt・publication と coding Run の永続診断は instance DB に置く。固定 Sync 入力、source publication、setup 原本・復元 journal と Bootstrap report は復旧用の管理 tmp、再生成可能な文書索引は管理 cache に置く。共有 persistent はユーザーが保持する成果物用で、内部 journal の代わりではない。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
+確定 Manifest、Wiki の設定・所有者と公開 checkpoint、Run の結果と coding Run の永続診断は instance DB に置く。旧同期台帳は現行処理から外れ、既存行の物理削除はこの移行に含まれない。固定 Sync 入力、source publication、setup 原本・復元 journal と Bootstrap report は復旧用の管理 tmp、再生成可能な文書索引は管理 cache に置く。共有 persistent はユーザーが保持する成果物用で、内部 journal の代わりではない。[path と cleanup](../../crates/utils/src/repository_memory.rs)・[DB state](../../crates/db/src/models/repository_state.rs)
 
 Workspace 完了 lock、Repo の Wiki lock、短い publication lock は異なる寿命を持ち、モデルの実行中に publication lock を保持しない。復元・公開・照合と後続読取の完了を確認してから管理 artifact を掃除する。中断や失敗では原本を保持し、時間経過や Run 終端だけで安全に削除できると判断しない。[lock と cleanup](../../crates/utils/src/repository_memory.rs)・[保守の回復](../operations/openwiki-maintenance.md)
 

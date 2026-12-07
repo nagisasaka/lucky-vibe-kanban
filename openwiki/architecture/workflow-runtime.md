@@ -5,7 +5,7 @@ description: グラフの実行、耐久配送、回復と取消。
 tags: [workflow, orchestration, recovery, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-02T12:21:55.553Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-10d17e1bff4912c80336fdf4
     resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql

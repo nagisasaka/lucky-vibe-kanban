@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:d7c0f7586791274a47bef08c6117953e814b7235367e32dca5e3f85029df918d",
+  "pageVersion": "sha256:09187e43fb924b7f33b9b0a1e98b894d175460d1e97ea7e83ea74dc20b22da3c",
   "claims": [
     {
       "id": "claim_2083e94acfeb4dbf85f4139c60604190",
@@ -87,7 +87,7 @@
       "statement": "通常の管理 Workspace では単一 Repository でも共通 root の子に worktree を準備し、欠損時は保存された worktree 名（未設定の場合は Repository 名）の配置で復元する。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/repo.rs#L137-L150",
+          "resource": "repo://crates/db/src/models/repo.rs#L146-L159",
           "version": "repo-lines-v1:sha256:94b53f5311fbc94361eb93a46826ac018a82ca34d6b2e1836e6370f7c79e911c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg3ZDUyZTRjM2NiZmIyZDA2ZWU2MWEyYjljY2M0MGI2NGNmY2YyOTExODQ3MzVhZTI0ZGQwOTk0NGQ5NTRiYzQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM4MWZkYmYyOGFiYWUzN2UyYWFjOTI1MTUwYWIwMTE0ZjIwOTgxMTNlYTc3MzFlZTU2MzFjZWU2ODZiMWQ3NzgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliZWJhMWU2MjE1NzE3MTA1Zjg1ZGQwMWQwOTM3OGFjNGFiNzRkZTY1NTgzZGFkZmFjZWI3MmM4OTcxMjMwM2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjhhNThmNWJkZmM2M2MxZWYxMDdlZmE2ZmFiOGY2MzgzNzZiMTVlNTg1MzJiNWE2NmY0N2FjNGZhZDViZmRkMTEifQ"
         },
         {
@@ -116,15 +116,11 @@
     },
     {
       "id": "claim_87fc0b04b578495c9c367c546d919e5a",
-      "statement": "Workspace の定期 Summary は DB 状態を返し、Git 差分と監視は詳細ストリームの対象 Workspace と接続の寿命に限定される。",
+      "statement": "Workspace SummaryはDBの一覧と同一の保存差分統計を返す。詳細の変更監視は選択されたWorkspaceの接続に結び付く。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/streams.rs#L75-L119",
-          "version": "repo-lines-v1:sha256:f9036eaf783d0c6010869bb73ca5bdeb59a484a78e7b275bf2a0cb6d6160d461:eyJzZWxlY3RlZExpbmVDb3VudCI6NDUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1OTUzNTQ5ZDdmNTg0YmRkMjIzNTZkMjViODU2ZTVmMjBhYmNmZjU4NDZmNGZiZGZkMDA3ZTE0OGIwZmIyMjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNlMGY4MmUzZjI2M2U1M2NkMDExNTNjZjkyMjNkMGRhYmQxZjM2MTY5MDBiOWE0YWYxZDE5NTczODlhZmM1NWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhZjliYzc1OTFmNDcxMWUzZjBkYjQ4OTk2OTM3MjFhZGQ1ZWViMTcxNWQwNDg3ZTliOTRiNzE0M2Y1NWIyZWIifQ"
-        },
-        {
-          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L69-L172",
-          "version": "repo-lines-v1:sha256:ee59ea2faae6dbe39ed2e84c56a869cc035fc2b59909b0aaf9907bbc6f599fdd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmYmY0N2Q4ZTI2YThhZjlkZmY5ZGFiN2ZkYzM2Y2VhZDdkOWFjYjY3ZjAwYTBiNTAzNmEyNTIzYzk0ZDUwODljIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmOWIxOTgyZThkZDc0ODExODE0NmIzOWEyZDAwNjJmNDA4MWUzNDc3OWI4Njc1YzIzNGM0ZmIxMjRkYzM5MzkwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjMGJlNGZjZTMyZjdhNWRmMGM2NDMyZTU3ZTdiZmQ0YjY3M2FjMTVmZjBiMWIwMzEzYTY2MTdlZTM1ZTg0ZTM4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MiwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiM2JkMjk3ZjE1Zjg5Y2FiYzMwYThiYmMxY2ZmY2I3ZTQ2NjgyM2ZkN2ZjNGNiYzQ2ODk4YjA4Y2Q2YTc1NmExIn0"
+          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L89-L184",
+          "version": "repo-lines-v1:sha256:cc2b80982683ba6ec52486b5505e4252b8480715739d5b8818dd10e656ffe951:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1ODkyYzViNDJiYmIzZTg4ZjJiOWE5MTllY2FhMDI4YzVjYjgxMmU5N2Y3Yjg2NWQxNWNlYzdmZGYyNjRmNjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRmMzJmY2VjNzUwZDdiNWI3MTJlM2VmYmQxZTMwMTVmNTk0ZTZkNWY3NzM3OTk2Y2RjOWM1NDRhZmNmNmY5NWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjZDc0NzE1ZDc1ZDdkMjgzODFlNzUwZmI1OGE2MDEwNGE1ZjE2NTQ0ODk0NjZiZGI5YmQyOTAxMTdlM2ZlNDkifQ"
         },
         {
           "resource": "repo://crates/services/src/services/diff_stream.rs#L190-L272",
@@ -134,15 +130,11 @@
     },
     {
       "id": "claim_29e6f231d4fb45b7bd498a8c375f0a73",
-      "statement": "単体 archive は物理削除未完了の管理 Workspace を新たな確認で再試行できる。prepare と confirm は管理 root 内の配置・他登録の重複・残存 checkout の所有を検査し、対象状態や root の同一性が変われば拒否する。",
+      "statement": "管理Workspaceのarchive再試行には新しい確認が必要で、対象状態・管理root・checkout所有の変化を照合する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/archive.rs#L139-L226",
-          "version": "repo-lines-v1:sha256:29a601bced9111fa9dcc2d7c4c65fb461aa437cdcae406eb91eda41c1de9e932:eyJzZWxlY3RlZExpbmVDb3VudCI6ODgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdmYjIzYzZhMTM4YzM2MmJlOTQyZThlNGY2ZjdhOTAzNzk5MjBiYWUyZTlkOWEzZjY5ZmUzODQwYmZlY2ZmZTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyYmQ3YzE0ZDBhOTg2NWM0MDNjMTI4NzljMzE2NzYwM2I3MjA3YmUwOGI5MmE3ZTM3ZTg1YzJkNGFkN2RjYTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk3YTY1MmI0N2JiNDI1ZWUwZjU1ZGM3NjU1OTFlMTY3ZmFiZWY1OGNjMzE4ZTIzODdlMWNjZjQ0Njc5Mjc4ZTcifQ"
-        },
-        {
-          "resource": "repo://crates/server/src/routes/workspaces/archive.rs#L350-L391",
-          "version": "repo-lines-v1:sha256:b348025bfe7739d6931123b8c70f38eca9cdf0e65015e54240f4c06504b8cae8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU2YjQwOWMxYTE2YWY3ZDU0NWQzMzdmYzJkMmQ3ZmFmZThlZWY0MWIzMzIwNWVlNTVkOGVlODY5NGI4ZjY5ODUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY0NzEzYTE5OTk5ZDUzNDJhYjU1NjRhODVjYzgxYmJiYmJkMzFiMjk5YjFlNjU4ZTdkODVhZjIyYTNiZmVkMTQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFkZjRkMGVmMmNiM2VhYzMxNzJiMjA2MGU1NjQ4OTI2ZDEwOWVhNGI4YTA2MTc4NjA5OTdiOTMzZWNmZjgzODQifQ"
+          "resource": "repo://crates/server/src/routes/workspaces/archive.rs",
+          "version": "repo-file-v1:sha256:81692e68a3dd0dbcaf51ccdd0fbac62e52aeb5ab13d7985331e50642d6e5e32b"
         }
       ]
     },
@@ -165,7 +157,7 @@
       "statement": "物理削除失敗は段階・パス・原因を内部ログに残し、再試行が同じ archive・削除状態に終わると Workspace の更新時刻を保持する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/archive.rs#L440-L477",
+          "resource": "repo://crates/server/src/routes/workspaces/archive.rs#L447-L484",
           "version": "repo-lines-v1:sha256:760d241065ebf78e1604648599479e3483996260e05faec4cc884848a17ed7e9:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjczYTVjZjRhYTJkYjUzNWQwNTkxMGY0NWYxMDU3ZmU2NzM0ODAzZDBmNDZkZjIxNzBmZjUyM2ZiNzFmOTUxYWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM1MDIxNGEwNmQ5NmQxMzc3YWM5ZjY5MjUyMGM1MDg0NjU1NWMxNmJhYjk5YjQ3ODQxYTRlMzUwZDQ5YmE5NWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNkMzI2ZGM1MTlmMzY5OWJlMzJkNWYyODJkNmVmMjM0MzJmNmUxOTE5OGI1YjJjOWYwNGRiZTYwMjk3ZTNlODAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRhNWRlMjZmYTBjOTJjMGQwNmZhNWQ5M2RiNDg3YWI0MGYwZWFhMDVjN2QyODEwMmNhODJmMmZmODU2NGYyYWEifQ"
         },
         {
@@ -173,10 +165,28 @@
           "version": "repo-lines-v1:sha256:4111010cf060c578e1f389308567ae40493f3f11e490cf591612c6778d0ad76a:eyJzZWxlY3RlZExpbmVDb3VudCI6MzMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE0M2M2MTYzNTBmMmJjYTlhMGEzNjJmOTk3MTViYmI1NTBiYjgyMTcxYjQ0ZDZjY2M4NTdiYmZjYTUxYWIwNTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNmMwYzEyMTBhZjM4NWVkNWYxMjBiMmQ1ZDg5ZmIyZjg1ODkzZGIzMDg4ZjY0NmRhN2Q0ZDc2YzBhODJkMWUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE2MmVlNTdlNDFhOGMyMGFlMDE2NGRmMjYxNDM5ZGNjNDk5ZDM1MjA4MzQxNTE1MTZkMDQ3ZThkZWFlOGE0NjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgifQ"
         }
       ]
+    },
+    {
+      "id": "claim_7b4aa374e0a146a4b82a75cc63612c93",
+      "statement": "対話用Workspaceの差分統計は開始済みRunに従って約15秒周期と終端に計測し、最終値をDBに保持する。候補がなければGitを起動せず、同時計測は最大2件である。",
+      "evidence": [
+        {
+          "resource": "repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql",
+          "version": "repo-file-v1:sha256:6de813b1ba606ebc70532f5bf5fbd8948aea321883ab068a67f93697c94e19a4"
+        },
+        {
+          "resource": "repo://crates/db/src/models/workspace_diff_stats.rs",
+          "version": "repo-file-v1:sha256:4c742ab2422daadfd3969f1a5a6078c5a0423b5c4dceeeeb1bf0788b463c89ef"
+        },
+        {
+          "resource": "repo://crates/local-deployment/src/workspace_diff_stats.rs#L23-L103",
+          "version": "repo-lines-v1:sha256:8fe2f645da9e71bbfdda8e23b87311ddd910e3ebee2fd525abc4ded0d550859d:eyJzZWxlY3RlZExpbmVDb3VudCI6ODEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdhMTg2Njk5NjUxNWY4ZWZhOWRlNGVhNzc2N2ZlOWU3NGE1YWU4ODdhNzc3Yzc4ZTZkN2UxZjY0MjA4M2VlZTciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1MDJkMDdjOWY3MjI3MGJkMDM5NjM4Njk4OWJhMjY5YWU0MjU0MTYyNjcwMzMzZWViNTc5NDViYzkwNTRhNzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcwNDQ4M2JhOWIzZjdjYmUwMDQyNzc0OTc3OWIxYzU2NDVlZDJjNzFjZDc3YTc0MjI2N2ZjOTA2NTNhNmI2YjIifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-06T14:57:11.002Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

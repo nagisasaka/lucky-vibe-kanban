@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3f0dd8f44ea0ae5b663c589b3602b28430e2fc5159f63d574601969e363085c5",
+  "pageVersion": "sha256:b59d565740568b17fb2820e2c8e2f1a7910ed98ce9ad1e76e3fe53d78164bd1c",
   "claims": [
     {
       "id": "claim_8f3baa2d5c424f07955e407c8bc147b2",
@@ -50,7 +50,7 @@
       "evidence": [
         {
           "resource": "repo://crates/services/src/services/orchestration.rs",
-          "version": "repo-file-v1:sha256:8dd0c68377955e99d6ad609b6f94dbfc14ebf92961273ff6ac82cd318085ab84"
+          "version": "repo-file-v1:sha256:7a53a2d19140a4de2b3012260dc9b7781bb5772d7600c0a76a6c638a68d531a9"
         },
         {
           "resource": "repo://crates/services/src/services/orchestration_dispatch_tests.rs",
@@ -61,6 +61,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-02T12:21:55.553Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

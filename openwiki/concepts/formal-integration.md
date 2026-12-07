@@ -5,12 +5,14 @@ description: 固定 source と target の統合、検証、Wiki と公開。
 tags: [integration, git, validation, lifecycle, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-124913f65e422092e3ffbd4a
     resource: repo://assets/skills/auto-merge/SKILL.md
   - id: openwiki-source-0b9481a1d0ac80453d40dbec
     resource: repo://crates/db/migrations/20261125110000_repository_validation_settings.sql
+  - id: openwiki-source-3ec71fa8cd8936e31e523736
+    resource: repo://crates/server/src/remote_mcp/integration_read.rs
   - id: openwiki-source-54244fc34a5fffa34c37581d
     resource: repo://crates/server/src/routes/integration_validation.rs
   - id: openwiki-source-78a6214fe2492356b1050071
@@ -35,7 +37,7 @@ sources:
     resource: repo://deploy/developer/integration-validation-db-cutover.md
   - id: openwiki-source-344aff2e68b53276f6be4e40
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/IntegrationValidationSettings.tsx
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Auto-merge の選択・検証・公開
@@ -55,7 +57,7 @@ Auto-merge は一つの Repository の local target に、採用した複数の 
 
 各 Card について一つの採用 Workspace と expected commit を指定する。受付は Project・Issue の関連、Workspace が実際に持つ Repo と target branch、source HEAD の一致を確認する。DirectFolder は対象外である。採用されるのは固定 Git object であり、未 commit の作業や別 Workspace を暗黙に含めない。[source 検査](../../crates/server/src/routes/integrations/admission.rs)
 
-受付時の target、Issue の現在版と本文、利用可能な Change Manifest 参照、追加指示、検証と Wiki の方針を固定する。同じ request ID の再送は元の選択と設定が一致する場合に既存結果を返す。外部 MCP では元入力全体の receipt も照合する。[受付](../../crates/server/src/routes/integrations/admission.rs)・[外部入口](../../crates/server/src/remote_mcp/launch.rs)
+受付時の target、Issue の現在版と本文、利用可能な Change Manifest 参照、追加指示、検証と Wiki の方針を固定する。同じ request ID の再送は元の選択と設定が一致する場合に既存結果を返す。外部 MCP の `start_auto_merge` は元入力全体の receipt も照合する。専用 worker の `auto_merge_action` は割り当て済み Workspace と Run に束縛される。[受付](../../crates/server/src/routes/integrations/admission.rs)・[外部入口](../../crates/server/src/remote_mcp/launch.rs)
 
 候補は専用 private branch に作る。受付 base と全 source が祖先として残り、期待 SHA と clean な作業木を満たす必要がある。競合の有無によらず同じ担当会話を継続し、旧 checkpoint adoption や source ごとの子 job を前提にしない。[candidate guard](../../crates/server/src/routes/integrations/conversation.rs)
 
@@ -100,7 +102,7 @@ Wiki が有効ならコード検証後、同じ候補 branch で OpenWiki lifecy
 
 取消と publication intent は DB 上で排他するが、Git の ref・index・files と DB は一つの transaction ではない。中断後は保存済み intent と実 Git を照合する。適用済み候補を推測で再 merge せず、結果不明は回復対象として保持する。公開 intent 後の取消は Git undo ではない。[公開と回復](../../crates/server/src/routes/integrations/runtime.rs)
 
-公開後の Card Done は別の条件付き処理である。採用 Workspace の現在 HEAD が固定 source と異なる、観測不能、または同 Workspace に非終端 Run がある場合、その Card の自動 Done は保留される。公開自体は取り消さない。生成 Issue の Done、Wiki receipt、専用環境の archive と物理 cleanup も各々の結果を確認する。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
+公開後の Card Done は別の条件付き処理である。採用 Workspace の現在 HEAD が固定 source と異なる、観測不能、または同 Workspace に非終端 Run がある場合、その Card の自動 Done は保留される。公開自体は取り消さない。生成 Issue の Done と専用環境の archive・物理 cleanup は各々の結果を確認する。Wiki の公開証拠には code/Wiki SHA と既存の自動マージ公開記録を使う。`get_auto_merge` は `section=validation` で検証を取得できる。[完了](../../crates/db/src/models/integration.rs)・[生成状態](../../crates/db/migrations/20261027090000_generated_issue_status.sql)
 
 ## 任意の Issue 本文アーカイブと回復
 

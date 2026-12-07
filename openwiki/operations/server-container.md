@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -55,7 +55,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # サーバーコンテナー運用
@@ -97,6 +97,8 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 配布 CI は `server` target に完全な Git revision、build kind、release tag と dirty 状態をビルド引数として渡す。frontend stage で固定依存から生成した `dist` を server に組み込む。旧 PostHog・Sentry 用の引数と環境変数は撤去され、OpenWiki 用の送信抑止は引き続きイメージに設定する。[配布 CI](../../.github/workflows/publish-server.yml)・[Dockerfile](../../Dockerfile)
 
 `bundled-source` stage は同じ完全 SHA を公開リポジトリから取得し、全祖先を持つ checkout を `/opt/lvk/source` に組み込む。隔離でイメージを確認する前に、対象 SHA とその履歴を公開元から取得できることを確認する。対象が取得できない場合は正規ビルドがそこで失敗する。公開なしで検査する際は、[開発と検証](development.md#server-の再コンパイルとビルド識別子)にあるネイティブの確認範囲と、コンテナーでの起動・health の結果を別々に記録する。[ソース取得処理](../../deploy/server/bundle-source.sh)・[コンテナーの health](../../deploy/server/healthcheck.mjs)
+
+配布イメージは通常 stdio の `lvk-mcp` と、自動マージ専用の `lvk-auto-merge-mcp` を含む。接続と資格の違いは[外部アクセス](../integrations/remote-access.md#workspace-の-stdio-接続)を参照する。[イメージ定義](../../Dockerfile)
 
 ## 配布イメージの SQLite と補助ツール
 

@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e055bdd168428a20389b1304eac0d1fa9e95745e5f88235d6dd8789f0346c5f8",
+  "pageVersion": "sha256:521605acf0c887648a4bfe560b4c363840913509dea6a185efe1eca9dfca0952",
   "claims": [
     {
       "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
-      "statement": "Project の route は Kanban 画面を開き、Board API は Project の Issue と status を読む。",
+      "statement": "ProjectのrouteはKanbanを開き、Board APIはProjectごとのIssue概要と列を返す。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote/board_api/mod.rs#L65-L80",
-          "version": "repo-lines-v1:sha256:01a98ac48c07f9494796d3b4005f268b1e3864fd0922a506663d0ffc1e6f1c68:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4ODkyOGJiNzA3ZGY1ZjVmYjNmYWRiYjM3YTFhNTY4ZDJlOTkzYWQ2ZGQyYmY3YjI2NGEyMzQ5ZDgyYmQ5YjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0NjNlOTJiM2M2ZjcyNDJjNjY0NzNkN2Y0M2NjNGNkZDBiNTFkNWMxMTVhMDI0ZDEzMjA2MTZhMzI3ODk4NjciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjcxMDhjZTAzNGNlYmU2N2Y3NWFlNGMxMTlkOTYwYmMxYzUyNDU5YWFkY2RjY2QyNGVlMWEyYjA3YTM0N2UyMWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNiZmRjODcwMWMwZWI4MTBjMmU5YWQ0NjhkMjg4ODYwNTdmNGI1OGNhMjcxZWM3NjdjOWQ1NzlmZTM5MTBjOWMifQ"
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L1598-L1631",
+          "version": "repo-lines-v1:sha256:a7f1af0d102c50dfe5ebd75d9267e8dc3063ff808078ed9093b8b6c2aa2f8ca5:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0MzQ4NTAzZDk3NThhZDFjMDNiYzYzOWQxNmU5OTU0ZjExOTMwZjE2YjRhNzIxNGQyOGEyZDE5ZTY5OTQyZmQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU0YTEzNzEzNDQwN2I5MTYzOGI0NGVjODcyYmUyZjFjMDEwMTExYTQ0ZWI0NjE1MzFiYjRlZTQ4ZWJiYThlMzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjY1OWM2NjdjYzc4YjBmMjIzODcwNjIwNDg1NmFhZmQ4YzhmZjM1ZTVkOGM4NGZlOTY0MjhiZDM3YjI4ODNmODkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI1Yzg2OTdlMmY4OWVmNWQ4NWQ0YzY0ZDJmZTUzMGJlMjliOGZmNTFkMTVhOTk0YTE5NmNiYTk2YjM0Y2E0YWEifQ"
         },
         {
           "resource": "repo://packages/local-web/src/routes/_app.projects.%24projectId.tsx",
@@ -69,11 +69,11 @@
       "statement": "RunSpeechProviderはProjectをkeyとするSharedAppLayoutで購読とキューを所有し、同じボード内の詳細・幅・loading・ページ再マウントでオンを維持するが別Projectや新規ボードはオフになる。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/ui-new/containers/SharedAppLayout.tsx#L418-L425",
+          "resource": "repo://packages/web-core/src/shared/components/ui-new/containers/SharedAppLayout.tsx#L359-L366",
           "version": "repo-lines-v1:sha256:baa6ed9de4e231f96f51c2a3002f3e722198d84b6cf458a595b80f83705ba84d:eyJzZWxlY3RlZExpbmVDb3VudCI6OCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZWQ5YmNkMzVhMjU2Yjc5ZjQ5YjFjNjU2YWRlODYyMGRkNmY4NDBiMWQzOWZjYTg0YjZiNzhlOWFlMTMzMjViMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNDFjNzg0MjQ0YmI2MDM2ZjU2N2Y5NjljMGI1YTQ1NjhjYTE0MDdiNDhlZGIzMmY1YWVmMTkzNDNkMTdiMDNiMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         },
         {
-          "resource": "repo://packages/web-core/src/shared/components/ui-new/containers/SharedAppLayout.tsx#L54-L60",
+          "resource": "repo://packages/web-core/src/shared/components/ui-new/containers/SharedAppLayout.tsx#L48-L54",
           "version": "repo-lines-v1:sha256:340a32080730bc7218adf50683230e1d10431865e9343686401775c384918f15:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZmRmNWEyZjViNjM3NzM0ODM4OGZjZGM4MDcxYzFjMmNhZTU0MTVlNTZiYjQwMTNhZGNkOTNmZjMwOGJhODYwZCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMjNkMjg3OTY0ZWMxYzMzYzJjNjE2NjZiY2QxZTMxZDVmYjE3MDlhOGE0ZDMxNDVkZWI1OTk4OWY1ODVhNDJmNiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjY0YjQ4NWE1NTQ1MmFmNzQwMTkxMzFlMjZkYjQ2YjM3MDNkZGQ1MDc1YjAyMGVkMGUwMzQxYzE1NzdkZmY4NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjM2NzdlNGZkMzU4OGVhNmYzMjg5YTk2YjQ5NmM4NmU2ODlkNTA5MjJmNjIyYjc3YTgzNWNlMTEyMWJiZjk3NSJ9"
         },
         {
@@ -241,7 +241,7 @@
       "statement": "未回答で回答可能な非同期質問があるWorkspace行のみ4秒周期で背景が明滅し、低モーションでは静的背景になる。既存の実行中・掌表示とは独立する。",
       "evidence": [
         {
-          "resource": "repo://packages/ui/src/components/IssueWorkspaceCard.tsx#L172-L182",
+          "resource": "repo://packages/ui/src/components/IssueWorkspaceCard.tsx#L175-L185",
           "version": "repo-lines-v1:sha256:ea8b91293b0aafc4b78ebf1c39ac9fe2f74228b3fd9211ae5f5b806f39908db8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MjE2ZThlOWMwYTFhNjhkMDZjMmZiYWE1ZmQyMTM5NDgyYjhlZmQwYTE5MzE1YjkxNWU2Y2NlODQ5ZDg5ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMjk4ZGMwNGQwMjc0YmE5OWVlMGZlZDQ3NWM4YTBhZDNhZDA4MmMyODQwNmUzNjc0ODFjOWVlODU2Y2YwODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmMDhjYTRlOGVjMzU0NDA0ODhmMDMzY2Q4MjkxM2M2NTM0MThlZDlkMGU5YjZmMjU2MDkzZjg4YWUwNTFmM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxZWQxZWViMzgxMzdlYjUyMGFlMTM5OWExOWIxNmVlZmVlMjc1NmMzZWRjZTZiMzkwZjAyMDQzODM5ZWFkOWQifQ"
         },
         {
@@ -276,19 +276,11 @@
     },
     {
       "id": "claim_52d9f2cfc4b94c3595daee60b5941c28",
-      "statement": "通常の Issue 一覧は非アーカイブ、選択済みと直接関連のサマリーを返し、全スコープでもカード本文を512文字に制限する。詳細と複製は ID で正本の本文を取得する。",
+      "statement": "ボードは通常、非アーカイブ、選択Issueとその集合に直接関係するIssueの概要を読む。全件・選択単独scopeもあり、本文previewは512文字までである。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L734-L774",
-          "version": "repo-lines-v1:sha256:0131a0f3eabbd1b9c40af85c922b901a088de3b78b5610a06246240a348c0a83:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMwOTRlYTlmMjU0ZTA0OWFhNjQzZDc0NGRiOGQ1ZGIwZDI1NWM4ZTdmMmU0ZDU4NjEzZWQ4MjVmMDdjYzYzMmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5ZThlNzc0OTgyYWJjNmI0YWNjNDFmNzFiMWM0NTgwZjI1YTM5MGZhYTUzODU5NDc1NDA0Njk3NmNlNmE1MDAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwNjNjNGQxYWY4Y2Q4OWJiMGJkZDc2NTdmZmNiZjY4MDZhNjEwZDc5ZDZjOGQ0YzMwN2MyNDFkZjM5MDA1MjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkYzAxYWVmMWU5ZWE4ZDllMzI4YzhmYWY0NDY1MjBmOTM2NDVhMTA0ZmVjNTIzNmE2YmEyZjI0ZWZiMzRkOGUifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L220-L235",
-          "version": "repo-lines-v1:sha256:d9fca0ec593961e2e82ceaeb369c935b672378808e22ea85361b3e74a00052e3:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1ZWYwMWJjMDhkYmMzYjYzZTRlNzVlYTNkMjZhNWI5NDE4OTE4NzdlMjdhZDg5MTMyOWM4NDExZDdkOGRjNGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjAzNmM0YWQwZTRkMGJmNjc2NGIxZWU1NjMwZTVjNjA0MThjYmYyZjNlOTA0MTdhYjg0NjY5ZWZmZGVhZTZiZmIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjYWViZmNiYTVmY2EwMzdlMzlhZDRmOGZkY2JiNjRjMTAzYTU3NTY4OTMyZGFlOWIxOTMwYTQ3MjRkNTNiMzgifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L81-L101",
-          "version": "repo-lines-v1:sha256:5d5047328ab8af5aa6366004608909d4cc1d7673fa83d35995fb30e3675bd3d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NjZmYmZhODg5OThkYTc0NjU2YzUwMTk0OTU2YzI1ZjA4NDk0NTc2NjBjMDA5ZmU2M2QxZTlmYTlkYzkzMWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1ODJiMmRkMjgxMWI2N2Y4MGQ5N2Y4ZjU1Nzc1YThmYzYwNDcyNTk3NzdmMDg4ZDc1ZWNkZjE4OWY5MjgyY2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMjc2MGMyMTAwYmMwOWNlNTM2MWQwN2VjNzZiOWFhZDM0MmYxM2Q5Y2EwOTk3YWZhYzE0NzA4ZGY1YTQ2YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliZjU3YTk1YmVjODVmYjliYTA5ZGRjMWE4MDExNjEwYTE4MTU5NWIwZTgyODRjMGYxNWExNjFlZjBiZTcyMTQifQ"
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L715-L757",
+          "version": "repo-lines-v1:sha256:650cbe2e912237ba98916e60ae95205efa460280000595627384953e67439911:eyJzZWxlY3RlZExpbmVDb3VudCI6NDMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3MDZlOTdmOTQ2NWQzNTg0NzE1ZjYyOTA0NTZhN2Y4ZWNlYTEyZjdjMWNlN2ZiMzg5ZmZjMjRkYjVmNTAyZTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYzM2ZhYjg1NzQ4NjBjNWUwMWYzMGEyZmU1NjdhYWEwZDVlYWIwMTZkODg4NWY5ZDI3OWM0ZDNlNTllMDY2MGIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImEwNTU2MzdkMWQ4ZTY4ZTMxNzQ5NDFjNWZkYTU3MmEyOTIxZTE0Y2E5OWY0NjcxM2Y5MWYyYTFjYWY0Yjc0OWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM0NDg1NTQzNjA2ODhlZWEzYjI5ZjU0NDI5NmZhZWI3ZTUyZDk2MGFkZGM3MDQ3MzRmYmFkZGFiNGUwYmNmZGQifQ"
         },
         {
           "resource": "repo://packages/web-core/src/shared/hooks/useProjectIssueParams.ts",
@@ -327,7 +319,7 @@
           "version": "repo-lines-v1:sha256:a7718c9e5e4006b668cf1be47820c56cef75c40e4031546d842bc83f51dca55d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZGQ4NDcyMzBlZGQ5NTNhNGIwZmY0MGVhN2U4ODNiNTU0NDZhOTk0ZmU3YTY2ZWE5ZGUxZGNkNzAzOTc3ZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJmYzkxYzY1YTQzYWY2ZTBmNjkwYThmYmQyM2QyNzZlYjE3ZmIwZTMyMDBjZDc1YTI3OWUwMzcyZmVlYTc4YWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJkYTY1NDI4MTk3YjgxZWQ4NDRjMGQ5NDQwYjBkOTcyN2YzZDY3OWYxZTk3YWY5ZTkxMjMyYmQwMmFlNWUwNDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjBlNTcyMzExNDU1ZTRhMzJhZDQ4MGJkNDUwYzgxZjJmYWQ1ZDE2YjkxNzRhNDExMTQ4OTM3OWEyNDYxNTY3MWYifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L246-L250",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L244-L248",
           "version": "repo-lines-v1:sha256:bb2bd4a6fc2d855143ee3ae76fcb63e2a631d3350ea4b747bdbccb9cfb187e1d:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZjM1YzNhMDhjNWY0NWQyMGZlYTQyYjUxYzdiZTVlNzUyYTA1ODc0NDI3M2ZkMGUyOWZmNzA5ZjU2YjBmMjVjNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQwNGRmYmJmOTczNWI0NjNkZmUyNjcyYjJmNmQ4Y2U4OTFkOTM1ZWIzODYwYzhjMDI5NzZjZjM0NjZkZmQ1MyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2JhMGI2ZTMyNTVmYzA0YzhiMTQyZTUwMTNkM2QzYWEzZmMwNDU2ZDU1MWI2NmU3MjFlN2Y5YzlmNTE0N2VkMyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDEzZmYwOWI2ZDliNmMyNTdjODg5MTVjNzk2MWNkZGZlMGZmN2M5MDZjZGY1ZjgxZjI1M2Q5NWMzZTY2ZGJiOCJ9"
         }
       ]
@@ -347,11 +339,11 @@
       "statement": "Web の起票と複製はサーバーが確定した Issue を受け取り、スナップショットの再取得を別に始める。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L680-L700",
+          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L679-L699",
           "version": "repo-lines-v1:sha256:91e70c947d99910bd98067518a54efbaa4f10e97802ff25ecc1935ad46813105:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExZGY4N2E0NzMxNmM3MDhjNTUwMjA5OGU5YWY2YzQ0NTM0ZWI4MGJlYWRjZjYwNjMwMjhlZmNhODU5MzdhYmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3YmY5OWRmMjI3MGQ4MTM0ZTk5YTM1ZjE2MjY4YWY2MDVjYmI1OWI4ZmFlMmM0MTRjNjVhOTU3YzM3MjEyMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE4ZTA1MDUxOTZkYTZjNTFmZDIyZjE3Y2FhYzVmNThjZGVmZTc3YmM2YWExMmViZjcwZWM2ZGUxMzFhZWU0YTEifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L81-L101",
+          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L77-L97",
           "version": "repo-lines-v1:sha256:5d5047328ab8af5aa6366004608909d4cc1d7673fa83d35995fb30e3675bd3d0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5NjZmYmZhODg5OThkYTc0NjU2YzUwMTk0OTU2YzI1ZjA4NDk0NTc2NjBjMDA5ZmU2M2QxZTlmYTlkYzkzMWMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA1ODJiMmRkMjgxMWI2N2Y4MGQ5N2Y4ZjU1Nzc1YThmYzYwNDcyNTk3NzdmMDg4ZDc1ZWNkZjE4OWY5MjgyY2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYwMjc2MGMyMTAwYmMwOWNlNTM2MWQwN2VjNzZiOWFhZDM0MmYxM2Q5Y2EwOTk3YWZhYzE0NzA4ZGY1YTQ2YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjliZjU3YTk1YmVjODVmYjliYTA5ZGRjMWE4MDExNjEwYTE4MTU5NWIwZTgyODRjMGYxNWExNjFlZjBiZTcyMTQifQ"
         },
         {
@@ -365,7 +357,7 @@
       "statement": "Web でタグを新規定義すると、作成応答の実 ID で選択または付与する。下書きの選択済みタグは維持する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L810-L832",
+          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L809-L831",
           "version": "repo-lines-v1:sha256:1ccf3a9effa87be5fd3b3940301cabd6ba39db840c1bf122668c6766c75e8e8b:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY4MmRiNWRkN2MwNmZkMzMwODg2ODYxMDE3ZmYwMjU2NDI0NjI2NDk5M2Y0YzcyODRjNGFiYWJkOWUwZjEwZjMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc3OGMxOTkyYmI0ODIxMzIxMzgzMTUyOTU5OTA0OTIwNjVmNmI0ZGE5YWI1ZjIwMWFiOTllZTljNWMyYWIyMzEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgyOGYxOTAzZGFkYjQ1ZGUyMzA5YzlmNDNkNGJmMDkyMTM5YTY1ODA3ZjVkZDVjMTZhMGZhYzAzMWE5MTU4ZWEifQ"
         },
         {
@@ -379,15 +371,15 @@
       "statement": "起票後に一部タグの付与が失敗すると、作成済み Issue に失敗分だけを再試行できる。作成応答の番号から一覧への反映前に当該 Issue の詳細も開ける。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L669-L720",
+          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L668-L719",
           "version": "repo-lines-v1:sha256:914b71280c7578b123288f53fa20262633a0ee2706abb134df74760590a3d930:eyJzZWxlY3RlZExpbmVDb3VudCI6NTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMjcwZWQ5YmJhZDQ4ZDU0ODkzNDAyODdmNjMzZjFhYTIwNWUxODgyNmU1Njg2MGUwM2MwZWQ0N2ZkNmNlMDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAyYjQwNWJhMWE0ZGQyMmNiZDc3OTBjMDczNzJlNDI3YThhMzk0OTJiZmU3NDIyMGQ4MWFiYTIxOWQ3MTZmNGMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiOTM5ZmFhNTE4MDhkODRmNjM3OTAzYjMyZDg5N2ZmZDg5YzBiM2M1ZjlmY2Q5NWJhYTFiMGMyNWMxYTUzYzYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjIxNjQxY2I0ODIyMTMyNWU1NTUyYjdlM2YzYjhiZDc1ZWJlMTk3MjA5MTM5MjJmZjkzMjc4MzdlMTJiNDlhNzkifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L860-L885",
+          "resource": "repo://packages/web-core/src/pages/kanban/KanbanIssuePanelContainer.tsx#L859-L884",
           "version": "repo-lines-v1:sha256:913f608dee89dd67925581592164d5785b8499e2f3e1a26bab1db37811381cbb:eyJzZWxlY3RlZExpbmVDb3VudCI6MjYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU4NGVlOGY2MGJiNTNlMTk2MzU5MTMzMTQ4MTc2YWEwOWZlOGZiMWIxNDAwNmFkMjViYTIwNjUyNDZmYjk5YWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE2M2UxZDIwNzQ1ZTZmYTZlYTg4ODk4NzZmYWFiNGRmY2IzOTMyYjFkZDMwZGI3ZWJhZDRhNmM1NzM5YTMxNWMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ1MGYzZTliZjlkZmNkZjJhNjBiMTc4NTkzMDIwYjAwNzRlODY0ZTE4MjYzZDJlZjRiZTE4MzgwMGFiMTE2YjgifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/ProjectRightSidebarContainer.tsx#L481-L526",
+          "resource": "repo://packages/web-core/src/pages/kanban/ProjectRightSidebarContainer.tsx#L486-L531",
           "version": "repo-lines-v1:sha256:cfb747ac39bcfdbc68ee0c30962bbad3ab4b2c173021b3c6161c272660680ac4:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjVmOTY4NjRiYjFkYTZjZTU0MmYzYTQ0MGNiMWEzMmQ4MGRkNTFjNGMzMjFmZTg0MjNlNTMzZjAwY2YzYWNhNzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIyZDExY2FmNDNlOTdlZjM2OWU2YmVlZDFhMjY4YmQwNTgzOGYyOWI5ZGQyNTRiZjY5YmE2NDg4NDE0NzIzNGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY1Yzg5OGViMWZhZDQ0N2UzNTQzYmY5YmM4MGY4ZjVmNmVlNWE0NmNkYWRkY2I0MzhhY2NhZWY0YjZlNDI1MDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI4NWQyMTU2MGY3NzYxMzIzZjZlMjBhODhiNzAwNzU4MWI5MjNkNDY2NzI4NTkxMTc1M2U0OWUxNmU5Y2FjNGEifQ"
         }
       ]
@@ -397,11 +389,11 @@
       "statement": "同じ Issue と通常タグへの付与を再送すると既存の関連 ID を返す。",
       "evidence": [
         {
-          "resource": "repo://crates/db/src/models/board_tag.rs#L193-L217",
+          "resource": "repo://crates/db/src/models/board_tag.rs#L200-L224",
           "version": "repo-lines-v1:sha256:83a2881503d96f344952f346bc4001589f9c06cd44db92fd380de61038609887:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdkODM2NjUzOWU3MzQ1ZjU5YmMxN2NmNTU3ZDI0OTAwOWZlOWNlNTFmNTllYjVmYzZiNjJkMjkwMmNiNzVkNmEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1NTE0YzExODgxZTA4NjZjZTdmYzZhNjEzYTQ2Y2ZmMzRkYjU2OGFmNjU5NjcxNWQ2ZDE3ZGYyMmQ2YmZkNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxYTcxMGY3NjczMTlhNmZlOWYwN2ViNTExZDdjN2Y3MTFhOTkwMzEzM2YzMTRjYzM3YTFhZjc4MjlmMzM2NTUifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L2206-L2221",
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L2110-L2125",
           "version": "repo-lines-v1:sha256:b152d74b0db4def9e7f8d2c6ab1c196857c7fa6b597ef2fe9437ec0efc269645:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU5MDA2NGYwMTM4OTFlYjY3ZmFmNzU0YjAwMjExM2Q2YjlhNDQwYjY0MGRlNDFmYTU3YjY4M2VlMDgxODY3NDUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjM1ZjZmNDY2ZTU5Y2ZjMzA3MDNjNDVmNzJhZjY1ZGU1NGFjMzYzZDM1NGNjMWEzMzMwMzUwYWNkNDUyNDM0YzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ0MTI1NTliNjU0YTAyZDBiNTg1MWI1NTFjYzZkNmI3ZTU0ZDMwNWVkNDk4ZTFkYWRkM2UyNjZhZDYxY2IzODgifQ"
         }
       ]
@@ -423,6 +415,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-05T19:11:57.275Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

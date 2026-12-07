@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:3cff958f9b98b30abdbe5e71d63c9120a4f68f2abffb6b317e9a742f4ab58841",
+  "pageVersion": "sha256:28c196d98dbc3d7cc9d0952318be657fc7bda6497c9666a872aa7f5ef7fe152e",
   "claims": [
     {
       "id": "claim_d2f4eebc51114e16859cf2736a7e4a92",
@@ -88,7 +88,7 @@
         },
         {
           "resource": "repo://crates/server/src/routes/local_remote/issue_versions.rs",
-          "version": "repo-file-v1:sha256:e1cccba0d07c509f8353907cd874a702d027401aabc0d5437e3ec8a9b87686c9"
+          "version": "repo-file-v1:sha256:5aa4541477eff43574b24d6625bdec38c8aa03ab56cfcc1126f4e1dabc48ac77"
         }
       ]
     },
@@ -97,8 +97,8 @@
       "statement": "同版の仕様編集は既存結果を保ち、結果のみの編集は独立した結果時刻を照合して仕様の版 revision を保つ。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote/issue_versions.rs#L261-L367",
-          "version": "repo-lines-v1:sha256:0adb08b84e7a9568e6ffb041d21dc32a8341a0c52e42b278bf4d7dadbf22d0e6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA3LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZmU1ZDBhYjE2OTM3ZmRkZjI0Yzc2N2NkZDBkMjBiZjQwNmE2YzAwZjQyMzYyNzA2YmYyNWE0ZGNjOWEyOTMwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJhMDUwMmJkMDc0NDQ0YjhjNzk4ZDVmMWM4OWMzNDYzOWE0ZTJkYzA3ZDYzMjBiNDBkZjM5ZjJhYjg2M2E5ODY4IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNDZkZDkxNDJlZjIwOWE3YTk0N2EyOGJmZWIwNzNkODAxNjNhYTA2ZTAxMjBkZDdiNjM4NGQ1M2FmZGVlNjkyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1Y2ZjOTJmMDc0NjljNGRiNGVhMzk1OTBjZTQ2ZDgyYzE3NTlkZWNjZDI1MTMwMTJhMjY1NjRjYTE2NmFjZDM0In0"
+          "resource": "repo://crates/server/src/routes/local_remote/issue_versions.rs#L261-L382",
+          "version": "repo-lines-v1:sha256:0421784c0220f0c5c5d0f27fcf3f4a640c5c78c69b85a54453c06cd0c3383c96:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIyLCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZmU1ZDBhYjE2OTM3ZmRkZjI0Yzc2N2NkZDBkMjBiZjQwNmE2YzAwZjQyMzYyNzA2YmYyNWE0ZGNjOWEyOTMwIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1MTNkODFlYzljMDk3ZTUzZDgyNGIwMDQxZDY2OWE5ZmNkOWM2ZDkyZTZjYWEwYmQwNDY1N2ZjMDkwMDdiMDgyIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmNDZkZDkxNDJlZjIwOWE3YTk0N2EyOGJmZWIwNzNkODAxNjNhYTA2ZTAxMjBkZDdiNjM4NGQ1M2FmZGVlNjkyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI1Y2ZjOTJmMDc0NjljNGRiNGVhMzk1OTBjZTQ2ZDgyYzE3NTlkZWNjZDI1MTMwMTJhMjY1NjRjYTE2NmFjZDM0In0"
         }
       ]
     },
@@ -123,6 +123,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-06T12:22:54.417Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

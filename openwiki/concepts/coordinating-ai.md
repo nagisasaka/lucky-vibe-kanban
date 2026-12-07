@@ -5,18 +5,18 @@ description: MCP から仕様相談、委任と進捗確認を行う AI の役�
 tags: [orchestration, mcp, agent]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-71f837a8aa36443ad9688945
     resource: repo://crates/server/src/remote_mcp/mod.rs
+  - id: openwiki-source-b8d968c49ef2f35fc1a18cce
+    resource: repo://crates/server/src/remote_mcp/runtime_write.rs
   - id: openwiki-source-09ada4fdc0507a13f9c42776
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-5b54a58d1b51cd490b0e7162
     resource: repo://package.json
   - id: openwiki-source-7f0c7d14b7cd275ac092fde1
     resource: repo://plugins/lvk-orchestration/claude/skills/lvk-orchestration/SKILL.md
-  - id: openwiki-source-d402502f958bd5d4a3844ba8
-    resource: repo://plugins/lvk/skills/lvk-work/references/issue-template.md
   - id: openwiki-source-a6112f33b0e8d6ebc86d6702
     resource: repo://plugins/lvk/skills/lvk-work/SKILL.md
   - id: openwiki-source-c33f0de13e446dcb514a3090
@@ -27,7 +27,7 @@ sources:
     resource: repo://skills/lvk-orchestration/references/records.md
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-03T15:30:27.708Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # 上位AI
@@ -40,7 +40,7 @@ MCP の受付は実行や公開の成功ではない。対象の状態と receip
 
 ## TODO と Ready から着手する
 
-上位AI はユーザーの列指定を優先する。着手準備が不明な候補、調査、レビューは TODO を選ぶ。新規の調査は REVIEW を使う。既存 Issue では調査のために手動で列を変更する必要はない。実行中の表示と復帰は[自動遷移](project-and-issue.md#board-の状態と実行)に従う。Ready は目的・範囲・受入条件と前提が揃い、実装を待つ Issue に使う。MCP に送る列 ID は対象 Project の一覧で確認する。[列の契約](column.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
+上位AI はユーザーの列指定を優先する。着手準備が不明な候補、調査、レビューは TODO を選ぶ。新規の調査は REVIEW を使う。既存 Issue では調査のために手動で列を変更する必要はない。実行中の表示と復帰は[自動遷移](project-and-issue.md#board-の状態と実行)に従う。Ready は目的・範囲・受入条件と前提が揃い、実装を待つ Issue に使う。MCP に送る列 ID は `get_project` の `statuses` で確認する。[列の契約](column.md)・[Claude 向け実行ガイド](../../skills/lvk-orchestration/references/execution.md)
 
 議論で有用な後続作業が見つかったら、判断の区切りで TODO 列の通常 Issue として選択的に提案する。優先度は通常 low とする。起票するのはユーザーが明示的に承認または指示した後である。[ChatGPT 向け Skill](../../plugins/lvk/skills/lvk-work/SKILL.md)・[Claude 向け記録ガイド](../../skills/lvk-orchestration/references/records.md)
 

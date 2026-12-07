@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e795ecaf7284dfeb69ed197561857b94ffa820e9e2e1785a4d5be3398ba4677f",
+  "pageVersion": "sha256:142db518e2cfa54493431a39c11e2e85e42cf42f37a3465389cf2fae1ce95658",
   "claims": [
     {
       "id": "claim_ee2ff15cc0f34880b267dd2d02823f66",
@@ -11,7 +11,7 @@
           "version": "repo-lines-v1:sha256:240e4999a5a700755665fab9c2f4307df0a20ddcb93d0e4e89049042ecfeb167:eyJzZWxlY3RlZExpbmVDb3VudCI6NTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkwNGNkODg0ZTg5ZTc4YmFiYjZiODdlNWZlMDhjNTM1OTVjYTFmYjkwYTZhNmI5OGM0MmI4NWFkYzlhZDY1OTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM0NjI0MmE5ZDY5M2VhMTVkZmJiY2RkN2I3NmYxYmNhYzNjNGVlMGVlMWY4MWU5YWM2YmExODE5YTQ2ZDQxOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU3MDBlZWU4ODRjNTg1ZTQwZGNiN2JiZjE1MzUyMWJjMzkyNDBhMzliYTQ5NWZjYmEzOWRiOTVkY2JjODdlNmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlYThjNDEzYmRiZjAyM2IxZDZmYjQyNjU4Y2EyMTBkZDNiMGY5NTVkMDJiZGNjZDIxNmEyMjRmYTQ3ZWVmZWIifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L480-L499",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/KanbanContainer.tsx#L478-L497",
           "version": "repo-lines-v1:sha256:466a0af0a2e240e605b25de9daccee95ed4e44e78011b2ca7c150ff031556c1d:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiMjI0Yjk3ZGM5ZmIxMWVlYWU1OTVjZDNmN2Y3Y2E0NzkyMDkwYTJiMmNmYzc3YWI5NmQ3NGE0YjQxZjE3MzEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ2ODRhY2FhMTBhZjY0Nzk2N2FjYTkwZGNiM2M0ZjFhOTU3NTQxMzY4Njk2MGZhOTAyODVkZWYyOGNkMDZkZWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJhNTJlMWQ3MjE2OWMwYjBkYTVhYTkxNTA0NGM4ZjZjM2IyMDAyYTUzZTA2ODNkNWY5NzMxYjIzMGM1MmQxMjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjYxYmJmNTczZTY0NTc5NmExMWQ2ZGE3ZTNjNDUwMzQ5Mjk2ZTY1N2VlYzBjNjk0NDVlODlhZWEzZDAzNWY1MzcifQ"
         },
         {
@@ -106,7 +106,7 @@
     },
     {
       "id": "claim_a6ca155d1cbc4f169eecf01b662b6ede",
-      "statement": "グラフ相談は初回の明示送信時に Project の通常 Issue と Workspace を整え、以後は保存した ID で再利用する。会話は通常 Session の REVIEW として送信する。",
+      "statement": "グラフ相談は最初の明示送信でProjectのIssueとWorkspaceを準備し、以降は保存IDを使う。会話は通常SessionのREVIEWで送信する。",
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/graph_consultation.rs#L175-L300",
@@ -117,12 +117,8 @@
           "version": "repo-lines-v1:sha256:12d304d344fdb218ffd8018992fe9b750d5ea04b707b916333b98dcb54e57b87:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRlMmEzMDdjYzBhY2U2OTc5NDQ0NzU3MTE3NTQ1ZDFjOTZiY2QyYTNjOWMwODM4Zjk0NzMyNjM5NzFmZDNkNGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjYyZTIzMjNlOTdlOGE5MjczMTMwNmU2MGYwMjMzZmNkNGE5NmEyMWMyYmU2ODBlZWRlNjMwMGY5ZWE1OGI5MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImM2MzZjOWEwNzQzN2QzNTJlZWRkYTBmMjQzOTllYjIzMDI0NGZkZmU3ZDIxNmVhNWQ2MDgwMjQ3YTNlY2Y0NjMifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L839-L870",
-          "version": "repo-lines-v1:sha256:03a88569f45f5af5d872db279ff243a6d560960dfbe32aae705036a47b923ebc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkOTg0YzM0MjlkODk5MzI4OGMyNzVlN2Y5MTE1N2IxNTNhNTA3NGJmODYxZjhiY2NhNWJjMWY0ZDc3YTE0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAzMjc4ZmViN2Q0ZTEyYTgzODBiYjlmYWMyMDFjZTYyMzlmYTc1ZjQwN2I2ZTBmNzc3Y2VkZWUzMDVjYWFhNzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJmYjg4NWE4NWFhN2I3Njg1OTEzMTg2MjM5MzQ2OGY0YWZhYTMxOTcxMzAxNDUzNzMzYjM2NjE1M2FkMzEwZjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA5NWQ2ZTVkNmEwMDE3YWM4ZmZkNDY4MTllYWIyYzE2MTc1NzE2ZDk3YTcwZDIwMDE0ODE5MmE2YmI1ZjY1ZWIifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L67-L91",
-          "version": "repo-lines-v1:sha256:31d72d8dc8a97b0585d90c22f93f65358121fb3d380887f18d0c508a3058ec68:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjhkMGM4NTVmM2Q1YzYyMDZiNGMwNzRjZWZmNDg3MmIwMDUwNzhhMmIzZDhlZDM3ODU4ODJmZTU5ZTk2MjBkZDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZlMzNkYzczMWU3ZDA3YjFmMGMwNWNmZWJkN2UxOTIyMDIzZTYwNzdiYzBhZTdiYTMwMTQ4ZjUwODMzYTI1YTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjZDIxZjkyNzA2YjYzY2RjZTQ2YjIwMTUwOTNiNTgzZTIyNjA4MDYxMWM2NDk3OTZiYWEyZjJjMTdiODA3M2EiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzZTFmN2Y3OTBjOGQyYTlhYzYxOTIyNDVlNWE5MDBmMmU4MmNlMDQ1YzhjYzM0M2RhNzU2NDE5YWJlODU4ZTIifQ"
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx",
+          "version": "repo-file-v1:sha256:2b5053b50725c0ea08b9cc1e70fad2621e2c7d842cb75822b00cb536faacfda6"
         }
       ]
     },
@@ -149,32 +145,28 @@
       "statement": "詳細と会話は同じ右ペーンのタブで切り替え、会話は非表示時も維持する。右ペーン内の Issue リンクは現在の対象内に限りグラフへ表示する。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L99-L122",
+          "resource": "repo://packages/web-core/src/pages/kanban/GraphConsultationPanel.tsx#L97-L120",
           "version": "repo-lines-v1:sha256:f3b3b2ae137a9dafda34ede8f9f1359a66b0ec2774d577864ec2bd92c1078603:eyJzZWxlY3RlZExpbmVDb3VudCI6MjQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE4NjI0OWJmZTE2ZTJlODliY2VhMDhhMmNlZWE3ZjhiM2VhOWQzMzQ4YzY0OWIwOWZhNGNlYTBkZTQzYmFmY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5MDZjODEyZWRhMDE3ZWUwMzcwNmNmZjQ0N2NmMjg2YmYzMTlkOGMzYTE4ZTBlNzhlNzI4MmFjNjY3Mzk4MTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk1MzZkNGJkNzk0ZWE1MWI3ODA1ZjY2ZTIyNTg1Y2ExM2M5ODAzNDFlZTlhNjM4NmVkMmFmOWQ5NTU0MDU1OWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxOGNkODMzYWUyZDc5MTFiMTk1YmJjYjg5Nzc4ZDEyYWE1NmY2OTg2M2ZjNmQ0NmU4MzM0MGE4OGUzMGFjNDcifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L425-L511",
+          "resource": "repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx#L421-L507",
           "version": "repo-lines-v1:sha256:091489251a51b58575b8d2a4fa4538edac0e4ba30d00c8638a6d41456658b562:eyJzZWxlY3RlZExpbmVDb3VudCI6ODcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxMzAwNDg0N2UwNGQ4ODQxMmY5NGVhYjZiMDU2NDlkNjJiMDQyM2QwNDliYjRiMzI3YTgxNjMxNmQ2NDQzY2IiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIzZWM0NDkzNGViYjg2MDUzMmMyMWU1MTRkN2U1ZWQ2ZTA1OWNkMWU4MTRkYmFhMGFkNmUwY2VhODk5OTFjZjEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijc1NzI0YjhjNWIwZmMyNDkwMzI3NmYxYWVkZWU3NjhlM2RiNjJhYjE0NjQxMDViNTFiMGMyZTA0NjFhZWUyMTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFmMmU4M2Y2ZDQ1NDM1NDFhMWMxN2VkYzY5M2IyZmVlOGFiMTQwOTE4ZTdmZjAwMDA5Y2E3NjMyOGJiZTI5NjYifQ"
         }
       ]
     },
     {
       "id": "claim_9ac921c83e51406eb0646d203a0c0e84",
-      "statement": "グラフ相談の専用 Issue は作成時に順位 0 を明示する。",
+      "statement": "グラフ相談のIssueは作成時に順位0を明示する。",
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/graph_consultation.rs#L253-L272",
           "version": "repo-lines-v1:sha256:48350b4474d85dd64f2a1ab48a4df5de512d4f3a324b694819afe0b6175f0daf:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjYyNjBhMjRmMjA5YTBkY2NhNDNjNTg0YTIxYzMxZDljMWY4NDQ5ZDcxNTVhMGI3Y2VmZjExZjYyODc3YWM1NGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkMDQwODhmZjYwMjZkMzAzZmMzMjNmNmE0YWFkMmI3MmJjMWJkOGMzNDkzZDk4MTU3YTQ5NzJmYjZmZjZiNTYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjhmODcxODUzYWY1ZWNkMzRjMzVhODllYjgyYzViNmQ3M2Q2NTc3MWRkYzA4ZTViOWEwYjVlMDc1Y2Y3ODExZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0N2EwMWU1MzY2ZGJkYWY2Zjc4ZWUwN2M5OWQwNzMzNzA3Yjc5Nzg3MjRlNzc1M2I2N2ZhMzk5M2FjNzVkM2YifQ"
-        },
-        {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L986-L1000",
-          "version": "repo-lines-v1:sha256:7e8290c96e3808ab494cc5d1fce261d07a57309e9efcbb10f019cfe3734f959f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ5ZjY5MmZhYWRlYzc3YTIxZGZlNThhZmZjYTQ4ZTE5ZjYyZGM0YWNjZWYzM2Y1MzI0NDNiNjhhOTcyMDI5YzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA3NDIwMjkwZGJmODgzZTVjNTQwMmQxN2I1NDRiYWVjYjU4ZjJhOTlhZTJhNzc4MzMwZTllY2Q4MTdjZTViODkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQ1ODI2MzI1ZjIwMzkxM2ZmNWZhZDljMDNjNTY4NWZjZmFhNDU0NmIzMmFjODk3YmI2MjY4MmNkYjcwOTQ4OGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ3MzE4MWVkY2MxYTNhZWY3ZDA5ZmY1MTE3MGM1MGY2Y2E1YTFjZjI0Y2E4ZTBjOTJhYTM2MDI1NjI4NWEzYTMifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-03T15:30:27.708Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

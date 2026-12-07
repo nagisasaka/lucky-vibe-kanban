@@ -5,7 +5,7 @@ description: Agent Run の監査、投影、プロセス回収と回復の責任
 tags: [agent-runtime, audit, persistence, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-05T19:11:57.275Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-cf8b58730bbd6b4986a47c09
     resource: repo://crates/db/migrations/20261027010000_unstarted_reservation_terminal.sql
@@ -41,7 +41,7 @@ sources:
     resource: repo://crates/utils/src/process/owned_group.rs
   - id: openwiki-source-630402d061002575990cdcf9
     resource: repo://tests/review-mode/review.spec.ts
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Agent Runtime の起動・観測・回復
@@ -79,6 +79,8 @@ DB は host batch の identity を照合し、event、provider session、投影�
 Workspace表示の再読取通知は、pool所有transactionのcommit完了後に発行する。commit開始後に呼出元が取消されても、完了taskがcommitと通知を続ける。通知は確定状態を読み直す合図であり、書込み成功の代用ではない。[commitと通知](../../crates/db/src/ui_changes.rs)・[UI同期](web-and-sync.md#commit後のui投影とsse)
 
 Agent Runtimeのbroadcastは別のhint経路である。呼出元の取消で即時hintを失っても、永続event・state・保存usageは既存の5秒pollとcursor replayで再読取する。一時Live差分の完全再生を保証するものではない。[DB通知](../../crates/db/src/models/agent_runtime.rs)・[会話stream](../../crates/server/src/routes/agent_runs.rs)
+
+Live と永続 event の通知リングは Run ID ごとに購読中だけ保持される。同じ Run の購読者は同じリングを共有し、最後の購読を解除するとリングも解放される。購読者がいない送信はリングを作らず、再接続は保存済みイベントを cursor で読み直す。[購読の寿命](../../crates/local-deployment/src/agent_run_port.rs)・[会話 stream](../../crates/server/src/routes/agent_runs.rs)
 
 Run の開始・終端などの配送対象は、正本の投影が確定してから任意の [Web Push](../integrations/web-push.md) publisher に渡す。重複で新規に適用されなかった event は再登録しない。配送キューには Run の再開や終端を決定する権限がない。[公開境界](../../crates/local-deployment/src/agent_run_port.rs)
 

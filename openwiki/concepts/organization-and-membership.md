@@ -5,29 +5,25 @@ description: ボードに表示されるメンバー、認証主体と管理権�
 tags: [membership, authorization, board, organization]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-06T12:22:54.417Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-da6831e80a76b71f64f2a718
     resource: repo://crates/db/migrations/20261206000000_remove_local_organization.sql
-  - id: openwiki-source-0927a386291f6153c004ae53
-    resource: repo://crates/mcp/src/task_server/tools/organizations.rs
+  - id: openwiki-source-01f541b4ef43a9a25097e1a3
+    resource: repo://crates/mcp/src/bin/lvk_mcp.rs
   - id: openwiki-source-20b72970921fabf5b536668c
     resource: repo://crates/server-access/src/handlers.rs
   - id: openwiki-source-9d15c737f5e087237387893e
     resource: repo://crates/server-access/src/store.rs
+  - id: openwiki-source-71f837a8aa36443ad9688945
+    resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
-  - id: openwiki-source-699012344cbfd472d165f098
-    resource: repo://crates/server/src/routes/local_remote/board_api/mod.rs
-  - id: openwiki-source-ad2aad6bbf739a7df88e9f48
-    resource: repo://crates/server/src/routes/local_remote/board_api/projects.rs
   - id: openwiki-source-b37734697a06dd5ddb19a3dc
     resource: repo://packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx
   - id: openwiki-source-385ab201194f6ae1e9ac21c7
     resource: repo://packages/web-core/src/shared/hooks/useBoardMembers.ts
-  - id: openwiki-source-5ea1902fdf1213351e6386d9
-    resource: repo://packages/web-core/src/shared/lib/api.ts
-generated: { by: "codex", at: "2026-12-06T12:22:54.417Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # ボードのメンバーと認証主体
@@ -46,7 +42,7 @@ Web の表示用一覧は `GET /api/local/v1/members` を使う。Local 主体�
 
 前進マイグレーションは Project と保持用 Design Note Project の Organization 列、UI 設定の旧選択キーを取り除く。想定外の値を検出した場合は移行を中止し、保持用行では既存の NULL を許容する。Project 削除時の名前と削除時刻の記録は、作り直したトリガーで保持する。共有 dev に適用する前に、移行前の版へ回復できるよう整合したバックアップと復旧方法を確認する。[マイグレーション](../../crates/db/migrations/20261206000000_remove_local_organization.sql)・[バックアップと復元](../operations/server-container.md#更新前のバックアップと復元検証)
 
-既存 stdio が使う旧 Board HTTP 読み取りでは、Organization の一覧・メンバーと Project の一覧・詳細に従来の外形を残す。固定 UUID はこの互換経路で合成される。消費側の移行と旧入口の撤去は LOCAL-610 が扱う。[旧 Board 入口](../../crates/server/src/routes/local_remote/board_api/mod.rs)・[旧 Project 入口](../../crates/server/src/routes/local_remote/board_api/projects.rs)
+旧 Board HTTP の固定 Organization 合成は旧 stdio の切替までの措置だった。現在の `lvk-mcp` と外部 MCP は、認証主体から利用できる Project を共通の `list_projects` で取得する。[MCP の Project 一覧](../../crates/server/src/remote_mcp/mod.rs)
 
 ## 無効化時の確認
 

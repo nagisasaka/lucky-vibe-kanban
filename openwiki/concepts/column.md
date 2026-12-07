@@ -5,7 +5,7 @@ description: Project の Kanban board を状態ごとに分ける列。
 tags: [kanban, status, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-03T15:30:27.708Z
+    at: 2026-12-07T10:53:52.693Z
 sources:
   - id: openwiki-source-8065eb94d66949fa0c160022
     resource: repo://crates/api-types/src/project_status.rs
@@ -17,11 +17,11 @@ sources:
     resource: repo://crates/db/src/models/project_status.rs
   - id: openwiki-source-eec300ba0fd0bf7307068218
     resource: repo://crates/db/src/project_transfer.rs
+  - id: openwiki-source-3714547ade6c1ecb99864e24
+    resource: repo://crates/server/src/remote_mcp/project_read.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
-  - id: openwiki-source-3f1917605488d5ec8c09afc2
-    resource: repo://crates/server/src/routes/local_remote/board_api/project_statuses.rs
-generated: { by: "codex", at: "2026-12-01T23:56:25.347Z" }
+generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ---
 
 # Column
@@ -30,7 +30,7 @@ Column は [Kanban board](kanban-board.md) を仕事の状態ごとに分ける�
 
 列は Project の仕事の整理に使い、プロセスの進捗は Agent Run で確認する。実開始や成功に伴う自動移動、手動変更との優先関係は [Project と Issue](project-and-issue.md#board-の状態と実行) を参照する。隠れた列や独自の列がある場合も、画面の状態だけから実行の成否を推定しない。
 
-Board API は Project ID を指定して status を取得する。[status API](../../crates/server/src/routes/local_remote/board_api/project_statuses.rs)
+Board API は Project ID ごとの status を返す。MCP は `get_project` の `statuses` で取得する。[Boardの列](../../crates/server/src/routes/local_remote.rs)・[MCP](../../crates/server/src/remote_mcp/project_read.rs)
 
 ## 固定列と手動列
 
@@ -45,7 +45,7 @@ Board API は Project ID を指定して status を取得する。[status API](.
 
 列の固定種別は Project 内で一意であり、名前、色、表示順、非表示とは別に保存する。固定列は改名・削除できず、色・表示順・表示設定は編集できる。手動列は空のとき削除できる。固定名の前後の空白や大文字小文字を変えた名前も予約名に含む。[固定種別](../../crates/api-types/src/project_status.rs)・[列の変更](../../crates/server/src/routes/local_remote.rs)
 
-TODO 列は [Issue](issue.md) の所属を表す。将来候補や仕様調査は通常の Issue としてこの列で管理する。
+TODO 列は [Issue](issue.md) の所属を表す。将来候補や仕様調査は通常の Issue としてこの列で管理する。TODO から始めた REVIEW は実行中だけ In Progress へ移る。[REVIEW の開始と復帰](agent-run.md#todo-の調査と実装への引き渡し)
 
 ## 既存 Project の移行
 

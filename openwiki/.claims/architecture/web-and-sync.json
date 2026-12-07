@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:7cb119cf2c382b3f45241fb6f88b50897e040257e0e0287b56c3307ef565c764",
+  "pageVersion": "sha256:b592eda45ee40ec32ca2ebaba09c68b7099abd108755305613f5fce0cf89eb4b",
   "claims": [
     {
       "id": "claim_5e07756eceaf45d4bbd321fb5e83c7f0",
-      "statement": "Agent Run stream は永続履歴の replay 前に Live を購読し、Live 更新で耐久 cursor を進めない。",
+      "statement": "Agent Run streamは永続履歴の再生前からLiveを購読し、耐久cursorは永続イベントの連番から進める。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/agent_runs.rs#L611-L660",
-          "version": "repo-lines-v1:sha256:4a26409a2d82b72dea5a1d0f96b2286db47d24989f4331034b55ff0d2fd00d15:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkOWMwNjM0ZDUyMjUxYmFmNDAxZTM3MGU1ODUwYzc1ZTI2MTdiYzIwZTA1YzFlZDkwMzgyMmE1YThiOGVjYjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlNmViMmEwOWFjMTY5YjgxOWQ5NDM0YjFjZWZiZDljMjcwZWQzYjM3MGNjZjRlZjZkMTZkYjY1MGU5NmM1NmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2MzE4MTZkYjBhYTMxNTYyOTI3OTkxYTc1ZmI0OWQ3OTZiYjJjODI5Njk5YTY2OTYwNDdiNDdkYzMxYWExMDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyM2JmYWQ0YWEzMThjNTI2NWRkMTcwNjIxMTQzYTFhNDZiYTAzZWI0YTM4MTllMDJiZDUxM2I4M2Q4NjY1ZmEifQ"
+          "resource": "repo://crates/server/src/routes/agent_runs.rs#L611-L754",
+          "version": "repo-lines-v1:sha256:c27c2770ef03a75fc55d1d3de4db3f0a68f1e9583c0db078aaa0904c270998a1:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiIyZDljMDYzNGQ1MjI1MWJhZjQwMWUzNzBlNTg1MGM3NWUyNjE3YmMyMGUwNWMxZWQ5MDM4MjJhNWE4YjhlY2IxIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiI1N2E1ZmZhM2UwOTVkZjA1YjZiMzMzMzg3MWFiYTFjMWIzZTI1YWIzZGJmMWQ0OTJmMTU0YzJjYzJiMTIyZjU3IiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiI1NjMxODE2ZGIwYWEzMTU2MjkyNzk5MWE3NWZiNDlkNzk2YmIyYzgyOTY5OWE2Njk2MDQ3YjQ3ZGMzMWFhMTA4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI2NTNlMGI4OTE2YWViNjFmZWRlMWIzZjkxZGJiYmY2ZTY3Y2NlOWYzNjQ2MDI5NDExYWU1NGMzNjY2NTNhMTJmIn0"
         }
       ]
     },
@@ -228,11 +228,11 @@
     },
     {
       "id": "claim_4b296e22b0fd4c06969785ee79fb0530",
-      "statement": "Workspace Summary は DB の一覧状態を取得し、Git 差分の初期 snapshot と監視は選択した詳細ストリームで行う。",
+      "statement": "Workspace SummaryはDBの一覧と保存統計を返す。Git差分の詳細snapshot・変更監視は選択した詳細接続が担当する。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L69-L172",
-          "version": "repo-lines-v1:sha256:ee59ea2faae6dbe39ed2e84c56a869cc035fc2b59909b0aaf9907bbc6f599fdd:eyJzZWxlY3RlZExpbmVDb3VudCI6MTA0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiJmYmY0N2Q4ZTI2YThhZjlkZmY5ZGFiN2ZkYzM2Y2VhZDdkOWFjYjY3ZjAwYTBiNTAzNmEyNTIzYzk0ZDUwODljIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJmOWIxOTgyZThkZDc0ODExODE0NmIzOWEyZDAwNjJmNDA4MWUzNDc3OWI4Njc1YzIzNGM0ZmIxMjRkYzM5MzkwIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJjMGJlNGZjZTMyZjdhNWRmMGM2NDMyZTU3ZTdiZmQ0YjY3M2FjMTVmZjBiMWIwMzEzYTY2MTdlZTM1ZTg0ZTM4IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MiwiZm9sbG93aW5nQ29udGV4dEhhc2giOiJiM2JkMjk3ZjE1Zjg5Y2FiYzMwYThiYmMxY2ZmY2I3ZTQ2NjgyM2ZkN2ZjNGNiYzQ2ODk4YjA4Y2Q2YTc1NmExIn0"
+          "resource": "repo://crates/server/src/routes/workspaces/workspace_summary.rs#L89-L184",
+          "version": "repo-lines-v1:sha256:cc2b80982683ba6ec52486b5505e4252b8480715739d5b8818dd10e656ffe951:eyJzZWxlY3RlZExpbmVDb3VudCI6OTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY1ODkyYzViNDJiYmIzZTg4ZjJiOWE5MTllY2FhMDI4YzVjYjgxMmU5N2Y3Yjg2NWQxNWNlYzdmZGYyNjRmNjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU1MjJjNDJjZDE5YzZkMDNkODA4YzQ1MjcyMDU1MjgyNWI3ZWExYzViNDkxYjIxODUxMWNhYzc0MTVjZjlkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRmMzJmY2VjNzUwZDdiNWI3MTJlM2VmYmQxZTMwMTVmNTk0ZTZkNWY3NzM3OTk2Y2RjOWM1NDRhZmNmNmY5NWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFjZDc0NzE1ZDc1ZDdkMjgzODFlNzUwZmI1OGE2MDEwNGE1ZjE2NTQ0ODk0NjZiZGI5YmQyOTAxMTdlM2ZlNDkifQ"
         },
         {
           "resource": "repo://crates/services/src/services/diff_stream.rs#L190-L272",
@@ -261,6 +261,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-05T19:11:57.275Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:6265817f6353b31dcac9ac30cf22fa882f3df79869fd14d8b20f6cd9eb98256c",
+  "pageVersion": "sha256:f81aec0929d73b05637ca44ea4466d8c1d6cdafeacf006aebb9899ccf284f472",
   "claims": [
     {
       "id": "claim_d88d2a4c445a4f5a8e6a4237d6e46824",
@@ -24,15 +24,11 @@
     },
     {
       "id": "claim_079161a07695421f970f10248cef4927",
-      "statement": "ボードの表示用メンバー API は Local 主体には固定の Local メンバーを返し、それ以外の主体には同じ issuer の active メンバーの ID・表示名・ロールを返す。",
+      "statement": "ボードのメンバー表示APIはLocalなら固定メンバー、それ以外は同じissuerのactiveメンバーを返し、ID・表示名・ロールを含める。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/local_remote.rs#L1536-L1567",
-          "version": "repo-lines-v1:sha256:1ecf99ced1e17e666e06f60707a6b4e29f9ff62d0279492f1ba924947007fcac:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NjRmMjZiOGMyN2E3ZGRlODc4NTVkZmZmOTI0M2FlNzU4Y2NiZmEzNjY1ZmFjY2RlMjcxMDE2YmQ1MjBmMjEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyM2Q1ODA5ODUxMDRlOWI2ZjI3N2M5Y2Y1YjUyNGIyNDYwYjI5MjE0YTI2OWJhYmI1YTc3ODM3NmM3NjI4YmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY5ZjcwMDNiMWFlNjg2YmFlODg5YTUwOGM1ODA0MWU0YTllOTc4MjVhYTQzNzUyZmMxZWU5ODNiZDU5OWY5ZTUifQ"
-        },
-        {
-          "resource": "repo://packages/web-core/src/shared/lib/api.ts#L1416-L1420",
-          "version": "repo-lines-v1:sha256:92444eb75210aeed35244186415d15bfa66f1d87e68c2dd686dc6f3b1ec55aca:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2JiYTQxNjJkZTQyYTg0Y2ZlOWUwODgzZjIyNjRjMzMxMjAzMzdmZGM4Y2Q2ZjlkYzAwZThlYWNjZjAwMmUwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmVkODg2OTY0ZjU5ZmVhMWY4MzYzMzExZTMzOTc2ZDI2ODdhYTMxMDEzNmIwNjMyZDM5MjgwYTI2MzNmNTU1YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiN2U5NTliMjVjNjcyM2MyYzY5NTY4OTEyYWIzOTM3YjZhZDFmMDNkY2NhZjM5ZjY1OGYzZjFlNjc0MDI3ZmJlYiJ9"
+          "resource": "repo://crates/server/src/routes/local_remote.rs#L1555-L1595",
+          "version": "repo-lines-v1:sha256:e455d3e68963c21f386b17360471c9d75cea4561621581515625ac323d84831f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ4MjcxZjE1MmM3ODRmZjEwMTgyOWRjNTdkNTU2MTdkMTAzYTlmY2E0MDFhMzc4ODFlNTQxNzFkOTMxN2IyYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFiM2EyNTRiNmVkZjc3MDk5NDhlYjMzMmJmZTBhZmUwM2ZiMjllYzRlMTVkZGEzZTJmYzAyNWQyMmNlOTJjOWQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEyM2Q1ODA5ODUxMDRlOWI2ZjI3N2M5Y2Y1YjUyNGIyNDYwYjI5MjE0YTI2OWJhYmI1YTc3ODM3NmM3NjI4YmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyMWRiZTg0ZTFmZWQxMzg4MTYwYTFiODkzMDA5NzQwMDA0M2Q3MTFkMDEwMjliMTMyNjE1ZTcxOWUwOWE4ZTgifQ"
         }
       ]
     },
@@ -72,25 +68,21 @@
     },
     {
       "id": "claim_d9f7f4284d1849ffaafbac15768965d4",
-      "statement": "Organization の固定 UUID は旧 stdio が使う Board HTTP の Organization・Project 読み取りで合成される。",
+      "statement": "通常stdioと外部MCPは共通dispatcherのProject一覧を使い、認証主体の範囲からProjectを直接読む。",
       "evidence": [
         {
-          "resource": "repo://crates/mcp/src/task_server/tools/organizations.rs#L64-L113",
-          "version": "repo-lines-v1:sha256:5826d9bf976fb5c114e87d5aebd1e4ea93495ff64cae440841d844c2933e4da9:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZGM2OGExZGVlOGJhMDcyNzY4NzJjZGIyODA2MWNkYzdmZWJjMTJhYmRlOWQyNjhlOGYwZjIyZDg1NDc2ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1Y2RlZjgwODVhZTc0YWI2MzZkNjQ1OWY1YzZkNWZiZmIwZGIyNjRmMWIwZDc1YmFjNTE5YzliM2Y2NzE3YWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUxZTg0YzlmZTIyZDc3OTE5NjdhMDkyOTcyOWU1NTZiNTdmMTM0ZDVhMWM4YTNjM2ZkYjg3MTIyNmI5NmVlYTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjFhZWZjMzZiYzhkYjNlZTQ5MWU2Mzg3ZmJiNGRjNTY2ZmVmYWQxZGNmNzQxZTE3ZGM2OGZkMTQ1ZjM5YTA0MGYifQ"
+          "resource": "repo://crates/mcp/src/bin/lvk_mcp.rs",
+          "version": "repo-file-v1:sha256:24dc6f2c0c2eff59b472fb70c2a873ee55b8e8f5709c8064bec889676dd78be1"
         },
         {
-          "resource": "repo://crates/server/src/routes/local_remote/board_api/mod.rs#L296-L339",
-          "version": "repo-lines-v1:sha256:3f0598a3158ccda9d126476bfcb44ea3d5fbc2bf0de6f9da8ad95ad0d6781940:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjdjNTk1MzBjZjM1MjQ0YjM3NWZkN2M3ODdmMDZhYWNlYmU4YjNmOGQ2ZmU4NDQwM2U0MTAwNjY4N2ExZmIzY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxOTVmYjJkNzU4NWZhNjhhZjVmODIwYmQ5MWU3Y2Y1N2Q0NmRjYzE5ZTY3OGMzNmQzMTZiOGQ0MDU5YTFjYjgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlkNWJhNmE4ZWY5NjgyZGU1MDAyOGJlOWFhMzE1N2MxMjliYjZmNjZmZWViMDQ3YWY3ZjAwMmEyNDFiNTJkMmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjA2ZmQyNWRhNTllYmI5ZWQ3OTVkMzUzNzBiNWU4MGYxNDA3M2I1MWUyYzI3MTM5YjMwNjU5ZDM4OWJmMzhlNzgifQ"
-        },
-        {
-          "resource": "repo://crates/server/src/routes/local_remote/board_api/projects.rs#L27-L62",
-          "version": "repo-lines-v1:sha256:2ac97d38cf49b2d2e2f658ef1279b07458088f025b9b5514fc519deccbb3a7ce:eyJzZWxlY3RlZExpbmVDb3VudCI6MzYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA0MjM5ZWE4YzY2NzFmOGMzMmY1YjM2MzNjYmE1ZmQxMDBkYTliZGEzYjA3ZDNjMGU3MzUzYTU0MDIyNThhMDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwZGQyOThmODg2ZTlmYTU1NDg0ZGJhNDI5NmQ5MTRjNGUwNDIyNDg2YWEyZjg5NGY4NmJjNTYxNzdjOWEwZGYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUyYmJlNGRlODUzMGYyODJjOGYyZjU5ZmE3ZjExOTJmOWNkODFiNzcwNTkwZDIxZDU2NmQxMzZiNzc5NDlkYzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+          "resource": "repo://crates/server/src/remote_mcp/mod.rs",
+          "version": "repo-file-v1:sha256:86a4a912b5641b87085110eb6386ad25c790204b20a8d337a44c9eec70d53f85"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-06T12:22:54.417Z"
+    "at": "2026-12-07T10:53:52.693Z"
   }
 }
