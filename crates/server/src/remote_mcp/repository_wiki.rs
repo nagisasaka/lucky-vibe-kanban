@@ -27,7 +27,7 @@ use crate::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
-    project_id: Uuid,
+    project_id: Option<Uuid>,
     repository_id: Uuid,
 }
 
@@ -53,7 +53,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ReadArgs>(
             "get_wiki_status",
-            "Read saved Wiki target, current source HEAD, freshness and maintenance identities using the UI status contract. No synchronization or initialization. Discover IDs with list_projects/list_project_repositories first.",
+            "Read saved Wiki target, current source HEAD, freshness and maintenance identities using the UI status contract. No synchronization or initialization. Supply the Repository ID; an optional Project constrains membership.",
         ),
         serde_json::from_value(sync).unwrap(),
     ]
@@ -156,7 +156,23 @@ pub(super) async fn call(
         )
     );
     let args: ReadArgs = arguments(input)?;
-    require_repository(remote, args.project_id, args.repository_id).await?;
+    if let Some(project) = args.project_id {
+        require_repository(remote, project, args.repository_id).await?;
+    } else {
+        // Status belongs to the repository. Any visible association authorizes the same read.
+        let mut visible = false;
+        for &project in &remote.config.project_ids {
+            if local_remote::project_associated_repository_ids(&remote.pool, project)
+                .await?
+                .contains(&args.repository_id)
+            {
+                remote.require_project(project).await?;
+                visible = true;
+                break;
+            }
+        }
+        ensure!(visible, super::errors::rejection(Category::Permission));
+    }
     remote
         .launch
         .as_ref()

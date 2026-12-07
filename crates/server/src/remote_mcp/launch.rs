@@ -169,6 +169,8 @@ struct StartArgs {
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Selection {
+    /// Issue UUID or complete Issue key in the selected Project.
+    #[schemars(with = "String")]
     issue_id: Uuid,
     workspace_id: Uuid,
     expected_commit: String,

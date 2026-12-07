@@ -21,8 +21,27 @@ fn project_from_run(name: &str) -> bool {
     )
 }
 
+// These contracts keep their declared parent requirements (notably writer and push targets).
+fn repository_keys(name: &str) -> bool {
+    matches!(
+        name,
+        "list_project_repositories"
+            | "list_repository_branches"
+            | "query_repository"
+            | "preview_repository_push"
+            | "verify_repository_push"
+            | "get_settings"
+            | "update_settings"
+            | "list_auto_merges"
+            | "start_auto_merge"
+            | "get_wiki_status"
+            | "sync_wiki"
+    )
+}
+
 pub(super) fn accepts_keys(name: &str) -> bool {
     super::board_operation(name)
+        || repository_keys(name)
         || matches!(
             name,
             "list_merge_statuses"
@@ -99,6 +118,7 @@ pub(super) fn describe(tool: &mut Tool) {
                     "Project UUID/key. Omit with parent_issue_id or in an Issue-linked Run.",
                 "project_id" if project_from_run(&tool.name) =>
                     "Project UUID/key. Omit only in an Issue-linked Run.",
+                "project_id" if repository_keys(&tool.name) => "Project UUID or key.",
                 "project_id" => "Project UUID/key; omit if implied by target.",
                 "request_id" if tool.name == "get_operation" =>
                     "Original UUID or origin-run-UUID/key; short key in the original Run.",
@@ -110,7 +130,8 @@ pub(super) fn describe(tool: &mut Tool) {
     if tool.name == "get_issue_version" {
         props.insert("version_id".into(),json!({"oneOf":[{"type":"string","format":"uuid"},{"type":"integer","minimum":1}],"description":"Version UUID, or version number with issue_id."}));
     }
-    let infer_project = key_target && props.contains_key("project_id");
+    let infer_project =
+        key_target && !repository_keys(&tool.name) && props.contains_key("project_id");
     let infer_issue = [
         "comment_id",
         "attachment_id",
@@ -263,6 +284,18 @@ pub(super) async fn resolve(
         remote.require_project_on(conn, id).await?;
         project = Some(id);
         input["project_id"] = json!(id);
+    }
+    if name == "start_auto_merge"
+        && let Some(selections) = input["selections"].as_array_mut()
+    {
+        anyhow::ensure!(selections.len() <= 100, invalid());
+        for selection in selections {
+            if let Some(key) = selection["issue_id"].as_str()
+                && key.parse::<Uuid>().is_err()
+            {
+                selection["issue_id"] = json!(issue(remote, conn, key, project).await?.0);
+            }
+        }
     }
     if input["issue_id"].is_null() {
         let child = match name {

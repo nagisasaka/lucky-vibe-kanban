@@ -100,6 +100,8 @@ impl QueryRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
+    /// Project UUID or key at the MCP entry point.
+    #[schemars(with = "String")]
     pub project_id: Uuid,
     pub repository_id: Uuid,
     pub target: Target,

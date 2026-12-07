@@ -49,6 +49,8 @@ enum SettingsArgs {
         session_id: Uuid,
     },
     Repository {
+        /// Project UUID or key.
+        #[schemars(with = "String")]
         project_id: Uuid,
         repository_id: Uuid,
         section: super::repository_settings::Section,
