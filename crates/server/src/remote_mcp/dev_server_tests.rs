@@ -116,7 +116,7 @@ async fn dev_server_projection_keeps_each_repository_failure_visible() -> anyhow
 /// Run alone with a fresh task-owned instance and this checkout's MCP binary.
 /// Exercises real managed script processes; the remote IdP is a mock.
 #[tokio::test]
-#[ignore = "requires fresh LVK_INSTANCE_DIR with devserver-fixture- prefix and built vibe-kanban-mcp"]
+#[ignore = "requires fresh LVK_INSTANCE_DIR with devserver-fixture- prefix and built lvk-mcp"]
 async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
     let root = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
     ensure!(
@@ -199,32 +199,33 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
     });
     let result = async {
             let (_, catalog) = http.rpc("runtime","tools/list",json!({})).await;
-            for name in ["start_dev_server","stop_dev_server","get_dev_server_status"] {
+            for name in ["control_dev_server","get_workspace"] {
                 ensure!(catalog["result"]["tools"].as_array().unwrap().iter().any(|t|t["name"]==name));
             }
-            let target_args = json!({"project_id":target.project_id,"workspace_id":target.workspace_id});
+            let target_args = json!({"workspace_id":target.workspace_id,"section":"dev_server"});
+            let start_args=|request:Uuid|json!({"workspace_id":target.workspace_id,"action":"start","request_id":request});
             for token in ["read-only","runtime-read"] {
-                let (code,_) = http.rpc(token,"tools/call",json!({"name":"start_dev_server","arguments":target_args})).await;
+                let (code,_) = http.rpc(token,"tools/call",json!({"name":"control_dev_server","arguments":start_args(Uuid::new_v4())})).await;
                 ensure!(code==403,"scope boundary: {code}");
             }
             sqlx::query("UPDATE workspaces SET archived=1 WHERE id=?").bind(target.workspace_id).execute(&deployment.db().pool).await?;
             let archived=Uuid::new_v4();
-            http.value("start_dev_server",json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"request_id":archived})).await;
+            http.value("control_dev_server",start_args(archived)).await;
             ensure!(http.settle(archived).await["status"]=="failed");
             sqlx::query("UPDATE workspaces SET archived=0 WHERE id=?").bind(target.workspace_id).execute(&deployment.db().pool).await?;
-            let initial = http.value("get_dev_server_status",target_args.clone()).await;
+            let initial = http.value("get_workspace",target_args.clone()).await;
             ensure!(initial["state"]=="stopped");
-            let bad = http.call("runtime","get_dev_server_status",json!({"project_id":Uuid::new_v4(),"workspace_id":target.workspace_id})).await;
+            let bad = http.call("runtime","get_workspace",json!({"section":"dev_server","project_id":Uuid::new_v4(),"workspace_id":target.workspace_id})).await;
             ensure!(bad["isError"]==true);
             let request = Uuid::new_v4();
-            let mut input=target_args.clone(); input["request_id"]=json!(request);
-            http.value("start_dev_server",input.clone()).await;
+            let input=start_args(request);
+            http.value("control_dev_server",input.clone()).await;
             ensure!(http.settle(request).await["status"]=="failed","missing script must fail");
             sqlx::query("UPDATE repos SET dev_server_script='printf launch\\n >> launches; exec sleep 60' WHERE id=?").bind(repo.id).execute(&deployment.db().pool).await?;
 
             // Real stdio process and protocol, authenticated to the same UI manager.
             let binary = std::env::var("LVK_TEST_MCP_BINARY")?;
-            let mut child = tokio::process::Command::new(binary).args(["--mode","global"]).env("MCP_HOST","127.0.0.1").env("MCP_PORT",address.port().to_string()).current_dir(&root).kill_on_drop(true).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn()?;
+            let mut child = tokio::process::Command::new(binary).env("LVK_MCP_BACKEND_URL",format!("http://{address}")).env("LVK_MCP_TOKEN_FILE",utils::assets::asset_dir().join("access-internal.token")).current_dir(&root).kill_on_drop(true).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn()?;
             let mut stdin = child.stdin.take().unwrap();
             let mut lines=BufReader::new(child.stdout.take().unwrap()).lines();
             async fn rpc(stdin:&mut tokio::process::ChildStdin,lines:&mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,id:u32,method:&str,params:Value)->anyhow::Result<Value> {
@@ -237,13 +238,24 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             rpc(&mut stdin,&mut lines,1,"initialize",json!({"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"managed-devserver-fixture","version":"1"}})).await?;
             stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await?;
             let catalog=rpc(&mut stdin,&mut lines,2,"tools/list",json!({})).await?;
-            for name in ["start_dev_server","stop_dev_server","get_dev_server_status"] {ensure!(catalog["tools"].as_array().unwrap().iter().any(|t|t["name"]==name));}
-            let started=rpc(&mut stdin,&mut lines,3,"tools/call",json!({"name":"start_dev_server","arguments":target_args})).await?;
-            ensure!(started["isError"]!=true,"{started}");
-            let started:Value=serde_json::from_str(started["content"][0]["text"].as_str().unwrap())?;
+            for name in ["control_dev_server","get_workspace"] {ensure!(catalog["tools"].as_array().unwrap().iter().any(|t|t["name"]==name));}
+            let key=Uuid::new_v4();
+            let receipt=rpc(&mut stdin,&mut lines,3,"tools/call",json!({"name":"control_dev_server","arguments":start_args(key)})).await?;
+            ensure!(receipt["isError"]!=true,"{receipt}");
+            let started=tokio::time::timeout(Duration::from_secs(15),async {
+                loop {
+                    let latest=rpc(&mut stdin,&mut lines,6,"tools/call",json!({"name":"get_operation","arguments":{"request_id":key}})).await?;
+                    let r=&latest["structuredContent"];
+                    match r["status"].as_str() {
+                        Some("accepted"|"running")=>tokio::time::sleep(Duration::from_millis(25)).await,
+                        Some("succeeded")=>return anyhow::Ok(r["result"].clone()),
+                        _=>anyhow::bail!("DevServer start did not settle successfully: {r}"),
+                    }
+                }
+            }).await??;
             ensure!(started["accepted"]==true && started["state"]=="running","{started}");
             let id=started["processes"][0]["process_id"].clone();
-            let observed=http.value("get_dev_server_status",target_args.clone()).await;
+            let observed=http.value("get_workspace",target_args.clone()).await;
             ensure!(observed["processes"][0]["process_id"]==id,"shared state");
             let workspace=db::models::workspace::Workspace::find_by_id(&deployment.db().pool,target.workspace_id).await?.unwrap();
             let axum::Json(ui_response)=crate::routes::workspaces::execution::start_dev_server(axum::Extension(workspace),axum::extract::State(deployment.clone())).await?;
@@ -251,45 +263,41 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             // Model the manager's terminal-row-before-cleanup window.
             let process_id:Uuid=serde_json::from_value(id.clone())?;
             db::models::execution_process::ExecutionProcess::update_completion(&deployment.db().pool,process_id,db::models::execution_process::ExecutionProcessStatus::Killed,None).await?;
-            ensure!(http.value("get_dev_server_status",target_args.clone()).await["state"]=="stopping_or_unconfirmed");
+            ensure!(http.value("get_workspace",target_args.clone()).await["state"]=="stopping_or_unconfirmed");
             let blocked=Uuid::new_v4();
-            http.value("start_dev_server",json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"request_id":blocked})).await;
+            http.value("control_dev_server",start_args(blocked)).await;
             ensure!(http.settle(blocked).await["status"]=="failed","unsettled cleanup must block new starts");
             let token=std::fs::read_to_string(utils::assets::asset_dir().join("access-internal.token"))?;
             let response=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?.post(format!("http://{address}/api/execution-processes/{process_id}/stop")).header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local").send().await?;
             ensure!(response.status().is_success(),"UI stop route failed");
 
             let a=Uuid::new_v4(); let b=Uuid::new_v4();
-            let (ra,rb)=tokio::join!(http.value("start_dev_server",json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"request_id":a})),http.value("start_dev_server",json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"request_id":b})));
+            let (ra,rb)=tokio::join!(http.value("control_dev_server",start_args(a)),http.value("control_dev_server",start_args(b)));
             ensure!(ra["operation_id"]!=Value::Null && rb["operation_id"]!=Value::Null);
             ensure!(http.settle(a).await["status"]=="succeeded");
             ensure!(http.settle(b).await["status"]=="succeeded");
-            let after=http.value("get_dev_server_status",target_args.clone()).await;
+            let after=http.value("get_workspace",target_args.clone()).await;
             ensure!(after["processes"].as_array().unwrap().len()==1 && after["processes"][0]["process_id"]!=id,"duplicate start must reuse");
             let stop_request=Uuid::new_v4();
-            let stop_args=json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"request_id":stop_request});
-            http.value("stop_dev_server",stop_args.clone()).await;
+            let stop_args=json!({"action":"stop","workspace_id":target.workspace_id,"request_id":stop_request});
+            http.value("control_dev_server",stop_args.clone()).await;
             ensure!(http.settle(stop_request).await["status"]=="succeeded");
-            http.value("stop_dev_server",stop_args).await;
-            let stopped=rpc(&mut stdin,&mut lines,4,"tools/call",json!({"name":"get_dev_server_status","arguments":target_args})).await?;
+            http.value("control_dev_server",stop_args).await;
+            let stopped=rpc(&mut stdin,&mut lines,4,"tools/call",json!({"name":"get_workspace","arguments":target_args})).await?;
             let stopped:Value=serde_json::from_str(stopped["content"][0]["text"].as_str().unwrap())?;
             ensure!(stopped["state"]=="stopped" && stopped["process_tracking_settled"]==true,"{stopped}");
-            let again=rpc(&mut stdin,&mut lines,5,"tools/call",json!({"name":"stop_dev_server","arguments":target_args})).await?;
+            let again=rpc(&mut stdin,&mut lines,5,"tools/call",json!({"name":"control_dev_server","arguments":{"action":"stop","workspace_id":target.workspace_id,"request_id":Uuid::new_v4()}})).await?;
             ensure!(again["isError"]!=true,"{again}");
             drop(stdin); child.wait().await?;
             let count:i64=sqlx::query_scalar("SELECT count(*) FROM execution_processes WHERE run_reason='devserver'").fetch_one(&deployment.db().pool).await?;
             ensure!(count==2,"duplicate start/status/stop must not create processes: {count}");
             if matches!(std::env::var("LVK_DEV_SERVER_REAL_AGENT").as_deref(),Ok("1"|"approval")) {
                 let approval_only=std::env::var("LVK_DEV_SERVER_REAL_AGENT").as_deref()==Ok("approval");
-                use executors::{profile::{ExecutorConfigs,ExecutorConfig},executors::{BaseCodingAgent,CodingAgent}};
-                let mut profiles=ExecutorConfigs::get_cached();
-                let CodingAgent::Codex(config)=profiles.executors.get_mut(&BaseCodingAgent::Codex).unwrap().configurations.get_mut("DEFAULT").unwrap() else {panic!("Codex profile")};
-                config.cmd.additional_params=Some(vec!["-c".into(),format!("mcp_servers.lvk_fixture.command={}",serde_json::to_string(&std::env::var("LVK_TEST_MCP_BINARY")?)?),"-c".into(),"mcp_servers.lvk_fixture.args=[\"--mode\",\"global\"]".into(),"-c".into(),format!("mcp_servers.lvk_fixture.env={{ MCP_HOST=\"127.0.0.1\", MCP_PORT=\"{}\", LVK_INSTANCE_DIR={} }}",address.port(),serde_json::to_string(&root.to_string_lossy())?)]);
-                profiles.save_overrides()?; ExecutorConfigs::reload();
+                use executors::{profile::ExecutorConfig,executors::BaseCodingAgent};
                 // The seeded fixture run belongs to no provider process.
                 sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?").bind(target.agent_run_id).execute(&deployment.db().pool).await?;
                 let session=db::models::session::Session::create(&deployment.db().pool,&db::models::session::CreateSession{executor:Some("CODEX".into()),name:Some("DevServer stdio acceptance".into())},Uuid::new_v4(),target.workspace_id).await?;
-                let prompt=format!("これは隔離fixtureのMCP接続受入試験です。コード変更・shell・外部ツール・子agentは使用しないでください。lvk_fixture MCPのツール一覧に start_dev_server / stop_dev_server / get_dev_server_status があることを確認し、get_dev_server_status を project_id={} workspace_id={} で1回呼び出してください。起動・停止は実行しないでください。観測stateと利用可能な3ツール名だけを最終回答してください。",target.project_id,target.workspace_id);
+                let prompt=format!("隔離Workspaceの標準lvk MCPで get_workspace(section=dev_server, workspace_id={}) を使い、現在の状態を報告してください。起動・停止・設定変更は不要です。",target.workspace_id);
                 let run=crate::routes::sessions::start_coding_agent_execution_for_session(&deployment,session,prompt,None,ExecutorConfig::new(BaseCodingAgent::Codex),None,None).await?;
                 let run_id=run.agent_run_id;
                 let outcome=tokio::time::timeout(Duration::from_secs(180),async {
@@ -309,7 +317,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
                     let approval=events.iter().find(|e|e["payload"]["type"]=="approval_requested").ok_or_else(||anyhow::anyhow!("approval event missing"))?;
                     let a=&approval["payload"]["data"];
                     let call=events.iter().find(|e|e["payload"]["type"]=="tool_call" && e["payload"]["data"]["tool_call_id"]==a["tool_call_id"]).ok_or_else(||anyhow::anyhow!("approval not bound to actual MCP item"))?;
-                    ensure!(a["tool_name"].as_str().is_some_and(|name|name.contains("third-party") && name.contains("lvk_fixture") && name.contains("get_dev_server_status") && name.contains("one call only")));
+                    ensure!(a["tool_name"].as_str().is_some_and(|name|name.contains("lvk") && name.contains("get_workspace") && name.contains("one call only")));
                     ensure!(!events.iter().any(|e|e["payload"]["type"]=="approval_resolved"),"approval answered without user");
                     let evidence=json!({"agent_run_id":run_id,"state":"awaiting_approval","approval_event":approval,"bound_tool_event":call,"verification":"Formal canonical UI approval input reached; no human response submitted. Browser rendering and accepted tool execution remain unverified."});
                     std::fs::write(root.join("approval-reachability.json"),serde_json::to_vec_pretty(&evidence)?)?;
@@ -326,10 +334,10 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
                 let events:Vec<String>=sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE agent_run_id=?").bind(run_id).fetch_all(&deployment.db().pool).await?;
                 let completed = events.iter().filter_map(|e|serde_json::from_str::<Value>(e).ok()).any(|e| {
                     let call=&e["payload"]["data"];
-                    e["payload"]["type"]=="tool_call" && call["tool_name"].as_str().is_some_and(|name| name.contains("lvk_fixture") && name.contains("get_dev_server_status")) && call["status"]=="succeeded" && call["result"].to_string().contains("stopped")
+                    e["payload"]["type"]=="tool_call" && call["tool_name"].as_str().is_some_and(|name| name.contains("lvk") && name.contains("get_workspace")) && call["status"]=="succeeded" && call["result"].to_string().contains("stopped")
                 });
                 ensure!(completed,"real agent did not successfully observe stopped through fixture stdio");
-                println!("PASS real LVK Codex Session via agent-process-host called stdio get_dev_server_status; agent_run_id={run_id}");
+                println!("PASS real LVK Codex Session via agent-process-host called stdio get_workspace(section=dev_server); agent_run_id={run_id}");
                 }
             }
             println!("PASS real stdio catalog/start/status/stop; remote HTTP catalog/scope/target/receipt/concurrent-start/shared-state; managed process count=2 across two cold starts and cleanup settled");
