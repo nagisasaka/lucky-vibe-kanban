@@ -632,7 +632,10 @@ impl ExecutorConfigs {
         for &base_agent in self.executors.keys() {
             let profile_id = ExecutorProfileId::new(base_agent);
             if let Some(coding_agent) = self.get_coding_agent(&profile_id) {
-                let info = coding_agent.get_availability_info();
+                let info =
+                    tokio::task::spawn_blocking(move || coding_agent.get_availability_info())
+                        .await
+                        .map_err(std::io::Error::other)?;
                 if info.is_available() {
                     agents_with_info.push((base_agent, info));
                 }

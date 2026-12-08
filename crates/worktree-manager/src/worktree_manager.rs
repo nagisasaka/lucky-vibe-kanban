@@ -7,10 +7,10 @@ use std::{
 
 static WORKSPACE_DIR_OVERRIDE: OnceLock<PathBuf> = OnceLock::new();
 
-use git::{GitService, GitServiceError};
+use git::{GitCli, GitService, GitServiceError};
 use thiserror::Error;
 use tracing::{debug, info, trace};
-use utils::{path::normalize_macos_private_alias, shell::resolve_executable_path};
+use utils::path::normalize_macos_private_alias;
 
 // Global synchronization for worktree creation to prevent race conditions
 static WORKTREE_CREATION_LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
@@ -571,7 +571,9 @@ impl WorktreeManager {
         // Try using git rev-parse --git-common-dir from within the worktree
         let worktree_path_owned = worktree_path.to_path_buf();
 
-        let git_path = resolve_executable_path("git").await?;
+        let git_path = tokio::task::spawn_blocking(GitCli::executable_path)
+            .await
+            .ok()??;
 
         use utils::command_ext::NoWindowExt;
         let output = tokio::process::Command::new(git_path)

@@ -3278,7 +3278,6 @@ mod tests {
         use std::time::Instant;
 
         use axum::{Json, Router, routing::get};
-        use tower_http::compression::CompressionLayer;
 
         let fixture = tempfile::tempdir().unwrap();
         let database = fixture.path().join("board-summary.sqlite");
@@ -3331,7 +3330,7 @@ mod tests {
                 let pool = after_pool.clone();
                 async move { Json(serde_json::json!({ "issues": list_project_issue_summaries(&pool, project, BoardIssueScope::Active, None).await.unwrap() })) }
             }))
-            .layer(CompressionLayer::new());
+            .layer(crate::routes::response_compression());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();

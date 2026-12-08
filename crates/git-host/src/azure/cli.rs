@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use db::models::merge::MergeStatus;
 use serde::Deserialize;
 use thiserror::Error;
-use utils::{command_ext::NoWindowExt, shell::resolve_executable_path_blocking};
+use utils::{command_ext::NoWindowExt, shell::CachedExecutable};
 
 use crate::types::{CreatePrRequest, PullRequestDetail, UnifiedPrComment};
 
@@ -123,6 +123,8 @@ pub enum AzCliError {
     UnexpectedOutput(String),
 }
 
+static AZ_EXECUTABLE: CachedExecutable<'static> = CachedExecutable::new("az");
+
 #[derive(Debug, Clone, Default)]
 pub struct AzCli;
 
@@ -131,20 +133,13 @@ impl AzCli {
         Self {}
     }
 
-    /// Ensure the Azure CLI binary is discoverable.
-    fn ensure_available(&self) -> Result<(), AzCliError> {
-        resolve_executable_path_blocking("az").ok_or(AzCliError::NotAvailable)?;
-        Ok(())
-    }
-
     fn run<I, S>(&self, args: I, dir: Option<&Path>) -> Result<String, AzCliError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        self.ensure_available()?;
-        let az = resolve_executable_path_blocking("az").ok_or(AzCliError::NotAvailable)?;
-        let mut cmd = Command::new(&az);
+        let az = AZ_EXECUTABLE.resolve().ok_or(AzCliError::NotAvailable)?;
+        let mut cmd = Command::new(az);
 
         if let Some(d) = dir {
             cmd.current_dir(d);

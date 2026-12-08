@@ -16,7 +16,7 @@ use serde::Deserialize;
 use tempfile::NamedTempFile;
 use thiserror::Error;
 use url::Url;
-use utils::{command_ext::NoWindowExt, shell::resolve_executable_path_blocking};
+use utils::{command_ext::NoWindowExt, shell::CachedExecutable};
 
 use crate::types::{
     CreatePrRequest, PrComment, PrCommentAuthor, PrReviewComment, PullRequestDetail,
@@ -131,6 +131,8 @@ pub enum GhCliError {
     UnexpectedOutput(String),
 }
 
+static GH_EXECUTABLE: CachedExecutable<'static> = CachedExecutable::new("gh");
+
 #[derive(Debug, Clone, Default)]
 pub struct GhCli;
 
@@ -139,25 +141,18 @@ impl GhCli {
         Self {}
     }
 
-    /// Ensure the GitHub CLI binary is discoverable.
-    fn ensure_available(&self) -> Result<(), GhCliError> {
-        resolve_executable_path_blocking("gh").ok_or(GhCliError::NotAvailable)?;
-        Ok(())
-    }
-
     fn run<I, S>(&self, target: &str, args: I, dir: Option<&Path>) -> Result<String, GhCliError>
     where
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        self.ensure_available()?;
-        let gh = resolve_executable_path_blocking("gh").ok_or(GhCliError::NotAvailable)?;
+        let gh = GH_EXECUTABLE.resolve().ok_or(GhCliError::NotAvailable)?;
         self.run_with_store(
             target,
             args,
             dir,
             &utils::github_credentials::Store::default(),
-            &gh,
+            gh,
         )
     }
 

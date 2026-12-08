@@ -1044,13 +1044,12 @@ impl ProviderSettingsManager {
             .into_iter()
             .map(read_native_file)
             .collect();
-        let installed = self.provider_root().exists()
-            || parsed_files.iter().any(|file| file.bytes.is_some())
-            || workspace_utils::shell::resolve_executable_path_blocking(self.provider.executable())
-                .is_some();
         let executable_path =
             workspace_utils::shell::resolve_executable_path_blocking(self.provider.executable())
                 .map(|path| path.display().to_string());
+        let installed = self.provider_root().exists()
+            || parsed_files.iter().any(|file| file.bytes.is_some())
+            || executable_path.is_some();
         let provider_version = DirectProvider::from(self.provider)
             .versions()
             .runtime
