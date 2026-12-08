@@ -5,7 +5,7 @@ description: 仕事の識別、本文版、Board 状態と archive。
 tags: [project, issue, kanban, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-08T09:20:55.371Z
 sources:
   - id: openwiki-source-11356f66af906ebb06f3ef2e
     resource: repo://crates/api-types/src/issue.rs

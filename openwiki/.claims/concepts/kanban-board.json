@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:521605acf0c887648a4bfe560b4c363840913509dea6a185efe1eca9dfca0952",
+  "pageVersion": "sha256:11e61f393e32e32447a5099b88a0f04f8dd58645d2e2efd69a06d80f12ddbb4e",
   "claims": [
     {
       "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
@@ -22,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx",
-          "version": "repo-file-v1:sha256:3badec5ff55962256e5e168cca958650b35541a264afd16930be4e774775e3ea"
+          "version": "repo-file-v1:sha256:1a5fde41a5d283d0b8218385b0bc6477c117d40e812983351d5a095f70d43bdf"
         }
       ]
     },
@@ -32,7 +32,7 @@
       "evidence": [
         {
           "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts",
-          "version": "repo-file-v1:sha256:cf785c6ef6feb5690077be91857505177c44bb29813c3d7ccbc9ec4869b1d3fe"
+          "version": "repo-file-v1:sha256:ecf4dd1523488bd4482994642881587ba2e0d3bd29482c2d640231aaa5696348"
         }
       ]
     },
@@ -60,7 +60,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts",
-          "version": "repo-file-v1:sha256:cf785c6ef6feb5690077be91857505177c44bb29813c3d7ccbc9ec4869b1d3fe"
+          "version": "repo-file-v1:sha256:ecf4dd1523488bd4482994642881587ba2e0d3bd29482c2d640231aaa5696348"
         }
       ]
     },
@@ -78,7 +78,7 @@
         },
         {
           "resource": "repo://tests/kanban/run-speech-lifetime.mjs",
-          "version": "repo-file-v1:sha256:a9e12207e7f126aed26e77f6fb993b6698c6cb10e1d882e9e2dd8a240f36ada7"
+          "version": "repo-file-v1:sha256:f591a49382ace48f44b438cf598a577402cdf2402038a59f48235c5db320007b"
         }
       ]
     },
@@ -101,12 +101,12 @@
       "statement": "結果と要対応だけのモードは発話直前に待機中の開始・中間報告を除外する。共有観測の状態とイベント重複排除は維持され、除外済みの報告を再生しない。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L267-L324",
+          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L269-L326",
           "version": "repo-lines-v1:sha256:5876dd1891654027f638c7d16b986d7842501fd4d4c91ebea02caf4dd91b4058:eyJzZWxlY3RlZExpbmVDb3VudCI6NTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4ZTk5MTBjNzdmYTMwYTkxZmEyMTg2ZWZlZDY0YzAzNjJjNGQyM2Y4ZTI0NDI2NmNmNTliOTljOTliNmZiNjgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjFkYjNlN2NkMGMzYTYyMzA0NzY2ODE2MWQxMDRlOTlkODYyMDljYTNlNzc1NGEyNWIxMTlhNDkwNzg3ODA0MjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
           "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx",
-          "version": "repo-file-v1:sha256:3badec5ff55962256e5e168cca958650b35541a264afd16930be4e774775e3ea"
+          "version": "repo-file-v1:sha256:1a5fde41a5d283d0b8218385b0bc6477c117d40e812983351d5a095f70d43bdf"
         }
       ]
     },
@@ -157,7 +157,7 @@
       "statement": "試聴とボードは共通の発話生成を使い、言語は解決音声、ブラウザ優先言語、呼出側指定の順に決まる。最後の指定は試聴がアプリ表示言語、ボードがja-JPである。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx#L74-L78",
+          "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx#L75-L79",
           "version": "repo-lines-v1:sha256:4a987a4523944bd96c71f811ad5a2f41aea0c9bbdbdcb18435075ca78a71a12b:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjc1NGVhMWI0NjI5ZjAyNDQ5ZDI1MWFlZDg0ZDQ4NTgwYzY5YjY2YzA5ZDMwNTk5YjA3YWNjYWE1YmVlNDA3ZiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYjk3OGUyNTAzYjhjZjM3YTA2ZjdkNmYwYTNhNmI2ZmUzNTY5MWZiY2FiNTBiODc3NWNhYjZmYWJjNzFjNTkyYiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzZlNmIzYjU3NzI5NzM3NWFkNGRmOTgzYzJmYTk4YjczODgzN2VkMGQwMWEwZTQ3OGU0NWI2YzVmZGVmZWU2YyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWFmODdmMTdhNTU5NmU4MTRjZTJkODYyNDIyZTQwYjc2NzU3MmJjZGMyYWJlN2Q5OGQ4YmQ5OGY4MmRjMTc1YyJ9"
         },
         {
@@ -185,7 +185,7 @@
       "statement": "開始発話はSession番号とagent名を必ず含み、中間と終了は他の活動Sessionがある場合だけ番号を含む。失敗・停止は別の終了文を保つ。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L96-L162",
+          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L98-L164",
           "version": "repo-lines-v1:sha256:cb7d7a1d21de640267f370e51c681de3fa8be9f94c0352b982cc9af6a6315df0:eyJzZWxlY3RlZExpbmVDb3VudCI6NjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZkMTEwY2UwOTJkZTVjY2E4NzZkOTExMzk1N2I1ZTNmZmJlZjI4OTVhM2QwOWNjOTljZTRmNDk0OTcxY2U3ZGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhMWVhMTAyNmU0M2NmZjc5YzQ4ZGFjYTNkNDg0YWU1YTBjNmE3ODU5MTk5YTYzYmNiMGMyZWUzZWI5OTQ2NzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVjMGI0YzQ3NzYzZGEwNWY5NTFmMDU2NzA3MTcyNjVkOTNkNTA3MzQxMDlmM2I3OWE4OWUyYTFkNmVjODA3NWEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImNjOTJhMTdhM2I3NmNlMGUzMjU4YzhiODcxMjQyNGZiMDQyOGJlMTJjYzY4ZTMyZTExNjJlOTA1ZTBlYzE3YWQifQ"
         }
       ]
@@ -403,7 +403,7 @@
       "statement": "活動・未回答確認は発話可能になった時点以降の共有観測を使い、発話生成や送信の同期例外でも完了処理を続ける。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L248-L324",
+          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L250-L326",
           "version": "repo-lines-v1:sha256:6659a9e7383a2220e27a729cb36bb51ced5b405bd38e02bbe292d61051f94200:eyJzZWxlY3RlZExpbmVDb3VudCI6NzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjIxYWQ3ZmUxNDRjMzFmZmEyZDNhNmQ1Y2ZmNTQ3ZTQ1NTU0ZWQxOTk5OTUzN2Y0MDliZTFjMzM1OTkzYzI2MjAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjMwNjM1ZWZkZWM5YjE1NWJkNDM1YWJiOGFmNTlkNzE5YjI0MDAzYThiNGU2MGJhZGM4ZDEzMGJjMTM4YzcxZTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
@@ -411,10 +411,34 @@
           "version": "repo-file-v1:sha256:d98b1389a6060817fe46228e7e65a58be260d4d23adeab226ca34b1753c94e78"
         }
       ]
+    },
+    {
+      "id": "claim_1f7f35804a0b48c48a3b82811b3ebc26",
+      "statement": "音声 Provider は利用可能な mediaDevices の devicechange を寿命に合わせて購読する。通知は読み上げ有効時に手動オフと同じ経路で即時停止とキュー破棄を行い、再開は手動操作で行う。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/model/runSpeechQueue.ts#L47-L64",
+          "version": "repo-lines-v1:sha256:ae0104349ca6fc4bbd8c8ac0334854142c545e8d9792cafa847ff272ac96d836:eyJzZWxlY3RlZExpbmVDb3VudCI6MTgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkNTk5ZjFmZTYzMTdkNGIyOTNkOTBiNDhkNGZjMTY0N2M4NGZkZjcwYWE4YTQ4NjM0Mzg1ZjVjZTZlZTJiMzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI3ZTU3ODhkNWQ5ZDczZDI0YTgxZGJjMGE1YTc0YmZhODJjOWMzYjNhZjk5ZTUyYWY3OTZlOTBiNDY4YThhM2QiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmNWU4YTQ2Y2UwMmE3NmM0MTI1MGFkYmFhZGEwYzJlYjExNWI1MTNjYzkwZjZkYTRlOWRhYTM3YjFkOGRmZGMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjU0YWMwNzkwNzFlOWVhYzg5NTJlNTI3YWZiYWM0OWFjNDZlMzZmZDY2NjY1OTM0NTYwZjlhZDk3ZmE5OWZlODMifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechProvider.tsx#L85-L130",
+          "version": "repo-lines-v1:sha256:16e08d528e20ef2329466eb23423b1cc7d75d699ca85f831abae34229bff3aa4:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM4NDAwMjU2YTc2ODBiYmNiMzhiODE1NzE2MDgzMTZlZWFlODRmYTgyYWE3ZGNiNGEyZWQ5MTY0MzI3MTk1M2EiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQyYTJjYjI1YTEyMmI0NDIyMWE2MjM0ZWM2NjBhN2I1ZmI3ZjliZGU3YjNiOWUyYjNjNTU5YTBkOTZmYWM3MzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI0NjY3MzdkMmMyMDgxNzMyNTE1ZDczOWVkNTYyY2Q5YWYyMjRlMzdiNTZmOGViMzE1YjM0Yjk5ZjBiYTI5ZjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdkZDM2OTlmYmVmMGNmMGRiZDY0MDZmMGM0ZjFkZTVjYjZhMjkzZjQ1NTFhMmY2YjZlMjc3Yjk5MGIzN2UwYzAifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6e9516b23649479ca8592c0653b784c6",
+      "statement": "ボードの音声切替は読み上げ有効時のアイコンを既存の成功色で示し、ミュート時は灰色を使う。",
+      "evidence": [
+        {
+          "resource": "repo://packages/web-core/src/features/kanban/ui/RunSpeechToggle.tsx#L14-L28",
+          "version": "repo-lines-v1:sha256:4afab6f6c325edb5790a524eb27523a790b61b161e8c3466ee9372109e7a9f8e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZGIxZWY1MGU2N2UxMGQxZjAyNzBjYTY2ZGI1YzEyMzNiZmI3MzhlODJjYTAwNjQ5MzJkMjVhYmQ5ZWQ3NGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcxMzAwNDg0N2UwNGQ4ODQxMmY5NGVhYjZiMDU2NDlkNjJiMDQyM2QwNDliYjRiMzI3YTgxNjMxNmQ2NDQzY2IiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjA2NTk3N2UyMmUwNWMyODY5NTFiYmI5NjhmY2E4NjZiYWY5MWYzMjhjN2E2ZmZjYzM3ZDE3NmM3ZTJkMjY2OGQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImY1ODA3ZjNiZjY5NDkyMjZkNTI5NzAxYzFkZDVlZGI1ODViMTg4OWFhNmJjMzViMmU3MDMwZGU3YjljYzYyNjYifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-08T09:20:55.371Z"
   }
 }

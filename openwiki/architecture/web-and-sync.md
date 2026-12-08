@@ -5,8 +5,10 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-08T09:20:55.371Z
 sources:
+  - id: openwiki-source-651d1fb6c9e49916a916ab51
+    resource: repo://Cargo.toml
   - id: openwiki-source-1392831d3cfae4a595949bb7
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-c3430d011f6b81d20e070d7f
@@ -21,6 +23,8 @@ sources:
     resource: repo://crates/server/src/routes/events.rs
   - id: openwiki-source-4f90d37fb90b7f5198b7b293
     resource: repo://crates/server/src/routes/frontend.rs
+  - id: openwiki-source-65c0f36670a161dc05040e69
+    resource: repo://crates/server/src/routes/mod.rs
   - id: openwiki-source-bcd989e83d0e0bd2de096f8f
     resource: repo://crates/server/src/routes/workspaces/streams.rs
   - id: openwiki-source-42c7cffe07ec2d2c0ed4cc9d
@@ -57,7 +61,7 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-08T09:20:55.371Z" }
 ---
 
 # Web の実行環境と同期
@@ -83,6 +87,8 @@ Bootstrap の `AppErrorBoundary` は配下の描画例外をブラウザーの c
 `GET /api/info` の現行レスポンスには設定とビルド情報が含まれる。旧テレメトリ用の端末識別子と設定スイッチは削除された。設定は引き続き `PUT /api/config` で保存する。[設定 API](../../crates/server/src/routes/config.rs)・[現行の設定型](../../crates/services/src/services/config/versions/v10.rs)
 
 `remoteApi` は歴史的な名前だが、現在は `/api/local/` を使う。local transport は古い remote host 指定を HTTP と WebSocket の送信前に拒否する。未知の `/api` は SPA の HTML 成功応答にせず 404 とし、通常画面の fallback と区別する。[API](../../packages/web-core/src/shared/lib/remoteApi.ts)・[transport](../../packages/web-core/src/shared/lib/localApiTransport.ts)・[fallback](../../crates/server/src/routes/frontend.rs)
+
+ルーターの HTTP 応答圧縮は、クライアントが gzip を受け入れ、応答が圧縮条件を満たすときに gzip を使う。Brotli はエンコーダーによるメモリ保持を減らすために廃止した。回帰試験は gzip、deflate、br、zstd を同時に提示したときの JSON 応答が gzip になることを検査する。[圧縮レイヤーと試験](../../crates/server/src/routes/mod.rs)・[依存設定](../../Cargo.toml)
 
 ## UI の表示言語と通知
 
@@ -168,4 +174,4 @@ Wiki controller は Workspace と Repository の identity と要求 sequence を
 
 Markdown の閲覧装飾は保存本文を変更しない。引用の明示 marker、目次、ファイルリンクと copy はそれぞれの表示・操作境界で扱う。移送済み Project の本文は旧参照を実行しない literal 表示を使う。[Markdown](../../packages/ui/src/components/MarkdownReadingSurface.tsx)・[ファイルリンク](../../packages/web-core/src/features/workspace-files/model/useChatFileLink.ts)・[移送](../concepts/project-transfer.md)
 
-Collection の競合試験、会話 projection、履歴と Markdown の fixture はそれぞれ対象を絞った回帰である。合成 HTTP/WS や component fixture の成功は実 provider、認証済み製品全体、物理端末の受入を証明しない。[collection tests](../../packages/web-core/src/shared/lib/electric/collections.test.ts)・[chat tests](../../tests/chat/isolated.spec.ts)・[Markdown tests](../../tests/markdown/README.md)
+HTTP 圧縮、Collection の競合試験、会話 projection、履歴と Markdown の fixture はそれぞれ対象を絞った回帰である。合成 HTTP/WS や component fixture の成功は実 provider、認証済み製品全体、物理端末の受入を証明しない。[collection tests](../../packages/web-core/src/shared/lib/electric/collections.test.ts)・[chat tests](../../tests/chat/isolated.spec.ts)・[Markdown tests](../../tests/markdown/README.md)

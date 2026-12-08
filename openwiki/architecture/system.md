@@ -5,7 +5,7 @@ description: Web、ローカル実行基盤、永続化と起動回復の責任�
 tags: [architecture, startup, persistence, deployment]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-08T09:20:55.371Z
 sources:
   - id: openwiki-source-b50ba7975e31fb9a56845b2c
     resource: repo://crates/db/migrations/20261016000000_remove_project_chat.sql
@@ -17,6 +17,12 @@ sources:
     resource: repo://crates/db/src/ui_changes.rs
   - id: openwiki-source-92a1ceb146fe14016a595480
     resource: repo://crates/db/tests/retire_project_chat.rs
+  - id: openwiki-source-924baab776720cd5d824af2d
+    resource: repo://crates/git-host/src/azure/cli.rs
+  - id: openwiki-source-d254ecaf5a9cc6c431ef182a
+    resource: repo://crates/git-host/src/github/cli.rs
+  - id: openwiki-source-040941dd1546f1e0a90b6c5f
+    resource: repo://crates/git/src/cli.rs
   - id: openwiki-source-01f541b4ef43a9a25097e1a3
     resource: repo://crates/mcp/src/bin/lvk_mcp.rs
   - id: openwiki-source-a13fe4db1eee073d0a7e2c4d
@@ -33,6 +39,8 @@ sources:
     resource: repo://crates/services/src/services/events.rs
   - id: openwiki-source-7f84e8f484287846115ca7a9
     resource: repo://crates/services/src/services/execution_process.rs
+  - id: openwiki-source-dd14ba47f6d5e604d8574f1d
+    resource: repo://crates/utils/src/shell.rs
   - id: openwiki-source-242397ee8799952aff2294c4
     resource: repo://deploy/SQLITE.md
   - id: openwiki-source-885dd847089548e8a75b35be
@@ -41,7 +49,7 @@ sources:
     resource: repo://packages/web-core/src/pages/kanban/ProjectKanban.tsx
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-08T09:20:55.371Z" }
 ---
 
 # システム境界と起動順序
@@ -88,6 +96,10 @@ MCP の共通処理を実行する server は rmcp のログを警告以上に�
 Standalone とライブラリーの起動経路は共通の local deployment を組み立てる。現行配布は Docker のサーバーであり、ライブラリー API の存在を退役した desktop shell の稼働と混同しない。[配布](../../README.md)・[起動 API](../../crates/server/src/startup.rs)
 
 Standalone の help・version・不正引数は同期入口で処理する。通常起動は実際に bind したアドレスを Deployment に渡してから回復へ進む。主 DB の移行後に認証と任意の Web Push worker を準備する。[CLI](../../crates/server/src/main.rs)・[組立](../../crates/server/src/startup.rs)
+
+Standalone の通常起動は主 Tokio ランタイムを一つ構築する。実行ファイル探索は同期処理で完結し、非同期の呼出元は現在のランタイムのブロッキングプールへ委譲する。CLI の探索に使っていた補助ランタイムは、スレッドごとの解放済みメモリの保持を減らすために廃止した。[主ランタイム](../../crates/server/src/main.rs)・[実行ファイル探索](../../crates/utils/src/shell.rs)・[利用可否 API](../../crates/server/src/routes/config.rs)
+
+固定ホストツールの `git`、`gh`、`az` は、最初に見つかった実行ファイルのパスをプロセス終了まで保持する。未検出の場合は次の呼出しで再探索する。探索成功後の PATH 順の変更や、別の場所に移動した実行ファイルの選択には、そのプロセスの再起動が必要になる。[探索とキャッシュ](../../crates/utils/src/shell.rs)・[Git](../../crates/git/src/cli.rs)・[GitHub CLI](../../crates/git-host/src/github/cli.rs)・[Azure CLI](../../crates/git-host/src/azure/cli.rs)
 
 回復は実プロセスの所有者から外側へ進む。
 

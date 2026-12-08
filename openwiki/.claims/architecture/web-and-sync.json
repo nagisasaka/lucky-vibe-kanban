@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:b592eda45ee40ec32ca2ebaba09c68b7099abd108755305613f5fce0cf89eb4b",
+  "pageVersion": "sha256:9dde92ac3253070fd069de6df95031d8aeaf58c321f5e0752e6ee59d313327a4",
   "claims": [
     {
       "id": "claim_5e07756eceaf45d4bbd321fb5e83c7f0",
@@ -56,7 +56,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/routes/config.rs",
-          "version": "repo-file-v1:sha256:ea9c38273e125cd4a882971d8f1605a61fe6ec00d2a3fe702349b63f2f527faf"
+          "version": "repo-file-v1:sha256:591026fb6655f63ab29ab570b466d3d3aa77ec31b2efd384dd239c6a0a29870c"
         },
         {
           "resource": "repo://packages/ui/src/components/BuildInfoLabel.tsx",
@@ -257,10 +257,28 @@
           "version": "repo-lines-v1:sha256:acf3bc8713c36d597172cac2e8ac630ab8b22bbd300be54b2cc2ec28aacb05dd:eyJzZWxlY3RlZExpbmVDb3VudCI6NjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY5NjhhNDVkZmRmOGExZjUxZjRkMWQ5NDdiMTQ4MDgxMGQxZjc3NDU3NTE2MDliOGRmNDliNzkwOTEzOWEyOWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBhMzBhMTgzOWMzOWE1NzFkZTdjYmY3N2Q0ODAzNzU5NDg4NzlhYmY5YWI3M2EyYzczM2EyYzVhYzhiODlkZWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkyMDQwZTA5NWE5NGUyYWRhNzRlNDIxZjM3MTg3NTFhOTFhODEwYmZkNjZmNDhmNGU5MzljN2I3NDgwZWI2NzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjczMWZlNTczYjgwNTk0MjMxNTMxOTZlZGUzZTI0NGUxMjM2ZGI4ZTY5ODYzMWYxNWZkYzk1MjUxNGNiZDE4ODcifQ"
         }
       ]
+    },
+    {
+      "id": "claim_bba0dd10b5ad4892b97808099789eb01",
+      "statement": "サーバールーターの圧縮対象となる HTTP 応答は、クライアントが gzip を受け入れるときに gzip を使う。Brotli 応答圧縮は無効である。",
+      "evidence": [
+        {
+          "resource": "repo://Cargo.toml#L23-L26",
+          "version": "repo-lines-v1:sha256:bb1258a90f7aa52650b37eabdbb0c427612431f0f43a0d819e9bdbab659b2766:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNGJmODA3ODg4MDMxMWRmZDQwNzRhYzBiM2UyMGIxN2MyNWQ0MDBmZGIxYzVmNDIwM2Y4YTc2MTc1ODI2MTQ0YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNTM3Y2E4OTI0ZGM1OThkNWJlZTM0YmE1YmQzMzEyNmViM2MzYzAyOWU1MDJhMjhkYzJkYTcwODZkYmNhNjUyNSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzE0NjkxNTA0MWMzMTcxOGQ2OGJiNmRjNzg2NTVhMThjMjVhNTQxYWIxOWU3NWQxNTkzMmRjMzdjMzAzYzA4NiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjIxYjMwNmYwMGM2MDVmNzEwM2FhNWZhMGNlZDcyYmIwMWUwMWE0YTM2MDkyYTM3NDVmNTc3OGI3MDVlMmNkNyJ9"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/mod.rs#L108-L124",
+          "version": "repo-lines-v1:sha256:5cf3558021fc21cc94328ec00ceb79d7cb5d18aef39a48d0496f5994b6ed2d5c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3ZTljYmUzYTcxZTExMDc2MmIxYmYzYjkxNmE5OTFhYWRkN2M1ODhhN2ViNDUzYzIxZDdmNzY0OTI0Y2EzYTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxNTMzZWViZjNiNDhjZWE1OWQwOTgyY2IyMjAyMGExNTQyY2U0MGQxYzc2ZTg2MmIzNTc2NzI1ZTZkNTQ3YWUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/routes/mod.rs#L137-L157",
+          "version": "repo-lines-v1:sha256:1d45d9f9fa60afad5a7d6d75bffacc820def461baa8e23c9c4bf5db89b02cfb1:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxY2M0MDY4N2QyNDRlOWRhZjkxY2VkNDY1MjMyNjU2OWE0ZmI2ZGZjODFkMDNmYmU3MjNhNWVhM2NjYmU5ZGYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgzNTY4ZDhkZTZkMTkwYWFmY2FkNjczOWY1NTdkNmM3MWQ2OGE0ODIzODhjNThkODAyYmQwMGI1NGEwOTUxYzAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoxLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-08T09:20:55.371Z"
   }
 }
