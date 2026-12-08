@@ -22,7 +22,7 @@ export function RunSpeechToggle() {
       onClick={toggle}
     >
       {enabled ? (
-        <SpeakerHighIcon className="size-icon-sm" />
+        <SpeakerHighIcon className="size-icon-sm text-success" />
       ) : (
         <SpeakerSlashIcon className="size-icon-sm" />
       )}

@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useRef,
@@ -81,6 +82,20 @@ export function RunSpeechProvider({
       },
     });
   }
+  const mute = useCallback(() => {
+    // Cancel synchronously, without waiting for React cleanup.
+    if (!queue.current?.disable()) return;
+    setEnabled(false);
+    setRequested(false);
+  }, []);
+  useEffect(() => {
+    if (!hub || !queue.current) return;
+    const mediaDevices = navigator.mediaDevices;
+    if (!mediaDevices?.addEventListener || !mediaDevices.removeEventListener)
+      return;
+    mediaDevices.addEventListener('devicechange', mute);
+    return () => mediaDevices.removeEventListener('devicechange', mute);
+  }, [hub, mute]);
   useEffect(() => {
     const speech = queue.current;
     if (!requested || !speech || !hub) return;
@@ -108,10 +123,7 @@ export function RunSpeechProvider({
   }, [requested, hub]);
   const toggle = () => {
     if (enabled) {
-      // Cancel synchronously, without waiting for React cleanup.
-      queue.current?.disable();
-      setEnabled(false);
-      setRequested(false);
+      mute();
       return;
     }
     setRequested(true);
