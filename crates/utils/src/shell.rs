@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::tokio::block_on;
+use once_cell::sync::OnceCell;
 
 /// Returns the appropriate shell command and argument for the current platform.
 ///
@@ -40,72 +40,55 @@ pub async fn get_interactive_shell() -> PathBuf {
     }
 }
 
-/// Resolve an executable by name, falling back to a refreshed PATH if needed.
-///
-/// The search order is:
-/// 1. Explicit paths (absolute or containing a separator).
-/// 2. The current process PATH via `which`.
-/// 3. A platform-specific refresh of PATH (login shell on Unix, PowerShell on Windows),
-///    after which we re-run the `which` lookup and update the process PATH for future calls.
-/// 4. Explicit npm/bun prefixes and conventional per-user executable directories,
-///    without adding those fallback directories to the process PATH.
+/// Resolve an executable on Tokio's blocking pool.
 pub async fn resolve_executable_path(executable: &str) -> Option<PathBuf> {
-    if executable.trim().is_empty() {
-        return None;
-    }
-
-    let path = Path::new(executable);
-    if path.is_absolute()
-        || path.components().count() != 1
-        || executable.contains(std::path::MAIN_SEPARATOR)
-    {
-        // An explicit path is final, including an invalid/non-executable one.
-        // Do not refresh the shell or reinterpret its basename via PATH.
-        return which(executable).await;
-    }
-
-    if let Some(found) = which(executable).await {
-        return Some(found);
-    }
-
-    if refresh_path().await
-        && let Some(found) = which(executable).await
-    {
-        return Some(found);
-    }
-
-    let directories = user_executable_directories(
-        dirs::home_dir().as_deref(),
-        std::env::var_os("APPDATA").as_deref(),
-        std::env::var_os("NPM_CONFIG_PREFIX")
-            .or_else(|| std::env::var_os("npm_config_prefix"))
-            .as_deref(),
-        std::env::var_os("BUN_INSTALL").as_deref(),
-    );
     let executable = executable.to_owned();
-    tokio::task::spawn_blocking(move || find_user_executable(&executable, directories))
+    tokio::task::spawn_blocking(move || resolve_executable_path_blocking(&executable))
         .await
         .ok()
         .flatten()
 }
 
-/// Passive diagnostics must never start a login shell or source startup files
-/// merely because a CLI is missing from PATH. Preserve explicit paths and the
-/// ordinary per-user executable search, using filesystem lookups only.
+/// Resolve an executable without depending on a Tokio runtime.
+///
+/// Search explicit paths, the process PATH, a platform-specific PATH refresh,
+/// then conventional per-user executable directories.
+pub fn resolve_executable_path_blocking(executable: &str) -> Option<PathBuf> {
+    resolve_executable(executable, true)
+}
+
+/// Passive diagnostics use filesystem lookups only, so a missing CLI never
+/// causes shell startup files to be sourced.
 pub async fn resolve_executable_path_without_refresh(executable: &str) -> Option<PathBuf> {
+    let executable = executable.to_owned();
+    tokio::task::spawn_blocking(move || resolve_executable(&executable, false))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn resolve_executable(executable: &str, allow_refresh: bool) -> Option<PathBuf> {
     if executable.trim().is_empty() {
         return None;
     }
-    if let Some(found) = which(executable).await {
-        return Some(found);
-    }
+
+    let found = which::which(executable).ok();
     let path = Path::new(executable);
-    if path.is_absolute()
+    if found.is_some()
+        || path.is_absolute()
         || path.components().count() != 1
         || executable.contains(std::path::MAIN_SEPARATOR)
     {
-        return None;
+        return found;
     }
+
+    if allow_refresh
+        && refresh_path()
+        && let Ok(found) = which::which(executable)
+    {
+        return Some(found);
+    }
+
     let directories = user_executable_directories(
         dirs::home_dir().as_deref(),
         std::env::var_os("APPDATA").as_deref(),
@@ -114,11 +97,30 @@ pub async fn resolve_executable_path_without_refresh(executable: &str) -> Option
             .as_deref(),
         std::env::var_os("BUN_INSTALL").as_deref(),
     );
-    let executable = executable.to_owned();
-    tokio::task::spawn_blocking(move || find_user_executable(&executable, directories))
-        .await
-        .ok()
-        .flatten()
+    find_user_executable(executable, directories)
+}
+
+/// A fixed host tool keeps its first resolved path for the life of the process.
+/// Missing tools are retried so an installation can be detected without a restart.
+pub struct CachedExecutable<'a> {
+    name: &'a str,
+    path: OnceCell<PathBuf>,
+}
+
+impl<'a> CachedExecutable<'a> {
+    pub const fn new(name: &'a str) -> Self {
+        Self {
+            name,
+            path: OnceCell::new(),
+        }
+    }
+
+    pub fn resolve(&self) -> Option<&Path> {
+        self.path
+            .get_or_try_init(|| resolve_executable_path_blocking(self.name).ok_or(()))
+            .ok()
+            .map(PathBuf::as_path)
+    }
 }
 
 fn find_user_executable(executable: &str, directories: Vec<PathBuf>) -> Option<PathBuf> {
@@ -238,6 +240,44 @@ mod executable_discovery_tests {
         assert_eq!(before, std::env::var_os("PATH"));
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn fixed_tool_retries_missing_executable_and_reuses_successful_lookup() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let executable = root.path().join("test-cli");
+        let tool = CachedExecutable::new(executable.to_str().unwrap());
+        assert_eq!(tool.resolve(), None);
+
+        std::fs::write(&executable, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(tool.resolve(), Some(executable.as_path()));
+
+        std::fs::remove_file(&executable).unwrap();
+        assert_eq!(tool.resolve(), Some(executable.as_path()));
+        assert_eq!(
+            resolve_executable_path_blocking(executable.to_str().unwrap()),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_path_from_shell_without_a_runtime() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = tempfile::tempdir().unwrap();
+        let shell = root.path().join("fixture-shell");
+        std::fs::write(&shell, "#!/bin/sh\nprintf '%s' '/fixture/bin:/usr/bin'\n").unwrap();
+        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        assert_eq!(
+            get_path_from_shell(&UnixShell::Other(shell)).as_deref(),
+            Some("/fixture/bin:/usr/bin")
+        );
+    }
+
     #[tokio::test]
     async fn explicit_executable_is_preserved() {
         let executable = std::env::current_exe().unwrap();
@@ -266,10 +306,6 @@ mod executable_discovery_tests {
     }
 }
 
-pub fn resolve_executable_path_blocking(executable: &str) -> Option<PathBuf> {
-    block_on(resolve_executable_path(executable))
-}
-
 /// Merge two PATH strings into a single, de-duplicated PATH.
 ///
 /// - Keeps the order of entries from `primary`.
@@ -289,8 +325,8 @@ pub fn merge_paths(primary: impl AsRef<OsStr>, secondary: impl AsRef<OsStr>) -> 
     join_paths(merged).unwrap_or_default()
 }
 
-async fn refresh_path() -> bool {
-    let Some(refreshed) = get_fresh_path().await else {
+fn refresh_path() -> bool {
+    let Some(refreshed) = get_fresh_path() else {
         return false;
     };
     let existing = std::env::var_os("PATH").unwrap_or_default();
@@ -304,14 +340,6 @@ async fn refresh_path() -> bool {
         std::env::set_var("PATH", &merged);
     }
     true
-}
-
-async fn which(executable: &str) -> Option<PathBuf> {
-    let executable = executable.to_string();
-    tokio::task::spawn_blocking(move || which::which(executable))
-        .await
-        .ok()
-        .and_then(|result| result.ok())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -381,66 +409,71 @@ impl UnixShell {
 }
 
 #[cfg(not(windows))]
-async fn get_fresh_path() -> Option<String> {
-    use std::{process::Stdio, time::Duration};
+fn get_path_from_shell(shell: &UnixShell) -> Option<String> {
+    use std::{
+        io::{Read, Seek},
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
 
-    use tokio::process::Command;
+    let mut cmd = Command::new(shell.path());
+    if shell.login() {
+        cmd.arg("-l");
+    }
+    if let Some(source_command) = shell.source_command() {
+        cmd.arg("-c")
+            .arg(format!("{source_command}; printf '%s' \"$PATH\""));
+    } else {
+        cmd.arg("-c").arg("printf '%s' \"$PATH\"");
+    }
+    // A file lets us collect stdout without waiting on a pipe or a reader thread.
+    let mut stdout = tempfile::tempfile().ok()?;
+    cmd.env("TERM", "dumb")
+        .stdout(stdout.try_clone().ok()?)
+        .stderr(Stdio::null());
 
-    async fn run(shell: &UnixShell) -> Option<String> {
-        let mut cmd = Command::new(shell.path());
-        if shell.login() {
-            cmd.arg("-l");
-        }
-        if let Some(source_command) = shell.source_command() {
-            cmd.arg("-c")
-                .arg(format!("{source_command}; printf '%s' \"$PATH\""));
-        } else {
-            cmd.arg("-c").arg("printf '%s' \"$PATH\"");
-        }
-        cmd.env("TERM", "dumb")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+    const PATH_REFRESH_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 
-        const PATH_REFRESH_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
-
-        let child = cmd.spawn().ok()?;
-        let output = match tokio::time::timeout(
-            PATH_REFRESH_COMMAND_TIMEOUT,
-            child.wait_with_output(),
-        )
-        .await
-        {
-            Ok(Ok(output)) => output,
-            Ok(Err(err)) => {
-                tracing::debug!(
-                    shell = %shell.path().display(),
-                    ?err,
-                    "Failed to retrieve PATH from login shell"
-                );
-                return None;
+    let mut child = cmd.spawn().ok()?;
+    let deadline = Instant::now() + PATH_REFRESH_COMMAND_TIMEOUT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) => return None,
+            Ok(None) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(10));
+                continue;
             }
-            Err(_) => {
-                tracing::warn!(
-                    shell = %shell.path().display(),
-                    timeout_secs = PATH_REFRESH_COMMAND_TIMEOUT.as_secs(),
-                    "Timed out retrieving PATH from login shell"
-                );
-                return None;
-            }
-        };
-
-        if !output.status.success() {
-            return None;
+            Ok(None) => tracing::warn!(
+                shell = %shell.path().display(),
+                timeout_secs = PATH_REFRESH_COMMAND_TIMEOUT.as_secs(),
+                "Timed out retrieving PATH from login shell"
+            ),
+            Err(err) => tracing::debug!(
+                shell = %shell.path().display(),
+                ?err,
+                "Failed to retrieve PATH from login shell"
+            ),
         }
-        let path = String::from_utf8(output.stdout).ok()?.trim().to_string();
-        if path.is_empty() { None } else { Some(path) }
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
     }
 
+    stdout.rewind().ok()?;
+    let mut path = String::new();
+    stdout.read_to_string(&mut path).ok()?;
+    let path = path.trim().to_owned();
+    if path.is_empty() { None } else { Some(path) }
+}
+
+#[cfg(not(windows))]
+fn get_fresh_path() -> Option<String> {
     let mut paths = Vec::new();
 
     let current_shell = UnixShell::current_shell();
-    if let Some(path) = run(&current_shell).await {
+    if let Some(path) = get_path_from_shell(&current_shell) {
         paths.push(path);
     }
 
@@ -450,7 +483,7 @@ async fn get_fresh_path() -> Option<String> {
         .collect();
     for shell in shells {
         if !(shell == current_shell)
-            && let Some(path) = run(&shell).await
+            && let Some(path) = get_path_from_shell(&shell)
         {
             paths.push(path);
         }
@@ -468,15 +501,7 @@ async fn get_fresh_path() -> Option<String> {
 }
 
 #[cfg(windows)]
-async fn get_fresh_path() -> Option<String> {
-    tokio::task::spawn_blocking(get_fresh_path_blocking)
-        .await
-        .ok()
-        .flatten()
-}
-
-#[cfg(windows)]
-fn get_fresh_path_blocking() -> Option<String> {
+fn get_fresh_path() -> Option<String> {
     use std::{
         ffi::{OsStr, OsString},
         os::windows::ffi::{OsStrExt, OsStringExt},

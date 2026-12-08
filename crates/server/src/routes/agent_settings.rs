@@ -60,10 +60,14 @@ pub struct AgentSettingsProfilesQuery {
 
 type Response<T> = Json<ApiResponse<T, AgentSettingOperationError>>;
 
-fn respond<T>(
-    result: Result<T, AgentSettingError>,
+async fn respond<T: Send + 'static>(
     provider: Option<AgentSettingsProvider>,
+    operation: impl FnOnce() -> Result<T, AgentSettingError> + Send + 'static,
 ) -> Response<T> {
+    let result = tokio::task::spawn_blocking(operation)
+        .await
+        .map_err(|err| AgentSettingError::Io(std::io::Error::other(err)))
+        .flatten();
     Json(match result {
         Ok(value) => ApiResponse::success(value),
         Err(error) => ApiResponse::error_with_data(public_error(error, provider)),
@@ -73,51 +77,51 @@ fn respond<T>(
 async fn discover(
     Query(query): Query<AgentSettingsDiscoveryQuery>,
 ) -> Response<AgentSettingsInventoryView> {
-    respond(
+    respond(query.provider, move || {
         AgentSettingsService::from_system().map(|service| {
             service
                 .discover(query.provider, query.project_path.as_deref().map(Path::new))
                 .into()
-        }),
-        query.provider,
-    )
+        })
+    })
+    .await
 }
 
 async fn diff(Json(patch): Json<SettingsPatch>) -> Response<SettingsDiff> {
-    respond(
+    respond(Some(patch.provider), move || {
         AgentSettingsService::from_system()
             .and_then(|service| service.diff(&patch))
-            .map(public_diff),
-        Some(patch.provider),
-    )
+            .map(public_diff)
+    })
+    .await
 }
 
 async fn apply(Json(request): Json<ApplySettingsRequest>) -> Response<SettingsSnapshotView> {
     let provider = request.patch.provider;
-    respond(
+    respond(Some(provider), move || {
         AgentSettingsService::from_system()
             .and_then(|service| service.apply(request))
-            .map(Into::into),
-        Some(provider),
-    )
+            .map(Into::into)
+    })
+    .await
 }
 
 async fn read_native_file(
     Json(request): Json<ReadNativeSettingsRequest>,
 ) -> Response<NativeConfigFile> {
     let provider = request.provider;
-    respond(
+    respond(Some(provider), move || {
         AgentSettingsService::from_system()
-            .and_then(|service| service.read_native_settings(request)),
-        Some(provider),
-    )
+            .and_then(|service| service.read_native_settings(request))
+    })
+    .await
 }
 
 async fn diff_native_file(
     Json(request): Json<NativeSettingsEditRequest>,
 ) -> Response<SettingsDiff> {
     let provider = request.patch.provider;
-    respond(
+    respond(Some(provider), move || {
         AgentSettingsService::from_system().and_then(|service| {
             if !request.confirmed_sensitive_read {
                 return Err(AgentSettingError::InvalidRequest(
@@ -125,66 +129,66 @@ async fn diff_native_file(
                 ));
             }
             service.diff_native_file(&request.patch)
-        }),
-        Some(provider),
-    )
+        })
+    })
+    .await
 }
 
 async fn apply_native_file(
     Json(request): Json<ApplyNativeFileRequest>,
 ) -> Response<SettingsSnapshotView> {
     let provider = request.patch.provider;
-    respond(
+    respond(Some(provider), move || {
         AgentSettingsService::from_system()
             .and_then(|service| service.apply_native_file(request))
-            .map(Into::into),
-        Some(provider),
-    )
+            .map(Into::into)
+    })
+    .await
 }
 
 async fn list_profiles(
     Query(query): Query<AgentSettingsProfilesQuery>,
 ) -> Response<Vec<ConfigProfileView>> {
-    respond(
+    respond(query.provider, move || {
         AgentSettingsService::from_system()
             .and_then(|service| service.list_profiles(query.provider))
-            .map(|profiles| profiles.into_iter().map(Into::into).collect()),
-        query.provider,
-    )
+            .map(|profiles| profiles.into_iter().map(Into::into).collect())
+    })
+    .await
 }
 
 async fn write_profile(
     Json(request): Json<WriteConfigProfileRequest>,
 ) -> Response<Option<ConfigProfileView>> {
-    respond(
-        AgentSettingsService::from_system().and_then(|service| service.write_profile(request)),
-        None,
-    )
+    respond(None, move || {
+        AgentSettingsService::from_system().and_then(|service| service.write_profile(request))
+    })
+    .await
 }
 
 async fn copy_profile_preview(
     Json(request): Json<CopyProfileWriteRequest>,
 ) -> Response<ProfileCopyPreviewView> {
-    respond(
+    respond(None, move || {
         AgentSettingsService::from_system()
-            .and_then(|service| service.preview_profile_copy_view(request)),
-        None,
-    )
+            .and_then(|service| service.preview_profile_copy_view(request))
+    })
+    .await
 }
 
 async fn profile_apply_preview(Json(request): Json<ProfileApplyRequest>) -> Response<SettingsDiff> {
-    respond(
+    respond(None, move || {
         AgentSettingsService::from_system()
-            .and_then(|service| service.preview_profile_apply_view(&request)),
-        None,
-    )
+            .and_then(|service| service.preview_profile_apply_view(&request))
+    })
+    .await
 }
 
 async fn apply_profile(
     Json(request): Json<ConfirmProfileApplyRequest>,
 ) -> Response<SettingsSnapshotView> {
-    respond(
-        AgentSettingsService::from_system().and_then(|service| service.apply_profile_view(request)),
-        None,
-    )
+    respond(None, move || {
+        AgentSettingsService::from_system().and_then(|service| service.apply_profile_view(request))
+    })
+    .await
 }

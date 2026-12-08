@@ -635,16 +635,19 @@ pub struct CheckAgentAvailabilityQuery {
 async fn check_agent_availability(
     State(_deployment): State<DeploymentImpl>,
     Query(query): Query<CheckAgentAvailabilityQuery>,
-) -> ResponseJson<ApiResponse<AvailabilityInfo>> {
-    let profiles = ExecutorConfigs::get_cached();
-    let profile_id = ExecutorProfileId::new(query.executor);
+) -> Result<ResponseJson<ApiResponse<AvailabilityInfo>>, ApiError> {
+    let info = tokio::task::spawn_blocking(move || {
+        let profiles = ExecutorConfigs::get_cached();
+        let profile_id = ExecutorProfileId::new(query.executor);
+        match profiles.get_coding_agent(&profile_id) {
+            Some(agent) => agent.get_availability_info(),
+            None => AvailabilityInfo::NotFound,
+        }
+    })
+    .await
+    .map_err(std::io::Error::other)?;
 
-    let info = match profiles.get_coding_agent(&profile_id) {
-        Some(agent) => agent.get_availability_info(),
-        None => AvailabilityInfo::NotFound,
-    };
-
-    ResponseJson(ApiResponse::success(info))
+    Ok(ResponseJson(ApiResponse::success(info)))
 }
 
 /// One agent's status for the Agent Garage overview.
@@ -667,29 +670,35 @@ pub struct AgentGarageEntry {
 /// install/login status and capability-driven controls in one call.
 async fn get_agent_garage(
     State(_deployment): State<DeploymentImpl>,
-) -> ResponseJson<ApiResponse<Vec<AgentGarageEntry>>> {
-    let profiles = ExecutorConfigs::get_cached();
+) -> Result<ResponseJson<ApiResponse<Vec<AgentGarageEntry>>>, ApiError> {
+    let entries = tokio::task::spawn_blocking(|| {
+        let profiles = ExecutorConfigs::get_cached();
 
-    let mut entries: Vec<AgentGarageEntry> = profiles
-        .executors
-        .keys()
-        .map(|base| {
-            let agent = profiles.get_coding_agent_or_default(&ExecutorProfileId::new(*base));
-            let availability = agent.get_availability_info();
-            let capabilities = agent.capabilities();
-            AgentGarageEntry {
-                executor: *base,
-                availability: availability.clone(),
-                capabilities,
-                // V1 runtimes always resolve the user's locally installed CLI.
-                bundled_version: None,
-                policy: Some(AgentProviderPolicy::for_agent(*base, &agent, availability)),
-            }
-        })
-        .collect();
+        let mut entries: Vec<AgentGarageEntry> = profiles
+            .executors
+            .keys()
+            .map(|base| {
+                let agent = profiles.get_coding_agent_or_default(&ExecutorProfileId::new(*base));
+                let availability = agent.get_availability_info();
+                let capabilities = agent.capabilities();
+                AgentGarageEntry {
+                    executor: *base,
+                    availability: availability.clone(),
+                    capabilities,
+                    // V1 runtimes always resolve the user's locally installed CLI.
+                    bundled_version: None,
+                    policy: Some(AgentProviderPolicy::for_agent(*base, &agent, availability)),
+                }
+            })
+            .collect();
 
-    entries.sort_by_key(|entry| entry.executor.to_string());
-    ResponseJson(ApiResponse::success(entries))
+        entries.sort_by_key(|entry| entry.executor.to_string());
+        entries
+    })
+    .await
+    .map_err(std::io::Error::other)?;
+
+    Ok(ResponseJson(ApiResponse::success(entries)))
 }
 
 #[derive(Debug, Deserialize, TS)]
@@ -711,8 +720,11 @@ async fn get_agent_profile_policy(
     let agent = profiles
         .get_coding_agent(&profile_id)
         .ok_or_else(|| ApiError::BadRequest("Agent profile not found".to_owned()))?;
-    let policy =
-        AgentProviderPolicy::for_agent(query.executor, &agent, agent.get_availability_info());
+    let policy = tokio::task::spawn_blocking(move || {
+        AgentProviderPolicy::for_agent(query.executor, &agent, agent.get_availability_info())
+    })
+    .await
+    .map_err(std::io::Error::other)?;
     Ok(ResponseJson(ApiResponse::success(policy)))
 }
 

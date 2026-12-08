@@ -712,38 +712,34 @@ pub async fn create_workspace_from_pr(
         .await?
         .ok_or(RepoError::NotFound)?;
     let worktree_path = repo.worktree_dir(&container_ref);
-    match GhCli::new().get_repo_info(&remote.url, &worktree_path) {
-        Ok(repo_info) => {
-            if let Err(e) = GhCli::new().pr_checkout(
-                &worktree_path,
-                &repo_info.owner,
-                &repo_info.repo_name,
-                payload.pr_number,
-            ) {
-                tracing::error!("Failed to checkout PR branch: {e}");
-                cleanup_failed_pr_workspace(pool, &workspace).await;
-                return Ok(ResponseJson(ApiResponse::error_with_data(
-                    CreateFromPrError::BranchFetchFailed {
-                        message: e.to_string(),
-                    },
-                )));
-            }
-            // Update workspace branch to the actual PR branch
-            Workspace::update_branch_name(pool, workspace.id, &payload.head_branch).await?;
-            workspace.branch = payload.head_branch.clone();
-        }
-        Err(e) => {
-            tracing::error!(
-                "Failed to get repo info for PR checkout (gh CLI may not be installed): {e}"
-            );
-            cleanup_failed_pr_workspace(pool, &workspace).await;
-            return Ok(ResponseJson(ApiResponse::error_with_data(
-                CreateFromPrError::BranchFetchFailed {
-                    message: format!("Failed to get repository info: {e}"),
-                },
-            )));
-        }
+    let remote_url = remote.url.clone();
+    let pr_number = payload.pr_number;
+    let checkout = tokio::task::spawn_blocking(move || {
+        let cli = GhCli::new();
+        let repo_info = cli
+            .get_repo_info(&remote_url, &worktree_path)
+            .map_err(|err| format!("Failed to get repository info: {err}"))?;
+        cli.pr_checkout(
+            &worktree_path,
+            &repo_info.owner,
+            &repo_info.repo_name,
+            pr_number,
+        )
+        .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| err.to_string())
+    .flatten();
+    if let Err(message) = checkout {
+        tracing::error!("Failed to checkout PR branch: {message}");
+        cleanup_failed_pr_workspace(pool, &workspace).await;
+        return Ok(ResponseJson(ApiResponse::error_with_data(
+            CreateFromPrError::BranchFetchFailed { message },
+        )));
     }
+
+    Workspace::update_branch_name(pool, workspace.id, &payload.head_branch).await?;
+    workspace.branch = payload.head_branch.clone();
 
     PullRequest::create_for_workspace(
         pool,

@@ -23,7 +23,7 @@ use std::{
 };
 
 use thiserror::Error;
-use utils::{path::ALWAYS_SKIP_DIRS, shell::resolve_executable_path_blocking};
+use utils::{path::ALWAYS_SKIP_DIRS, shell::CachedExecutable};
 
 use super::Commit;
 
@@ -80,6 +80,11 @@ pub struct StatusDiffOptions {
 impl GitCli {
     pub fn new() -> Self {
         Self {}
+    }
+
+    pub fn executable_path() -> Option<&'static Path> {
+        static GIT: CachedExecutable<'static> = CachedExecutable::new("git");
+        GIT.resolve()
     }
 
     /// Two-tree fast-forward checkout without moving HEAD. The caller holds the
@@ -759,16 +764,15 @@ impl GitCli {
     pub fn has_staged_changes(&self, repo_path: &Path) -> Result<bool, GitCliError> {
         use utils::command_ext::NoWindowExt;
         // `git diff --cached --quiet` returns exit code 1 if there are differences
-        let out =
-            Command::new(resolve_executable_path_blocking("git").ok_or(GitCliError::NotAvailable)?)
-                .arg("-C")
-                .arg(repo_path)
-                .arg("diff")
-                .arg("--cached")
-                .arg("--quiet")
-                .no_window()
-                .output()
-                .map_err(|e| GitCliError::CommandFailed(e.to_string()))?;
+        let out = Command::new(Self::executable_path().ok_or(GitCliError::NotAvailable)?)
+            .arg("-C")
+            .arg(repo_path)
+            .arg("diff")
+            .arg("--cached")
+            .arg("--quiet")
+            .no_window()
+            .output()
+            .map_err(|e| GitCliError::CommandFailed(e.to_string()))?;
         match out.status.code() {
             Some(0) => Ok(false),
             Some(1) => Ok(true),
@@ -889,8 +893,8 @@ impl GitCli {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let git = resolve_executable_path_blocking("git").ok_or(GitCliError::NotAvailable)?;
-        let mut cmd = Command::new(&git);
+        let git = Self::executable_path().ok_or(GitCliError::NotAvailable)?;
+        let mut cmd = Command::new(git);
         cmd.arg("-C").arg(repo_path);
 
         if let Some(envs) = envs {

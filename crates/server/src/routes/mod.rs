@@ -111,10 +111,48 @@ pub async fn router(
                 .merge(remote_mcp)
                 .merge(server_access::router(access.clone())),
         ))
-        .layer(CompressionLayer::new())
+        .layer(response_compression())
         .into_make_service()
 }
 
 pub mod workflow_presets;
 
 pub mod repository_push;
+
+fn response_compression() -> CompressionLayer {
+    CompressionLayer::new().no_br()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        Json,
+        body::{Body, to_bytes},
+        http::{Request, StatusCode, header},
+    };
+    use tower::ServiceExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn mixed_accept_encoding_uses_gzip_for_json() {
+        let app = Router::new()
+            .route("/", get(|| async { Json(vec!["issue summary"; 128]) }))
+            .layer(response_compression());
+
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .header(header::ACCEPT_ENCODING, "gzip, deflate, br, zstd")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+        let compressed = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        assert!(compressed.starts_with(&[0x1f, 0x8b]));
+    }
+}
