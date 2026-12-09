@@ -6,7 +6,7 @@ LVK は現在の Issue タイトルと選択中の本文をローカル SQLite �
 
 [取得物の固定値](../../assets/issue-embedding.json)は [IBM Granite Embedding 97M Multilingual R2](https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2) の公式量子化 ONNX、Tokenizer、設定と、[Microsoft ONNX Runtime 1.24.4](https://pypi.org/project/onnxruntime/1.24.4/) の CPU ライブラリを指定する。モデルは Apache 2.0、ONNX Runtime は MIT で配布される。モデルカードとライセンス、ランタイムのライセンスと Third Party Notices を同梱する。
 
-Docker と開発版のバンドルは同じ取得スクリプトで、リビジョンと SHA-256 が一致するファイルを配置する。起動時はローカルファイルを検証し、fastembed のユーザー定義モデルから CPU 推論を開始する。ONNX Runtime はアーカイブから抽出したネイティブライブラリを読み込む。Python は配布物の取得工程でのみ使う。モデルのロードと推論にネットワーク接続や API キーは不要。
+Docker と開発版のバンドルは同じ取得スクリプトで、リビジョンと SHA-256 が一致するファイルを配置する。起動時はローカルファイルを検証し、アーカイブから抽出したネイティブライブラリで ONNX Runtime のセッションを作成する。LVK はそのセッションで CPU 推論を実行し、推論ごとに CPU arena の縮小を指定する。Python は配布物の取得工程でのみ使う。モデルのロードと推論にネットワーク接続や API キーは不要。
 
 直接ビルドした開発サーバーで意味検索を試す場合は、起動前に空の出力先を指定して取得する。
 

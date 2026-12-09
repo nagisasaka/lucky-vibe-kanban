@@ -1,15 +1,18 @@
 use std::{
     collections::BTreeMap,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::Once,
 };
 
-use fastembed::{
-    InitOptionsUserDefined, OutputKey, Pooling, QuantizationMode, TextEmbedding, TokenizerFiles,
-    UserDefinedEmbeddingModel,
+use ort::{
+    environment::Environment,
+    session::{
+        RunOptions, Session,
+        builder::{AutoDevicePolicy, GraphOptimizationLevel},
+    },
+    value::Tensor,
 };
-use ort::session::builder::AutoDevicePolicy;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokenizers::{Encoding, Tokenizer};
@@ -20,6 +23,7 @@ const MAX_TOKENS: usize = 2048;
 const OVERLAP: usize = 128;
 pub(crate) const DIMENSIONS: usize = 384;
 const MODEL_FILE: &str = "onnx/model_quint8_avx2.onnx";
+const OUTPUT_NAME: &str = "last_hidden_state";
 const PINS: &str = include_str!("../../../../assets/issue-embedding.json");
 
 #[derive(Deserialize)]
@@ -90,72 +94,88 @@ pub(super) fn fingerprint() -> String {
     format!("{:x}", fingerprint.finalize())
 }
 
-pub(super) struct Model(TextEmbedding);
+pub(super) struct Model {
+    tokenizer: Tokenizer,
+    session: Session,
+    run_options: RunOptions,
+    needs_token_type_ids: bool,
+}
 
 impl Model {
     pub(super) fn open(directory: &Path, threads: usize) -> Result<Self, EmbeddingError> {
         let pins: Pins = serde_json::from_str(PINS).map_err(model_error)?;
-        let platform = platform_key();
-        let runtime = pins
-            .runtime
-            .platforms
-            .get(&platform)
-            .ok_or_else(|| model_error(format!("No packaged ONNX Runtime for {platform}")))?;
         let directory = directory.canonicalize().map_err(|error| {
             model_error(format!(
                 "Vector search assets at {}: {error}",
                 directory.display()
             ))
         })?;
-        let library = directory.join(&runtime.library);
-        let (_, digest) = &runtime.files[&runtime.library];
-        read_verified(&library, digest)?;
-        let environment = ort::init_from(&library)
-            .map_err(model_error)?
-            .with_telemetry(false)
-            .build()
-            .map_err(model_error)?;
-        let read_model_file = |name: &str| {
-            let digest = pins
-                .model_files
-                .get(name)
-                .ok_or_else(|| model_error(name))?;
-            read_verified(&directory.join(name), digest)
-        };
-        let tokenizer = TokenizerFiles {
-            tokenizer_file: read_model_file("tokenizer.json")?,
-            config_file: read_model_file("config.json")?,
-            special_tokens_map_file: read_model_file("special_tokens_map.json")?,
-            tokenizer_config_file: read_model_file("tokenizer_config.json")?,
-        };
-        let mut source = UserDefinedEmbeddingModel::new(read_model_file(MODEL_FILE)?, tokenizer)
-            .with_quantization(QuantizationMode::Dynamic)
-            .with_pooling(Pooling::Cls);
-        source.output_key = Some(OutputKey::ByName("last_hidden_state"));
-        let options = InitOptionsUserDefined::new()
-            .with_environment(environment)
-            .with_max_length(MAX_TOKENS)
-            .with_intra_threads(threads)
-            .with_auto_device(AutoDevicePolicy::PreferCPU)
-            .with_session_config("session.intra_op.allow_spinning", "0")
-            .with_session_config("session.inter_op.allow_spinning", "0");
+        let environment = open_environment(&directory, &pins.runtime)?;
+        Self::load(&directory, &pins, &environment, threads)
+    }
+
+    fn load(
+        directory: &Path,
+        pins: &Pins,
+        environment: &Environment,
+        threads: usize,
+    ) -> Result<Self, EmbeddingError> {
+        for name in [
+            "config.json",
+            "special_tokens_map.json",
+            "tokenizer_config.json",
+        ] {
+            verify_file(&directory.join(name), &pins.model_files[name])?;
+        }
+        let read_model_file =
+            |name: &str| read_verified(&directory.join(name), &pins.model_files[name]);
 
         // Tokenizers otherwise initializes a process-wide Rayon pool. All
         // tokenization and inference belong on the dedicated worker.
         static TOKENIZER_THREADS: Once = Once::new();
         TOKENIZER_THREADS.call_once(|| tokenizers::utils::parallelism::set_parallelism(false));
-        let mut model =
-            TextEmbedding::try_new_from_user_defined(source, options).map_err(model_error)?;
-        model.tokenizer.with_truncation(None).map_err(model_error)?;
-        Ok(Self(model))
+
+        // The pinned tokenizer.json already defines the same padding and special
+        // tokens as the auxiliary files. Query and chunking enforce the limit.
+        let mut tokenizer =
+            Tokenizer::from_bytes(read_model_file("tokenizer.json")?).map_err(model_error)?;
+        tokenizer.with_truncation(None).map_err(model_error)?;
+        let session = Session::builder(environment)
+            .map_err(model_error)?
+            .with_optimization_level(GraphOptimizationLevel::Level3)
+            .map_err(model_error)?
+            .with_intra_threads(threads)
+            .map_err(model_error)?
+            .with_config_entry("session.intra_op.allow_spinning", "0")
+            .map_err(model_error)?
+            .with_config_entry("session.inter_op.allow_spinning", "0")
+            .map_err(model_error)?
+            .with_auto_device(AutoDevicePolicy::PreferCPU)
+            .map_err(model_error)?
+            .commit_from_memory(&read_model_file(MODEL_FILE)?)
+            .map_err(model_error)?;
+        let needs_token_type_ids = session
+            .inputs()
+            .iter()
+            .any(|input| input.name() == "token_type_ids");
+        let mut run_options = RunOptions::new().map_err(model_error)?;
+        run_options
+            .set("memory.enable_memory_arena_shrinkage", "cpu:0")
+            .map_err(model_error)?;
+        Ok(Self {
+            tokenizer,
+            session,
+            run_options,
+            needs_token_type_ids,
+        })
     }
 
     pub(super) fn chunks(&self, text: &str) -> Result<Vec<String>, EmbeddingError> {
-        chunks(&self.0.tokenizer, text)
+        chunks(&self.tokenizer, text)
     }
 
     pub(super) fn query(&mut self, query: &str) -> Result<Vec<u8>, EmbeddingError> {
-        if query.trim().is_empty() || encode(&self.0.tokenizer, query, true)?.len() > MAX_TOKENS {
+        if query.trim().is_empty() || encode(&self.tokenizer, query, true)?.len() > MAX_TOKENS {
             return Err(EmbeddingError::InvalidQuery);
         }
         self.embed(query)
@@ -164,15 +184,42 @@ impl Model {
     pub(super) fn embed(&mut self, text: &str) -> Result<Vec<u8>, EmbeddingError> {
         // Dynamic quantization derives its activation ranges from the input
         // batch. Use batch size one for both documents and queries.
-        let result = self.0.embed([text], Some(1)).map_err(model_error)?;
-        let vector = result
-            .first()
-            .ok_or_else(|| model_error("No model output"))?;
+        let input = encode(&self.tokenizer, text, true)?;
+        let tensor = |values: &[u32]| {
+            let values: Vec<i64> = values.iter().copied().map(i64::from).collect();
+            Tensor::from_array(([1, input.len()], values)).map_err(model_error)
+        };
+        let mut inputs = ort::inputs![
+            "input_ids" => tensor(input.get_ids())?,
+            "attention_mask" => tensor(input.get_attention_mask())?,
+        ];
+        if self.needs_token_type_ids {
+            inputs.push((
+                "token_type_ids".into(),
+                tensor(input.get_type_ids())?.into(),
+            ));
+        }
+        let outputs = self
+            .session
+            .run_with_options(inputs, &self.run_options)
+            .map_err(model_error)?;
+        let (shape, values) = outputs
+            .get(OUTPUT_NAME)
+            .ok_or_else(|| model_error(format!("Missing model output {OUTPUT_NAME}")))?
+            .try_extract_tensor::<f32>()
+            .map_err(model_error)?;
+        if !matches!(&shape[..], [1, tokens, width] if *tokens > 0 && *width == DIMENSIONS as i64) {
+            return Err(model_error(format!(
+                "Unexpected {OUTPUT_NAME} shape {shape:?}"
+            )));
+        }
+        // CLS pooling selects the first token. Match fastembed 7.8's f32 L2
+        // normalization, including its epsilon, for the existing index.
+        let cls = &values[..DIMENSIONS];
+        let norm = cls.iter().map(|value| value * value).sum::<f32>().sqrt() + 1e-12;
+        let vector: Vec<_> = cls.iter().map(|value| value / norm).collect();
         let squared_norm: f32 = vector.iter().map(|value| value * value).sum();
-        if vector.len() != DIMENSIONS
-            || !squared_norm.is_finite()
-            || (squared_norm - 1.0).abs() > 0.001
-        {
+        if !squared_norm.is_finite() || (squared_norm - 1.0).abs() > 0.001 {
             return Err(model_error(
                 "Expected a finite, normalized 384-dimensional vector",
             ));
@@ -183,6 +230,25 @@ impl Model {
             .flat_map(|value| value.to_ne_bytes())
             .collect())
     }
+}
+
+fn open_environment(
+    directory: &Path,
+    runtime: &RuntimePins,
+) -> Result<Environment, EmbeddingError> {
+    let platform = platform_key();
+    let runtime = runtime
+        .platforms
+        .get(&platform)
+        .ok_or_else(|| model_error(format!("No packaged ONNX Runtime for {platform}")))?;
+    let library = directory.join(&runtime.library);
+    let (_, digest) = &runtime.files[&runtime.library];
+    verify_file(&library, digest)?;
+    ort::init_from(&library)
+        .map_err(model_error)?
+        .with_telemetry(false)
+        .build()
+        .map_err(model_error)
 }
 
 pub(super) fn smoke() -> anyhow::Result<()> {
@@ -217,13 +283,30 @@ pub(super) fn asset_directory() -> Result<PathBuf, EmbeddingError> {
 
 fn read_verified(path: &Path, expected: &str) -> Result<Vec<u8>, EmbeddingError> {
     let bytes = fs::read(path).map_err(|err| model_error(format!("{}: {err}", path.display())))?;
-    if format!("{:x}", Sha256::digest(&bytes)) != expected {
+    check_digest(path, expected, Sha256::digest(&bytes))?;
+    Ok(bytes)
+}
+
+fn verify_file(path: &Path, expected: &str) -> Result<(), EmbeddingError> {
+    let mut hash = Sha256::new();
+    fs::File::open(path)
+        .and_then(|mut file| io::copy(&mut file, &mut hash))
+        .map_err(|err| model_error(format!("{}: {err}", path.display())))?;
+    check_digest(path, expected, hash.finalize())
+}
+
+fn check_digest(
+    path: &Path,
+    expected: &str,
+    digest: impl std::fmt::LowerHex,
+) -> Result<(), EmbeddingError> {
+    if format!("{digest:x}") != expected {
         return Err(model_error(format!(
             "Checksum mismatch for {}",
             path.display()
         )));
     }
-    Ok(bytes)
+    Ok(())
 }
 
 fn model_error(error: impl std::fmt::Display) -> EmbeddingError {
@@ -282,28 +365,20 @@ fn chunks(tokenizer: &Tokenizer, text: &str) -> Result<Vec<String>, EmbeddingErr
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
+    use fastembed::{
+        InitOptionsUserDefined, OutputKey, Pooling, QuantizationMode, TextEmbedding,
+        TokenizerFiles, UserDefinedEmbeddingModel,
+    };
+
     use super::*;
 
-    #[test]
-    #[ignore = "requires the pinned model and native runtime in LVK_EMBEDDING_ASSETS_DIR"]
-    fn official_model_checks_batch_and_chunk_boundaries() {
-        let assets = asset_directory().unwrap();
-        let mut model = Model::open(&assets, 2).unwrap();
+    fn check_chunk_boundaries(model: &mut Model) {
         let short = "日本で一番高い山は何ですか？";
-        let long = "The history of databases and the SQLite query planner. ".repeat(64);
         let query = model.query(short).unwrap();
         let document = model.embed(&model.chunks(short).unwrap()[0]).unwrap();
         assert_eq!(query, document);
-        let paired = model.0.embed([short, &long], None).unwrap();
-        let paired_bytes: Vec<u8> = paired[0]
-            .iter()
-            .flat_map(|value| value.to_ne_bytes())
-            .collect();
-        assert_ne!(
-            query, paired_bytes,
-            "dynamic quantization must run with one input"
-        );
-        assert_eq!(model.query(short).unwrap(), query);
 
         let format_lines = |prefix: &str, n| {
             (0..n)
@@ -316,7 +391,7 @@ mod tests {
             assert_eq!(model.chunks(&text).unwrap(), chunks);
             assert!(chunks.len() > 1);
             for chunk in &chunks {
-                assert!(encode(&model.0.tokenizer, chunk, true).unwrap().len() <= MAX_TOKENS);
+                assert!(encode(&model.tokenizer, chunk, true).unwrap().len() <= MAX_TOKENS);
                 assert!(!chunk.contains(excluded));
             }
             for i in 0..count {
@@ -328,7 +403,7 @@ mod tests {
             }
         }
         let probe = " test".repeat(MAX_TOKENS);
-        let n = encode(&model.0.tokenizer, &probe, true).unwrap().len();
+        let n = encode(&model.tokenizer, &probe, true).unwrap().len();
         assert!(n > MAX_TOKENS);
         assert!(matches!(
             model.query(&probe),
@@ -338,6 +413,105 @@ mod tests {
             model.query(" \t\n"),
             Err(EmbeddingError::InvalidQuery)
         ));
-        assert!(model.query(&" test".repeat(MAX_TOKENS - 2)).is_ok());
+    }
+
+    #[test]
+    #[ignore = "requires the pinned model and native runtime in LVK_EMBEDDING_ASSETS_DIR"]
+    fn official_model_matches_fastembed() {
+        const ABS_TOLERANCE: f32 = 1e-6;
+        let assets = asset_directory().unwrap().canonicalize().unwrap();
+        let pins: Pins = serde_json::from_str(PINS).unwrap();
+        let environment = open_environment(&assets, &pins.runtime).unwrap();
+        let mut model = Model::load(&assets, &pins, &environment, 1).unwrap();
+        let short = "日本で一番高い山は何ですか？ [MASK]";
+        let long = " test".repeat(MAX_TOKENS - 2);
+        assert_eq!(
+            encode(&model.tokenizer, &long, true).unwrap().len(),
+            MAX_TOKENS
+        );
+
+        let short_vector = model.query(short).unwrap();
+        let long_vector = measure_long_run("LVK ORT", || model.embed(&long).unwrap());
+        assert_eq!(model.query(short).unwrap(), short_vector);
+        check_chunk_boundaries(&mut model);
+        // ORT allows one environment per process. Keep only one session
+        // resident at a time for the memory comparison.
+        drop(model);
+
+        let mut reference = open_fastembed_reference(&assets, environment);
+        let short_expected = reference.embed([short], Some(1)).unwrap().remove(0);
+        let long_expected = measure_long_run("fastembed", || {
+            reference.embed([long.as_str()], Some(1)).unwrap().remove(0)
+        });
+        for (label, actual, expected) in [
+            ("short", short_vector, short_expected),
+            ("2048 tokens", long_vector, long_expected),
+        ] {
+            assert_eq!(actual.len(), DIMENSIONS * size_of::<f32>());
+            assert_eq!(expected.len(), DIMENSIONS);
+            let max_difference = actual
+                .chunks_exact(size_of::<f32>())
+                .zip(expected)
+                .map(|(bytes, expected)| {
+                    let difference =
+                        (f32::from_ne_bytes(bytes.try_into().unwrap()) - expected).abs();
+                    assert!(
+                        difference <= ABS_TOLERANCE,
+                        "{label}: difference {difference} exceeds {ABS_TOLERANCE}"
+                    );
+                    difference
+                })
+                .fold(0.0, f32::max);
+            eprintln!("{label}: maximum absolute difference {max_difference}");
+        }
+    }
+
+    // This is the previous production inference path, used as the index
+    // compatibility oracle and as the CPU arena retention baseline.
+    fn open_fastembed_reference(assets: &Path, environment: Environment) -> TextEmbedding {
+        let read = |name| fs::read(assets.join(name)).unwrap();
+        let tokenizer = TokenizerFiles {
+            tokenizer_file: read("tokenizer.json"),
+            config_file: read("config.json"),
+            special_tokens_map_file: read("special_tokens_map.json"),
+            tokenizer_config_file: read("tokenizer_config.json"),
+        };
+        let mut source = UserDefinedEmbeddingModel::new(read(MODEL_FILE), tokenizer)
+            .with_quantization(QuantizationMode::Dynamic)
+            .with_pooling(Pooling::Cls);
+        source.output_key = Some(OutputKey::ByName("last_hidden_state"));
+        let options = InitOptionsUserDefined::new()
+            .with_environment(environment)
+            .with_max_length(MAX_TOKENS)
+            .with_intra_threads(1)
+            .with_auto_device(AutoDevicePolicy::PreferCPU)
+            .with_session_config("session.intra_op.allow_spinning", "0")
+            .with_session_config("session.inter_op.allow_spinning", "0");
+        let mut model = TextEmbedding::try_new_from_user_defined(source, options).unwrap();
+        model.tokenizer.with_truncation(None).unwrap();
+        model
+    }
+
+    fn measure_long_run<T>(label: &str, run: impl FnOnce() -> T) -> T {
+        // Read RSS while the session remains live, on both sides of inference.
+        let rss = || {
+            fs::read_to_string("/proc/self/smaps_rollup")
+                .ok()
+                .and_then(|stats| {
+                    stats
+                        .lines()
+                        .find(|line| line.starts_with("Rss:"))
+                        .map(str::to_owned)
+                })
+        };
+        eprintln!("{label}: before 2048 tokens, {:?}", rss());
+        let start = Instant::now();
+        let vector = run();
+        let elapsed = start.elapsed();
+        eprintln!(
+            "{label}: after 2048 tokens, {:?}, elapsed {elapsed:?}",
+            rss(),
+        );
+        vector
     }
 }
