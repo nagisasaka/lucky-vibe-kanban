@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T18:30:29.215Z
+    at: 2026-12-09T20:16:49.431Z
 sources:
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
@@ -45,12 +45,22 @@ sources:
     resource: repo://packages/local-web/vite.config.ts
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
+  - id: openwiki-source-ed7fffb17643f4b83bd352a5
+    resource: repo://packages/ui/src/components/KanbanIssuePanel.tsx
   - id: openwiki-source-5ac2756548e33cbcc86886e2
     resource: repo://packages/ui/src/components/KeyboardCommandsPlugin.tsx
   - id: openwiki-source-ca7c024c477cc9b4fbb0e1e6
     resource: repo://packages/ui/src/components/markdown-editor-extension.tsx
   - id: openwiki-source-84123960815ca9b2c23d8a0b
     resource: repo://packages/ui/src/components/MarkdownSyncPlugin.tsx
+  - id: openwiki-source-0f7befd14d26acffd51e11ce
+    resource: repo://packages/ui/src/lib/markdownLinks.ts
+  - id: openwiki-source-acf9f436db885ae9d0a398fb
+    resource: repo://packages/web-core/src/app/styles/new/index.css
+  - id: openwiki-source-d32b3d54fb9362eee85118ce
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/AppChatMarkdown.tsx
+  - id: openwiki-source-7ffa3a3051962e891da8067e
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/DisplayConversationEntry.tsx
   - id: openwiki-source-f0616990372eebb94bc69e6f
     resource: repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx
   - id: openwiki-source-3067458b44ebc894005369e9
@@ -59,10 +69,14 @@ sources:
     resource: repo://packages/web-core/src/i18n/config.ts
   - id: openwiki-source-b15ed7e04d56f51df1b6a6ea
     resource: repo://packages/web-core/src/i18n/languages.ts
+  - id: openwiki-source-2cff78a6bd2bc0ffe144fe77
+    resource: repo://packages/web-core/src/shared/components/MarkdownEditorActions.tsx
   - id: openwiki-source-2b99b26ebfc4cf2cd93937f0
     resource: repo://packages/web-core/src/shared/components/MarkdownInline.tsx
   - id: openwiki-source-e43fc86a21c713666db8bb2b
     resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
+  - id: openwiki-source-36a7e2e9cc92f3ca1e58bb21
+    resource: repo://packages/web-core/src/shared/components/MermaidDiagram.tsx
   - id: openwiki-source-10caf2340da819f813f5ea62
     resource: repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx
   - id: openwiki-source-38ac4aed2e999e223dc98b99
@@ -79,9 +93,13 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/speechText.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
+  - id: openwiki-source-a11bdb8ccfcc998d67642a2c
+    resource: repo://tests/markdown/isolated.mjs
+  - id: openwiki-source-56e5552edb6909ed05a06c3b
+    resource: repo://tests/markdown/README.md
   - id: openwiki-source-83f6dac5589f86d65b4628c7
     resource: repo://tests/markdown/roundtrip.test.mjs
-generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
+generated: { by: "codex", at: "2026-12-09T20:16:49.431Z" }
 ---
 
 # Web の実行環境と同期
@@ -202,6 +220,16 @@ WYSIWYG は Lexical と `@lexical/mdast` で Markdown を取り込み、CJK-frie
 
 編集状態が取込直後と同値なら、無編集や Undo から元の文字列を返す。変換に失敗した場合は変更通知と送信を止め、編集欄にエラーを表示する。[同期処理](../../packages/ui/src/components/MarkdownSyncPlugin.tsx)・[編集欄](../../packages/web-core/src/shared/components/WYSIWYGEditor.tsx)・[Issue の版操作](../concepts/issue.md#仕様と受入記録)
 
+編集可能な Markdown 欄では、Redo、チェックリスト、段落・見出し・引用・コードの書式選択、リンクの追加・編集・解除をツールバーから実行できる。表選択時か、選択範囲の端がセル内にある場合、ツールバーのブロック書式とチェックリストは無効になる。リンクの追加・編集は構文上有効な HTTPS URL を受け付ける。既存のローカルリンクは閲覧側の解決経路を使う。会話の plainText 入力にはこれらの操作を出さない。[編集操作](../../packages/web-core/src/shared/components/MarkdownEditorActions.tsx)・[共通エディター](../../packages/web-core/src/shared/components/WYSIWYGEditor.tsx)
+
+表はヘッダーと本文を各1行持つ2列の表として挿入する。同一セルに選択があるときは、Lexical の標準操作で行・列を追加または削除できる。Tab と Shift+Tab でセル間を移動し、最終セルの Tab で表の外へ出る。見出し・リスト・引用・コードなどのルート直下ブロックの末尾では、挿入位置をブロックの直後に移してから標準の表挿入コマンドを実行する。この処理で、元のブロックを分割せず、その後ろに表を置く。[表と書式の操作](../../packages/web-core/src/shared/components/MarkdownEditorActions.tsx)・[隔離 Board 試験](../../tests/markdown/isolated.mjs)
+
+Issue 本文の編集中は、エディター直下の最終段落を除く段落の下余白を `0.25rem` にする。この余白設定は閲覧や表セル、引用、リスト内には適用しない。Markdown を書き出す際は、Issue 本文のルート直下にある子ノードのない段落を省く。省略は段落の変換規則で行い、コードフェンス内の改行と段落内の明示的な改行はそれぞれの規則で保持する。[Issue 本文の接続](../../packages/ui/src/components/KanbanIssuePanel.tsx)・[余白](../../packages/web-core/src/app/styles/new/index.css)・[段落変換](../../packages/ui/src/components/markdown-editor-extension.tsx)
+
+会話の assistant 応答は `scoped` プレビューを使い、閉じた `mermaid` フェンスだけを[共通の図レンダラ](../concepts/issue.md#文書での-mermaid-表示)に渡す。ストリーミング中の未閉鎖フェンスと通常のコードはコード表示になる。図にできない構文はエラーと原文を表示する。描画は原文コピーに使う Markdown を変えない。[assistant 応答](../../packages/web-core/src/features/workspace-chat/ui/DisplayConversationEntry.tsx)・[会話 Markdown](../../packages/web-core/src/features/workspace-chat/ui/AppChatMarkdown.tsx)・[プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
+
 Markdown の閲覧装飾は保存本文を変更しない。引用の明示 marker、目次、ファイルリンクと copy はそれぞれの表示・操作境界で扱う。移送済み Project の本文は旧参照を実行しない literal 表示を使う。[Markdown](../../packages/ui/src/components/MarkdownReadingSurface.tsx)・[ファイルリンク](../../packages/web-core/src/features/workspace-files/model/useChatFileLink.ts)・[移送](../concepts/project-transfer.md)
 
-HTTP 圧縮、Collection の競合試験、会話 projection、履歴と Markdown の fixture はそれぞれ対象を絞った回帰である。合成 HTTP/WS や component fixture の成功は実 provider、認証済み製品全体、物理端末の受入を証明しない。[collection tests](../../packages/web-core/src/shared/lib/electric/collections.test.ts)・[chat tests](../../tests/chat/isolated.spec.ts)・[Markdown tests](../../tests/markdown/README.md)
+HTTP 圧縮、Collection の競合試験、会話 projection、履歴と Markdown の fixture はそれぞれ対象を絞った回帰である。Markdown の隔離 Chromium 試験は、新規 SQLite データで実 Board の編集・保存・再読込を通し、実会話ビューに合成イベントを流して Mermaid の完了・履歴再生と原文コピーを確認する。[collection tests](../../packages/web-core/src/shared/lib/electric/collections.test.ts)・[chat tests](../../tests/chat/isolated.spec.ts)・[Markdown tests](../../tests/markdown/README.md)
+
+試験範囲は合成 HTTP/WS、部品 fixture、隔離 Chromium で、実 provider、認証済み製品全体、物理端末の受入は別途確認する。

@@ -5,7 +5,7 @@ description: Project の仕事、本文版と実施の関係。
 tags: [issue, project, kanban]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T18:30:29.215Z
+    at: 2026-12-09T20:16:49.431Z
 sources:
   - id: openwiki-source-9bf50baebc6a9d4f59193172
     resource: repo://crates/db/migrations/20261111220000_issue_versions.sql
@@ -35,7 +35,7 @@ sources:
     resource: repo://tests/issue-versions/browser.mjs
   - id: openwiki-source-20a2e4fd181cdd35fefda096
     resource: repo://tests/issue-versions/isolated.mjs
-generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
+generated: { by: "codex", at: "2026-12-09T20:16:49.431Z" }
 ---
 
 # Issue
@@ -53,6 +53,8 @@ Issue は UUID を持ち、表示番号は Project key と高水位番号から�
 同じ版の本文や条件を編集しても既存の受入結果は保持する。結果だけの編集はその結果の更新時刻で競合を検査し、仕様の版 revision は進めない。現在版の編集や再読込の手順は [MCP で版を読む・更新する](../integrations/remote-access.md#mcp-で版と受入記録を扱う) を参照する。現在版の結果は[検索](issue-search.md)と[採用時の控え](formal-integration.md#任意の-issue-本文アーカイブと回復)にも使われる。[保存と索引](../../crates/server/src/routes/local_remote/issue_versions.rs)
 
 本文・条件・結果は欄から離れると自動保存される。送信は編集した版 ID を固定し、同じ内容は通常保存のキューから省く。競合を検出したら保存済みの内容を読み直し、下書きと比較した上で明示的に再適用できる。[保存キュー](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[版の条件](project-and-issue.md#本文版と現在仕様)
+
+本文の表、段落余白、空段落の書き出しは[Markdown の編集契約](../architecture/web-and-sync.md#markdown-の閲覧と編集)を参照する。
 
 Markdown の変換に失敗した欄はエラーを表示して編集状態を保持する。失敗中は別の版への切替や複製が止まり、変換できる状態に戻すと再開できる。フォーカスを外したり Escape を押したりしても失敗した本文は送信されない。[版エディター](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[編集と閲覧の共通契約](../architecture/web-and-sync.md#markdown-の閲覧と編集)
 

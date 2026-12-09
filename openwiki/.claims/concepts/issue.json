@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:a17a386528ab45ddf703fb1baec0214aa74266cde6d6ae1e031eb017c69130bf",
+  "pageVersion": "sha256:06c7b48bedec83280f00b325e7a0c1c9e11ff4c138a462e16928876b904745d1",
   "claims": [
     {
       "id": "claim_d2f4eebc51114e16859cf2736a7e4a92",
@@ -45,16 +45,24 @@
       "statement": "Issue の閲覧は共通 Markdown プレビューで Mermaid フェンスを描画し、原文コピーと保存は Markdown 文字列を使う。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/MarkdownPreview.tsx#L273-L297",
-          "version": "repo-lines-v1:sha256:82b313f7dc6007d7673f926a50b88a5ed9f7cfa4c766c6679b0e8250867d1862:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlMzRmOTdkNTQ4MGI1YTkwYThlYmI5N2Y1ZmNhMzEwOTFlY2E2NGNjOTRhNTMwYjU5OTYyNWExMDE0ZTA3NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZDE5ODRkMGIxZmZkMDZiZTBjNWY3YzYwMmMwNGJhNzUwMDY5NDI1ZmIxYTlhZmM2MWMyMjc1MTExMzc1MzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmNmMxYjM0NzFjMjdjZTc3NTM3NTA5NWQzY2YzMGE4OGRlM2ExNjk2NzRlN2U4NjUzNDI3ZmM4MWM4N2ZiOTEifQ"
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L816-L846",
+          "version": "repo-lines-v1:sha256:8eb9566d9cdb1dd54055a8ce9c512e5a8cd5644e35f5212b7b9af838c2d262db:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE4MzA4YzQ5NmY4Mzg1MzNhMWEwMTM3ZmZlMThlMjQ2Yjc0NzZjOTBhMWJjOTZlNjQzZjY1MjY4MmZiZjQzZTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZGQ4NDcyMzBlZGQ5NTNhNGIwZmY0MGVhN2U4ODNiNTU0NDZhOTk0ZmU3YTY2ZWE5ZGUxZGNkNzAzOTc3ZjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjBiYTQyMjBiMDU1MDIxMTExMDI0NjJhOWNhMjY2YzhmYzZlNzgwMWMwMzQ0NGU5MzQ0YTMzYmEwNmU0MzgxM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhMjY5MGVkY2UyOWFmZDlmYjI2OGE0OTYwMDA3NmI4NDEwYzFjMDMyMGYxMjI5MWUxMmJlMGUzMWE2ZjIwYjMifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx#L813-L829",
-          "version": "repo-lines-v1:sha256:b094361caedfecfe1b7da7025021ad16bb119ee2c1e5758c16ebc457dc1c65cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMmQwODQ3YmExZTRlMTg4YTcxMTNlZDJjMTVhMDM4NDRjYzRlNzI1YjU5ZmQ2MmNmZmZjOTEwOWQ3NDk4NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNGI1MDQ5YWYwNGQxOGEyMjhjYzVlNjg3M2Q1NmUyYjVkNmZiNzZlMWQ0ZTNiMjQ2MzNjNDU4ZGI5M2M3OTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllODE4ODZlYzk3MTIwOGU1OTNkYmIzZGE4ZjI4MWM4ODQ3N2JmMjUyMjEzYzZlZmQwMzM4OGQ1NTU3ZDFiNmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhMjAzNjYzM2U5NDI3YTczM2QxNjc0NmYzNTYwMDVjYTc2MmZlZThkOTg3ZDY3ZThiMWUxZjk0Y2I0OWM0OTQifQ"
+          "resource": "repo://packages/web-core/src/shared/components/MarkdownPreview.tsx#L272-L321",
+          "version": "repo-lines-v1:sha256:c00dd1c501159ab515068498656a643e0bc92fa4cfe6bc378f6ef5dbe4830624:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjUxYzMwMGJlNTJjODQxMmFmZDAzOTQyZGMzZmE0M2JkMzdlODc5MWU5OTllMjAxZjU1N2RjMWVmMGUzMzdjMWIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRkZDVjNjNhMWQ0NzU0OTI1NWI3YTIxMDk3MWFlMjQ4YjExN2UwZTFhMjFkZjgwMDAzMzBlMjU4Y2ViYzgzYzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhY2IzOWEwMjUxMTM3MjY4NWRlZmNjYmJmMGZjYWY3OTBmZDE4OTYwY2FlNzgzYzk1YzAzYWZhN2E1MTIxZDQifQ"
         },
         {
-          "resource": "repo://tests/issue-versions/browser.mjs",
-          "version": "repo-file-v1:sha256:c4ff591832acd7fa6759aa98bf28c4a120cacb5bbd66c13dffe63c0307c04e4e"
+          "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx#L537-L546",
+          "version": "repo-lines-v1:sha256:ee6c9283a9a7582f4601acca9619ff891896b8597615c4b8c9e8a0d24586f31d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNmNWFmYzMwOTg4M2RjMWJmZWMyN2Q2ZDg3MzYzM2NkY2U2NjNkNzQ0YmY0YjdiMmIwOGZmZDJmYTA3YzcxZDkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY2YWYxZTE1ZjA2ZjdiZjMwYjVmZDhkYzI1M2Y5Mjk2NzYxNjJjZmUzNmYzZmJjNTNkZTFhN2ViY2I1ZTJmZTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU2MzQ3Y2JlMTYwNzA2MDQ4OGE0NTU5ODQwNGRmMDA1ZjE3NjY3N2EyOGVlZDZlMDQ4YzU2NjcwNDQzZGUyMmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjY2ZDdiOTU2MTY3M2UwOGU3YmRiNTI0NjE1YjA0OTJmNmJjN2M2MTMxNDIzYTZjM2I3ZDY4MGJhMTFiMWYyOTIifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx#L842-L858",
+          "version": "repo-lines-v1:sha256:0aedee54757ce93d5bc38d1c9f664947fbff37ca5bf14c7c8f18e5722cbc1e30:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBjOTZkMTE1N2UxYjhlMzRjODEwZTRiYThiMGZkMWMzNjVmODUyM2VhN2NkN2VjYWI3NmU3ZjkwNGI4ZmNmMGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkMjRhMjFiMTUzODA3ZTY3MTZkZTQ3YTQ0Yzg1YTI1MjZmYmEwYzM1OTJlODRkYjAyYjA0NWQxYmVhYTk0N2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEzZWI4NjI0MDdmMWUzMGJmZGQ2Y2U0ZTQ2ZThjODgyMmRjNDU2ZWE1N2UzOWZmODkxYTNhNzMwMTI1MDQ2MTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImI5MGJlMDgwNTZiN2E4Mzc3OGJhNDIxNzc3OTRhNzI2NjdkYzZlMTM0NWRjNjdhYzMxYTMxMDU2YzczMjM2MmIifQ"
+        },
+        {
+          "resource": "repo://tests/issue-versions/browser.mjs#L612-L682",
+          "version": "repo-lines-v1:sha256:0538d494bfc6a44eeb5702dba3fe082ce06de5b7cd33150a0b3ba9b1171c5350:eyJzZWxlY3RlZExpbmVDb3VudCI6NzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3ZWE1MjlhMGNjNTFkNDczZGYwNTZmZDkxZjc2ZTVkZWM2YWU5OTMyZmZmYWVmMzA3ZDk2YTVlNWFmYTIyNzAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFmNTMwOTM2YTgxNmM3NTJkYWM1YzNkZmU1ZDg1OTU4MjUxNzhmOTM3Zjk4Yjg4ZmMxNWRjMjAyNTZlZWM5MDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiYmU1NDY4Yzk1ZjY1NTg5MWNjOGIzYTdmODIwMDEwY2ViYzhkYTA1MjUzNzZjODgxZjM2YzdmNDkyMDlkMDAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJlMWNkYTkwYzMxNGNkZWM5ZDUyYmEyMmI4ZjBlMTgwNTEwOGJkNGE5YjM0YmY2Yzk0YzEyNzFhMDc1OTE2NWYifQ"
         }
       ]
     },
@@ -68,7 +76,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx",
-          "version": "repo-file-v1:sha256:d1e57bb326e136e63fcaea51f96382091f7844306e9b1d7725ce2e8b8a1b43a2"
+          "version": "repo-file-v1:sha256:51ac70456a8b0627cc3fd33d844895780d6ab21e20d64b7f35bc00fcfd93792c"
         }
       ]
     },
@@ -130,7 +138,7 @@
       "evidence": [
         {
           "resource": "repo://packages/ui/src/components/KanbanIssuePanel.tsx",
-          "version": "repo-file-v1:sha256:08a025580a8acb0467cd67ad7dc6f289ac7e8ed73498a954782db238231a5ba4"
+          "version": "repo-file-v1:sha256:4b815347207e4747165b55ca2a8ad6f51512b2fe0688f06f6263a8fb5ebd9790"
         },
         {
           "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L672-L709",
@@ -149,6 +157,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-09T18:30:29.215Z"
+    "at": "2026-12-09T20:16:49.431Z"
   }
 }
