@@ -98,6 +98,8 @@ export function IssueVersionEditor({
   const { t } = useTranslation('common');
   const [state, setState] = useState<VersionState | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const conversionErrors = useRef(new Set<VersionField>());
+  const [conversionFailed, setConversionFailed] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, VersionDraft>>({});
   const draftsRef = useRef(drafts);
   const [saveErrors, setSaveErrors] = useState<Record<string, SaveFailure>>({});
@@ -460,6 +462,7 @@ export function IssueVersionEditor({
 
   function hasPending() {
     return (
+      conversionErrors.current.size > 0 ||
       !!saving.current ||
       cloneInFlight.current ||
       (!!cloneRequest.current && !cloneRecoverable.current) ||
@@ -544,7 +547,7 @@ export function IssueVersionEditor({
   }
 
   async function duplicate(id: string) {
-    if (cloneInFlight.current) return;
+    if (cloneInFlight.current || conversionErrors.current.size) return;
     cloneInFlight.current = true;
     setCloning(true);
     setCloneError(null);
@@ -555,6 +558,7 @@ export function IssueVersionEditor({
         const draft = draftsRef.current[id];
         if (
           !draft ||
+          conversionErrors.current.size ||
           failures.current[id] ||
           changedVersionFields(draft).some(
             (field) => field !== 'acceptance_result'
@@ -585,7 +589,8 @@ export function IssueVersionEditor({
       );
       rememberClone(null);
       accept(next);
-      setSelected(next.created_version_id ?? id);
+      if (!conversionErrors.current.size)
+        setSelected(next.created_version_id ?? id);
       void refreshShapeFallback(PROJECT_ISSUES_SHAPE, {
         project_id: projectId,
       }).catch(() => {});
@@ -641,7 +646,11 @@ export function IssueVersionEditor({
             <PrimaryButton
               variant="tertiary"
               type="button"
-              onClick={() => setSelected(blockedVersion.id)}
+              disabled={conversionFailed}
+              onClick={() => {
+                if (!conversionErrors.current.size)
+                  setSelected(blockedVersion.id);
+              }}
             >
               {t('issueVersions.openVersion', {
                 number: blockedVersion.version_number,
@@ -667,9 +676,10 @@ export function IssueVersionEditor({
             type="button"
             role="tab"
             aria-selected={selected === item.id}
+            disabled={conversionFailed && selected !== item.id}
             className={`rounded-sm border px-base py-half focus-visible:ring-2 ${selected === item.id ? 'bg-secondary text-high' : 'text-low'}`}
             onClick={() => {
-              if (selected === item.id) return;
+              if (selected === item.id || conversionErrors.current.size) return;
               if (selected) {
                 enqueue(selected, versionFields);
                 void saveQueued();
@@ -694,7 +704,7 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            disabled={cloning}
+            disabled={cloning || conversionFailed}
             onClick={() => void duplicate(pendingClone?.source ?? selected)}
           >
             {t(
@@ -708,7 +718,7 @@ export function IssueVersionEditor({
           <span className="text-low" role="status">
             {busyVersion === selected
               ? t('issueVersions.busy')
-              : failure
+              : failure || conversionFailed
                 ? t('issueVersions.notSaved')
                 : hasChanges
                   ? t('issueVersions.unsaved')
@@ -723,7 +733,7 @@ export function IssueVersionEditor({
             <PrimaryButton
               variant="tertiary"
               type="button"
-              disabled={busyVersion === selected}
+              disabled={busyVersion === selected || conversionFailed}
               onClick={() => {
                 if (!selected) return;
                 if (failure) void reviewSaved(selected, failure);
@@ -763,7 +773,7 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            disabled={busyVersion === selected}
+            disabled={busyVersion === selected || conversionFailed}
             onClick={() => resolveDraft(selected, savedForReview, reviewFields)}
           >
             {t('issueVersions.retryDraft')}
@@ -771,7 +781,7 @@ export function IssueVersionEditor({
           <PrimaryButton
             variant="tertiary"
             type="button"
-            disabled={busyVersion === selected}
+            disabled={busyVersion === selected || conversionFailed}
             onClick={() => resolveDraft(selected, savedForReview, [])}
           >
             {t('issueVersions.useSaved')}
@@ -827,6 +837,13 @@ export function IssueVersionEditor({
                 contentKey={`${id}:${field}`}
                 value={draft.values[field]}
                 onChange={(value) => edit(id, field, value)}
+                onConversionErrorChange={(failed) => {
+                  if (failed) conversionErrors.current.add(field);
+                  else conversionErrors.current.delete(field);
+                  const hasErrors = conversionErrors.current.size > 0;
+                  setConversionFailed(hasErrors);
+                  editorProps.onConversionErrorChange?.(hasErrors);
+                }}
                 saveStatus={
                   busyVersion === id || hasChanges || failure ? 'idle' : 'saved'
                 }

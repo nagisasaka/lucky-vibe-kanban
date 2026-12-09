@@ -7,8 +7,12 @@ node --test tests/markdown/roundtrip.test.mjs
 PLAYWRIGHT_BROWSERS_PATH=/opt/lvk-browsers node tests/markdown/reading.mjs
 ```
 
-The roundtrip tests use the production quote adapter with Lexical's actual
-Markdown converters. The browser fixture mounts the real WYSIWYGEditor,
+The roundtrip tests run the production Lexical mdast extension. They compare
+edited output with a strict GFM parser and check a second import/export for
+stability. Cases cover tables without outer pipes, blank cells, alignment,
+escaped pipes, cell breaks, CJK formatting, code metadata, attachments,
+references, footnotes, and protected quote/list blocks. The table examples are
+synthetic because the original Claude Code Markdown was unavailable. The browser fixture mounts the real WYSIWYGEditor,
 MarkdownPreview and KanbanIssuePanel with inert callbacks and local attachment
 metadata. It never starts a backend, reads a database or executes an agent.
 
@@ -22,16 +26,14 @@ integration, external preview routing, OS clipboard interoperability or physical
 mobile behavior.
 
 Screenshots and measurements are written to ignored `.build/markdown-reading-review/`.
-For a before comparison, set `MARKDOWN_BASELINE` to a pinned commit; the script
-loads product source and CSS from Git without changing the checkout. For example:
-
-```sh
-PLAYWRIGHT_BROWSERS_PATH=/opt/lvk-browsers MARKDOWN_BASELINE=12f505d7da23efd696312aae8c088fa4dadae01b node tests/markdown/reading.mjs
-```
+For a before comparison across a dependency migration, run the fixture from
+the pinned base source with its own frozen lockfile. Each run uses the renderer
+and dependencies installed for that revision.
 
 The break sample measures text line positions: MarkdownPreview collapses ordinary
-soft breaks, both paths preserve explicit hard breaks, and Lexical retains its
-existing line rendering. It also checks all six alert types across multiple
+soft breaks, both viewer profiles preserve explicit hard breaks, and the scoped profile
+preserves soft breaks. The fixture also checks in-editor table entry and Tab
+navigation, no-edit submission, input locks, and scoped links and image cards. It also checks all six alert types across multiple
 paragraphs, re-render, edit/export/reload and exact source copy, including that
 hiding a marker span does not leave an extra first line. The adjacent DECISION /
 IMPORTANT sample produces an investigation-only teal-border candidate image;
@@ -57,7 +59,7 @@ This also runs the existing reading regressions. The additional comparison uses
 the actual Issue panel with a long Japanese title at 390/800px in both themes.
 It captures the original scale, two candidate scales and the final product CSS,
 checks title text/scroll dimensions, heading order and title/body editing, and
-compares document heading sizes between both renderers in view/edit states.
+compares document heading sizes across the viewer profiles and the editor.
 Images and measurements go to ignored `.build/markdown-heading-review/`. Candidate
 CSS is injected only into the test browser; no saved Markdown or backend is used.
 

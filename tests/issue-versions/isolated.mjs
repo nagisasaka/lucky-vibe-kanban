@@ -14,7 +14,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
-import { createServer } from "vite";
 import { isolatedEnvironment } from "../server/fixtures/issue-comments-env.mjs";
 
 const root = process.cwd();
@@ -49,7 +48,7 @@ let stderr = "";
 server.stderr.on("data", (chunk) => {
   stderr = (stderr + chunk).slice(-8000);
 });
-let base, vite, browser, page;
+let base, browser, page;
 
 async function api(endpoint, method = "GET", input, headers) {
   const response = await fetch(base + endpoint, {
@@ -110,20 +109,12 @@ try {
     })
   ).data.id;
 
-  process.env.BACKEND_PORT = new URL(base).port;
-  process.chdir(path.join(root, "packages/local-web"));
-  vite = await createServer({
-    configFile: path.join(root, "packages/local-web/vite.config.ts"),
-    server: { port: 0, host: "127.0.0.1", open: false },
-  });
-  await vite.listen();
-  const projectUrl = `http://127.0.0.1:${vite.httpServer.address().port}/projects/${projectId}`;
+  const projectUrl = `${base}/projects/${projectId}`;
   browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
   });
   page = await context.newPage();
-  await page.clock.install();
   const peer = await context.newPage();
   for (const tab of [page, peer]) {
     tab.setDefaultTimeout(20_000);
@@ -182,6 +173,9 @@ try {
   assert.equal(baseline.acceptance_criteria, "Observe the outcome");
   await peer.goto(`${projectUrl}/issues/${withCriteria.id}`);
   const peerResult = section(peer, "Acceptance result");
+  if (!(await peerResult.getByRole("textbox").count())) {
+    await peerResult.getByRole("button", { name: "Undo", exact: true }).click();
+  }
   await peerResult.getByRole("textbox").click();
   await peerResult.getByRole("textbox").fill("Peer review evidence");
   await peerResult.getByRole("textbox").evaluate((editor) => editor.blur());
@@ -191,11 +185,14 @@ try {
   const afterResult = await version(withCriteria.id);
   assert.equal(afterResult.revision, baseline.revision);
   assert.ok(afterResult.acceptance_result_updated_at);
-  await page.clock.fastForward(30_000);
+  await page.reload();
   await expect(section(page, "Acceptance result")).toContainText(
     "Peer review evidence",
   );
   const currentCriteria = section(page, "Acceptance criteria");
+  if (!(await currentCriteria.getByRole("textbox").count())) {
+    await currentCriteria.getByRole("button", { name: "Undo", exact: true }).click();
+  }
   await currentCriteria.getByRole("textbox").click();
   await currentCriteria.getByRole("textbox").fill("Verify a second criterion");
   await currentCriteria
@@ -242,6 +239,32 @@ try {
   assert.match(fromNative.result.simple_id, /^ACCEPT-\d+$/);
   assert.equal((await version(fromNative.result.issue_id)).description, null);
 
+  const cjkSource = "これは**「重要」**です";
+  const cjk = await native("create_issue", {
+    request_id: crypto.randomUUID(),
+    status_id: titleOnly.status_id,
+    title: "Markdown keyword fixture",
+    acceptance_criteria: cjkSource,
+  });
+  assert.equal(cjk.status, "succeeded");
+  await peer.goto(`${projectUrl}/issues/${cjk.result.issue_id}`);
+  const cjkCriteria = section(peer, "Acceptance criteria");
+  await expect(cjkCriteria.locator("strong")).toHaveText("「重要」");
+  await cjkCriteria.getByRole("button", { name: "Undo", exact: true }).click();
+  const cjkEditor = cjkCriteria.getByRole("textbox");
+  await cjkEditor.press("End");
+  await peer.keyboard.insertText("。追記");
+  await cjkEditor.evaluate((editor) => editor.blur());
+  await expect
+    .poll(async () => (await version(cjk.result.issue_id)).acceptance_criteria)
+    .toBe(cjkSource + "。追記");
+  const cjkMatches = await native("search_issues", {
+    mode: "keyword",
+    keywords: ["これは", "追記"],
+  });
+  assert.ok(cjkMatches.items.some((item) => item.id === cjk.result.issue_id));
+  console.log("PASS: real Board edit preserves CJK formatting and both terms remain searchable");
+
   const issueInput = { issue_id: withCriteria.id };
   const spec = await native("get_issue", {
     issue_id: withCriteria.simple_id.toLowerCase(),
@@ -273,7 +296,7 @@ try {
   assert.equal(updated.status, "succeeded");
   const conflict = await native("get_issue", continuation);
   assert.equal(conflict.error.category, "conflict");
-  await page.clock.fastForward(30_000);
+  await page.reload();
   await expect(section(page, "Acceptance result")).toContainText(
     "MCP review evidence",
   );
@@ -329,6 +352,46 @@ try {
   console.log(
     "PASS: title-only and criteria-only additions to Board creation, version result CAS across tabs, and criteria-only save preserves result",
   );
+
+  const unfinished = "<textarea>Existing";
+  const saved = await native("get_issue", issueInput);
+  const update = await native("update_issue", {
+    ...issueInput,
+    request_id: crypto.randomUUID(),
+    edit_token: saved.edit_token,
+    acceptance_criteria: unfinished,
+  });
+  assert.equal(update.status, "succeeded");
+  await page.reload();
+  const draftRegion = section(page, "Acceptance criteria");
+  await draftRegion.getByRole("button", { name: "Undo", exact: true }).click();
+  const editBox = draftRegion.getByRole("textbox");
+  await expect(editBox.locator("pre")).toHaveText(unfinished);
+  await editBox.locator("p").last().click();
+  await page.keyboard.insertText("Unsaved continuation");
+  await expect(draftRegion.getByRole("alert")).toBeVisible();
+
+  const older = page.getByRole("tab", { name: /^v1/ });
+  const current = page.getByRole("tab", { name: /^v2/ });
+  await expect(older).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Copy the saved version" })).toBeDisabled();
+  await page.getByPlaceholder("Issue Title...").click();
+  await expect(current).toHaveAttribute("aria-selected", "true");
+  await expect(editBox).toContainText("Unsaved continuation");
+  await editBox.press("Escape");
+  await expect(editBox).toContainText("Unsaved continuation");
+  await expect(draftRegion.getByRole("alert")).toBeVisible();
+  assert.equal((await version(withCriteria.id)).acceptance_criteria, unfinished);
+
+  await editBox.press("Control+z");
+  await expect(draftRegion.getByRole("alert")).toHaveCount(0);
+  await expect(older).toBeEnabled();
+  await older.click();
+  await expect(older).toHaveAttribute("aria-selected", "true");
+  await current.click();
+  await expect(draftRegion).toContainText(unfinished);
+  assert.equal((await version(withCriteria.id)).acceptance_criteria, unfinished);
+  console.log("PASS: Board protects a conversion-failed draft across version tabs, blur and Escape; Undo restores switching");
 } catch (error) {
   console.error(stderr);
   if (page && !page.isClosed()) {
@@ -343,7 +406,6 @@ try {
   throw error;
 } finally {
   await browser?.close();
-  await vite?.close();
   process.chdir(root);
   if (server.exitCode === null) {
     server.kill("SIGTERM");

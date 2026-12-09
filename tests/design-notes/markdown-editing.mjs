@@ -72,8 +72,9 @@ export async function checkMarkdownEditing({
     assert.equal(requests.length, writes, "preview must not send a write");
   }
   async function renderedHtml(container) {
-    const root = container.locator(".wysiwyg [data-lexical-editor]");
-    await expect(root).toHaveAttribute("contenteditable", "false");
+    const root = container.locator(".markdown-preview");
+    await expect(root).toBeVisible();
+    await expect(root.locator("[contenteditable]")).toHaveCount(0);
     return root.innerHTML();
   }
   const bodyEditor = panel.getByTestId("note-body-editor");

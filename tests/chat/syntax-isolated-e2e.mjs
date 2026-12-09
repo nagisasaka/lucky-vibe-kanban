@@ -39,6 +39,7 @@ for (const name of ['codex', 'claude']) {
   });
 }
 const workspace = randomUUID(),
+  repo = randomUUID(),
   session = randomUUID(),
   run = randomUUID();
 const listener = createServer();
@@ -139,12 +140,20 @@ try {
     '-c',
     `
 import sqlite3,sys,uuid, pathlib,json,datetime
-root,ws,se=sys.argv[1:]
+root,ws,se,repo=sys.argv[1:]
 db=pathlib.Path(root)/'data/db.v2.sqlite'
 assert db.exists(), str(db)
 c=sqlite3.connect(db)
 now=datetime.datetime.now(datetime.timezone.utc).isoformat()
-c.execute("insert into workspaces (id,branch,name,container_ref,workspace_kind,container_ownership,created_at,updated_at) values (?,?,?,?,?,?,?,?)",(uuid.UUID(ws).bytes,'fixture','LOCAL32 syntax',root,'direct_folder','external',now,now))
+fixture=pathlib.Path(root)/'fixture-source'
+(fixture/'src').mkdir(parents=True, exist_ok=True)
+(fixture/'src'/'fixture.ts').write_text('const answer0 = 42;' + chr(10))
+(fixture/'src'/'second.ts').write_text('const second = 42;' + chr(10))
+repo_id=uuid.UUID(repo).bytes
+ws_id=uuid.UUID(ws).bytes
+c.execute("insert into workspaces (id,branch,name,container_ref,workspace_kind,container_ownership,created_at,updated_at) values (?,?,?,?,?,?,?,?)",(ws_id,'fixture','LOCAL32 syntax',root,'worktree','external',now,now))
+c.execute("insert into repos (id,path,name,display_name,created_at,updated_at) values (?,?,?,?,?,?)",(repo_id,str(fixture),'fixture','Fixture',now,now))
+c.execute("insert into workspace_repos (id,workspace_id,repo_id,target_branch,created_at,updated_at) values (?,?,?,?,?,?)",(uuid.uuid4().bytes,ws_id,repo_id,'main',now,now))
 c.execute("insert into sessions (id,workspace_id,executor,created_at,updated_at) values (?,?,?,?,?)",(uuid.UUID(se).bytes,uuid.UUID(ws).bytes,'CODEX',now,now))
 c.commit();c.close()
 p=pathlib.Path(root)/'data/config.json'
@@ -154,7 +163,24 @@ if p.exists():
     instance,
     workspace,
     session,
+    repo,
   ]);
+  const repoPath = join(instance, 'fixture-source');
+  const identity = Object.fromEntries(['AUTHOR', 'COMMITTER'].flatMap((kind) => {
+    const value = execFileSync('git', ['var', `GIT_${kind}_IDENT`], { encoding: 'utf8' });
+    const match = /^(.*) <([^<>]+)> \d+ [+-]\d{4}\s*$/.exec(value);
+    if (!match) throw new Error(`Unable to read effective Git ${kind.toLowerCase()} identity`);
+    return [[`GIT_${kind}_NAME`, match[1]], [`GIT_${kind}_EMAIL`, match[2]]];
+  }));
+  execFileSync('git', ['init', '-b', 'main', repoPath], { stdio: 'ignore' });
+  execFileSync('git', ['-C', repoPath, 'add', 'src']);
+  execFileSync('git', ['-C', repoPath, '-c', 'core.hooksPath=/dev/null', 'commit', '-m', 'Seed Markdown fixture'], {
+    env: { ...process.env, ...identity },
+    stdio: 'ignore',
+  });
+  execFileSync('git', ['-C', repoPath, 'worktree', 'add', '-b', 'fixture', join(instance, 'fixture'), 'main'], {
+    stdio: 'ignore',
+  });
   await startServer();
   browser = await chromium.launch({
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -185,7 +211,7 @@ if p.exists():
         oldContent: Array.from({ length: lineCount }, (_, i) => `const answer${i} = 1;`).join('\n') + '\n',
         newContent: Array.from({ length: lineCount }, (_, i) => `const answer${i} = ${lineCount > 80 && i % 20 !== 0 ? 1 : 42};`).join('\n') + '\n',
         contentOmitted: false, additions: lineCount > 80 ? lineCount / 20 : lineCount,
-        deletions: lineCount > 80 ? lineCount / 20 : lineCount, repoId: null,
+        deletions: lineCount > 80 ? lineCount / 20 : lineCount, repoId: repo,
       },
     };
     const second = { type: 'DIFF', content: {
@@ -301,7 +327,7 @@ if p.exists():
   let initialReplay;
   report.socketEvents = [];
   await page.routeWebSocket(
-    `**/api/agent-runs/${run}/events/ws`,
+    `**/api/agent-runs/${run}/events/ws*`,
     async (ws) => {
       let closed = false;
       report.socketEvents.push('opened');
@@ -441,6 +467,7 @@ if p.exists():
       }
       if (closed) return;
       ws.send(JSON.stringify({ type: 'ready', data: { state, cursor: null } }));
+      report.socketEvents.push('ready');
     }
   );
   await page.goto(`${origin}/workspaces/${workspace}?session_id=${session}`);
@@ -666,7 +693,7 @@ if p.exists():
     for (const language of ['tsx', 'rust', 'python']) {
       const block = page.locator(`code[data-language="${language}"]`);
       await expect(block).toBeVisible();
-      await expect.poll(() => block.locator('span[style*="color"]').count(), {
+      await expect.poll(() => block.locator('.shiki-token').count(), {
         timeout: 15000,
       }).toBeGreaterThan(0);
     }
@@ -695,7 +722,7 @@ if p.exists():
     for (const language of ['unknown-language', 'text'])
       expect(
         await page
-          .locator(`code[data-language="${language}"] span[style*="color"]`)
+          .locator(`code[data-language="${language}"] .shiki-token`)
           .count()
       ).toBe(0);
     const colors = [];
@@ -709,7 +736,7 @@ if p.exists():
       const token = commandPre.locator('.shiki-token').first();
       const color = await token.evaluate((el) => getComputedStyle(el).color);
       colors.push(color);
-      const editorToken = bashBlock.locator('span[style*="color"]').first();
+      const editorToken = bashBlock.locator('.shiki-token').first();
       await expect(editorToken).toBeAttached();
       if (editorColors.length) {
         await expect.poll(() => editorToken.evaluate((el) => getComputedStyle(el).color)).not.toBe(editorColors[0]);
@@ -787,7 +814,8 @@ if p.exists():
     report.checks.push(
       'stream completion, JSON, unknown/plain/unspecified and system theme changes for command and Lexical with screenshots'
     );
-    await page.getByText(/変更ファイル2件/).first().click();
+    await page.getByRole('button', { name: '変更パネルを切り替え', exact: true }).first().click();
+    await expect(page.getByText(/変更ファイル2件/).first()).toBeVisible();
     await expect(page.getByText('src/fixture.ts', { exact: true }).first()).toBeVisible();
     const diff = page.locator('diffs-container').first();
     await expect(diff).toBeVisible();
@@ -859,7 +887,7 @@ if p.exists():
     const longBlock = page.locator('code[data-language="bash"]').last();
     await expect(longBlock).toContainText('echo');
     await expect.poll(() => longBlock.textContent()).toBe(long);
-    expect(await longBlock.locator('span[style*="color"]').count()).toBe(0);
+    expect(await longBlock.locator('.shiki-token').count()).toBe(0);
     report.checks.push(
       'long streamed block remains complete with plain fallback'
     );
@@ -881,7 +909,7 @@ if p.exists():
         if (block) {
           const rect = block.getBoundingClientRect();
           samples.push({ time, length: block.textContent.length, height: rect.height,
-            colored: Boolean(block.querySelector('span[style*="color"]')) });
+            colored: Boolean(block.querySelector('.shiki-token')) });
         }
         requestAnimationFrame(sample);
       };
@@ -927,7 +955,7 @@ if p.exists():
       samples: streamingMeasurement.samples,
     };
     report.streamedBlockHtml = await streamedBlock.evaluate((el) => el.innerHTML.slice(0, 2000));
-    await expect.poll(() => streamedBlock.locator('span[style*="color"]').count()).toBeGreaterThan(0);
+    await expect.poll(() => streamedBlock.locator('.shiki-token').count()).toBeGreaterThan(0);
     report.checks.push('20 streamed updates retain the final source; frame and long-task samples recorded');
     if (additional) {
       // Native live summaries are small active notes, then authoritative content
@@ -1025,6 +1053,38 @@ if p.exists():
         'live summary progress stops on completed authoritative summary and remains collapsible; narrow screen captured'
       );
     }
+    const finalMarkdown = 'Final GFM fixture\n\nColumn | Empty | Value\n--- | --- | ---\nrow | | answer';
+    const partial = envelope({
+      type: 'message',
+      data: {
+        message: { message_id: 'final-gfm', role: 'assistant', content: 'Final GFM fixture\n\nColumn | Empty | Value' },
+        final_output: false,
+      },
+    });
+    const final = envelope({
+      type: 'message',
+      data: {
+        message: { message_id: 'final-gfm', role: 'assistant', content: finalMarkdown },
+        final_output: true,
+      },
+    });
+    const frame = (event, replay) => JSON.stringify({ type: 'event', data: { event, replay } });
+    stream.send(frame(partial, false));
+    await expect(page.getByText('Final GFM fixture', { exact: true })).toBeVisible();
+    stream.send(frame(final, false));
+    initialReplay.push(frame(final, true));
+    const finalView = page.locator('.markdown-preview').filter({ hasText: 'Final GFM fixture' });
+    await expect(finalView.locator('table tbody td')).toHaveText(['row', '', 'answer']);
+    const completedReplays = report.socketEvents.filter((event) => event === 'ready').length;
+    await stream.close({ code: 1012, reason: 'Markdown replay fixture' });
+    await expect.poll(() => report.socketEvents.filter((event) => event === 'ready').length, { timeout: 30000 }).toBeGreaterThan(completedReplays);
+    await expect(finalView).toHaveCount(1);
+    await expect(finalView.locator('table tbody td')).toHaveText(['row', '', 'answer']);
+    const finalRow = page.locator('[data-row-index]').filter({ has: finalView }).last();
+    await finalRow.hover();
+    await finalRow.getByRole('button', { name: /Markdownとしてコピー|Copy as Markdown/ }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(finalMarkdown);
+    report.checks.push('final GFM table and empty cell survive fixture socket reconnect and history replay, with exact source copy');
   }
   expect(report.errors).toEqual([]);
   expect(report.consoleErrors).toEqual([]);

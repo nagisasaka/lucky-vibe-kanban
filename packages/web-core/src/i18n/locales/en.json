@@ -1944,6 +1944,7 @@
         "unknown": "User"
       },
       "markdownEditor": {
+        "conversionError": "Markdown could not be converted. Your last valid text was kept.",
         "content": "Markdown content",
         "editor": "Markdown editor",
         "copied": "Copied!",

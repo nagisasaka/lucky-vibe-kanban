@@ -152,6 +152,7 @@ function Fixture() {
   const [title, setTitle] = useState('本文と目次');
   const [key, setKey] = useState('first');
   const [editing, setEditing] = useState(false);
+  const [locked, setLocked] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const api = window as any;
@@ -163,6 +164,7 @@ function Fixture() {
   api.changeTitle = setTitle;
   api.switchDocument = (next = 'second') => setKey(next);
   api.setEditing = setEditing;
+  api.setLocked = setLocked;
   api.setTheme = setTheme;
   api.currentValue = value;
   api.sourceAttachment = '[sample.txt](.lvk/attachments/sample.txt)';
@@ -183,12 +185,17 @@ function Fixture() {
                 api.changes.push(v);
                 setValue(v);
               }}
-              disabled={!editing}
+              disabled={!editing || locked}
+              inputLocked={editing && locked}
+              onCmdEnter={() => { api.submittedMarkdown = value; }}
+              resolveLocalLink={(url) => url.startsWith('src/') &&
+                decodeURIComponent(url) === 'src/example path.ts#L2'
+                ? () => { api.localLink = decodeURIComponent(url); }
+                : undefined}
               readingStyle="document"
               outline
               contentKey={key}
               localAttachments={attachments}
-              preserveCopySource
               findMatchingDiffPath={(text) =>
                 text === 'src/example.ts' ? text : null
               }
@@ -252,7 +259,6 @@ function Fixture() {
                 value={content}
                 disabled
                 className={className}
-                preserveCopySource
               />
             )}
           />

@@ -1,9 +1,9 @@
 import { unified } from 'unified';
 import { parseFragment, type DefaultTreeAdapterMap } from 'parse5';
 import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
+import { markdownGrammar } from './markdownGrammar';
 
-const parser = unified().use(remarkParse).use(remarkGfm);
+const parser = unified().use(remarkParse).use(markdownGrammar);
 
 type SpeechNode = {
   type: string;

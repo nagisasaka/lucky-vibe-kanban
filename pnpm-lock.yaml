@@ -67,27 +67,9 @@ importers:
       '@hello-pangea/dnd':
         specifier: ^18.0.1
         version: 18.0.1(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@lexical/code':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
-      '@lexical/link':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
-      '@lexical/list':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
-      '@lexical/markdown':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
       '@lexical/react':
-        specifier: 0.53.0
-        version: 0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
-      '@lexical/rich-text':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
-      '@lexical/table':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -197,8 +179,8 @@ importers:
         specifier: ^11.1.3
         version: 11.1.3
       lexical:
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       lodash:
         specifier: ^4.17.21
         version: 4.17.21
@@ -351,23 +333,23 @@ importers:
         specifier: ^18.0.1
         version: 18.0.1(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@lexical/code':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/link':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/list':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
-      '@lexical/markdown':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
+      '@lexical/mdast':
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/react':
-        specifier: 0.53.0
-        version: 0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
+        specifier: 0.54.0
+        version: 0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
       '@lexical/table':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -420,11 +402,26 @@ importers:
         specifier: ^6.0.4
         version: 6.0.4(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       lexical:
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       lucide-react:
         specifier: ^0.541.0
         version: 0.541.0(react@18.3.1)
+      mdast-util-from-markdown:
+        specifier: 2.1.0
+        version: 2.1.0
+      mdast-util-gfm-autolink-literal:
+        specifier: 2.0.1
+        version: 2.0.1
+      mdast-util-gfm-footnote:
+        specifier: 2.1.0
+        version: 2.1.0
+      mdast-util-to-markdown:
+        specifier: 2.2.6
+        version: 2.2.6
+      micromark-extension-gfm-footnote:
+        specifier: 2.1.0
+        version: 2.1.0
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -520,32 +517,29 @@ importers:
         specifier: ^18.0.1
         version: 18.0.1(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@lexical/code':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/code-shiki':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/extension':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/link':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/list':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
-      '@lexical/markdown':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/react':
-        specifier: 0.53.0
-        version: 0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
+        specifier: 0.54.0
+        version: 0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
       '@lexical/rich-text':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/table':
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -661,8 +655,8 @@ importers:
         specifier: ^11.1.3
         version: 11.1.3
       lexical:
-        specifier: 0.53.0
-        version: 0.53.0(typescript@5.9.2)
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       lodash:
         specifier: ^4.17.21
         version: 4.17.21
@@ -711,6 +705,12 @@ importers:
       rehype-sanitize:
         specifier: ^6.0.0
         version: 6.0.0
+      remark-cjk-friendly:
+        specifier: 2.3.4
+        version: 2.3.4(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.2)(unified@11.0.5)
+      remark-cjk-friendly-gfm-strikethrough:
+        specifier: 2.3.3
+        version: 2.3.3(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.2)(unified@11.0.5)
       remark-gfm:
         specifier: ^4.0.0
         version: 4.0.1
@@ -766,6 +766,9 @@ importers:
       '@types/lodash':
         specifier: ^4.17.20
         version: 4.17.20
+      '@types/mdast':
+        specifier: ^4.0.4
+        version: 4.0.4
       '@types/react':
         specifier: ^18.2.43
         version: 18.3.23
@@ -1377,48 +1380,48 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lexical/a11y@0.53.0':
-    resolution: {integrity: sha512-Xmi6TDF7mkhxYMO7GNN1G5mgdNRN5mMKcvMk7zIWnteXIuBJ4li5LgYXDvnCfYU/qrkocIBQhlJNqaiXzvtktA==}
+  '@lexical/a11y@0.54.0':
+    resolution: {integrity: sha512-8EwNRqtJH4mjO3N80d8v9Dvjq9E5k2LyGW50qRSIS8rSJ43SES3yJXU6SoQ+DttBa3oPqaNXgZioev1nhHc7fw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/clipboard@0.53.0':
-    resolution: {integrity: sha512-QkSu7wiLtiNCoHBJzdcwmAD91Xz+Q29gPHcLwgk6NqTk255KBhqMEV2KHa87sJKHU4zBQMmhc52QkoaU3GkDxA==}
+  '@lexical/clipboard@0.54.0':
+    resolution: {integrity: sha512-VupGunOxipYTzjBDS4xPveFtQn1ooOuVpDuIoP8V6S44BZ68aHZssX92PuBFwZQUR4IPsGo3Fl3k4xnfpL3Pjw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/code-core@0.53.0':
-    resolution: {integrity: sha512-u684OEtS6lb5IQKeFFAPlNfWhdcnKi2ZctOEgK5o2rHd01FF0pG/J57gbTzcpwnyfw98s6c5SnBuxTAXA7EWsA==}
+  '@lexical/code-core@0.54.0':
+    resolution: {integrity: sha512-qJDJ/NkNY3VaENyTSH5Q6kjSfXYpwKRFk0xYC9zwjudRU5x73hYTeN+jJR+06OdX9bD81LmkZuMIMNTTEzMpNA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/code-shiki@0.53.0':
-    resolution: {integrity: sha512-l8EtCANSvjjSOayGcITTPadSwg6S3i4D8DXntR4j6zg41yU2Nt4iK+LCRxaDPda9pUIMU1zxlyqAEiPItJIEJg==}
+  '@lexical/code-shiki@0.54.0':
+    resolution: {integrity: sha512-lXUcSGVsolUilapz+bsYYrmV0i/XtC27PB5nvqS8YHd0R/97V5xsk7x6azJteNbEpiG6g31dTLkBO9TtcZ052g==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/code@0.53.0':
-    resolution: {integrity: sha512-j27qAWUQJ5NTKwfq9NaBwuM5ljC85zmrOUGqSmmSCxlatoA/P7WmK7BEk2zvI3pxC0drY0RvjnXQ6xy79a08VA==}
+  '@lexical/code@0.54.0':
+    resolution: {integrity: sha512-+fob1Rlj6Zc77saEDsT9rOuf+FfUs5DIPaKnrCQA79IO7zhcdtivawRc3dziqvnYFlsgpOhUMUwFZZeUOHGxeQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/devtools-core@0.53.0':
-    resolution: {integrity: sha512-CBKNXTXz+k7csz5BfFS5SeeR8p5MdRAZZ/eSp5iPvmphBMujgnEz/U8+cmK60mglH4nofoUjhBZ5iVyY28uohA==}
+  '@lexical/devtools-core@0.54.0':
+    resolution: {integrity: sha512-XhUpMVTcHGEI1OXbRFlbaOq2yIUqiTWFE/K7XY+5hnHyN/cnUAkYJBMe/R4fGWtYLVv+rapZKDSXq42klIjkAQ==}
     peerDependencies:
       react: '>=18.x'
       react-dom: '>=18.x'
@@ -1427,104 +1430,112 @@ packages:
       typescript:
         optional: true
 
-  '@lexical/dragon@0.53.0':
-    resolution: {integrity: sha512-pulm9Nwg7Cl0tvrJesWGyRFVjUgs0C4gKJ/IBnssYAMP1Sk2Y4vVn5Bw0YJ75ChHa76VNPajUn7jDhLW9BWD2A==}
+  '@lexical/dragon@0.54.0':
+    resolution: {integrity: sha512-zjmA0BnqznyGh2ZXsiF8DDoICOAbPxIMNAJybagv5lJNEC0/6AQ8raQd21ne9nR4A7yYW0WuRwpFp6evEJfJQg==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/extension@0.53.0':
-    resolution: {integrity: sha512-+qjF79P6sBCggg/A5jmQRfQK8CEIXiUK7ndWcbm5m6y/ZOafakBhcjj2yfaxxnM+zPrvj7GZeyHbGpc6/lXENQ==}
+  '@lexical/extension@0.54.0':
+    resolution: {integrity: sha512-nlRfsVIHPPrabriuXB+mTE873UezYYc8ApPgXna4PKXh5KfB3VpAv5C/7CeCVdWGs6Cz+Xw7LaBCXeF8TLC9RA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/hashtag@0.53.0':
-    resolution: {integrity: sha512-ZYw82Gj5pDFqhsqRhubiSV6Jv62Iib2pMC+Lu4oHhKox6azh+FtxLNdqoDTp9iCXGaz3YHMuIrZvtl5qYK/UYw==}
+  '@lexical/hashtag@0.54.0':
+    resolution: {integrity: sha512-hylOXRxDWptmzjjchJwMvrCu0UY6pVDODJafGusZK2TtnsAjNaYt5G8OAC2PwwS+xmaAK3Zu34MObxvoDCYY5Q==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/history@0.53.0':
-    resolution: {integrity: sha512-MyNM9jSVLlloKTrka+3X6tRtjAruzsSKkvezq/R/mvsjlXoxLW/6bi4QE0RZtba8Ma4ZwZs6/gpmN4O1P9T+EQ==}
+  '@lexical/history@0.54.0':
+    resolution: {integrity: sha512-g8s8bL/5UOP9icrfzGkHJy3Dqwg4Nr8LS2mGAog1He1rkY0XOztv9YCkigky0bEl9YJ2rHocn+JPeRBem6rtiw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/html@0.53.0':
-    resolution: {integrity: sha512-QTA+r1+7UleNFb3puIBEp2ENL3Qw4VMayYKO0hoDpr+adyzUNZapIlVVkB4no4Bc4ei5wt9EJK7r4g0G1lfEAw==}
+  '@lexical/html@0.54.0':
+    resolution: {integrity: sha512-cRtVu/QIlGJBJV26UaBjSXoW5wr1W3hoBgOYlMUfHgi0cihLzcMpo2FvJ6dmtkYcW3ASrf9QzSTIIeavk0pGKw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/internal@0.53.0':
-    resolution: {integrity: sha512-ORSbMXwae0X1SeSsqywx9Lw0Bf8/rJNZzKdQp6uMVGGwgM6Ul+cCAjsKYlG7cnhJILJwYoi2a5+ZK4Y+KFAxlg==}
+  '@lexical/internal@0.54.0':
+    resolution: {integrity: sha512-Ff8khGK84sTcuFaRLB4A08sXFg26abucxHYK8ZBX4Biu3KqsqZrQ3K5LvAtRu1gTyeBTmXMcw9CwZ9bMoRRSNQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/link@0.53.0':
-    resolution: {integrity: sha512-2oEeCTzwtN3EGPN+RcCdorWDn1WuC8GWKl1kWUdbUtJyEqjLtOj97dY1uSPFA+i6BxlDQoUjkl4H+UUfjgJfYw==}
+  '@lexical/link@0.54.0':
+    resolution: {integrity: sha512-bw+y+LGUeRcAfNj5oO6DSSucGggYJbXlLwMXMbWK67xrPWV2cypLbFH4ASw5g4VYaWa5RrakET60HyVzA4UXkQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/list@0.53.0':
-    resolution: {integrity: sha512-wW+ufz4W40v+/fk2F98yxS8fXfmP1qOrEf5EPCmmV+lqxZ3FEPgN0JwPv8XUPF6/IaC8SyndT9eZgf4mJ1HCrQ==}
+  '@lexical/list@0.54.0':
+    resolution: {integrity: sha512-DFcqf0w89mqzTCbHh/i/Hy06d76GslJaV8Y2+viOQvaL/HdGIM6HYDFqGwtN1dG/jQ+LUpheNOjh7fVfAM3mMg==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/mark@0.53.0':
-    resolution: {integrity: sha512-b6CkBVl/bWa0ZP8P9FqDbRsi7HX0fWyfrLrvSSa/EOkiaydVZ5Npqac/fV8IqP5tUBwTohQms0H0nriJeBsnig==}
+  '@lexical/mark@0.54.0':
+    resolution: {integrity: sha512-K699fuBDbbsxB7MZakKbKhiseqplFZgXsdgsJNggjoVd4vkW1/FKch5sAHvxpSw6heTqDNEWshO6qy3AnsvJEA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/markdown@0.53.0':
-    resolution: {integrity: sha512-kQ/MlE/zaG2k5NtO+15QIOVPbDO9vwfW4JpNXads2fM2v4qQVjdvuEq+Elm6CjwVz/L7fDjT2JgUjg/Ozkpqkw==}
+  '@lexical/markdown@0.54.0':
+    resolution: {integrity: sha512-gEBocPEOkTKXt2oXORhQ23N8Z0okoOnqV59fDvhX7+vavIXx/MvZZKaDjfXrbHCCljpBNbHMLaTK8UnA3Iugtw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/overflow@0.53.0':
-    resolution: {integrity: sha512-8MSMCVlYEqtEOEf+fF1dBmg3nFwRQRxikFOOcTOs4KgKb3hLSCs9hMWdSuO1+DNciLT2rin4b5jXJJZ2cYTcRw==}
+  '@lexical/mdast@0.54.0':
+    resolution: {integrity: sha512-DQpl9vgdmcy1blxGgfF519+MNofXfbu229c2rq9I41yDS46hyQsMGQ1+gew1ALc99v7JFJbtGQ+xrQUL1hsuQA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/plain-text@0.53.0':
-    resolution: {integrity: sha512-5I1scAnq5Wc6l9a/aFOXuEyw7QA5pFMawD1ATmghI7ybGNciM7iODJTCrZK96RueBs3odpzLtEX2mjwy/PhovQ==}
+  '@lexical/overflow@0.54.0':
+    resolution: {integrity: sha512-ogZjCuarl8ZHVu4HDo6rzLeHtohv5FpIt0T8jGf84qYvb6pAfkixG1NzSVKpLKyqvL6nUENS3ljge48rr6jU1Q==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/react@0.53.0':
-    resolution: {integrity: sha512-LiTwacTsFwWFqh2cS01U3Ffe15ypzaBwkVcdcD47wN0mauwbNsZoGPumWKgvI69trBfF1MUeRQxEyO9EzWGuhw==}
+  '@lexical/plain-text@0.54.0':
+    resolution: {integrity: sha512-GgyeIPz0+cK2ayYlLkrf6gJUipVQnUIasbskcKK9/UeaWMeTkmYYUjCxed6DefsPDAlGQr+oxnhGrj32lWMrrA==}
+    peerDependencies:
+      typescript: '>=5.2'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  '@lexical/react@0.54.0':
+    resolution: {integrity: sha512-EyF4xQTo8ZW721t+1NXnjRAnwmfTXGPhesvJPdWhSObz5CpraWDxDWcDNgbAQHdBjo3kI/irJPMzsztVJJ69jg==}
     peerDependencies:
       react: '>=18.x'
       react-dom: '>=18.x'
@@ -1536,53 +1547,55 @@ packages:
       yjs:
         optional: true
 
-  '@lexical/rich-text@0.53.0':
-    resolution: {integrity: sha512-Hz7Ari2IbuY/BEO/Q4wMToPClvOCjEoKSNdhFCJePDfdnGUVSMOXLl4SGvKgC7aQB302Pc5hTysLPuS8XwxlSw==}
+  '@lexical/rich-text@0.54.0':
+    resolution: {integrity: sha512-A18YnTvhQ+KXsYM7O8/9bGFaqP+IOSL75PWy0+Fr81ukGaLysum7jXd17ECSxDg4SOy19v/SjFI4HvVGOtLyPg==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/selection@0.53.0':
-    resolution: {integrity: sha512-K7yTg/7PRZTKZ8UzzTC1tme4WEAz39vg4MqteHqrspmXFM3OubTXcANdXZFvMyzTDJ7g3sIoDkjD73kroDvO2Q==}
+  '@lexical/selection@0.54.0':
+    resolution: {integrity: sha512-u7wWMI3qtc+mlgRItzJQ5w+wIb4782HUkq9XCLxzBj3ptIg/re6hzSAtHjAitjSV1a2g1NE8WBgQjTtk7VfpEw==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/table@0.53.0':
-    resolution: {integrity: sha512-He2dAALEW7yvAon0t56m0tMF/oDYX/llHPM+oRc/BvAzpRkkFuV/0oGkJNoEZ1TFvK7tT0OSme0kYW3TLI2FZw==}
+  '@lexical/table@0.54.0':
+    resolution: {integrity: sha512-5LKpT8fXDjkVlqDVig7nHXf5TUWfof0bmB8ixFuQIjOKTCZmdFLbz4uV7/mtk6Xz3dUpCe7bXhvreIBhHPd1bA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/text@0.53.0':
-    resolution: {integrity: sha512-s0zWuQZH7MMl0tNb9qs+GptTv1459lBzsYV7UrrsPVuvD1otHgw3qE9rCSkv2C5oXkTy8MR7t14dFIgqybJhBQ==}
+  '@lexical/text@0.54.0':
+    resolution: {integrity: sha512-pkKo3YkosEFHvD5gJVrzlU2mM34nCXyrihZlAQKfgpQ7i7ikWHpTAHmXppolRtMLwNV8a+0wrewPC8sUPmHmuQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/utils@0.53.0':
-    resolution: {integrity: sha512-Uq+zEWPnX0eZqRw0gTe3NuPOduePHVmP0dQ3jyoi8JIN3HIQOIn5yTFGejX8j4M3RcYXwgsm89pNWflNWV/8tw==}
+  '@lexical/utils@0.54.0':
+    resolution: {integrity: sha512-VxW2iyWFaeEv2f9gRXR5QkDmvFwGhS55so06FHPHnVTaIDsN8YRkYVrTkl+HMN4jZcThXl7MPrkCbGl5xt2niA==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
       typescript:
         optional: true
 
-  '@lexical/yjs@0.53.0':
-    resolution: {integrity: sha512-5q5vwK3YRv6cBEhF54ATC09RsfVDW8uhRjgD7jcOcbiPvy5oZCsUI04PJs/V7+Nozr3ivmmtfqgBn/orHfbQeQ==}
+  '@lexical/yjs@0.54.0':
+    resolution: {integrity: sha512-ilzhkRJHu8FiZA0DOmxXu+W0+6/2nTHhQ1sEpTB1g5eZqLQBgByT2TexHO0o9kVpH0gTrRpV/7/e5SYlv1jDhQ==}
     peerDependencies:
       typescript: '>=5.2'
       yjs: '>=13.5.37'
     peerDependenciesMeta:
       typescript:
+        optional: true
+      yjs:
         optional: true
 
   '@lezer/common@1.5.0':
@@ -3680,6 +3693,10 @@ packages:
     resolution: {integrity: sha512-DyFP3BM/3YHTQOCUL/w0OZHR0lpKeGrxotcHWcqNEdnltqFwXVfhEBQ94eIo34AfQpo0rGki4cyIiftY06h2Fg==}
     engines: {node: 6.* || 8.* || >= 10.*}
 
+  get-east-asian-width@1.7.0:
+    resolution: {integrity: sha512-XjH1AECxf0giL2V1aU8vKyRR2ppRUb5c0EvT7zuJTokQ74bNo52zOtghqdWIqrhUD79fo3x0WfKZdOqxF6LG1Q==}
+    engines: {node: '>=18'}
+
   get-nonce@1.0.1:
     resolution: {integrity: sha512-FJhYRoDaiatfEkUK8HKlicmu/3SGFD51q3itKDGoSTysQJBnfOcxU5GxnhE1E6soB76MbT0MBtnKJuXyAx+96Q==}
     engines: {node: '>=6'}
@@ -3943,8 +3960,8 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
-  lexical@0.53.0:
-    resolution: {integrity: sha512-yAJJJsIkkfKVemlxC+akk1hJR+P7Zqzch+uTAJ1Wqq6H0o0TkjjaxCyaELd8M9OzWX07f9WOU6RJSyutcVewUw==}
+  lexical@0.54.0:
+    resolution: {integrity: sha512-yXOpv6g/XXxM1OPZHm0mdY3HQTmbDnrCZqvpGIaoACkVTt+jOK1dCMUxIHZFnHLDX1x2oUxzOHdT/wv4mzz5LQ==}
     peerDependencies:
       typescript: '>=5.2'
     peerDependenciesMeta:
@@ -4039,14 +4056,23 @@ packages:
   mdast-util-from-markdown@2.0.3:
     resolution: {integrity: sha512-W4mAWTvSlKvf8L6J+VN9yLSqQ9AOAAvHuoDAmPkz4dHf553m5gVj2ejadHJhoJmcmxEnOv6Pa8XJhpxE93kb8Q==}
 
+  mdast-util-from-markdown@2.1.0:
+    resolution: {integrity: sha512-KRLgmPaP2H1ul2bpoJkOS+9pAcDAAj9Nu1mqLnh8NLeJG5tlvj42TH80PIGBpROWlRXLk0lDrWNuZCFy/tsB4A==}
+
   mdast-util-gfm-autolink-literal@2.0.1:
     resolution: {integrity: sha512-5HVP2MKaP6L+G6YaxPNjuL0BPrq9orG3TsrZ9YXbA3vDw/ACI4MEsnoDpn6ZNm7GnZgtAcONJyPhOP8tNJQavQ==}
+
+  mdast-util-gfm-autolink-literal@2.1.2:
+    resolution: {integrity: sha512-rAlbZBGZfv2YRr6lSFGHTN305KkNawOYRRlbldFyPHnTlHJZwlGdzVwyIDvr3fxbhRbmJOSZc06c8H5Fgfu8Ng==}
 
   mdast-util-gfm-footnote@2.1.0:
     resolution: {integrity: sha512-sqpDWlsHn7Ac9GNZQMeUzPQSMzR6Wv0WKRNvQRg0KqHh02fpTz69Qc1QSseNX29bhz1ROIyNyxExfawVKTm1GQ==}
 
   mdast-util-gfm-strikethrough@2.0.0:
     resolution: {integrity: sha512-mKKb915TF+OC5ptj5bJ7WFRPdYtuHv0yTRxK2tJvi+BDqbkiG7h7u/9SI89nRAYcmap2xHQL9D+QG/6wSrTtXg==}
+
+  mdast-util-gfm-strikethrough@2.0.1:
+    resolution: {integrity: sha512-OuJHqvr455pwu2OaOrir7dbzqs4jlWKOtlu9L6GjcIjjQwNyw02VntQsr/Ek6/A13vgnXfUhBekWRUP1OkNivw==}
 
   mdast-util-gfm-table@2.0.0:
     resolution: {integrity: sha512-78UEvebzz/rJIxLvE7ZtDd/vIQ0RHv+3Mh5DR96p7cS7HsBhYIICDBCu8csTNWNO6tBWfqXPWekRuj2FNOGOZg==}
@@ -4072,8 +4098,26 @@ packages:
   mdast-util-to-hast@13.2.1:
     resolution: {integrity: sha512-cctsq2wp5vTsLIcaymblUriiTcZd0CwWtCbLvrOzYCDZoWyMNV8sZ7krj09FSnsiJi3WVsHLM4k6Dq/yaPyCXA==}
 
-  mdast-util-to-markdown@2.1.2:
-    resolution: {integrity: sha512-xj68wMTvGXVOKonmog6LwyJKrYXZPvlwabaryTjLh9LuvovB/KAH+kvi8Gjj+7rJjsFi23nkUxRQv1KqSroMqA==}
+  mdast-util-to-markdown-cjk-friendly-gfm-strikethrough@1.0.2:
+    resolution: {integrity: sha512-aidUweNq42Mok1p6KTJG7m0Ds0+njX3Sp6shhh3/VhwIkyWdn2SqEzkeiwJsK+Ksz0pL6vZUHrVFgFtyX9NMYg==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@types/mdast': '*'
+    peerDependenciesMeta:
+      '@types/mdast':
+        optional: true
+
+  mdast-util-to-markdown-cjk-friendly@1.0.2:
+    resolution: {integrity: sha512-1HCuZwTxQX3WfaNFk8PDb/VW8Ulvzn+nHD+W79Q9k5NXUSkGXH9Zv3eMJ4VI7GjZIz4Ff7WbruEFgMUaPmRJ8g==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@types/mdast': '*'
+    peerDependenciesMeta:
+      '@types/mdast':
+        optional: true
+
+  mdast-util-to-markdown@2.2.6:
+    resolution: {integrity: sha512-GDbyC4afP2aT/HEji0xCZw2EC3rx38tYMXPPM9nMPEVd9VF1876GjqxxIgne6IwrmywDRbMv4p1+uBNrmmAROA==}
 
   mdast-util-to-string@4.0.0:
     resolution: {integrity: sha512-0H44vDimn51F0YwvxSJSm0eCDOJTRlmN0R1yBh4HLj9wiV1Dn0QoXGbvFAWj2hSItVTlCmBF1hqKlIyUBVFLPg==}
@@ -4086,8 +4130,37 @@ packages:
     resolution: {integrity: sha512-4113TdXeLAsMruJ79OpFL5O8+LTFXhQqZ260rF3tgUmiNAtRm4Uume04I+65PRN6yZ69J4f8rVYWW8zRk65UYw==}
     engines: {node: '>=22.12.0'}
 
-  micromark-core-commonmark@2.0.3:
-    resolution: {integrity: sha512-RDBrHEMSxVFLg6xvnXmb1Ayr2WzLAWjeSATAoxwKYJV94TeNavgoIdA0a9ytzDSVzBy2YKFK+emCPOEibLeCrg==}
+  micromark-core-commonmark@2.0.4:
+    resolution: {integrity: sha512-wxEeE8v8XVvOrxn1TZj74qYhAtTQsSqufHVS3uNVyT1MupXxhyaHk8/9xDNPh9BmL77QNDgWTkZ3RsYHB2ry7w==}
+
+  micromark-extension-cjk-friendly-gfm-strikethrough@2.0.1:
+    resolution: {integrity: sha512-wVC0zwjJNqQeX+bb07YTPu/CvSAyCTafyYb7sMhX1r62/Lw5M/df3JyYaANyp8g15c1ypJRFSsookTqA1IDsUg==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      micromark: ^4.0.0
+      micromark-util-types: ^2.0.0
+    peerDependenciesMeta:
+      micromark-util-types:
+        optional: true
+
+  micromark-extension-cjk-friendly-util@3.0.1:
+    resolution: {integrity: sha512-GcbXqTTHOsiZHyF753oIddP/J2eH8j9zpyQPhkof6B2JNxfEJabnQqxbCgzJNuNes0Y2jTNJ3LiYPSXr6eJA8w==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      micromark-util-types: '*'
+    peerDependenciesMeta:
+      micromark-util-types:
+        optional: true
+
+  micromark-extension-cjk-friendly@2.0.2:
+    resolution: {integrity: sha512-/BqZNCkDWg3Hj9zEEcRitZ5uMF3X78qmBFuP17oAjnVDZ0+H1GHiDKMJZDpJsXasCHEn/kzl6QHozUiWgCHtPQ==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      micromark: ^4.0.0
+      micromark-util-types: ^2.0.0
+    peerDependenciesMeta:
+      micromark-util-types:
+        optional: true
 
   micromark-extension-gfm-autolink-literal@2.1.0:
     resolution: {integrity: sha512-oOg7knzhicgQ3t4QCjCWgTmfNhvQbDDnJeVu9v81r7NltNCVmhPy1fJRX27pISafdjL+SVc4d3l48Gb6pbRypw==}
@@ -4100,6 +4173,9 @@ packages:
 
   micromark-extension-gfm-table@2.1.1:
     resolution: {integrity: sha512-t2OU/dXXioARrC6yWfJ4hqB7rct14e8f7m0cbI5hUmDyyIlwv5vEtooptH8INkbLzOatzKuVbQmAYcbWoyz6Dg==}
+
+  micromark-extension-gfm-table@2.1.2:
+    resolution: {integrity: sha512-pRzm4kDTu0MjlmBkxmS9yYhw60nncfcEwu9NNdPFSQEFXS95ZKyIIyTSHu/o3ReBUrLKYEq+7YaXCRn/bPB4MA==}
 
   micromark-extension-gfm-tagfilter@2.0.0:
     resolution: {integrity: sha512-xHlTOmuCSotIA8TW1mDIM6X2O1SiX5P9IuDtqGonFhEK0qgRI4yeC6vMxEV2dgyr2TiD+2PQ10o+cOhdVAcwfg==}
@@ -4116,8 +4192,8 @@ packages:
   micromark-factory-label@2.0.1:
     resolution: {integrity: sha512-VFMekyQExqIW7xIChcXn4ok29YE3rnuyveW3wZQWWqF4Nv9Wk5rgJ99KzPvHjkmPXF93FXIbBp6YdW3t71/7Vg==}
 
-  micromark-factory-space@2.0.1:
-    resolution: {integrity: sha512-zRkxjtBxxLd2Sc0d+fbnEunsTj46SWXgXciZmHq0kDYGnck/ZSGj9/wULTV95uoeYiK5hRXP2mJ98Uo4cq/LQg==}
+  micromark-factory-space@2.1.0:
+    resolution: {integrity: sha512-fS8hnLIjnjvdQIj39Geug8wWsR0HrYZ43KShKxNfwT7t2LOHo/LbWZEzEaSOjwtjdCsjoE6syHhonEzW0zv0+Q==}
 
   micromark-factory-title@2.0.1:
     resolution: {integrity: sha512-5bZ+3CjhAd9eChYTHsjy6TGxpOFSKgKKJPJxr293jTbfry2KDoWkhBb6TcPVB4NmzaPhMs1Frm9AZH7OD4Cjzw==}
@@ -4143,6 +4219,9 @@ packages:
   micromark-util-decode-string@2.0.1:
     resolution: {integrity: sha512-nDV/77Fj6eH1ynwscYTOsbK7rR//Uj0bZXBwJZRfaLEJ1iGBR6kIfNmlNqaqJf649EP0F3NWNdeJi03elllNUQ==}
 
+  micromark-util-edit-map@1.0.0:
+    resolution: {integrity: sha512-Pa2ljlsEL6sVwFaYeyrOLSYbQt73JvGbPOYFq+9AElXiSnfI5Q4465RRZ1sHv7lDjDOnGRDDaqPXqClqWK/q1Q==}
+
   micromark-util-encode@2.0.1:
     resolution: {integrity: sha512-c3cVx2y4KqUnwopcO9b/SCdo2O67LwJJ/UyqGfbigahfegL9myoEFoDYZgkT7f36T0bLrM9hZTAaAyH+PCAXjw==}
 
@@ -4166,6 +4245,9 @@ packages:
 
   micromark-util-types@2.0.2:
     resolution: {integrity: sha512-Yw0ECSpJoViF1qTU4DC6NwtC4aWGt1EkzaQB8KPPyCRR8z9TWeV0HbEFGTO+ZY1wB22zmxnJqhPyTpOVCpeHTA==}
+
+  micromark-util-types@2.0.3:
+    resolution: {integrity: sha512-oxB2Ik03hI0gv+VNn9tnh1t1YEe9MDPptViAEgfdf3YQHsn0pzGTgCdlSCJXcwhqm8phaEuM7zeEu3QQzVBrPg==}
 
   micromark@4.0.2:
     resolution: {integrity: sha512-zpe98Q6kvavpCr1NPVSCMebCKfD7CA2NqZ+rykeNhONIJBpc1tFKt9hucLGwha3jNTNI8lHpctWJWoimVF4PfA==}
@@ -4558,6 +4640,26 @@ packages:
 
   rehype-sanitize@6.0.0:
     resolution: {integrity: sha512-CsnhKNsyI8Tub6L4sm5ZFsme4puGfc6pYylvXo1AeqaGbjOYyzNv3qZPwvs0oMJ39eryyeOdmxwUIo94IpEhqg==}
+
+  remark-cjk-friendly-gfm-strikethrough@2.3.3:
+    resolution: {integrity: sha512-UBujdRd1TTgr79iPdXhCnB9ag7kaM54FBCzTa/jLCNfZFGPyZCZb8G6yoCA0k4M3HTKDvilIVKvPxU6K/05dDw==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@types/mdast': ^4.0.0
+      unified: ^11.0.0
+    peerDependenciesMeta:
+      '@types/mdast':
+        optional: true
+
+  remark-cjk-friendly@2.3.4:
+    resolution: {integrity: sha512-xhBzjXkumeN5tKXXg6k/THSCZCP6AYV6+wSxnCsPTkxHt60bb9Yk0IWhdD87CFaDCiTqd86LKHtVObcJTmgcow==}
+    engines: {node: '>=18'}
+    peerDependencies:
+      '@types/mdast': ^4.0.0
+      unified: ^11.0.0
+    peerDependenciesMeta:
+      '@types/mdast':
+        optional: true
 
   remark-gfm@4.0.1:
     resolution: {integrity: sha512-1quofZ2RQ9EWdeN34S79+KExV1764+wCUGop5CPL1WGdD0ocPpu91lzPGbwWMECpEpd42kJGQwzRfyov9j4yNg==}
@@ -5748,261 +5850,294 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.0
 
-  '@lexical/a11y@0.53.0(typescript@5.9.2)':
+  '@lexical/a11y@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/clipboard@0.53.0(typescript@5.9.2)':
+  '@lexical/clipboard@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/list': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/list': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
       '@types/trusted-types': 2.0.7
-      lexical: 0.53.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/code-core@0.53.0(typescript@5.9.2)':
+  '@lexical/code-core@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/code-shiki@0.53.0(typescript@5.9.2)':
+  '@lexical/code-shiki@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/code-core': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
+      '@lexical/code-core': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
       '@shikijs/core': 4.6.0
       '@shikijs/engine-javascript': 4.6.0
       '@shikijs/langs': 4.6.0
       '@shikijs/themes': 4.6.0
-      lexical: 0.53.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
       shiki: 4.6.0
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/code@0.53.0(typescript@5.9.2)':
+  '@lexical/code@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/code-core': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/code-core': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/devtools-core@0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)':
+  '@lexical/devtools-core@0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)':
     dependencies:
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/link': 0.53.0(typescript@5.9.2)
-      '@lexical/mark': 0.53.0(typescript@5.9.2)
-      '@lexical/table': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/link': 0.54.0(typescript@5.9.2)
+      '@lexical/mark': 0.54.0(typescript@5.9.2)
+      '@lexical/table': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/dragon@0.53.0(typescript@5.9.2)':
+  '@lexical/dragon@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/extension@0.53.0(typescript@5.9.2)':
+  '@lexical/extension@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
       '@preact/signals-core': 1.14.5
-      lexical: 0.53.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/hashtag@0.53.0(typescript@5.9.2)':
+  '@lexical/hashtag@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/text': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/text': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/history@0.53.0(typescript@5.9.2)':
+  '@lexical/history@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/html@0.53.0(typescript@5.9.2)':
+  '@lexical/html@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/internal@0.53.0(typescript@5.9.2)':
+  '@lexical/internal@0.54.0(typescript@5.9.2)':
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/link@0.53.0(typescript@5.9.2)':
+  '@lexical/link@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/a11y': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/a11y': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/list@0.53.0(typescript@5.9.2)':
+  '@lexical/list@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/mark@0.53.0(typescript@5.9.2)':
+  '@lexical/mark@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/markdown@0.53.0(typescript@5.9.2)':
+  '@lexical/markdown@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/code-core': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/link': 0.53.0(typescript@5.9.2)
-      '@lexical/list': 0.53.0(typescript@5.9.2)
-      '@lexical/rich-text': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      '@lexical/text': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/code-core': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/link': 0.54.0(typescript@5.9.2)
+      '@lexical/list': 0.54.0(typescript@5.9.2)
+      '@lexical/rich-text': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      '@lexical/text': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/overflow@0.53.0(typescript@5.9.2)':
+  '@lexical/mdast@0.54.0(typescript@5.9.2)':
     dependencies:
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/code-core': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/link': 0.54.0(typescript@5.9.2)
+      '@lexical/list': 0.54.0(typescript@5.9.2)
+      '@lexical/rich-text': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      '@lexical/table': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      '@types/mdast': 4.0.4
+      lexical: 0.54.0(typescript@5.9.2)
+      mdast-util-from-markdown: 2.1.0
+      mdast-util-gfm-autolink-literal: 2.1.2
+      mdast-util-gfm-strikethrough: 2.0.1
+      mdast-util-gfm-table: 2.0.0
+      mdast-util-gfm-task-list-item: 2.0.0
+      mdast-util-to-markdown: 2.2.6
+      mdast-util-to-string: 4.0.0
+      micromark: 4.0.2
+      micromark-core-commonmark: 2.0.4
+      micromark-extension-gfm-autolink-literal: 2.1.0
+      micromark-extension-gfm-strikethrough: 2.1.0
+      micromark-extension-gfm-table: 2.1.2
+      micromark-extension-gfm-task-list-item: 2.1.0
+      micromark-util-types: 2.0.2
     optionalDependencies:
       typescript: 5.9.2
+    transitivePeerDependencies:
+      - supports-color
 
-  '@lexical/plain-text@0.53.0(typescript@5.9.2)':
+  '@lexical/overflow@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/clipboard': 0.53.0(typescript@5.9.2)
-      '@lexical/dragon': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/react@0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)':
+  '@lexical/plain-text@0.54.0(typescript@5.9.2)':
+    dependencies:
+      '@lexical/clipboard': 0.54.0(typescript@5.9.2)
+      '@lexical/dragon': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
+    optionalDependencies:
+      typescript: 5.9.2
+
+  '@lexical/react@0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)':
     dependencies:
       '@floating-ui/react': 0.27.20(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@lexical/a11y': 0.53.0(typescript@5.9.2)
-      '@lexical/devtools-core': 0.53.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)
-      '@lexical/dragon': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/hashtag': 0.53.0(typescript@5.9.2)
-      '@lexical/history': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/link': 0.53.0(typescript@5.9.2)
-      '@lexical/list': 0.53.0(typescript@5.9.2)
-      '@lexical/mark': 0.53.0(typescript@5.9.2)
-      '@lexical/markdown': 0.53.0(typescript@5.9.2)
-      '@lexical/overflow': 0.53.0(typescript@5.9.2)
-      '@lexical/plain-text': 0.53.0(typescript@5.9.2)
-      '@lexical/rich-text': 0.53.0(typescript@5.9.2)
-      '@lexical/table': 0.53.0(typescript@5.9.2)
-      '@lexical/text': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      '@lexical/yjs': 0.53.0(typescript@5.9.2)(yjs@13.6.27)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/a11y': 0.54.0(typescript@5.9.2)
+      '@lexical/devtools-core': 0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)
+      '@lexical/dragon': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/hashtag': 0.54.0(typescript@5.9.2)
+      '@lexical/history': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/link': 0.54.0(typescript@5.9.2)
+      '@lexical/list': 0.54.0(typescript@5.9.2)
+      '@lexical/mark': 0.54.0(typescript@5.9.2)
+      '@lexical/markdown': 0.54.0(typescript@5.9.2)
+      '@lexical/overflow': 0.54.0(typescript@5.9.2)
+      '@lexical/plain-text': 0.54.0(typescript@5.9.2)
+      '@lexical/rich-text': 0.54.0(typescript@5.9.2)
+      '@lexical/table': 0.54.0(typescript@5.9.2)
+      '@lexical/text': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      '@lexical/yjs': 0.54.0(typescript@5.9.2)(yjs@13.6.27)
+      lexical: 0.54.0(typescript@5.9.2)
       react: 18.3.1
       react-dom: 18.3.1(react@18.3.1)
     optionalDependencies:
       typescript: 5.9.2
       yjs: 13.6.27
 
-  '@lexical/rich-text@0.53.0(typescript@5.9.2)':
+  '@lexical/rich-text@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/a11y': 0.53.0(typescript@5.9.2)
-      '@lexical/clipboard': 0.53.0(typescript@5.9.2)
-      '@lexical/dragon': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/a11y': 0.54.0(typescript@5.9.2)
+      '@lexical/clipboard': 0.54.0(typescript@5.9.2)
+      '@lexical/dragon': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/selection@0.53.0(typescript@5.9.2)':
+  '@lexical/selection@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/table@0.53.0(typescript@5.9.2)':
+  '@lexical/table@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/clipboard': 0.53.0(typescript@5.9.2)
-      '@lexical/extension': 0.53.0(typescript@5.9.2)
-      '@lexical/html': 0.53.0(typescript@5.9.2)
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/utils': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/clipboard': 0.54.0(typescript@5.9.2)
+      '@lexical/extension': 0.54.0(typescript@5.9.2)
+      '@lexical/html': 0.54.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/utils': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/text@0.53.0(typescript@5.9.2)':
+  '@lexical/text@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/utils@0.53.0(typescript@5.9.2)':
+  '@lexical/utils@0.54.0(typescript@5.9.2)':
     dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
-  '@lexical/yjs@0.53.0(typescript@5.9.2)(yjs@13.6.27)':
+  '@lexical/yjs@0.54.0(typescript@5.9.2)(yjs@13.6.27)':
     dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
-      '@lexical/selection': 0.53.0(typescript@5.9.2)
-      lexical: 0.53.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
+      '@lexical/selection': 0.54.0(typescript@5.9.2)
+      lexical: 0.54.0(typescript@5.9.2)
+    optionalDependencies:
+      typescript: 5.9.2
       yjs: 13.6.27
-    optionalDependencies:
-      typescript: 5.9.2
 
   '@lezer/common@1.5.0': {}
 
@@ -8258,6 +8393,8 @@ snapshots:
 
   get-caller-file@2.0.5: {}
 
+  get-east-asian-width@1.7.0: {}
+
   get-nonce@1.0.1: {}
 
   get-tsconfig@4.13.6:
@@ -8507,7 +8644,8 @@ snapshots:
 
   isexe@2.0.0: {}
 
-  isomorphic.js@0.2.5: {}
+  isomorphic.js@0.2.5:
+    optional: true
 
   jackspeak@3.4.3:
     dependencies:
@@ -8568,15 +8706,16 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
-  lexical@0.53.0(typescript@5.9.2):
+  lexical@0.54.0(typescript@5.9.2):
     dependencies:
-      '@lexical/internal': 0.53.0(typescript@5.9.2)
+      '@lexical/internal': 0.54.0(typescript@5.9.2)
     optionalDependencies:
       typescript: 5.9.2
 
   lib0@0.2.117:
     dependencies:
       isomorphic.js: 0.2.5
+    optional: true
 
   lilconfig@3.1.3: {}
 
@@ -8653,7 +8792,24 @@ snapshots:
       micromark-util-decode-string: 2.0.1
       micromark-util-normalize-identifier: 2.0.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
+      unist-util-stringify-position: 4.0.0
+    transitivePeerDependencies:
+      - supports-color
+
+  mdast-util-from-markdown@2.1.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      '@types/unist': 3.0.3
+      decode-named-character-reference: 1.3.0
+      devlop: 1.1.0
+      mdast-util-to-string: 4.0.0
+      micromark: 4.0.2
+      micromark-util-decode-numeric-character-reference: 2.0.2
+      micromark-util-decode-string: 2.0.1
+      micromark-util-normalize-identifier: 2.0.1
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
       unist-util-stringify-position: 4.0.0
     transitivePeerDependencies:
       - supports-color
@@ -8666,12 +8822,20 @@ snapshots:
       mdast-util-find-and-replace: 3.0.2
       micromark-util-character: 2.1.1
 
+  mdast-util-gfm-autolink-literal@2.1.2:
+    dependencies:
+      '@types/mdast': 4.0.4
+      ccount: 2.0.1
+      devlop: 1.1.0
+      mdast-util-find-and-replace: 3.0.2
+      micromark-util-character: 2.1.1
+
   mdast-util-gfm-footnote@2.1.0:
     dependencies:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
       micromark-util-normalize-identifier: 2.0.1
     transitivePeerDependencies:
       - supports-color
@@ -8680,7 +8844,15 @@ snapshots:
     dependencies:
       '@types/mdast': 4.0.4
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
+    transitivePeerDependencies:
+      - supports-color
+
+  mdast-util-gfm-strikethrough@2.0.1:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-from-markdown: 2.0.3
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8690,7 +8862,7 @@ snapshots:
       devlop: 1.1.0
       markdown-table: 3.0.4
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8699,7 +8871,7 @@ snapshots:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8711,7 +8883,7 @@ snapshots:
       mdast-util-gfm-strikethrough: 2.0.0
       mdast-util-gfm-table: 2.0.0
       mdast-util-gfm-task-list-item: 2.0.0
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8722,7 +8894,7 @@ snapshots:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8735,7 +8907,7 @@ snapshots:
       ccount: 2.0.1
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
       parse-entities: 4.0.2
       stringify-entities: 4.0.4
       unist-util-stringify-position: 4.0.0
@@ -8750,7 +8922,7 @@ snapshots:
       '@types/mdast': 4.0.4
       devlop: 1.1.0
       mdast-util-from-markdown: 2.0.3
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -8771,15 +8943,40 @@ snapshots:
       unist-util-visit: 5.1.0
       vfile: 6.0.3
 
-  mdast-util-to-markdown@2.1.2:
+  mdast-util-to-markdown-cjk-friendly-gfm-strikethrough@1.0.2(@types/mdast@4.0.4)(micromark-util-types@2.0.3):
+    dependencies:
+      mdast-util-gfm-strikethrough: 2.0.1
+      mdast-util-to-markdown: 2.2.6
+      mdast-util-to-markdown-cjk-friendly: 1.0.2(@types/mdast@4.0.4)(micromark-util-types@2.0.3)
+    optionalDependencies:
+      '@types/mdast': 4.0.4
+    transitivePeerDependencies:
+      - micromark-util-types
+      - supports-color
+
+  mdast-util-to-markdown-cjk-friendly@1.0.2(@types/mdast@4.0.4)(micromark-util-types@2.0.3):
+    dependencies:
+      mdast-util-to-markdown: 2.2.6
+      micromark-extension-cjk-friendly-util: 3.0.1(micromark-util-types@2.0.3)
+      micromark-util-character: 2.1.1
+      micromark-util-classify-character: 2.0.1
+      micromark-util-html-tag-name: 2.0.1
+    optionalDependencies:
+      '@types/mdast': 4.0.4
+    transitivePeerDependencies:
+      - micromark-util-types
+
+  mdast-util-to-markdown@2.2.6:
     dependencies:
       '@types/mdast': 4.0.4
       '@types/unist': 3.0.3
       longest-streak: 3.1.0
       mdast-util-phrasing: 4.1.0
       mdast-util-to-string: 4.0.0
+      micromark-util-character: 2.1.1
       micromark-util-classify-character: 2.0.1
       micromark-util-decode-string: 2.0.1
+      micromark-util-html-tag-name: 2.0.1
       unist-util-visit: 5.1.0
       zwitch: 2.0.4
 
@@ -8814,42 +9011,75 @@ snapshots:
       stylis: 4.3.6
       ts-dedent: 2.2.0
 
-  micromark-core-commonmark@2.0.3:
+  micromark-core-commonmark@2.0.4:
     dependencies:
       decode-named-character-reference: 1.3.0
       devlop: 1.1.0
       micromark-factory-destination: 2.0.1
       micromark-factory-label: 2.0.1
-      micromark-factory-space: 2.0.1
+      micromark-factory-space: 2.1.0
       micromark-factory-title: 2.0.1
       micromark-factory-whitespace: 2.0.1
       micromark-util-character: 2.1.1
       micromark-util-chunked: 2.0.1
       micromark-util-classify-character: 2.0.1
+      micromark-util-edit-map: 1.0.0
       micromark-util-html-tag-name: 2.0.1
       micromark-util-normalize-identifier: 2.0.1
       micromark-util-resolve-all: 2.0.1
       micromark-util-subtokenize: 2.1.0
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
+
+  micromark-extension-cjk-friendly-gfm-strikethrough@2.0.1(micromark-util-types@2.0.3)(micromark@4.0.2):
+    dependencies:
+      devlop: 1.1.0
+      get-east-asian-width: 1.7.0
+      micromark: 4.0.2
+      micromark-extension-cjk-friendly-util: 3.0.1(micromark-util-types@2.0.3)
+      micromark-util-character: 2.1.1
+      micromark-util-chunked: 2.0.1
+      micromark-util-resolve-all: 2.0.1
+      micromark-util-symbol: 2.0.1
+    optionalDependencies:
+      micromark-util-types: 2.0.3
+
+  micromark-extension-cjk-friendly-util@3.0.1(micromark-util-types@2.0.3):
+    dependencies:
+      get-east-asian-width: 1.7.0
+      micromark-util-character: 2.1.1
+      micromark-util-symbol: 2.0.1
+    optionalDependencies:
+      micromark-util-types: 2.0.3
+
+  micromark-extension-cjk-friendly@2.0.2(micromark-util-types@2.0.3)(micromark@4.0.2):
+    dependencies:
+      devlop: 1.1.0
+      micromark: 4.0.2
+      micromark-extension-cjk-friendly-util: 3.0.1(micromark-util-types@2.0.3)
+      micromark-util-chunked: 2.0.1
+      micromark-util-resolve-all: 2.0.1
+      micromark-util-symbol: 2.0.1
+    optionalDependencies:
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm-autolink-literal@2.1.0:
     dependencies:
       micromark-util-character: 2.1.1
       micromark-util-sanitize-uri: 2.0.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm-footnote@2.1.0:
     dependencies:
       devlop: 1.1.0
-      micromark-core-commonmark: 2.0.3
-      micromark-factory-space: 2.0.1
+      micromark-core-commonmark: 2.0.4
+      micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-normalize-identifier: 2.0.1
       micromark-util-sanitize-uri: 2.0.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm-strikethrough@2.1.0:
     dependencies:
@@ -8858,27 +9088,35 @@ snapshots:
       micromark-util-classify-character: 2.0.1
       micromark-util-resolve-all: 2.0.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm-table@2.1.1:
     dependencies:
       devlop: 1.1.0
-      micromark-factory-space: 2.0.1
+      micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
+
+  micromark-extension-gfm-table@2.1.2:
+    dependencies:
+      devlop: 1.1.0
+      micromark-factory-space: 2.1.0
+      micromark-util-character: 2.1.1
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm-tagfilter@2.0.0:
     dependencies:
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm-task-list-item@2.1.0:
     dependencies:
       devlop: 1.1.0
-      micromark-factory-space: 2.0.1
+      micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-extension-gfm@3.0.0:
     dependencies:
@@ -8889,44 +9127,44 @@ snapshots:
       micromark-extension-gfm-tagfilter: 2.0.0
       micromark-extension-gfm-task-list-item: 2.1.0
       micromark-util-combine-extensions: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-factory-destination@2.0.1:
     dependencies:
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-factory-label@2.0.1:
     dependencies:
       devlop: 1.1.0
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
-  micromark-factory-space@2.0.1:
+  micromark-factory-space@2.1.0:
     dependencies:
       micromark-util-character: 2.1.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-factory-title@2.0.1:
     dependencies:
-      micromark-factory-space: 2.0.1
+      micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-factory-whitespace@2.0.1:
     dependencies:
-      micromark-factory-space: 2.0.1
+      micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-util-character@2.1.1:
     dependencies:
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-util-chunked@2.0.1:
     dependencies:
@@ -8936,12 +9174,12 @@ snapshots:
     dependencies:
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-util-combine-extensions@2.0.1:
     dependencies:
       micromark-util-chunked: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-util-decode-numeric-character-reference@2.0.2:
     dependencies:
@@ -8954,6 +9192,10 @@ snapshots:
       micromark-util-decode-numeric-character-reference: 2.0.2
       micromark-util-symbol: 2.0.1
 
+  micromark-util-edit-map@1.0.0:
+    dependencies:
+      micromark-util-types: 2.0.3
+
   micromark-util-encode@2.0.1: {}
 
   micromark-util-html-tag-name@2.0.1: {}
@@ -8964,7 +9206,7 @@ snapshots:
 
   micromark-util-resolve-all@2.0.1:
     dependencies:
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-util-sanitize-uri@2.0.1:
     dependencies:
@@ -8977,11 +9219,13 @@ snapshots:
       devlop: 1.1.0
       micromark-util-chunked: 2.0.1
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
 
   micromark-util-symbol@2.0.1: {}
 
   micromark-util-types@2.0.2: {}
+
+  micromark-util-types@2.0.3: {}
 
   micromark@4.0.2:
     dependencies:
@@ -8989,8 +9233,8 @@ snapshots:
       debug: 4.4.3
       decode-named-character-reference: 1.3.0
       devlop: 1.1.0
-      micromark-core-commonmark: 2.0.3
-      micromark-factory-space: 2.0.1
+      micromark-core-commonmark: 2.0.4
+      micromark-factory-space: 2.1.0
       micromark-util-character: 2.1.1
       micromark-util-chunked: 2.0.1
       micromark-util-combine-extensions: 2.0.1
@@ -9001,7 +9245,7 @@ snapshots:
       micromark-util-sanitize-uri: 2.0.1
       micromark-util-subtokenize: 2.1.0
       micromark-util-symbol: 2.0.1
-      micromark-util-types: 2.0.2
+      micromark-util-types: 2.0.3
     transitivePeerDependencies:
       - supports-color
 
@@ -9372,6 +9616,29 @@ snapshots:
       '@types/hast': 3.0.4
       hast-util-sanitize: 5.0.2
 
+  remark-cjk-friendly-gfm-strikethrough@2.3.3(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.2)(unified@11.0.5):
+    dependencies:
+      mdast-util-to-markdown-cjk-friendly-gfm-strikethrough: 1.0.2(@types/mdast@4.0.4)(micromark-util-types@2.0.3)
+      micromark-extension-cjk-friendly-gfm-strikethrough: 2.0.1(micromark-util-types@2.0.3)(micromark@4.0.2)
+      unified: 11.0.5
+    optionalDependencies:
+      '@types/mdast': 4.0.4
+    transitivePeerDependencies:
+      - micromark
+      - micromark-util-types
+      - supports-color
+
+  remark-cjk-friendly@2.3.4(@types/mdast@4.0.4)(micromark-util-types@2.0.3)(micromark@4.0.2)(unified@11.0.5):
+    dependencies:
+      mdast-util-to-markdown-cjk-friendly: 1.0.2(@types/mdast@4.0.4)(micromark-util-types@2.0.3)
+      micromark-extension-cjk-friendly: 2.0.2(micromark-util-types@2.0.3)(micromark@4.0.2)
+      unified: 11.0.5
+    optionalDependencies:
+      '@types/mdast': 4.0.4
+    transitivePeerDependencies:
+      - micromark
+      - micromark-util-types
+
   remark-gfm@4.0.1:
     dependencies:
       '@types/mdast': 4.0.4
@@ -9403,7 +9670,7 @@ snapshots:
   remark-stringify@11.0.0:
     dependencies:
       '@types/mdast': 4.0.4
-      mdast-util-to-markdown: 2.1.2
+      mdast-util-to-markdown: 2.2.6
       unified: 11.0.5
 
   require-directory@2.1.1: {}
@@ -9975,6 +10242,7 @@ snapshots:
   yjs@13.6.27:
     dependencies:
       lib0: 0.2.117
+    optional: true
 
   yocto-queue@0.1.0: {}
 

@@ -1,10 +1,11 @@
+import { $createTextNode, $setState } from 'lexical';
+import { markdownImageSource } from '../lib/markdownDecoration';
+import { toMarkdown } from 'mdast-util-to-markdown';
 import { formatFileSize } from '../lib/formatFileSize';
-import { $getNodeByKey } from 'lexical';
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { NodeKey, SerializedLexicalNode, Spread } from 'lexical';
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
+import { SerializedLexicalNode, Spread } from 'lexical';
 import { Download, File, HelpCircle, Loader2, X } from 'lucide-react';
 import { useWorkspaceAttachment } from './useWorkspaceAttachment';
 import {
@@ -43,6 +44,7 @@ export interface CreateImageNodeOptions {
 export interface ImageData {
   src: string;
   altText: string;
+  title?: string | null;
 }
 
 export type SerializedImageNode = Spread<
@@ -115,246 +117,222 @@ function useAttachmentUrl(
   };
 }
 
-export function createImageNode(options: CreateImageNodeOptions) {
-  function ImageComponent({
-    data,
-    nodeKey,
-    onDoubleClickEdit,
-  }: {
-    data: ImageData;
-    nodeKey: NodeKey;
-    onDoubleClickEdit: (event: React.MouseEvent) => void;
-  }): JSX.Element {
-    const { t, i18n } = useTranslation('common');
-    const { src, altText } = data;
-    const [editor] = useLexicalComposerContext();
+export function ImageMarkdownCard({
+  data,
+  options,
+  onDoubleClickEdit,
+  onRemove,
+}: {
+  data: ImageData;
+  options: CreateImageNodeOptions;
+  onDoubleClickEdit?: (event: React.MouseEvent) => void;
+  onRemove?: (event: React.MouseEvent) => void;
+}): JSX.Element {
+  const { t, i18n } = useTranslation('common');
+  const { src, altText } = data;
 
-    const isVibeImage = src.startsWith('.lvk/attachments/');
-    const isPendingAttachment = src.startsWith('pending-attachment://');
-    const isAttachment = isPendingAttachment || src.startsWith('attachment://');
-    const attachmentId =
-      !isPendingAttachment && isAttachment
-        ? src.replace('attachment://', '')
-        : null;
-    const {
-      localAttachment,
+  const isVibeImage = src.startsWith('.lvk/attachments/');
+  const isPendingAttachment = src.startsWith('pending-attachment://');
+  const isAttachment = isPendingAttachment || src.startsWith('attachment://');
+  const attachmentId =
+    !isPendingAttachment && isAttachment
+      ? src.replace('attachment://', '')
+      : null;
+  const {
+    localAttachment,
+    metadata,
+    isLoading: loading,
+    unavailable,
+  } = useWorkspaceAttachment(src);
+  const isImageAttachment =
+    isAttachment &&
+    (localAttachment?.mime_type?.startsWith('image/') ||
+      isImageLikeFileName(altText));
+
+  const { url: thumbnailUrl, loading: attachmentLoading } = useAttachmentUrl(
+    isImageAttachment && !localAttachment ? attachmentId : null,
+    'thumbnail',
+    options.fetchAttachmentUrl
+  );
+  const { url: fullSizeUrl } = useAttachmentUrl(
+    localAttachment ? null : attachmentId,
+    'file',
+    options.fetchAttachmentUrl
+  );
+
+  const workspaceDisplayName =
+    metadata?.file_name || localAttachment?.file_name || altText || src;
+  const isWorkspaceImage =
+    isVibeImage &&
+    ((localAttachment?.mime_type?.startsWith('image/') ?? false) ||
+      isImageLikeFileName(workspaceDisplayName));
+  const showDownloadButton = Boolean(
+    (isAttachment &&
+      (localAttachment?.proxy_url || fullSizeUrl || metadata?.proxy_url)) ||
+      (!isWorkspaceImage && metadata?.proxy_url)
+  );
+
+  const handleClick = useCallback(
+    (event: React.MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      const localAttachmentUrl = localAttachment?.proxy_url ?? null;
+
+      if (isAttachment && (localAttachmentUrl || fullSizeUrl)) {
+        const resolvedFullSizeUrl = localAttachmentUrl || fullSizeUrl;
+        if (!resolvedFullSizeUrl) return;
+
+        if (isImageAttachment && (localAttachmentUrl || thumbnailUrl)) {
+          options.openImagePreview({
+            imageUrl: resolvedFullSizeUrl,
+            altText,
+            fileName: altText || undefined,
+          });
+        } else {
+          window.open(resolvedFullSizeUrl, '_blank', 'noopener,noreferrer');
+        }
+        return;
+      }
+
+      if (metadata?.exists && metadata.proxy_url) {
+        if (isWorkspaceImage) {
+          options.openImagePreview({
+            imageUrl: metadata.proxy_url,
+            altText,
+            fileName: metadata.file_name ?? undefined,
+            format: metadata.format ?? undefined,
+            sizeBytes: metadata.size_bytes,
+          });
+        } else {
+          window.open(metadata.proxy_url, '_blank', 'noopener,noreferrer');
+        }
+      }
+    },
+    [
+      isAttachment,
+      localAttachment?.proxy_url,
+      fullSizeUrl,
+      isImageAttachment,
+      thumbnailUrl,
       metadata,
-      isLoading: loading,
-      unavailable,
-    } = useWorkspaceAttachment(src);
-    const isImageAttachment =
-      isAttachment &&
-      (localAttachment?.mime_type?.startsWith('image/') ||
-        isImageLikeFileName(altText));
+      isWorkspaceImage,
+      altText,
+      options,
+    ]
+  );
 
-    const { url: thumbnailUrl, loading: attachmentLoading } = useAttachmentUrl(
-      isImageAttachment && !localAttachment ? attachmentId : null,
-      'thumbnail',
-      options.fetchAttachmentUrl
-    );
-    const { url: fullSizeUrl } = useAttachmentUrl(
-      localAttachment ? null : attachmentId,
-      'file',
-      options.fetchAttachmentUrl
-    );
+  const handleDownload = useCallback(
+    (event: React.MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
 
-    const workspaceDisplayName =
-      metadata?.file_name || localAttachment?.file_name || altText || src;
-    const isWorkspaceImage =
-      isVibeImage &&
-      ((localAttachment?.mime_type?.startsWith('image/') ?? false) ||
-        isImageLikeFileName(workspaceDisplayName));
-    const showDownloadButton = Boolean(
-      (isAttachment &&
-        (localAttachment?.proxy_url || fullSizeUrl || metadata?.proxy_url)) ||
-        (!isWorkspaceImage && metadata?.proxy_url)
-    );
+      const downloadUrl =
+        localAttachment?.proxy_url ??
+        fullSizeUrl ??
+        (!isWorkspaceImage ? (metadata?.proxy_url ?? null) : null);
+      if (!downloadUrl) return;
 
-    const handleClick = useCallback(
-      (event: React.MouseEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
+      downloadBlobUrl(downloadUrl, altText || 'attachment').catch((error) => {
+        console.error('Failed to download attachment:', error);
+      });
+    },
+    [
+      localAttachment?.proxy_url,
+      fullSizeUrl,
+      isWorkspaceImage,
+      metadata,
+      altText,
+    ]
+  );
 
-        const localAttachmentUrl = localAttachment?.proxy_url ?? null;
+  let thumbnailContent: React.ReactNode;
+  let displayName: string;
+  let metadataLine: string | null = null;
 
-        if (isAttachment && (localAttachmentUrl || fullSizeUrl)) {
-          const resolvedFullSizeUrl = localAttachmentUrl || fullSizeUrl;
-          if (!resolvedFullSizeUrl) return;
+  if (isAttachment) {
+    const previewUrl = localAttachment?.proxy_url ?? thumbnailUrl;
 
-          if (isImageAttachment && (localAttachmentUrl || thumbnailUrl)) {
-            options.openImagePreview({
-              imageUrl: resolvedFullSizeUrl,
-              altText,
-              fileName: altText || undefined,
-            });
-          } else {
-            window.open(resolvedFullSizeUrl, '_blank', 'noopener,noreferrer');
-          }
-          return;
-        }
-
-        if (metadata?.exists && metadata.proxy_url) {
-          if (isWorkspaceImage) {
-            options.openImagePreview({
-              imageUrl: metadata.proxy_url,
-              altText,
-              fileName: metadata.file_name ?? undefined,
-              format: metadata.format ?? undefined,
-              sizeBytes: metadata.size_bytes,
-            });
-          } else {
-            window.open(metadata.proxy_url, '_blank', 'noopener,noreferrer');
-          }
-        }
-      },
-      [
-        isAttachment,
-        localAttachment?.proxy_url,
-        fullSizeUrl,
-        isImageAttachment,
-        thumbnailUrl,
-        metadata,
-        isWorkspaceImage,
-        altText,
-      ]
-    );
-
-    const handleDownload = useCallback(
-      (event: React.MouseEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        const downloadUrl =
-          localAttachment?.proxy_url ??
-          fullSizeUrl ??
-          (!isWorkspaceImage ? (metadata?.proxy_url ?? null) : null);
-        if (!downloadUrl) return;
-
-        downloadBlobUrl(downloadUrl, altText || 'attachment').catch((error) => {
-          console.error('Failed to download attachment:', error);
-        });
-      },
-      [
-        localAttachment?.proxy_url,
-        fullSizeUrl,
-        isWorkspaceImage,
-        metadata,
-        altText,
-      ]
-    );
-
-    const handleDelete = useCallback(
-      (event: React.MouseEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (!editor.isEditable()) return;
-
-        editor.update(() => {
-          const node = $getNodeByKey(nodeKey);
-          if (node) {
-            node.remove();
-          }
-        });
-      },
-      [editor, nodeKey]
-    );
-
-    let thumbnailContent: React.ReactNode;
-    let displayName: string;
-    let metadataLine: string | null = null;
-
-    if (isAttachment) {
-      const previewUrl = localAttachment?.proxy_url ?? thumbnailUrl;
-
-      if (isImageAttachment && !localAttachment && attachmentLoading) {
-        thumbnailContent = (
-          <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-            <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
-          </div>
-        );
-      } else if (isImageAttachment && previewUrl) {
-        thumbnailContent = (
-          <img
-            src={previewUrl}
-            alt={altText}
-            className="w-10 h-10 object-cover rounded flex-shrink-0"
-            draggable={false}
-          />
-        );
-      } else {
-        thumbnailContent = (
-          <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-            <File className="w-5 h-5 text-muted-foreground" />
-          </div>
-        );
-      }
-      displayName = truncatePath(
-        altText || t('kanban.imageAttachmentNameFallback')
+    if (isImageAttachment && !localAttachment && attachmentLoading) {
+      thumbnailContent = (
+        <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
+          <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
+        </div>
       );
-      if (!isImageAttachment) {
-        const format = altText.split('.').pop()?.trim();
-        metadataLine = format ? format.toUpperCase() : null;
+    } else if (isImageAttachment && previewUrl) {
+      thumbnailContent = (
+        <img
+          src={previewUrl}
+          alt={altText}
+          className="w-10 h-10 object-cover rounded flex-shrink-0"
+          draggable={false}
+        />
+      );
+    } else {
+      thumbnailContent = (
+        <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
+          <File className="w-5 h-5 text-muted-foreground" />
+        </div>
+      );
+    }
+    displayName = truncatePath(
+      altText || t('kanban.imageAttachmentNameFallback')
+    );
+    if (!isImageAttachment) {
+      const format = altText.split('.').pop()?.trim();
+      metadataLine = format ? format.toUpperCase() : null;
+    }
+  } else if (isVibeImage && !unavailable) {
+    if (!isWorkspaceImage) {
+      thumbnailContent = (
+        <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
+          <File className="w-5 h-5 text-muted-foreground" />
+        </div>
+      );
+      displayName = truncatePath(workspaceDisplayName);
+      const parts: string[] = [];
+      if (metadata?.format) {
+        parts.push(metadata.format.toUpperCase());
       }
-    } else if (isVibeImage && !unavailable) {
-      if (!isWorkspaceImage) {
-        thumbnailContent = (
-          <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-            <File className="w-5 h-5 text-muted-foreground" />
-          </div>
-        );
-        displayName = truncatePath(workspaceDisplayName);
-        const parts: string[] = [];
-        if (metadata?.format) {
-          parts.push(metadata.format.toUpperCase());
-        }
-        const sizeText = formatFileSize(
-          metadata?.size_bytes,
-          i18n.resolvedLanguage ?? i18n.language
-        );
-        if (sizeText) {
-          parts.push(sizeText);
-        }
-        metadataLine = parts.length > 0 ? parts.join(' · ') : null;
-      } else if (loading) {
-        thumbnailContent = (
-          <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-            <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
-          </div>
-        );
-        displayName = truncatePath(src);
-      } else if (metadata?.exists && metadata.proxy_url) {
-        thumbnailContent = (
-          <img
-            src={metadata.proxy_url}
-            alt={altText}
-            className="w-10 h-10 object-cover rounded flex-shrink-0"
-            draggable={false}
-          />
-        );
-        displayName = truncatePath(workspaceDisplayName);
+      const sizeText = formatFileSize(
+        metadata?.size_bytes,
+        i18n.resolvedLanguage ?? i18n.language
+      );
+      if (sizeText) {
+        parts.push(sizeText);
+      }
+      metadataLine = parts.length > 0 ? parts.join(' · ') : null;
+    } else if (loading) {
+      thumbnailContent = (
+        <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
+          <Loader2 className="w-5 h-5 text-muted-foreground animate-spin" />
+        </div>
+      );
+      displayName = truncatePath(src);
+    } else if (metadata?.exists && metadata.proxy_url) {
+      thumbnailContent = (
+        <img
+          src={metadata.proxy_url}
+          alt={altText}
+          className="w-10 h-10 object-cover rounded flex-shrink-0"
+          draggable={false}
+        />
+      );
+      displayName = truncatePath(workspaceDisplayName);
 
-        const parts: string[] = [];
-        if (metadata.format) {
-          parts.push(metadata.format.toUpperCase());
-        }
-        const sizeText = formatFileSize(
-          metadata.size_bytes,
-          i18n.resolvedLanguage ?? i18n.language
-        );
-        if (sizeText) {
-          parts.push(sizeText);
-        }
-        if (parts.length > 0) {
-          metadataLine = parts.join(' · ');
-        }
-      } else {
-        thumbnailContent = (
-          <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-            <HelpCircle className="w-5 h-5 text-muted-foreground" />
-          </div>
-        );
-        displayName = truncatePath(src);
+      const parts: string[] = [];
+      if (metadata.format) {
+        parts.push(metadata.format.toUpperCase());
+      }
+      const sizeText = formatFileSize(
+        metadata.size_bytes,
+        i18n.resolvedLanguage ?? i18n.language
+      );
+      if (sizeText) {
+        parts.push(sizeText);
+      }
+      if (parts.length > 0) {
+        metadataLine = parts.join(' · ');
       }
     } else {
       thumbnailContent = (
@@ -362,70 +340,95 @@ export function createImageNode(options: CreateImageNodeOptions) {
           <HelpCircle className="w-5 h-5 text-muted-foreground" />
         </div>
       );
-      displayName = truncatePath(altText || src);
+      displayName = truncatePath(src);
     }
-
-    if (unavailable || (isAttachment && !attachmentLoading && !fullSizeUrl)) {
-      metadataLine = t('kanban.attachments.unavailable');
-    }
-
-    return (
-      <span
-        className="group relative inline-flex items-center gap-1.5 pl-1.5 pr-5 py-1 ml-0.5 mr-0.5 bg-muted rounded border cursor-pointer border-border hover:border-muted-foreground transition-colors align-bottom"
-        onClick={handleClick}
-        onDoubleClick={onDoubleClickEdit}
-        role="button"
-        tabIndex={0}
-      >
-        {thumbnailContent}
-        <span className="flex flex-col min-w-0">
-          <span className="text-xs text-muted-foreground truncate max-w-[120px]">
-            {displayName}
-          </span>
-          {metadataLine && (
-            <span className="text-[10px] text-muted-foreground/70 truncate max-w-[120px]">
-              {metadataLine}
-            </span>
-          )}
-        </span>
-        {editor.isEditable() && (
-          <button
-            onClick={handleDelete}
-            className="absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            aria-label={t('kanban.removeImage')}
-            type="button"
-          >
-            <X className="w-2.5 h-2.5 text-background" />
-          </button>
-        )}
-        {showDownloadButton ? (
-          <button
-            onClick={handleDownload}
-            className={
-              editor.isEditable()
-                ? 'absolute top-1 right-6 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
-                : 'absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
-            }
-            aria-label={t('kanban.downloadAttachment')}
-            type="button"
-          >
-            <Download className="w-2.5 h-2.5 text-background" />
-          </button>
-        ) : null}
-      </span>
+  } else {
+    thumbnailContent = (
+      <div className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
+        <HelpCircle className="w-5 h-5 text-muted-foreground" />
+      </div>
     );
+    displayName = truncatePath(altText || src);
   }
 
+  if (unavailable || (isAttachment && !attachmentLoading && !fullSizeUrl)) {
+    metadataLine = t('kanban.attachments.unavailable');
+  }
+
+  return (
+    <span
+      className="group relative inline-flex items-center gap-1.5 pl-1.5 pr-5 py-1 ml-0.5 mr-0.5 bg-muted rounded border cursor-pointer border-border hover:border-muted-foreground transition-colors align-bottom"
+      onClick={handleClick}
+      onDoubleClick={onDoubleClickEdit}
+      role="button"
+      tabIndex={0}
+    >
+      {thumbnailContent}
+      <span className="flex flex-col min-w-0">
+        <span className="markdown-resource-label text-xs text-muted-foreground truncate max-w-[120px]">
+          {displayName}
+        </span>
+        {metadataLine && (
+          <span className="text-[10px] text-muted-foreground/70 truncate max-w-[120px]">
+            {metadataLine}
+          </span>
+        )}
+      </span>
+      {onRemove && (
+        <button
+          onClick={onRemove}
+          className="absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+          aria-label={t('kanban.removeImage')}
+          type="button"
+        >
+          <X className="w-2.5 h-2.5 text-background" />
+        </button>
+      )}
+      {showDownloadButton ? (
+        <button
+          onClick={handleDownload}
+          className={
+            onRemove
+              ? 'absolute top-1 right-6 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
+              : 'absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
+          }
+          aria-label={t('kanban.downloadAttachment')}
+          type="button"
+        >
+          <Download className="w-2.5 h-2.5 text-background" />
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+export function imageMdast({ src, altText, title }: ImageData) {
+  return { type: 'image' as const, url: src, alt: altText, title };
+}
+
+export function imageMarkdown(data: ImageData) {
+  return toMarkdown({
+    type: 'root',
+    children: [
+      {
+        type: 'paragraph',
+        children: [imageMdast(data)],
+      },
+    ],
+  }).trimEnd();
+}
+
+export function createImageNode(options: CreateImageNodeOptions) {
   const config: DecoratorNodeConfig<ImageData> = {
     type: 'image',
-    serialization: {
-      format: 'inline',
-      pattern: /!\[((?:\\.|[^\]\\])*)\]\(([^)]+)\)/,
-      trigger: ')',
-      serialize: (data) => `![${data.altText}](${data.src})`,
-      deserialize: (match) => ({ src: match[2], altText: match[1] }),
-    },
-    component: ImageComponent,
+    source: imageMarkdown,
+    $edit: (data) =>
+      $setState(
+        $createTextNode(imageMarkdown(data)),
+        markdownImageSource,
+        true
+      ),
+    component: (props) => <ImageMarkdownCard {...props} options={options} />,
     domStyle: {
       display: 'inline-block',
       paddingLeft: '2px',
@@ -462,9 +465,8 @@ export function createImageNode(options: CreateImageNodeOptions) {
 
   return {
     ImageNode: result.Node,
-    $createImageNode: (src: string, altText: string) =>
-      result.createNode({ src, altText }),
+    $createImageNode: (src: string, altText: string, title?: string | null) =>
+      result.createNode({ src, altText, title }),
     $isImageNode: result.isNode,
-    IMAGE_TRANSFORMER: result.transformers[0],
   };
 }

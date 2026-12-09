@@ -152,6 +152,19 @@ test("collapsed activity, editor focus during updates, and IME submission", asyn
     await page.waitForFunction(
       () => document.querySelector("#composer").textContent === "",
     );
+    await composer.fill("変換前の下書き");
+    await page.evaluate(() => {
+      window.failNextLoad = true;
+      window.setValue("置き換え候補");
+    });
+    await page.waitForFunction(() => window.conversionError);
+    assert.equal(await composer.textContent(), "変換前の下書き");
+    await composer.press("Control+Enter");
+    assert.equal(await page.evaluate(() => window.submissions), 1);
+    await page.evaluate(() => window.setValue("変換前の下書き"));
+    await page.waitForFunction(() => !window.conversionError);
+    await composer.press("Control+Enter");
+    assert.equal(await page.evaluate(() => window.submissions), 2);
     for (const text of [
       "検索結果",
       "ファイルの内容",

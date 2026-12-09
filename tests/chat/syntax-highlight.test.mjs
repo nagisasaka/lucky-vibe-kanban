@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { build } from 'esbuild';
+import { build } from '../build-fixture.mjs';
 import { chromium } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +13,7 @@ test('chat syntax preserves streamed, unknown, plain and long text without movin
     write: false,
     format: 'iife',
     jsx: 'automatic',
+    alias: { '@': fileURLToPath(new URL('../../packages/web-core/src', import.meta.url)) },
     nodePaths: [
       fileURLToPath(
         new URL('../../packages/web-core/node_modules', import.meta.url)
@@ -32,7 +33,7 @@ test('chat syntax preserves streamed, unknown, plain and long text without movin
     // Loaded history must highlight on mount, before any streamed update.
     await page.waitForFunction(() =>
       document.querySelector(
-        '#markdown code[data-language="json"] [class*="syntax-"]'
+        '#markdown code[data-language="json"] .shiki-token'
       )
     );
     assert.equal(
@@ -106,10 +107,9 @@ test('chat syntax preserves streamed, unknown, plain and long text without movin
           code.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
           return code.textContent === source;
         }, source);
-        assert.equal(
-          (await page.locator('#markdown [class*="syntax-"]').count()) > 0,
+        await page.waitForFunction(
+          (highlighted) => Boolean(document.querySelector('#markdown .shiki-token')) === highlighted,
           highlighted,
-          language
         );
       }
     }

@@ -1,38 +1,20 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { LexicalComposer } from "@lexical/react/LexicalComposer";
+import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionComposer";
+import { editorExtension } from "../markdown/editor-extension.fixture";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
-import { TRANSFORMERS } from "@lexical/markdown";
-import { HeadingNode, QuoteNode } from "@lexical/rich-text";
-import { ListNode, ListItemNode } from "@lexical/list";
-import { CodeNode } from "@lexical/code";
-import { LinkNode } from "@lexical/link";
 import { PasteMarkdownPlugin } from "../../packages/ui/src/components/PasteMarkdownPlugin";
 
+const markdown = editorExtension();
 createRoot(document.getElementById("root")!).render(
-  <LexicalComposer
-    initialConfig={{
-      namespace: "browser-paste",
-      nodes: [
-        HeadingNode,
-        QuoteNode,
-        ListNode,
-        ListItemNode,
-        CodeNode,
-        LinkNode,
-      ],
-      onError: (error) => {
-        throw error;
-      },
-    }}
-  >
+  <LexicalExtensionComposer extension={markdown.extension} contentEditable={null}>
     <RichTextPlugin
       contentEditable={<ContentEditable aria-label="Editor" />}
       placeholder={null}
       ErrorBoundary={LexicalErrorBoundary}
     />
-    <PasteMarkdownPlugin transformers={TRANSFORMERS} />
-  </LexicalComposer>,
+    <PasteMarkdownPlugin $parse={markdown.$parse} />
+  </LexicalExtensionComposer>,
 );

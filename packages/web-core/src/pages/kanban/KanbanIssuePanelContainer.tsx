@@ -986,6 +986,7 @@ export function KanbanIssuePanelContainer({
             <>
               <ProjectIssueEditor
                 {...props}
+                inputLocked={isSubmitting}
                 projectId={projectId}
                 renderMermaid
               />
@@ -1008,6 +1009,7 @@ export function KanbanIssuePanelContainer({
                     }
                     onCmdEnter={props.onCmdEnter}
                     disabled={props.disabled}
+                    inputLocked
                     placeholder={t('issueVersions.optionalMarkdown')}
                     className="min-h-[2rem]"
                     renderMermaid

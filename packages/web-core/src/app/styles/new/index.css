@@ -1464,7 +1464,8 @@ html {
   margin-block: 0 var(--markdown-gap);
 }
 .markdown-body .md-paragraph,
-.markdown-body .md-quote {
+.markdown-body .md-quote,
+.markdown-body--scoped p {
   white-space: pre-wrap;
 }
 .markdown-body :is(h1, h2, h3, h4, h5, h6) {
@@ -1573,16 +1574,6 @@ html {
 }
 .markdown-body .markdown-code-block > code {
   font-size: inherit;
-}
-.markdown-body .markdown-code-block:has(> [data-mermaid-preview]) {
-  background: none;
-  padding: 0;
-  white-space: normal;
-  font: inherit;
-}
-.markdown-body .markdown-code-block:has(> [data-mermaid-preview])
-  > :not([data-mermaid-preview]) {
-  display: none;
 }
 .markdown-body--github .markdown-code-block {
   white-space: pre-wrap;
@@ -1801,4 +1792,29 @@ html {
   .workspace-question-attention:hover {
     animation: none;
   }
+}
+
+.wysiwyg .md-check-item {
+  list-style: none;
+  position: relative;
+  padding-inline-start: 1.4em;
+}
+.wysiwyg .md-check-item::before {
+  content: '☐';
+  position: absolute;
+  inset-inline-start: 0;
+  width: 1.1em;
+  cursor: pointer;
+}
+.wysiwyg .md-check-item[aria-checked='true']::before {
+  content: '☑';
+}
+.wysiwyg .md-check-item:focus-visible::before {
+  outline: 2px solid hsl(var(--brand));
+  outline-offset: 2px;
+}
+
+.markdown-body del .markdown-resource-label,
+.wysiwyg del .markdown-resource-label {
+  text-decoration: line-through;
 }

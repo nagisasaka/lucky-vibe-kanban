@@ -5,16 +5,10 @@ import {
   COMMAND_PRIORITY_LOW,
   $getSelection,
   $isRangeSelection,
-  $createParagraphNode,
-  $setSelection,
+  type LexicalNode,
 } from 'lexical';
-import {
-  $convertFromMarkdownString,
-  type Transformer,
-} from '@lexical/markdown';
-
 type Props = {
-  transformers: Transformer[];
+  $parse: (markdown: string) => LexicalNode[];
 };
 
 /**
@@ -25,7 +19,7 @@ type Props = {
  * - CMD+V with plain text: Convert markdown to formatted nodes, insert at cursor
  * - CMD+SHIFT+V: Insert plain text as-is (raw paste)
  */
-export function PasteMarkdownPlugin({ transformers }: Props) {
+export function PasteMarkdownPlugin({ $parse }: Props) {
   const [editor] = useLexicalComposerContext();
   const shiftHeldRef = useRef(false);
 
@@ -82,31 +76,12 @@ export function PasteMarkdownPlugin({ transformers }: Props) {
           const selection = $getSelection();
           if (!$isRangeSelection(selection)) return;
 
-          // CMD+V: Convert markdown and insert at cursor
-          // Save selection before any operations that might corrupt it
-          const savedSelection = selection.clone();
-
           try {
-            const tempContainer = $createParagraphNode();
-            // Note: $convertFromMarkdownString internally calls selectStart() on the container,
-            // which corrupts the current selection - that's why we clone it above
-            $convertFromMarkdownString(plainText, transformers, tempContainer);
-
-            // Restore selection that was corrupted by $convertFromMarkdownString
-            $setSelection(savedSelection);
-
-            const nodes = tempContainer.getChildren();
-            if (nodes.length === 0) {
-              savedSelection.insertRawText(plainText);
-              return;
-            }
-
-            savedSelection.insertNodes(nodes);
+            const nodes = $parse(plainText);
+            if (nodes.length) selection.insertNodes(nodes);
+            else selection.insertRawText(plainText);
           } catch {
-            // Fallback to raw text on error - restore selection first to ensure
-            // we have a valid selection context for the fallback
-            $setSelection(savedSelection);
-            savedSelection.insertRawText(plainText);
+            selection.insertRawText(plainText);
           }
         });
         shiftHeldRef.current = false;
@@ -120,7 +95,7 @@ export function PasteMarkdownPlugin({ transformers }: Props) {
       window.removeEventListener('keyup', handleKeyUp, true);
       unregisterPaste();
     };
-  }, [editor, transformers]);
+  }, [editor, $parse]);
 
   return null;
 }

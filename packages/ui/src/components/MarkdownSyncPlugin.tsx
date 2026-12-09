@@ -1,113 +1,151 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type MutableRefObject } from 'react';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
-  $convertToMarkdownString,
-  $convertFromMarkdownString,
-  type Transformer,
-  type TextMatchTransformer,
-} from '@lexical/markdown';
-import { $getRoot, type EditorState } from 'lexical';
-import { $getPlainText, $setPlainText } from '../lib/plainTextEditor';
+  $addUpdateTag,
+  $createParagraphNode,
+  $getRoot,
+  SKIP_DOM_SELECTION_TAG,
+  type EditorState,
+  type LexicalNode,
+  type LexicalEditor,
+} from 'lexical';
+import { $getPlainText } from '../lib/plainTextEditor';
+import {
+  $isMarkdownBlockDecorator,
+  $serializeMarkdown,
+} from './markdown-editor-extension';
 
-const NO_ATTACHMENTS: readonly TextMatchTransformer[] = [];
-
-type MarkdownSyncPluginProps = {
+type Props = {
   value: string;
   plainText?: boolean;
-  plainTextAttachments?: readonly TextMatchTransformer[];
+  $load: (value: string) => void;
   onChange?: (markdown: string) => void;
-  onEditorStateChange?: (state: EditorState) => void;
+  onError?: (error: unknown) => void;
+  submitValueRef?: MutableRefObject<(() => boolean) | undefined>;
   editable: boolean;
-  transformers: Transformer[];
 };
 
-/**
- * Handles bidirectional markdown synchronization between Lexical editor and external state.
- *
- * Uses an internal ref to prevent infinite update loops during bidirectional sync.
- */
+const SYNC_TAG = 'markdown-sync';
+
+export function $replaceMarkdown(nodes: LexicalNode[]) {
+  const root = $getRoot();
+  root.clear();
+  // Keep a text position at document edges and between inert blocks.
+  nodes.forEach((node, index) => {
+    if (
+      $isMarkdownBlockDecorator(node) &&
+      (index === 0 || $isMarkdownBlockDecorator(nodes[index - 1]))
+    ) {
+      root.append($createParagraphNode());
+    }
+    root.append(node);
+  });
+  if (nodes.length === 0 || $isMarkdownBlockDecorator(nodes.at(-1))) {
+    root.append($createParagraphNode());
+  }
+}
+
 export function MarkdownSyncPlugin({
   value,
   plainText = false,
-  plainTextAttachments = NO_ATTACHMENTS,
+  $load,
   onChange,
-  onEditorStateChange,
+  onError,
+  submitValueRef,
   editable,
-  transformers,
-}: MarkdownSyncPluginProps) {
+}: Props) {
   const [editor] = useLexicalComposerContext();
-  const lastSerializedRef = useRef<string | undefined>(undefined);
-  const lastExternalValueRef = useRef<string | undefined>(undefined);
-  const prevTransformersRef = useRef(transformers);
+  const baseline = useRef<{
+    editor: LexicalEditor;
+    source: string;
+    normalized: string;
+    published: string;
+  }>();
+  const failedLoad = useRef(false);
 
-  // Detect transformer changes and force re-parse
-  if (transformers !== prevTransformersRef.current) {
-    prevTransformersRef.current = transformers;
-    lastSerializedRef.current = undefined;
-    lastExternalValueRef.current = undefined;
-  }
-
-  // Handle editable state
-  useEffect(() => {
+  useLayoutEffect(() => {
     editor.setEditable(editable);
   }, [editor, editable]);
 
-  // Handle controlled value changes (external → editor)
-  useEffect(() => {
-    if (value === lastExternalValueRef.current) return;
-    lastExternalValueRef.current = value;
-    if (value === lastSerializedRef.current) return;
-
-    try {
-      editor.update(
-        () => {
-          if (plainText) {
-            $setPlainText(value, plainTextAttachments);
-          } else if (value.trim() === '') {
-            $getRoot().clear();
+  useLayoutEffect(() => {
+    const current = baseline.current;
+    if (
+      !failedLoad.current &&
+      current?.editor === editor &&
+      current.published === value
+    )
+      return;
+    editor.update(
+      () => {
+        const previousNodes = $getRoot().getChildren();
+        try {
+          $load(value);
+          const normalized = plainText ? $getPlainText() : $serializeMarkdown();
+          baseline.current = {
+            editor,
+            source: value,
+            normalized,
+            published: value,
+          };
+          failedLoad.current = false;
+          onError?.(undefined);
+          if (editor.getRootElement()?.contains(document.activeElement)) {
+            const selection = $getRoot().getLastChild()?.selectEnd();
+            if (plainText) selection?.setFormat(0);
           } else {
-            $convertFromMarkdownString(value, transformers);
+            $addUpdateTag(SKIP_DOM_SELECTION_TAG);
           }
+        } catch (error) {
+          $replaceMarkdown(previousNodes);
+          failedLoad.current = true;
+          onError?.(error);
+        }
+      },
+      { tag: SYNC_TAG, discrete: true }
+    );
+  }, [editor, value, $load, plainText, onError]);
 
-          // Only position cursor at end if editor already has focus (user is actively editing)
-          // This prevents unwanted focus when value changes externally (e.g., panel opening)
-          const rootElement = editor.getRootElement();
-          if (rootElement?.contains(document.activeElement)) {
-            const root = $getRoot();
-            const lastNode = root.getLastChild();
-            if (lastNode) {
-              const selection = lastNode.selectEnd();
-              if (plainText) selection.setFormat(0);
-            }
-          }
-        },
-        { tag: 'markdown-sync' }
-      );
-    } catch (err) {
-      console.error('Failed to parse markdown', err);
-    }
-  }, [editor, value, transformers, plainText, plainTextAttachments]);
-
-  // Handle editor changes (editor → external)
-  useEffect(() => {
-    return editor.registerUpdateListener(({ editorState, tags }) => {
-      onEditorStateChange?.(editorState);
-      if (!onChange) return;
-
-      const markdown = editorState.read(() =>
-        plainText
-          ? $getPlainText(transformers)
-          : $convertToMarkdownString(transformers)
-      );
-
-      if (markdown === lastSerializedRef.current) return;
-
-      lastSerializedRef.current = markdown;
-      // Parsing controlled markdown may normalize trailing newlines. This is
-      // not a user edit and must not invalidate an in-flight send snapshot.
-      if (!tags.has('markdown-sync')) onChange(markdown);
-    });
-  }, [editor, onChange, onEditorStateChange, transformers, plainText]);
+  useLayoutEffect(() => {
+    const publish = (state: EditorState) => {
+      const current = baseline.current;
+      if (current?.editor !== editor || failedLoad.current) return false;
+      try {
+        const normalized = state.read(
+          () => (plainText ? $getPlainText() : $serializeMarkdown()),
+          { editor }
+        );
+        const markdown =
+          normalized === current.normalized ? current.source : normalized;
+        if (markdown !== current.published) {
+          current.published = markdown;
+          onChange?.(markdown);
+        }
+        onError?.(undefined);
+        return true;
+      } catch (error) {
+        onError?.(error);
+        return false;
+      }
+    };
+    if (submitValueRef)
+      submitValueRef.current = () => publish(editor.getEditorState());
+    const unregister = editor.registerUpdateListener(
+      ({ editorState, tags, dirtyLeaves, dirtyElements }) => {
+        if (
+          editable &&
+          onChange &&
+          !tags.has(SYNC_TAG) &&
+          (dirtyLeaves.size || dirtyElements.size)
+        ) {
+          publish(editorState);
+        }
+      }
+    );
+    return () => {
+      unregister();
+      if (submitValueRef) submitValueRef.current = undefined;
+    };
+  }, [editor, editable, onChange, onError, plainText, submitValueRef]);
 
   return null;
 }

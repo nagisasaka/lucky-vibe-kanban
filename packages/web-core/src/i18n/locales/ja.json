@@ -1934,6 +1934,7 @@
         "unknown": "ユーザー"
       },
       "markdownEditor": {
+        "conversionError": "Markdown を変換できませんでした。直前の有効なテキストは保持されています。",
         "content": "Markdownの内容",
         "editor": "Markdownエディター",
         "copied": "コピーしました",

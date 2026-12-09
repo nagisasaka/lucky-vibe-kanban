@@ -1,19 +1,10 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { LexicalComposer } from '@lexical/react/LexicalComposer';
-import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
-import { ContentEditable } from '@lexical/react/LexicalContentEditable';
-import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
-import { CodeNode, CodeHighlightNode } from '@lexical/code';
-import { CODE } from '@lexical/markdown';
+import { MarkdownPreview } from '../../packages/web-core/src/shared/components/MarkdownPreview';
 import { ChatCode } from '../../packages/ui/src/components/ChatCode';
-import { CodeHighlightPlugin } from '../../packages/ui/src/components/CodeHighlightPlugin';
-import { MarkdownSyncPlugin } from '../../packages/ui/src/components/MarkdownSyncPlugin';
-import { CODE_HIGHLIGHT_CLASSES } from '../../packages/ui/src/lib/code-highlight-theme';
 import { ChatAggregatedToolEntries } from '../../packages/ui/src/components/ChatAggregatedToolEntries';
 
 const api = window as any;
-const transformers = [CODE];
 function Harness() {
   const [expanded, setExpanded] = useState(false);
   const [code, setCode] = useState('');
@@ -45,29 +36,9 @@ function Harness() {
         onToggle={() => setExpanded((value) => !value)}
         onHoverChange={() => {}}
       />
-      <LexicalComposer
-        initialConfig={{
-          namespace: 'code',
-          editable: false,
-          nodes: [CodeNode, CodeHighlightNode],
-          theme: { codeHighlight: CODE_HIGHLIGHT_CLASSES },
-          onError: (e) => {
-            throw e;
-          },
-        }}
-      >
-        <RichTextPlugin
-          contentEditable={<ContentEditable id="markdown" />}
-          placeholder={null}
-          ErrorBoundary={LexicalErrorBoundary}
-        />
-        <MarkdownSyncPlugin
-          value={markdown}
-          editable={false}
-          transformers={transformers}
-        />
-        <CodeHighlightPlugin readOnly />
-      </LexicalComposer>
+      <div id="markdown">
+        <MarkdownPreview content={markdown} scoped theme="light" />
+      </div>
     </>
   );
 }

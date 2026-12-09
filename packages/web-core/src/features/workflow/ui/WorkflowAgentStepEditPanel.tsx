@@ -201,6 +201,7 @@ export function WorkflowAgentStepEditPanel({
               onChange={(value) => onDraftChange({ prompt_template: value })}
               onCmdEnter={handleSave}
               disabled={isConfigDisabled}
+              inputLocked
               className="max-h-[42vh] min-h-[180px] overflow-y-auto px-3 py-2"
               executor={effectiveExecutor}
               selectedSkills={selectedSkills}

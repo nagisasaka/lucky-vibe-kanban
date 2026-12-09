@@ -9,13 +9,13 @@ import {
   type LexicalNode,
 } from 'lexical';
 
-type ImageKeyboardPluginProps = {
+type DecoratorKeyboardPluginProps = {
   isTargetNode: (node: LexicalNode) => boolean;
 };
 
-export function ImageKeyboardPlugin({
+export function DecoratorKeyboardPlugin({
   isTargetNode,
-}: ImageKeyboardPluginProps) {
+}: DecoratorKeyboardPluginProps) {
   const [editor] = useLexicalComposerContext();
 
   useEffect(() => {
