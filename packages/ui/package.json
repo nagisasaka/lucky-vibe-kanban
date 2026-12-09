@@ -43,6 +43,7 @@
     "lexical": "0.54.0",
     "lucide-react": "^0.541.0",
     "mdast-util-from-markdown": "2.1.0",
+    "mdast-util-gfm-autolink-literal": "2.0.1",
     "mdast-util-gfm-footnote": "2.1.0",
     "mdast-util-to-markdown": "2.2.6",
     "micromark-extension-gfm-footnote": "2.1.0",

@@ -13,6 +13,7 @@ import {
   type PhrasingContent,
 } from '@lexical/mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmAutolinkLiteralFromMarkdown } from 'mdast-util-gfm-autolink-literal';
 import { defaultHandlers } from 'mdast-util-to-markdown';
 import { gfmFootnote } from 'micromark-extension-gfm-footnote';
 import {
@@ -157,6 +158,23 @@ function descendants(
       )
     );
   }
+}
+
+const autolinkTransforms = gfmAutolinkLiteralFromMarkdown().transforms ?? [];
+
+function markLiteralAutolinks(root: Extract<MdastNode, { type: 'root' }>) {
+  const existing = new WeakSet<MdastNode>();
+  descendants(root, (node) => {
+    if (node.type === 'link') existing.add(node);
+  });
+  // Text typed in the editor has no link nodes. Apply the same GFM transform
+  // as the preview, then let Lexical choose bare syntax when it round-trips.
+  for (const transform of autolinkTransforms) transform(root);
+  descendants(root, (node) => {
+    if (node.type === 'link' && !existing.has(node)) {
+      node.data = { ...node.data, mdastLinkStyle: 'literal' };
+    }
+  });
 }
 
 function listsCanMerge(previous: MdastNode | undefined, next: MdastNode) {
@@ -367,6 +385,7 @@ export function createMarkdownEditorExtension({
                   handlers: {
                     root: (node, parent, state, info) => {
                       joinInlineMarks(node);
+                      if (node.type === 'root') markLiteralAutolinks(node);
                       return defaultHandlers.root(node, parent, state, info);
                     },
                   },

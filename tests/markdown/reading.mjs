@@ -564,6 +564,77 @@ try {
       window.submittedMarkdown = undefined;
     }, { key, source, editing });
 
+    const typedAddress = 'https://example.test/a_b';
+    const typedLinks = `参照 ${typedAddress} and http://example.test/no www.example.test a@b.co を確認`;
+    await show('typed-bare-links', '', true);
+    await editable.click();
+    await page.keyboard.insertText('参照 ');
+    await page.keyboard.type(`${typedAddress} and http://example.test/no www.example.test a@b.co`);
+    await page.keyboard.insertText(' を確認');
+    await expect.poll(() => page.evaluate(() => window.currentValue)).toBe(typedLinks);
+    await editable.press('Control+Enter');
+    assert.equal(await page.evaluate(() => window.submittedMarkdown), typedLinks);
+
+    await show('typed-bare-links-reopened', typedLinks, false);
+    const viewedLink = view.getByRole('link', { name: typedAddress, exact: true });
+    await expect(viewedLink).toHaveAttribute('href', typedAddress);
+    const navigationRequests = [];
+    const trackNavigation = (route) => {
+      navigationRequests.push(route.request().url());
+      return route.fulfill({ contentType: 'text/html', body: 'URL fixture' });
+    };
+    const testHosts = /^https?:\/\/(?:www\.)?example\.test\//;
+    await page.context().route(testHosts, trackNavigation);
+    await page.unroute('https://example.test/**');
+    const [viewedPopup] = await Promise.all([page.waitForEvent('popup'), viewedLink.click()]);
+    await expect(viewedPopup).toHaveURL(typedAddress);
+    await viewedPopup.close();
+    for (const name of ['http://example.test/no', 'www.example.test', 'a@b.co']) {
+      const link = view.getByRole('link', { name, exact: true });
+      await expect(link).toHaveAttribute('aria-disabled', 'true');
+      assert.equal(await link.getAttribute('href'), null);
+      await link.click({ force: true });
+    }
+    await page.evaluate(() => window.setEditing(true));
+    await expect(editable.locator('a')).toHaveCount(4);
+    const popups = [];
+    const onPopup = (popup) => popups.push(popup);
+    page.on('popup', onPopup);
+    const editorOrigin = page.url();
+    for (const [label, href] of [
+      [typedAddress, typedAddress],
+      ['http://example.test/no', 'http://example.test/no'],
+      ['www.example.test', 'http://www.example.test'],
+      ['a@b.co', 'mailto:a@b.co'],
+    ]) {
+      const link = editable.getByRole('link', { name: label, exact: true });
+      await expect(link).toHaveAttribute('href', href);
+      await link.click();
+      await link.click({ modifiers: ['Control'] });
+    }
+    assert.equal(page.url(), editorOrigin);
+    assert.deepEqual(popups, []);
+    assert.deepEqual(navigationRequests, [typedAddress]);
+    page.off('popup', onPopup);
+    await page.context().unroute(testHosts, trackNavigation);
+    await page.route('https://example.test/**', (route) => route.abort());
+    await editable.press('Control+Enter');
+    assert.equal(await page.evaluate(() => window.submittedMarkdown), typedLinks);
+
+    const pastedAddress = 'https://paste.example/x';
+    await show('paste-bare-link', '', true);
+    await editable.click();
+    await editable.evaluate((editor, address) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', address);
+      editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    }, pastedAddress);
+    await expect(editable.getByRole('link')).toHaveAttribute('href', pastedAddress);
+    await expect.poll(() => page.evaluate(() => window.currentValue)).toBe(pastedAddress);
+    const pastedMarkdown = await page.evaluate(() => window.currentValue);
+    await show('paste-bare-link-reopened', pastedMarkdown, true);
+    await expect(editable.getByRole('link')).toHaveAttribute('href', pastedAddress);
+
     const unfinishedHtml = '<textarea>Existing';
     await show('unfinished-html', unfinishedHtml, true);
     await expect(editable.locator('pre')).toHaveText(unfinishedHtml);

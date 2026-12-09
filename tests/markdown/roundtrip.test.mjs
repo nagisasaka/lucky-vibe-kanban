@@ -120,3 +120,8 @@ test('formatting stays around inline HTML and footnote references', () => {
   const result = edited(source);
   assert.ok(result.startsWith(source + '\n'), result);
 });
+
+test('autolinking leaves code and existing link destinations intact', () => {
+  const source = '`https://example.test/code` [www.example.test](https://example.test/target "label")\n\n```txt\nhttp://example.test/code\n```';
+  assert.deepEqual(parse(edited(source)).children.slice(0, -1), parse(source).children);
+});

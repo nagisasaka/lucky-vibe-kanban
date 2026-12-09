@@ -410,6 +410,9 @@ importers:
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0
+      mdast-util-gfm-autolink-literal:
+        specifier: 2.0.1
+        version: 2.0.1
       mdast-util-gfm-footnote:
         specifier: 2.1.0
         version: 2.1.0
