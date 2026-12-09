@@ -221,6 +221,9 @@ async function board() {
     editor.locator('xpath=ancestor::div[contains(@class,"wysiwyg")][1]');
   const table = () =>
     tools().getByRole('combobox', { name: 'Table', exact: true });
+  const style = () => tools().getByRole('combobox', { name: 'Text style' });
+  const checklist = () => tools().getByRole('button', { name: 'Checklist' });
+  const history = (name) => tools().getByRole('button', { name, exact: true });
   const cell = (row, col) =>
     editor.locator('tr').nth(row).locator('th, td').nth(col);
   const rows = (el) =>
@@ -236,6 +239,52 @@ async function board() {
       return cell ? [cell.parentElement.rowIndex, cell.cellIndex] : null;
     });
 
+  measurements.tableAfterBlocks = {};
+  for (const [kind, source, selector] of [
+    ['heading', '## Heading', 'h2'],
+    ['list', '- First\n- Last', 'ul'],
+    ['quote', '> Quoted text', 'blockquote'],
+    ['code', '```text\n  first\n\nlast\n```', 'code'],
+  ]) {
+    const issueId = await issue(`Table after ${kind}`, source);
+    await edit();
+    await editor.locator(`${selector} [data-lexical-text]`).last().click();
+    await tab('End');
+    const blocks = editor.locator(':scope > *');
+    const content = await blocks.first().textContent();
+    await table().selectOption('insert');
+    await expect.poll(cursor).toEqual([0, 0]);
+    await expect(blocks).toHaveCount(2);
+    await expect(editor.locator(`:scope > ${selector}`)).toHaveCount(1);
+    assert.equal(await blocks.first().textContent(), content);
+    await expect(blocks.last()).toHaveJSProperty('tagName', 'TABLE');
+    await history('Undo').click();
+    await expect(editor.locator('table')).toHaveCount(0);
+    await expect(blocks).toHaveCount(1);
+    assert.equal(await blocks.first().textContent(), content);
+    await history('Redo').click();
+    await expect(blocks).toHaveCount(2);
+    await cell(0, 0).click();
+    await page.keyboard.insertText('X');
+    await blur();
+    await expect
+      .poll(async () => (await version(issueId)).description)
+      .toMatch(/\n\n\| X[^\n]*\n\|[^\n]+\n\|[^\n]+$/);
+    const saved = (await version(issueId)).description;
+    assert.equal(saved.slice(0, saved.indexOf('\n\n| X')), source);
+    await page.reload();
+    await expect(body.locator('th').first()).toHaveText('X');
+    await expect(body.locator(':scope > *')).toHaveCount(2);
+    await expect(
+      body.locator(kind === 'code' ? 'pre code' : selector)
+    ).toHaveCount(1);
+    measurements.tableAfterBlocks[kind] = {
+      saved,
+      html: await body.innerHTML(),
+    };
+    await capture(`table-after-${kind}`);
+  }
+
   const id = await issue('Table authoring');
   await edit();
   await table().selectOption('insert');
@@ -247,6 +296,8 @@ async function board() {
     ]);
   await expect(editor.locator('th')).toHaveCount(2);
   await cell(0, 0).click();
+  await expect(style()).toBeDisabled();
+  await expect(checklist()).toBeDisabled();
   await page.keyboard.insertText('項目');
   await tab('Tab');
   await expect.poll(cursor).toEqual([0, 1]);
@@ -270,6 +321,8 @@ async function board() {
   await tab('Tab');
   await expect.poll(cursor).toBeNull();
   await expect(editor).toBeFocused();
+  await expect(style()).toBeEnabled();
+  await expect(checklist()).toBeEnabled();
   await expect(editor.locator('tr')).toHaveCount(3);
   await cell(2, 1).click();
   await table().selectOption('columnAfter');
@@ -311,11 +364,18 @@ async function board() {
       ['first', ''],
     ]);
   await cell(1, 1).click();
+  await expect(style()).toBeDisabled();
+  await expect(checklist()).toBeDisabled();
   await page.keyboard.insertText('追記');
+  await tab('Home');
+  await tab('Shift+End');
+  await tools().getByRole('button', { name: 'Bold', exact: true }).click();
+  await expect(cell(1, 1).locator('strong,b')).toHaveText('追記');
+  await capture('table-cell-inline-edit');
   await blur();
   await expect
     .poll(async () => (await version(pasteId)).description)
-    .toContain('追記');
+    .toContain('**追記**');
   await page.reload();
   await expect
     .poll(() => rows(body))
@@ -323,6 +383,10 @@ async function board() {
       ['Name', 'Note'],
       ['first', '追記'],
     ]);
+
+  await expect(body.locator('td').last().locator('strong,b')).toHaveText(
+    '追記'
+  );
 
   const formats = await issue(
     'Standard formatting',
@@ -335,7 +399,6 @@ async function board() {
     ].join('\n\n')
   );
   await edit();
-  const style = () => tools().getByRole('combobox', { name: 'Text style' });
   await editor.getByText('見出し候補', { exact: true }).click();
   await style().selectOption('heading2');
   await expect(editor.locator('h2')).toHaveText('見出し候補');

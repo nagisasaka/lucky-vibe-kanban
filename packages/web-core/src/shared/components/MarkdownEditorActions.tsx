@@ -14,13 +14,21 @@ import {
   $insertTableColumnAtSelection,
   $insertTableRowAtSelection,
   $setTableRowIsHeader,
+  $isTableSelection,
   INSERT_TABLE_COMMAND,
 } from '@lexical/table';
 import {
+  $caretFromPoint,
   $createParagraphNode,
+  $findMatchingParent,
+  $getChildCaret,
   $getRoot,
   $getSelection,
+  $isElementNode,
+  $isParagraphNode,
   $isRangeSelection,
+  $isRootNode,
+  $normalizeCaret,
   $setSelection,
   COMMAND_PRIORITY_LOW,
   HISTORY_PUSH_TAG,
@@ -69,12 +77,36 @@ function $selectedLink(selection: RangeSelection) {
   return $isLinkNode(link) ? link : null;
 }
 
+function $isSelectionInTable(selection: RangeSelection): boolean {
+  return !!(
+    $findCellNode(selection.anchor.getNode()) ||
+    $findCellNode(selection.focus.getNode())
+  );
+}
+
+function $selectAfterBlockAtEnd(selection: RangeSelection) {
+  if (!selection.isCollapsed()) return;
+  const block = $findMatchingParent(selection.anchor.getNode(), (node) =>
+    $isRootNode(node.getParent())
+  );
+  if (!$isElementNode(block) || $isParagraphNode(block)) return;
+  const caret = $normalizeCaret($caretFromPoint(selection.anchor, 'previous'));
+  const end = $normalizeCaret($getChildCaret(block, 'previous'));
+  if (end.isSamePointCaret(caret)) {
+    // Dispatch from the document boundary so the table command does not split
+    // the block and leave an empty heading, list, quote, or code block.
+    const offset = block.getIndexWithinParent() + 1;
+    $getRoot().select(offset, offset);
+  }
+}
+
 export function MarkdownEditorActions() {
   const [editor] = useLexicalComposerContext();
   const { t } = useTranslation('common');
   const lastSelection = useRef<RangeSelection | null>(null);
   const tableControl = useRef<HTMLSelectElement>(null);
   const [inCell, setInCell] = useState(false);
+  const [inTable, setInTable] = useState(false);
   const [canSetLink, setCanSetLink] = useState(false);
   const [linkDraft, setLinkDraft] = useState<{
     url: string;
@@ -95,10 +127,12 @@ export function MarkdownEditorActions() {
         if (!$isRangeSelection(selection)) {
           lastSelection.current = null;
           setInCell(false);
+          setInTable($isTableSelection(selection));
           setCanSetLink(false);
           return;
         }
         lastSelection.current = selection.clone();
+        setInTable($isSelectionInTable(selection));
         const cell = $findCellNode(selection.anchor.getNode());
         setInCell(
           cell !== null && cell.is($findCellNode(selection.focus.getNode()))
@@ -153,6 +187,12 @@ export function MarkdownEditorActions() {
     );
   }
 
+  function applyBlockStyle(action: (selection: RangeSelection) => void) {
+    apply((selection) => {
+      if (!$isSelectionInTable(selection)) action(selection);
+    });
+  }
+
   function openLinkEditor() {
     const selection = lastSelection.current;
     if (!selection) return;
@@ -177,8 +217,9 @@ export function MarkdownEditorActions() {
       />
       <ToolbarButton
         label={t('editorToolbar.checklist')}
+        disabled={inTable}
         onClick={() =>
-          apply(() =>
+          applyBlockStyle(() =>
             editor.dispatchCommand(INSERT_CHECK_LIST_COMMAND, undefined)
           )
         }
@@ -186,11 +227,12 @@ export function MarkdownEditorActions() {
       />
       <select
         aria-label={t('editorToolbar.textStyle')}
+        disabled={inTable}
         className={selectClass}
         value=""
         onChange={(event) => {
           const type = event.target.value as keyof typeof blockTypes;
-          apply((selection) =>
+          applyBlockStyle((selection) =>
             $setBlocksType<ElementNode>(selection, blockTypes[type])
           );
         }}
@@ -216,12 +258,14 @@ export function MarkdownEditorActions() {
           apply((selection) => {
             const cell = $findCellNode(selection.anchor.getNode());
             if (action === 'insert') {
-              if (!cell)
+              if (!cell) {
+                $selectAfterBlockAtEnd(selection);
                 editor.dispatchCommand(INSERT_TABLE_COMMAND, {
                   rows: '2',
                   columns: '2',
                   includeHeaders: { rows: true, columns: false },
                 });
+              }
             } else if (cell?.is($findCellNode(selection.focus.getNode()))) {
               tableActions[action as keyof typeof tableActions]();
             }
