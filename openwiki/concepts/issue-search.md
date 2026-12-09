@@ -5,7 +5,7 @@ description: MCP で盤面の一覧と過去の判断の探索を使い分ける
 tags: [issue, search, mcp, fts5, embedding]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-09T05:45:08.389Z
 sources:
   - id: openwiki-source-c1c301b3f33d24b1a6f25966
     resource: repo://crates/api-types/src/issue_search_mcp.rs
@@ -17,6 +17,8 @@ sources:
     resource: repo://crates/db/src/issue_embedding.rs
   - id: openwiki-source-2539d3f6aace4cdb79bb6f64
     resource: repo://crates/db/src/issue_search.rs
+  - id: openwiki-source-7b198a3d484dee341fe67f44
+    resource: repo://crates/server/Cargo.toml
   - id: openwiki-source-deff5e2ff51a6dd28b3276e6
     resource: repo://crates/server/src/issue_embedding/model.rs
   - id: openwiki-source-ecab3f77a6fc6483a134391f
@@ -31,7 +33,7 @@ sources:
     resource: repo://crates/server/src/routes/vector_search.rs
   - id: openwiki-source-7c060c65ce0a2223abcd1f12
     resource: repo://packages/web-core/src/shared/dialogs/settings/settings/VectorSearchSettingsSection.tsx
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-09T05:45:08.389Z" }
 ---
 
 # Issue 検索
@@ -62,8 +64,12 @@ generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 
 意味検索はローカルの Granite モデルを使う。タイトル、現在版の仕様（本文と条件）、現在版の受入結果、現在の各コメントを別々に分割し、各 chunk に出典を付ける。機械条件で絞った母集団のうち、現行の fingerprint と完了状態を満たす Issue を比較する。各 Issue について最小コサイン距離の chunk を採り、`match_source` に`title`、`specification` の版 ID、`acceptance_result` の版 ID、または `comment` の ID を返す。結果由来なら `get_issue_version` の `section=acceptance_result` で照合する。[索引入力](../../crates/db/src/issue_embedding.rs)・[集合、距離と出典](../../crates/server/src/remote_mcp/issue_search.rs)
 
+LVK はローカルの ONNX Runtime (ORT) セッションを保持し、推論のたびに CPU arena の縮小を要求する。長文の処理で増えた一時領域をセッションの生存中に解放できるようにするための設定である。旧 fastembed 経路は比較テストで使う。[推論の実装](../../crates/server/src/issue_embedding/model.rs)・[採用時の意図](../../docs/changes/2026-12-09-LOCAL-677-369c570d.md)
+
+動的量子化の結果が同じバッチの別入力に左右されないよう、索引もクエリも 1 入力ずつ推論する。`last_hidden_state` の先頭トークンを L2 正規化して 384 次元の float32 ベクトルを得る。arena 縮小の導入時に保存形式と fingerprint を維持したため、この変更に伴う再索引は不要である。[推論と fingerprint](../../crates/server/src/issue_embedding/model.rs)
+
 タイトル・選択仕様・選択版の結果・コメントの変更は該当 Issue を未完了に戻し、変更した出典の古い chunk を除く。索引処理は推論後に原文を再照合し、変更がない出典の chunk を再利用して、必要な出典が揃った時点で完了を記録する。受入記録対応の移行は既存の chunk と完了フラグを保存する。結果だけの変更では仕様の chunk を再利用できる。初期化失敗時は意味検索が利用不可を返し、一覧とキーワード検索は継続する。[出典と失効の移行](../../crates/db/migrations/20261130000000_issue_embedding_sources.sql)・[fingerprint](../../crates/server/src/issue_embedding/model.rs)・[推論と保存](../../crates/server/src/issue_embedding.rs)
 
 全 Project のベクトル索引の進捗確認と再生成はシステム設定の「ベクトル検索」を使う。パッケージ不備や初期化失敗時はログを確認し、配布物を修復して再起動する。 共有 dev のモデル付き成果物の配置と起動には [共有 dev の手順](../operations/development.md#モデルを含む版への更新)を使う。物理バックアップの検証は[サーバー運用](../operations/server-container.md#整合backupと独立復元)を参照する。[設定登録](../../packages/web-core/src/shared/dialogs/settings/settings/settingsRegistry.tsx)・[状態 API](../../crates/server/src/routes/vector_search.rs)
 
-[FTS テスト](../../crates/db/src/issue_search/tests.rs)と[MCP テスト](../../crates/server/src/remote_mcp/issue_search/tests.rs)は移行・同期と検索契約の回帰を検査する。実配布イメージの推論や外部アカウントの動作は別途検証する。
+[FTS テスト](../../crates/db/src/issue_search/tests.rs)と[MCP テスト](../../crates/server/src/remote_mcp/issue_search/tests.rs)は移行・同期と検索契約の回帰を検査する。[実モデル比較テスト](../../crates/server/src/issue_embedding/model.rs)は固定資材を使い、短文と 2048 トークンの出力を旧経路と要素ごとに絶対誤差 1e-6 以下で照合する。実行時間と取得可能な Linux RSS は計測ログに出力する。実配布イメージの推論や外部アカウントの動作は別途検証する。

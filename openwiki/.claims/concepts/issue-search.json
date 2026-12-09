@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:596a8145ca50e0690d35dfe6470dbd784c23c5f5785ff3bed80b6fc126002452",
+  "pageVersion": "sha256:59cebb4454c7db96c80f0b73cbcba0401091c361f2bcfe2bd56f3ea83cee6f54",
   "claims": [
     {
       "id": "claim_5514f54452a0429f9e640381c6b453e3",
@@ -30,7 +30,7 @@
         },
         {
           "resource": "repo://crates/server/src/issue_embedding/model.rs",
-          "version": "repo-file-v1:sha256:9bdc1876c77bad1c091dd38852cdc06b6ab0d6444e131bc4a934a86c0128b3a2"
+          "version": "repo-file-v1:sha256:e34a4e8fceba0990d22f835008a9db74e0fc12f6d4719b002ad3121c027ecb3d"
         }
       ]
     },
@@ -155,10 +155,82 @@
           "version": "repo-lines-v1:sha256:68e0c54b114ca37a41499b158b4595aff6ee4d7eea9c546c0a791d74d3e44016:eyJzZWxlY3RlZExpbmVDb3VudCI6MzcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjRjMTE4YjI5MTBjNzJhYjAwYTZmYjk2ZDQ3ZjVkOWY2ODdlZWRmY2JkMmI5YTE0YzJkZjU4YWIzODEwZjRiZjIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1NDgzNGVkY2ZiNmNhNmI3NTMxZWJhMGJkZTRmZDdmMjgxMzJmMjFiY2VjOWUzNjJjN2E3ZmQ1MmQyYWQ2MzYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE1NDY5MzgxNGE0MzdlNWU4MjBjOWFjYTllY2Q5Yzc1MGEzYWVkNDZjN2Y1MDY1NTdlZTc1YWI1ZGE1NmNlZjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVmOTNkODQxNTk2ZjRiYjllNzE5YmI0ZmM4ZjQ2OThjMTk1NDIyMzcyODQyOWYyNTg1MDg5NTc3MzRmNWUyM2EifQ"
         }
       ]
+    },
+    {
+      "id": "claim_28087479f18b45fda029b81d9f76aa5f",
+      "statement": "LVK が保持する ONNX Runtime セッションは毎回の推論で cpu:0 の arena 縮小を要求し、長文推論で増えた一時メモリの保持を抑える。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L157-L169",
+          "version": "repo-lines-v1:sha256:49c489d7ed3c52e7030c94811f28eee6e3ebd773453b2ccef6dbeb77bea0e2f7:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRlMjNkZDU3ODE0NzhkMmNiNzE5YzYyZWFkOWU5ZWI2NGQ4Y2VjMGY3NGUzY2I4MDVlZDQ4MzdjYWI3ZjhmZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1OWFjMTE0ZWY0MzBhYzMwNWYxYTRkMmFlMWFhYTc2NThkNzI1OTQ2NTJjYjdjZmRjZTA3NDI5ZjVlMGVmYjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImE0MDI0NDFjZjc3OTQ4YWVlZmFiOGFiN2Q3YTU0OTEyZGIxZjBhZGJkMTlhNzc5NmY0YzFhYmI4ZDRhOTRjZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViOWEwOGJjMjlmNmViZWJlOWE1ZjAxOTAzZDk4NDVkYmNiNTg0MmE0NTVmMDdkNWY0MDAyZGFjMzJhNWM2MDUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L202-L205",
+          "version": "repo-lines-v1:sha256:0bc40d5da6c2b7a2c301f245a3e8de3d6ed425703e8058195952154f48ffd7ec:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZTNmNzYwNGUzNDQxNDllZjg5ODE0YTEyZGFhNzZkMzdhMmI4NDYyMDQ5NDUzYWI5Y2YzYjBhY2Y5OGMzZmM0YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZTA4OWFkOTgyMDEyNTFkZmVmNTY3NTUyZjQ1ZTBjZjcwOTg4NWUxZTJkMTMxZTdmZmQ2MDA4OGNiMWEwODdhNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYjZmN2E1ODgyOTI5ODIwMjZlMzkyODlkOWIzMTM0N2ZiZDUxOTVkOWQyYmViZjg1ZTZlMTFkMmI3ODgzYzNjMiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTgzYzliMzhlY2VlMDU1NjE0MGI1MDNiMDRmYWViNzdjMTY5ODkzZTNlMzQ0MWE4ZjRmNTc2Y2I0Y2MxYjUwNiJ9"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L97-L102",
+          "version": "repo-lines-v1:sha256:931f0d5cd6e78050df2507f1599305808d9fe92ecbd78544005a493d7608e3ba:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiZGIzNTg1NWJkM2M4MGQ2YmQ3ODY1MjZiMDYwOWU2Y2MyY2RjOTFmODI1Y2ZmZTlmOWQ0YjZjODkxMTBhOWYzNiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNTRiYjRjNzdkZWQ0NWM2ZGUxZjNkYWI4ZDMwZmRkNGQ5ZGZiMDZjOTUxOTYxZGVkNTU5MGNiOGY4MzRhMWQxOSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMDZjZWZiYTM2ZjllNDQzYzE4NmRkODA5ODQyNTAzMThmMjE5YWEzYjg4Y2I3NTBkNjU4MDdjYzEwYzZhZTYwYiJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_c6b00980439648fa82246914eff9c2aa",
+      "statement": "旧 fastembed 推論経路は実モデル比較用の開発依存に残る。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/Cargo.toml#L80-L81",
+          "version": "repo-lines-v1:sha256:e3f81c0aa963a0152279829175db8af567cd43ff8d8a173b587dcff6e92df718:eyJzZWxlY3RlZExpbmVDb3VudCI6MiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzMyYTQwYjE2ZTczZDlhNjcwYjYxYTNhYzA4Mjg1MmJmM2Y3M2QwNmVmYjlmZGEwYzYyOTVmYzNjZGYxOWEwYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiM2VhZDI0MDU2MWMxMjZmNmE1NDRiZWJkOTQ3MDY0ODhiMjU5MjI5OTliM2E0ZDcxYjQwNWU3OWUyOGMxYTAzYyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMjhjYjY5MzkxZTFhMzhlNDMyNGMyYTNhMzlkM2I1YzQxZTFkNzU0NzI1Yjg4NjkxOTBhMDZkNjU3ZGZmZTU1MSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDVjMWUyNGJkYWEyYzY2YmI0MmE4MmMyMjc0YTFiZDc2YTNlM2E5ZDY2MTBiOTk5Njc3MzVlZmI5YTQ2MDEyMSJ9"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L469-L491",
+          "version": "repo-lines-v1:sha256:3e8bf6c7a6e2ad40a20364fcccc649b1518f994e941e863dd3fb8090c0bf0eb0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ0YWQxN2FiNTZlNDIwODk1MjUxMGI3NTc3ZDQ1NGVkY2M1NWM3NzllMTliYzAwMzNkMzBlNzQ1MzFlNjU3MTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQ3NzE3ZWYwYzI0YTFlNGVmNmUwNjBlOGIzOTc4MDQwM2Q1MDIxN2IzNjNlNDFiNmU4NWU4NzRkZWZiY2NiNmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk5OWJkZWZlZWFjYTYzNDBlMDI5MGRjODZlODg5Yzg5ZDVlMTg5YWE1YmE0NGI1ODViM2I3MDczNGY0YTYyZDgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRlNzc3MGEyMTc3ZmVkNDljMmFkMTZkNDg4ZDE2YjJlZTkyZTFlMTZhZmEzZWQyMWQ3Mzc3YmM5MDUyZmMwOTMifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_566a1d927de049ec9b1c1cda51ebabf8",
+      "statement": "動的量子化の入力依存性に合わせて索引・クエリを 1 入力ずつ推論し、last_hidden_state の先頭トークンを L2 正規化した 384 次元の float32 を保存する。arena 縮小の導入に伴う fingerprint や保存形式の更新は不要で、既存索引を再利用できる。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L177-L195",
+          "version": "repo-lines-v1:sha256:d84e77730607dbcc94f032709cab953f6f5890f84c41450640d3d56e7330d034:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJiZmU3MDZhZTkzYjk1NDUzMTM0MTkwMDdkZThjNDE3YTZiYzEzYzI2ODljZDc2YTI4Mzc2MjdjYTM3YTRhNzkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImMxMGVjYzE1M2JmMTdjYmMzM2YxNzJjMWNiNjg1NDUzZmIzZjIzZTNkMjkxNWQ4OTM3M2RhNDgzYzdkMjgyYzkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImYxYmVmZmRkMWMwYzEyNTU0YWQ3MTVhZDI2YTNmZWE0ZjkwNzUwZGUxZmNmMmY3N2Q5ZGZhNDkwMzA0MThiNTEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwOWJmYmE2YmE1NjhmZDdkMWM0MTAyMTVlMTNkZDc0ZGY4MzBkNGM0MzBiMDVlODg0Y2I2YjU2NjYzZDBjMDQifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L202-L231",
+          "version": "repo-lines-v1:sha256:c1a192e72a06798ca52aec789ec877e07314c0ad4d9fcb6ceb93b9e0ed450246:eyJzZWxlY3RlZExpbmVDb3VudCI6MzAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUzZjc2MDRlMzQ0MTQ5ZWY4OTgxNGExMmRhYTc2ZDM3YTJiODQ2MjA0OTQ1M2FiOWNmM2IwYWNmOThjM2ZjNGIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjODFjMzVmMTM5YzNjMzQwYWVlNTA1ZmI4NjAxZWNiYTQyYmFiOGEzOTU5ZmQ5NjdiN2ZjZmVkMDhjNTkxZGUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI2ZjdhNTg4MjkyOTgyMDI2ZTM5Mjg5ZDliMzEzNDdmYmQ1MTk1ZDlkMmJlYmY4NWU2ZTExZDJiNzg4M2MzYzIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjE5ZTc2MzU1Y2YxMTk5NDgwYzNmOTk4MzZiMTQ4NmM4NDFkODkxZmFhZDkwNGM2MDhlMDkzMDIyZDM3NTdhZWUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L22-L27",
+          "version": "repo-lines-v1:sha256:9a965397e32b1ba7afd167035f8240e532bb60a3c89104d5e9dc0951313e2475:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNjQ2ZWE2NDUzZTY5MzlkNTUzOGY2ZWRhNmQxZTBjMjk3NzEzZWM1MTRiM2FkOTgyNzQ5ZmIzZWVjOGFlNGNiMyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYmM4MzZiZmVhODEzYWJjNDY2MDFmMTk2MGVhZmNlMzk1ZThkMTAxYWI3N2ZmYjMxMjE3NmMxNGZhZjVhNDJjOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGFkZTQ4ZGJkNDZkZDYxYjgxYzY1OTJiMDRiMTM5ZTE3YjBjYjYzODM5ODczYmJjNmY5MjFmMmEzMmU5YjY2OSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOTA1N2MzNTU0OWNjYmI3YmE1MjJjODZmNGY2MDg0MzZjYWMzMWZkMGU3NDNjM2Y3YTgxNmI2YjhjOWYwOGZiZiJ9"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L418-L466",
+          "version": "repo-lines-v1:sha256:8d7ed428c1d7e503daa9444c23d6407649d337ec607a6a0ae4086f4cb547b1b8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyYjVlZGY1OTQ5Y2ZlYTY3ODIyY2Y2OTExMzIzNjNkNjhkNmYxZTE2OWY1ZTBkNGY3YzE0ZTVmYTFlNmQ0ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE1ZWI3YTNhOTczMjQxZTlhNDMxNDc5MmE1MDlmOGMyZDUyODVlYzEzMjVmZDYxNjEzOWQwMzViYTA3MTJjYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyMzk0YmY0ZGMxMDlhZmE3OGMyYmQxNmI4ZThlMzczNTczMzY2ZDRjZmE3ZjVmMDI2M2ZiODVmNzAzZDE2MWUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L76-L95",
+          "version": "repo-lines-v1:sha256:c16973d2451aca3798c70a90da34032cf123428d978e59f90bca54ec4b66c220:eyJzZWxlY3RlZExpbmVDb3VudCI6MjAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4MDA4NDk0MjU4YjU1YWU5MmQ5OTQwNWE0ZmQ0OTJkZDJkNTFlM2Y5Yjg0NTgxM2U5MmIzNWZmYzYzN2NkMTgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQwOTllYzE1MjUwMzg4MjExOTkwMmUzNzU2NTAxM2FmZTIwMDBjZWY0MGQzZTY2ODM5YjVmNWE2NjcwZGQ4ZDMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQ0NTQ1ODQxYjU1MDJiYzRkYjZmZmNjOWM2MzdhNTU1NjFlN2RlMTJkNDZkNTFmMDk3MWRjYTgxZTI3NjViNDgifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_6d33202e283b47d6a930eac31cd01b98",
+      "statement": "固定モデルとランタイムを使う比較テストは短文と 2048 トークンの出力を旧 fastembed と絶対誤差 1e-6 以下で照合し、実行時間と取得可能な Linux RSS をログに記録する。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L418-L466",
+          "version": "repo-lines-v1:sha256:8d7ed428c1d7e503daa9444c23d6407649d337ec607a6a0ae4086f4cb547b1b8:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkyYjVlZGY1OTQ5Y2ZlYTY3ODIyY2Y2OTExMzIzNjNkNjhkNmYxZTE2OWY1ZTBkNGY3YzE0ZTVmYTFlNmQ0ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjE1ZWI3YTNhOTczMjQxZTlhNDMxNDc5MmE1MDlmOGMyZDUyODVlYzEzMjVmZDYxNjEzOWQwMzViYTA3MTJjYTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyMzk0YmY0ZGMxMDlhZmE3OGMyYmQxNmI4ZThlMzczNTczMzY2ZDRjZmE3ZjVmMDI2M2ZiODVmNzAzZDE2MWUifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/issue_embedding/model.rs#L495-L515",
+          "version": "repo-lines-v1:sha256:8d3140a780455f09a289e6c9d9376165412e6be4cfb49d192f2fb6d5de3c22b0:eyJzZWxlY3RlZExpbmVDb3VudCI6MjEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1NmJjYmZiNzNiMDk3NWFhY2I4YWEwNGRhOTI2OWEyMTFhOTA3YTJjMjkxNjgxOTZiMTkzMDNhOWY2ZjZjY2QiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZhODRkYzI1YWM2NjdmN2NhN2I5NDc2NTgwMzZiZGE5YTQ1ZDM4Y2JiMmYyMDk0OTVhMTM1YTRlYWU1YzAyZDQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjRlNzc3MGEyMTc3ZmVkNDljMmFkMTZkNDg4ZDE2YjJlZTkyZTFlMTZhZmEzZWQyMWQ3Mzc3YmM5MDUyZmMwOTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OTRkMDJhODEyMTk0NGQxNzZkMjY1ZTliYjljYzU5ZjZhYjg5MGJjYWRmOGFlZmRlYmRiYmI0ZjJlYTg0NDQifQ"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-09T05:45:08.389Z"
   }
 }

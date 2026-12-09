@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-09T05:45:08.389Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -43,6 +43,8 @@ sources:
     resource: repo://deploy/server/compose.local.yaml
   - id: openwiki-source-df6b7819295f53fc2381f23d
     resource: repo://deploy/server/compose.yaml
+  - id: openwiki-source-7eeb41f97998d7d70a039f45
+    resource: repo://deploy/server/fetch-issue-embedding.py
   - id: openwiki-source-b62c808fd8e21e00434e716d
     resource: repo://deploy/server/ffmpeg-smoke.sh
   - id: openwiki-source-62c18d078e22dc3ceaf8bd8e
@@ -55,7 +57,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-09T05:45:08.389Z" }
 ---
 
 # サーバーコンテナー運用
@@ -112,7 +114,7 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 
 ## 意味検索の配布物を確認する
 
-server image は固定リビジョンの Granite 量子化 ONNX、Tokenizer、設定、ONNX Runtime 1.24.4 の CPU ライブラリとライセンスを同梱する。ビルド時に SHA-256 を検証し、実行時は `LVK_EMBEDDING_ASSETS_DIR=/opt/lvk/issue-embedding` から読み込む。配布 CI は候補 image に対してネットワークなし、読み取り専用で `server embedding-smoke` を実行する。これは DB を起動せず有限の 384 次元正規化ベクトルと日英の関連順位を検査する。[Dockerfile](../../Dockerfile)・[資材ピン](../../assets/issue-embedding.json)・[配布 CI](../../.github/workflows/publish-server.yml)・[推論検査](../../crates/server/src/issue_embedding.rs)
+server image は固定リビジョンの Granite 量子化 ONNX、Tokenizer、設定、ONNX Runtime 1.24.4 の CPU ライブラリとライセンスを同梱する。ビルド時に SHA-256 を検証し、実行時は `LVK_EMBEDDING_ASSETS_DIR=/opt/lvk/issue-embedding` から読み込む。配布 CI は候補 image に対してネットワークなし、読み取り専用で `server embedding-smoke` を実行する。これは DB を起動せず有限の 384 次元正規化ベクトルと日英の関連順位を検査する。[Dockerfile](../../Dockerfile)・[資材ピン](../../assets/issue-embedding.json)・[配布 CI](../../.github/workflows/publish-server.yml)・[推論検査](../../crates/server/src/issue_embedding/model.rs)・[CPU arena と索引の互換性](../concepts/issue-search.md#索引の同期と復旧)
 
 ## Codex CLI の更新と復帰
 
