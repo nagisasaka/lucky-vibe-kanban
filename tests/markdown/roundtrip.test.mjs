@@ -114,3 +114,9 @@ test('attachment and image marks and formatted labels survive unrelated edits', 
   const source = '~~[**report**](.lvk/attachments/test.pdf)~~ and **![image](attachment://one)**';
   assert.deepEqual(parse(edited(source)).children[0], parse(source).children[0]);
 });
+
+test('formatting stays around inline HTML and footnote references', () => {
+  const source = '手順: **保存は <kbd>Ctrl</kbd>+<kbd>S</kbd> で行う**\n\n~~text <span>x</span>~~\n\n**note[^1]**\n\n[^1]: note';
+  const result = edited(source);
+  assert.ok(result.startsWith(source + '\n'), result);
+});

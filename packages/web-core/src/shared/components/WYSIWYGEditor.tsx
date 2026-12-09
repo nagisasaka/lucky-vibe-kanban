@@ -60,6 +60,7 @@ import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
 import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin';
 import { ListPlugin } from '@lexical/react/LexicalListPlugin';
 import { CodeNode } from '@lexical/code';
+import { LinkNode } from '@lexical/link';
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin';
 import {
   $nodesOfType,
@@ -100,6 +101,7 @@ import type { BaseCodingAgent, SelectedSkill } from 'shared/types';
 export type SerializedEditorState = string;
 
 type WysiwygProps = {
+  onConversionErrorChange?: (failed: boolean) => void;
   discovery?: ExecutorDiscoverySnapshot;
   /** Literal chat input; display-only Markdown consumers keep rich rendering. */
   plainText?: boolean;
@@ -354,6 +356,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       saveStatus,
       staticToolbarActions,
       onRequestEdit,
+      onConversionErrorChange,
     }: WysiwygProps,
     ref: React.ForwardedRef<WYSIWYGEditorRef>
   ) {
@@ -370,9 +373,12 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
     const initiallySuppressHighlight = useRef(suppressHighlight).current;
     const isPreview = disabled && !plainText && !inputLocked;
     const [conversionError, setConversionError] = useState(false);
+    const notifyConversionError = useRef(onConversionErrorChange);
+    notifyConversionError.current = onConversionErrorChange;
     const handleConversionError = useCallback((error: unknown) => {
       if (error) console.error('Markdown conversion failed', error);
       setConversionError(Boolean(error));
+      notifyConversionError.current?.(Boolean(error));
     }, []);
     const submitValueRef = useRef<(() => boolean) | undefined>();
     // Ref to capture the Lexical editor instance for imperative methods
@@ -588,6 +594,17 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
           name: '@vibe/markdown-editor',
           namespace: 'md-wysiwyg',
           onError: console.error,
+          register: plainText
+            ? undefined
+            : (editor) =>
+                editor.registerMutationListener(LinkNode, (mutations) => {
+                  for (const [key, mutation] of mutations) {
+                    if (mutation === 'destroyed') continue;
+                    const anchor = editor.getElementByKey(key);
+                    const href = anchor?.getAttribute('href');
+                    if (anchor) anchor.setAttribute('title', href ?? '');
+                  }
+                }),
           dependencies: [
             markdown.extension,
             configExtension(CodeShikiExtension, {
@@ -633,7 +650,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
             tableCellHeader: 'md-header-cell',
           },
         }),
-      [initialCodeTheme, initiallySuppressHighlight, markdown]
+      [initialCodeTheme, initiallySuppressHighlight, markdown, plainText]
     );
 
     // Memoized handlers for ContentEditable to prevent re-renders

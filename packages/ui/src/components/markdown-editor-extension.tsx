@@ -13,6 +13,7 @@ import {
   type PhrasingContent,
 } from '@lexical/mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
+import { defaultHandlers } from 'mdast-util-to-markdown';
 import { gfmFootnote } from 'micromark-extension-gfm-footnote';
 import {
   gfmFootnoteFromMarkdown,
@@ -80,6 +81,34 @@ function marked(node: LexicalNode, value: PhrasingContent): PhrasingContent {
   if (format & IS_ITALIC) value = { type: 'emphasis', children: [value] };
   if (format & IS_STRIKETHROUGH) value = { type: 'delete', children: [value] };
   return value;
+}
+
+function containsInlineSource(node: MdastNode): boolean {
+  return (
+    node.type === 'html' ||
+    node.type === 'footnoteReference' ||
+    ('children' in node && node.children.some(containsInlineSource))
+  );
+}
+
+// The official text accumulator stops at decorators. Rejoin a format run
+// split by a preserved inline token before delimiters and spaces are written.
+function joinInlineMarks(node: MdastNode) {
+  if (!('children' in node)) return;
+  const children: MdastNode[] = node.children;
+  for (let index = 1; index < children.length; index++) {
+    const previous = children[index - 1];
+    const next = children[index];
+    if (
+      (previous.type === 'strong' || previous.type === 'emphasis') &&
+      previous.type === next.type &&
+      (containsInlineSource(previous) || containsInlineSource(next))
+    ) {
+      previous.children.push(...next.children);
+      children.splice(index--, 1);
+    }
+  }
+  children.forEach(joinInlineMarks);
 }
 
 function consumesFollowingBlocks(value: string) {
@@ -335,14 +364,30 @@ export function createMarkdownEditorExtension({
               toMarkdownExtensions: [
                 gfmFootnoteToMarkdown(),
                 {
+                  handlers: {
+                    root: (node, parent, state, info) => {
+                      joinInlineMarks(node);
+                      return defaultHandlers.root(node, parent, state, info);
+                    },
+                  },
                   join: [
                     (left, _right, parent) => {
+                      const openInlineBlock =
+                        left.type === 'paragraph' &&
+                        left.children[0]?.type === 'html' &&
+                        consumesFollowingBlocks(
+                          left.children
+                            .filter((child) => child.type === 'html')
+                            .map((child) => child.value)
+                            .join('\n')
+                        );
                       if (
-                        parent.type === 'root' &&
-                        left.type === 'html' &&
-                        (consumesFollowingBlocks(left.value) ||
-                          (/^(?:`{3,}|~{3,})/.test(left.value.trimStart()) &&
-                            !isClosedMarkdownFence(left.value.trimStart())))
+                        openInlineBlock ||
+                        (parent.type === 'root' &&
+                          left.type === 'html' &&
+                          (consumesFollowingBlocks(left.value) ||
+                            (/^(?:`{3,}|~{3,})/.test(left.value.trimStart()) &&
+                              !isClosedMarkdownFence(left.value.trimStart()))))
                       ) {
                         throw new Error(
                           'An unfinished Markdown block would absorb the following text'
@@ -355,14 +400,19 @@ export function createMarkdownEditorExtension({
               importRules: [
                 {
                   type: 'html',
-                  $import: (node) =>
+                  $import: (node, ctx) =>
                     protectedBlocks.has(node)
                       ? protectedBlock.createNode(node.value)
-                      : inlineHtml.createNode(node.value),
+                      : $setState(
+                          inlineHtml.createNode(node.value),
+                          marks,
+                          ctx.format
+                        ),
                 },
                 {
                   type: 'footnoteReference',
-                  $import: (node) => footnote.createNode(node),
+                  $import: (node, ctx) =>
+                    $setState(footnote.createNode(node), marks, ctx.format),
                 },
                 {
                   type: 'image',
@@ -449,17 +499,23 @@ export function createMarkdownEditorExtension({
                   $export: (node, ctx) => {
                     if (!$getState(node, markdownImageSource))
                       return ctx.next();
-                    const [paragraph, extra] = fromMarkdown(
-                      node.getTextContent()
-                    ).children;
+                    const sourceText = node.getTextContent();
+                    const [paragraph, extra] =
+                      fromMarkdown(sourceText).children;
                     const image =
-                      paragraph?.type === 'paragraph' &&
-                      paragraph.children.length === 1
+                      paragraph?.type === 'paragraph'
                         ? paragraph.children[0]
                         : undefined;
-                    if (extra || image?.type !== 'image')
+                    const end = image?.position?.end.offset;
+                    if (extra || image?.type !== 'image' || end === undefined)
                       throw new Error('Invalid Markdown image');
-                    return marked(node, image);
+                    const trailingText = sourceText.slice(end);
+                    return trailingText
+                      ? [
+                          marked(node, image),
+                          marked(node, { type: 'text', value: trailingText }),
+                        ]
+                      : marked(node, image);
                   },
                 },
                 {
@@ -478,10 +534,14 @@ export function createMarkdownEditorExtension({
                   type: protectedBlock.Node,
                   $export: (node) => ({ type: 'html', value: node.getData() }),
                 },
-                { type: footnote.Node, $export: (node) => node.getData() },
+                {
+                  type: footnote.Node,
+                  $export: (node) => marked(node, node.getData()),
+                },
                 {
                   type: inlineHtml.Node,
-                  $export: (node) => ({ type: 'html', value: node.getData() }),
+                  $export: (node) =>
+                    marked(node, { type: 'html', value: node.getData() }),
                 },
                 {
                   type: 'horizontalrule',

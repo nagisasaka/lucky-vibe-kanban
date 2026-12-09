@@ -192,14 +192,10 @@ export function AttachmentMarkdownCard({
   return (
     <span
       className="group relative inline-flex items-center gap-1.5 pl-1.5 pr-5 py-1 ml-0.5 mr-0.5 bg-muted rounded border cursor-pointer border-border hover:border-muted-foreground transition-colors align-bottom"
-      onClick={(event) => {
-        openUrl(event).catch((error) => {
-          console.error('Failed to open attachment:', error);
-        });
-      }}
+      onClick={onDoubleClickEdit ? undefined : handleDownload}
       onDoubleClick={onDoubleClickEdit}
-      role="button"
-      tabIndex={0}
+      role={onDoubleClickEdit ? undefined : 'button'}
+      tabIndex={onDoubleClickEdit ? undefined : 0}
     >
       <span className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
         {icon}

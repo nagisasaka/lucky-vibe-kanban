@@ -352,6 +352,46 @@ try {
   console.log(
     "PASS: title-only and criteria-only additions to Board creation, version result CAS across tabs, and criteria-only save preserves result",
   );
+
+  const unfinished = "<textarea>Existing";
+  const saved = await native("get_issue", issueInput);
+  const update = await native("update_issue", {
+    ...issueInput,
+    request_id: crypto.randomUUID(),
+    edit_token: saved.edit_token,
+    acceptance_criteria: unfinished,
+  });
+  assert.equal(update.status, "succeeded");
+  await page.reload();
+  const draftRegion = section(page, "Acceptance criteria");
+  await draftRegion.getByRole("button", { name: "Undo", exact: true }).click();
+  const editBox = draftRegion.getByRole("textbox");
+  await expect(editBox.locator("pre")).toHaveText(unfinished);
+  await editBox.locator("p").last().click();
+  await page.keyboard.insertText("Unsaved continuation");
+  await expect(draftRegion.getByRole("alert")).toBeVisible();
+
+  const older = page.getByRole("tab", { name: /^v1/ });
+  const current = page.getByRole("tab", { name: /^v2/ });
+  await expect(older).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Copy the saved version" })).toBeDisabled();
+  await page.getByPlaceholder("Issue Title...").click();
+  await expect(current).toHaveAttribute("aria-selected", "true");
+  await expect(editBox).toContainText("Unsaved continuation");
+  await editBox.press("Escape");
+  await expect(editBox).toContainText("Unsaved continuation");
+  await expect(draftRegion.getByRole("alert")).toBeVisible();
+  assert.equal((await version(withCriteria.id)).acceptance_criteria, unfinished);
+
+  await editBox.press("Control+z");
+  await expect(draftRegion.getByRole("alert")).toHaveCount(0);
+  await expect(older).toBeEnabled();
+  await older.click();
+  await expect(older).toHaveAttribute("aria-selected", "true");
+  await current.click();
+  await expect(draftRegion).toContainText(unfinished);
+  assert.equal((await version(withCriteria.id)).acceptance_criteria, unfinished);
+  console.log("PASS: Board protects a conversion-failed draft across version tabs, blur and Escape; Undo restores switching");
 } catch (error) {
   console.error(stderr);
   if (page && !page.isClosed()) {

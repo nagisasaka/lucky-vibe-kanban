@@ -84,7 +84,15 @@ function scopeFragmentIds(prefix: string, sanitized: boolean) {
         typeof properties.href === 'string' &&
         properties.href.startsWith('#')
       ) {
-        const target = resolve(properties.href.slice(1));
+        const fragment = properties.href.slice(1);
+        let target = resolve(fragment);
+        if (!target) {
+          try {
+            target = resolve(decodeURIComponent(fragment));
+          } catch {
+            // Invalid percent escapes have no decoded target.
+          }
+        }
         if (target) properties.href = '#' + target;
       }
       for (const key of ['ariaDescribedBy', 'ariaLabelledBy']) {

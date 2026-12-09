@@ -67,24 +67,9 @@ importers:
       '@hello-pangea/dnd':
         specifier: ^18.0.1
         version: 18.0.1(@types/react@18.3.23)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
-      '@lexical/code':
-        specifier: 0.54.0
-        version: 0.54.0(typescript@5.9.2)
-      '@lexical/link':
-        specifier: 0.54.0
-        version: 0.54.0(typescript@5.9.2)
-      '@lexical/list':
-        specifier: 0.54.0
-        version: 0.54.0(typescript@5.9.2)
       '@lexical/react':
         specifier: 0.54.0
         version: 0.54.0(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.9.2)(yjs@13.6.27)
-      '@lexical/rich-text':
-        specifier: 0.54.0
-        version: 0.54.0(typescript@5.9.2)
-      '@lexical/table':
-        specifier: 0.54.0
-        version: 0.54.0(typescript@5.9.2)
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

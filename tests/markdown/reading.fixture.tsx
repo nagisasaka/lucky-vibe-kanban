@@ -188,7 +188,8 @@ function Fixture() {
               disabled={!editing || locked}
               inputLocked={editing && locked}
               onCmdEnter={() => { api.submittedMarkdown = value; }}
-              resolveLocalLink={(url) => decodeURIComponent(url) === 'src/example path.ts#L2'
+              resolveLocalLink={(url) => url.startsWith('src/') &&
+                decodeURIComponent(url) === 'src/example path.ts#L2'
                 ? () => { api.localLink = decodeURIComponent(url); }
                 : undefined}
               readingStyle="document"

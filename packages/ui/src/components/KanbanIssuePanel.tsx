@@ -79,6 +79,7 @@ export interface KanbanIssueDescriptionEditorProps {
   saveStatus?: 'idle' | 'saved';
   staticToolbarActions?: ReactNode;
   onRequestEdit?: () => void;
+  onConversionErrorChange?: (failed: boolean) => void;
   hideActions?: boolean;
 }
 
@@ -225,15 +226,17 @@ export function KanbanIssuePanel({
   const [isDescriptionEditing, setIsDescriptionEditing] =
     useState(isCreateMode);
   const descriptionContainerRef = useRef<HTMLDivElement>(null);
+  const hasConversionError = useRef(false);
 
   // Reset description editing state when switching between create/edit mode or when issue changes
   useEffect(() => {
+    hasConversionError.current = false;
     setIsDescriptionEditing(isCreateMode);
   }, [isCreateMode, issueId]);
 
   // Click outside the description area to exit editing
   const handleDescriptionBlur = useCallback(() => {
-    if (!isCreateMode) {
+    if (!isCreateMode && !hasConversionError.current) {
       setIsDescriptionEditing(false);
     }
   }, [isCreateMode]);
@@ -246,6 +249,14 @@ export function KanbanIssuePanel({
         target.tagName === 'TEXTAREA' ||
         target.isContentEditable;
       if (isEditable) {
+        if (
+          hasConversionError.current &&
+          descriptionContainerRef.current?.contains(target)
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
         // If editing description, exit edit mode first
         if (
           isDescriptionEditing &&
@@ -477,6 +488,9 @@ export function KanbanIssuePanel({
                 onRequestEdit: !isCreateMode
                   ? () => setIsDescriptionEditing(true)
                   : undefined,
+                onConversionErrorChange: (failed) => {
+                  hasConversionError.current = failed;
+                },
                 staticToolbarActions: (
                   <>
                     {isDescriptionEditing && onBrowseAttachment && (
