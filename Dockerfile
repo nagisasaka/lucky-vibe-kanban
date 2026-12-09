@@ -116,6 +116,8 @@ RUN case "$TARGETARCH" in amd64) embedding_arch=x86_64 ;; arm64) embedding_arch=
 FROM node:22-bookworm-slim AS runtime-base
 COPY --from=issue-embedding /opt/issue-embedding /opt/lvk/issue-embedding
 ENV LVK_EMBEDDING_ASSETS_DIR=/opt/lvk/issue-embedding
+# Pin glibc malloc thresholds to prevent dynamic threshold ratcheting (LOCAL-636).
+ENV GLIBC_TUNABLES=glibc.malloc.mmap_threshold=262144:glibc.malloc.trim_threshold=4194304
 
 # The adapter and image read the same version pin. Installation of the Codex
 # host integration happens at runtime, against the actual user's mounted home.
