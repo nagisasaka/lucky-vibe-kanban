@@ -9,12 +9,14 @@ export function AppChatMarkdown({
   sessionId,
   className,
   maxWidth,
+  renderMermaid,
 }: {
   content: string;
   workspaceId: string | undefined;
   sessionId: string | undefined;
   className: string | undefined;
   maxWidth: string | undefined;
+  renderMermaid?: 'closed';
 }) {
   const { viewFileInChanges, findMatchingDiffPath } = useChangesViewActions();
   const resolveLocalLink = useChatFileLink(workspaceId, sessionId);
@@ -30,6 +32,7 @@ export function AppChatMarkdown({
           value={content}
           resolveLocalLink={resolveLocalLink}
           disabled
+          renderMermaid={renderMermaid}
           className={className}
           workspaceId={workspaceId}
           sessionId={sessionId}

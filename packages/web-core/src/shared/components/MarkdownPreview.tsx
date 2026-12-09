@@ -1,3 +1,4 @@
+import { isScopedExternalMarkdownUrl } from '@vibe/ui/lib/markdownLinks';
 import { getMarkdownAlert } from '@vibe/ui/lib/markdownAlert';
 import { createContext, memo, useContext, useId, useMemo } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
@@ -39,7 +40,7 @@ interface MarkdownPreviewProps {
   contentKey?: string;
   density?: 'document' | 'compact' | 'github';
   scoped?: boolean;
-  renderMermaid?: boolean;
+  renderMermaid?: boolean | 'closed';
   resolveLocalLink?: (href: string) => (() => void) | undefined;
   findMatchingDiffPath?: (text: string) => string | null;
   onCodeClick?: (path: string) => void;
@@ -220,7 +221,7 @@ const components: Components = {
         />
       );
     }
-    if (/^https:\/\//i.test(href)) {
+    if (isScopedExternalMarkdownUrl(href)) {
       return (
         <a
           href={href}
@@ -288,19 +289,21 @@ const components: Components = {
     const lang = fence?.[1];
     if (code && lang && code.className === 'language-' + lang) {
       const text = String(code.children).replace(/\n$/, '');
-      if (lang === 'mermaid' && renderMermaid) {
+      const closed =
+        offset !== undefined &&
+        node?.position?.end.offset !== undefined &&
+        isClosedMarkdownFence(content.slice(offset, node.position.end.offset));
+      if (
+        lang === 'mermaid' &&
+        (renderMermaid === true || (renderMermaid === 'closed' && closed))
+      ) {
         return (
           <div data-mermaid-preview="">
             <MermaidDiagram chart={text} theme={theme} />
           </div>
         );
       }
-      if (
-        scoped &&
-        !fence?.[2]?.trim() &&
-        node?.position?.end.offset !== undefined &&
-        isClosedMarkdownFence(content.slice(offset, node.position.end.offset))
-      ) {
+      if (scoped && !fence?.[2]?.trim() && closed) {
         if (lang === 'gh-comment') {
           const data = parsePrComment(text);
           if (data) return <PrCommentMarkdownCard data={data} />;

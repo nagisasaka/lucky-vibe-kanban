@@ -1258,6 +1258,7 @@ function AssistantMessageEntry({
           content={content}
           workspaceId={workspaceId}
           sessionId={sessionId}
+          renderMermaid="closed"
           className="assistant-message-markdown"
           maxWidth={undefined}
         />

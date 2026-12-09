@@ -262,10 +262,12 @@ export function createMarkdownEditorExtension({
   image,
   attachment,
   plainText,
+  normalizeEmptyRootParagraphs = false,
 }: {
   image: ReturnType<typeof createImageNode>;
   attachment: ReturnType<typeof createAttachmentNode>;
   plainText: boolean;
+  normalizeEmptyRootParagraphs?: boolean;
 }) {
   const { ImageNode } = image;
   const { AttachmentNode } = attachment;
@@ -542,7 +544,9 @@ export function createMarkdownEditorExtension({
                   $export: (node, ctx) =>
                     $isParagraphNode(node) &&
                     node.getChildrenSize() === 0 &&
-                    ($isMarkdownBlockDecorator(node.getPreviousSibling()) ||
+                    ((normalizeEmptyRootParagraphs &&
+                      $isRootNode(node.getParent())) ||
+                      $isMarkdownBlockDecorator(node.getPreviousSibling()) ||
                       $isMarkdownBlockDecorator(node.getNextSibling()))
                       ? []
                       : ctx.next(),

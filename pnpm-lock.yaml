@@ -537,6 +537,9 @@ importers:
       '@lexical/rich-text':
         specifier: 0.54.0
         version: 0.54.0(typescript@5.9.2)
+      '@lexical/selection':
+        specifier: 0.54.0
+        version: 0.54.0(typescript@5.9.2)
       '@lexical/table':
         specifier: 0.54.0
         version: 0.54.0(typescript@5.9.2)

@@ -30,6 +30,7 @@ import { createMarkdownEditorExtension } from '@vibe/ui/components/markdown-edit
 import { $setPlainText } from '@vibe/ui/lib/plainTextEditor';
 import { isMarkdownAttachment } from '@vibe/ui/lib/markdownAttachments';
 import { MarkdownPreview } from './MarkdownPreview';
+import { MarkdownEditorActions } from './MarkdownEditorActions';
 import {
   WorkspaceContext as EditorWorkspaceContext,
   SessionContext,
@@ -106,8 +107,9 @@ type WysiwygProps = {
   /** Literal chat input; display-only Markdown consumers keep rich rendering. */
   plainText?: boolean;
   readingStyle?: 'document' | 'compact';
+  issueDescription?: boolean;
   /** Render Mermaid code blocks in read-only Markdown documents. */
-  renderMermaid?: boolean;
+  renderMermaid?: boolean | 'closed';
   outline?: boolean;
   contentKey?: string;
   placeholder?: string;
@@ -322,6 +324,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       placeholder = '',
       plainText = false,
       readingStyle,
+      issueDescription = false,
       renderMermaid = false,
       outline = false,
       contentKey,
@@ -566,8 +569,14 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
           image: imageNodeDefinition,
           attachment: attachmentNodeDefinition,
           plainText,
+          normalizeEmptyRootParagraphs: issueDescription,
         }),
-      [attachmentNodeDefinition, imageNodeDefinition, plainText]
+      [
+        attachmentNodeDefinition,
+        imageNodeDefinition,
+        plainText,
+        issueDescription,
+      ]
     );
     const $load = useCallback(
       (source: string) => {
@@ -698,6 +707,19 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
     );
 
     const TextPlugin = plainText ? PlainTextPlugin : RichTextPlugin;
+    const editingActions =
+      !plainText && !disabled && !inputLocked ? (
+        <MarkdownEditorActions />
+      ) : undefined;
+    const staticToolbar = showStaticToolbar && (
+      <StaticToolbarPlugin
+        editorRef={editorInstanceRef}
+        saveStatus={conversionError ? undefined : saveStatus}
+        extraActions={staticToolbarActions}
+        readOnly={disabled}
+        onRequestEdit={onRequestEdit}
+      />
+    );
     const editorContent = (
       <div
         className="wysiwyg text-base relative"
@@ -737,6 +759,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
                           readingStyle
                             ? `markdown-body markdown-body--${readingStyle}`
                             : 'markdown-editor',
+                          issueDescription && 'issue-description-editor',
                           className
                         )}
                         aria-label={t('markdownEditor.editor')}
@@ -807,6 +830,13 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
                       />
                     </>
                   )}
+                  {staticToolbar}
+                  {editingActions &&
+                    (showStaticToolbar ? (
+                      <div className="px-base pb-half">{editingActions}</div>
+                    ) : (
+                      editingActions
+                    ))}
                 </LexicalExtensionComposer>
               )}
               {isPreview &&
@@ -827,15 +857,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
                     onCodeClick={onCodeClick}
                   />
                 ))}
-              {showStaticToolbar && (
-                <StaticToolbarPlugin
-                  editorRef={editorInstanceRef}
-                  saveStatus={conversionError ? undefined : saveStatus}
-                  extraActions={staticToolbarActions}
-                  readOnly={disabled}
-                  onRequestEdit={onRequestEdit}
-                />
-              )}
+              {isPreview && staticToolbar}
               {conversionError && (
                 <p className="text-error text-sm" role="alert">
                   {t('markdownEditor.conversionError')}
