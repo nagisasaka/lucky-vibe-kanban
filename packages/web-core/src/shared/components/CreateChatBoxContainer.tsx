@@ -546,6 +546,7 @@ export function CreateChatBoxContainer({
                       onChange={onChange}
                       onCmdEnter={onCmdEnter}
                       disabled={disabled}
+                      inputLocked
                       className="min-h-double max-h-[50vh] overflow-y-auto"
                       repoIds={repoIds}
                       repoId={repoId}

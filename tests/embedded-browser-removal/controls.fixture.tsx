@@ -1,15 +1,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DevServerControlsContainer } from "../../packages/web-core/src/pages/workspaces/DevServerControlsContainer";
-import { LexicalComposer } from "@lexical/react/LexicalComposer";
-import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
-import { ContentEditable } from "@lexical/react/LexicalContentEditable";
-import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
-import { MarkdownSyncPlugin } from "../../packages/ui/src/components/MarkdownSyncPlugin";
-import {
-  ComponentInfoNode,
-  COMPONENT_INFO_TRANSFORMER,
-} from "../../packages/ui/src/components/component-info-node";
+import { MarkdownPreview } from "../../packages/web-core/src/shared/components/MarkdownPreview";
 import { restoreRightMainPanelMode } from "../../packages/web-core/src/shared/stores/useUiPreferencesStore";
 import { MOBILE_TABS } from "../../packages/ui/src/components/Navbar";
 import i18n from "i18next";
@@ -50,27 +42,7 @@ function App() {
     <>
       <DevServerControlsContainer />
       <div id="history">
-        <LexicalComposer
-          initialConfig={{
-            namespace: "history",
-            nodes: [ComponentInfoNode],
-            onError: (error) => {
-              throw error;
-            },
-          }}
-        >
-          <MarkdownSyncPlugin
-            value={markdown}
-            onChange={() => {}}
-            editable={false}
-            transformers={[COMPONENT_INFO_TRANSFORMER]}
-          />
-          <RichTextPlugin
-            contentEditable={<ContentEditable />}
-            placeholder={null}
-            ErrorBoundary={LexicalErrorBoundary}
-          />
-        </LexicalComposer>
+        <MarkdownPreview scoped content={markdown} theme="light" />
       </div>
     </>
   );

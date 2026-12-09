@@ -1,5 +1,3 @@
-import { MARKDOWN_QUOTE } from '@vibe/ui/lib/markdownQuote';
-import { MarkdownReadingSurface } from '@vibe/ui/components/MarkdownReadingSurface';
 import { useTranslation } from 'react-i18next';
 import {
   useMemo,
@@ -23,29 +21,15 @@ import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin';
 import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin';
 import { AutoFocusPlugin } from '@lexical/react/LexicalAutoFocusPlugin';
 import { ContentEditable } from '@lexical/react/LexicalContentEditable';
-import {
-  LINK,
-  TRANSFORMERS,
-  type Transformer,
-  type TextMatchTransformer,
-} from '@lexical/markdown';
-import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin';
 import { CodeBlockEscapePlugin } from '@vibe/ui/components/CodeBlockEscapePlugin';
 import { InlineCodeBoundaryPlugin } from '@vibe/ui/components/InlineCodeBoundaryPlugin';
-import {
-  PrCommentNode,
-  PR_COMMENT_TRANSFORMER,
-  PR_COMMENT_EXPORT_TRANSFORMER,
-} from '@vibe/ui/components/pr-comment-node';
 import { createImageNode } from '@vibe/ui/components/image-node';
 import { createAttachmentNode } from '@vibe/ui/components/attachment-node';
-import {
-  ComponentInfoNode,
-  $isComponentInfoNode,
-  COMPONENT_INFO_TRANSFORMER,
-  COMPONENT_INFO_EXPORT_TRANSFORMER,
-} from '@vibe/ui/components/component-info-node';
-import { TABLE_TRANSFORMER } from '@vibe/ui/lib/table-transformer';
+import { $isComponentInfoNode } from '@vibe/ui/components/component-info-node';
+import { createMarkdownEditorExtension } from '@vibe/ui/components/markdown-editor-extension';
+import { $setPlainText } from '@vibe/ui/lib/plainTextEditor';
+import { isMarkdownAttachment } from '@vibe/ui/lib/markdownAttachments';
+import { MarkdownPreview } from './MarkdownPreview';
 import {
   WorkspaceContext as EditorWorkspaceContext,
   SessionContext,
@@ -64,28 +48,24 @@ import {
   type SelectedSkillLike,
 } from '@vibe/ui/components/SkillTypeaheadPlugin';
 import { KeyboardCommandsPlugin } from '@vibe/ui/components/KeyboardCommandsPlugin';
-import { ImageKeyboardPlugin } from '@vibe/ui/components/ImageKeyboardPlugin';
-import { ComponentInfoKeyboardPlugin } from '@vibe/ui/components/ComponentInfoKeyboardPlugin';
-import { ReadOnlyLinkPlugin } from '@vibe/ui/components/ReadOnlyLinkPlugin';
-import { ClickableCodePlugin } from '@vibe/ui/components/ClickableCodePlugin';
+import { DecoratorKeyboardPlugin } from '@vibe/ui/components/DecoratorKeyboardPlugin';
 import { ToolbarPlugin } from '@vibe/ui/components/ToolbarPlugin';
 import { StaticToolbarPlugin } from '@vibe/ui/components/StaticToolbarPlugin';
 import { PasteMarkdownPlugin } from '@vibe/ui/components/PasteMarkdownPlugin';
-import { MarkdownSyncPlugin } from '@vibe/ui/components/MarkdownSyncPlugin';
+import {
+  $replaceMarkdown,
+  MarkdownSyncPlugin,
+} from '@vibe/ui/components/MarkdownSyncPlugin';
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
-import { HeadingNode, QuoteNode } from '@lexical/rich-text';
-import { ListNode, ListItemNode } from '@lexical/list';
 import { ListPlugin } from '@lexical/react/LexicalListPlugin';
-import { CodeNode, CodeHighlightNode } from '@lexical/code';
-import { LinkNode } from '@lexical/link';
-import { TableNode, TableRowNode, TableCellNode } from '@lexical/table';
+import { CodeNode } from '@lexical/code';
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin';
 import {
   $nodesOfType,
   configExtension,
   defineExtension,
-  type EditorState,
   type LexicalEditor,
+  type LexicalNode,
 } from 'lexical';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import { useDiffPaths } from '@/shared/stores/useWorkspaceDiffStore';
@@ -95,7 +75,6 @@ import {
 } from '@/shared/hooks/useExecutorDiscovery';
 import { useUiPreferencesStore } from '@/shared/stores/useUiPreferencesStore';
 import { useTheme } from '@/shared/hooks/useTheme';
-import { LexicalMermaidPreview } from './LexicalMermaidPreview';
 import { cn } from '@/shared/lib/utils';
 import { repoApi } from '@/shared/lib/api';
 import { searchTagsAndFiles } from '@/shared/lib/searchTagsAndFiles';
@@ -132,8 +111,9 @@ type WysiwygProps = {
   /** Markdown string representing the editor content */
   value: SerializedEditorState;
   onChange?: (state: SerializedEditorState) => void;
-  onEditorStateChange?: (s: EditorState) => void;
   disabled?: boolean;
+  /** A temporary input lock keeps the editable document and selection mounted. */
+  inputLocked?: boolean;
   onPasteFiles?: (files: File[]) => void;
   acceptPastedImages?: boolean;
   className?: string;
@@ -171,8 +151,6 @@ type WysiwygProps = {
   onCodeClick?: (fullPath: string) => void;
   /** Hide the copy/edit/delete action buttons in read-only mode */
   hideActions?: boolean;
-  /** Copy provider-authored chat Markdown without rewriting code literals. */
-  preserveCopySource?: boolean;
   /** Show a static toolbar below the editor content */
   showStaticToolbar?: boolean;
   /** Save status indicator for static toolbar */
@@ -302,8 +280,11 @@ function EditorRefPlugin({
   editorRef: React.MutableRefObject<LexicalEditor | null>;
 }) {
   const [editor] = useLexicalComposerContext();
-  useEffect(() => {
+  useLayoutEffect(() => {
     editorRef.current = editor;
+    return () => {
+      editorRef.current = null;
+    };
   }, [editor, editorRef]);
   return null;
 }
@@ -343,8 +324,8 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       contentKey,
       value,
       onChange,
-      onEditorStateChange,
       disabled = false,
+      inputLocked = false,
       onPasteFiles,
       acceptPastedImages = true,
       className,
@@ -368,7 +349,6 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       findMatchingDiffPath,
       onCodeClick,
       hideActions = false,
-      preserveCopySource = false,
       showStaticToolbar = false,
       saveStatus,
       staticToolbarActions,
@@ -387,7 +367,13 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       value.includes('\0') ||
       value.split('\n').some((line) => line.length > 4096);
     const initiallySuppressHighlight = useRef(suppressHighlight).current;
-    const reading = readingStyle ?? (disabled ? 'compact' : undefined);
+    const isPreview = disabled && !plainText && !inputLocked;
+    const [conversionError, setConversionError] = useState(false);
+    const handleConversionError = useCallback((error: unknown) => {
+      if (error) console.error('Markdown conversion failed', error);
+      setConversionError(Boolean(error));
+    }, []);
+    const submitValueRef = useRef<(() => boolean) | undefined>();
     // Ref to capture the Lexical editor instance for imperative methods
     const editorInstanceRef = useRef<LexicalEditor | null>(null);
     const selectedSkillsRef = useRef(selectedSkills);
@@ -396,11 +382,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       selectedSkillsRef.current = selectedSkills;
     }, [selectedSkills]);
 
-    // Expose focus method via ref.
-    // Guard: only pass a valid ref to useImperativeHandle. When the component
-    // is rendered without a ref (e.g. the nested preview editor), React dev
-    // mode may pass a frozen empty object which causes "Cannot add property
-    // current, object is not extensible".
+    // React development builds may supply a frozen empty object for an absent ref.
     const safeRef =
       typeof ref === 'function' || (ref && 'current' in ref) ? ref : null;
     useImperativeHandle(safeRef, () => ({
@@ -545,25 +527,13 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
     const handleCopy = useCallback(async () => {
       if (!value) return;
       try {
-        const hasDiagram =
-          renderMermaid &&
-          editorInstanceRef.current
-            ?.getEditorState()
-            .read(() =>
-              $nodesOfType(CodeNode).some(
-                (node) => node.getLanguage() === 'mermaid'
-              )
-            );
-        // Diagram source may rely on escapes that ordinary text copying removes.
-        const source =
-          preserveCopySource || hasDiagram ? value : value.replace(/\\_/g, '_');
-        const confirmed = await writeClipboardViaBridge(source);
+        const confirmed = await writeClipboardViaBridge(value);
         setCopyState(confirmed ? 'copied' : 'requested');
         window.setTimeout(() => setCopyState('idle'), confirmed ? 400 : 3000);
       } catch {
         // noop – bridge handles fallback
       }
-    }, [value, preserveCopySource, renderMermaid]);
+    }, [value]);
     const imageNodeDefinition = useMemo(
       () =>
         createImageNode({
@@ -578,8 +548,38 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
       () => createAttachmentNode({}),
       []
     );
-    const { ImageNode, IMAGE_TRANSFORMER, $isImageNode } = imageNodeDefinition;
-    const { AttachmentNode, ATTACHMENT_TRANSFORMER } = attachmentNodeDefinition;
+    const isKeyboardDecorator = useCallback(
+      (node: LexicalNode) =>
+        imageNodeDefinition.$isImageNode(node) || $isComponentInfoNode(node),
+      [imageNodeDefinition]
+    );
+    const markdown = useMemo(
+      () =>
+        createMarkdownEditorExtension({
+          image: imageNodeDefinition,
+          attachment: attachmentNodeDefinition,
+          plainText,
+        }),
+      [attachmentNodeDefinition, imageNodeDefinition, plainText]
+    );
+    const $load = useCallback(
+      (source: string) => {
+        if (!plainText) {
+          $replaceMarkdown(markdown.$parse(source));
+          return;
+        }
+        $setPlainText(source, (url, label, image) => {
+          if (!isMarkdownAttachment(url)) return;
+          return image
+            ? imageNodeDefinition.$createImageNode(url, label)
+            : attachmentNodeDefinition.$createAttachmentNode({
+                src: url,
+                label,
+              });
+        });
+      },
+      [attachmentNodeDefinition, imageNodeDefinition, markdown, plainText]
+    );
 
     const initialConfig = useMemo(
       () =>
@@ -588,6 +588,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
           namespace: 'md-wysiwyg',
           onError: console.error,
           dependencies: [
+            markdown.extension,
             configExtension(CodeShikiExtension, {
               disabled: initiallySuppressHighlight,
               tokenizer: {
@@ -628,65 +629,8 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
             tableCell: 'md-cell',
             tableCellHeader: 'md-header-cell',
           },
-          nodes: [
-            HeadingNode,
-            QuoteNode,
-            ListNode,
-            ListItemNode,
-            CodeNode,
-            CodeHighlightNode,
-            LinkNode,
-            ImageNode,
-            AttachmentNode,
-            PrCommentNode,
-            ComponentInfoNode,
-            TableNode,
-            TableRowNode,
-            TableCellNode,
-          ],
         }),
-      [AttachmentNode, ImageNode, initialCodeTheme, initiallySuppressHighlight]
-    );
-
-    // Full markdown transformers for both edit and display modes.
-    // Custom element transformers come first for matching precedence.
-    const enableLocalLinks = disabled && !!resolveLocalLink;
-    const allTransformers: Transformer[] = useMemo(
-      () => [
-        TABLE_TRANSFORMER,
-        IMAGE_TRANSFORMER,
-        ATTACHMENT_TRANSFORMER,
-        PR_COMMENT_EXPORT_TRANSFORMER,
-        PR_COMMENT_TRANSFORMER,
-        COMPONENT_INFO_EXPORT_TRANSFORMER,
-        COMPONENT_INFO_TRANSFORMER,
-        // CommonMark angle destinations preserve spaces in chat file links.
-        ...(enableLocalLinks
-          ? [{ ...LINK, importRegExp: /\[(.*?)\]\(<([^<>\n]+)>\)/ }]
-          : []),
-        MARKDOWN_QUOTE,
-        ...TRANSFORMERS,
-      ],
-      [ATTACHMENT_TRANSFORMER, IMAGE_TRANSFORMER, enableLocalLinks]
-    );
-
-    // Keep uploaded attachment controls; ordinary Markdown/image text stays literal.
-    const plainTextAttachments = useMemo<TextMatchTransformer[]>(
-      () => [
-        ...(IMAGE_TRANSFORMER.type === 'text-match'
-          ? [
-              {
-                ...IMAGE_TRANSFORMER,
-                importRegExp:
-                  /!\[([^\]]*)\]\((\.lvk\/attachments\/[^)]+|attachment:\/\/[^)]+|pending-attachment:\/\/[^)]+)\)/,
-              },
-            ]
-          : []),
-        ...(ATTACHMENT_TRANSFORMER.type === 'text-match'
-          ? [ATTACHMENT_TRANSFORMER]
-          : []),
-      ],
-      [IMAGE_TRANSFORMER, ATTACHMENT_TRANSFORMER]
+      [initialCodeTheme, initiallySuppressHighlight, markdown]
     );
 
     // Memoized handlers for ContentEditable to prevent re-renders
@@ -735,145 +679,147 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
 
     const TextPlugin = plainText ? PlainTextPlugin : RichTextPlugin;
     const editorContent = (
-      <div className="wysiwyg text-base relative">
+      <div
+        className="wysiwyg text-base relative"
+        role={isPreview ? 'group' : undefined}
+        aria-label={isPreview ? t('markdownEditor.content') : undefined}
+      >
         <EditorWorkspaceContext.Provider value={workspaceId}>
           <SessionContext.Provider value={sessionId}>
             <LocalAttachmentsContext.Provider value={localAttachments ?? []}>
-              <LexicalExtensionComposer
-                extension={initialConfig}
-                contentEditable={null}
-              >
-                <EditorRefPlugin editorRef={editorInstanceRef} />
-                <HighlightBudgetPlugin disabled={suppressHighlight} />
-                <CodeThemePlugin theme={codeTheme} />
-                <MarkdownSyncPlugin
-                  value={value}
-                  onChange={handleEditorChange}
-                  onEditorStateChange={onEditorStateChange}
-                  editable={!disabled}
-                  plainText={plainText}
-                  plainTextAttachments={plainTextAttachments}
-                  transformers={allTransformers}
-                />
-                {renderMermaid && disabled && !plainText && (
-                  <LexicalMermaidPreview theme={resolvedTheme} />
-                )}
-                {!plainText && !disabled && !showStaticToolbar && (
-                  <ToolbarPlugin contentKey={contentKey} />
-                )}
-
-                <MarkdownReadingSurface
-                  contentKey={contentKey ?? ''}
-                  outline={outline}
-                  readOnly={disabled}
-                  className="relative"
+              {!isPreview && (
+                <LexicalExtensionComposer
+                  key={contentKey}
+                  extension={initialConfig}
+                  contentEditable={null}
                 >
+                  <EditorRefPlugin editorRef={editorInstanceRef} />
+                  <HighlightBudgetPlugin disabled={suppressHighlight} />
+                  <CodeThemePlugin theme={codeTheme} />
+                  <MarkdownSyncPlugin
+                    value={value}
+                    onChange={handleEditorChange}
+                    editable={!disabled}
+                    plainText={plainText}
+                    $load={$load}
+                    onError={handleConversionError}
+                    submitValueRef={submitValueRef}
+                  />
+                  {!plainText && !disabled && !showStaticToolbar && (
+                    <ToolbarPlugin contentKey={contentKey} />
+                  )}
+
                   <TextPlugin
                     contentEditable={
                       <ContentEditable
                         className={cn(
                           'outline-none',
-                          reading
-                            ? `markdown-body markdown-body--${reading}`
+                          readingStyle
+                            ? `markdown-body markdown-body--${readingStyle}`
                             : 'markdown-editor',
                           className
                         )}
-                        aria-label={
-                          disabled
-                            ? t('markdownEditor.content')
-                            : t('markdownEditor.editor')
-                        }
+                        aria-label={t('markdownEditor.editor')}
                         onPasteCapture={handlePaste}
                       />
                     }
                     placeholder={placeholderElement}
                     ErrorBoundary={LexicalErrorBoundary}
                   />
-                </MarkdownReadingSurface>
-
-                {showStaticToolbar && (
-                  <StaticToolbarPlugin
-                    saveStatus={saveStatus}
-                    extraActions={staticToolbarActions}
-                    readOnly={disabled}
-                    onRequestEdit={onRequestEdit}
-                  />
-                )}
-
-                {!plainText && (
-                  <MarkdownShortcutPlugin transformers={allTransformers} />
-                )}
-                <ListPlugin />
-                <TablePlugin />
-                {/* Only include editing plugins when not in read-only mode */}
-                {!disabled && (
-                  <>
-                    {autoFocus && <AutoFocusPlugin />}
-                    <HistoryPlugin />
-                    <CodeBlockEscapePlugin />
-                    <InlineCodeBoundaryPlugin />
-                    {plainText ? (
-                      <PlainTextPastePlugin />
-                    ) : (
-                      <PasteMarkdownPlugin transformers={allTransformers} />
-                    )}
-                    <TypeaheadOpenProvider>
-                      <FileTagTypeaheadPlugin
-                        plainText={plainText}
-                        repoIds={repoIds}
-                        diffPaths={diffPaths}
-                        preferredRepoId={preferredRepoId}
-                        setPreferredRepoId={setFileSearchRepo}
-                        listRecentRepos={listRecentRepos}
-                        getRepoById={getRepoById}
-                        chooseRepo={chooseRepo}
-                        onCreateTag={handleCreateTag}
-                        searchTagsAndFiles={searchFileTags}
-                      />
-                      {executor && (
-                        <SlashCommandTypeaheadPlugin
-                          enabled={true}
-                          commands={executorTooling.commands}
-                          isInitialized={executorTooling.isInitialized}
-                          isDiscovering={executorTooling.discoveringCommands}
-                        />
+                  {!plainText && (
+                    <>
+                      <ListPlugin />
+                      <TablePlugin />
+                    </>
+                  )}
+                  {/* Only include editing plugins when not in read-only mode */}
+                  {!disabled && (
+                    <>
+                      {autoFocus && <AutoFocusPlugin />}
+                      <HistoryPlugin />
+                      <CodeBlockEscapePlugin />
+                      <InlineCodeBoundaryPlugin />
+                      {plainText ? (
+                        <PlainTextPastePlugin />
+                      ) : (
+                        <PasteMarkdownPlugin $parse={markdown.$parse} />
                       )}
-                      {executor && onSelectedSkillsChange && (
-                        <SkillTypeaheadPlugin
-                          enabled={true}
-                          skills={executorTooling.skills}
-                          isInitialized={executorTooling.isInitialized}
-                          isDiscovering={executorTooling.discoveringSkills}
-                          onSelectSkill={handleSelectSkill}
+                      <TypeaheadOpenProvider>
+                        <FileTagTypeaheadPlugin
+                          plainText={plainText}
+                          repoIds={repoIds}
+                          diffPaths={diffPaths}
+                          preferredRepoId={preferredRepoId}
+                          setPreferredRepoId={setFileSearchRepo}
+                          listRecentRepos={listRecentRepos}
+                          getRepoById={getRepoById}
+                          chooseRepo={chooseRepo}
+                          onCreateTag={handleCreateTag}
+                          searchTagsAndFiles={searchFileTags}
                         />
-                      )}
-                      <KeyboardCommandsPlugin
-                        onCmdEnter={onCmdEnter}
-                        onShiftCmdEnter={onShiftCmdEnter}
-                        onChange={onChange}
-                        transformers={allTransformers}
-                        plainText={plainText}
-                        sendShortcut={sendShortcut}
+                        {executor && (
+                          <SlashCommandTypeaheadPlugin
+                            enabled={true}
+                            commands={executorTooling.commands}
+                            isInitialized={executorTooling.isInitialized}
+                            isDiscovering={executorTooling.discoveringCommands}
+                          />
+                        )}
+                        {executor && onSelectedSkillsChange && (
+                          <SkillTypeaheadPlugin
+                            enabled={true}
+                            skills={executorTooling.skills}
+                            isInitialized={executorTooling.isInitialized}
+                            isDiscovering={executorTooling.discoveringSkills}
+                            onSelectSkill={handleSelectSkill}
+                          />
+                        )}
+                        <KeyboardCommandsPlugin
+                          onCmdEnter={onCmdEnter}
+                          onShiftCmdEnter={onShiftCmdEnter}
+                          submitValueRef={submitValueRef}
+                          sendShortcut={sendShortcut}
+                        />
+                      </TypeaheadOpenProvider>
+                      <DecoratorKeyboardPlugin
+                        isTargetNode={isKeyboardDecorator}
                       />
-                    </TypeaheadOpenProvider>
-                    <ImageKeyboardPlugin isTargetNode={$isImageNode} />
-                    <ComponentInfoKeyboardPlugin
-                      isTargetNode={$isComponentInfoNode}
-                    />
-                  </>
-                )}
-                {/* Link sanitization for read-only mode */}
-                {disabled && (
-                  <ReadOnlyLinkPlugin resolveLocalLink={resolveLocalLink} />
-                )}
-                {/* Clickable code for file paths in read-only mode */}
-                {disabled && findMatchingDiffPath && onCodeClick && (
-                  <ClickableCodePlugin
+                    </>
+                  )}
+                </LexicalExtensionComposer>
+              )}
+              {isPreview &&
+                (!value.trim() && placeholder ? (
+                  <div className={cn('text-low', className)}>{placeholder}</div>
+                ) : (
+                  <MarkdownPreview
+                    scoped
+                    content={value}
+                    theme={resolvedTheme}
+                    className={className}
+                    density={readingStyle ?? 'compact'}
+                    outline={outline}
+                    contentKey={contentKey}
+                    renderMermaid={renderMermaid}
+                    resolveLocalLink={resolveLocalLink}
                     findMatchingDiffPath={findMatchingDiffPath}
                     onCodeClick={onCodeClick}
                   />
-                )}
-              </LexicalExtensionComposer>
+                ))}
+              {showStaticToolbar && (
+                <StaticToolbarPlugin
+                  editorRef={editorInstanceRef}
+                  saveStatus={conversionError ? undefined : saveStatus}
+                  extraActions={staticToolbarActions}
+                  readOnly={disabled}
+                  onRequestEdit={onRequestEdit}
+                />
+              )}
+              {conversionError && (
+                <p className="text-error text-sm" role="alert">
+                  {t('markdownEditor.conversionError')}
+                </p>
+              )}
             </LocalAttachmentsContext.Provider>
           </SessionContext.Provider>
         </EditorWorkspaceContext.Provider>
@@ -881,11 +827,11 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
     );
 
     // Wrap with action buttons in read-only mode
-    if (disabled && !hideActions) {
+    if (isPreview && !hideActions) {
       return (
         <div className="relative group">
           <div className="sticky top-0 right-2 z-10 pointer-events-none h-0">
-            <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150">
+            <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150">
               {/* Copy button */}
               <Button
                 type="button"

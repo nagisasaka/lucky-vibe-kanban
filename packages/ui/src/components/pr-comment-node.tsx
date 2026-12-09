@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { NodeKey, SerializedLexicalNode, Spread } from 'lexical';
+import { SerializedLexicalNode, Spread } from 'lexical';
 import { PrCommentCard } from './pr-comment-card';
 import {
   createDecoratorNode,
@@ -29,20 +29,19 @@ export type SerializedPrCommentNode = Spread<
   SerializedLexicalNode
 >;
 
-function PrCommentComponent({
+export function PrCommentMarkdownCard({
   data,
   onDoubleClickEdit,
 }: {
   data: NormalizedComment;
-  nodeKey: NodeKey;
-  onDoubleClickEdit: (event: React.MouseEvent) => void;
+  onDoubleClickEdit?: (event: React.MouseEvent) => void;
 }): JSX.Element {
   const handleClick = useCallback(
     (event: React.MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
       // Open URL in new tab if available
-      if (data.url) {
+      if (data.url && /^https:\/\//i.test(data.url)) {
         window.open(data.url, '_blank', 'noopener,noreferrer');
       }
     },
@@ -54,7 +53,7 @@ function PrCommentComponent({
       author={data.author}
       body={data.body}
       createdAt={data.created_at}
-      url={data.url}
+      url={data.url && /^https:\/\//i.test(data.url) ? data.url : undefined}
       commentType={data.comment_type}
       path={data.path}
       line={data.line}
@@ -68,15 +67,9 @@ function PrCommentComponent({
 
 const config: DecoratorNodeConfig<NormalizedComment> = {
   type: 'github-comment',
-  serialization: {
-    format: 'fenced',
-    language: 'gh-comment',
-    serialize: (data) => JSON.stringify(data, null, 2),
-    deserialize: (content) => JSON.parse(content),
-    validate: (data) =>
-      !!(data.id && data.comment_type && data.author && data.body),
-  },
-  component: PrCommentComponent,
+  inline: false,
+  source: (data) => '```gh-comment\n' + JSON.stringify(data) + '\n```',
+  component: PrCommentMarkdownCard,
   exportDOM: (data) => {
     const span = document.createElement('span');
     span.setAttribute('data-pr-comment-id', data.id);
@@ -91,5 +84,21 @@ export const PrCommentNode = result.Node;
 export type PrCommentNodeInstance = GeneratedDecoratorNode<NormalizedComment>;
 export const $createPrCommentNode = result.createNode;
 export const $isPrCommentNode = result.isNode;
-export const [PR_COMMENT_EXPORT_TRANSFORMER, PR_COMMENT_TRANSFORMER] =
-  result.transformers;
+export function parsePrComment(source: string): NormalizedComment | undefined {
+  try {
+    const value: NormalizedComment = JSON.parse(source);
+    if (
+      value &&
+      typeof value.id === 'string' &&
+      (value.comment_type === 'general' || value.comment_type === 'review') &&
+      typeof value.author === 'string' &&
+      typeof value.body === 'string' &&
+      typeof value.created_at === 'string' &&
+      (value.url == null || typeof value.url === 'string') &&
+      (value.diff_hunk == null || typeof value.diff_hunk === 'string')
+    )
+      return value;
+  } catch {
+    // An invalid payload is ordinary fenced code.
+  }
+}

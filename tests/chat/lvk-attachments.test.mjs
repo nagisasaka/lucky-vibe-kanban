@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { build } from "esbuild";
+import { build } from "../build-fixture.mjs";
 import { chromium } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
@@ -13,9 +13,11 @@ async function fixturePage(run) {
     write: false,
     format: "iife",
     jsx: "automatic",
+    alias: { "@": fileURLToPath(new URL("../../packages/web-core/src", import.meta.url)) },
+
     nodePaths: [
       fileURLToPath(
-        new URL("../../packages/local-web/node_modules", import.meta.url),
+        new URL("../../packages/web-core/node_modules", import.meta.url),
       ),
     ],
   });
@@ -52,7 +54,7 @@ test("production attachment nodes restore and serialize canonical LVK paths", as
         (value) => window.parseAttachments(value),
         markdown,
       );
-      assert.equal(result.markdown, markdown);
+      assert.equal(result.markdown.trimEnd(), markdown);
       assert.equal(result.state.root.children[0].children[0].type, type);
     }
   });
@@ -61,9 +63,10 @@ test("production attachment nodes restore and serialize canonical LVK paths", as
 test("history previews the original and shows an unavailable original", async () => {
   await fixturePage(async (page) => {
     const base = "/api/workspaces/workspace-id/attachments";
-    const present = "d1412d0e-a47c-4883-9e7b-d267a68ab931_photo.png";
+    const present = "d1412d0e-a47c-4883-9e7b-d267a68ab931_写真.png";
     const missing = "a0fcf33a-b2c4-4c32-ba21-1fa2805ead9c_report.txt";
     const requests = [];
+    const fileRequests = [];
     await page.route(`**${base}/metadata?*`, (route) => {
       const { searchParams } = new URL(route.request().url());
       const source = searchParams.get("path");
@@ -83,15 +86,17 @@ test("history previews the original and shows an unavailable original", async ()
         },
       });
     });
-    await page.route(`**${base}/file/${present}?*`, (route) =>
-      route.fulfill({
+    await page.route((url) => url.pathname.startsWith(base + "/file/"), (route) => {
+      const url = new URL(route.request().url());
+      fileRequests.push([decodeURIComponent(url.pathname), url.searchParams.get("session_id")]);
+      return route.fulfill({
         contentType: "image/png",
         body: Buffer.from(
           "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aCesAAAAASUVORK5CYII=",
           "base64",
         ),
-      }),
-    );
+      });
+    });
     await page.evaluate(
       ({ present, missing }) =>
         window.renderAttachments(
@@ -116,6 +121,7 @@ test("history previews the original and shows an unavailable original", async ()
         .count(),
       0,
     );
+    assert.deepEqual(fileRequests, [[`${base}/file/${present}`, "session-id"]]);
     assert.deepEqual(
       requests.sort(),
       [

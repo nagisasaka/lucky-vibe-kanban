@@ -21,6 +21,7 @@ describe('speechText', () => {
       '\\*文字どおり\\* と a * b と 2 + 3 = 5',
       '*文字どおり* と a * b と 2 + 3 = 5',
     ],
+    ['**日本語。**本文 ~~削除。~~本文', '日本語。 本文 削除。 本文'],
     ['```cpp\nC++ a * b\n```', 'C++ a * b'],
     [
       'one**two**three`four`five[six](https://example.com)seven',

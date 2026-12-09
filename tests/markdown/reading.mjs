@@ -105,7 +105,7 @@ try {
       if (!baseline) {
         const inlineStyles = [];
         for (const selector of [
-          '#lexical .md-inline-code',
+          '#lexical :not(pre) > code',
           '#preview :not(pre) > code:not(.markdown-code-block)',
         ]) {
           const code = page.locator(selector).filter({ hasText: 'src/example.ts' }).first();
@@ -205,10 +205,7 @@ try {
     // TOC doesn't enter Issue editing or cause an autosave.
     await page.locator('#issue nav > button').click();
     await page.locator('#issue nav li button').last().click();
-    await expect(page.locator('#issue [contenteditable]')).toHaveAttribute(
-      'contenteditable',
-      'false'
-    );
+    await expect(page.locator('#issue [contenteditable]')).toHaveCount(0);
     assert.equal(await page.evaluate(() => window.issueChanges), undefined);
     // Existing safe links and file action retain their behavior.
     await page.locator('#lexical').evaluate((e) => (e.scrollTop = 0));
@@ -476,6 +473,88 @@ try {
       'theme change must not emit a draft edit');
     await page.keyboard.press('Control+z');
     await expect.poll(() => page.evaluate(() => window.currentValue)).not.toContain('1;X');
+  }
+  if (!baseline) {
+    const view = page.locator('#lexical');
+    const gfm = [
+      'Name | Empty | Description',
+      ':--- | :---: | ---:',
+      'a \\| b | | `c\\|d`<br>next',
+      '',
+      '| H1 | H2 |',
+      '| --- | --- |',
+      '| | value |',
+    ].join('\n');
+    await page.evaluate((source) => {
+      window.setEditing(false);
+      window.switchDocument('gfm');
+      window.changeBody(source);
+      window.changes = [];
+    }, gfm);
+    await expect(view.locator('[contenteditable]')).toHaveCount(0);
+    await expect(view.locator('table')).toHaveCount(2);
+    await expect(view.locator('table').first().locator('thead th')).toHaveText(['Name', 'Empty', 'Description']);
+    await expect(view.locator('table').first().locator('tbody td')).toHaveText(['a | b', '', 'c|dnext']);
+    await expect(view.locator('table').last().locator('tbody td')).toHaveText(['', 'value']);
+    await expect(view.locator('table tbody td br')).toHaveCount(1);
+    await expect(view.locator('th').nth(1)).toHaveAttribute('style', /text-align:\s*center/);
+    await view.screenshot({ path: `${output}/gfm-tables.png` });
+    await page.evaluate(() => window.setEditing(true));
+    const editable = view.locator('[contenteditable="true"]');
+    await expect(editable.locator('table')).toHaveCount(2);
+    await editable.focus();
+    await editable.press('Control+Enter');
+    assert.equal(await page.evaluate(() => window.submittedMarkdown), gfm);
+    assert.deepEqual(await page.evaluate(() => window.changes), []);
+
+    await page.evaluate(() => {
+      window.switchDocument('typed-table');
+      window.changeBody('');
+    });
+    await editable.focus();
+    await page.keyboard.type('Name | Meaning');
+    await editable.press('Enter');
+    await page.keyboard.type('| --- | --- |');
+    await editable.press('Enter');
+    await expect(editable.locator('table th')).toHaveText(['Name', 'Meaning']);
+    await editable.locator('th').first().click();
+    await page.keyboard.press('Tab');
+    await page.keyboard.insertText('追加セル');
+    await expect(editable.locator('th').last()).toContainText('追加セル');
+    await expect.poll(() => page.evaluate(() => window.currentValue)).toContain('追加セル');
+    await page.evaluate(() => {
+      window.lockedEditor = document.querySelector('#lexical [contenteditable]');
+      window.setLocked(true);
+    });
+    await expect(view.locator('[contenteditable]')).toHaveAttribute('contenteditable', 'false');
+    await page.evaluate(() => window.setLocked(false));
+    assert.equal(await editable.evaluate((el) => el === window.lockedEditor), true);
+
+    const securitySource = [
+      'https://example.test/bare [HTTPS](https://example.test/ok) [HTTP](http://example.test/no)',
+      '[Local](<src/example path.ts#L2>) [Missing](not-resolved.md) [unsafe](javascript:alert(1))',
+      '',
+      '![External image](https://example.test/external.png) <img src="https://example.test/raw.png">',
+      '',
+      '**日本語。**本文 ~~削除。~~本文',
+    ].join('\n');
+    await page.route('https://example.test/**', (route) => route.abort());
+    await page.evaluate((source) => {
+      window.setEditing(false);
+      window.switchDocument('scoped-links');
+      window.changeBody(source);
+    }, securitySource);
+    await expect(view.getByRole('link', { name: 'HTTPS' })).toHaveAttribute('href', 'https://example.test/ok');
+    await expect(view.getByRole('link', { name: 'HTTP', exact: true })).not.toHaveAttribute('href', /./);
+    await expect(view.getByRole('link', { name: 'Missing' })).not.toHaveAttribute('href', /./);
+    await expect(view.getByRole('link', { name: 'unsafe' })).not.toHaveAttribute('href', /./);
+    await expect(view.getByRole('link', { name: 'https://example.test/bare' })).toHaveCount(0);
+    await expect(view.locator('img')).toHaveCount(0);
+    await expect(view.getByText('External image', { exact: true })).toBeVisible();
+    await view.getByRole('link', { name: 'Local', exact: true }).press('Enter');
+    assert.equal(await page.evaluate(() => window.localLink), 'src/example path.ts#L2');
+    await expect(view.locator('strong')).toHaveText('日本語。');
+    await expect(view.locator('del')).toHaveText('削除。');
   }
   assert.deepEqual(errors, []);
   await writeFile(

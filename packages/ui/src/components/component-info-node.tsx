@@ -1,4 +1,4 @@
-import { NodeKey, SerializedLexicalNode, Spread } from 'lexical';
+import { SerializedLexicalNode, Spread } from 'lexical';
 import {
   Tooltip,
   TooltipContent,
@@ -46,13 +46,12 @@ function toRelativePath(absolutePath: string): string {
   return absolutePath;
 }
 
-function ComponentInfoComponent({
+export function ComponentInfoMarkdownCard({
   data,
   onDoubleClickEdit,
 }: {
   data: ComponentInfoData;
-  nodeKey: NodeKey;
-  onDoubleClickEdit: (event: React.MouseEvent) => void;
+  onDoubleClickEdit?: (event: React.MouseEvent) => void;
 }): JSX.Element {
   const displayName = data.component || data.tagName || 'unknown';
 
@@ -157,15 +156,9 @@ function ComponentInfoComponent({
 
 const config: DecoratorNodeConfig<ComponentInfoData> = {
   type: 'component-info',
-  serialization: {
-    format: 'fenced',
-    language: 'vk-component',
-    serialize: (data) => JSON.stringify(data),
-    deserialize: (content) => JSON.parse(content),
-    validate: (data) =>
-      !!(data.framework && data.component && data.htmlPreview),
-  },
-  component: ComponentInfoComponent,
+  inline: false,
+  source: (data) => '```vk-component\n' + JSON.stringify(data) + '\n```',
+  component: ComponentInfoMarkdownCard,
   domStyle: {
     display: 'inline-block',
     paddingLeft: '2px',
@@ -188,5 +181,28 @@ export type ComponentInfoNodeInstance =
   GeneratedDecoratorNode<ComponentInfoData>;
 export const $createComponentInfoNode = result.createNode;
 export const $isComponentInfoNode = result.isNode;
-export const [COMPONENT_INFO_EXPORT_TRANSFORMER, COMPONENT_INFO_TRANSFORMER] =
-  result.transformers;
+export function parseComponentInfo(
+  source: string
+): ComponentInfoData | undefined {
+  try {
+    const value: ComponentInfoData = JSON.parse(source);
+    if (
+      value &&
+      typeof value.framework === 'string' &&
+      typeof value.component === 'string' &&
+      typeof value.htmlPreview === 'string' &&
+      (value.file == null || typeof value.file === 'string') &&
+      (value.stack == null ||
+        (Array.isArray(value.stack) &&
+          value.stack.every(
+            (frame) =>
+              frame &&
+              typeof frame.name === 'string' &&
+              (frame.file == null || typeof frame.file === 'string')
+          )))
+    )
+      return value;
+  } catch {
+    // An invalid payload is ordinary fenced code.
+  }
+}

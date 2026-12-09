@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { LexicalComposer } from "@lexical/react/LexicalComposer";
+import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionComposer";
+import { editorExtension } from "../markdown/editor-extension.fixture";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
@@ -21,7 +22,15 @@ const common = jaCatalog.translations.common;
 const tasks = jaCatalog.translations.tasks;
 
 const api = window as any;
-const transformers = [];
+const markdown = editorExtension();
+const $load = (value: string) => {
+  markdown.$load(value);
+  if (api.failNextLoad) {
+    api.failNextLoad = false;
+    throw new Error('Fixture conversion failure');
+  }
+};
+const onError = (error: unknown) => { api.conversionError = Boolean(error); };
 api.submissions = 0;
 void i18n.use(initReactI18next).init({
   lng: "ja",
@@ -55,20 +64,16 @@ function Editor({
   shortcut = "Enter",
   onSubmit,
 }: any) {
+  const submitValueRef = useRef<(() => boolean) | undefined>();
   return (
-    <LexicalComposer
-      initialConfig={{
-        namespace: id,
-        onError: (e) => {
-          throw e;
-        },
-      }}
-    >
+    <LexicalExtensionComposer extension={markdown.extension} contentEditable={null}>
       <MarkdownSyncPlugin
         value={value}
         onChange={onChange}
         editable={editable}
-        transformers={transformers}
+        $load={$load}
+        onError={onError}
+        submitValueRef={submitValueRef}
       />
       <RichTextPlugin
         contentEditable={<ContentEditable id={id} />}
@@ -80,13 +85,12 @@ function Editor({
           <Capture id={id} />
           <KeyboardCommandsPlugin
             sendShortcut={shortcut}
-            onChange={onChange}
-            transformers={transformers}
+            submitValueRef={submitValueRef}
             onCmdEnter={onSubmit ?? (() => api.submissions++)}
           />
         </TypeaheadOpenProvider>
       )}
-    </LexicalComposer>
+    </LexicalExtensionComposer>
   );
 }
 function PendingDraft() {

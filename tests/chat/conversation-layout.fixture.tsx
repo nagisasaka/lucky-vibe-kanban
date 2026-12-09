@@ -1,4 +1,5 @@
 import React, { useState, useRef } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { ConversationList } from "../../packages/web-core/src/features/workspace-chat/ui/ConversationListContainer";
 const api = window as any;
@@ -28,4 +29,4 @@ function Harness() {
     <ConversationList ref={list} attempt={{ id: scope, session: { id: scope } } as any} />
   );
 }
-createRoot(document.getElementById("root")!).render(<Harness />);
+createRoot(document.getElementById("root")!).render(<QueryClientProvider client={new QueryClient()}><Harness /></QueryClientProvider>);

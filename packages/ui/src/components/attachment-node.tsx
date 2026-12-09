@@ -1,10 +1,10 @@
+import { toMarkdown } from 'mdast-util-to-markdown';
+import type { PhrasingContent } from '@lexical/mdast';
 import { formatFileSize } from '../lib/formatFileSize';
-import { $getNodeByKey } from 'lexical';
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { NodeKey, SerializedLexicalNode, Spread } from 'lexical';
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
+import { SerializedLexicalNode, Spread } from 'lexical';
 import { Download, File, HelpCircle, X } from 'lucide-react';
 import { useWorkspaceAttachment } from './useWorkspaceAttachment';
 import {
@@ -30,6 +30,8 @@ export interface CreateAttachmentNodeOptions {
 export interface AttachmentData {
   src: string;
   label: string;
+  title?: string | null;
+  children?: PhrasingContent[];
 }
 
 export type SerializedAttachmentNode = Spread<
@@ -81,168 +83,168 @@ function useAttachmentFileUrl(
   };
 }
 
-export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
-  function AttachmentComponent({
-    data,
-    nodeKey,
-    onDoubleClickEdit,
-  }: {
-    data: AttachmentData;
-    nodeKey: NodeKey;
-    onDoubleClickEdit: (event: React.MouseEvent) => void;
-  }): JSX.Element {
-    const { t, i18n } = useTranslation('common');
-    const { src, label } = data;
-    const [editor] = useLexicalComposerContext();
+export function AttachmentMarkdownCard({
+  data,
+  options = {},
+  onDoubleClickEdit,
+  onRemove,
+}: {
+  data: AttachmentData;
+  options?: CreateAttachmentNodeOptions;
+  onDoubleClickEdit?: (event: React.MouseEvent) => void;
+  onRemove?: (event: React.MouseEvent) => void;
+}): JSX.Element {
+  const { t, i18n } = useTranslation('common');
+  const { src, label } = data;
 
-    const isWorkspaceAttachment = src.startsWith('.lvk/attachments/');
-    const isPendingAttachment = src.startsWith('pending-attachment://');
-    const isAttachment = isPendingAttachment || src.startsWith('attachment://');
-    const attachmentId =
-      !isPendingAttachment && isAttachment
-        ? src.replace('attachment://', '')
+  const isWorkspaceAttachment = src.startsWith('.lvk/attachments/');
+  const isPendingAttachment = src.startsWith('pending-attachment://');
+  const isAttachment = isPendingAttachment || src.startsWith('attachment://');
+  const attachmentId =
+    !isPendingAttachment && isAttachment
+      ? src.replace('attachment://', '')
+      : null;
+
+  const { url: attachmentUrl } = useAttachmentFileUrl(
+    isAttachment && !isPendingAttachment ? attachmentId : null,
+    options.fetchAttachmentUrl
+  );
+
+  const { metadata, unavailable } = useWorkspaceAttachment(src);
+
+  const resolvedUrl =
+    metadata?.proxy_url ?? (isAttachment ? attachmentUrl : null);
+  const displayName = truncatePath(
+    metadata?.file_name || label || src || t('kanban.previewFile')
+  );
+  const format = inferFormat(
+    label || metadata?.file_name || src,
+    metadata?.format
+  );
+  const sizeText = formatFileSize(
+    metadata?.size_bytes,
+    i18n.resolvedLanguage ?? i18n.language
+  );
+  const metadataLine =
+    unavailable || (isAttachment && !resolvedUrl)
+      ? t('kanban.attachments.unavailable')
+      : metadata?.exists
+        ? [format, sizeText].filter(Boolean).join(' · ')
         : null;
 
-    const { url: attachmentUrl } = useAttachmentFileUrl(
-      isAttachment && !isPendingAttachment ? attachmentId : null,
-      options.fetchAttachmentUrl
+  const openUrl = useCallback(
+    async (event: React.MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+
+      let nextUrl = resolvedUrl;
+      if (!nextUrl && attachmentId && options.fetchAttachmentUrl) {
+        nextUrl = await options.fetchAttachmentUrl(attachmentId, 'file');
+      }
+
+      if (!nextUrl) return;
+      window.open(nextUrl, '_blank', 'noopener,noreferrer');
+    },
+    [attachmentId, resolvedUrl, options]
+  );
+
+  const handleDownload = useCallback(
+    (event: React.MouseEvent) => {
+      openUrl(event).catch((error) => {
+        console.error('Failed to open attachment:', error);
+      });
+    },
+    [openUrl]
+  );
+
+  const icon =
+    isWorkspaceAttachment || isAttachment ? (
+      <File className="w-5 h-5 text-muted-foreground" />
+    ) : (
+      <HelpCircle className="w-5 h-5 text-muted-foreground" />
     );
 
-    const { metadata, unavailable } = useWorkspaceAttachment(src);
-
-    const resolvedUrl =
-      metadata?.proxy_url ?? (isAttachment ? attachmentUrl : null);
-    const displayName = truncatePath(
-      metadata?.file_name || label || src || t('kanban.previewFile')
-    );
-    const format = inferFormat(
-      label || metadata?.file_name || src,
-      metadata?.format
-    );
-    const sizeText = formatFileSize(
-      metadata?.size_bytes,
-      i18n.resolvedLanguage ?? i18n.language
-    );
-    const metadataLine =
-      unavailable || (isAttachment && !resolvedUrl)
-        ? t('kanban.attachments.unavailable')
-        : metadata?.exists
-          ? [format, sizeText].filter(Boolean).join(' · ')
-          : null;
-
-    const openUrl = useCallback(
-      async (event: React.MouseEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        let nextUrl = resolvedUrl;
-        if (!nextUrl && attachmentId && options.fetchAttachmentUrl) {
-          nextUrl = await options.fetchAttachmentUrl(attachmentId, 'file');
-        }
-
-        if (!nextUrl) return;
-        window.open(nextUrl, '_blank', 'noopener,noreferrer');
-      },
-      [attachmentId, resolvedUrl]
-    );
-
-    const handleDelete = useCallback(
-      (event: React.MouseEvent) => {
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (!editor.isEditable()) return;
-
-        editor.update(() => {
-          const node = $getNodeByKey(nodeKey);
-          if (node) {
-            node.remove();
-          }
-        });
-      },
-      [editor, nodeKey]
-    );
-
-    const handleDownload = useCallback(
-      (event: React.MouseEvent) => {
+  return (
+    <span
+      className="group relative inline-flex items-center gap-1.5 pl-1.5 pr-5 py-1 ml-0.5 mr-0.5 bg-muted rounded border cursor-pointer border-border hover:border-muted-foreground transition-colors align-bottom"
+      onClick={(event) => {
         openUrl(event).catch((error) => {
           console.error('Failed to open attachment:', error);
         });
-      },
-      [openUrl]
-    );
-
-    const icon =
-      isWorkspaceAttachment || isAttachment ? (
-        <File className="w-5 h-5 text-muted-foreground" />
-      ) : (
-        <HelpCircle className="w-5 h-5 text-muted-foreground" />
-      );
-
-    return (
-      <span
-        className="group relative inline-flex items-center gap-1.5 pl-1.5 pr-5 py-1 ml-0.5 mr-0.5 bg-muted rounded border cursor-pointer border-border hover:border-muted-foreground transition-colors align-bottom"
-        onClick={(event) => {
-          openUrl(event).catch((error) => {
-            console.error('Failed to open attachment:', error);
-          });
-        }}
-        onDoubleClick={onDoubleClickEdit}
-        role="button"
-        tabIndex={0}
-      >
-        <span className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
-          {icon}
+      }}
+      onDoubleClick={onDoubleClickEdit}
+      role="button"
+      tabIndex={0}
+    >
+      <span className="w-10 h-10 flex items-center justify-center bg-muted rounded flex-shrink-0">
+        {icon}
+      </span>
+      <span className="flex flex-col min-w-0">
+        <span className="text-xs text-muted-foreground truncate max-w-[120px]">
+          {displayName}
         </span>
-        <span className="flex flex-col min-w-0">
-          <span className="text-xs text-muted-foreground truncate max-w-[120px]">
-            {displayName}
+        {metadataLine && (
+          <span className="text-[10px] text-muted-foreground/70 truncate max-w-[120px]">
+            {metadataLine}
           </span>
-          {metadataLine && (
-            <span className="text-[10px] text-muted-foreground/70 truncate max-w-[120px]">
-              {metadataLine}
-            </span>
-          )}
-        </span>
-        {editor.isEditable() && (
-          <button
-            onClick={handleDelete}
-            className="absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
-            aria-label={t('kanban.removeImage')}
-            type="button"
-          >
-            <X className="w-2.5 h-2.5 text-background" />
-          </button>
-        )}
-        {resolvedUrl && (
-          <button
-            onClick={handleDownload}
-            className={
-              editor.isEditable()
-                ? 'absolute top-1 right-6 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
-                : 'absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
-            }
-            aria-label={t('kanban.downloadAttachment')}
-            type="button"
-          >
-            <Download className="w-2.5 h-2.5 text-background" />
-          </button>
         )}
       </span>
-    );
-  }
+      {onRemove && (
+        <button
+          onClick={onRemove}
+          className="absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-destructive flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+          aria-label={t('kanban.removeImage')}
+          type="button"
+        >
+          <X className="w-2.5 h-2.5 text-background" />
+        </button>
+      )}
+      {resolvedUrl && (
+        <button
+          onClick={handleDownload}
+          className={
+            onRemove
+              ? 'absolute top-1 right-6 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
+              : 'absolute top-1 right-1 w-4 h-4 rounded-full bg-foreground/70 hover:bg-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity'
+          }
+          aria-label={t('kanban.downloadAttachment')}
+          type="button"
+        >
+          <Download className="w-2.5 h-2.5 text-background" />
+        </button>
+      )}
+    </span>
+  );
+}
 
+export function attachmentMdast(data: AttachmentData) {
+  return {
+    type: 'link' as const,
+    url: data.src,
+    title: data.title,
+    children: data.children ?? [{ type: 'text' as const, value: data.label }],
+  };
+}
+
+function attachmentMarkdown(data: AttachmentData) {
+  return toMarkdown({
+    type: 'root',
+    children: [
+      {
+        type: 'paragraph',
+        children: [attachmentMdast({ ...data, children: undefined })],
+      },
+    ],
+  }).trimEnd();
+}
+
+export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
   const config: DecoratorNodeConfig<AttachmentData> = {
     type: 'attachment',
-    serialization: {
-      format: 'inline',
-      pattern:
-        /(?<!!)\[((?:\\.|[^\]\\])+)\]\((attachment:\/\/[^)]+|pending-attachment:\/\/[^)]+|\.lvk\/attachments\/[^)]+)\)/,
-      trigger: ')',
-      serialize: (data) => `[${data.label}](${data.src})`,
-      deserialize: (match) => ({ src: match[2], label: match[1] }),
-    },
-    component: AttachmentComponent,
+    source: attachmentMarkdown,
+    component: (props) => (
+      <AttachmentMarkdownCard {...props} options={options} />
+    ),
     domStyle: {
       display: 'inline-block',
       paddingLeft: '2px',
@@ -262,9 +264,7 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
 
   return {
     AttachmentNode: result.Node,
-    $createAttachmentNode: (src: string, label: string) =>
-      result.createNode({ src, label }),
+    $createAttachmentNode: result.createNode,
     $isAttachmentNode: result.isNode,
-    ATTACHMENT_TRANSFORMER: result.transformers[0],
   };
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 import {
@@ -14,29 +14,22 @@ import {
   COMMAND_PRIORITY_HIGH,
   type LexicalNode,
 } from 'lexical';
-import { $convertToMarkdownString, type Transformer } from '@lexical/markdown';
 import { $isListItemNode } from '@lexical/list';
 import { useTypeaheadOpen } from './TypeaheadOpenContext';
-
-import { $getPlainText } from '../lib/plainTextEditor';
 
 type SendMessageShortcut = 'ModifierEnter' | 'Enter';
 
 type Props = {
   onCmdEnter?: () => void;
   onShiftCmdEnter?: () => void;
-  onChange?: (markdown: string) => void;
-  transformers?: Transformer[];
-  plainText?: boolean;
+  submitValueRef?: MutableRefObject<(() => boolean) | undefined>;
   sendShortcut?: SendMessageShortcut;
 };
 
 export function KeyboardCommandsPlugin({
   onCmdEnter,
   onShiftCmdEnter,
-  onChange,
-  transformers,
-  plainText = false,
+  submitValueRef,
   sendShortcut = 'ModifierEnter',
 }: Props) {
   const [editor] = useLexicalComposerContext();
@@ -153,18 +146,8 @@ export function KeyboardCommandsPlugin({
     }
 
     const flushAndSubmit = () => {
-      if (onChange && transformers) {
-        const markdown = editor
-          .getEditorState()
-          .read(() =>
-            plainText
-              ? $getPlainText(transformers)
-              : $convertToMarkdownString(transformers)
-          );
-        flushSync(() => {
-          onChange(markdown);
-        });
-      }
+      const publish = submitValueRef?.current;
+      if (publish && !flushSync(publish)) return;
       // flushSync may have replaced the composer snapshot and its callback.
       submitRef.current?.();
     };
@@ -253,9 +236,7 @@ export function KeyboardCommandsPlugin({
     editor,
     onCmdEnter,
     onShiftCmdEnter,
-    onChange,
-    transformers,
-    plainText,
+    submitValueRef,
     sendShortcut,
     isTypeaheadOpen,
   ]);

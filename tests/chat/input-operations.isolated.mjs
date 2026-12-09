@@ -182,6 +182,17 @@ try {
     await editor.dispatchEvent("keydown", { key: "Enter", ...detail });
     assert.equal(requests.length, 0);
   }
+  await api("/api/tags", "POST", {
+    tag_name: "markdown-regression",
+    content: "**補完から挿入**",
+  });
+  await editor.fill("");
+  await page.keyboard.type("@markdown-reg");
+  await expect(page.getByText("@markdown-regression", { exact: true })).toBeVisible();
+  await editor.press("Enter");
+  await expect(editor).toHaveText("**補完から挿入**");
+  assert.equal(await editor.locator("strong").count(), 0);
+  assert.equal(requests.length, 0);
   await editor.fill("チャット一行目");
   await editor.press("Control+Enter");
   await page.keyboard.insertText("チャット二行目");
@@ -223,7 +234,7 @@ try {
   });
   assert.deepEqual(errors, []);
   console.log(
-    "PASS CHAT: old ModifierEnter preference overridden, empty, IME flags, Ctrl+Enter multiline payload, Enter, repeat and pending guard. Actual workspace page/backend; follow-up response mocked as failure, no agent execution.",
+    "PASS CHAT: old ModifierEnter preference overridden, empty, IME flags, literal tag completion, Ctrl+Enter multiline payload, Enter, repeat and pending guard. Actual workspace page/backend; follow-up response mocked as failure, no agent execution.",
   );
 } catch (error) {
   if (page) {

@@ -1,7 +1,6 @@
 import { useTranslation } from 'react-i18next';
-import { type ReactNode } from 'react';
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
-import { FORMAT_TEXT_COMMAND, UNDO_COMMAND } from 'lexical';
+import { type ReactNode, type RefObject } from 'react';
+import { FORMAT_TEXT_COMMAND, UNDO_COMMAND, type LexicalEditor } from 'lexical';
 import {
   INSERT_UNORDERED_LIST_COMMAND,
   INSERT_ORDERED_LIST_COMMAND,
@@ -55,6 +54,7 @@ function ToolbarButton({
 }
 
 interface StaticToolbarPluginProps {
+  editorRef: RefObject<LexicalEditor>;
   saveStatus?: 'idle' | 'saved';
   extraActions?: ReactNode;
   /** Called when a formatting button is clicked while the editor is read-only.
@@ -65,25 +65,27 @@ interface StaticToolbarPluginProps {
 }
 
 export function StaticToolbarPlugin({
+  editorRef,
   saveStatus,
   extraActions,
   onRequestEdit,
   readOnly,
 }: StaticToolbarPluginProps) {
-  const [editor] = useLexicalComposerContext();
   const { t } = useTranslation('common');
 
   /** Dispatch a command, switching to edit mode first if needed */
-  const dispatch = (fn: () => void) => {
-    if (readOnly && onRequestEdit) {
-      onRequestEdit();
+  const dispatch = (fn: (editor: LexicalEditor) => void) => {
+    if (readOnly) {
+      onRequestEdit?.();
       // Dispatch after a tick so the editor becomes editable first
       requestAnimationFrame(() => {
+        const editor = editorRef.current;
+        if (!editor?.isEditable()) return;
         editor.focus();
-        editor.update(fn);
+        fn(editor);
       });
-    } else {
-      fn();
+    } else if (editorRef.current) {
+      fn(editorRef.current);
     }
   };
 
@@ -92,7 +94,7 @@ export function StaticToolbarPlugin({
       {/* Undo button */}
       <ToolbarButton
         onClick={() =>
-          dispatch(() => editor.dispatchCommand(UNDO_COMMAND, undefined))
+          dispatch((editor) => editor.dispatchCommand(UNDO_COMMAND, undefined))
         }
         icon={ArrowCounterClockwise}
         label={t('editorToolbar.undo')}
@@ -104,21 +106,25 @@ export function StaticToolbarPlugin({
       {/* Text formatting buttons */}
       <ToolbarButton
         onClick={() =>
-          dispatch(() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold'))
+          dispatch((editor) =>
+            editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold')
+          )
         }
         icon={TextB}
         label={t('editorToolbar.bold')}
       />
       <ToolbarButton
         onClick={() =>
-          dispatch(() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'italic'))
+          dispatch((editor) =>
+            editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'italic')
+          )
         }
         icon={TextItalic}
         label={t('editorToolbar.italic')}
       />
       <ToolbarButton
         onClick={() =>
-          dispatch(() =>
+          dispatch((editor) =>
             editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'strikethrough')
           )
         }
@@ -127,7 +133,9 @@ export function StaticToolbarPlugin({
       />
       <ToolbarButton
         onClick={() =>
-          dispatch(() => editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'code'))
+          dispatch((editor) =>
+            editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'code')
+          )
         }
         icon={Code}
         label={t('editorToolbar.inlineCode')}
@@ -139,7 +147,7 @@ export function StaticToolbarPlugin({
       {/* List buttons */}
       <ToolbarButton
         onClick={() =>
-          dispatch(() =>
+          dispatch((editor) =>
             editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
           )
         }
@@ -148,7 +156,7 @@ export function StaticToolbarPlugin({
       />
       <ToolbarButton
         onClick={() =>
-          dispatch(() =>
+          dispatch((editor) =>
             editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
           )
         }

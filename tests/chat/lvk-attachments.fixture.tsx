@@ -1,6 +1,11 @@
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { LexicalComposer } from "@lexical/react/LexicalComposer";
+import { MarkdownPreview } from "../../packages/web-core/src/shared/components/MarkdownPreview";
+import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionComposer";
+import { defineExtension } from "lexical";
+import { buildEditorFromExtensions } from "@lexical/extension";
+import { editorExtension } from "../markdown/editor-extension.fixture";
+import { $serializeMarkdown } from "../../packages/ui/src/components/markdown-editor-extension";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
@@ -8,68 +13,41 @@ import {
   SessionContext,
   WorkspaceContext,
 } from "../../packages/ui/src/components/WorkspaceContext";
-import { createEditor } from "lexical";
-import {
-  $convertFromMarkdownString,
-  $convertToMarkdownString,
-} from "@lexical/markdown";
-import { createAttachmentNode } from "../../packages/ui/src/components/attachment-node";
-import { createImageNode } from "../../packages/ui/src/components/image-node";
-
-const attachment = createAttachmentNode({});
-const image = createImageNode({ openImagePreview: () => {} });
-const transformers = [
-  image.IMAGE_TRANSFORMER,
-  attachment.ATTACHMENT_TRANSFORMER,
-];
-const editor = createEditor({
-  namespace: "lvk-attachments",
-  nodes: [attachment.AttachmentNode, image.ImageNode],
-  onError: (error) => {
-    throw error;
-  },
-});
+const history = editorExtension();
+const draftEditor = editorExtension(false);
+const editor = buildEditorFromExtensions(history.extension);
 (window as any).parseAttachments = (markdown: string) => {
-  editor.update(() => $convertFromMarkdownString(markdown, transformers), {
+  editor.update(() => history.$load(markdown), {
     discrete: true,
   });
   return editor.getEditorState().read(() => ({
-    markdown: $convertToMarkdownString(transformers),
+    markdown: $serializeMarkdown(),
     state: editor.getEditorState().toJSON(),
-  }));
+  }), { editor });
 };
 
-const draftImage = createImageNode({
-  acceptPastedImages: false,
-  openImagePreview: () => {},
-});
 const root = createRoot(
   document.body.appendChild(document.createElement("div")),
 );
 const client = new QueryClient();
 
 (window as any).renderAttachments = (markdown: string, draft: boolean) => {
+  const markdownEditor = draft ? draftEditor : history;
+  const extension = defineExtension({
+    name: 'attachment-display',
+    editable: draft,
+    dependencies: [markdownEditor.extension],
+    $initialEditorState: () => markdownEditor.$load(markdown),
+  });
   root.render(
     <QueryClientProvider client={client}>
       <WorkspaceContext.Provider value={draft ? undefined : "workspace-id"}>
         <SessionContext.Provider value={draft ? undefined : "session-id"}>
-          <LexicalComposer
+          {draft ? (
+          <LexicalExtensionComposer
             key={draft ? "draft" : "history"}
-            initialConfig={{
-              namespace: "attachment-display",
-              nodes: [
-                attachment.AttachmentNode,
-                draft ? draftImage.ImageNode : image.ImageNode,
-              ],
-              editable: draft,
-              editorState: () => {
-                if (markdown)
-                  $convertFromMarkdownString(markdown, transformers);
-              },
-              onError: (error) => {
-                throw error;
-              },
-            }}
+            extension={extension}
+            contentEditable={null}
           >
             <RichTextPlugin
               contentEditable={
@@ -78,7 +56,8 @@ const client = new QueryClient();
               placeholder={null}
               ErrorBoundary={LexicalErrorBoundary}
             />
-          </LexicalComposer>
+          </LexicalExtensionComposer>
+          ) : <MarkdownPreview scoped content={markdown} theme="light" />}
         </SessionContext.Provider>
       </WorkspaceContext.Provider>
     </QueryClientProvider>,

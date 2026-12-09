@@ -19,18 +19,16 @@ function quoteText(node: Node): string {
 
 type Heading = { element: HTMLElement; label: string; level: number };
 
-/** Display-only DOM metadata. Never updates Lexical state or serialized Markdown. */
+/** Decorates headings and alert quotes in the rendered Markdown. */
 export function MarkdownReadingSurface({
   children,
   contentKey,
   outline = false,
-  readOnly = true,
   className,
 }: {
   children: ReactNode;
   contentKey: string;
   outline?: boolean;
-  readOnly?: boolean;
   className?: string;
 }) {
   const { t } = useTranslation('common');
@@ -51,11 +49,6 @@ export function MarkdownReadingSurface({
         marker.removeAttribute('data-alert-marker');
       });
     };
-    if (!readOnly) {
-      clearAlerts();
-      setHeadings([]);
-      return;
-    }
     const refresh = () => {
       clearAlerts();
       root.querySelectorAll('blockquote').forEach((quote) => {
@@ -67,7 +60,6 @@ export function MarkdownReadingSurface({
           'data-alert-label',
           `${icon} ${t(`markdownReading.${name}`)}`
         );
-        // Lexical has a leaf span; react-markdown has an explicit marker span.
         // Hide only the marker leaf, never a paragraph containing the message.
         const marker = Array.from(quote.querySelectorAll('span')).find(
           (span) => span.textContent?.trim() === alert.marker.trim()
@@ -119,7 +111,7 @@ export function MarkdownReadingSurface({
       root.removeEventListener('toggle', refresh, true);
       clearAlerts();
     };
-  }, [contentKey, readOnly, outline, t]);
+  }, [contentKey, outline, t]);
 
   const navigate = ({ element }: Heading) => {
     if (!rootRef.current?.contains(element)) return;
@@ -144,7 +136,7 @@ export function MarkdownReadingSurface({
       ref={rootRef}
       className={cn('markdown-reading-surface min-w-0', className)}
     >
-      {outline && readOnly && headings.length >= 3 && (
+      {outline && headings.length >= 3 && (
         <nav
           aria-label={t('markdownReading.outline')}
           className="markdown-outline"

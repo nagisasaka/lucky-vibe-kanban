@@ -240,6 +240,7 @@ export function WorkflowAgentNodeDraftPanel({
                 onChange={handlePromptChange}
                 onCmdEnter={handleDone}
                 disabled={isDisabled}
+                inputLocked
                 className="min-h-double max-h-[44vh] overflow-y-auto"
                 executor={effectiveExecutor}
                 selectedSkills={selectedSkills}

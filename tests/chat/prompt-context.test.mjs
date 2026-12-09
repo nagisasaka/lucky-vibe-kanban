@@ -36,10 +36,10 @@ test('retired Card Context is ordinary visible, editable body with no controls',
       .getByRole('button', { name: 'メッセージを編集', exact: true })
       .click();
     assert.equal(await page.evaluate(() => window.edited), initial);
-    await expect(page.locator('#issue [contenteditable=false]')).toContainText(
+    await expect(page.locator('#issue .markdown-preview')).toContainText(
       '独自の要求'
     );
-    await page.locator('#issue [contenteditable=false]').click();
+    await page.locator('#issue .markdown-preview').click();
     const description = page.locator('#issue [contenteditable=true]');
     await expect(description).toContainText('独自の要求');
     await expect(description).toContainText('保存済み独自段階');
