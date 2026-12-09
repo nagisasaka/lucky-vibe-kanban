@@ -5,7 +5,7 @@ description: Repository Wiki の受付、所有、生成、検証と公開。
 tags: [openwiki, maintenance]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-09T18:30:29.215Z
 sources:
   - id: openwiki-source-73a2f1e62857401883667045
     resource: repo://assets/openwiki-instructions.md
@@ -27,7 +27,7 @@ sources:
     resource: repo://packages/web-core/src/features/wiki/ui/WorkspaceWikiPanel.tsx
   - id: openwiki-source-e43fc86a21c713666db8bb2b
     resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
 ---
 
 # OpenWiki の生成・同期・回復
@@ -52,7 +52,7 @@ Generate は writer 操作の監査された完了を必要とする。Refine �
 
 対象 branch に旧 `openwiki/INSTRUCTIONS.md` がある場合、設定画面から内容を編集欄へ取り込める。未保存の編集がある間は取り込みできず、取り込みだけでは DB に保存されない。保存・解除は Git や公開 Wiki を変更しない。適用と自動マージの選択は [指示設定の境界](../concepts/repository-memory.md#保存先と回復) を参照する。[設定 API](../../crates/server/src/routes/openwiki/management.rs)・[設定画面](../../packages/web-core/src/shared/dialogs/settings/settings/RepositoryWikiFilesSettings.tsx)
 
-既定テンプレートは、構成、処理順序、データフローなどが伝わりやすくなる場合に、統合済みソースで裏付けた GitHub 互換の `mermaid` フェンスを勧める。Workspace の Wiki 本文では Markdown プレビューが Mermaid フェンスを[共通レンダラ](../concepts/issue.md#文書での-mermaid-表示)に渡し、他のコードブロックは通常のコード表示を使う。[既定作図指示](../../assets/openwiki-instructions.md)・[Markdown プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
+既定テンプレートは、構成、処理順序、データフローなどが伝わりやすくなる場合に、統合済みソースで裏付けた GitHub 互換の `mermaid` フェンスを勧める。Workspace の Wiki 本文は共通 Markdown プレビューで表示する。Mermaid フェンスは[図のレンダラ](../concepts/issue.md#文書での-mermaid-表示)に渡し、他のコードブロックはコードとして表示する。[既定作図指示](../../assets/openwiki-instructions.md)・[Markdown プレビュー](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
 
 保存済み個別指示を使用する Repository では、アプリ同梱の既定テンプレート更新だけで有効指示は変わらない。設定画面は有効指示の digest と最後に適用した digest を照合し、未適用を表示する。初回の digest が不明で保存済み個別指示がある場合も未適用になる。[指示の選択と表示](../../crates/server/src/routes/openwiki.rs)
 

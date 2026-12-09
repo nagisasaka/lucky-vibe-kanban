@@ -5,7 +5,7 @@ description: Project の Issue を状態別に表示し、Run 観測をカード
 tags: [kanban, board, project]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T09:20:55.371Z
+    at: 2026-12-09T18:30:29.215Z
 sources:
   - id: openwiki-source-672c8da0d18c56b60df745a2
     resource: repo://crates/db/src/models/board_tag.rs
@@ -61,7 +61,7 @@ sources:
     resource: repo://tests/kanban/run-speech-lifetime.mjs
   - id: openwiki-source-eece9c51da74bcdb3fe07f45
     resource: repo://tests/speech-synthesis/settings.spec.ts
-generated: { by: "codex", at: "2026-12-08T09:20:55.371Z" }
+generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
 ---
 
 # Kanban board
@@ -138,7 +138,7 @@ Project の route は Kanban 画面を開き、Board API はその Project の I
 
 番号は Workspace 内の初回開始を示す保存済み canonical イベントの順序から導出する。タブ順や現在の同時実行数では採番せず、終了済み Session を順位に残し、同じ Session の次 Run や再開でも再利用する。開始前に失敗した launch は終端イベントを採番の基点にする。他の活動中 Session 数は同じ Workspace 内で本人を除いて重複を除くため、他 Workspace や同じ Session の複数 Run を加算しない。活動判定は既存の非終端状態の規則を使う。[番号と活動状態](../../crates/server/src/routes/board_run_events.rs)
 
-発話直前に共通処理が Markdown を構文解析して平文にする。強調は本文、リンクは表示名、インラインコードは囲みを除いた内容を読む。コードの `a * b`、`C++`、エスケープされたリテラル記号を一律削除せず、語の境界には空白を補う。本文を解析した後で発話元ラベルを付けるため、本文先頭の見出しやリストも Markdown として解釈できる。画面・ログ・保存済み本文は書き換えない。[Markdown 平文化](../../packages/web-core/src/shared/lib/speechText.ts)・[発話生成](../../packages/web-core/src/shared/lib/speechSynthesis.ts)
+発話直前に共通処理が Markdown を構文解析して平文にする。日本語の強調と打ち消しは[閲覧と共通の文法](../architecture/web-and-sync.md#markdown-の閲覧と編集)で解析する。強調は本文、リンクは表示名、インラインコードは囲みを除いた内容を読む。コードの `a * b`、`C++`、エスケープされたリテラル記号を一律削除せず、語の境界には空白を補う。本文を解析した後で発話元ラベルを付けるため、本文先頭の見出しやリストも Markdown として解釈できる。画面・ログ・保存済み本文は書き換えない。[Markdown 平文化](../../packages/web-core/src/shared/lib/speechText.ts)・[発話生成](../../packages/web-core/src/shared/lib/speechSynthesis.ts)
 
 ### 音声・速度・読み上げる内容を選ぶ
 

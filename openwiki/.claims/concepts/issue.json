@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:28c196d98dbc3d7cc9d0952318be657fc7bda6497c9666a872aa7f5ef7fe152e",
+  "pageVersion": "sha256:a17a386528ab45ddf703fb1baec0214aa74266cde6d6ae1e031eb017c69130bf",
   "claims": [
     {
       "id": "claim_d2f4eebc51114e16859cf2736a7e4a92",
@@ -32,7 +32,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx",
-          "version": "repo-file-v1:sha256:eef6aeaf223cdca25c54f5845d2fb00bbbd2f10b1125b28263bcf0f9d5264d42"
+          "version": "repo-file-v1:sha256:dbce78db01edb685c0e10db995fc4a2fce50642364f5d2cba72714df2149628d"
         },
         {
           "resource": "repo://packages/web-core/src/pages/workspaces/ReviewCommentRenderer.tsx",
@@ -42,11 +42,15 @@
     },
     {
       "id": "claim_6e2e96b9c9a94284aa4e9e68bba25d72",
-      "statement": "Lexical の Mermaid プレビューはコードノードに原文を保持しながら表示だけを加え、Issue 本文のコピーと保存は Markdown 原文を使う。",
+      "statement": "Issue の閲覧は共通 Markdown プレビューで Mermaid フェンスを描画し、原文コピーと保存は Markdown 文字列を使う。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/shared/components/LexicalMermaidPreview.tsx",
-          "version": "repo-file-v1:sha256:7320d807afb30ead0067872fff7dfa5bc77e2ac152b3e9cf04b93d6292579bf4"
+          "resource": "repo://packages/web-core/src/shared/components/MarkdownPreview.tsx#L273-L297",
+          "version": "repo-lines-v1:sha256:82b313f7dc6007d7673f926a50b88a5ed9f7cfa4c766c6679b0e8250867d1862:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJlMzRmOTdkNTQ4MGI1YTkwYThlYmI5N2Y1ZmNhMzEwOTFlY2E2NGNjOTRhNTMwYjU5OTYyNWExMDE0ZTA3NTQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjliNjJmNjBkODU5MGE1NzljZjQ2ZjhkNjczNzhjNGM1NzJiOTYyY2VjY2RiOTBjN2E1ZjdiNDJiOTYwNzgyYTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZDE5ODRkMGIxZmZkMDZiZTBjNWY3YzYwMmMwNGJhNzUwMDY5NDI1ZmIxYTlhZmM2MWMyMjc1MTExMzc1MzQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJmNmMxYjM0NzFjMjdjZTc3NTM3NTA5NWQzY2YzMGE4OGRlM2ExNjk2NzRlN2U4NjUzNDI3ZmM4MWM4N2ZiOTEifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx#L813-L829",
+          "version": "repo-lines-v1:sha256:b094361caedfecfe1b7da7025021ad16bb119ee2c1e5758c16ebc457dc1c65cf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwMmQwODQ3YmExZTRlMTg4YTcxMTNlZDJjMTVhMDM4NDRjYzRlNzI1YjU5ZmQ2MmNmZmZjOTEwOWQ3NDk4NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlhNGI1MDQ5YWYwNGQxOGEyMjhjYzVlNjg3M2Q1NmUyYjVkNmZiNzZlMWQ0ZTNiMjQ2MzNjNDU4ZGI5M2M3OTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllODE4ODZlYzk3MTIwOGU1OTNkYmIzZGE4ZjI4MWM4ODQ3N2JmMjUyMjEzYzZlZmQwMzM4OGQ1NTU3ZDFiNmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZhMjAzNjYzM2U5NDI3YTczM2QxNjc0NmYzNTYwMDVjYTc2MmZlZThkOTg3ZDY3ZThiMWUxZjk0Y2I0OWM0OTQifQ"
         },
         {
           "resource": "repo://tests/issue-versions/browser.mjs",
@@ -64,7 +68,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx",
-          "version": "repo-file-v1:sha256:312af955a4b9307343157cfebabd6cd0d1d0708191dfaba2dae5a002a1ceaa1b"
+          "version": "repo-file-v1:sha256:d1e57bb326e136e63fcaea51f96382091f7844306e9b1d7725ce2e8b8a1b43a2"
         }
       ]
     },
@@ -107,22 +111,44 @@
       "statement": "Web の版編集は欄を離れた時点に編集先を固定して自動保存し、競合した下書きは明示的に再適用できる。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L369-L453",
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L371-L455",
           "version": "repo-lines-v1:sha256:a0110970ee0cde96a7c08b21b4820d1bfbed4ebd7477078f6d7897538ca3cb2b:eyJzZWxlY3RlZExpbmVDb3VudCI6ODUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNjMzA0YzVlM2FiZjFkZTMzZjVlZjMzYjk4ODAxODMwYjM5OTg0ZDc1NTgzMzFhNzhhMGM0MTMwNjcwM2I1NjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjkxN2JkNmUyMDAwNjc1MTgyODI1NDMwYThjOTE4YzM3MmYwZTFlODczYTU5NzIxNDBjYzE2YWRkOGQ2NTNlOTIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6Ijk3ZDg2MzJlNTRlOTI5OGFiYjk1ODcyN2UyZDUxNDA4YWJhZjEzNjYwMzUzNzkxMDE0MGFiZjY1YjMwYWI2MTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAwOGY4NDA0N2IzMGJmYjI3MmIwNTU5MzEwMTNjYjVkNzJkYTE5YTBhYWMxNDZkMjZiYjM2NTIwNDVjYTFjMjkifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L497-L528",
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L500-L531",
           "version": "repo-lines-v1:sha256:6a28409a48579ca0e88aab0ae70f4c64333010636837c8a780f3fafb66b61f97:eyJzZWxlY3RlZExpbmVDb3VudCI6MzIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ0ZGJlMzUwZjIwM2Q5M2JjMzFjOGNiZmVkNjdhOWU4ZjI4NjE0NTYxYTU4YzllY2RlNWE5YzY1YTI0MThhMTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ1ZDlhNjA3OTBlMWVmNGY0NTJhODkwNjFmZWJhMTc1NGRmMTQ2MzQ5NjE4N2RkODMzNzQ5MzQyYjIyMThkOWIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjJjZWNhNzMzNTJkNzMwNWIxZmI5NmRlOWRkMzJjYTE5YmJhMGM1NDZjYjNmNGIzYzZlODMxZTVmNmNiMzgwZmUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc2Y2Y5MDNjMWMxNjY5MTM3YWRlMmMzZDI1MGFjMDJmNDI5MGJhZmI1OGIyMzVhMjBiMGJlMGUzYjI5MzYxOGQifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L794-L805",
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L804-L815",
           "version": "repo-lines-v1:sha256:9daaf48d8657bef7c4a3e553f8b4a6255a0cc52b7cdd3777ee56515a00e2a4df:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjI4OWY4MDY0MDcwYzIyNjY0MjUyOTkxZTdjZGI3MDg0ZDFkOTQyMmVmMWE0NThhYjg1NjgxN2NhODM1NGI0MzUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllZmMxMGMzNjJjMjY4NWZhYmNmYzc3MGY3NDI3MTAyODM4NmY3NGIxMTk1MjMzMTcxNzkxNjk5MzYwODRjYzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI3ZWFiM2I1YjQxNGQ4NTRiNzNiMWY2NTFhNGFiMDU5NjZlNWFmNGFhNmZlZGI1YjA5ZTU1NmFiOWRkMmI2MzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVkYTlkZWVmNzUxZWIwOTg0NjQxMWFjOTU0MGU3YTdhYTU3MWU5YzQ4NDgyYjUzNjA4MTdmMDk4MDEyODc0YzYifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_169ceb9a70d442a39b6f873b6ebc5a7f",
+      "statement": "Issue 版のフィールド変換が失敗すると、版切替や複製が無効になり、フォーカス離脱と Escape を経ても編集中の内容と保存済み本文を保持する。Undo や修正で変換可能になれば版操作を再開できる。",
+      "evidence": [
+        {
+          "resource": "repo://packages/ui/src/components/KanbanIssuePanel.tsx",
+          "version": "repo-file-v1:sha256:08a025580a8acb0467cd67ad7dc6f289ac7e8ed73498a954782db238231a5ba4"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L672-L709",
+          "version": "repo-lines-v1:sha256:acae1e68c3c6fac9befc8a54910d3d5258464c536db6fda2b65eb71544bc79bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM0ZmE5MTQ0MTFhM2UxMjM4MTFmN2I1ZGZhZDIwZGZmY2ZmNDZlNzUzNzc5OTZmMThhZTYwNDk4ODM0YjllMjkiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiYWNlYzNhZTI5ODEzNjVjYzgwM2ZiOTE5MWU1OTFiMWMyNTc4NTE4YmI0Nzg5MjJmMjU2ZjVhYjc2N2E4ZDkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImNiNTYzOTI2ZTQzMDY3ZjY0YTU1NmQ0ZjRjZWIxYTJmOTYwMzk3MWU3YjQxZWM1M2IzOWYzZjcyMDQ1NDQ1NTkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImRhNGRiNWYwZjc2ZDZlY2NjYjViODA0MzEyYmExNmNmOTBmZWMwOGZlODUzODk4MWEyZTkwNWZhNmQ3ZTMzOTUifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx#L836-L846",
+          "version": "repo-lines-v1:sha256:38a4d60ea879d583e8853d8f9b716f796793c8d4c8263f866493715096ecc451:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ3OTU4Zjk1Y2Q3MDFmZjY1OTkwZTRkNWQ1YWM3MzYyODM4MzNkZDI5NTg5ZmY1YmM5MWY1YmQwYjgxMjI4ZjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQzZGQ4NDcyMzBlZGQ5NTNhNGIwZmY0MGVhN2U4ODNiNTU0NDZhOTk0ZmU3YTY2ZWE5ZGUxZGNkNzAzOTc3ZjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdhOWM3NTFiMjU2MTZkYTI5ZmRjZjgzZjUyNjY2NTU5YmZjOGViNmYwNTAzZGQ4MDM2MTJmZGYwZGY2YjRhMDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVhMjY5MGVkY2UyOWFmZDlmYjI2OGE0OTYwMDA3NmI4NDEwYzFjMDMyMGYxMjI5MWUxMmJlMGUzMWE2ZjIwYjMifQ"
+        },
+        {
+          "resource": "repo://tests/issue-versions/isolated.mjs",
+          "version": "repo-file-v1:sha256:76ae4247fb7c5e26305ee44574baea85a8e783d5b3d87c7fe4eb1e3a8b3599ee"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-09T18:30:29.215Z"
   }
 }

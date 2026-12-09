@@ -5,7 +5,7 @@ description: Web、Board snapshot と Agent Run stream の同期境界。
 tags: [frontend, synchronization, transport, persistence]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T09:20:55.371Z
+    at: 2026-12-09T18:30:29.215Z
 sources:
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
@@ -45,12 +45,26 @@ sources:
     resource: repo://packages/local-web/vite.config.ts
   - id: openwiki-source-6a6615932d0836983751ed06
     resource: repo://packages/ui/src/components/BuildInfoLabel.tsx
+  - id: openwiki-source-5ac2756548e33cbcc86886e2
+    resource: repo://packages/ui/src/components/KeyboardCommandsPlugin.tsx
+  - id: openwiki-source-ca7c024c477cc9b4fbb0e1e6
+    resource: repo://packages/ui/src/components/markdown-editor-extension.tsx
+  - id: openwiki-source-84123960815ca9b2c23d8a0b
+    resource: repo://packages/ui/src/components/MarkdownSyncPlugin.tsx
+  - id: openwiki-source-f0616990372eebb94bc69e6f
+    resource: repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx
   - id: openwiki-source-3067458b44ebc894005369e9
     resource: repo://packages/web-core/src/i18n/catalogs.ts
   - id: openwiki-source-52567e2f1ee9b96713013cd4
     resource: repo://packages/web-core/src/i18n/config.ts
   - id: openwiki-source-b15ed7e04d56f51df1b6a6ea
     resource: repo://packages/web-core/src/i18n/languages.ts
+  - id: openwiki-source-2b99b26ebfc4cf2cd93937f0
+    resource: repo://packages/web-core/src/shared/components/MarkdownInline.tsx
+  - id: openwiki-source-e43fc86a21c713666db8bb2b
+    resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
+  - id: openwiki-source-10caf2340da819f813f5ea62
+    resource: repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx
   - id: openwiki-source-38ac4aed2e999e223dc98b99
     resource: repo://packages/web-core/src/shared/hooks/useIssueDetail.ts
   - id: openwiki-source-068e77f9ba869ebe312eff93
@@ -59,9 +73,15 @@ sources:
     resource: repo://packages/web-core/src/shared/lib/electric/collections.test.ts
   - id: openwiki-source-e665e0fe8e478ec542e0ace4
     resource: repo://packages/web-core/src/shared/lib/electric/collections.ts
+  - id: openwiki-source-d961efd0cd8724e50542d70a
+    resource: repo://packages/web-core/src/shared/lib/markdownGrammar.ts
+  - id: openwiki-source-962c2abf1ebe2a34b79d4e37
+    resource: repo://packages/web-core/src/shared/lib/speechText.ts
   - id: openwiki-source-54f04d02031a43731b138297
     resource: repo://tests/kanban/issue-summary-fetch.mjs
-generated: { by: "codex", at: "2026-12-08T09:20:55.371Z" }
+  - id: openwiki-source-83f6dac5589f86d65b4628c7
+    resource: repo://tests/markdown/roundtrip.test.mjs
+generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
 ---
 
 # Web の実行環境と同期
@@ -171,6 +191,16 @@ Session の画面は最近の Run と活動中 Run を先に表示し、古い�
 Wiki controller は Workspace と Repository の identity と要求 sequence を検査する。Repository 切替では選択・検索・scroll をリセットし、古い応答が現在の対象を上書きしない。Wiki を開いても chat の composer と timeline は保持され、表示の切替は Agent Run の停止を意味しない。[controller](../../packages/web-core/src/features/wiki/model/wikiViewerController.ts)・[chat 保持](../../packages/web-core/src/pages/workspaces/PreservedChatPanel.tsx)・[表示元の確認](../operations/workspace-inspection.md)
 
 ログの表示・コピーは選択 process の stream を共有する一方、DevServer URL 検出は独立している。ログ画面を離れることは DevServer の停止ではない。[ログ](../../packages/web-core/src/shared/providers/LogsPanelProvider.tsx)・[DevServer](../../packages/web-core/src/pages/workspaces/DevServerControlsContainer.tsx)
+
+## Markdown の閲覧と編集
+
+Issue 本文、コメント、会話、Wiki などの正本は Markdown 文字列である。閲覧では `MarkdownPreview` が react-markdown と GFM で本文を描画し、閲覧側の Lexical 経路は廃止された。日本語の強調と打ち消しは CJK-friendly の文法で扱う。会話の折りたたみ見出しは同じ文法でインライン装飾だけを表示し、[ボードの発話](../concepts/kanban-board.md)は同じ文法から平文を抽出する。[本文レンダラ](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)・[共通文法](../../packages/web-core/src/shared/lib/markdownGrammar.ts)・[インライン表示](../../packages/web-core/src/shared/components/MarkdownInline.tsx)
+
+閲覧面によって許可する操作が異なる。通常のプレビューは HTML をサニタイズする。ファイルや添付を扱う `scoped` 閲覧面では、裸 URL も GFM で認識し、外部遷移は HTTPS に限る。添付はワークスペースの添付パスとして扱い、ローカルリンクの操作は呼び出し側の解決に従う。脚注と本文内の参照は表示面ごとの ID で解決する。[表示とリンク境界](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
+
+WYSIWYG は Lexical と `@lexical/mdast` で Markdown を取り込み、CJK-friendly の設定で書き出す。対応しないブロックは元の断片を保持する。キー入力した裸 URL は書き出し時に GFM の変換を通し、既存の明示リンクの宛先とコードは維持する。会話の入力欄は plainText の経路を使う。[編集変換](../../packages/ui/src/components/markdown-editor-extension.tsx)・[会話入力](../../packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx)
+
+編集状態が取込直後と同値なら、無編集や Undo から元の文字列を返す。変換に失敗した場合は変更通知と送信を止め、編集欄にエラーを表示する。[同期処理](../../packages/ui/src/components/MarkdownSyncPlugin.tsx)・[編集欄](../../packages/web-core/src/shared/components/WYSIWYGEditor.tsx)・[Issue の版操作](../concepts/issue.md#仕様と受入記録)
 
 Markdown の閲覧装飾は保存本文を変更しない。引用の明示 marker、目次、ファイルリンクと copy はそれぞれの表示・操作境界で扱う。移送済み Project の本文は旧参照を実行しない literal 表示を使う。[Markdown](../../packages/ui/src/components/MarkdownReadingSurface.tsx)・[ファイルリンク](../../packages/web-core/src/features/workspace-files/model/useChatFileLink.ts)・[移送](../concepts/project-transfer.md)
 

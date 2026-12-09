@@ -5,7 +5,7 @@ description: Project の仕事、本文版と実施の関係。
 tags: [issue, project, kanban]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-09T18:30:29.215Z
 sources:
   - id: openwiki-source-9bf50baebc6a9d4f59193172
     resource: repo://crates/db/migrations/20261111220000_issue_versions.sql
@@ -15,14 +15,16 @@ sources:
     resource: repo://crates/db/src/models/issue_number.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
+  - id: openwiki-source-ed7fffb17643f4b83bd352a5
+    resource: repo://packages/ui/src/components/KanbanIssuePanel.tsx
   - id: openwiki-source-b37734697a06dd5ddb19a3dc
     resource: repo://packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx
   - id: openwiki-source-b8d01ec27647e9c180f0e8bc
     resource: repo://packages/web-core/src/pages/kanban/IssueVersionEditor.tsx
   - id: openwiki-source-eff759069e25b56991b870ac
     resource: repo://packages/web-core/src/pages/workspaces/ReviewCommentRenderer.tsx
-  - id: openwiki-source-61166cef821d8feeca190ceb
-    resource: repo://packages/web-core/src/shared/components/LexicalMermaidPreview.tsx
+  - id: openwiki-source-e43fc86a21c713666db8bb2b
+    resource: repo://packages/web-core/src/shared/components/MarkdownPreview.tsx
   - id: openwiki-source-36a7e2e9cc92f3ca1e58bb21
     resource: repo://packages/web-core/src/shared/components/MermaidDiagram.tsx
   - id: openwiki-source-1302907005698efad4e6a002
@@ -31,7 +33,9 @@ sources:
     resource: repo://packages/web-core/src/shared/components/WYSIWYGEditor.tsx
   - id: openwiki-source-73a5bd0edbaa761e30d263e4
     resource: repo://tests/issue-versions/browser.mjs
-generated: { by: "codex", at: "2026-12-05T19:11:57.275Z" }
+  - id: openwiki-source-20a2e4fd181cdd35fefda096
+    resource: repo://tests/issue-versions/isolated.mjs
+generated: { by: "codex", at: "2026-12-09T18:30:29.215Z" }
 ---
 
 # Issue
@@ -50,14 +54,16 @@ Issue は UUID を持ち、表示番号は Project key と高水位番号から�
 
 本文・条件・結果は欄から離れると自動保存される。送信は編集した版 ID を固定し、同じ内容は通常保存のキューから省く。競合を検出したら保存済みの内容を読み直し、下書きと比較した上で明示的に再適用できる。[保存キュー](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[版の条件](project-and-issue.md#本文版と現在仕様)
 
+Markdown の変換に失敗した欄はエラーを表示して編集状態を保持する。失敗中は別の版への切替や複製が止まり、変換できる状態に戻すと再開できる。フォーカスを外したり Escape を押したりしても失敗した本文は送信されない。[版エディター](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[編集と閲覧の共通契約](../architecture/web-and-sync.md#markdown-の閲覧と編集)
+
 ## 文書での Mermaid 表示
 
 図を変更する場合は、閲覧時の描画と Markdown 原文の保存を別々に確認する。図を読めないときも判断に必要な制約は本文で読めるようにする。[作図の案内](coordinating-ai.md#lvk-文書の図解)
 
-Issue の本文版、コメント、ワークスペースのレビューコメントでは、閲覧時に `mermaid` フェンスを図として表示する。Lexical はフェンスを既存のコードノードに保持し、表示層だけが図を追加する。Issue 本文の編集、保存、版切替、コピーでは Markdown 原文を使う。[版エディター](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[コメント](../../packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx)・[レビュー](../../packages/web-core/src/pages/workspaces/ReviewCommentRenderer.tsx)・[表示層](../../packages/web-core/src/shared/components/LexicalMermaidPreview.tsx)
+Issue の本文版、コメント、ワークスペースのレビューコメントでは、閲覧時に `mermaid` フェンスを図として表示する。共通 Markdown プレビューがフェンスを図へ渡し、Issue 本文の編集、保存、版切替と原文コピーでは Markdown 文字列を使う。[版エディター](../../packages/web-core/src/pages/kanban/IssueVersionEditor.tsx)・[コメント](../../packages/web-core/src/pages/kanban/IssueCommentsSectionContainer.tsx)・[レビュー](../../packages/web-core/src/pages/workspaces/ReviewCommentRenderer.tsx)・[表示層](../../packages/web-core/src/shared/components/MarkdownPreview.tsx)
 
-共通エディターでは Mermaid は既定無効で、呼び出し側が閲覧表示に明示的に有効化する。転送された Project の Issue 本文は引き続き原文を表示する。[共通エディター](../../packages/web-core/src/shared/components/WYSIWYGEditor.tsx)・[転送本文の表示](../../packages/web-core/src/shared/components/ProjectIssueEditor.tsx)
+共通エディターでは Mermaid は既定無効で、呼び出し側が閲覧表示に明示的に有効化する。転送済みまたは転送状態の確認前の Project の Issue 本文は原文を表示する。[共通エディター](../../packages/web-core/src/shared/components/WYSIWYGEditor.tsx)・[転送本文の表示](../../packages/web-core/src/shared/components/ProjectIssueEditor.tsx)
 
 [Notes](design-notes.md) と [Wiki](wiki.md) でも同じレンダラを使う。レンダラは明暗のテーマを反映し、`strict` で描画する。構文エラーなどで描画できない場合は、その図のエラーと原文を表示する。[レンダラ](../../packages/web-core/src/shared/components/MermaidDiagram.tsx)・[Issue Archive の保存](formal-integration.md#任意の-issue-本文アーカイブと回復)
 
-[Chromium fixture](../../tests/issue-versions/browser.mjs) は Issue 本文と Notes の描画・編集・原文保持、Wiki プレビューと表示境界を模擬 API で確認する。稼働環境の Issue やレビュー画面全体の受入はこの試験の範囲外である。
+[Chromium fixture](../../tests/issue-versions/browser.mjs) は Issue 本文と Notes の描画・編集・原文保持、Wiki プレビューと表示境界を模擬 API で確認する。別の[隔離 Board 試験](../../tests/issue-versions/isolated.mjs)は変換に失敗した下書きと保存済み本文を確認する。両試験の対象は模擬 API または試験用 SQLite であり、稼働環境の Issue やレビュー画面全体の受入は範囲外である。

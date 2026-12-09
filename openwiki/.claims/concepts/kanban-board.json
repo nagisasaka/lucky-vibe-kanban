@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:11e61f393e32e32447a5099b88a0f04f8dd58645d2e2efd69a06d80f12ddbb4e",
+  "pageVersion": "sha256:e91c50b7fa2a2a9c1a990f0294d9d8b39e9c3fd6be3f14ba4f605fdf84b95cf0",
   "claims": [
     {
       "id": "claim_1a06ab5b68f54bd48f9f3ec08e4d4f96",
@@ -200,7 +200,7 @@
         },
         {
           "resource": "repo://packages/web-core/src/shared/lib/speechText.ts",
-          "version": "repo-file-v1:sha256:72b79bff740b9b7ff402ef0283cb7400c24362503ab969686389f9e09fd9f21f"
+          "version": "repo-file-v1:sha256:629aa4b99ad31686ca9024efc551f9a0e581032fbf59bd05d35d3bc85bc277d5"
         }
       ]
     },
@@ -245,7 +245,7 @@
           "version": "repo-lines-v1:sha256:ea8b91293b0aafc4b78ebf1c39ac9fe2f74228b3fd9211ae5f5b806f39908db8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU3MjE2ZThlOWMwYTFhNjhkMDZjMmZiYWE1ZmQyMTM5NDgyYjhlZmQwYTE5MzE1YjkxNWU2Y2NlODQ5ZDg5ZGMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMjk4ZGMwNGQwMjc0YmE5OWVlMGZlZDQ3NWM4YTBhZDNhZDA4MmMyODQwNmUzNjc0ODFjOWVlODU2Y2YwODUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImVmMDhjYTRlOGVjMzU0NDA0ODhmMDMzY2Q4MjkxM2M2NTM0MThlZDlkMGU5YjZmMjU2MDkzZjg4YWUwNTFmM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImIxZWQxZWViMzgxMzdlYjUyMGFlMTM5OWExOWIxNmVlZmVlMjc1NmMzZWRjZTZiMzkwZjAyMDQzODM5ZWFkOWQifQ"
         },
         {
-          "resource": "repo://packages/web-core/src/app/styles/new/index.css#L1772-L1794",
+          "resource": "repo://packages/web-core/src/app/styles/new/index.css#L1763-L1785",
           "version": "repo-lines-v1:sha256:169b8179f54570af8b49ebaa079344564e2a9d616a7ed9e0682086cb81ee4257:eyJzZWxlY3RlZExpbmVDb3VudCI6MjMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY1Y2Y0N2ViZjkwNGVjMzQ0YWE1NzY0Y2Y3NDY0YTQyNTVjNjgxMDZkMWVmNzVlNmQ5MTkzZGQyMzNmN2FjZWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImUwOTI4MjhiZmZiOGUxMGViMTI3NWRiYzY5NjVhZTNlYWY4ZmMxNTFjNTYwMDBjMWU3YTgxMzc4NTgzNzk2OTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImRiYjc0ODE2NDgwMDA4MmE2ODIzYmZmZDcyMTFmOTIxMjU4ZWE2ZDI2NDUxM2MwMGJmMjQyOTdlYmVlM2I0ZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjgzOGNlMGRkNGM1OWEwZDAwNmUzOWUzOTJlNDEyMjU1ZTljM2Y3MjQ5NzM4NmZiZjJhM2YxOGQ0ZjU5YTI5ZjUifQ"
         }
       ]
@@ -439,6 +439,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-08T09:20:55.371Z"
+    "at": "2026-12-09T18:30:29.215Z"
   }
 }
