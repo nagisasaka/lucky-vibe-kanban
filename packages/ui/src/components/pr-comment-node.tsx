@@ -94,6 +94,8 @@ export function parsePrComment(source: string): NormalizedComment | undefined {
       typeof value.author === 'string' &&
       typeof value.body === 'string' &&
       typeof value.created_at === 'string' &&
+      (value.path == null || typeof value.path === 'string') &&
+      (value.line == null || typeof value.line === 'number') &&
       (value.url == null || typeof value.url === 'string') &&
       (value.diff_hunk == null || typeof value.diff_hunk === 'string')
     )

@@ -544,17 +544,102 @@ try {
       window.switchDocument('scoped-links');
       window.changeBody(source);
     }, securitySource);
-    await expect(view.getByRole('link', { name: 'HTTPS' })).toHaveAttribute('href', 'https://example.test/ok');
+    await expect(view.getByRole('link', { name: 'HTTPS', exact: true })).toHaveAttribute('href', 'https://example.test/ok');
     await expect(view.getByRole('link', { name: 'HTTP', exact: true })).not.toHaveAttribute('href', /./);
     await expect(view.getByRole('link', { name: 'Missing' })).not.toHaveAttribute('href', /./);
     await expect(view.getByRole('link', { name: 'unsafe' })).not.toHaveAttribute('href', /./);
-    await expect(view.getByRole('link', { name: 'https://example.test/bare' })).toHaveCount(0);
+    await expect(view.getByRole('link', { name: 'https://example.test/bare' })).toHaveAttribute('href', 'https://example.test/bare');
     await expect(view.locator('img')).toHaveCount(0);
     await expect(view.getByText('External image', { exact: true })).toBeVisible();
     await view.getByRole('link', { name: 'Local', exact: true }).press('Enter');
     assert.equal(await page.evaluate(() => window.localLink), 'src/example path.ts#L2');
     await expect(view.locator('strong')).toHaveText('日本語。');
     await expect(view.locator('del')).toHaveText('削除。');
+
+    const show = (key, source, editing) => page.evaluate(({ key, source, editing }) => {
+      window.switchDocument(key);
+      window.changeBody(source);
+      window.setEditing(editing);
+      window.changes = [];
+      window.submittedMarkdown = undefined;
+    }, { key, source, editing });
+
+    const unfinishedHtml = '<textarea>Existing';
+    await show('unfinished-html', unfinishedHtml, true);
+    await expect(editable.locator('pre')).toHaveText(unfinishedHtml);
+    await editable.locator('p').last().click();
+    await page.keyboard.insertText('Keep this draft');
+    await expect(view.getByRole('alert')).toBeVisible();
+    await editable.press('Control+Enter');
+    await expect(editable).toContainText('Keep this draft');
+    assert.deepEqual(await page.evaluate(() => window.changes), []);
+    assert.equal(await page.evaluate(() => window.currentValue), unfinishedHtml);
+    assert.equal(await page.evaluate(() => window.submittedMarkdown), undefined);
+
+    const image = 'See ~~![alt](https://example.test/img.png "caption")~~ here';
+    await show('image-source', image, true);
+    await editable.getByText('alt', { exact: true }).dblclick();
+    await expect(editable).toHaveText('See ![alt](https://example.test/img.png "caption") here');
+    assert.deepEqual(await page.evaluate(() => window.changes), []);
+    await editable.press('Control+End');
+    await page.keyboard.insertText(' edited');
+    await expect.poll(() => page.evaluate(() => window.currentValue)).toBe(image + ' edited');
+
+    const file = 'See [sample.txt](.lvk/attachments/sample.txt "caption") here';
+    await show('attachment-inline-edit', file, true);
+    await page.evaluate(() => { window.open = () => null; });
+    await editable.getByText('sample.txt', { exact: true }).dblclick();
+    const editedLink = editable.getByRole('link', { name: 'sample.txt', exact: true });
+    await expect(editedLink).toHaveAttribute('href', '.lvk/attachments/sample.txt');
+    await expect(editedLink).toHaveAttribute('title', 'caption');
+    await expect(editable.locator('p')).toHaveText('See sample.txt here');
+    assert.deepEqual(await page.evaluate(() => window.changes), []);
+
+    const footnotes = '# First\n\n## Second\n\nNote[^n].\n\n[^n]: A note.';
+    await show('footnotes', footnotes, false);
+    for (const root of [view, page.locator('#preview')]) {
+      const link = root.locator('[data-footnote-ref]');
+      const fragment = await link.getAttribute('href');
+      const label = await link.getAttribute('aria-describedby');
+      assert.ok(fragment?.startsWith('#') && label);
+      await expect(page.locator(`[id=${JSON.stringify(fragment.slice(1))}]`)).toHaveCount(1);
+      await expect(page.locator(`[id=${JSON.stringify(label)}]`)).toHaveCount(1);
+      await expect(root.getByRole('button', { name: /目次/ })).toHaveCount(0);
+    }
+    await show('authored-fragments', '<a id="shared"></a>\n\n<a id="shared"></a>\n\n[Local](#shared)', false);
+    const generic = page.locator('#preview');
+    const authoredTarget = await generic.getByRole('link', { name: 'Local' }).getAttribute('href');
+    assert.ok(authoredTarget?.startsWith('#'));
+    await expect(page.locator(`[id=${JSON.stringify(authoredTarget.slice(1))}]`)).toHaveCount(1);
+    await expect(generic.getByRole('link', { name: 'Local' })).not.toHaveAttribute('target', '_blank');
+
+    const card = '```gh-comment\n' + JSON.stringify({
+      id: '1',
+      comment_type: 'review',
+      author: 'fixture',
+      body: 'Comment text',
+      created_at: '2026-01-01T00:00:00Z',
+      url: 'https://example.test/comment',
+    });
+    for (const [key, source] of [
+      ['unfinished-card', card],
+      ['malformed-card', card.replace('"id":"1"', '"id":"1","path":{}') + '\n```'],
+    ]) {
+      await show(key, source, false);
+      await expect(view.locator('pre')).toContainText('"body":"Comment text"');
+    }
+    await show('closed-card', card + '\n```', false);
+    await expect(view.locator('pre')).toHaveCount(0);
+    await expect(view).toContainText('Comment text');
+
+    await show('keyboard-checklist', '- [ ] Check it\n- [x] Already checked', true);
+    const checkbox = editable.getByRole('checkbox').first();
+    await checkbox.getByText('Check it').click();
+    await checkbox.focus();
+    await expect(checkbox).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(checkbox).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => page.evaluate(() => window.currentValue)).toBe('- [x] Check it\n- [x] Already checked');
   }
   assert.deepEqual(errors, []);
   await writeFile(

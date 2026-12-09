@@ -20,7 +20,9 @@ const requireWeb = createRequire(new URL('../../packages/web-core/package.json',
 const { unified } = await import(pathToFileURL(requireWeb.resolve('unified')));
 const { default: remarkParse } = await import(pathToFileURL(requireWeb.resolve('remark-parse')));
 const { default: remarkGfm } = await import(pathToFileURL(requireWeb.resolve('remark-gfm')));
-const gfm = unified().use(remarkParse).use(remarkGfm);
+const { default: cjk } = await import(pathToFileURL(requireWeb.resolve('remark-cjk-friendly')));
+const { default: strike } = await import(pathToFileURL(requireWeb.resolve('remark-cjk-friendly-gfm-strikethrough/parseOnly')));
+const gfm = unified().use(remarkParse).use(remarkGfm).use(cjk).use(strike);
 const parse = (text) => JSON.parse(JSON.stringify(gfm.parse(text), (key, value) => key === 'position' ? undefined : value));
 
 function edited(source) {
@@ -60,8 +62,11 @@ test('unsupported HTML in containers and footnote definitions stay intact', () =
   assert.ok(result.startsWith(source + '\n'), result);
 });
 
-test('Japanese emphasis exports with the same meaning in strict GFM', () => {
-  const result = edited('**日本語。**本文と*強調。*続きと~~削除。~~本文');
+test('Japanese emphasis keeps natural source in CJK-friendly GFM', () => {
+  const source = '**日本語。**本文と*強調。*続きと~~削除。~~本文';
+  const result = edited(source);
+  assert.ok(result.startsWith(source + '\n'));
+  assert.doesNotMatch(result, /&#[xX]?[\da-fA-F]+;/);
   assert.deepEqual(parse(result).children[0].children.map((node) => node.type), [
     'strong', 'text', 'emphasis', 'text', 'delete', 'text',
   ]);
@@ -91,4 +96,21 @@ test('footnotes inside quotes and lists remain linked after another block is edi
   const result = edited(source);
   assert.deepEqual(parse(result).children.slice(0, -1), parse(source).children);
   assert.ok(result.startsWith(source + '\n'));
+});
+
+test('list thematic breaks do not become setext headings', () => {
+  const source = '- a\n\n  ---';
+  const result = edited(source);
+  assert.equal(parse(result).children[0].children[0].children[1].type, 'thematicBreak');
+});
+
+test('unfinished HTML stays literal and cannot absorb a following edit', () => {
+  const source = '<textarea>Existing';
+  assert.equal(roundTrip(source), source);
+  assert.throws(() => roundTrip(source, true), /unfinished Markdown block/);
+});
+
+test('attachment and image marks and formatted labels survive unrelated edits', () => {
+  const source = '~~[**report**](.lvk/attachments/test.pdf)~~ and **![image](attachment://one)**';
+  assert.deepEqual(parse(edited(source)).children[0], parse(source).children[0]);
 });

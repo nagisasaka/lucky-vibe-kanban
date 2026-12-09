@@ -73,6 +73,7 @@ export function MarkdownReadingSurface({
         )
       )
         .filter((element) => {
+          if (element.closest('[data-footnotes]')) return false;
           let parent: HTMLElement | null = element.parentElement;
           while (parent && parent !== root) {
             if (parent instanceof HTMLDetailsElement && !parent.open)

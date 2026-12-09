@@ -57,6 +57,7 @@ import {
   MarkdownSyncPlugin,
 } from '@vibe/ui/components/MarkdownSyncPlugin';
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary';
+import { CheckListPlugin } from '@lexical/react/LexicalCheckListPlugin';
 import { ListPlugin } from '@lexical/react/LexicalListPlugin';
 import { CodeNode } from '@lexical/code';
 import { TablePlugin } from '@lexical/react/LexicalTablePlugin';
@@ -613,6 +614,8 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
               ul: 'md-list',
               ol: 'md-list',
               listitem: '',
+              listitemChecked: 'md-check-item',
+              listitemUnchecked: 'md-check-item',
               nested: { listitem: 'md-nested-item' },
             },
             link: 'md-link',
@@ -729,6 +732,7 @@ const WYSIWYGEditor = forwardRef<WYSIWYGEditorRef, WysiwygProps>(
                   {!plainText && (
                     <>
                       <ListPlugin />
+                      <CheckListPlugin />
                       <TablePlugin />
                     </>
                   )}

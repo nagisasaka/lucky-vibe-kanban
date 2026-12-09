@@ -1,3 +1,5 @@
+import { $createTextNode, $setState } from 'lexical';
+import { markdownImageSource } from '../lib/markdownDecoration';
 import { toMarkdown } from 'mdast-util-to-markdown';
 import { formatFileSize } from '../lib/formatFileSize';
 import { useCallback } from 'react';
@@ -363,7 +365,7 @@ export function ImageMarkdownCard({
     >
       {thumbnailContent}
       <span className="flex flex-col min-w-0">
-        <span className="text-xs text-muted-foreground truncate max-w-[120px]">
+        <span className="markdown-resource-label text-xs text-muted-foreground truncate max-w-[120px]">
           {displayName}
         </span>
         {metadataLine && (
@@ -400,20 +402,17 @@ export function ImageMarkdownCard({
   );
 }
 
+export function imageMdast({ src, altText, title }: ImageData) {
+  return { type: 'image' as const, url: src, alt: altText, title };
+}
+
 export function imageMarkdown(data: ImageData) {
   return toMarkdown({
     type: 'root',
     children: [
       {
         type: 'paragraph',
-        children: [
-          {
-            type: 'image',
-            url: data.src,
-            alt: data.altText,
-            title: data.title,
-          },
-        ],
+        children: [imageMdast(data)],
       },
     ],
   }).trimEnd();
@@ -423,6 +422,12 @@ export function createImageNode(options: CreateImageNodeOptions) {
   const config: DecoratorNodeConfig<ImageData> = {
     type: 'image',
     source: imageMarkdown,
+    $edit: (data) =>
+      $setState(
+        $createTextNode(imageMarkdown(data)),
+        markdownImageSource,
+        true
+      ),
     component: (props) => <ImageMarkdownCard {...props} options={options} />,
     domStyle: {
       display: 'inline-block',

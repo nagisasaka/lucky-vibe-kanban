@@ -191,6 +191,10 @@ export function parseComponentInfo(
       typeof value.framework === 'string' &&
       typeof value.component === 'string' &&
       typeof value.htmlPreview === 'string' &&
+      (value.tagName == null || typeof value.tagName === 'string') &&
+      (value.cssClass == null || typeof value.cssClass === 'string') &&
+      (value.line == null || typeof value.line === 'number') &&
+      (value.column == null || typeof value.column === 'number') &&
       (value.file == null || typeof value.file === 'string') &&
       (value.stack == null ||
         (Array.isArray(value.stack) &&

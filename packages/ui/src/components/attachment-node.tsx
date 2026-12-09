@@ -1,5 +1,7 @@
 import { toMarkdown } from 'mdast-util-to-markdown';
-import type { PhrasingContent } from '@lexical/mdast';
+import { $generateNodesFromMdast, type PhrasingContent } from '@lexical/mdast';
+import { $createLinkNode } from '@lexical/link';
+import { $createTextNode, $isParagraphNode } from 'lexical';
 import { formatFileSize } from '../lib/formatFileSize';
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -83,13 +85,36 @@ function useAttachmentFileUrl(
   };
 }
 
+function labelMarkup(nodes: PhrasingContent[]): React.ReactNode {
+  return nodes.map((node, index) => {
+    if (node.type === 'text') return node.value;
+    if (node.type === 'inlineCode')
+      return <code key={index}>{node.value}</code>;
+    if (node.type === 'image') return node.alt;
+    if ('children' in node) {
+      const Tag =
+        node.type === 'strong'
+          ? 'strong'
+          : node.type === 'emphasis'
+            ? 'em'
+            : node.type === 'delete'
+              ? 'del'
+              : 'span';
+      return <Tag key={index}>{labelMarkup(node.children)}</Tag>;
+    }
+    return null;
+  });
+}
+
 export function AttachmentMarkdownCard({
   data,
   options = {},
   onDoubleClickEdit,
+  labelContent,
   onRemove,
 }: {
   data: AttachmentData;
+  labelContent?: React.ReactNode;
   options?: CreateAttachmentNodeOptions;
   onDoubleClickEdit?: (event: React.MouseEvent) => void;
   onRemove?: (event: React.MouseEvent) => void;
@@ -180,8 +205,12 @@ export function AttachmentMarkdownCard({
         {icon}
       </span>
       <span className="flex flex-col min-w-0">
-        <span className="text-xs text-muted-foreground truncate max-w-[120px]">
-          {displayName}
+        <span className="markdown-resource-label text-xs text-muted-foreground truncate max-w-[120px]">
+          {displayName === label
+            ? (labelContent ??
+              (data.children && labelMarkup(data.children)) ??
+              displayName)
+            : displayName}
         </span>
         {metadataLine && (
           <span className="text-[10px] text-muted-foreground/70 truncate max-w-[120px]">
@@ -242,6 +271,19 @@ export function createAttachmentNode(options: CreateAttachmentNodeOptions) {
   const config: DecoratorNodeConfig<AttachmentData> = {
     type: 'attachment',
     source: attachmentMarkdown,
+    $edit: (data) => {
+      if (!data.children) return $createTextNode(attachmentMarkdown(data));
+      const [paragraph] = $generateNodesFromMdast({
+        type: 'root',
+        children: [{ type: 'paragraph', children: data.children }],
+      });
+      const link = $createLinkNode(data.src, { title: data.title });
+      return link.append(
+        ...($isParagraphNode(paragraph)
+          ? paragraph.getChildren()
+          : [$createTextNode(data.label)])
+      );
+    },
     component: (props) => (
       <AttachmentMarkdownCard {...props} options={options} />
     ),

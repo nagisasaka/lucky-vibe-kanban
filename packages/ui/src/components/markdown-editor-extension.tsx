@@ -10,7 +10,9 @@ import {
   type MdastConfig,
   type MdastExportHandler,
   type RootContent,
+  type PhrasingContent,
 } from '@lexical/mdast';
+import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFootnote } from 'micromark-extension-gfm-footnote';
 import {
   gfmFootnoteFromMarkdown,
@@ -18,6 +20,11 @@ import {
 } from 'mdast-util-gfm-footnote';
 import {
   $getSelection,
+  $setState,
+  $getState,
+  IS_BOLD,
+  IS_ITALIC,
+  IS_STRIKETHROUGH,
   $isDecoratorNode,
   $isParagraphNode,
   $isRangeSelection,
@@ -29,9 +36,10 @@ import {
   KEY_ENTER_COMMAND,
   type LexicalNode,
 } from 'lexical';
+import { $isListItemNode } from '@lexical/list';
 import { $isTableNode } from '@lexical/table';
 import { createDecoratorNode } from './create-decorator-node';
-import { createImageNode } from './image-node';
+import { createImageNode, imageMdast } from './image-node';
 import { attachmentMdast, createAttachmentNode } from './attachment-node';
 import {
   $createPrCommentNode,
@@ -45,7 +53,11 @@ import {
 } from './component-info-node';
 import { isMarkdownAttachment } from '../lib/markdownAttachments';
 import { getMarkdownAlert } from '../lib/markdownAlert';
-import { isMarkdownTableBreak } from '../lib/markdownTable';
+import {
+  markdownImageSource,
+  markdownMarks as marks,
+} from '../lib/markdownDecoration';
+import { isClosedMarkdownFence } from '../lib/markdownFence';
 
 const protectedBlock = createDecoratorNode({
   type: 'protected-markdown',
@@ -55,6 +67,36 @@ const protectedBlock = createDecoratorNode({
     <pre className="markdown-code-block whitespace-pre-wrap">{data}</pre>
   ),
 });
+
+const inlineHtml = createDecoratorNode({
+  type: 'markdown-inline-html',
+  source: (data: string) => data,
+  component: ({ data }) => <code>{data}</code>,
+});
+
+function marked(node: LexicalNode, value: PhrasingContent): PhrasingContent {
+  const format = $getState(node, marks);
+  if (format & IS_BOLD) value = { type: 'strong', children: [value] };
+  if (format & IS_ITALIC) value = { type: 'emphasis', children: [value] };
+  if (format & IS_STRIKETHROUGH) value = { type: 'delete', children: [value] };
+  return value;
+}
+
+function consumesFollowingBlocks(value: string) {
+  const start = value.trimStart();
+  const tag = /^<(script|pre|style|textarea)(?:[\s>]|$)/i.exec(start)?.[1];
+  if (tag) return !start.toLowerCase().includes('</' + tag.toLowerCase() + '>');
+  const end = start.startsWith('<!--')
+    ? '-->'
+    : start.startsWith('<?')
+      ? '?>'
+      : start.startsWith('<![CDATA[')
+        ? ']]>'
+        : /^<![A-Z]/.test(start)
+          ? '>'
+          : undefined;
+  return end !== undefined && !start.includes(end);
+}
 
 const footnote = createDecoratorNode({
   type: 'markdown-footnote-reference',
@@ -73,13 +115,17 @@ const protectedBlocks = new WeakSet<MdastNode>();
 
 function descendants(
   node: MdastNode,
-  visit: (node: MdastNode, inCell: boolean) => void,
-  inCell = false
+  visit: (node: MdastNode, flow: boolean) => void,
+  flow = true
 ) {
-  visit(node, inCell);
+  visit(node, flow);
   if ('children' in node) {
     node.children.forEach((child) =>
-      descendants(child, visit, inCell || node.type === 'tableCell')
+      descendants(
+        child,
+        visit,
+        ['blockquote', 'listItem', 'footnoteDefinition'].includes(node.type)
+      )
     );
   }
 }
@@ -97,7 +143,7 @@ function protectBlocks(blocks: RootContent[], source: string): RootContent[] {
   const definitions: Extract<MdastNode, { type: 'definition' }>[] = [];
   const result = blocks.map((block, index): RootContent => {
     let preserve = listsCanMerge(blocks[index - 1], block);
-    descendants(block, (node, inCell) => {
+    descendants(block, (node, flow) => {
       if (node.type === 'definition') {
         // Keep the original definition in place and let the official importer
         // still resolve references against its document-wide definition map.
@@ -106,6 +152,12 @@ function protectBlocks(blocks: RootContent[], source: string): RootContent[] {
       }
       if (
         node.type === 'footnoteDefinition' ||
+        (node.type === 'code' &&
+          !node.meta &&
+          (node.lang === 'gh-comment' || node.lang === 'vk-component') &&
+          !isClosedMarkdownFence(
+            source.slice(node.position?.start.offset, node.position?.end.offset)
+          )) ||
         ('children' in node &&
           node.children.some((child, index) =>
             listsCanMerge(node.children[index - 1], child)
@@ -114,7 +166,7 @@ function protectBlocks(blocks: RootContent[], source: string): RootContent[] {
         // If source flow continues below one, importing it would reorder it.
         (node.type === 'listItem' &&
           node.children.slice(0, -1).some((child) => child.type === 'list')) ||
-        (node.type === 'html' && !(inCell && isMarkdownTableBreak(node.value)))
+        (node.type === 'html' && flow)
       ) {
         preserve = true;
       }
@@ -251,6 +303,7 @@ export function createMarkdownEditorExtension({
         ComponentInfoNode,
         protectedBlock.Node,
         footnote.Node,
+        inlineHtml.Node,
       ],
       dependencies: plainText
         ? []
@@ -261,7 +314,7 @@ export function createMarkdownEditorExtension({
             MdastShortcutsExtension,
             configExtension(MdastExtension, {
               importPunctuation: 'cjk-friendly',
-              exportPunctuation: 'strict-commonmark',
+              exportPunctuation: 'cjk-friendly',
               inlineShortcutTypes: ['image'],
               // Lexical pins distinct patch versions of the micromark/compiler
               // types. The upstream footnote extensions use the same runtime API.
@@ -279,14 +332,33 @@ export function createMarkdownEditorExtension({
                   ],
                 },
               ],
-              toMarkdownExtensions: [gfmFootnoteToMarkdown()],
+              toMarkdownExtensions: [
+                gfmFootnoteToMarkdown(),
+                {
+                  join: [
+                    (left, _right, parent) => {
+                      if (
+                        parent.type === 'root' &&
+                        left.type === 'html' &&
+                        (consumesFollowingBlocks(left.value) ||
+                          (/^(?:`{3,}|~{3,})/.test(left.value.trimStart()) &&
+                            !isClosedMarkdownFence(left.value.trimStart())))
+                      ) {
+                        throw new Error(
+                          'An unfinished Markdown block would absorb the following text'
+                        );
+                      }
+                    },
+                  ],
+                },
+              ],
               importRules: [
                 {
                   type: 'html',
-                  $import: (node, ctx) =>
+                  $import: (node) =>
                     protectedBlocks.has(node)
                       ? protectedBlock.createNode(node.value)
-                      : ctx.next(),
+                      : inlineHtml.createNode(node.value),
                 },
                 {
                   type: 'footnoteReference',
@@ -294,11 +366,15 @@ export function createMarkdownEditorExtension({
                 },
                 {
                   type: 'image',
-                  $import: (node) =>
-                    image.$createImageNode(
-                      node.url,
-                      node.alt ?? '',
-                      node.title
+                  $import: (node, ctx) =>
+                    $setState(
+                      image.$createImageNode(
+                        node.url,
+                        node.alt ?? '',
+                        node.title
+                      ),
+                      marks,
+                      ctx.format
                     ),
                 },
                 {
@@ -306,10 +382,14 @@ export function createMarkdownEditorExtension({
                   $import: (node, ctx) => {
                     const definition = ctx.getDefinition(node.identifier);
                     return definition
-                      ? image.$createImageNode(
-                          definition.url,
-                          node.alt ?? '',
-                          definition.title
+                      ? $setState(
+                          image.$createImageNode(
+                            definition.url,
+                            node.alt ?? '',
+                            definition.title
+                          ),
+                          marks,
+                          ctx.format
                         )
                       : ctx.next();
                   },
@@ -318,12 +398,16 @@ export function createMarkdownEditorExtension({
                   type: 'link',
                   $import: (node, ctx) =>
                     isMarkdownAttachment(node.url)
-                      ? attachment.$createAttachmentNode({
-                          src: node.url,
-                          label: inlineLabel(node),
-                          title: node.title,
-                          children: node.children,
-                        })
+                      ? $setState(
+                          attachment.$createAttachmentNode({
+                            src: node.url,
+                            label: inlineLabel(node),
+                            title: node.title,
+                            children: node.children,
+                          }),
+                          marks,
+                          ctx.format
+                        )
                       : ctx.next(),
                 },
                 {
@@ -331,12 +415,16 @@ export function createMarkdownEditorExtension({
                   $import: (node, ctx) => {
                     const definition = ctx.getDefinition(node.identifier);
                     return definition && isMarkdownAttachment(definition.url)
-                      ? attachment.$createAttachmentNode({
-                          src: definition.url,
-                          label: inlineLabel(node),
-                          title: definition.title,
-                          children: node.children,
-                        })
+                      ? $setState(
+                          attachment.$createAttachmentNode({
+                            src: definition.url,
+                            label: inlineLabel(node),
+                            title: definition.title,
+                            children: node.children,
+                          }),
+                          marks,
+                          ctx.format
+                        )
                       : ctx.next();
                   },
                 },
@@ -357,6 +445,24 @@ export function createMarkdownEditorExtension({
               ],
               exportRules: [
                 {
+                  type: 'text',
+                  $export: (node, ctx) => {
+                    if (!$getState(node, markdownImageSource))
+                      return ctx.next();
+                    const [paragraph, extra] = fromMarkdown(
+                      node.getTextContent()
+                    ).children;
+                    const image =
+                      paragraph?.type === 'paragraph' &&
+                      paragraph.children.length === 1
+                        ? paragraph.children[0]
+                        : undefined;
+                    if (extra || image?.type !== 'image')
+                      throw new Error('Invalid Markdown image');
+                    return marked(node, image);
+                  },
+                },
+                {
                   type: 'paragraph',
                   $export: (node, ctx) =>
                     $isParagraphNode(node) &&
@@ -374,15 +480,30 @@ export function createMarkdownEditorExtension({
                 },
                 { type: footnote.Node, $export: (node) => node.getData() },
                 {
+                  type: inlineHtml.Node,
+                  $export: (node) => ({ type: 'html', value: node.getData() }),
+                },
+                {
+                  type: 'horizontalrule',
+                  $export: (node, ctx) =>
+                    ctx.next().map((value) =>
+                      value.type === 'thematicBreak' &&
+                      node.getParents().some($isListItemNode)
+                        ? {
+                            ...value,
+                            data: { ...value.data, mdastRule: '*' },
+                          }
+                        : value
+                    ),
+                },
+                {
                   type: ImageNode,
-                  $export: (node) => {
-                    const { src, altText, title } = node.getData();
-                    return { type: 'image', url: src, alt: altText, title };
-                  },
+                  $export: (node) => marked(node, imageMdast(node.getData())),
                 },
                 {
                   type: AttachmentNode,
-                  $export: (node) => attachmentMdast(node.getData()),
+                  $export: (node) =>
+                    marked(node, attachmentMdast(node.getData())),
                 },
                 {
                   type: PrCommentNode,

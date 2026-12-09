@@ -1,5 +1,5 @@
 import { getMarkdownAlert } from '@vibe/ui/lib/markdownAlert';
-import { createContext, memo, useContext, useId } from 'react';
+import { createContext, memo, useContext, useId, useMemo } from 'react';
 import ReactMarkdown, { type Components, type Options } from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
@@ -27,6 +27,7 @@ import { ImagePreviewDialog } from '@/shared/dialogs/wysiwyg/ImagePreviewDialog'
 import { MermaidDiagram } from './MermaidDiagram';
 import { ChatCode } from '@vibe/ui/components/ChatCode';
 import type { PhrasingContent, Root } from 'mdast';
+import { isClosedMarkdownFence } from '@vibe/ui/lib/markdownFence';
 import { isMarkdownTableBreak } from '@vibe/ui/lib/markdownTable';
 
 interface MarkdownPreviewProps {
@@ -44,10 +45,62 @@ interface MarkdownPreviewProps {
   onCodeClick?: (path: string) => void;
 }
 
-const sanitizedHtml: Options['rehypePlugins'] = [
-  rehypeRaw,
-  [rehypeSanitize, defaultSchema],
-];
+type HtmlRoot = Parameters<ReturnType<typeof rehypeRaw>>[0];
+
+function scopeFragmentIds(prefix: string, sanitized: boolean) {
+  return (tree: HtmlRoot) => {
+    const elements: Extract<
+      HtmlRoot['children'][number],
+      { type: 'element' }
+    >[] = [];
+    const targets = new Map<string, string>();
+    let footnoteLabel: string | undefined;
+    function visit(
+      parent: HtmlRoot | (typeof elements)[number],
+      inFootnotes = false
+    ) {
+      for (const child of parent.children) {
+        if (child.type !== 'element') continue;
+        elements.push(child);
+        const { properties } = child;
+        const footnotes = inFootnotes || 'dataFootnotes' in properties;
+        for (const key of ['id', 'name']) {
+          const original = properties[key];
+          if (typeof original !== 'string') continue;
+          const id = prefix + elements.length + '-' + key;
+          if (!targets.has(original)) targets.set(original, id);
+          if (footnotes && /^(?:user-content-)?footnote-label$/.test(original))
+            footnoteLabel = id;
+          properties[key] = id;
+        }
+        visit(child, footnotes);
+      }
+    }
+    visit(tree);
+    const resolve = (id: string) =>
+      targets.get(sanitized ? 'user-content-' + id : id) ?? targets.get(id);
+    for (const { properties } of elements) {
+      if (
+        typeof properties.href === 'string' &&
+        properties.href.startsWith('#')
+      ) {
+        const target = resolve(properties.href.slice(1));
+        if (target) properties.href = '#' + target;
+      }
+      for (const key of ['ariaDescribedBy', 'ariaLabelledBy']) {
+        const references = properties[key];
+        if (!Array.isArray(references)) continue;
+        properties[key] = references.map(
+          (id) =>
+            ('dataFootnoteRef' in properties &&
+            /^(?:user-content-)?footnote-label$/.test(String(id))
+              ? footnoteLabel
+              : resolve(String(id))) ?? id
+        );
+      }
+    }
+  };
+}
 
 function tableCellBreak(node: PhrasingContent): PhrasingContent {
   if (node.type === 'html' && isMarkdownTableBreak(node.value)) {
@@ -121,13 +174,26 @@ const components: Components = {
     );
   },
   a: function MarkdownLink({ children, node, href = '', title, ...props }) {
-    const { scoped, content, resolveLocalLink } = useContext(PreviewContext);
+    const { scoped, resolveLocalLink } = useContext(PreviewContext);
+    if (
+      href.startsWith('#') &&
+      (!scoped ||
+        (node &&
+          ('dataFootnoteRef' in node.properties ||
+            'dataFootnoteBackref' in node.properties)))
+    ) {
+      return (
+        <a {...props} href={href} onClick={(event) => event.stopPropagation()}>
+          {children}
+        </a>
+      );
+    }
     if (!scoped) {
       return (
         <a
           {...props}
           href={href}
-          title={title}
+          title={href || title}
           target="_blank"
           rel="noopener noreferrer"
         >
@@ -135,23 +201,10 @@ const components: Components = {
         </a>
       );
     }
-    if (
-      node &&
-      ('dataFootnoteRef' in node.properties ||
-        'dataFootnoteBackref' in node.properties)
-    ) {
-      return (
-        <a {...props} href={href}>
-          {children}
-        </a>
-      );
-    }
-    const offset = node?.position?.start.offset;
-    const marker = offset === undefined ? undefined : content[offset];
-    if (marker !== '[' && marker !== '<') return <>{children}</>;
     if (isMarkdownAttachment(href)) {
       return (
         <AttachmentMarkdownCard
+          labelContent={children}
           data={{
             src: workspaceAttachmentPath(href),
             label: labelText(children),
@@ -163,7 +216,7 @@ const components: Components = {
       return (
         <a
           href={href}
-          title={title ?? href}
+          title={href}
           target="_blank"
           rel="noopener noreferrer"
           onClick={(event) => event.stopPropagation()}
@@ -176,7 +229,7 @@ const components: Components = {
     return (
       <a
         role="link"
-        title={title ?? href}
+        title={href}
         aria-disabled={openLocal ? undefined : true}
         tabIndex={openLocal ? 0 : undefined}
         className={openLocal ? 'cursor-pointer' : 'cursor-not-allowed'}
@@ -234,7 +287,12 @@ const components: Components = {
           </div>
         );
       }
-      if (scoped && !fence?.[2]?.trim()) {
+      if (
+        scoped &&
+        !fence?.[2]?.trim() &&
+        node?.position?.end.offset !== undefined &&
+        isClosedMarkdownFence(content.slice(offset, node.position.end.offset))
+      ) {
         if (lang === 'gh-comment') {
           const data = parsePrComment(text);
           if (data) return <PrCommentMarkdownCard data={data} />;
@@ -318,7 +376,13 @@ export const MarkdownPreview = memo(function MarkdownPreview(
     density = 'document',
     scoped,
   } = props;
-  const footnoteId = useId();
+  const fragmentPrefix = 'markdown-' + useId() + '-';
+  const rehypePlugins = useMemo<Options['rehypePlugins']>(() => {
+    const scope = () => scopeFragmentIds(fragmentPrefix, !scoped);
+    return scoped
+      ? [scope]
+      : [rehypeRaw, [rehypeSanitize, defaultSchema], scope];
+  }, [fragmentPrefix, scoped]);
   return (
     <PreviewContext.Provider value={props}>
       <MarkdownReadingSurface contentKey={contentKey} outline={outline}>
@@ -332,11 +396,11 @@ export const MarkdownPreview = memo(function MarkdownPreview(
         >
           <ReactMarkdown
             remarkPlugins={scoped ? scopedGrammar : markdownGrammar}
-            rehypePlugins={scoped ? undefined : sanitizedHtml}
+            rehypePlugins={rehypePlugins}
             remarkRehypeOptions={
               scoped
                 ? {
-                    clobberPrefix: footnoteId + '-fn-',
+                    clobberPrefix: fragmentPrefix,
                     handlers: {
                       break: () => ({
                         type: 'element',
@@ -346,7 +410,7 @@ export const MarkdownPreview = memo(function MarkdownPreview(
                       }),
                     },
                   }
-                : undefined
+                : { clobberPrefix: fragmentPrefix }
             }
             urlTransform={scoped ? scopedUrl : undefined}
             components={components}

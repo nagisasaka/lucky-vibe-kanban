@@ -1793,3 +1793,28 @@ html {
     animation: none;
   }
 }
+
+.wysiwyg .md-check-item {
+  list-style: none;
+  position: relative;
+  padding-inline-start: 1.4em;
+}
+.wysiwyg .md-check-item::before {
+  content: '☐';
+  position: absolute;
+  inset-inline-start: 0;
+  width: 1.1em;
+  cursor: pointer;
+}
+.wysiwyg .md-check-item[aria-checked='true']::before {
+  content: '☑';
+}
+.wysiwyg .md-check-item:focus-visible::before {
+  outline: 2px solid hsl(var(--brand));
+  outline-offset: 2px;
+}
+
+.markdown-body del .markdown-resource-label,
+.wysiwyg del .markdown-resource-label {
+  text-decoration: line-through;
+}

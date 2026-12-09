@@ -2,6 +2,13 @@ import {
   DecoratorNode,
   $createParagraphNode,
   $getNodeByKey,
+  $createTextNode,
+  $getState,
+  $isElementNode,
+  $setState,
+  IS_BOLD,
+  IS_ITALIC,
+  IS_STRIKETHROUGH,
   $isRootOrShadowRoot,
   type DOMConversionMap,
   type DOMExportOutput,
@@ -9,6 +16,7 @@ import {
   type NodeKey,
   type SerializedLexicalNode,
 } from 'lexical';
+import { markdownMarks } from '../lib/markdownDecoration';
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext';
 
 export interface GeneratedDecoratorNode<T> extends DecoratorNode<JSX.Element> {
@@ -23,6 +31,7 @@ export interface DecoratorNodeConfig<T> {
     onRemove?: (event: React.MouseEvent) => void;
   }>;
   source?: (data: T) => string;
+  $edit?: (data: T) => LexicalNode;
   importDOM?: (createNode: (data: T) => LexicalNode) => DOMConversionMap;
   exportDOM?: (data: T) => HTMLElement;
   domStyle?: Partial<CSSStyleDeclaration>;
@@ -34,6 +43,7 @@ export function createDecoratorNode<T>({
   type,
   component: Component,
   source,
+  $edit,
   importDOM,
   exportDOM,
   domStyle,
@@ -94,7 +104,14 @@ export function createDecoratorNode<T>({
     }
 
     decorate(): JSX.Element {
-      return <NodeComponent data={this.getData()} nodeKey={this.getKey()} />;
+      let content = (
+        <NodeComponent data={this.getData()} nodeKey={this.getKey()} />
+      );
+      const format = $getState(this, markdownMarks);
+      if (format & IS_BOLD) content = <strong>{content}</strong>;
+      if (format & IS_ITALIC) content = <em>{content}</em>;
+      if (format & IS_STRIKETHROUGH) content = <del>{content}</del>;
+      return content;
     }
 
     isInline(): boolean {
@@ -125,6 +142,19 @@ export function createDecoratorNode<T>({
         if (!isNode(node)) return;
         if (!edit) {
           node.remove();
+          return;
+        }
+        if (inline) {
+          const replacement =
+            $edit?.(data) ?? $createTextNode(node.getTextContent());
+          const format = $getState(node, markdownMarks);
+          if ($isElementNode(replacement)) {
+            for (const text of replacement.getAllTextNodes())
+              text.setFormat(text.getFormat() | format);
+          } else {
+            $setState(replacement, markdownMarks, format);
+          }
+          node.replace(replacement).selectEnd();
           return;
         }
         const paragraph = $createParagraphNode();
