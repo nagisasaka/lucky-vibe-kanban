@@ -5,7 +5,7 @@ description: HTTPS 配置、永続化、バックアップと復元。
 tags: [server, docker, backup, recovery]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T05:45:08.389Z
+    at: 2026-12-09T11:17:14.644Z
 sources:
   - id: openwiki-source-b28e4ff9d0efb53d7fe91df4
     resource: repo://.github/workflows/publish-server.yml
@@ -57,7 +57,7 @@ sources:
     resource: repo://Dockerfile
   - id: openwiki-source-23775c3de52f3ab95a13cb8b
     resource: repo://README.md
-generated: { by: "codex", at: "2026-12-09T05:45:08.389Z" }
+generated: { by: "codex", at: "2026-12-09T11:17:14.644Z" }
 ---
 
 # サーバーコンテナー運用
@@ -101,6 +101,12 @@ versioned image、`LVK_HOST`、証明書と鍵を用意し、配置 directory �
 `bundled-source` stage は同じ完全 SHA を公開リポジトリから取得し、全祖先を持つ checkout を `/opt/lvk/source` に組み込む。隔離でイメージを確認する前に、対象 SHA とその履歴を公開元から取得できることを確認する。対象が取得できない場合は正規ビルドがそこで失敗する。公開なしで検査する際は、[開発と検証](development.md#server-の再コンパイルとビルド識別子)にあるネイティブの確認範囲と、コンテナーでの起動・health の結果を別々に記録する。[ソース取得処理](../../deploy/server/bundle-source.sh)・[コンテナーの health](../../deploy/server/healthcheck.mjs)
 
 配布イメージは通常 stdio の `lvk-mcp` と、自動マージ専用の `lvk-auto-merge-mcp` を含む。接続と資格の違いは[外部アクセス](../integrations/remote-access.md#workspace-の-stdio-接続)を参照する。[イメージ定義](../../Dockerfile)
+
+## glibc malloc のしきい値
+
+`runtime-base` は `GLIBC_TUNABLES=glibc.malloc.mmap_threshold=262144:glibc.malloc.trim_threshold=4194304` を設定する。大きな一時割り当ての解放後に動的しきい値が上がり、メモリが arena に残りやすくなるのを抑えるため、mmap を 256 KiB、trim を 4 MiB に固定する。[Dockerfile](../../Dockerfile)
+
+この既定値は `runtime`、`server-tools`、`server-browser`、`server` に継承される。frontend と Rust のビルドステージは別のベースから始まる。配置ごとに値を変える場合は、Compose の `services.lvk.environment` に `GLIBC_TUNABLES` の値全体を指定する。[ステージ定義](../../Dockerfile)・[公開 Compose](../../deploy/server/compose.yaml)
 
 ## 配布イメージの SQLite と補助ツール
 

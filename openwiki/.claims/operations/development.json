@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:37a77beb920a44bd23483e0edb925a7b492e47b4e5b4495c9c46e69413b6236a",
+  "pageVersion": "sha256:383d09174acf498548a681acc7db0d5eb516b2863eda87eee4b7414be2d59e75",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
@@ -83,11 +83,11 @@
       "statement": "SQLx 0.9.1とlibsqlite3-sys 0.40.0を固定し、runtime試験はSQLite 3.54.1とFTS5・preupdate hook・unlock notifyを期待する。",
       "evidence": [
         {
-          "resource": "repo://Cargo.lock#L4039-L4051",
+          "resource": "repo://Cargo.lock#L4002-L4014",
           "version": "repo-lines-v1:sha256:fabcba4fb877cfd263519d63560a147604b912bb90ab3eec1a8477a7a9373698:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczYWEwN2M5OTE0NmI5MDM2NjljM2RkNTFiMTEyYTU5YWRiNmJkMDU2YTZmMGJhNGY4ZWE2MmY1OTkxOGJlZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyMWY4MTliYjAyYzA1MDFlZjA4ZDczOWZmNzY2OTAyY2FhMjI4ZTNiMzEyYjU3MTFiOGZkOTE5ZTJhZTdmNWEifQ"
         },
         {
-          "resource": "repo://Cargo.lock#L7324-L7336",
+          "resource": "repo://Cargo.lock#L7287-L7299",
           "version": "repo-lines-v1:sha256:8ab820f3973959e2e5b1e36b9bcfffb8784d8e450e120b60cf6fb83e5921bea2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViNmY1YWM1NWEzOGVmNGMzNDYzNGI0MThlNGNlYjNkNjlhOTMyMDQ0MjcwYmEyNTgxNmIyMjUzNjdkOWU5NTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlYzk2YzJiN2MwNzM2M2M5MzU2M2Y2NTBhZDUxZDk1NzE1OTU4ZDVkOWRjOWZmYmYwNzQ4MDg3YWQ4NGI4NzkifQ"
         },
         {
@@ -398,7 +398,7 @@
       "evidence": [
         {
           "resource": "repo://Dockerfile",
-          "version": "repo-file-v1:sha256:618c6ec411279a5b4186aa51163c9566a539e0917ad5694e67ef8813e9bb52c7"
+          "version": "repo-file-v1:sha256:5646135a6a13676ed84ea603717a9017aba17c24143ae64838a842d19e332877"
         },
         {
           "resource": "repo://scripts/dev-cargo.mjs#L198-L221",
@@ -627,6 +627,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-09T11:17:14.644Z"
   }
 }
