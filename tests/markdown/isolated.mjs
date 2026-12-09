@@ -248,8 +248,29 @@ async function board() {
   ]) {
     const issueId = await issue(`Table after ${kind}`, source);
     await edit();
-    await editor.locator(`${selector} [data-lexical-text]`).last().click();
+    const lastText = editor.locator(`${selector} [data-lexical-text]`).last();
+    await lastText.click();
     await tab('End');
+    // Chromium delivers selectionchange after the End key event. Wait for
+    // Lexical to receive that caret before selectOption dispatches change.
+    await expect
+      .poll(() =>
+        lastText.evaluate((span) => {
+          const text = span.lastChild;
+          const selection = document.getSelection();
+          const editorRoot = span.closest('[data-lexical-editor]');
+          const lexicalCaret =
+            editorRoot?.__lexicalEditor.getEditorState()._selection;
+          return (
+            text !== null &&
+            selection?.isCollapsed &&
+            selection.anchorNode === text &&
+            selection.anchorOffset === text.textContent.length &&
+            lexicalCaret?.anchor?.offset === selection.anchorOffset
+          );
+        })
+      )
+      .toBe(true);
     const blocks = editor.locator(':scope > *');
     const content = await blocks.first().textContent();
     await table().selectOption('insert');
