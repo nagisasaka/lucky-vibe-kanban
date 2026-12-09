@@ -1463,6 +1463,10 @@ html {
 .markdown-body table {
   margin-block: 0 var(--markdown-gap);
 }
+/* Keep the document rhythm in previews and nested blocks. */
+.markdown-body.issue-description-editor[contenteditable='true'] > p:not(:last-child) {
+  margin-bottom: 0.25rem;
+}
 .markdown-body .md-paragraph,
 .markdown-body .md-quote,
 .markdown-body--scoped p {

@@ -64,6 +64,7 @@ export interface LinkedPullRequest extends IssueTagsLinkedPullRequest {}
 
 export interface KanbanIssueDescriptionEditorProps {
   readingStyle?: 'document' | 'compact';
+  issueDescription?: boolean;
   outline?: boolean;
   contentKey?: string;
   placeholder: string;
@@ -463,6 +464,7 @@ export function KanbanIssuePanel({
               )}
               {renderDescriptionEditor({
                 readingStyle: 'document',
+                issueDescription: true,
                 outline: !isCreateMode,
                 contentKey: issueId ?? undefined,
                 placeholder: isDescriptionEditing

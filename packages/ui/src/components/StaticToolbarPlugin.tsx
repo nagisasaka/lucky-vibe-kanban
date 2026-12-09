@@ -23,26 +23,26 @@ interface ToolbarButtonProps {
   icon: Icon;
   label: string;
   active?: boolean;
+  disabled?: boolean;
 }
 
-function ToolbarButton({
+export function ToolbarButton({
   onClick,
   icon: Icon,
   label,
   active,
+  disabled,
 }: ToolbarButtonProps) {
   return (
     <button
       type="button"
-      onMouseDown={(e) => {
-        // Prevent losing selection when clicking toolbar
-        e.preventDefault();
-        onClick();
-      }}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
       aria-label={label}
       title={label}
+      disabled={disabled}
       className={cn(
-        'p-half rounded-sm transition-colors',
+        'p-half rounded-sm transition-colors disabled:opacity-50',
         active
           ? 'text-normal bg-panel'
           : 'text-low hover:text-normal hover:bg-panel/50'

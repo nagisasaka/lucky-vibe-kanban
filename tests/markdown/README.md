@@ -75,3 +75,24 @@ canonical DECISION and bold ordinary intent labels on chat, Issue and Wiki/file
 renderer paths. A bold DECISION marker in a normal paragraph stays ordinary text.
 Two thinking theme screenshots and one quote example go to ignored `.build/markdown-conversation-review/`.
 This remains synthetic UI verification, not an authenticated live conversation.
+
+## Isolated Board and conversation
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=/opt/lvk-browsers node tests/markdown/isolated.mjs
+```
+
+Use a built server with frontend assets. Set `LVK_TEST_SERVER` to select a
+server binary and `LVK_TEST_FRONTEND` to serve a separately built frontend
+on the isolated origin. The test uses a new SQLite instance with provider
+stubs. It sends synthetic conversation events to the actual Workspace view.
+It records screenshots, measurements, saved Markdown and server logs in
+`.build/markdown-isolated/` or `LVK_TEST_EVIDENCE`.
+
+The Board flow starts from an empty saved Issue and checks table authoring,
+keyboard navigation, row and column operations, history, Markdown paste, and
+the added formatting controls through save and reload. It separately measures
+paragraph spacing and verifies that saving an empty paragraph preserves the
+surrounding Markdown and code block. The conversation flow verifies partial,
+complete, invalid and replayed Mermaid fences, the original Markdown copy and
+the literal composer.

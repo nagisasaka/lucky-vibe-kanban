@@ -29,6 +29,7 @@
     "@lexical/list": "0.54.0",
     "@lexical/react": "0.54.0",
     "@lexical/rich-text": "0.54.0",
+    "@lexical/selection": "0.54.0",
     "@lexical/table": "0.54.0",
     "@phosphor-icons/react": "^2.1.10",
     "@pierre/diffs": "1.6.4",
