@@ -22,7 +22,7 @@ const MAX_THREADS_PER_STREAM: usize = 256;
 struct Args {
     /// Non-empty list of distinct LVK Run UUIDs.
     run_ids: Vec<Uuid>,
-    /// Repeat the same Run IDs with the previous next_cursor.
+    /// Repeat the same Run IDs with the previous next_cursor. Cursors expire on server restart.
     cursor: Option<String>,
 }
 
@@ -749,8 +749,9 @@ mod tests {
     #[tokio::test]
     async fn rejects_foreign_or_duplicate_runs_and_reports_missing_audit() {
         let (remote, _, _, target, _) = crate::remote_mcp::runtime_write_tests::fixture().await;
+        let cancel = tokio_util::sync::CancellationToken::new();
         let base = json!({"run_ids":[target.agent_run_id]});
-        let result = call(&remote, base.clone()).await.unwrap();
+        let result = call(&remote, base.clone(), &cancel).await.unwrap();
         assert_eq!(result["completeness"], "partial");
         assert!(result["known_tokens"].is_null());
         for removed in [
@@ -766,10 +767,10 @@ mod tests {
         }
         let mut duplicate = base.clone();
         duplicate["run_ids"] = json!([target.agent_run_id, target.agent_run_id]);
-        assert!(call(&remote, duplicate).await.is_err());
+        assert!(call(&remote, duplicate, &cancel).await.is_err());
         let mut foreign = base;
         foreign["run_ids"] = json!([Uuid::new_v4()]);
-        assert!(call(&remote, foreign).await.is_err());
+        assert!(call(&remote, foreign, &cancel).await.is_err());
     }
 
     #[test]

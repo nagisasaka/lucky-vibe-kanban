@@ -1,18 +1,18 @@
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, atomic::Ordering};
 
 use db::models::{
     session::{CreateSession, Session},
     workspace::{CreateWorkspace, Workspace},
 };
 use executors::runtime::{
-    NativeAuditChannel, NativeAuditDirection, NativeAuditFrame, NativeAuditMetadata,
-    NativeAuditWriter,
+    CLAUDE_FRESH_SESSION_AUDIT_KEY, NativeAuditChannel, NativeAuditDirection, NativeAuditFrame,
+    NativeAuditMetadata, NativeAuditWriter,
 };
 use serde_json::Value;
 use tempfile::TempDir;
 
 use super::{page::PAGE_BYTES, *};
-use crate::remote_mcp::runtime_write_tests::{fixture, insert_run};
+use crate::remote_mcp::runtime_write_tests::{fixture, fixture_with_pool, insert_run};
 
 async fn create_run(remote: &Remote, project: Option<Uuid>) -> Uuid {
     let workspace = Uuid::new_v4();
@@ -78,6 +78,18 @@ async fn write_attempt(
     start: i64,
     messages: impl IntoIterator<Item = (NativeAuditChannel, Value)>,
 ) -> PathBuf {
+    write_attempt_with_evidence(remote, root, run, number, start, messages, false).await
+}
+
+async fn write_attempt_with_evidence(
+    remote: &Remote,
+    root: &TempDir,
+    run: Uuid,
+    number: i64,
+    start: i64,
+    messages: impl IntoIterator<Item = (NativeAuditChannel, Value)>,
+    mut fresh_launch: bool,
+) -> PathBuf {
     let (session, provider): (Uuid, String) =
         sqlx::query_as("SELECT session_id,provider_id FROM agent_runs WHERE id=?")
             .bind(run)
@@ -127,17 +139,22 @@ async fn write_attempt(
         } else {
             NativeAuditDirection::Input
         };
-        writer
-            .append_frame(NativeAuditFrame::from_bytes(
-                index as u64 + 1,
-                at(start + 1),
-                direction,
-                channel,
-                "application/json",
-                correlation,
-                value.to_string().as_bytes(),
-            ))
-            .unwrap();
+        let frame = NativeAuditFrame::from_bytes(
+            index as u64 + 1,
+            at(start + 1),
+            direction,
+            channel,
+            "application/json",
+            correlation,
+            value.to_string().as_bytes(),
+        );
+        let frame =
+            if frame.channel == NativeAuditChannel::Stdout && std::mem::take(&mut fresh_launch) {
+                mark_fresh(frame)
+            } else {
+                frame
+            };
+        writer.append_frame(frame).unwrap();
     }
     let mut manifest = writer.close().unwrap();
     manifest.closed_at = Some(at(start + 8));
@@ -152,6 +169,10 @@ async fn write_attempt(
         .bind(manifest.first_sequence.map(|v|v as i64)).bind(manifest.last_sequence.map(|v|v as i64))
         .bind(&manifest.final_checksum).bind(at(start)).bind(at(start+8)).execute(&remote.pool).await.unwrap();
     root.path().join(&manifest.frames_relative_path)
+}
+
+fn mark_fresh(frame: NativeAuditFrame) -> NativeAuditFrame {
+    frame.with_metadata(Some(json!({(CLAUDE_FRESH_SESSION_AUDIT_KEY):true})))
 }
 
 fn codex_threads(count: u64) -> impl Iterator<Item = (NativeAuditChannel, Value)> {
@@ -263,6 +284,27 @@ async fn large_request_pages_are_complete_and_stale_continuations_are_rejected()
         .unwrap();
     assert_eq!(first["has_more"], true);
     let saved = first["next_cursor"].clone();
+    let mut pieces: Vec<_> = saved
+        .as_str()
+        .unwrap()
+        .split('.')
+        .map(str::to_owned)
+        .collect();
+    pieces[3] = (pieces[3].parse::<usize>().unwrap() - 1).to_string();
+    let audit = AuditRoot::from(root());
+    let reads = audit.reads.clone();
+    let modified = call_in_root(
+        &remote,
+        json!({"run_ids":ids,"cursor":pieces.join(".")}),
+        audit,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        errors::diagnostic(&modified, false).category,
+        Category::Validation
+    );
+    assert_eq!(reads.load(Ordering::Relaxed), 0);
     let mut current = first;
     let mut threads = std::collections::BTreeSet::new();
     loop {
@@ -409,7 +451,16 @@ async fn claude_initial_parent_and_model_totals_are_not_double_counted() {
             (NativeAuditChannel::Stdout, result.clone()),
         ]
     };
-    write_attempt(&remote, &root, target.agent_run_id, 1, 0, messages(true)).await;
+    write_attempt_with_evidence(
+        &remote,
+        &root,
+        target.agent_run_id,
+        1,
+        0,
+        messages(true),
+        true,
+    )
+    .await;
     write_attempt(&remote, &root, target.agent_run_id, 2, 10, messages(false)).await;
     let answer = call_in_root(
         &remote,
@@ -433,14 +484,218 @@ async fn claude_initial_parent_and_model_totals_are_not_double_counted() {
     );
 
     let mut scan = ClaudeScan::default();
-    for (channel, mut message) in messages(true) {
+    for (index, (channel, mut message)) in messages(true).into_iter().enumerate() {
         if message["type"] == "result" {
             message.as_object_mut().unwrap().remove("modelUsage");
             message["usage"] = json!({"output_tokens":0});
         }
-        scan.observe(&channel, message.to_string().as_bytes());
+        let bytes = message.to_string();
+        let frame = NativeAuditFrame::from_bytes(
+            index as u64 + 1,
+            at(0),
+            NativeAuditDirection::Output,
+            channel,
+            "application/json",
+            Uuid::nil(),
+            bytes.as_bytes(),
+        );
+        let frame = if index == 1 { mark_fresh(frame) } else { frame };
+        scan.observe(&frame, bytes.as_bytes());
     }
     let partial = scan.known().unwrap();
     assert!(partial.parent.input.is_none() && !partial.models_cover_parent());
     assert_eq!(partial.parent.output, Some(0));
+}
+
+#[tokio::test]
+async fn claude_initial_label_cannot_admit_resumed_or_unattested_totals() {
+    let (remote, _, _, target, _) = fixture().await;
+    let root = TempDir::new().unwrap();
+    let resumed = target.agent_run_id;
+    let historical = create_run(&remote, None).await;
+    for (run, flags) in [
+        (resumed, json!(["--resume=older-session"])),
+        (historical, Value::Null),
+    ] {
+        sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
+            .bind(run)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+        write_attempt(&remote, &root, run, 1, 0, [
+            (NativeAuditChannel::NativeInput, json!({
+                "intent":"initial","provider_session":null,
+                "executor_config":{"additional_params":flags}
+            })),
+            (NativeAuditChannel::Stdout, json!({"type":"system","subtype":"init","session_id":"older-session"})),
+            (NativeAuditChannel::Stdout, json!({
+                "type":"result","subtype":"success","is_error":false,"session_id":"older-session",
+                "modelUsage":{"opus":{"inputTokens":123000,"outputTokens":500,"cacheReadInputTokens":1000,"cacheCreationInputTokens":0}}
+            })),
+        ]).await;
+    }
+    let result = call_in_root(
+        &remote,
+        json!({"run_ids":[resumed,historical]}),
+        root.path().to_path_buf(),
+    )
+    .await
+    .unwrap();
+    assert!(result["known_tokens"].is_null());
+    assert_eq!(result["known_tokens_by_model"], json!({}));
+    let missing = result["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 2);
+    assert!(
+        missing
+            .iter()
+            .all(|row| row["reason"] == "claude_run_usage_unverified")
+    );
+}
+
+#[tokio::test]
+async fn cancellation_releases_admission_wait_without_opening_db_or_audit_files() {
+    let (remote, _, _, target, _) = fixture().await;
+    let temp = TempDir::new().unwrap();
+    let root = AuditRoot::from(temp.path().to_path_buf());
+    let slots = Semaphore::new(1);
+    let occupied = slots.acquire().await.unwrap();
+    let db = remote.pool.acquire().await.unwrap();
+    let request_cancel = CancellationToken::new();
+    let args = json!({"run_ids":[target.agent_run_id]});
+    let mut scan = Box::pin(call_with_limit(
+        &remote,
+        args,
+        root.clone(),
+        &request_cancel,
+        &slots,
+        SCAN_TIMEOUT,
+    ));
+    assert!(futures_util::poll!(&mut scan).is_pending());
+    request_cancel.cancel();
+    let err = tokio::time::timeout(Duration::from_secs(1), scan)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(errors::message(&err), "Usage scan cancelled");
+    assert_eq!(root.reads.load(Ordering::Relaxed), 0);
+    drop(occupied);
+    let request_cancel = CancellationToken::new();
+    let mut scan = Box::pin(call_with_limit(
+        &remote,
+        json!({"run_ids":[target.agent_run_id]}),
+        root.clone(),
+        &request_cancel,
+        &slots,
+        SCAN_TIMEOUT,
+    ));
+    assert!(futures_util::poll!(&mut scan).is_pending());
+    // The caller acquired the scan permit and is now waiting for the sole DB slot.
+    assert_eq!(slots.available_permits(), 0);
+    request_cancel.cancel();
+    let err = tokio::time::timeout(Duration::from_secs(1), scan)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(errors::message(&err), "Usage scan cancelled");
+    assert_eq!(root.reads.load(Ordering::Relaxed), 0);
+    assert!(slots.try_acquire().is_ok());
+    drop(db);
+}
+
+#[tokio::test]
+async fn notification_releases_scan_and_db_while_an_audit_worker_is_blocked() {
+    assert_active_scan_releases_resources(true).await;
+}
+
+#[tokio::test]
+async fn deadline_releases_scan_and_db_even_without_a_notification() {
+    assert_active_scan_releases_resources(false).await;
+}
+
+async fn assert_active_scan_releases_resources(notify: bool) {
+    let temp = TempDir::new().unwrap();
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(temp.path().join("test.sqlite"))
+                .create_if_missing(true),
+        )
+        .await
+        .unwrap();
+    let (remote, _, _, target, _) = fixture_with_pool(pool).await;
+    write_attempt(&remote, &temp, target.agent_run_id, 1, 0, codex_threads(1)).await;
+    let slots = Arc::new(Semaphore::new(1));
+    let request_cancel = CancellationToken::new();
+    let (started, started_rx) = tokio::sync::oneshot::channel();
+    let started = Mutex::new(Some(started));
+    let (release, released) = std::sync::mpsc::channel();
+    let released = Mutex::new(released);
+    let mut root = AuditRoot::from(temp.path().to_path_buf());
+    root.read_gate = Some(Arc::new(move || {
+        if let Some(started) = started.lock().unwrap().take() {
+            let _ = started.send(());
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
+        }
+    }));
+    let task = {
+        let remote = remote.clone();
+        let slots = slots.clone();
+        let cancel = request_cancel.clone();
+        tokio::spawn(async move {
+            let limit = if notify {
+                SCAN_TIMEOUT
+            } else {
+                Duration::from_secs(3)
+            };
+            call_with_limit(
+                &remote,
+                json!({"run_ids":[target.agent_run_id]}),
+                root,
+                &cancel,
+                &slots,
+                limit,
+            )
+            .await
+        })
+    };
+
+    tokio::time::timeout(Duration::from_secs(2), started_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(slots.available_permits(), 0);
+    assert_eq!(remote.pool.num_idle(), 0);
+    if notify {
+        request_cancel.cancel();
+    }
+    let result = tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        errors::message(&result),
+        if notify {
+            "Usage scan cancelled"
+        } else {
+            "Usage scan deadline exceeded; select fewer Runs"
+        }
+    );
+    assert_eq!(slots.available_permits(), 1);
+    let mut reused = tokio::time::timeout(Duration::from_secs(2), remote.pool.acquire())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT 1")
+            .fetch_one(&mut *reused)
+            .await
+            .unwrap(),
+        1
+    );
+    release.send(()).unwrap();
 }

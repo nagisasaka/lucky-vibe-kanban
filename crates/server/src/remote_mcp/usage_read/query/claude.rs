@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
-use executors::runtime::NativeAuditChannel;
+use executors::runtime::{CLAUDE_FRESH_SESSION_AUDIT_KEY, NativeAuditChannel, NativeAuditFrame};
 use serde_json::Value;
 
 use super::{TRACKING_BYTES, page::KnownTokens, safe_id, valid_id};
 
 #[derive(Default)]
 pub(super) struct ClaudeScan {
+    initial_request: bool,
+    saw_stdout: bool,
     fresh_launch: bool,
     session: Option<String>,
     result: Option<ClaudeUsage>,
@@ -14,21 +16,29 @@ pub(super) struct ClaudeScan {
 }
 
 impl ClaudeScan {
-    pub(super) fn observe(&mut self, channel: &NativeAuditChannel, bytes: &[u8]) {
-        if !matches!(
-            channel,
-            NativeAuditChannel::NativeInput | NativeAuditChannel::Stdout
-        ) {
-            return;
+    pub(super) fn observe(&mut self, frame: &NativeAuditFrame, bytes: &[u8]) {
+        match frame.channel {
+            NativeAuditChannel::NativeInput if !self.saw_stdout => {
+                self.initial_request = serde_json::from_slice::<Value>(bytes).is_ok_and(|value| {
+                    value["intent"] == "initial"
+                        && value.get("provider_session").is_some_and(Value::is_null)
+                });
+                return;
+            }
+            NativeAuditChannel::Stdout => {
+                if !self.saw_stdout {
+                    self.saw_stdout = true;
+                    self.fresh_launch = self.initial_request
+                        && frame.metadata.as_ref().and_then(|metadata| {
+                            metadata[CLAUDE_FRESH_SESSION_AUDIT_KEY].as_bool()
+                        }) == Some(true);
+                }
+            }
+            _ => return,
         }
         let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
             return;
         };
-        if *channel == NativeAuditChannel::NativeInput {
-            self.fresh_launch = value["intent"] == "initial"
-                && value.get("provider_session").is_some_and(Value::is_null);
-            return;
-        }
         let session = safe_id(&value["session_id"]).or_else(|| safe_id(&value["sessionId"]));
         match value["type"].as_str() {
             Some("system") if value["subtype"] == "init" => {

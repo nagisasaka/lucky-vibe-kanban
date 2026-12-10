@@ -451,6 +451,7 @@ impl SharedHost {
         spawn_stdout_reader(
             launch.provider,
             launch.correlation_id,
+            spawned.claude_fresh_session,
             stdout,
             writer.clone(),
             notices_tx.clone(),
@@ -714,6 +715,7 @@ async fn stream_events(
 fn spawn_stdout_reader(
     provider: DirectProvider,
     correlation_id: Uuid,
+    mut claude_fresh_session: bool,
     stdout: tokio::process::ChildStdout,
     writer: Arc<Mutex<NativeAuditWriter>>,
     notices: mpsc::Sender<OutputNotice>,
@@ -740,6 +742,13 @@ fn spawn_stdout_reader(
                             correlation_id,
                             &bytes,
                         );
+                        let frame = if std::mem::take(&mut claude_fresh_session) {
+                            frame.with_metadata(Some(serde_json::json!({
+                                (executors::runtime::CLAUDE_FRESH_SESSION_AUDIT_KEY): true
+                            })))
+                        } else {
+                            frame
+                        };
                         match writer.append(frame.clone()) {
                             Ok(reference) => (frame, reference, writer.manifest().clone()),
                             Err(error) => {
