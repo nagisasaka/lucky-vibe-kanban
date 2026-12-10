@@ -317,7 +317,7 @@ async fn validate_workspace_deletion_path(
     use worktree_manager::WorktreeManager;
 
     use crate::routes::local_remote::issue_delete::{
-        owned_container_path, registered_path_conflict,
+        checkouts_match, owned_container_path, registered_path_conflict,
     };
 
     if context.workspace_dir.is_none() {
@@ -326,16 +326,8 @@ async fn validate_workspace_deletion_path(
     let unowned = || ApiError::Conflict("Cannot verify the owned Workspace path".into());
     let base = WorktreeManager::get_worktree_base_dir_read_only()?;
     let path = owned_container_path(workspace, &context.repositories, &base).ok_or_else(unowned)?;
-    for repo in &context.repositories {
-        let checkout = repo.worktree_dir(&path);
-        let owned = WorktreeManager::owned_worktree_or_absent(&repo.path, &checkout)
-            .map_err(|_| unowned())?;
-        if owned {
-            let tree = git2::Repository::open(&checkout).map_err(|_| unowned())?;
-            if tree.path().join("locked").exists() {
-                return Err(ApiError::Conflict("Workspace worktree is locked".into()));
-            }
-        }
+    if !checkouts_match(&context.repositories, &path, None) {
+        return Err(unowned());
     }
     if registered_path_conflict(conn, workspace.id, &path)
         .await?
@@ -565,6 +557,31 @@ mod tests {
                 .await
                 .is_err()
         );
+
+        let (workspace, dir) = create_checkout(pool, &repo, &base, "stale-backlink").await?;
+        let checkout = repo.worktree_dir(&dir);
+        let admin = git2::Repository::open(&checkout)?.path().to_owned();
+        // Only the backlink is stale. The checkout still points to the original Git admin directory.
+        std::fs::write(
+            admin.join("gitdir"),
+            format!("{}\n", source.join(".git").display()),
+        )?;
+        let preview = call(
+            &remote,
+            owner.into(),
+            "prepare_workspace_delete",
+            json!({"workspace_id":workspace}),
+        )
+        .await?;
+        let confirm =
+            json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
+        let receipt = call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
+        assert_eq!(receipt["result"]["database_deleted"], true, "{receipt}");
+        assert_eq!(receipt["result"]["outcome"], "partial");
+        assert_eq!(receipt["result"]["worktree_cleanup"], "failed");
+        assert!(Workspace::find_by_id(pool, workspace).await?.is_none());
+        assert!(checkout.join("local-only").exists());
+        assert!(admin.join("gitdir").exists());
 
         // Introduce overlaps after prepare so MCP confirmation checks before stopping DevServers.
         for kind in ["workspace", "registered-repository"] {

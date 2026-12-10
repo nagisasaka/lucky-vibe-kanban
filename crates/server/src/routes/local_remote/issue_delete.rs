@@ -195,8 +195,8 @@ fn physical_path(path: &Path) -> std::io::Result<PathBuf> {
 fn overlaps(a: &Path, b: &Path) -> bool {
     a.starts_with(b) || b.starts_with(a)
 }
-fn owned_worktree(repo: &Repo, child: &Path, branch: &str) -> bool {
-    fn check(repo: &Repo, child: &Path, branch: &str) -> Option<bool> {
+fn owned_worktree(repo: &Repo, child: &Path, branch: Option<&str>) -> bool {
+    fn check(repo: &Repo, child: &Path, branch: Option<&str>) -> Option<bool> {
         let source = git2::Repository::open(&repo.path).ok()?;
         let tree = git2::Repository::open(child).ok()?;
         Some(
@@ -204,7 +204,10 @@ fn owned_worktree(repo: &Repo, child: &Path, branch: &str) -> bool {
                 && tree.commondir().canonicalize().ok()?
                     == source.commondir().canonicalize().ok()?
                 && !tree.path().join("locked").exists()
-                && tree.head().ok()?.shorthand() == Some(branch),
+                && branch.is_none_or(|branch| {
+                    tree.head()
+                        .is_ok_and(|head| head.shorthand() == Some(branch))
+                }),
         )
     }
     check(repo, child, branch).unwrap_or(false)
@@ -239,6 +242,10 @@ pub(crate) fn owned_container_path(ws: &Workspace, repos: &[Repo], base: &Path) 
 }
 
 pub(crate) fn checkouts_are_owned(ws: &Workspace, repos: &[Repo], physical: &Path) -> bool {
+    checkouts_match(repos, physical, Some(&ws.branch))
+}
+
+pub(crate) fn checkouts_match(repos: &[Repo], physical: &Path, branch: Option<&str>) -> bool {
     repos.iter().all(|repo| {
         let Ok(source) = repo.path.canonicalize() else {
             return false;
@@ -251,7 +258,7 @@ pub(crate) fn checkouts_are_owned(ws: &Workspace, repos: &[Repo], physical: &Pat
                         && child
                             .canonicalize()
                             .is_ok_and(|path| path.parent() == Some(physical))
-                        && owned_worktree(repo, &child, &ws.branch)
+                        && owned_worktree(repo, &child, branch)
                 }
                 Err(error) => error.kind() == std::io::ErrorKind::NotFound,
             }
@@ -648,7 +655,7 @@ where
                     }
                     for repo in &context.repositories {
                         let child = repo.worktree_dir(path);
-                        if child.parent() != Some(path) || std::fs::symlink_metadata(&child).is_ok_and(|m| m.file_type().is_symlink() || !owned_worktree(repo, &child, &context.branch_name)) { return Err(conflict("Worktree ownership changed")); }
+                        if child.parent() != Some(path) || std::fs::symlink_metadata(&child).is_ok_and(|m| m.file_type().is_symlink() || !owned_worktree(repo, &child, Some(&context.branch_name))) { return Err(conflict("Worktree ownership changed")); }
                     }
                     Ok::<_,ApiError>(())
                 }.await;
