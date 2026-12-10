@@ -54,13 +54,12 @@ impl GitService {
         for entry in GitCli::new().list_worktrees(root)? {
             // Rebase and bisect can reserve a branch with a detached HEAD.
             // If this checkout cannot be inspected, its branch use is unknown.
-            if entry.branch.is_none() {
-                let checkout = self.open_repo(Path::new(&entry.path))?;
-                if checkout.state() != git2::RepositoryState::Clean {
-                    return Err(invalid(
-                        "A detached worktree has a Git operation in progress",
-                    ));
-                }
+            if entry.branch.is_none()
+                && self.has_unfinished_worktree_operation(Path::new(&entry.path))?
+            {
+                return Err(invalid(
+                    "A detached worktree has a Git operation in progress",
+                ));
             }
             if entry.branch.as_deref() != Some(branch) {
                 continue;
@@ -149,7 +148,9 @@ impl GitService {
         }
         self.check_branch_checkouts(root, name, &[])?;
         removal.remove(name)?;
-        removal.commit()?;
+        removal
+            .commit()
+            .map_err(GitServiceError::RefDeletionUncertain)?;
         drop(witness_lock);
         Ok(())
     }

@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use git::GitService;
+use git::{GitService, GitServiceError};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::SqliteConnection;
@@ -76,15 +76,20 @@ pub(crate) fn check_checkout(path: &Path, git: &GitService) -> Result<Option<Pat
         Ok(entry) if entry.is_dir() => {}
         _ => return Err(conflict("Cannot verify the selected worktree")),
     }
-    let (operation, conflicts) = git
-        .worktree_operation(path)
+    let busy = git
+        .has_unfinished_worktree_operation(path)
         .map_err(|_| conflict("Cannot verify worktree Git state"))?;
-    let changes = git
-        .get_worktree_change_counts(path)
-        .map_err(|_| conflict("Cannot verify uncommitted and untracked work"))?;
-    if operation.is_some() || !conflicts.is_empty() || changes != (0, 0) {
+    if busy {
         return Err(conflict(
-            "The selected worktree contains unfinished or uncommitted work",
+            "The selected worktree has a Git operation in progress",
+        ));
+    }
+    let local_files = git
+        .worktree_has_files_to_preserve(path)
+        .map_err(|_| conflict("Cannot verify local worktree files"))?;
+    if local_files {
+        return Err(conflict(
+            "The selected worktree contains local changes, untracked or ignored files, assume-unchanged/skip-worktree index entries, or populated submodules",
         ));
     }
     Ok(Some(path.canonicalize().map_err(|_| {
@@ -215,6 +220,17 @@ pub(crate) async fn prepare(
     Ok(targets.into_values().collect())
 }
 
+enum RefFailure {
+    Refused(&'static str),
+    CommitUncertain,
+}
+
+impl From<&'static str> for RefFailure {
+    fn from(reason: &'static str) -> Self {
+        Self::Refused(reason)
+    }
+}
+
 pub(crate) async fn finish(
     pool: &sqlx::SqlitePool,
     targets: Vec<BranchTarget>,
@@ -234,17 +250,17 @@ pub(crate) async fn finish(
                 .as_deref_mut()
                 .ok_or("Cannot recheck branch protection")?;
             if !target.workspace_ids.is_subset(cleaned) {
-                return Err("Worktree cleanup did not complete");
+                return Err(RefFailure::Refused("Worktree cleanup did not complete"));
             }
             if !target.matches_storage(&git) {
-                return Err("Git repository identity changed");
+                return Err(RefFailure::Refused("Git repository identity changed"));
             }
             let current = git
                 .deletion_branch_oid(&target.path, &target.name)
                 .map_err(|_| "Cannot recheck the approved branch")?
                 .map(|oid| oid.to_string());
             if current != target.oid {
-                return Err("Approved branch changed");
+                return Err(RefFailure::Refused("Approved branch changed"));
             }
             let (Some(oid), Some(retained_ref), Some(retained_oid)) =
                 (&target.oid, &target.retained_ref, &target.retained_oid)
@@ -263,30 +279,51 @@ pub(crate) async fn finish(
                     retained_oid.parse().map_err(|_| "Invalid retention OID")?,
                 ),
             )
-            .map_err(|_| "Could not safely delete the approved ref")?;
+            .map_err(|error| match error {
+                GitServiceError::RefDeletionUncertain(_) => RefFailure::CommitUncertain,
+                _ => RefFailure::Refused("Could not safely delete the approved ref"),
+            })?;
             Ok("deleted")
         }
         .await;
         match result {
             Ok(status) => outcomes.push(target.outcome(status, None)),
-            Err(reason) => {
-                // If Git failed after commit or another process changed the ref, do
-                // not claim it is present or attribute its removal to this operation.
-                let observed = target.matches_storage(&git)
+            Err(RefFailure::Refused(reason)) => {
+                if status == "succeeded" {
+                    status = "failed";
+                }
+                let retained = target.matches_storage(&git)
                     && git
                         .deletion_branch_oid(&target.path, &target.name)
                         .ok()
                         .flatten()
                         .is_some();
-                if !observed {
-                    status = "uncertain";
-                } else if status == "succeeded" {
-                    status = "failed";
-                }
                 outcomes.push(target.outcome(
-                    if observed { "retained" } else { "unconfirmed" },
+                    if retained { "retained" } else { "not_deleted" },
                     Some(reason),
                 ));
+            }
+            Err(RefFailure::CommitUncertain) => {
+                let retained = target.matches_storage(&git)
+                    && git
+                        .deletion_branch_oid(&target.path, &target.name)
+                        .ok()
+                        .flatten()
+                        .map(|oid| oid.to_string())
+                        == target.oid;
+                if retained {
+                    if status == "succeeded" {
+                        status = "failed";
+                    }
+                    outcomes
+                        .push(target.outcome("retained", Some("Ref deletion did not take effect")));
+                } else {
+                    status = "uncertain";
+                    outcomes.push(target.outcome(
+                        "unconfirmed",
+                        Some("Could not verify the result of the Git ref commit"),
+                    ));
+                }
             }
         }
     }

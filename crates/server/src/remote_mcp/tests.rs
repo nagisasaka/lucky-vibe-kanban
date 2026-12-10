@@ -1731,6 +1731,44 @@ fn plugin_tool_catalog() {
     }
 }
 
+fn assert_workspace_branch_tool_schemas(tools: &[Value]) {
+    for (name, key, expected) in [
+        (
+            "change_workspace_target_branch",
+            "/additionalProperties",
+            Some(json!(false)),
+        ),
+        (
+            "change_workspace_target_branch",
+            "/properties/target_branch/type",
+            Some(json!("string")),
+        ),
+        ("confirm_issue_delete", "/properties/delete_branches", None),
+        (
+            "confirm_workspace_delete",
+            "/properties/delete_branches",
+            None,
+        ),
+        (
+            "prepare_issue_delete",
+            "/properties/delete_branches/default",
+            Some(json!(false)),
+        ),
+        (
+            "prepare_workspace_delete",
+            "/properties/delete_branches/default",
+            Some(json!(false)),
+        ),
+    ] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        assert_eq!(
+            tool["inputSchema"].pointer(key),
+            expected.as_ref(),
+            "{name}: {key}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -1812,6 +1850,9 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let issue_id = Uuid::new_v4();
     sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status_id).bind(project).execute(&data_pool).await.unwrap();
     sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'FIX-1',?,'Native fixture',0)").bind(issue_id).bind(project).bind(status_id).execute(&data_pool).await.unwrap();
+    let deleted_issue = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,2,'FIX-2',?,'Delete replay fixture',0)")
+        .bind(deleted_issue).bind(project).bind(status_id).execute(&data_pool).await.unwrap();
     let app = access.layer(
         access_router(
             data_pool,
@@ -1878,30 +1919,6 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
         assert!(publishes("query_repository"));
-        let target_change = tools
-            .iter()
-            .find(|t| t["name"] == "change_workspace_target_branch")
-            .unwrap();
-        assert_eq!(target_change["inputSchema"]["additionalProperties"], false);
-        assert_eq!(
-            target_change["inputSchema"]["properties"]["target_branch"]["type"],
-            "string"
-        );
-        for name in ["prepare_workspace_delete", "prepare_issue_delete"] {
-            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
-            assert_eq!(
-                tool["inputSchema"]["properties"]["delete_branches"]["default"],
-                false
-            );
-        }
-        for name in ["confirm_workspace_delete", "confirm_issue_delete"] {
-            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
-            assert!(
-                tool["inputSchema"]["properties"]
-                    .get("delete_branches")
-                    .is_none()
-            );
-        }
         for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
             assert!(!publishes(retired), "{face} still lists {retired}");
             let response = tool_request()
@@ -1917,6 +1934,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             assert_eq!(body["error"]["code"], -32602, "{face}: {body}");
             assert_eq!(body["error"]["message"], "Unknown tool", "{face}: {body}");
         }
+        assert_workspace_branch_tool_schemas(tools);
         if let Some(root) = std::env::var_os("LVK_MCP_FACE_CATALOG_DIR") {
             std::fs::write(
                 std::path::Path::new(&root).join(format!("{face}.json")),
@@ -1928,6 +1946,51 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let request_with_args = |token: &str, tool: &str, args: Value| {
         client.post(format!("{base}/mcp")).header("host","203.0.113.7:8443").header("accept","application/json, text/event-stream").header("MCP-Protocol-Version","2025-03-26").bearer_auth(token).json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}))
     };
+    let preview: Value = request_with_args(
+        &operator,
+        "prepare_issue_delete",
+        json!({
+            "issue_id":deleted_issue,"project_id":project,
+        }),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let confirmation = preview["result"]["structuredContent"]["confirmation_token"].clone();
+    assert!(confirmation.is_string(), "{preview}");
+    let request_id = Uuid::new_v4();
+    let confirm = |args| request_with_args(&operator, "confirm_issue_delete", args);
+    let omitted = json!({"confirmation_token":confirmation,"request_id":request_id});
+    let first: Value = confirm(omitted.clone())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let receipt = &first["result"]["structuredContent"];
+    assert_eq!(receipt["status"], "succeeded", "{first}");
+    assert_eq!(receipt["result"]["issue_deleted"], true, "{first}");
+    for args in [
+        omitted.clone(),
+        json!({"confirmation_token":confirmation,"request_id":request_id,"issue_id":deleted_issue}),
+        json!({"confirmation_token":confirmation,"request_id":request_id,"project_id":"FIX"}),
+    ] {
+        let replay: Value = confirm(args).send().await.unwrap().json().await.unwrap();
+        assert_eq!(&replay["result"]["structuredContent"], receipt, "{replay}");
+    }
+    let wrong: Value =
+        confirm(json!({"confirmation_token":Uuid::new_v4(),"request_id":request_id}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+    assert_ne!(&wrong["result"]["structuredContent"], receipt, "{wrong}");
     let request = |token: &str, tool: &str| request_with_args(token, tool, json!({"limit":2}));
     assert_eq!(
         request("invalid", "list_projects")

@@ -485,10 +485,12 @@ pub(crate) async fn change_target_in(
             && std::fs::symlink_metadata(&checkout)
                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
         if !removed {
-            let (operation, conflicts) = git.worktree_operation(&checkout).map_err(|_| {
-                ApiError::Conflict("Cannot verify the Workspace Git operation state".into())
-            })?;
-            if operation.is_some() || !conflicts.is_empty() {
+            let busy = git
+                .has_unfinished_worktree_operation(&checkout)
+                .map_err(|_| {
+                    ApiError::Conflict("Cannot verify the Workspace Git operation state".into())
+                })?;
+            if busy {
                 return Err(ApiError::Conflict(
                     "Finish the Workspace Git operation before changing its target".into(),
                 ));

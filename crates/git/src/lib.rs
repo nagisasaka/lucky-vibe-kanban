@@ -60,6 +60,8 @@ pub enum GitServiceError {
     BranchesDiverged(String),
     #[error("{0} has uncommitted changes: {1}")]
     WorktreeDirty(String, String),
+    #[error("Could not confirm local ref deletion: {0}")]
+    RefDeletionUncertain(#[source] GitError),
     #[error("Rebase in progress; resolve or abort it before retrying")]
     RebaseInProgress,
 }
@@ -1063,6 +1065,30 @@ impl GitService {
         Ok((git2::Reference::is_valid_name(&reference)
             && repo.branch_remote_name(&reference).is_ok())
         .then_some(reference))
+    }
+
+    pub fn has_unfinished_worktree_operation(
+        &self,
+        worktree: &Path,
+    ) -> Result<bool, GitServiceError> {
+        let repo = self.open_repo(worktree)?;
+        if repo.state() != git2::RepositoryState::Clean || repo.index()?.has_conflicts() {
+            return Ok(true);
+        }
+        // The sequencer can have pending steps without a CHERRY_PICK_HEAD,
+        // and a bisect can have started before Git finishes writing its log.
+        for marker in ["sequencer/todo", "BISECT_START"] {
+            match std::fs::symlink_metadata(repo.path().join(marker)) {
+                Ok(_) => return Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn worktree_has_files_to_preserve(&self, worktree: &Path) -> Result<bool, GitServiceError> {
+        Ok(GitCli::new().worktree_has_files_to_preserve(worktree)?)
     }
 
     /// Read operation markers and index conflicts in a linked worktree.

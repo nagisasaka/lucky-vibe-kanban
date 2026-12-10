@@ -847,37 +847,10 @@ impl Remote {
                 }
                 result
             };
-            if request.name == "confirm_issue_delete" && args["issue_id"].is_null() {
-                let token = args["confirmation_token"]
-                    .as_str()
-                    .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Validation))?;
-                let owner = self.principal_key(principal);
-                let issue =
-                    crate::routes::local_remote::issue_delete::prepared_issue(token, &owner).await;
-                args["issue_id"] = match issue {
-                    Some(id) => json!(id),
-                    None => {
-                        // A successful confirm consumes its token. Recover the
-                        // target from the caller's receipt, then let admission
-                        // compare the complete input (including the token).
-                        let request_id = args["request_id"]
-                            .as_str()
-                            .and_then(|raw| raw.parse().ok())
-                            .ok_or_else(|| {
-                                errors::rejection(utils::mcp_error::Category::Validation)
-                            })?;
-                        let receipt = self.operations().by_request(&owner, request_id).await?;
-                        anyhow::ensure!(
-                            receipt.operation == "confirm_issue_delete",
-                            errors::rejection(utils::mcp_error::Category::Conflict)
-                        );
-                        let targets: Value = serde_json::from_str(&receipt.targets)?;
-                        targets.get("issue_id").cloned().ok_or_else(|| {
-                            errors::rejection(utils::mcp_error::Category::Conflict)
-                        })?
-                    }
-                };
+            if request.name == "confirm_issue_delete"
+                && (args["issue_id"].is_null() || args["project_id"].is_null())
+            {
+                issue_archive::resolve_delete_confirmation(self, principal, &mut args).await?;
             }
             if board_input::accepts_keys(&request.name) && request.name != native_issue::NAME {
                 board_input::resolve(

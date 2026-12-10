@@ -386,13 +386,13 @@ async fn deletion_contexts(
     Ok(contexts)
 }
 
-pub(crate) async fn prepared_issue(token: Uuid, principal: &str) -> Option<Uuid> {
+pub(crate) async fn prepared_target(token: Uuid, principal: &str) -> Option<(Uuid, Uuid)> {
     CONFIRMATIONS
         .lock()
         .await
         .get(&token)
         .filter(|c| c.expires > Instant::now() && c.principal == principal)
-        .map(|c| c.issue)
+        .map(|c| (c.issue, c.project))
 }
 
 pub(crate) async fn branch_receipt_targets(
@@ -955,6 +955,184 @@ mod tests {
                 .trim(),
             changed
         );
+    }
+
+    async fn refuses_hidden_worktree_file(index_flag: Option<&str>) {
+        let f = fixture().await;
+        let tree = f.repo.worktree_dir(f.ws.container_ref.as_ref().unwrap());
+        let cli = git::GitCli::new();
+        std::fs::write(tree.join(".gitignore"), "local-only\n").unwrap();
+        std::fs::write(tree.join("tracked"), "committed").unwrap();
+        cli.git(&tree, ["add", ".gitignore", "tracked"]).unwrap();
+        cli.git(
+            &tree,
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "-m",
+                "track fixture file",
+            ],
+        )
+        .unwrap();
+        cli.git(&tree, ["tag", "retained"]).unwrap();
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        let file = if let Some(flag) = index_flag {
+            cli.git(&tree, ["update-index", flag, "--", "tracked"])
+                .unwrap();
+            tree.join("tracked")
+        } else {
+            tree.join("local-only")
+        };
+        std::fs::write(&file, "uncommitted local work").unwrap();
+        assert!(
+            cli.git(&tree, ["status", "--porcelain"])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(prepare_branch_deletion(&f).await.is_err());
+        assert!(run(&f, &request).await.is_err());
+        kept(&f).await;
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap(),
+            "uncommitted local work"
+        );
+        assert!(
+            git::GitService::new()
+                .get_branch_oid(&f.repo.path, &f.ws.branch)
+                .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_refuses_assume_unchanged() {
+        refuses_hidden_worktree_file(Some("--assume-unchanged")).await;
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_refuses_skip_worktree() {
+        refuses_hidden_worktree_file(Some("--skip-worktree")).await;
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_refuses_ignored_local_file() {
+        refuses_hidden_worktree_file(None).await;
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_preserves_ignored_files_in_submodules() {
+        let f = fixture().await;
+        let tree = f.repo.worktree_dir(f.ws.container_ref.as_ref().unwrap());
+        let source = f.root.path().join("submodule-source");
+        std::fs::create_dir(&source).unwrap();
+        let cli = git::GitCli::new();
+        cli.git(&source, ["init", "-b", "main"]).unwrap();
+        std::fs::write(source.join(".gitignore"), "local-only\n").unwrap();
+        cli.git(&source, ["add", ".gitignore"]).unwrap();
+        let commit = |path: &Path| {
+            cli.git(
+                path,
+                [
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "commit",
+                    "-m",
+                    "fixture",
+                ],
+            )
+            .unwrap();
+        };
+        commit(&source);
+        cli.git(
+            &tree,
+            [
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                source.to_str().unwrap(),
+                "sub",
+            ],
+        )
+        .unwrap();
+        commit(&tree);
+        cli.git(&tree, ["tag", "retained"]).unwrap();
+        let hidden = tree.join("sub/local-only");
+        std::fs::write(&hidden, "submodule local work").unwrap();
+        assert!(
+            cli.git(
+                &tree,
+                [
+                    "status",
+                    "--porcelain",
+                    "--ignored",
+                    "--ignore-submodules=none"
+                ]
+            )
+            .unwrap()
+            .is_empty()
+        );
+        assert!(prepare_branch_deletion(&f).await.is_err());
+        kept(&f).await;
+        assert_eq!(
+            std::fs::read_to_string(hidden).unwrap(),
+            "submodule local work"
+        );
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_refuses_bisect_without_checkout() {
+        let f = fixture().await;
+        let tree = f.repo.worktree_dir(f.ws.container_ref.as_ref().unwrap());
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        let cli = git::GitCli::new();
+        cli.git(&tree, ["bisect", "start", "--no-checkout"])
+            .unwrap();
+        assert_eq!(
+            cli.git(&tree, ["symbolic-ref", "--short", "HEAD"])
+                .unwrap()
+                .trim(),
+            f.ws.branch
+        );
+        assert!(prepare_branch_deletion(&f).await.is_err());
+        assert!(run(&f, &request).await.is_err());
+        kept(&f).await;
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_reports_known_ref_refusal_without_current_ref() {
+        let f = fixture().await;
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        let result = delete_for_pool(
+            &f.pool,
+            f.issue,
+            &request,
+            "fixture",
+            f.root.path(),
+            |_| async { Ok(true) },
+            |context| {
+                let root = f.root.path();
+                let repo = &f.repo.path;
+                let branch = &f.ws.branch;
+                async move {
+                    let errors = WorkspaceManager::cleanup_deleted_workspace(&context, root).await;
+                    git::GitCli::new()
+                        .git(repo, ["branch", "-D", branch])
+                        .unwrap();
+                    errors
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["issue_deleted"], true, "{result}");
+        assert_eq!(result["outcome"], "partial", "{result}");
+        assert_eq!(result["branches"][0]["status"], "not_deleted", "{result}");
+        assert_eq!(result["branches"][0]["reason"], "Approved branch changed");
     }
 
     #[tokio::test]

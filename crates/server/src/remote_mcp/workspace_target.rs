@@ -270,6 +270,14 @@ mod tests {
         assert_eq!(blocked["status"], "failed", "{blocked}");
         std::fs::remove_file(merge_head.trim()).unwrap();
 
+        cli.git(&checkout, ["bisect", "start", "--no-checkout"])
+            .unwrap();
+        let blocked = call(&remote, &principal, input(repo.id, "experiment"))
+            .await
+            .unwrap();
+        assert_eq!(blocked["status"], "failed", "{blocked}");
+        cli.git(&checkout, ["bisect", "reset"]).unwrap();
+
         let first = input(repo.id, "experiment");
         let result = call(&remote, &principal, first.clone()).await.unwrap();
         assert_eq!(result["result"]["target_branch"], "experiment", "{result}");

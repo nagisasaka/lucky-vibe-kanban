@@ -83,6 +83,55 @@ enum Action {
     Unarchive,
 }
 
+pub(super) async fn resolve_delete_confirmation(
+    remote: &Remote,
+    principal: &Principal,
+    input: &mut Value,
+) -> anyhow::Result<()> {
+    let token = input["confirmation_token"]
+        .as_str()
+        .and_then(|raw| raw.parse().ok())
+        .ok_or_else(|| errors::rejection(Category::Validation))?;
+    let owner = remote.principal_key(principal);
+    if let Some((issue, project)) = issue_delete::prepared_target(token, &owner).await {
+        if input["issue_id"].is_null() {
+            input["issue_id"] = json!(issue);
+        }
+        if input["project_id"].is_null() {
+            input["project_id"] = json!(project);
+        }
+        return Ok(());
+    }
+
+    // After deletion, neither the token nor the live Issue can resolve an omitted
+    // target. Recover only defaults from the caller's receipt. Admission still
+    // compares the full canonical input, including the confirmation token.
+    let request = input["request_id"]
+        .as_str()
+        .and_then(|raw| raw.parse().ok())
+        .ok_or_else(|| errors::rejection(Category::Validation))?;
+    let receipt = remote.operations().by_request(&owner, request).await?;
+    ensure!(
+        receipt.operation == "confirm_issue_delete",
+        errors::rejection(Category::Conflict)
+    );
+    if input["issue_id"].is_null() {
+        let targets: Value = serde_json::from_str(&receipt.targets)?;
+        input["issue_id"] = targets
+            .get("issue_id")
+            .cloned()
+            .ok_or_else(|| errors::rejection(Category::Conflict))?;
+    }
+    if input["project_id"].is_null() {
+        input["project_id"] = json!(
+            receipt
+                .project_id
+                .ok_or_else(|| errors::rejection(Category::Conflict))?
+        );
+    }
+    Ok(())
+}
+
 pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
