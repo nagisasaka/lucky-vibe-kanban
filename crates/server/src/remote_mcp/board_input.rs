@@ -123,7 +123,7 @@ pub(super) fn describe(tool: &mut Tool) {
                 "project_id" if repository_keys(&tool.name) => "Project UUID or key.",
                 "project_id" => "Project UUID/key; omit if implied by target.",
                 "request_id" if tool.name == "get_operation" => {
-                    "Use the original UUID or origin-run-UUID/key. The original Run also accepts its short key. Reads the durable receipt for the authenticated operation owner."
+                    "A bare short key works only through a valid managed connection for the originating Run. For recovery from another connection, use the original UUID or origin-run-UUID/key. Reads the durable receipt for the authenticated operation owner."
                 }
                 "request_id" => "Stable UUID or Run-local key.",
                 _ => "Issue UUID or key.",

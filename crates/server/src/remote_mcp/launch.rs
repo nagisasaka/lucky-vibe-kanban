@@ -137,14 +137,14 @@ struct StartSessionArgs {
     project_id: Option<Uuid>,
     name: Option<String>,
     workspace_id: Uuid,
-    /// Keep the original key and input on retry. Check get_operation for admission after a lost response.
+    /// Keep the original key and input on retry. If admission is uncertain, including after a lost response, check get_operation with the original request_id.
     request_id: Uuid,
-    /// Omit to use the configured default engine/profile. Changing engine starts a new native conversation.
+    /// Omit engine or specify the configured default engine to use the configured profile. Selecting a different engine uses a fresh profile for that engine.
     engine: Option<Engine>,
-    /// Model for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
+    /// Model for the first Run. Use list_models for available values. Omit or pass null to use the selected profile's default. Empty strings and values with leading or trailing whitespace are rejected.
     #[schemars(length(min = 1))]
     model_id: Option<String>,
-    /// Reasoning depth for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
+    /// Reasoning depth for the first Run. Use list_models for available values. Omit or pass null to use the selected profile's default. Empty strings and values with leading or trailing whitespace are rejected.
     #[schemars(length(min = 1))]
     reasoning_id: Option<String>,
     #[schemars(description = launch_mode_description())]
@@ -171,19 +171,20 @@ struct StartArgs {
     name: String,
     /// Required for unlinked work. For an Issue, omission uses its saved instructions.
     prompt: Option<String>,
-    /// Keep the original key and input on retry. Check get_operation for admission after a lost response.
+    /// Keep the original key and input on retry. If admission is uncertain, including after a lost response, check get_operation with the original request_id.
     request_id: Uuid,
     /// Required for a linked Issue. Pass the Issue revision from get_issue to pin the specification. Omit for unlinked work.
     expected_revision: Option<String>,
-    /// New Session engine; omitted preserves configured default selection.
+    /// Omit engine or specify the configured default engine to use the configured profile. Selecting a different engine uses a fresh profile for that engine.
     engine: Option<Engine>,
-    /// Model for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
+    /// Model for the first Run. Use list_models for available values. Omit or pass null to use the selected profile's default. Empty strings and values with leading or trailing whitespace are rejected.
     #[schemars(length(min = 1))]
     model_id: Option<String>,
-    /// Reasoning depth for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
+    /// Reasoning depth for the first Run. Use list_models for available values. Omit or pass null to use the selected profile's default. Empty strings and values with leading or trailing whitespace are rejected.
     #[schemars(length(min = 1))]
     reasoning_id: Option<String>,
-    /// Repository and branch selections from the current Project preset. Omit to use its defaults.
+    /// Omit only if the target Project has a usable repository preset.
+    /// For an independent launch without project_id, supply repositories with a repository_id and target_branch for each entry.
     #[schemars(length(min = 1, max = 10))]
     repositories: Option<Vec<RepositorySelection>>,
     #[schemars(description = launch_mode_description())]
@@ -460,7 +461,7 @@ fn commit(value: &str) -> anyhow::Result<()> {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Create a new Workspace and start its first Session and Run, either linked to an Issue or independently. TODO Issues allow REVIEW only. Omitted repositories, branches, engine, model and reasoning depth use configured defaults. Use start_session or continue_session for an existing Workspace. The response acknowledges admission. The Run completes separately.")).unwrap();
+    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Create a new Workspace and start its first Session and Run, either linked to an Issue or independently. TODO Issues allow REVIEW only. Use start_session or continue_session for an existing Workspace. The response reports the admission outcome, which may be successful, failed, or uncertain. The Run completes separately.")).unwrap();
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -471,7 +472,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         serde_json::from_value(start).unwrap(),
         {
-            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session and Run using the existing Workspace's current code. Omitted engine, model and reasoning depth use configured defaults. The new Session starts with a fresh conversation. Use continue_session to resume an existing Session. TODO Issues allow REVIEW only. The response acknowledges admission. The Run completes separately.")).unwrap();
+            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session and Run using the existing Workspace's current code. The new Session starts with a fresh conversation. Use continue_session to resume an existing Session. TODO Issues allow REVIEW only. The response reports the admission outcome, which may be successful, failed, or uncertain. The Run completes separately.")).unwrap();
             tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
             tool["_meta"] =
                 json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
