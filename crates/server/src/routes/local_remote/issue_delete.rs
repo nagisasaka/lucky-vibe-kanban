@@ -258,7 +258,7 @@ pub(crate) fn checkouts_are_owned(ws: &Workspace, repos: &[Repo], physical: &Pat
     })
 }
 
-pub(crate) fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
+fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
     let path = owned_container_path(ws, repos, base)?;
     checkouts_are_owned(ws, repos, &path).then_some(path)
 }
@@ -557,7 +557,9 @@ where
     // A failure on the last Workspace rolls back the entire batch, including the Issue.
     let mut open_pr_workspaces = HashSet::new();
     for context in &contexts {
-        if confirmation.delete_branches && workspace_has_open_pr(&mut tx, context).await? {
+        if confirmation.delete_branches
+            && workspace_has_open_pr(&mut tx, context.workspace_id).await?
+        {
             open_pr_workspaces.insert(context.workspace_id);
         }
         delete_workspace_record_in_transaction(&mut tx, context.workspace_id)
@@ -942,13 +944,13 @@ mod tests {
     async fn issue_delete_keeps_branches_when_a_pr_is_open_at_confirmation() {
         let f = fixture().await;
         let (request, _) = prepare_branch_deletion(&f).await.unwrap();
-        db::models::pull_request::PullRequest::create_for_workspace(
+        db::models::pull_request::PullRequest::create(
             &f.pool,
-            f.ws.id,
-            f.repo.id,
-            "main",
-            1,
+            Some(f.ws.id),
+            None,
             "https://example.invalid/pr/1",
+            1,
+            "main",
         )
         .await
         .unwrap();

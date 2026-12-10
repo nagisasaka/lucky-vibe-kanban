@@ -247,26 +247,22 @@ async fn execute_delete(
         .load_managed_workspace(ws)
         .await?;
     let mut context = managed.prepare_deletion_context().await?;
+    validate_prepared_deletion(
+        &mut *remote.pool.acquire().await?,
+        &managed.workspace,
+        &prepared,
+        &mut context,
+    )
+    .await?;
     settle_workspace_deletion(&deployment, id).await?;
     let mut tx = remote.pool.begin_with("BEGIN IMMEDIATE").await?;
-    validate_workspace_deletion_path(&mut tx, &managed.workspace, &mut context).await?;
-    ensure!(
-        context.workspace_dir == prepared.managed_path
-            && prepared
-                .branches
-                .as_ref()
-                .is_none_or(|approved| *approved == branch_targets(&context)),
-        errors::rejection_with_message(
-            Category::Conflict,
-            "Deletion targets changed; prepare again"
-        )
-    );
+    // Preserve the existing check against registrations made before the DB deletion.
+    validate_prepared_deletion(&mut tx, &managed.workspace, &prepared, &mut context).await?;
     ensure!(
         remote.workspace_membership_on(&mut tx, id).await? == prepared.membership,
         errors::rejection(Category::Conflict)
     );
-    let has_open_pr =
-        prepared.branches.is_some() && workspace_has_open_pr(&mut tx, &context).await?;
+    let has_open_pr = prepared.branches.is_some() && workspace_has_open_pr(&mut tx, id).await?;
     delete_workspace_record_in_transaction(&mut tx, id)
         .await
         .map_err(crate::error::ApiError::from)?;
@@ -310,6 +306,27 @@ async fn execute_delete(
         "branches":branches.unwrap_or_default(),
         "original_cleanup":if originals.is_ok() { "completed" } else { "pending_retry" }
     }))
+}
+
+async fn validate_prepared_deletion(
+    conn: &mut sqlx::SqliteConnection,
+    workspace: &Workspace,
+    prepared: &Prepared,
+    context: &mut WorkspaceDeletionContext,
+) -> anyhow::Result<()> {
+    validate_workspace_deletion_path(conn, workspace, context).await?;
+    ensure!(
+        context.workspace_dir == prepared.managed_path
+            && prepared
+                .branches
+                .as_ref()
+                .is_none_or(|approved| *approved == branch_targets(context)),
+        errors::rejection_with_message(
+            Category::Conflict,
+            "Deletion targets changed; prepare again"
+        )
+    );
+    Ok(())
 }
 
 #[cfg(test)]
@@ -389,6 +406,9 @@ mod tests {
             for mcp in [false, true] {
                 let branch = format!("test-{mcp}-{delete_branches}-{open_pr}");
                 let (workspace, dir) = create_checkout(pool, &repo, &base, &branch).await?;
+                if !delete_branches {
+                    cli.git(&repo.worktree_dir(&dir), ["checkout", "--detach"])?;
+                }
 
                 if mcp {
                     let preview = call(
@@ -404,7 +424,7 @@ mod tests {
                     );
                     let confirm = json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
                     if open_pr {
-                        create_open_pr(pool, workspace, repo.id).await?;
+                        create_open_pr(pool, workspace).await?;
                     }
                     let receipt = call(
                         &remote,
@@ -427,7 +447,7 @@ mod tests {
                     );
                 } else {
                     if open_pr {
-                        create_open_pr(pool, workspace, repo.id).await?;
+                        create_open_pr(pool, workspace).await?;
                     }
                     assert_eq!(
                         http_delete(deployment, workspace, delete_branches && !open_pr).await?,
@@ -462,6 +482,19 @@ mod tests {
                 input.clone(),
             )
             .await;
+            let session = db::models::session::Session::create(
+                pool,
+                &db::models::session::CreateSession {
+                    executor: None,
+                    name: None,
+                },
+                Uuid::new_v4(),
+                workspace,
+            )
+            .await?;
+            let process = Uuid::new_v4();
+            sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(?,?,'devserver','running')")
+                .bind(process).bind(session.id).execute(pool).await?;
             match kind {
                 "workspace" => {
                     Workspace::create_direct_folder(
@@ -489,6 +522,7 @@ mod tests {
                     call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
                 assert_eq!(receipt["status"], "failed", "{kind}: {receipt}");
                 assert_eq!(receipt["result"]["error"]["category"], "conflict");
+                assert_dev_server_running(pool, process).await?;
                 assert!(
                     call(&remote, owner.into(), "prepare_workspace_delete", input)
                         .await
@@ -499,11 +533,26 @@ mod tests {
                 http_delete(deployment, workspace, false).await?,
                 StatusCode::CONFLICT
             );
+            assert_dev_server_running(pool, process).await?;
             assert!(Workspace::find_by_id(pool, workspace).await?.is_some());
             assert!(repo.worktree_dir(dir).join("local-only").exists());
         }
         Ok(())
     }
+    async fn assert_dev_server_running(
+        pool: &sqlx::SqlitePool,
+        process: Uuid,
+    ) -> anyhow::Result<()> {
+        let execution = db::models::execution_process::ExecutionProcess::find_by_id(pool, process)
+            .await?
+            .expect("the rejected deletion preserves the execution process");
+        assert_eq!(
+            execution.status,
+            db::models::execution_process::ExecutionProcessStatus::Running
+        );
+        Ok(())
+    }
+
     async fn create_checkout(
         pool: &sqlx::SqlitePool,
         repo: &Repo,
@@ -543,18 +592,14 @@ mod tests {
         Ok((workspace.id, dir))
     }
 
-    async fn create_open_pr(
-        pool: &sqlx::SqlitePool,
-        workspace: Uuid,
-        repo: Uuid,
-    ) -> Result<(), sqlx::Error> {
-        db::models::pull_request::PullRequest::create_for_workspace(
+    async fn create_open_pr(pool: &sqlx::SqlitePool, workspace: Uuid) -> Result<(), sqlx::Error> {
+        db::models::pull_request::PullRequest::create(
             pool,
-            workspace,
-            repo,
-            "main",
-            1,
+            Some(workspace),
+            None,
             &format!("https://example.invalid/pr/{workspace}"),
+            1,
+            "main",
         )
         .await?;
         Ok(())

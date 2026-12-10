@@ -100,7 +100,6 @@ pub async fn delete_workspace(
 ) -> Result<(StatusCode, ResponseJson<ApiResponse<()>>), ApiError> {
     let workspace_id = workspace.id;
     let _lifecycle = services::services::workspace_lifecycle::lock(workspace_id).await;
-    settle_workspace_deletion(&deployment, workspace_id).await?;
     let managed_workspace = deployment
         .workspace_manager()
         .load_managed_workspace(workspace)
@@ -112,6 +111,7 @@ pub async fn delete_workspace(
         &mut deletion_context,
     )
     .await?;
+    settle_workspace_deletion(&deployment, workspace_id).await?;
     let rows_affected = managed_workspace.delete_record().await?;
 
     if rows_affected == 0 {
@@ -139,13 +139,23 @@ pub(crate) async fn validate_workspace_deletion_path(
     workspace: &Workspace,
     context: &mut WorkspaceDeletionContext,
 ) -> Result<(), ApiError> {
-    use crate::routes::local_remote::issue_delete::{owned_path, registered_path_conflict};
+    use worktree_manager::WorktreeManager;
+
+    use crate::routes::local_remote::issue_delete::{
+        owned_container_path, registered_path_conflict,
+    };
 
     if context.workspace_dir.is_none() {
         return Ok(());
     }
-    let base = worktree_manager::WorktreeManager::get_worktree_base_dir_read_only()?;
-    let path = owned_path(workspace, &context.repositories, &base)
+    let base = WorktreeManager::get_worktree_base_dir_read_only()?;
+    let path = owned_container_path(workspace, &context.repositories, &base)
+        .filter(|path| {
+            context.repositories.iter().all(|repo| {
+                WorktreeManager::owned_worktree_or_absent(&repo.path, &repo.worktree_dir(path))
+                    .is_ok()
+            })
+        })
         .ok_or_else(|| ApiError::Conflict("Cannot verify the owned Workspace path".into()))?;
     if registered_path_conflict(conn, workspace.id, &path)
         .await?
@@ -238,23 +248,15 @@ pub(crate) struct BranchDeletionResult {
     pub status: &'static str,
 }
 
-/// Match the Workspace dialog: an open PR in any attached repository keeps all branches.
+/// Match Kanban: an open PR linked to the Workspace keeps its branches.
 pub(crate) async fn workspace_has_open_pr(
     conn: &mut SqliteConnection,
-    context: &WorkspaceDeletionContext,
+    workspace_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    Ok(
-        PullRequest::find_by_workspace_id(conn, context.workspace_id)
-            .await?
-            .iter()
-            .any(|pr| {
-                matches!(pr.pr_status, MergeStatus::Open)
-                    && context
-                        .repositories
-                        .iter()
-                        .any(|repo| Some(repo.id) == pr.repo_id)
-            }),
-    )
+    Ok(PullRequest::find_by_workspace_id(conn, workspace_id)
+        .await?
+        .iter()
+        .any(|pr| matches!(pr.pr_status, MergeStatus::Open)))
 }
 
 /// The Git cleanup is the same operation used by standalone HTTP deletion.
