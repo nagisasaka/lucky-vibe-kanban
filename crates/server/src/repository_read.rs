@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, ensure};
 use db::models::{repo::Repo, workspace::Workspace, workspace_repo::WorkspaceRepo};
-use git::repository_read::{QueryRequest, Request, Target};
+use git::repository_read::{self as engine, QueryRequest, Request, Target};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
@@ -62,24 +62,48 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(
     Ok((path, branches))
 }
 pub(crate) async fn query(pool: &SqlitePool, request: QueryRequest) -> Result<Value> {
-    match request {
-        QueryRequest::Project(request) => read(pool, request).await,
+    let (request, root, source) = match request {
+        QueryRequest::Project(request) => {
+            let registration = root(pool, &request).await?;
+            (request, registration, None)
+        }
         QueryRequest::Bundled(request) => {
             let source = crate::bundled_source::current()?;
-            let info = source.clone();
-            let mut result =
-                tokio::task::spawn_blocking(move || read_bundled(&source, request)).await??;
-            result["source"] = serde_json::to_value(info)?;
-            result["observed_at"] = json!(chrono::Utc::now());
-            Ok(result)
+            let request = bundled_target(&source, request)?;
+            let path = source.path.clone();
+            (request, (path, None), Some(source))
         }
+    };
+
+    let owned_root = root.clone();
+    let owned_request = request.clone();
+    let mut value = tokio::task::spawn_blocking(move || match &owned_root.1 {
+        Some((branch, target)) => {
+            engine::read_workspace_target(&owned_root.0, &owned_request, branch, target)
+        }
+        None => engine::read(&owned_root.0, &owned_request),
+    })
+    .await??;
+    if source.is_none() {
+        ensure!(
+            self::root(pool, &request).await? == root,
+            "Repository registration changed during read"
+        );
     }
+    if let Some(source) = source {
+        value["source"] = json!(source);
+    } else {
+        value["project_id"] = json!(request.project_id);
+        value["repository_id"] = json!(request.repository_id);
+    }
+    value["observed_at"] = json!(chrono::Utc::now());
+    Ok(value)
 }
 
-fn read_bundled(
+fn bundled_target(
     source: &crate::bundled_source::SourceInfo,
     request: git::repository_read::BundledRequest,
-) -> Result<Value> {
+) -> Result<Request> {
     let target = request.target.unwrap_or_else(|| Target::Commit {
         r#ref: source.commit.clone(),
     });
@@ -87,9 +111,8 @@ fn read_bundled(
         matches!(target, Target::Commit { .. }),
         "Bundled LVK source supports commit mode only"
     );
-    // A distinct, stable resource identity binds continuation cursors. It is
-    // never used for DB lookup or to extend any Project's repository access.
-    let internal = Request {
+    // A distinct identity binds continuation cursors without extending Project access.
+    Ok(Request {
         project_id: uuid::Uuid::nil(),
         repository_id: uuid::Uuid::nil(),
         target,
@@ -97,32 +120,12 @@ fn read_bundled(
         limit: request.limit,
         cursor: request.cursor,
         expected_revision: request.expected_revision,
-    };
-    git::repository_read::read(&source.path, &internal)
+    })
 }
 
+#[cfg(test)]
 pub(crate) async fn read(pool: &SqlitePool, request: Request) -> Result<Value> {
-    let before = root(pool, &request).await?;
-    let owned_root = before.clone();
-    let owned_request = request.clone();
-    let mut value = tokio::task::spawn_blocking(move || match &owned_root.1 {
-        Some((branch, target)) => git::repository_read::read_workspace_target(
-            &owned_root.0,
-            &owned_request,
-            branch,
-            target,
-        ),
-        None => git::repository_read::read(&owned_root.0, &owned_request),
-    })
-    .await??;
-    ensure!(
-        root(pool, &request).await? == before,
-        "Repository registration changed during read"
-    );
-    value["project_id"] = json!(request.project_id);
-    value["repository_id"] = json!(request.repository_id);
-    value["observed_at"] = json!(chrono::Utc::now());
-    Ok(value)
+    query(pool, request.into()).await
 }
 
 #[cfg(test)]
@@ -158,9 +161,9 @@ mod bundled_tests {
             history_scope: "fixture ancestors",
         };
         std::fs::write(temp.path().join("guide.md"), "dirty content\n").unwrap();
-        let read = |input: Value| {
+        let read = |input: Value| -> Result<Value> {
             let request: BundledRequest = serde_json::from_value(input).unwrap();
-            read_bundled(&source, request)
+            engine::read(&source.path, &bundled_target(&source, request)?)
         };
         let current = read(json!({"source":"lvk","operation":{"kind":"read","path":"guide.md","start_line":1,"end_line":1}})).unwrap();
         assert_eq!(current["items"][0]["lines"][0], "Current help");
