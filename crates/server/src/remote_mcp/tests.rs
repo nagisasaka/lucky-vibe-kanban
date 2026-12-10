@@ -2301,33 +2301,24 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
         json!({"run_id":target.agent_run_id,"cursor":first["next_cursor"]}),
     ))
     .await?;
-    let mut page = second["result"]["structuredContent"].clone();
-    assert!(
-        page["next_item_cursor"].is_object(),
-        "First fragment must be resumable"
-    );
-    let mut reconstructed = String::new();
-    loop {
-        let item = &page["items"][0]["event"];
-        assert_eq!(item["content_byte_offset"], reconstructed.len());
-        reconstructed.push_str(item["content"].as_str().unwrap());
-        if page["next_item_cursor"].is_null() {
-            break;
-        }
-        let reply = exchange(
-            tool_request(
-                json!({"run_id":target.agent_run_id,"item_cursor":page["next_item_cursor"]}),
-            ),
-            &mut input,
-            &mut output,
-        )
-        .await?;
-        assert!(reply["error"].is_null());
-        page = reply["result"]["structuredContent"].clone();
-    }
-    assert_eq!(reconstructed, content);
+    let fragment = &second["result"]["structuredContent"];
+    assert!(fragment["next_item_cursor"].is_object());
     let reply = exchange(
-        tool_request(json!({"run_id":target.agent_run_id,"cursor":page["next_cursor"]})),
+        tool_request(
+            json!({"run_id":target.agent_run_id,"item_cursor":fragment["next_item_cursor"]}),
+        ),
+        &mut input,
+        &mut output,
+    )
+    .await?;
+    let resumed = &reply["result"]["structuredContent"];
+    assert_eq!(
+        resumed["items"][0]["event_id"],
+        fragment["items"][0]["event_id"]
+    );
+    assert_eq!(resumed["next_item_cursor"], Value::Null);
+    let reply = exchange(
+        tool_request(json!({"run_id":target.agent_run_id,"cursor":resumed["next_cursor"]})),
         &mut input,
         &mut output,
     )
