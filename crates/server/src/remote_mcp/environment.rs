@@ -591,7 +591,12 @@ pub(super) async fn call(
             Some((identity, force)) => Some((
                 stop_identity(remote, &owner, project, &identity)
                     .await
-                    .map_err(preflight_error),
+                    .map_err(preflight_error)
+                    .and_then(|identity| {
+                        environment
+                            .processes
+                            .prepare_stop(&process_owner, &identity)
+                    }),
                 force,
             )),
             None => None,
@@ -668,11 +673,8 @@ pub(super) async fn call(
                             .await
                     }
                     _ => {
-                        let (identity, force) = stop_target.expect("stop target resolved");
-                        let (result, handle) =
-                            environment
-                                .processes
-                                .stop(&process_owner, &identity?, force)?;
+                        let (prepared, force) = stop_target.expect("stop target resolved");
+                        let (result, handle) = prepared?.signal(force)?;
                         let Some(handle) = handle else {
                             return Ok(result);
                         };

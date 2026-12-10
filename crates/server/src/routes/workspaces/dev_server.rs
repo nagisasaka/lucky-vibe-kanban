@@ -434,8 +434,18 @@ pub(crate) async fn status(
                 verified += 1;
             }
         }
-        running_verified = verified > 0 && verified == expected;
-        partial = verified > 0 && verified < expected;
+        if expected == 0 {
+            running_verified = true;
+            for process in &processes {
+                if process.status == ExecutionProcessStatus::Running {
+                    running_verified &=
+                        probe_target(deployment, process, true).await? == Confirmation::Reached;
+                }
+            }
+        } else {
+            running_verified = verified == expected;
+            partial = verified > 0 && verified < expected;
+        }
     }
     let processes: Vec<_> = processes.iter().map(process_observation).collect();
     Ok(

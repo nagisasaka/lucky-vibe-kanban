@@ -293,6 +293,10 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             ensure!(ui_partial["data"]["target_state_observed"]==false
                 && ui_partial["data"]["partial"]==true
                 && ui_partial["data"]["processes"]==evidence["result"]["processes"], "{ui_partial}");
+            sqlx::query("UPDATE repos SET dev_server_script=NULL WHERE id IN (?,?)")
+                .bind(repo.id).bind(second.id).execute(&deployment.db().pool).await?;
+            let unconfigured = http.value("get_workspace",target_args.clone()).await;
+            ensure!(unconfigured["state"]=="running" && unconfigured["partial"]==false, "{unconfigured}");
             sqlx::query("DELETE FROM workspace_repos WHERE workspace_id=? AND repo_id=?")
                 .bind(target.workspace_id).bind(second.id).execute(&deployment.db().pool).await?;
             let stop_request=Uuid::new_v4();
