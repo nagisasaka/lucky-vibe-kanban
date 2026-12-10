@@ -1,8 +1,12 @@
 //! Manual Issue body versions. Viewing and editing never launch or steer runs.
 use anyhow::ensure;
-use api_types::issue_search_mcp::{McpDiffIssueVersionsArgs, McpGetIssueVersionArgs};
+use api_types::{
+    issue::UpdateIssueRequest,
+    issue_search_mcp::{McpDiffIssueVersionsArgs, McpGetIssueVersionArgs},
+};
 use axum::{Json, http::StatusCode};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Utc};
 use rmcp::model::Tool;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -47,13 +51,25 @@ struct EditArgs {
     version_id: Uuid,
     /// Pass through the edit_token returned by get_issue_version.
     edit_token: String,
+    /// Omit to keep the saved description. An empty string clears it.
     description: Option<String>,
     /// Expected conditions for accepting the implementation. Empty clears the field.
     #[schemars(length(max = 64000))]
     acceptance_criteria: Option<String>,
-    /// Record verification evidence, limitations and the rationale for acceptance.
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetAcceptanceResultArgs {
+    project_id: Uuid,
+    issue_id: Uuid,
+    request_id: Uuid,
+    /// Omit or use null for the observed current version. Supply a UUID to target that exact version.
+    version_id: Option<Uuid>,
+    /// Pass through edit_token from get_issue for the current version, or get_issue_version for an explicit UUID.
+    edit_token: String,
+    /// Verification evidence, limitations and rationale. An empty string clears the result.
     #[schemars(length(max = 64000))]
-    acceptance_result: Option<String>,
+    acceptance_result: String,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -87,30 +103,43 @@ impl EditObservation {
         Ok(observation)
     }
 
+    fn for_version(
+        token: &str,
+        project: Uuid,
+        issue: Uuid,
+        version: Uuid,
+    ) -> Result<Self, ApiError> {
+        let observation = Self::decode(token, project, issue)?;
+        if observation.version != version || observation.issue_revision.is_some() {
+            return Err(ApiError::Conflict(
+                "Read the specified version again and apply your changes with its edit_token"
+                    .into(),
+            ));
+        }
+        Ok(observation)
+    }
+
+    fn issue_revision(&self) -> Result<DateTime<Utc>, ApiError> {
+        let issue_revision = self.issue_revision.as_deref().ok_or_else(|| {
+            ApiError::BadRequest("Use the edit_token from get_issue for Issue updates".into())
+        })?;
+        super::issue_mutations::parse_revision(issue_revision)
+            .map_err(|_| ApiError::BadRequest("Invalid Issue edit token; re-read the Issue".into()))
+    }
+
     pub(super) fn current_patch(
         token: &str,
         project: Uuid,
         issue: Uuid,
-        changes: &mut Value,
-    ) -> Result<String, ApiError> {
+        changes: &mut UpdateIssueRequest,
+    ) -> Result<DateTime<Utc>, ApiError> {
         let observation = Self::decode(token, project, issue)?;
-        let issue_revision = observation.issue_revision.ok_or_else(|| {
-            ApiError::BadRequest("Use the edit_token from get_issue for Issue updates".into())
-        })?;
-        super::issue_mutations::parse_revision(&issue_revision).map_err(|_| {
-            ApiError::BadRequest("Invalid Issue edit token; re-read the Issue".into())
-        })?;
-        if changes.get("description").is_some()
-            || changes.get("acceptance_criteria").is_some()
-            || changes.get("acceptance_result").is_some()
-        {
-            changes["expected_version_id"] = json!(observation.version);
-            changes["expected_version_revision"] = json!(observation.spec_revision);
+        let revision = observation.issue_revision()?;
+        if changes.description.is_some() || changes.acceptance_criteria.is_some() {
+            changes.expected_version_id = Some(observation.version);
+            changes.expected_version_revision = Some(observation.spec_revision);
         }
-        if changes.get("acceptance_result").is_some() {
-            changes["expected_acceptance_result_updated_at"] = json!(observation.result_time);
-        }
-        Ok(issue_revision)
+        Ok(revision)
     }
 }
 
@@ -134,7 +163,11 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<EditArgs>(
             "update_issue_version",
-            "Edit one version using edit_token from get_issue_version; omitted fields stay unchanged, empty description clears the body. Does not create versions or steer runs. Reuse the same request_id after response loss. Receipt contains metadata only; use get_issue_version for a body.",
+            "Edit the specification or acceptance criteria of a specific version using its edit_token. Use update_issue for routine edits to the current specification. Save acceptance results separately with set_issue_acceptance_result. Use get_issue_version to read the saved text. Editing does not create a version or steer a Run.",
+        ),
+        definition::<SetAcceptanceResultArgs>(
+            "set_issue_acceptance_result",
+            "Set or clear the acceptance result for one Issue version. Omit version_id to target the current version observed by get_issue, or supply a version UUID from get_issue_version. Save status, specification, and other Issue changes in separate calls; these calls do not commit atomically together. Read the saved text with section=acceptance_result in get_issue or get_issue_version. Use get_operation with the original request_id to check an unknown outcome or recover the receipt after permanent Issue deletion. The current schemas reject pre-split update_issue and update_issue_version calls with acceptance_result.",
         ),
     ];
     for tool in tools.iter_mut().filter(|tool| !is_read(&tool.name)) {
@@ -196,53 +229,84 @@ async fn execute(
             let args: CreateArgs = arguments(input.clone())?;
             clone_receipt(store, principal, args, input).await?
         }
-        "update_issue_version" => {
-            let args: EditArgs = arguments(input.clone())?;
-            ensure!(
-                args.description.is_some()
-                    || args.acceptance_criteria.is_some()
-                    || args.acceptance_result.is_some(),
-                super::errors::rejection_with_message(
-                    Category::Validation,
-                    "No version changes supplied"
+        "update_issue_version" | "set_issue_acceptance_result" => {
+            let (request_id, version, require_current, patch) = if name == "update_issue_version" {
+                let args: EditArgs = arguments(input.clone())?;
+                ensure!(
+                    args.description.is_some() || args.acceptance_criteria.is_some(),
+                    super::errors::rejection_with_message(
+                        Category::Validation,
+                        "No version changes supplied"
+                    )
+                );
+                let observation = EditObservation::for_version(
+                    &args.edit_token,
+                    args.project_id,
+                    args.issue_id,
+                    args.version_id,
+                )?;
+                (
+                    args.request_id,
+                    observation.version,
+                    false,
+                    versions::EditVersion {
+                        expected_revision: observation.spec_revision,
+                        description: args.description.map(Some),
+                        acceptance_criteria: args.acceptance_criteria,
+                        ..Default::default()
+                    },
                 )
-            );
-            let observation =
-                EditObservation::decode(&args.edit_token, args.project_id, args.issue_id)?;
-            if observation.version != args.version_id || observation.issue_revision.is_some() {
-                return Err(ApiError::Conflict(
-                    "Read the specified version again and apply your changes with its edit_token"
-                        .into(),
+            } else {
+                let args: SetAcceptanceResultArgs = arguments(input.clone())?;
+                let observation = match args.version_id {
+                    Some(version) => EditObservation::for_version(
+                        &args.edit_token,
+                        args.project_id,
+                        args.issue_id,
+                        version,
+                    )?,
+                    None => {
+                        let observation = EditObservation::decode(
+                            &args.edit_token,
+                            args.project_id,
+                            args.issue_id,
+                        )?;
+                        observation.issue_revision()?;
+                        observation
+                    }
+                };
+                (
+                    args.request_id,
+                    observation.version,
+                    args.version_id.is_none(),
+                    versions::EditVersion {
+                        expected_revision: observation.spec_revision,
+                        acceptance_result: Some(args.acceptance_result),
+                        expected_acceptance_result_updated_at: Some(observation.result_time),
+                        ..Default::default()
+                    },
                 )
-                .into());
-            }
+            };
             let owned = store.clone();
             store
                 .submit_and_wait(
                     principal,
-                    args.request_id,
+                    request_id,
                     project,
                     name.into(),
                     input,
-                    json!({"project_id":project,"issue_id":issue,"version_id":args.version_id}),
+                    json!({"project_id":project,"issue_id":issue,"version_id":version}),
                     move |id| async move {
                         let result = async {
                             let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                             scoped(&mut *tx, project, issue).await?;
+                            if require_current && versions::pointer_on(&mut tx, issue).await? != version {
+                                return Err(ApiError::Conflict(
+                                    "Current Issue version changed; re-read the Issue before saving the result".into(),
+                                ).into());
+                            }
                             let (state, search_changed) = versions::edit_on(
-                                &mut tx,
-                                issue,
-                                args.version_id,
-                                versions::EditVersion {
-                                    expected_revision: observation.spec_revision,
-                                    description: args.description.map(Some),
-                                    acceptance_criteria: args.acceptance_criteria,
-                                    acceptance_result: args.acceptance_result,
-                                    expected_acceptance_result_updated_at: Some(
-                                        observation.result_time,
-                                    ),
-                                },
-                                false,
+                                &mut tx, issue, version, patch, false,
                             )
                             .await?;
                             let value =
@@ -1062,6 +1126,14 @@ mod tests {
                 .extend(patch.as_object().unwrap().clone());
             super::super::issue_write::call(&remote, &principal, "update_issue", input)
         };
+        let set_result = |observed: &Value, result: &str| {
+            call(
+                &remote,
+                &principal,
+                "set_issue_acceptance_result",
+                json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"edit_token":observed["edit_token"],"acceptance_result":result}),
+            )
+        };
         let initial = read(json!({})).await.unwrap();
         let specification = update(
             &initial,
@@ -1071,9 +1143,7 @@ mod tests {
         .unwrap();
         assert_eq!(specification["status"], "succeeded");
         let spec = read(json!({"limit":2})).await.unwrap();
-        let result = update(&spec, json!({"acceptance_result":"確認結果その一"}))
-            .await
-            .unwrap();
+        let result = set_result(&spec, "確認結果その一").await.unwrap();
         assert_eq!(result["status"], "succeeded");
         let next_spec = read(json!({"offset":spec["next_offset"],"expected_revision":spec["page_revision"],"limit":2})).await.unwrap();
         assert_eq!(next_spec["description_page"], "語本");
@@ -1081,13 +1151,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(first_result["revision"], spec["revision"]);
-        let lost = update(
-            &spec,
-            json!({"acceptance_result":"競合","description":"同時失敗","title":"同時失敗"}),
-        )
-        .await
-        .unwrap();
+        let lost = set_result(&spec, "競合").await.unwrap();
         assert_eq!(lost["error"]["category"], "conflict");
+        assert!(
+            update(
+                &first_result,
+                json!({"acceptance_result":"旧入口","description":"同時失敗","title":"同時失敗"}),
+            )
+            .await
+            .is_err()
+        );
         assert_eq!(
             read(json!({})).await.unwrap()["description_page"],
             "日本語本文"
@@ -1097,17 +1170,13 @@ mod tests {
             .unwrap();
         assert_eq!(next["status"], "succeeded");
         assert_eq!(
-            update(&first_result, json!({"acceptance_result":""}))
-                .await
-                .unwrap()["error"]["category"],
+            set_result(&first_result, "").await.unwrap()["error"]["category"],
             "conflict"
         );
         let next_result = read(json!({"section":"acceptance_result","limit":2}))
             .await
             .unwrap();
-        let cleared = update(&next_result, json!({"acceptance_result":""}))
-            .await
-            .unwrap();
+        let cleared = set_result(&next_result, "").await.unwrap();
         assert_eq!(cleared["status"], "succeeded");
         let stale_page = read(json!({"section":"acceptance_result","offset":next_result["next_offset"],"expected_revision":next_result["page_revision"],"expected_acceptance_result_updated_at":next_result["acceptance_result_updated_at"]})).await;
         assert!(stale_page.is_err());
@@ -1115,6 +1184,125 @@ mod tests {
         assert_eq!(end["revision"], next_result["revision"]);
         assert_eq!(end["has_acceptance_result"], false);
         assert!(end["acceptance_result_updated_at"].is_string());
+    }
+
+    #[tokio::test]
+    async fn acceptance_result_pins_target_and_only_indexes_the_current_version() {
+        let (remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let read = || {
+            super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":project,"issue_id":issue}),
+            )
+        };
+        let read_version = |version: &Value| {
+            call(
+                &remote,
+                &principal,
+                "get_issue_version",
+                json!({"project_id":project,"issue_id":issue,"version_id":version,"section":"acceptance_result"}),
+            )
+        };
+        let set = |input| call(&remote, &principal, "set_issue_acceptance_result", input);
+        let search = |term: &str| {
+            super::super::read::call(
+                &remote,
+                "search_issues",
+                json!({"project_id":project,"mode":"keyword","keywords":[term]}),
+            )
+        };
+        let initial = read().await.unwrap();
+        let old_id = &initial["current_version_id"];
+        let old_observation = read_version(old_id).await.unwrap();
+        let cloned = call(
+            &remote, &principal, "create_issue_version",
+            json!({"project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),"source_version_id":old_id}),
+        ).await.unwrap();
+        assert_eq!(cloned["status"], "succeeded", "{cloned}");
+        let current = read().await.unwrap();
+        let current_id = &current["current_version_id"];
+        assert_ne!(old_id, current_id);
+        let mut search_updates = db::issue_search::subscribe(&remote.pool);
+
+        let stale_current = set(json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":initial["edit_token"],"acceptance_result":"must not retarget"
+        }))
+        .await
+        .unwrap();
+        assert_eq!(stale_current["error"]["category"], "conflict");
+        assert_eq!(stale_current["targets"]["version_id"], *old_id);
+
+        let past_request = json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "version_id":old_id,"edit_token":old_observation["edit_token"],
+            "acceptance_result":"historicalproof"
+        });
+        for (version, token) in [
+            (old_id.clone(), initial["edit_token"].clone()),
+            (current_id.clone(), old_observation["edit_token"].clone()),
+            (Value::Null, old_observation["edit_token"].clone()),
+        ] {
+            let mut wrong = past_request.clone();
+            wrong["request_id"] = json!(Uuid::new_v4());
+            wrong["version_id"] = version;
+            wrong["edit_token"] = token;
+            assert!(set(wrong).await.is_err());
+        }
+        let saved_past = set(past_request).await.unwrap();
+        assert_eq!(saved_past["status"], "succeeded", "{saved_past}");
+        assert_eq!(saved_past["targets"]["version_id"], *old_id);
+        assert_eq!(
+            read_version(old_id).await.unwrap()["acceptance_result_page"],
+            "historicalproof"
+        );
+        assert_eq!(read().await.unwrap(), current);
+        assert!(!search_updates.has_changed().unwrap());
+        assert_eq!(search("historicalproof").await.unwrap()["total_count"], 0);
+
+        let live_request = json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":current["edit_token"],"acceptance_result":"currentproof"
+        });
+        let saved = set(live_request.clone()).await.unwrap();
+        assert_eq!(saved["status"], "succeeded", "{saved}");
+        assert_eq!(saved["targets"]["version_id"], *current_id);
+        assert!(search_updates.has_changed().unwrap());
+        search_updates.borrow_and_update();
+        assert_eq!(search("currentproof").await.unwrap()["total_count"], 1);
+
+        let replay = set(live_request.clone()).await.unwrap();
+        assert_eq!(replay, saved);
+        let mut different = live_request.clone();
+        different["acceptance_result"] = json!("different");
+        assert!(set(different).await.is_err());
+        assert!(!search_updates.has_changed().unwrap());
+
+        let after = read().await.unwrap();
+        assert_eq!(after["revision"], current["revision"]);
+        assert_eq!(after["page_revision"], current["page_revision"]);
+        let mut same_value = live_request;
+        same_value["request_id"] = json!(Uuid::new_v4());
+        same_value["edit_token"] = after["edit_token"].clone();
+        assert_eq!(
+            set(same_value.clone()).await.unwrap()["status"],
+            "succeeded"
+        );
+        assert!(!search_updates.has_changed().unwrap());
+        assert_eq!(read().await.unwrap(), after);
+
+        same_value["request_id"] = json!(Uuid::new_v4());
+        same_value["acceptance_result"] = json!("");
+        assert_eq!(set(same_value).await.unwrap()["status"], "succeeded");
+        assert!(search_updates.has_changed().unwrap());
+        assert_eq!(search("currentproof").await.unwrap()["total_count"], 0);
+        assert_eq!(
+            read_version(old_id).await.unwrap()["acceptance_result_page"],
+            "historicalproof"
+        );
     }
 
     async fn allow_other_project(remote: &mut Remote) -> Uuid {
@@ -1289,10 +1477,13 @@ mod tests {
                     .as_object_mut()
                     .unwrap()
                     .extend(fields.as_object().unwrap().clone());
-                let result =
+                let result = if fields.get("acceptance_result").is_some() {
+                    call(&remote, &principal, "set_issue_acceptance_result", input).await
+                } else {
                     super::super::issue_write::call(&remote, &principal, "update_issue", input)
                         .await
-                        .unwrap();
+                }
+                .unwrap();
                 assert_eq!(result["status"], "failed", "{result}");
                 assert_eq!(result["error"]["category"], "conflict", "{result}");
             }
@@ -1512,7 +1703,7 @@ mod tests {
     #[test]
     fn version_tools_expose_required_concurrency_and_scope_contracts() {
         let tools = tools();
-        assert_eq!(tools.len(), 5);
+        assert_eq!(tools.len(), 6);
         let read = tools
             .iter()
             .find(|tool| tool.name == "get_issue_version")

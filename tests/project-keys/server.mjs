@@ -330,7 +330,7 @@ try {
   assert.equal(diff.has_more, false);
   const criteria = "受入条件。".repeat(2000);
   const evidence = "保存した事後記録";
-  const acceptance = await call("update_issue_version", {
+  const savedCriteria = await call("update_issue_version", {
     ...issue,
     request_id: randomUUID(),
     version_id: to_version_id,
@@ -338,6 +338,15 @@ try {
       await call("get_issue_version", { ...issue, version_id: to_version_id })
     ).edit_token,
     acceptance_criteria: criteria,
+  });
+  assert.equal(savedCriteria.status, "succeeded");
+  const acceptance = await call("set_issue_acceptance_result", {
+    ...issue,
+    request_id: randomUUID(),
+    version_id: to_version_id,
+    edit_token: (
+      await call("get_issue_version", { ...issue, version_id: to_version_id })
+    ).edit_token,
     acceptance_result: evidence,
   });
   assert.equal(acceptance.status, "succeeded");
@@ -364,15 +373,12 @@ try {
       result.version.acceptance_result_updated_at;
     assert.equal(typeof observedTime, "string");
     observedEvidence += "。";
-    const saved = await call(
-      tool === "get_issue" ? "update_issue" : "update_issue_version",
-      {
-        ...args,
-        request_id: randomUUID(),
-        edit_token: result.edit_token,
-        acceptance_result: observedEvidence,
-      },
-    );
+    const saved = await call("set_issue_acceptance_result", {
+      ...args,
+      request_id: randomUUID(),
+      edit_token: result.edit_token,
+      acceptance_result: observedEvidence,
+    });
     assert.equal(saved.status, "succeeded");
     const continuation = {
       ...args,

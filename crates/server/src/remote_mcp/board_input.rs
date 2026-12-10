@@ -126,6 +126,9 @@ pub(super) fn describe(tool: &mut Tool) {
                     "A bare short key works only through a valid managed connection for the originating Run. For recovery from another connection, use the original UUID or origin-run-UUID/key. Reads the durable receipt for the authenticated operation owner."
                 }
                 "request_id" => "Stable UUID or Run-local key.",
+                "issue_id" if tool.name == "set_issue_acceptance_result" => {
+                    "Issue UUID or key. Required for the current version; may be omitted with an explicit version UUID."
+                }
                 _ => "Issue UUID or key.",
             };
             prop["description"] = match (field, prop["description"].as_str()) {
@@ -314,7 +317,7 @@ pub(super) async fn resolve(
                 "attachment_id",
                 "SELECT issue_id FROM attachments WHERE id=? AND issue_id IS NOT NULL",
             )),
-            "get_issue_version" | "update_issue_version" => Some((
+            "get_issue_version" | "update_issue_version" | "set_issue_acceptance_result" => Some((
                 "version_id",
                 "SELECT issue_id FROM issue_versions WHERE id=?",
             )),
