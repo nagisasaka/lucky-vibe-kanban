@@ -82,6 +82,28 @@ fn admit(slots: &Arc<Semaphore>) -> Result<tokio::sync::OwnedSemaphorePermit> {
     })
 }
 
+struct AbortQueuedWorker(tokio::task::AbortHandle);
+
+impl Drop for AbortQueuedWorker {
+    fn drop(&mut self) {
+        // A blocking task can only be aborted before its worker thread starts.
+        self.0.abort();
+    }
+}
+
+pub(crate) async fn run_query_worker<T: Send + 'static>(
+    slots: &Arc<Semaphore>,
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let permit = admit(slots)?;
+    let task = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    });
+    let _abort_if_queued = AbortQueuedWorker(task.abort_handle());
+    task.await?
+}
+
 pub(crate) async fn query(pool: &SqlitePool, request: QueryRequest) -> Result<Value> {
     query_cancellable(pool, request, CancellationToken::new()).await
 }
@@ -111,7 +133,6 @@ pub(crate) async fn query_cancellable(
             }
         };
 
-        let permit = admit(&SLOTS)?;
         let mut metadata = match &source {
             Some(source) => json!({"source":source}),
             None => json!({"project_id":request.project_id,"repository_id":request.repository_id}),
@@ -122,8 +143,7 @@ pub(crate) async fn query_cancellable(
         let owned_root = root.clone();
         let owned_request = request.clone();
         let worker_cancel = cancellation.clone();
-        let mut value = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+        let mut value = run_query_worker(&SLOTS, move || {
             let branches = owned_root
                 .1
                 .as_ref()
@@ -137,7 +157,7 @@ pub(crate) async fn query_cancellable(
                 || worker_cancel.is_cancelled(),
             )
         })
-        .await??;
+        .await?;
         if source.is_none() {
             ensure!(
                 self::root(pool, &request).await? == root,

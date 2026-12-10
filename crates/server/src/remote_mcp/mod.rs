@@ -85,6 +85,7 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{QueryBuilder, Row, SqlitePool};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::DeploymentImpl;
@@ -398,6 +399,19 @@ fn scope_challenge(name: &str, principal: &Principal) -> Option<String> {
     None
 }
 
+// rmcp's stateless transport detaches the tool handler from the HTTP request.
+#[derive(Clone)]
+struct RepositoryRequest(CancellationToken);
+
+fn repository_request_cancellation(context: &RequestContext<RoleServer>) -> CancellationToken {
+    context
+        .extensions
+        .get::<http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<RepositoryRequest>())
+        .map(|request| request.0.clone())
+        .unwrap_or_else(|| context.ct.clone())
+}
+
 /// Reject insufficient delegation at the HTTP boundary before dispatching any
 /// tool. rmcp still owns protocol validation; the tool handler checks again.
 async fn require_operation_scope(
@@ -421,8 +435,10 @@ async fn require_operation_scope(
         Ok(bytes) => bytes,
         Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
     };
-    if let Ok(value) = serde_json::from_slice::<Value>(&bytes)
-        && value["method"] == "tools/call"
+    let call = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .filter(|value| value["method"] == "tools/call");
+    if let Some(value) = &call
         && let Some(scopes) = value["params"]["name"].as_str().and_then(|name| {
             if name == "get_settings"
                 && value["params"]["arguments"]["scope"] == "runtime"
@@ -447,6 +463,13 @@ async fn require_operation_scope(
         )
             .into_response();
     }
+    let _cancel_query_on_drop = call
+        .filter(|value| value["params"]["name"] == "query_repository")
+        .map(|_| {
+            let token = CancellationToken::new();
+            parts.extensions.insert(RepositoryRequest(token.clone()));
+            token.drop_guard()
+        });
     next.run(axum::extract::Request::from_parts(parts, Body::from(bytes)))
         .await
 }
@@ -940,7 +963,8 @@ impl Remote {
                     "get_resource_observation" => resource_observation::call(args).await,
                     "update_settings" => repository_settings::update(self, principal, args).await,
                     "query_repository" => {
-                        repository_read::call(self, args, context.ct.clone()).await
+                        let cancellation = repository_request_cancellation(&context);
+                        repository_read::call(self, args, cancellation).await
                     }
                     "preview_repository_push"
                     | "push_repository_branch"

@@ -1,11 +1,13 @@
 //! Native stdio to the authenticated, stateless MCP endpoint. No tool schema lives here.
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, bail, ensure};
 use futures::StreamExt;
 use reqwest::{Client, StatusCode, Url, header};
 use serde_json::{Value, json};
 use tokio::{
     io::{AsyncWriteExt, stdout},
-    task::JoinSet,
+    task::{AbortHandle, Id, JoinSet},
 };
 use tokio_util::codec::{FramedRead, LinesCodec};
 use utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
@@ -195,6 +197,27 @@ async fn write_reply(reply: Value) -> Result<()> {
     Ok(())
 }
 
+#[derive(Default)]
+struct RepositoryCalls(HashMap<Id, (Value, AbortHandle)>);
+
+impl RepositoryCalls {
+    fn remember(&mut self, request: &Value, task: AbortHandle) {
+        self.0.insert(task.id(), (request.clone(), task));
+    }
+
+    fn cancel(&self, request: &Value) -> bool {
+        let Some((_, task)) = self.0.values().find(|(id, _)| id == request) else {
+            return false;
+        };
+        task.abort(); // Dropping the forwarded POST cancels its server request.
+        true
+    }
+
+    fn finished(&mut self, task: Id) {
+        self.0.remove(&task);
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     ensure!(std::env::args_os().len() == 1, "lvk-mcp takes no arguments");
@@ -205,6 +228,7 @@ async fn main() -> Result<()> {
         LinesCodec::new_with_max_length(4 * 1024 * 1024),
     );
     let mut calls = JoinSet::new();
+    let mut queries = RepositoryCalls::default();
     let mut version = None;
     loop {
         tokio::select! {
@@ -227,15 +251,34 @@ async fn main() -> Result<()> {
                     write_reply(reply).await?;
                     ensure!(version.is_some(), "LVK MCP initialization failed");
                 } else if version.is_some() {
-                    calls.spawn(exchange(connection.clone(), message, version.clone()));
+                    if message["method"] == "notifications/cancelled"
+                        && let Some(id) = message.pointer("/params/requestId")
+                        && queries.cancel(id)
+                    {
+                        continue;
+                    }
+                    let query = message.get("id").filter(|_| {
+                        message["method"] == "tools/call" && message["params"]["name"] == "query_repository"
+                    }).cloned();
+                    let task = calls.spawn(exchange(connection.clone(), message, version.clone()));
+                    if let Some(id) = query {
+                        queries.remember(&id, task);
+                    }
                 } else if let Some(id) = message.get("id") {
                     write_reply(json!({"jsonrpc":"2.0","id":id,
                         "error":{"code":-32600,"message":"Initialize LVK MCP first"}})).await?;
                 }
             }
-            Some(result) = calls.join_next(), if !calls.is_empty() => {
-                if let Some(reply) = result? {
-                    write_reply(reply).await?;
+            Some(result) = calls.join_next_with_id(), if !calls.is_empty() => {
+                match result {
+                    Ok((id, reply)) => {
+                        queries.finished(id);
+                        if let Some(reply) = reply {
+                            write_reply(reply).await?;
+                        }
+                    }
+                    Err(error) if error.is_cancelled() => queries.finished(error.id()),
+                    Err(error) => return Err(error.into()),
                 }
             }
         }

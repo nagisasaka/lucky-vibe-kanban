@@ -111,3 +111,85 @@ async fn stdio_sends_the_managed_token_only_to_its_endpoint_and_refuses_redirect
     );
     assert!(!path.join("lucky-vibe-kanban").exists());
 }
+
+#[tokio::test]
+async fn stdio_cancel_closes_only_the_pending_repository_post() {
+    use serde_json::{Value, json};
+    use tokio::net::TcpStream;
+
+    async fn request(socket: &mut TcpStream) -> Value {
+        let mut header = Vec::new();
+        while !header.ends_with(b"\r\n\r\n") {
+            header.push(socket.read_u8().await.unwrap());
+        }
+        let header = String::from_utf8(header).unwrap();
+        assert!(header.starts_with("POST /api/mcp/native"));
+        let length = header
+            .lines()
+            .find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().unwrap())
+            })
+            .unwrap();
+        let mut body = vec![0; length];
+        socket.read_exact(&mut body).await.unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    async fn respond(socket: &mut TcpStream, body: Value) {
+        let body = body.to_string();
+        socket.write_all(format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len(),
+        ).as_bytes()).await.unwrap();
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+    let token = fixture.path().join("managed.token");
+    std::fs::write(&token, "managed-fixture-token").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lvk-mcp"))
+        .env_clear()
+        .env(
+            BACKEND_URL_ENV,
+            format!("http://{}", listener.local_addr().unwrap()),
+        )
+        .env(TOKEN_FILE_ENV, token)
+        .current_dir(fixture.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap()).lines();
+
+    timeout(Duration::from_secs(10), async {
+        input.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}\n").await.unwrap();
+        let (mut initialize, _) = listener.accept().await.unwrap();
+        assert_eq!(request(&mut initialize).await["method"], "initialize");
+        respond(&mut initialize, json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26"}})).await;
+        drop(initialize);
+        output.next_line().await.unwrap().unwrap();
+
+        input.write_all(concat!(
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"query_repository\",\"arguments\":{}}}\n",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"get_issue\",\"arguments\":{}}}\n",
+        ).as_bytes()).await.unwrap();
+        let (mut one, _) = listener.accept().await.unwrap();
+        let id = request(&mut one).await["id"].clone();
+        let (mut two, _) = listener.accept().await.unwrap();
+        assert_ne!(request(&mut two).await["id"], id);
+        let (mut query, mut issue) = if id == 2 { (one, two) } else { (two, one) };
+
+        input.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2}}\n").await.unwrap();
+        let mut byte = [0];
+        assert_eq!(query.read(&mut byte).await.unwrap(), 0);
+        respond(&mut issue, json!({"jsonrpc":"2.0","id":3,"result":{}})).await;
+        let matched: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+        assert_eq!(matched["id"], 3);
+        drop(input);
+        assert!(child.wait().await.unwrap().success());
+    }).await.expect("stdio disconnect fixture timed out");
+}

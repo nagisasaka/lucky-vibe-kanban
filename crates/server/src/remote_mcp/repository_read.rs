@@ -9,7 +9,7 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
+        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。\n\n64 KiBの上限は structuredContent のJSONに適用する。転送時はテキストへの複製と再エスケープにより約2倍以上になることがある。HTTPで取り消すには元のリクエストを閉じる。stateless HTTPの独立した取消通知では元のリクエストを特定できない。stdioの取消通知は対応するHTTPリクエストを閉じる。",
     )]
 }
 pub(super) async fn call(
@@ -231,6 +231,113 @@ pub(super) mod tests {
         );
     }
     #[tokio::test]
+    async fn repository_read_http_disconnect_releases_the_detached_worker_slot() {
+        use std::{
+            sync::Arc,
+            time::{Duration, Instant},
+        };
+
+        use axum::{Extension, Router};
+        use rmcp::{
+            ErrorData, RoleServer, ServerHandler,
+            model::{CallToolRequestParams, CallToolResult},
+            service::RequestContext,
+            transport::streamable_http_server::{
+                StreamableHttpServerConfig, StreamableHttpService,
+                session::local::LocalSessionManager,
+            },
+        };
+        use tokio::{
+            io::AsyncWriteExt,
+            sync::{Notify, Semaphore},
+        };
+
+        #[derive(Clone)]
+        struct Probe {
+            slots: Arc<Semaphore>,
+            started: Arc<Notify>,
+            cancelled: Arc<Notify>,
+        }
+
+        impl ServerHandler for Probe {
+            async fn call_tool(
+                &self,
+                _request: CallToolRequestParams,
+                context: RequestContext<RoleServer>,
+            ) -> Result<CallToolResult, ErrorData> {
+                let token = super::super::repository_request_cancellation(&context);
+                let started = self.started.clone();
+                let cancelled = self.cancelled.clone();
+                crate::repository_read::run_query_worker(&self.slots, move || {
+                    started.notify_one();
+                    let timer = Instant::now();
+                    while !token.is_cancelled() && timer.elapsed() < Duration::from_secs(5) {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    if token.is_cancelled() {
+                        cancelled.notify_one();
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+                Ok(CallToolResult::structured(json!({})))
+            }
+        }
+
+        let probe = Probe {
+            slots: Arc::new(Semaphore::new(1)),
+            started: Arc::new(Notify::new()),
+            cancelled: Arc::new(Notify::new()),
+        };
+        let service: StreamableHttpService<Probe, LocalSessionManager> = {
+            let probe = probe.clone();
+            StreamableHttpService::new(
+                move || Ok(probe.clone()),
+                Default::default(),
+                StreamableHttpServerConfig::default()
+                    .with_stateful_mode(false)
+                    .with_json_response(true),
+            )
+        };
+        let app = Router::new()
+            .nest_service("/mcp", service)
+            .layer(axum::middleware::from_fn_with_state(
+                String::new(),
+                super::super::require_operation_scope,
+            ))
+            .layer(Extension(super::super::Principal {
+                subject: "fixture".into(),
+                scopes: ["lvk:read".into()].into(),
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":"query_repository","arguments":{}}});
+        let body = request.to_string();
+        client.write_all(format!(
+            "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-03-26\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len(),
+        ).as_bytes()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(2), probe.started.notified())
+            .await
+            .unwrap();
+        assert_eq!(probe.slots.available_permits(), 0);
+
+        drop(client);
+        tokio::time::timeout(Duration::from_secs(2), probe.cancelled.notified())
+            .await
+            .expect("disconnect must reach the detached worker before its timeout");
+        let _slot = tokio::time::timeout(Duration::from_secs(2), probe.slots.acquire())
+            .await
+            .expect("worker slot should reopen")
+            .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn repository_read_remote_and_native_share_schema_cursor_and_output_budget() {
         use axum::{
             body::{Body, to_bytes},
@@ -435,6 +542,9 @@ pub(super) mod tests {
         assert_eq!(t.name, "query_repository");
         let value = serde_json::to_value(t).unwrap();
         assert_eq!(value["annotations"]["readOnlyHint"], true);
+        let description = value["description"].as_str().unwrap();
+        assert!(description.contains("structuredContent"));
+        assert!(description.contains("再エスケープ"));
         let schema = &value["inputSchema"]["$defs"]["Request"];
         for field in [
             "project_id",

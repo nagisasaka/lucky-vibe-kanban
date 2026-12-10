@@ -89,10 +89,7 @@ fn no_progress() -> anyhow::Error {
 fn charge_path(retained: &mut usize, path: &str) -> Result<()> {
     *retained += size_of::<String>() + path.len();
     if *retained > PATH_MEMORY {
-        return Err(unavailable(
-            "Repository path working set exceeds available query memory; narrow the request",
-        )
-        .into());
+        return Err(path_memory_error());
     }
     Ok(())
 }
@@ -133,7 +130,7 @@ pub struct BundledRequest {
     /// investigation may select an explicit commit; Workspace mode is rejected.
     pub target: Option<Target>,
     pub operation: Operation,
-    /// Maximum result items per page, from 1 to 50 (default 20). A byte budget also covers exclusions.
+    /// Maximum result items per page, from 1 to 50 (default 20). The 64 KiB budget covers structuredContent, including exclusions. Duplicated and re-escaped JSON can make the transport payload roughly twice as large or more.
     #[serde(default = "default_limit")]
     #[schemars(range(min = 1, max = 50))]
     pub limit: usize,
@@ -181,7 +178,7 @@ pub struct Request {
     pub repository_id: Uuid,
     pub target: Target,
     pub operation: Operation,
-    /// Maximum result items per page, from 1 to 50 (default 20). A byte budget also covers exclusions.
+    /// Maximum result items per page, from 1 to 50 (default 20). The 64 KiB budget covers structuredContent, including exclusions. Duplicated and re-escaped JSON can make the transport payload roughly twice as large or more.
     #[serde(default = "default_limit")]
     #[schemars(range(min = 1, max = 50))]
     pub limit: usize,
@@ -296,7 +293,7 @@ pub struct Filter {
     pub glob: Option<String>,
 }
 impl Filter {
-    fn matcher(&self) -> Result<impl Fn(&str) -> bool + '_, Diagnostic> {
+    fn matcher(&self) -> Result<PathMatcher<'_>, Diagnostic> {
         if self
             .directory_prefix
             .as_ref()
@@ -330,19 +327,91 @@ impl Filter {
                     .compile_matcher())
             })
             .transpose()?;
-        Ok(move |p: &str| {
-            self.directory_prefix
-                .as_ref()
-                .is_none_or(|d| p.strip_prefix(d).is_some_and(|s| s.starts_with('/')))
-                && self
-                    .filename_contains
-                    .as_ref()
-                    .is_none_or(|s| p.rsplit('/').next().unwrap_or(p).contains(s))
-                && glob
-                    .as_ref()
-                    .is_none_or(|g: &globset::GlobMatcher| g.is_match(p))
+        Ok(PathMatcher {
+            directory: self.directory_prefix.as_deref(),
+            filename: self.filename_contains.as_deref(),
+            glob,
         })
     }
+}
+
+struct PathMatcher<'a> {
+    directory: Option<&'a str>,
+    filename: Option<&'a str>,
+    glob: Option<globset::GlobMatcher>,
+}
+
+fn inside(path: &str, directory: &str) -> bool {
+    path.strip_prefix(directory)
+        .is_some_and(|tail| tail.starts_with('/'))
+}
+
+impl PathMatcher<'_> {
+    fn matches(&self, path: &str) -> bool {
+        self.directory
+            .is_none_or(|directory| inside(path, directory))
+            && self
+                .filename
+                .is_none_or(|name| path.rsplit('/').next().unwrap_or(path).contains(name))
+            && self.glob.as_ref().is_none_or(|glob| glob.is_match(path))
+    }
+
+    fn may_descend(&self, path: &str) -> bool {
+        self.directory.is_none_or(|directory| {
+            directory == path || inside(path, directory) || inside(directory, path)
+        })
+    }
+}
+
+struct Candidates {
+    paths: Vec<String>,
+    retained: usize,
+    limit: usize,
+}
+
+impl Candidates {
+    fn new(limit: usize) -> Self {
+        Self {
+            paths: Vec::new(),
+            retained: 0,
+            limit,
+        }
+    }
+
+    fn push(&mut self, path: String) -> Result<()> {
+        // Charge both the owned string buffers and spare Vec capacity.
+        let retained = self.retained + path.capacity();
+        let max_slots = self.limit.saturating_sub(retained) / size_of::<String>();
+        if self.paths.len() >= max_slots {
+            return Err(path_memory_error());
+        }
+        if self.paths.capacity() > max_slots {
+            self.paths.shrink_to(max_slots);
+            if self.paths.capacity() > max_slots {
+                return Err(path_memory_error());
+            }
+        }
+        if self.paths.len() == self.paths.capacity() {
+            let increment = self.paths.len().max(4).min(max_slots - self.paths.len());
+            self.paths
+                .try_reserve_exact(increment)
+                .map_err(|_| path_memory_error())?;
+        }
+        self.retained = retained;
+        self.paths.push(path);
+        Ok(())
+    }
+
+    fn finish(mut self) -> Vec<String> {
+        self.paths.sort_unstable();
+        self.paths.dedup();
+        self.paths
+    }
+}
+
+fn path_memory_error() -> anyhow::Error {
+    unavailable("Repository path working set exceeds available query memory; narrow the request")
+        .into()
 }
 
 fn validation(message: &'static str) -> Diagnostic {
@@ -546,9 +615,13 @@ fn scan_worktree(
     Ok((Content::TooLarge, 0))
 }
 
-fn tree_paths(tree: &Tree<'_>, execution: &Execution<'_>) -> Result<Vec<String>> {
-    let mut paths = Vec::new();
-    let mut retained = 0;
+fn tree_paths(
+    tree: &Tree<'_>,
+    matcher: &PathMatcher<'_>,
+    execution: &Execution<'_>,
+    limit: usize,
+) -> Result<Vec<String>> {
+    let mut candidates = Candidates::new(limit);
     let mut stopped = None;
     let walked = tree.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
         let result = (|| {
@@ -557,12 +630,13 @@ fn tree_paths(tree: &Tree<'_>, execution: &Execution<'_>) -> Result<Vec<String>>
                 .name()
                 .ok_or_else(|| validation("Non-UTF-8 repository path"))?;
             let path = format!("{root}{name}");
-            if !allowed_path(&path) {
+            if !allowed_path(&path)
+                || (entry.kind() == Some(git2::ObjectType::Tree) && !matcher.may_descend(&path))
+            {
                 return Ok(git2::TreeWalkResult::Skip);
             }
-            if matches!(entry.filemode(), 0o100644 | 0o100755) {
-                charge_path(&mut retained, &path)?;
-                paths.push(path);
+            if matches!(entry.filemode(), 0o100644 | 0o100755) && matcher.matches(&path) {
+                candidates.push(path)?;
             }
             Ok(git2::TreeWalkResult::Ok)
         })();
@@ -575,55 +649,41 @@ fn tree_paths(tree: &Tree<'_>, execution: &Execution<'_>) -> Result<Vec<String>>
         return Err(error);
     }
     walked?;
-    paths.sort();
-    Ok(paths)
+    Ok(candidates.finish())
 }
+
 /// One repository/index open per observation.
 struct WorkspaceReader {
     root: std::path::PathBuf,
     repo: Repository,
     index: git2::Index,
-    paths: Vec<String>,
-    retained: usize,
 }
 impl WorkspaceReader {
     fn open(root: &Path, check: impl Fn() -> Result<()>) -> Result<Self> {
         let repo = Repository::open(root)?;
         let index = repo.index()?;
         check()?;
-        let mut paths = Vec::new();
-        let mut retained = index.len().saturating_mul(size_of::<git2::IndexEntry>());
-        charge_path(&mut retained, "")?;
-        for entry in index.iter() {
-            check()?;
-            let path = std::str::from_utf8(&entry.path)?;
-            if allowed_path(path) && matches!(entry.mode, 0o100644 | 0o100755) {
-                charge_path(&mut retained, path)?;
-                paths.push(path.to_owned());
-            }
-        }
-        paths.sort();
-        paths.dedup();
         Ok(Self {
             root: root.to_owned(),
             repo,
             index,
-            paths,
-            retained,
         })
     }
 
     fn scan(&self, path: &str, cap: usize, execution: &Execution<'_>) -> Result<(Content, usize)> {
         ensure!(allowed_path(path), "Private or invalid path");
-        if self
-            .paths
-            .binary_search_by(|s| s.as_str().cmp(path))
-            .is_ok()
+        let stage_zero = self.index.get_path(Path::new(path), 0);
+        if !stage_zero
+            .as_ref()
+            .is_some_and(|entry| matches!(entry.mode, 0o100644 | 0o100755))
+            && (1..=3).any(|stage| {
+                self.index
+                    .get_path(Path::new(path), stage)
+                    .is_some_and(|entry| matches!(entry.mode, 0o100644 | 0o100755))
+            })
         {
-            let entry = self
-                .index
-                .get_path(Path::new(path), 0)
-                .ok_or_else(|| anyhow::anyhow!("Untracked or conflicted path"))?;
+            let entry =
+                stage_zero.ok_or_else(|| anyhow::anyhow!("Untracked or conflicted path"))?;
             if !matches!(entry.mode, 0o100644 | 0o100755) {
                 return Ok((Content::Unsupported, 0));
             }
@@ -631,13 +691,43 @@ impl WorkspaceReader {
         scan_worktree(&self.root, path, cap, execution)
     }
 
-    fn all_paths(&self, check: impl Fn() -> Result<()>) -> Result<Vec<String>> {
-        let mut retained = self.retained;
-        let mut paths = Vec::new();
-        for path in &self.paths {
+    fn paths_and_revision(
+        &self,
+        matcher: Option<&PathMatcher<'_>>,
+        check: impl Fn() -> Result<()>,
+        limit: usize,
+    ) -> Result<(Vec<String>, String)> {
+        let mut candidates = Candidates::new(limit);
+        let revision = self.observe_workspace(check, |path| {
+            if matcher.is_none_or(|matcher| matcher.matches(path)) {
+                candidates.push(path.to_owned())?;
+            }
+            Ok(())
+        })?;
+        Ok((candidates.finish(), revision))
+    }
+
+    fn observe_workspace(
+        &self,
+        check: impl Fn() -> Result<()>,
+        mut on_path: impl FnMut(&str) -> Result<()>,
+    ) -> Result<String> {
+        let mut revision = self.start_observation(&check)?;
+        // Observe the whole workspace even when the caller only collects matching paths.
+        let mut observe = |path: &str, revision: &mut Sha256| -> Result<()> {
+            if allowed_path(path) {
+                self.observe_path(revision, path)?;
+                on_path(path)?;
+            }
+            Ok(())
+        };
+        revision.update(b"index\0");
+        for entry in self.index.iter() {
             check()?;
-            charge_path(&mut retained, path)?;
-            paths.push(path.clone());
+            let path = std::str::from_utf8(&entry.path)?;
+            if matches!(entry.mode, 0o100644 | 0o100755) {
+                observe(path, &mut revision)?;
+            }
         }
         let mut options = git2::StatusOptions::new();
         options
@@ -647,25 +737,17 @@ impl WorkspaceReader {
             .update_index(false);
         let statuses = self.repo.statuses(Some(&mut options))?;
         check()?;
+        revision.update(b"status\0");
         for entry in statuses.iter() {
             check()?;
-            if let Some(path) = entry.path().filter(|path| allowed_path(path)) {
-                charge_path(&mut retained, path)?;
-                paths.push(path.to_owned());
+            if let Some(path) = entry.path() {
+                observe(path, &mut revision)?;
             }
         }
-        paths.sort();
-        paths.dedup();
-        Ok(paths)
+        Ok(format!("{:x}", revision.finalize()))
     }
 
-    fn observed_revision(
-        &self,
-        paths: impl IntoIterator<Item = impl AsRef<str>>,
-        check: impl Fn() -> Result<()>,
-    ) -> Result<String> {
-        // Metadata observation, never advertised as an atomic/content snapshot.
-        // ctime catches same-size restored-mtime edits on Unix. Index bytes bind staging.
+    fn start_observation(&self, check: impl Fn() -> Result<()>) -> Result<Sha256> {
         let mut h = Sha256::new();
         h.update(self.repo.head()?.peel_to_commit()?.id().as_bytes());
         if let Some(p) = self.index.path() {
@@ -680,34 +762,49 @@ impl WorkspaceReader {
                 h.update(&buffer[..read]);
             }
         }
-        for p in paths {
-            check()?;
-            let p = p.as_ref();
-            h.update(p.as_bytes());
-            h.update([0]);
-            match std::fs::symlink_metadata(self.root.join(p)) {
-                Ok(m) => {
+        Ok(h)
+    }
+
+    fn observe_path(&self, h: &mut Sha256, path: &str) -> Result<()> {
+        // Metadata observation is non-atomic. ctime catches same-size restored-mtime edits.
+        h.update(path.as_bytes());
+        h.update([0]);
+        match std::fs::symlink_metadata(self.root.join(path)) {
+            Ok(m) => {
+                h.update(format!(
+                    "{}:{:?}:{:?}",
+                    m.len(),
+                    m.modified()?,
+                    m.file_type()
+                ));
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
                     h.update(format!(
-                        "{}:{:?}:{:?}",
-                        m.len(),
-                        m.modified()?,
-                        m.file_type()
+                        "{}:{}:{}:{}",
+                        m.ino(),
+                        m.ctime(),
+                        m.ctime_nsec(),
+                        m.mode()
                     ));
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::MetadataExt;
-                        h.update(format!(
-                            "{}:{}:{}:{}",
-                            m.ino(),
-                            m.ctime(),
-                            m.ctime_nsec(),
-                            m.mode()
-                        ));
-                    }
                 }
-                Err(e) if e.kind() == ErrorKind::NotFound => h.update(b"missing"),
-                Err(e) => return Err(e.into()),
             }
+            Err(e) if e.kind() == ErrorKind::NotFound => h.update(b"missing"),
+            Err(e) => return Err(e.into()),
+        }
+        h.update([0]);
+        Ok(())
+    }
+
+    fn observed_revision(
+        &self,
+        paths: impl IntoIterator<Item = impl AsRef<str>>,
+        check: impl Fn() -> Result<()>,
+    ) -> Result<String> {
+        let mut h = self.start_observation(&check)?;
+        for path in paths {
+            check()?;
+            self.observe_path(&mut h, path.as_ref())?;
         }
         Ok(format!("{:x}", h.finalize()))
     }
@@ -1335,22 +1432,20 @@ fn read_scoped(
     }
     let tree = repo.find_commit(end)?.tree()?;
     let old_tree = base.map(|b| repo.find_commit(b)?.tree()).transpose()?;
-    let all_paths = if let Some(r) = &reader {
-        r.all_paths(work_check)?
-    } else if matches!(
-        request.operation,
-        Operation::List { .. } | Operation::Grep { .. }
-    ) {
-        tree_paths(&tree, &execution)?
-    } else {
-        Vec::new()
+    let matcher = match &request.operation {
+        Operation::List { filter } | Operation::Grep { filter, .. } => Some(filter.matcher()?),
+        _ => None,
     };
-    // Sample the worktree before diffing so a tracked edit between path
-    // enumeration and attribute observation cannot validate a stale first page.
-    let observed = if let Some(r) = &reader {
-        r.observed_revision(&all_paths, work_check)?
-    } else {
-        head.to_string()
+    // Observe before diffing so an intervening edit cannot validate a stale page.
+    let (all_paths, observed) = match (&reader, &matcher) {
+        (Some(reader), matcher) => {
+            reader.paths_and_revision(matcher.as_ref(), work_check, PATH_MEMORY)?
+        }
+        (None, Some(matcher)) => (
+            tree_paths(&tree, matcher, &execution, PATH_MEMORY)?,
+            head.to_string(),
+        ),
+        (None, None) => (Vec::new(), head.to_string()),
     };
     let stats_paths = stats_mode
         .map(|_| changed_paths(repo, old_tree.as_ref(), &tree, workspace, &execution))
@@ -1675,8 +1770,8 @@ fn read_scoped(
             }
         }
         op => {
-            let diff_paths;
-            let (candidates, selected_path) = if let Operation::Diff { path, .. } = op {
+            let mut diff_paths;
+            let paths = if let Operation::Diff { path, .. } = op {
                 if let Some(path) = path {
                     ensure!(allowed_path(path), "Private or invalid path");
                 }
@@ -1684,25 +1779,13 @@ fn read_scoped(
                     Some(paths) => paths,
                     None => changed_paths(repo, old_tree.as_ref(), &tree, workspace, &execution)?,
                 };
-                (&diff_paths, path.as_deref())
+                if let Some(path) = path {
+                    diff_paths.retain(|candidate| candidate == path);
+                }
+                &diff_paths
             } else {
-                (&all_paths, None)
+                &all_paths
             };
-            let filter = match op {
-                Operation::List { filter } | Operation::Grep { filter, .. } => {
-                    Some(filter.matcher()?)
-                }
-                _ => None,
-            };
-            let mut paths = Vec::new();
-            for path in candidates {
-                work_check()?;
-                if selected_path.is_none_or(|selected| selected == path)
-                    && filter.as_ref().is_none_or(|filter| filter(path))
-                {
-                    paths.push(path.as_str());
-                }
-            }
             ensure!(position.0 <= paths.len(), "Cursor outside paths");
             let regex = if let Operation::Grep {
                 query,
@@ -1731,7 +1814,7 @@ fn read_scoped(
                     stop = Some("time_limit");
                     break;
                 }
-                let p = paths[position.0];
+                let p = paths[position.0].as_str();
                 if let (Some(mode), Some(attributes)) = (stats_mode, &mut attributes) {
                     scanned += 1;
                     let lines = match attributes.is_binary(p, &mut charged, scan_attribute) {
@@ -2033,10 +2116,8 @@ fn read_scoped(
     }
     if let Some(r) = &reader {
         let after = WorkspaceReader::open(root, final_check)?;
-        let paths = after.all_paths(final_check)?;
         ensure!(
-            paths == all_paths
-                && after.observed_revision(&paths, final_check)? == observed
+            after.observe_workspace(final_check, |_| Ok(()))? == observed
                 && attribute_revision
                     .as_ref()
                     .map(|_| after.observed_revision(&observed_attributes, final_check))
@@ -2927,6 +3008,80 @@ mod tests {
         }
         panic!("fixture never reached the deadline after making progress")
     }
+    #[test]
+    fn scoped_tree_and_workspace_enumeration_charge_only_matching_paths() {
+        let f = Fixture::new();
+        let names: Vec<_> = (0..24)
+            .map(|i| format!("unrelated/long-filename-{i:03}.txt"))
+            .collect();
+        let mut files: Vec<_> = names.iter().map(|name| (name.as_str(), "other")).collect();
+        files.extend([
+            ("src[a]/wanted.txt", "match"),
+            ("src[a]/other.txt", "other"),
+        ]);
+        let commit = commit(&f.repo, "refs/heads/main", &[f.root], &files);
+        let tree = f.repo.find_commit(commit).unwrap().tree().unwrap();
+        f.repo
+            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        fs::write(f.temp.path().join("src[a]/wanted-new.txt"), "match").unwrap();
+        let reader = WorkspaceReader::open(f.temp.path(), || Ok(())).unwrap();
+        let execution = Execution {
+            started: Instant::now(),
+            duration: DEADLINE,
+            cancelled: &|| false,
+            metadata_bytes: 0,
+            force_expired: None,
+        };
+        let check = || execution.check_work();
+        let budget = 224;
+        let unrestricted = Filter::default();
+        let unrestricted = unrestricted.matcher().unwrap();
+        assert!(tree_paths(&tree, &unrestricted, &execution, budget).is_err());
+        assert!(
+            reader
+                .paths_and_revision(Some(&unrestricted), check, budget)
+                .is_err()
+        );
+
+        for filter in [
+            Filter {
+                directory_prefix: Some("src[a]".into()),
+                ..Default::default()
+            },
+            Filter {
+                filename_contains: Some("wanted".into()),
+                ..Default::default()
+            },
+            Filter {
+                glob: Some("**/wanted*.txt".into()),
+                ..Default::default()
+            },
+        ] {
+            let directory = filter.directory_prefix.is_some();
+            let matcher = filter.matcher().unwrap();
+            let committed = tree_paths(&tree, &matcher, &execution, budget).unwrap();
+            let (workspace, before) = reader
+                .paths_and_revision(Some(&matcher), check, budget)
+                .unwrap();
+            assert!(committed.iter().any(|path| path == "src[a]/wanted.txt"));
+            assert!(workspace.iter().any(|path| path == "src[a]/wanted-new.txt"));
+            assert_eq!(committed.len(), if directory { 2 } else { 1 });
+            assert_eq!(workspace.len(), if directory { 3 } else { 2 });
+            let unrelated = f.temp.path().join(&names[0]);
+            let original = fs::read_to_string(&unrelated).unwrap();
+            fs::write(&unrelated, "changed outside the filter").unwrap();
+            assert_ne!(
+                reader
+                    .paths_and_revision(Some(&matcher), check, budget)
+                    .unwrap()
+                    .1,
+                before
+            );
+            fs::write(&unrelated, original).unwrap();
+        }
+    }
+
     #[test]
     fn workspace_untracked_staging_and_content_changes_invalidate_continuation() {
         let f = Fixture::new();
