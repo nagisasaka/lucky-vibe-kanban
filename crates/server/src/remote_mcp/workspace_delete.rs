@@ -27,10 +27,11 @@ use super::{
     read::{arguments, definition},
 };
 use crate::{
+    error::ApiError,
     middleware::model_loaders::check_workspace_mutation,
     routes::workspaces::core::{
-        BranchDeletionTarget, DeletionPath, MANAGED_FILES_WARNING, delete_workspace_branches,
-        settle_workspace_deletion, validate_workspace_deletion_path, workspace_has_open_pr,
+        BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
+        settle_workspace_deletion, workspace_has_open_pr,
     },
 };
 
@@ -120,13 +121,8 @@ pub(super) async fn call(
             .load_managed_workspace(ws.clone())
             .await?;
         let mut context = managed.prepare_deletion_context().await?;
-        validate_workspace_deletion_path(
-            &mut *remote.pool.acquire().await?,
-            &ws,
-            &mut context,
-            DeletionPath::Mcp,
-        )
-        .await?;
+        validate_workspace_deletion_path(&mut *remote.pool.acquire().await?, &ws, &mut context)
+            .await?;
         let branches = a.delete_branches.then(|| branch_targets(&context));
         let (runs, attachments): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM agent_runs WHERE workspace_id=?1),
@@ -313,13 +309,53 @@ async fn execute_delete(
     }))
 }
 
+async fn validate_workspace_deletion_path(
+    conn: &mut sqlx::SqliteConnection,
+    workspace: &Workspace,
+    context: &mut WorkspaceDeletionContext,
+) -> Result<(), ApiError> {
+    use worktree_manager::WorktreeManager;
+
+    use crate::routes::local_remote::issue_delete::{
+        owned_container_path, registered_path_conflict,
+    };
+
+    if context.workspace_dir.is_none() {
+        return Ok(());
+    }
+    let unowned = || ApiError::Conflict("Cannot verify the owned Workspace path".into());
+    let base = WorktreeManager::get_worktree_base_dir_read_only()?;
+    let path = owned_container_path(workspace, &context.repositories, &base).ok_or_else(unowned)?;
+    for repo in &context.repositories {
+        let checkout = repo.worktree_dir(&path);
+        let owned = WorktreeManager::owned_worktree_or_absent(&repo.path, &checkout)
+            .map_err(|_| unowned())?;
+        if owned {
+            let tree = git2::Repository::open(&checkout).map_err(|_| unowned())?;
+            if tree.path().join("locked").exists() {
+                return Err(ApiError::Conflict("Workspace worktree is locked".into()));
+            }
+        }
+    }
+    if registered_path_conflict(conn, workspace.id, &path)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::Conflict(
+            "Workspace path is referenced elsewhere".into(),
+        ));
+    }
+    context.workspace_dir = Some(path);
+    Ok(())
+}
+
 async fn validate_prepared_deletion(
     conn: &mut sqlx::SqliteConnection,
     workspace: &Workspace,
     prepared: &Prepared,
     context: &mut WorkspaceDeletionContext,
 ) -> anyhow::Result<()> {
-    validate_workspace_deletion_path(conn, workspace, context, DeletionPath::Mcp).await?;
+    validate_workspace_deletion_path(conn, workspace, context).await?;
     ensure!(
         context.workspace_dir == prepared.managed_path
             && prepared
@@ -497,6 +533,15 @@ mod tests {
         })
         .await?;
 
+        let (workspace, _) =
+            create_checkout(pool, &repo, &previous_root, "missing-previous-root").await?;
+        std::fs::remove_dir_all(&previous_root)?;
+        assert_eq!(
+            http_delete(deployment, workspace, false).await?,
+            StatusCode::ACCEPTED
+        );
+        assert!(Workspace::find_by_id(pool, workspace).await?.is_none());
+
         let (workspace, dir) = create_checkout(pool, &repo, &base, "locked").await?;
         let input = json!({"workspace_id":workspace});
         let preview = call(
@@ -521,7 +566,7 @@ mod tests {
                 .is_err()
         );
 
-        // Introduce overlaps after prepare so both MCP confirmation and HTTP must check.
+        // Introduce overlaps after prepare so MCP confirmation checks before stopping DevServers.
         for kind in ["workspace", "registered-repository"] {
             let (workspace, dir) = create_checkout(pool, &repo, &base, kind).await?;
             let input = json!({"workspace_id":workspace});
@@ -574,11 +619,6 @@ mod tests {
                     .await
                     .is_err()
             );
-            assert_eq!(
-                http_delete(deployment, workspace, false).await?,
-                StatusCode::CONFLICT
-            );
-            assert_dev_server_running(pool, process).await?;
             assert!(Workspace::find_by_id(pool, workspace).await?.is_some());
             assert!(repo.worktree_dir(dir).join("local-only").exists());
         }
