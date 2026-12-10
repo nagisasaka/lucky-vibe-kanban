@@ -1,6 +1,6 @@
 use super::*;
 use crate::remote_mcp::{
-    runtime_write_tests::{emit_questions, fixture, insert_run},
+    runtime_write_tests::{fixture, insert_run},
     tests::settled_operation,
 };
 
@@ -33,33 +33,16 @@ async fn settle(remote: &Remote, principal: &Principal, target: &Target, input: 
 #[tokio::test]
 async fn goal_receipts_wait_for_the_projection_and_are_idempotent() {
     let (remote, runtime, principal, target, _) = fixture().await;
-    emit_questions(&remote.pool, &target).await;
-    let (attempt, turn): (Uuid, Uuid) =
-        sqlx::query_as("SELECT id,turn_id FROM agent_run_attempts WHERE agent_run_id=?")
-            .bind(target.agent_run_id)
-            .fetch_one(&remote.pool)
-            .await
-            .unwrap();
-    sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=? WHERE agent_run_id=?")
-        .bind(attempt)
-        .bind(target.agent_run_id)
-        .execute(&remote.pool)
-        .await
-        .unwrap();
     seed(&remote.pool, &target, "active").await;
-    for (index, (name, next_goal, event)) in [
-        (
-            "pause",
-            json!({"goal":{"status":"paused"}}),
-            json!({"type":"goal_updated","data":{"goal":{"status":"paused"}}}),
-        ),
-        ("clear", json!({}), json!({"type":"goal_cleared"})),
+    for (index, (name, next_goal)) in [
+        ("pause", json!({"goal":{"status":"paused"}})),
+        ("clear", json!({})),
     ]
     .into_iter()
     .enumerate()
     {
         let input = action(args(&remote, &target).await, name);
-        let publish_evidence = async {
+        let publish_projection = async {
             while runtime.calls.lock().await.len() <= index {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
@@ -70,19 +53,14 @@ async fn goal_receipts_wait_for_the_projection_and_are_idempotent() {
                 .await
                 .unwrap();
             assert_eq!(receipt.status, "running");
-            let sequence = 5 + index as i64;
-            let mut tx = remote.pool.begin().await.unwrap();
-            sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope) VALUES(?,?,?,?,?,1,?,?,1,1,?)")
-                .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt).bind(sequence).bind(Uuid::new_v4()).bind(json!({"payload":event}).to_string()).execute(&mut *tx).await.unwrap();
-            sqlx::query("UPDATE agent_run_state SET state_json=?,last_event_sequence=? WHERE agent_run_id=?")
-                .bind(next_goal.to_string()).bind(sequence).bind(target.agent_run_id).execute(&mut *tx).await.unwrap();
-            tx.commit().await.unwrap();
+            sqlx::query("UPDATE agent_run_state SET state_json=?,last_event_sequence=last_event_sequence+1 WHERE agent_run_id=?")
+                .bind(next_goal.to_string()).bind(target.agent_run_id).execute(&remote.pool).await.unwrap();
         };
         let (a, b, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(
                 call(&remote, &principal, "control_goal", input.clone()),
                 call(&remote, &principal, "control_goal", input.clone()),
-                publish_evidence,
+                publish_projection,
             )
         })
         .await

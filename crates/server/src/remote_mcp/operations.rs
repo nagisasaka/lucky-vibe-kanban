@@ -1,7 +1,5 @@
 //! Durable admission receipts. The caller schedules a domain operation only
 //! when `admit` reports a new reservation. Unknown outcomes are never replayed.
-use std::sync::Mutex;
-
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -31,18 +29,6 @@ fn mark_timeout(value: &mut Value, operation: &str) {
     value["read_back"] = json!(state_tool(operation));
 }
 
-/// Supply pending evidence if receipt settlement could not answer at the deadline.
-pub(super) fn include_pending_at_timeout(response: &mut Value, pending: &Mutex<Option<Value>>) {
-    if response["wait_status"] == "timed_out"
-        && response["result"].is_null()
-        && let Some(mut observation) = pending.lock().unwrap().take()
-    {
-        observation["confirmation"] = json!("not_reached");
-        response["result"] = observation;
-        response["confirmation"] = json!("not_reached");
-    }
-}
-
 pub(super) fn state_tool(operation: &str) -> Option<&'static str> {
     match operation {
         "continue_session" => Some("list_runs"),
@@ -62,19 +48,7 @@ pub(super) enum Observation {
 }
 
 /// Read the pinned target until its outcome is known or the caller's wait ends.
-pub(super) async fn confirm<F, Fut>(deadline: Instant, observe: F) -> (&'static str, Value)
-where
-    F: FnMut() -> Fut,
-    Fut: Future<Output = Observation>,
-{
-    confirm_with_pending(deadline, observe, None).await
-}
-
-pub(super) async fn confirm_with_pending<F, Fut>(
-    deadline: Instant,
-    mut observe: F,
-    pending: Option<&Mutex<Option<Value>>>,
-) -> (&'static str, Value)
+pub(super) async fn confirm<F, Fut>(deadline: Instant, mut observe: F) -> (&'static str, Value)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = Observation>,
@@ -86,13 +60,6 @@ where
         };
         if Instant::now() >= deadline {
             break;
-        }
-        if let Some(pending) = pending {
-            match &observation {
-                Observation::Pending(value) => *pending.lock().unwrap() = Some(value.clone()),
-                Observation::Reached(_) | Observation::Failed(_) => *pending.lock().unwrap() = None,
-                Observation::Unconfirmed(_) => {}
-            }
         }
         let (value, confirmation) = match observation {
             Observation::Reached(value) => return ("succeeded", value),
@@ -704,67 +671,6 @@ mod tests {
         assert_eq!(status, "uncertain");
         assert_eq!(result["confirmation"], "not_reached");
         assert_eq!(result["stopped"], false);
-    }
-
-    #[tokio::test]
-    async fn stalled_cancel_probe_keeps_pending_evidence_in_the_timeout_response() {
-        let (store, project) = isolated_store().await;
-        let request = Uuid::new_v4();
-        let pending = std::sync::Arc::new(Mutex::new(None));
-        let observed = pending.clone();
-        let (blocked, next_probe) = tokio::sync::oneshot::channel();
-        let submit = store.submit_and_wait_until(
-            "owner",
-            request,
-            project,
-            "cancel_run",
-            json!({}),
-            json!({}),
-            Instant::now() + Duration::from_millis(500),
-            move |_, deadline| async move {
-                let mut first = true;
-                let mut blocked = Some(blocked);
-                confirm_with_pending(
-                    deadline,
-                    || {
-                        let signal = if std::mem::take(&mut first) {
-                            None
-                        } else {
-                            blocked.take()
-                        };
-                        async move {
-                            if let Some(signal) = signal {
-                                signal.send(()).unwrap();
-                                std::future::pending().await
-                            } else {
-                                Observation::Pending(
-                                    json!({"run_status":"running","termination_confirmed":false}),
-                                )
-                            }
-                        }
-                    },
-                    Some(&observed),
-                )
-                .await
-            },
-        );
-        let (reply, held) = tokio::time::timeout(Duration::from_secs(3), async {
-            tokio::join!(submit, async {
-                next_probe.await.unwrap();
-                store.pool.acquire().await.unwrap()
-            })
-        })
-        .await
-        .unwrap();
-        let (receipt, timed_out) = reply.unwrap();
-        assert!(timed_out && receipt.is_none());
-        let mut response = json!({"request_id":request,"operation":"cancel_run"});
-        mark_timeout(&mut response, "cancel_run");
-        include_pending_at_timeout(&mut response, &pending);
-        assert_eq!(response["confirmation"], "not_reached");
-        assert_eq!(response["result"]["run_status"], "running");
-        assert_eq!(response["error"]["outcome"], "unknown");
-        drop(held);
     }
 
     #[tokio::test]

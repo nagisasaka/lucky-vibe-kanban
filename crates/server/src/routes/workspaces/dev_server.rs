@@ -35,7 +35,7 @@ pub(crate) async fn start_managed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
 ) -> Result<utils::response::ApiResponse<Vec<ExecutionProcessView>>, ApiError> {
-    start_managed_observed(deployment, workspace, &mut false, None).await
+    start_managed_observed(deployment, workspace, None).await
 }
 
 #[derive(Default)]
@@ -47,7 +47,6 @@ struct ChangeTargets {
 struct ScriptTarget {
     repository_id: Uuid,
     process_id: Option<Uuid>,
-    identity_unconfirmed: bool,
 }
 
 pub(crate) struct ManagedChange {
@@ -56,7 +55,6 @@ pub(crate) struct ManagedChange {
     start: bool,
     targets: ChangeTargets,
     failure: Option<String>,
-    effects_possible: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -76,7 +74,6 @@ impl ManagedChange {
             for target in &self.targets.scripts {
                 let (state, mut process) = match target.process_id {
                     Some(id) => observe_target(deployment, id, true).await,
-                    None if target.identity_unconfirmed => (Confirmation::Unconfirmed, json!({})),
                     None => (Confirmation::Failed, json!({})),
                 };
                 process["repository_id"] = json!(target.repository_id);
@@ -106,7 +103,6 @@ impl ManagedChange {
         } else {
             Confirmation::Reached
         };
-        let reached = overall == Confirmation::Reached;
         let state = match (self.start, overall) {
             (true, Confirmation::Reached) => "running",
             (false, Confirmation::Reached) => "stopped",
@@ -116,12 +112,8 @@ impl ManagedChange {
         };
         let mut result = json!({"project_id":self.project,"workspace_id":self.workspace,
             "requested_action":if self.start {"start"} else {"stop"},"state":state,
-            "operation_confirmed":reached,"target_state_observed":reached,
             "accepted":self.failure.is_none(),"failure_reason":self.failure,
             "partial":confirmed>0 && confirmed<states.len(),"processes":scripts});
-        if !self.start {
-            result["process_tracking_settled"] = json!(reached);
-        }
         if overall == Confirmation::Failed {
             result["code"] = json!("dev_server_start_failed");
         }
@@ -187,7 +179,6 @@ fn repos_with_dev_scripts(repos: &[Repo]) -> impl Iterator<Item = &Repo> {
 async fn start_managed_observed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
-    effects_possible: &mut bool,
     mut targets: Option<&mut ChangeTargets>,
 ) -> Result<utils::response::ApiResponse<Vec<ExecutionProcessView>>, ApiError> {
     let pool = &deployment.db().pool;
@@ -230,7 +221,6 @@ async fn start_managed_observed(
                     .iter()
                     .find(|process| script_worktree(process) == Some(repo.worktree_name()))
                     .map(|process| process.id),
-                identity_unconfirmed: false,
             })
             .collect();
     }
@@ -252,7 +242,6 @@ async fn start_managed_observed(
     let session = match Session::find_latest_by_workspace_id(pool, workspace.id).await? {
         Some(s) => s,
         None => {
-            *effects_possible = true;
             Session::create(
                 pool,
                 &CreateSession {
@@ -278,7 +267,6 @@ async fn start_managed_observed(
             None,
         );
 
-        *effects_possible = true;
         let execution_process = deployment
             .container()
             .start_execution(
@@ -288,25 +276,19 @@ async fn start_managed_observed(
                 &ExecutionProcessRunReason::DevServer,
             )
             .await;
-        if let Some(targets) = &mut targets {
-            let target = &mut targets.scripts[index];
-            match &execution_process {
-                Ok(process) => target.process_id = Some(process.id),
-                Err(_) => match process_records(pool, workspace.id).await {
-                    Ok(records) => {
-                        target.process_id = records
-                            .iter()
-                            .find(|process| {
-                                !ids.contains(&process.id)
-                                    && script_worktree(process) == Some(repo.worktree_name())
-                            })
-                            .map(|process| process.id)
-                    }
-                    Err(_) => target.identity_unconfirmed = true,
-                },
+        let process = match execution_process {
+            Ok(process) => process,
+            Err(_) if targets.is_some() => {
+                return Ok(utils::response::ApiResponse::error(
+                    "Managed DevServer start failed; inspect current process state",
+                ));
             }
+            Err(error) => return Err(error.into()),
+        };
+        if let Some(targets) = &mut targets {
+            targets.scripts[index].process_id = Some(process.id);
         }
-        execution_processes.push(execution_process?);
+        execution_processes.push(process);
     }
 
     Ok(utils::response::ApiResponse::success(
@@ -476,37 +458,35 @@ async fn dispatch_change(
     require_runtime_target(&deployment.db().pool, project, workspace).await?;
     let current = validate(deployment, workspace).await?;
     let mut failure = None;
-    let mut effects_possible = false;
-    let action: Result<(), ApiError> = async {
-        if start {
-            let response = start_managed_observed(deployment, &current, &mut effects_possible, Some(&mut targets)).await?;
-            if !response.is_success() {
-                failure = response.message().map(str::to_owned);
-            }
-        } else {
+    if start {
+        let response = start_managed_observed(deployment, &current, Some(&mut targets)).await?;
+        failure = response.message().map(str::to_owned);
+    } else {
+        let mut stop_attempted = false;
+        let action: Result<(), ApiError> = async {
             let _guard = lock(workspace).await;
             validate(deployment, workspace).await?;
             targets.stop_ids = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
             for &id in &targets.stop_ids {
                 let Some(process) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await? else { continue; };
                 if process.status != ExecutionProcessStatus::Running && deployment.container().script_settled(id).await? { continue; }
-                effects_possible = true;
+                stop_attempted = true;
                 if deployment.container().stop_execution(&process, ExecutionProcessStatus::Killed).await.is_err() {
                     failure = Some("Managed DevServer stop failed; inspect current process state".to_owned());
                 }
             }
+            Ok(())
+        }.await;
+        if let Err(error) = action {
+            if !stop_attempted {
+                return Err(error);
+            }
+            tracing::error!("Managed DevServer stop outcome unconfirmed");
+            failure = Some(
+                "Managed DevServer stop outcome unconfirmed; inspect current process state"
+                    .to_owned(),
+            );
         }
-        Ok(())
-    }.await;
-    if let Err(error) = action {
-        if !effects_possible {
-            return Err(error);
-        }
-        tracing::error!("Managed DevServer action outcome unconfirmed");
-        failure = Some(
-            "Managed DevServer action outcome unconfirmed; inspect current process state"
-                .to_owned(),
-        );
     }
     Ok(ManagedChange {
         project,
@@ -514,37 +494,29 @@ async fn dispatch_change(
         start,
         targets,
         failure,
-        effects_possible,
     })
 }
 
-fn change_failure_diagnostic(effects_possible: bool) -> utils::mcp_error::Diagnostic {
+fn change_failure_diagnostic(start: bool) -> utils::mcp_error::Diagnostic {
     use utils::mcp_error::{Category, Diagnostic, Outcome};
-    Diagnostic::new(
-        if effects_possible {
-            Category::OutcomeUnknown
-        } else {
-            Category::Validation
-        },
-        if effects_possible {
-            Outcome::Unknown
-        } else {
-            Outcome::Failed
-        },
-    )
+    if start {
+        Diagnostic::new(Category::Validation, Outcome::Failed)
+    } else {
+        Diagnostic::new(Category::OutcomeUnknown, Outcome::Unknown)
+    }
 }
 
 #[cfg(test)]
 mod error_contract_tests {
     use super::*;
     #[test]
-    fn mutation_phase_controls_failure_outcome() {
-        let preflight = change_failure_diagnostic(false).value();
-        assert_eq!(preflight["category"], "validation");
-        assert_eq!(preflight["outcome"], "failed");
-        let partial = change_failure_diagnostic(true).value();
-        assert_eq!(partial["outcome"], "unknown");
-        assert_eq!(partial["recovery"], "inspect_receipt_and_state");
+    fn start_failure_and_unconfirmed_stop_have_distinct_outcomes() {
+        let failed_start = change_failure_diagnostic(true).value();
+        assert_eq!(failed_start["category"], "validation");
+        assert_eq!(failed_start["outcome"], "failed");
+        let unconfirmed_stop = change_failure_diagnostic(false).value();
+        assert_eq!(unconfirmed_stop["outcome"], "unknown");
+        assert_eq!(unconfirmed_stop["recovery"], "inspect_receipt_and_state");
     }
 }
 
@@ -582,7 +554,7 @@ async fn http_change(
     observed["observation"] =
         json!("managed process records; application readiness and health are not checked");
     if change.failure.is_some() {
-        observed["error"] = change_failure_diagnostic(change.effects_possible).value();
+        observed["error"] = change_failure_diagnostic(start).value();
     }
     Ok(Json(utils::response::ApiResponse::success(observed)))
 }

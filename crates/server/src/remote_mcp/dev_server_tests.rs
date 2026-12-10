@@ -290,21 +290,19 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
                 .post(format!("http://{address}/api/workspaces/{}/managed-dev-server/start?project_id={}",target.workspace_id,target.project_id))
                 .header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local")
                 .send().await?.error_for_status()?.json().await?;
-            ensure!(ui_partial["data"]["target_state_observed"]==false
+            ensure!(ui_partial["data"]["state"]=="start_failed"
                 && ui_partial["data"]["partial"]==true
                 && ui_partial["data"]["processes"]==evidence["result"]["processes"], "{ui_partial}");
             sqlx::query("UPDATE repos SET dev_server_script=NULL WHERE id IN (?,?)")
                 .bind(repo.id).bind(second.id).execute(&deployment.db().pool).await?;
             let unconfigured = http.value("get_workspace",target_args.clone()).await;
             ensure!(unconfigured["state"]=="running" && unconfigured["partial"]==false, "{unconfigured}");
-            sqlx::query("DELETE FROM workspace_repos WHERE workspace_id=? AND repo_id=?")
-                .bind(target.workspace_id).bind(second.id).execute(&deployment.db().pool).await?;
             let stop_request=Uuid::new_v4();
             let stop_args=json!({"action":"stop","workspace_id":target.workspace_id,"request_id":stop_request});
             let stopping=tokio::time::Instant::now();
             let stop_receipt=http.value("control_dev_server",stop_args.clone()).await;
             println!("remote DevServer confirmed stop: {:?}", stopping.elapsed());
-            ensure!(stop_receipt["status"]=="succeeded" && stop_receipt["result"]["process_tracking_settled"]==true);
+            ensure!(stop_receipt["status"]=="succeeded" && stop_receipt["result"]["state"]=="stopped");
             ensure!(http.value("control_dev_server",stop_args).await["operation_id"]==stop_receipt["operation_id"]);
             let stopped=rpc(&mut stdin,&mut lines,4,"tools/call",json!({"name":"get_workspace","arguments":target_args})).await?;
             let stopped:Value=serde_json::from_str(stopped["content"][0]["text"].as_str().unwrap())?;
@@ -314,6 +312,31 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             drop(stdin); child.wait().await?;
             let count:i64=sqlx::query_scalar("SELECT count(*) FROM execution_processes WHERE run_reason='devserver'").fetch_one(&deployment.db().pool).await?;
             ensure!(count==2,"duplicate start/status/stop must not create processes: {count}");
+
+            // The second repo has no worktree. Spawn fails after the first script starts.
+            sqlx::query("UPDATE repos SET dev_server_script='exec sleep 60' WHERE id IN (?,?)")
+                .bind(repo.id).bind(second.id).execute(&deployment.db().pool).await?;
+            let failing_start = start_args(Uuid::new_v4());
+            let failed = http.call("runtime", "control_dev_server", failing_start.clone()).await;
+            let receipt = &failed["structuredContent"];
+            ensure!(failed["isError"]==true && receipt["status"]=="failed"
+                && receipt["result"]["accepted"]==false && receipt["result"]["partial"]==true, "{failed}");
+            let processes = receipt["result"]["processes"].as_array().unwrap();
+            ensure!(processes.iter().any(|p|p["repository_id"]==json!(second.id)
+                && p["confirmation"]=="failed" && p.get("process_id").is_none()), "{receipt}");
+            let projected = http.value("get_workspace",json!({"workspace_id":target.workspace_id,"section":"dev_server"})).await;
+            ensure!(projected["processes"].as_array().unwrap().iter().any(|p|p["status"]=="failed"), "{projected}");
+            let replay = http.call("runtime", "control_dev_server", failing_start).await;
+            ensure!(replay["structuredContent"]["operation_id"]==receipt["operation_id"], "{replay}");
+            let retry = http.call("runtime", "control_dev_server", start_args(Uuid::new_v4())).await;
+            ensure!(retry["isError"]==true && retry["structuredContent"]["result"]["processes"]==receipt["result"]["processes"], "{retry}");
+            let count:i64=sqlx::query_scalar("SELECT count(*) FROM execution_processes WHERE run_reason='devserver'").fetch_one(&deployment.db().pool).await?;
+            ensure!(count==4,"start after partial spawn failure must reuse the running process: {count}");
+            sqlx::query("DELETE FROM workspace_repos WHERE workspace_id=? AND repo_id=?")
+                .bind(target.workspace_id).bind(second.id).execute(&deployment.db().pool).await?;
+
+            let stopped = http.value("control_dev_server",json!({"action":"stop","workspace_id":target.workspace_id,"request_id":Uuid::new_v4()})).await;
+            ensure!(stopped["status"]=="succeeded" && stopped["result"]["state"]=="stopped", "{stopped}");
             if matches!(std::env::var("LVK_DEV_SERVER_REAL_AGENT").as_deref(),Ok("1"|"approval")) {
                 let approval_only=std::env::var("LVK_DEV_SERVER_REAL_AGENT").as_deref()==Ok("approval");
                 use executors::{profile::ExecutorConfig,executors::BaseCodingAgent};
@@ -363,7 +386,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
                 println!("PASS real LVK Codex Session via agent-process-host called stdio get_workspace(section=dev_server); agent_run_id={run_id}");
                 }
             }
-            println!("PASS real stdio catalog/start/status/stop; remote HTTP catalog/scope/target/receipt/concurrent-start/shared-state; managed process count=2 across two cold starts and cleanup settled");
+            println!("PASS real stdio catalog/start/status/stop; remote HTTP catalog/scope/target/receipt/concurrent-start/shared-state; two cold starts, partial spawn failure with no duplicate on replay/retry, and cleanup settled");
             anyhow::Ok(())
         }.await;
     // Always clean up our fixture's managed scripts before cancelling the host.

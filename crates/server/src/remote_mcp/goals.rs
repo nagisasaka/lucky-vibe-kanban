@@ -1,6 +1,4 @@
 //! Goal and Run controls adapt the existing UI command/follow-up paths.
-use std::sync::{Arc, Mutex};
-
 use anyhow::ensure;
 use db::models::session::Session;
 use deployment::Deployment;
@@ -290,16 +288,9 @@ async fn run_end(pool: &SqlitePool, target: &Target, command: Uuid) -> Observati
     Observation::Pending(value)
 }
 
-#[derive(Clone, Copy, sqlx::FromRow)]
-struct GoalCursor {
-    last_run_attempt_id: Uuid,
-    last_event_sequence: i64,
-}
-
 async fn goal_transition(
     pool: &SqlitePool,
     target: &Target,
-    cursor: GoalCursor,
     action: Action,
     command: Uuid,
 ) -> Observation {
@@ -307,46 +298,23 @@ async fn goal_transition(
     let mut value = json!({"run_id":target.agent_run_id,"session_id":target.session_id,
         "command_id":command,"action":if pause {"pause"} else {"clear"},
         "instruction_accepted":true,"goal_transition_confirmed":false});
-    let row = sqlx::query(
-        "SELECT r.status, json_extract(s.state_json,'$.goal.status') AS goal_status,
-           json_type(s.state_json,'$.goal') = 'object' AS goal_present,
-           (r.projection_status='current' AND s.projection_status='current') AS projection_current,
-           EXISTS(SELECT 1 FROM agent_events e WHERE e.agent_run_id=r.id
-             AND e.run_attempt_id=? AND e.sequence>? AND e.sequence<=s.last_event_sequence
-             AND json_extract(e.event_envelope,'$.payload.type')=?
-             AND (?=0 OR json_extract(e.event_envelope,'$.payload.data.goal.status')='paused')) AS evidence
-         FROM agent_runs r JOIN agent_run_state s ON s.agent_run_id=r.id
-         WHERE r.id=? AND s.last_run_attempt_id=?",
-    )
-    .bind(cursor.last_run_attempt_id)
-    .bind(cursor.last_event_sequence)
-    .bind(if pause { "goal_updated" } else { "goal_cleared" })
-    .bind(pause)
-    .bind(target.agent_run_id)
-    .bind(cursor.last_run_attempt_id)
-    .fetch_optional(pool)
-    .await;
-    let Ok(Some(row)) = row else {
+    let Ok(state) = observation(pool, target, None).await else {
         return Observation::Unconfirmed(value);
     };
-    let Ok(true) = row.try_get::<bool, _>("projection_current") else {
+    if state["projection_status"] != "current" || state["state_projection_status"] != "current" {
         return Observation::Unconfirmed(value);
-    };
-    let goal_status = row.get::<Option<String>, _>("goal_status");
-    let goal_present = row.get::<Option<bool>, _>("goal_present").unwrap_or(false);
-    value["run_status"] = json!(row.get::<String, _>("status"));
-    value["goal_status"] = json!(goal_status);
-    value["goal_present"] = json!(goal_present);
+    }
+    value["run_status"] = state["run_status"].clone();
+    value["goal_status"] = state["goal_status"].clone();
+    value["goal_present"] = state["goal_present"].clone();
     let reached = if pause {
-        goal_status.as_deref() == Some("paused")
+        state["goal_status"] == "paused"
     } else {
-        !goal_present
+        state["goal_present"] == false
     };
-    if reached && row.get::<bool, _>("evidence") {
+    if reached {
         value["goal_transition_confirmed"] = json!(true);
         Observation::Reached(value)
-    } else if reached {
-        Observation::Unconfirmed(value)
     } else {
         Observation::Pending(value)
     }
@@ -397,32 +365,18 @@ pub(super) async fn call(
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let pool = remote.pool.clone();
-    let pending = matches!(action, Action::Cancel).then(|| Arc::new(Mutex::new(None)));
-    let pending_in_operation = pending.clone();
-    let mut response = remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation, deadline| async move {
+    remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation, deadline| async move {
         if validate(&pool,&target,action,&revision).await.is_err() {
             return ("failed",json!({"code":"goal_state_conflict","message":"Refresh get_run; target, revision or lifecycle changed"}));
         }
-        let cursor = if matches!(action, Action::Pause | Action::Clear) {
-            let cursor = sqlx::query_as::<_, GoalCursor>("SELECT last_run_attempt_id,last_event_sequence FROM agent_run_state WHERE agent_run_id=? AND last_run_attempt_id IS NOT NULL")
-                .bind(target.agent_run_id).fetch_optional(&pool).await;
-            let Ok(Some(cursor)) = cursor else {
-                return ("failed",json!({"code":"goal_projection_unavailable"}));
-            };
-            Some(cursor)
-        } else {
-            None
-        };
         match runtime.goal(target.clone(),operation,action,revision).await {
             Ok(_) if matches!(action, Action::Cancel) => {
-                operations::confirm_with_pending(
-                    deadline, || run_end(&pool, &target, operation), pending_in_operation.as_deref(),
-                ).await
+                operations::confirm(deadline, || run_end(&pool, &target, operation)).await
+            }
+            Ok(_) if matches!(action, Action::Pause | Action::Clear) => {
+                operations::confirm(deadline, || goal_transition(&pool, &target, action, operation)).await
             }
             Ok(mut value) => {
-                if let Some(cursor) = cursor {
-                    return operations::confirm(deadline, || goal_transition(&pool, &target, cursor, action, operation)).await;
-                }
                 value["action"] = json!("resume");
                 ("succeeded",value)
             }
@@ -439,11 +393,7 @@ pub(super) async fn call(
                 ("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_run before a new request; delivery may already have occurred"}))
             }
         }
-    }).await?;
-    if let Some(pending) = pending {
-        operations::include_pending_at_timeout(&mut response, &pending);
-    }
-    Ok(response)
+    }).await
 }
 
 #[cfg(test)]
