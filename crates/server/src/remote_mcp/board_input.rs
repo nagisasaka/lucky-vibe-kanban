@@ -54,7 +54,6 @@ pub(super) fn accepts_keys(name: &str) -> bool {
                 | "get_workspace"
                 | "start_session"
                 | "list_models"
-                | "get_token_usage"
                 | "control_dev_server"
         )
 }

@@ -1,6 +1,6 @@
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, BufRead, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -21,6 +21,7 @@ pub const NATIVE_AUDIT_SCHEMA_VERSION: u16 = 1;
 pub use workspace_utils::native_audit::NATIVE_AUDIT_ROOT_RELATIVE;
 pub const NATIVE_AUDIT_MANIFEST_FILE: &str = "manifest.json";
 pub const NATIVE_AUDIT_FRAMES_FILE: &str = "frames.jsonl";
+pub const NATIVE_AUDIT_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// Bounded, sequential verification for a confirmed-dead process host. This
 /// verifies existing Audit evidence; it does not rebuild product projections.
@@ -60,17 +61,14 @@ impl NativeAuditEvidenceReader {
     fn next(&mut self) -> Result<bool, NativeAuditError> {
         // Same hard ceiling as host transport; one malformed line must not
         // allocate unbounded memory during restart recovery.
-        const LIMIT: u64 = 64 * 1024 * 1024;
         let mut line = Vec::new();
-        self.reader
-            .by_ref()
-            .take(LIMIT + 1)
-            .read_until(b'\n', &mut line)?;
-        if line.is_empty() {
-            return Ok(false);
-        }
-        if line.len() as u64 > LIMIT || line.last() != Some(&b'\n') {
-            return Err(NativeAuditError::TruncatedFrame);
+        match read_frame_line(&mut self.reader, &mut line, NATIVE_AUDIT_FRAME_BYTES) {
+            Ok(false) => return Ok(false),
+            Ok(true) => {}
+            Err(NativeAuditError::ReadBudgetExceeded) => {
+                return Err(NativeAuditError::TruncatedFrame);
+            }
+            Err(error) => return Err(error),
         }
         let frame: NativeAuditFrame = serde_json::from_slice(&line)?;
         frame.validate(self.sequence + 1)?;
@@ -120,6 +118,24 @@ impl NativeAuditEvidenceReader {
         }
         Ok(())
     }
+}
+
+fn read_frame_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    byte_limit: usize,
+) -> Result<bool, NativeAuditError> {
+    line.clear();
+    if Read::take(reader, (byte_limit as u64).saturating_add(1)).read_until(b'\n', line)? == 0 {
+        return Ok(false);
+    }
+    if line.len() > byte_limit {
+        return Err(NativeAuditError::ReadBudgetExceeded);
+    }
+    if !line.ends_with(b"\n") {
+        return Err(NativeAuditError::TruncatedFrame);
+    }
+    Ok(true)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,7 +249,7 @@ impl NativeAuditFrame {
         Ok(payload)
     }
 
-    fn validate(&self, expected_sequence: u64) -> Result<(), NativeAuditError> {
+    fn validate(&self, expected_sequence: u64) -> Result<Vec<u8>, NativeAuditError> {
         if self.audit_format_version != NATIVE_AUDIT_SCHEMA_VERSION {
             return Err(NativeAuditError::UnsupportedVersion {
                 provided: self.audit_format_version,
@@ -246,7 +262,7 @@ impl NativeAuditFrame {
                 actual: self.sequence,
             });
         }
-        self.payload_bytes().map(|_| ())
+        self.payload_bytes()
     }
 }
 
@@ -395,6 +411,8 @@ pub enum NativeAuditError {
     },
     #[error("audit frames checksum mismatch: expected {expected}, got {actual}")]
     StreamChecksumMismatch { expected: String, actual: String },
+    #[error("audit record exceeds the read budget")]
+    ReadBudgetExceeded,
     #[error("audit frame stream is truncated")]
     TruncatedFrame,
     #[error("audit manifest is partial or still open")]
@@ -856,10 +874,39 @@ impl AuditBundle {
 
     pub fn read(directory: impl AsRef<Path>) -> Result<Self, NativeAuditError> {
         let directory = directory.as_ref().to_path_buf();
-        let manifest_path = directory.join(NATIVE_AUDIT_MANIFEST_FILE);
-        let frames_path = directory.join(NATIVE_AUDIT_FRAMES_FILE);
-        let manifest: NativeAuditManifest = serde_json::from_slice(&fs::read(&manifest_path)?)
-            .map_err(|_| NativeAuditError::PartialManifest)?;
+        let manifest = Self::read_manifest(&directory)?;
+        let mut frames = Vec::new();
+        Self::visit_frames(
+            &directory,
+            &manifest,
+            usize::MAX,
+            || Ok(()),
+            |frame, _| {
+                frames.push(frame);
+                Ok(())
+            },
+        )?;
+        Ok(Self {
+            directory,
+            manifest,
+            frames,
+        })
+    }
+
+    pub fn read_manifest(directory: &Path) -> Result<NativeAuditManifest, NativeAuditError> {
+        let bytes = fs::read(directory.join(NATIVE_AUDIT_MANIFEST_FILE))?;
+        serde_json::from_slice(&bytes).map_err(|_| NativeAuditError::PartialManifest)
+    }
+
+    /// Visits individual verified frames. Publish derived state only after this
+    /// returns successfully: the last frame or stream digest can still fail.
+    pub fn visit_frames(
+        directory: &Path,
+        manifest: &NativeAuditManifest,
+        frame_byte_limit: usize,
+        mut check: impl FnMut() -> io::Result<()>,
+        mut visit: impl FnMut(NativeAuditFrame, &[u8]) -> Result<(), NativeAuditError>,
+    ) -> Result<(), NativeAuditError> {
         if !matches!(
             manifest.integrity_status,
             NativeAuditIntegrityStatus::Complete | NativeAuditIntegrityStatus::Recovered
@@ -872,43 +919,40 @@ impl AuditBundle {
                 current: NATIVE_AUDIT_SCHEMA_VERSION,
             });
         }
-        let bytes = fs::read(&frames_path)?;
-        if !bytes.is_empty() && !bytes.ends_with(b"\n") {
-            return Err(NativeAuditError::TruncatedFrame);
-        }
+        let mut reader = BufReader::new(File::open(directory.join(NATIVE_AUDIT_FRAMES_FILE))?);
+        let mut line = Vec::new();
         let mut stream_hasher = Sha256::new();
-        let mut frames = Vec::new();
-        let mut sequence = 1;
-        for raw_line in bytes.split_inclusive(|byte| *byte == b'\n') {
-            if raw_line == b"\n" {
+        let mut count = 0;
+        loop {
+            check()?;
+            if !read_frame_line(&mut reader, &mut line, frame_byte_limit)? {
+                break;
+            }
+            let record = &line[..line.len() - 1];
+            if record.is_empty() {
                 continue;
             }
-            stream_hasher.update(raw_line);
-            let line = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
-            let frame: NativeAuditFrame = serde_json::from_slice(line)
-                .map_err(|_| NativeAuditError::MalformedFrame(sequence))?;
-            frame.validate(sequence)?;
-            sequence += 1;
-            frames.push(frame);
+            stream_hasher.update(&line);
+            count += 1;
+            let frame: NativeAuditFrame = serde_json::from_slice(record)
+                .map_err(|_| NativeAuditError::MalformedFrame(count))?;
+            let payload = frame.validate(count)?;
+            visit(frame, &payload)?;
         }
-        if manifest.frame_count != frames.len() as u64
-            || manifest.first_sequence != frames.first().map(|frame| frame.sequence)
-            || manifest.last_sequence != frames.last().map(|frame| frame.sequence)
+        if manifest.frame_count != count
+            || manifest.first_sequence != (count > 0).then_some(1)
+            || manifest.last_sequence != (count > 0).then_some(count)
         {
-            return Err(NativeAuditError::MalformedFrame(sequence));
+            return Err(NativeAuditError::MalformedFrame(count + 1));
         }
         let actual_checksum = hex_digest(&stream_hasher);
         if manifest.final_checksum.as_deref() != Some(actual_checksum.as_str()) {
             return Err(NativeAuditError::StreamChecksumMismatch {
-                expected: manifest.final_checksum.unwrap_or_default(),
+                expected: manifest.final_checksum.clone().unwrap_or_default(),
                 actual: actual_checksum,
             });
         }
-        Ok(Self {
-            directory,
-            manifest,
-            frames,
-        })
+        Ok(())
     }
 
     pub fn manifest(&self) -> &NativeAuditManifest {
@@ -1188,6 +1232,77 @@ mod tests {
             mapper_version: "mapper-1".to_string(),
             created_at: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
         }
+    }
+
+    #[test]
+    fn sequential_reader_checks_record_budget_and_stream_integrity_above_old_size_limit() {
+        let root = tempdir().unwrap();
+        let mut writer = NativeAuditWriter::create_in(root.path(), metadata()).unwrap();
+        let payload = vec![b'x'; 1536 * 1024];
+        for _ in 0..17 {
+            writer
+                .append_native_output(
+                    NativeAuditChannel::Stdout,
+                    "text/plain",
+                    Uuid::nil(),
+                    &payload,
+                )
+                .unwrap();
+        }
+        let manifest = writer.close().unwrap();
+        let path = root.path().join(&manifest.frames_relative_path);
+        let directory = path.parent().unwrap();
+        assert!(path.metadata().unwrap().len() > 32 * 1024 * 1024);
+        let mut seen = 0;
+        let verified = AuditBundle::visit_frames(
+            directory,
+            &manifest,
+            3 * 1024 * 1024,
+            || Ok(()),
+            |frame, bytes| {
+                seen += 1;
+                assert_eq!(frame.sequence, seen);
+                assert_eq!(bytes, payload);
+                Ok(())
+            },
+        );
+        assert!(verified.is_ok());
+        assert_eq!(seen, 17);
+
+        assert!(matches!(
+            AuditBundle::visit_frames(
+                directory,
+                &manifest,
+                1024 * 1024,
+                || Ok(()),
+                |_, _| unreachable!()
+            ),
+            Err(NativeAuditError::ReadBudgetExceeded)
+        ));
+        let mut mismatched = manifest.clone();
+        mismatched.final_checksum = Some("incorrect checksum".into());
+        assert!(matches!(
+            AuditBundle::visit_frames(
+                directory,
+                &mismatched,
+                3 * 1024 * 1024,
+                || Ok(()),
+                |_, _| Ok(())
+            ),
+            Err(NativeAuditError::StreamChecksumMismatch { .. })
+        ));
+        let file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(file.metadata().unwrap().len() - 1).unwrap();
+        assert!(matches!(
+            AuditBundle::visit_frames(
+                directory,
+                &manifest,
+                3 * 1024 * 1024,
+                || Ok(()),
+                |_, _| Ok(())
+            ),
+            Err(NativeAuditError::TruncatedFrame)
+        ));
     }
 
     #[test]

@@ -1,38 +1,34 @@
 //! Bounded, read-only accounting from explicitly selected Native Audit streams.
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, ensure};
 use executors::runtime::{NativeAuditChannel, NativeAuditReader};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::Row;
 use uuid::Uuid;
 
-use super::{
-    Remote,
-    read::{arguments, definition},
-};
+use super::read::definition;
 
+mod query;
 pub(crate) mod workspace;
 
+pub(super) use query::call;
+
 const MAX_STREAM_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_RUNS: usize = 10;
-const MAX_STREAMS: usize = 20;
-const MAX_THREADS_PER_STREAM: usize = 256;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    project_id: Uuid,
-    workspace_id: Uuid,
+    /// Non-empty list of distinct LVK Run UUIDs.
     run_ids: Vec<Uuid>,
+    /// Repeat the same Run IDs with the previous numeric next_cursor.
+    cursor: Option<usize>,
 }
 
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
         "get_token_usage",
-        "Read partial Codex token accounting for up to 10 runs in one Workspace, including bounded prior audit evidence. Never returns audit frame contents.",
+        "Compare recorded token usage by Run. Each row includes partial totals, parent, child and model usage where known, and missing reasons. Claude Code returns only parent-turn usage; model and child-agent usage are unknown. Use next_cursor with the same Run IDs for more Runs. Audit frame contents are never returned. For provider account quota, use get_provider_usage.",
     )
 }
 
@@ -109,10 +105,10 @@ struct Stream {
     started_at: Option<chrono::DateTime<chrono::Utc>>,
     closed_at: Option<chrono::DateTime<chrono::Utc>>,
     turn_override_seen: bool,
-    thread_limit_reached: bool,
     malformed_observation: bool,
     incomplete_audit: bool,
 }
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -126,10 +122,6 @@ fn safe_id(v: &Value) -> Option<&str> {
 }
 
 fn observe_child(s: &mut Stream, id: &str, spawned: bool, model: &Value) {
-    if !s.threads.contains_key(id) && s.threads.len() >= MAX_THREADS_PER_STREAM {
-        s.thread_limit_reached = true;
-        return;
-    }
     let t = s.threads.entry(id.to_owned()).or_default();
     t.role = Some("child");
     // A spawn whose notification follows the first usage can establish a zero
@@ -149,25 +141,6 @@ fn observe(s: &mut Stream, v: &Value) {
 
 fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc>>) {
     let method = v["method"].as_str().unwrap_or("");
-    // Bound the number of thread records returned even for large, valid audits.
-    let candidate = match method {
-        "thread/started" => safe_id(&v["params"]["thread"]["id"]),
-        "thread/settings/updated"
-        | "thread/tokenUsage/updated"
-        | "turn/started"
-        | "turn/completed" => safe_id(&v["params"]["threadId"]),
-        "item/started" if v["params"]["item"]["type"] == "subAgentActivity" => {
-            safe_id(&v["params"]["item"]["agentThreadId"])
-        }
-        "" => safe_id(&v["result"]["thread"]["id"]),
-        _ => None,
-    };
-    if let Some(id) = candidate {
-        if !s.threads.contains_key(id) && s.threads.len() >= MAX_THREADS_PER_STREAM {
-            s.thread_limit_reached = true;
-            return;
-        }
-    }
     // Only a provider's thread result/notification is model evidence, never launch requests.
     let thread = if method == "thread/started" {
         &v["params"]["thread"]
@@ -254,7 +227,7 @@ fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc
         }
     }
     if matches!(method, "turn/started" | "turn/completed") {
-        if let Some(id) = candidate {
+        if let Some(id) = safe_id(&params["threadId"]) {
             s.threads.entry(id.to_owned()).or_default();
         } else {
             s.malformed_observation = true;
@@ -354,174 +327,76 @@ fn audit_range(
         finished.unwrap_or(audit_end).max(audit_end),
     ))
 }
-fn ranges_overlap(a: (f64, f64), b: (f64, f64)) -> bool {
-    a.0 <= b.1 && b.0 <= a.1
+
+#[derive(Default)]
+struct CodexScan {
+    stream: Stream,
+    launch: Option<(Value, bool)>,
+    started_threads: BTreeSet<String>,
 }
 
-// Candidate session history is bounded and only the immediate predecessor's
-// audit frames are read. Database reservation times widen, never narrow, the
-// validated audit interval; SQLite timestamps are normalised numerically.
-async fn session_boundary(
-    pool: &sqlx::SqlitePool,
-    root: &std::path::Path,
-    session: Uuid,
-    attempt: Uuid,
-    target_start: f64,
-    target_end: f64,
-) -> anyhow::Result<(Option<&'static str>, Option<Stream>)> {
-    let rows = sqlx::query("SELECT r.id AS run_id,a.id AS attempt_id,n.integrity_status,(julianday(a.created_at)-2440587.5)*86400.0 AS reserved,(julianday(a.started_at)-2440587.5)*86400.0 AS started,(julianday(a.finished_at)-2440587.5)*86400.0 AS finished FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id LEFT JOIN native_audit_streams n ON n.run_attempt_id=a.id WHERE r.session_id=? ORDER BY julianday(a.created_at),a.rowid LIMIT 51")
-        .bind(session).fetch_all(pool).await?;
-    if rows.len() > 50 {
-        return Ok((Some("session_history_limit"), None));
-    }
-    let mut predecessor: Option<(f64, Uuid, Uuid)> = None;
-    for row in rows {
-        let other: Uuid = row.try_get("attempt_id")?;
-        if other == attempt {
-            continue;
-        }
-        let run: Uuid = row.try_get("run_id")?;
-        let reserved: Option<f64> = row.try_get("reserved")?;
-        let Some(reserved) = reserved else {
-            return Ok((Some("invalid_sql_time"), None));
-        };
-        let later_by_sql = reserved > target_end + 0.01;
-        let status: Option<String> = row.try_get("integrity_status")?;
-        let dir = root.join(utils::native_audit::attempt_relative_dir(
-            session, run, other,
-        ));
-        let manifest_path = dir.join("manifest.json");
-        if std::fs::metadata(&manifest_path).map_or(true, |m| m.len() > 1024 * 1024) {
-            if later_by_sql {
-                continue;
-            }
-            return Ok((Some("other_manifest_missing"), None));
-        }
-        let manifest: executors::runtime::NativeAuditManifest = match std::fs::read(&manifest_path)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-        {
-            Some(m) => m,
-            None => return Ok((Some("other_manifest_invalid"), None)),
-        };
-        if manifest.session_id != session
-            || manifest.agent_run_id != run
-            || manifest.run_attempt_id != other
-            || manifest.provider_id != "codex"
-        {
-            return Ok((Some("other_manifest_identity"), None));
-        }
-        let audit_start = manifest.created_at.timestamp_millis() as f64 / 1000.0;
-        if reserved > audit_start + 2.0 {
-            return Ok((Some("sql_manifest_time_conflict"), None));
-        }
-        if !matches!(status.as_deref(), Some("complete" | "recovered")) {
-            if later_by_sql && audit_start > target_end {
-                continue;
-            }
-            return Ok((Some("other_audit_incomplete"), None));
-        }
+impl CodexScan {
+    fn observe(
+        &mut self,
+        channel: &NativeAuditChannel,
+        time: chrono::DateTime<chrono::Utc>,
+        bytes: &[u8],
+    ) {
         if !matches!(
-            manifest.integrity_status,
-            executors::runtime::NativeAuditIntegrityStatus::Complete
-                | executors::runtime::NativeAuditIntegrityStatus::Recovered
-        ) {
-            return Ok((Some("other_manifest_integrity"), None));
-        }
-        let Some(closed) = manifest.closed_at else {
-            return Ok((Some("other_audit_incomplete"), None));
-        };
-        let audit_end = closed.timestamp_millis() as f64 / 1000.0;
-        let started: Option<f64> = row.try_get("started")?;
-        let finished: Option<f64> = row.try_get("finished")?;
-        let (other_start, other_end) =
-            match audit_range(Some(reserved), started, finished, audit_start, audit_end) {
-                Ok(range) => range,
-                Err(reason) => return Ok((Some(reason), None)),
-            };
-        if ranges_overlap((other_start, other_end), (target_start, target_end)) {
-            return Ok((Some("overlapping_attempt"), None));
-        }
-        if other_end < target_start && predecessor.as_ref().is_none_or(|p| other_end > p.0) {
-            predecessor = Some((other_end, run, other));
-        }
-    }
-    let Some((_, run, prior)) = predecessor else {
-        return Ok((None, None));
-    };
-    let dir = root.join(utils::native_audit::attempt_relative_dir(
-        session, run, prior,
-    ));
-    if std::fs::metadata(dir.join("frames.jsonl")).map_or(true, |m| m.len() > MAX_STREAM_BYTES) {
-        return Ok((Some("prior_audit_missing_or_too_large"), None));
-    }
-    let audit = match NativeAuditReader::read(dir) {
-        Ok(a) => a,
-        Err(_) => return Ok((Some("prior_audit_integrity"), None)),
-    };
-    Ok((None, Some(scan(&audit))))
-}
-
-fn scan(audit: &NativeAuditReader) -> Stream {
-    let m = audit.manifest();
-    let mut stream = Stream {
-        started_at: Some(m.created_at),
-        closed_at: m.closed_at,
-        ..Stream::default()
-    };
-    let mut launch: Option<(Value, bool)> = None;
-    let mut started_threads = BTreeSet::new();
-    for frame in audit.frames() {
-        if !matches!(
-            frame.channel,
+            channel,
             NativeAuditChannel::Stdout
                 | NativeAuditChannel::Stdin
                 | NativeAuditChannel::NativeInput
         ) {
-            continue;
+            return;
         }
-        if let Ok(bytes) = frame.payload_bytes() {
-            if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
-                if frame.channel == NativeAuditChannel::NativeInput {
-                    stream.initial_launch = v["intent"] == "initial"
-                        && v.get("provider_session").is_some_and(Value::is_null);
-                } else if frame.channel == NativeAuditChannel::Stdout {
-                    if v["method"] == "thread/started"
-                        && let Some(id) = safe_id(&v["params"]["thread"]["id"])
-                        && started_threads.len() < MAX_THREADS_PER_STREAM
-                    {
-                        started_threads.insert(id.to_owned());
+        let Ok(v) = serde_json::from_slice::<Value>(bytes) else {
+            return;
+        };
+        let stream = &mut self.stream;
+        match channel {
+            NativeAuditChannel::NativeInput => {
+                stream.initial_launch = v["intent"] == "initial"
+                    && v.get("provider_session").is_some_and(Value::is_null);
+            }
+            NativeAuditChannel::Stdout => {
+                if !stream.root_verified
+                    && v["method"] == "thread/started"
+                    && let Some(id) = safe_id(&v["params"]["thread"]["id"])
+                {
+                    self.started_threads.insert(id.to_owned());
+                }
+                // Some hosts omit internal app-server requests from stdin.
+                if !stream.root_verified
+                    && v.get("id").is_some_and(|id| !id.is_null())
+                    && self
+                        .launch
+                        .as_ref()
+                        .is_none_or(|(id, _)| v.get("id") == Some(id))
+                    && let Some(thread) = safe_id(&v["result"]["thread"]["id"])
+                {
+                    stream.root = Some(thread.to_owned());
+                    stream.root_verified = true;
+                    if self.launch.as_ref().is_some_and(|(_, start)| !start) {
+                        stream.initial_launch = false;
                     }
-                    // The host can omit internal app-server requests from stdin.
-                    // Like AgentScope, use the first thread control reply in that case.
-                    if !stream.root_verified
-                        && v.get("id").is_some_and(|id| !id.is_null())
-                        && launch
-                            .as_ref()
-                            .is_none_or(|(id, _)| v.get("id") == Some(id))
-                        && let Some(thread) = safe_id(&v["result"]["thread"]["id"])
+                    if stream.initial_launch
+                        && (self.launch.is_some() || self.started_threads.contains(thread))
                     {
-                        stream.root = Some(thread.to_owned());
-                        stream.root_verified = true;
-                        if launch.as_ref().is_some_and(|(_, start)| !start) {
-                            stream.initial_launch = false;
-                        }
-                        if stream.initial_launch
-                            && (launch.is_some() || started_threads.contains(thread))
-                            && (stream.threads.contains_key(thread)
-                                || stream.threads.len() < MAX_THREADS_PER_STREAM)
-                        {
-                            stream
-                                .threads
-                                .entry(thread.to_owned())
-                                .or_default()
-                                .mark_fresh();
-                        }
+                        stream
+                            .threads
+                            .entry(thread.to_owned())
+                            .or_default()
+                            .mark_fresh();
                     }
-                    observe_at(&mut stream, &v, Some(frame.timestamp));
-                } else if matches!(v["method"].as_str(), Some("thread/start" | "thread/resume")) {
-                    if let Some(id) = v.get("id").filter(|id| !id.is_null()) {
-                        launch = Some((id.clone(), v["method"] == "thread/start"));
+                    self.started_threads.clear();
+                }
+                observe_at(stream, &v, Some(time));
+            }
+            NativeAuditChannel::Stdin => {
+                if matches!(v["method"].as_str(), Some("thread/start" | "thread/resume")) {
+                    if let Some(id) = v.get("id").filter(|id| id.is_string() || id.is_number()) {
+                        self.launch = Some((id.clone(), v["method"] == "thread/start"));
                     }
                 } else if v["method"] == "turn/start"
                     && ["model", "collaborationMode"]
@@ -531,9 +406,22 @@ fn scan(audit: &NativeAuditReader) -> Stream {
                     stream.turn_override_seen = true;
                 }
             }
+            _ => {}
         }
     }
-    stream
+}
+
+fn scan(audit: &NativeAuditReader) -> Stream {
+    let m = audit.manifest();
+    let mut scan = CodexScan::default();
+    for frame in audit.frames() {
+        if let Ok(bytes) = frame.payload_bytes() {
+            scan.observe(&frame.channel, frame.timestamp, &bytes);
+        }
+    }
+    scan.stream.started_at = Some(m.created_at);
+    scan.stream.closed_at = m.closed_at;
+    scan.stream
 }
 
 fn apply_boundary(t: &mut Thread, prior: Option<&Thread>) -> &'static str {
@@ -567,175 +455,20 @@ fn apply_boundary(t: &mut Thread, prior: Option<&Thread>) -> &'static str {
     "baseline_discontinuous"
 }
 
-fn attributable(t: &Thread, baseline: &str, exclusion: Option<&str>, has_prior: bool) -> bool {
-    if exclusion.is_some()
-        || matches!(
-            baseline,
-            "baseline_discontinuous" | "new_thread_conflict" | "prior_invalid" | "prior_missing"
-        )
-        || (has_prior && baseline == "unknown_baseline")
+fn attributable(t: &Thread, baseline: &str, has_prior: bool) -> bool {
+    if matches!(
+        baseline,
+        "baseline_discontinuous" | "new_thread_conflict" | "prior_invalid" | "prior_missing"
+    ) || (has_prior && baseline == "unknown_baseline")
     {
         return false;
     }
     t.fresh || t.observations >= 2 || baseline == "prior_verified_increment"
 }
 
-pub(super) async fn call(remote: &Remote, value: Value) -> anyhow::Result<Value> {
-    call_in_root(remote, value, utils::assets::asset_dir_path()?).await
-}
-
-async fn call_in_root(
-    remote: &Remote,
-    value: Value,
-    root: std::path::PathBuf,
-) -> anyhow::Result<Value> {
-    let args: Args = arguments(value)?;
-    remote
-        .require_runtime_workspace(args.project_id, args.workspace_id)
-        .await?;
-    ensure!(
-        !args.run_ids.is_empty() && args.run_ids.len() <= MAX_RUNS,
-        "Select 1 to 10 runs"
-    );
-    let unique: BTreeSet<_> = args.run_ids.iter().copied().collect();
-    ensure!(unique.len() == args.run_ids.len(), "Duplicate run IDs");
-    let mut streams: Vec<(
-        Uuid,
-        Uuid,
-        Uuid,
-        Option<&'static str>,
-        Option<Stream>,
-        Stream,
-    )> = Vec::new();
-    let mut missing = Vec::new();
-    for run in &args.run_ids {
-        let session: Option<Uuid> =
-            sqlx::query_scalar("SELECT session_id FROM agent_runs WHERE id=? AND workspace_id=?")
-                .bind(run)
-                .bind(args.workspace_id)
-                .fetch_optional(&remote.pool)
-                .await?;
-        let session = session.context("Run does not belong to selected Workspace")?;
-        let rows=sqlx::query("SELECT a.id, n.integrity_status,(julianday(a.created_at)-2440587.5)*86400.0 AS reserved,(julianday(a.started_at)-2440587.5)*86400.0 AS started,(julianday(a.finished_at)-2440587.5)*86400.0 AS finished FROM agent_run_attempts a LEFT JOIN native_audit_streams n ON n.run_attempt_id=a.id WHERE a.agent_run_id=? ORDER BY a.attempt_number").bind(run).fetch_all(&remote.pool).await?;
-        ensure!(
-            streams.len() + missing.len() + rows.len() <= MAX_STREAMS,
-            "Too many attempts; select fewer runs"
-        );
-        if rows.is_empty() {
-            missing.push(json!({"run_id":run,"reason":"no_attempt"}));
-        }
-        for row in rows {
-            let attempt: Uuid = row.try_get("id")?;
-            let status: Option<String> = row.try_get("integrity_status")?;
-            let dir = root.join(utils::native_audit::attempt_relative_dir(
-                session, *run, attempt,
-            ));
-            if !matches!(status.as_deref(), Some("complete" | "recovered"))
-                || std::fs::metadata(dir.join("frames.jsonl"))
-                    .map_or(true, |m| m.len() > MAX_STREAM_BYTES)
-            {
-                missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"audit_missing_incomplete_or_too_large"}));
-                continue;
-            }
-            let audit = match NativeAuditReader::read(&dir) {
-                Ok(x) => x,
-                Err(_) => {
-                    missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"audit_integrity_failed"}));
-                    continue;
-                }
-            };
-            let m = audit.manifest();
-            if m.session_id != session
-                || m.agent_run_id != *run
-                || m.run_attempt_id != attempt
-                || m.provider_id != "codex"
-            {
-                missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"audit_identity_or_provider"}));
-                continue;
-            }
-            let Some(closed) = m.closed_at else {
-                missing
-                    .push(json!({"run_id":run,"attempt_id":attempt,"reason":"audit_incomplete"}));
-                continue;
-            };
-            let reserved: Option<f64> = row.try_get("reserved")?;
-            let started: Option<f64> = row.try_get("started")?;
-            let finished: Option<f64> = row.try_get("finished")?;
-            let audit_start = m.created_at.timestamp_millis() as f64 / 1000.0;
-            let audit_end = closed.timestamp_millis() as f64 / 1000.0;
-            let (exclusion, prior) =
-                match audit_range(reserved, started, finished, audit_start, audit_end) {
-                    Err(reason) => (Some(reason), None),
-                    Ok((start, end)) => {
-                        session_boundary(&remote.pool, &root, session, attempt, start, end).await?
-                    }
-                };
-            let stream = scan(&audit);
-            if stream.malformed_observation {
-                missing.push(json!({"run_id":run,"attempt_id":attempt,"reason":"malformed_usage_or_child_observation"}));
-            }
-            if stream.thread_limit_reached {
-                missing.push(
-                    json!({"run_id":run,"attempt_id":attempt,"reason":"thread_limit_reached"}),
-                );
-            }
-            streams.push((*run, session, attempt, exclusion, prior, stream));
-        }
-    }
-    let mut items = Vec::new();
-    let mut total = Tokens::default();
-    let mut counted = 0usize;
-    let mut by_model: BTreeMap<String, Tokens> = BTreeMap::new();
-    let mut parent = Tokens::default();
-    let mut parent_count = 0usize;
-    for (run, session, attempt, exclusion, prior, mut s) in streams {
-        for (id, t) in &mut s.threads {
-            if t.observations == 0 {
-                continue;
-            }
-            let baseline = apply_boundary(t, prior.as_ref().and_then(|p| p.threads.get(id)));
-            let available = attributable(t, baseline, exclusion, prior.is_some());
-            let exclusion_reason = exclusion.or_else(|| {
-                if available {
-                    None
-                } else {
-                    Some(if baseline == "prior_verified" {
-                        "insufficient_observations"
-                    } else {
-                        baseline
-                    })
-                }
-            });
-            // Evidence first seen after the baseline cannot identify earlier increments.
-            let model = if t.baseline_model_observed && !s.turn_override_seen {
-                only(&t.models)
-            } else {
-                None
-            };
-            if available {
-                total.add(t.known).context("Token total overflow")?;
-                counted += 1;
-                by_model
-                    .entry(model.unwrap_or("unknown").to_owned())
-                    .or_default()
-                    .add(t.known)
-                    .context("Token total overflow")?;
-                if s.root.as_deref() == Some(id) {
-                    parent.add(t.known).context("Token total overflow")?;
-                    parent_count += 1;
-                }
-            }
-            items.push(json!({"run_id":run,"session_id":session,"attempt_id":attempt,"thread_id":id,"role":if s.root.as_deref()==Some(id) {"parent"} else {t.role.unwrap_or("unknown")},"model":model,"known_tokens":if available {Some(t.known)} else {None},"observations":t.observations,"baseline_excluded":!t.fresh && baseline!="prior_verified_increment","baseline_reason":baseline,"exclusion_reason":exclusion_reason,"audit_started_at":s.started_at,"audit_closed_at":s.closed_at,"turn_override_seen":s.turn_override_seen,"partial":true,"out_of_order_or_invalid":t.invalid,"overlapping_stream_excluded":exclusion==Some("overlapping_attempt")}));
-        }
-    }
-    Ok(
-        json!({"project_id":(!args.project_id.is_nil()).then_some(args.project_id),"workspace_id":args.workspace_id,"completeness":"partial","reason":"Initial cumulative baseline, missing observations, model and cross-stream overlaps may be unknown", "known_tokens":if counted>0 {Some(total)} else {None},"parent_known_tokens":if parent_count>0 {Some(parent)} else {None},"known_tokens_by_model":by_model,"streams":items,"missing":missing}),
-    )
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{query::call_in_root, *};
     fn event(id: &str, i: u64, c: u64, o: u64) -> Value {
         json!({"method":"thread/tokenUsage/updated","params":{"threadId":id,"tokenUsage":{"total":{"inputTokens":i,"cachedInputTokens":c,"outputTokens":o,"totalTokens":i+o}}}})
     }
@@ -821,16 +554,10 @@ mod tests {
         let models = BTreeSet::from(["gpt-6-astra".to_string(), "gpt-6.1-terra".to_string()]);
         assert_eq!(only(&models), None);
         t.observations = 2;
-        assert!(attributable(&t, "unknown_baseline", None, false));
-        assert!(!attributable(&t, "unknown_baseline", None, true));
-        assert!(!attributable(&t, "prior_invalid", None, true));
-        assert!(!attributable(
-            &t,
-            "prior_verified",
-            Some("overlapping_attempt"),
-            true
-        ));
-        assert!(attributable(&t, "prior_verified", None, true));
+        assert!(attributable(&t, "unknown_baseline", false));
+        assert!(!attributable(&t, "unknown_baseline", true));
+        assert!(!attributable(&t, "prior_invalid", true));
+        assert!(attributable(&t, "prior_verified", true));
     }
 
     #[test]
@@ -847,8 +574,6 @@ mod tests {
             audit_range(Some(105.0), None, None, 100.0, 110.0),
             Err("sql_manifest_time_conflict")
         );
-        assert!(ranges_overlap((0.0, 10.0), (9.0, 20.0)));
-        assert!(!ranges_overlap((0.0, 10.0), (11.0, 20.0)));
     }
 
     #[test]
@@ -946,10 +671,11 @@ mod tests {
     #[tokio::test]
     async fn rejects_foreign_or_duplicate_runs_and_reports_missing_audit() {
         let (remote, _, _, target, _) = crate::remote_mcp::runtime_write_tests::fixture().await;
-        let base = json!({"project_id":target.project_id,"workspace_id":target.workspace_id,"run_ids":[target.agent_run_id]});
-        let result = call(&remote, base.clone()).await.unwrap();
+        let cancel = tokio_util::sync::CancellationToken::new();
+        let base = json!({"run_ids":[target.agent_run_id]});
+        let result = call(&remote, base.clone(), &cancel).await.unwrap();
         assert_eq!(result["completeness"], "partial");
-        assert!(result["known_tokens"].is_null());
+        assert!(result["runs"][0]["known_tokens"].is_null());
         for removed in [
             "rate_version",
             "rate_retrieved_at",
@@ -963,10 +689,10 @@ mod tests {
         }
         let mut duplicate = base.clone();
         duplicate["run_ids"] = json!([target.agent_run_id, target.agent_run_id]);
-        assert!(call(&remote, duplicate).await.is_err());
+        assert!(call(&remote, duplicate, &cancel).await.is_err());
         let mut foreign = base;
         foreign["run_ids"] = json!([Uuid::new_v4()]);
-        assert!(call(&remote, foreign).await.is_err());
+        assert!(call(&remote, foreign, &cancel).await.is_err());
     }
 
     #[test]
@@ -1024,21 +750,14 @@ mod tests {
         std::sync::Arc::make_mut(&mut remote.config)
             .project_ids
             .insert(project);
-        let w493 = Uuid::parse_str("f9be2f7c-fb2e-43b4-9ee3-e786e7b014ff").unwrap();
         let r493 = Uuid::parse_str("e1600357-b375-4cf5-b382-6d613c1cf071").unwrap();
-        let r = call_in_root(
-            &remote,
-            json!({"project_id":project,"workspace_id":w493,"run_ids":[r493]}),
-            root.clone(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(r["streams"].as_array().unwrap().len(), 2);
+        let r = call_in_root(&remote, json!({"run_ids":[r493]}), root.clone())
+            .await
+            .unwrap();
         assert_eq!(
-            r["known_tokens"],
+            r["runs"][0]["known_tokens"],
             json!({"input":91028,"cached":57472,"output":67})
         );
-        let w = Uuid::parse_str("dc209c53-8aa6-4fc8-b192-c2c003c21c03").unwrap();
         let ids: Vec<Uuid> = [
             "5604e7a7-f324-42a6-8a6a-7a7c75c8bfa4",
             "78aa2fc5-7fd0-4ea2-947d-014033ff28e2",
@@ -1048,27 +767,14 @@ mod tests {
         .iter()
         .map(|x| Uuid::parse_str(x).unwrap())
         .collect();
-        let combined = call_in_root(
-            &remote,
-            json!({"project_id":project,"workspace_id":w,"run_ids":ids}),
-            root.clone(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            combined["known_tokens"],
-            json!({"input":27540911,"cached":27215360,"output":47903})
-        );
-        let mut total = Tokens::default();
-        for id in ids {
-            let one = call_in_root(
-                &remote,
-                json!({"project_id":project,"workspace_id":w,"run_ids":[id]}),
-                root.clone(),
-            )
+        let combined = call_in_root(&remote, json!({"run_ids":ids}), root.clone())
             .await
             .unwrap();
-            let v = &one["known_tokens"];
+        let rows = combined["runs"].as_array().unwrap();
+        assert_eq!(rows.len(), ids.len());
+        let mut total = Tokens::default();
+        for row in rows {
+            let v = &row["known_tokens"];
             total
                 .add(Tokens {
                     input: v["input"].as_u64().unwrap(),
@@ -1079,7 +785,7 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_value(total).unwrap(),
-            combined["known_tokens"]
+            json!({"input":27540911,"cached":27215360,"output":47903})
         );
     }
 }

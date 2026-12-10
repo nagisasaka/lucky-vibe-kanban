@@ -297,9 +297,7 @@ fn summarize(mut entries: Vec<Entry>) -> io::Result<Totals> {
                 previous = None;
                 continue;
             };
-            let clean = !stream.incomplete_audit
-                && !stream.malformed_observation
-                && !stream.thread_limit_reached;
+            let clean = !stream.incomplete_audit && !stream.malformed_observation;
             totals.missing |= !clean || !stream.root_verified || stream.threads.is_empty();
             for (id, observed) in &stream.threads {
                 let (Some(first), Some(last)) = (observed.first, observed.previous) else {
@@ -331,7 +329,7 @@ fn summarize(mut entries: Vec<Entry>) -> io::Result<Totals> {
                 }
                 if !verified
                     && (thread.known == Tokens::default()
-                        || !attributable(&thread, baseline, None, previous.is_some()))
+                        || !attributable(&thread, baseline, previous.is_some()))
                 {
                     continue;
                 }
@@ -665,6 +663,21 @@ mod tests {
         let remaining = f.get().await;
         assert_eq!(remaining.total_tokens, Some(55));
         assert_eq!(remaining.completeness, "partial");
+    }
+
+    #[tokio::test]
+    async fn workspace_counts_more_than_256_threads_in_one_audit() {
+        let mut fixture = Fixture::new().await;
+        let mut frames = vec![usage("parent", 2, 0, 1, Some(0))];
+        for i in 0..257 {
+            let id = format!("child-{i}");
+            frames.extend([child(&id), usage(&id, 2, 0, 1, Some(0))]);
+        }
+        fixture.attempt(0, true, &frames).await;
+        let totals = fixture.get().await;
+        assert_eq!(totals.thread_count, 258);
+        assert_eq!(totals.total_tokens, Some(774));
+        assert_eq!(totals.completeness, "complete");
     }
 
     #[tokio::test]

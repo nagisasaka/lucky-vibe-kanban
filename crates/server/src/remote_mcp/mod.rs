@@ -1021,6 +1021,7 @@ impl Remote {
                         runtime_write::call(self, principal, name, args).await
                     }
                     "get_provider_usage" => provider_usage::call(self, args).await,
+                    "get_token_usage" => usage_read::call(self, args, &context.ct).await,
                     name if read::tools().iter().any(|tool| tool.name == name) => {
                         read::call_with_context(self, name, args, native.and_then(|n| n.0)).await
                     }

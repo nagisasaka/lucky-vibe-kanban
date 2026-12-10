@@ -119,7 +119,6 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
 
 pub(super) async fn call(remote: &Remote, name: &str, args: Value) -> anyhow::Result<Value> {
     match name {
-        "get_token_usage" => super::usage_read::call(remote, args).await,
         "get_settings" => match arguments::<SettingsArgs>(args)? {
             SettingsArgs::Global {} => {
                 let config = remote
