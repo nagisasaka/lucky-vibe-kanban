@@ -344,8 +344,6 @@ pub struct SpawnedChild {
     pub cancel: Option<CancellationToken>,
     /// Provider-owned native control peer.
     pub control: Option<Arc<dyn ExecutorControl>>,
-    /// The resolved Claude launch is known to start a new native Session.
-    pub claude_fresh_session: bool,
 }
 
 impl From<AsyncGroupChild> for SpawnedChild {
@@ -355,7 +353,6 @@ impl From<AsyncGroupChild> for SpawnedChild {
             exit_signal: None,
             cancel: None,
             control: None,
-            claude_fresh_session: false,
         }
     }
 }

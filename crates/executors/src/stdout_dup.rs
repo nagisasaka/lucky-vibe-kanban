@@ -81,7 +81,6 @@ pub fn spawn_local_output_process()
         exit_signal: None,
         cancel: None,
         control: None,
-        claude_fresh_session: false,
     };
 
     Ok((spawned, writer))

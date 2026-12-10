@@ -22,7 +22,7 @@ const MAX_THREADS_PER_STREAM: usize = 256;
 struct Args {
     /// Non-empty list of distinct LVK Run UUIDs.
     run_ids: Vec<Uuid>,
-    /// Repeat the same Run IDs with the previous next_cursor. Cursors expire on server restart.
+    /// Repeat the same Run IDs with the previous next_cursor.
     cursor: Option<String>,
 }
 

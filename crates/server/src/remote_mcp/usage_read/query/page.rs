@@ -1,8 +1,6 @@
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::collections::BTreeMap;
 
 use anyhow::{Context, ensure};
-use aws_lc_rs::{hmac, rand::SystemRandom};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -63,26 +61,11 @@ pub(super) struct Cursor {
     pub(super) offset: usize,
 }
 
-// The key is local to this server process. A restart invalidates old cursors.
-static CURSOR_KEY: LazyLock<Result<hmac::Key, aws_lc_rs::error::Unspecified>> =
-    LazyLock::new(|| hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new()));
-
-fn cursor_key() -> anyhow::Result<&'static hmac::Key> {
-    CURSOR_KEY
-        .as_ref()
-        .map_err(|_| errors::rejection(Category::Unavailable))
-}
-
 impl Cursor {
     pub(super) fn parse(input: &str) -> anyhow::Result<Self> {
-        ensure!(input.len() <= 208, invalid_cursor());
-        let (payload, signature) = input.rsplit_once('.').ok_or_else(invalid_cursor)?;
-        let tag = URL_SAFE_NO_PAD
-            .decode(signature)
-            .map_err(|_| invalid_cursor())?;
-        hmac::verify(cursor_key()?, payload.as_bytes(), &tag).map_err(|_| invalid_cursor())?;
-        let mut parts = payload.split('.');
-        let (Some("2"), Some(selection), Some(revision), Some(offset), None) = (
+        ensure!(input.len() <= 160, invalid_cursor());
+        let mut parts = input.split('.');
+        let (Some("1"), Some(selection), Some(revision), Some(offset), None) = (
             parts.next(),
             parts.next(),
             parts.next(),
@@ -101,15 +84,6 @@ impl Cursor {
             revision: revision.to_owned(),
             offset,
         })
-    }
-
-    fn issue(selection: &str, revision: &str, offset: usize) -> anyhow::Result<String> {
-        let payload = format!("2.{selection}.{revision}.{offset}");
-        let tag = hmac::sign(cursor_key()?, payload.as_bytes());
-        Ok(format!(
-            "{payload}.{}",
-            URL_SAFE_NO_PAD.encode(tag.as_ref())
-        ))
     }
 }
 
@@ -132,7 +106,7 @@ pub(super) struct Page {
     model_bytes: usize,
     model_page: BTreeMap<String, KnownTokens>,
     total: KnownTokens,
-    pub(super) parent: KnownTokens,
+    parent: KnownTokens,
     more: bool,
 }
 
@@ -258,8 +232,7 @@ impl Page {
         );
         let next = self
             .more
-            .then(|| Cursor::issue(&selection, &revision, self.offset + returned))
-            .transpose()?;
+            .then(|| format!("1.{selection}.{revision}.{}", self.offset + returned));
         Ok(json!({
             "completeness":"partial",
             "reason":"Only usage supported by recorded evidence is included",

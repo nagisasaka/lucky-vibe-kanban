@@ -1055,9 +1055,6 @@ impl ClaudeCode {
             tracing::info!("ANTHROPIC_API_KEY removed from environment");
         }
 
-        let claude_fresh_session = protected_roots.is_none()
-            && command_adapter::ClaudeCodeCommandAdapter::new(self)
-                .attests_fresh_session(command.as_std().get_args());
         let mut child = command.group_spawn_no_window()?;
         let child_stdout = child.inner().stdout.take().ok_or_else(|| {
             ExecutorError::Io(std::io::Error::other("Claude Code missing stdout"))
@@ -1156,7 +1153,6 @@ impl ClaudeCode {
             exit_signal: Some(exit_signal),
             cancel: Some(cancel),
             control: Some(control),
-            claude_fresh_session,
         })
     }
 }

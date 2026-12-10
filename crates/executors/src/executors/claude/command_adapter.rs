@@ -1,6 +1,6 @@
 //! Claude Code-native command construction and capability probes.
 
-use std::{ffi::OsStr, path::PathBuf};
+use std::path::PathBuf;
 
 use uuid::Uuid;
 
@@ -186,43 +186,6 @@ impl<'a> ClaudeCodeCommandAdapter<'a> {
         }
     }
 
-    /// Attest only a direct launch whose actual arguments cannot select an
-    /// existing Session. Custom command wrappers and profile arguments are opaque.
-    pub(super) fn attests_fresh_session<'arg>(
-        &self,
-        args: impl IntoIterator<Item = &'arg OsStr>,
-    ) -> bool {
-        !self.agent.claude_code_router.unwrap_or(false)
-            && self.agent.cmd.base_command_override.is_none()
-            && self
-                .agent
-                .cmd
-                .env
-                .as_ref()
-                .is_none_or(std::collections::HashMap::is_empty)
-            && self
-                .agent
-                .cmd
-                .additional_params
-                .as_ref()
-                .is_none_or(Vec::is_empty)
-            && args.into_iter().all(|arg| {
-                arg.to_str().is_some_and(|arg| {
-                    let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
-                    !matches!(
-                        flag,
-                        "-c" | "-r"
-                            | "--continue"
-                            | "--resume"
-                            | "--resume-session-at"
-                            | "--fork-session"
-                            | "--session-id"
-                            | "--from-pr"
-                    )
-                })
-            })
-    }
-
     pub fn build_effort_probe(&self) -> Result<CommandBuilder, CommandBuildError> {
         let mut builder =
             CommandBuilder::new(base_command(self.agent.claude_code_router.unwrap_or(false)))
@@ -293,35 +256,6 @@ pub(crate) fn encode_control(control: DirectControl) -> Result<Vec<u8>, serde_js
 mod tests {
     use super::*;
     use crate::executors::provider_adapter::DirectControl;
-
-    #[test]
-    fn only_direct_launch_arguments_can_attest_a_fresh_session() {
-        let fresh: ClaudeCode = serde_json::from_value(serde_json::json!({})).unwrap();
-        let adapter = ClaudeCodeCommandAdapter::new(&fresh);
-        assert!(adapter.attests_fresh_session(["-p", "--verbose"].map(OsStr::new)));
-        for args in [
-            ["--resume", "existing"],
-            ["--resume=existing", "--verbose"],
-            ["-r", "existing"],
-            ["--continue", "--fork-session"],
-            ["--session-id", "existing"],
-            ["--from-pr", "123"],
-        ] {
-            assert!(!adapter.attests_fresh_session(args.map(OsStr::new)));
-        }
-        for profile in [
-            serde_json::json!({"base_command_override":"opaque-wrapper"}),
-            serde_json::json!({"additional_params":["--resume=existing"]}),
-            serde_json::json!({"env":{"NODE_OPTIONS":"--require ./launcher.cjs"}}),
-            serde_json::json!({"claude_code_router":true}),
-        ] {
-            let custom: ClaudeCode = serde_json::from_value(profile).unwrap();
-            assert!(
-                !ClaudeCodeCommandAdapter::new(&custom)
-                    .attests_fresh_session(["-p"].map(OsStr::new))
-            );
-        }
-    }
 
     #[test]
     fn owns_claude_runtime_and_probe_shapes() {

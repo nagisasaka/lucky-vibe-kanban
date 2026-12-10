@@ -71,12 +71,6 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
         request.workspace_id = Some(workspace);
         request.project_id = project;
     }
-    if let Some(project) = request.project_id {
-        remote.require_project(project).await?;
-        if let Some(workspace) = request.workspace_id {
-            remote.require_workspace(project, workspace).await?;
-        }
-    }
     let account_usage_unsupported = matches!(request.engine, Provider::ClaudeCode)
         && request.session_id.is_none()
         && request.include_usage;

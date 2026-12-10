@@ -21,8 +21,6 @@ pub const NATIVE_AUDIT_SCHEMA_VERSION: u16 = 1;
 pub use workspace_utils::native_audit::NATIVE_AUDIT_ROOT_RELATIVE;
 pub const NATIVE_AUDIT_MANIFEST_FILE: &str = "manifest.json";
 pub const NATIVE_AUDIT_FRAMES_FILE: &str = "frames.jsonl";
-/// Host-written metadata on the first stdout frame of an attested fresh Claude launch.
-pub const CLAUDE_FRESH_SESSION_AUDIT_KEY: &str = "lvk_claude_fresh_session";
 
 /// Bounded, sequential verification for a confirmed-dead process host. This
 /// verifies existing Audit evidence; it does not rebuild product projections.
@@ -41,8 +39,9 @@ impl NativeAuditEvidenceReader {
         run: Uuid,
         attempt: Uuid,
     ) -> Result<Self, NativeAuditError> {
-        let manifest: NativeAuditManifest =
-            serde_json::from_reader(File::open(directory.join(NATIVE_AUDIT_MANIFEST_FILE))?)?;
+        let manifest: NativeAuditManifest = serde_json::from_reader(open_audit_file(
+            &directory.join(NATIVE_AUDIT_MANIFEST_FILE),
+        )?)?;
         if manifest.audit_schema_version != NATIVE_AUDIT_SCHEMA_VERSION
             || manifest.session_id != session
             || manifest.agent_run_id != run
@@ -51,7 +50,7 @@ impl NativeAuditEvidenceReader {
             return Err(NativeAuditError::PartialManifest);
         }
         Ok(Self {
-            reader: io::BufReader::new(File::open(directory.join(NATIVE_AUDIT_FRAMES_FILE))?),
+            reader: io::BufReader::new(open_audit_file(&directory.join(NATIVE_AUDIT_FRAMES_FILE))?),
             manifest,
             sequence: 0,
             checksum: None,
@@ -125,25 +124,17 @@ impl NativeAuditEvidenceReader {
 fn open_audit_file(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true);
-    // A damaged audit path may point at a FIFO. Open without waiting for a
-    // writer and check the actual descriptor before reading any bytes.
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
+        // Refuse a FIFO without waiting for a writer.
         options.custom_flags(libc::O_NONBLOCK);
-    }
-    #[cfg(not(unix))]
-    if !fs::metadata(path)?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Audit file is not a regular file",
-        ));
     }
     let file = options.open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            "Audit file is not a regular file",
+            "Expected a native audit file",
         ));
     }
     Ok(file)
@@ -1270,23 +1261,6 @@ mod tests {
             adapter_version: "adapter-1".to_string(),
             mapper_version: "mapper-1".to_string(),
             created_at: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn sequential_reader_rejects_a_fifo_without_waiting_for_a_writer() {
-        use std::{ffi::CString, os::unix::ffi::OsStrExt};
-        let root = tempdir().unwrap();
-        for file in [NATIVE_AUDIT_FRAMES_FILE, NATIVE_AUDIT_MANIFEST_FILE] {
-            let path = root.path().join(file);
-            let name = CString::new(path.as_os_str().as_bytes()).unwrap();
-            // The fixture lives under a unique temp directory.
-            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-            assert_eq!(
-                open_audit_file(&path).unwrap_err().kind(),
-                io::ErrorKind::InvalidData
-            );
         }
     }
 

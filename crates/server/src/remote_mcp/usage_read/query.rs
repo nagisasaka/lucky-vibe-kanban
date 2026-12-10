@@ -1,4 +1,4 @@
-use std::{io, path::PathBuf, time::Duration};
+use std::{io, path::PathBuf};
 
 use anyhow::ensure;
 use executors::runtime::{
@@ -7,8 +7,7 @@ use executors::runtime::{
 use futures_util::TryStreamExt;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{Row, Sqlite, SqliteConnection, SqlitePool, pool::PoolConnection};
-use tokio::sync::Semaphore;
+use sqlx::{Row, SqliteConnection};
 use tokio_util::sync::CancellationToken;
 use utils::mcp_error::Category;
 
@@ -27,24 +26,17 @@ use page::{Cursor, KnownTokens, Page, invalid_cursor};
 const MANIFEST_BYTES: usize = 1024 * 1024;
 const FRAME_BYTES: usize = 32 * 1024 * 1024;
 const TRACKING_BYTES: usize = 32 * 1024 * 1024;
-const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
-static SCANS: Semaphore = Semaphore::const_new(2);
-// Filesystem workers never own a scan permit or a DB connection. An abandoned
-// OS read cannot allow an unbounded backlog of replacement filesystem tasks.
-static AUDIT_IO: Semaphore = Semaphore::const_new(2);
 
 pub(in crate::remote_mcp) async fn call(
     remote: &Remote,
     value: serde_json::Value,
     request_cancel: &CancellationToken,
 ) -> anyhow::Result<serde_json::Value> {
-    call_with_limit(
+    scan_runs(
         remote,
         value,
         utils::assets::asset_dir_path()?.into(),
         request_cancel,
-        &SCANS,
-        SCAN_TIMEOUT,
     )
     .await
 }
@@ -55,24 +47,14 @@ pub(super) async fn call_in_root(
     value: serde_json::Value,
     root: impl Into<AuditRoot>,
 ) -> anyhow::Result<serde_json::Value> {
-    call_with_limit(
-        remote,
-        value,
-        root.into(),
-        &CancellationToken::new(),
-        &SCANS,
-        SCAN_TIMEOUT,
-    )
-    .await
+    scan_runs(remote, value, root.into(), &CancellationToken::new()).await
 }
 
-async fn call_with_limit(
+async fn scan_runs(
     remote: &Remote,
     value: serde_json::Value,
     root: AuditRoot,
     request_cancel: &CancellationToken,
-    slots: &Semaphore,
-    timeout: Duration,
 ) -> anyhow::Result<serde_json::Value> {
     let mut args: Args = arguments(value)?;
     args.run_ids.sort_unstable();
@@ -92,99 +74,14 @@ async fn call_with_limit(
 
     let cancel = request_cancel.child_token();
     let _cancel_on_drop = cancel.clone().drop_guard();
-    let page = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => Err(errors::rejection_with_message(
-            Category::Unavailable, "Usage scan cancelled"
-        )),
-        // Stateless HTTP cannot deliver a separate cancellation POST to this
-        // request. Bound admission, DB work and filesystem waits together.
-        _ = tokio::time::sleep(timeout) => {
-            cancel.cancel();
-            Err(errors::rejection_with_message(
-                Category::Unavailable, "Usage scan deadline exceeded; select fewer Runs"
-            ))
-        },
-        result = async {
-            let _permit = slots.acquire().await?;
-            let mut db = ScanConnection::open(&remote.pool, &cancel).await?;
-            let result = async {
-                let mut transaction = sqlx::Connection::begin(db.connection()).await?;
-                let runs = resolve_runs(remote, &mut transaction, args.run_ids, &cancel).await?;
-                let mut page = Page::new(cursor.as_ref().map_or(0, |cursor| cursor.offset));
-                for run in &runs {
-                    check_cancel(&cancel)?;
-                    collect_run(&mut transaction, &root, run, &cancel, &mut page).await?;
-                }
-                transaction.commit().await?;
-                Ok::<_, anyhow::Error>(page)
-            }.await;
-            db.clear_progress_handler().await?;
-            result
-        } => result
-    }?;
-    // Serialization of a completed page needs neither the permit nor a SQLite snapshot.
+    let mut transaction = remote.pool.begin().await?;
+    let runs = resolve_runs(remote, &mut transaction, args.run_ids, &cancel).await?;
+    let mut page = Page::new(cursor.as_ref().map_or(0, |cursor| cursor.offset));
+    for run in &runs {
+        collect_run(&mut transaction, &root, run, &cancel, &mut page).await?;
+    }
+    transaction.commit().await?;
     page.finish(selection, cursor)
-}
-
-// SQLite continues an in-progress statement on its worker after a future is
-// dropped. Interrupt it with the same token. If cancellation drops the scan
-// before handler removal, release pool capacity and drop the SQLite worker
-// instead of returning an armed connection or waiting for OS I/O.
-struct ScanConnection {
-    connection: Option<PoolConnection<Sqlite>>,
-    handler_installed: bool,
-}
-
-impl ScanConnection {
-    async fn open(pool: &SqlitePool, cancel: &CancellationToken) -> anyhow::Result<Self> {
-        let mut db = Self {
-            connection: Some(pool.acquire().await?),
-            handler_installed: true,
-        };
-        let cancel = cancel.clone();
-        db.connection()
-            .lock_handle()
-            .await?
-            .set_progress_handler(1000, move || !cancel.is_cancelled());
-        Ok(db)
-    }
-
-    fn connection(&mut self) -> &mut SqliteConnection {
-        self.connection
-            .as_deref_mut()
-            .expect("scan connection lives until drop")
-    }
-
-    async fn clear_progress_handler(&mut self) -> anyhow::Result<()> {
-        self.connection()
-            .lock_handle()
-            .await?
-            .remove_progress_handler();
-        self.handler_installed = false;
-        Ok(())
-    }
-}
-
-impl Drop for ScanConnection {
-    fn drop(&mut self) {
-        if self.handler_installed
-            && let Some(connection) = self.connection.take()
-        {
-            drop(connection.detach());
-        }
-    }
-}
-
-async fn read_audit<T: Send + 'static>(
-    operation: impl FnOnce() -> Result<T, NativeAuditError> + Send + 'static,
-) -> anyhow::Result<Result<T, NativeAuditError>> {
-    let permit = AUDIT_IO.acquire().await?;
-    Ok(tokio::task::spawn_blocking(move || {
-        let _permit = permit;
-        operation()
-    })
-    .await?)
 }
 
 #[derive(Serialize)]
@@ -279,8 +176,6 @@ pub(super) struct AuditRoot {
     path: PathBuf,
     #[cfg(test)]
     reads: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    #[cfg(test)]
-    read_gate: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl From<PathBuf> for AuditRoot {
@@ -289,13 +184,10 @@ impl From<PathBuf> for AuditRoot {
             path,
             #[cfg(test)]
             reads: Default::default(),
-            #[cfg(test)]
-            read_gate: None,
         }
     }
 }
 
-#[derive(Clone)]
 struct Bundle {
     dir: PathBuf,
     manifest: NativeAuditManifest,
@@ -311,24 +203,18 @@ impl Bundle {
     ) -> anyhow::Result<Result<Self, NativeAuditError>> {
         let root = root.clone();
         let cancel = cancel.clone();
-        read_audit(move || {
+        Ok(tokio::task::spawn_blocking(move || {
             check_cancel(&cancel)?;
             #[cfg(test)]
-            {
-                root.reads
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if let Some(gate) = &root.read_gate {
-                    gate();
-                }
-            }
-            check_cancel(&cancel)?;
+            root.reads
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let dir = root.path.join(utils::native_audit::attempt_relative_dir(
                 session, run, attempt,
             ));
             let manifest = NativeAuditReader::read_manifest(&dir, MANIFEST_BYTES)?;
             Ok(Self { dir, manifest })
         })
-        .await
+        .await?)
     }
 
     fn matches(&self, session: Uuid, run: Uuid, attempt: Uuid, provider: &str) -> bool {
@@ -339,57 +225,53 @@ impl Bundle {
     }
 
     async fn codex(
-        &self,
+        self,
         cancel: &CancellationToken,
     ) -> anyhow::Result<Result<Stream, NativeAuditError>> {
-        let bundle = self.clone();
         let cancel = cancel.clone();
-        read_audit(move || bundle.scan_codex(&cancel)).await
-    }
-
-    fn scan_codex(&self, cancel: &CancellationToken) -> Result<Stream, NativeAuditError> {
-        let mut scan = CodexScan::default();
-        scan.stream.memory_remaining = Some(TRACKING_BYTES);
-        scan.stream.started_at = Some(self.manifest.created_at);
-        scan.stream.closed_at = self.manifest.closed_at;
-        NativeAuditReader::visit_frames(
-            &self.dir,
-            &self.manifest,
-            FRAME_BYTES,
-            || check_cancel(cancel),
-            |frame, bytes| {
-                scan.observe(&frame.channel, frame.timestamp, bytes);
-                if scan.stream.thread_limit_reached {
-                    return Err(NativeAuditError::ReadBudgetExceeded);
-                }
-                Ok(())
-            },
-        )?;
-        Ok(scan.stream)
+        Ok(tokio::task::spawn_blocking(move || {
+            let mut scan = CodexScan::default();
+            scan.stream.memory_remaining = Some(TRACKING_BYTES);
+            scan.stream.started_at = Some(self.manifest.created_at);
+            scan.stream.closed_at = self.manifest.closed_at;
+            NativeAuditReader::visit_frames(
+                &self.dir,
+                &self.manifest,
+                FRAME_BYTES,
+                || check_cancel(&cancel),
+                |frame, bytes| {
+                    scan.observe(&frame.channel, frame.timestamp, bytes);
+                    if scan.stream.thread_limit_reached {
+                        return Err(NativeAuditError::ReadBudgetExceeded);
+                    }
+                    Ok(())
+                },
+            )?;
+            Ok(scan.stream)
+        })
+        .await?)
     }
 
     async fn claude(
-        &self,
+        self,
         cancel: &CancellationToken,
-    ) -> anyhow::Result<Result<ClaudeScan, NativeAuditError>> {
-        let bundle = self.clone();
+    ) -> anyhow::Result<Result<Option<KnownTokens>, NativeAuditError>> {
         let cancel = cancel.clone();
-        read_audit(move || bundle.scan_claude(&cancel)).await
-    }
-
-    fn scan_claude(&self, cancel: &CancellationToken) -> Result<ClaudeScan, NativeAuditError> {
-        let mut scan = ClaudeScan::default();
-        NativeAuditReader::visit_frames(
-            &self.dir,
-            &self.manifest,
-            FRAME_BYTES,
-            || check_cancel(cancel),
-            |frame, bytes| {
-                scan.observe(&frame, bytes);
-                Ok(())
-            },
-        )?;
-        Ok(scan)
+        Ok(tokio::task::spawn_blocking(move || {
+            let mut scan = ClaudeScan::default();
+            NativeAuditReader::visit_frames(
+                &self.dir,
+                &self.manifest,
+                FRAME_BYTES,
+                || check_cancel(&cancel),
+                |frame, bytes| {
+                    scan.observe(&frame.channel, bytes);
+                    Ok(())
+                },
+            )?;
+            Ok(scan.known())
+        })
+        .await?)
     }
 }
 
@@ -450,8 +332,8 @@ async fn collect_attempt(
         Err(reason) => Err(reason),
     };
     if run.provider == "claude_code" {
-        let scan = match bundle.claude(cancel).await? {
-            Ok(scan) => scan,
+        let tokens = match bundle.claude(cancel).await? {
+            Ok(tokens) => tokens,
             Err(error) => {
                 check_cancel(cancel)?;
                 return missing(page, read_failure(error, "audit_integrity_failed"));
@@ -459,43 +341,19 @@ async fn collect_attempt(
         };
         match boundary {
             Ok(None) if attempt.attempt_number == 1 => {
-                if let Some(usage) = scan.known() {
-                    let parent = usage.parent.present();
-                    if let Some(tokens) = parent {
-                        page.parent.add(tokens)?;
-                        page.stream(
-                            run,
-                            json!({
-                                "kind":"run_usage","attempt_id":attempt.id,
-                                "thread_id":null,"role":"parent","model":null,"known_tokens":tokens,
-                                "source":"claude_initial_result","partial":true
-                            }),
-                        )?;
-                    }
-                    if usage.models_cover_parent() {
-                        let mut complete_breakdown = true;
-                        for (model, tokens) in usage.models {
-                            tokio::task::consume_budget().await;
-                            check_cancel(cancel)?;
-                            complete_breakdown &= page.count(tokens, false, Some(&model))?;
-                            page.stream(run, json!({
-                                "kind":"run_model_usage","attempt_id":attempt.id,
-                                "thread_id":null,"role":"unknown","model":model,"known_tokens":tokens,
-                                "source":"claude_initial_model_usage","partial":true
-                            }))?;
-                        }
-                        if !complete_breakdown {
-                            missing(page, "model_breakdown_budget_exceeded")?;
-                        }
-                    } else {
-                        missing(page, "claude_model_usage_unverified")?;
-                        if let Some(tokens) = parent {
-                            page.count(tokens, false, None)?;
-                        }
-                    }
-                    return Ok(());
-                }
-                return missing(page, "claude_run_usage_unverified");
+                let Some(tokens) = tokens else {
+                    return missing(page, "claude_run_usage_unverified");
+                };
+                page.count(tokens, true, None)?;
+                page.stream(
+                    run,
+                    json!({
+                        "kind":"run_usage","attempt_id":attempt.id,
+                        "thread_id":null,"role":"parent","model":null,"known_tokens":tokens,
+                        "source":"claude_initial_result","partial":true
+                    }),
+                )?;
+                return missing(page, "claude_model_usage_unverified");
             }
             Ok(_) => return missing(page, "claude_run_baseline_unverified"),
             Err(reason) => return missing(page, reason),
@@ -526,8 +384,6 @@ async fn collect_attempt(
     let mut observed = false;
     let mut complete_breakdown = true;
     for (id, thread) in &mut stream.threads {
-        tokio::task::consume_budget().await;
-        check_cancel(cancel)?;
         if thread.observations == 0 {
             continue;
         }
