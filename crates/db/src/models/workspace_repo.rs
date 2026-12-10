@@ -52,12 +52,12 @@ impl RepoWithCopyFiles {
 }
 
 impl WorkspaceRepo {
-    pub async fn find_repo_for_workspace(
-        pool: &SqlitePool,
+    pub async fn find_repo_for_workspace<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
         repo_id: Uuid,
     ) -> Result<Option<Repo>, sqlx::Error> {
-        Ok(Self::find_repos_for_workspace(pool, workspace_id)
+        Ok(Self::find_repos_for_workspace(executor, workspace_id)
             .await?
             .into_iter()
             .find(|r| r.id == repo_id))
@@ -257,8 +257,8 @@ impl WorkspaceRepo {
             .collect())
     }
 
-    pub async fn find_by_workspace_and_repo_id<'e>(
-        executor: impl sqlx::SqliteExecutor<'e>,
+    pub async fn find_by_workspace_and_repo_id(
+        pool: &SqlitePool,
         workspace_id: Uuid,
         repo_id: Uuid,
     ) -> Result<Option<Self>, sqlx::Error> {
@@ -276,7 +276,7 @@ impl WorkspaceRepo {
             workspace_id,
             repo_id
         )
-        .fetch_optional(executor)
+        .fetch_optional(pool)
         .await
     }
 

@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use axum::{
     Extension, Json,
     extract::{Query, State},
@@ -12,11 +14,12 @@ use db::models::{
     workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use services::services::container::ContainerService;
 use sqlx::Error as SqlxError;
 use utils::response::ApiResponse;
-use workspace_manager::WorkspaceManager;
+use uuid::Uuid;
+use workspace_manager::{WorkspaceDeletionContext, WorkspaceManager};
 
 use crate::{DeploymentImpl, error::ApiError};
 
@@ -93,10 +96,41 @@ pub async fn delete_workspace(
     State(deployment): State<DeploymentImpl>,
     Query(query): Query<DeleteWorkspaceQuery>,
 ) -> Result<(StatusCode, ResponseJson<ApiResponse<()>>), ApiError> {
-    let pool = &deployment.db().pool;
-    let workspace_manager = deployment.workspace_manager();
     let workspace_id = workspace.id;
     let _lifecycle = services::services::workspace_lifecycle::lock(workspace_id).await;
+    settle_workspace_deletion(&deployment, workspace_id).await?;
+    let managed_workspace = deployment
+        .workspace_manager()
+        .load_managed_workspace(workspace)
+        .await?;
+    let deletion_context = managed_workspace.prepare_deletion_context().await?;
+    let rows_affected = managed_workspace.delete_record().await?;
+
+    if rows_affected == 0 {
+        return Err(ApiError::Database(SqlxError::RowNotFound));
+    }
+
+    WorkspaceManager::spawn_workspace_deletion_cleanup(deletion_context, query.delete_branches);
+
+    deployment
+        .file()
+        .cleanup_originals(Some(AttachmentOwner::Workspace(workspace_id)))
+        .await
+        .map_err(|_| {
+            ApiError::Conflict(
+                "Workspace deleted. Attachment original cleanup is pending and will retry.".into(),
+            )
+        })?;
+
+    Ok((StatusCode::ACCEPTED, ResponseJson(ApiResponse::success(()))))
+}
+
+/// The existing standalone HTTP delete admission. Call with the lifecycle lock held.
+pub(crate) async fn settle_workspace_deletion(
+    deployment: &DeploymentImpl,
+    workspace_id: Uuid,
+) -> Result<(), ApiError> {
+    let pool = &deployment.db().pool;
     db::models::integration::guard_workspace(pool, workspace_id).await?;
 
     if ExecutionProcess::has_running_non_dev_server_processes_for_workspace(pool, workspace_id)
@@ -132,27 +166,61 @@ pub async fn delete_workspace(
         }
     }
 
-    let managed_workspace = workspace_manager.load_managed_workspace(workspace).await?;
-    let deletion_context = managed_workspace.prepare_deletion_context().await?;
-    let rows_affected = managed_workspace.delete_record().await?;
+    Ok(())
+}
 
-    if rows_affected == 0 {
-        return Err(ApiError::Database(SqlxError::RowNotFound));
+pub(crate) const MANAGED_FILES_WARNING: &str = "Deleting a managed Workspace also removes local files and uncommitted work in its work directory, even when Git branches are kept.";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct BranchDeletionTarget {
+    workspace_ids: [Uuid; 1],
+    pub repository_ids: [Uuid; 1],
+    #[serde(rename = "ref")]
+    reference: String,
+    #[serde(skip)]
+    repository_path: PathBuf,
+}
+
+impl BranchDeletionTarget {
+    pub(crate) fn new(
+        workspace_id: Uuid,
+        repository_id: Uuid,
+        repository_path: &Path,
+        branch: &str,
+    ) -> Self {
+        Self {
+            workspace_ids: [workspace_id],
+            repository_ids: [repository_id],
+            reference: format!("refs/heads/{branch}"),
+            repository_path: repository_path.to_owned(),
+        }
     }
+}
 
-    WorkspaceManager::spawn_workspace_deletion_cleanup(deletion_context, query.delete_branches);
+#[derive(Serialize)]
+pub(crate) struct BranchDeletionResult {
+    #[serde(flatten)]
+    target: BranchDeletionTarget,
+    pub status: &'static str,
+}
 
-    deployment
-        .file()
-        .cleanup_originals(Some(AttachmentOwner::Workspace(workspace_id)))
-        .await
-        .map_err(|_| {
-            ApiError::Conflict(
-                "Workspace deleted. Attachment original cleanup is pending and will retry.".into(),
-            )
-        })?;
-
-    Ok((StatusCode::ACCEPTED, ResponseJson(ApiResponse::success(()))))
+/// The Git cleanup is the same operation used by standalone HTTP deletion.
+/// Detailed failures stay in the server log.
+pub(crate) fn delete_workspace_branches(
+    context: &WorkspaceDeletionContext,
+) -> Vec<BranchDeletionResult> {
+    WorkspaceManager::delete_workspace_branches(context)
+        .into_iter()
+        .map(|(repo, result)| BranchDeletionResult {
+            target: BranchDeletionTarget::new(
+                context.workspace_id,
+                repo.id,
+                &repo.path,
+                &context.branch_name,
+            ),
+            status: if result.is_ok() { "deleted" } else { "failed" },
+        })
+        .collect()
 }
 
 #[axum::debug_handler]

@@ -1,9 +1,12 @@
 use anyhow::ensure;
-use db::ui_changes::{UiChange, commit};
+use db::{
+    models::workspace::Workspace,
+    ui_changes::{UiChange, commit},
+};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use services::services::{integration_admission::MUTATIONS, workspace_lifecycle};
+use services::services::integration_admission::MUTATIONS;
 use utils::mcp_error::{Category, Outcome};
 use uuid::Uuid;
 
@@ -13,7 +16,9 @@ use super::{
     errors,
     read::{arguments, definition},
 };
-use crate::routes::workspaces::git::change_target_in;
+use crate::{
+    middleware::model_loaders::check_workspace_mutation, routes::workspaces::git::change_target_in,
+};
 
 const NAME: &str = "change_workspace_target_branch";
 
@@ -24,7 +29,7 @@ struct Args {
     workspace_id: Uuid,
     /// Repository used by this Workspace.
     repository_id: Uuid,
-    /// Local branch name returned by list_repository_branches.
+    /// Target branch accepted by the Workspace Git API.
     target_branch: String,
     request_id: Uuid,
 }
@@ -32,7 +37,7 @@ struct Args {
 pub(super) fn tool() -> rmcp::model::Tool {
     let mut tool = serde_json::to_value(definition::<Args>(
         NAME,
-        "Change a Workspace Repository's target branch without rebasing or merging. Use list_repository_branches to find local branches and list_merge_statuses to read the current target. Wait for Workspace Runs and conflicting Git operations to finish before changing the target.",
+        "Change a Workspace Repository's target branch without rebasing or merging. Use list_repository_branches to find local branches and list_merge_statuses to read the current target.",
     )).expect("target branch tool");
     tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false});
     tool["_meta"] =
@@ -74,7 +79,10 @@ pub(super) async fn call(
             move |operation| async move {
                 let result = async {
                     let _admission = MUTATIONS.lock().await;
-                    let _lifecycle = workspace_lifecycle::lock(args.workspace_id).await;
+                    let workspace = Workspace::find_by_id(&owned.pool, args.workspace_id)
+                        .await?
+                        .ok_or_else(|| errors::rejection(Category::NotFound))?;
+                    check_workspace_mutation(&owned.pool, &workspace, false, false).await?;
                     let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                     ensure!(
                         owned
@@ -84,21 +92,24 @@ pub(super) async fn call(
                         errors::rejection(Category::Conflict)
                     );
                     owned.require_project_on(&mut tx, project).await?;
-                    let changed = change_target_in(
+                    let git = git::GitService::new();
+                    let repo = change_target_in(
                         &mut tx,
-                        &git::GitService::new(),
-                        args.workspace_id,
+                        &git,
+                        &workspace,
                         args.repository_id,
                         &args.target_branch,
-                        true,
                     )
                     .await?;
+                    let status = git
+                        .get_branch_status(&repo.path, &workspace.branch, &args.target_branch)
+                        .ok();
                     let result = json!({
                         "workspace_id":args.workspace_id,
                         "repository_id":args.repository_id,
-                        "target_branch":changed.new_target_branch,
-                        "git_status":if changed.status.is_some() {"observed"} else {"unavailable"},
-                        "ahead_behind":changed.status
+                        "target_branch":args.target_branch,
+                        "git_status":if status.is_some() {"observed"} else {"unavailable"},
+                        "ahead_behind":status
                     });
                     owned
                         .operations()
@@ -144,7 +155,7 @@ mod tests {
 
     #[tokio::test]
     async fn workspace_target_requires_authorization_and_replays_the_saved_result() {
-        let (_root, pool, ws, repo, session) =
+        let (_root, pool, ws, repo, _session) =
             crate::routes::workspaces::archive::tests::fixture().await;
         let project = Uuid::new_v4();
         let issue = Uuid::new_v4();
@@ -207,30 +218,17 @@ mod tests {
             ["update-ref", "refs/remotes/origin/remote-only", &source],
         )
         .unwrap();
-        for (repo_id, branch) in [
-            (Uuid::new_v4(), "main"),
-            (repo.id, "missing"),
-            (repo.id, "origin/remote-only"),
-        ] {
+        for (repo_id, branch) in [(Uuid::new_v4(), "main"), (repo.id, "missing")] {
             let result = call(&remote, &principal, input(repo_id, branch))
                 .await
                 .unwrap();
             assert_eq!(result["status"], "failed", "{result}");
         }
-        let run = Uuid::new_v4();
-        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope)
-            VALUES(?,?,?,?,?,?,1,1,'fixture','fixture','shared_workspace',?,'running','{}')")
-            .bind(run).bind(session.id).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string())
-            .bind(run).bind(ws.container_ref.as_ref().unwrap()).execute(&pool).await.unwrap();
-        let blocked = call(&remote, &principal, input(repo.id, "experiment"))
+        let remote_target = call(&remote, &principal, input(repo.id, "origin/remote-only"))
             .await
             .unwrap();
-        assert_eq!(blocked["status"], "failed", "{blocked}");
-        sqlx::query("DELETE FROM agent_runs WHERE id=?")
-            .bind(run)
-            .execute(&pool)
-            .await
-            .unwrap();
+        assert_eq!(remote_target["status"], "succeeded", "{remote_target}");
+
         let reservation = Uuid::new_v4();
         sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,payload) VALUES(?,?,?,?,?,'refs/heads/main','queued','{}')")
             .bind(reservation).bind(reservation.to_string()).bind(project).bind(repo.id)
@@ -250,33 +248,6 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-
-        let checkout = repo.worktree_dir(ws.container_ref.as_ref().unwrap());
-        let merge_head = cli
-            .git(
-                &checkout,
-                [
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--git-path",
-                    "MERGE_HEAD",
-                ],
-            )
-            .unwrap();
-        std::fs::write(merge_head.trim(), format!("{source}\n")).unwrap();
-        let blocked = call(&remote, &principal, input(repo.id, "experiment"))
-            .await
-            .unwrap();
-        assert_eq!(blocked["status"], "failed", "{blocked}");
-        std::fs::remove_file(merge_head.trim()).unwrap();
-
-        cli.git(&checkout, ["bisect", "start", "--no-checkout"])
-            .unwrap();
-        let blocked = call(&remote, &principal, input(repo.id, "experiment"))
-            .await
-            .unwrap();
-        assert_eq!(blocked["status"], "failed", "{blocked}");
-        cli.git(&checkout, ["bisect", "reset"]).unwrap();
 
         let first = input(repo.id, "experiment");
         let result = call(&remote, &principal, first.clone()).await.unwrap();

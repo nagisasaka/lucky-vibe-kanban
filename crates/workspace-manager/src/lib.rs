@@ -5,6 +5,6 @@ mod workspace_manager;
 
 pub use workspace_manager::{
     ManagedWorkspace, RepoWorkspaceInput, RepoWorktree, WorkspaceCleanupError,
-    WorkspaceDeletionContext, WorkspaceError, WorkspaceManager, WorktreeContainer,
-    delete_workspace_record_in_transaction,
+    WorkspaceDeletionCleanup, WorkspaceDeletionContext, WorkspaceError, WorkspaceManager,
+    WorktreeContainer, delete_workspace_record_in_transaction,
 };

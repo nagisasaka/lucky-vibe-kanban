@@ -21,7 +21,7 @@ struct PrepareDelete {
     issue_id: Uuid,
     #[serde(default)]
     delete_workspaces: bool,
-    /// Include eligible local branches. Requires delete_workspaces=true. A branch must have a retained local ref containing its tip.
+    /// Also delete the listed local branches when deleting linked Workspaces. Requires delete_workspaces=true.
     #[serde(default)]
     delete_branches: bool,
 }

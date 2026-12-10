@@ -304,64 +304,6 @@ impl GitCli {
         Ok(())
     }
 
-    /// Destructive cleanup must see paths omitted by normal status and must
-    /// refuse index flags that hide changes to tracked files.
-    pub(crate) fn worktree_has_files_to_preserve(
-        &self,
-        worktree: &Path,
-    ) -> Result<bool, GitCliError> {
-        let tracked = self.git_impl(worktree, ["ls-files", "-v", "--stage", "-z"], None, None)?;
-        for entry in tracked.split(|byte| *byte == 0) {
-            if entry
-                .first()
-                .is_some_and(|tag| tag.is_ascii_lowercase() || *tag == b'S')
-            {
-                return Ok(true);
-            }
-            if entry.get(2..8) == Some(b"160000") {
-                // A parent status hides ignored files and index flags inside a submodule.
-                let Some(name) = entry
-                    .splitn(2, |byte| *byte == b'\t')
-                    .nth(1)
-                    .and_then(|name| std::str::from_utf8(name).ok())
-                else {
-                    return Ok(true);
-                };
-                let path = Path::new(name);
-                if !path
-                    .components()
-                    .all(|part| matches!(part, std::path::Component::Normal(_)))
-                {
-                    return Ok(true);
-                }
-                let checkout = worktree.join(path);
-                match std::fs::symlink_metadata(&checkout) {
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    Ok(entry)
-                        if entry.is_dir()
-                            && std::fs::read_dir(&checkout)
-                                .is_ok_and(|mut files| files.next().is_none()) => {}
-                    _ => return Ok(true),
-                }
-            }
-        }
-        let status = self.git_impl(
-            worktree,
-            [
-                "--no-optional-locks",
-                "status",
-                "--porcelain",
-                "-z",
-                "--untracked-files=normal",
-                "--ignored",
-                "--ignore-submodules=none",
-            ],
-            None,
-            None,
-        )?;
-        Ok(!status.is_empty())
-    }
-
     /// Return `git status --porcelain` parsed into a structured summary
     pub fn get_worktree_status(&self, worktree_path: &Path) -> Result<WorktreeStatus, GitCliError> {
         // Using -z for NUL-separated output which correctly handles paths with special chars.

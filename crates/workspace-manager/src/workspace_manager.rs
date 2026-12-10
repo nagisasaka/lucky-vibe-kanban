@@ -90,8 +90,13 @@ pub struct WorkspaceDeletionContext {
     pub branch_name: String,
     pub workspace_dir: Option<PathBuf>,
     pub repositories: Vec<Repo>,
-    pub repo_paths: Vec<PathBuf>,
     pub session_ids: Vec<Uuid>,
+}
+
+#[derive(Default)]
+pub struct WorkspaceDeletionCleanup {
+    pub session_errors: Vec<String>,
+    pub worktree_error: Option<String>,
 }
 
 #[derive(Clone)]
@@ -171,15 +176,6 @@ impl ManagedWorkspace {
             .into_iter()
             .map(|session| session.id)
             .collect::<Vec<_>>();
-        let repo_paths = if self.workspace.can_delete_container_path() {
-            repositories
-                .iter()
-                .map(|repo| repo.path.clone())
-                .collect::<Vec<_>>()
-        } else {
-            Vec::new()
-        };
-
         Ok(WorkspaceDeletionContext {
             workspace_id: self.workspace.id,
             branch_name: self.workspace.branch.clone(),
@@ -189,7 +185,6 @@ impl ManagedWorkspace {
                 .then(|| self.workspace.container_ref.clone().map(PathBuf::from))
                 .flatten(),
             repositories,
-            repo_paths,
             session_ids,
         })
     }
@@ -453,66 +448,59 @@ impl WorkspaceManager {
         Ok(ManagedWorkspace::new(self.db.clone(), workspace, repos))
     }
 
+    /// The standalone Workspace deletion cleanup used by HTTP and MCP.
+    pub async fn cleanup_workspace_deletion(
+        context: &WorkspaceDeletionContext,
+    ) -> WorkspaceDeletionCleanup {
+        let mut report = WorkspaceDeletionCleanup::default();
+        for &session in &context.session_ids {
+            if let Err(error) = Self::remove_session_runtime_files(session).await {
+                warn!(%session, %error, "Failed to remove session runtime files");
+                report
+                    .session_errors
+                    .push(format!("Session {session}: {error}"));
+            }
+        }
+        if let Some(path) = &context.workspace_dir {
+            let cleanup = async {
+                Self::cleanup_workspace_worktrees(path, &context.repositories).await?;
+                Self::remove_workspace_directory(path).await?;
+                Ok::<_, WorkspaceError>(())
+            };
+            if let Err(error) = cleanup.await {
+                error!(workspace_id = %context.workspace_id, path = %path.display(), %error, "Workspace deletion cleanup failed");
+                report.worktree_error = Some(error.to_string());
+            }
+        }
+        report
+    }
+
+    pub fn delete_workspace_branches(
+        context: &WorkspaceDeletionContext,
+    ) -> Vec<(&Repo, Result<(), GitServiceError>)> {
+        let git = GitService::new();
+        context
+            .repositories
+            .iter()
+            .map(|repo| {
+                let result = git.delete_branch(&repo.path, &context.branch_name);
+                match &result {
+                    Ok(()) => info!(branch = %context.branch_name, repo = %repo.path.display(), "Deleted Workspace branch"),
+                    Err(error) => warn!(branch = %context.branch_name, repo = %repo.path.display(), %error, "Failed to delete Workspace branch"),
+                }
+                (repo, result)
+            })
+            .collect()
+    }
+
     pub fn spawn_workspace_deletion_cleanup(
         context: WorkspaceDeletionContext,
         delete_branches: bool,
     ) {
         tokio::spawn(async move {
-            let WorkspaceDeletionContext {
-                workspace_id,
-                branch_name,
-                workspace_dir,
-                repositories,
-                repo_paths,
-                session_ids,
-            } = context;
-
-            for session_id in session_ids {
-                if let Err(e) = Self::remove_session_runtime_files(session_id).await {
-                    warn!(
-                        "Failed to remove filesystem runtime files for session {}: {}",
-                        session_id, e
-                    );
-                }
-            }
-
-            if let Some(workspace_dir) = workspace_dir {
-                info!(
-                    "Starting background cleanup for workspace {} at {}",
-                    workspace_id,
-                    workspace_dir.display()
-                );
-
-                if let Err(e) = Self::cleanup_workspace(&workspace_dir, &repositories).await {
-                    error!(
-                        "Background workspace cleanup failed for {} at {}: {}",
-                        workspace_id,
-                        workspace_dir.display(),
-                        e
-                    );
-                } else {
-                    info!(
-                        "Background cleanup completed for workspace {}",
-                        workspace_id
-                    );
-                }
-            }
-
+            Self::cleanup_workspace_deletion(&context).await;
             if delete_branches {
-                let git_service = GitService::new();
-                for repo_path in repo_paths {
-                    match git_service.delete_branch(&repo_path, &branch_name) {
-                        Ok(()) => {
-                            info!("Deleted branch '{}' from repo {:?}", branch_name, repo_path);
-                        }
-                        Err(e) => {
-                            warn!(
-                                "Failed to delete branch '{}' from repo {:?}: {}",
-                                branch_name, repo_path, e
-                            );
-                        }
-                    }
-                }
+                Self::delete_workspace_branches(&context);
             }
         });
     }
@@ -679,8 +667,17 @@ impl WorkspaceManager {
         workspace_dir: &Path,
         repos: &[Repo],
     ) -> Result<(), WorkspaceError> {
-        info!("Cleaning up workspace at {}", workspace_dir.display());
+        Self::cleanup_workspace_worktrees(workspace_dir, repos).await?;
+        if let Err(error) = Self::remove_workspace_directory(workspace_dir).await {
+            debug!(path = %workspace_dir.display(), %error, "Could not remove workspace directory");
+        }
+        Ok(())
+    }
 
+    async fn cleanup_workspace_worktrees(
+        workspace_dir: &Path,
+        repos: &[Repo],
+    ) -> Result<(), WorkspaceError> {
         let cleanup_data: Vec<WorktreeCleanup> = repos
             .iter()
             .map(|repo| {
@@ -691,17 +688,13 @@ impl WorkspaceManager {
 
         WorktreeManager::batch_cleanup_worktrees(&cleanup_data).await?;
 
-        // Remove the workspace directory itself
-        if workspace_dir.exists()
-            && let Err(e) = tokio::fs::remove_dir_all(workspace_dir).await
-        {
-            debug!(
-                "Could not remove workspace directory {}: {}",
-                workspace_dir.display(),
-                e
-            );
-        }
+        Ok(())
+    }
 
+    async fn remove_workspace_directory(path: &Path) -> Result<(), std::io::Error> {
+        if path.exists() {
+            tokio::fs::remove_dir_all(path).await?;
+        }
         Ok(())
     }
 

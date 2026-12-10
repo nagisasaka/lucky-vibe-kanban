@@ -649,11 +649,7 @@ export type CreateFollowUpAttempt = { prompt: string, selected_skills?: Array<Se
 
 export type ChangeTargetBranchRequest = { repo_id: string, new_target_branch: string, };
 
-export type ChangeTargetBranchResponse = { repo_id: string, new_target_branch: string,
-/**
- * None when Git status could not be observed. The target was saved.
- */
-status: [number, number] | null, };
+export type ChangeTargetBranchResponse = { repo_id: string, new_target_branch: string, status: [number, number], };
 
 export type AddWorkspaceRepoRequest = { repo_id: string, target_branch: string, };
 
