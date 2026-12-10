@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:8857ffb643a82d8de8e89f36e65715e347302939712f594f928be4c54c2d7328",
+  "pageVersion": "sha256:4f6627cc83b96fc615835120325294332e951dc80e5a31bfaa7abc534e0cd551",
   "claims": [
     {
       "id": "claim_b4f7067ec5264cd29ae7514dc58b09eb",
       "statement": "対話ヘルプは版を固定した公開 source を参照し、通常の Workspace、Session、Review 実行を用いる。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/help.rs#L28-L38",
+          "resource": "repo://crates/server/src/routes/help.rs#L27-L37",
           "version": "repo-lines-v1:sha256:07a2316c7a5b5c7a22d23ce959996ece3c9977ae70d102fd81948d77ec9c601c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMzMzlkMDU3M2I1MGVkM2EyZjVlYzI3Yzc4MjNkN2I4NTQwZGVmODRiMmUzNTkyNTIwYzMxMDVlYmNiNzJjYzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjU4NjI3MDY3YmVhNmMxMTU1ZDE0M2VjMmI0ZjdlNmMyNDBiYWQ2MzAzMzk3YTAxY2VjZGRhNGM2MGE2NmI0MTgiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjlhODU0OWUzNjEzYmJmNGI1YjVmZTJjNmMwMDI3NWIyNzBjZDZkZDgxZTc2MzZjOWRmOTQxNGU1NmU1ZjFiZTMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZjODBhMWNjN2Y4N2M5NDY2YmZmNzVkZjVlMTA5MTAwMjZkYzk0ZDIzNjU4YzhkY2NjYzgwODA2ZjAzNTVkMmQifQ"
         },
         {
-          "resource": "repo://crates/server/src/routes/help.rs#L72-L146",
+          "resource": "repo://crates/server/src/routes/help.rs#L71-L145",
           "version": "repo-lines-v1:sha256:6b0400bddd618b88eba36be10628d61bfda09238238e4c580100ef94c54cce96:eyJzZWxlY3RlZExpbmVDb3VudCI6NzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjMWY5ODM4YjVhMmQ2NGI1M2UyZGUwNWE0M2U5YmJhNDJmMWNmMDZhMzMwODNlOGU2MjYwYzYxNTYzMjE3YTAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjBlNWVjNzE4MDBkZTNhNDhmM2ZlOThiMWUxMzIzZjFlNzA5NmNjYjI3MDdiMzM1YTk0MGY1OGU5M2Q2MTJiMTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImI5NTUzMDc4MDE4NjM2MDc1MWM3MzMwY2JhMTU0YzUyNDI3ZWI3YzYxY2EzYzhkY2RhM2QwYWQ5OGFiNTg1YjYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYyNDk5OTQzZGJhZWQzMmU2MTk0NjY3ZDQwZDYxZGEwMTE5ZDA1ODcwMzg5MzBiMzdhYWNjNmEwMGUxMTRlODYifQ"
         }
       ]
@@ -21,14 +21,42 @@
       "statement": "活動中のヘルプ Run がある会話は削除前に取消が必要である。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/routes/help.rs#L216-L224",
+          "resource": "repo://crates/server/src/routes/help.rs#L215-L223",
           "version": "repo-lines-v1:sha256:689de8d55dfaeffc38f58db0fdf0a291c0323aa0bb3440d83cdf3ce40d39e273:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiOTIxMTU0ZDE0MzA1ODg2NTJkZmM3ODc0MDBkNjMwNTFmNDA5ODFiY2Y5ZjYxOGI0NDQ3Yzk4NWI0N2RlOGJjYyIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNmQ2ZTg3ZWI0M2U2ZjZmYmEzNjkyNmRlMGRhMWU4ZmI3NDY1MjhhMDQ1ODMyOGNlYzUwNTAzNzQwYTM5NTc1OSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2RlZTZjY2VhYmZiZTA0NTQ0OTY5ZjhkZWYyOTg4NmZiMjBjOTk3ZmI2M2VkMzM4MDNjNGFiZDBmNDA2ODNiMCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMjdhNmM0OWE2YTNkNWFhNDg0NjdkN2UxMzA4MDA1Nzc0Y2U3NzI4OTNmODgwMTY5MzFjN2M5MDA5MGRjYWM4NCJ9"
+        }
+      ]
+    },
+    {
+      "id": "claim_04034f6c72af4df6addd7621f7fa79ec",
+      "statement": "対話ヘルプの質問・会話取得・取消・削除は Help UI が呼び出す HTTP ルートを使う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/routes/help.rs#L300-L312",
+          "version": "repo-lines-v1:sha256:44ec4d03fd1cab7c550909d20ac21a5d1c1bfc2c36cb531b7f483b6975827a55:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExMjNhNGIxNDc2MWRiNjcyY2E4YmQyNTEwNjU3YzI1NTNjZDY5NzM5NjBhYWQ4NjY4Y2Q2YTA5ZTE3MmQ0ZmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjkxNWYwMmI1ZWVhYzY1OGE3ZTIyY2IyNTFlZDQxYzI0NzQ5MzAzZDRhOTNkYzIzYzE4MTVlYTBlNDRjNzY2MDUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
+        },
+        {
+          "resource": "repo://packages/web-core/src/shared/components/InteractiveHelp.tsx",
+          "version": "repo-file-v1:sha256:94f45d53485b395f95438c76b75c4aa22bd4110b56a465ba57655faa37aabaf7"
+        }
+      ]
+    },
+    {
+      "id": "claim_0ebb8275299c4479bde2d07933dc6e6d",
+      "statement": "remote／stdio MCP の query_repository で source: \"lvk\" を選ぶと、Project ID なしで同梱ソースの Git オブジェクトを読み、target の省略時には配布 commit を使う。",
+      "evidence": [
+        {
+          "resource": "repo://crates/server/src/remote_mcp/tests.rs#L1868-L1880",
+          "version": "repo-lines-v1:sha256:6b54de46777dab3262ff87b9299fcac895058f86762f5b6c5ca5878d14c06086:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwNmJiMDMyNGNiOGI5YzFlM2I1ZmUyYzkzNGI4NzQ4NGZmMjc2NjZiMGE4Y2RkZThlYWY0MzdjNTNiMDQ2YzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3ZjFlYzFiNjA4MTI5YTdmNWQyNWI1NjI2ZmM3NTExZTg2YTNlZDZmM2ZjNWFlNmQyOGIwYzdiNGVjOWE0YzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNWE4MDdlMjM5MDI5YjUyZWM1NGY5OGMyZGI5YzI1MWEyZTc0MTUwYjE0MTE5ZDY3YTIxZTYwOGY5OTI3YjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjZGVhOTI1ODI2YjIzMTEzNGJmN2UxY2EwZDk3NzYyYWRhNGExMzdjMDU1MDU2MzBkNzk0YTU4NTk4YzQ5OGYifQ"
+        },
+        {
+          "resource": "repo://crates/server/src/repository_read.rs#L64-L102",
+          "version": "repo-lines-v1:sha256:ea9f2adfadfc7e4d3a4ef531806393c52fc9372951a18ede4128910cd1055857:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2OTQ0MTYwNWRmZTVlZjViNmUyY2I5ZjM5YTkyNTFhMWMzOWY0MzVjYjk0ODEwMDcyYTFkODdmNzY0OTFlNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNGI2MmQ3MDNiMzUxOGFhNTY2MjMzMzM3OTM1M2IxYWE3MjRlMjk3YjRjYmQ3MjJlYTZkNzJhYjRjOTNjZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyNGZhOGM3ZmJlZmIxNjAzZWRiMDdhZGY3MGI3ZTMyNTNlNzI0NjY5MDIwZGU5OWJmYWNkN2U4OGJkNWY5ZjAifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-11-29T02:55:02.126Z"
+    "at": "2026-12-10T09:06:43.610Z"
   }
 }

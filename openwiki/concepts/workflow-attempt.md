@@ -5,7 +5,7 @@ description: Issue の複数工程、固定 preset、実行と待機。
 tags: [workflow, attempt, graph]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-10T09:06:43.610Z
 sources:
   - id: openwiki-source-10d17e1bff4912c80336fdf4
     resource: repo://crates/db/migrations/20261126010000_retire_upstream_schema.sql
@@ -13,7 +13,13 @@ sources:
     resource: repo://crates/server/src/routes/workflow_presets.rs
   - id: openwiki-source-63d2b16e8e208dce3e2032ac
     resource: repo://crates/workflow/src/presets.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-101baca38dc55130dbd4ffea
+    resource: repo://packages/web-core/src/features/workflow/ui/WorkflowPresetFields.tsx
+  - id: openwiki-source-efd2346cc808d71c75e004b0
+    resource: repo://packages/web-core/src/pages/kanban/IssueTaskAttemptsSectionContainer.tsx
+  - id: openwiki-source-8a8a01478c97dbd5bfc788b5
+    resource: repo://packages/web-core/src/shared/lib/workflowApi.ts
+generated: { by: "codex", at: "2026-12-10T09:06:43.610Z" }
 ---
 
 # Workflow Attempt とグラフ
@@ -22,7 +28,7 @@ Workflow は工程の定義、Workflow Attempt は [Issue](issue.md) の一つ�
 
 ## 固定 preset の開始
 
-新しい仕事は共通開始画面で単一 Agent または固定 preset を選ぶ。実装後の独立レビュー、多角調査後の統合、棚卸し後の削減案はいずれも報告して停止し、採用・削除・Git 統合・公開を自動で許可しない。工程の provider、設定、利用者追記と Project 既定追記の revision を開始時に固定する。開始応答が不明なら同じ request ID と入力で再送する。[preset 定義](../../crates/workflow/src/presets.rs)・[開始と defaults](../../crates/server/src/routes/workflow_presets.rs)・[MCP](../../crates/server/src/remote_mcp/workflow.rs)
+新しい仕事は Issue の開始ダイアログで単一 Agent または固定 preset を選ぶ。画面は固定 preset の開始と Project ごとの既定値の取得に HTTP API を使う。実装後の独立レビュー、多角調査後の統合、棚卸し後の削減案はいずれも報告して停止し、採用・削除・Git 統合・公開を自動で許可しない。工程の provider、設定、利用者追記と Project 既定追記の revision を開始時に固定する。開始応答が不明なら同じ request ID と入力で再送する。[preset 定義](../../crates/workflow/src/presets.rs)・[開始と既定値の HTTP ルート](../../crates/server/src/routes/workflow_presets.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと固定-workflow-の入口)
 
 新規の任意 graph の開始は固定 preset 入口に誘導する。共通 Workflow の履歴と実行画面を維持し、旧 scheduler と [Arena](../architecture/workflow-runtime.md#旧-arena-の移行) の互換実行や候補画面は撤去した。[Workflow 入口](../../crates/server/src/routes/workflows.rs)・[退役移行](../../crates/db/migrations/20261126010000_retire_upstream_schema.sql)
 

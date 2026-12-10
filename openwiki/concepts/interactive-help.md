@@ -5,16 +5,22 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-10T09:06:43.610Z
 sources:
+  - id: openwiki-source-43c18ae2d53a6d4bee6c33b2
+    resource: repo://crates/server/src/remote_mcp/tests.rs
+  - id: openwiki-source-4936f3b3e77c32b1d6e30fb0
+    resource: repo://crates/server/src/repository_read.rs
   - id: openwiki-source-d40201a53108a0c612f229ef
     resource: repo://crates/server/src/routes/help.rs
-generated: { by: "codex", at: "2026-11-29T02:55:02.126Z" }
+  - id: openwiki-source-2a0e145e456438352b2e8e59
+    resource: repo://packages/web-core/src/shared/components/InteractiveHelp.tsx
+generated: { by: "codex", at: "2026-12-10T09:06:43.610Z" }
 ---
 
 # 稼働版に基づく対話ヘルプ
 
-対話ヘルプは稼働版に対応する公開 source、Wiki と履歴を参照して LVK の一般的な使い方を説明する。既存 UI と外部 MCP は同じサービスを使う。質問から開発を自動開始せず、変更が必要なら通常の [Issue から統合まで](../workflows/task-to-integration.md)の流れへ進む。[help service](../../crates/server/src/routes/help.rs)・[操作の段階](../quickstart.md#操作の段階)
+対話ヘルプは稼働版に対応する公開 source、Wiki と履歴を参照して LVK の一般的な使い方を説明する。質問や会話の確認・取消・削除には Help UI を使う。質問をきっかけに変更が必要になったら、通常の Issue から統合までの流れへ進む。[Help HTTP ルート](../../crates/server/src/routes/help.rs)・[Issue から統合まで](../workflows/task-to-integration.md)・[操作の段階](../quickstart.md#操作の段階)
 
 ## 質問と会話
 
@@ -26,7 +32,7 @@ REVIEW は強制 read-only sandbox ではない。ヘルプの目的は公開資
 
 ## 質問せずに source を確認する
 
-調査箇所が分かるときは外部 MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target 省略時は配布 commit、履歴は commit を明示する。任意 host path や Workspace mode を対象にする機能ではない。一般質問には `ask_help` を使い、返された Session を `get_help_conversation` で確認する。`ask_help` は冪等ではないため、結果不明時に盲目的に再送しない。[repository reader](../../crates/server/src/repository_read.rs)・[help tools](../../crates/server/src/remote_mcp/help.rs)・[外部アクセス](../integrations/remote-access.md)
+稼働版のソースを直接調べるには、remote または stdio MCP の `query_repository` に `source: "lvk"` を指定する。Project ID は不要で、target を省略すると配布 commit を読む。履歴を調べるときは commit を明示する。読取範囲は同梱リポジトリの Git オブジェクトに限られる。[repository reader](../../crates/server/src/repository_read.rs)・[外部 MCP の公開範囲](../integrations/remote-access.md#対話ヘルプと固定-workflow-の入口)
 
 ## 版と配布の検証
 

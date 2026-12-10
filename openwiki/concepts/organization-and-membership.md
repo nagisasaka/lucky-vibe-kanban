@@ -5,7 +5,7 @@ description: ボードに表示されるメンバー、認証主体と管理権�
 tags: [membership, authorization, board, organization]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-10T09:06:43.610Z
 sources:
   - id: openwiki-source-da6831e80a76b71f64f2a718
     resource: repo://crates/db/migrations/20261206000000_remove_local_organization.sql

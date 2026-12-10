@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:fed79bac2fadd168be4c1400ce8b4593a6a9804b78f641f016708b96b4d15179",
+  "pageVersion": "sha256:0493b314c9923c67806e4d7d18f93739848932b38db19c9a1ece07c43b7d61ff",
   "claims": [
     {
       "id": "claim_5368a2043403431c8481d6dd6a6126bb",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:86a4a912b5641b87085110eb6386ad25c790204b20a8d337a44c9eec70d53f85"
+          "version": "repo-file-v1:sha256:919e05af971c886d3d6cb60714f67eeb37ae9e58b2884ec37416e40a1bfa1310"
         }
       ]
     },
@@ -45,7 +45,7 @@
       "statement": "初回Runは合意済みの現行Issueを使う。Codex Goalは起動後に仕様を読み、既存Sessionはcontinue_sessionで今回の指示とモードを選ぶ。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L498-L510",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L475-L487",
           "version": "repo-lines-v1:sha256:ac29aed77b1c8282c0a95ead7898f7810cabbe5ce41f7a4d1e5192d91ca7e485:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3NGQyYTAyMzJlYjIxMzA2YjFiODVmMmJkOTA0YjI0OGViNjExOGZhNzMxNjIyNTkzY2YwN2E0ZWM1NGUzZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0MzNkMGVhOWVjZjJmMzljOWE1MDQwNzM5NWVlNDExNzJmZTY4MmM5Yzg4NWEzNTA4Zjc1YmRlZTE1MWVmZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzBjODkzOGIzNjQwZjgzOTIyNjk0MTkwZWQ4ODYxYjIyNjdjNjgyYjM4MWNjM2U2Yjc2NjgwNjI2MzI0OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxNTY3YTlkZjdmZDZjYmQ0ODg1NjlmZTExYjVjN2UyZDRjMjg3ZDJlNzEzZmZkYjc2ZWZmZmNkN2U4OTYxMTYifQ"
         },
         {
@@ -117,6 +117,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-10T09:06:43.610Z"
   }
 }

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:41d535eb65c45fccfe34051e0c5796711d62760698c360034aebdd087240e363",
+  "pageVersion": "sha256:7fe65b8f77ef2a21150e48d4bfba19a970f37bce4953c47e98d21e42b32f7de5",
   "claims": [
     {
       "id": "claim_34ec1b1190ca4f54997ee5ac12b8b575",
@@ -146,7 +146,7 @@
       "evidence": [
         {
           "resource": "repo://README.md",
-          "version": "repo-file-v1:sha256:7e96d5e0a77e6ac18f27823426572063c1f572653f7f06f9bf8e2d48e31d6244"
+          "version": "repo-file-v1:sha256:fafb5ddbeeb2b8c397622d3fc30a3ef21404ed264f355340a56af6364578d09b"
         },
         {
           "resource": "repo://crates/mcp/src/bin/lvk_mcp.rs#L168-L180",
@@ -253,6 +253,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-08T09:20:55.371Z"
+    "at": "2026-12-10T09:06:43.610Z"
   }
 }

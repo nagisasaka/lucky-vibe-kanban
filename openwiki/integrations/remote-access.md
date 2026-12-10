@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-08T09:20:55.371Z
+    at: 2026-12-10T09:06:43.610Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -49,6 +49,8 @@ sources:
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
     resource: repo://crates/server/src/remote_mcp/runtime_write.rs
+  - id: openwiki-source-43c18ae2d53a6d4bee6c33b2
+    resource: repo://crates/server/src/remote_mcp/tests.rs
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
     resource: repo://crates/server/src/remote_mcp/usage_read.rs
   - id: openwiki-source-0ce0e179a46d5c36c5f05ecf
@@ -69,7 +71,7 @@ sources:
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-10T09:06:43.610Z" }
 ---
 
 # 外部アクセス・MCP
@@ -83,6 +85,14 @@ generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 | 接続・認証 | server の Auth0 MCP 設定と token の audience・scope |
 | 仕事を探す、依頼する | Project 許可範囲と対象の ID |
 | 変更結果が不明 | request ID の receipt と対象の現在状態 |
+
+## 対話ヘルプと固定 Workflow の入口
+
+LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get_help_conversation`、`cancel_help_conversation`、`delete_help_conversation` と固定 preset 用の `workflow` を撤去した。旧名は `tools/list` に現れず、`tools/call` で指定すると `Unknown tool` を返す。[共通カタログと dispatch](../../crates/server/src/remote_mcp/mod.rs)・[公開契約の回帰テスト](../../crates/server/src/remote_mcp/tests.rs)
+
+製品に関する質問や会話の操作には Help UI を使う。稼働版のソース調査には MCP の `query_repository` に `source: "lvk"` を指定する。固定 preset は Issue の開始ダイアログから選ぶ。MCP で作業を進める場合、上位AIは通常の Issue、Workspace、Session、Run、Goal の操作を組み合わせて手順を決める。[対話ヘルプ](../concepts/interactive-help.md)・[固定 preset](../concepts/workflow-attempt.md)・[上位AI](../concepts/coordinating-ai.md)
+
+公開契約の回帰テストはテスト環境の remote と stdio の一覧・旧名の直接呼び出しを扱う。配布済み環境の実 OAuth 接続は対象外である。
 
 ## Workspace の stdio 接続
 
