@@ -217,7 +217,22 @@ impl EventReader<'_> {
 
     async fn project(&mut self, row: &EventRow) -> anyhow::Result<Option<Value>> {
         match row.kind.as_deref() {
-            Some("message") if !self.claude => {}
+            Some("message") => {
+                // Claude mappers v4–v8 saved commentary without classification markers.
+                if self.claude
+                    && !sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM native_audit_streams WHERE run_attempt_id=?
+                         AND mapper_version IN ('claude-code-mapper-v4', 'claude-code-mapper-v5',
+                                                'claude-code-mapper-v6', 'claude-code-mapper-v7',
+                                                'claude-code-mapper-v8'))",
+                    )
+                    .bind(row.run_attempt_id)
+                    .fetch_one(&mut *self.db)
+                    .await?
+                {
+                    return Ok(None);
+                }
+            }
             Some("provider_extension") if self.claude => {}
             Some(
                 "lifecycle_changed" | "tool_call" | "agent_activity" | "goal_updated"
@@ -235,13 +250,10 @@ impl EventReader<'_> {
             return Ok(None);
         };
         let payload = &envelope["payload"];
-        if !self.claude {
-            return Ok(project(payload));
-        }
-        match payload["type"].as_str() {
-            Some("message") => Ok(None),
-            Some("provider_extension") => self.claude_commentary(row, &payload["data"]).await,
-            _ => Ok(project(payload)),
+        if self.claude && payload["type"] == "provider_extension" {
+            self.claude_commentary(row, &payload["data"]).await
+        } else {
+            Ok(project(payload))
         }
     }
 
@@ -1230,6 +1242,59 @@ mod tests {
             assert_eq!(page["items"].as_array().unwrap().len(), 1);
             assert_eq!(page["items"][0]["event_id"], json!(visible));
             assert_eq!(page["next_cursor"], json!(tail));
+            assert_eq!(page["has_more"], false);
+        }
+    }
+
+    #[tokio::test]
+    async fn legacy_claude_attempts_show_progress_without_classification_markers() {
+        let (remote, _, _, target, _) = fixture().await;
+        emit_questions(&remote.pool, &target).await;
+        sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+
+        let progress = append(&remote, &target, 4, message("Before the tool")).await;
+        let tool = append(
+            &remote,
+            &target,
+            5,
+            json!({
+                "type": "tool_call", "data": {"tool_name": "Shell", "status": "running"}
+            }),
+        )
+        .await;
+        let mut final_message = message("Final output");
+        final_message["data"]["final_output"] = json!(true);
+        append(&remote, &target, 6, final_message).await;
+
+        for version in 4..=9 {
+            sqlx::query(
+                "INSERT INTO native_audit_streams(id, session_id, agent_run_id, run_attempt_id,
+                    audit_schema_version, adapter_version, mapper_version, manifest_relative_path, frames_relative_path)
+                 SELECT id, ?, agent_run_id, id, 1, 'fixture', ?, 'manifest.json', 'frames.jsonl'
+                 FROM agent_run_attempts WHERE agent_run_id=?
+                 ON CONFLICT(run_attempt_id) DO UPDATE SET mapper_version=excluded.mapper_version",
+            )
+            .bind(target.session_id)
+            .bind(format!("claude-code-mapper-v{version}"))
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
+            .await
+            .unwrap();
+
+            let page = call(&remote, input(&target)).await.unwrap();
+            let items = page["items"].as_array().unwrap();
+            if version < 9 {
+                assert_eq!(items.len(), 2, "mapper v{version}");
+                assert_eq!(items[0]["event_id"], json!(progress));
+                assert_eq!(items[0]["event"]["content"], "Before the tool");
+            } else {
+                assert_eq!(items.len(), 1, "unclassified v9 text stays private");
+            }
+            assert_eq!(items.last().unwrap()["event_id"], json!(tool));
             assert_eq!(page["has_more"], false);
         }
     }
