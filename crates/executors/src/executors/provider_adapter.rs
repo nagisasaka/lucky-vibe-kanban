@@ -3578,14 +3578,14 @@ mod tests {
     }
 
     #[test]
-    fn review_mode_does_not_finalize_investigation_source() {
+    fn source_completion_is_allowed_in_code_and_goal_only() {
         use crate::profile::ExecutionMode;
         for intent in [DirectIntent::Initial, DirectIntent::FollowUp] {
-            for mode in [
-                ExecutionMode::Code,
-                ExecutionMode::Review,
-                ExecutionMode::Plan,
-                ExecutionMode::Goal,
+            for (mode, expected) in [
+                (ExecutionMode::Code, true),
+                (ExecutionMode::Review, false),
+                (ExecutionMode::Plan, false),
+                (ExecutionMode::Goal, true),
             ] {
                 assert_eq!(
                     memory_source_completion_allowed(
@@ -3597,7 +3597,8 @@ mod tests {
                         },
                         "Investigate failure"
                     ),
-                    mode != ExecutionMode::Review
+                    expected,
+                    "{intent:?} in {mode:?}"
                 );
             }
         }
