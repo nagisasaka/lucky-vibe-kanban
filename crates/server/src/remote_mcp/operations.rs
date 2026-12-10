@@ -10,6 +10,15 @@ use uuid::Uuid;
 const SYNC_WAIT: Duration = Duration::from_secs(30);
 const OBSERVATION_INTERVAL: Duration = Duration::from_millis(100);
 
+pub(super) async fn wait_before_deadline<F: Future>(
+    deadline: Instant,
+    future: F,
+) -> Option<F::Output> {
+    let result = timeout_at(deadline, future).await.ok()?;
+    // timeout_at can return Ready evidence on the same poll as the deadline.
+    (Instant::now() < deadline).then_some(result)
+}
+
 fn mark_timeout(value: &mut Value, operation: &str) {
     value["wait_status"] = json!("timed_out");
     value["confirmation"] = value["result"]["confirmation"]
@@ -244,34 +253,22 @@ impl Operations {
             name.to_owned(),
             input,
             targets,
-            move |id| async move {
-                let outcome = execute(id, deadline).await;
-                // Admission owns the action after disconnect or timeout.
-                // Only the observation loop carries evidence from before the deadline.
-                if Instant::now() >= deadline && outcome.1["code"] != "confirmation_incomplete" {
-                    (
-                        "uncertain",
-                        json!({"code":"confirmation_incomplete","confirmation":"unconfirmed"}),
-                    )
-                } else {
-                    outcome
-                }
-            },
+            move |id| execute(id, deadline),
         );
-        let Ok(receipt) = timeout_at(deadline, submit).await else {
+        let Some(receipt) = wait_before_deadline(deadline, submit).await else {
             return Ok((None, true));
         };
         let mut receipt = receipt?;
         while matches!(receipt.status.as_str(), "accepted" | "running") {
-            match timeout_at(deadline, async {
+            match wait_before_deadline(deadline, async {
                 sleep(OBSERVATION_INTERVAL).await;
                 self.by_request(principal, request).await
             })
             .await
             {
-                Ok(Ok(current)) => receipt = current,
-                Ok(Err(_)) => continue,
-                Err(_) => return Ok((Some(receipt), true)),
+                Some(Ok(current)) => receipt = current,
+                Some(Err(_)) => continue,
+                None => return Ok((Some(receipt), true)),
             }
         }
         Ok((Some(receipt), false))
@@ -617,48 +614,130 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn timed_out_operation_continues_without_saving_late_success_or_reexecuting() {
+    async fn timed_out_operation_saves_its_result_once_when_it_finishes() {
+        let (store, project) = isolated_store().await;
+        for (status, result) in [
+            (
+                "succeeded",
+                json!({"execution_accepted":true,"run_id":Uuid::new_v4()}),
+            ),
+            ("failed", json!({"code":"follow_up_rejected"})),
+        ] {
+            let request = Uuid::new_v4();
+            let (release, finish) = tokio::sync::oneshot::channel();
+            let outcome = result.clone();
+            let (receipt, timed_out) = store
+                .submit_and_wait_until(
+                    "owner",
+                    request,
+                    project,
+                    "continue_session",
+                    json!({}),
+                    json!({}),
+                    Instant::now() + Duration::from_millis(150),
+                    move |_, _| async move {
+                        finish.await.unwrap();
+                        (status, outcome)
+                    },
+                )
+                .await
+                .unwrap();
+            assert!(timed_out && receipt.is_none());
+            let first = store.by_request("owner", request).await.unwrap();
+            assert_eq!(first.status, "running");
+            assert!(first.result.is_none());
+
+            let replay = |deadline| {
+                store.submit_and_wait_until(
+                    "owner",
+                    request,
+                    project,
+                    "continue_session",
+                    json!({}),
+                    json!({}),
+                    deadline,
+                    |_, _| async { panic!("duplicate execution") },
+                )
+            };
+            let (pending, timed_out) = replay(Instant::now() + Duration::from_millis(200))
+                .await
+                .unwrap();
+            assert!(timed_out);
+            let pending = pending.unwrap();
+            assert_eq!(pending.id, first.id);
+            assert_eq!(pending.status, "running");
+            assert!(pending.result.is_none());
+
+            release.send(()).unwrap();
+            let (receipt, timed_out) = replay(Instant::now() + Duration::from_secs(3))
+                .await
+                .unwrap();
+            let receipt = receipt.unwrap();
+            assert!(!timed_out);
+            assert_eq!(receipt.id, first.id);
+            assert_eq!(receipt.status, status);
+            assert_eq!(
+                serde_json::from_str::<Value>(receipt.result.as_deref().unwrap()).unwrap(),
+                result
+            );
+            let saved = store.by_request("owner", request).await.unwrap();
+            assert_eq!(saved.result, receipt.result);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_initial_or_replayed_receipt_ready_at_the_deadline_is_withheld() {
+        use std::{
+            sync::Arc,
+            task::{Context, Wake, Waker},
+        };
+        struct ReceiptReady(tokio::sync::Notify);
+        impl Wake for ReceiptReady {
+            fn wake(self: Arc<Self>) {
+                self.0.notify_one();
+            }
+        }
+
         let (store, project) = isolated_store().await;
         let request = Uuid::new_v4();
-        let (release, finish) = tokio::sync::oneshot::channel();
-        let submit = store.submit_and_wait_until(
-            "owner",
-            request,
-            project,
-            "stop_process",
-            json!({}),
-            json!({}),
-            Instant::now() + Duration::from_millis(100),
-            move |_, _| async move {
-                finish.await.unwrap();
-                ("succeeded", json!({"stopped":true}))
-            },
-        );
-        assert!(submit.await.unwrap().1);
-        let first = store.by_request("owner", request).await.unwrap();
-        assert_eq!(first.status, "running");
-        release.send(()).unwrap();
-
-        let (receipt, timed_out) = store
-            .submit_and_wait_until(
+        let mut id = None;
+        for first in [true, false] {
+            let ready = Arc::new(ReceiptReady(tokio::sync::Notify::new()));
+            let waker = Waker::from(ready.clone());
+            let deadline = Instant::now() + Duration::from_millis(300);
+            let mut submit = std::pin::pin!(store.submit_and_wait_until(
                 "owner",
                 request,
                 project,
-                "stop_process",
+                "continue_session",
                 json!({}),
                 json!({}),
-                Instant::now() + Duration::from_secs(3),
-                |_, _| async { panic!("duplicate execution") },
-            )
-            .await
-            .unwrap();
-        let receipt = receipt.unwrap();
-        assert!(!timed_out);
-        assert_eq!(receipt.id, first.id);
-        assert_eq!(receipt.status, "uncertain");
-        let result: Value = serde_json::from_str(&receipt.result.unwrap()).unwrap();
-        assert_eq!(result["confirmation"], "unconfirmed");
-        assert!(result["stopped"].is_null());
+                deadline,
+                move |_, _| async move {
+                    assert!(first, "duplicate execution");
+                    ("succeeded", json!({"execution_accepted":true}))
+                },
+            ));
+            assert!(
+                submit
+                    .as_mut()
+                    .poll(&mut Context::from_waker(&waker))
+                    .is_pending()
+            );
+            wait_before_deadline(deadline, ready.0.notified())
+                .await
+                .unwrap();
+            // Let the receipt become ready before the deadline but deliver it on a late poll.
+            tokio::time::sleep_until(deadline).await;
+            let (receipt, timed_out) = submit.await.unwrap();
+            assert!(timed_out && receipt.is_none());
+            let saved = store.by_request("owner", request).await.unwrap();
+            assert_eq!(saved.status, "succeeded");
+            if let Some(id) = id {
+                assert_eq!(saved.id, id);
+            }
+            id = Some(saved.id);
+        }
     }
 
     #[tokio::test]
@@ -671,6 +750,29 @@ mod tests {
         assert_eq!(status, "uncertain");
         assert_eq!(result["confirmation"], "not_reached");
         assert_eq!(result["stopped"], false);
+
+        for observation in [
+            Observation::Reached(json!({"stopped":true})),
+            Observation::Failed(json!({"code":"stop_failed"})),
+        ] {
+            let mut observation = Some(observation);
+            let deadline = Instant::now() + Duration::from_millis(20);
+            let (status, result) = confirm(deadline, || {
+                let observation = observation.take().unwrap();
+                async move {
+                    // Return Ready in the same poll in which the deadline expires.
+                    std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+                    observation
+                }
+            })
+            .await;
+            assert!(observation.is_none());
+            assert_eq!(status, "uncertain");
+            assert_eq!(
+                result,
+                json!({"confirmation":"unconfirmed","code":"confirmation_incomplete"})
+            );
+        }
     }
 
     #[tokio::test]

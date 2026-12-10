@@ -384,7 +384,7 @@ pub(super) async fn call(
             Err(_) => {
                 // A natural exit can win between validation and command delivery.
                 if matches!(action, Action::Cancel) && tokio::time::Instant::now() < deadline
-                    && let Ok(Observation::Reached(value)) = tokio::time::timeout_at(
+                    && let Some(Observation::Reached(value)) = operations::wait_before_deadline(
                         deadline, run_end(&pool, &target, operation),
                     ).await
                 {

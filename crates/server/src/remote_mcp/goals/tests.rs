@@ -102,6 +102,24 @@ async fn cancel_run_reports_the_observed_natural_exit_and_keeps_the_goal() {
         observation(&remote.pool, &target, None).await.unwrap()["goal_status"],
         "active"
     );
+
+    // The one-shot read after a dispatch error can be Ready as the timer expires.
+    let command = serde_json::from_value(result["operation_id"].clone()).unwrap();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(150);
+    let mut observed = false;
+    let late_observation = async {
+        let state = run_end(&remote.pool, &target, command).await;
+        assert!(matches!(state, Observation::Reached(_)));
+        observed = true;
+        std::thread::sleep(deadline.saturating_duration_since(tokio::time::Instant::now()));
+        state
+    };
+    assert!(
+        operations::wait_before_deadline(deadline, late_observation)
+            .await
+            .is_none()
+    );
+    assert!(observed);
 }
 
 #[tokio::test]

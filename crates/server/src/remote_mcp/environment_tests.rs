@@ -732,6 +732,7 @@ async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
     .unwrap();
     assert_eq!(reply["isError"], true);
     assert_eq!(reply["structuredContent"]["wait_status"], "timed_out");
+    assert_eq!(reply["structuredContent"]["read_back"], "observe_process");
     assert_eq!(
         http.value(
             "observe_process",
@@ -747,6 +748,7 @@ async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
         .await;
     let settled = &saved["structuredContent"];
     assert_eq!(settled["status"], "uncertain");
+    assert!(settled.get("wait_status").is_none());
     assert_eq!(settled["result"]["confirmation"], "not_reached");
     assert_eq!(settled["result"]["stopped"], false);
     let replay = http.call("runtime", "stop_process", input).await;
