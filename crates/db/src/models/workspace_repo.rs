@@ -257,8 +257,8 @@ impl WorkspaceRepo {
             .collect())
     }
 
-    pub async fn find_by_workspace_and_repo_id(
-        pool: &SqlitePool,
+    pub async fn find_by_workspace_and_repo_id<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
         repo_id: Uuid,
     ) -> Result<Option<Self>, sqlx::Error> {
@@ -276,12 +276,12 @@ impl WorkspaceRepo {
             workspace_id,
             repo_id
         )
-        .fetch_optional(pool)
+        .fetch_optional(executor)
         .await
     }
 
-    pub async fn update_target_branch(
-        pool: &SqlitePool,
+    pub async fn update_target_branch<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
         repo_id: Uuid,
         new_target_branch: &str,
@@ -292,7 +292,7 @@ impl WorkspaceRepo {
             workspace_id,
             repo_id
         )
-        .execute(pool)
+        .execute(executor)
         .await?;
         Ok(())
     }

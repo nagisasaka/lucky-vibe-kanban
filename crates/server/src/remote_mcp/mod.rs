@@ -63,6 +63,7 @@ pub(crate) mod usage_read;
 mod worker_binding_tests;
 mod workspace_archive;
 mod workspace_delete;
+mod workspace_target;
 
 use std::sync::Arc;
 
@@ -314,6 +315,7 @@ fn native_tool(name: &str) -> bool {
                 | "unarchive_workspace"
                 | "prepare_workspace_delete"
                 | "confirm_workspace_delete"
+                | "change_workspace_target_branch"
                 | "update_workspace"
                 | "update_session"
                 | "list_workspaces"
@@ -608,6 +610,7 @@ fn tools() -> Vec<Tool> {
     tools.extend(dev_server::tools());
     tools.extend(goals::tools());
     tools.extend(workspace_archive::tools());
+    tools.push(workspace_target::tool());
     tools.extend(issue_archive::tools());
     tools
 }
@@ -849,17 +852,32 @@ impl Remote {
                     .as_str()
                     .and_then(|s| s.parse().ok())
                     .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Validation))?;
-                args["issue_id"] = json!(
-                    crate::routes::local_remote::issue_delete::prepared_issue(
-                        token,
-                        &self.principal_key(principal)
-                    )
-                    .await
-                    .ok_or_else(|| errors::rejection_with_message(
-                        utils::mcp_error::Category::Conflict,
-                        "Confirmation unavailable; use get_operation to check a prior request",
-                    ))?
-                );
+                let owner = self.principal_key(principal);
+                let issue =
+                    crate::routes::local_remote::issue_delete::prepared_issue(token, &owner).await;
+                args["issue_id"] = match issue {
+                    Some(id) => json!(id),
+                    None => {
+                        // A successful confirm consumes its token. Recover the
+                        // target from the caller's receipt, then let admission
+                        // compare the complete input (including the token).
+                        let request_id = args["request_id"]
+                            .as_str()
+                            .and_then(|raw| raw.parse().ok())
+                            .ok_or_else(|| {
+                                errors::rejection(utils::mcp_error::Category::Validation)
+                            })?;
+                        let receipt = self.operations().by_request(&owner, request_id).await?;
+                        anyhow::ensure!(
+                            receipt.operation == "confirm_issue_delete",
+                            errors::rejection(utils::mcp_error::Category::Conflict)
+                        );
+                        let targets: Value = serde_json::from_str(&receipt.targets)?;
+                        targets.get("issue_id").cloned().ok_or_else(|| {
+                            errors::rejection(utils::mcp_error::Category::Conflict)
+                        })?
+                    }
+                };
             }
             if board_input::accepts_keys(&request.name) && request.name != native_issue::NAME {
                 board_input::resolve(
@@ -906,6 +924,9 @@ impl Remote {
                     | "archive_issue"
                     | "unarchive_issue" => {
                         issue_archive::call(self, principal, request.name.as_ref(), args).await
+                    }
+                    "change_workspace_target_branch" => {
+                        workspace_target::call(self, principal, args).await
                     }
                     "prepare_workspace_delete"
                     | "confirm_workspace_delete"

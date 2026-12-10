@@ -1,6 +1,7 @@
 pub mod archive;
 pub(crate) mod archive_processes;
 pub mod attachments;
+pub(crate) mod branch_delete;
 pub mod codex_setup;
 pub mod core;
 pub mod create;

@@ -328,6 +328,7 @@ impl Operations {
                 | "confirm_issue_delete"
                 | "unarchive_issue"
                 | "confirm_workspace_archive"
+                | "confirm_workspace_delete"
         ) && let Some(raw) = receipt.result.as_deref()
             && let Ok(mut value) = serde_json::from_str::<Value>(raw)
             && value.is_object()

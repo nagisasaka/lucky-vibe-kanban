@@ -1,7 +1,7 @@
 //! Shared Board and MCP deletion of one Issue and its selected managed Workspaces.
 //! DB changes commit atomically before awaited cleanup; receipts retain unknown outcomes.
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     path::{Path, PathBuf},
     sync::LazyLock,
     time::{Duration, Instant},
@@ -30,7 +30,10 @@ use crate::{
     DeploymentImpl,
     error::ApiError,
     remote_mcp::operations::Receipt,
-    routes::workspaces::{archive, archive_processes},
+    routes::workspaces::{
+        archive, archive_processes,
+        branch_delete::{self, BranchTarget},
+    },
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -95,6 +98,7 @@ struct Confirmation {
     project: Uuid,
     issue: Uuid,
     snapshot: Snapshot,
+    branches: Option<Vec<BranchTarget>>,
     delete_workspaces: bool,
     expires: Instant,
 }
@@ -103,7 +107,7 @@ static CONFIRMATIONS: LazyLock<Mutex<HashMap<Uuid, Confirmation>>> = LazyLock::n
 struct Prepare {
     project_id: Uuid,
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct Confirm {
     pub project_id: Uuid,
     pub confirmation_token: Uuid,
@@ -347,6 +351,41 @@ async fn snapshot(
     })
 }
 
+async fn deletion_contexts(
+    conn: &mut SqliteConnection,
+    current: &Snapshot,
+) -> Result<Vec<WorkspaceDeletionContext>, ApiError> {
+    let mut contexts = Vec::new();
+    for target in &current.targets {
+        if target.excluded {
+            continue;
+        }
+        if let Some(reason) = &target.reason {
+            return Err(conflict(format!(
+                "Workspace {}: {reason}",
+                target.workspace_id
+            )));
+        }
+        archive::check_idle(&mut *conn, target.workspace_id).await?;
+        archive_processes::check(target.path.as_deref()).await?;
+        let id = target.workspace_id;
+        contexts.push(WorkspaceDeletionContext {
+            workspace_id: id,
+            branch_name: target.branch.clone(),
+            workspace_dir: target.physical_identity.clone(),
+            repositories: repos(&mut *conn, id).await?,
+            repo_paths: Vec::new(),
+            session_ids: sqlx::query_scalar(
+                "SELECT id FROM sessions WHERE workspace_id=? ORDER BY id",
+            )
+            .bind(id)
+            .fetch_all(&mut *conn)
+            .await?,
+        });
+    }
+    Ok(contexts)
+}
+
 pub(crate) async fn prepared_issue(token: Uuid, principal: &str) -> Option<Uuid> {
     CONFIRMATIONS
         .lock()
@@ -356,6 +395,29 @@ pub(crate) async fn prepared_issue(token: Uuid, principal: &str) -> Option<Uuid>
         .map(|c| c.issue)
 }
 
+pub(crate) async fn branch_receipt_targets(
+    token: Uuid,
+    actor: &str,
+    project: Uuid,
+    issue: Uuid,
+) -> Value {
+    CONFIRMATIONS
+        .lock()
+        .await
+        .get(&token)
+        .filter(|confirmation| {
+            confirmation.principal == actor
+                && confirmation.project == project
+                && confirmation.issue == issue
+                && confirmation.expires > Instant::now()
+        })
+        .and_then(|confirmation| confirmation.branches.as_ref())
+        .map_or_else(
+            || json!({"issue_id":issue}),
+            |branches| json!({"issue_id":issue,"branches":branches}),
+        )
+}
+
 pub(crate) async fn prepare_for_pool(
     pool: &SqlitePool,
     project: Uuid,
@@ -363,12 +425,29 @@ pub(crate) async fn prepare_for_pool(
     actor: String,
     base: &Path,
     delete_workspaces: bool,
+    delete_branches: bool,
 ) -> Result<Value, ApiError> {
+    if delete_branches && !delete_workspaces {
+        return Err(ApiError::BadRequest(
+            "Branch deletion requires deleting the linked Workspaces".into(),
+        ));
+    }
     let mut tx = pool.begin().await?;
     let snapshot = snapshot(&mut tx, project, issue, base, delete_workspaces).await?;
+    let branches = if delete_branches {
+        let contexts = deletion_contexts(&mut tx, &snapshot).await?;
+        Some(branch_delete::prepare(&mut tx, &contexts).await?)
+    } else {
+        None
+    };
     tx.rollback().await?;
     let token = Uuid::new_v4();
-    let response = json!({"issue_id":issue,"project_id":project,"delete_workspaces":delete_workspaces,"history":snapshot.history,"deletes_issue_history":true,"confirmation_token":token,"deletes_issue_attachment_originals":true,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
+    let mut response = json!({"issue_id":issue,"project_id":project,"delete_workspaces":delete_workspaces,"history":snapshot.history,"deletes_issue_history":true,"confirmation_token":token,"deletes_issue_attachment_originals":true,"workspaces":snapshot.targets,"expires_at":chrono::Utc::now()+chrono::Duration::minutes(10)});
+    response["delete_branches"] = json!(delete_branches);
+    response["branches"] = json!(branches.as_deref().unwrap_or_default());
+    if delete_workspaces {
+        response["managed_files_warning"] = json!(branch_delete::MANAGED_FILES_WARNING);
+    }
     let mut tokens = CONFIRMATIONS.lock().await;
     tokens.retain(|_, c| c.expires > Instant::now());
     tokens.insert(
@@ -378,6 +457,7 @@ pub(crate) async fn prepare_for_pool(
             project,
             issue,
             snapshot,
+            branches,
             delete_workspaces,
             expires: Instant::now() + Duration::from_secs(600),
         },
@@ -446,33 +526,11 @@ where
             "Deletion targets changed; refresh and confirm again",
         ));
     }
-    let mut contexts = Vec::new();
-    for target in &current.targets {
-        if target.excluded {
-            continue;
-        }
-        if let Some(reason) = &target.reason {
-            return Err(conflict(format!(
-                "Workspace {}: {reason}",
-                target.workspace_id
-            )));
-        }
-        archive::check_idle(&mut tx, target.workspace_id).await?;
-        archive_processes::check(target.path.as_deref()).await?;
-        let id = target.workspace_id;
-        contexts.push(WorkspaceDeletionContext {
-            workspace_id: id,
-            branch_name: target.branch.clone(),
-            workspace_dir: target.physical_identity.clone(),
-            repositories: repos(&mut tx, id).await?,
-            repo_paths: Vec::new(),
-            session_ids: sqlx::query_scalar(
-                "SELECT id FROM sessions WHERE workspace_id=? ORDER BY id",
-            )
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await?,
-        });
+    let contexts = deletion_contexts(&mut tx, &current).await?;
+    if let Some(approved) = &confirmation.branches
+        && branch_delete::prepare(&mut tx, &contexts).await? != *approved
+    {
+        return Err(conflict("Branch deletion targets changed; prepare again"));
     }
     // The existing lifecycle primitive and every FK/trigger run before any filesystem change.
     // A failure on the last Workspace rolls back the entire batch, including the Issue.
@@ -502,13 +560,54 @@ where
         .await
         .is_ok();
     let mut outcomes = Vec::new();
+    let mut cleaned = BTreeSet::new();
     for context in contexts {
         let id = context.workspace_id;
-        // A new registration must not acquire this path after DB deletion. Recheck
-        // under a write barrier and retain it through physical cleanup.
-        let errors = match pool.begin_with("BEGIN IMMEDIATE").await {
-            Ok(mut barrier) => {
-                let validation = async {
+        let errors =
+            cleanup_confirmed(pool, context, confirmation.branches.is_some(), &cleanup).await;
+        if errors.is_empty() {
+            cleaned.insert(id);
+        }
+        let originals_removed = files
+            .cleanup_originals(Some(AttachmentOwner::Workspace(id)))
+            .await
+            .is_ok();
+        outcomes.push(json!({"workspace_id":id,"db_deleted":true,"cleanup_completed":errors.is_empty(),"cleanup_errors":errors,"attachment_cleanup_completed":originals_removed}));
+    }
+    let mut result = json!({"issue_deleted":true,"attachment_cleanup_completed":attachment_cleanup_completed,"workspaces":outcomes,"excluded":current.targets.iter().filter(|t|t.excluded).collect::<Vec<_>>()});
+    if let Some(branches) = confirmation.branches {
+        let (branches, branch_status) = branch_delete::finish(pool, branches, &cleaned).await;
+        result["branches"] = json!(branches);
+        let cleanups_complete = outcomes.iter().all(|outcome| {
+            outcome["cleanup_completed"] == true && outcome["attachment_cleanup_completed"] == true
+        });
+        if branch_status == "uncertain" {
+            result["outcome"] = json!("uncertain");
+        } else if branch_status == "failed" || !cleanups_complete || !attachment_cleanup_completed {
+            result["outcome"] = json!("partial");
+        }
+    }
+    Ok(result)
+}
+
+/// A new registration must not acquire the path after DB deletion. Recheck it
+/// under a write barrier and retain the barrier through physical cleanup.
+pub(crate) async fn cleanup_confirmed<C, Fut>(
+    pool: &SqlitePool,
+    context: WorkspaceDeletionContext,
+    check_uncommitted: bool,
+    cleanup: C,
+) -> Vec<String>
+where
+    C: FnOnce(WorkspaceDeletionContext) -> Fut,
+    Fut: std::future::Future<Output = Vec<String>>,
+{
+    if context.workspace_dir.is_none() {
+        return cleanup(context).await;
+    }
+    match pool.begin_with("BEGIN IMMEDIATE").await {
+        Ok(mut barrier) => {
+            let validation = async {
                     let path = context.workspace_dir.as_deref().ok_or_else(|| conflict("Missing owned path"))?;
                     if physical_path(path)? != path || overlaps(path, &shared_root()?) { return Err(conflict("Physical target changed")); }
                     let paths: Vec<String> = sqlx::query_scalar("SELECT container_ref FROM workspaces WHERE container_ref IS NOT NULL UNION SELECT path FROM repos")
@@ -516,31 +615,24 @@ where
                     if paths.iter().any(|other| Path::new(other).canonicalize().or_else(|_| physical_path(Path::new(other))).is_ok_and(|other| overlaps(path, &other))) {
                         return Err(conflict("Physical target is now referenced elsewhere"));
                     }
+                    let git = git::GitService::new();
                     for repo in &context.repositories {
                         let child = repo.worktree_dir(path);
                         if child.parent() != Some(path) || std::fs::symlink_metadata(&child).is_ok_and(|m| m.file_type().is_symlink() || !owned_worktree(repo, &child, &context.branch_name)) { return Err(conflict("Worktree ownership changed")); }
+                        if check_uncommitted { branch_delete::check_checkout(&child, &git)?; }
                     }
                     Ok::<_,ApiError>(())
                 }.await;
-                let errors = match validation {
-                    Ok(()) => cleanup(context).await,
-                    Err(e) => vec![e.to_string()],
-                };
-                // This barrier performs no DB writes. Rollback only releases the lock.
-                let _ = barrier.rollback().await;
-                errors
-            }
-            Err(error) => vec![error.to_string()],
-        };
-        let originals_removed = files
-            .cleanup_originals(Some(AttachmentOwner::Workspace(id)))
-            .await
-            .is_ok();
-        outcomes.push(json!({"workspace_id":id,"db_deleted":true,"cleanup_completed":errors.is_empty(),"cleanup_errors":errors,"attachment_cleanup_completed":originals_removed}));
+            let errors = match validation {
+                Ok(()) => cleanup(context).await,
+                Err(e) => vec![e.to_string()],
+            };
+            // This barrier performs no DB writes. Rollback only releases the lock.
+            let _ = barrier.rollback().await;
+            errors
+        }
+        Err(error) => vec![error.to_string()],
     }
-    Ok(
-        json!({"issue_deleted":true,"attachment_cleanup_completed":attachment_cleanup_completed,"workspaces":outcomes,"excluded":current.targets.iter().filter(|t|t.excluded).collect::<Vec<_>>()}),
-    )
 }
 
 async fn prepare(
@@ -557,6 +649,7 @@ async fn prepare(
             principal(),
             &base,
             true,
+            false,
         )
         .await?,
     )))
@@ -715,6 +808,7 @@ mod tests {
             "fixture".into(),
             f.root.path(),
             true,
+            false,
         )
         .await
         .unwrap();
@@ -753,6 +847,322 @@ mod tests {
                 .await
                 .unwrap()
         );
+    }
+
+    async fn prepare_branch_deletion(f: &Fixture) -> Result<(Confirm, Value), ApiError> {
+        let preview = prepare_for_pool(
+            &f.pool,
+            f.project,
+            f.issue,
+            "fixture".into(),
+            f.root.path(),
+            true,
+            true,
+        )
+        .await?;
+        let request = Confirm {
+            project_id: f.project,
+            confirmation_token: serde_json::from_value(preview["confirmation_token"].clone())
+                .unwrap(),
+            request_id: Uuid::new_v4(),
+        };
+        Ok((request, preview))
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_selection_fixes_the_oid_and_preserves_the_witness() {
+        let f = fixture().await;
+        assert!(
+            prepare_for_pool(
+                &f.pool,
+                f.project,
+                f.issue,
+                "fixture".into(),
+                f.root.path(),
+                false,
+                true,
+            )
+            .await
+            .is_err()
+        );
+        let (request, preview) = prepare_branch_deletion(&f).await.unwrap();
+        assert_eq!(preview["delete_branches"], true);
+        assert_eq!(
+            preview["branches"][0]["ref"],
+            format!("refs/heads/{}", f.ws.branch)
+        );
+        assert_eq!(preview["branches"][0]["retained_ref"], "refs/heads/main");
+        let git = git::GitService::new();
+        let main = git.get_branch_oid(&f.repo.path, "main").unwrap();
+        assert_eq!(preview["branches"][0]["oid"], main);
+        let result = run(&f, &request).await.unwrap();
+        assert_eq!(result["issue_deleted"], true, "{result}");
+        assert_eq!(result["branches"][0]["status"], "deleted", "{result}");
+        assert!(git.get_branch_oid(&f.repo.path, &f.ws.branch).is_err());
+        assert_eq!(git.get_branch_oid(&f.repo.path, "main").unwrap(), main);
+        assert!(run(&f, &request).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_refuses_dirty_unretained_and_changed_tips() {
+        let f = fixture().await;
+        let tree = f.repo.worktree_dir(f.ws.container_ref.as_ref().unwrap());
+        let dirty = tree.join("untracked");
+        std::fs::write(&dirty, "work").unwrap();
+        assert!(prepare_branch_deletion(&f).await.is_err());
+        std::fs::remove_file(dirty).unwrap();
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        let cli = git::GitCli::new();
+        cli.git(
+            &tree,
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "unretained",
+            ],
+        )
+        .unwrap();
+        let changed = git::GitService::new()
+            .get_branch_oid(&f.repo.path, &f.ws.branch)
+            .unwrap();
+        cli.git(
+            &f.repo.path,
+            ["update-ref", "refs/remotes/origin/backup", &changed],
+        )
+        .unwrap();
+        assert!(
+            prepare_branch_deletion(&f).await.is_err(),
+            "remote-tracking ref is insufficient"
+        );
+        cli.git(&f.repo.path, ["tag", "local-backup", &changed])
+            .unwrap();
+        assert!(
+            run(&f, &request).await.is_err(),
+            "newly retained tip still needs confirmation"
+        );
+        kept(&f).await;
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        let result = run(&f, &request).await.unwrap();
+        assert_eq!(result["branches"][0]["status"], "deleted", "{result}");
+        assert_eq!(
+            cli.git(&f.repo.path, ["rev-parse", "local-backup"])
+                .unwrap()
+                .trim(),
+            changed
+        );
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_keeps_approved_ref_on_late_cleanup_failure() {
+        let f = fixture().await;
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        let result = delete_for_pool(
+            &f.pool,
+            f.issue,
+            &request,
+            "fixture",
+            f.root.path(),
+            |_| async { Ok(true) },
+            |_| async { vec!["fixture cleanup refusal".into()] },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["issue_deleted"], true, "{result}");
+        assert_eq!(result["outcome"], "partial");
+        assert_eq!(result["branches"][0]["status"], "retained");
+        assert!(
+            git::GitService::new()
+                .get_branch_oid(&f.repo.path, &f.ws.branch)
+                .is_ok()
+        );
+        assert!(Path::new(f.ws.container_ref.as_ref().unwrap()).exists());
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_multi_repo_reports_post_commit_ref_changes() {
+        let f = fixture().await;
+        let second_path = f.root.path().join("second-repo");
+        std::fs::create_dir(&second_path).unwrap();
+        let cli = git::GitCli::new();
+        cli.git(&second_path, ["init", "-b", "main"]).unwrap();
+        cli.git(
+            &second_path,
+            [
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "base",
+            ],
+        )
+        .unwrap();
+        cli.git(&second_path, ["branch", &f.ws.branch]).unwrap();
+        let second = Repo::find_or_create(&f.pool, &second_path, "Second deletion repo")
+            .await
+            .unwrap();
+        db::models::workspace_repo::WorkspaceRepo::create_many(
+            &f.pool,
+            f.ws.id,
+            &[db::models::workspace_repo::CreateWorkspaceRepo {
+                repo_id: second.id,
+                target_branch: "main".into(),
+            }],
+        )
+        .await
+        .unwrap();
+        let (request, preview) = prepare_branch_deletion(&f).await.unwrap();
+        assert_eq!(preview["branches"].as_array().unwrap().len(), 2);
+        let git = git::GitService::new();
+        let second_base = git.get_branch_oid(&second.path, "main").unwrap();
+        // Change the witness only after the DB transaction and after worktree cleanup.
+        let result = delete_for_pool(
+            &f.pool,
+            f.issue,
+            &request,
+            "fixture",
+            f.root.path(),
+            |_| async { Ok(true) },
+            |context| {
+                let root = f.root.path();
+                let path = &second.path;
+                let cli = &cli;
+                async move {
+                    let errors = WorkspaceManager::cleanup_deleted_workspace(&context, root).await;
+                    cli.git(
+                        path,
+                        [
+                            "-c",
+                            "user.name=Fixture",
+                            "-c",
+                            "user.email=fixture@example.invalid",
+                            "commit",
+                            "--allow-empty",
+                            "-m",
+                            "witness advanced",
+                        ],
+                    )
+                    .unwrap();
+                    errors
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["outcome"], "partial", "{result}");
+        assert_eq!(result["issue_deleted"], true);
+        let outcomes = result["branches"].as_array().unwrap();
+        assert!(
+            outcomes.iter().any(|branch| branch["status"] == "deleted"),
+            "{result}"
+        );
+        assert!(
+            outcomes.iter().any(|branch| branch["status"] == "retained"),
+            "{result}"
+        );
+        assert_eq!(
+            git.get_branch_oid(&second.path, &f.ws.branch).unwrap(),
+            second_base
+        );
+        assert!(git.get_branch_oid(&f.repo.path, &f.ws.branch).is_err());
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_protects_open_pr_and_same_git_storage_alias() {
+        let f = fixture().await;
+        let pr = db::models::pull_request::PullRequest::create_for_workspace(
+            &f.pool,
+            f.ws.id,
+            f.repo.id,
+            "main",
+            12,
+            "https://example.invalid/pull/12",
+        )
+        .await
+        .unwrap();
+        let error = prepare_branch_deletion(&f).await.unwrap_err();
+        assert!(error.to_string().contains("open pull request"), "{error}");
+        sqlx::query("DELETE FROM pull_requests WHERE id=?")
+            .bind(pr.id)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+
+        let alias_path = f.root.path().join("same-git-storage");
+        git::GitCli::new()
+            .git(
+                &f.repo.path,
+                [
+                    "worktree",
+                    "add",
+                    "--detach",
+                    alias_path.to_str().unwrap(),
+                    "main",
+                ],
+            )
+            .unwrap();
+        let alias = Repo::find_or_create(&f.pool, &alias_path, "Alias")
+            .await
+            .unwrap();
+        let survivor = Workspace::create(
+            &f.pool,
+            &CreateWorkspace {
+                branch: "survivor".into(),
+                name: None,
+            },
+            Uuid::new_v4(),
+        )
+        .await
+        .unwrap();
+        db::models::workspace_repo::WorkspaceRepo::create_many(
+            &f.pool,
+            survivor.id,
+            &[db::models::workspace_repo::CreateWorkspaceRepo {
+                repo_id: alias.id,
+                target_branch: f.ws.branch.clone(),
+            }],
+        )
+        .await
+        .unwrap();
+        let error = prepare_branch_deletion(&f).await.unwrap_err();
+        assert!(error.to_string().contains("Branch is protected"), "{error}");
+        kept(&f).await;
+    }
+
+    #[tokio::test]
+    async fn issue_delete_branch_protects_queued_source_and_target_without_reservations() {
+        let f = fixture().await;
+        let storage = git::GitService::new()
+            .storage_identity(&f.repo.path)
+            .unwrap();
+        for (target, sources) in [
+            (format!("refs/heads/{}", f.ws.branch), json!([])),
+            ("refs/heads/main".into(), json!([{"branch":f.ws.branch}])),
+        ] {
+            let id = Uuid::new_v4();
+            sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,payload) VALUES(?,?,?,?,?,?,'queued',?)")
+                .bind(id).bind(id.to_string()).bind(f.project).bind(f.repo.id)
+                .bind(storage.to_str().unwrap()).bind(target).bind(json!({"sources":sources}).to_string())
+                .execute(&f.pool).await.unwrap();
+            let error = prepare_branch_deletion(&f).await.unwrap_err();
+            assert!(
+                error.to_string().contains("unfinished Auto-merge"),
+                "{error}"
+            );
+            sqlx::query("DELETE FROM integration_runs WHERE id=?")
+                .bind(id)
+                .execute(&f.pool)
+                .await
+                .unwrap();
+        }
+        kept(&f).await;
     }
 
     #[tokio::test]

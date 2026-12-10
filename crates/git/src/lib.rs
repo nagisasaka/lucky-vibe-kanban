@@ -10,6 +10,7 @@ use thiserror::Error;
 use ts_rs::TS;
 use utils::diff::{Diff, DiffChangeKind};
 
+mod branch_delete;
 pub mod change_history;
 mod cli;
 mod identity;
@@ -1574,6 +1575,22 @@ impl GitService {
                 Ok(_) => Ok(true),
                 Err(_) => Err(GitServiceError::BranchNotFound(branch_name.to_string())),
             },
+        }
+    }
+
+    pub fn local_branch_exists(
+        &self,
+        repo_path: &Path,
+        branch_name: &str,
+    ) -> Result<bool, GitServiceError> {
+        let repo = self.open_repo(repo_path)?;
+        if !Reference::is_valid_name(&format!("refs/heads/{branch_name}")) {
+            return Ok(false);
+        }
+        match repo.find_branch(branch_name, BranchType::Local) {
+            Ok(_) => Ok(true),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
         }
     }
 

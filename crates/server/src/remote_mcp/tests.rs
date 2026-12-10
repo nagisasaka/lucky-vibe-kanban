@@ -1878,6 +1878,30 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
         assert!(publishes("query_repository"));
+        let target_change = tools
+            .iter()
+            .find(|t| t["name"] == "change_workspace_target_branch")
+            .unwrap();
+        assert_eq!(target_change["inputSchema"]["additionalProperties"], false);
+        assert_eq!(
+            target_change["inputSchema"]["properties"]["target_branch"]["type"],
+            "string"
+        );
+        for name in ["prepare_workspace_delete", "prepare_issue_delete"] {
+            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+            assert_eq!(
+                tool["inputSchema"]["properties"]["delete_branches"]["default"],
+                false
+            );
+        }
+        for name in ["confirm_workspace_delete", "confirm_issue_delete"] {
+            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+            assert!(
+                tool["inputSchema"]["properties"]
+                    .get("delete_branches")
+                    .is_none()
+            );
+        }
         for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
             assert!(!publishes(retired), "{face} still lists {retired}");
             let response = tool_request()
