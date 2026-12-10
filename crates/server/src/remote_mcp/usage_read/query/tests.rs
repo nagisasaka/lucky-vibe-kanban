@@ -379,19 +379,33 @@ async fn long_history_and_more_than_twenty_attempts_keep_verified_usage() {
 async fn claude_counts_audited_turn_usage_without_session_totals() {
     let (remote, _, _, target, _) = fixture().await;
     let root = TempDir::new().unwrap();
-    let unknown = create_run(&remote, None).await;
-    let ids = [target.agent_run_id, unknown];
-    for (run, config) in [
-        (ids[0], json!({"executor":"CLAUDE_CODE"})),
-        (ids[1], Value::Null),
-    ] {
+    let reference = |id| json!({"provider_session_id":id});
+    let cases = [
+        ("initial", Value::Null, "native", true),
+        ("follow_up", reference("native"), "native", true),
+        ("follow_up", reference("different"), "native", false),
+        ("follow_up", reference("native"), "different", false),
+        ("follow_up", Value::Null, "native", false),
+    ];
+    let mut runs = Vec::new();
+    for (index, (intent, provider_session, result_session, attributed)) in
+        cases.into_iter().enumerate()
+    {
+        let run = if index == 0 {
+            target.agent_run_id
+        } else {
+            let run = Uuid::new_v4();
+            insert_run(&remote.pool, target.session_id, target.workspace_id, run).await;
+            run
+        };
+        runs.push((run, attributed));
         sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
             .bind(run)
             .execute(&remote.pool)
             .await
             .unwrap();
         let result = json!({
-            "type":"result","subtype":"success","is_error":false,"session_id":"possibly-resumed",
+            "type":"result","subtype":"success","is_error":false,"session_id":result_session,
             "usage":{"input_tokens":4,"cache_creation_input_tokens":1,"cache_read_input_tokens":3,"output_tokens":2},
             "modelUsage":{"opus":{"inputTokens":123000,"cacheCreationInputTokens":1,"cacheReadInputTokens":3000,"outputTokens":500}}
         });
@@ -400,18 +414,19 @@ async fn claude_counts_audited_turn_usage_without_session_totals() {
             &root,
             run,
             1,
-            0,
+            index as i64 * 10,
             [
                 (
                     NativeAuditChannel::NativeInput,
                     json!({
-                        "intent":"initial","provider_session":null,"executor_config":config
+                        "intent":intent,"provider_session":provider_session,
+                        "executor_config":{"executor":"CLAUDE_CODE"}
                     }),
                 ),
                 (
                     NativeAuditChannel::Stdout,
                     json!({
-                        "type":"system","subtype":"init","session_id":"possibly-resumed"
+                        "type":"system","subtype":"init","session_id":"native"
                     }),
                 ),
                 (NativeAuditChannel::Stdout, result.clone()),
@@ -420,18 +435,26 @@ async fn claude_counts_audited_turn_usage_without_session_totals() {
         )
         .await;
     }
+    let ids = runs.iter().map(|(run, _)| run).collect::<Vec<_>>();
     let answer = call_in_root(&remote, json!({"run_ids":ids}), root.path().to_path_buf())
         .await
         .unwrap();
-    let expected = json!({"input":8,"cached":3,"output":2});
+    let expected = json!({"input":16,"cached":6,"output":4});
     assert_eq!(answer["known_tokens"], expected);
     assert_eq!(answer["parent_known_tokens"], expected);
     assert_eq!(answer["known_tokens_by_model"], json!({"unknown":expected}));
-    assert_eq!(answer["streams"].as_array().unwrap().len(), 1);
-    for (run, reason) in [
-        (ids[0], "claude_model_usage_unverified"),
-        (ids[1], "claude_run_usage_unverified"),
-    ] {
+    let streams = answer["streams"].as_array().unwrap();
+    assert_eq!(streams.len(), 2);
+    for (run, attributed) in runs {
+        assert_eq!(
+            streams.iter().any(|row| row["run_id"] == json!(run)),
+            attributed
+        );
+        let reason = if attributed {
+            "claude_model_usage_unverified"
+        } else {
+            "claude_run_usage_unverified"
+        };
         assert!(
             answer["missing"]
                 .as_array()

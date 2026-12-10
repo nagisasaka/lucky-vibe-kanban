@@ -29,7 +29,7 @@ struct Args {
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
         "get_token_usage",
-        "Read recorded Run token usage, including parent, child and model attribution where available. Usage is partial and provider coverage varies. Totals cover the requested Runs; use next_cursor to continue the breakdown. For provider account quota, use get_provider_usage.",
+        "Read recorded Run token usage, including parent, child and model attribution where available. Claude Code returns only parent-turn usage; model and child-agent breakdowns are unknown. Usage is partial. Totals cover the requested Runs; use next_cursor to continue the breakdown. For provider account quota, use get_provider_usage.",
     )
 }
 

@@ -3,9 +3,14 @@ use serde_json::Value;
 
 use super::{page::KnownTokens, safe_id};
 
+enum Launch {
+    Initial,
+    FollowUp(String),
+}
+
 #[derive(Default)]
 pub(super) struct ClaudeScan {
-    initial_request: bool,
+    launch: Option<Launch>,
     saw_stdout: bool,
     session: Option<String>,
     result: Option<KnownTokens>,
@@ -16,11 +21,19 @@ impl ClaudeScan {
     pub(super) fn observe(&mut self, channel: &NativeAuditChannel, bytes: &[u8]) {
         match channel {
             NativeAuditChannel::NativeInput if !self.saw_stdout => {
-                self.initial_request = serde_json::from_slice::<Value>(bytes).is_ok_and(|value| {
-                    value["intent"] == "initial"
-                        && value.get("provider_session").is_some_and(Value::is_null)
-                        && value["executor_config"]["executor"] == "CLAUDE_CODE"
-                });
+                self.launch = serde_json::from_slice::<Value>(bytes)
+                    .ok()
+                    .filter(|value| value["executor_config"]["executor"] == "CLAUDE_CODE")
+                    .and_then(|value| {
+                        match (value["intent"].as_str(), value.get("provider_session")) {
+                            (Some("initial"), Some(Value::Null)) => Some(Launch::Initial),
+                            (Some("follow_up"), Some(reference)) => {
+                                safe_id(&reference["provider_session_id"])
+                                    .map(|id| Launch::FollowUp(id.to_owned()))
+                            }
+                            _ => None,
+                        }
+                    });
                 return;
             }
             NativeAuditChannel::Stdout => self.saw_stdout = true,
@@ -63,10 +76,12 @@ impl ClaudeScan {
     }
 
     pub(super) fn known(self) -> Option<KnownTokens> {
-        if self.initial_request && !self.ambiguous {
-            self.result.and_then(KnownTokens::present)
-        } else {
-            None
+        if self.ambiguous {
+            return None;
+        }
+        match self.launch? {
+            Launch::FollowUp(id) if self.session.as_deref() != Some(id.as_str()) => None,
+            _ => self.result.and_then(KnownTokens::present),
         }
     }
 }

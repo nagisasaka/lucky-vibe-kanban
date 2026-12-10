@@ -340,7 +340,7 @@ async fn collect_attempt(
             }
         };
         match boundary {
-            Ok(None) if attempt.attempt_number == 1 => {
+            Ok(_) if attempt.attempt_number == 1 => {
                 let Some(tokens) = tokens else {
                     return missing(page, "claude_run_usage_unverified");
                 };
@@ -350,7 +350,7 @@ async fn collect_attempt(
                     json!({
                         "kind":"run_usage","attempt_id":attempt.id,
                         "thread_id":null,"role":"parent","model":null,"known_tokens":tokens,
-                        "source":"claude_initial_result","partial":true
+                        "source":"claude_turn_result","partial":true
                     }),
                 )?;
                 return missing(page, "claude_model_usage_unverified");
