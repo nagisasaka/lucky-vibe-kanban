@@ -17,13 +17,10 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    board_input, errors,
     operations::{Operations, Receipt},
     read::{arguments, definition},
 };
 use crate::{error::ApiError, routes::local_remote::issue_versions as versions};
-
-pub(super) const SET_ACCEPTANCE_RESULT: &str = "set_issue_acceptance_result";
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -169,8 +166,8 @@ pub(super) fn tools() -> Vec<Tool> {
             "Edit the specification or acceptance criteria of a specific version using its edit_token. Use update_issue for routine edits to the current specification. Save acceptance results separately with set_issue_acceptance_result. Use get_issue_version to read the saved text. Editing does not create a version or steer a Run.",
         ),
         definition::<SetAcceptanceResultArgs>(
-            SET_ACCEPTANCE_RESULT,
-            "Set or clear the acceptance result for one Issue version. Omit version_id to target the current version observed by get_issue, or supply a version UUID from get_issue_version. Save status, specification, and other Issue changes in separate calls; these calls do not commit atomically together. Read the saved text with section=acceptance_result in get_issue for the current version or get_issue_version for a specific version. If the outcome of a pre-split update_issue or update_issue_version call with acceptance_result is unknown, use get_operation with the original request_id. The current argument validation rejects those old requests.",
+            "set_issue_acceptance_result",
+            "Set or clear the acceptance result for one Issue version. Omit version_id to target the current version observed by get_issue, or supply a version UUID from get_issue_version. Save status, specification, and other Issue changes in separate calls; these calls do not commit atomically together. Read the saved text with section=acceptance_result in get_issue or get_issue_version. Use get_operation with the original request_id to check an unknown outcome or recover the receipt after permanent Issue deletion. The current schemas reject pre-split update_issue and update_issue_version calls with acceptance_result.",
         ),
     ];
     for tool in tools.iter_mut().filter(|tool| !is_read(&tool.name)) {
@@ -188,53 +185,6 @@ pub(super) fn is_read(name: &str) -> bool {
         name,
         "list_issue_versions" | "get_issue_version" | "diff_issue_versions"
     )
-}
-
-pub(super) async fn replay_inferred_issue(
-    remote: &Remote,
-    principal: &Principal,
-    input: &Value,
-) -> anyhow::Result<Option<Receipt>> {
-    if !input["issue_id"].is_null()
-        || input["version_id"]
-            .as_str()
-            .is_none_or(|id| id.parse::<Uuid>().is_err())
-    {
-        return Ok(None);
-    }
-    let Some(request_id) = input["request_id"].as_str().and_then(|id| id.parse().ok()) else {
-        return Ok(None);
-    };
-    let receipt = remote
-        .operations()
-        .find_by_request(&remote.principal_key(principal), request_id)
-        .await?;
-    let Some(receipt) = receipt.filter(|receipt| receipt.operation == SET_ACCEPTANCE_RESULT) else {
-        return Ok(None);
-    };
-    // Reconstruct the original canonical input even after the version has been deleted.
-    // Only the authenticated owner's receipt can supply the inferred identities.
-    let project = receipt.project_id.ok_or_else(errors::unknown)?;
-    let targets: Value = serde_json::from_str(&receipt.targets).map_err(|_| errors::unknown())?;
-    let issue: Uuid =
-        serde_json::from_value(targets["issue_id"].clone()).map_err(|_| errors::unknown())?;
-    let mut resolved = input.clone();
-    resolved["issue_id"] = json!(issue);
-    if resolved["project_id"].is_null() {
-        resolved["project_id"] = json!(project);
-    }
-    board_input::resolve(
-        remote,
-        &mut *remote.pool.acquire().await?,
-        SET_ACCEPTANCE_RESULT,
-        &mut resolved,
-        None,
-    )
-    .await?;
-    let args: SetAcceptanceResultArgs = arguments(resolved.clone())?;
-    receipt.check_replay(SET_ACCEPTANCE_RESULT, &resolved)?;
-    ensure!(args.project_id == project, errors::unknown());
-    Ok(Some(receipt))
 }
 
 async fn scoped<'e>(
@@ -279,7 +229,7 @@ async fn execute(
             let args: CreateArgs = arguments(input.clone())?;
             clone_receipt(store, principal, args, input).await?
         }
-        "update_issue_version" | SET_ACCEPTANCE_RESULT => {
+        "update_issue_version" | "set_issue_acceptance_result" => {
             let (request_id, version, require_current, patch) = if name == "update_issue_version" {
                 let args: EditArgs = arguments(input.clone())?;
                 ensure!(
@@ -1353,128 +1303,6 @@ mod tests {
             read_version(old_id).await.unwrap()["acceptance_result_page"],
             "historicalproof"
         );
-    }
-
-    #[tokio::test]
-    async fn acceptance_result_replays_by_version_after_issue_deletion() {
-        use axum::{
-            Extension, Router,
-            body::{Body, to_bytes},
-        };
-        use tower::ServiceExt;
-
-        use super::super::native_issue;
-
-        let (mut remote, _, principal, target, issue) =
-            super::super::runtime_write_tests::fixture().await;
-        let project = target.project_id;
-        let other_project = allow_other_project(&mut remote).await;
-        let router = |remote: &Remote, principal: &Principal, path: &'static str| {
-            super::super::transport_at(remote.clone(), path).layer(Extension(principal.clone()))
-        };
-        let invoke = async |app: Router, path: &str, name: &str, input: Value| {
-            let host = if path == native_issue::PATH {
-                "127.0.0.1"
-            } else {
-                "lvk.example"
-            };
-            let request = axum::http::Request::post(path)
-                .header("host", host)
-                .header("accept", "application/json, text/event-stream")
-                .header("content-type", "application/json")
-                .header("mcp-protocol-version", "2025-03-26")
-                .body(Body::from(
-                    json!({
-                        "jsonrpc":"2.0","id":1,"method":"tools/call",
-                        "params":{"name":name,"arguments":input}
-                    })
-                    .to_string(),
-                ))
-                .unwrap();
-            let response = app.oneshot(request).await.unwrap();
-            assert_eq!(response.status(), StatusCode::OK, "{path} {name}");
-            let reply: Value =
-                serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap())
-                    .unwrap();
-            reply["result"]["structuredContent"].clone()
-        };
-        let app = router(&remote, &principal, "/mcp");
-        let version: Uuid = {
-            let mut conn = remote.pool.acquire().await.unwrap();
-            versions::pointer_on(&mut conn, issue).await.unwrap()
-        };
-        let observed = invoke(
-            app.clone(),
-            "/mcp",
-            "get_issue_version",
-            json!({"version_id":version}),
-        )
-        .await;
-        let input = json!({
-            "version_id":version,"request_id":Uuid::new_v4(),
-            "edit_token":observed["edit_token"],"acceptance_result":"verified"
-        });
-        let saved = invoke(app.clone(), "/mcp", SET_ACCEPTANCE_RESULT, input.clone()).await;
-        assert_eq!(saved["status"], "succeeded", "{saved}");
-        assert_eq!(saved["targets"]["issue_id"], json!(issue));
-        crate::routes::local_remote::delete_local_issue_outcome(&remote.pool, issue, Some(project))
-            .await
-            .unwrap();
-        let gone = invoke(
-            app.clone(),
-            "/mcp",
-            "get_issue_version",
-            json!({"version_id":version}),
-        )
-        .await;
-        assert_eq!(gone["error"]["category"], "not_found", "{gone}");
-
-        assert_eq!(
-            invoke(app.clone(), "/mcp", SET_ACCEPTANCE_RESULT, input.clone()).await,
-            saved
-        );
-        let native = router(&remote, &principal, native_issue::PATH)
-            .layer(Extension(native_issue::Native(None)));
-        assert_eq!(
-            invoke(
-                native,
-                native_issue::PATH,
-                SET_ACCEPTANCE_RESULT,
-                input.clone()
-            )
-            .await,
-            saved
-        );
-
-        for (field, value) in [
-            ("acceptance_result", json!("changed")),
-            ("project_id", json!("OTHER")),
-        ] {
-            let mut changed = input.clone();
-            changed[field] = value;
-            let rejected = invoke(app.clone(), "/mcp", SET_ACCEPTANCE_RESULT, changed).await;
-            assert_eq!(rejected["error"]["category"], "conflict", "{rejected}");
-        }
-        let mut other = principal.clone();
-        other.subject.push_str("-other");
-        let rejected = invoke(
-            router(&remote, &other, "/mcp"),
-            "/mcp",
-            SET_ACCEPTANCE_RESULT,
-            input.clone(),
-        )
-        .await;
-        assert_eq!(rejected["error"]["category"], "not_found", "{rejected}");
-
-        std::sync::Arc::make_mut(&mut remote.config).project_ids = [other_project].into();
-        let rejected = invoke(
-            router(&remote, &principal, "/mcp"),
-            "/mcp",
-            SET_ACCEPTANCE_RESULT,
-            input,
-        )
-        .await;
-        assert_eq!(rejected["error"]["category"], "permission", "{rejected}");
     }
 
     async fn allow_other_project(remote: &mut Remote) -> Uuid {

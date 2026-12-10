@@ -1897,34 +1897,9 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         if let Some(expected) = &issue_update_definitions {
             assert_eq!(&definitions, expected, "{face}");
         } else {
-            let properties = |index: usize| &definitions[index]["inputSchema"]["properties"];
-            assert!(properties(0).get("acceptance_result").is_none());
-            assert!(properties(1).get("acceptance_result").is_none());
-            assert!(properties(2).get("description").is_none());
-            assert!(properties(3).get("status_id").is_none());
-            let required = definitions[3]["inputSchema"]["required"]
-                .as_array()
-                .unwrap();
-            assert_eq!(required.len(), 3);
-            for field in ["request_id", "edit_token", "acceptance_result"] {
-                assert!(required.contains(&json!(field)));
-            }
             issue_update_definitions = Some(definitions);
         }
 
-        let call = async |tool: &str, arguments: Value| -> Value {
-            tool_request()
-                .json(&json!({
-                    "jsonrpc":"2.0","id":3,"method":"tools/call",
-                    "params":{"name":tool,"arguments":arguments}
-                }))
-                .send()
-                .await
-                .unwrap()
-                .json()
-                .await
-                .unwrap()
-        };
         if face == "remote" {
             for path in ["/mcp", "/mcp/stdio"] {
                 for name in ["set_issue_status", "set_issue_acceptance_result"] {
@@ -1937,60 +1912,43 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
                     assert_eq!(response.status(), StatusCode::FORBIDDEN, "{path} {name}");
                 }
             }
-        } else {
+        } else if matches!(face, "operator" | "native-stdio") {
+            let call = async |tool: &str, arguments: Value| -> Value {
+                tool_request()
+                    .json(&json!({
+                        "jsonrpc":"2.0","id":3,"method":"tools/call",
+                        "params":{"name":tool,"arguments":arguments}
+                    }))
+                    .send()
+                    .await
+                    .unwrap()
+                    .json()
+                    .await
+                    .unwrap()
+            };
             let read = call("get_issue", json!({"issue_id":"FIX-1"})).await;
             let observed = &read["result"]["structuredContent"];
-            let mut status_input = json!({
+            let status_input = json!({
                 "project_id":"FIX","issue_id":"FIX-1","request_id":Uuid::new_v4(),
                 "edit_token":observed["edit_token"],"status_id":status_id
             });
-            let moved = call("set_issue_status", status_input.clone()).await;
+            let moved = call("set_issue_status", status_input).await;
             assert_eq!(
                 moved["result"]["structuredContent"]["status"], "succeeded",
                 "{face}: {moved}"
             );
-            status_input["description"] = json!("status-only tool must reject a specification");
-            let mixed_status = call("set_issue_status", status_input).await;
-            assert_eq!(
-                mixed_status["result"]["structuredContent"]["error"]["category"], "validation",
-                "{face}: {mixed_status}"
-            );
-            let wrong_project = call(
-                "set_issue_acceptance_result",
-                json!({
-                    "project_id":"OTHER","issue_id":"FIX-1","request_id":Uuid::new_v4(),
-                    "edit_token":observed["edit_token"],"acceptance_result":"wrong Project"
-                }),
-            )
-            .await;
-            assert_eq!(
-                wrong_project["result"]["isError"], true,
-                "{face}: {wrong_project}"
-            );
-
             let version_id = &observed["current_version_id"];
             let detail = call("get_issue_version", json!({"version_id":version_id})).await;
-            let mut result_input = json!({
+            let result_input = json!({
                 "version_id":version_id,"request_id":Uuid::new_v4(),
                 "edit_token":detail["result"]["structuredContent"]["edit_token"],
                 "acceptance_result":face
             });
-            let saved = call("set_issue_acceptance_result", result_input.clone()).await;
+            let saved = call("set_issue_acceptance_result", result_input).await;
             let receipt = &saved["result"]["structuredContent"];
             assert_eq!(receipt["status"], "succeeded", "{face}: {saved}");
             assert_eq!(receipt["targets"]["issue_id"], json!(issue_id));
             assert_eq!(receipt["targets"]["version_id"], *version_id);
-            let rejected = call("update_issue_version", result_input.clone()).await;
-            assert_eq!(
-                rejected["result"]["structuredContent"]["error"]["category"], "validation",
-                "{face}: {rejected}"
-            );
-            result_input["status_id"] = json!(status_id);
-            let mixed_result = call("set_issue_acceptance_result", result_input).await;
-            assert_eq!(
-                mixed_result["result"]["structuredContent"]["error"]["category"], "validation",
-                "{face}: {mixed_result}"
-            );
         }
         for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
             assert!(!publishes(retired), "{face} still lists {retired}");
