@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use axum::{
     extract::{Path, Request, State},
     http::StatusCode,
@@ -8,9 +10,36 @@ use db::models::{
     execution_process::ExecutionProcess, session::Session, tag::Tag, workspace::Workspace,
 };
 use deployment::Deployment;
+use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 use crate::DeploymentImpl;
+
+pub(crate) const VISIBLE_WORKSPACES: &str = include_str!("sql/visible_workspaces.sql");
+pub(crate) type WorkspaceMembership = (Option<Uuid>, Option<Uuid>);
+
+pub(crate) fn visible_projects(project_ids: &BTreeSet<Uuid>) -> String {
+    serde_json::json!(
+        project_ids
+            .iter()
+            .map(|id| id.simple().to_string())
+            .collect::<Vec<_>>()
+    )
+    .to_string()
+}
+
+pub(crate) async fn workspace_membership(
+    conn: &mut SqliteConnection,
+    id: Uuid,
+    project_ids: &BTreeSet<Uuid>,
+) -> Result<Option<WorkspaceMembership>, sqlx::Error> {
+    let sql = format!("{VISIBLE_WORKSPACES} SELECT project_id,issue_id FROM visible WHERE id=?2");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(visible_projects(project_ids))
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
 
 pub async fn load_workspace_middleware(
     State(deployment): State<DeploymentImpl>,

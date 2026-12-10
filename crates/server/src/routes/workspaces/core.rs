@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeSet,
+    path::{Path, PathBuf},
+};
 
 use axum::{
     Extension, Json,
@@ -25,9 +28,15 @@ use workspace_manager::{
     WorkspaceDeletionCleanup, WorkspaceDeletionContext, WorkspaceManager,
     delete_workspace_record_in_transaction,
 };
+use worktree_manager::WorktreeManager;
 
 use crate::{
-    DeploymentImpl, error::ApiError, remote_mcp::workspace_delete::ConfirmedWorkspaceDeletion,
+    DeploymentImpl,
+    error::ApiError,
+    middleware::model_loaders::{
+        WorkspaceMembership, check_workspace_mutation, workspace_membership,
+    },
+    routes::local_remote::issue_delete::{checkouts_match, owned_container_path},
 };
 
 #[derive(Debug, Deserialize)]
@@ -137,12 +146,46 @@ pub(crate) struct WorkspaceDeletion {
     pub cleanup: tokio::task::JoinHandle<(WorkspaceDeletionCleanup, Vec<BranchDeletionResult>)>,
 }
 
+pub(crate) struct ConfirmedWorkspaceDeletion {
+    pub workspace_id: Uuid,
+    pub membership: WorkspaceMembership,
+    pub managed_path: Option<PathBuf>,
+    pub branches: Option<Vec<BranchDeletionTarget>>,
+}
+
+impl ConfirmedWorkspaceDeletion {
+    async fn validate(
+        &self,
+        conn: &mut SqliteConnection,
+        workspace: &Workspace,
+        context: &mut WorkspaceDeletionContext,
+        project_ids: &BTreeSet<Uuid>,
+    ) -> Result<(), ApiError> {
+        check_workspace_mutation(&mut *conn, workspace, false, false).await?;
+        if workspace_membership(conn, workspace.id, project_ids).await? != Some(self.membership) {
+            return Err(ApiError::Conflict("Workspace scope changed".into()));
+        }
+        validate_workspace_deletion_path(workspace, context)?;
+        if context.workspace_dir != self.managed_path
+            || self
+                .branches
+                .as_ref()
+                .is_some_and(|approved| *approved != branch_targets(context))
+        {
+            return Err(ApiError::Conflict(
+                "Deletion targets changed; prepare again".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Both callers hold the existing integration admission lock.
 pub(crate) async fn delete_workspace_and_start_cleanup(
     deployment: &DeploymentImpl,
     workspace_id: Uuid,
     delete_branches: bool,
-    confirmation: Option<ConfirmedWorkspaceDeletion<'_>>,
+    confirmation: Option<(&ConfirmedWorkspaceDeletion, &BTreeSet<Uuid>)>,
 ) -> Result<WorkspaceDeletion, WorkspaceDeleteError> {
     let _lifecycle = services::services::workspace_lifecycle::lock(workspace_id).await;
     let pool = &deployment.db().pool;
@@ -162,9 +205,9 @@ pub(crate) async fn delete_workspace_and_start_cleanup(
             .await?
             .ok_or(SqlxError::RowNotFound)?;
         let mut context = WorkspaceDeletionContext::load(conn, &workspace).await?;
-        if let Some(confirmation) = &confirmation {
+        if let Some((confirmation, project_ids)) = confirmation {
             confirmation
-                .validate(conn, &workspace, &mut context)
+                .validate(conn, &workspace, &mut context, project_ids)
                 .await?;
         }
         check_workspace_deletion_path_overlap(conn, &context).await?;
@@ -213,6 +256,23 @@ pub(crate) async fn delete_workspace_and_start_cleanup(
         originals_removed,
         cleanup,
     })
+}
+
+pub(crate) fn validate_workspace_deletion_path(
+    workspace: &Workspace,
+    context: &mut WorkspaceDeletionContext,
+) -> Result<(), ApiError> {
+    if context.workspace_dir.is_none() {
+        return Ok(());
+    }
+    let unowned = || ApiError::Conflict("Cannot verify the owned Workspace path".into());
+    let base = WorktreeManager::get_worktree_base_dir_read_only()?;
+    let path = owned_container_path(workspace, &context.repositories, &base).ok_or_else(unowned)?;
+    if !checkouts_match(&context.repositories, &path, None) {
+        return Err(unowned());
+    }
+    context.workspace_dir = Some(path);
+    Ok(())
 }
 
 pub(crate) async fn check_workspace_deletion_path_overlap(
@@ -291,6 +351,23 @@ impl BranchDeletionTarget {
             repository_path: repository_path.to_owned(),
         }
     }
+}
+
+pub(crate) fn branch_targets(context: &WorkspaceDeletionContext) -> Vec<BranchDeletionTarget> {
+    let mut targets = context
+        .repositories
+        .iter()
+        .map(|repo| {
+            BranchDeletionTarget::new(
+                context.workspace_id,
+                repo.id,
+                &repo.path,
+                &context.branch_name,
+            )
+        })
+        .collect::<Vec<_>>();
+    targets.sort_by_key(|target| target.repository_id);
+    targets
 }
 
 #[derive(Serialize)]
