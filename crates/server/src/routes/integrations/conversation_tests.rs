@@ -645,13 +645,28 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
             ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
         }
-        if cancel {
-            crate::remote_mcp::integration_write_tests::exercise_cancel(
-                deployment,
-                &IntegrationRun::find(pool, id).await?,
-            )
-            .await?;
-        }
+        let cancellation = if cancel {
+            let deployment = deployment.clone();
+            let run = IntegrationRun::find(pool, id).await?;
+            let call = tokio::spawn(async move {
+                crate::remote_mcp::integration_write_tests::exercise_cancel(&deployment, &run).await
+            });
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                // The fixture worker acts after the Integration accepts cancellation.
+                while !IntegrationRun::find(pool, id).await?.cancel_requested {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                anyhow::Ok(())
+            })
+            .await??;
+            ensure!(
+                !call.is_finished(),
+                "cancellation responded before the worker stopped"
+            );
+            Some(call)
+        } else {
+            None
+        };
         use executors::runtime::*;
         for (index, status) in [
             AgentRunStatus::Starting,
@@ -970,6 +985,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .await?;
         }
         let result = advance(deployment, next).await;
+        if let Some(call) = cancellation {
+            call.await??;
+        }
         if mode.ends_with("receipt-crash") {
             ensure!(result.is_err() && git(&["rev-parse", "main"])? == candidate);
             let uncertain = IntegrationRun::find(pool, id).await?;

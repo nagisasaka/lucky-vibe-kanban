@@ -70,7 +70,6 @@ pub(crate) async fn exercise_cancel(
             .await
             .is_err()
     );
-    let before = integration_write::observation(&remote, run.project_id, run.id).await?;
     let a =
         integration_write::call(&remote, &principal, "cancel_auto_merge", input.clone()).await?;
     let b =
@@ -78,11 +77,8 @@ pub(crate) async fn exercise_cancel(
     assert_eq!(a["operation_id"], b["operation_id"]);
     assert_eq!(a["status"], "succeeded");
     assert_eq!(a["result"]["cancellation_requested"], true);
-    assert_eq!(a["result"]["cancellation_complete"], false);
-    assert_eq!(
-        a["result"]["reservations_released"],
-        before["reservations_released"]
-    );
+    assert_eq!(a["result"]["cancellation_complete"], true);
+    assert_eq!(a["result"]["reservations_released"], true);
     let mut changed = input;
     changed["auto_merge_id"] = json!(Uuid::new_v4());
     assert!(

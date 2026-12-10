@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
+    operations::{self, Observation},
     questions::Kind,
     read::{arguments, definition},
 };
@@ -117,7 +118,8 @@ pub(super) trait RuntimeActions: Send + Sync {
         _project: Uuid,
         _workspace: Uuid,
         _start: bool,
-    ) -> Result<Value, ApiError> {
+        _deadline: tokio::time::Instant,
+    ) -> Result<(&'static str, Value), ApiError> {
         Err(ApiError::Conflict("DevServer runtime unavailable".into()))
     }
 
@@ -227,8 +229,19 @@ impl RuntimeActions for ExistingRuntime {
         project: Uuid,
         workspace: Uuid,
         start: bool,
-    ) -> Result<Value, ApiError> {
-        crate::routes::workspaces::dev_server::change(&self.0, project, workspace, start).await
+        deadline: tokio::time::Instant,
+    ) -> Result<(&'static str, Value), ApiError> {
+        use crate::routes::workspaces::dev_server::{Confirmation, request_change};
+        let change = request_change(&self.0, project, workspace, start).await?;
+        Ok(operations::confirm(deadline, || async {
+            match change.observe(&self.0).await {
+                (Confirmation::Reached, value) => Observation::Reached(value),
+                (Confirmation::Pending, value) => Observation::Pending(value),
+                (Confirmation::Unconfirmed, value) => Observation::Unconfirmed(value),
+                (Confirmation::Failed, value) => Observation::Failed(value),
+            }
+        })
+        .await)
     }
 
     async fn archive_scripts_settled(&self, workspace: Uuid) -> Result<bool, ApiError> {
@@ -248,15 +261,6 @@ impl RuntimeActions for ExistingRuntime {
 
     async fn prepare_change(&self, target: &Target, kind: Change) -> Result<Change, ApiError> {
         if let Change::Continue(overrides) = &kind {
-            if self
-                .0
-                .queued_message_service()
-                .has_queued(target.session_id)
-            {
-                return Err(ApiError::BadRequest(
-                    "Resume or clear the follow-up queue before changing next-run settings".into(),
-                ));
-            }
             let pool = &self.0.db().pool;
             let saved = sessions::executor_config::read_executor_config(pool, target.session_id)
                 .await?
@@ -484,7 +488,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ContinueArgs>(
             "continue_session",
-            "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
+            "Continue the selected latest finished run in the same Session/native conversation. After target and permission checks, the response waits up to 30 seconds for the next Run's admission outcome and returns its ID on acceptance. The Run completes separately. Check get_operation with the original request_id and inspect the Session if admission is unconfirmed. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
         ),
         definition::<AnswerArgs>(
             "answer_question",
@@ -514,6 +518,16 @@ fn failure(error: ApiError) -> (&'static str, Value) {
         json!({"code":code,"message":diagnostic.message,"error":diagnostic.value()}),
     )
 }
+fn follow_up_failure(message: &'static str) -> (&'static str, Value) {
+    let error = super::errors::rejection_with_message(Category::Conflict, message);
+    let diagnostic = super::errors::diagnostic(&error, false);
+    (
+        "failed",
+        json!({"code":"follow_up_rejected","message":diagnostic.message,
+            "error":diagnostic.value(),"execution_accepted":false}),
+    )
+}
+
 fn dispatch_failure() -> (&'static str, Value) {
     // The domain may have accepted a command before a later state read failed.
     // A typed API error alone does not prove that no side effect occurred.
@@ -614,25 +628,67 @@ pub(super) async fn call(
         let issue = remote
             .require_runtime_workspace(target.project_id, target.workspace_id)
             .await?;
-        remote.operations().submit(actor,request_id,target.project(),name.into(),input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
-            if let Err(error)=validate_run(&owned.pool,&target,matches!(kind,Change::Continue(_))).await {return failure(error);}
+        let project = target.project();
+        let targets = json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id});
+        let execute = move |operation| async move {
+            if let Err(error) =
+                validate_run(&owned.pool, &target, matches!(kind, Change::Continue(_))).await
+            {
+                return failure(error);
+            }
             let kind = match dispatch.prepare_change(&target, kind).await {
                 Ok(kind) => kind,
                 Err(error) => {
                     let message = match &error {
                         ApiError::BadRequest(message) => message.as_str(),
-                        _ => "Settings validation unavailable; inspect Session settings before retrying",
+                        _ => {
+                            "Settings validation unavailable; inspect Session settings before retrying"
+                        }
                     };
-                    return ("failed",json!({"code":"configuration_rejected","message":message,"execution_accepted":false}));
+                    return (
+                        "failed",
+                        json!({"code":"configuration_rejected","message":message,"execution_accepted":false}),
+                    );
                 }
             };
-            let url=owned.workspace_link(target.project(),issue,target.workspace_id);
-            match dispatch.change(target,operation,prompt,kind).await {
-                Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
-                Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
-                Err(_error)=>dispatch_failure(),
+            let url = owned.workspace_link(target.project(), issue, target.workspace_id);
+            match dispatch.change(target, operation, prompt, kind).await {
+                Ok(mut value) => {
+                    value["url"] = json!(url);
+                    ("succeeded", value)
+                }
+                Err(error) if super::errors::is_todo_run_rejection(&error) => {
+                    super::errors::todo_run_rejection()
+                }
+                Err(ApiError::FollowUpRejected(rejection)) => follow_up_failure(rejection),
+                Err(_error) => dispatch_failure(),
             }
-        }).await?
+        };
+        if name == "continue_session" {
+            return remote
+                .submit_confirmed(
+                    &actor,
+                    request_id,
+                    project,
+                    name,
+                    input,
+                    targets,
+                    move |id, _| execute(id),
+                )
+                .await;
+        }
+        remote
+            .operations()
+            .submit(
+                actor,
+                request_id,
+                project,
+                name.into(),
+                input,
+                targets,
+                execute,
+            )
+            .await?
     };
     Ok(remote.receipt_value(receipt))
 }

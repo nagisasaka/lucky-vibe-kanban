@@ -828,14 +828,19 @@ impl Remote {
             let request_key =
                 board_input::request_key(self, &request.name, &mut args, binding).await?;
             let board_result = |mut result: CallToolResult| {
-                if let Some(receipt) = &result.structured_content
-                    && receipt.get("operation_id").is_some()
-                    && receipt["operation"].as_str().is_some_and(native_tool)
-                {
-                    result.is_error = Some(matches!(
-                        receipt["status"].as_str(),
-                        Some("failed" | "uncertain")
-                    ));
+                if let Some(receipt) = &result.structured_content {
+                    let operation = receipt["operation"].as_str().unwrap_or_default();
+                    if operations::state_tool(operation).is_some()
+                        || (receipt.get("operation_id").is_some() && native_tool(operation))
+                    {
+                        result.is_error = Some(
+                            receipt["wait_status"] == "timed_out"
+                                || matches!(
+                                    receipt["status"].as_str(),
+                                    Some("failed" | "uncertain")
+                                ),
+                        );
+                    }
                 }
                 if let Some(key) = &request_key
                     && let Some(receipt) = result.structured_content.as_mut()

@@ -173,7 +173,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "stop_process",
-            "Signal an exact observed process identity or owned managed process ID. Requires execution setting/scope; independent of file roots/current cwd. Same-UID, ownership, PID identity and LVK/ancestor protection remain. force=true selects KILL; otherwise TERM. Only one PID, not descendants. Reinspect to confirm termination. A receipt is not proof of shutdown.",
+            "Stop one process on the LVK server and confirm its exit. Use an observed process identity or an owned managed process ID. Sends SIGTERM by default and SIGKILL with force=true. Protected processes, including LVK, cannot be stopped. Waits up to 30 seconds after target and permission checks. Check get_operation and observe_process if the outcome is unconfirmed.",
             json!({"project_id":uuid,"request_id":uuid,"purpose":text,"identity":text,"force":{"type":"boolean","default":false}}),
             &["request_id", "purpose", "identity"],
             true,
@@ -500,7 +500,7 @@ pub(super) async fn call(
         }
         preflight!(Category::Validation, mutation, "Unknown runtime operation");
         let mut wait = false;
-        let (request, purpose, target) = match name {
+        let (request, purpose, target, stop_target) = match name {
             "change_runtime_path" => {
                 let a: Change = arguments(input.clone())?;
                 preflight!(
@@ -533,6 +533,7 @@ pub(super) async fn call(
                     a.request_id,
                     a.purpose,
                     json!({"action":a.action,"path":a.path}),
+                    None,
                 )
             }
             "run_process" => {
@@ -566,6 +567,7 @@ pub(super) async fn call(
                     a.request_id,
                     a.purpose,
                     json!({"cwd":a.cwd,"executable":a.executable,"argument_count":a.args.len()}),
+                    None,
                 )
             }
             _ => {
@@ -574,6 +576,7 @@ pub(super) async fn call(
                     a.request_id,
                     a.purpose,
                     json!({"identity":a.identity,"force":a.force}),
+                    Some((a.identity, a.force)),
                 )
             }
         };
@@ -582,60 +585,159 @@ pub(super) async fn call(
             !purpose.trim().is_empty() && purpose.len() <= 1000,
             "Purpose required (at most 1000 bytes)"
         );
+        // Resolve the target before starting the receipt wait. Keep any rejection
+        // as the operation result so the same request ID can still read it back.
+        let stop_target = match stop_target {
+            Some((identity, force)) => Some((
+                stop_identity(remote, &owner, project, &identity)
+                    .await
+                    .map_err(preflight_error)
+                    .and_then(|identity| {
+                        environment
+                            .processes
+                            .prepare_stop(&process_owner, &identity)
+                    }),
+                force,
+            )),
+            None => None,
+        };
         let owned = remote.clone();
         let operation = name.to_owned();
         let original = json!({"project_id":project,"arguments":input});
         let observer = environment.clone();
         let observer_owner = process_owner.clone();
         let operations = remote.operations();
-        let submit = operations.submit_and_wait(
-            owner.clone(), request, project, operation.clone(), original,
-            json!({"purpose":purpose,"target":target,"arguments":"omitted; input hash retained"}),
-            move |operation_id| async move {
-                let result = async {
-                    let current = environment.current_settings().await.map_err(preflight_error)?;
-                    preflight!(Category::Permission, if operation == "change_runtime_path" {
+        let principal_key = owner.clone();
+        let targets =
+            json!({"purpose":purpose,"target":target,"arguments":"omitted; input hash retained"});
+        let execute = move |operation_id, confirmation_deadline| async move {
+            let result = async {
+                let current = environment
+                    .current_settings()
+                    .await
+                    .map_err(preflight_error)?;
+                preflight!(
+                    Category::Permission,
+                    if operation == "change_runtime_path" {
                         current.files_enabled && current.file_roots == settings.file_roots
-                    } else { current.execution_enabled }, "Runtime permission changed; submit a new deliberate request");
-                    match operation.as_str() {
-                        "change_runtime_path" => {
-                            let a: Change = arguments(input)?;
-                            let paths = file_change_protected_paths(&owned).await.map_err(preflight_error)?;
-                            tokio::task::spawn_blocking(move || fs::change(
-                                &settings.file_roots, &paths, &a.action, &a.path,
-                                a.content.as_deref(), a.expected.as_ref(), a.recursive,
-                            )).await?.map_err(|error| anyhow::Error::from(super::errors::diagnostic(&error, false)))
-                        }
-                        "run_process" => {
-                            let a: Run = arguments(input)?;
-                            let executable = a.executable.canonicalize().map_err(|error| preflight_error(error.into()))?;
-                            let cwd = a.cwd.canonicalize().map_err(|error| preflight_error(error.into()))?;
-                            let workspaces = workspace_paths(&owned).await.map_err(preflight_error)?;
-                            protect_workspace(&cwd, &workspaces, false)?;
-                            environment.processes.run_audited(
-                                &process_owner, &executable, &a.args, &cwd,
-                                a.lifetime_seconds,
-                                Some((owned.pool.clone(), owner.clone(), operation_id)), &workspaces,
-                            ).await
-                        }
-                        _ => {
-                            let a: Stop = arguments(input)?;
-                            let identity = stop_identity(&owned, &owner, project, &a.identity).await.map_err(preflight_error)?;
-                            environment.processes.stop(&process_owner, &identity, a.force)
-                        }
-                    }
-                }.await;
-                match result {
-                    Ok(value) if value["status"] == "failed" => ("failed", value),
-                    Ok(value) if value["status"] == "uncertain" => ("uncertain", value),
-                    Ok(value) => ("succeeded", value),
-                    Err(error) => {
-                        let diagnostic = super::errors::diagnostic(&error, true);
-                        (if diagnostic.outcome == utils::mcp_error::Outcome::Failed { "failed" } else { "uncertain" },
-                            json!({"message":super::errors::message(&error),"error":diagnostic.value()}))
+                    } else {
+                        current.execution_enabled
                     },
+                    "Runtime permission changed; submit a new deliberate request"
+                );
+                match operation.as_str() {
+                    "change_runtime_path" => {
+                        let a: Change = arguments(input)?;
+                        let paths = file_change_protected_paths(&owned)
+                            .await
+                            .map_err(preflight_error)?;
+                        tokio::task::spawn_blocking(move || {
+                            fs::change(
+                                &settings.file_roots,
+                                &paths,
+                                &a.action,
+                                &a.path,
+                                a.content.as_deref(),
+                                a.expected.as_ref(),
+                                a.recursive,
+                            )
+                        })
+                        .await?
+                        .map_err(|error| {
+                            anyhow::Error::from(super::errors::diagnostic(&error, false))
+                        })
+                    }
+                    "run_process" => {
+                        let a: Run = arguments(input)?;
+                        let executable = a
+                            .executable
+                            .canonicalize()
+                            .map_err(|error| preflight_error(error.into()))?;
+                        let cwd = a
+                            .cwd
+                            .canonicalize()
+                            .map_err(|error| preflight_error(error.into()))?;
+                        let workspaces = workspace_paths(&owned).await.map_err(preflight_error)?;
+                        protect_workspace(&cwd, &workspaces, false)?;
+                        environment
+                            .processes
+                            .run_audited(
+                                &process_owner,
+                                &executable,
+                                &a.args,
+                                &cwd,
+                                a.lifetime_seconds,
+                                Some((owned.pool.clone(), owner.clone(), operation_id)),
+                                &workspaces,
+                            )
+                            .await
+                    }
+                    _ => {
+                        let (prepared, force) = stop_target.expect("stop target resolved");
+                        let (result, handle) = prepared?.signal(force)?;
+                        let Some(handle) = handle else {
+                            return Ok(result);
+                        };
+                        use super::operations::{Observation, confirm};
+                        let (status, mut result) = confirm(confirmation_deadline, || {
+                            let mut result = result.clone();
+                            let observed = match ps::pidfd_exited(&handle) {
+                                Ok(true) => {
+                                    result["stopped"] = json!(true);
+                                    Observation::Reached(result)
+                                }
+                                Ok(false) => Observation::Pending(result),
+                                Err(_) => Observation::Unconfirmed(result),
+                            };
+                            std::future::ready(observed)
+                        })
+                        .await;
+                        if status != "succeeded" {
+                            result["status"] = json!(status);
+                        }
+                        Ok(result)
+                    }
                 }
-            },
+            }
+            .await;
+            match result {
+                Ok(value) if value["status"] == "failed" => ("failed", value),
+                Ok(value) if value["status"] == "uncertain" => ("uncertain", value),
+                Ok(value) => ("succeeded", value),
+                Err(error) => {
+                    let diagnostic = super::errors::diagnostic(&error, true);
+                    (
+                        if diagnostic.outcome == utils::mcp_error::Outcome::Failed {
+                            "failed"
+                        } else {
+                            "uncertain"
+                        },
+                        json!({"message":super::errors::message(&error),"error":diagnostic.value()}),
+                    )
+                }
+            }
+        };
+        if name == "stop_process" {
+            return remote
+                .submit_confirmed(
+                    &principal_key,
+                    request,
+                    project,
+                    name,
+                    original,
+                    targets,
+                    execute,
+                )
+                .await;
+        }
+        let submit = operations.submit_and_wait(
+            principal_key,
+            request,
+            project,
+            name.to_owned(),
+            original,
+            targets,
+            move |id| execute(id, deadline),
         );
         let receipt = if wait {
             match tokio::time::timeout_at(deadline, submit).await {

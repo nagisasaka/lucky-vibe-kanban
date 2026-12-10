@@ -125,6 +125,9 @@ pub(super) fn describe(tool: &mut Tool) {
                 "request_id" if tool.name == "get_operation" => {
                     "A bare short key works only through a valid managed connection for the originating Run. For recovery from another connection, use the original UUID or origin-run-UUID/key. Reads the durable receipt for the authenticated operation owner."
                 }
+                "request_id" if super::operations::state_tool(&tool.name).is_some() => {
+                    "Stable UUID or Run-local key. Reuse it with identical input after a timeout or lost response. Use get_operation to read the durable receipt."
+                }
                 "request_id" => "Stable UUID or Run-local key.",
                 "issue_id" if tool.name == "set_issue_acceptance_result" => {
                     "Issue UUID or key. Required for the current version; may be omitted with an explicit version UUID."

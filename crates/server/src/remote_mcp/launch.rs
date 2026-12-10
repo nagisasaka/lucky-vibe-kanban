@@ -274,8 +274,8 @@ pub(super) trait LaunchActions: Send + Sync {
     ) -> Result<Value, ApiError> {
         Err(ApiError::BadRequest("Model discovery unavailable".into()))
     }
-    async fn cancel_integration(&self, _id: Uuid) -> anyhow::Result<()> {
-        return Err(super::errors::rejection(Category::Unavailable));
+    async fn cancel_integration(&self, _id: Uuid) -> anyhow::Result<IntegrationRun> {
+        Err(super::errors::rejection(Category::Unavailable))
     }
 
     async fn wiki_status(&self, _repository: Uuid) -> anyhow::Result<Value> {
@@ -335,13 +335,15 @@ impl LaunchActions for ExistingLaunch {
         serde_json::to_value(capabilities)
             .map_err(|_| ApiError::BadRequest("Model discovery unavailable".into()))
     }
-    async fn cancel_integration(&self, id: Uuid) -> anyhow::Result<()> {
-        let _ = integrations::cancel(
+    async fn cancel_integration(&self, id: Uuid) -> anyhow::Result<IntegrationRun> {
+        integrations::cancel(
             axum::extract::State(self.0.clone()),
             axum::extract::Path(id),
         )
-        .await?;
-        Ok(())
+        .await?
+        .0
+        .into_data()
+        .ok_or_else(super::errors::unknown)
     }
 
     async fn wiki_status(&self, repository: Uuid) -> anyhow::Result<Value> {

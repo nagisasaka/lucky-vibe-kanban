@@ -351,9 +351,15 @@ impl IntegrationRun {
     /// half-prepared product must never start a new child just because its
     /// dispatcher lease disappeared. Keep reservations until stop confirmation.
     pub async fn request_cancel(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
+        let mut tx = pool.begin().await?;
         sqlx::query("UPDATE integration_runs SET cancel_requested=1,status=CASE WHEN status='blocked' THEN 'cancelling' ELSE status END,updated_at=datetime('now','subsec') WHERE id=? AND json_extract(payload,'$.publication_intent')=0 AND status IN ('queued','integrating','validating','cancelling','blocked')")
-            .bind(id).execute(pool).await?;
-        Self::find(pool, id).await
+            .bind(id).execute(&mut *tx).await?;
+        let run = sqlx::query_as("SELECT * FROM integration_runs WHERE id=?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(run)
     }
 
     /// Used inside the same writer transaction as target reservations. Exactly

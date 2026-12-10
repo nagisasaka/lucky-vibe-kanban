@@ -451,12 +451,16 @@ async fn environment_http_workspace_paths_file_changes_and_launch() {
     .await
     .unwrap();
     let stopping = Uuid::new_v4();
-    http.value(
-        "stop_process",
-        project(json!({"request_id":stopping,"purpose":"stop after chdir","identity":identity})),
-    )
-    .await;
-    assert_eq!(http.settle(stopping).await["status"], "succeeded");
+    let stopped = http
+        .value(
+            "stop_process",
+            project(
+                json!({"request_id":stopping,"purpose":"stop after chdir","identity":identity}),
+            ),
+        )
+        .await;
+    assert_eq!(stopped["status"], "succeeded");
+    assert_eq!(stopped["result"]["stopped"], true);
     assert_eq!(
         std::fs::read_to_string(checkout.join("source")).unwrap(),
         "source"
@@ -686,5 +690,74 @@ async fn projectless_process_wait_observes_one_child_and_recovers_receipt() {
         .value("get_operation", json!({"request_id":request}))
         .await;
     assert_eq!(first["operation_id"], saved["operation_id"]);
+    provider.abort();
+}
+
+#[tokio::test]
+#[ignore = "measures the full 30 second deadline with an isolated child and MCP transport"]
+async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
+    let (mut remote, auth, provider) = runtime_fixture().await;
+    let dir = tempfile::tempdir().unwrap();
+    remote.environment = Some(Arc::new(Environment::new(settings(dir.path())).unwrap()));
+    let http = serve(remote, auth).await;
+    let run = http.value("run_process", json!({"request_id":Uuid::new_v4(),"purpose":"Measure the stop deadline", "executable":"/bin/sh", "args":["-c","trap '' TERM; printf ready; exec sleep 90"],"cwd":dir.path(),"wait":false,"lifetime_seconds":85})).await;
+    let identity = run["result"]["identity"].as_str().unwrap();
+    let id = run["result"]["run_id"].as_str().unwrap();
+    let _cleanup = environment_process::TestProcessCleanup::new(identity).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let output = http
+                .value(
+                    "observe_process",
+                    json!({"action":"output","process_id":id,"stream":"stdout"}),
+                )
+                .await;
+            if output["output"]["text"] == "ready" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let request = Uuid::new_v4();
+    let input =
+        json!({"request_id":request,"purpose":"Observe termination after TERM","identity":id});
+    let reply = tokio::time::timeout(
+        Duration::from_secs(35),
+        http.call("runtime", "stop_process", input.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(reply["isError"], true);
+    assert_eq!(reply["structuredContent"]["wait_status"], "timed_out");
+    assert_eq!(reply["structuredContent"]["read_back"], "observe_process");
+    assert_eq!(
+        http.value(
+            "observe_process",
+            json!({"action":"inspect","identity":identity})
+        )
+        .await["identity"],
+        identity
+    );
+    let forced = http.value("stop_process", json!({"request_id":Uuid::new_v4(),"purpose":"Clean up the fixture process","identity":id,"force":true})).await;
+    assert_eq!(forced["result"]["stopped"], true);
+    let saved = http
+        .call("runtime", "get_operation", json!({"request_id":request}))
+        .await;
+    let settled = &saved["structuredContent"];
+    assert_eq!(settled["status"], "uncertain");
+    assert!(settled.get("wait_status").is_none());
+    assert_eq!(settled["result"]["confirmation"], "not_reached");
+    assert_eq!(settled["result"]["stopped"], false);
+    let replay = http.call("runtime", "stop_process", input).await;
+    assert_eq!(replay["isError"], true);
+    assert_eq!(
+        replay["structuredContent"]["operation_id"],
+        settled["operation_id"]
+    );
+    assert_eq!(replay["structuredContent"]["status"], "uncertain");
+    assert_eq!(replay["structuredContent"]["result"], settled["result"]);
     provider.abort();
 }

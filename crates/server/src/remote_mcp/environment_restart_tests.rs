@@ -184,7 +184,9 @@ async fn restart_controller() {
         (Uuid::from_u128(1), wrong_identity.as_str()),
     ] {
         let req = Uuid::new_v4();
-        restored.value("stop_process", json!({"project_id":project,"identity":selected,"request_id":req,"purpose":"Verify identity and durable ownership"})).await;
+        let rejected = restored.call("runtime", "stop_process", json!({"project_id":project,"identity":selected,"request_id":req,"purpose":"Verify identity and durable ownership"})).await;
+        assert_eq!(rejected["isError"], true);
+        assert_eq!(rejected["structuredContent"]["error"]["outcome"], "failed");
         assert_eq!(
             restored.settle_project(project, req).await["status"],
             "failed"
@@ -200,11 +202,10 @@ async fn restart_controller() {
         );
     }
     let stop = Uuid::new_v4();
-    restored.value("stop_process", json!({"project_id":Uuid::from_u128(1),"identity":id,"request_id":stop,"purpose":"Stop verified surviving child"})).await;
-    let stopped = restored.settle(stop).await;
+    let stopped = restored.value("stop_process", json!({"project_id":Uuid::from_u128(1),"identity":id,"request_id":stop,"purpose":"Stop verified surviving child"})).await;
     assert_eq!(stopped["status"], "succeeded", "{stopped}");
     assert_eq!(stopped["result"]["stop_requested"], true);
-    assert_eq!(stopped["result"]["stopped"], false); // Receipt is not termination proof.
+    assert_eq!(stopped["result"]["stopped"], true);
     // The controller adopted the orphan and can independently confirm termination.
     let pid = run["pid"].as_u64().unwrap() as i32;
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -242,7 +243,7 @@ async fn restart_controller() {
         true
     );
     let again = Uuid::new_v4();
-    restored.value("stop_process", json!({"project_id":Uuid::from_u128(1),"identity":id,"request_id":again,"purpose":"Do not pretend an unavailable old identity is live"})).await;
+    restored.call("runtime", "stop_process", json!({"project_id":Uuid::from_u128(1),"identity":id,"request_id":again,"purpose":"Confirm an unavailable old identity is rejected"})).await;
     assert_eq!(restored.settle(again).await["status"], "failed");
 }
 async fn start_host(root: &Path) -> (Host, Http) {

@@ -14,6 +14,7 @@ use db::models::{
     execution_process::{
         ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessStatus, ExecutionProcessView,
     },
+    repo::Repo,
     session::{CreateSession, Session},
     workspace::Workspace,
     workspace_repo::WorkspaceRepo,
@@ -34,13 +35,151 @@ pub(crate) async fn start_managed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
 ) -> Result<utils::response::ApiResponse<Vec<ExecutionProcessView>>, ApiError> {
-    start_managed_observed(deployment, workspace, &mut false).await
+    start_managed_observed(deployment, workspace, None).await
+}
+
+#[derive(Default)]
+struct ChangeTargets {
+    scripts: Vec<ScriptTarget>,
+    process_ids: Vec<Uuid>,
+}
+
+struct ScriptTarget {
+    repository_id: Uuid,
+    process_id: Option<Uuid>,
+}
+
+pub(crate) struct ManagedChange {
+    project: Uuid,
+    workspace: Uuid,
+    start: bool,
+    targets: ChangeTargets,
+    failure: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Confirmation {
+    Reached,
+    Pending,
+    Unconfirmed,
+    Failed,
+}
+
+impl ManagedChange {
+    pub(crate) async fn observe(&self, deployment: &DeploymentImpl) -> (Confirmation, Value) {
+        let mut scripts = Vec::new();
+        let mut states = Vec::new();
+        if self.start && !self.targets.scripts.is_empty() {
+            for target in &self.targets.scripts {
+                let (state, mut process) = match target.process_id {
+                    Some(id) => observe_target(deployment, id, true).await,
+                    None => (Confirmation::Failed, json!({})),
+                };
+                process["repository_id"] = json!(target.repository_id);
+                process["confirmation"] = json!(state);
+                scripts.push(process);
+                states.push(state);
+            }
+        } else {
+            for &id in &self.targets.process_ids {
+                let (state, mut process) = observe_target(deployment, id, self.start).await;
+                process["confirmation"] = json!(state);
+                scripts.push(process);
+                states.push(state);
+            }
+        }
+        let confirmed = states
+            .iter()
+            .filter(|&&state| state == Confirmation::Reached)
+            .count();
+        let overall = if (self.start && states.is_empty()) || states.contains(&Confirmation::Failed)
+        {
+            Confirmation::Failed
+        } else if states.contains(&Confirmation::Unconfirmed) {
+            Confirmation::Unconfirmed
+        } else if states.contains(&Confirmation::Pending) {
+            Confirmation::Pending
+        } else {
+            Confirmation::Reached
+        };
+        let state = match (self.start, overall) {
+            (true, Confirmation::Reached) => "running",
+            (false, Confirmation::Reached) => "stopped",
+            (true, Confirmation::Failed) => "start_failed",
+            (true, _) => "running_unconfirmed",
+            (false, _) => "stopping_or_unconfirmed",
+        };
+        let mut result = json!({"project_id":self.project,"workspace_id":self.workspace,
+            "requested_action":if self.start {"start"} else {"stop"},"state":state,
+            "accepted":self.failure.is_none(),"failure_reason":self.failure,
+            "partial":confirmed>0 && confirmed<states.len(),"processes":scripts});
+        if overall == Confirmation::Failed {
+            result["code"] = json!("dev_server_start_failed");
+        }
+        (overall, result)
+    }
+}
+
+async fn observe_target(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    start: bool,
+) -> (Confirmation, Value) {
+    let Ok(Some(process)) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await else {
+        return (Confirmation::Unconfirmed, json!({"process_id":id}));
+    };
+    let status = probe_target(deployment, &process, start)
+        .await
+        .unwrap_or(Confirmation::Unconfirmed);
+    (status, process_observation(&process))
+}
+
+async fn probe_target(
+    deployment: &DeploymentImpl,
+    process: &ExecutionProcess,
+    start: bool,
+) -> Result<Confirmation, ApiError> {
+    let container = deployment.container();
+    Ok(if process.status == ExecutionProcessStatus::Running {
+        match container.script_running(process.id).await? {
+            Some(true) if start => Confirmation::Reached,
+            Some(true) => Confirmation::Pending,
+            Some(false) if start => Confirmation::Failed,
+            _ => Confirmation::Unconfirmed,
+        }
+    } else {
+        match container.script_settled(process.id).await? {
+            true if start => Confirmation::Failed,
+            true => Confirmation::Reached,
+            false if !start => Confirmation::Pending,
+            _ => Confirmation::Unconfirmed,
+        }
+    })
+}
+
+fn process_observation(process: &ExecutionProcess) -> Value {
+    json!({"process_id":process.id,"session_id":process.session_id,"status":process.status,
+        "exit_code":process.exit_code,"started_at":process.started_at,"completed_at":process.completed_at})
+}
+
+fn script_worktree(process: &ExecutionProcess) -> Option<&str> {
+    let ExecutorActionType::ScriptRequest(script) = process.executor_action().ok()?.typ();
+    script.working_dir.as_deref()
+}
+
+fn repos_with_dev_scripts(repos: &[Repo]) -> impl Iterator<Item = &Repo> {
+    repos.iter().filter(|repo| {
+        repo.dev_server_script
+            .as_ref()
+            .is_some_and(|script| !script.trim().is_empty())
+    })
 }
 
 async fn start_managed_observed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
-    effects_possible: &mut bool,
+    mut targets: Option<&mut ChangeTargets>,
 ) -> Result<utils::response::ApiResponse<Vec<ExecutionProcessView>>, ApiError> {
     let pool = &deployment.db().pool;
 
@@ -48,7 +187,7 @@ async fn start_managed_observed(
     let workspace = validate(deployment, workspace.id).await?;
     let existing =
         ExecutionProcess::find_running_dev_servers_by_workspace(pool, workspace.id).await?;
-    if !existing.is_empty() {
+    if !existing.is_empty() && targets.is_none() {
         return Ok(utils::response::ApiResponse::success(
             existing
                 .into_iter()
@@ -57,8 +196,12 @@ async fn start_managed_observed(
         ));
     }
 
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace.id).fetch_all(pool).await?;
-    for id in ids {
+    let ids: Vec<Uuid> = if existing.is_empty() {
+        sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace.id).fetch_all(pool).await?
+    } else {
+        Vec::new()
+    };
+    for &id in &ids {
         if !deployment.container().script_settled(id).await? {
             return Err(ApiError::Conflict(
                 "Previous DevServer process cleanup is unconfirmed".into(),
@@ -67,14 +210,31 @@ async fn start_managed_observed(
     }
 
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace.id).await?;
-    let repos_with_dev_script: Vec<_> = repos
-        .iter()
-        .filter(|r| {
-            r.dev_server_script
-                .as_ref()
-                .is_some_and(|s| !s.trim().is_empty())
-        })
-        .collect();
+    let repos_with_dev_script: Vec<_> = repos_with_dev_scripts(&repos).collect();
+
+    if let Some(targets) = &mut targets {
+        targets.scripts = repos_with_dev_script
+            .iter()
+            .map(|repo| ScriptTarget {
+                repository_id: repo.id,
+                process_id: existing
+                    .iter()
+                    .find(|process| script_worktree(process) == Some(repo.worktree_name()))
+                    .map(|process| process.id),
+            })
+            .collect();
+        if targets.scripts.is_empty() {
+            targets.process_ids = existing.iter().map(|process| process.id).collect();
+        }
+    }
+    if !existing.is_empty() {
+        return Ok(utils::response::ApiResponse::success(
+            existing
+                .into_iter()
+                .map(ExecutionProcessView::from_process)
+                .collect(),
+        ));
+    }
 
     if repos_with_dev_script.is_empty() {
         return Ok(utils::response::ApiResponse::error(
@@ -85,7 +245,6 @@ async fn start_managed_observed(
     let session = match Session::find_latest_by_workspace_id(pool, workspace.id).await? {
         Some(s) => s,
         None => {
-            *effects_possible = true;
             Session::create(
                 pool,
                 &CreateSession {
@@ -100,7 +259,7 @@ async fn start_managed_observed(
     };
 
     let mut execution_processes = Vec::new();
-    for repo in repos_with_dev_script {
+    for (index, repo) in repos_with_dev_script.into_iter().enumerate() {
         let executor_action = ExecutorAction::new(
             ExecutorActionType::ScriptRequest(ScriptRequest {
                 script: repo.dev_server_script.clone().unwrap(),
@@ -111,7 +270,6 @@ async fn start_managed_observed(
             None,
         );
 
-        *effects_possible = true;
         let execution_process = deployment
             .container()
             .start_execution(
@@ -120,8 +278,20 @@ async fn start_managed_observed(
                 &executor_action,
                 &ExecutionProcessRunReason::DevServer,
             )
-            .await?;
-        execution_processes.push(execution_process);
+            .await;
+        let process = match execution_process {
+            Ok(process) => process,
+            Err(_) if targets.is_some() => {
+                return Ok(utils::response::ApiResponse::error(
+                    "Managed DevServer start failed; inspect current process state",
+                ));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        if let Some(targets) = &mut targets {
+            targets.scripts[index].process_id = Some(process.id);
+        }
+        execution_processes.push(process);
     }
 
     Ok(utils::response::ApiResponse::success(
@@ -233,121 +403,130 @@ pub(crate) async fn status(
     let running = processes
         .iter()
         .any(|p| p.status == ExecutionProcessStatus::Running);
-    let mut running_verified = running;
-    for process in &processes {
-        if process.status == ExecutionProcessStatus::Running {
-            running_verified &=
-                deployment.container().script_running(process.id).await? == Some(true);
+    let mut running_verified = false;
+    let mut partial = false;
+    if running {
+        let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace).await?;
+        let mut expected = 0;
+        let mut verified = 0;
+        for repo in repos_with_dev_scripts(&repos) {
+            expected += 1;
+            if let Some(process) = processes.iter().find(|process| {
+                process.status == ExecutionProcessStatus::Running
+                    && script_worktree(process) == Some(repo.worktree_name())
+            }) && probe_target(deployment, process, true).await? == Confirmation::Reached
+            {
+                verified += 1;
+            }
+        }
+        if expected == 0 {
+            running_verified = true;
+            for process in &processes {
+                if process.status == ExecutionProcessStatus::Running {
+                    running_verified &=
+                        probe_target(deployment, process, true).await? == Confirmation::Reached;
+                }
+            }
+        } else {
+            running_verified = verified == expected;
+            partial = verified > 0 && verified < expected;
         }
     }
-    let processes: Vec<_> = processes.into_iter().map(|p| json!({"process_id":p.id,"session_id":p.session_id,"status":p.status,"exit_code":p.exit_code,"started_at":p.started_at,"completed_at":p.completed_at})).collect();
+    let processes: Vec<_> = processes.iter().map(process_observation).collect();
     Ok(
-        json!({"project_id":project,"workspace_id":workspace,"observed_at":chrono::Utc::now(),"state":if running_verified {"running"} else if running {"running_unconfirmed"} else if settled {"stopped"} else {"stopping_or_unconfirmed"},"process_tracking_settled":settled,"processes":processes,"observation":"managed process records; application readiness and health are not checked"}),
+        json!({"project_id":project,"workspace_id":workspace,"observed_at":chrono::Utc::now(),"state":if running_verified {"running"} else if running {"running_unconfirmed"} else if settled {"stopped"} else {"stopping_or_unconfirmed"},"partial":partial,"process_tracking_settled":settled,"processes":processes,"observation":"managed process records; application readiness and health are not checked"}),
     )
 }
 
-pub(crate) async fn change(
+pub(crate) async fn request_change(
     deployment: &DeploymentImpl,
     project: Uuid,
     workspace: Uuid,
     start: bool,
-) -> Result<Value, ApiError> {
+) -> Result<ManagedChange, ApiError> {
     // Same admission boundary as UI mutations, including Integration reservations.
     let _admission = services::services::integration_admission::MUTATIONS
         .lock()
         .await;
-    change_admitted(deployment, project, workspace, start).await
+    dispatch_change(deployment, project, workspace, start).await
 }
-async fn change_admitted(
+
+async fn dispatch_change(
     deployment: &DeploymentImpl,
     project: Uuid,
     workspace: Uuid,
     start: bool,
-) -> Result<Value, ApiError> {
+) -> Result<ManagedChange, ApiError> {
+    let mut targets = ChangeTargets::default();
     require_runtime_target(&deployment.db().pool, project, workspace).await?;
     let current = validate(deployment, workspace).await?;
     let mut failure = None;
-    let mut effects_possible = false;
-    let action: Result<(), ApiError> = async {
-        if start {
-            let response = start_managed_observed(deployment, &current, &mut effects_possible).await?;
-            if !response.is_success() {
-                failure = response.message().map(str::to_owned);
-            }
-        } else {
+    if start {
+        let response = start_managed_observed(deployment, &current, Some(&mut targets)).await?;
+        failure = response.message().map(str::to_owned);
+    } else {
+        let mut stop_attempted = false;
+        let action: Result<(), ApiError> = async {
             let _guard = lock(workspace).await;
             validate(deployment, workspace).await?;
-            let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
-            for id in ids {
+            targets.process_ids = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
+            for &id in &targets.process_ids {
                 let Some(process) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await? else { continue; };
                 if process.status != ExecutionProcessStatus::Running && deployment.container().script_settled(id).await? { continue; }
-                effects_possible = true;
+                stop_attempted = true;
                 if deployment.container().stop_execution(&process, ExecutionProcessStatus::Killed).await.is_err() {
                     failure = Some("Managed DevServer stop failed; inspect current process state".to_owned());
                 }
             }
-        }
-        Ok(())
-    }.await;
-    if let Err(error) = action {
-        if !effects_possible {
-            return Err(error);
-        }
-        tracing::error!("Managed DevServer action outcome unconfirmed");
-        failure = Some(
-            "Managed DevServer action outcome unconfirmed; inspect current process state"
-                .to_owned(),
-        );
-    }
-    let mut observed = match status(deployment, project, workspace).await {
-        Ok(observed) => observed,
-        Err(error) if !effects_possible => return Err(error),
-        Err(_) => {
+            Ok(())
+        }.await;
+        if let Err(error) = action {
+            if !stop_attempted {
+                return Err(error);
+            }
+            tracing::error!("Managed DevServer stop outcome unconfirmed");
             failure = Some(
-                "Managed DevServer observation unavailable; inspect current process state"
+                "Managed DevServer stop outcome unconfirmed; inspect current process state"
                     .to_owned(),
             );
-            json!({"project_id":project,"workspace_id":workspace,"state":"observation_unavailable","target_state_observed":false})
         }
-    };
-    observed["requested_action"] = json!(if start { "start" } else { "stop" });
-    observed["target_state_observed"] =
-        json!(observed["state"] == if start { "running" } else { "stopped" });
-    observed["accepted"] = json!(failure.is_none());
-    observed["failure_reason"] = json!(failure);
-    if failure.is_some() {
-        observed["error"] = change_failure_diagnostic(effects_possible).value();
     }
-    Ok(observed)
+    Ok(ManagedChange {
+        project,
+        workspace,
+        start,
+        targets,
+        failure,
+    })
 }
 
-fn change_failure_diagnostic(effects_possible: bool) -> utils::mcp_error::Diagnostic {
+fn change_failure_diagnostic(
+    start: bool,
+    scripts_configured: bool,
+) -> utils::mcp_error::Diagnostic {
     use utils::mcp_error::{Category, Diagnostic, Outcome};
-    Diagnostic::new(
-        if effects_possible {
-            Category::OutcomeUnknown
-        } else {
-            Category::Validation
-        },
-        if effects_possible {
-            Outcome::Unknown
-        } else {
-            Outcome::Failed
-        },
-    )
+    match (start, scripts_configured) {
+        (true, false) => Diagnostic::new(Category::Validation, Outcome::Failed),
+        (true, true) => Diagnostic::new(Category::Internal, Outcome::Failed),
+        (false, _) => Diagnostic::new(Category::OutcomeUnknown, Outcome::Unknown),
+    }
 }
 
 #[cfg(test)]
 mod error_contract_tests {
     use super::*;
     #[test]
-    fn mutation_phase_controls_failure_outcome() {
-        let preflight = change_failure_diagnostic(false).value();
-        assert_eq!(preflight["category"], "validation");
-        assert_eq!(preflight["outcome"], "failed");
-        let partial = change_failure_diagnostic(true).value();
-        assert_eq!(partial["outcome"], "unknown");
-        assert_eq!(partial["recovery"], "inspect_receipt_and_state");
+    fn start_failure_and_unconfirmed_stop_have_distinct_outcomes() {
+        let no_scripts = change_failure_diagnostic(true, false).value();
+        assert_eq!(no_scripts["category"], "validation");
+        assert_eq!(no_scripts["recovery"], "correct_input");
+        let failed_start = change_failure_diagnostic(true, true).value();
+        assert_eq!(failed_start["category"], "internal");
+        assert_eq!(failed_start["outcome"], "failed");
+        assert_eq!(failed_start["recovery"], "inspect_state");
+        let unconfirmed_stop = change_failure_diagnostic(false, false).value();
+        assert_eq!(unconfirmed_stop["outcome"], "unknown");
+        assert_eq!(unconfirmed_stop["recovery"], "inspect_receipt_and_state");
     }
 }
 
@@ -371,7 +550,7 @@ async fn read(
         status(&d, t.project_id, w.id).await?,
     )))
 }
-// Middleware already holds MUTATIONS on these HTTP routes. Remote acquires it in change().
+// Middleware holds MUTATIONS for HTTP. MCP acquires it in request_change().
 async fn http_change(
     d: DeploymentImpl,
     w: Workspace,
@@ -379,10 +558,16 @@ async fn http_change(
     start: bool,
 ) -> Result<Json<utils::response::ApiResponse<Value>>, ApiError> {
     require_target(&d.db().pool, t.project_id, w.id).await?;
-    // Release-free variant is dispatched below; admission is held by the route middleware.
-    Ok(Json(utils::response::ApiResponse::success(
-        change_admitted(&d, t.project_id, w.id, start).await?,
-    )))
+    let change = dispatch_change(&d, t.project_id, w.id, start).await?;
+    let (_, mut observed) = change.observe(&d).await;
+    observed["observed_at"] = json!(chrono::Utc::now());
+    observed["observation"] =
+        json!("managed process records; application readiness and health are not checked");
+    if change.failure.is_some() {
+        observed["error"] =
+            change_failure_diagnostic(start, !change.targets.scripts.is_empty()).value();
+    }
+    Ok(Json(utils::response::ApiResponse::success(observed)))
 }
 async fn start(
     Extension(w): Extension<Workspace>,

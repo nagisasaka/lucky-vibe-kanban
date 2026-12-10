@@ -34,7 +34,7 @@ struct Change {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut tool=serde_json::to_value(definition::<Change>("control_dev_server","Start or stop this Workspace’s managed DevServer. Read get_workspace(section=dev_server) for process state; running does not prove application readiness.")).unwrap();
+    let mut tool=serde_json::to_value(definition::<Change>("control_dev_server","Start or stop the Workspace's managed DevServer and report the process outcome. Startup confirms all target scripts, with application readiness checked separately. Waits up to 30 seconds after target and permission checks. Check get_operation and get_workspace(section=dev_server) if the outcome is unconfirmed.")).unwrap();
     tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
     tool["_meta"] = json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:runtime:read","lvk:runtime:execute"]}]});
     vec![serde_json::from_value(tool).unwrap()]
@@ -83,12 +83,12 @@ pub(super) async fn call(
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let owned = remote.clone();
     let start = matches!(t.action, Action::Start);
-    let receipt = remote.operations().submit(remote.principal_key(principal),t.request_id,(!t.project_id.is_nil()).then_some(t.project_id),name.into(),input,json!({"workspace_id":t.workspace_id}),move |_| async move {
+    remote.submit_confirmed(&remote.principal_key(principal),t.request_id,(!t.project_id.is_nil()).then_some(t.project_id),name,input,json!({"workspace_id":t.workspace_id}),move |_, deadline| async move {
         if owned.require_runtime_workspace(t.project_id,t.workspace_id).await.is_err() {
             return ("failed",json!({"code":"workspace_scope_changed"}));
         }
-        match runtime.dev_server(t.project_id,t.workspace_id,start).await {
-            Ok(value) => (if value["error"]["outcome"] == "unknown" {"uncertain"} else if value["accepted"] == false {"failed"} else {"succeeded"},value),
+        match runtime.dev_server(t.project_id,t.workspace_id,start,deadline).await {
+            Ok(result) => result,
             Err(crate::error::ApiError::Conflict(_)) =>
                 ("failed",json!({"code":"workspace_state_conflict","message":"Workspace state prevents this operation; read current state"})),
             Err(_) => {
@@ -96,6 +96,5 @@ pub(super) async fn call(
                 ("uncertain",json!({"code":"dev_server_outcome_unconfirmed","message":"Managed execution may have changed before observation failed; inspect this receipt and current status before a new request"}))
             }
         }
-    }).await?;
-    Ok(remote.receipt_value(receipt))
+    }).await
 }

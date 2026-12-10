@@ -2,6 +2,7 @@
 //! Stop and timeout target exactly one PID through a pidfd, never a process group.
 use std::{
     collections::{HashMap, VecDeque},
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -187,7 +188,10 @@ fn process_io_error(error: std::io::Error) -> anyhow::Error {
 
 /// Open the kernel handle before re-observing identity; no kill-by-reused-PID window.
 fn signal_identity(identity: &str, signal: i32) -> Result<()> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    signal_identity_handle(identity, signal).map(drop)
+}
+
+fn signal_identity_handle(identity: &str, signal: i32) -> Result<(OwnedFd, bool)> {
     let pid = pid_from(identity)?;
     let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) as i32 };
     if raw < 0 {
@@ -207,9 +211,29 @@ fn signal_identity(identity: &str, signal: i32) -> Result<()> {
         )
     } < 0
     {
-        return Err(process_io_error(std::io::Error::last_os_error()));
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) || !pidfd_exited(&fd).unwrap_or(false) {
+            return Err(process_io_error(error));
+        }
+        return Ok((fd, false));
     }
-    Ok(())
+    Ok((fd, true))
+}
+
+pub(super) fn pidfd_exited(fd: &OwnedFd) -> Result<bool> {
+    let mut event = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // A live owned descriptor pins the process identity. A zero timeout keeps
+    // this probe nonblocking and leaves the shared operation in charge of waiting.
+    if unsafe { libc::poll(&mut event, 1, 0) } < 0
+        || event.revents & (libc::POLLERR | libc::POLLNVAL) != 0
+    {
+        bail!("process_exit_observation_unavailable");
+    }
+    Ok(event.revents & (libc::POLLIN | libc::POLLHUP) != 0)
 }
 async fn capture<R: AsyncRead + Unpin>(mut reader: R, record: Arc<Mutex<Record>>, stderr: bool) {
     let mut bytes = [0; 8192];
@@ -501,12 +525,16 @@ impl ProcessRegistry {
             json!({"observed_at":chrono::Utc::now(),"run_id":id,"identity":r.identity,"state":r.state,"exit_code":r.exit_code,"signal":r.signal,"stream":stream,"output":buffer.page(offset,limit)}),
         )
     }
-    pub fn stop(&self, owner: &str, identity: &str, force: bool) -> Result<Value> {
-        let mut selected_identity = identity.to_owned();
+    pub(super) fn prepare_stop(&self, owner: &str, identity: &str) -> Result<PreparedStop> {
+        let mut prepared = PreparedStop {
+            identity: identity.to_owned(),
+            record: None,
+        };
         for (id, record) in self.records.lock().unwrap().iter() {
             let r = record.lock().unwrap();
             if r.identity == identity || id == identity {
-                selected_identity = r.identity.clone();
+                prepared.identity = r.identity.clone();
+                prepared.record = Some(record.clone());
                 if r.owner != owner {
                     return Err(super::errors::rejection_with_message(
                         utils::mcp_error::Category::Permission,
@@ -519,13 +547,11 @@ impl ProcessRegistry {
                     );
                 }
                 if !matches!(r.state.as_str(), "running" | "unknown") {
-                    return Ok(
-                        json!({"identity":identity,"stop_requested":false,"stopped":true,"state":r.state}),
-                    );
+                    return Ok(prepared);
                 }
             }
         }
-        let identity = selected_identity.as_str();
+        let identity = prepared.identity.as_str();
         let o = safe_observation(pid_from(identity).map_err(super::environment::preflight_error)?)
             .map_err(super::environment::preflight_error)?;
         if o.identity != identity {
@@ -534,10 +560,33 @@ impl ProcessRegistry {
                 "process_identity_changed",
             ));
         }
-        signal_identity(identity, if force { libc::SIGKILL } else { libc::SIGTERM })?;
-        Ok(
-            json!({"identity":identity,"stop_requested":true,"stopped":false,"signal":if force {"SIGKILL"}else{"SIGTERM"},"scope":"exact_pid_only","confirmation":"inspect process identity or managed output; acknowledgement is not termination"}),
-        )
+        Ok(prepared)
+    }
+}
+
+pub(super) struct PreparedStop {
+    identity: String,
+    record: Option<Arc<Mutex<Record>>>,
+}
+
+impl PreparedStop {
+    pub(super) fn signal(self, force: bool) -> Result<(Value, Option<OwnedFd>)> {
+        let identity = self.identity;
+        if let Some(record) = self.record {
+            let r = record.lock().unwrap();
+            if !matches!(r.state.as_str(), "running" | "unknown") {
+                return Ok((
+                    json!({"identity":identity,"stop_requested":false,"stopped":true,"state":r.state}),
+                    None,
+                ));
+            }
+        }
+        let (fd, sent) =
+            signal_identity_handle(&identity, if force { libc::SIGKILL } else { libc::SIGTERM })?;
+        Ok((
+            json!({"identity":identity,"stop_requested":sent,"stopped":false,"signal":if force {"SIGKILL"}else{"SIGTERM"},"scope":"exact_pid_only"}),
+            Some(fd),
+        ))
     }
 }
 
@@ -620,8 +669,81 @@ mod tests {
         let o = observe(std::process::id()).unwrap();
         assert!(protected(o.pid));
         assert!(inspect(&o.identity).is_err());
+        assert!(
+            ProcessRegistry::default()
+                .prepare_stop("owner", &o.identity)
+                .is_err()
+        );
         assert!(signal_identity(&format!("wrong:{}:{}", o.pid, o.ticks), 0).is_err());
     }
+    #[tokio::test]
+    async fn unmanaged_stop_prepares_the_identity_before_signalling() {
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = child.id().unwrap();
+        let observed = observe(pid).unwrap();
+        let registry = ProcessRegistry::default();
+        assert!(
+            registry
+                .prepare_stop("owner", &format!("wrong:{pid}:{}", observed.ticks))
+                .is_err()
+        );
+        let prepared = registry.prepare_stop("owner", &observed.identity).unwrap();
+        assert!(child.try_wait().unwrap().is_none());
+        let (result, _) = prepared.signal(false).unwrap();
+        assert_eq!(result["stop_requested"], true);
+        tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn managed_stop_reports_natural_exit_after_preparation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let shell = Path::new("/bin/sh").canonicalize().unwrap();
+        let registry = ProcessRegistry::default();
+        let run = registry
+            .run(
+                "alice",
+                &shell,
+                &[
+                    "-c".into(),
+                    "while [ ! -f finish ]; do sleep 0.01; done".into(),
+                ],
+                &root,
+                60,
+            )
+            .await
+            .unwrap();
+        let id = run["run_id"].as_str().unwrap();
+        let identity = run["identity"].as_str().unwrap();
+        let _cleanup = TestProcessCleanup::new(identity).unwrap();
+        let prepared = registry.prepare_stop("alice", id).unwrap();
+
+        std::fs::write(root.join("finish"), "").unwrap();
+        let output = registry
+            .wait_output(
+                "alice",
+                id,
+                tokio::time::Instant::now() + Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(output["state"], "exited");
+
+        let (result, handle) = prepared.signal(false).unwrap();
+        assert!(handle.is_none());
+        assert_eq!(
+            result,
+            json!({"identity":identity,"stop_requested":false,"stopped":true,"state":"exited"})
+        );
+    }
+
     #[tokio::test]
     async fn managed_run_output_owner_and_stop() {
         let tmp = tempfile::tempdir().unwrap();
@@ -661,8 +783,12 @@ mod tests {
             registry.output("alice", id, "stderr", 0, 100).unwrap()["output"]["text"],
             "error"
         );
-        assert!(registry.stop("bob", identity, false).is_err());
-        registry.stop("alice", identity, false).unwrap();
+        assert!(registry.prepare_stop("bob", identity).is_err());
+        registry
+            .prepare_stop("alice", identity)
+            .unwrap()
+            .signal(false)
+            .unwrap();
         for _ in 0..100 {
             if registry.output("alice", id, "stdout", 0, 100).unwrap()["state"] != "running" {
                 break;
@@ -670,7 +796,12 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(
-            registry.stop("alice", identity, false).unwrap()["stopped"],
+            registry
+                .prepare_stop("alice", identity)
+                .unwrap()
+                .signal(false)
+                .unwrap()
+                .0["stopped"],
             true
         );
         assert!(
@@ -721,7 +852,7 @@ mod tests {
                 .any(|p| p["identity"] == identity)
         );
         assert_eq!(inspect(identity).unwrap()["identity"], identity);
-        assert!(registry.stop("bob", id, false).is_err());
+        assert!(registry.prepare_stop("bob", id).is_err());
         tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let text = registry.output("alice", id, "stdout", 0, 1024).unwrap();
@@ -735,7 +866,11 @@ mod tests {
         })
         .await
         .unwrap();
-        registry.stop("alice", id, false).unwrap();
+        registry
+            .prepare_stop("alice", id)
+            .unwrap()
+            .signal(false)
+            .unwrap();
     }
 
     #[tokio::test]

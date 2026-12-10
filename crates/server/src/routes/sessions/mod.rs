@@ -237,6 +237,8 @@ pub async fn follow_up(
     follow_up_checked(deployment, session, payload, None).await
 }
 
+pub(crate) const FOLLOW_UP_QUEUE_EXISTS: &str = "Resume or clear the follow-up queue first.";
+
 /// The remote caller pins the terminal run it intends to continue. Verify that
 /// selection under the existing lock shared with direct UI follow-ups.
 pub(crate) async fn follow_up_checked(
@@ -250,16 +252,14 @@ pub(crate) async fn follow_up_checked(
         .lock_session(session.id)
         .await;
     if deployment.queued_message_service().has_queued(session.id) {
-        return Err(ApiError::Conflict(
-            "Resume or clear the follow-up queue first.".into(),
-        ));
+        return Err(ApiError::FollowUpRejected(FOLLOW_UP_QUEUE_EXISTS));
     }
     if let Some((expected, project)) = expected_run {
         if let Some(project) = project {
             let belongs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=? AND l.project_id=?)").bind(session.workspace_id).bind(project).fetch_one(&deployment.db().pool).await?;
             if !belongs {
-                return Err(ApiError::Conflict(
-                    "Workspace is no longer in this Project".into(),
+                return Err(ApiError::FollowUpRejected(
+                    "Workspace is no longer in this Project",
                 ));
             }
         }
@@ -272,8 +272,8 @@ pub(crate) async fn follow_up_checked(
                     "succeeded" | "failed" | "cancelled" | "crashed" | "audit_failed"
                 )
         }) {
-            return Err(ApiError::Conflict(
-                "Session changed; select its latest finished run before continuing".into(),
+            return Err(ApiError::FollowUpRejected(
+                "Session changed; select its latest finished run before continuing",
             ));
         }
     }

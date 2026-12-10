@@ -143,6 +143,12 @@ impl Remote {
         let mut value = super::issue_mutations::receipt_value(receipt, |project| {
             self.config.project_url(project)
         });
+        if let Some(read_back) = value["operation"]
+            .as_str()
+            .and_then(super::operations::state_tool)
+        {
+            value["read_back"] = json!(read_back);
+        }
         let issue = value
             .pointer("/targets/issue_id")
             .or_else(|| value.pointer("/result/issue_id"))
