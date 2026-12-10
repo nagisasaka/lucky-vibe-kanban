@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T10:09:18.143Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -39,12 +39,16 @@ sources:
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-6adda10f98b079272f82a4cc
     resource: repo://crates/server/src/remote_mcp/operations.rs
+  - id: openwiki-source-202693827acda4283453b799
+    resource: repo://crates/server/src/remote_mcp/provider_usage.rs
   - id: openwiki-source-ccbefbdb32b7223afc06bb2b
     resource: repo://crates/server/src/remote_mcp/read.rs
   - id: openwiki-source-f27eeac5d4dfa6be69206602
     resource: repo://crates/server/src/remote_mcp/repository_settings.rs
   - id: openwiki-source-0545bff1ae2507a92137efaf
     resource: repo://crates/server/src/remote_mcp/repository_wiki.rs
+  - id: openwiki-source-0987a696c656ec0d4f318f44
+    resource: repo://crates/server/src/remote_mcp/run_events.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-b8d968c49ef2f35fc1a18cce
@@ -53,25 +57,39 @@ sources:
     resource: repo://crates/server/src/remote_mcp/tests.rs
   - id: openwiki-source-f4e793ca65b71be5eaa36af9
     resource: repo://crates/server/src/remote_mcp/usage_read.rs
+  - id: openwiki-source-95520b6439cab08176cd1f19
+    resource: repo://crates/server/src/remote_mcp/usage_read/query.rs
+  - id: openwiki-source-715276bee69e7147adc299cb
+    resource: repo://crates/server/src/remote_mcp/usage_read/query/history.rs
+  - id: openwiki-source-442d7dfdde9f21bba6e28e84
+    resource: repo://crates/server/src/remote_mcp/usage_read/query/page.rs
   - id: openwiki-source-0ce0e179a46d5c36c5f05ecf
     resource: repo://crates/server/src/remote_mcp/workspace_archive.rs
+  - id: openwiki-source-36b26a652a392f23cff08ab1
+    resource: repo://crates/server/src/remote_mcp/workspace_delete.rs
+  - id: openwiki-source-c2a90e9f4831c81c2d73af54
+    resource: repo://crates/server/src/remote_mcp/workspace_target.rs
   - id: openwiki-source-09ada4fdc0507a13f9c42776
     resource: repo://crates/server/src/routes/issue_goal.rs
   - id: openwiki-source-1ffb01d1ba3953937e0771bf
     resource: repo://crates/server/src/routes/local_remote.rs
+  - id: openwiki-source-d83950a9a869ea7c9c41259c
+    resource: repo://crates/server/src/routes/local_remote/issue_delete.rs
   - id: openwiki-source-db663c02905b9785eff4f4af
     resource: repo://crates/server/src/routes/local_remote/issue_versions.rs
   - id: openwiki-source-a74a882889154c2549e88f41
     resource: repo://crates/server/src/routes/sessions/executor_config.rs
   - id: openwiki-source-15fe6957ffd50a6292794c19
     resource: repo://crates/server/src/routes/workspaces/archive.rs
+  - id: openwiki-source-6a0749527a9648c33ba957da
+    resource: repo://crates/server/src/routes/workspaces/core.rs
   - id: openwiki-source-bdb4dae5722fe76ec5e44001
     resource: repo://crates/server/src/routes/workspaces/create.rs
   - id: openwiki-source-4294e32943918c50b31813b6
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-10T10:09:18.143Z" }
+generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 ---
 
 # 外部アクセス・MCP
@@ -104,11 +122,19 @@ LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get
 
 mutation は principal、安定 request ID、入力に結び付いた durable receipt を使う。同じ ID で異なる入力は拒否する。応答喪失時は同じ入力と ID の再送または `get_operation` で元 receipt を読み、対象の現在状態も確認する。接続切断は受付済み操作の取消ではない。再起動をまたいで結果不明となった処理は uncertain で、自動 replay しない。受付、実行、成果、公開は別々に確認する。[operations](../../crates/server/src/remote_mcp/operations.rs)
 
+`continue_session`、`cancel_run`、`control_goal`、`cancel_auto_merge`、`stop_process`、`control_dev_server` は対象と権限の確認後、要求結果を最大30秒待つ。継続の場合は次の Run の受付結果まで待ち、Run 自体の完了は別に確認する。期限内に結果を確認できない場合は `wait_status=timed_out` が返る。元の receipt と `read_back` が示す対象の現在状態を確認する。待機期限と receipt の確定は独立し、元の処理が返した結果だけが同じ receipt に保存される。[期限と状態照会](../../crates/server/src/remote_mcp/operations.rs)
+
 `get_operation` に短縮キーだけを渡せるのは、元の Run の有効な管理接続から照会するときである。別の接続から回収するときは、元の UUID または `origin-run-UUID/key` を渡す。[request ID の解決](../../crates/server/src/remote_mcp/board_input.rs)
 
 `archive_workspace` は履歴と Git branch を保持して Workspace をアーカイブし、管理 worktree の削除を試みる。receipt の `archived`、`worktree_deleted`、`deletion_error` を確認する。[archive](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
 
 管理 worktree の削除が未完了なら、元の操作の結果と現在の対象を確認する。再度実行する場合は現在の対象で承認を確認して新しい要求を送る。[物理削除失敗時の手順](../operations/workspace-inspection.md#物理削除に失敗したとき)
+
+### Workspace のターゲット変更と完全削除
+
+`change_workspace_target_branch` は指定 Workspace と Repository のターゲットを、画面と同じ手続きで変更する。候補は `list_repository_branches` で調べ、変更結果は receipt と `list_merge_statuses` で確認できる。rebase やマージはそれぞれ別の操作である。[ターゲット変更](../../crates/server/src/remote_mcp/workspace_target.rs)
+
+完全削除では `prepare_workspace_delete` または `prepare_issue_delete` で対象を確認し、対応する `confirm_*` に返却された確認トークンを渡す。Git ブランチは既定で保持する。削除する場合は事前確認で `delete_branches: true` を指定し、表示されたローカルブランチを確認する。Issue の場合は `delete_workspaces: true` も指定する。確定時はトークンに保存された対象と選択を使う。オープン PR があるブランチは保護される。receipt で完了範囲と部分失敗を確認する。[Workspace 削除](../../crates/server/src/remote_mcp/workspace_delete.rs)・[Issue 削除](../../crates/server/src/routes/local_remote/issue_delete.rs)
 
 実行承認は対象 Run と単発要求に結び付く。受付と provider による解決、tool 実行完了は別である。[承認](../../crates/server/src/remote_mcp/execution_approvals.rs)
 
@@ -207,10 +233,10 @@ remote と stdio の `create_issue` は対象 Project の列 ID を `status_id` 
 
 1. `get_issue` は Project 内の Issue UUID または `simple_id` を一つ指定し、現在版の本文と受入条件を読む。次ページでは返却された `next_offset` と `page_revision` を `offset` と `expected_revision` に渡す。版が変わった場合は最初のページから取得し直す。
 2. `list_issue_versions` は既定でメタデータを返す。本文も含める場合は `include_description=true`、特定版を読む場合は `get_issue_version` を使う。結果欄は `section=acceptance_result` で読み、ページ継続時は `expected_acceptance_result_updated_at` も渡す。未編集の結果時刻は明示的な null を使う。
-3. `update_issue` は `get_issue` の `edit_token` をそのまま渡す。現在版の本文・受入条件・結果と同じ Issue のメタデータを対象にできる。特定の別版は `update_issue_version` の edit token を使う。
-4. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。続きのページには返却された版 ID と revision を指定する。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較と更新](../../crates/server/src/remote_mcp/issue_versions.rs)
-
-5. `create_issue_version` は元の版 ID と安定した `request_id` を指定して複製する。最大番号の次が現在版になり、元の版とその受入結果を保持する。対象を確認するには同じ要求を再送するか、remote の operation receipt を読む。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
+3. `update_issue` は `get_issue` の `edit_token` を使って現在版の本文・受入条件と Issue 属性を更新する。仕様とステータスは一回の要求で保存できる。ステータスだけなら同じ読み取りトークンを使って `set_issue_status` を呼ぶ。特定版の本文・受入条件は、その版のトークンと `update_issue_version` で編集する。[Issue 更新](../../crates/server/src/remote_mcp/issue_write.rs)・[版更新](../../crates/server/src/remote_mcp/issue_versions.rs)
+4. 受入結果は `set_issue_acceptance_result` で保存する。観測した現在版には `get_issue` のトークンを渡し、`version_id` を省略する。保存前に現在版が切り替わると競合になる。特定版にはその UUID と `get_issue_version` のトークンを渡す。どちらも仕様 revision と結果更新時刻を照合する。受入結果とステータスは別々の要求で保存する。[結果更新と競合検査](../../crates/server/src/remote_mcp/issue_versions.rs)
+5. `diff_issue_versions` は本文と受入条件を比較する。両方の版 ID を省略すると最大番号の現在版を直前の番号と比べる。続きのページには返却された版 ID と revision を指定する。[読取とページング](../../crates/server/src/remote_mcp/read.rs)・[版の比較](../../crates/server/src/remote_mcp/issue_versions.rs)
+6. `create_issue_version` は元の版 ID と安定した `request_id` を指定して複製する。最大番号の次が現在版になり、元の版とその受入結果を保持する。対象を確認するには同じ要求を再送するか、remote の operation receipt を読む。[複製](../../crates/server/src/remote_mcp/issue_versions.rs)
 
 remote・stdio の Issue、コメント、タグ、関係、Notes などの短い書込みは既存の operation receipt を待ち、確定時には状態と結果を返す。処理中または応答不明の場合は同じ `request_id` と入力で receipt を確認する。子 Issue は `list_issues` の `parent_issue_id` で一覧できる。関係を追加したときは応答の関係 ID を保存し、その関係の削除に使う。[Issue 書込み](../../crates/server/src/remote_mcp/issue_write.rs)・[stdio の関係](../../crates/server/src/remote_mcp/issue_relationships.rs)
 
@@ -218,18 +244,22 @@ remote・stdio の Issue、コメント、タグ、関係、Notes などの短�
 
 `list_runs` は保存済みの実効モード、初回 Attempt の要求モデルと推論設定、実際の開始証拠の最初の時刻、終端 Run の最後の Attempt の終了時刻を返す。観測や明示設定がない欄は null になる。要求モデルは provider の採用を証明しない。[Run の一覧](../../crates/server/src/remote_mcp/runtime_read.rs)
 
+`list_run_events` は Codex または Claude Code の保存済み進捗のうち、公開対象の commentary とメタデータを返す。最初の要求は冒頭または `start: "latest"` で最新側を選ぶ。続きは UUID の `next_cursor` を使い、`has_more: false` の後に追加されたイベントも取得できる。ページは公開イベントの件数と返却量で区切る。1 MiB を超える commentary は切り詰めを示す `content_truncated` と元のバイト数を返す。最終応答は `get_run` で読む。[保存済みイベント](../../crates/server/src/remote_mcp/run_events.rs)
+
 <a id="codex-の使用量を読む"></a>
 
-## Codex 利用量
+<a id="codex-利用量"></a>
 
-外部 MCP の `get_token_usage` は、認可された一つの Workspace で明示された 1〜10 件の [Run](../concepts/session-and-agent-run.md) を対象に、既存 Native Audit から親・子スレッドの使用量を部分集計する。各 Run の所属を確認し、重複 ID や別 Workspace の Run は拒否する。監査フレーム本文は返さない。[登録](../../crates/server/src/remote_mcp/runtime_read.rs)・[集計](../../crates/server/src/remote_mcp/usage_read.rs)
+## Run の使用量とプロバイダーの利用枠
 
-監査で新規作成を確認できた親・子スレッドは初回累計から集計し、子生成通知のモデルも証跡に使う。継続スレッドは同じ Session の履歴を最大50 attempt まで調べ、予約時刻と監査期間を照合して直前の監査を基準にする。一致または通知の last と整合する増分を確認できた場合に差分を帰属させる。基準が不明な場合は初回累計を除き、矛盾や重複、監査の欠損・完全性の問題は理由とともに保守的に除外する。返却値は常に部分的であり、別々の問い合わせ結果は範囲の重複を除かずに合算できない。
+`get_token_usage` は重複しない [Run](../concepts/session-and-agent-run.md) の UUID を `run_ids` で指定し、Run ごとに所属と認可を照合する。権限のある複数 Workspace の Run を一緒に比較できる。次ページは同じ ID 集合と数値の `next_cursor` を使う。返すのは Native Audit に基づく部分集計と欠損理由で、監査フレーム本文は公開しない。[入力と返却](../../crates/server/src/remote_mcp/usage_read.rs)・[対象解決と集計](../../crates/server/src/remote_mcp/usage_read/query.rs)
 
-使用量通知の thread ID や累計、子開始の識別子が不正な場合は、欠損理由 `malformed_usage_or_child_observation` を返す。不完全な観測を完全な親子合計やゼロと見なさない。[集計](../../crates/server/src/remote_mcp/usage_read.rs)
+Codex は確認できた親・子スレッドとモデルの使用量を集計する。新規作成を確認できたスレッドは初回累計から数える。継続スレッドは同じ Session の履歴から直前の監査を求め、観測で裏付けられる増分を帰属させる。モデルを確定できない観測や、不正な使用量・子識別子、監査の欠損は理由を伴う。Claude Code は観測できた親ターンの使用量を返し、子やモデルの内訳は不明として扱う。別々の応答を合算する場合は対象 Run の重複を除く。[履歴と帰属](../../crates/server/src/remote_mcp/usage_read/query.rs)・[Claude Code](../../crates/server/src/remote_mcp/usage_read/query/claude.rs)
 
-返却内容は観測トークン、親子やモデル別の内訳、欠損理由である。旧クレジット換算と Standard 仮定の参考値は廃止した。Workspace の全 Run を対象とする画面と API は [Workspace 累積トークン](../concepts/workspace.md#workspace-累積トークン)を参照する。[MCP の返却値](../../crates/server/src/remote_mcp/usage_read.rs)
+旧クレジット換算と Standard 仮定の参考値は廃止した。Workspace の全 Run を対象とする画面と API は [Workspace 累積トークン](../concepts/workspace.md#workspace-累積トークン)を参照する。
 
-[対象テスト](../../crates/server/src/remote_mcp/usage_read.rs)は匿名化 fixture で初回と継続 Run の境界、累計、重複、遅着、欠損と認可範囲を検証する。実運用の外部 MCP 接続は別の確認を要する。
+`get_provider_usage` はサーバー管理アカウントの利用枠を公式 CLI で読む。引数は `engine`、任意の `include_usage` と `session_id` で、既存 Session を指定すると使用量取得も有効になる。利用枠と累積使用量の取得可否はプロバイダーに依存する。利用には管理者または認証済み内部の読取権限が必要である。[プロバイダー使用量](../../crates/server/src/remote_mcp/provider_usage.rs)
+
+[対象テスト](../../crates/server/src/remote_mcp/usage_read/query/tests.rs)は fixture で初回と継続 Run の境界、累計、重複、遅着、欠損と認可範囲を検証する。実運用の外部 MCP 接続と監査データは検証範囲外である。
 
 [タグ定義の隔離試験](../../crates/server/src/remote_mcp/tests.rs)は Web、模擬認証付き remote、stdio の共通定義と再送を検証する。実アカウントと外部クライアントでの接続は別途確認する。

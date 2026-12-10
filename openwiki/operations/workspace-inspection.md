@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T10:09:18.143Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -15,6 +15,8 @@ sources:
     resource: repo://crates/local-deployment/src/agent_run_port.rs
   - id: openwiki-source-b5d7c5a5b00efaa28b3e1777
     resource: repo://crates/server/src/remote_mcp/attachments.rs
+  - id: openwiki-source-2ac65265d4518e3d0e1d338e
+    resource: repo://crates/server/src/remote_mcp/repository_read.rs
   - id: openwiki-source-3651b7ce4535b584634e8bc8
     resource: repo://crates/server/src/remote_mcp/runtime_read.rs
   - id: openwiki-source-4936f3b3e77c32b1d6e30fb0
@@ -39,7 +41,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-10T10:09:18.143Z" }
+generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -72,9 +74,11 @@ Wiki panel は現在選択した Workspace の worktree を表示するため、
 
 ### MCP でリポジトリを調べる
 
-`query_repository` の行取得は1始まりで、1範囲200行以内、バッチは8範囲以内で指定する。終了行だけが EOF を越えた場合は実際の最終行まで返し、`actual_end_line` を示す。空ファイルと開始行の範囲外、revision の不一致、出力バイト限界は区別される。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[読取と診断](../../crates/git/src/repository_read.rs)
+`query_repository` の行取得は1始まりで、1範囲または順序付きの `ranges` を指定する。行数や範囲数に旧来の固定上限はなく、続きは返却量に応じて `next_cursor` で取得する。応答の `actual_start_line` と `actual_end_line` で取得範囲を確認する。終了行が EOF を越えた場合は実際の末尾まで返す。空ファイル、開始行の範囲外、revision 不一致は個別に示す。長大行は切り詰めと元のバイト数を示し、次の行へ進む。[行範囲と継続](../../crates/git/src/repository_read.rs)
 
-パスを指定しない diff の `stats=summary` は、許可パス内の変更ファイル数と取得できたテキストの増減を返す。バイナリなどで行数を取得できないものや走査予算外のファイルがあれば `line_totals_complete` は偽になる。`stats=files` のファイル別結果は同じ条件と `next_cursor` で続けられる。Workspace の diff では保存された target branch を解決し、source・target・merge base を同じ観測に束縛する。tracked branch でも一覧・統計・パスの読取りで共通の基点を扱う。作業ツリーの観測中に対象が変化した場合は再取得する。[差分統計](../../crates/git/src/repository_read.rs)
+grep のページは返却する結果と除外記録の量で区切る。固定の走査ファイル数や合計走査バイト数で中断する仕組みは廃止した。認可・パスの除外と単一ソースの読み取り制約は適用される。grep の診断は `context_lines` の範囲（0〜2）、query の UTF-8 バイト長や改行、正規表現、glob 構文を分ける。[対象解決](../../crates/server/src/remote_mcp/repository_read.rs)・[探索と診断](../../crates/git/src/repository_read.rs)
+
+パスを指定しない diff の `stats=summary` は、許可パス内の変更ファイル数と取得できたテキストの増減を返す。バイナリなど行数が取得できないファイルがあれば `line_totals_complete` は偽になる。`stats=files` のファイル別結果は同じ条件と `next_cursor` で続けられる。Workspace の `workspace_target` 比較では保存された target branch を解決し、source・target・merge base を同じ観測に束縛する。tracked branch でも一覧・統計・パスの読取りで共通の基点を扱う。作業ツリーの観測中に対象が変化した場合は再取得する。[差分統計](../../crates/git/src/repository_read.rs)
 
 ### Markdown のメタデータとソース表示
 

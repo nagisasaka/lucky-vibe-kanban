@@ -5,7 +5,7 @@ description: Project の仕事、本文版と実施の関係。
 tags: [issue, project, kanban]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T20:16:49.431Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-9bf50baebc6a9d4f59193172
     resource: repo://crates/db/migrations/20261111220000_issue_versions.sql

@@ -5,10 +5,10 @@ description: 稼働版の公開 source に基づく質問と版固定読取。
 tags: [help, source, mcp, distribution]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T09:06:43.610Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
-  - id: openwiki-source-43c18ae2d53a6d4bee6c33b2
-    resource: repo://crates/server/src/remote_mcp/tests.rs
+  - id: openwiki-source-2ac65265d4518e3d0e1d338e
+    resource: repo://crates/server/src/remote_mcp/repository_read.rs
   - id: openwiki-source-4936f3b3e77c32b1d6e30fb0
     resource: repo://crates/server/src/repository_read.rs
   - id: openwiki-source-d40201a53108a0c612f229ef

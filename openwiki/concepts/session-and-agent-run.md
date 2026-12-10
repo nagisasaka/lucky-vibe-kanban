@@ -5,7 +5,7 @@ description: 会話、実行依頼、試行と継続の境界。
 tags: [session, agent-run, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-11-29T02:55:02.126Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-3e5425718d87b437a12edd60
     resource: repo://crates/db/src/models/session.rs

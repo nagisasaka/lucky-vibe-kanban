@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:04d46cb97702d806a2ab1f523cee341ccb21eca0c2d3610e645ed9efd219ccb6",
+  "pageVersion": "sha256:1757c6f377e44a36ad8540e80d0b4a5aa987055b3f470ce8b2e32effc0e9a5bd",
   "claims": [
     {
       "id": "claim_5514f54452a0429f9e640381c6b453e3",
@@ -8,10 +8,10 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:6a11758f2949c09b1b57b9f46de95ef2c9020eb5fd721dd83e60aa163150c729"
+          "version": "repo-file-v1:sha256:a6417281d5bf73f5ac8622c2109d28b2d18a629eaa56147b5af8874cce9853f1"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/read.rs#L50-L64",
+          "resource": "repo://crates/server/src/remote_mcp/read.rs#L54-L68",
           "version": "repo-lines-v1:sha256:e53d8e1c7f8295166853d66537b8a378a8aa6a00844dc0ad08188d4f5eea4d59:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhMDFjZDNiMDIyMzU4ZGQzYmUxMTJhNGMwNTc5NWE5NGM0MDc2MDY2YWM3NjZiMDI2YmYzOGE3YjdjNTZhYjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzMzM2NmUzMjg4NTYwMjFmOWIwYWE1OTYzY2YwYmJjNWE3Mjk1NmU2MmU0NjYyNWZlM2I3MzkzMjhjMWQxMGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllNDVkMmU3NDFjNzAwNDVkNzI4M2EyNTIzNWUzODZhMGI2OGQxM2M3MTZhMDFmOGMyZmFiMzg0Y2FjNjJiYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OTA4MGRkZmEwMzc0OTc4YjA3NTBmOGEyMzg1OWRkMGQ3YmQ3NjEzNmM3ODY5MzVjMzliNDE4MmI2OTBjYmMifQ"
         }
       ]
@@ -47,7 +47,7 @@
           "version": "repo-lines-v1:sha256:c7b6fc104aafd16b7590828442d5d27515d951dd4a881153b2b38da55157e8ca:eyJzZWxlY3RlZExpbmVDb3VudCI6NDksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjE3YjA2MjFiMjczMTZhYTQwNGY2YTc4NGE4NWUzZTBiMTMwYzBhYWE5ZTY2ZWMzYjQ3OGQwZTcxNzVhYmY3OTIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZjN2RlZGU5NzM2Y2M4MTFmODcyOWVkODE1YjE3MGRlYWFkZmEwMDEzYTA5NmE2ZTNhODQ5NjJhNGQ5M2IyMTAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEzZGVkYWM0ODM2OTYzMTE2NGM5NTU3MDhjNzliN2ZmMDlhYjhhMzJlM2NiYjhjY2U0MWNjM2ExNThkOGVlY2QifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/read.rs#L50-L64",
+          "resource": "repo://crates/server/src/remote_mcp/read.rs#L54-L68",
           "version": "repo-lines-v1:sha256:e53d8e1c7f8295166853d66537b8a378a8aa6a00844dc0ad08188d4f5eea4d59:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJhMDFjZDNiMDIyMzU4ZGQzYmUxMTJhNGMwNTc5NWE5NGM0MDc2MDY2YWM3NjZiMDI2YmYzOGE3YjdjNTZhYjUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgzMzM2NmUzMjg4NTYwMjFmOWIwYWE1OTYzY2YwYmJjNWE3Mjk1NmU2MmU0NjYyNWZlM2I3MzkzMjhjMWQxMGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjllNDVkMmU3NDFjNzAwNDVkNzI4M2EyNTIzNWUzODZhMGI2OGQxM2M3MTZhMDFmOGMyZmFiMzg0Y2FjNjJiYzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3OTA4MGRkZmEwMzc0OTc4YjA3NTBmOGEyMzg1OWRkMGQ3YmQ3NjEzNmM3ODY5MzVjMzliNDE4MmI2OTBjYmMifQ"
         }
       ]
@@ -231,6 +231,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T10:09:18.143Z"
+    "at": "2026-12-10T17:39:59.454Z"
   }
 }

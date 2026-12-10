@@ -5,7 +5,7 @@ description: 作業場所、Repository、所有権と履歴の寿命。
 tags: [workspace, repository, worktree]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-ae01a42a343574c064bd9ecf
     resource: repo://crates/db/migrations/20261206000001_workspace_diff_stats.sql
@@ -39,7 +39,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx
   - id: openwiki-source-3f4f76b473cff31732d54424
     resource: repo://packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 ---
 
 # Workspace と Repository
@@ -101,6 +101,7 @@ Workspace 累積トークンは、この Workspace の使用量のうち観測�
 
 折りたたみ中も1行目に合計と状態を表示する。子を使わない Run でも観測が揃えば正常として表示する。一部欠損は観測分と「一部未取得」、取得可能な値がなければ「不明 | 利用量未取得」、読取エラーは取得失敗として示す。入力にキャッシュ分を含め、出力に推論分を含める。推論だけ欠けるときも入力・出力を表示し、推論の明細に欠損を示す。更新時刻は採用した最新観測の時刻である。[表示](../../packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.tsx)・[集計型](../../crates/db/src/models/workspace_tokens.rs)
 
+<!-- openwiki: broken internal link [../integrations/remote-access.md#codex-利用量] heading anchor "codex-利用量" does not exist in "../integrations/remote-access.md". Fix the href or restore the target, then delete this comment. -->
 Codex 以外の観測は既存の保存済みカウンターを使う。明示的に選んだ Run の調査には [外部 MCP のトークン取得](../integrations/remote-access.md#codex-利用量)を使う。
 
 [集計テスト](../../crates/server/src/remote_mcp/usage_read/workspace.rs)と[表示テスト](../../packages/web-core/src/features/workspace-chat/ui/WorkspaceTokenSummary.test.tsx)は、12 Run、継続、重複、欠損、読取失敗と折りたたみ時の状態を確認する。報告されなかった使用量や料金はこれらの試験で確定できない。

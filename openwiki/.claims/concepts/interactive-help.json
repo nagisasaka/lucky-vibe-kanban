@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4f6627cc83b96fc615835120325294332e951dc80e5a31bfaa7abc534e0cd551",
+  "pageVersion": "sha256:ae56a30d9cc7a279d6ccfb42036f167ba7b7865787208d74fe008d68c893df10",
   "claims": [
     {
       "id": "claim_b4f7067ec5264cd29ae7514dc58b09eb",
@@ -45,18 +45,18 @@
       "statement": "remote／stdio MCP の query_repository で source: \"lvk\" を選ぶと、Project ID なしで同梱ソースの Git オブジェクトを読み、target の省略時には配布 commit を使う。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/tests.rs#L1868-L1880",
-          "version": "repo-lines-v1:sha256:6b54de46777dab3262ff87b9299fcac895058f86762f5b6c5ca5878d14c06086:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjgwNmJiMDMyNGNiOGI5YzFlM2I1ZmUyYzkzNGI4NzQ4NGZmMjc2NjZiMGE4Y2RkZThlYWY0MzdjNTNiMDQ2YzMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjM3ZjFlYzFiNjA4MTI5YTdmNWQyNWI1NjI2ZmM3NTExZTg2YTNlZDZmM2ZjNWFlNmQyOGIwYzdiNGVjOWE0YzAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkNWE4MDdlMjM5MDI5YjUyZWM1NGY5OGMyZGI5YzI1MWEyZTc0MTUwYjE0MTE5ZDY3YTIxZTYwOGY5OTI3YjgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjJjZGVhOTI1ODI2YjIzMTEzNGJmN2UxY2EwZDk3NzYyYWRhNGExMzdjMDU1MDU2MzBkNzk0YTU4NTk4YzQ5OGYifQ"
+          "resource": "repo://crates/server/src/remote_mcp/repository_read.rs",
+          "version": "repo-file-v1:sha256:613b5b655c5755f4993f583df6e42143130778bddf7b6b23905ae35f5e069010"
         },
         {
-          "resource": "repo://crates/server/src/repository_read.rs#L64-L102",
-          "version": "repo-lines-v1:sha256:ea9f2adfadfc7e4d3a4ef531806393c52fc9372951a18ede4128910cd1055857:eyJzZWxlY3RlZExpbmVDb3VudCI6MzksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2OTQ0MTYwNWRmZTVlZjViNmUyY2I5ZjM5YTkyNTFhMWMzOWY0MzVjYjk0ODEwMDcyYTFkODdmNzY0OTFlNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNGI2MmQ3MDNiMzUxOGFhNTY2MjMzMzM3OTM1M2IxYWE3MjRlMjk3YjRjYmQ3MjJlYTZkNzJhYjRjOTNjZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImEyNGZhOGM3ZmJlZmIxNjAzZWRiMDdhZGY3MGI3ZTMyNTNlNzI0NjY5MDIwZGU5OWJmYWNkN2U4OGJkNWY5ZjAifQ"
+          "resource": "repo://crates/server/src/repository_read.rs#L64-L113",
+          "version": "repo-lines-v1:sha256:5d8b27fa3be4f9173f00a526d864fb5c883770d60b52e7d81194b450c13c09b5:eyJzZWxlY3RlZExpbmVDb3VudCI6NTAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2OTQ0MTYwNWRmZTVlZjViNmUyY2I5ZjM5YTkyNTFhMWMzOWY0MzVjYjk0ODEwMDcyYTFkODdmNzY0OTFlNDQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijg0ZTQyMDhjZDZmZmI4YzRhMzU0N2IyZjU0YWRhMTk5NzhjM2YzNjVlNzhmOTUwMmVmNTE0NWNkZDJhYTg1NDMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgwNGI2MmQ3MDNiMzUxOGFhNTY2MjMzMzM3OTM1M2IxYWE3MjRlMjk3YjRjYmQ3MjJlYTZkNzJhYjRjOTNjZjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4YjhlZWQwMmE4NWE1ODA3OWE5MDZlMzk4NDMyYjc0MGU0YmZkYzNkNzA2OGZiMzNjYjQ5ODIyMDI1NDlkYTEifQ"
         }
       ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T09:06:43.610Z"
+    "at": "2026-12-10T17:39:59.454Z"
   }
 }

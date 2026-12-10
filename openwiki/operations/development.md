@@ -5,7 +5,7 @@ description: source 開発、検証、cache と復旧の境界。
 tags: [development, testing]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-09T11:17:14.644Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-21cc2c4c9c881a800c33a448
     resource: repo://.github/actions/cargo-checks-common-setup/action.yml
@@ -105,7 +105,7 @@ sources:
     resource: repo://tests/schema-retirement/verify_snapshot.py
   - id: openwiki-source-e433d5ca645048f1043ca4a3
     resource: repo://tests/sqlite-upgrade/run.py
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 ---
 
 # 開発と検証
@@ -122,6 +122,8 @@ generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ## 正式初回公開前の互換性
 
 正式初回公開前の開発では、仮想的な外部利用者向けの互換レイヤーを作らず、廃止する API やスキーマなどを取り除く際は実際の利用側も新仕様へ更新する。既存のユーザーデータ、必要な移行経路、セキュリティとデータ整合性は保全する。[開発方針の正本](../../AGENTS.md#1-development-policy)
+
+極端な例外への対応を設計する際は、通常利用のインターフェースと内部実装に加わる複雑さを評価する。極端な例外を扱うという理由だけで通常経路を複雑にしない。[開発方針の正本](../../AGENTS.md#1-development-policy)
 
 ## 検証の選択
 

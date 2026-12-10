@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:169690cdf642e2dedc71b9c62dad8397619ac2d642936c1dc42c8038b9ab9c45",
+  "pageVersion": "sha256:3e770e716cd218813ddf30053557cc80fcb69e953211cc0d44aec9573a600b63",
   "claims": [
     {
       "id": "claim_f6ba2fa9110d417e9ea45d977f13cd70",
@@ -12,7 +12,7 @@
         },
         {
           "resource": "repo://crates/db/src/models/session.rs#L57-L91",
-          "version": "repo-lines-v1:sha256:7f701285251f507fb1832be46f51f7c88b4420152c37bd77180da2e5ad5f29ea:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliNGE1ZWFmYjZkMDYzNGFjZWE1ZWYxZTg0YjZkNGJmMjE5NjJmZGFkMTI4NTU1OTgxMjgzNjY1ZmY0ZDZlNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExODgwNWNiYmFkZjg5Y2VhYTNkOTBjMWMyOTAzZWU3ZDU4MmI4NDcwNTk2M2MyMWZmMDM5ZjBjMDIxYWY5ODAifQ"
+          "version": "repo-lines-v1:sha256:9cc2f6acb8c956598981c95aedc7f54886f1802a1be17fffee6d735f386dad0b:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM2NzFjZGYwM2I1N2E2ODdjZGY1NmRiYmNkOWIzMjAxMTlmYTZiNzIzMWI0NDI5YzNkMzU3NmI4NGMwOTFlMzMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjliNGE1ZWFmYjZkMDYzNGFjZWE1ZWYxZTg0YjZkNGJmMjE5NjJmZGFkMTI4NTU1OTgxMjgzNjY1ZmY0ZDZlNDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImExODgwNWNiYmFkZjg5Y2VhYTNkOTBjMWMyOTAzZWU3ZDU4MmI4NDcwNTk2M2MyMWZmMDM5ZjBjMDIxYWY5ODAifQ"
         }
       ]
     },
@@ -21,7 +21,7 @@
       "statement": "一覧の同期は存在する選択と新規下書きを保ち、保存済み新規下書きが自動で新規モードに入るのは読取で一覧が空と確定した場合に限る。",
       "evidence": [
         {
-          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L628-L655",
+          "resource": "repo://packages/web-core/src/features/workspace-chat/ui/SessionChatBoxContainer.tsx#L612-L639",
           "version": "repo-lines-v1:sha256:3592b79044fb7ca125fe6fce99d391f44e794844d031b8d8226f115ec80fddc9:eyJzZWxlY3RlZExpbmVDb3VudCI6MjgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZhNmQ0NWExNjAzOTFlNjE4NjQ1YjIyYTM2ZjE2MTM5MmM0ODcwYzNmZGFjNzdhZjA0NmVhYzNiODU4ZmI4MzYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmMDMwZDkwNjc3MWEzOGVkYmQwMTc1YWVlOWNlYzA0YTI2YTNkOGY5ZDU1MDdlZDMyZGY0NzMxY2ZjYjczZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjVkZjM5NDE1ZjcwZmIxNzUxYTQxZDAyMzZhNjMzNDZkNGVkMjY3MzEzMDUzMjE2ZDgyODg3ZjIxZTI1OTQ4MWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImJjN2MxYmNhYjQyODhjNDBiYjMzZWIyYTYzNDRiNzA4ZDdlM2IwODRlNjQ0YWJmNTE4ZTEwMWM3OTM2YzRhNjkifQ"
         },
         {
@@ -37,6 +37,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-05T19:11:57.275Z"
+    "at": "2026-12-10T17:39:59.454Z"
   }
 }

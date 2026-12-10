@@ -5,7 +5,7 @@ description: 外部 MCP の直接 file・process 操作と権限境界。
 tags: [runtime, mcp, authorization, processes, lifecycle]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T10:09:18.143Z
+    at: 2026-12-10T17:39:59.454Z
 sources:
   - id: openwiki-source-8ab39f439cdb152ec09eb06c
     resource: repo://crates/server/src/remote_mcp/environment_files.rs
@@ -21,7 +21,7 @@ sources:
     resource: repo://crates/server/src/remote_mcp/mod.rs
   - id: openwiki-source-f0d8bda1798aaa4d71919d5a
     resource: repo://crates/server/src/remote_mcp/self_restart.rs
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-10T17:39:59.454Z" }
 ---
 
 # 実行環境へのアクセス
@@ -60,7 +60,9 @@ worktree 内の編集は担当エージェントに委ね、Agent Run の変更�
 
 子の環境は clear し、`PATH=/usr/local/bin:/usr/bin:/bin` と `LANG=C.UTF-8` を渡す。server の HOME、provider 資格情報や開発環境を継承する前提にしない。必要な実行 account と設定 directory は事前に用意する。`wait: true` は最大30秒の観測待ちで、指定できる `lifetime_seconds` の1〜86400秒と独立する。期限後は TERM、必要なら5秒後に KILL する。[process](../../crates/server/src/remote_mcp/environment_process.rs)
 
-観測・停止は同 UID と process identity を確認し、PID 1、LVK 自身と祖先を保護する。pidfd による停止は一 PID のみで、子孫や process group の停止保証ではない。停止 receipt は終了証拠ではなく、再観測する。出力は stream ごと最大1 MiB、最大128記録の揮発 buffer で、server 再起動後に出力と monitor を復元しない。[process registry](../../crates/server/src/remote_mcp/environment_process.rs)
+観測・停止は同 UID と process identity を確認し、PID 1、LVK 自身と祖先を保護する。pidfd によるシグナル送信は一 PID が対象で、子孫や process group の終了は別途確認する。出力は stream ごと最大1 MiB、最大128記録の揮発 buffer で、server 再起動後に出力と monitor を復元しない。[process registry](../../crates/server/src/remote_mcp/environment_process.rs)
+
+`stop_process` は対象を確認してシグナルを送り、最大30秒の同期待機中に終了を確認する。期限内に終了を確認できなければ、元の request ID の receipt と `observe_process` で現在の状態を調べる。後続の強制停止で終了しても、終了未確認だった元の receipt は更新しない。[停止の実装](../../crates/server/src/remote_mcp/environment.rs)・[期限と回収](../integrations/remote-access.md#受付と-receipt)
 
 起動 receipt は開始受付であり health や test pass ではない。変更後に結果が確定できない場合は `uncertain` / `outcome: unknown` を維持し、同じ request ID・同じ入力の receipt と実状態を確認する。新しい ID で盲目的に再実行しない。[operation](../../crates/server/src/remote_mcp/operations.rs)・[外部 MCP](../integrations/remote-access.md)
 

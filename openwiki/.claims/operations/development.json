@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:383d09174acf498548a681acc7db0d5eb516b2863eda87eee4b7414be2d59e75",
+  "pageVersion": "sha256:a4fc07053c2bb85e0fbb4c19856fa43ea4a81e64637f77c982f2757da8212fde",
   "claims": [
     {
       "id": "claim_7eac3735d4c746579f04a0113623497e",
@@ -83,11 +83,11 @@
       "statement": "SQLx 0.9.1とlibsqlite3-sys 0.40.0を固定し、runtime試験はSQLite 3.54.1とFTS5・preupdate hook・unlock notifyを期待する。",
       "evidence": [
         {
-          "resource": "repo://Cargo.lock#L4002-L4014",
+          "resource": "repo://Cargo.lock#L4001-L4013",
           "version": "repo-lines-v1:sha256:fabcba4fb877cfd263519d63560a147604b912bb90ab3eec1a8477a7a9373698:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjczYWEwN2M5OTE0NmI5MDM2NjljM2RkNTFiMTEyYTU5YWRiNmJkMDU2YTZmMGJhNGY4ZWE2MmY1OTkxOGJlZjciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAyMWY4MTliYjAyYzA1MDFlZjA4ZDczOWZmNzY2OTAyY2FhMjI4ZTNiMzEyYjU3MTFiOGZkOTE5ZTJhZTdmNWEifQ"
         },
         {
-          "resource": "repo://Cargo.lock#L7287-L7299",
+          "resource": "repo://Cargo.lock#L7286-L7298",
           "version": "repo-lines-v1:sha256:8ab820f3973959e2e5b1e36b9bcfffb8784d8e450e120b60cf6fb83e5921bea2:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIxNTNhNTBiMTMxYzhjMzM3NjZmOWE2NjU4NjEwZTY4YWY1NTM5OWY4YzZiNjk4MThmMWI2MmNjZDBhN2Q4MGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViNmY1YWM1NWEzOGVmNGMzNDYzNGI0MThlNGNlYjNkNjlhOTMyMDQ0MjcwYmEyNTgxNmIyMjUzNjdkOWU5NTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImFlYzk2YzJiN2MwNzM2M2M5MzU2M2Y2NTBhZDUxZDk1NzE1OTU4ZDVkOWRjOWZmYmYwNzQ4MDg3YWQ4NGI4NzkifQ"
         },
         {
@@ -559,8 +559,8 @@
       "statement": "LVK の開発方針では、正式初回公開前も既存のユーザーデータ、必要な移行経路、セキュリティとデータ整合性を保全する。",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L3-L7",
-          "version": "repo-lines-v1:sha256:95fc0c0c60f4a67459d1b7d6a8008eac079d08b86b76bab4533f9ce3b329ead7:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VkODMwMGQ4YTA4M2U5OTg2MmE4Y2YzODIwYTQxZjAwNjlkYzgzOWE1NGUxM2M0MWU1ZmNjZjNhMzk3MTUyNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNjEzZjdkMDI3MjBiY2E3MGQxNTc0ZGQ1M2I3ODZiZDdlMDVhZWEwYWVlNDZjMTYzOGY5NjE1ZDc3MTU4NTQ5YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FkZTljYzYxN2U4NWZlODYzMWMxZDZmOGJlMDNlNWJkMTg2ZDBjOGM5MjVmNjRkYjMyZTRkYjhhMGVhNjU0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzcxMjg5OWM3NjhjMmJkMmU3ZTM3MmYzNzA4Y2FkYWM1ZDI4NmNhZTgxMTRiNDVjYjMyZjUwMjk1ZjQ5ZWVlNyJ9"
+          "resource": "repo://AGENTS.md#L3-L9",
+          "version": "repo-lines-v1:sha256:1e175eab3be1444de00df99bc2ac2bf4013a12e0272885076554d5fe2b794071:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VkODMwMGQ4YTA4M2U5OTg2MmE4Y2YzODIwYTQxZjAwNjlkYzgzOWE1NGUxM2M0MWU1ZmNjZjNhMzk3MTUyNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzMxYjQ4YjY4OTc5ODVjZDA1NjhmYjExNmVkMDA3YjU4NGRiMzFkZDBjOTkyNjA0Mzc4YTRmZDViOTUzMGFjNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FkZTljYzYxN2U4NWZlODYzMWMxZDZmOGJlMDNlNWJkMTg2ZDBjOGM5MjVmNjRkYjMyZTRkYjhhMGVhNjU0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjYwYWUwYWJkOGNjZDk3ZjUzYWMxOWFiYjY2Y2FhMDJlMzUxZWRiNTkyZDU5ZDE3OTBiNGI3MTIxZDlhMDg0NSJ9"
         }
       ]
     },
@@ -623,10 +623,20 @@
           "version": "repo-file-v1:sha256:8317daf529ae0a9293b6b7a8f5819a85a69731468c1da4e41ddae020d4152107"
         }
       ]
+    },
+    {
+      "id": "claim_9dd8dd11dd644f88b249d80a907e4627",
+      "statement": "LVK の開発方針は、極端な例外に対応するためだけに通常利用時のインターフェースや内部実装を複雑にしないよう求める。",
+      "evidence": [
+        {
+          "resource": "repo://AGENTS.md#L3-L9",
+          "version": "repo-lines-v1:sha256:1e175eab3be1444de00df99bc2ac2bf4013a12e0272885076554d5fe2b794071:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiY2VkODMwMGQ4YTA4M2U5OTg2MmE4Y2YzODIwYTQxZjAwNjlkYzgzOWE1NGUxM2M0MWU1ZmNjZjNhMzk3MTUyNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMzMxYjQ4YjY4OTc5ODVjZDA1NjhmYjExNmVkMDA3YjU4NGRiMzFkZDBjOTkyNjA0Mzc4YTRmZDViOTUzMGFjNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjIsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiM2FkZTljYzYxN2U4NWZlODYzMWMxZDZmOGJlMDNlNWJkMTg2ZDBjOGM5MjVmNjRkYjMyZTRkYjhhMGVhNjU0YSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZjYwYWUwYWJkOGNjZDk3ZjUzYWMxOWFiYjY2Y2FhMDJlMzUxZWRiNTkyZDU5ZDE3OTBiNGI3MTIxZDlhMDg0NSJ9"
+        }
+      ]
     }
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-09T11:17:14.644Z"
+    "at": "2026-12-10T17:39:59.454Z"
   }
 }
