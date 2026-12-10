@@ -41,7 +41,7 @@ pub(crate) async fn start_managed(
 #[derive(Default)]
 struct ChangeTargets {
     scripts: Vec<ScriptTarget>,
-    stop_ids: Vec<Uuid>,
+    process_ids: Vec<Uuid>,
 }
 
 struct ScriptTarget {
@@ -70,7 +70,7 @@ impl ManagedChange {
     pub(crate) async fn observe(&self, deployment: &DeploymentImpl) -> (Confirmation, Value) {
         let mut scripts = Vec::new();
         let mut states = Vec::new();
-        if self.start {
+        if self.start && !self.targets.scripts.is_empty() {
             for target in &self.targets.scripts {
                 let (state, mut process) = match target.process_id {
                     Some(id) => observe_target(deployment, id, true).await,
@@ -82,8 +82,8 @@ impl ManagedChange {
                 states.push(state);
             }
         } else {
-            for &id in &self.targets.stop_ids {
-                let (state, mut process) = observe_target(deployment, id, false).await;
+            for &id in &self.targets.process_ids {
+                let (state, mut process) = observe_target(deployment, id, self.start).await;
                 process["confirmation"] = json!(state);
                 scripts.push(process);
                 states.push(state);
@@ -223,6 +223,9 @@ async fn start_managed_observed(
                     .map(|process| process.id),
             })
             .collect();
+        if targets.scripts.is_empty() {
+            targets.process_ids = existing.iter().map(|process| process.id).collect();
+        }
     }
     if !existing.is_empty() {
         return Ok(utils::response::ApiResponse::success(
@@ -466,8 +469,8 @@ async fn dispatch_change(
         let action: Result<(), ApiError> = async {
             let _guard = lock(workspace).await;
             validate(deployment, workspace).await?;
-            targets.stop_ids = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
-            for &id in &targets.stop_ids {
+            targets.process_ids = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
+            for &id in &targets.process_ids {
                 let Some(process) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await? else { continue; };
                 if process.status != ExecutionProcessStatus::Running && deployment.container().script_settled(id).await? { continue; }
                 stop_attempted = true;
@@ -497,12 +500,15 @@ async fn dispatch_change(
     })
 }
 
-fn change_failure_diagnostic(start: bool) -> utils::mcp_error::Diagnostic {
+fn change_failure_diagnostic(
+    start: bool,
+    scripts_configured: bool,
+) -> utils::mcp_error::Diagnostic {
     use utils::mcp_error::{Category, Diagnostic, Outcome};
-    if start {
-        Diagnostic::new(Category::Validation, Outcome::Failed)
-    } else {
-        Diagnostic::new(Category::OutcomeUnknown, Outcome::Unknown)
+    match (start, scripts_configured) {
+        (true, false) => Diagnostic::new(Category::Validation, Outcome::Failed),
+        (true, true) => Diagnostic::new(Category::Internal, Outcome::Failed),
+        (false, _) => Diagnostic::new(Category::OutcomeUnknown, Outcome::Unknown),
     }
 }
 
@@ -511,10 +517,14 @@ mod error_contract_tests {
     use super::*;
     #[test]
     fn start_failure_and_unconfirmed_stop_have_distinct_outcomes() {
-        let failed_start = change_failure_diagnostic(true).value();
-        assert_eq!(failed_start["category"], "validation");
+        let no_scripts = change_failure_diagnostic(true, false).value();
+        assert_eq!(no_scripts["category"], "validation");
+        assert_eq!(no_scripts["recovery"], "correct_input");
+        let failed_start = change_failure_diagnostic(true, true).value();
+        assert_eq!(failed_start["category"], "internal");
         assert_eq!(failed_start["outcome"], "failed");
-        let unconfirmed_stop = change_failure_diagnostic(false).value();
+        assert_eq!(failed_start["recovery"], "inspect_state");
+        let unconfirmed_stop = change_failure_diagnostic(false, false).value();
         assert_eq!(unconfirmed_stop["outcome"], "unknown");
         assert_eq!(unconfirmed_stop["recovery"], "inspect_receipt_and_state");
     }
@@ -554,7 +564,8 @@ async fn http_change(
     observed["observation"] =
         json!("managed process records; application readiness and health are not checked");
     if change.failure.is_some() {
-        observed["error"] = change_failure_diagnostic(start).value();
+        observed["error"] =
+            change_failure_diagnostic(start, !change.targets.scripts.is_empty()).value();
     }
     Ok(Json(utils::response::ApiResponse::success(observed)))
 }

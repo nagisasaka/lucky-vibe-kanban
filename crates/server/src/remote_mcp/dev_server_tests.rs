@@ -286,10 +286,11 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let partial_status = http.value("get_workspace",target_args.clone()).await;
             ensure!(partial_status["state"]=="running_unconfirmed" && partial_status["partial"]==true, "{partial_status}");
             ensure!(partial_status["processes"].as_array().unwrap().len()==1, "{partial_status}");
-            let ui_partial: Value = reqwest::Client::new()
-                .post(format!("http://{address}/api/workspaces/{}/managed-dev-server/start?project_id={}",target.workspace_id,target.project_id))
-                .header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local")
-                .send().await?.error_for_status()?.json().await?;
+            let ui_client = reqwest::Client::new();
+            let ui_start_url = format!("http://{address}/api/workspaces/{}/managed-dev-server/start?project_id={}",target.workspace_id,target.project_id);
+            let ui_start = || ui_client.post(&ui_start_url)
+                .header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local");
+            let ui_partial: Value = ui_start().send().await?.error_for_status()?.json().await?;
             ensure!(ui_partial["data"]["state"]=="start_failed"
                 && ui_partial["data"]["partial"]==true
                 && ui_partial["data"]["processes"]==evidence["result"]["processes"], "{ui_partial}");
@@ -297,6 +298,12 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
                 .bind(repo.id).bind(second.id).execute(&deployment.db().pool).await?;
             let unconfigured = http.value("get_workspace",target_args.clone()).await;
             ensure!(unconfigured["state"]=="running" && unconfigured["partial"]==false, "{unconfigured}");
+            let ui_reuse: Value = ui_start().send().await?.error_for_status()?.json().await?;
+            ensure!(ui_reuse["data"]["state"]=="running" && ui_reuse["data"]["accepted"]==true
+                && ui_reuse["data"]["processes"][0]["process_id"]==after["processes"][0]["process_id"], "{ui_reuse}");
+            let reused = http.value("control_dev_server",start_args(Uuid::new_v4())).await;
+            ensure!(reused["status"]=="succeeded" && reused["result"]["state"]=="running"
+                && reused["result"]["processes"]==ui_reuse["data"]["processes"], "{reused}");
             let stop_request=Uuid::new_v4();
             let stop_args=json!({"action":"stop","workspace_id":target.workspace_id,"request_id":stop_request});
             let stopping=tokio::time::Instant::now();
@@ -316,6 +323,13 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             // The second repo has no worktree. Spawn fails after the first script starts.
             sqlx::query("UPDATE repos SET dev_server_script='exec sleep 60' WHERE id IN (?,?)")
                 .bind(repo.id).bind(second.id).execute(&deployment.db().pool).await?;
+            let ui_failed: Value = ui_start().send().await?.error_for_status()?.json().await?;
+            let result = &ui_failed["data"];
+            ensure!(result["state"]=="start_failed" && result["partial"]==true && result["accepted"]==false
+                && result["error"]["category"]=="internal" && result["error"]["outcome"]=="failed"
+                && result["error"]["recovery"]=="inspect_state", "{ui_failed}");
+            let stopped = http.value("control_dev_server",json!({"action":"stop","workspace_id":target.workspace_id,"request_id":Uuid::new_v4()})).await;
+            ensure!(stopped["status"]=="succeeded" && stopped["result"]["state"]=="stopped", "{stopped}");
             let failing_start = start_args(Uuid::new_v4());
             let failed = http.call("runtime", "control_dev_server", failing_start.clone()).await;
             let receipt = &failed["structuredContent"];
@@ -331,7 +345,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let retry = http.call("runtime", "control_dev_server", start_args(Uuid::new_v4())).await;
             ensure!(retry["isError"]==true && retry["structuredContent"]["result"]["processes"]==receipt["result"]["processes"], "{retry}");
             let count:i64=sqlx::query_scalar("SELECT count(*) FROM execution_processes WHERE run_reason='devserver'").fetch_one(&deployment.db().pool).await?;
-            ensure!(count==4,"start after partial spawn failure must reuse the running process: {count}");
+            ensure!(count==6,"start after partial spawn failure must reuse the running process: {count}");
             sqlx::query("DELETE FROM workspace_repos WHERE workspace_id=? AND repo_id=?")
                 .bind(target.workspace_id).bind(second.id).execute(&deployment.db().pool).await?;
 
