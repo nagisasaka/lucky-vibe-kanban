@@ -3,14 +3,12 @@
 use std::{
     collections::{BTreeSet, HashMap},
     io::{ErrorKind, Read},
-    mem::size_of,
     path::Path,
     time::{Duration, Instant},
 };
 
 use anyhow::{Result, ensure};
 use git2::{AttrCheckFlags, AttrValue, Oid, Repository, Tree};
-use hmac::{Hmac, Mac};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,15 +19,12 @@ use uuid::Uuid;
 use crate::reference::{Content, MAX_REFERENCE_BYTES, allowed_path};
 
 pub const OUTPUT: usize = 64 * 1024;
-// Bound simultaneously retained allocations, not the number of objects visited.
-const PATH_MEMORY: usize = 32 * 1024 * 1024;
 const ATTRIBUTE_MEMORY: usize = 8 * 1024 * 1024;
 const TEXT_BUFFER: usize = 4 * 1024 * 1024;
 // A patch or line count can hold two inputs and Git's edit script at once.
 const DIFF_BUFFER: usize = MAX_REFERENCE_BYTES;
-pub const DEADLINE: Duration = Duration::from_secs(5);
-pub const FINALIZE: Duration = Duration::from_secs(1);
-const CURSOR_VERSION: u8 = 2;
+const DEADLINE: Duration = Duration::from_secs(5);
+const CURSOR_VERSION: u8 = 3;
 
 struct Execution<'a> {
     started: Instant,
@@ -63,17 +58,6 @@ impl Execution<'_> {
         }
         Ok(())
     }
-
-    fn check_finalize(&self) -> Result<()> {
-        self.check_cancelled()?;
-        if self.started.elapsed() >= self.duration.saturating_add(FINALIZE) {
-            return Err(unavailable(
-                "Repository query time_limit expired during final verification",
-            )
-            .into());
-        }
-        Ok(())
-    }
 }
 
 fn unavailable(message: &'static str) -> Diagnostic {
@@ -84,14 +68,6 @@ fn unavailable(message: &'static str) -> Diagnostic {
 
 fn no_progress() -> anyhow::Error {
     unavailable("Repository query time_limit reached without progress; narrow the request").into()
-}
-
-fn charge_path(retained: &mut usize, path: &str) -> Result<()> {
-    *retained += size_of::<String>() + path.len();
-    if *retained > PATH_MEMORY {
-        return Err(path_memory_error());
-    }
-    Ok(())
 }
 
 /// The public source is an allowlisted product resource, never a host path.
@@ -134,7 +110,7 @@ pub struct BundledRequest {
     #[serde(default = "default_limit")]
     #[schemars(range(min = 1, max = 50))]
     pub limit: usize,
-    /// Repeat the original request with next_cursor to continue. Cursors expire on server restart.
+    /// Repeat the original request with next_cursor. Restart on a revision mismatch.
     pub cursor: Option<String>,
     /// Optional response revision. Workspace reads are non-atomic; restart on a mismatch.
     pub expected_revision: Option<String>,
@@ -182,7 +158,7 @@ pub struct Request {
     #[serde(default = "default_limit")]
     #[schemars(range(min = 1, max = 50))]
     pub limit: usize,
-    /// Repeat the original request with next_cursor to continue. Cursors expire on server restart.
+    /// Repeat the original request with next_cursor. Restart on a revision mismatch.
     pub cursor: Option<String>,
     /// Optional response revision. Workspace reads are non-atomic; restart on a mismatch.
     pub expected_revision: Option<String>,
@@ -363,57 +339,6 @@ impl PathMatcher<'_> {
     }
 }
 
-struct Candidates {
-    paths: Vec<String>,
-    retained: usize,
-    limit: usize,
-}
-
-impl Candidates {
-    fn new(limit: usize) -> Self {
-        Self {
-            paths: Vec::new(),
-            retained: 0,
-            limit,
-        }
-    }
-
-    fn push(&mut self, path: String) -> Result<()> {
-        // Charge both the owned string buffers and spare Vec capacity.
-        let retained = self.retained + path.capacity();
-        let max_slots = self.limit.saturating_sub(retained) / size_of::<String>();
-        if self.paths.len() >= max_slots {
-            return Err(path_memory_error());
-        }
-        if self.paths.capacity() > max_slots {
-            self.paths.shrink_to(max_slots);
-            if self.paths.capacity() > max_slots {
-                return Err(path_memory_error());
-            }
-        }
-        if self.paths.len() == self.paths.capacity() {
-            let increment = self.paths.len().max(4).min(max_slots - self.paths.len());
-            self.paths
-                .try_reserve_exact(increment)
-                .map_err(|_| path_memory_error())?;
-        }
-        self.retained = retained;
-        self.paths.push(path);
-        Ok(())
-    }
-
-    fn finish(mut self) -> Vec<String> {
-        self.paths.sort_unstable();
-        self.paths.dedup();
-        self.paths
-    }
-}
-
-fn path_memory_error() -> anyhow::Error {
-    unavailable("Repository path working set exceeds available query memory; narrow the request")
-        .into()
-}
-
 fn validation(message: &'static str) -> Diagnostic {
     let mut diagnostic = Diagnostic::new(Category::Validation, Outcome::Failed);
     diagnostic.message = message;
@@ -450,7 +375,6 @@ fn grep_regex(
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Cursor {
-    signature: String,
     exclusions: usize,
     skip_empty: bool,
     partial_count: usize,
@@ -467,35 +391,11 @@ struct Cursor {
     range_failed: bool,
 }
 impl Cursor {
-    fn signature(&self) -> Result<String> {
-        static KEY: std::sync::OnceLock<[u8; 16]> = std::sync::OnceLock::new();
-        let key = KEY.get_or_init(|| *Uuid::new_v4().as_bytes());
-        let fields = serde_json::to_vec(&(
-            self.version,
-            self.exclusions,
-            self.skip_empty,
-            self.partial_count,
-            &self.query,
-            &self.head,
-            &self.base,
-            &self.end,
-            &self.revision,
-            self.file,
-            self.item,
-            self.byte,
-            &self.content_revision,
-            self.range_failed,
-        ))?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC key");
-        mac.update(&fields);
-        Ok(format!("{:x}", mac.finalize().into_bytes()))
-    }
-
-    fn encode(mut self) -> Result<String> {
-        self.signature = self.signature()?;
-        Ok(serde_json::to_string(&self)?)
+    fn encode(&self) -> Result<String> {
+        Ok(serde_json::to_string(self)?)
     }
 }
+
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -534,6 +434,22 @@ fn resolve(repo: &Repository, value: &str) -> Result<Oid> {
     }
     anyhow::bail!("Unknown local ref; supply a branch, tag, HEAD or full commit SHA")
 }
+fn resolve_pinned(repo: &Repository, selector: &str, pinned: Option<&str>) -> Result<Oid> {
+    let Some(pinned) = pinned else {
+        return resolve(repo, selector);
+    };
+    ensure!(pinned.len() == 40, validation("Invalid cursor commit OID"));
+    let pinned = Oid::from_str(pinned)?;
+    // Symbolic selectors keep the commit resolved on the first page.
+    if selector.len() == 40 && selector.bytes().all(|b| b.is_ascii_hexdigit()) {
+        ensure!(
+            Oid::from_str(selector)? == pinned,
+            validation("Cursor commit does not match the requested OID")
+        );
+    }
+    Ok(repo.find_commit(pinned)?.id())
+}
+
 // Callers pass an eligible source path or an internally derived .gitattributes path.
 fn tree_entry(tree: Option<&Tree<'_>>, path: &str) -> Result<Option<git2::TreeEntry<'static>>> {
     let Some(tree) = tree else {
@@ -619,9 +535,8 @@ fn tree_paths(
     tree: &Tree<'_>,
     matcher: &PathMatcher<'_>,
     execution: &Execution<'_>,
-    limit: usize,
 ) -> Result<Vec<String>> {
-    let mut candidates = Candidates::new(limit);
+    let mut paths = Vec::new();
     let mut stopped = None;
     let walked = tree.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
         let result = (|| {
@@ -636,7 +551,7 @@ fn tree_paths(
                 return Ok(git2::TreeWalkResult::Skip);
             }
             if matches!(entry.filemode(), 0o100644 | 0o100755) && matcher.matches(&path) {
-                candidates.push(path)?;
+                paths.push(path);
             }
             Ok(git2::TreeWalkResult::Ok)
         })();
@@ -649,7 +564,8 @@ fn tree_paths(
         return Err(error);
     }
     walked?;
-    Ok(candidates.finish())
+    paths.sort_unstable();
+    Ok(paths)
 }
 
 /// One repository/index open per observation.
@@ -691,33 +607,53 @@ impl WorkspaceReader {
         scan_worktree(&self.root, path, cap, execution)
     }
 
-    fn paths_and_revision(
-        &self,
-        matcher: Option<&PathMatcher<'_>>,
-        check: impl Fn() -> Result<()>,
-        limit: usize,
-    ) -> Result<(Vec<String>, String)> {
-        let mut candidates = Candidates::new(limit);
-        let revision = self.observe_workspace(check, |path| {
-            if matcher.is_none_or(|matcher| matcher.matches(path)) {
-                candidates.push(path.to_owned())?;
+    fn contains(&self, path: &str) -> Result<bool> {
+        let path = Path::new(path);
+        if self
+            .index
+            .get_path(path, 0)
+            .is_some_and(|entry| matches!(entry.mode, 0o100644 | 0o100755))
+        {
+            return Ok(true);
+        }
+        match self.repo.status_file(path) {
+            Ok(status) => Ok(!status.is_empty() && !status.is_ignored()),
+            Err(error)
+                if matches!(
+                    error.code(),
+                    git2::ErrorCode::NotFound | git2::ErrorCode::Ambiguous
+                ) =>
+            {
+                Ok(false)
             }
-            Ok(())
-        })?;
-        Ok((candidates.finish(), revision))
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn observe_read(&self, ranges: &[ReadRange], check: impl Fn() -> Result<()>) -> Result<String> {
+        let mut revision = self.start_observation(&check)?;
+        for range in ranges.iter().filter(|range| allowed_path(&range.path)) {
+            check()?;
+            let listed = self.contains(&range.path)?;
+            revision.update([u8::from(listed)]);
+            if listed {
+                self.observe_path(&mut revision, &range.path)?;
+            }
+        }
+        Ok(format!("{:x}", revision.finalize()))
     }
 
     fn observe_workspace(
         &self,
         check: impl Fn() -> Result<()>,
-        mut on_path: impl FnMut(&str) -> Result<()>,
+        mut on_path: impl FnMut(&str),
     ) -> Result<String> {
         let mut revision = self.start_observation(&check)?;
         // Observe the whole workspace even when the caller only collects matching paths.
         let mut observe = |path: &str, revision: &mut Sha256| -> Result<()> {
             if allowed_path(path) {
                 self.observe_path(revision, path)?;
-                on_path(path)?;
+                on_path(path);
             }
             Ok(())
         };
@@ -925,6 +861,7 @@ fn changed_paths(
     old: Option<&Tree<'_>>,
     new: &Tree<'_>,
     workspace: bool,
+    selected_path: Option<&str>,
     execution: &Execution<'_>,
 ) -> Result<Vec<String>> {
     let mut options = git2::DiffOptions::new();
@@ -939,19 +876,15 @@ fn changed_paths(
     };
     execution.check_work()?;
     let mut paths = BTreeSet::new();
-    let mut retained = 0;
     for delta in diff.deltas() {
         execution.check_work()?;
         for file in [delta.old_file(), delta.new_file()] {
             if let Some(path) = file
                 .path()
                 .and_then(Path::to_str)
-                .filter(|p| allowed_path(p))
+                .filter(|p| allowed_path(p) && selected_path.is_none_or(|path| *p == path))
             {
-                if !paths.contains(path) {
-                    charge_path(&mut retained, path)?;
-                    paths.insert(path.to_owned());
-                }
+                paths.insert(path.to_owned());
             }
         }
     }
@@ -1124,9 +1057,12 @@ fn read_text(
         return Ok(());
     }
 
-    let start = position.item.max(range.start_line);
     let end = range.end_line.min(total);
-    ensure!(start <= end, "Cursor outside requested range");
+    ensure!(
+        position.item == 0 || (range.start_line..=end).contains(&position.item),
+        validation("Cursor outside requested range")
+    );
+    let start = position.item.max(range.start_line);
     item["status"] = json!("text");
     item["actual_start_line"] = json!(start);
     item["actual_end_line"] = json!(end); // Reserve the largest line number for this item.
@@ -1160,6 +1096,7 @@ fn read_text(
         let byte = position.byte;
         let rest = line
             .get(byte..)
+            .filter(|rest| !rest.is_empty())
             .ok_or_else(|| validation("Cursor outside UTF-8 line"))?;
         item["actual_end_line"] = json!(line_number);
         item["line_fragment"] =
@@ -1196,7 +1133,7 @@ fn read_text(
 
 /// The root is selected from registered records, never from tool arguments.
 pub fn read(root: &Path, request: &Request) -> Result<Value> {
-    read_controlled(root, request, None, 0, Instant::now(), || false)
+    read_controlled(root, request, None, 0, || false)
 }
 
 pub fn read_workspace_target(
@@ -1205,14 +1142,7 @@ pub fn read_workspace_target(
     branch: &str,
     target: &str,
 ) -> Result<Value> {
-    read_controlled(
-        root,
-        request,
-        Some((branch, target)),
-        0,
-        Instant::now(),
-        || false,
-    )
+    read_controlled(root, request, Some((branch, target)), 0, || false)
 }
 
 pub fn read_controlled(
@@ -1220,14 +1150,13 @@ pub fn read_controlled(
     request: &Request,
     branches: Option<(&str, &str)>,
     metadata_bytes: usize,
-    started: Instant,
     cancelled: impl Fn() -> bool,
 ) -> Result<Value> {
     read_scoped(
         root,
         request,
         Execution {
-            started,
+            started: Instant::now(),
             duration: DEADLINE,
             cancelled: &cancelled,
             metadata_bytes,
@@ -1269,7 +1198,7 @@ fn read_scoped(
     branches: Option<(&str, &str)>,
 ) -> Result<Value> {
     let work_check = || execution.check_work();
-    let final_check = || execution.check_finalize();
+    let final_check = || execution.check_cancelled();
     work_check()?;
     ensure!((1..=50).contains(&request.limit), "limit must be 1..50");
     let stats_mode = match &request.operation {
@@ -1303,7 +1232,7 @@ fn read_scoped(
             let c: Cursor = serde_json::from_str(s)
                 .map_err(|_| validation("Invalid repository query cursor"))?;
             ensure!(
-                c.version == CURSOR_VERSION && c.query == query && c.signature == c.signature()?,
+                c.version == CURSOR_VERSION && c.query == query,
                 validation("Foreign cursor or query mismatch")
             );
             Ok(c)
@@ -1352,115 +1281,168 @@ fn read_scoped(
         )))
     };
     let fixed = endpoints()?;
-    let head = if let Some(c) = &prior {
-        Oid::from_str(&c.head)?
-    } else {
-        match &request.target {
-            Target::Commit { r#ref } => resolve(repo, r#ref)?,
-            Target::Workspace { .. } => repo.head()?.peel_to_commit()?.id(),
+    let head = match &request.target {
+        Target::Commit { r#ref } => {
+            resolve_pinned(repo, r#ref, prior.as_ref().map(|c| c.head.as_str()))?
         }
+        Target::Workspace { .. } => repo.head()?.peel_to_commit()?.id(),
     };
+    let pinned_base = prior.as_ref().and_then(|c| c.base.as_deref());
     let mut end = head;
-    let mut base = None;
-    if let Some(c) = &prior {
-        end = Oid::from_str(&c.end)?;
-        base = c.base.as_ref().map(|s| Oid::from_str(s)).transpose()?;
-    } else {
-        match &request.operation {
-            Operation::Log { base: b } => {
-                base = b.as_ref().map(|b| resolve(repo, b)).transpose()?;
-            }
-            Operation::Diff {
-                base: b,
-                end: e,
-                comparison,
-                parent,
-                ..
-            } => {
-                ensure!(
-                    workspace
-                        == matches!(
-                            comparison,
-                            Comparison::Worktree | Comparison::WorkspaceTarget
-                        ),
-                    "Workspace diff requires worktree comparison; commit diff requires direct or merge_base"
-                );
-                ensure!(
-                    !workspace || (e.is_none() && parent.is_none()),
-                    "Workspace diff does not accept end/parent"
-                );
-                ensure!(
-                    b.is_none() || parent.is_none(),
-                    "Specify base or parent, not both"
-                );
-                if let Some(e) = e {
-                    end = resolve(repo, e)?;
-                }
-                if let Some((_, target)) = &fixed {
-                    ensure!(
-                        b.is_none(),
-                        "workspace_target uses the recorded target branch"
-                    );
-                    base = Some(repo.merge_base(head, Oid::from_str(target)?)?);
-                } else if let Some(b) = b {
-                    base = Some(resolve(repo, b)?);
-                } else if workspace {
-                    base = Some(head);
-                } else {
-                    let c = repo.find_commit(end)?;
-                    ensure!(
-                        c.parent_count() <= 1 || parent.is_some(),
-                        "Merge commit requires explicit 1-based parent"
-                    );
-                    if c.parent_count() > 0 {
-                        let p = parent.unwrap_or(1);
-                        ensure!(p > 0 && p <= c.parent_count(), "Invalid parent");
-                        base = Some(c.parent_id(p - 1)?);
-                    } else {
-                        ensure!(parent.is_none(), "Root commit has no parent");
-                    }
-                }
-                if matches!(comparison, Comparison::MergeBase) {
-                    base = Some(repo.merge_base(
-                        base.ok_or_else(|| anyhow::anyhow!("merge_base requires a base"))?,
-                        end,
-                    )?);
-                }
-            }
-            _ => {}
+    let mut selected_base = None;
+    match &request.operation {
+        Operation::Log { base } => {
+            selected_base = base
+                .as_ref()
+                .map(|base| resolve_pinned(repo, base, pinned_base))
+                .transpose()?;
         }
+        Operation::Diff {
+            base,
+            end: requested_end,
+            comparison,
+            parent,
+            ..
+        } => {
+            ensure!(
+                workspace
+                    == matches!(
+                        comparison,
+                        Comparison::Worktree | Comparison::WorkspaceTarget
+                    ),
+                "Workspace diff requires worktree comparison; commit diff requires direct or merge_base"
+            );
+            ensure!(
+                !workspace || (requested_end.is_none() && parent.is_none()),
+                "Workspace diff does not accept end/parent"
+            );
+            ensure!(
+                base.is_none() || parent.is_none(),
+                "Specify base or parent, not both"
+            );
+            if let Some(selector) = requested_end {
+                end = resolve_pinned(repo, selector, prior.as_ref().map(|c| c.end.as_str()))?;
+            }
+            selected_base = if let Some((_, target)) = &fixed {
+                ensure!(
+                    base.is_none(),
+                    "workspace_target uses the recorded target branch"
+                );
+                Some(repo.merge_base(head, Oid::from_str(target)?)?)
+            } else if let Some(base) = base {
+                Some(resolve_pinned(repo, base, pinned_base)?)
+            } else if workspace {
+                Some(head)
+            } else {
+                let commit = repo.find_commit(end)?;
+                ensure!(
+                    commit.parent_count() <= 1 || parent.is_some(),
+                    "Merge commit requires explicit 1-based parent"
+                );
+                if commit.parent_count() == 0 {
+                    ensure!(parent.is_none(), "Root commit has no parent");
+                    None
+                } else {
+                    let parent = parent.unwrap_or(1);
+                    ensure!(
+                        parent > 0 && parent <= commit.parent_count(),
+                        "Invalid parent"
+                    );
+                    Some(commit.parent_id(parent - 1)?)
+                }
+            };
+        }
+        _ => {}
     }
+    let source_head = head.to_string();
+    let selected_base_oid = selected_base.map(|oid| oid.to_string());
+    let end_oid = end.to_string();
+    ensure!(
+        prior.as_ref().is_none_or(|c| c.head == source_head
+            && c.base == selected_base_oid
+            && c.end == end_oid),
+        validation("Cursor comparison endpoints changed; restart from first page")
+    );
+    let base = if matches!(
+        request.operation,
+        Operation::Diff {
+            comparison: Comparison::MergeBase,
+            ..
+        }
+    ) {
+        Some(repo.merge_base(
+            selected_base.ok_or_else(|| anyhow::anyhow!("merge_base requires a base"))?,
+            end,
+        )?)
+    } else {
+        selected_base
+    };
     let tree = repo.find_commit(end)?.tree()?;
     let old_tree = base.map(|b| repo.find_commit(b)?.tree()).transpose()?;
     let matcher = match &request.operation {
         Operation::List { filter } | Operation::Grep { filter, .. } => Some(filter.matcher()?),
         _ => None,
     };
-    // Observe before diffing so an intervening edit cannot validate a stale page.
-    let (all_paths, observed) = match (&reader, &matcher) {
-        (Some(reader), matcher) => {
-            reader.paths_and_revision(matcher.as_ref(), work_check, PATH_MEMORY)?
+    let single;
+    let read_ranges = if let Operation::Read {
+        path,
+        start_line,
+        end_line,
+        ranges,
+    } = &request.operation
+    {
+        if ranges.is_empty() {
+            single = [ReadRange {
+                path: path.clone(),
+                start_line: *start_line,
+                end_line: *end_line,
+                expected_revision: None,
+            }];
+            Some(single.as_slice())
+        } else {
+            ensure!(
+                path.is_empty() && *start_line == 0 && *end_line == 0,
+                validation("Supply either a single read or an array of ranges")
+            );
+            Some(ranges.as_slice())
         }
-        (None, Some(matcher)) => (
-            tree_paths(&tree, matcher, &execution, PATH_MEMORY)?,
-            head.to_string(),
-        ),
-        (None, None) => (Vec::new(), head.to_string()),
+    } else {
+        None
+    };
+    // Observe before diffing so an intervening edit cannot validate a stale page.
+    let mut all_paths = Vec::new();
+    let observed = match (&reader, &matcher, read_ranges) {
+        (Some(reader), _, Some(ranges)) => reader.observe_read(ranges, work_check)?,
+        (Some(reader), matcher, None) => {
+            let revision = reader.observe_workspace(work_check, |path| {
+                if matcher
+                    .as_ref()
+                    .is_some_and(|matcher| matcher.matches(path))
+                {
+                    all_paths.push(path.to_owned());
+                }
+            })?;
+            all_paths.sort_unstable();
+            all_paths.dedup();
+            revision
+        }
+        (None, matcher, _) => {
+            if let Some(matcher) = matcher {
+                all_paths = tree_paths(&tree, matcher, &execution)?;
+            }
+            source_head.clone()
+        }
     };
     let stats_paths = stats_mode
-        .map(|_| changed_paths(repo, old_tree.as_ref(), &tree, workspace, &execution))
+        .map(|_| changed_paths(repo, old_tree.as_ref(), &tree, workspace, None, &execution))
         .transpose()?;
     after_stats_paths();
     let mut observed_attributes = BTreeSet::new();
-    let mut retained_attributes = 0;
     if let (true, Some(paths)) = (workspace, &stats_paths) {
         for path in paths {
             for attr in attribute_paths(path) {
                 work_check()?;
-                if !observed_attributes.contains(&attr) {
-                    charge_path(&mut retained_attributes, &attr)?;
-                    observed_attributes.insert(attr);
-                }
+                observed_attributes.insert(attr);
             }
         }
     }
@@ -1486,40 +1468,49 @@ fn read_scoped(
             Target::Workspace { workspace_id } => Some(workspace_id),
             _ => None,
         },
-        head.to_string(),
+        &source_head,
         &fixed,
         revision_observation,
+    ))?);
+    let base_commit = base.map(|oid| oid.to_string());
+    let page_revision = hash(&serde_json::to_vec(&(
+        &revision,
+        &query,
+        &source_head,
+        &selected_base_oid,
+        &base_commit,
+        &end_oid,
     ))?);
     ensure!(
         request
             .expected_revision
             .as_ref()
-            .is_none_or(|r| *r == revision)
-            && prior.as_ref().is_none_or(|c| c.revision == revision),
+            .is_none_or(|expected| *expected == revision)
+            && prior.as_ref().is_none_or(|c| c.revision == page_revision),
         "Revision mismatch; restart from first page"
     );
-    let read_mode = matches!(request.operation, Operation::Read { .. });
+    let read_mode = read_ranges.is_some();
     let initial = prior.unwrap_or(Cursor {
-        signature: String::new(),
         exclusions: 0,
         skip_empty: false,
         partial_count: 0,
         version: CURSOR_VERSION,
         query,
-        head: head.to_string(),
-        base: base.map(|oid| oid.to_string()),
-        end: end.to_string(),
-        revision: revision.clone(),
+        head: source_head,
+        base: selected_base_oid,
+        end: end_oid,
+        revision: page_revision.clone(),
         file: 0,
         item: 0,
         byte: 0,
         content_revision: None,
         range_failed: false,
     });
-    let mut cursor = Cursor {
-        signature: String::new(),
-        ..initial.clone()
-    };
+    ensure!(
+        initial.exclusions <= initial.file && initial.partial_count <= initial.item,
+        validation("Cursor outside query position")
+    );
+    let mut cursor = initial.clone();
     let mut position = (initial.file, initial.item);
     let mut skip_empty = initial.skip_empty;
     let mut partial_count = initial.partial_count;
@@ -1532,13 +1523,6 @@ fn read_scoped(
     let mut stop = None;
     let mut stats = None;
     let live_end = workspace && !matches!(request.operation, Operation::Log { .. });
-    let page_revision = hash(&serde_json::to_vec(&(
-        &revision,
-        &cursor.query,
-        &cursor.head,
-        &cursor.base,
-        &cursor.end,
-    ))?);
     // Reserve the largest counters and cursor this reply can produce before admitting any rows.
     let cursor_budget = Cursor {
         exclusions: usize::MAX,
@@ -1566,7 +1550,7 @@ fn read_scoped(
         "revision": revision, "page_revision": page_revision, "source_head": cursor.head,
         "end_commit": if live_end { None } else { Some(&cursor.end) },
         "end_kind": if live_end { "workspace_observation" } else { "commit" },
-        "base_commit": cursor.base, "target": request.target, "operation": operation,
+        "base_commit": base_commit, "target": request.target, "operation": operation,
         "snapshot": if workspace { "live_metadata_observation_not_atomic" } else { "immutable_commit" },
         "private_paths_excluded": true,
         "budgets": {"item_limit": request.limit, "output_bytes": OUTPUT,
@@ -1608,24 +1592,15 @@ fn read_scoped(
     };
     let scan_started = Instant::now();
     match &request.operation {
-        Operation::Read {
-            path,
-            start_line,
-            end_line,
-            ranges,
-        } => {
+        Operation::Read { ranges, .. } => {
             let batch = !ranges.is_empty();
-            if batch && !(path.is_empty() && *start_line == 0 && *end_line == 0) {
-                return Err(validation("Supply either a single read or an array of ranges").into());
-            }
-            let single = [ReadRange {
-                path: path.clone(),
-                start_line: *start_line,
-                end_line: *end_line,
-                expected_revision: None,
-            }];
-            let selected = if batch { ranges.as_slice() } else { &single };
-            ensure!(cursor.file <= selected.len(), "Cursor outside ranges");
+            let selected = read_ranges.expect("read ranges");
+            ensure!(
+                cursor.file < selected.len()
+                    && (cursor.item > 0) == cursor.content_revision.is_some()
+                    && (cursor.byte == 0 || cursor.item > 0),
+                validation("Cursor outside ranges")
+            );
             while let Some(range) = selected.get(cursor.file) {
                 execution.check_cancelled()?;
                 if execution.expired() {
@@ -1646,8 +1621,8 @@ fn read_scoped(
                     return Err(validation("Invalid path or line range").into());
                 }
                 let listed = valid
-                    && if workspace {
-                        all_paths.binary_search(&range.path).is_ok()
+                    && if let Some(reader) = &reader {
+                        reader.contains(&range.path)?
                     } else {
                         tree.get_path(Path::new(&range.path))
                             .is_ok_and(|entry| matches!(entry.filemode(), 0o100644 | 0o100755))
@@ -1770,23 +1745,24 @@ fn read_scoped(
             }
         }
         op => {
-            let mut diff_paths;
+            let diff_paths;
             let paths = if let Operation::Diff { path, .. } = op {
-                if let Some(path) = path {
-                    ensure!(allowed_path(path), "Private or invalid path");
-                }
+                let path = path.as_deref();
+                ensure!(path.is_none_or(allowed_path), "Private or invalid path");
                 diff_paths = match stats_paths {
                     Some(paths) => paths,
-                    None => changed_paths(repo, old_tree.as_ref(), &tree, workspace, &execution)?,
+                    None => {
+                        changed_paths(repo, old_tree.as_ref(), &tree, workspace, path, &execution)?
+                    }
                 };
-                if let Some(path) = path {
-                    diff_paths.retain(|candidate| candidate == path);
-                }
                 &diff_paths
             } else {
                 &all_paths
             };
-            ensure!(position.0 <= paths.len(), "Cursor outside paths");
+            ensure!(
+                position.0 < paths.len() || (position == (0, 0) && paths.is_empty()),
+                validation("Cursor outside paths")
+            );
             let regex = if let Operation::Grep {
                 query,
                 syntax,
@@ -1969,6 +1945,12 @@ fn read_scoped(
                 } = op
                 {
                     let re = regex.as_ref().unwrap();
+                    // At an unterminated final line an empty match can advance past EOF.
+                    ensure!(
+                        t.is_char_boundary(position.1)
+                            || (!t.ends_with('\n') && position.1 == t.len() + 1),
+                        validation("Cursor outside Unicode boundary")
+                    );
                     // Resume at the previous match's end, preserving find_iter's
                     // non-overlap and adjacent-empty suppression. No prefix regex rescan.
                     if !matches!(output, Output::Files) || partial_count == 0 {
@@ -2117,7 +2099,10 @@ fn read_scoped(
     if let Some(r) = &reader {
         let after = WorkspaceReader::open(root, final_check)?;
         ensure!(
-            after.observe_workspace(final_check, |_| Ok(()))? == observed
+            match read_ranges {
+                Some(ranges) => after.observe_read(ranges, final_check)?,
+                None => after.observe_workspace(final_check, |_| {})?,
+            } == observed
                 && attribute_revision
                     .as_ref()
                     .map(|_| after.observed_revision(&observed_attributes, final_check))
@@ -2639,7 +2624,7 @@ mod tests {
         assert_eq!(f.read(&r)["items"], v["items"]);
     }
     #[test]
-    fn branch_movement_does_not_mix_pages_and_cursor_is_bound_and_authenticated() {
+    fn branch_movement_keeps_pinned_pages_and_checks_cursor_endpoints() {
         let f = Fixture::new();
         let mut r = f.request(Operation::List {
             filter: Filter::default(),
@@ -2658,6 +2643,21 @@ mod tests {
         let mut bad = r.clone();
         bad.repository_id = Uuid::from_u128(3);
         assert!(read(f.temp.path(), &bad).is_err());
+        bad.target = Target::Commit {
+            r#ref: f.root.to_string(),
+        };
+        bad.cursor = None;
+        let fixed = f.read(&bad);
+        let mut cursor: Value =
+            serde_json::from_str(fixed["next_cursor"].as_str().unwrap()).unwrap();
+        cursor["head"] = json!(resolve(&f.repo, "main").unwrap().to_string());
+        bad.cursor = Some(cursor.to_string());
+        assert!(
+            read(f.temp.path(), &bad)
+                .unwrap_err()
+                .to_string()
+                .contains("requested OID")
+        );
         bad = r.clone();
         bad.operation = Operation::List {
             filter: Filter {
@@ -2969,7 +2969,7 @@ mod tests {
             filter: Filter::default(),
         });
         let checks = std::cell::Cell::new(0);
-        let error = read_controlled(f.temp.path(), &request, None, 0, Instant::now(), || {
+        let error = read_controlled(f.temp.path(), &request, None, 0, || {
             checks.set(checks.get() + 1);
             checks.get() == 3
         })
@@ -3009,77 +3009,44 @@ mod tests {
         panic!("fixture never reached the deadline after making progress")
     }
     #[test]
-    fn scoped_tree_and_workspace_enumeration_charge_only_matching_paths() {
+    fn filters_keep_workspace_revision_sensitive_to_other_paths() {
         let f = Fixture::new();
-        let names: Vec<_> = (0..24)
-            .map(|i| format!("unrelated/long-filename-{i:03}.txt"))
-            .collect();
-        let mut files: Vec<_> = names.iter().map(|name| (name.as_str(), "other")).collect();
-        files.extend([
-            ("src[a]/wanted.txt", "match"),
-            ("src[a]/other.txt", "other"),
-        ]);
-        let commit = commit(&f.repo, "refs/heads/main", &[f.root], &files);
-        let tree = f.repo.find_commit(commit).unwrap().tree().unwrap();
+        commit(
+            &f.repo,
+            "refs/heads/main",
+            &[f.root],
+            &[("src[a]/wanted.txt", "match"), ("outside.txt", "other")],
+        );
         f.repo
             .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
             .unwrap();
         fs::write(f.temp.path().join("src[a]/wanted-new.txt"), "match").unwrap();
-        let reader = WorkspaceReader::open(f.temp.path(), || Ok(())).unwrap();
-        let execution = Execution {
-            started: Instant::now(),
-            duration: DEADLINE,
-            cancelled: &|| false,
-            metadata_bytes: 0,
-            force_expired: None,
-        };
-        let check = || execution.check_work();
-        let budget = 224;
-        let unrestricted = Filter::default();
-        let unrestricted = unrestricted.matcher().unwrap();
-        assert!(tree_paths(&tree, &unrestricted, &execution, budget).is_err());
-        assert!(
-            reader
-                .paths_and_revision(Some(&unrestricted), check, budget)
-                .is_err()
-        );
-
-        for filter in [
-            Filter {
+        let mut request = f.request(Operation::List {
+            filter: Filter {
                 directory_prefix: Some("src[a]".into()),
-                ..Default::default()
-            },
-            Filter {
-                filename_contains: Some("wanted".into()),
-                ..Default::default()
-            },
-            Filter {
                 glob: Some("**/wanted*.txt".into()),
                 ..Default::default()
             },
-        ] {
-            let directory = filter.directory_prefix.is_some();
-            let matcher = filter.matcher().unwrap();
-            let committed = tree_paths(&tree, &matcher, &execution, budget).unwrap();
-            let (workspace, before) = reader
-                .paths_and_revision(Some(&matcher), check, budget)
-                .unwrap();
-            assert!(committed.iter().any(|path| path == "src[a]/wanted.txt"));
-            assert!(workspace.iter().any(|path| path == "src[a]/wanted-new.txt"));
-            assert_eq!(committed.len(), if directory { 2 } else { 1 });
-            assert_eq!(workspace.len(), if directory { 3 } else { 2 });
-            let unrelated = f.temp.path().join(&names[0]);
-            let original = fs::read_to_string(&unrelated).unwrap();
-            fs::write(&unrelated, "changed outside the filter").unwrap();
-            assert_ne!(
-                reader
-                    .paths_and_revision(Some(&matcher), check, budget)
-                    .unwrap()
-                    .1,
-                before
-            );
-            fs::write(&unrelated, original).unwrap();
-        }
+        });
+        request.limit = 20;
+        assert_eq!(
+            f.read(&request)["items"],
+            json!([{"path":"src[a]/wanted.txt"}])
+        );
+        request.target = Target::Workspace {
+            workspace_id: Uuid::from_u128(3),
+        };
+        let first = f.read(&request);
+        assert_eq!(
+            first["items"],
+            json!([{"path":"src[a]/wanted-new.txt"},{"path":"src[a]/wanted.txt"}])
+        );
+        fs::write(
+            f.temp.path().join("outside.txt"),
+            "changed outside the filter",
+        )
+        .unwrap();
+        assert_ne!(f.read(&request)["revision"], first["revision"]);
     }
 
     #[test]
@@ -3615,6 +3582,17 @@ mod tests {
             ranges: vec![],
         };
         request.cursor = Some(f.read(&request)["next_cursor"].as_str().unwrap().into());
+        let cursor = request.cursor.clone();
+        let mut position: Value = serde_json::from_str(cursor.as_deref().unwrap()).unwrap();
+        position["byte"] = json!(1); // Inside the first UTF-8 character.
+        request.cursor = Some(position.to_string());
+        assert!(
+            read(f.temp.path(), &request)
+                .unwrap_err()
+                .to_string()
+                .contains("UTF-8 line")
+        );
+        request.cursor = cursor;
         fs::write(f.temp.path().join("mixed"), mixed.replace("last", "edit")).unwrap();
         assert!(
             read(f.temp.path(), &request)
@@ -3735,7 +3713,7 @@ mod more_tests {
 #[cfg(test)]
 mod measurements {
     use super::*;
-    /// Compare whole-repository sparse grep against the same fixed source at both worker slots.
+    /// Measure two concurrent sparse grep requests against the same fixed source.
     #[test]
     #[ignore]
     fn measure_sparse_grep_concurrent() {

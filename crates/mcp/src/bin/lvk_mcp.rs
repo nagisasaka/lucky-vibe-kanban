@@ -197,8 +197,6 @@ async fn write_reply(reply: Value) -> Result<()> {
     Ok(())
 }
 
-const MAX_IN_FLIGHT_POSTS: usize = 32;
-
 #[derive(Default)]
 struct RepositoryCalls(HashMap<Id, (Value, AbortHandle)>);
 
@@ -234,7 +232,6 @@ async fn main() -> Result<()> {
     let mut version = None;
     loop {
         tokio::select! {
-            biased;
             Some(result) = calls.join_next_with_id(), if !calls.is_empty() => {
                 match result {
                     Ok((id, reply)) => {
@@ -247,7 +244,7 @@ async fn main() -> Result<()> {
                     Err(error) => return Err(error.into()),
                 }
             }
-            line = input.next() => {
+            line = input.next(), if calls.len() < 32 => {
                 let Some(line) = line else { break };
                 let message: Value = match serde_json::from_str(&line?) {
                     Ok(value) => value,
@@ -261,21 +258,6 @@ async fn main() -> Result<()> {
                     && let Some(id) = message.pointer("/params/requestId")
                     && queries.cancel(id)
                 {
-                    continue;
-                }
-                // Keep reading stdin at capacity so a cancellation can reach an
-                // in-flight POST. An excess request has not reached the server.
-                if calls.len() >= MAX_IN_FLIGHT_POSTS {
-                    if message.get("method").is_some()
-                        && let Some(id) = message.get("id")
-                    {
-                        use utils::mcp_error::{Category, Diagnostic, Outcome};
-                        let diagnostic = Diagnostic::new(Category::Busy, Outcome::Failed);
-                        write_reply(json!({"jsonrpc":"2.0","id":id,"error":{
-                            "code":-32000,"message":"LVK MCP has 32 in-flight POSTs; retry the request",
-                            "data":{"error":diagnostic}
-                        }})).await?;
-                    }
                     continue;
                 }
                 if message["method"] == "initialize" {

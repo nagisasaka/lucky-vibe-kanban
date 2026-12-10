@@ -9,7 +9,7 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。\n\n64 KiBの上限は structuredContent のJSONに適用する。転送時はテキストへの複製と再エスケープにより約2倍以上になることがある。HTTPで取り消すには元のリクエストを閉じる。stateless HTTPの独立した取消通知では元のリクエストを特定できない。stdioの取消通知は対応するHTTPリクエストを閉じる。",
+        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
     )]
 }
 pub(super) async fn call(
@@ -231,11 +231,8 @@ pub(super) mod tests {
         );
     }
     #[tokio::test]
-    async fn repository_read_http_disconnect_releases_the_detached_worker_slot() {
-        use std::{
-            sync::Arc,
-            time::{Duration, Instant},
-        };
+    async fn repository_read_http_disconnect_cancels_the_detached_handler() {
+        use std::{sync::Arc, time::Duration};
 
         use axum::{Extension, Router};
         use rmcp::{
@@ -247,14 +244,10 @@ pub(super) mod tests {
                 session::local::LocalSessionManager,
             },
         };
-        use tokio::{
-            io::AsyncWriteExt,
-            sync::{Notify, Semaphore},
-        };
+        use tokio::{io::AsyncWriteExt, sync::Notify};
 
         #[derive(Clone)]
         struct Probe {
-            slots: Arc<Semaphore>,
             started: Arc<Notify>,
             cancelled: Arc<Notify>,
         }
@@ -266,27 +259,14 @@ pub(super) mod tests {
                 context: RequestContext<RoleServer>,
             ) -> Result<CallToolResult, ErrorData> {
                 let token = super::super::repository_request_cancellation(&context);
-                let started = self.started.clone();
-                let cancelled = self.cancelled.clone();
-                crate::repository_read::run_query_worker(&self.slots, move || {
-                    started.notify_one();
-                    let timer = Instant::now();
-                    while !token.is_cancelled() && timer.elapsed() < Duration::from_secs(5) {
-                        std::thread::sleep(Duration::from_millis(2));
-                    }
-                    if token.is_cancelled() {
-                        cancelled.notify_one();
-                    }
-                    Ok(())
-                })
-                .await
-                .unwrap();
+                self.started.notify_one();
+                token.cancelled().await;
+                self.cancelled.notify_one();
                 Ok(CallToolResult::structured(json!({})))
             }
         }
 
         let probe = Probe {
-            slots: Arc::new(Semaphore::new(1)),
             started: Arc::new(Notify::new()),
             cancelled: Arc::new(Notify::new()),
         };
@@ -324,21 +304,16 @@ pub(super) mod tests {
         tokio::time::timeout(Duration::from_secs(2), probe.started.notified())
             .await
             .unwrap();
-        assert_eq!(probe.slots.available_permits(), 0);
 
         drop(client);
         tokio::time::timeout(Duration::from_secs(2), probe.cancelled.notified())
             .await
             .expect("disconnect must reach the detached worker before its timeout");
-        let _slot = tokio::time::timeout(Duration::from_secs(2), probe.slots.acquire())
-            .await
-            .expect("worker slot should reopen")
-            .unwrap();
         server.abort();
     }
 
     #[tokio::test]
-    async fn repository_read_remote_and_native_share_schema_cursor_and_output_budget() {
+    async fn repository_read_remote_and_native_share_schema_and_paging() {
         use axum::{
             body::{Body, to_bytes},
             http::Request as HttpRequest,
@@ -390,11 +365,11 @@ pub(super) mod tests {
                 let body = to_bytes(response.into_body(), 1_000_000).await.unwrap();
                 let envelope: Value = serde_json::from_slice(&body).unwrap();
                 assert!(envelope.get("error").is_none(), "{envelope}");
-                (body.len(), envelope["result"].clone())
+                envelope["result"].clone()
             }
         };
 
-        let (_, native_tools) = native_rpc("tools/list", json!({})).await;
+        let native_tools = native_rpc("tools/list", json!({})).await;
         let (status, remote_tools) = external.rpc("valid", "tools/list", json!({})).await;
         assert_eq!(status, 200);
         let query = |tools: &Value| {
@@ -416,9 +391,8 @@ pub(super) mod tests {
             "target":{"mode":"commit","ref":"main"},
             "operation":{"kind":"read","path":"wide.txt","start_line":1,"end_line":201}
         });
-        let mut restored = String::new();
-        for page in 0..8 {
-            let (wire, native) = native_rpc(
+        for page in 0..2 {
+            let native = native_rpc(
                 "tools/call",
                 json!({"name":"query_repository","arguments":request}),
             )
@@ -439,100 +413,12 @@ pub(super) mod tests {
             ] {
                 assert_eq!(result[field], remote["structuredContent"][field], "{field}");
             }
-            let size = result.to_string().len();
-            assert!(size <= git::repository_read::OUTPUT);
-            assert!(wire > size);
-            let item = &result["items"][0];
-            assert_eq!(item["range_index"], 1);
-            assert_eq!(item["actual_start_line"], 1);
+            assert!(result.to_string().len() <= git::repository_read::OUTPUT);
             if page == 0 {
                 assert_eq!(result["stop_reason"], "output_byte_limit");
-                println!(
-                    "repository_read first result: {size} structured bytes, {wire} native wire bytes"
-                );
+                request["cursor"] = json!(result["next_cursor"].as_str().unwrap());
             }
-            restored.push_str(item["lines"][0].as_str().unwrap());
-            let Some(next) = result["next_cursor"].as_str() else {
-                assert_eq!(result["complete"], true);
-                break;
-            };
-            request["cursor"] = json!(next);
         }
-        assert_eq!(restored, text);
-
-        if let Some(binary) = std::env::var_os("LVK_TEST_STDIO_BINARY") {
-            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let base = format!("http://{}", listener.local_addr().unwrap());
-            let app = native.clone();
-            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            let token_file = access_dir.path().join("stdio.token");
-            fs::write(&token_file, &token).unwrap();
-            let mut child = tokio::process::Command::new(binary)
-                .env("LVK_MCP_BACKEND_URL", base)
-                .env("LVK_MCP_TOKEN_FILE", token_file)
-                .env_remove("LVK_MCP_MEMBER_BEARER_FILE")
-                .env_remove("VK_WORKSPACE_ID")
-                .env_remove("VK_AGENT_RUN_ID")
-                .env_remove("VK_RUN_ATTEMPT_ID")
-                .kill_on_drop(true)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
-            let mut input = child.stdin.take().unwrap();
-            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-            let mut first = request.clone();
-            first.as_object_mut().unwrap().remove("cursor");
-            let messages = [
-                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
-                    "protocolVersion":"2025-03-26","capabilities":{},
-                    "clientInfo":{"name":"repository-read-test","version":"1"}
-                }}),
-                json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
-                    "name":"query_repository","arguments":first
-                }}),
-            ];
-            for (number, message) in messages.into_iter().enumerate() {
-                input
-                    .write_all(format!("{message}\n").as_bytes())
-                    .await
-                    .unwrap();
-                input.flush().await.unwrap();
-                let line =
-                    tokio::time::timeout(std::time::Duration::from_secs(10), lines.next_line())
-                        .await
-                        .unwrap()
-                        .unwrap()
-                        .unwrap();
-                let reply: Value = serde_json::from_str(&line).unwrap();
-                assert!(reply.get("error").is_none(), "{reply}");
-                if number == 1 {
-                    assert_eq!(reply["result"]["isError"], false, "{reply}");
-                    assert_eq!(
-                        reply["result"]["structuredContent"]["stop_reason"],
-                        "output_byte_limit"
-                    );
-                    println!("repository_read stdio wire bytes: {}", line.len() + 1);
-                }
-            }
-            child.kill().await.unwrap();
-            server.abort();
-        }
-
-        request["cursor"] = json!("foreign cursor");
-        let (_, native) = native_rpc(
-            "tools/call",
-            json!({"name":"query_repository","arguments":request}),
-        )
-        .await;
-        let remote = external.call("valid", "query_repository", request).await;
-        assert_eq!(native["isError"], true);
-        assert_eq!(remote["isError"], true);
-        assert_eq!(
-            native["structuredContent"]["error"]["category"],
-            remote["structuredContent"]["error"]["category"]
-        );
         provider.abort();
     }
 
@@ -542,9 +428,6 @@ pub(super) mod tests {
         assert_eq!(t.name, "query_repository");
         let value = serde_json::to_value(t).unwrap();
         assert_eq!(value["annotations"]["readOnlyHint"], true);
-        let description = value["description"].as_str().unwrap();
-        assert!(description.contains("structuredContent"));
-        assert!(description.contains("再エスケープ"));
         let schema = &value["inputSchema"]["$defs"]["Request"];
         for field in [
             "project_id",

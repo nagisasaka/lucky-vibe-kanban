@@ -2852,7 +2852,6 @@ dependencies = [
  "dirs 5.0.1",
  "git2",
  "globset",
- "hmac 0.12.1",
  "regex",
  "schemars 1.2.1",
  "serde",
