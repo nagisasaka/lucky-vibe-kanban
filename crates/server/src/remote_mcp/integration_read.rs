@@ -23,6 +23,7 @@ struct ListArgs {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor with the same filters.
     cursor: Option<Uuid>,
 }
 #[derive(Default, Deserialize, JsonSchema)]
@@ -37,13 +38,16 @@ enum Section {
 #[serde(deny_unknown_fields)]
 struct DetailArgs {
     auto_merge_id: Uuid,
+    /// Defaults to summary. Sources are pinned commits. Validation reports code-commit evidence, including skipped checks. Publication and Wiki updates have separate outcomes.
     #[serde(default)]
     section: Section,
+    /// Continue sources or validation with next_offset.
     #[serde(default)]
     offset: u32,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Required after offset zero. Pass revision from the previous page.
     expected_revision: Option<String>,
 }
 
@@ -51,11 +55,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ListArgs>(
             "list_auto_merges",
-            "List Auto-merge records for a Project, newest first. Publication and Wiki are separate from the Auto-merge lifecycle; inspect selected records for evidence.",
+            "List Auto-merge history and execution status, newest first.",
         ),
         definition::<DetailArgs>(
             "get_auto_merge",
-            "Read an Auto-merge summary, frozen sources or code-SHA verification/skip evidence in bounded pages. Use the assigned Session for questions and instructions. Publication, verification and Wiki commits are distinct facts.",
+            "Read an Auto-merge result and status. Use section to select the summary, merge sources, or validation results.",
         ),
     ]
 }

@@ -113,18 +113,25 @@ pub(super) fn describe(tool: &mut Tool) {
             if let Some(property) = prop.as_object_mut() {
                 property.remove("format");
             }
-            prop["description"] = json!(match field {
-                "project_id" if project_from_run(&tool.name) && accepts_parent =>
-                    "Project UUID/key. Omit with parent_issue_id or in an Issue-linked Run.",
-                "project_id" if project_from_run(&tool.name) =>
-                    "Project UUID/key. Omit only in an Issue-linked Run.",
+            let description = match field {
+                "project_id" if project_from_run(&tool.name) && accepts_parent => {
+                    "Project UUID/key. Omit with parent_issue_id or in an Issue-linked Run."
+                }
+                "project_id" if project_from_run(&tool.name) => {
+                    "Project UUID/key. Omit only in an Issue-linked Run."
+                }
                 "project_id" if repository_keys(&tool.name) => "Project UUID or key.",
                 "project_id" => "Project UUID/key; omit if implied by target.",
-                "request_id" if tool.name == "get_operation" =>
-                    "Original UUID or origin-run-UUID/key; short key in the original Run.",
+                "request_id" if tool.name == "get_operation" => {
+                    "Use the original UUID or origin-run-UUID/key. The original Run also accepts its short key. Reads the durable receipt for the authenticated operation owner."
+                }
                 "request_id" => "Stable UUID or Run-local key.",
                 _ => "Issue UUID or key.",
-            });
+            };
+            prop["description"] = match (field, prop["description"].as_str()) {
+                ("request_id", Some(local)) => json!(format!("{description} {local}")),
+                _ => json!(description),
+            };
         }
     }
     if tool.name == "get_issue_version" {

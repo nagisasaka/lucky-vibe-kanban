@@ -124,8 +124,8 @@ pub(super) fn tools() -> Vec<Tool> {
         #[cfg(all(target_os = "linux", feature = "developer-runtime"))]
         tool(
             "self_restart",
-            "Apply an authorized backend bundle and restart this configured developer instance. The response acknowledges launch. Verify through a normal connection after reconnecting.",
-            json!({"bundle":text}),
+            "LVK developer tool. Apply a new backend bundle and restart the LVK development instance. The response acknowledges the start of the restart. Reconnect to check completion.",
+            json!({"bundle":{"type":"string","description":"Authorized new backend bundle. Reconnect normally to verify the restarted instance."}}),
             &["bundle"],
             true,
             "lvk:runtime:execute",
@@ -148,8 +148,17 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "observe_process",
-            "Observe same-UID processes (action=list/inspect) or owned process output (action=output). Requires execution setting ON and runtime read scope, not file permission. No cwd/root restriction or post-launch cwd monitoring. list: after_pid/limit; inspect: identity; output: process_id/stream/offset/limit (default 16 KiB, max 64 KiB). Output is volatile and may contain secrets. Identity is not health or build provenance.",
-            json!({"project_id":uuid,"action":{"enum":["list","inspect","output"]},"after_pid":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":65536},"identity":text,"process_id":text,"stream":{"enum":["stdout","stderr"]},"offset":{"type":"integer","minimum":0}}),
+            "List and inspect processes on the LVK server. For processes started with run_process, standard output and standard error can also be read.",
+            json!({
+                "project_id":uuid,
+                "action":{"enum":["list","inspect","output"],"description":"list and inspect observe same-UID processes. output reads capture from an owned process started with run_process. Requires runtime read scope and enabled execution, independent of file permissions, roots, and current working directory."},
+                "after_pid":{"type":"integer","minimum":0,"description":"For list, pass next_after_pid from the previous page."},
+                "limit":{"type":"integer","minimum":1,"maximum":65536,"description":"For list, number of processes (default 50, maximum 100). For output, bytes (default 16 KiB, maximum 64 KiB)."},
+                "identity":{"type":"string","description":"Process identity for inspect, as returned by list. Identity alone does not attest health or build provenance."},
+                "process_id":{"type":"string","description":"Owned managed process ID for output."},
+                "stream":{"enum":["stdout","stderr"],"description":"Captured stream for output. Output is volatile and may contain secrets."},
+                "offset":{"type":"integer","minimum":0,"description":"Byte offset for output. Continue with next_offset."}
+            }),
             &["action"],
             false,
             "lvk:runtime:read",

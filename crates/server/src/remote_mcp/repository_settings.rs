@@ -44,12 +44,14 @@ enum Patch {
         output_language: String,
     },
     Instructions {
+        /// Wiki generation instructions. Pass null to restore the default.
         #[serde(deserialize_with = "Deserialize::deserialize")]
         content: Option<String>,
         branch: String,
         source: String,
     },
     Validation {
+        /// Auto-merge validation commands. Pass null to clear the configured commands.
         #[serde(deserialize_with = "Deserialize::deserialize")]
         content: Option<String>,
     },
@@ -60,13 +62,15 @@ struct Edit {
     scope: Scope,
     project_id: Uuid,
     repository_id: Uuid,
+    /// Keep the original key and input on retry. Check get_operation after a lost response.
     request_id: Uuid,
+    /// Pass edit_token from get_settings for the same repository and section.
     edit_token: String,
     #[serde(flatten)]
     change: Patch,
 }
 pub(super) fn tool() -> rmcp::model::Tool {
-    let mut t=serde_json::to_value(definition::<Edit>("update_settings","Save one repository settings section using its edit_token. Saving does not execute scripts or publish. For instructions use content=null to restore the default.")).unwrap();
+    let mut t=serde_json::to_value(definition::<Edit>("update_settings","Change LVK settings by scope. The repository scope supports basic settings, Wiki settings, Wiki generation instructions, and Auto-merge validation settings. Saving settings does not run scripts or publish the Wiki.")).unwrap();
     t["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
     t["_meta"] = json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
     serde_json::from_value(t).unwrap()

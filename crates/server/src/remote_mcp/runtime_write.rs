@@ -47,7 +47,9 @@ impl Target {
 struct SteerArgs {
     #[serde(flatten)]
     target: Target,
+    /// Check the receipt with get_operation. Receipt or delivery does not prove implementation completion. Keep the original key and input on retry.
     request_id: Uuid,
+    /// Instruction to deliver to the selected Run while it is running.
     #[schemars(length(min = 1, max = 32000))]
     prompt: String,
 }
@@ -68,10 +70,13 @@ struct ContinueArgs {
 struct AnswerArgs {
     #[serde(flatten)]
     target: Target,
+    /// Keep the original key and input on retry. Check get_operation after a lost response.
     request_id: Uuid,
+    /// Pending specification question ID from get_question for this Run.
     question_id: String,
+    /// Specification question kind returned by get_question.
     kind: Kind,
-    /// Revision from get_question; a listed preview is not the complete question.
+    /// Pass revision from get_question after reading the full question. An answered or changed question conflicts.
     expected_revision: String,
     /// Plain text for one question; for a native multi-question request use
     /// JSON {"answers":[{"question":"native question ID","answer":["selected label or text"]}]}.
@@ -475,7 +480,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![
         definition::<SteerArgs>(
             "steer_run",
-            "Send an explicit new instruction to the selected current running Session. Returns an operation receipt; delivery does not prove implementation. Do not answer a specification question with this tool.",
+            "Give additional instructions to a running Run. Use answer_question to answer a specification question.",
         ),
         definition::<ContinueArgs>(
             "continue_session",
@@ -483,7 +488,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<AnswerArgs>(
             "answer_question",
-            "Answer exactly one current specification question after reading get_question. Requires its ID, kind, run and revision. Already answered or changed questions conflict; execution approvals use decide_approval.",
+            "Answer a specification question retrieved with get_question. Use decide_approval for an execution approval request.",
         ),
     ];
     for tool in &mut tools {

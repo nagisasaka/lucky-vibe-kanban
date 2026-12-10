@@ -37,7 +37,9 @@ struct MutationArgs {
 #[serde(deny_unknown_fields)]
 struct CreateArgs {
     project_id: Uuid,
+    /// Tag name. Check list_tags first. A direct human request to create the specific tag counts as approval. The tag uses the default color.
     name: String,
+    /// Keep the original key and input on retry, or use get_operation to recover the original result and its created flag.
     request_id: Uuid,
 }
 
@@ -59,7 +61,7 @@ pub(super) fn tools() -> Vec<Tool> {
         write_tool(
             definition::<CreateArgs>(
                 "create_tag",
-                "Define one normal Project tag with the default color. First list the Project's tags and prefer existing vocabulary. If a new definition is needed, present the name and classification purpose and obtain explicit human approval. A direct human request to create a specific named tag counts as approval. An unclear classification request or permission to implement a parent Goal does not. Defining a tag does not attach it. Use the same request_id and identical input, or get_operation, to recover the original result including created.",
+                "Create a normal Project tag. Prefer existing tags and obtain explicit human approval to create a new one. Creating a tag and assigning it to an Issue are separate operations.",
             ),
             false,
         ),

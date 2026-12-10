@@ -94,7 +94,7 @@ pub(super) fn tools() -> Vec<Tool> {
             json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
         *tool = serde_json::from_value(value).expect("write tool");
     }
-    tools.push(definition::<OperationArgs>("get_operation", "Read this authenticated owner's durable request receipt. Acceptance, domain completion and implementation completion are distinct. Never replay an uncertain operation under a new key."));
+    tools.push(definition::<OperationArgs>("get_operation", "Read the state and result of an MCP operation by request_id. Use this when the outcome is unknown or to check whether an asynchronous operation has completed."));
     tools
 }
 

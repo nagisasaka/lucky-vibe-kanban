@@ -19,17 +19,20 @@ use super::{
 struct Decision {
     #[serde(flatten)]
     target: Target,
+    /// Check get_operation after a lost response. Check the command and Run events to track delivery and operation completion separately. Keep the original key and input if retrying.
     request_id: Uuid,
+    /// Pending approval ID from get_question(kind=approval). Requires an authenticated external member with read/write permission.
     approval_id: String,
     /// Revision returned by get_question(kind=approval), after all pages are read.
     expected_revision: String,
+    /// True to approve, false to deny. Applies only to the requested operation and cannot approve repository publication.
     approved: bool,
     reason: Option<String>,
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut value = serde_json::to_value(definition::<Decision>("decide_approval",
-        "Explicitly approve or deny one pending execution approval after reading get_question(kind=approval). Requires an external authenticated member with read/write permission. Does not grant session permission or approve publication. Read get_operation and command/events to distinguish admission, decision and tool completion; never blindly resend an uncertain delivery.")).expect("tool");
+        "Approve or deny an execution approval request retrieved with get_question. The decision applies to that operation only.")).expect("tool");
     value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     value["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});

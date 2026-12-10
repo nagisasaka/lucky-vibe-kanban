@@ -37,6 +37,7 @@ struct RunListArgs {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor with the same filters.
     cursor: Option<Uuid>,
 }
 
@@ -53,11 +54,14 @@ enum SettingsArgs {
         #[schemars(with = "String")]
         project_id: Uuid,
         repository_id: Uuid,
+        /// Repository settings section. The response includes its edit_token for update_settings.
         section: super::repository_settings::Section,
+        /// Zero-based character offset for repository text. Continue with settings.next_offset.
         #[serde(default)]
         offset: usize,
         #[serde(default = "super::read::text_limit")]
         limit: u32,
+        /// Required after offset zero. Pass the edit_token from the previous page.
         expected_revision: Option<String>,
     },
     Runtime {},
@@ -77,13 +81,17 @@ enum ExecutionSection {
 struct ExecutionArgs {
     project_id: Option<Uuid>,
     workspace_id: Uuid,
+    /// Run ID. Error diagnostics may include error_kind, error_provider_code and error_will_retry.
     agent_run_id: Uuid,
+    /// Use plan to read the plan text of a PLAN Run. The final_response section reads the Run's final reply.
     section: Option<ExecutionSection>,
+    /// Zero-based character offset. Continue with next_offset.
     #[serde(default)]
     offset: u32,
     #[serde(default = "super::read::text_limit")]
     #[schemars(range(min = 1, max = 16000))]
     limit: u32,
+    /// Required after offset zero. Pass revision from the previous page.
     expected_revision: Option<String>,
 }
 
@@ -92,19 +100,19 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         super::usage_read::tool(),
         definition::<SettingsArgs>(
             "get_settings",
-            "Read global launch defaults, Session settings, operator runtime access, or a repository settings section with edit_token. Use offset/limit and expected_revision for long repository text.",
+            "Read LVK settings by scope. Use global for launch defaults, session for Session execution settings, runtime for runtime access settings, or repository for basic settings, Wiki settings, Wiki generation instructions, and Auto-merge validation settings.",
         ),
         definition::<WorkspaceArgs>(
             "get_workspace",
-            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. Use list_runs for current execution IDs. An agent turn ending does not prove tests, merge or Wiki completion.",
+            "Read Workspace identity, session/run counts, cumulative token_usage (reported scope, not cost) and review link. Use list_runs for current execution IDs.",
         ),
         definition::<RunListArgs>(
             "list_runs",
-            "Filter by Issue, Project, Workspace, Session, execution_mode or status. Read canonical runs newest first, including effective execution_mode, session IDs, lifecycle, projection and Goal status. Times distinguish creation, first observed process start and terminal attempt finish. Model and reasoning are requested overrides from the first saved attempt. Missing records or overrides are null. Page with next_cursor.",
+            "List Runs and their status, newest first. Filter by Project, Issue, Workspace, Session, execution mode or status. Model and reasoning depth are the requested values. Continue with next_cursor.",
         ),
         definition::<ExecutionArgs>(
             "get_run",
-            "Read one run's persisted effective execution_mode, final response, completed Codex plan (section=plan), initial instruction, Wiki publication evidence (section=wiki_result) or Goal objective in bounded character pages. Returns canonical lifecycle separately from the text and allowlisted error_kind/error_provider_code/error_will_retry diagnostics; legacy error_code is preserved. goal_usage is cumulative for the Goal, not a per-Run delta. Native messages/details are not exposed as diagnostics. An agent claim is not independent test evidence.",
+            "Read a Run's result and status. Select the final response, implementation plan, initial instruction, Wiki publication result, or GOAL objective with section. GOAL usage is cumulative.",
         ),
     ]
 }

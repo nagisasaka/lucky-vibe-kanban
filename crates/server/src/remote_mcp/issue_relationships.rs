@@ -25,6 +25,7 @@ struct ListArgs {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor with the same Issue until has_more is false. Returned relationship IDs can be used for deletion.
     cursor: Option<Uuid>,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -40,7 +41,9 @@ struct CreateArgs {
     /// Source: for blocking, this Issue blocks related_issue_id.
     issue_id: Uuid,
     related_issue_id: Uuid,
+    /// related is undirected and reverse duplicates reuse the same relationship. blocking is directed from issue_id to related_issue_id.
     relationship_type: Kind,
+    /// Keep the original key and input on retry. Check get_operation after a lost response.
     request_id: Uuid,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -49,22 +52,24 @@ struct DeleteArgs {
     project_id: Uuid,
     /// Either endpoint, as read with list_issue_relationships.
     issue_id: Uuid,
+    /// Exact relationship ID from list_issue_relationships. Use either endpoint as issue_id.
     relationship_id: Uuid,
+    /// Keep the original key and input on retry. Check get_operation after a lost response.
     request_id: Uuid,
 }
 pub(super) fn tools() -> Vec<Tool> {
     let mut tools = vec![definition::<ListArgs>(
         "list_issue_relationships",
-        "Read incoming and outgoing structured Issue relationships, including the other Issue ID/simple_id, source/target direction and relationship ID for deletion. Follow next_cursor until has_more is false. Errors are not empty successful lists.",
+        "List the Issues related to the specified Issue and their dependencies.",
     )];
     for tool in [
         definition::<CreateArgs>(
             "create_issue_relationship",
-            "Add related or blocking. For A blocks B use issue_id=A, related_issue_id=B once; B reads the same row as target/blocked_by. Related is undirected and reverse duplicates reuse the existing row. Blocking cycles between different Issues are allowed. Preserves other relationships and never starts implementation. Read relations before/after and reuse request_id/get_operation after uncertainty.",
+            "Record a relationship between Issues. Use related for associated Issues and blocking for a dependency. If A must finish before B can start, set issue_id to A and related_issue_id to B.",
         ),
         definition::<DeleteArgs>(
             "delete_issue_relationship",
-            "Explicitly remove only the specified relationship_id from either endpoint. Preserves Issues, parents, other relationships and Workspaces. Read list_issue_relationships before/after; use stable request_id/get_operation after uncertainty.",
+            "Remove the specified relationship between Issues. Preserves the Issues and their other relationships.",
         ),
     ] {
         let mut value = serde_json::to_value(tool).expect("relationship tool");

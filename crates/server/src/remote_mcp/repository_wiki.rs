@@ -28,6 +28,7 @@ use crate::{
 #[serde(deny_unknown_fields)]
 struct ReadArgs {
     project_id: Option<Uuid>,
+    /// Repository ID. Supplying project_id constrains repository membership.
     repository_id: Uuid,
 }
 
@@ -36,7 +37,9 @@ struct ReadArgs {
 pub(super) struct SyncArgs {
     pub project_id: Uuid,
     pub repository_id: Uuid,
+    /// Keep the original key and input on retry. Check get_operation for admission and get_run(section=wiki_result) for publication evidence.
     pub request_id: Uuid,
+    /// Exact target branch returned by get_wiki_status.
     pub expected_target_branch: String,
     /// Exact source HEAD returned by get_wiki_status.
     pub expected_source_commit: String,
@@ -46,14 +49,14 @@ pub(super) struct SyncArgs {
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut sync = serde_json::to_value(definition::<SyncArgs>("sync_wiki",
-        "Start or retry the existing Repository settings Wiki synchronization for an existing Wiki. Pin the observed branch and source HEAD. Omit from_commit for current source, or select the same since-commit scope as the UI. Never initializes a missing Wiki. Reuse request_id after response loss; acceptance is not Wiki success. Read get_operation for admission, then get_run(section=wiki_result) for retained publication evidence.")).unwrap();
+        "Synchronize a repository's existing openWiki with its source code. Specify from_commit to synchronize changes since that commit. This operation does not initialize a missing Wiki.")).unwrap();
     sync["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     sync["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
     vec![
         definition::<ReadArgs>(
             "get_wiki_status",
-            "Read saved Wiki target, current source HEAD, Wiki presence and maintenance identities using the UI status contract. No synchronization or initialization. Supply the Repository ID; an optional Project constrains membership.",
+            "Read a repository's openWiki status, including the target branch, latest source commit, Wiki presence, and maintenance activity.",
         ),
         serde_json::from_value(sync).unwrap(),
     ]

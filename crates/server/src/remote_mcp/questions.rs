@@ -19,9 +19,11 @@ struct ListArgs {
     session_id: Option<Uuid>,
     run_id: Option<Uuid>,
     kind: Option<Kind>,
+    /// Maximum previews per page. Use get_question for complete content and options.
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor with the same filters.
     cursor: Option<String>,
 }
 
@@ -40,13 +42,17 @@ struct DetailArgs {
     workspace_id: Uuid,
     session_id: Uuid,
     agent_run_id: Uuid,
+    /// Question ID from list_questions. Answered or expired specification questions are rejected. Approvals can return a status after the request is settled.
     question_id: String,
+    /// Use approval for execution approval requests. Reading the request grants no permission to execute it.
     kind: Kind,
+    /// Zero-based character offset in the JSON text. Continue with next_offset.
     #[serde(default)]
     offset: u32,
     #[serde(default = "super::read::text_limit")]
     #[schemars(range(min = 1, max = 16000))]
     limit: u32,
+    /// Required after offset zero. Pass revision from the previous page.
     expected_revision: Option<String>,
 }
 
@@ -89,11 +95,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ListArgs>(
             "list_questions",
-            "Read unresolved specification questions and execution approvals in visible Sessions. Filter by Project, Workspace, Session, Run or kind. Preview only; get_question preserves the complete question and options. Read approval details with get_question(kind=approval); use decide_approval for an explicit member decision.",
+            "List unanswered specification questions and pending execution approval requests. Use get_question for details.",
         ),
         definition::<DetailArgs>(
             "get_question",
-            "Read one still-pending question or approval as paged JSON. Preserve question IDs, options and free-text semantics. A directly answered or expired question is rejected. Approval content never grants permission to execute it.",
+            "Read the details of an unanswered specification question or pending execution approval request.",
         ),
     ]
 }

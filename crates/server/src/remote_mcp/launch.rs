@@ -107,22 +107,47 @@ fn apply_mode(
     }
     Ok(())
 }
+fn launch_mode_description() -> String {
+    let schema = schemars::schema_for!(ExecutionMode);
+    let modes = schema.as_value()["enum"]
+        .as_array()
+        .expect("execution mode enum schema");
+    let supported = |engine: Engine| {
+        modes
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .filter(|name| {
+                serde_json::from_value::<ExecutionMode>(json!(name))
+                    .expect("execution mode from its schema")
+                    .supported_by(engine.executor())
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    format!(
+        "First Run mode. Omit or pass null to use the default. TODO Issues allow review only, including during a TODO review temporarily In Progress. CODEX: {}. CLAUDE_CODE: {}.",
+        supported(Engine::Codex),
+        supported(Engine::ClaudeCode),
+    )
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct StartSessionArgs {
     project_id: Option<Uuid>,
     name: Option<String>,
     workspace_id: Uuid,
+    /// Keep the original key and input on retry. Check get_operation for admission after a lost response.
     request_id: Uuid,
     /// Omit to use the configured default engine/profile. Changing engine starts a new native conversation.
     engine: Option<Engine>,
-    /// Model for the first Run. Omit or null preserves the existing default; empty strings or surrounding whitespace are invalid.
+    /// Model for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
     #[schemars(length(min = 1))]
     model_id: Option<String>,
-    /// Reasoning depth for the first Run. Omit or null preserves the existing default; empty strings or surrounding whitespace are invalid.
+    /// Reasoning depth for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
     #[schemars(length(min = 1))]
     reasoning_id: Option<String>,
-    /// First Run mode. Codex supports Code, Review, standalone Plan, and Goal. Claude Code supports Code and Review. Omit or null to preserve the default.
+    #[schemars(description = launch_mode_description())]
     execution_mode: Option<ExecutionMode>,
     /// Positive token budget for Goal.
     #[schemars(range(min = 1))]
@@ -146,19 +171,22 @@ struct StartArgs {
     name: String,
     /// Required for unlinked work. For an Issue, omission uses its saved instructions.
     prompt: Option<String>,
+    /// Keep the original key and input on retry. Check get_operation for admission after a lost response.
     request_id: Uuid,
+    /// Required for a linked Issue. Pass the Issue revision from get_issue to pin the specification. Omit for unlinked work.
     expected_revision: Option<String>,
     /// New Session engine; omitted preserves configured default selection.
     engine: Option<Engine>,
-    /// Model for the first Run. Omit or null preserves the existing default; empty strings or surrounding whitespace are invalid.
+    /// Model for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
     #[schemars(length(min = 1))]
     model_id: Option<String>,
-    /// Reasoning depth for the first Run. Omit or null preserves the existing default; empty strings or surrounding whitespace are invalid.
+    /// Reasoning depth for the first Run. Use list_models for available values. Omit or pass null to use the default. Empty or whitespace-only strings are invalid.
     #[schemars(length(min = 1))]
     reasoning_id: Option<String>,
+    /// Repository and branch selections from the current Project preset. Omit to use its defaults.
     #[schemars(length(min = 1, max = 10))]
     repositories: Option<Vec<RepositorySelection>>,
-    /// Omit to preserve the default mode. Codex and Claude Code REVIEW use the existing execution path for bounded review/investigation: include target, scope and expected findings in the Issue. Report in conversation and stop; implementation requires a separate explicit instruction. Existing permissions still apply. Codex PLAN ends with a plan, and GOAL uses native controls.
+    #[schemars(description = launch_mode_description())]
     execution_mode: Option<ExecutionMode>,
     #[schemars(range(min = 1))]
     goal_token_budget: Option<u32>,
@@ -173,15 +201,18 @@ struct Selection {
     #[schemars(with = "String")]
     issue_id: Uuid,
     workspace_id: Uuid,
+    /// Exact source commit of the selected Workspace.
     expected_commit: String,
 }
 #[derive(Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct MergeArgs {
     project_id: Uuid,
+    /// Keep the original key and input on retry. Admission starts Auto-merge. Check get_operation for admission and get_auto_merge for the merge, validation, and Wiki outcomes.
     request_id: Uuid,
     repository_id: Uuid,
     target_branch: String,
+    /// Exact current target branch HEAD to pin for this Auto-merge.
     expected_target_commit: String,
     #[schemars(length(min = 1, max = 100))]
     selections: Vec<Selection>,
@@ -198,16 +229,19 @@ struct RepositoriesArgs {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor from the previous page for the same Project. Host paths are omitted.
     cursor: Option<Uuid>,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct BranchArgs {
     project_id: Uuid,
+    /// Repository ID from list_project_repositories. Branches are read locally without a remote fetch.
     repository_id: Uuid,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor from the previous page for the same repository.
     cursor: Option<String>,
 }
 
@@ -426,18 +460,18 @@ fn commit(value: &str) -> anyhow::Result<()> {
 }
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Start a named Worktree Workspace. With an Issue, pin its revision; otherwise supply an initial prompt. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress; choose Ready for agreed implementation. Uses the configured default executor profile unless engine is explicit. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_models to inspect provider options. This is distinct from changing the next Run of an existing Session. Engine selection starts a new Session and native conversation. Select repositories/branches from the current Project preset or use its defaults. Codex and Claude Code can run REVIEW to investigate the Issue scope, report and stop. REVIEW temporarily moves eligible Issues to In Progress and restores their original column when related Runs finish. Goal uses native execution_mode. Returns existing execution admission IDs, not completion; use the original request_id after disconnection.")).unwrap();
+    let mut start=serde_json::to_value(definition::<StartArgs>("start_workspace","Create a new Workspace and start its first Session and Run, either linked to an Issue or independently. TODO Issues allow REVIEW only. Omitted repositories, branches, engine, model and reasoning depth use configured defaults. Use start_session or continue_session for an existing Workspace. The response acknowledges admission. The Run completes separately.")).unwrap();
     start["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     start["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
-    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_auto_merge","Start Auto-merge for an explicitly frozen selection and target HEAD. Call this feature 自動マージ in Japanese and Auto-merge in English in explanations, start confirmations, progress and result reports. Requires merge permission; preserves existing validation, writer settlement, publication and Wiki rules. The assigned Codex starts immediately and continues in one normal conversation; validation may be run or skipped with reasons and risk recorded. Code merge and subsequent Wiki updates are separate outcomes. Does not directly merge branches or mark Issues Done.")).unwrap();
+    let mut merge=serde_json::to_value(definition::<MergeArgs>("start_auto_merge","Start Auto-merge to integrate work from one or more Workspaces into the target branch. The assigned agent merges the changes, performs required validation, and updates documentation. You can request that additional validation be skipped or give the agent additional instructions.")).unwrap();
     merge["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     merge["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:merge"]}]});
     vec![
         serde_json::from_value(start).unwrap(),
         {
-            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session in the specified existing Workspace using its current code. Optional engine selects CODEX or CLAUDE_CODE; omitted uses configured defaults. Optional model_id and reasoning_id select the first Run; omit or null each to retain existing defaults, and empty strings or surrounding whitespace are invalid. Use list_models to inspect provider options. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Claude Code supports CODE and REVIEW. Codex also supports PLAN and GOAL. This is distinct from changing the next Run of an existing Session. Include purpose, decisions and remaining work in prompt. This starts a new native conversation; it does not migrate or continue another Session. Returns admission IDs, not completion. Reuse request_id after disconnection.")).unwrap();
+            let mut tool = serde_json::to_value(definition::<StartSessionArgs>("start_session", "Start a new Session and Run using the existing Workspace's current code. Omitted engine, model and reasoning depth use configured defaults. The new Session starts with a fresh conversation. Use continue_session to resume an existing Session. TODO Issues allow REVIEW only. The response acknowledges admission. The Run completes separately.")).unwrap();
             tool["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
             tool["_meta"] =
                 json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -446,11 +480,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         serde_json::from_value(merge).unwrap(),
         definition::<RepositoriesArgs>(
             "list_project_repositories",
-            "List Project preset and linked Workspace repositories in bounded pages. creation_preset_member identifies choices permitted for new Issue Workspaces; removing a preset never invalidates existing Workspace repositories. Host paths are omitted. Auto-merge admission still uses the actual Workspace and recorded merge target.",
+            "List repositories configured for a Project and those used by existing Workspaces. The creation_preset_member field identifies repositories available for new Workspaces.",
         ),
         definition::<BranchArgs>(
             "list_repository_branches",
-            "List current local branches and exact commit IDs for a permitted repository in bounded pages. Use these names for Workspace creation and target selection; no remote branch fetch occurs.",
+            "List a repository's local branches and their commit IDs.",
         ),
         definition::<ModelCandidatesArgs>(
             "list_models",

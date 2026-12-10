@@ -22,13 +22,14 @@ struct ListArgs {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor with the same filters. Supply at least one of project_id, issue_id, workspace_id or repository_id. Evidence is local and does not use a remote fetch. Publication, validation and Wiki results are separate.
     cursor: Option<Uuid>,
 }
 const MEMBERS: &str = "SELECT wr.id,wr.workspace_id,wr.repo_id,l.project_id FROM workspace_repos wr JOIN local_workspace_links l ON l.workspace_id=wr.workspace_id JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE lower(hex(l.project_id)) IN (SELECT value FROM json_each(?1)) AND (?2 IS NULL OR l.project_id=?2) AND (?3 IS NULL OR i.id=?3) AND (?4 IS NULL OR wr.workspace_id=?4) AND (?5 IS NULL OR wr.repo_id=?5)";
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<ListArgs>(
         "list_merge_statuses",
-        "Inspect local merge evidence and pinned source/target commits. Filter by at least one Project, Issue, Workspace or repository. No fetch. Publication, validation and Wiki results are separate.",
+        "Check whether Workspace changes have been merged into the target branch. Returns source and target branches, commit IDs, and merge status.",
     )]
 }
 pub(super) async fn call(remote: &Remote, _name: &str, args: Value) -> anyhow::Result<Value> {

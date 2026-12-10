@@ -39,7 +39,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     for (name, description) in [
         (
             "assign_issue",
-            "Assign an active Board member to this Issue.",
+            "Assign a user returned by list_members to this Issue.",
         ),
         (
             "unassign_issue",

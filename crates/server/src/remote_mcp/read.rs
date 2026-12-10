@@ -54,7 +54,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<McpIssueListArgs>(
             "list_issues",
-            "Inspect the board with mechanical conditions. archived defaults to false (unarchived); use true or 'all' explicitly. Filters combine with AND. Default 50, maximum 200. Follow next_cursor with the same conditions in created_at DESC, ID DESC order. Use issue_url_template with the returned id. Missing workspace_count means zero and missing title_truncated means false. Use get_issue for the edit token and full text.",
+            "List Issues on the Board using filters combined with AND. Results are ordered by creation time and ID, newest first. Use get_issue for full text and edit tokens. For discovering related Issues, consider keyword or semantic search with search_issues.",
         ),
         definition::<McpIssueSearchArgs>(
             "search_issues",

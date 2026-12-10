@@ -571,7 +571,7 @@ impl Remote {
 
 fn tools() -> Vec<Tool> {
     let mut tools: Vec<Tool> = [
-        json!({"name":"list_members", "description":"List visible active members for assigning Issues.", "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
+        json!({"name":"list_members", "description":"List users eligible for assignment to Issues.", "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}),
         json!({"name":"list_projects", "description":"List permitted local projects with canonical links. Follow next_cursor when has_more is true.", "inputSchema":{"type":"object","properties":{"limit":{"type":"integer","minimum":1,"maximum":50,"default":20},"cursor":{"type":"string","format":"uuid"}},"additionalProperties":false}}),
     ].into_iter().map(|mut value| {
         value["annotations"] = json!({"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false});

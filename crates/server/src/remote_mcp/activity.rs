@@ -15,10 +15,12 @@ use super::{
 struct ListArgs {
     project_id: Uuid,
     workspace_id: Uuid,
+    /// Run whose accepted commands are listed. Delivery does not establish implementation completion. Refresh the first page to see newly observed direct steering.
     agent_run_id: Uuid,
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
+    /// Pass next_cursor from the previous page for the same Run.
     cursor: Option<Uuid>,
 }
 
@@ -28,7 +30,9 @@ struct CommandArgs {
     project_id: Uuid,
     workspace_id: Uuid,
     agent_run_id: Uuid,
+    /// Command ID from list_run_commands. Details exclude runtime envelopes, native handles, and execution approval contents.
     command_id: Uuid,
+    /// Zero-based character offset. Continue with next_offset.
     #[serde(default)]
     offset: u32,
     #[serde(default = "super::read::text_limit")]
@@ -40,11 +44,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![
         definition::<ListArgs>(
             "list_run_commands",
-            "Read accepted instructions/control actions from any LVK entry point, newest first. Delivery is not implementation completion. Refresh the first page to observe direct Codex steering; get_run_command reads the selected instruction.",
+            "List a Run's steering instructions, answers to questions, and control actions, newest first. Use get_run_command for details.",
         ),
         definition::<CommandArgs>(
             "get_run_command",
-            "Read one immutable steering, question-answer or Goal instruction in character pages. Runtime envelopes, native handles and execution-approval contents are not exported.",
+            "Read the details of one steering instruction, answer to a question, or Goal instruction for a Run.",
         ),
     ]
 }

@@ -16,6 +16,7 @@ use crate::repository_push::{
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PreviewArgs {
+    /// Registered repository. Preview requires read and write permissions and selects a configured GitHub remote and its same-named branch.
     repository_id: Uuid,
     #[serde(flatten)]
     selection: RepositoryPushSelection,
@@ -23,7 +24,9 @@ struct PreviewArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct PushArgs {
+    /// After a lost response, use verify_repository_push with the original key. An uncertain outcome does not permit a new key or automatic retry. Keep the original key and input for any supported retry.
     request_id: Uuid,
+    /// Pass the complete preview unchanged, after explicit human approval of the destination and all history to be published, including Issue archives. Push uses the registered credentials and same-named branch, without force.
     preview: RepositoryPushPreview,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -31,18 +34,19 @@ struct PushArgs {
 struct VerifyArgs {
     project_id: Uuid,
     repository_id: Uuid,
+    /// Original push request ID. source_present indicates whether the remote branch currently equals the approved source commit, regardless of who pushed it. Verification does not push or fetch.
     request_id: Uuid,
 }
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let preview = definition::<PreviewArgs>(
         "preview_repository_push",
-        "Preview explicit publication of a registered repository local branch (main/dev etc.) to the same-named branch on one configured GitHub remote. Requires read and write permissions, separate from merge. Returns source SHA, exact push URL, destination SHA and unpublished history including Issue archive paths. Never publishes or creates a Workspace.",
+        "Inspect the publication destination, commits, and Issue archives before pushing a repository branch. This operation only previews the push.",
     );
     let mut preview = serde_json::to_value(preview).unwrap();
     preview["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
     let preview = serde_json::from_value(preview).unwrap();
-    let mut push = serde_json::to_value(definition::<PushArgs>("push_repository_branch", "Only after explicit human approval of preview targets and full history (including Issue archives), perform an ordinary push using registered GitHub credentials. No force, arbitrary URL, PR, auto-merge or automatic retry. Pass the complete preview unchanged and retain request_id with identical input on transport retry. Receipt survives disconnect/restart and prevents replay. Use verify_repository_push for remote state; uncertain is not failure or permission to retry.")).unwrap();
+    let mut push = serde_json::to_value(definition::<PushArgs>("push_repository_branch", "Push the content reviewed with preview_repository_push to the remote repository. Pass the complete preview unchanged. Use verify_repository_push to check the publication result.")).unwrap();
     push["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true});
     push["_meta"] =
         json!({"securitySchemes":[{"type":"oauth2","scopes":["lvk:read","lvk:write"]}]});
@@ -51,7 +55,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         serde_json::from_value(push).unwrap(),
         definition::<VerifyArgs>(
             "verify_repository_push",
-            "Read the original repository push receipt and query the same configured remote branch without pushing or fetching. source_present means the remote branch currently equals the confirmed source SHA, not proof of who pushed it. A lost response must be resolved here, never by a new request ID.",
+            "Check the result of a previous push and the current state of the remote branch.",
         ),
     ]
 }
