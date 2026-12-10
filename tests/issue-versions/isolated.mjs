@@ -287,7 +287,7 @@ try {
   };
   const secondPage = await native("get_issue", continuation);
   assert.equal(secondPage.acceptance_result_page, " rev");
-  const updated = await native("update_issue", {
+  const updated = await native("set_issue_acceptance_result", {
     ...issueInput,
     request_id: crypto.randomUUID(),
     edit_token: firstPage.edit_token,
