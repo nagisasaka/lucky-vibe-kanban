@@ -183,9 +183,12 @@ pub fn resource_key(id: Uuid) -> String {
     id.simple().to_string()
 }
 
-pub async fn workspace_owner(pool: &SqlitePool, id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+pub async fn workspace_owner<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
     sqlx::query_scalar("SELECT run_id FROM integration_reservations WHERE resource_kind='workspace' AND resource_key=?")
-        .bind(resource_key(id)).fetch_optional(pool).await
+        .bind(resource_key(id)).fetch_optional(executor).await
 }
 
 pub async fn guard_workspace(pool: &SqlitePool, id: Uuid) -> Result<(), sqlx::Error> {

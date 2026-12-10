@@ -52,12 +52,12 @@ impl RepoWithCopyFiles {
 }
 
 impl WorkspaceRepo {
-    pub async fn find_repo_for_workspace(
-        pool: &SqlitePool,
+    pub async fn find_repo_for_workspace<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
         repo_id: Uuid,
     ) -> Result<Option<Repo>, sqlx::Error> {
-        Ok(Self::find_repos_for_workspace(pool, workspace_id)
+        Ok(Self::find_repos_for_workspace(executor, workspace_id)
             .await?
             .into_iter()
             .find(|r| r.id == repo_id))
@@ -280,8 +280,8 @@ impl WorkspaceRepo {
         .await
     }
 
-    pub async fn update_target_branch(
-        pool: &SqlitePool,
+    pub async fn update_target_branch<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
         repo_id: Uuid,
         new_target_branch: &str,
@@ -292,7 +292,7 @@ impl WorkspaceRepo {
             workspace_id,
             repo_id
         )
-        .execute(pool)
+        .execute(executor)
         .await?;
         Ok(())
     }

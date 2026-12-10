@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use axum::{
     extract::{Path, Request, State},
     http::StatusCode,
@@ -8,9 +10,36 @@ use db::models::{
     execution_process::ExecutionProcess, session::Session, tag::Tag, workspace::Workspace,
 };
 use deployment::Deployment;
+use sqlx::SqliteConnection;
 use uuid::Uuid;
 
 use crate::DeploymentImpl;
+
+pub(crate) const VISIBLE_WORKSPACES: &str = include_str!("sql/visible_workspaces.sql");
+pub(crate) type WorkspaceMembership = (Option<Uuid>, Option<Uuid>);
+
+pub(crate) fn visible_projects(project_ids: &BTreeSet<Uuid>) -> String {
+    serde_json::json!(
+        project_ids
+            .iter()
+            .map(|id| id.simple().to_string())
+            .collect::<Vec<_>>()
+    )
+    .to_string()
+}
+
+pub(crate) async fn workspace_membership(
+    conn: &mut SqliteConnection,
+    id: Uuid,
+    project_ids: &BTreeSet<Uuid>,
+) -> Result<Option<WorkspaceMembership>, sqlx::Error> {
+    let sql = format!("{VISIBLE_WORKSPACES} SELECT project_id,issue_id FROM visible WHERE id=?2");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(visible_projects(project_ids))
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
 
 pub async fn load_workspace_middleware(
     State(deployment): State<DeploymentImpl>,
@@ -93,24 +122,14 @@ async fn load_workspace_from_pool(
         let manual_archive = request.method() == axum::http::Method::POST
             && (original_path == format!("/api/workspaces/{workspace_id}/archive/prepare")
                 || original_path == format!("/api/workspaces/{workspace_id}/archive/confirm"));
-        if workspace.is_execution_only() && !owner_stop && !manual_archive {
+        if let Err(error) =
+            check_workspace_mutation(&pool, &workspace, owner_stop, manual_archive).await
+        {
             use axum::response::IntoResponse;
-            return Ok(crate::error::ApiError::Conflict(format!(
-                "Workspace {} is reserved for an execution; inspect /api/workspaces/{}/usage and use its execution controls", workspace.id, workspace.id
-            )).into_response());
-        }
-        if !(workspace.is_execution_only() && owner_stop) {
-            match db::models::integration::workspace_owner(&pool, workspace_id).await {
-                Ok(Some(run)) => {
-                    use axum::response::IntoResponse;
-                    return Ok(crate::error::ApiError::Conflict(format!(
-                    "Workspace reserved by Integration {run}; use its Board progress/Cancel action"
-                ))
-                .into_response());
-                }
-                Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
-                Ok(None) => {}
-            }
+            return match error {
+                crate::error::ApiError::Conflict(_) => Ok(error.into_response()),
+                _ => Err(StatusCode::INTERNAL_SERVER_ERROR),
+            };
         }
     }
     // Insert the workspace into extensions
@@ -118,6 +137,29 @@ async fn load_workspace_from_pool(
 
     // Continue on
     Ok(next.run(request).await)
+}
+
+pub(crate) async fn check_workspace_mutation<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    workspace: &Workspace,
+    owner_stop: bool,
+    manual_archive: bool,
+) -> Result<(), crate::error::ApiError> {
+    use crate::error::ApiError;
+    if workspace.is_execution_only() && !owner_stop && !manual_archive {
+        return Err(ApiError::Conflict(format!(
+            "Workspace {} is reserved for an execution; inspect /api/workspaces/{}/usage and use its execution controls",
+            workspace.id, workspace.id
+        )));
+    }
+    if !(workspace.is_execution_only() && owner_stop)
+        && let Some(run) = db::models::integration::workspace_owner(executor, workspace.id).await?
+    {
+        return Err(ApiError::Conflict(format!(
+            "Workspace reserved by Integration {run}; use its Board progress/Cancel action"
+        )));
+    }
+    Ok(())
 }
 
 pub async fn load_execution_process_middleware(

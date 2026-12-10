@@ -49,6 +49,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
         "success",
         "archive-success",
         "archive-off",
+        "target-change",
         "archive-collision",
         "wiki-archive-success",
         "archive-unchanged",
@@ -209,7 +210,7 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             selected.branch = ws.branch.clone();
             run.payload.sources.push(selected);
         }
-        if mode.contains("archive") {
+        if mode.contains("archive") || mode == "target-change" {
             let selected = run.payload.sources[0].selection.clone();
             sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,description,sort_order) VALUES(?,?,1,?,?, 'original title','original saved body',0)")
                 .bind(selected.card_id).bind(project).bind(format!("FIX{index}-1")).bind(status).execute(pool).await?;
@@ -251,6 +252,58 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 skip_validation: None,
                 instructions: None,
             };
+            if mode == "target-change" {
+                use tower::ServiceExt;
+                git(&["branch", "experiment", &base])?;
+                db::models::workspace_repo::WorkspaceRepo::update_target_branch(
+                    pool,
+                    selected.workspace_id,
+                    repo.id,
+                    "experiment",
+                )
+                .await?;
+                ensure!(
+                    super::super::create_with_expected_target(
+                        deployment,
+                        admission_request.clone(),
+                        &base,
+                    )
+                    .await
+                    .is_err()
+                );
+                let set_target = |target: &str| {
+                    crate::routes::workspaces::router(deployment)
+                        .with_state(deployment.clone())
+                        .oneshot(
+                            axum::http::Request::put(format!(
+                                "/workspaces/{}/git/target-branch",
+                                selected.workspace_id,
+                            ))
+                            .header("content-type", "application/json")
+                            .body(axum::body::Body::from(
+                                serde_json::json!({
+                                    "repo_id":repo.id,"new_target_branch":target,
+                                })
+                                .to_string(),
+                            ))
+                            .unwrap(),
+                        )
+                };
+                ensure!(set_target("main").await?.status() == axum::http::StatusCode::OK);
+                let queued =
+                    super::super::create_with_expected_target(deployment, admission_request, &base)
+                        .await?;
+                ensure!(queued.target_ref == "refs/heads/main");
+                ensure!(queued.payload.sources[0].commit == source);
+                ensure!(set_target("experiment").await?.status() == axum::http::StatusCode::OK);
+                let observed = IntegrationRun::find(pool, queued.id).await?;
+                ensure!(observed.target_ref == "refs/heads/main");
+                ensure!(observed.payload.sources[0].commit == source);
+                ensure!(git(&["rev-parse", "refs/heads/main"])? == base);
+                ensure!(git(&["rev-parse", "refs/heads/experiment"])? == base);
+                ensure!(git(&["rev-parse", "refs/heads/source"])? == source);
+                continue;
+            }
             run.payload.sources[0] =
                 admission::source(deployment, &admission_request, &selected).await?;
             let snapshot = run.payload.sources[0].issue_snapshot.as_ref().unwrap();

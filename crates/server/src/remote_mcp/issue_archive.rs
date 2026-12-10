@@ -21,6 +21,9 @@ struct PrepareDelete {
     issue_id: Uuid,
     #[serde(default)]
     delete_workspaces: bool,
+    /// Also delete the listed local branches when deleting linked Workspaces. Requires delete_workspaces=true.
+    #[serde(default)]
+    delete_branches: bool,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -49,12 +52,12 @@ struct Unarchive {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     let mut tools = vec![definition::<PrepareDelete>(
         "prepare_issue_delete",
-        "Preview permanent deletion of the Issue, its history and originals. Optionally include directly linked managed Workspaces. Present the exact targets and obtain human confirmation before confirm_issue_delete.",
+        "Preview permanent Issue deletion and obtain a confirmation token. Optionally include linked Workspaces and their local Git branches. This operation does not delete anything.",
     )];
     for t in [
         definition::<ConfirmDelete>(
             "confirm_issue_delete",
-            "After human confirmation, permanently delete the exact prepared targets. Returns DB and physical cleanup outcomes.",
+            "Permanently delete the confirmed Issue using its confirmation token, including its body, history and owned attachment originals. Delete linked Workspaces and local Git branches according to the confirmed selection.",
         ),
         definition::<Archive>(
             "archive_issue",
@@ -80,6 +83,32 @@ enum Action {
     Unarchive,
 }
 
+pub(super) async fn resolve_delete_confirmation(
+    remote: &Remote,
+    principal: &Principal,
+    input: &mut Value,
+) -> anyhow::Result<()> {
+    let token = input["confirmation_token"]
+        .as_str()
+        .and_then(|raw| raw.parse().ok())
+        .ok_or_else(|| errors::rejection(Category::Validation))?;
+    let owner = remote.principal_key(principal);
+    if let Some((issue, project)) = issue_delete::prepared_target(token, &owner).await {
+        if input["issue_id"].is_null() {
+            input["issue_id"] = json!(issue);
+        }
+        if input["project_id"].is_null() {
+            input["project_id"] = json!(project);
+        }
+        return Ok(());
+    }
+
+    Err(errors::rejection_with_message(
+        Category::Conflict,
+        "Confirmation unavailable; check get_operation with the original request_id",
+    ))
+}
+
 pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
@@ -102,6 +131,7 @@ pub(super) async fn call(
             owner,
             &base,
             a.delete_workspaces,
+            a.delete_branches,
         )
         .await?);
     }
@@ -135,6 +165,12 @@ pub(super) async fn call(
         _ => return Err(errors::rejection(Category::Validation)),
     };
     remote.require_project(project).await?;
+    let targets = match &action {
+        Action::Delete(token) => {
+            issue_delete::branch_receipt_targets(*token, &owner, project, issue).await
+        }
+        _ => json!({"issue_id":issue}),
+    };
     let owned = remote.clone();
     let receipt = remote
         .operations()
@@ -144,7 +180,7 @@ pub(super) async fn call(
             project,
             name.into(),
             input,
-            json!({"issue_id":issue}),
+            targets,
             move |operation| async move {
                 let result = async {
                     let runtime = owned.runtime.as_ref();
@@ -207,7 +243,10 @@ pub(super) async fn call(
                     }
                 }
                 .await;
-                issue_archive::outcome(result)
+                match result {
+                    Ok(value) if value["outcome"] == "partial" => ("failed", value),
+                    other => issue_archive::outcome(other),
+                }
             },
         )
         .await?;

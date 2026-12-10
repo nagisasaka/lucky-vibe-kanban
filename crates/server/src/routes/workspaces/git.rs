@@ -149,12 +149,17 @@ async fn require_git_workspace(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, ApiError> {
+    check_git_workspace(&workspace)?;
+    Ok(next.run(request).await)
+}
+
+pub(crate) fn check_git_workspace(workspace: &Workspace) -> Result<(), ApiError> {
     if workspace.is_direct_folder() {
         return Err(ApiError::BadRequest(
             "Direct folders do not support LVK Git operations".into(),
         ));
     }
-    Ok(next.run(request).await)
+    Ok(())
 }
 
 #[axum::debug_handler]
@@ -401,41 +406,57 @@ pub async fn change_target_branch(
     State(deployment): State<DeploymentImpl>,
     Json(payload): Json<ChangeTargetBranchRequest>,
 ) -> Result<ResponseJson<ApiResponse<ChangeTargetBranchResponse>>, ApiError> {
-    let repo_id = payload.repo_id;
-    let new_target_branch = payload.new_target_branch;
     let pool = &deployment.db().pool;
-
-    let repo = WorkspaceRepo::find_repo_for_workspace(pool, workspace.id, repo_id)
-        .await?
-        .ok_or(RepoError::NotFound)?;
-
-    if !deployment
-        .git()
-        .check_branch_exists(&repo.path, &new_target_branch)?
+    let mut tx = pool.begin().await?;
+    let repo = match change_target_in(
+        &mut tx,
+        deployment.git(),
+        &workspace,
+        payload.repo_id,
+        &payload.new_target_branch,
+    )
+    .await
     {
-        return Ok(ResponseJson(ApiResponse::error(
-            format!(
-                "Branch '{}' does not exist in repository '{}'",
-                new_target_branch, repo.name
-            )
-            .as_str(),
-        )));
+        Ok(repo) => repo,
+        Err(ApiError::BadRequest(message)) => {
+            return Ok(ResponseJson(ApiResponse::error(&message)));
+        }
+        Err(error) => return Err(error),
     };
-
-    WorkspaceRepo::update_target_branch(pool, workspace.id, repo_id, &new_target_branch).await?;
-
-    let status =
-        deployment
-            .git()
-            .get_branch_status(&repo.path, &workspace.branch, &new_target_branch)?;
-
+    db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
+    let status = deployment.git().get_branch_status(
+        &repo.path,
+        &workspace.branch,
+        &payload.new_target_branch,
+    )?;
     Ok(ResponseJson(ApiResponse::success(
         ChangeTargetBranchResponse {
-            repo_id,
-            new_target_branch,
+            repo_id: payload.repo_id,
+            new_target_branch: payload.new_target_branch,
             status,
         },
     )))
+}
+
+/// Caller holds the integration admission lock and applies Workspace mutation authorization.
+pub(crate) async fn change_target_in(
+    conn: &mut sqlx::SqliteConnection,
+    git: &git::GitService,
+    workspace: &Workspace,
+    repo_id: Uuid,
+    target_branch: &str,
+) -> Result<db::models::repo::Repo, ApiError> {
+    let repo = WorkspaceRepo::find_repo_for_workspace(&mut *conn, workspace.id, repo_id)
+        .await?
+        .ok_or(RepoError::NotFound)?;
+    if !git.check_branch_exists(&repo.path, target_branch)? {
+        return Err(ApiError::BadRequest(format!(
+            "Branch '{target_branch}' does not exist in repository '{}'",
+            repo.name
+        )));
+    }
+    WorkspaceRepo::update_target_branch(conn, workspace.id, repo_id, target_branch).await?;
+    Ok(repo)
 }
 
 #[axum::debug_handler]

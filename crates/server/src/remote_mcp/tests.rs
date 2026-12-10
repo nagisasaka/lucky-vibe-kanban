@@ -1731,6 +1731,44 @@ fn plugin_tool_catalog() {
     }
 }
 
+fn assert_workspace_branch_tool_schemas(tools: &[Value]) {
+    for (name, key, expected) in [
+        (
+            "change_workspace_target_branch",
+            "/additionalProperties",
+            Some(json!(false)),
+        ),
+        (
+            "change_workspace_target_branch",
+            "/properties/target_branch/type",
+            Some(json!("string")),
+        ),
+        ("confirm_issue_delete", "/properties/delete_branches", None),
+        (
+            "confirm_workspace_delete",
+            "/properties/delete_branches",
+            None,
+        ),
+        (
+            "prepare_issue_delete",
+            "/properties/delete_branches/default",
+            Some(json!(false)),
+        ),
+        (
+            "prepare_workspace_delete",
+            "/properties/delete_branches/default",
+            Some(json!(false)),
+        ),
+    ] {
+        let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+        assert_eq!(
+            tool["inputSchema"].pointer(key),
+            expected.as_ref(),
+            "{name}: {key}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -1838,6 +1876,9 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     .unwrap();
     super::runtime_write_tests::insert_run(&data_pool, usage_session, usage_workspace, usage_run)
         .await;
+    let deleted_issue = Uuid::new_v4();
+    sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,2,'FIX-2',?,'Delete replay fixture',0)")
+        .bind(deleted_issue).bind(project).bind(status_id).execute(&data_pool).await.unwrap();
     let app = access.layer(
         access_router(
             data_pool,
@@ -2052,6 +2093,7 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             assert_eq!(body["error"]["code"], -32602, "{face}: {body}");
             assert_eq!(body["error"]["message"], "Unknown tool", "{face}: {body}");
         }
+        assert_workspace_branch_tool_schemas(tools);
         if let Some(root) = std::env::var_os("LVK_MCP_FACE_CATALOG_DIR") {
             std::fs::write(
                 std::path::Path::new(&root).join(format!("{face}.json")),
@@ -2063,6 +2105,62 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let request_with_args = |token: &str, tool: &str, args: Value| {
         client.post(format!("{base}/mcp")).header("host","203.0.113.7:8443").header("accept","application/json, text/event-stream").header("MCP-Protocol-Version","2025-03-26").bearer_auth(token).json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":args}}))
     };
+    let preview: Value = request_with_args(
+        &operator,
+        "prepare_issue_delete",
+        json!({
+            "issue_id":deleted_issue,"project_id":project,
+        }),
+    )
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let confirmation = preview["result"]["structuredContent"]["confirmation_token"].clone();
+    assert!(confirmation.is_string(), "{preview}");
+    let request_id = Uuid::new_v4();
+    let confirm = |args| request_with_args(&operator, "confirm_issue_delete", args);
+    let omitted = json!({"confirmation_token":confirmation,"request_id":request_id});
+    let first: Value = confirm(omitted.clone())
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let receipt = &first["result"]["structuredContent"];
+    assert_eq!(receipt["status"], "succeeded", "{first}");
+    assert_eq!(receipt["result"]["issue_deleted"], true, "{first}");
+    let replay: Value = confirm(json!({
+        "confirmation_token":confirmation, "request_id":request_id,
+        "issue_id":deleted_issue, "project_id":project,
+    }))
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(&replay["result"]["structuredContent"], receipt, "{replay}");
+    let late: Value = confirm(omitted).send().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        late["result"]["structuredContent"]["error"]["category"], "conflict",
+        "{late}"
+    );
+    let observed: Value =
+        request_with_args(&operator, "get_operation", json!({"request_id":request_id}))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+    assert_eq!(
+        &observed["result"]["structuredContent"], receipt,
+        "{observed}"
+    );
     let request = |token: &str, tool: &str| request_with_args(token, tool, json!({"limit":2}));
     assert_eq!(
         request("invalid", "list_projects")

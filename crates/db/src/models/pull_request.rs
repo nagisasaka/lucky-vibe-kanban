@@ -153,8 +153,8 @@ impl PullRequest {
         .await
     }
 
-    pub async fn find_by_workspace_id(
-        pool: &SqlitePool,
+    pub async fn find_by_workspace_id<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
     ) -> Result<Vec<PullRequest>, sqlx::Error> {
         sqlx::query_as!(
@@ -177,7 +177,7 @@ impl PullRequest {
             ORDER BY created_at DESC"#,
             workspace_id,
         )
-        .fetch_all(pool)
+        .fetch_all(executor)
         .await
     }
 

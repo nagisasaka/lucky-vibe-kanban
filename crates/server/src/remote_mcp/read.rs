@@ -17,6 +17,10 @@ use super::{
     Remote,
     issue_search::{self, Query},
 };
+pub(super) use crate::middleware::model_loaders::VISIBLE_WORKSPACES;
+use crate::middleware::model_loaders::{
+    WorkspaceMembership, visible_projects, workspace_membership,
+};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -115,18 +119,9 @@ pub(super) fn page(items: Vec<Value>, limit: u32) -> Value {
     json!({"items":items,"has_more":more,"next_cursor":next,"observed_at":chrono::Utc::now(),"consistency":"live; restart listing after concurrent changes"})
 }
 
-pub(super) const VISIBLE_WORKSPACES: &str = include_str!("sql/visible_workspaces.sql");
-
 impl Remote {
     pub(super) fn visible_projects(&self) -> String {
-        json!(
-            self.config
-                .project_ids
-                .iter()
-                .map(|p| p.simple().to_string())
-                .collect::<Vec<_>>()
-        )
-        .to_string()
+        visible_projects(&self.config.project_ids)
     }
 
     pub(super) fn workspace_link(
@@ -157,7 +152,7 @@ impl Remote {
     pub(super) async fn workspace_membership(
         &self,
         id: Uuid,
-    ) -> anyhow::Result<(Option<Uuid>, Option<Uuid>)> {
+    ) -> anyhow::Result<WorkspaceMembership> {
         self.workspace_membership_on(&mut *self.pool.acquire().await?, id)
             .await
     }
@@ -166,13 +161,8 @@ impl Remote {
         &self,
         conn: &mut SqliteConnection,
         id: Uuid,
-    ) -> anyhow::Result<(Option<Uuid>, Option<Uuid>)> {
-        let sql =
-            format!("{VISIBLE_WORKSPACES} SELECT project_id,issue_id FROM visible WHERE id=?2");
-        sqlx::query_as(sqlx::AssertSqlSafe(sql))
-            .bind(self.visible_projects())
-            .bind(id)
-            .fetch_optional(conn)
+    ) -> anyhow::Result<WorkspaceMembership> {
+        workspace_membership(conn, id, &self.config.project_ids)
             .await?
             .ok_or_else(|| super::errors::rejection(Category::NotFound))
     }

@@ -62,7 +62,8 @@ pub(crate) mod usage_read;
 #[cfg(test)]
 mod worker_binding_tests;
 mod workspace_archive;
-mod workspace_delete;
+pub(crate) mod workspace_delete;
+mod workspace_target;
 
 use std::sync::Arc;
 
@@ -316,6 +317,7 @@ fn native_tool(name: &str) -> bool {
                 | "unarchive_workspace"
                 | "prepare_workspace_delete"
                 | "confirm_workspace_delete"
+                | "change_workspace_target_branch"
                 | "update_workspace"
                 | "update_session"
                 | "list_workspaces"
@@ -610,6 +612,7 @@ fn tools() -> Vec<Tool> {
     tools.extend(dev_server::tools());
     tools.extend(goals::tools());
     tools.extend(workspace_archive::tools());
+    tools.push(workspace_target::tool());
     tools.extend(issue_archive::tools());
     tools
 }
@@ -851,22 +854,10 @@ impl Remote {
                 }
                 result
             };
-            if request.name == "confirm_issue_delete" && args["issue_id"].is_null() {
-                let token = args["confirmation_token"]
-                    .as_str()
-                    .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| errors::rejection(utils::mcp_error::Category::Validation))?;
-                args["issue_id"] = json!(
-                    crate::routes::local_remote::issue_delete::prepared_issue(
-                        token,
-                        &self.principal_key(principal)
-                    )
-                    .await
-                    .ok_or_else(|| errors::rejection_with_message(
-                        utils::mcp_error::Category::Conflict,
-                        "Confirmation unavailable; use get_operation to check a prior request",
-                    ))?
-                );
+            if request.name == "confirm_issue_delete"
+                && (args["issue_id"].is_null() || args["project_id"].is_null())
+            {
+                issue_archive::resolve_delete_confirmation(self, principal, &mut args).await?;
             }
             if board_input::accepts_keys(&request.name) && request.name != native_issue::NAME {
                 board_input::resolve(
@@ -913,6 +904,9 @@ impl Remote {
                     | "archive_issue"
                     | "unarchive_issue" => {
                         issue_archive::call(self, principal, request.name.as_ref(), args).await
+                    }
+                    "change_workspace_target_branch" => {
+                        workspace_target::call(self, principal, args).await
                     }
                     "prepare_workspace_delete"
                     | "confirm_workspace_delete"
