@@ -1,12 +1,16 @@
 //! Shared read service for HTTP/stdio and remote MCP. Only registered roots.
-use std::{path::PathBuf, sync::Arc, time::Instant};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
 
 use anyhow::{Result, ensure};
 use db::models::{repo::Repo, workspace::Workspace, workspace_repo::WorkspaceRepo};
 use git::repository_read::{self as engine, QueryRequest, Request, Target};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
 use utils::mcp_error::{Category, Diagnostic, Outcome};
 
@@ -73,7 +77,7 @@ fn query_error(category: Category, message: &'static str) -> anyhow::Error {
     diagnostic.into()
 }
 
-fn admit(slots: &Arc<Semaphore>) -> Result<tokio::sync::OwnedSemaphorePermit> {
+fn admit(slots: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit> {
     slots.clone().try_acquire_owned().map_err(|_| {
         query_error(
             Category::Busy,
@@ -82,12 +86,22 @@ fn admit(slots: &Arc<Semaphore>) -> Result<tokio::sync::OwnedSemaphorePermit> {
     })
 }
 
-struct AbortQueuedWorker(tokio::task::AbortHandle);
+struct QueuedWorker {
+    permit: Arc<Mutex<Option<OwnedSemaphorePermit>>>,
+    abort: tokio::task::AbortHandle,
+}
 
-impl Drop for AbortQueuedWorker {
+impl Drop for QueuedWorker {
     fn drop(&mut self) {
-        // A blocking task can only be aborted before its worker thread starts.
-        self.0.abort();
+        // Tokio may leave an aborted blocking closure queued until a thread is free.
+        // Return the permit here if that closure has yet to take ownership of it.
+        let permit = self
+            .permit
+            .lock()
+            .expect("query permit lock poisoned")
+            .take();
+        drop(permit);
+        self.abort.abort();
     }
 }
 
@@ -95,12 +109,25 @@ pub(crate) async fn run_query_worker<T: Send + 'static>(
     slots: &Arc<Semaphore>,
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    let permit = admit(slots)?;
+    let permit = Arc::new(Mutex::new(Some(admit(slots)?)));
+    let worker_permit = permit.clone();
     let task = tokio::task::spawn_blocking(move || {
-        let _permit = permit;
+        let _permit = worker_permit
+            .lock()
+            .expect("query permit lock poisoned")
+            .take()
+            .ok_or_else(|| {
+                query_error(
+                    Category::Unavailable,
+                    "Repository query cancelled before the worker started",
+                )
+            })?;
         work()
     });
-    let _abort_if_queued = AbortQueuedWorker(task.abort_handle());
+    let _queued = QueuedWorker {
+        permit,
+        abort: task.abort_handle(),
+    };
     task.await?
 }
 
@@ -235,6 +262,76 @@ mod bundled_tests {
         drop(one);
         assert!(admit(&slots).is_ok());
         drop(two);
+    }
+
+    #[test]
+    fn dropping_or_timing_out_queued_query_reopens_slot_before_pool_drains() {
+        use std::{
+            sync::atomic::{AtomicBool, Ordering},
+            time::Duration,
+        };
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (started, worker_started) = tokio::sync::oneshot::channel();
+            let (unblock, worker_blocked) = tokio::sync::oneshot::channel();
+            let blocking = tokio::task::spawn_blocking(move || {
+                started.send(()).unwrap();
+                let _ = worker_blocked.blocking_recv();
+            });
+            worker_started.await.unwrap();
+            let slots = Arc::new(Semaphore::new(1));
+            let ran = Arc::new(AtomicBool::new(false));
+            for timed_out in [false, true] {
+                let worker_ran = ran.clone();
+                let mut queued = Box::pin(run_query_worker(&slots, move || {
+                    worker_ran.store(true, Ordering::Relaxed);
+                    Ok(())
+                }));
+                assert!(futures_util::poll!(queued.as_mut()).is_pending());
+                assert!(admit(&slots).is_err());
+                if timed_out {
+                    assert!(
+                        tokio::time::timeout(Duration::from_millis(20), queued)
+                            .await
+                            .is_err()
+                    );
+                } else {
+                    drop(queued);
+                }
+                assert!(
+                    admit(&slots).is_ok(),
+                    "queued query must release before the blocking pool drains"
+                );
+            }
+
+            unblock.send(()).unwrap();
+            blocking.await.unwrap();
+            run_query_worker(&slots, || Ok(())).await.unwrap();
+            assert!(!ran.load(Ordering::Relaxed));
+
+            let (started, worker_started) = tokio::sync::oneshot::channel();
+            let (unblock, release_worker) = tokio::sync::oneshot::channel();
+            let active_slots = slots.clone();
+            let active = tokio::spawn(async move {
+                run_query_worker(&active_slots, move || {
+                    started.send(()).unwrap();
+                    let _ = release_worker.blocking_recv();
+                    Ok(())
+                })
+                .await
+            });
+            worker_started.await.unwrap();
+            active.abort();
+            assert!(active.await.unwrap_err().is_cancelled());
+            assert!(admit(&slots).is_err(), "running queries retain their slots");
+            unblock.send(()).unwrap();
+            let _permit = slots.acquire().await.unwrap();
+        });
     }
 
     #[tokio::test]

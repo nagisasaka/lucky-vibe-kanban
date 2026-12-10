@@ -197,6 +197,8 @@ async fn write_reply(reply: Value) -> Result<()> {
     Ok(())
 }
 
+const MAX_IN_FLIGHT_POSTS: usize = 32;
+
 #[derive(Default)]
 struct RepositoryCalls(HashMap<Id, (Value, AbortHandle)>);
 
@@ -232,43 +234,7 @@ async fn main() -> Result<()> {
     let mut version = None;
     loop {
         tokio::select! {
-            line = input.next(), if calls.len() < 32 => {
-                let Some(line) = line else { break };
-                let message: Value = match serde_json::from_str(&line?) {
-                    Ok(value) => value,
-                    Err(_) => {
-                        write_reply(json!({"jsonrpc":"2.0","id":null,
-                            "error":{"code":-32700,"message":"Invalid JSON"}})).await?;
-                        continue;
-                    }
-                };
-                if message["method"] == "initialize" {
-                    let Some(reply) = exchange(connection.clone(), message, None).await else {
-                        bail!("Missing initialize response");
-                    };
-                    version = reply.pointer("/result/protocolVersion")
-                        .and_then(Value::as_str).map(str::to_owned);
-                    write_reply(reply).await?;
-                    ensure!(version.is_some(), "LVK MCP initialization failed");
-                } else if version.is_some() {
-                    if message["method"] == "notifications/cancelled"
-                        && let Some(id) = message.pointer("/params/requestId")
-                        && queries.cancel(id)
-                    {
-                        continue;
-                    }
-                    let query = message.get("id").filter(|_| {
-                        message["method"] == "tools/call" && message["params"]["name"] == "query_repository"
-                    }).cloned();
-                    let task = calls.spawn(exchange(connection.clone(), message, version.clone()));
-                    if let Some(id) = query {
-                        queries.remember(&id, task);
-                    }
-                } else if let Some(id) = message.get("id") {
-                    write_reply(json!({"jsonrpc":"2.0","id":id,
-                        "error":{"code":-32600,"message":"Initialize LVK MCP first"}})).await?;
-                }
-            }
+            biased;
             Some(result) = calls.join_next_with_id(), if !calls.is_empty() => {
                 match result {
                     Ok((id, reply)) => {
@@ -279,6 +245,58 @@ async fn main() -> Result<()> {
                     }
                     Err(error) if error.is_cancelled() => queries.finished(error.id()),
                     Err(error) => return Err(error.into()),
+                }
+            }
+            line = input.next() => {
+                let Some(line) = line else { break };
+                let message: Value = match serde_json::from_str(&line?) {
+                    Ok(value) => value,
+                    Err(_) => {
+                        write_reply(json!({"jsonrpc":"2.0","id":null,
+                            "error":{"code":-32700,"message":"Invalid JSON"}})).await?;
+                        continue;
+                    }
+                };
+                if message["method"] == "notifications/cancelled"
+                    && let Some(id) = message.pointer("/params/requestId")
+                    && queries.cancel(id)
+                {
+                    continue;
+                }
+                // Keep reading stdin at capacity so a cancellation can reach an
+                // in-flight POST. An excess request has not reached the server.
+                if calls.len() >= MAX_IN_FLIGHT_POSTS {
+                    if message.get("method").is_some()
+                        && let Some(id) = message.get("id")
+                    {
+                        use utils::mcp_error::{Category, Diagnostic, Outcome};
+                        let diagnostic = Diagnostic::new(Category::Busy, Outcome::Failed);
+                        write_reply(json!({"jsonrpc":"2.0","id":id,"error":{
+                            "code":-32000,"message":"LVK MCP has 32 in-flight POSTs; retry the request",
+                            "data":{"error":diagnostic}
+                        }})).await?;
+                    }
+                    continue;
+                }
+                if message["method"] == "initialize" {
+                    let Some(reply) = exchange(connection.clone(), message, None).await else {
+                        bail!("Missing initialize response");
+                    };
+                    version = reply.pointer("/result/protocolVersion")
+                        .and_then(Value::as_str).map(str::to_owned);
+                    write_reply(reply).await?;
+                    ensure!(version.is_some(), "LVK MCP initialization failed");
+                } else if version.is_some() {
+                    let query = message.get("id").filter(|_| {
+                        message["method"] == "tools/call" && message["params"]["name"] == "query_repository"
+                    }).cloned();
+                    let task = calls.spawn(exchange(connection.clone(), message, version.clone()));
+                    if let Some(id) = query {
+                        queries.remember(&id, task);
+                    }
+                } else if let Some(id) = message.get("id") {
+                    write_reply(json!({"jsonrpc":"2.0","id":id,
+                        "error":{"code":-32600,"message":"Initialize LVK MCP first"}})).await?;
                 }
             }
         }

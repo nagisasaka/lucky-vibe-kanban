@@ -114,6 +114,15 @@ async fn stdio_sends_the_managed_token_only_to_its_endpoint_and_refuses_redirect
 
 #[tokio::test]
 async fn stdio_cancel_closes_only_the_pending_repository_post() {
+    exercise_repository_cancellation(2).await;
+}
+
+#[tokio::test]
+async fn stdio_processes_cancellation_with_all_post_slots_occupied() {
+    exercise_repository_cancellation(32).await;
+}
+
+async fn exercise_repository_cancellation(in_flight: u64) {
     use serde_json::{Value, json};
     use tokio::net::TcpStream;
 
@@ -173,22 +182,49 @@ async fn stdio_cancel_closes_only_the_pending_repository_post() {
         drop(initialize);
         output.next_line().await.unwrap().unwrap();
 
-        input.write_all(concat!(
-            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"query_repository\",\"arguments\":{}}}\n",
-            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"get_issue\",\"arguments\":{}}}\n",
-        ).as_bytes()).await.unwrap();
-        let (mut one, _) = listener.accept().await.unwrap();
-        let id = request(&mut one).await["id"].clone();
-        let (mut two, _) = listener.accept().await.unwrap();
-        assert_ne!(request(&mut two).await["id"], id);
-        let (mut query, mut issue) = if id == 2 { (one, two) } else { (two, one) };
+        for id in 2..in_flight + 2 {
+            let name = if id == 2 { "query_repository" } else { "get_issue" };
+            let request = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":{}}});
+            input.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+        }
+        let mut query = None;
+        let mut other_calls = std::collections::BTreeMap::new();
+        for _ in 0..in_flight {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let message = request(&mut socket).await;
+            let id = message["id"].as_u64().unwrap();
+            if id == 2 {
+                assert_eq!(message["params"]["name"], "query_repository");
+                assert!(query.replace(socket).is_none());
+            } else {
+                assert_eq!(message["params"]["name"], "get_issue");
+                assert!(other_calls.insert(id, socket).is_none());
+            }
+        }
+
+        if in_flight == 32 {
+            input.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":100,\"method\":\"tools/call\",\"params\":{\"name\":\"get_issue\",\"arguments\":{}}}\n").await.unwrap();
+            let rejected: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+            assert_eq!(rejected["id"], 100);
+            assert_eq!(rejected["error"]["data"]["error"]["category"], "busy");
+            assert_eq!(rejected["error"]["data"]["error"]["outcome"], "failed");
+            assert!(timeout(Duration::from_millis(100), listener.accept()).await.is_err());
+        }
 
         input.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":2}}\n").await.unwrap();
         let mut byte = [0];
-        assert_eq!(query.read(&mut byte).await.unwrap(), 0);
-        respond(&mut issue, json!({"jsonrpc":"2.0","id":3,"result":{}})).await;
-        let matched: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
-        assert_eq!(matched["id"], 3);
+        assert_eq!(query.unwrap().read(&mut byte).await.unwrap(), 0);
+        for (id, mut socket) in other_calls {
+            respond(&mut socket, json!({"jsonrpc":"2.0","id":id,"result":{}})).await;
+        }
+        let mut matched = Vec::new();
+        for _ in 0..in_flight - 1 {
+            let reply: Value = serde_json::from_str(&output.next_line().await.unwrap().unwrap()).unwrap();
+            assert!(reply.get("result").is_some(), "{reply}");
+            matched.push(reply["id"].as_u64().unwrap());
+        }
+        matched.sort_unstable();
+        assert_eq!(matched, (3..in_flight + 2).collect::<Vec<_>>());
         drop(input);
         assert!(child.wait().await.unwrap().success());
     }).await.expect("stdio disconnect fixture timed out");

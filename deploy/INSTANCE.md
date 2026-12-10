@@ -47,6 +47,16 @@ state, stop/remove the containers with `docker compose down`. Volume removal
 likewise leaves the instance, external paths and provider accounts available for
 recovery. See [SQLite WAL storage requirements](SQLITE.md).
 
+## Repository exploration memory
+
+For `query_repository` list and grep, the 32 MiB budget covers the retained
+candidate paths for one exploration. It counts the capacity of the candidate
+`Vec` and its path strings. libgit2's index and status data and temporary
+allocations during reallocation are outside this budget. Directory, name and
+glob filters reduce the candidates retained. A live Workspace still observes
+paths outside the filters so changes there can invalidate the repository
+revision used to compare pages.
+
 ## Manual cutover from a pre-instance layout
 
 Schedule a maintenance window. The following procedure applies to an explicitly
