@@ -630,19 +630,6 @@ impl WorkspaceReader {
         }
     }
 
-    fn observe_read(&self, ranges: &[ReadRange], check: impl Fn() -> Result<()>) -> Result<String> {
-        let mut revision = self.start_observation(&check)?;
-        for range in ranges.iter().filter(|range| allowed_path(&range.path)) {
-            check()?;
-            let listed = self.contains(&range.path)?;
-            revision.update([u8::from(listed)]);
-            if listed {
-                self.observe_path(&mut revision, &range.path)?;
-            }
-        }
-        Ok(format!("{:x}", revision.finalize()))
-    }
-
     fn observe_workspace(
         &self,
         check: impl Fn() -> Result<()>,
@@ -1411,9 +1398,8 @@ fn read_scoped(
     };
     // Observe before diffing so an intervening edit cannot validate a stale page.
     let mut all_paths = Vec::new();
-    let observed = match (&reader, &matcher, read_ranges) {
-        (Some(reader), _, Some(ranges)) => reader.observe_read(ranges, work_check)?,
-        (Some(reader), matcher, None) => {
+    let observed = match (&reader, &matcher) {
+        (Some(reader), matcher) => {
             let revision = reader.observe_workspace(work_check, |path| {
                 if matcher
                     .as_ref()
@@ -1426,7 +1412,7 @@ fn read_scoped(
             all_paths.dedup();
             revision
         }
-        (None, matcher, _) => {
+        (None, matcher) => {
             if let Some(matcher) = matcher {
                 all_paths = tree_paths(&tree, matcher, &execution)?;
             }
@@ -2099,10 +2085,7 @@ fn read_scoped(
     if let Some(r) = &reader {
         let after = WorkspaceReader::open(root, final_check)?;
         ensure!(
-            match read_ranges {
-                Some(ranges) => after.observe_read(ranges, final_check)?,
-                None => after.observe_workspace(final_check, |_| {})?,
-            } == observed
+            after.observe_workspace(final_check, |_| {})? == observed
                 && attribute_revision
                     .as_ref()
                     .map(|_| after.observed_revision(&observed_attributes, final_check))
@@ -3009,7 +2992,7 @@ mod tests {
         panic!("fixture never reached the deadline after making progress")
     }
     #[test]
-    fn filters_keep_workspace_revision_sensitive_to_other_paths() {
+    fn list_and_read_share_workspace_revision_even_for_filtered_paths() {
         let f = Fixture::new();
         commit(
             &f.repo,
@@ -3041,12 +3024,29 @@ mod tests {
             first["items"],
             json!([{"path":"src[a]/wanted-new.txt"},{"path":"src[a]/wanted.txt"}])
         );
+        let mut read_request = request.clone();
+        read_request.operation = Operation::Read {
+            path: "src[a]/wanted.txt".into(),
+            start_line: 1,
+            end_line: 1,
+            ranges: vec![],
+        };
+        read_request.expected_revision = Some(first["revision"].as_str().unwrap().to_owned());
+        let result = f.read(&read_request);
+        assert_eq!(result["revision"], first["revision"]);
+        assert_eq!(result["items"][0]["lines"], json!(["match"]));
         fs::write(
             f.temp.path().join("outside.txt"),
             "changed outside the filter",
         )
         .unwrap();
         assert_ne!(f.read(&request)["revision"], first["revision"]);
+        assert!(
+            read(f.temp.path(), &read_request)
+                .unwrap_err()
+                .to_string()
+                .contains("Revision mismatch")
+        );
     }
 
     #[test]
