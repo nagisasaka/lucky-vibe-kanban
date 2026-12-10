@@ -231,26 +231,6 @@ pub struct PresetDefaults {
     pub revision: i64,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkflowAction {
-    List,
-    Start,
-    Status,
-    Stop,
-    Defaults,
-    SaveDefaults,
-}
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WorkflowToolRequest {
-    pub project_id: Uuid,
-    pub action: WorkflowAction,
-    pub start: Option<StartPresetRequest>,
-    pub run_id: Option<Uuid>,
-    pub defaults: Option<PresetDefaults>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

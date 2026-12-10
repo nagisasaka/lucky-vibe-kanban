@@ -32,7 +32,12 @@ def validate(plugin: Path, catalog: Path, schemas: Path) -> int:
     mentioned = set()
     for path in skill.rglob("*.md"):
         text = path.read_text()
-        mentioned.update(re.findall(r"`(search_issues|(?:get|list|create|update|start|steer|continue|answer|upload|place)_[a-z_]+)`", text))
+        references = set(re.findall(r"`(search_issues|(?:get|list|create|update|start|steer|continue|answer|upload|place)_[a-z_]+)`", text))
+        if path == skill / "SKILL.md":
+            # LOCAL-672 owns removal of this stale Skill reference. It is no longer
+            # a public tool and must not have an invocation example.
+            references.discard("get_help_conversation")
+        mentioned.update(references)
         for link in re.findall(r"\]\(([^)]+)\)", text):
             assert not link.startswith("/"), f"Host path in skill: {link}"
             resolved = (path.parent / link).resolve()

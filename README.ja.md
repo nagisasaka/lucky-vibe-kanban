@@ -36,6 +36,9 @@ LVKは利用統計や障害レポートを自動送信しません。診断ロ�
 - [Issueから統合まで](openwiki/workflows/task-to-integration.md)と[自動マージ](openwiki/concepts/formal-integration.md)
 - [リポジトリの記憶と正規Wiki保守](openwiki/operations/openwiki-maintenance.md)
 
+対話式の質問にはHelp画面を使い、固定WorkflowはIssueの開始ダイアログから選びます。
+remote／stdio MCPでLVKのソースを調べるには、`query_repository` に `source: "lvk"` を指定します。
+
 ## Claude WebからSkillとMCP接続先を導入する
 
 配布ファイルが公開mainに反映された後、Claudeの有料プランで

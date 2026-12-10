@@ -23,7 +23,6 @@ mod execution_approvals;
 pub(crate) use errors::database_category;
 mod evidence_read;
 mod goals;
-mod help;
 mod integration_read;
 mod integration_write;
 #[cfg(test)]
@@ -62,7 +61,6 @@ mod self_restart;
 pub(crate) mod usage_read;
 #[cfg(test)]
 mod worker_binding_tests;
-mod workflow;
 mod workspace_archive;
 mod workspace_delete;
 
@@ -293,8 +291,7 @@ fn native_tool(name: &str) -> bool {
     board_operation(name)
         || matches!(
             name,
-            "workflow"
-                | "get_design_note"
+            "get_design_note"
                 | "list_design_notes"
                 | "get_design_note_history"
                 | "write_design_note"
@@ -585,12 +582,10 @@ fn tools() -> Vec<Tool> {
     tools.extend(read::tools());
     tools.extend(project_read::tools());
     tools.extend(provider_usage::tools());
-    tools.extend(workflow::tools());
     tools.extend(merge_read::tools());
     tools.extend(repository_read::tools());
     tools.push(repository_settings::tool());
     tools.extend(repository_push::tools());
-    tools.extend(help::tools());
     tools.extend(issue_write::tools());
     tools.extend(issue_versions::tools());
     tools.extend(issue_tags::tools());
@@ -961,12 +956,6 @@ impl Remote {
                         )
                         .await
                     }
-                    "ask_help"
-                    | "get_help_conversation"
-                    | "cancel_help_conversation"
-                    | "delete_help_conversation" => {
-                        help::call(self, request.name.as_ref(), args).await
-                    }
                     "list_run_events" => run_events::call(self, args).await,
                     name @ ("assign_issue" | "unassign_issue" | "list_issue_assignees") => {
                         match self.member_issuer(&context).await {
@@ -1024,7 +1013,6 @@ impl Remote {
                     name if runtime_write::tools().iter().any(|tool| tool.name == name) => {
                         runtime_write::call(self, principal, name, args).await
                     }
-                    "workflow" => workflow::call(self, principal, args).await,
                     "get_provider_usage" => provider_usage::call(self, args).await,
                     name if read::tools().iter().any(|tool| tool.name == name) => {
                         read::call_with_context(self, name, args, native.and_then(|n| n.0)).await
