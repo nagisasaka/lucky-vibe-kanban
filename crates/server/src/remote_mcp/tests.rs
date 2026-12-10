@@ -2248,8 +2248,8 @@ async fn run_events_http_read_scope_and_reconnect() {
         .unwrap();
     assert_ne!(first["result"]["isError"], true, "{first}");
     let page = &first["result"]["structuredContent"];
-    assert_eq!(page["scanned_count"], 2);
-    assert_eq!(page["has_more"], true);
+    assert_eq!(page["omitted_count"], 3);
+    assert_eq!(page["has_more"], false);
     let mut next = args.clone();
     next["cursor"] = page["next_cursor"].clone();
     let second: Value = request("read-only", next)
@@ -2259,7 +2259,7 @@ async fn run_events_http_read_scope_and_reconnect() {
         .json()
         .await
         .unwrap();
-    assert_eq!(second["result"]["structuredContent"]["scanned_count"], 1);
+    assert_eq!(second["result"]["structuredContent"]["omitted_count"], 0);
     assert_eq!(second["result"]["structuredContent"]["has_more"], false);
     let mut bad = args;
     bad["session_id"] = json!(Uuid::new_v4());
@@ -2275,6 +2275,114 @@ async fn run_events_http_read_scope_and_reconnect() {
     let _ = server.await;
     provider.abort();
     let _ = provider.await;
+}
+
+#[tokio::test]
+#[ignore = "requires the built lvk-mcp binary in LVK_TEST_MCP_RELAY"]
+async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Result<()> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let (_, auth, provider) = fixture().await;
+    let (mut remote, _, _, target, _) = runtime_write_tests::fixture().await;
+    runtime_write_tests::emit_questions(&remote.pool, &target).await;
+    for (sequence, text) in [(4, "First"), (5, "Last")] {
+        let envelope = json!({"payload":{"type":"message","data":{"message":{"role":"assistant","content":text},"final_output":false}}});
+        sqlx::query("INSERT INTO agent_events(event_id, session_id, agent_run_id, turn_id, run_attempt_id, run_attempt_number, sequence, correlation_id, schema_version, payload_version, event_envelope)
+            SELECT ?, session_id, agent_run_id, turn_id, run_attempt_id, run_attempt_number, ?, correlation_id, 1, 1, ?
+            FROM agent_events WHERE agent_run_id=? LIMIT 1")
+            .bind(Uuid::new_v4()).bind(sequence).bind(envelope.to_string()).bind(target.agent_run_id)
+            .execute(&remote.pool).await?;
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let base = format!("http://{}", listener.local_addr()?);
+    Arc::make_mut(&mut remote.config).public_base_url = base.clone();
+    let app = transport_at(remote.clone(), "/mcp")
+        .merge(transport_at(remote, "/mcp/stdio"))
+        .layer(axum::middleware::from_fn_with_state(auth, auth::require));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let directory = tempfile::tempdir()?;
+    let token = directory.path().join("fixture-bearer");
+    std::fs::write(&token, "read-only")?;
+    let mut relay = tokio::process::Command::new(
+        std::env::var_os("LVK_TEST_MCP_RELAY").expect("built lvk-mcp"),
+    )
+    .env_clear()
+    .env("LVK_MCP_BACKEND_URL", &base)
+    .env("LVK_MCP_MEMBER_BEARER_FILE", token)
+    .stdin(std::process::Stdio::piped())
+    .stdout(std::process::Stdio::piped())
+    .kill_on_drop(true)
+    .spawn()?;
+    let mut input = relay.stdin.take().unwrap();
+    let mut output = BufReader::new(relay.stdout.take().unwrap()).lines();
+    let exchange = async |request: Value,
+                          input: &mut tokio::process::ChildStdin,
+                          output: &mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>|
+           -> anyhow::Result<Value> {
+        input.write_all(&serde_json::to_vec(&request)?).await?;
+        input.write_all(b"\n").await?;
+        let line = tokio::time::timeout(std::time::Duration::from_secs(20), output.next_line())
+            .await??
+            .ok_or_else(|| anyhow::anyhow!("lvk-mcp closed stdout"))?;
+        Ok(serde_json::from_str(&line)?)
+    };
+    let initialize = exchange(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"run-events-test","version":"1"}
+    }}), &mut input, &mut output).await?;
+    assert!(
+        initialize["result"]["protocolVersion"].is_string(),
+        "{initialize}"
+    );
+    let remote_request = async |body: Value| -> anyhow::Result<Value> {
+        Ok(reqwest::Client::new()
+            .post(format!("{base}/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2025-03-26")
+            .bearer_auth("read-only")
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    };
+    let tool_request = |args: Value| json!({"jsonrpc":"2.0","id":"run-events","method":"tools/call","params":{"name":"list_run_events","arguments":args}});
+    let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
+    let http_tools = remote_request(list.clone()).await?;
+    let stdio_tools = exchange(list, &mut input, &mut output).await?;
+    let find_tool = |reply: &Value| {
+        reply["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "list_run_events")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(find_tool(&http_tools), find_tool(&stdio_tools));
+
+    let initial = remote_request(tool_request(
+        json!({"run_id":target.agent_run_id,"limit":1}),
+    ))
+    .await?;
+    let first = &initial["result"]["structuredContent"];
+    assert_eq!(first["items"][0]["event"]["content"], "First");
+    assert_eq!(first["has_more"], true);
+    let reply = exchange(
+        tool_request(json!({"run_id":target.agent_run_id,"cursor":first["next_cursor"]})),
+        &mut input,
+        &mut output,
+    )
+    .await?;
+    let last = &reply["result"]["structuredContent"];
+    assert_eq!(last["items"][0]["event"]["content"], "Last");
+    assert_eq!(last["has_more"], false);
+
+    relay.kill().await?;
+    server.abort();
+    provider.abort();
+    Ok(())
 }
 
 #[tokio::test]
