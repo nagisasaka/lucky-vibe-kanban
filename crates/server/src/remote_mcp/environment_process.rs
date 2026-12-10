@@ -526,11 +526,15 @@ impl ProcessRegistry {
         )
     }
     pub(super) fn prepare_stop(&self, owner: &str, identity: &str) -> Result<PreparedStop> {
-        let mut selected_identity = identity.to_owned();
+        let mut prepared = PreparedStop {
+            identity: identity.to_owned(),
+            record: None,
+        };
         for (id, record) in self.records.lock().unwrap().iter() {
             let r = record.lock().unwrap();
             if r.identity == identity || id == identity {
-                selected_identity = r.identity.clone();
+                prepared.identity = r.identity.clone();
+                prepared.record = Some(record.clone());
                 if r.owner != owner {
                     return Err(super::errors::rejection_with_message(
                         utils::mcp_error::Category::Permission,
@@ -543,13 +547,11 @@ impl ProcessRegistry {
                     );
                 }
                 if !matches!(r.state.as_str(), "running" | "unknown") {
-                    return Ok(PreparedStop::Stopped(
-                        json!({"identity":r.identity,"stop_requested":false,"stopped":true,"state":r.state}),
-                    ));
+                    return Ok(prepared);
                 }
             }
         }
-        let identity = selected_identity.as_str();
+        let identity = prepared.identity.as_str();
         let o = safe_observation(pid_from(identity).map_err(super::environment::preflight_error)?)
             .map_err(super::environment::preflight_error)?;
         if o.identity != identity {
@@ -558,21 +560,27 @@ impl ProcessRegistry {
                 "process_identity_changed",
             ));
         }
-        Ok(PreparedStop::Process(selected_identity))
+        Ok(prepared)
     }
 }
 
-pub(super) enum PreparedStop {
-    Stopped(Value),
-    Process(String),
+pub(super) struct PreparedStop {
+    identity: String,
+    record: Option<Arc<Mutex<Record>>>,
 }
 
 impl PreparedStop {
     pub(super) fn signal(self, force: bool) -> Result<(Value, Option<OwnedFd>)> {
-        let identity = match self {
-            Self::Stopped(result) => return Ok((result, None)),
-            Self::Process(identity) => identity,
-        };
+        let identity = self.identity;
+        if let Some(record) = self.record {
+            let r = record.lock().unwrap();
+            if !matches!(r.state.as_str(), "running" | "unknown") {
+                return Ok((
+                    json!({"identity":identity,"stop_requested":false,"stopped":true,"state":r.state}),
+                    None,
+                ));
+            }
+        }
         let (fd, sent) =
             signal_identity_handle(&identity, if force { libc::SIGKILL } else { libc::SIGTERM })?;
         Ok((
@@ -691,6 +699,49 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn managed_stop_reports_natural_exit_after_preparation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let shell = Path::new("/bin/sh").canonicalize().unwrap();
+        let registry = ProcessRegistry::default();
+        let run = registry
+            .run(
+                "alice",
+                &shell,
+                &[
+                    "-c".into(),
+                    "while [ ! -f finish ]; do sleep 0.01; done".into(),
+                ],
+                &root,
+                60,
+            )
+            .await
+            .unwrap();
+        let id = run["run_id"].as_str().unwrap();
+        let identity = run["identity"].as_str().unwrap();
+        let _cleanup = TestProcessCleanup::new(identity).unwrap();
+        let prepared = registry.prepare_stop("alice", id).unwrap();
+
+        std::fs::write(root.join("finish"), "").unwrap();
+        let output = registry
+            .wait_output(
+                "alice",
+                id,
+                tokio::time::Instant::now() + Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+        assert_eq!(output["state"], "exited");
+
+        let (result, handle) = prepared.signal(false).unwrap();
+        assert!(handle.is_none());
+        assert_eq!(
+            result,
+            json!({"identity":identity,"stop_requested":false,"stopped":true,"state":"exited"})
+        );
     }
 
     #[tokio::test]
