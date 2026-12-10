@@ -1,16 +1,14 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::{Context, ensure};
+use anyhow::Context;
 use serde::Serialize;
-use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use utils::mcp_error::Category;
+use serde_json::Value;
 
-use super::{Run, TRACKING_BYTES, Tokens, Uuid, errors};
+use super::{Run, TRACKING_BYTES, Tokens};
 
 pub(super) const PAGE_BYTES: usize = 128 * 1024;
-// Reserve space for the bounded totals, status, cursor and array/map delimiters.
-const PAGE_ENVELOPE_BYTES: usize = 1024;
+// JSON envelope, separators and the numeric cursor.
+pub(super) const PAGE_ENVELOPE_BYTES: usize = 128;
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
 pub(super) struct KnownTokens {
@@ -48,197 +46,80 @@ impl From<Tokens> for KnownTokens {
     }
 }
 
-pub(super) fn invalid_cursor() -> anyhow::Error {
-    errors::rejection_with_message(
-        Category::Validation,
-        "Invalid or stale usage cursor; restart without cursor",
-    )
-}
-
-pub(super) struct Cursor {
-    pub(super) selection: String,
-    revision: String,
-    pub(super) offset: usize,
-}
-
-impl Cursor {
-    pub(super) fn parse(input: &str) -> anyhow::Result<Self> {
-        ensure!(input.len() <= 160, invalid_cursor());
-        let mut parts = input.split('.');
-        let (Some("1"), Some(selection), Some(revision), Some(offset), None) = (
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-            parts.next(),
-        ) else {
-            return Err(invalid_cursor());
-        };
-        let offset = offset.parse().map_err(|_| invalid_cursor())?;
-        ensure!(
-            selection.len() == 64 && revision.len() == 64 && offset > 0,
-            invalid_cursor()
-        );
-        Ok(Self {
-            selection: selection.to_owned(),
-            revision: revision.to_owned(),
-            offset,
-        })
-    }
-}
-
-#[derive(Serialize)]
-struct Missing<'a> {
-    #[serde(flatten)]
-    run: &'a Run,
-    attempt_id: Option<Uuid>,
-    reason: &'static str,
-}
-
-pub(super) struct Page {
-    offset: usize,
-    rows: usize,
-    bytes: usize,
-    revision: Sha256,
-    streams: Vec<Value>,
-    missing: Vec<Value>,
-    models: BTreeMap<String, KnownTokens>,
+#[derive(Default, Serialize)]
+pub(super) struct RunUsage {
+    known_tokens: Option<KnownTokens>,
+    parent_known_tokens: Option<KnownTokens>,
+    child_known_tokens: Option<KnownTokens>,
+    known_tokens_by_model: BTreeMap<String, KnownTokens>,
+    missing_reasons: BTreeSet<&'static str>,
+    #[serde(skip)]
     model_bytes: usize,
-    model_page: BTreeMap<String, KnownTokens>,
-    total: KnownTokens,
-    parent: KnownTokens,
-    more: bool,
 }
 
-impl Page {
-    pub(super) fn new(offset: usize) -> Self {
-        Self {
-            offset,
-            rows: 0,
-            bytes: PAGE_ENVELOPE_BYTES,
-            revision: Sha256::new(),
-            streams: Vec::new(),
-            missing: Vec::new(),
-            models: BTreeMap::new(),
-            model_bytes: 0,
-            model_page: BTreeMap::new(),
-            total: KnownTokens::default(),
-            parent: KnownTokens::default(),
-            more: false,
-        }
+impl RunUsage {
+    pub(super) fn missing(&mut self, reason: &'static str) {
+        self.missing_reasons.insert(reason);
     }
 
     pub(super) fn count(
         &mut self,
         tokens: KnownTokens,
-        parent: bool,
+        role: Option<&str>,
         model: Option<&str>,
-    ) -> anyhow::Result<bool> {
-        self.total.add(tokens)?;
-        if parent {
-            self.parent.add(tokens)?;
+    ) -> anyhow::Result<()> {
+        self.known_tokens.get_or_insert_default().add(tokens)?;
+        match role {
+            Some("parent") => self
+                .parent_known_tokens
+                .get_or_insert_default()
+                .add(tokens)?,
+            Some("child") => self
+                .child_known_tokens
+                .get_or_insert_default()
+                .add(tokens)?,
+            _ => self.missing("thread_role_unverified"),
         }
-        let model = model.unwrap_or("unknown");
-        let mut tracked = true;
-        if model != "unknown" && !self.models.contains_key(model) {
-            let bytes = model.len() + 128;
-            tracked = self.model_bytes + bytes <= TRACKING_BYTES;
-            if tracked {
+        let mut bucket = model.unwrap_or("unknown");
+        if bucket != "unknown" && !self.known_tokens_by_model.contains_key(bucket) {
+            let bytes = bucket.len() + 128;
+            if self.model_bytes + bytes <= TRACKING_BYTES {
                 self.model_bytes += bytes;
+            } else {
+                bucket = "unknown";
+                self.missing("model_breakdown_budget_exceeded");
             }
         }
-        let bucket = if tracked { model } else { "unknown" };
-        self.models
+        self.known_tokens_by_model
             .entry(bucket.to_owned())
             .or_default()
             .add(tokens)?;
-        Ok(tracked)
+        Ok(())
     }
 
-    fn entry(&mut self, kind: u8, row: &impl Serialize) -> anyhow::Result<bool> {
-        let bytes = serde_json::to_vec(row)?;
-        self.revision.update([kind]);
-        self.revision.update((bytes.len() as u64).to_be_bytes());
-        self.revision.update(&bytes);
-        self.rows += 1;
-        if self.rows <= self.offset || self.more {
-            return Ok(false);
-        }
-        let bytes = bytes.len() + 1;
-        if self.bytes + bytes > PAGE_BYTES {
-            self.more = true;
-            return Ok(false);
-        }
-        self.bytes += bytes;
-        Ok(true)
-    }
-
-    pub(super) fn stream(&mut self, run: &Run, row: Value) -> anyhow::Result<()> {
+    pub(super) fn row(mut self, run: &Run, budget: usize) -> anyhow::Result<(Value, usize)> {
         #[derive(Serialize)]
-        struct Detail<'a> {
+        struct Row<'a> {
             #[serde(flatten)]
             run: &'a Run,
             #[serde(flatten)]
-            row: Value,
+            usage: &'a RunUsage,
         }
-        let row = Detail { run, row };
-        if self.entry(0, &row)? {
-            self.streams.push(serde_json::to_value(row)?);
-        }
-        Ok(())
-    }
 
-    pub(super) fn missing(
-        &mut self,
-        run: &Run,
-        attempt_id: Option<Uuid>,
-        reason: &'static str,
-    ) -> anyhow::Result<()> {
-        let row = Missing {
-            run,
-            attempt_id,
-            reason,
-        };
-        if self.entry(1, &row)? {
-            self.missing.push(serde_json::to_value(row)?);
-        }
-        Ok(())
-    }
-
-    pub(super) fn finish(
-        mut self,
-        selection: String,
-        cursor: Option<Cursor>,
-    ) -> anyhow::Result<Value> {
-        for (model, tokens) in std::mem::take(&mut self.models) {
-            // A one-entry object is at least as large as this entry in the final map.
-            if self.entry(2, &BTreeMap::from([(&model, tokens)]))? {
-                self.model_page.insert(model, tokens);
+        let mut row = serde_json::to_value(Row { run, usage: &self })?;
+        let mut bytes = serde_json::to_vec(&row)?.len();
+        if bytes > budget {
+            // A Run is indivisible. Keep its totals and report why the model
+            // breakdown cannot fit even on a page of its own.
+            self.known_tokens_by_model.clear();
+            if let Some(total) = self.known_tokens {
+                self.known_tokens_by_model
+                    .insert("unknown".to_owned(), total);
             }
+            self.missing("model_breakdown_budget_exceeded");
+            row = serde_json::to_value(Row { run, usage: &self })?;
+            bytes = serde_json::to_vec(&row)?.len();
         }
-        self.revision
-            .update(serde_json::to_vec(&(self.total, self.parent))?);
-        let revision = format!("{:x}", self.revision.finalize());
-        if let Some(cursor) = cursor {
-            ensure!(
-                cursor.revision == revision && cursor.offset < self.rows,
-                invalid_cursor()
-            );
-        }
-        let returned = self.streams.len() + self.missing.len() + self.model_page.len();
-        ensure!(
-            !self.more || returned > 0,
-            "Usage page row exceeds the response byte budget"
-        );
-        let next = self
-            .more
-            .then(|| format!("1.{selection}.{revision}.{}", self.offset + returned));
-        Ok(json!({
-            "completeness":"partial",
-            "reason":"Only usage supported by recorded evidence is included",
-            "known_tokens":self.total.present(),"parent_known_tokens":self.parent.present(),
-            "known_tokens_by_model":self.model_page,"streams":self.streams,"missing":self.missing,
-            "has_more":self.more,"next_cursor":next
-        }))
+        Ok((row, bytes))
     }
 }

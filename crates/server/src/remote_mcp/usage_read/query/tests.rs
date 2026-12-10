@@ -11,7 +11,7 @@ use executors::runtime::{
 use serde_json::Value;
 use tempfile::TempDir;
 
-use super::{page::PAGE_BYTES, *};
+use super::*;
 use crate::remote_mcp::runtime_write_tests::{fixture, insert_run};
 
 async fn create_run(remote: &Remote, project: Option<Uuid>) -> Uuid {
@@ -214,18 +214,26 @@ async fn authorization_covers_the_entire_selection_before_audit_io() {
     )
     .await
     .unwrap();
-    assert_eq!(
-        answer["known_tokens"],
-        json!({"input":9,"cached":3,"output":6})
-    );
     let find = |id| {
-        answer["streams"]
+        answer["runs"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|r| r["run_id"] == json!(id))
+            .find(|row| row["run_id"] == json!(id))
             .unwrap()
     };
+    assert!(answer.get("known_tokens").is_none() && answer.get("streams").is_none());
+    for run in [target.agent_run_id, foreign, standalone] {
+        assert_eq!(
+            find(run)["known_tokens"],
+            json!({"input":3,"cached":1,"output":2})
+        );
+        assert_eq!(find(run)["child_known_tokens"], find(run)["known_tokens"]);
+        assert_eq!(
+            find(run)["known_tokens_by_model"]["fixture-model"],
+            find(run)["known_tokens"]
+        );
+    }
     assert_eq!(
         find(target.agent_run_id)["workspace_id"],
         json!(target.workspace_id)
@@ -235,7 +243,7 @@ async fn authorization_covers_the_entire_selection_before_audit_io() {
 }
 
 #[tokio::test]
-async fn large_request_pages_are_complete_and_stale_continuations_are_rejected() {
+async fn run_pages_are_independent_and_reauthorize_all_runs() {
     let (mut remote, _, _, target, _) = fixture().await;
     let temp = TempDir::new().unwrap();
     let project = Uuid::new_v4();
@@ -243,94 +251,61 @@ async fn large_request_pages_are_complete_and_stale_continuations_are_rejected()
     std::sync::Arc::make_mut(&mut remote.config)
         .project_ids
         .insert(project);
-    let paths = [
-        write_attempt(
-            &remote,
-            &temp,
-            target.agent_run_id,
-            1,
-            0,
-            codex_threads(410),
-        )
-        .await,
-        write_attempt(&remote, &temp, foreign, 1, 0, codex_threads(1)).await,
-    ];
-    let root = || temp.path().to_path_buf();
     let ids = [target.agent_run_id, foreign];
-    let first = call_in_root(&remote, json!({"run_ids":ids}), root())
-        .await
-        .unwrap();
-    assert_eq!(first["has_more"], true);
-    let saved = first["next_cursor"].clone();
-    let mut current = first;
-    let mut threads = std::collections::BTreeSet::new();
-    loop {
-        assert!(serde_json::to_vec(&current).unwrap().len() <= PAGE_BYTES);
-        assert_eq!(
-            current["known_tokens"],
-            json!({"input":1233,"cached":411,"output":822})
+    let mut paths = std::collections::HashMap::new();
+    for id in ids {
+        paths.insert(
+            id,
+            write_attempt(&remote, &temp, id, 1, 0, codex_threads(1)).await,
         );
-        for row in current["streams"].as_array().unwrap() {
-            assert!(threads.insert((row["run_id"].to_string(), row["thread_id"].to_string())));
-        }
-        if current["has_more"] == false {
-            break;
-        }
-        current = call_in_root(
-            &remote,
-            json!({"run_ids":[ids[1],ids[0]],"cursor":current["next_cursor"]}),
-            root(),
-        )
-        .await
-        .unwrap();
     }
-    assert_eq!(threads.len(), 411);
-    assert_eq!(
-        current["known_tokens_by_model"]["fixture-model"],
-        current["known_tokens"]
+    let root = || AuditRoot::from(temp.path().to_path_buf());
+    let page = |remote, args, audit| async move {
+        scan_runs(remote, args, audit, &CancellationToken::new(), 630).await
+    };
+    let first = page(&remote, json!({"run_ids":ids}), root()).await.unwrap();
+    assert_eq!(first["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(first["next_cursor"], 1);
+    let first_id: Uuid = serde_json::from_value(first["runs"][0]["run_id"].clone()).unwrap();
+    let second_id = *ids.iter().find(|&&id| id != first_id).unwrap();
+
+    // Corrupt the first Run after returning it. Continuation only reads the
+    // second Session; a new request for the first still rejects its partial audit.
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&paths[&first_id])
+        .unwrap();
+    file.set_len(file.metadata().unwrap().len() - 1).unwrap();
+    let audit = root();
+    let reads = audit.reads.clone();
+    let args = json!({"run_ids":[ids[1],ids[0]],"cursor":first["next_cursor"]});
+    let second = page(&remote, args.clone(), audit).await.unwrap();
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    assert_eq!(second["runs"][0]["run_id"], json!(second_id));
+    assert_eq!(second["runs"][0]["known_tokens"]["input"], 3);
+    assert!(second["next_cursor"].is_null());
+    assert!(
+        page(&remote, json!({"run_ids":ids,"cursor":2}), root())
+            .await
+            .is_err()
     );
-    assert!(current["next_cursor"].is_null());
-    for (ids, cursor) in [
-        (vec![ids[0]], saved.clone()),
-        (ids.to_vec(), json!("malformed")),
-    ] {
-        assert!(
-            call_in_root(&remote, json!({"run_ids":ids,"cursor":cursor}), root())
-                .await
-                .is_err()
-        );
-    }
+
     let mut restricted = remote.clone();
     std::sync::Arc::make_mut(&mut restricted.config)
         .project_ids
         .remove(&project);
-    let audit = AuditRoot::from(root());
+    let audit = root();
     let reads = audit.reads.clone();
-    assert!(
-        call_in_root(&restricted, json!({"run_ids":ids,"cursor":saved}), audit)
-            .await
-            .is_err()
-    );
+    assert!(page(&restricted, args, audit).await.is_err());
     assert_eq!(reads.load(Ordering::Relaxed), 0);
 
-    // A damaged final frame must never publish the usage from earlier frames.
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .open(&paths[0])
-        .unwrap();
-    file.set_len(file.metadata().unwrap().len() - 1).unwrap();
-    assert!(
-        call_in_root(&remote, json!({"run_ids":ids,"cursor":saved}), root())
-            .await
-            .is_err()
-    );
-    let changed = call_in_root(&remote, json!({"run_ids":ids}), root())
+    let damaged = page(&remote, json!({"run_ids":[first_id]}), root())
         .await
         .unwrap();
-    assert_eq!(changed["missing"][0]["reason"], "audit_integrity_failed");
+    assert!(damaged["runs"][0]["known_tokens"].is_null());
     assert_eq!(
-        changed["known_tokens"],
-        json!({"input":3,"cached":1,"output":2})
+        damaged["runs"][0]["missing_reasons"],
+        json!(["audit_integrity_failed"])
     );
 }
 
@@ -347,31 +322,57 @@ async fn long_history_and_more_than_twenty_attempts_keep_verified_usage() {
     }
     for (index, &run) in runs.iter().enumerate() {
         for number in 1..=5 {
-            // Separate fresh child IDs so a prior audit cannot prove that a purported
-            // fresh child already existed. The one selected stream with usage is first.
             let mut event = Vec::new();
             if index == 0 && number == 1 {
                 event.extend(codex_threads(1));
+            } else if index == 0 && number == 2 {
+                // This first increment needs the predecessor's terminal value.
+                event.push((NativeAuditChannel::Stdout, json!({
+                    "method":"thread/tokenUsage/updated","params":{"threadId":"child-0","tokenUsage":{
+                        "total":{"inputTokens":5,"cachedInputTokens":1,"outputTokens":3,"totalTokens":8},
+                        "last":{"inputTokens":2,"cachedInputTokens":0,"outputTokens":1,"totalTokens":3}
+                    }}
+                })));
             }
-            write_attempt(
-                &remote,
-                &root,
-                run,
-                number,
-                (index as i64 * 5 + number) * 10,
-                event,
-            )
-            .await;
+            let position = if index == 10 && number == 5 {
+                54
+            } else {
+                index as i64 * 5 + number
+            };
+            write_attempt(&remote, &root, run, number, position * 10, event).await;
         }
     }
-    let answer = call_in_root(&remote, json!({"run_ids":runs}), root.path().to_path_buf())
+    let audit = AuditRoot::from(root.path().to_path_buf());
+    let reads = audit.reads.clone();
+    let answer = call_in_root(&remote, json!({"run_ids":runs}), audit)
         .await
         .unwrap();
-    assert_eq!(answer["streams"].as_array().unwrap().len(), 1);
-    assert_eq!(answer["missing"].as_array().unwrap().len(), 54);
+    assert_eq!(reads.load(Ordering::Relaxed), 55);
+    let rows = answer["runs"].as_array().unwrap();
+    assert_eq!(rows.len(), 11);
+    let first = rows
+        .iter()
+        .find(|row| row["run_id"] == json!(target.agent_run_id))
+        .unwrap();
     assert_eq!(
-        answer["known_tokens"],
-        json!({"input":3,"cached":1,"output":2})
+        first["known_tokens"],
+        json!({"input":5,"cached":1,"output":3})
+    );
+    let last = rows
+        .iter()
+        .find(|row| row["run_id"] == json!(runs[10]))
+        .unwrap();
+    assert!(
+        last["missing_reasons"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("overlapping_attempt"))
+    );
+    assert!(
+        rows.iter()
+            .filter(|row| row["known_tokens"].is_null())
+            .count()
+            == 10
     );
 }
 
@@ -386,6 +387,9 @@ async fn claude_counts_audited_turn_usage_without_session_totals() {
         ("follow_up", reference("different"), "native", false),
         ("follow_up", reference("native"), "different", false),
         ("follow_up", Value::Null, "native", false),
+        ("review", Value::Null, "native", true),
+        ("review", reference("native"), "native", true),
+        ("review", reference("native"), "different", false),
     ];
     let mut runs = Vec::new();
     for (index, (intent, provider_session, result_session, attributed)) in
@@ -439,28 +443,29 @@ async fn claude_counts_audited_turn_usage_without_session_totals() {
     let answer = call_in_root(&remote, json!({"run_ids":ids}), root.path().to_path_buf())
         .await
         .unwrap();
-    let expected = json!({"input":16,"cached":6,"output":4});
-    assert_eq!(answer["known_tokens"], expected);
-    assert_eq!(answer["parent_known_tokens"], expected);
-    assert_eq!(answer["known_tokens_by_model"], json!({"unknown":expected}));
-    let streams = answer["streams"].as_array().unwrap();
-    assert_eq!(streams.len(), 2);
+    let expected = json!({"input":8,"cached":3,"output":2});
+    let rows = answer["runs"].as_array().unwrap();
+    assert_eq!(rows.len(), runs.len());
     for (run, attributed) in runs {
-        assert_eq!(
-            streams.iter().any(|row| row["run_id"] == json!(run)),
-            attributed
-        );
-        let reason = if attributed {
-            "claude_model_usage_unverified"
+        let row = rows.iter().find(|row| row["run_id"] == json!(run)).unwrap();
+        assert!(row["child_known_tokens"].is_null());
+        if attributed {
+            assert_eq!(row["known_tokens"], expected);
+            assert_eq!(row["parent_known_tokens"], expected);
+            assert_eq!(row["known_tokens_by_model"], json!({"unknown":expected}));
+            assert_eq!(
+                row["missing_reasons"],
+                json!([
+                    "claude_child_usage_unverified",
+                    "claude_model_usage_unverified"
+                ])
+            );
         } else {
-            "claude_run_usage_unverified"
-        };
-        assert!(
-            answer["missing"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|row| { row["run_id"] == json!(run) && row["reason"] == reason })
-        );
+            assert!(row["known_tokens"].is_null());
+            assert_eq!(
+                row["missing_reasons"],
+                json!(["claude_run_usage_unverified"])
+            );
+        }
     }
 }

@@ -1955,15 +1955,16 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
             .unwrap();
         let usage = &usage["result"]["structuredContent"];
         assert_eq!(
-            usage["missing"][0]["workspace_id"],
+            usage["runs"][0]["workspace_id"],
             json!(usage_workspace),
             "{face}: {usage}"
         );
         assert_eq!(
-            usage["missing"][0]["reason"], "no_attempt",
+            usage["runs"][0]["missing_reasons"],
+            json!(["no_attempt"]),
             "{face}: {usage}"
         );
-        assert!(usage["known_tokens"].is_null());
+        assert!(usage["runs"][0]["known_tokens"].is_null());
         for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
             assert!(!publishes(retired), "{face} still lists {retired}");
             let response = tool_request()

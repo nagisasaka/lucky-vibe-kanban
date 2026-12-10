@@ -22,14 +22,14 @@ const MAX_THREADS_PER_STREAM: usize = 256;
 struct Args {
     /// Non-empty list of distinct LVK Run UUIDs.
     run_ids: Vec<Uuid>,
-    /// Repeat the same Run IDs with the previous next_cursor.
-    cursor: Option<String>,
+    /// Repeat the same Run IDs with the previous numeric next_cursor.
+    cursor: Option<usize>,
 }
 
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
         "get_token_usage",
-        "Read recorded Run token usage, including parent, child and model attribution where available. Claude Code returns only parent-turn usage; model and child-agent breakdowns are unknown. Usage is partial. Totals cover the requested Runs; use next_cursor to continue the breakdown. For provider account quota, use get_provider_usage.",
+        "Compare recorded token usage by Run. Each row includes partial totals, parent, child and model usage where known, and missing reasons. Claude Code returns only parent-turn usage; model and child-agent usage are unknown. Use next_cursor with the same Run IDs for more Runs. For provider account quota, use get_provider_usage.",
     )
 }
 
@@ -376,9 +376,6 @@ fn audit_range(
         finished.unwrap_or(audit_end).max(audit_end),
     ))
 }
-fn ranges_overlap(a: (f64, f64), b: (f64, f64)) -> bool {
-    a.0 <= b.1 && b.0 <= a.1
-}
 
 #[derive(Default)]
 struct CodexScan {
@@ -650,8 +647,6 @@ mod tests {
             audit_range(Some(105.0), None, None, 100.0, 110.0),
             Err("sql_manifest_time_conflict")
         );
-        assert!(ranges_overlap((0.0, 10.0), (9.0, 20.0)));
-        assert!(!ranges_overlap((0.0, 10.0), (11.0, 20.0)));
     }
 
     #[test]
@@ -753,7 +748,7 @@ mod tests {
         let base = json!({"run_ids":[target.agent_run_id]});
         let result = call(&remote, base.clone(), &cancel).await.unwrap();
         assert_eq!(result["completeness"], "partial");
-        assert!(result["known_tokens"].is_null());
+        assert!(result["runs"][0]["known_tokens"].is_null());
         for removed in [
             "rate_version",
             "rate_retrieved_at",
@@ -832,9 +827,8 @@ mod tests {
         let r = call_in_root(&remote, json!({"run_ids":[r493]}), root.clone())
             .await
             .unwrap();
-        assert_eq!(r["streams"].as_array().unwrap().len(), 2);
         assert_eq!(
-            r["known_tokens"],
+            r["runs"][0]["known_tokens"],
             json!({"input":91028,"cached":57472,"output":67})
         );
         let ids: Vec<Uuid> = [
@@ -849,16 +843,11 @@ mod tests {
         let combined = call_in_root(&remote, json!({"run_ids":ids}), root.clone())
             .await
             .unwrap();
-        assert_eq!(
-            combined["known_tokens"],
-            json!({"input":27540911,"cached":27215360,"output":47903})
-        );
+        let rows = combined["runs"].as_array().unwrap();
+        assert_eq!(rows.len(), ids.len());
         let mut total = Tokens::default();
-        for id in ids {
-            let one = call_in_root(&remote, json!({"run_ids":[id]}), root.clone())
-                .await
-                .unwrap();
-            let v = &one["known_tokens"];
+        for row in rows {
+            let v = &row["known_tokens"];
             total
                 .add(Tokens {
                     input: v["input"].as_u64().unwrap(),
@@ -869,7 +858,7 @@ mod tests {
         }
         assert_eq!(
             serde_json::to_value(total).unwrap(),
-            combined["known_tokens"]
+            json!({"input":27540911,"cached":27215360,"output":47903})
         );
     }
 }

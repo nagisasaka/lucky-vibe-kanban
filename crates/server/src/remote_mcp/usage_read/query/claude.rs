@@ -26,8 +26,10 @@ impl ClaudeScan {
                     .filter(|value| value["executor_config"]["executor"] == "CLAUDE_CODE")
                     .and_then(|value| {
                         match (value["intent"].as_str(), value.get("provider_session")) {
-                            (Some("initial"), Some(Value::Null)) => Some(Launch::Initial),
-                            (Some("follow_up"), Some(reference)) => {
+                            (Some("initial" | "review"), Some(Value::Null)) => {
+                                Some(Launch::Initial)
+                            }
+                            (Some("follow_up" | "review"), Some(reference)) => {
                                 safe_id(&reference["provider_session_id"])
                                     .map(|id| Launch::FollowUp(id.to_owned()))
                             }

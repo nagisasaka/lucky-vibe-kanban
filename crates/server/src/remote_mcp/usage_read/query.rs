@@ -2,28 +2,26 @@ use std::{io, path::PathBuf};
 
 use anyhow::ensure;
 use executors::runtime::{
-    NativeAuditError, NativeAuditIntegrityStatus, NativeAuditManifest, NativeAuditReader,
+    NativeAuditError, NativeAuditFrame, NativeAuditManifest, NativeAuditReader,
 };
-use futures_util::TryStreamExt;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-use sqlx::{Row, SqliteConnection};
+use sqlx::SqliteConnection;
 use tokio_util::sync::CancellationToken;
 use utils::mcp_error::Category;
 
 use super::{
     Args, CodexScan, Stream, Tokens, Uuid, apply_boundary, attributable, audit_range, json, only,
-    ranges_overlap, safe_id, valid_id,
+    safe_id, valid_id,
 };
 use crate::remote_mcp::{Remote, errors, read::arguments};
 
 mod claude;
+mod history;
 mod page;
 
 use claude::ClaudeScan;
-use page::{Cursor, KnownTokens, Page, invalid_cursor};
-
-const MANIFEST_BYTES: usize = 1024 * 1024;
+use history::History;
+use page::{PAGE_BYTES, PAGE_ENVELOPE_BYTES, RunUsage};
 const FRAME_BYTES: usize = 32 * 1024 * 1024;
 const TRACKING_BYTES: usize = 32 * 1024 * 1024;
 
@@ -37,6 +35,7 @@ pub(in crate::remote_mcp) async fn call(
         value,
         utils::assets::asset_dir_path()?.into(),
         request_cancel,
+        PAGE_BYTES,
     )
     .await
 }
@@ -47,7 +46,14 @@ pub(super) async fn call_in_root(
     value: serde_json::Value,
     root: impl Into<AuditRoot>,
 ) -> anyhow::Result<serde_json::Value> {
-    scan_runs(remote, value, root.into(), &CancellationToken::new()).await
+    scan_runs(
+        remote,
+        value,
+        root.into(),
+        &CancellationToken::new(),
+        PAGE_BYTES,
+    )
+    .await
 }
 
 async fn scan_runs(
@@ -55,6 +61,7 @@ async fn scan_runs(
     value: serde_json::Value,
     root: AuditRoot,
     request_cancel: &CancellationToken,
+    page_bytes: usize,
 ) -> anyhow::Result<serde_json::Value> {
     let mut args: Args = arguments(value)?;
     args.run_ids.sort_unstable();
@@ -62,26 +69,53 @@ async fn scan_runs(
         !args.run_ids.is_empty() && !args.run_ids.windows(2).any(|pair| pair[0] == pair[1]),
         errors::rejection_with_message(Category::Validation, "Select distinct Run IDs")
     );
-    let mut hash = Sha256::new();
-    for id in &args.run_ids {
-        hash.update(id.as_bytes());
-    }
-    let selection = format!("{:x}", hash.finalize());
-    let cursor = args.cursor.as_deref().map(Cursor::parse).transpose()?;
-    if let Some(cursor) = &cursor {
-        ensure!(cursor.selection == selection, invalid_cursor());
-    }
-
+    let offset = args.cursor.unwrap_or(0);
+    ensure!(
+        offset < args.run_ids.len(),
+        errors::rejection_with_message(
+            Category::Validation,
+            "Usage cursor is outside the Run list"
+        )
+    );
     let cancel = request_cancel.child_token();
     let _cancel_on_drop = cancel.clone().drop_guard();
     let mut transaction = remote.pool.begin().await?;
-    let runs = resolve_runs(remote, &mut transaction, args.run_ids, &cancel).await?;
-    let mut page = Page::new(cursor.as_ref().map_or(0, |cursor| cursor.offset));
-    for run in &runs {
-        collect_run(&mut transaction, &root, run, &cancel, &mut page).await?;
+    let mut runs = resolve_runs(remote, &mut transaction, args.run_ids, &cancel).await?;
+    // A stable order also keeps each Session's history together in memory.
+    runs.sort_unstable_by_key(|run| (run.session_id, run.run_id));
+    let mut history = None;
+    let mut rows = Vec::new();
+    let mut bytes = PAGE_ENVELOPE_BYTES;
+    for run in &runs[offset..] {
+        check_cancel(&cancel)?;
+        let mut usage = RunUsage::default();
+        if matches!(run.provider.as_str(), "codex" | "claude_code") {
+            if history.as_ref().is_none_or(|(id, _)| *id != run.session_id) {
+                history = Some((
+                    run.session_id,
+                    History::read(&mut transaction, &root, run.session_id, &cancel).await?,
+                ));
+            }
+            let (_, history) = history.as_ref().expect("history was just loaded");
+            collect_run(history, run, &cancel, &mut usage).await?;
+        } else {
+            usage.missing("unsupported_provider");
+        }
+        let (row, size) = usage.row(run, page_bytes - PAGE_ENVELOPE_BYTES - 1)?;
+        if bytes + size + 1 > page_bytes {
+            ensure!(
+                !rows.is_empty(),
+                "Run usage row exceeds the response byte budget"
+            );
+            break;
+        }
+        bytes += size + 1;
+        rows.push(row);
     }
     transaction.commit().await?;
-    page.finish(selection, cursor)
+    let end = offset + rows.len();
+    let next = (end < runs.len()).then_some(end);
+    Ok(json!({"runs":rows,"completeness":"partial","has_more":next.is_some(),"next_cursor":next}))
 }
 
 #[derive(Serialize)]
@@ -127,50 +161,6 @@ async fn resolve_runs(
     Ok(runs)
 }
 
-#[derive(sqlx::FromRow)]
-struct Attempt {
-    id: Uuid,
-    attempt_number: i64,
-    integrity_status: Option<String>,
-    reserved: Option<f64>,
-    started: Option<f64>,
-    finished: Option<f64>,
-}
-
-const ATTEMPTS: &str = "SELECT a.id,a.attempt_number,n.integrity_status,
-        (julianday(a.created_at)-2440587.5)*86400.0 AS reserved,
-        (julianday(a.started_at)-2440587.5)*86400.0 AS started,
-        (julianday(a.finished_at)-2440587.5)*86400.0 AS finished
-     FROM agent_run_attempts a LEFT JOIN native_audit_streams n ON n.run_attempt_id=a.id
-     WHERE a.agent_run_id=? AND a.attempt_number>? ORDER BY a.attempt_number LIMIT 1";
-
-async fn collect_run(
-    conn: &mut SqliteConnection,
-    root: &AuditRoot,
-    run: &Run,
-    cancel: &CancellationToken,
-    page: &mut Page,
-) -> anyhow::Result<()> {
-    let mut after = 0;
-    loop {
-        check_cancel(cancel)?;
-        let Some(attempt) = sqlx::query_as::<_, Attempt>(ATTEMPTS)
-            .bind(run.run_id)
-            .bind(after)
-            .fetch_optional(&mut *conn)
-            .await?
-        else {
-            if after == 0 {
-                page.missing(run, None, "no_attempt")?;
-            }
-            break;
-        };
-        after = attempt.attempt_number;
-        collect_attempt(conn, root, run, &attempt, cancel, page).await?;
-    }
-    Ok(())
-}
-
 #[derive(Clone)]
 pub(super) struct AuditRoot {
     path: PathBuf,
@@ -188,90 +178,52 @@ impl From<PathBuf> for AuditRoot {
     }
 }
 
+#[derive(Clone)]
 struct Bundle {
     dir: PathBuf,
     manifest: NativeAuditManifest,
 }
 
 impl Bundle {
-    async fn read(
-        root: &AuditRoot,
-        session: Uuid,
-        run: Uuid,
-        attempt: Uuid,
+    async fn scan<T: Send + 'static>(
+        &self,
         cancel: &CancellationToken,
-    ) -> anyhow::Result<Result<Self, NativeAuditError>> {
-        let root = root.clone();
+        mut state: T,
+        mut observe: impl FnMut(&mut T, NativeAuditFrame, &[u8]) -> Result<(), NativeAuditError>
+        + Send
+        + 'static,
+    ) -> anyhow::Result<Result<T, NativeAuditError>> {
+        let bundle = self.clone();
         let cancel = cancel.clone();
         Ok(tokio::task::spawn_blocking(move || {
-            check_cancel(&cancel)?;
-            #[cfg(test)]
-            root.reads
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir = root.path.join(utils::native_audit::attempt_relative_dir(
-                session, run, attempt,
-            ));
-            let manifest = NativeAuditReader::read_manifest(&dir, MANIFEST_BYTES)?;
-            Ok(Self { dir, manifest })
+            NativeAuditReader::visit_frames(
+                &bundle.dir,
+                &bundle.manifest,
+                FRAME_BYTES,
+                || check_cancel(&cancel),
+                |frame, bytes| observe(&mut state, frame, bytes),
+            )?;
+            Ok(state)
         })
         .await?)
-    }
-
-    fn matches(&self, session: Uuid, run: Uuid, attempt: Uuid, provider: &str) -> bool {
-        self.manifest.session_id == session
-            && self.manifest.agent_run_id == run
-            && self.manifest.run_attempt_id == attempt
-            && self.manifest.provider_id == provider
     }
 
     async fn codex(
-        self,
+        &self,
         cancel: &CancellationToken,
     ) -> anyhow::Result<Result<Stream, NativeAuditError>> {
-        let cancel = cancel.clone();
-        Ok(tokio::task::spawn_blocking(move || {
-            let mut scan = CodexScan::default();
-            scan.stream.memory_remaining = Some(TRACKING_BYTES);
-            scan.stream.started_at = Some(self.manifest.created_at);
-            scan.stream.closed_at = self.manifest.closed_at;
-            NativeAuditReader::visit_frames(
-                &self.dir,
-                &self.manifest,
-                FRAME_BYTES,
-                || check_cancel(&cancel),
-                |frame, bytes| {
-                    scan.observe(&frame.channel, frame.timestamp, bytes);
-                    if scan.stream.thread_limit_reached {
-                        return Err(NativeAuditError::ReadBudgetExceeded);
-                    }
-                    Ok(())
-                },
-            )?;
-            Ok(scan.stream)
-        })
-        .await?)
-    }
-
-    async fn claude(
-        self,
-        cancel: &CancellationToken,
-    ) -> anyhow::Result<Result<Option<KnownTokens>, NativeAuditError>> {
-        let cancel = cancel.clone();
-        Ok(tokio::task::spawn_blocking(move || {
-            let mut scan = ClaudeScan::default();
-            NativeAuditReader::visit_frames(
-                &self.dir,
-                &self.manifest,
-                FRAME_BYTES,
-                || check_cancel(&cancel),
-                |frame, bytes| {
-                    scan.observe(&frame.channel, bytes);
-                    Ok(())
-                },
-            )?;
-            Ok(scan.known())
-        })
-        .await?)
+        let mut scan = CodexScan::default();
+        scan.stream.memory_remaining = Some(TRACKING_BYTES);
+        Ok(self
+            .scan(cancel, scan, |scan, frame, bytes| {
+                scan.observe(&frame.channel, frame.timestamp, bytes);
+                if scan.stream.thread_limit_reached {
+                    return Err(NativeAuditError::ReadBudgetExceeded);
+                }
+                Ok(())
+            })
+            .await?
+            .map(|scan| scan.stream))
     }
 }
 
@@ -282,7 +234,7 @@ fn check_cancel(cancel: &CancellationToken) -> io::Result<()> {
     Ok(())
 }
 
-fn read_failure(error: NativeAuditError, fallback: &'static str) -> &'static str {
+fn read_failure(error: &NativeAuditError, fallback: &'static str) -> &'static str {
     match error {
         NativeAuditError::ReadBudgetExceeded => "audit_read_budget_exceeded",
         NativeAuditError::Io(error) if error.kind() == io::ErrorKind::NotFound => "audit_missing",
@@ -290,232 +242,134 @@ fn read_failure(error: NativeAuditError, fallback: &'static str) -> &'static str
     }
 }
 
-async fn collect_attempt(
-    conn: &mut SqliteConnection,
-    root: &AuditRoot,
+async fn collect_run(
+    history: &History,
     run: &Run,
-    attempt: &Attempt,
     cancel: &CancellationToken,
-    page: &mut Page,
+    usage: &mut RunUsage,
 ) -> anyhow::Result<()> {
-    let missing = |page: &mut Page, reason| page.missing(run, Some(attempt.id), reason);
-    if !matches!(run.provider.as_str(), "codex" | "claude_code") {
-        return missing(page, "unsupported_provider");
+    let mut attempts = history.for_run(run.run_id).peekable();
+    if attempts.peek().is_none() {
+        usage.missing("no_attempt");
     }
-    if !matches!(
-        attempt.integrity_status.as_deref(),
-        Some("complete" | "recovered")
-    ) {
-        return missing(page, "audit_missing_or_incomplete");
-    }
-    let bundle = match Bundle::read(root, run.session_id, run.run_id, attempt.id, cancel).await? {
-        Ok(bundle) => bundle,
-        Err(error) => return missing(page, read_failure(error, "audit_integrity_failed")),
-    };
-    if !bundle.matches(run.session_id, run.run_id, attempt.id, &run.provider)
-        || i64::from(bundle.manifest.run_attempt_number) != attempt.attempt_number
-    {
-        return missing(page, "audit_identity_or_provider");
-    }
-    let Some(closed) = bundle.manifest.closed_at else {
-        return missing(page, "audit_incomplete");
-    };
-    let range = audit_range(
-        attempt.reserved,
-        attempt.started,
-        attempt.finished,
-        bundle.manifest.created_at.timestamp_millis() as f64 / 1000.0,
-        closed.timestamp_millis() as f64 / 1000.0,
-    );
-    let boundary = match range {
-        Ok(range) => session_boundary(conn, root, run, attempt.id, range, cancel).await?,
-        Err(reason) => Err(reason),
-    };
-    if run.provider == "claude_code" {
-        let tokens = match bundle.claude(cancel).await? {
-            Ok(tokens) => tokens,
-            Err(error) => {
-                check_cancel(cancel)?;
-                return missing(page, read_failure(error, "audit_integrity_failed"));
+    for (attempt, boundary) in attempts {
+        check_cancel(cancel)?;
+        let bundle = match &attempt.bundle {
+            Ok(bundle) => bundle,
+            Err(reason) => {
+                usage.missing(reason);
+                continue;
             }
         };
-        match boundary {
-            Ok(_) if attempt.attempt_number == 1 => {
-                let Some(tokens) = tokens else {
-                    return missing(page, "claude_run_usage_unverified");
-                };
-                page.count(tokens, true, None)?;
-                page.stream(
-                    run,
-                    json!({
-                        "kind":"run_usage","attempt_id":attempt.id,
-                        "thread_id":null,"role":"parent","model":null,"known_tokens":tokens,
-                        "source":"claude_turn_result","partial":true
-                    }),
-                )?;
-                return missing(page, "claude_model_usage_unverified");
+        let prior = match boundary {
+            Ok(prior) => prior,
+            Err(reason) => {
+                usage.missing(reason);
+                continue;
             }
-            Ok(_) => return missing(page, "claude_run_baseline_unverified"),
-            Err(reason) => return missing(page, reason),
-        }
-    }
-
-    let mut stream = match bundle.codex(cancel).await? {
-        Ok(stream) => stream,
-        Err(error) => {
-            check_cancel(cancel)?;
-            return missing(page, read_failure(error, "audit_integrity_failed"));
-        }
-    };
-    let (exclusion, prior) = match boundary {
-        Ok(Some(prior)) => match prior.codex(cancel).await? {
-            Ok(prior) => (None, Some(prior)),
-            Err(error) => {
-                check_cancel(cancel)?;
-                (Some(read_failure(error, "prior_audit_integrity")), None)
+        };
+        if run.provider == "claude_code" {
+            if attempt.number != 1 {
+                usage.missing("claude_run_baseline_unverified");
+                continue;
             }
-        },
-        Ok(None) => (None, None),
-        Err(reason) => (Some(reason), None),
-    };
-    if stream.malformed_observation {
-        missing(page, "malformed_usage_or_child_observation")?;
-    }
-    let mut observed = false;
-    let mut complete_breakdown = true;
-    for (id, thread) in &mut stream.threads {
-        if thread.observations == 0 {
-            continue;
-        }
-        observed = true;
-        let baseline = apply_boundary(thread, prior.as_ref().and_then(|p| p.threads.get(id)));
-        let available = attributable(thread, baseline, exclusion, prior.is_some());
-        let reason = exclusion.or_else(|| {
-            (!available).then_some(if baseline == "prior_verified" {
-                "insufficient_observations"
-            } else {
-                baseline
-            })
-        });
-        let model = if thread.baseline_model_observed && !stream.turn_override_seen {
-            only(&thread.models)
+            match bundle
+                .scan(cancel, ClaudeScan::default(), |scan, frame, bytes| {
+                    scan.observe(&frame.channel, bytes);
+                    Ok(())
+                })
+                .await?
+            {
+                Ok(scan) => {
+                    if let Some(tokens) = scan.known() {
+                        usage.count(tokens, Some("parent"), None)?;
+                        usage.missing("claude_model_usage_unverified");
+                        usage.missing("claude_child_usage_unverified");
+                    } else {
+                        usage.missing("claude_run_usage_unverified");
+                    }
+                }
+                Err(error) => {
+                    check_cancel(cancel)?;
+                    usage.missing(read_failure(&error, "audit_integrity_failed"));
+                }
+            }
         } else {
-            None
-        };
-        let parent = stream.root.as_deref() == Some(id);
-        let tokens = available.then(|| KnownTokens::from(thread.known));
-        if let Some(tokens) = tokens {
-            complete_breakdown &= page.count(tokens, parent, model)?;
+            collect_codex(bundle, prior, cancel, usage).await?;
         }
-        page.stream(
-            run,
-            json!({
-                "kind":"thread","attempt_id":attempt.id,"thread_id":id,
-                "role":if parent {"parent"} else {thread.role.unwrap_or("unknown")},
-                "model":model,"known_tokens":tokens,"observations":thread.observations,
-                "baseline_excluded":!thread.fresh && baseline!="prior_verified_increment",
-                "baseline_reason":baseline,"exclusion_reason":reason,
-                "audit_started_at":stream.started_at,"audit_closed_at":stream.closed_at,
-                "turn_override_seen":stream.turn_override_seen,"partial":true,
-                "out_of_order_or_invalid":thread.invalid,
-                "overlapping_stream_excluded":exclusion==Some("overlapping_attempt")
-            }),
-        )?;
-    }
-    if !observed {
-        missing(page, exclusion.unwrap_or("missing_observation"))?;
-    }
-    if !complete_breakdown {
-        missing(page, "model_breakdown_budget_exceeded")?;
     }
     Ok(())
 }
 
-// Read history incrementally and keep only the immediate predecessor's manifest.
-// SQL reservation times widen the validated audit interval.
-async fn session_boundary(
-    conn: &mut SqliteConnection,
-    root: &AuditRoot,
-    run: &Run,
-    attempt: Uuid,
-    target: (f64, f64),
+async fn collect_codex(
+    bundle: &Bundle,
+    prior: Option<&Bundle>,
     cancel: &CancellationToken,
-) -> anyhow::Result<Result<Option<Bundle>, &'static str>> {
-    let mut rows = sqlx::query(
-        "SELECT r.id AS run_id,a.id AS attempt_id,n.integrity_status,
-            (julianday(a.created_at)-2440587.5)*86400.0 AS reserved,
-            (julianday(a.started_at)-2440587.5)*86400.0 AS started,
-            (julianday(a.finished_at)-2440587.5)*86400.0 AS finished
-         FROM agent_runs r JOIN agent_run_attempts a ON a.agent_run_id=r.id
-         LEFT JOIN native_audit_streams n ON n.run_attempt_id=a.id
-         WHERE r.session_id=? ORDER BY julianday(a.created_at),a.rowid",
-    )
-    .bind(run.session_id)
-    .fetch(conn);
-    let mut predecessor: Option<(f64, Bundle)> = None;
-    while let Some(row) = rows.try_next().await? {
-        check_cancel(cancel)?;
-        let other: Uuid = row.try_get("attempt_id")?;
-        if other == attempt {
+    usage: &mut RunUsage,
+) -> anyhow::Result<()> {
+    let mut current = match bundle.codex(cancel).await? {
+        Ok(stream) => stream,
+        Err(error) => {
+            check_cancel(cancel)?;
+            usage.missing(read_failure(&error, "audit_integrity_failed"));
+            return Ok(());
+        }
+    };
+    let prior = if let Some(prior) = prior {
+        match prior.codex(cancel).await? {
+            Ok(stream) => Some(stream),
+            Err(error) => {
+                check_cancel(cancel)?;
+                usage.missing(read_failure(&error, "prior_audit_integrity"));
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+    if current.malformed_observation {
+        usage.missing("malformed_usage_or_child_observation");
+    }
+    let mut observed = false;
+    for (id, thread) in &mut current.threads {
+        if thread.observations == 0 {
             continue;
         }
-        let other_run = row.try_get("run_id")?;
-        let Some(reserved): Option<f64> = row.try_get("reserved")? else {
-            return Ok(Err("invalid_sql_time"));
-        };
-        let later = reserved > target.1 + 0.01;
-        let bundle = match Bundle::read(root, run.session_id, other_run, other, cancel).await? {
-            Ok(bundle) => bundle,
-            Err(NativeAuditError::Io(error))
-                if later && error.kind() == io::ErrorKind::NotFound =>
-            {
-                continue;
-            }
-            Err(NativeAuditError::ReadBudgetExceeded) if later => continue,
-            Err(error) => return Ok(Err(read_failure(error, "other_manifest_invalid"))),
-        };
-        if !bundle.matches(run.session_id, other_run, other, &run.provider) {
-            return Ok(Err("other_manifest_identity"));
+        observed = true;
+        if thread.invalid {
+            usage.missing("out_of_order_or_invalid");
         }
-        let start = bundle.manifest.created_at.timestamp_millis() as f64 / 1000.0;
-        if reserved > start + 2.0 {
-            return Ok(Err("sql_manifest_time_conflict"));
-        }
-        let status: Option<String> = row.try_get("integrity_status")?;
-        if !matches!(status.as_deref(), Some("complete" | "recovered")) {
-            if later && start > target.1 {
-                continue;
-            }
-            return Ok(Err("other_audit_incomplete"));
-        }
-        if !matches!(
-            bundle.manifest.integrity_status,
-            NativeAuditIntegrityStatus::Complete | NativeAuditIntegrityStatus::Recovered
-        ) {
-            return Ok(Err("other_manifest_integrity"));
-        }
-        let Some(closed) = bundle.manifest.closed_at else {
-            return Ok(Err("other_audit_incomplete"));
-        };
-        let range = audit_range(
-            Some(reserved),
-            row.try_get("started")?,
-            row.try_get("finished")?,
-            start,
-            closed.timestamp_millis() as f64 / 1000.0,
+        let baseline = apply_boundary(
+            thread,
+            prior.as_ref().and_then(|stream| stream.threads.get(id)),
         );
-        let range = match range {
-            Ok(range) => range,
-            Err(reason) => return Ok(Err(reason)),
+        if !attributable(thread, baseline, None, prior.is_some()) {
+            usage.missing(if baseline == "prior_verified" {
+                "insufficient_observations"
+            } else {
+                baseline
+            });
+            continue;
+        }
+        let role = if current.root.as_deref() == Some(id) {
+            Some("parent")
+        } else {
+            thread.role
         };
-        if ranges_overlap(range, target) {
-            return Ok(Err("overlapping_attempt"));
+        let model = if thread.baseline_model_observed && !current.turn_override_seen {
+            only(&thread.models)
+        } else {
+            None
+        };
+        if model.is_none() {
+            usage.missing("model_attribution_unverified");
         }
-        if range.1 < target.0 && predecessor.as_ref().is_none_or(|(end, _)| range.1 > *end) {
-            predecessor = Some((range.1, bundle));
-        }
+        usage.count(thread.known.into(), role, model)?;
     }
-    Ok(Ok(predecessor.map(|(_, bundle)| bundle)))
+    if !observed {
+        usage.missing("missing_observation");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
