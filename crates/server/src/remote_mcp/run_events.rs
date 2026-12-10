@@ -45,7 +45,6 @@ struct Args {
 struct ItemCursor {
     event_id: Uuid,
     offset: usize,
-    before: Option<Uuid>,
     latest_tail: Option<Uuid>,
 }
 
@@ -60,7 +59,7 @@ enum Start {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<Args>(
         "list_run_events",
-        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Keep next_cursor at the end to read new events. Use get_run for the final response.",
+        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Follow next_item_cursor first to reconstruct split text. Using next_cursor instead skips the remaining fragments and reads later events. Keep next_cursor at the end to read new events. After upgrade, older Claude Code cursors on a different event or a truncated body may replay commentary because a UUID records only the scan position. Use get_run for the final response.",
     )]
 }
 
@@ -120,6 +119,7 @@ pub(super) async fn call(
         run_id: args.agent_run_id,
         session_id: args.session_id,
         claude: provider == "claude_code",
+        legacy_cursor: None,
     };
     let (page, first) = if let Some(cursor) = args.item_cursor {
         let page = reader.resume(&cursor).await?;
@@ -158,11 +158,20 @@ struct EventRow {
     sequence: i64,
     created_at: String,
     kind: Option<String>,
+    legacy_body: bool,
 }
 
 const EVENT_COLUMNS: &str = "event_id, run_attempt_id, run_attempt_number, sequence, created_at,
      CASE WHEN schema_version=1 AND payload_version=1 AND json_valid(event_envelope)
-          THEN json_extract(event_envelope, '$.payload.type') END AS kind";
+          THEN json_extract(event_envelope, '$.payload.type') END AS kind,
+     CASE WHEN schema_version=1 AND payload_version=1
+                    AND length(CAST(event_envelope AS BLOB))<=32768 AND json_valid(event_envelope)
+          THEN coalesce(json_extract(event_envelope, '$.payload.type')='message'
+               AND json_extract(event_envelope, '$.payload.data.message.role')='assistant'
+               AND json_type(event_envelope, '$.payload.data.final_output')='false'
+               AND json_type(event_envelope, '$.payload.data.message.content')='text'
+               AND length(CAST(json_extract(event_envelope, '$.payload.data.message.content') AS BLOB))<=4096, 0)
+          ELSE 0 END AS legacy_body";
 
 impl EventRow {
     fn position(&self) -> Position {
@@ -183,6 +192,7 @@ struct EventReader<'a> {
     run_id: Uuid,
     session_id: Uuid,
     claude: bool,
+    legacy_cursor: Option<Position>,
 }
 
 impl EventReader<'_> {
@@ -227,12 +237,7 @@ impl EventReader<'_> {
             _ => return Ok(None),
         }
         // Batches store only metadata so large envelopes are projected one at a time.
-        let envelope: String =
-            sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE event_id=?")
-                .bind(row.event_id)
-                .fetch_one(&mut *self.db)
-                .await?;
-        let Ok(envelope) = serde_json::from_str::<Value>(&envelope) else {
+        let Some(envelope) = self.envelope(row.event_id).await? else {
             return Ok(None);
         };
         let payload = &envelope["payload"];
@@ -244,6 +249,15 @@ impl EventReader<'_> {
             Some("provider_extension") => self.claude_commentary(row, &payload["data"]).await,
             _ => Ok(project(payload)),
         }
+    }
+
+    async fn envelope(&mut self, event_id: Uuid) -> anyhow::Result<Option<Value>> {
+        let envelope: String =
+            sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE event_id=?")
+                .bind(event_id)
+                .fetch_one(&mut *self.db)
+                .await?;
+        Ok(serde_json::from_str(&envelope).ok())
     }
 
     async fn claude_commentary(
@@ -300,8 +314,15 @@ impl EventReader<'_> {
                 let content = self
                     .claude_text(row.run_attempt_id, before, message_id)
                     .await?;
-                if let Some(content) = content {
-                    return Ok((id == row.event_id).then(|| commentary(&content)));
+                if let Some((source_sequence, content)) = content {
+                    if id != row.event_id {
+                        return Ok(None);
+                    }
+                    if self.legacy_cursor == Some((row.run_attempt_number, source_sequence)) {
+                        self.legacy_cursor = None;
+                        return Ok(None);
+                    }
+                    return Ok(Some(commentary(&content)));
                 }
             }
         }
@@ -313,9 +334,9 @@ impl EventReader<'_> {
         attempt: Uuid,
         before: i64,
         message_id: &str,
-    ) -> anyhow::Result<Option<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT json_extract(event_envelope, '$.payload.data.message.content')
+    ) -> anyhow::Result<Option<(i64, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT sequence, json_extract(event_envelope, '$.payload.data.message.content')
              FROM agent_events
              WHERE run_attempt_id=? AND agent_run_id=? AND session_id=? AND sequence<?
              AND schema_version=1 AND payload_version=1
@@ -343,7 +364,13 @@ impl EventReader<'_> {
     ) -> anyhow::Result<(Page, Option<ItemCursor>)> {
         let latest = cursor.is_none() && matches!(start, Start::Latest);
         let position = match cursor {
-            Some(id) => self.event(id).await?.position(),
+            Some(id) => {
+                let row = self.event(id).await?;
+                if self.claude && row.legacy_body && self.envelope(id).await?.is_some() {
+                    self.legacy_cursor = Some(row.position());
+                }
+                row.position()
+            }
             None if latest => (i64::MAX, i64::MAX),
             None => (0, 0),
         };
@@ -370,10 +397,13 @@ impl EventReader<'_> {
             }
             for row in rows {
                 position = row.position();
-                if latest && page.cursor.is_none() {
+                // A cursor issued here must be distinguishable from an old cursor
+                // pointing to a fully delivered Claude body. A filtered suffix can
+                // be read again on the next poll until it has a newer checkpoint.
+                let checkpoint = !(self.claude && row.legacy_body);
+                if latest && page.cursor.is_none() && checkpoint {
                     page.cursor = Some(row.event_id);
                 }
-                page.scanned += 1;
                 if let Some(payload) = self.project(&row).await? {
                     // Leave a lookahead item unconsumed, but advance over any
                     // intervening omitted rows when reading forwards.
@@ -391,19 +421,20 @@ impl EventReader<'_> {
                         first = Some(ItemCursor {
                             event_id: row.event_id,
                             offset: 0,
-                            before: if latest { None } else { page.cursor },
                             latest_tail: if latest { page.cursor } else { None },
                         });
                     }
                     item_bytes += size;
                     page.items.push(item);
+                    page.scanned += 1;
                     if latest && (page.items.len() == limit || item_bytes >= PAGE_BYTES) {
                         break 'scan;
                     }
                 } else {
                     page.omitted += 1;
+                    page.scanned += 1;
                 }
-                if !latest {
+                if !latest && checkpoint {
                     page.cursor = Some(row.event_id);
                 }
             }
@@ -411,18 +442,16 @@ impl EventReader<'_> {
         if latest {
             page.items.reverse();
         }
+        if page.items.is_empty() && self.legacy_cursor.is_some() {
+            // An empty poll can preserve proof of the old delivery until its
+            // matching classification arrives.
+            page.cursor = cursor;
+        }
         Ok((page, first))
     }
 
     async fn resume(&mut self, cursor: &ItemCursor) -> anyhow::Result<Page> {
         let row = self.event(cursor.event_id).await?;
-        if let Some(before) = cursor.before {
-            ensure!(
-                cursor.latest_tail.is_none()
-                    && self.event(before).await?.position() < row.position(),
-                invalid("Invalid item cursor")
-            );
-        }
         let item = self
             .project(&row)
             .await?
@@ -532,7 +561,7 @@ fn fragment(
         cursor.offset = end;
         response["next_item_cursor"] = if partial { json!(cursor) } else { Value::Null };
         response["next_cursor"] = if partial {
-            json!(cursor.before)
+            json!(cursor.latest_tail.unwrap_or(cursor.event_id))
         } else {
             next_cursor.clone()
         };
@@ -1206,11 +1235,13 @@ mod tests {
         let first = call(&remote, args.clone()).await.unwrap();
         assert_eq!(first["items"].as_array().unwrap().len(), 1);
         assert_eq!(first["next_cursor"], json!(first_id));
+        assert_eq!(first["scanned_count"], 4);
         assert_eq!(first["has_more"], true);
         args["cursor"] = first["next_cursor"].clone();
         let second = call(&remote, args.clone()).await.unwrap();
         assert_eq!(second["items"][0]["event_id"], json!(second_id));
         assert_eq!(second["next_cursor"], json!(hidden_tail));
+        assert_eq!(second["scanned_count"], 2);
         assert_eq!(second["has_more"], false);
 
         args["cursor"] = Value::Null;
@@ -1219,6 +1250,7 @@ mod tests {
         assert_eq!(latest["items"].as_array().unwrap().len(), 1);
         assert_eq!(latest["items"][0]["event_id"], json!(second_id));
         assert_eq!(latest["next_cursor"], json!(hidden_tail));
+        assert_eq!(latest["scanned_count"], 2);
         assert_eq!(latest["has_more"], false);
     }
 
@@ -1271,13 +1303,24 @@ mod tests {
         )
         .await;
         let first = append(&remote, &target, 5, marker(explicit, "commentary")).await;
-        append(&remote, &target, 6, text(delayed, "Confirmed later", false)).await;
-        let candidate = append(&remote, &target, 7, marker(delayed, "commentary_candidate")).await;
+        let old_cursor = append(&remote, &target, 6, text(delayed, "Confirmed later", false)).await;
         let mut args = input(&target);
+        args["start"] = json!("latest");
+        let unconfirmed = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(unconfirmed["next_cursor"], json!(first));
+        args["start"] = json!("beginning");
+        let candidate = append(&remote, &target, 7, marker(delayed, "commentary_candidate")).await;
         let initial = call(&remote, args.clone()).await.unwrap();
         assert_eq!(initial["items"].as_array().unwrap().len(), 1);
         assert_eq!(initial["items"][0]["event_id"], json!(first));
         assert_eq!(initial["next_cursor"], json!(candidate));
+        let mut old_poll = args.clone();
+        old_poll["cursor"] = json!(old_cursor);
+        let still_pending = call(&remote, old_poll).await.unwrap();
+        assert_eq!(still_pending["items"], json!([]));
+        assert_eq!(still_pending["next_cursor"], json!(old_cursor));
+        assert_eq!(still_pending["has_more"], false);
+
         let confirmed = append(&remote, &target, 8, marker(delayed, "commentary_confirmed")).await;
         append(&remote, &target, 9, marker(delayed, "commentary_confirmed")).await;
         append(&remote, &target, 10, marker(explicit, "commentary")).await;
@@ -1290,6 +1333,8 @@ mod tests {
             text(Uuid::new_v4(), "Unclassified text", false),
         )
         .await;
+        // A checkpoint on the candidate marker cannot distinguish an older
+        // client from a new client that has yet to see the commentary.
         args["cursor"] = initial["next_cursor"].clone();
         let incremental = call(&remote, args.clone()).await.unwrap();
         assert_eq!(incremental["items"].as_array().unwrap().len(), 1);
@@ -1299,6 +1344,17 @@ mod tests {
             "Confirmed later"
         );
         assert_eq!(incremental["has_more"], false);
+
+        // The old implementation exposed this body and used its UUID as cursor.
+        args["cursor"] = json!(old_cursor);
+        let upgraded = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(upgraded["items"], json!([]));
+        assert_eq!(upgraded["has_more"], false);
+
+        // A new cursor on the prior classification must still see confirmations.
+        args["cursor"] = unconfirmed["next_cursor"].clone();
+        let from_filtered_tail = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(from_filtered_tail["items"][0]["event_id"], json!(confirmed));
 
         args["cursor"] = Value::Null;
         args["start"] = json!("latest");
@@ -1339,10 +1395,28 @@ mod tests {
         let mut args = input(&target);
         args["start"] = json!("latest");
         let first = call(&remote, args.clone()).await.unwrap();
-        assert_eq!(first["next_cursor"], Value::Null);
+        assert_eq!(first["next_cursor"], json!(snapshot_tail));
         assert_eq!(first["has_more"], true);
         assert!(first["next_item_cursor"].is_object());
         let later = append(&remote, &target, 6, message("After the snapshot")).await;
+        let mut uuid_only = args.clone();
+        uuid_only["cursor"] = first["next_cursor"].clone();
+        let next = call(&remote, uuid_only).await.unwrap();
+        assert_eq!(next["items"].as_array().unwrap().len(), 1);
+        assert_eq!(next["items"][0]["event_id"], json!(later));
+        assert_eq!(next["next_item_cursor"], Value::Null);
+
+        args["start"] = json!("beginning");
+        args["limit"] = json!(1);
+        let forward_fragment = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(forward_fragment["next_cursor"], json!(event));
+        assert!(forward_fragment["next_item_cursor"].is_object());
+        assert_eq!(forward_fragment["scanned_count"], 5);
+        let mut uuid_only = args.clone();
+        uuid_only["cursor"] = forward_fragment["next_cursor"].clone();
+        let next = call(&remote, uuid_only).await.unwrap();
+        assert_eq!(next["items"][0]["event_id"], json!(later));
+        assert_eq!(next["scanned_count"], 2);
 
         let mut bad = args.clone();
         bad["item_cursor"] = first["next_item_cursor"].clone();
