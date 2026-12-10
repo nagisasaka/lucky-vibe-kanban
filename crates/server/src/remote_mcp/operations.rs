@@ -38,6 +38,19 @@ pub(crate) struct Receipt {
     input_hash: String,
 }
 
+impl Receipt {
+    pub(super) fn check_replay(&self, operation: &str, input: &Value) -> anyhow::Result<()> {
+        if self.operation != operation || self.input_hash != fingerprint(input) {
+            return Err(utils::mcp_error::Diagnostic::new(
+                utils::mcp_error::Category::Conflict,
+                utils::mcp_error::Outcome::Unknown,
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
 fn fingerprint(value: &Value) -> String {
     fn canonical(value: &Value) -> Value {
         match value {
@@ -274,41 +287,39 @@ impl Operations {
         operation: &str,
         input: &Value,
     ) -> anyhow::Result<Option<Receipt>> {
-        let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations WHERE principal=? AND request_id=?)",
-        )
-        .bind(principal)
-        .bind(request_id)
-        .fetch_one(&self.pool)
-        .await?;
-        if !exists {
+        let Some(receipt) = self.find_by_request(principal, request_id).await? else {
             return Ok(None);
-        }
-        let receipt = self.by_request(principal, request_id).await?;
-        if receipt.operation != operation || receipt.input_hash != fingerprint(input) {
-            return Err(utils::mcp_error::Diagnostic::new(
-                utils::mcp_error::Category::Conflict,
-                utils::mcp_error::Outcome::Unknown,
-            )
-            .into());
-        }
+        };
+        receipt.check_replay(operation, input)?;
         Ok(Some(receipt))
     }
 
     pub async fn by_request(&self, principal: &str, request_id: Uuid) -> anyhow::Result<Receipt> {
-        let mut receipt: Receipt = sqlx::query_as(
+        self.find_by_request(principal, request_id)
+            .await?
+            .ok_or_else(|| {
+                super::errors::rejection_with_message(
+                    utils::mcp_error::Category::NotFound,
+                    "Operation not found",
+                )
+            })
+    }
+
+    pub(super) async fn find_by_request(
+        &self,
+        principal: &str,
+        request_id: Uuid,
+    ) -> anyhow::Result<Option<Receipt>> {
+        let Some(mut receipt): Option<Receipt> = sqlx::query_as(
             "SELECT * FROM remote_mcp_operations WHERE principal=? AND request_id=?",
         )
         .bind(principal)
         .bind(request_id)
         .fetch_optional(&self.pool)
         .await?
-        .ok_or_else(|| {
-            super::errors::rejection_with_message(
-                utils::mcp_error::Category::NotFound,
-                "Operation not found",
-            )
-        })?;
+        else {
+            return Ok(None);
+        };
         if (receipt.process_instance != self.process_instance
             || SETTLEMENT_UNCERTAIN
                 .lock()
@@ -353,7 +364,7 @@ impl Operations {
             utils::mcp_error::redact_failure_context(&mut value);
             receipt.result = Some(value.to_string());
         }
-        Ok(receipt)
+        Ok(Some(receipt))
     }
 
     pub async fn start(&self, id: Uuid) -> anyhow::Result<bool> {

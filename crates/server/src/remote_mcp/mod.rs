@@ -846,6 +846,14 @@ impl Remote {
                 }
                 result
             };
+            if request.name == issue_versions::SET_ACCEPTANCE_RESULT
+                && let Some(receipt) =
+                    issue_versions::replay_inferred_issue(self, principal, &args).await?
+            {
+                return Ok(board_result(CallToolResult::structured(
+                    self.receipt_value(receipt),
+                )));
+            }
             if request.name == "confirm_issue_delete" && args["issue_id"].is_null() {
                 let token = args["confirmation_token"]
                     .as_str()
