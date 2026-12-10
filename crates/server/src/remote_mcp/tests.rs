@@ -1812,6 +1812,32 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let issue_id = Uuid::new_v4();
     sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Todo','blue',0)").bind(status_id).bind(project).execute(&data_pool).await.unwrap();
     sqlx::query("INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,sort_order) VALUES(?,?,1,'FIX-1',?,'Native fixture',0)").bind(issue_id).bind(project).bind(status_id).execute(&data_pool).await.unwrap();
+    let usage_workspace = Uuid::new_v4();
+    let usage_session = Uuid::new_v4();
+    let usage_run = Uuid::new_v4();
+    db::models::workspace::Workspace::create(
+        &data_pool,
+        &db::models::workspace::CreateWorkspace {
+            branch: "usage-fixture".into(),
+            name: None,
+        },
+        usage_workspace,
+    )
+    .await
+    .unwrap();
+    db::models::session::Session::create(
+        &data_pool,
+        &db::models::session::CreateSession {
+            executor: Some("CODEX".into()),
+            name: None,
+        },
+        usage_session,
+        usage_workspace,
+    )
+    .await
+    .unwrap();
+    super::runtime_write_tests::insert_run(&data_pool, usage_session, usage_workspace, usage_run)
+        .await;
     let app = access.layer(
         access_router(
             data_pool,
@@ -1878,6 +1904,66 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
         assert!(publishes("query_repository"));
+        for (name, expected) in [
+            ("get_token_usage", BTreeSet::from(["cursor", "run_ids"])),
+            (
+                "get_provider_usage",
+                BTreeSet::from(["engine", "include_usage", "session_id"]),
+            ),
+        ] {
+            let schema = &tools.iter().find(|tool| tool["name"] == name).unwrap()["inputSchema"];
+            let properties = schema["properties"].as_object().unwrap();
+            assert_eq!(
+                properties
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<BTreeSet<_>>(),
+                expected,
+                "{face}: {name}"
+            );
+            let arguments = if name == "get_token_usage" {
+                json!({"run_ids":[Uuid::nil()],"workspace_id":Uuid::nil()})
+            } else {
+                json!({"engine":"codex","workspace_id":Uuid::nil()})
+            };
+            let body: Value = tool_request()
+                .json(&json!({
+                    "jsonrpc":"2.0","id":2,"method":"tools/call",
+                    "params":{"name":name,"arguments":arguments}
+                }))
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            assert_eq!(
+                body["result"]["structuredContent"]["error"]["category"], "validation",
+                "{face}: {name}: {body}"
+            );
+        }
+        let usage: Value = tool_request()
+            .json(&json!({
+                "jsonrpc":"2.0","id":2,"method":"tools/call",
+                "params":{"name":"get_token_usage","arguments":{"run_ids":[usage_run]}}
+            }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let usage = &usage["result"]["structuredContent"];
+        assert_eq!(
+            usage["missing"][0]["workspace_id"],
+            json!(usage_workspace),
+            "{face}: {usage}"
+        );
+        assert_eq!(
+            usage["missing"][0]["reason"], "no_attempt",
+            "{face}: {usage}"
+        );
+        assert!(usage["known_tokens"].is_null());
         for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
             assert!(!publishes(retired), "{face} still lists {retired}");
             let response = tool_request()

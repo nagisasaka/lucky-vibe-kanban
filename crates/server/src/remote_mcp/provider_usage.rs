@@ -1,14 +1,40 @@
-use serde_json::Value;
+use executors::account_usage::{Provider, Request};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{
     Remote,
     read::{arguments, definition},
 };
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    engine: Provider,
+    #[serde(default)]
+    include_usage: bool,
+    /// Existing LVK Session UUID. Requests usage even when include_usage is false.
+    session_id: Option<Uuid>,
+}
+
+impl Args {
+    fn request(self) -> Request {
+        Request {
+            engine: self.engine,
+            include_usage: self.session_id.is_some() || self.include_usage,
+            session_id: self.session_id,
+            workspace_id: None,
+            project_id: None,
+        }
+    }
+}
+
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
-    let mut tool = definition::<executors::account_usage::Request>(
+    let mut tool = definition::<Args>(
         "get_provider_usage",
-        "Read official Codex/Claude quota and optional usage in the server-managed account context (administrator or authenticated LVK internal agent). Works without a Workspace using a bounded short-lived official CLI control connection. No model turns, transcript scans, login or execution records. For existing-session usage supply session_id and include_usage=true; never pass a native ID. Unknown stays unknown. Snapshots are cumulative; estimated USD is not a subscription invoice.",
+        "Read the provider account's quota and, when supported, cumulative account or existing Session usage. Uses the server-managed account through the official CLI and requires administrator or authenticated internal read access. Estimated costs are separate from subscription charges. For Run-level tokens, use get_token_usage.",
     );
     if let Some(annotations) = &mut tool.annotations {
         annotations.open_world_hint = Some(true);
@@ -16,7 +42,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![tool]
 }
 pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
-    let mut request: executors::account_usage::Request = arguments(args)?;
+    let mut request = arguments::<Args>(args)?.request();
     // Check delegation before even resolving the server-global launcher/auth.
     let authorized = server_access::ACTOR
         .try_with(|p| {
@@ -42,11 +68,6 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
                 .await?
                 .ok_or_else(|| super::errors::rejection(utils::mcp_error::Category::NotFound))?;
         let (project, _) = remote.workspace_membership(workspace).await?;
-        anyhow::ensure!(
-            request.workspace_id.is_none_or(|w| w == workspace)
-                && (request.project_id.is_none() || request.project_id == project),
-            super::errors::rejection(utils::mcp_error::Category::NotFound)
-        );
         request.workspace_id = Some(workspace);
         request.project_id = project;
     }
@@ -56,7 +77,25 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
             remote.require_workspace(project, workspace).await?;
         }
     }
-    crate::provider_usage::read(&remote.pool, request, authorized).await
+    let account_usage_unsupported = matches!(request.engine, Provider::ClaudeCode)
+        && request.session_id.is_none()
+        && request.include_usage;
+    if account_usage_unsupported {
+        request.include_usage = false;
+    }
+    let mut result = crate::provider_usage::read(&remote.pool, request, authorized).await?;
+    if account_usage_unsupported {
+        mark_account_usage_unsupported(&mut result);
+    }
+    Ok(result)
+}
+
+fn mark_account_usage_unsupported(result: &mut Value) {
+    result["result"]["usage"] = json!({
+        "status": "unsupported",
+        "reason": "The provider does not expose cumulative account usage on the passive connection",
+        "data": null
+    });
 }
 
 #[cfg(test)]
@@ -68,6 +107,38 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    #[test]
+    fn public_arguments_enable_session_usage_and_reject_internal_ids() {
+        let id = Uuid::new_v4();
+        for include_usage in [json!(null), json!(false), json!(true)] {
+            let mut input = json!({"engine":"codex","session_id":id});
+            if !include_usage.is_null() {
+                input["include_usage"] = include_usage;
+            }
+            let request = arguments::<Args>(input).unwrap().request();
+            assert!(request.include_usage);
+            assert_eq!(request.session_id, Some(id));
+            assert!(request.workspace_id.is_none() && request.project_id.is_none());
+        }
+        assert!(
+            !arguments::<Args>(json!({"engine":"codex"}))
+                .unwrap()
+                .request()
+                .include_usage
+        );
+        for key in ["workspace_id", "project_id", "native_session_id"] {
+            let mut json = json!({"engine":"codex"});
+            json[key] = json!(id);
+            assert!(arguments::<Args>(json).is_err());
+        }
+        let mut result = json!({"result":{"quota":{"status":"fresh","data":{"window":1}},"usage":{"status":"not_requested","data":null}}});
+        let quota = result["result"]["quota"].clone();
+        mark_account_usage_unsupported(&mut result);
+        assert_eq!(result["result"]["quota"], quota);
+        assert_eq!(result["result"]["usage"]["status"], "unsupported");
+        assert!(result["result"]["usage"]["data"].is_null());
+    }
+
     #[tokio::test]
     async fn provider_usage_authorizes_account_and_native_session_before_launch_without_writes() {
         let (remote, _, _, target, _) = super::super::runtime_write_tests::fixture().await;

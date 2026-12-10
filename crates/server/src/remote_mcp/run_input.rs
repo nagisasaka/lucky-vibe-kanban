@@ -18,13 +18,6 @@ fn run_key(name: &str) -> Option<&'static str> {
 
 pub(super) fn describe(tool: &mut Tool) {
     let name = tool.name.as_ref();
-    if name == "get_token_usage" {
-        let schema = std::sync::Arc::make_mut(&mut tool.input_schema);
-        if let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut) {
-            required.retain(|k| k != "workspace_id");
-        }
-        return;
-    }
     let command = name == "get_run_command";
     let Some(key) = run_key(name).or(command.then_some("command_id")) else {
         return;
@@ -59,10 +52,7 @@ pub(super) fn describe(tool: &mut Tool) {
 pub(super) async fn resolve(remote: &Remote, name: &str, input: &mut Value) -> anyhow::Result<()> {
     let command = name == "get_run_command";
     let run_key = run_key(name);
-    let workspace_op = matches!(
-        name,
-        "start_session" | "control_dev_server" | "list_models" | "get_token_usage"
-    );
+    let workspace_op = matches!(name, "start_session" | "control_dev_server" | "list_models");
     if run_key.is_none() && !command && !workspace_op {
         return Ok(());
     }
@@ -77,18 +67,6 @@ pub(super) async fn resolve(remote: &Remote, name: &str, input: &mut Value) -> a
             .and_then(|s| s.parse::<Uuid>().ok())
             .ok_or_else(invalid)
     };
-    if name == "get_token_usage" && !args.contains_key("workspace_id") {
-        let run = id(args
-            .get("run_ids")
-            .and_then(|ids| ids.get(0))
-            .ok_or_else(invalid)?)?;
-        let workspace: Uuid = sqlx::query_scalar("SELECT workspace_id FROM agent_runs WHERE id=?")
-            .bind(run)
-            .fetch_optional(&remote.pool)
-            .await?
-            .ok_or_else(missing)?;
-        args.insert("workspace_id".into(), json!(workspace));
-    }
     let run = if command {
         let command = id(args.get("command_id").ok_or_else(invalid)?)?;
         Some(
