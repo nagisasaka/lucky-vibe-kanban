@@ -214,18 +214,21 @@ fn shared_root() -> std::io::Result<PathBuf> {
     Ok(path.canonicalize().unwrap_or(path))
 }
 pub(crate) fn owned_container_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
+    let physical = managed_container_path(ws, repos)?;
+    let base = base.canonicalize().ok()?;
+    (physical.parent()? == base).then_some(physical)
+}
+
+pub(crate) fn managed_container_path(ws: &Workspace, repos: &[Repo]) -> Option<PathBuf> {
     let path = Path::new(ws.container_ref.as_deref()?);
     let physical = physical_path(path).ok()?;
-    let base = base.canonicalize().ok()?;
     if (physical.exists() && !physical.is_dir()) || overlaps(&physical, &shared_root().ok()?) {
         return None;
     }
-    // Only one immediate, UUID-labelled managed container; never its parent/shared store.
-    if physical.parent()? != base
-        || !path
-            .file_name()?
-            .to_str()?
-            .starts_with(&format!("{}-", utils::text::short_uuid(&ws.id)))
+    if !path
+        .file_name()?
+        .to_str()?
+        .starts_with(&format!("{}-", utils::text::short_uuid(&ws.id)))
     {
         return None;
     }

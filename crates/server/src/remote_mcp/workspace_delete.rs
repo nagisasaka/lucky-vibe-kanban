@@ -29,7 +29,7 @@ use super::{
 use crate::{
     middleware::model_loaders::check_workspace_mutation,
     routes::workspaces::core::{
-        BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
+        BranchDeletionTarget, DeletionPath, MANAGED_FILES_WARNING, delete_workspace_branches,
         settle_workspace_deletion, validate_workspace_deletion_path, workspace_has_open_pr,
     },
 };
@@ -120,8 +120,13 @@ pub(super) async fn call(
             .load_managed_workspace(ws.clone())
             .await?;
         let mut context = managed.prepare_deletion_context().await?;
-        validate_workspace_deletion_path(&mut *remote.pool.acquire().await?, &ws, &mut context)
-            .await?;
+        validate_workspace_deletion_path(
+            &mut *remote.pool.acquire().await?,
+            &ws,
+            &mut context,
+            DeletionPath::Mcp,
+        )
+        .await?;
         let branches = a.delete_branches.then(|| branch_targets(&context));
         let (runs, attachments): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM agent_runs WHERE workspace_id=?1),
@@ -314,7 +319,7 @@ async fn validate_prepared_deletion(
     prepared: &Prepared,
     context: &mut WorkspaceDeletionContext,
 ) -> anyhow::Result<()> {
-    validate_workspace_deletion_path(conn, workspace, context).await?;
+    validate_workspace_deletion_path(conn, workspace, context, DeletionPath::Mcp).await?;
     ensure!(
         context.workspace_dir == prepared.managed_path
             && prepared
@@ -466,14 +471,59 @@ mod tests {
                 assert_eq!(branch_exists(), !delete_branches || open_pr);
             }
         }
+        let previous_root = instance.join("previous-worktrees");
+        std::fs::create_dir(&previous_root)?;
+        let (workspace, dir) =
+            create_checkout(pool, &repo, &previous_root, "previous-root").await?;
+        assert!(
+            call(
+                &remote,
+                owner.into(),
+                "prepare_workspace_delete",
+                json!({"workspace_id":workspace}),
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(
+            http_delete(deployment, workspace, false).await?,
+            StatusCode::ACCEPTED
+        );
+        assert!(Workspace::find_by_id(pool, workspace).await?.is_none());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while dir.exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await?;
+
+        let (workspace, dir) = create_checkout(pool, &repo, &base, "locked").await?;
+        let input = json!({"workspace_id":workspace});
+        let preview = call(
+            &remote,
+            owner.into(),
+            "prepare_workspace_delete",
+            input.clone(),
+        )
+        .await?;
+        let checkout = repo.worktree_dir(&dir);
+        cli.git(&source, ["worktree", "lock", checkout.to_str().unwrap()])?;
+        let confirm =
+            json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
+        let receipt = call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
+        assert_eq!(receipt["status"], "failed", "{receipt}");
+        assert_eq!(receipt["result"]["error"]["category"], "conflict");
+        assert!(Workspace::find_by_id(pool, workspace).await?.is_some());
+        assert!(checkout.join("local-only").exists());
+        assert!(
+            call(&remote, owner.into(), "prepare_workspace_delete", input)
+                .await
+                .is_err()
+        );
+
         // Introduce overlaps after prepare so both MCP confirmation and HTTP must check.
-        for kind in ["workspace", "registered-repository", "outside-root"] {
-            let root = if kind == "outside-root" {
-                instance
-            } else {
-                &base
-            };
-            let (workspace, dir) = create_checkout(pool, &repo, root, kind).await?;
+        for kind in ["workspace", "registered-repository"] {
+            let (workspace, dir) = create_checkout(pool, &repo, &base, kind).await?;
             let input = json!({"workspace_id":workspace});
             let preview = call(
                 &remote,
@@ -513,22 +563,17 @@ mod tests {
                 }
                 _ => {}
             }
-            if kind == "outside-root" {
-                assert!(preview.is_err());
-            } else {
-                let preview = preview?;
-                let confirm = json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
-                let receipt =
-                    call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
-                assert_eq!(receipt["status"], "failed", "{kind}: {receipt}");
-                assert_eq!(receipt["result"]["error"]["category"], "conflict");
-                assert_dev_server_running(pool, process).await?;
-                assert!(
-                    call(&remote, owner.into(), "prepare_workspace_delete", input)
-                        .await
-                        .is_err()
-                );
-            }
+            let preview = preview?;
+            let confirm = json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
+            let receipt = call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
+            assert_eq!(receipt["status"], "failed", "{kind}: {receipt}");
+            assert_eq!(receipt["result"]["error"]["category"], "conflict");
+            assert_dev_server_running(pool, process).await?;
+            assert!(
+                call(&remote, owner.into(), "prepare_workspace_delete", input)
+                    .await
+                    .is_err()
+            );
             assert_eq!(
                 http_delete(deployment, workspace, false).await?,
                 StatusCode::CONFLICT

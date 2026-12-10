@@ -109,6 +109,7 @@ pub async fn delete_workspace(
         &mut *deployment.db().pool.acquire().await?,
         &managed_workspace.workspace,
         &mut deletion_context,
+        DeletionPath::Http,
     )
     .await?;
     settle_workspace_deletion(&deployment, workspace_id).await?;
@@ -133,30 +134,49 @@ pub async fn delete_workspace(
     Ok((StatusCode::ACCEPTED, ResponseJson(ApiResponse::success(()))))
 }
 
-/// Use the existing managed-path checks before standalone Workspace deletion.
+#[derive(Clone, Copy)]
+pub(crate) enum DeletionPath {
+    Http,
+    Mcp,
+}
+
+/// Validate the saved deletion target. MCP also checks the configured root and Git lock.
 pub(crate) async fn validate_workspace_deletion_path(
     conn: &mut SqliteConnection,
     workspace: &Workspace,
     context: &mut WorkspaceDeletionContext,
+    deletion_path: DeletionPath,
 ) -> Result<(), ApiError> {
     use worktree_manager::WorktreeManager;
 
     use crate::routes::local_remote::issue_delete::{
-        owned_container_path, registered_path_conflict,
+        managed_container_path, owned_container_path, registered_path_conflict,
     };
 
     if context.workspace_dir.is_none() {
         return Ok(());
     }
-    let base = WorktreeManager::get_worktree_base_dir_read_only()?;
-    let path = owned_container_path(workspace, &context.repositories, &base)
-        .filter(|path| {
-            context.repositories.iter().all(|repo| {
-                WorktreeManager::owned_worktree_or_absent(&repo.path, &repo.worktree_dir(path))
-                    .is_ok()
-            })
-        })
-        .ok_or_else(|| ApiError::Conflict("Cannot verify the owned Workspace path".into()))?;
+    let unowned = || ApiError::Conflict("Cannot verify the owned Workspace path".into());
+    let path = match deletion_path {
+        DeletionPath::Http => managed_container_path(workspace, &context.repositories),
+        DeletionPath::Mcp => owned_container_path(
+            workspace,
+            &context.repositories,
+            &WorktreeManager::get_worktree_base_dir_read_only()?,
+        ),
+    }
+    .ok_or_else(unowned)?;
+    for repo in &context.repositories {
+        let checkout = repo.worktree_dir(&path);
+        let owned = WorktreeManager::owned_worktree_or_absent(&repo.path, &checkout)
+            .map_err(|_| unowned())?;
+        if owned && matches!(deletion_path, DeletionPath::Mcp) {
+            let tree = git2::Repository::open(&checkout).map_err(|_| unowned())?;
+            if tree.path().join("locked").exists() {
+                return Err(ApiError::Conflict("Workspace worktree is locked".into()));
+            }
+        }
+    }
     if registered_path_conflict(conn, workspace.id, &path)
         .await?
         .is_some()
