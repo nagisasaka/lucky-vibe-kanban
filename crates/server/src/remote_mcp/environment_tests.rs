@@ -745,12 +745,11 @@ async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
     assert_eq!(value["result"]["stopped"], false);
     let text: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(&text, value);
-    let replay = http.call("runtime", "stop_process", input).await;
-    assert_eq!(
-        replay["structuredContent"]["operation_id"],
-        value["operation_id"]
-    );
-    assert_eq!(replay["structuredContent"]["status"], "uncertain");
+    let pending = http
+        .value("get_operation", json!({"request_id":request}))
+        .await;
+    assert_eq!(pending["operation_id"], value["operation_id"]);
+    assert_eq!(pending["status"], "running");
     assert_eq!(
         http.value(
             "observe_process",
@@ -761,5 +760,12 @@ async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
     );
     let forced = http.value("stop_process", json!({"request_id":Uuid::new_v4(),"purpose":"Clean up the fixture process","identity":id,"force":true})).await;
     assert_eq!(forced["result"]["stopped"], true);
+    let replay = http.call("runtime", "stop_process", input).await;
+    assert_eq!(replay["isError"], false);
+    let settled = &replay["structuredContent"];
+    assert_eq!(settled["operation_id"], value["operation_id"]);
+    assert_eq!(settled["status"], "succeeded");
+    assert_eq!(settled["result"]["stopped"], true);
+
     provider.abort();
 }

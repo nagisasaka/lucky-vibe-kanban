@@ -1731,6 +1731,184 @@ fn plugin_tool_catalog() {
     }
 }
 
+pub(super) struct PublicMcpFixture {
+    router: Router,
+    token: String,
+    _keys: tempfile::TempDir,
+}
+
+impl PublicMcpFixture {
+    pub(super) async fn new(remote: Remote, timing: operations::SyncTiming) -> Self {
+        use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+        use rsa::{
+            RsaPrivateKey,
+            pkcs8::{EncodePrivateKey, LineEnding},
+            traits::PublicKeyParts,
+        };
+
+        let key = RsaPrivateKey::new(&mut rand::rngs::OsRng, 2048).unwrap();
+        let jwks = json!({"keys":[{"kty":"RSA","kid":"test","use":"sig","alg":"RS256",
+            "n":URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),
+            "e":URL_SAFE_NO_PAD.encode(key.e().to_bytes_be())}]});
+        let directory = tempfile::tempdir().unwrap();
+        // Keep authentication independent of deliberate contention on MCP data.
+        let auth_pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        let access =
+            server_access::test_support::access(auth_pool, directory.path().into(), jwks).await;
+        let pem = key.to_pkcs8_pem(LineEnding::LF).unwrap();
+        let mut header = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+        header.kid = Some("test".into());
+        let token = jsonwebtoken::encode(
+            &header,
+            &json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),
+                "exp":server_access::now()+300,"scope":"lvk:read lvk:write lvk:merge"}),
+            &jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap(),
+        )
+        .unwrap();
+        let router = access
+            .layer(access_router(
+                remote.pool,
+                remote.runtime,
+                remote.launch,
+                access.clone(),
+                remote.environment,
+            ))
+            .layer(axum::Extension(timing));
+        Self {
+            router,
+            token,
+            _keys: directory,
+        }
+    }
+
+    pub(super) async fn call(&self, path: &str, name: &str, input: Value) -> Value {
+        use axum::{
+            body::{Body, to_bytes},
+            http::Request,
+        };
+        use tower::ServiceExt;
+        let response = self
+            .router
+            .clone()
+            .oneshot(
+                Request::post(path)
+                    .header("host", "203.0.113.7:8443")
+                    .header("authorization", format!("Bearer {}", self.token))
+                    .header("content-type", "application/json")
+                    .header("accept", "application/json, text/event-stream")
+                    .body(Body::from(
+                        json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                    "params":{"name":name,"arguments":input}})
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK, "{name}");
+        let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(body["error"].is_null(), "{body}");
+        body["result"].clone()
+    }
+}
+
+#[tokio::test]
+async fn public_mcp_deadline_covers_preflight_and_late_completion_rejoins_the_receipt() {
+    use tokio::time::{Duration, Instant, sleep, timeout};
+
+    use crate::remote_mcp::runtime_write_tests::fixture;
+
+    let (remote, runtime, _, target, _) = fixture().await;
+    let pool = remote.pool.clone();
+    sqlx::query("INSERT INTO agent_run_state(agent_run_id,state_schema_version,reducer_version,last_run_attempt_number,last_event_sequence,state_json) VALUES(?,1,1,0,0,'{}')")
+        .bind(target.agent_run_id).execute(&pool).await.unwrap();
+    let timing = operations::SyncTiming {
+        response: Duration::from_millis(350),
+        confirmation: Duration::from_millis(40),
+    };
+    let http = PublicMcpFixture::new(remote, timing).await;
+    let request = Uuid::new_v4();
+    let input = json!({"run_id":target.agent_run_id,"request_id":request});
+
+    let held = pool.acquire().await.unwrap();
+    let started = Instant::now();
+    let reply = timeout(
+        Duration::from_secs(3),
+        http.call("/mcp", "cancel_run", input.clone()),
+    )
+    .await
+    .expect("blocked project lookup must still return an MCP response");
+    assert!(started.elapsed() >= timing.response);
+    assert_eq!(reply["isError"], true);
+    let timed_out = &reply["structuredContent"];
+    assert_eq!(timed_out["request_id"], json!(request));
+    assert_eq!(timed_out["wait_status"], "timed_out");
+    assert_eq!(timed_out["error"]["outcome"], "unknown");
+    assert_eq!(timed_out["confirmation"], "unconfirmed");
+    assert!(timed_out["operation_id"].is_null());
+    drop(held);
+    assert!(runtime.calls.lock().await.is_empty());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM remote_mcp_operations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+
+    let first = http.call("/mcp/stdio", "cancel_run", input.clone()).await;
+    let first = &first["structuredContent"];
+    assert_eq!(first["wait_status"], "timed_out", "{first}");
+    assert_eq!(first["error"]["outcome"], "unknown");
+    assert_eq!(first["confirmation"], "not_reached");
+    assert_eq!(runtime.calls.lock().await.len(), 1);
+    let receipt_args = json!({"request_id":request});
+    let pending = http
+        .call("/mcp", "get_operation", receipt_args.clone())
+        .await;
+    let pending = &pending["structuredContent"];
+    assert_eq!(pending["operation_id"], first["operation_id"]);
+    assert_eq!(pending["status"], "running", "{pending}");
+
+    let finish = async {
+        // Wait until the replay call has entered its audit and dispatch path.
+        timeout(Duration::from_secs(3), async {
+            loop {
+                let calls: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM access_audit WHERE action='cancel_run'",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                if calls == 2 {
+                    break;
+                }
+                sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        sleep(Duration::from_millis(20)).await;
+        sqlx::query("UPDATE agent_runs SET status='cancelled' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    let (replay, ()) = tokio::join!(http.call("/mcp", "cancel_run", input), finish);
+    assert_eq!(replay["isError"], false, "{replay}");
+    let settled = &replay["structuredContent"];
+    assert_eq!(settled["operation_id"], first["operation_id"]);
+    assert_eq!(settled["status"], "succeeded");
+    assert_eq!(settled["result"]["termination_confirmed"], true);
+    let read_back = http.call("/mcp/stdio", "get_operation", receipt_args).await;
+    assert_eq!(read_back["structuredContent"], *settled);
+    assert_eq!(runtime.calls.lock().await.len(), 1);
+}
+
 #[tokio::test]
 async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};

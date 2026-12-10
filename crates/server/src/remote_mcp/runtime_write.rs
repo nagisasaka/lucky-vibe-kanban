@@ -269,9 +269,7 @@ impl RuntimeActions for ExistingRuntime {
                 .queued_message_service()
                 .has_queued(target.session_id)
             {
-                return Err(ApiError::BadRequest(
-                    "Resume or clear the follow-up queue before changing next-run settings".into(),
-                ));
+                return Err(ApiError::FollowUpRejected(sessions::FOLLOW_UP_QUEUE_EXISTS));
             }
             let pool = &self.0.db().pool;
             let saved = sessions::executor_config::read_executor_config(pool, target.session_id)
@@ -530,6 +528,16 @@ fn failure(error: ApiError) -> (&'static str, Value) {
         json!({"code":code,"message":diagnostic.message,"error":diagnostic.value()}),
     )
 }
+fn follow_up_failure(message: &'static str) -> (&'static str, Value) {
+    let error = super::errors::rejection_with_message(Category::Conflict, message);
+    let diagnostic = super::errors::diagnostic(&error, false);
+    (
+        "failed",
+        json!({"code":"follow_up_rejected","message":diagnostic.message,
+            "error":diagnostic.value(),"execution_accepted":false}),
+    )
+}
+
 fn dispatch_failure() -> (&'static str, Value) {
     // The domain may have accepted a command before a later state read failed.
     // A typed API error alone does not prove that no side effect occurred.
@@ -640,6 +648,7 @@ pub(super) async fn call(
             }
             let kind = match dispatch.prepare_change(&target, kind).await {
                 Ok(kind) => kind,
+                Err(ApiError::FollowUpRejected(rejection)) => return follow_up_failure(rejection),
                 Err(error) => {
                     let message = match &error {
                         ApiError::BadRequest(message) => message.as_str(),
@@ -662,6 +671,7 @@ pub(super) async fn call(
                 Err(error) if super::errors::is_todo_run_rejection(&error) => {
                     super::errors::todo_run_rejection()
                 }
+                Err(ApiError::FollowUpRejected(rejection)) => follow_up_failure(rejection),
                 Err(_error) => dispatch_failure(),
             }
         };

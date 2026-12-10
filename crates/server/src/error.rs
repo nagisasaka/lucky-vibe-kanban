@@ -73,6 +73,9 @@ pub enum ApiError {
     InitialConfigurationRejected(String),
     #[error("Conflict: {0}")]
     Conflict(String),
+    /// A follow-up check failed before any Run was admitted.
+    #[error("Conflict: {0}")]
+    FollowUpRejected(&'static str),
     #[error("Forbidden: {0}")]
     Forbidden(String),
     #[error("Too many requests: {0}")]
@@ -378,6 +381,9 @@ impl IntoResponse for ApiError {
                 ErrorInfo::bad_request("BadRequest", msg.clone())
             }
             ApiError::Conflict(msg) => ErrorInfo::conflict("ConflictError", msg.clone()),
+            ApiError::FollowUpRejected(rejection) => {
+                ErrorInfo::conflict("ConflictError", *rejection)
+            }
             ApiError::Forbidden(msg) => {
                 ErrorInfo::with_status(StatusCode::FORBIDDEN, "ForbiddenError", msg.clone())
             }

@@ -443,7 +443,7 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
     let pool = &deployment.db().pool;
-    let (_, _, _, target, _) = fixture_with_pool(pool.clone()).await;
+    let (mut remote, _, _, target, _) = fixture_with_pool(pool.clone()).await;
     // A real saved launch configuration, but deliberately no provider binding.
     emit_questions(pool, &target).await;
     seed(pool, &target, "blocked").await;
@@ -491,6 +491,66 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     )
     .await?;
     drop(guard);
+    // Cover the race after settings preparation as well as a queue already
+    // present when the public call begins. Neither may admit another Run.
+    use db::models::scratch::DraftFollowUpData;
+
+    use crate::remote_mcp::{
+        operations::SyncTiming,
+        runtime_write::{Change, ExistingRuntime, RuntimeActions},
+        tests::PublicMcpFixture,
+    };
+    let executor_config = ExecutorConfig::new(BaseCodingAgent::Codex);
+    deployment.queued_message_service().queue_message(
+        target.session_id,
+        DraftFollowUpData {
+            message: "Keep the original queued follow-up".into(),
+            executor_config: executor_config.clone(),
+            selected_skills: None,
+        },
+    );
+    let runtime = std::sync::Arc::new(ExistingRuntime(deployment.clone()));
+    let rejected = runtime
+        .change(
+            target.clone(),
+            Uuid::new_v4(),
+            "Do not dispatch".into(),
+            Change::PreparedContinue(executor_config),
+        )
+        .await;
+    assert!(
+        matches!(
+            rejected,
+            Err(ApiError::FollowUpRejected(sessions::FOLLOW_UP_QUEUE_EXISTS))
+        ),
+        "{rejected:?}"
+    );
+    remote.runtime = Some(runtime);
+    let public = PublicMcpFixture::new(
+        remote,
+        SyncTiming {
+            response: Duration::from_secs(2),
+            confirmation: Duration::from_millis(50),
+        },
+    )
+    .await;
+    let request = Uuid::new_v4();
+    let input = json!({"session_id":target.session_id,"expected_run_id":target.agent_run_id,
+        "request_id":request,"prompt":"Do not dispatch"});
+    let failed = public.call("/mcp", "continue_session", input.clone()).await;
+    assert_eq!(failed["isError"], true);
+    let failed = &failed["structuredContent"];
+    assert_eq!(failed["status"], "failed", "{failed}");
+    assert_eq!(failed["error"]["outcome"], "failed");
+    assert_eq!(failed["result"]["code"], "follow_up_rejected");
+    assert_eq!(failed["result"]["execution_accepted"], false);
+    let replay = public.call("/mcp/stdio", "continue_session", input).await;
+    assert_eq!(replay["structuredContent"], *failed);
+    assert!(
+        deployment
+            .queued_message_service()
+            .has_queued(target.session_id)
+    );
     for (table, expected) in [
         ("agent_runs", 1),
         ("agent_run_attempts", 1),

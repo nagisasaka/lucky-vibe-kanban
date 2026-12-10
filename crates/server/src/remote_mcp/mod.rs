@@ -85,6 +85,7 @@ use rmcp::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{QueryBuilder, Row, SqlitePool};
+use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use crate::DeploymentImpl;
@@ -128,6 +129,9 @@ fn access_router(
             let launch = launch.clone();
             let access = access.clone();
             async move {
+                request
+                    .extensions_mut()
+                    .insert(AccessMcpStarted(Instant::now()));
                 let path = match request.uri().path() {
                     native_issue::PATH => native_issue::PATH,
                     "/mcp/stdio" => "/mcp/stdio",
@@ -152,15 +156,6 @@ fn access_router(
                     request.extensions_mut().insert(context);
                     request.extensions_mut().insert(access.clone());
                 }
-                let ids = match sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects")
-                    .fetch_all(&pool)
-                    .await
-                {
-                    Ok(ids) => ids.into_iter().collect(),
-                    Err(_) => {
-                        return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
-                    }
-                };
                 let config = Arc::new(Config {
                     public_base_url: access.public_url().unwrap_or_default().to_owned(),
                     issuer: principal.issuer.clone(),
@@ -172,7 +167,7 @@ fn access_router(
                     introspection_secret_env: String::new(),
                     #[cfg(test)]
                     owner_subject: principal.subject.clone(),
-                    project_ids: ids,
+                    project_ids: Default::default(),
                 });
                 bind_access_principal(&mut request);
                 let remote = Remote {
@@ -195,6 +190,9 @@ fn access_router(
         .route("/mcp/stdio", entry.clone())
         .route(native_issue::PATH, entry)
 }
+#[derive(Clone, Copy)]
+struct AccessMcpStarted(Instant);
+
 pub(crate) static PROCESS_INSTANCE: std::sync::OnceLock<Uuid> = std::sync::OnceLock::new();
 
 fn bind_access_principal(request: &mut axum::extract::Request) {
@@ -416,7 +414,7 @@ async fn require_operation_scope(
         return next.run(request).await;
     }
     let (mut parts, body) = request.into_parts();
-    parts.extensions.insert(tokio::time::Instant::now());
+    parts.extensions.insert(Instant::now());
     let bytes = match to_bytes(body, 4 * 1024 * 1024).await {
         Ok(bytes) => bytes,
         Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
@@ -752,6 +750,9 @@ impl Remote {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
+        let parts = context.extensions.get::<http::request::Parts>();
+        let access_started =
+            parts.and_then(|parts| parts.extensions.get::<AccessMcpStarted>().copied());
         let principal = context
             .extensions
             .get::<http::request::Parts>()
@@ -760,12 +761,6 @@ impl Remote {
         if !principal.allows("lvk:read") {
             return Err(ErrorData::invalid_request("Read permission required", None));
         }
-        let started = context
-            .extensions
-            .get::<http::request::Parts>()
-            .and_then(|p| p.extensions.get::<tokio::time::Instant>())
-            .copied()
-            .unwrap_or_else(tokio::time::Instant::now);
         let native = native_context(&context)?;
         let member_stdio = native.is_some()
             && server_access::ACTOR
@@ -786,13 +781,108 @@ impl Remote {
                 "_meta":{"mcp/www_authenticate":[format!("Bearer resource_metadata=\"{}\", error=\"insufficient_scope\", scope=\"{}\"", self.config.metadata_url(), scopes)]}
             })).expect("OAuth challenge result"));
         }
+        let started = access_started
+            .map(|started| started.0)
+            .or_else(|| parts.and_then(|parts| parts.extensions.get::<Instant>().copied()))
+            .unwrap_or_else(Instant::now);
+        let call = operations::SyncCall::new(&request, started, &context);
+        let mut audit_id = None;
+        let dispatch = async {
+            // The production routes see all current projects. Fetch them inside
+            // the call budget; fixtures can still supply their explicit allowlist.
+            if access_started.is_some() {
+                let mut remote = self.clone();
+                Arc::make_mut(&mut remote.config).project_ids =
+                    sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects")
+                        .fetch_all(&self.pool)
+                        .await
+                        .map_err(|_| ErrorData::internal_error("Project lookup unavailable", None))?
+                        .into_iter()
+                        .collect();
+                remote
+                    .dispatch_tool(request, context, native, member_stdio, &mut audit_id)
+                    .await
+            } else {
+                self.dispatch_tool(request, context, native, member_stdio, &mut audit_id)
+                    .await
+            }
+        };
+        let (result, deadline) = if let Some(call) = call {
+            let deadline = call.deadline;
+            let result = operations::SYNC_CALL
+                .scope(call, async {
+                    if Instant::now() >= deadline {
+                        return Ok(operations::SYNC_CALL.with(|call| call.timeout_result(self)));
+                    }
+                    match timeout_at(deadline, dispatch).await {
+                        Ok(result) => result,
+                        Err(_) => Ok(operations::SYNC_CALL.with(|call| call.timeout_result(self))),
+                    }
+                })
+                .await;
+            (result, Some(deadline))
+        } else {
+            (dispatch.await, None)
+        };
+
+        if let Some(id) = audit_id {
+            let outcome = match &result {
+                Ok(result)
+                    if result
+                        .structured_content
+                        .as_ref()
+                        .is_some_and(|v| v["wait_status"] == "timed_out") =>
+                {
+                    "unknown"
+                }
+                Ok(result) if result.is_error != Some(true) => "success",
+                _ => "rejected",
+            };
+            let pool = self.pool.clone();
+            let update = async move {
+                let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
+                    .bind(outcome)
+                    .bind(id)
+                    .execute(&pool)
+                    .await;
+            };
+            if let Some(deadline) = deadline {
+                // Preserve the computed response and let the audit write finish
+                // independently if the remaining budget is exhausted.
+                let _ = timeout_at(deadline, tokio::spawn(update)).await;
+            } else {
+                update.await;
+            }
+        }
+        result
+    }
+
+    async fn dispatch_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+        native: Option<native_issue::Native>,
+        member_stdio: bool,
+        audit_id: &mut Option<i64>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let principal = context
+            .extensions
+            .get::<http::request::Parts>()
+            .and_then(|parts| parts.extensions.get::<Principal>())
+            .ok_or_else(|| ErrorData::invalid_request("Authentication required", None))?;
+        let started = context
+            .extensions
+            .get::<http::request::Parts>()
+            .and_then(|p| p.extensions.get::<Instant>())
+            .copied()
+            .unwrap_or_else(Instant::now);
         let audit_actor = context
             .extensions
             .get::<http::request::Parts>()
             .and_then(|parts| parts.extensions.get::<server_access::Principal>())
             .map(|p| p.user_id.to_string());
         let scopes = operation_scopes(request.name.as_ref());
-        let audit_id = if let Some(actor) = audit_actor {
+        *audit_id = if let Some(actor) = audit_actor {
             let name = if scopes.is_some() {
                 request.name.as_ref()
             } else {
@@ -806,12 +896,6 @@ impl Remote {
             None
         };
         let Some(scopes) = scopes else {
-            if let Some(id) = audit_id {
-                let _ = sqlx::query("UPDATE access_audit SET outcome='rejected' WHERE id=?")
-                    .bind(id)
-                    .execute(&self.pool)
-                    .await;
-            }
             return Err(ErrorData::invalid_params("Unknown tool", None));
         };
         let mutation = scopes.iter().any(|s| {
@@ -825,6 +909,9 @@ impl Remote {
             let binding = native.and_then(|n| n.0);
             let request_key =
                 board_input::request_key(self, &request.name, &mut args, binding).await?;
+            let _ = operations::SYNC_CALL.try_with(|call| {
+                call.resolve_request(&args, request_key.clone());
+            });
             let board_result = |mut result: CallToolResult| {
                 if let Some(receipt) = &result.structured_content {
                     let operation = receipt["operation"].as_str().unwrap_or_default();
@@ -1056,40 +1143,6 @@ impl Remote {
             .map(board_result)
         }
         .await;
-        if let Some(id) = audit_id {
-            let timed_out = result
-                .as_ref()
-                .ok()
-                .and_then(|r| r.structured_content.as_ref())
-                .is_some_and(|v| {
-                    operations::state_tool(v["operation"].as_str().unwrap_or_default()).is_some()
-                        && v["wait_status"] == "timed_out"
-                });
-            let outcome = if timed_out {
-                "unknown"
-            } else if result
-                .as_ref()
-                .is_ok_and(|result| result.is_error != Some(true))
-            {
-                "success"
-            } else {
-                "rejected"
-            };
-            let pool = self.pool.clone();
-            let update = async move {
-                let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
-                    .bind(outcome)
-                    .bind(id)
-                    .execute(&pool)
-                    .await;
-            };
-            if timed_out {
-                // Returning the deadline response cannot require another DB round trip.
-                tokio::spawn(update);
-            } else {
-                update.await;
-            }
-        }
         match result {
             Ok(result) => Ok(result),
             Err(error) => {
