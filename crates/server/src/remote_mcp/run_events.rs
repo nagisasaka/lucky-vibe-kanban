@@ -217,22 +217,7 @@ impl EventReader<'_> {
 
     async fn project(&mut self, row: &EventRow) -> anyhow::Result<Option<Value>> {
         match row.kind.as_deref() {
-            Some("message") => {
-                // Claude mappers v4–v8 saved commentary without classification markers.
-                if self.claude
-                    && !sqlx::query_scalar::<_, bool>(
-                        "SELECT EXISTS(SELECT 1 FROM native_audit_streams WHERE run_attempt_id=?
-                         AND mapper_version IN ('claude-code-mapper-v4', 'claude-code-mapper-v5',
-                                                'claude-code-mapper-v6', 'claude-code-mapper-v7',
-                                                'claude-code-mapper-v8'))",
-                    )
-                    .bind(row.run_attempt_id)
-                    .fetch_one(&mut *self.db)
-                    .await?
-                {
-                    return Ok(None);
-                }
-            }
+            Some("message") => {}
             Some("provider_extension") if self.claude => {}
             Some(
                 "lifecycle_changed" | "tool_call" | "agent_activity" | "goal_updated"
@@ -250,11 +235,46 @@ impl EventReader<'_> {
             return Ok(None);
         };
         let payload = &envelope["payload"];
-        if self.claude && payload["type"] == "provider_extension" {
-            self.claude_commentary(row, &payload["data"]).await
-        } else {
-            Ok(project(payload))
+        if self.claude {
+            if payload["type"] == "provider_extension" {
+                return self.claude_commentary(row, &payload["data"]).await;
+            }
+            // Classified messages are published at their marker only. Older
+            // messages without markers use the ordinary commentary projection.
+            if payload["type"] == "message"
+                && let Some(message_id) = payload["data"]["message"]["message_id"].as_str()
+                && self
+                    .has_claude_classification(row.run_attempt_id, message_id)
+                    .await?
+            {
+                return Ok(None);
+            }
         }
+        Ok(project(payload))
+    }
+
+    async fn has_claude_classification(
+        &mut self,
+        attempt: Uuid,
+        message_id: &str,
+    ) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM agent_events
+             WHERE run_attempt_id=? AND agent_run_id=? AND session_id=?
+             AND schema_version=1 AND payload_version=1
+             AND json_extract(event_envelope, '$.payload.type')='provider_extension'
+             AND json_extract(event_envelope, '$.payload.data.payload.message_id')=?
+             AND json_extract(event_envelope, '$.payload.data.provider_namespace')='claude_code'
+             AND json_extract(event_envelope, '$.payload.data.provider_event')='agent_message_metadata'
+             AND json_extract(event_envelope, '$.payload.data.payload.kind')
+                IN ('commentary', 'commentary_candidate', 'commentary_confirmed'))",
+        )
+        .bind(attempt)
+        .bind(self.run_id)
+        .bind(self.session_id)
+        .bind(message_id)
+        .fetch_one(&mut *self.db)
+        .await?)
     }
 
     async fn claude_commentary(
@@ -1247,7 +1267,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn legacy_claude_attempts_show_progress_without_classification_markers() {
+    async fn unmarked_claude_text_uses_the_ordinary_commentary_projection() {
         let (remote, _, _, target, _) = fixture().await;
         emit_questions(&remote.pool, &target).await;
         sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
@@ -1256,7 +1276,9 @@ mod tests {
             .await
             .unwrap();
 
-        let progress = append(&remote, &target, 4, message("Before the tool")).await;
+        let mut legacy = message("Before the tool");
+        legacy["data"]["message"]["message_id"] = json!(Uuid::new_v4());
+        let progress = append(&remote, &target, 4, legacy).await;
         let tool = append(
             &remote,
             &target,
@@ -1270,33 +1292,13 @@ mod tests {
         final_message["data"]["final_output"] = json!(true);
         append(&remote, &target, 6, final_message).await;
 
-        for version in 4..=9 {
-            sqlx::query(
-                "INSERT INTO native_audit_streams(id, session_id, agent_run_id, run_attempt_id,
-                    audit_schema_version, adapter_version, mapper_version, manifest_relative_path, frames_relative_path)
-                 SELECT id, ?, agent_run_id, id, 1, 'fixture', ?, 'manifest.json', 'frames.jsonl'
-                 FROM agent_run_attempts WHERE agent_run_id=?
-                 ON CONFLICT(run_attempt_id) DO UPDATE SET mapper_version=excluded.mapper_version",
-            )
-            .bind(target.session_id)
-            .bind(format!("claude-code-mapper-v{version}"))
-            .bind(target.agent_run_id)
-            .execute(&remote.pool)
-            .await
-            .unwrap();
-
-            let page = call(&remote, input(&target)).await.unwrap();
-            let items = page["items"].as_array().unwrap();
-            if version < 9 {
-                assert_eq!(items.len(), 2, "mapper v{version}");
-                assert_eq!(items[0]["event_id"], json!(progress));
-                assert_eq!(items[0]["event"]["content"], "Before the tool");
-            } else {
-                assert_eq!(items.len(), 1, "unclassified v9 text stays private");
-            }
-            assert_eq!(items.last().unwrap()["event_id"], json!(tool));
-            assert_eq!(page["has_more"], false);
-        }
+        let page = call(&remote, input(&target)).await.unwrap();
+        let items = page["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["event_id"], json!(progress));
+        assert_eq!(items[0]["event"]["content"], "Before the tool");
+        assert_eq!(items[1]["event_id"], json!(tool));
+        assert_eq!(page["has_more"], false);
     }
 
     #[tokio::test]
@@ -1327,27 +1329,20 @@ mod tests {
         )
         .await;
         let first = append(&remote, &target, 5, marker(explicit, "commentary")).await;
-        let body = append(&remote, &target, 6, text(delayed, "Confirmed later", false)).await;
+        append(&remote, &target, 6, text(delayed, "Confirmed later", false)).await;
+        let candidate = append(&remote, &target, 7, marker(delayed, "commentary_candidate")).await;
         let mut args = input(&target);
         args["start"] = json!("latest");
         let initial = call(&remote, args.clone()).await.unwrap();
         assert_eq!(initial["items"].as_array().unwrap().len(), 1);
         assert_eq!(initial["items"][0]["event_id"], json!(first));
-        assert_eq!(initial["next_cursor"], json!(body));
+        assert_eq!(initial["next_cursor"], json!(candidate));
         assert_eq!(initial["has_more"], false);
-        append(&remote, &target, 7, marker(delayed, "commentary_candidate")).await;
         let confirmed = append(&remote, &target, 8, marker(delayed, "commentary_confirmed")).await;
         append(&remote, &target, 9, marker(delayed, "commentary_confirmed")).await;
         append(&remote, &target, 10, marker(explicit, "commentary")).await;
         append(&remote, &target, 11, text(final_id, "Final output", true)).await;
         append(&remote, &target, 12, marker(final_id, "commentary")).await;
-        append(
-            &remote,
-            &target,
-            13,
-            text(Uuid::new_v4(), "Unclassified text", false),
-        )
-        .await;
         args["cursor"] = initial["next_cursor"].clone();
         let incremental = call(&remote, args.clone()).await.unwrap();
         assert_eq!(incremental["items"].as_array().unwrap().len(), 1);
