@@ -3194,7 +3194,7 @@
             "title": "Plan"
           },
           "execution_mode": {
-            "description": "How an interactive coding request should be executed.\n\nThis is intentionally separate from [`PermissionPolicy`]: planning and\nlong-running goal execution describe workflow, while permission policy\ndescribes what the provider may do without asking.",
+            "description": "How an interactive coding request should be executed.\n\nThis is intentionally separate from [`PermissionPolicy`]: planning and\nlong-running goal execution describe execution intent, while permission policy\ndescribes what the provider may do without asking.",
             "title": "Execution Mode",
             "options": {
               "code": "Code",

@@ -156,7 +156,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    async fn with_deployment_pool(pool: SqlitePool) -> Self {
+    async fn with_deployment_pool(pool: SqlitePool, existing_wiki: bool) -> Self {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("repo");
         std::fs::create_dir(&root).unwrap();
@@ -164,7 +164,7 @@ impl Fixture {
         git(&root, &["config", "user.name", "LVK fixture"]);
         git(&root, &["config", "user.email", "fixture@example.invalid"]);
         std::fs::write(root.join("source.rs"), "authoritative source").unwrap();
-        {
+        if existing_wiki {
             std::fs::create_dir(root.join("openwiki")).unwrap();
             std::fs::write(
                 root.join("openwiki/index.md"),
@@ -243,6 +243,229 @@ impl Fixture {
     }
 }
 #[tokio::test]
+async fn generation_publication_drives_generated_issue_status() -> anyhow::Result<()> {
+    use deployment::Deployment;
+    use utils::repository_memory::RepositoryWikiOperation::{Initialize, Rebuild};
+
+    // Deployment reads process-wide paths. Run only this test in a fresh instance
+    // so parallel tests and the developer's instance cannot share its database.
+    const CHILD: &str = "LVK_TEST_OPENWIKI_GENERATION_DIR";
+    let Some(directory) = std::env::var_os(CHILD) else {
+        let instance = tempfile::Builder::new()
+            .prefix("lvk-openwiki-generation-")
+            .tempdir()?;
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env(CHILD, instance.path())
+            .env("LVK_INSTANCE_DIR", instance.path())
+            .env("LVK_REQUIRE_ISOLATED_INSTANCE", "1")
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(());
+    };
+    let instance = PathBuf::from(directory);
+    anyhow::ensure!(
+        instance == PathBuf::from(std::env::var_os("LVK_INSTANCE_DIR").unwrap())
+            && instance.is_absolute()
+            && instance
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("lvk-openwiki-generation-")
+            && instance.read_dir()?.next().is_none()
+    );
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let deployment = DeploymentImpl::new(shutdown.clone()).await?;
+    for operation in [Initialize, Rebuild] {
+        check_generation_publication(&deployment, operation).await?;
+    }
+    shutdown.cancel();
+    Ok(())
+}
+
+async fn check_generation_publication(
+    deployment: &DeploymentImpl,
+    operation: utils::repository_memory::RepositoryWikiOperation,
+) -> anyhow::Result<()> {
+    use db::models::workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus};
+    use deployment::Deployment;
+    use utils::repository_memory::{
+        RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiSyncScope,
+    };
+
+    let rebuild = operation == RepositoryWikiOperation::Rebuild;
+    let f = Fixture::with_deployment_pool(deployment.db().pool.clone(), rebuild).await;
+    let project = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects(id,name,key) VALUES(?,'Fixture',?)")
+        .bind(project)
+        .bind(if rebuild { "REBUILD" } else { "INIT" })
+        .execute(&f.pool)
+        .await?;
+    sqlx::query("INSERT INTO project_repos(id,project_id,repo_id) VALUES(?,?,?)")
+        .bind(Uuid::new_v4())
+        .bind(project)
+        .bind(f.repository_id)
+        .execute(&f.pool)
+        .await?;
+    db::models::project_status::seed_default_statuses(&mut *f.pool.acquire().await?, project)
+        .await?;
+    let workspace = Workspace::find_by_id(&f.pool, f.workspace_id)
+        .await?
+        .unwrap();
+    super::project_context::link(&f.pool, &workspace, Some(project)).await?;
+    let issue_status = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT s.kind
+             FROM generated_issue_workspaces g
+             JOIN local_issues i ON i.id = g.issue_id
+             JOIN local_project_statuses s ON s.id = i.status_id
+             WHERE g.workspace_id = ?",
+        )
+        .bind(f.workspace_id)
+        .fetch_one(&f.pool)
+    };
+    let session = Session::create(
+        &f.pool,
+        &CreateSession {
+            executor: Some("CODEX".into()),
+            name: None,
+        },
+        Uuid::new_v4(),
+        f.workspace_id,
+    )
+    .await?;
+    let (mut request, mut attempt) = dispatch_envelopes(&f, session.id, Uuid::new_v4());
+    request.workspace.path = f
+        .maintenance
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    attempt.workspace.path = request.workspace.path.clone();
+    attempt.executor_config.execution_mode = Some(executors::profile::ExecutionMode::Goal);
+    let run = request.agent_run_id;
+    db::models::agent_runtime::AgentRunRecord::persist_identity_before_launch(
+        &f.pool, &request, &attempt,
+    )
+    .await?;
+    Workspace::bind_execution_owner(&f.pool, f.workspace_id, OPENWIKI_SYNC, run).await?;
+    if rebuild {
+        openwiki::management::remove_generated(&f.maintenance, &f.source)?;
+    }
+    std::fs::create_dir_all(f.maintenance.join("openwiki"))?;
+    let instructions = super::select_wiki_instructions(&f.maintenance, None)?;
+    f.store
+        .save_state(&RepositoryMemoryState {
+            enabled: true,
+            target_branch: Some("main".into()),
+            active_operation: operation,
+            active_source_commit: Some(f.source.clone()),
+            active_run_id: Some(run),
+            maintenance_workspace_id: Some(f.workspace_id),
+            maintenance_session_id: Some(session.id),
+            active_wiki_instructions_digest: Some(format!("{:x}", Sha256::digest(&instructions))),
+            active_wiki_instructions: Some(instructions.clone()),
+            active_sync_scope: RepositoryWikiSyncScope::CurrentSource,
+            ..Default::default()
+        })
+        .await?;
+    openwiki::setup::prepare_with_instructions(
+        &f.store,
+        f.workspace_id,
+        &f.maintenance,
+        &f.source,
+        Some(&instructions),
+    )?;
+    std::fs::write(
+        f.maintenance.join("openwiki/index.md"),
+        "# Generated Wiki\n",
+    )?;
+    if !rebuild {
+        std::fs::write(
+            f.maintenance.join("openwiki/quickstart.md"),
+            "# New quickstart\n",
+        )?;
+    }
+    let wiki_run = Uuid::new_v4();
+    let (mode, args) = if rebuild {
+        (
+            "update",
+            json!({"root":f.maintenance,"mode":"update","force":true}),
+        )
+    } else {
+        ("init", json!({"root":f.maintenance,"mode":"init"}))
+    };
+    let mut frames = stub_wiki_call(
+        "openwiki_begin",
+        args,
+        json!({"status":"active","root":f.maintenance,"mode":mode,"runId":wiki_run,"resumed":false}),
+    );
+    frames.extend(stub_wiki_call(
+        "openwiki_finish",
+        json!({"runId":wiki_run}),
+        json!({"status":"complete"}),
+    ));
+    record_stub_audit(&f, &request, &attempt, frames, "succeeded").await?;
+    record_lifecycle(&f, &request, &attempt, AgentRunStatus::Succeeded).await?;
+    assert_eq!(issue_status().await?, "in_progress");
+    super::complete_sync(deployment, f.repository_id, run).await?;
+    let outcome = wait_for_release(&f)
+        .await?
+        .execution_owner
+        .unwrap()
+        .0
+        .result
+        .unwrap();
+    let target = git(&f.root, &["rev-parse", "main"]);
+    let checkpoint = f.store.publication(run).await?;
+    if rebuild {
+        assert_eq!(outcome.status, WorkspaceExecutionTerminalStatus::Failed);
+        assert!(
+            outcome
+                .error
+                .as_deref()
+                .unwrap_or_default()
+                .contains("quickstart.md"),
+            "{outcome:?}"
+        );
+        assert!(checkpoint.is_none());
+        assert_eq!(target, f.source);
+        assert_eq!(
+            git(&f.root, &["show", "main:openwiki/quickstart.md"]),
+            "# Previous quickstart"
+        );
+        assert_eq!(issue_status().await?, "in_review");
+    } else {
+        assert_eq!(
+            outcome.status,
+            WorkspaceExecutionTerminalStatus::Succeeded,
+            "{outcome:?}"
+        );
+        assert_ne!(target, f.source);
+        assert_eq!(
+            checkpoint.unwrap().maintenance_commit.as_deref(),
+            Some(target.as_str())
+        );
+        assert_eq!(outcome.wiki_commit.as_deref(), Some(target.as_str()));
+        assert_eq!(
+            git(&f.root, &["show", "main:openwiki/quickstart.md"]),
+            "# New quickstart"
+        );
+        assert_eq!(issue_status().await?, "done");
+    }
+    Ok(())
+}
+
+#[tokio::test]
 #[ignore = "requires a fresh task-owned lvk-openwiki-files-* LVK_INSTANCE_DIR; run alone"]
 async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Result<()> {
     use deployment::Deployment;
@@ -260,7 +483,7 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     );
     let shutdown = tokio_util::sync::CancellationToken::new();
     let deployment = DeploymentImpl::new(shutdown.clone()).await?;
-    let f = Fixture::with_deployment_pool(deployment.db().pool.clone()).await;
+    let f = Fixture::with_deployment_pool(deployment.db().pool.clone(), true).await;
     let digest = |text: &str| format!("{:x}", Sha256::digest(text.as_bytes()));
     let old = crate::routes::openwiki::select_wiki_instructions(&f.maintenance, None)?;
     let mut state = RepositoryMemoryState {
@@ -538,7 +761,7 @@ async fn check_sync_startup(
         AgentRunStatus,
     };
     use utils::repository_memory::RepositoryMemoryState;
-    let f = Fixture::with_deployment_pool(deployment.db().pool.clone()).await;
+    let f = Fixture::with_deployment_pool(deployment.db().pool.clone(), true).await;
     let session = Session::create(
         &f.pool,
         &CreateSession {

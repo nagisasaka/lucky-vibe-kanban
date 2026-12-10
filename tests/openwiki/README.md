@@ -78,6 +78,8 @@ the pinned OpenWiki CLI on PATH, its own OpenWiki registry, and the current
 server and agent-process-host binaries. From the repository root run:
 
 ```sh
+# Mark only a newly created disposable instance.
+echo disposable > "$LVK_INSTANCE_DIR/.openwiki-generation-fixture"
 python3 tests/openwiki/generation_live.py --instance "$LVK_INSTANCE_DIR" --pause
 ```
 

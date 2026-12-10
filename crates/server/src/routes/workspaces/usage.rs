@@ -219,7 +219,7 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
             if state.active_run_id != Some(id)
                 || state.maintenance_workspace_id != Some(workspace.id)
             {
-                return Err(error("Sync ownership changed; stop rejected"));
+                return Err(error("Wiki maintenance ownership changed; stop rejected"));
             }
             if store.publication(id).await?.is_some() {
                 return Err(error(
@@ -249,7 +249,13 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
                     correlation_id: run.correlation_id,
                     created_at: run.created_at,
                     command: AgentRunPortCommand::Cancel {
-                        reason: "OpenWiki Sync cancelled by the user".into(),
+                        reason: match state.active_operation {
+                            utils::repository_memory::RepositoryWikiOperation::Sync => {
+                                "OpenWiki Sync cancelled by the user"
+                            }
+                            _ => "OpenWiki generation cancelled by the user",
+                        }
+                        .into(),
                     },
                 })
                 .await

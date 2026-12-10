@@ -29,3 +29,5 @@ deploy/developer/switch/start.sh --instance /absolute/path/to/dev --bundle /abso
 ## 固定Workflow廃止版への切替
 
 ログに `finish_or_cancel_workflow_before_upgrade` が出た場合、追加migrationはロールバックされます。切替前のbundleを再選択し、旧OpenWiki初期生成・再構成の終了または取消、関連Agent・スクリプトの停止、保守画面での公開結果の確定を確認してから新版の起動を再実行します。通常presetの入力待ちや未着手の記録は、writerが停止していれば移行時に破棄されます。
+
+旧版が異常終了した場合は、隔離したDBの写しで切替を試せます。旧保守Workspaceや旧nodeに紐付く `execution_processes.status = 'running'` の記録も判定対象です。実プロセスが終了しているのに移行が止まる場合は、その記録と実際の稼働状況を照合してから切替を再開してください。
