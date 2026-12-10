@@ -1,7 +1,7 @@
 //! Shared Board and MCP deletion of one Issue and its selected managed Workspaces.
 //! DB changes commit atomically before awaited cleanup; receipts retain unknown outcomes.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::LazyLock,
     time::{Duration, Instant},
@@ -32,7 +32,10 @@ use crate::{
     remote_mcp::operations::Receipt,
     routes::workspaces::{
         archive, archive_processes,
-        core::{BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches},
+        core::{
+            BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
+            workspace_has_open_pr,
+        },
     },
 };
 
@@ -255,7 +258,7 @@ pub(crate) fn checkouts_are_owned(ws: &Workspace, repos: &[Repo], physical: &Pat
     })
 }
 
-fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
+pub(crate) fn owned_path(ws: &Workspace, repos: &[Repo], base: &Path) -> Option<PathBuf> {
     let path = owned_container_path(ws, repos, base)?;
     checkouts_are_owned(ws, repos, &path).then_some(path)
 }
@@ -552,7 +555,11 @@ where
     let contexts = deletion_contexts(&mut tx, &current).await?;
     // The existing lifecycle primitive and every FK/trigger run before any filesystem change.
     // A failure on the last Workspace rolls back the entire batch, including the Issue.
+    let mut open_pr_workspaces = HashSet::new();
     for context in &contexts {
+        if confirmation.delete_branches && workspace_has_open_pr(&mut tx, context).await? {
+            open_pr_workspaces.insert(context.workspace_id);
+        }
         delete_workspace_record_in_transaction(&mut tx, context.workspace_id)
             .await
             .map_err(conflict)?;
@@ -586,7 +593,10 @@ where
         let id = context.workspace_id;
         let errors = cleanup_confirmed(pool, &context, &cleanup).await;
         if confirmation.delete_branches {
-            branches.extend(delete_workspace_branches(&context));
+            branches.extend(delete_workspace_branches(
+                &context,
+                open_pr_workspaces.contains(&id),
+            ));
         }
         let originals_removed = files
             .cleanup_originals(Some(AttachmentOwner::Workspace(id)))
@@ -926,6 +936,33 @@ mod tests {
         assert_eq!(result["branches"][0]["status"], "deleted");
         assert!(git.get_branch_oid(&f.repo.path, &f.ws.branch).is_err());
         assert!(!tree.exists());
+    }
+
+    #[tokio::test]
+    async fn issue_delete_keeps_branches_when_a_pr_is_open_at_confirmation() {
+        let f = fixture().await;
+        let (request, _) = prepare_branch_deletion(&f).await.unwrap();
+        db::models::pull_request::PullRequest::create_for_workspace(
+            &f.pool,
+            f.ws.id,
+            f.repo.id,
+            "main",
+            1,
+            "https://example.invalid/pr/1",
+        )
+        .await
+        .unwrap();
+
+        let result = run(&f, &request).await.unwrap();
+        assert_eq!(result["issue_deleted"], true);
+        assert_eq!(result["workspaces"][0]["cleanup_completed"], true);
+        assert_eq!(result["branches"][0]["status"], "retained");
+        assert!(result["outcome"].is_null(), "{result}");
+        assert!(
+            git::GitService::new()
+                .get_branch_oid(&f.repo.path, &f.ws.branch)
+                .is_ok()
+        );
     }
 
     #[tokio::test]

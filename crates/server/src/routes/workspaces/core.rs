@@ -10,13 +10,15 @@ use db::models::{
     agent_runtime::AgentRunRecord,
     execution_process::{ExecutionProcess, ExecutionProcessStatus},
     file::AttachmentOwner,
+    merge::MergeStatus,
+    pull_request::PullRequest,
     workspace::{Workspace, WorkspaceError},
     workspace_repo::WorkspaceRepo,
 };
 use deployment::Deployment;
 use serde::{Deserialize, Serialize};
 use services::services::container::ContainerService;
-use sqlx::Error as SqlxError;
+use sqlx::{Error as SqlxError, SqliteConnection};
 use utils::response::ApiResponse;
 use uuid::Uuid;
 use workspace_manager::{WorkspaceDeletionContext, WorkspaceManager};
@@ -103,7 +105,13 @@ pub async fn delete_workspace(
         .workspace_manager()
         .load_managed_workspace(workspace)
         .await?;
-    let deletion_context = managed_workspace.prepare_deletion_context().await?;
+    let mut deletion_context = managed_workspace.prepare_deletion_context().await?;
+    validate_workspace_deletion_path(
+        &mut *deployment.db().pool.acquire().await?,
+        &managed_workspace.workspace,
+        &mut deletion_context,
+    )
+    .await?;
     let rows_affected = managed_workspace.delete_record().await?;
 
     if rows_affected == 0 {
@@ -123,6 +131,32 @@ pub async fn delete_workspace(
         })?;
 
     Ok((StatusCode::ACCEPTED, ResponseJson(ApiResponse::success(()))))
+}
+
+/// Use the existing managed-path checks before standalone Workspace deletion.
+pub(crate) async fn validate_workspace_deletion_path(
+    conn: &mut SqliteConnection,
+    workspace: &Workspace,
+    context: &mut WorkspaceDeletionContext,
+) -> Result<(), ApiError> {
+    use crate::routes::local_remote::issue_delete::{owned_path, registered_path_conflict};
+
+    if context.workspace_dir.is_none() {
+        return Ok(());
+    }
+    let base = worktree_manager::WorktreeManager::get_worktree_base_dir_read_only()?;
+    let path = owned_path(workspace, &context.repositories, &base)
+        .ok_or_else(|| ApiError::Conflict("Cannot verify the owned Workspace path".into()))?;
+    if registered_path_conflict(conn, workspace.id, &path)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::Conflict(
+            "Workspace path is referenced elsewhere".into(),
+        ));
+    }
+    context.workspace_dir = Some(path);
+    Ok(())
 }
 
 /// The existing standalone HTTP delete admission. Call with the lifecycle lock held.
@@ -204,11 +238,46 @@ pub(crate) struct BranchDeletionResult {
     pub status: &'static str,
 }
 
+/// Match the Workspace dialog: an open PR in any attached repository keeps all branches.
+pub(crate) async fn workspace_has_open_pr(
+    conn: &mut SqliteConnection,
+    context: &WorkspaceDeletionContext,
+) -> Result<bool, sqlx::Error> {
+    Ok(
+        PullRequest::find_by_workspace_id(conn, context.workspace_id)
+            .await?
+            .iter()
+            .any(|pr| {
+                matches!(pr.pr_status, MergeStatus::Open)
+                    && context
+                        .repositories
+                        .iter()
+                        .any(|repo| Some(repo.id) == pr.repo_id)
+            }),
+    )
+}
+
 /// The Git cleanup is the same operation used by standalone HTTP deletion.
 /// Detailed failures stay in the server log.
 pub(crate) fn delete_workspace_branches(
     context: &WorkspaceDeletionContext,
+    has_open_pr: bool,
 ) -> Vec<BranchDeletionResult> {
+    if has_open_pr {
+        return context
+            .repositories
+            .iter()
+            .map(|repo| BranchDeletionResult {
+                target: BranchDeletionTarget::new(
+                    context.workspace_id,
+                    repo.id,
+                    &repo.path,
+                    &context.branch_name,
+                ),
+                status: "retained",
+            })
+            .collect();
+    }
     WorkspaceManager::delete_workspace_branches(context)
         .into_iter()
         .map(|(repo, result)| BranchDeletionResult {
