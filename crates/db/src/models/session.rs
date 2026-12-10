@@ -60,8 +60,8 @@ impl Session {
     /// "Most recently used" includes canonical AgentRuns and legacy non-dev scripts.
     /// Sessions with no executions fall back to created_at for ordering.
     /// Equal last-used timestamps have no specified relative order.
-    pub async fn find_by_workspace_id(
-        pool: &SqlitePool,
+    pub async fn find_by_workspace_id<'e>(
+        executor: impl sqlx::SqliteExecutor<'e>,
         workspace_id: Uuid,
     ) -> Result<Vec<Self>, sqlx::Error> {
         sqlx::query_as!(
@@ -87,7 +87,7 @@ impl Session {
                ), s.created_at) DESC"#,
             workspace_id
         )
-        .fetch_all(pool)
+        .fetch_all(executor)
         .await
     }
 

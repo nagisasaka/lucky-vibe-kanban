@@ -62,7 +62,7 @@ pub(crate) mod usage_read;
 #[cfg(test)]
 mod worker_binding_tests;
 mod workspace_archive;
-mod workspace_delete;
+pub(crate) mod workspace_delete;
 mod workspace_target;
 
 use std::sync::Arc;

@@ -110,8 +110,8 @@ async fn load_workspace_from_pool(
     Ok(next.run(request).await)
 }
 
-pub(crate) async fn check_workspace_mutation(
-    pool: &sqlx::SqlitePool,
+pub(crate) async fn check_workspace_mutation<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
     workspace: &Workspace,
     owner_stop: bool,
     manual_archive: bool,
@@ -124,7 +124,7 @@ pub(crate) async fn check_workspace_mutation(
         )));
     }
     if !(workspace.is_execution_only() && owner_stop)
-        && let Some(run) = db::models::integration::workspace_owner(pool, workspace.id).await?
+        && let Some(run) = db::models::integration::workspace_owner(executor, workspace.id).await?
     {
         return Err(ApiError::Conflict(format!(
             "Workspace reserved by Integration {run}; use its Board progress/Cancel action"

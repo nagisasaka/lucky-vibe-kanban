@@ -11,7 +11,9 @@ use db::{
     },
 };
 use git::{GitService, GitServiceError};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::SqliteConnection;
+#[cfg(test)]
+use sqlx::SqlitePool;
 use thiserror::Error;
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
@@ -164,36 +166,39 @@ impl ManagedWorkspace {
         WorkspaceRepo::create_many(&self.db.pool, self.workspace.id, &create).await?;
         self.refresh().await
     }
+}
 
-    pub async fn prepare_deletion_context(&self) -> Result<WorkspaceDeletionContext, sqlx::Error> {
-        let repositories = if self.workspace.can_delete_container_path() {
-            WorkspaceRepo::find_repos_for_workspace(&self.db.pool, self.workspace.id).await?
+impl WorkspaceDeletionContext {
+    pub async fn load(
+        conn: &mut SqliteConnection,
+        workspace: &DbWorkspace,
+    ) -> Result<Self, sqlx::Error> {
+        let managed = workspace.can_delete_container_path();
+        let repositories = if managed {
+            WorkspaceRepo::find_repos_for_workspace(&mut *conn, workspace.id).await?
         } else {
             Vec::new()
         };
-        let session_ids = Session::find_by_workspace_id(&self.db.pool, self.workspace.id)
+        let session_ids = Session::find_by_workspace_id(conn, workspace.id)
             .await?
             .into_iter()
             .map(|session| session.id)
-            .collect::<Vec<_>>();
-        Ok(WorkspaceDeletionContext {
-            workspace_id: self.workspace.id,
-            branch_name: self.workspace.branch.clone(),
-            workspace_dir: self
-                .workspace
-                .can_delete_container_path()
-                .then(|| self.workspace.container_ref.clone().map(PathBuf::from))
-                .flatten(),
+            .collect();
+        Ok(Self {
+            workspace_id: workspace.id,
+            branch_name: workspace.branch.clone(),
+            workspace_dir: workspace
+                .container_ref
+                .as_ref()
+                .filter(|_| managed)
+                .map(PathBuf::from),
             repositories,
             session_ids,
         })
     }
-
-    pub async fn delete_record(&self) -> Result<u64, WorkspaceError> {
-        delete_workspace_record(&self.db.pool, self.workspace.id).await
-    }
 }
 
+#[cfg(test)]
 async fn delete_workspace_record(
     pool: &SqlitePool,
     workspace_id: Uuid,
@@ -491,18 +496,6 @@ impl WorkspaceManager {
                 (repo, result)
             })
             .collect()
-    }
-
-    pub fn spawn_workspace_deletion_cleanup(
-        context: WorkspaceDeletionContext,
-        delete_branches: bool,
-    ) {
-        tokio::spawn(async move {
-            Self::cleanup_workspace_deletion(&context).await;
-            if delete_branches {
-                Self::delete_workspace_branches(&context);
-            }
-        });
     }
 
     async fn remove_session_runtime_files(session_id: Uuid) -> Result<(), std::io::Error> {

@@ -1974,23 +1974,34 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let receipt = &first["result"]["structuredContent"];
     assert_eq!(receipt["status"], "succeeded", "{first}");
     assert_eq!(receipt["result"]["issue_deleted"], true, "{first}");
-    for args in [
-        omitted.clone(),
-        json!({"confirmation_token":confirmation,"request_id":request_id,"issue_id":deleted_issue}),
-        json!({"confirmation_token":confirmation,"request_id":request_id,"project_id":"FIX"}),
-    ] {
-        let replay: Value = confirm(args).send().await.unwrap().json().await.unwrap();
-        assert_eq!(&replay["result"]["structuredContent"], receipt, "{replay}");
-    }
-    let wrong: Value =
-        confirm(json!({"confirmation_token":Uuid::new_v4(),"request_id":request_id}))
+    let replay: Value = confirm(json!({
+        "confirmation_token":confirmation, "request_id":request_id,
+        "issue_id":deleted_issue, "project_id":project,
+    }))
+    .send()
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(&replay["result"]["structuredContent"], receipt, "{replay}");
+    let late: Value = confirm(omitted).send().await.unwrap().json().await.unwrap();
+    assert_eq!(
+        late["result"]["structuredContent"]["error"]["category"], "conflict",
+        "{late}"
+    );
+    let observed: Value =
+        request_with_args(&operator, "get_operation", json!({"request_id":request_id}))
             .send()
             .await
             .unwrap()
             .json()
             .await
             .unwrap();
-    assert_ne!(&wrong["result"]["structuredContent"], receipt, "{wrong}");
+    assert_eq!(
+        &observed["result"]["structuredContent"], receipt,
+        "{observed}"
+    );
     let request = |token: &str, tool: &str| request_with_args(token, tool, json!({"limit":2}));
     assert_eq!(
         request("invalid", "list_projects")

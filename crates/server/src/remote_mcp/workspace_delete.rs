@@ -7,20 +7,14 @@ use std::{
 };
 
 use anyhow::ensure;
-use db::{
-    models::{file::AttachmentOwner, workspace::Workspace},
-    ui_changes::{UiChange, commit_many},
-};
-use deployment::Deployment;
+use db::models::workspace::Workspace;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 use utils::mcp_error::{Category, Outcome};
 use uuid::Uuid;
-use workspace_manager::{
-    WorkspaceDeletionContext, WorkspaceManager, delete_workspace_record_in_transaction,
-};
+use workspace_manager::WorkspaceDeletionContext;
 
 use super::{
     Remote, errors,
@@ -30,8 +24,8 @@ use crate::{
     error::ApiError,
     middleware::model_loaders::check_workspace_mutation,
     routes::workspaces::core::{
-        BranchDeletionTarget, MANAGED_FILES_WARNING, delete_workspace_branches,
-        settle_workspace_deletion, workspace_has_open_pr,
+        BranchDeletionTarget, MANAGED_FILES_WARNING, WorkspaceDeleteError,
+        delete_workspace_and_start_cleanup, workspace_has_open_pr,
     },
 };
 
@@ -86,14 +80,8 @@ fn branch_targets(context: &WorkspaceDeletionContext) -> Vec<BranchDeletionTarge
             )
         })
         .collect::<Vec<_>>();
-    targets.sort_by_key(|target| target.repository_ids);
+    targets.sort_by_key(|target| target.repository_id);
     targets
-}
-
-async fn find_workspace(remote: &Remote, id: Uuid) -> anyhow::Result<Workspace> {
-    Workspace::find_by_id(&remote.pool, id)
-        .await?
-        .ok_or_else(|| errors::rejection(Category::NotFound))
 }
 
 pub(super) async fn call(
@@ -104,30 +92,22 @@ pub(super) async fn call(
 ) -> anyhow::Result<Value> {
     if name == "prepare_workspace_delete" {
         let a: Prepare = arguments(input)?;
-        let deployment = remote
-            .runtime
-            .as_ref()
-            .and_then(|runtime| runtime.deployment())
-            .ok_or_else(|| errors::rejection(Category::Unavailable))?;
-        let _admission = services::services::integration_admission::MUTATIONS
-            .lock()
-            .await;
-        let _lifecycle = services::services::workspace_lifecycle::lock(a.workspace_id).await;
-        let membership = remote.workspace_membership(a.workspace_id).await?;
-        let ws = find_workspace(remote, a.workspace_id).await?;
-        check_workspace_mutation(&remote.pool, &ws, false, false).await?;
-        let managed = deployment
-            .workspace_manager()
-            .load_managed_workspace(ws.clone())
+        let mut tx = remote.pool.begin().await?;
+        let membership = remote
+            .workspace_membership_on(&mut tx, a.workspace_id)
             .await?;
-        let mut context = managed.prepare_deletion_context().await?;
-        validate_workspace_deletion_path(&mut *remote.pool.acquire().await?, &ws, &mut context)
-            .await?;
+        let ws = Workspace::find_by_id(&mut *tx, a.workspace_id)
+            .await?
+            .ok_or_else(|| errors::rejection(Category::NotFound))?;
+        check_workspace_mutation(&mut *tx, &ws, false, false).await?;
+        let mut context = WorkspaceDeletionContext::load(&mut tx, &ws).await?;
+        validate_workspace_deletion_path(&mut tx, &ws, &mut context).await?;
         let branches = a.delete_branches.then(|| branch_targets(&context));
         let (runs, attachments): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM agent_runs WHERE workspace_id=?1),
                     (SELECT COUNT(*) FROM attachments WHERE workspace_id=?1 AND deleted_at IS NULL)"
-        ).bind(ws.id).fetch_one(&remote.pool).await?;
+        ).bind(ws.id).fetch_one(&mut *tx).await?;
+        tx.rollback().await?;
         let token = Uuid::new_v4();
         let result = json!({
             "workspace_id":ws.id,"name":ws.name,"branch":ws.branch,"managed_path":context.workspace_dir,
@@ -224,88 +204,55 @@ async fn execute_delete(
         .as_ref()
         .and_then(|runtime| runtime.deployment())
         .ok_or_else(|| errors::rejection(Category::Unavailable))?;
-    let _admission = services::services::integration_admission::MUTATIONS
-        .lock()
-        .await;
-    let _lifecycle = services::services::workspace_lifecycle::lock(id).await;
     let prepared = PREPARED
         .lock()
         .await
         .remove(&token)
         .ok_or_else(|| errors::rejection(Category::Conflict))?;
     ensure!(
-        prepared.owner == owner && prepared.expires > Instant::now(),
+        prepared.owner == owner,
         errors::rejection(Category::Conflict)
     );
-    let ws = find_workspace(remote, id).await?;
-    check_workspace_mutation(&remote.pool, &ws, false, false).await?;
-    ensure!(
-        remote.workspace_membership(id).await? == prepared.membership,
-        errors::rejection(Category::Conflict)
-    );
-    let managed = deployment
-        .workspace_manager()
-        .load_managed_workspace(ws)
-        .await?;
-    let mut context = managed.prepare_deletion_context().await?;
-    validate_prepared_deletion(
-        &mut *remote.pool.acquire().await?,
-        &managed.workspace,
-        &prepared,
-        &mut context,
-    )
-    .await?;
-    settle_workspace_deletion(&deployment, id).await?;
-    let mut tx = remote.pool.begin_with("BEGIN IMMEDIATE").await?;
-    // Preserve the existing check against registrations made before the DB deletion.
-    validate_prepared_deletion(&mut tx, &managed.workspace, &prepared, &mut context).await?;
-    ensure!(
-        remote.workspace_membership_on(&mut tx, id).await? == prepared.membership,
-        errors::rejection(Category::Conflict)
-    );
-    let has_open_pr = prepared.branches.is_some() && workspace_has_open_pr(&mut tx, id).await?;
-    delete_workspace_record_in_transaction(&mut tx, id)
+    let deletion = {
+        // HTTP obtains the same lock in its Workspace mutation middleware.
+        let _admission = services::services::integration_admission::MUTATIONS
+            .lock()
+            .await;
+        ensure!(
+            prepared.expires > Instant::now(),
+            errors::rejection(Category::Conflict)
+        );
+        delete_workspace_and_start_cleanup(
+            deployment,
+            id,
+            prepared.branches.is_some(),
+            Some(ConfirmedWorkspaceDeletion {
+                remote,
+                prepared: &prepared,
+            }),
+        )
         .await
-        .map_err(crate::error::ApiError::from)?;
-    commit_many(
-        tx,
-        &remote.pool,
-        [UiChange::All, UiChange::WorkspaceSessions(id)],
-    )
-    .await
-    .map_err(|error| {
-        if db::commit_definitely_rejected(&error) {
-            anyhow::Error::from(error)
-        } else {
-            errors::unknown()
-        }
-    })?;
-
-    let originals = deployment
-        .file()
-        .cleanup_originals(Some(AttachmentOwner::Workspace(id)));
-    let (cleanup, originals) = tokio::join!(
-        WorkspaceManager::cleanup_workspace_deletion(&context),
-        originals,
-    );
-    let branches = prepared
-        .branches
-        .is_some()
-        .then(|| delete_workspace_branches(&context, has_open_pr));
+        .map_err(|error| match error {
+            WorkspaceDeleteError::Rejected(error) => anyhow::Error::from(error),
+            WorkspaceDeleteError::Commit(error) if db::commit_definitely_rejected(&error) => {
+                error.into()
+            }
+            WorkspaceDeleteError::Commit(_) => errors::unknown(),
+        })?
+    };
+    let (cleanup, branches) = deletion.cleanup.await.map_err(|_| errors::unknown())?;
     let partial = cleanup.worktree_error.is_some()
         || !cleanup.session_errors.is_empty()
-        || originals.is_err()
-        || branches
-            .as_ref()
-            .is_some_and(|branches| branches.iter().any(|branch| branch.status == "failed"));
+        || !deletion.originals_removed
+        || branches.iter().any(|branch| branch.status == "failed");
     Ok(json!({
         "workspace_id":id,"database_deleted":true,
         "outcome":if partial { "partial" } else { "completed" },
         "worktree_cleanup":if cleanup.worktree_error.is_none() { "completed" } else { "failed" },
         "session_cleanup":if cleanup.session_errors.is_empty() { "completed" } else { "failed" },
         "cleanup_errors":cleanup.session_errors.into_iter().chain(cleanup.worktree_error).collect::<Vec<_>>(),
-        "branches":branches.unwrap_or_default(),
-        "original_cleanup":if originals.is_ok() { "completed" } else { "pending_retry" }
+        "branches":branches,
+        "original_cleanup":if deletion.originals_removed { "completed" } else { "pending_retry" }
     }))
 }
 
@@ -341,25 +288,46 @@ async fn validate_workspace_deletion_path(
     Ok(())
 }
 
-async fn validate_prepared_deletion(
-    conn: &mut sqlx::SqliteConnection,
-    workspace: &Workspace,
-    prepared: &Prepared,
-    context: &mut WorkspaceDeletionContext,
-) -> anyhow::Result<()> {
-    validate_workspace_deletion_path(conn, workspace, context).await?;
-    ensure!(
-        context.workspace_dir == prepared.managed_path
-            && prepared
+pub(crate) struct ConfirmedWorkspaceDeletion<'a> {
+    remote: &'a Remote,
+    prepared: &'a Prepared,
+}
+
+impl ConfirmedWorkspaceDeletion<'_> {
+    pub(crate) async fn validate(
+        &self,
+        conn: &mut sqlx::SqliteConnection,
+        workspace: &Workspace,
+        context: &mut WorkspaceDeletionContext,
+    ) -> Result<bool, ApiError> {
+        let prepared = self.prepared;
+        check_workspace_mutation(&mut *conn, workspace, false, false).await?;
+        let membership = self
+            .remote
+            .workspace_membership_on(conn, workspace.id)
+            .await
+            .map_err(|error| {
+                error.downcast::<sqlx::Error>().map_or_else(
+                    |_| ApiError::Conflict("Workspace scope changed".into()),
+                    ApiError::from,
+                )
+            })?;
+        if membership != prepared.membership {
+            return Err(ApiError::Conflict("Workspace scope changed".into()));
+        }
+        validate_workspace_deletion_path(conn, workspace, context).await?;
+        if context.workspace_dir != prepared.managed_path
+            || prepared
                 .branches
                 .as_ref()
-                .is_none_or(|approved| *approved == branch_targets(context)),
-        errors::rejection_with_message(
-            Category::Conflict,
-            "Deletion targets changed; prepare again"
-        )
-    );
-    Ok(())
+                .is_some_and(|approved| *approved != branch_targets(context))
+        {
+            return Err(ApiError::Conflict(
+                "Deletion targets changed; prepare again".into(),
+            ));
+        }
+        Ok(prepared.branches.is_some() && workspace_has_open_pr(conn, workspace.id).await?)
+    }
 }
 
 #[cfg(test)]
@@ -375,6 +343,7 @@ mod tests {
         workspace::CreateWorkspace,
         workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
     };
+    use deployment::Deployment;
     use tower::ServiceExt;
 
     use super::*;
@@ -431,7 +400,24 @@ mod tests {
             pool: pool.clone(),
             config: Arc::new(super::super::tests::config()),
         };
-        let owner = "workspace-delete-fixture";
+        let prepare = async |workspace: Uuid, delete_branches: bool| {
+            call(
+                &remote,
+                "workspace-delete-fixture".into(),
+                "prepare_workspace_delete",
+                json!({"workspace_id":workspace,"delete_branches":delete_branches}),
+            )
+            .await
+        };
+        let confirm = async |input: Value| {
+            call(
+                &remote,
+                "workspace-delete-fixture".into(),
+                "confirm_workspace_delete",
+                input,
+            )
+            .await
+        };
 
         let base = worktree_manager::WorktreeManager::get_worktree_base_dir();
         std::fs::create_dir_all(&base)?;
@@ -444,40 +430,33 @@ mod tests {
                 }
 
                 if mcp {
-                    let preview = call(
-                        &remote,
-                        owner.into(),
-                        "prepare_workspace_delete",
-                        json!({"workspace_id":workspace,"delete_branches":delete_branches}),
-                    )
-                    .await?;
+                    let preview = prepare(workspace, delete_branches).await?;
                     assert_eq!(
                         preview["branches"].as_array().unwrap().len(),
                         usize::from(delete_branches)
                     );
-                    let confirm = json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
+                    if !delete_branches {
+                        create_running_dev_server(pool, workspace).await?;
+                    }
+                    let request = confirmation(&preview);
                     if open_pr {
                         create_open_pr(pool, workspace).await?;
                     }
-                    let receipt = call(
-                        &remote,
-                        owner.into(),
-                        "confirm_workspace_delete",
-                        confirm.clone(),
-                    )
-                    .await?;
+                    let receipt = confirm(request.clone()).await?;
                     assert_eq!(receipt["status"], "succeeded", "{receipt}");
                     assert_eq!(receipt["result"]["worktree_cleanup"], "completed");
                     if delete_branches {
+                        assert_eq!(preview["branches"][0]["workspace_id"], json!(workspace));
+                        assert_eq!(
+                            receipt["result"]["branches"][0]["repository_id"],
+                            json!(repo.id)
+                        );
                         assert_eq!(
                             receipt["result"]["branches"][0]["status"],
                             if open_pr { "retained" } else { "deleted" }
                         );
                     }
-                    assert_eq!(
-                        call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?,
-                        receipt
-                    );
+                    assert_eq!(confirm(request).await?, receipt);
                 } else {
                     if open_pr {
                         create_open_pr(pool, workspace).await?;
@@ -503,16 +482,7 @@ mod tests {
         std::fs::create_dir(&previous_root)?;
         let (workspace, dir) =
             create_checkout(pool, &repo, &previous_root, "previous-root").await?;
-        assert!(
-            call(
-                &remote,
-                owner.into(),
-                "prepare_workspace_delete",
-                json!({"workspace_id":workspace}),
-            )
-            .await
-            .is_err()
-        );
+        assert!(prepare(workspace, false).await.is_err());
         assert_eq!(
             http_delete(deployment, workspace, false).await?,
             StatusCode::ACCEPTED
@@ -535,28 +505,15 @@ mod tests {
         assert!(Workspace::find_by_id(pool, workspace).await?.is_none());
 
         let (workspace, dir) = create_checkout(pool, &repo, &base, "locked").await?;
-        let input = json!({"workspace_id":workspace});
-        let preview = call(
-            &remote,
-            owner.into(),
-            "prepare_workspace_delete",
-            input.clone(),
-        )
-        .await?;
+        let preview = prepare(workspace, false).await?;
         let checkout = repo.worktree_dir(&dir);
         cli.git(&source, ["worktree", "lock", checkout.to_str().unwrap()])?;
-        let confirm =
-            json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
-        let receipt = call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
+        let receipt = confirm(confirmation(&preview)).await?;
         assert_eq!(receipt["status"], "failed", "{receipt}");
         assert_eq!(receipt["result"]["error"]["category"], "conflict");
         assert!(Workspace::find_by_id(pool, workspace).await?.is_some());
         assert!(checkout.join("local-only").exists());
-        assert!(
-            call(&remote, owner.into(), "prepare_workspace_delete", input)
-                .await
-                .is_err()
-        );
+        assert!(prepare(workspace, false).await.is_err());
 
         let (workspace, dir) = create_checkout(pool, &repo, &base, "stale-backlink").await?;
         let checkout = repo.worktree_dir(&dir);
@@ -566,16 +523,8 @@ mod tests {
             admin.join("gitdir"),
             format!("{}\n", source.join(".git").display()),
         )?;
-        let preview = call(
-            &remote,
-            owner.into(),
-            "prepare_workspace_delete",
-            json!({"workspace_id":workspace}),
-        )
-        .await?;
-        let confirm =
-            json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
-        let receipt = call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
+        let preview = prepare(workspace, false).await?;
+        let receipt = confirm(confirmation(&preview)).await?;
         assert_eq!(receipt["result"]["database_deleted"], true, "{receipt}");
         assert_eq!(receipt["result"]["outcome"], "partial");
         assert_eq!(receipt["result"]["worktree_cleanup"], "failed");
@@ -586,27 +535,8 @@ mod tests {
         // Introduce overlaps after prepare so MCP confirmation checks before stopping DevServers.
         for kind in ["workspace", "registered-repository"] {
             let (workspace, dir) = create_checkout(pool, &repo, &base, kind).await?;
-            let input = json!({"workspace_id":workspace});
-            let preview = call(
-                &remote,
-                owner.into(),
-                "prepare_workspace_delete",
-                input.clone(),
-            )
-            .await;
-            let session = db::models::session::Session::create(
-                pool,
-                &db::models::session::CreateSession {
-                    executor: None,
-                    name: None,
-                },
-                Uuid::new_v4(),
-                workspace,
-            )
-            .await?;
-            let process = Uuid::new_v4();
-            sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(?,?,'devserver','running')")
-                .bind(process).bind(session.id).execute(pool).await?;
+            let preview = prepare(workspace, true).await?;
+            let process = create_running_dev_server(pool, workspace).await?;
             match kind {
                 "workspace" => {
                     Workspace::create_direct_folder(
@@ -625,22 +555,40 @@ mod tests {
                 }
                 _ => {}
             }
-            let preview = preview?;
-            let confirm = json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()});
-            let receipt = call(&remote, owner.into(), "confirm_workspace_delete", confirm).await?;
+            let receipt = confirm(confirmation(&preview)).await?;
             assert_eq!(receipt["status"], "failed", "{kind}: {receipt}");
             assert_eq!(receipt["result"]["error"]["category"], "conflict");
             assert_dev_server_running(pool, process).await?;
-            assert!(
-                call(&remote, owner.into(), "prepare_workspace_delete", input)
-                    .await
-                    .is_err()
-            );
+            assert!(prepare(workspace, false).await.is_err());
             assert!(Workspace::find_by_id(pool, workspace).await?.is_some());
             assert!(repo.worktree_dir(dir).join("local-only").exists());
         }
         Ok(())
     }
+    fn confirmation(preview: &Value) -> Value {
+        json!({"confirmation_token":preview["confirmation_token"],"request_id":Uuid::new_v4()})
+    }
+
+    async fn create_running_dev_server(
+        pool: &sqlx::SqlitePool,
+        workspace: Uuid,
+    ) -> anyhow::Result<Uuid> {
+        let session = db::models::session::Session::create(
+            pool,
+            &db::models::session::CreateSession {
+                executor: None,
+                name: None,
+            },
+            Uuid::new_v4(),
+            workspace,
+        )
+        .await?;
+        let process = Uuid::new_v4();
+        sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(?,?,'devserver','running')")
+            .bind(process).bind(session.id).execute(pool).await?;
+        Ok(process)
+    }
+
     async fn assert_dev_server_running(
         pool: &sqlx::SqlitePool,
         process: Uuid,

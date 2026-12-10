@@ -153,7 +153,7 @@ async fn require_git_workspace(
     Ok(next.run(request).await)
 }
 
-fn check_git_workspace(workspace: &Workspace) -> Result<(), ApiError> {
+pub(crate) fn check_git_workspace(workspace: &Workspace) -> Result<(), ApiError> {
     if workspace.is_direct_folder() {
         return Err(ApiError::BadRequest(
             "Direct folders do not support LVK Git operations".into(),
@@ -446,7 +446,6 @@ pub(crate) async fn change_target_in(
     repo_id: Uuid,
     target_branch: &str,
 ) -> Result<db::models::repo::Repo, ApiError> {
-    check_git_workspace(workspace)?;
     let repo = WorkspaceRepo::find_repo_for_workspace(&mut *conn, workspace.id, repo_id)
         .await?
         .ok_or(RepoError::NotFound)?;

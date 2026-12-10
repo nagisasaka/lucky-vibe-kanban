@@ -1030,7 +1030,7 @@ mod tests {
         for (repo, expected) in [(&f.repo, "failed"), (&second, "deleted")] {
             let outcome = branches
                 .iter()
-                .find(|branch| branch["repository_ids"] == json!([repo.id]))
+                .find(|branch| branch["repository_id"] == json!(repo.id))
                 .unwrap();
             assert_eq!(outcome["status"], expected);
             assert_eq!(

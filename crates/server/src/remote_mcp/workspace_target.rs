@@ -17,7 +17,8 @@ use super::{
     read::{arguments, definition},
 };
 use crate::{
-    middleware::model_loaders::check_workspace_mutation, routes::workspaces::git::change_target_in,
+    middleware::model_loaders::check_workspace_mutation,
+    routes::workspaces::git::{change_target_in, check_git_workspace},
 };
 
 const NAME: &str = "change_workspace_target_branch";
@@ -25,7 +26,7 @@ const NAME: &str = "change_workspace_target_branch";
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Args {
-    /// Workspace directly linked to an Issue in an accessible Project.
+    /// Workspace visible to this connection.
     workspace_id: Uuid,
     /// Repository used by this Workspace.
     repository_id: Uuid,
@@ -63,10 +64,10 @@ pub(super) async fn call(
         }
         return Ok(remote.receipt_value(receipt));
     }
-    let (Some(project), Some(issue)) = remote.workspace_membership(args.workspace_id).await? else {
-        return Err(errors::rejection(Category::NotFound));
-    };
-    remote.require_project(project).await?;
+    let (project, _) = remote.workspace_membership(args.workspace_id).await?;
+    if let Some(project) = project {
+        remote.require_project(project).await?;
+    }
     let owned = remote.clone();
     let receipt = store
         .submit_and_wait(
@@ -79,19 +80,20 @@ pub(super) async fn call(
             move |operation| async move {
                 let result = async {
                     let _admission = MUTATIONS.lock().await;
-                    let workspace = Workspace::find_by_id(&owned.pool, args.workspace_id)
-                        .await?
-                        .ok_or_else(|| errors::rejection(Category::NotFound))?;
-                    check_workspace_mutation(&owned.pool, &workspace, false, false).await?;
                     let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
                     ensure!(
                         owned
                             .workspace_membership_on(&mut tx, args.workspace_id)
                             .await?
-                            == (Some(project), Some(issue)),
+                            .0
+                            == project,
                         errors::rejection(Category::Conflict)
                     );
-                    owned.require_project_on(&mut tx, project).await?;
+                    let workspace = Workspace::find_by_id(&mut *tx, args.workspace_id)
+                        .await?
+                        .ok_or_else(|| errors::rejection(Category::NotFound))?;
+                    check_workspace_mutation(&mut *tx, &workspace, false, false).await?;
+                    check_git_workspace(&workspace)?;
                     let git = git::GitService::new();
                     let repo = change_target_in(
                         &mut tx,
@@ -155,7 +157,7 @@ mod tests {
 
     #[tokio::test]
     async fn workspace_target_requires_authorization_and_replays_the_saved_result() {
-        let (_root, pool, ws, repo, _session) =
+        let (_root, pool, ws, repo, session) =
             crate::routes::workspaces::archive::tests::fixture().await;
         let project = Uuid::new_v4();
         let issue = Uuid::new_v4();
@@ -189,11 +191,10 @@ mod tests {
                 "target_branch":branch, "request_id":Uuid::new_v4()
             })
         };
-        assert!(
-            call(&remote, &principal, input(repo.id, "main"))
-                .await
-                .is_err()
-        );
+        let standalone = call(&remote, &principal, input(repo.id, "main"))
+            .await
+            .unwrap();
+        assert_eq!(standalone["status"], "succeeded", "{standalone}");
         sqlx::query(
             "INSERT INTO local_workspace_links(workspace_id,issue_id,project_id) VALUES(?,?,?)",
         )
@@ -224,11 +225,21 @@ mod tests {
                 .unwrap();
             assert_eq!(result["status"], "failed", "{result}");
         }
+        let run = Uuid::new_v4();
+        sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope)
+            VALUES(?,?,?,?,?,?,1,1,'fixture','fixture','shared_workspace',?,'running','{}')")
+            .bind(run).bind(session.id).bind(ws.id).bind(Uuid::new_v4()).bind(run.to_string())
+            .bind(run).bind(ws.container_ref.as_ref().unwrap()).execute(&pool).await.unwrap();
         let remote_target = call(&remote, &principal, input(repo.id, "origin/remote-only"))
             .await
             .unwrap();
         assert_eq!(remote_target["status"], "succeeded", "{remote_target}");
 
+        sqlx::query("DELETE FROM agent_runs WHERE id=?")
+            .bind(run)
+            .execute(&pool)
+            .await
+            .unwrap();
         let reservation = Uuid::new_v4();
         sqlx::query("INSERT INTO integration_runs(id,request_key,project_id,repository_id,storage_identity,target_ref,status,payload) VALUES(?,?,?,?,?,'refs/heads/main','queued','{}')")
             .bind(reservation).bind(reservation.to_string()).bind(project).bind(repo.id)
