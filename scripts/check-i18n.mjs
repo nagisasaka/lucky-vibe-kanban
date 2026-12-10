@@ -186,7 +186,6 @@ const alternatePlaceholders = {
 };
 // These existing English cardinal pairs use the unsuffixed string for one.
 const englishSingularFallbacks = new Set([
-  "common:workflow.editor.validationFound",
   "common:syncError.streamsAffected",
   "common:askQuestion.answeredCount",
   "common:asyncQuestions.pending",

@@ -14,11 +14,8 @@ export interface IssueTaskAttemptsSectionProps {
   createDisabledReason?: string;
   actions?: SectionAction[];
   onOpenAttempt?: (attempt: IssueTaskAttemptCardData) => void;
-  onRunAttempt?: (attempt: IssueTaskAttemptCardData) => void;
   onUnlinkAttempt?: (attempt: IssueTaskAttemptCardData) => void;
   onDeleteAttempt?: (attempt: IssueTaskAttemptCardData) => void;
-  onStartAttempt?: () => void;
-  onCreateWorkflowAttempt?: () => void;
   onCreateSingleAgentAttempt?: () => void;
 }
 
@@ -28,18 +25,11 @@ export function IssueTaskAttemptsSection({
   createDisabledReason,
   actions = [],
   onOpenAttempt,
-  onRunAttempt,
   onUnlinkAttempt,
   onDeleteAttempt,
-  onStartAttempt,
-  onCreateWorkflowAttempt,
   onCreateSingleAgentAttempt,
 }: IssueTaskAttemptsSectionProps) {
   const { t } = useTranslation("common");
-  const hasCreateActions =
-    !!onStartAttempt ||
-    !!onCreateWorkflowAttempt ||
-    !!onCreateSingleAgentAttempt;
 
   return (
     <CollapsibleSectionHeader
@@ -59,36 +49,13 @@ export function IssueTaskAttemptsSection({
           </p>
         ) : (
           <>
-            {hasCreateActions && (
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-base">
-                {onStartAttempt && (
-                  <IssueAttemptOption
-                    title={t("workflow.presets.start", "Start work")}
-                    description={t(
-                      "workflow.presets.startDescription",
-                      "Single agent or a fixed Workflow preset",
-                    )}
-                    disabledReason={createDisabledReason}
-                    onClick={onStartAttempt}
-                  />
-                )}
-                {onCreateWorkflowAttempt && (
-                  <IssueAttemptOption
-                    title={t("attempts.newWorkflow")}
-                    description={t("attempts.workflowDescription")}
-                    disabledReason={createDisabledReason}
-                    onClick={onCreateWorkflowAttempt}
-                  />
-                )}
-                {onCreateSingleAgentAttempt && (
-                  <IssueAttemptOption
-                    title={t("attempts.newSingleAgent")}
-                    description={t("attempts.singleAgentDescription")}
-                    disabledReason={createDisabledReason}
-                    onClick={onCreateSingleAgentAttempt}
-                  />
-                )}
-              </div>
+            {onCreateSingleAgentAttempt && (
+              <IssueAttemptOption
+                title={t("attempts.newSingleAgent")}
+                description={t("attempts.singleAgentDescription")}
+                disabledReason={createDisabledReason}
+                onClick={onCreateSingleAgentAttempt}
+              />
             )}
             {attempts.length === 0 ? (
               <p className="py-half text-xs text-low">
@@ -100,15 +67,8 @@ export function IssueTaskAttemptsSection({
                   key={attempt.id}
                   attempt={attempt}
                   onOpen={() => onOpenAttempt?.(attempt)}
-                  onRun={
-                    attempt.kind === "workflow" && onRunAttempt
-                      ? () => onRunAttempt(attempt)
-                      : undefined
-                  }
                   onUnlink={
-                    attempt.kind === "single_agent" && onUnlinkAttempt
-                      ? () => onUnlinkAttempt(attempt)
-                      : undefined
+                    onUnlinkAttempt ? () => onUnlinkAttempt(attempt) : undefined
                   }
                   onDelete={
                     onDeleteAttempt ? () => onDeleteAttempt(attempt) : undefined
@@ -123,7 +83,6 @@ export function IssueTaskAttemptsSection({
   );
 }
 
-/** The three ways of approaching an Issue share one visual and interaction level. */
 export function IssueAttemptOption({
   title,
   description,

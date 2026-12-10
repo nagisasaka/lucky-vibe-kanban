@@ -10,7 +10,7 @@
     "check": "python3 scripts/claude-marketplace.py --check && pnpm run local-web:legacy-path-guard && pnpm run local-web:check && pnpm run web-core:check && pnpm run ui:check && pnpm run backend:check",
     "mobile-preview:test": "node --test tests/mobile-preview/*.test.mjs",
     "chat:test": "node --test tests/chat/*.test.mjs",
-    "workflow:e2e": "playwright test -c tests/workflow/playwright.config.ts",
+    "web-ui:e2e": "playwright test -c tests/web-ui/playwright.config.ts",
     "dev": "export FRONTEND_PORT=$(node scripts/setup-dev-environment.js frontend) && export BACKEND_PORT=$(node scripts/setup-dev-environment.js backend) && export VK_ALLOWED_ORIGINS=\"http://localhost:${FRONTEND_PORT}\" && concurrently \"pnpm run backend:dev:watch\" \"pnpm run local-web:dev\"",
     "dev:container": "./scripts/start-container-dev.sh",
     "share": "node scripts/tailscale-share.js",

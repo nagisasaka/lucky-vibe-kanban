@@ -12,7 +12,7 @@ pub async fn allows_wiki_instruction(
         || !workspace
             .execution_owner
             .as_ref()
-            .is_some_and(|owner| matches!(owner.kind.as_str(), OPENWIKI_BOOTSTRAP | OPENWIKI_SYNC))
+            .is_some_and(|owner| owner.kind == OPENWIKI_SYNC)
     {
         return Ok(false);
     }
@@ -52,7 +52,7 @@ pub async fn ensure_wiki_board_link_for_project(
     let Some(owner) = workspace
         .execution_owner
         .as_ref()
-        .filter(|owner| matches!(owner.kind.as_str(), OPENWIKI_BOOTSTRAP | OPENWIKI_SYNC))
+        .filter(|owner| owner.kind == OPENWIKI_SYNC)
     else {
         return Ok(());
     };

@@ -616,7 +616,7 @@ where
         let linked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=? AND l.issue_id=? AND l.project_id=? AND i.archived=0)")
             .bind(ws.id).bind(issue).bind(project).fetch_one(&mut *tx).await?;
         if !linked { return Err(failure("Generated Issue link changed")); }
-        use db::models::workspace_usage::{INTEGRATION, OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus};
+        use db::models::workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionTerminalStatus};
         let successful: bool = match kind.as_str() {
             INTEGRATION => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM integration_runs WHERE id=? AND workspace_id=? AND repository_id=? AND project_id=? AND status='succeeded' AND json_extract(payload,'$.published')=1 AND json_extract(payload,'$.card_id')=?)")
                 .bind(owner.run_id).bind(ws.id).bind(repo).bind(project).bind(issue.to_string()).fetch_one(&mut *tx).await?,
@@ -625,8 +625,6 @@ where
                     .bind(owner.run_id).bind(ws.id).fetch_one(&mut *tx).await?;
                 run_matches && owner.result.as_ref().is_some_and(|r| r.status == WorkspaceExecutionTerminalStatus::Succeeded)
             }
-            OPENWIKI_BOOTSTRAP => sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=? AND workspace_id=? AND repository_id=? AND trigger_source='openwiki_bootstrap' AND status='succeeded')")
-                .bind(owner.run_id).bind(ws.id).bind(repo).fetch_one(&mut *tx).await?,
             _ => false,
         };
         if !successful { return Err(failure("Generated product has no matching success")); }
@@ -894,40 +892,6 @@ mod tests {
         let stored = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
         assert!(!stored.archived && !stored.worktree_deleted);
         assert!(std::path::Path::new(ws.container_ref.as_ref().unwrap()).exists());
-    }
-
-    #[tokio::test]
-    async fn generated_bootstrap_archive_requires_matching_successful_workflow() {
-        for successful in [false, true] {
-            let (_root, pool, ws, _, id, status) = generated_fixture().await;
-            sqlx::query("DELETE FROM integration_runs WHERE workspace_id=?")
-                .bind(ws.id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            let mut owner = ws.execution_owner.clone().unwrap();
-            owner.kind = "openwiki_bootstrap".into();
-            sqlx::query("UPDATE generated_issue_workspaces SET owner_kind='openwiki_bootstrap'")
-                .execute(&pool)
-                .await
-                .unwrap();
-            sqlx::query("UPDATE workspaces SET execution_owner=? WHERE id=?")
-                .bind(sqlx::types::Json(&owner))
-                .bind(ws.id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            let workflow = Uuid::new_v4();
-            sqlx::query("INSERT INTO workflows(id,name,source,graph_json) VALUES(?,'fixture','system','{}')")
-                .bind(workflow).execute(&pool).await.unwrap();
-            sqlx::query("INSERT INTO workflow_runs(id,workflow_id,repository_id,workspace_id,trigger_source,input_text,status) VALUES(?,?,?,?,'openwiki_bootstrap','',?)")
-                .bind(owner.run_id).bind(workflow).bind(owner.repository_id).bind(ws.id)
-                .bind(if successful { "succeeded" } else { "failed" }).execute(&pool).await.unwrap();
-            let released = Workspace::find_by_id(&pool, ws.id).await.unwrap().unwrap();
-            let result = archive_generated_for_pool(&pool, &released, || async { Ok(true) }).await;
-            assert_eq!(result.is_ok(), successful);
-            assert_issue(&pool, id, status, successful).await;
-        }
     }
 
     #[tokio::test]

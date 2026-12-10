@@ -98,10 +98,7 @@ export function IntegrationPanel({
       (executor) => executor === BaseCodingAgent.CODEX
     ),
     preserveExecutors: [agent.effectiveExecutor],
-    requiredCapabilities: [
-      AgentProviderCapability.INITIAL_RUN,
-      AgentProviderCapability.WORKFLOW_AGENT_STEP,
-    ],
+    requiredCapabilities: [AgentProviderCapability.INITIAL_RUN],
   });
   const agentReady =
     !!agent.executorConfig &&

@@ -2,6 +2,8 @@
 //! The shared durable pointer and OS lock fence writers across server restarts.
 use db::models::repository_state::RepositoryMemoryStore;
 pub(crate) mod completion;
+#[cfg(test)]
+mod maintenance_tests;
 pub mod management;
 pub(crate) mod preparation;
 mod project_context;
@@ -25,7 +27,7 @@ use db::models::{
 use deployment::Deployment;
 use executors::{
     executors::BaseCodingAgent,
-    profile::ExecutorConfig,
+    profile::{ExecutionMode, ExecutorConfig},
     runtime::{AgentRunPort, AgentRunPortError, AgentRunStatus},
 };
 use serde::Deserialize;
@@ -37,7 +39,8 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use utils::{
     repository_memory::{
-        RepositoryMemoryState, RepositoryWikiStatus, RepositoryWikiSyncScope, reject_symlinks,
+        RepositoryMemoryState, RepositoryWikiOperation, RepositoryWikiStatus,
+        RepositoryWikiSyncScope, reject_symlinks,
     },
     response::ApiResponse,
 };
@@ -162,19 +165,17 @@ pub(crate) async fn status_snapshot(
         Some(id) => AgentRunRecord::find(pool, id)
             .await?
             .is_none_or(|run| run.status.is_terminal() || run.status == AgentRunStatus::Pending),
-        None => {
-            state.file_operation.is_some()
-                || (state.active_source_commit.is_some() && state.bootstrap.is_none())
-        }
+        None => state.file_operation.is_some() || state.active_source_commit.is_some(),
     };
     state.status = if !state.enabled {
         RepositoryWikiStatus::Disabled
-    } else if state.bootstrap.is_some() {
-        RepositoryWikiStatus::Initializing
     } else if interrupted || (state.active_run_id.is_some() && state.error.is_some()) {
         RepositoryWikiStatus::Unconfirmed
     } else if state.active_run_id.is_some() {
-        RepositoryWikiStatus::Reconciling
+        match state.active_operation {
+            RepositoryWikiOperation::Sync => RepositoryWikiStatus::Reconciling,
+            _ => RepositoryWikiStatus::Initializing,
+        }
     } else if let Some(result) = result.filter(|result| result.error.is_some()) {
         state.error = result.error;
         RepositoryWikiStatus::Error
@@ -270,7 +271,6 @@ pub(crate) async fn configure_checked(
         .map_err(api_error)?;
     if state.active_run_id.is_some()
         || state.active_source_commit.is_some()
-        || state.bootstrap.is_some()
         || state.file_operation.is_some()
     {
         return Err(api_error(
@@ -354,7 +354,6 @@ fn check_sync_available(state: &RepositoryMemoryState) -> anyhow::Result<()> {
     }
     if state.active_run_id.is_some()
         || state.active_source_commit.is_some()
-        || state.bootstrap.is_some()
         || state.file_operation.is_some()
     {
         bail!(
@@ -394,15 +393,8 @@ pub(super) async fn integration_busy(
         .bind(storage).fetch_one(pool).await
 }
 
-fn check_initialization_intent(
-    state: &RepositoryMemoryState,
-    initial: bool,
-    initialize: Option<bool>,
-) -> anyhow::Result<()> {
-    if initial
-        && initialize != Some(true)
-        && (state.generation_suppressed || initialize == Some(false))
-    {
+fn check_initialization_intent(initial: bool, initialize: Option<bool>) -> anyhow::Result<()> {
+    if initial && initialize != Some(true) {
         bail!(
             "No generated Wiki is available for Sync; use the explicit Initialize Wiki action. Sync does not regenerate a deleted Wiki"
         );
@@ -465,7 +457,7 @@ async fn start_request(
         !services::services::openwiki::has_canonical_wiki(&repo.path, &source)?
     };
     check_sync_target(&state, &source, initial, expected)?;
-    check_initialization_intent(&state, initial, request.initialize)?;
+    check_initialization_intent(initial, request.initialize)?;
     management::ensure_configuration_clean(
         deployment,
         &repo,
@@ -478,12 +470,12 @@ async fn start_request(
     if rebuild && initial {
         bail!("No existing Wiki to reconstruct");
     }
-    // Explicit reinitialisation after deletion also uses the non-destructive
-    // update plan: preserved human documents must survive upstream init.
-    state.rebuild_reference = if rebuild || (initial && state.generation_suppressed) {
-        Some(source.clone())
+    state.active_operation = if rebuild {
+        RepositoryWikiOperation::Rebuild
+    } else if initial {
+        RepositoryWikiOperation::Initialize
     } else {
-        None
+        RepositoryWikiOperation::Sync
     };
 
     if initial && request.from_commit.is_some() {
@@ -497,14 +489,7 @@ async fn start_request(
         request.from_commit.as_deref(),
     )?;
     let result = prepare_run(
-        deployment,
-        &repo,
-        &store,
-        &mut state,
-        &source,
-        initial || rebuild,
-        scope,
-        project_id,
+        deployment, &repo, &store, &mut state, &source, scope, project_id,
     )
     .await;
     if let Err(error) = result {
@@ -523,7 +508,6 @@ async fn prepare_run(
     store: &RepositoryMemoryStore,
     state: &mut RepositoryMemoryState,
     source: &str,
-    initial: bool,
     scope: RepositoryWikiSyncScope,
     project_id: Option<Uuid>,
 ) -> anyhow::Result<()> {
@@ -538,11 +522,7 @@ async fn prepare_run(
     OpenWikiAdapter::default()
         .verify_version(&repo.path)
         .await?;
-    let owner_kind = if initial {
-        db::models::workspace_usage::OPENWIKI_BOOTSTRAP
-    } else {
-        db::models::workspace_usage::OPENWIKI_SYNC
-    };
+    let owner_kind = db::models::workspace_usage::OPENWIKI_SYNC;
     let workspace = super::workspaces::create::create_workspace_record_with_owner(
         deployment,
         Some(format!("OpenWiki: {}", repo.display_name)),
@@ -592,38 +572,21 @@ async fn prepare_run(
     state.active_wiki_instructions_digest = Some(instructions_digest(&instructions));
     state.active_wiki_instructions_override = state.wiki_instructions.is_some();
     state.active_wiki_instructions = Some(instructions);
-    state.active_sync_scope = if initial { RepositoryWikiSyncScope::CurrentSource } else { scope };
-
-    if state.rebuild_reference.is_some() {
-        // Objects are reachable from the pinned source commit in this same Git
-        // repository throughout all phases, independently of worktree rewrites.
-        deployment.git().snapshot(&root, &source)?.entries()?;
-        services::services::openwiki::management::remove_generated(&root, &source)?;
-    }
-
-    // First bootstrap is explicit init; subsequent sync preserves existing Wiki.
-    if initial {
-        state.active_sync_input_digest = None;
-        state.active_source_commit = Some(source.clone());
-        state.error = None;
-        return crate::workflow_runtime::bootstrap::start(
-            deployment, repo, store, state, &workspace, &root,
-        )
-        .await;
-    }
-    let events = services::services::openwiki::sync_scope::manifest_hints(
-        store, &repo.path, &source, &state.active_sync_scope,
-    ).await;
-    let (input_digest, hints) = services::services::openwiki::sync_input::prepare(
-        store,
-        repo.id,
-        workspace.id,
-        &source,
-        &branch,
-        &events,
-        &state.active_sync_scope,
-    )?;
-    let prompt = OpenWikiAdapter::sync_prompt(&root, &state.output_language, &hints);
+    state.active_sync_scope = scope;
+    let (prompt, input_digest) = match state.active_operation {
+        RepositoryWikiOperation::Sync => {
+            let events = services::services::openwiki::sync_scope::manifest_hints(
+                store, &repo.path, &source, &state.active_sync_scope,
+            ).await;
+            let (digest, hints) = services::services::openwiki::sync_input::prepare(
+                store, repo.id, workspace.id, &source, &branch, &events, &state.active_sync_scope,
+            )?;
+            (OpenWikiAdapter::sync_prompt(&root, &state.output_language, &hints), Some(digest))
+        }
+        operation => (OpenWikiAdapter::generation_objective(
+            &root, &source, &state.output_language, operation == RepositoryWikiOperation::Rebuild,
+        ), None),
+    };
     let skill_path = OpenWikiAdapter::installed_skill_path(&root, project_scope)?;
     let session = Session::create(
         &deployment.db().pool,
@@ -637,7 +600,7 @@ async fn prepare_run(
     .await?;
     state.maintenance_workspace_id = Some(workspace.id);
     state.maintenance_session_id = Some(session.id);
-    state.active_sync_input_digest = Some(input_digest);
+    state.active_sync_input_digest = input_digest;
     state.active_source_commit = Some(source.clone());
     state.error = None;
     store.save_state(state).await?;
@@ -658,7 +621,7 @@ async fn prepare_run(
             name: "openwiki".into(),
             path: skill_path,
         }]),
-        ExecutorConfig::new(BaseCodingAgent::Codex),
+        ExecutorConfig { execution_mode: (state.active_operation != RepositoryWikiOperation::Sync).then_some(ExecutionMode::Goal), ..ExecutorConfig::new(BaseCodingAgent::Codex) },
         None,
         None,
     )
@@ -718,12 +681,7 @@ pub(crate) async fn watch_sync_completion(
     let Some(subscription) = preparation::subscribe_sync(run_id) else {
         return Ok(());
     };
-    let mut events = services::services::orchestration::OrchestrationService::new(
-        deployment.db().pool.clone(),
-        std::sync::Arc::new(deployment.agent_run_port().clone()),
-    )
-    .subscribe_agent_run(run_id)
-    .await?;
+    let mut events = deployment.agent_run_port().subscribe(run_id).await?;
     let deployment = deployment.clone();
     tokio::spawn(async move {
         let _subscription = subscription;
@@ -832,18 +790,6 @@ pub(crate) async fn confirm_interrupted(
     if state.file_operation.is_some() {
         return management::finish_file_operation(deployment, repo, store, state, false).await;
     }
-    if let Some(owner) = &state.bootstrap {
-        let registered: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=?)")
-                .bind(owner.workflow_run_id)
-                .fetch_one(pool)
-                .await?;
-        if !registered {
-            crate::workflow_runtime::bootstrap::cleanup(deployment, repo, store).await?;
-            *state = store.state().await?;
-        }
-        return Ok(());
-    }
     let Some(workspace_id) = state.maintenance_workspace_id else {
         return Ok(());
     };
@@ -852,12 +798,7 @@ pub(crate) async fn confirm_interrupted(
     }
     let workspace = Workspace::find_by_id(pool, workspace_id).await?;
     if state.active_source_commit.is_none() {
-        let bootstrap = workspace
-            .as_ref()
-            .and_then(|workspace| workspace.execution_owner.as_ref())
-            .filter(|owner| owner.kind == db::models::workspace_usage::OPENWIKI_BOOTSTRAP)
-            .and_then(|owner| owner.run_id);
-        cleanup_artifacts(store, workspace_id, bootstrap);
+        cleanup_artifacts(store, workspace_id);
         return Ok(());
     }
     let ws = workspace.context("Missing Wiki Workspace")?;
@@ -1015,21 +956,18 @@ async fn settle_sync(
         .await?;
     store.save_state_on(&mut tx, state).await?;
     db::ui_changes::commit(tx, pool, db::ui_changes::UiChange::Workspaces).await?;
-    cleanup_artifacts(store, workspace_id, None);
+    cleanup_artifacts(store, workspace_id);
     release_maintenance(deployment, workspace_id);
     Ok(())
 }
 
-pub(crate) fn cleanup_artifacts(
-    store: &RepositoryMemoryStore,
-    workspace: Uuid,
-    bootstrap: Option<Uuid>,
-) {
-    if let Err(error) = store.cleanup_wiki(workspace, bootstrap) {
+pub(crate) fn cleanup_artifacts(store: &RepositoryMemoryStore, workspace: Uuid) {
+    if let Err(error) = store.cleanup_wiki(workspace) {
         tracing::warn!(%workspace, %error, "OpenWiki artifacts retained");
     }
 }
 
+#[cfg(test)]
 pub(crate) async fn record_reconciliation_result(
     store: &RepositoryMemoryStore,
     state: &mut RepositoryMemoryState,
@@ -1057,10 +995,12 @@ fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) -> anyhow::R
                 .active_wiki_instructions_override
                 .then(|| instructions.clone());
         }
+        if state.active_operation != RepositoryWikiOperation::Sync {
+            state.quality_warnings.clear();
+        }
         state.generation_suppressed = false;
     }
     state.active_run_id = None;
-    state.bootstrap = None;
     state.active_sync_input_digest = None;
     state.active_source_commit = None;
     state.maintenance_session_id = None;
@@ -1068,7 +1008,7 @@ fn finish_state(state: &mut RepositoryMemoryState, succeeded: bool) -> anyhow::R
     state.active_wiki_instructions_digest = None;
     state.active_wiki_instructions_override = false;
     state.active_sync_scope = RepositoryWikiSyncScope::default();
-    state.rebuild_reference = None;
+    state.active_operation = RepositoryWikiOperation::Sync;
     state.error = None;
     Ok(())
 }
@@ -1086,7 +1026,6 @@ pub(crate) async fn finish_run(
     if state.active_run_id != Some(run.id)
         || state.maintenance_workspace_id != Some(run.workspace_id)
         || state.maintenance_session_id != Some(run.session_id)
-        || state.bootstrap.is_some()
     {
         return Err(completion::MaintenanceFenced("Sync ownership mismatch".into()).into());
     }
@@ -1127,6 +1066,11 @@ pub(crate) async fn finish_run(
     })?;
     if publication.is_none() {
         let completion = if run.status == AgentRunStatus::Succeeded {
+            let phase = match state.active_operation {
+                RepositoryWikiOperation::Initialize => WriterPhase::Generate,
+                RepositoryWikiOperation::Rebuild => WriterPhase::Rebuild,
+                RepositoryWikiOperation::Sync => WriterPhase::Reconcile,
+            };
             let proof = if state.active_wiki_instructions.is_some() {
                 completion::resumable_writer_completion_proof(
                     &deployment.db().pool,
@@ -1135,7 +1079,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    WriterPhase::Reconcile,
+                    phase,
                 )
                 .await
             } else {
@@ -1146,7 +1090,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    WriterPhase::Reconcile,
+                    phase,
                 )
                 .await
             };
@@ -1243,8 +1187,7 @@ pub async fn confirm_startup(deployment: &DeploymentImpl) -> anyhow::Result<()> 
     let repos: Vec<Uuid> = sqlx::query_scalar(
         "SELECT repository_id FROM repository_wiki_state
          WHERE json_extract(payload,'$.active_source_commit') IS NOT NULL
-            OR json_extract(payload,'$.bootstrap') IS NOT NULL
-            OR json_extract(payload,'$.file_operation') IS NOT NULL",
+                OR json_extract(payload,'$.file_operation') IS NOT NULL",
     )
     .fetch_all(pool)
     .await?;
@@ -1323,15 +1266,12 @@ mod adoption_tests {
 
     #[test]
     fn explicit_initialization_is_required_after_deletion_and_never_overwrites_existing_wiki() {
-        let mut state = RepositoryMemoryState::enabled_defaults(Some("main".into()));
-        assert!(check_initialization_intent(&state, true, None).is_ok());
-        state.generation_suppressed = true;
         for intent in [None, Some(false)] {
-            assert!(check_initialization_intent(&state, true, intent).is_err());
+            assert!(check_initialization_intent(true, intent).is_err());
         }
-        assert!(check_initialization_intent(&state, true, Some(true)).is_ok());
-        assert!(check_initialization_intent(&state, false, Some(true)).is_err());
-        assert!(check_initialization_intent(&state, false, None).is_ok());
+        assert!(check_initialization_intent(true, Some(true)).is_ok());
+        assert!(check_initialization_intent(false, Some(true)).is_err());
+        assert!(check_initialization_intent(false, None).is_ok());
     }
 
     #[test]

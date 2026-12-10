@@ -13,7 +13,6 @@ pub mod filesystem_watcher;
 pub mod integration_admission;
 pub mod kanban_code_history;
 pub mod openwiki;
-pub mod orchestration;
 pub mod parallel_context;
 pub mod pet_images;
 pub mod pr_monitor;

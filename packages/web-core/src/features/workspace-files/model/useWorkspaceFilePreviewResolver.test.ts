@@ -77,7 +77,7 @@ describe('workspace file preview path resolution', () => {
       repos: [repo('repo-1', 'app'), repo('repo-2', 'api')],
       repoId: 'repo-2',
       path: 'src/server.ts',
-      source: 'workflow',
+      source: 'chat',
       sessionId: 'session-1',
     });
 
@@ -87,7 +87,7 @@ describe('workspace file preview path resolution', () => {
         workspaceId: 'workspace-1',
         repoId: 'repo-2',
         path: 'src/server.ts',
-        source: 'workflow',
+        source: 'chat',
         sessionId: 'session-1',
       },
     });

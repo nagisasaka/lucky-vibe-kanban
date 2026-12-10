@@ -362,8 +362,7 @@ pub(super) async fn submit_with_expected_target(
             ensure!(
                 state.file_operation.is_none()
                     && state.active_source_commit.is_none()
-                    && state.active_run_id.is_none()
-                    && state.bootstrap.is_none(),
+                    && state.active_run_id.is_none(),
                 "Repository Wiki maintenance is active"
             );
             state.enabled && !state.generation_suppressed

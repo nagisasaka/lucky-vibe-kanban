@@ -1047,41 +1047,7 @@ impl Codex {
                 .get_or_insert_with(HashMap::new)
                 .insert("features.goals".into(), Value::Bool(false));
         }
-        let reviewer = env
-            .get("LVK_OPENWIKI_REVIEWER")
-            .is_some_and(|value| value == "1");
-        let workflow_read_only = env.get(crate::source_protection::ROOTS).is_some();
-        if reviewer || workflow_read_only {
-            // A trusted server role, not a prompt or user profile preference.
-            // Overrides apply to this fresh thread only; inherited user/project
-            // MCP and Skill installation remains untouched for other workspaces.
-            // Wiki reviews use disposable copies with ordinary provider
-            // permissions. Generic reporting presets retain source protection.
-            if workflow_read_only {
-                params.sandbox = Some(codex_app_server_protocol::SandboxMode::ReadOnly);
-                params.approval_policy = Some(V2AskForApproval::Never);
-                params.permissions = None;
-                params.runtime_workspace_roots = None;
-            }
-            let config = params.config.get_or_insert_with(HashMap::new);
-            if workflow_read_only {
-                if let Ok(Some(protected)) = crate::source_protection::roots(env) {
-                    let name = format!("lvk-reporting-{}", uuid::Uuid::new_v4().simple());
-                    let mut profiles = serde_json::Map::new();
-                    profiles.insert(name.clone(),serde_json::json!({"extends":":read-only","filesystem":crate::source_protection::codex_filesystem(env,&protected)}));
-                    params.sandbox = None;
-                    params.permissions = Some(name);
-                    config.insert("permissions".into(), Value::Object(profiles));
-                }
-                config.insert("features.multi_agent".into(), Value::Bool(false));
-                config.insert("include_apply_patch_tool".into(), Value::Bool(false));
-            }
-            config.insert("mcp_servers.openwiki.enabled".into(), Value::Bool(false));
-            config.insert(
-                "skills.config".into(),
-                serde_json::json!([{"name":"openwiki", "enabled":false}]),
-            );
-        } else if env
+        if env
             .get("LVK_OPENWIKI_MAINTENANCE")
             .is_some_and(|value| value == "1")
         {
@@ -1091,7 +1057,6 @@ impl Codex {
             let config = params.config.get_or_insert_with(HashMap::new);
             // Writer tools are a prerequisite, not an optional integration.
             // Codex may omit slow optional servers from its initial tool catalog.
-            // Keep this thread-local; never enable writer tools for the reviewer.
             config.insert("mcp_servers.openwiki.enabled".into(), Value::Bool(true));
             config.insert("mcp_servers.openwiki.required".into(), Value::Bool(true));
             config.insert(
@@ -1102,7 +1067,7 @@ impl Codex {
             // otherwise requests MCP approval even for this host-owned writer,
             // and our unsupported elicitation handler cancels that request.
             // Keep authorization per-tool and thread-local, not a global MCP
-            // default. Reviewers and ordinary coding threads never enter here.
+            // default.
             for tool in client::openwiki::REQUIRED_TOOLS {
                 config.insert(
                     format!("mcp_servers.openwiki.tools.{tool}.approval_mode"),
@@ -1129,10 +1094,9 @@ impl Codex {
                 serde_json::json!({"OPENWIKI_TELEMETRY_DISABLED":"1"}),
             );
         }
-        if !reviewer
-            && env
-                .get("LVK_OPENWIKI_MAINTENANCE")
-                .is_none_or(|value| value != "1")
+        if env
+            .get("LVK_OPENWIKI_MAINTENANCE")
+            .is_none_or(|value| value != "1")
         {
             params
                 .config
@@ -1182,7 +1146,7 @@ impl Codex {
             });
         }
         let roots = env.shared_resource_roots();
-        if !reviewer && !roots.is_empty() {
+        if !roots.is_empty() {
             params.runtime_workspace_roots = Some(
                 std::iter::once(cwd.to_path_buf())
                     .chain(roots)
@@ -1373,10 +1337,6 @@ impl Codex {
             context.current.push_str(&skills);
         }
         self.invalidate_untracked_instruction_resume(env, resume_session, &resume_instructions)?;
-        let workflow_read_only = crate::source_protection::roots(env)?.is_some();
-        if workflow_read_only {
-            crate::source_protection::validate_launcher(&self.cmd, false)?;
-        }
         let resume_session = resume_session.map(|s| s.to_string());
         let additional_user_input = self.append_prompt.get();
         let native_mcp = env.native_mcp();
@@ -1408,34 +1368,11 @@ impl Codex {
                     if let Some(native) = &native_mcp {
                         bind_native_mcp(config, &effective, native)?;
                     }
-                    if workflow_read_only {
-                        for section in ["mcp_servers", "plugins"] {
-                            if let Some(entries) = effective.get(section).and_then(Value::as_object)
-                            {
-                                let disabled = entries
-                                .keys()
-                                .map(|name| {
-                                    (
-                                        name.clone(),
-                                        if section == "mcp_servers" {
-                                            serde_json::json!({"enabled":false,"required":false})
-                                        } else {
-                                            serde_json::json!({"enabled":false})
-                                        },
-                                    )
-                                })
-                                .collect::<serde_json::Map<_, _>>();
-                                config.insert(section.into(), Value::Object(disabled));
-                            }
-                        }
-                    }
                 }
                 // Native resume may retain the previous model/effort. Ordinary Runs
                 // resolve the same next-Run values as discovery, on this connection.
-                if !workflow_read_only {
-                    let (models, defaults) = read_run_defaults(&client, params.cwd.clone()).await;
-                    apply_next_run_defaults(&mut params, &models, &defaults);
-                }
+                let (models, defaults) = read_run_defaults(&client, params.cwd.clone()).await;
+                apply_next_run_defaults(&mut params, &models, &defaults);
                 match action {
                     CodexSessionAction::Chat {
                         prompt,
@@ -3014,44 +2951,6 @@ mod tests {
 #[cfg(test)]
 mod goal_skill_tests {
     use super::*;
-
-    #[test]
-    fn bootstrap_reviewer_preserves_permissions_without_writer_tools_or_history() {
-        let codex: Codex = serde_json::from_value(
-            serde_json::json!({"sandbox":"danger-full-access", "execution_mode":"goal"}),
-        )
-        .unwrap();
-        assert_eq!(codex.effective_execution_mode(), ExecutionMode::Goal);
-        let mut env = ExecutionEnv::new(RepoContext::default());
-        env.insert("LVK_OPENWIKI_REVIEWER", "1");
-        env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
-        let full_role =
-            "Trusted independent review instructions: pinned source, incomplete schema. "
-                .repeat(100);
-        assert!(full_role.chars().count() > 4000);
-        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", full_role.clone());
-        env.insert("LVK_PROJECT_SHARED", "1");
-        env.insert("LVK_SHARED_RESOURCE_ROOTS", r#"["/shared/writable"]"#);
-        let params = codex.build_thread_start_params_with_resources(Path::new("/workspace"), &env);
-        let ordinary = codex.build_thread_start_params(Path::new("/workspace"));
-        assert_eq!(params.sandbox, ordinary.sandbox);
-        assert_eq!(params.approval_policy, ordinary.approval_policy);
-        assert_eq!(params.permissions, ordinary.permissions);
-        assert!(params.runtime_workspace_roots.is_none());
-        assert!(
-            params
-                .developer_instructions
-                .unwrap_or_default()
-                .contains(&full_role)
-        );
-        let config = params.config.unwrap();
-        assert_eq!(config["mcp_servers.openwiki.enabled"], false);
-        assert!(!config.contains_key("mcp_servers.openwiki.command"));
-        assert_eq!(
-            config["skills.config"],
-            serde_json::json!([{"name":"openwiki","enabled":false}])
-        );
-    }
 
     #[test]
     fn normal_profile_without_lvk_mcp_has_file_guide_on_start_and_resume() {

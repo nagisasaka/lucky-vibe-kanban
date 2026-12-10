@@ -44,13 +44,7 @@ fn mcp_stdio_fixture() {
             "thread/goal/get" => json!({"goal": null}),
             "thread/start" | "thread/resume" => {
                 let config = &request["params"]["config"];
-                if case == "reviewer" {
-                    assert_eq!(config["mcp_servers.openwiki.enabled"], false);
-                    assert_ne!(config["mcp_servers.openwiki.required"], true);
-                    // Disposable-copy review preserves the fixture provider settings.
-                    assert_eq!(request["params"]["sandbox"], "danger-full-access");
-                    assert_eq!(request["params"]["approvalPolicy"], Value::Null);
-                } else if case == "ordinary" {
+                if case == "ordinary" {
                     assert!(config.get("mcp_servers.openwiki.required").is_none());
                 } else {
                     assert_eq!(config["mcp_servers.openwiki.enabled"], true);
@@ -72,7 +66,7 @@ fn mcp_stdio_fixture() {
                     .keys()
                     .filter(|key| key.ends_with(".approval_mode"))
                     .collect();
-                if matches!(case.as_str(), "reviewer" | "ordinary") {
+                if case == "ordinary" {
                     assert!(approvals.is_empty());
                 } else {
                     assert_eq!(approvals.len(), REQUIRED_TOOLS.len());
@@ -120,7 +114,7 @@ fn mcp_stdio_fixture() {
                 queries += 1;
                 assert_eq!(request["params"]["threadId"], "writer-thread");
                 assert_eq!(request["params"]["detail"], "toolsAndAuthOnly");
-                assert!(!matches!(case.as_str(), "ordinary" | "reviewer"));
+                assert!(!(case == "ordinary"));
                 if case == "hang" {
                     continue;
                 }
@@ -176,7 +170,7 @@ fn mcp_stdio_fixture() {
                 json!({})
             }
             "turn/start" => {
-                assert!(verified || matches!(case.as_str(), "ordinary" | "reviewer"));
+                assert!(verified || (case == "ordinary"));
                 json!({"turn":{"id":"turn-1","items":[],"status":"inProgress","error":null}})
             }
             "thread/goal/set" => {
@@ -248,9 +242,6 @@ impl Harness {
         let mut env = ExecutionEnv::new(RepoContext::default());
         if case != "ordinary" {
             env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
-        }
-        if case == "reviewer" {
-            env.insert("LVK_OPENWIKI_REVIEWER", "1");
         }
         let params =
             codex.build_thread_start_params_with_resources(std::path::Path::new("/tmp"), &env);
@@ -379,14 +370,13 @@ async fn unavailable_or_incomplete_mcp_never_activates_a_writer() {
 }
 
 #[tokio::test]
-async fn reviewer_and_ordinary_chat_do_not_require_or_enable_writer_tools() {
-    for case in ["reviewer", "ordinary"] {
-        for resume in [false, true] {
-            let harness = Harness::new(case, ExecutionMode::Code).await;
-            harness.launch(case, resume).await.unwrap();
-            assert_eq!(harness.state().await["queries"], 0);
-            harness.close().await;
-        }
+async fn ordinary_chat_does_not_require_or_enable_writer_tools() {
+    let case = "ordinary";
+    for resume in [false, true] {
+        let harness = Harness::new(case, ExecutionMode::Code).await;
+        harness.launch(case, resume).await.unwrap();
+        assert_eq!(harness.state().await["queries"], 0);
+        harness.close().await;
     }
 }
 

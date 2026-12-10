@@ -11,7 +11,6 @@ import { IssueRelationshipsSection } from '../../packages/ui/src/components/Issu
 import { IssueSubIssuesSection } from '../../packages/ui/src/components/IssueSubIssuesSection';
 import {
   IssueTaskAttemptsSection,
-  IssueAttemptOption,
 } from '../../packages/ui/src/components/IssueTaskAttemptsSection';
 import { ChatMarkdown } from '../../packages/ui/src/components/ChatMarkdown';
 import {
@@ -76,15 +75,7 @@ function Fixture() {
                 <>
                   <IssueTaskAttemptsSection
                     attempts={[]}
-                    onCreateWorkflowAttempt={() => record('workflow')}
                     onCreateSingleAgentAttempt={() => record('single')}
-                    arenaOption={
-                      <IssueAttemptOption
-                        title="アリーナを開始"
-                        description="複数エージェントの案を比較して選ぶ"
-                        onClick={() => record('arena')}
-                      />
-                    }
                   />
                 </>
               )}

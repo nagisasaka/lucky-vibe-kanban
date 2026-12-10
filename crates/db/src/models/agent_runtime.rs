@@ -5,10 +5,10 @@ use executors::{
     actions::ExecutorAction,
     profile::runtime_profile_ids_match,
     runtime::{
-        AgentEventEnvelope, AgentLiveEvent, AgentLiveEventPayload, AgentRunPortCommand,
-        AgentRunPortCommandEnvelope, AgentRunRequestEnvelope, AgentRunStatus, ContractVersionError,
-        OrchestrationCommandValidationError, ProjectionStatus, ProviderSessionReference,
-        ReducerApply, ReducerError, RunAttemptRequest, RunState, reduce_agent_event,
+        AgentEventEnvelope, AgentLiveEvent, AgentLiveEventPayload, AgentRunCommandValidationError,
+        AgentRunPortCommand, AgentRunPortCommandEnvelope, AgentRunRequestEnvelope, AgentRunStatus,
+        ContractVersionError, ProjectionStatus, ProviderSessionReference, ReducerApply,
+        ReducerError, RunAttemptRequest, RunState, reduce_agent_event,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -724,7 +724,7 @@ pub enum AgentRuntimePersistenceError {
     #[error(transparent)]
     InvalidAttempt(#[from] executors::runtime::RunAttemptRequestError),
     #[error(transparent)]
-    InvalidCommand(#[from] OrchestrationCommandValidationError),
+    InvalidCommand(#[from] AgentRunCommandValidationError),
     #[error(transparent)]
     InvalidVersion(#[from] ContractVersionError),
     #[error("agent run and first run attempt must use attempt_number=1")]
@@ -2725,8 +2725,6 @@ mod tests {
             run_attempt_number: attempt.attempt_number,
             sequence,
             correlation_id: request.correlation_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: Utc::now(),
             native_refs: Vec::new(),
             payload: AgentEventPayload::LifecycleChanged {
@@ -4641,11 +4639,6 @@ mod tests {
             "agent_run_attempts",
             "agent_process_registry",
             "agent_events",
-            "orchestration_runs",
-            "orchestration_node_executions",
-            "orchestration_agent_run_links",
-            "orchestration_outbox",
-            "orchestration_inbox",
         ];
 
         for table in tables {

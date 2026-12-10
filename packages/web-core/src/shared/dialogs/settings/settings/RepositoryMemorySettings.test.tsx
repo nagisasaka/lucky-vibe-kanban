@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Repo, RepositoryMemoryState } from 'shared/types';
 import type { MachineClient } from '@/shared/lib/machineClient';
 import { RepositoryMemorySettings } from './RepositoryMemorySettings';
-import { workspaceRepositoryWorkflowKey } from '@/shared/hooks/useWorkspaceRepositoryWorkflow';
 
 const { buttons, syncRepositoryMemory } = vi.hoisted(() => ({
   buttons: new Map<string, { disabled?: boolean; onClick: () => void }>(),
@@ -30,7 +29,6 @@ function render(
   repoId: string,
   status: RepositoryMemoryState['status'],
   active = false,
-  bootstrap = false,
   overrides: Partial<RepositoryMemoryState> = {},
   projectId?: string
 ) {
@@ -47,15 +45,6 @@ function render(
       ),
     syncRepositoryMemory,
   } as unknown as MachineClient;
-  if (bootstrap || status === 'error') {
-    query.setQueryData(
-      workspaceRepositoryWorkflowKey(`maintenance-${repoId}`),
-      {
-        id: 'bootstrap-run',
-        status: status === 'error' ? 'failed' : 'running',
-      }
-    );
-  }
   query.setQueryData([...client.queryScopeKey, 'repository-memory', repoId], {
     enabled: true,
     wiki_exists: status !== 'uninitialized',
@@ -63,7 +52,6 @@ function render(
     output_language: 'ja',
     target_branch: 'main',
     active_run_id: active ? 'active-run' : null,
-    bootstrap: bootstrap ? { workflow_run_id: 'bootstrap-run' } : null,
     maintenance_workspace_id: `maintenance-${repoId}`,
     error: status === 'error' ? 'OpenWiki finalisation failed' : null,
     ...overrides,
@@ -89,7 +77,7 @@ describe('repository memory settings', () => {
         status === 'uninitialized' ? 'Initialize Wiki' : 'Sync Wiki';
       for (const projectId of ['selected-project', undefined]) {
         syncRepositoryMemory.mockClear();
-        render('a', status, false, false, {}, projectId);
+        render('a', status, false, {}, projectId);
         const button = buttons.get(label)!;
         expect(button.disabled).toBe(false);
         button.onClick();
@@ -102,7 +90,7 @@ describe('repository memory settings', () => {
     }
   );
   it('shows saved publication warnings while keeping the Wiki published', () => {
-    const markup = render('a', 'available', false, false, {
+    const markup = render('a', 'available', false, {
       quality_warnings: [
         {
           node_id: 're-review',
@@ -128,7 +116,7 @@ describe('repository memory settings', () => {
     expect(markup).not.toContain('>Initialize Wiki<');
   });
   it('keeps the coverage limit visible after scoped adoption', () => {
-    const markup = render('a', 'available', false, false, {
+    const markup = render('a', 'available', false, {
       unverified_before: 'abcd1234',
     });
     expect(markup).toContain('Only changes after abcd1234');
@@ -139,12 +127,14 @@ describe('repository memory settings', () => {
     expect(markup).toContain('Initialize Wiki');
     expect(markup).not.toContain('>Sync Wiki<');
   });
-  it('keeps the workflow owner active between child AgentRuns', () => {
-    const markup = render('a', 'initializing', false, true);
-    expect(markup).toContain('View Workflow · Running');
+  it('links to the active initialization workspace', () => {
+    const markup = render('a', 'initializing', true, {
+      maintenance_session_id: 'writer',
+    });
     expect(markup).toContain('disabled=""');
-    expect(markup).toContain('independent read-only review');
-    expect(markup).toContain('href="/workspaces/maintenance-a/workflow"');
+    expect(markup).toContain(
+      'href="/workspaces/maintenance-a?session_id=writer"'
+    );
   });
   it('distinguishes initialisation and sync and exposes errors without claiming current', () => {
     expect(render('a', 'uninitialized')).toContain('Initialize Wiki');
@@ -153,11 +143,10 @@ describe('repository memory settings', () => {
     expect(error).toContain('OpenWiki finalisation failed');
     expect(error).toContain('retry Sync Wiki');
     expect(error).not.toContain('Status: current');
-    expect(error).toContain('View Workflow');
   });
   it('shows that saved instructions have not been applied', () => {
     expect(
-      render('a', 'available', false, false, {
+      render('a', 'available', false, {
         wiki_instructions_pending: true,
       })
     ).toContain(
@@ -165,7 +154,7 @@ describe('repository memory settings', () => {
     );
   });
   it('keeps repository file publication active without a model run', () => {
-    render('a', 'available', false, false, {
+    render('a', 'available', false, {
       file_operation: {
         id: 'operation',
         workspace_id: 'workspace',

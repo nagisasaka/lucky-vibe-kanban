@@ -23,7 +23,7 @@ use uuid::Uuid;
 //
 // When any execution process finishes (Completed, Failed, or Killed), the
 // exit-monitor in local-deployment calls `publish_execution_completed`.
-// Any subscriber (e.g. the workflow runtime in the server crate) can call
+// The Session setup gate can call
 // `subscribe_execution_completed` to get notified and react without polling.
 // ---------------------------------------------------------------------------
 

@@ -13,9 +13,6 @@ export type AppDestination =
   | { kind: 'workspace-vscode'; workspaceId: string; hostId?: string }
   | { kind: 'export' }
   | { kind: 'project'; projectId: string; view?: 'board' | 'graph' }
-  | { kind: 'project-workflows'; projectId: string }
-  | { kind: 'project-workflow-edit'; projectId: string; workflowId: string }
-  | { kind: 'project-workflow-run'; projectId: string; runId: string }
   | {
       kind: 'project-issue';
       projectId: string;
@@ -82,20 +79,6 @@ export interface AppNavigation {
     replace: boolean
   ): void;
   goToProject(projectId: string, transition?: NavigationTransition): void;
-  goToProjectWorkflows(
-    projectId: string,
-    transition?: NavigationTransition
-  ): void;
-  goToProjectWorkflowEdit(
-    projectId: string,
-    workflowId: string,
-    transition?: NavigationTransition
-  ): void;
-  goToProjectWorkflowRun(
-    projectId: string,
-    runId: string,
-    transition?: NavigationTransition
-  ): void;
   goToProjectIssue(
     projectId: string,
     issueId: string,
@@ -122,9 +105,6 @@ export interface AppNavigation {
 
 type ProjectDestinationKind =
   | 'project'
-  | 'project-workflows'
-  | 'project-workflow-edit'
-  | 'project-workflow-run'
   | 'project-issue'
   | 'project-issue-workspace'
   | 'project-issue-workspace-create'
@@ -184,9 +164,6 @@ export function isProjectDestination(
 
   switch (destination.kind) {
     case 'project':
-    case 'project-workflows':
-    case 'project-workflow-edit':
-    case 'project-workflow-run':
     case 'project-issue':
     case 'project-issue-workspace':
     case 'project-issue-workspace-create':
@@ -297,9 +274,6 @@ export function resolveKanbanRouteState(
 
     switch (projectDestination.kind) {
       case 'project':
-      case 'project-workflows':
-      case 'project-workflow-edit':
-      case 'project-workflow-run':
         return 'closed';
       case 'project-issue':
         return 'issue';

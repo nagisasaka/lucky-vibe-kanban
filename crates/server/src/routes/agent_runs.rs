@@ -9,8 +9,8 @@ use axum::{
 use db::models::agent_runtime::{AgentEventRecord, subscribe_agent_event_changes};
 use deployment::Deployment;
 use executors::runtime::{
-    AgentEventEnvelope, AgentLiveEvent, AgentRunPortCommand, AgentRunPortCommandEnvelope,
-    AgentRunPortError, ORCHESTRATION_COMMAND_SCHEMA_VERSION, RunAttemptMode, RunState,
+    AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentEventEnvelope, AgentLiveEvent, AgentRunPortCommand,
+    AgentRunPortCommandEnvelope, AgentRunPortError, RunAttemptMode, RunState,
 };
 use serde::{Deserialize, Serialize};
 use services::services::agent_runtime::{
@@ -463,12 +463,10 @@ pub(crate) async fn dispatch_control_for_input(
         }
     }
     let envelope = AgentRunPortCommandEnvelope {
-        schema_version: ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+        schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
         command_id: identity.command_id,
         idempotency_key: identity.idempotency_key,
         agent_run_id,
-        orchestration_run_id: None,
-        orchestration_node_execution_id: None,
         correlation_id: identity.correlation_id,
         created_at: identity.created_at,
         command,

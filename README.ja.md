@@ -2,7 +2,7 @@
 
 **カンバンで作業を計画し、コーディングエージェントを動かして、その変更をレビューする。**
 
-LVKは、Git worktree、複数Session、視覚的なエージェントWorkflow、ローカル統合、
+LVKは、Git worktree、複数Session、ローカル統合、
 OpenWikiによるリポジトリの記憶を備えたセルフホストの開発環境です。
 手元のコンピューターや自分のサーバーで動かし、ノートPCを切断している間も作業を続けられます。
 エージェントのアカウント、プロバイダー契約、モデル利用料金は別途必要です。
@@ -36,7 +36,7 @@ LVKは利用統計や障害レポートを自動送信しません。診断ロ�
 - [Issueから統合まで](openwiki/workflows/task-to-integration.md)と[自動マージ](openwiki/concepts/formal-integration.md)
 - [リポジトリの記憶と正規Wiki保守](openwiki/operations/openwiki-maintenance.md)
 
-対話式の質問にはHelp画面を使い、固定WorkflowはIssueの開始ダイアログから選びます。
+対話式の質問にはHelp画面を使います。
 remote／stdio MCPでLVKのソースを調べるには、`query_repository` に `source: "lvk"` を指定します。
 
 ## Claude WebからSkillとMCP接続先を導入する

@@ -45,7 +45,6 @@ function resolveLocalDestinationFromPath(path: string): AppDestination | null {
     case '/_app/workspaces_/create':
       return { kind: 'workspaces-create' };
 
-    case '/_app/workspaces_/$workspaceId_/workflow':
     case '/_app/workspaces_/$workspaceId': {
       const workspaceId = getPathParam(routeParams, 'workspaceId');
       return workspaceId ? { kind: 'workspace', workspaceId } : null;
@@ -66,24 +65,6 @@ function resolveLocalDestinationFromPath(path: string): AppDestination | null {
           ? 'board'
           : undefined;
       return projectId ? { kind: 'project', projectId, view } : null;
-    }
-    case '/_app/projects/$projectId_/workflows': {
-      const projectId = getPathParam(routeParams, 'projectId');
-      return projectId ? { kind: 'project-workflows', projectId } : null;
-    }
-    case '/_app/projects/$projectId_/workflows_/$workflowId/edit': {
-      const projectId = getPathParam(routeParams, 'projectId');
-      const workflowId = getPathParam(routeParams, 'workflowId');
-      return projectId && workflowId
-        ? { kind: 'project-workflow-edit', projectId, workflowId }
-        : null;
-    }
-    case '/_app/projects/$projectId_/workflow-runs/$runId': {
-      const projectId = getPathParam(routeParams, 'projectId');
-      const runId = getPathParam(routeParams, 'runId');
-      return projectId && runId
-        ? { kind: 'project-workflow-run', projectId, runId }
-        : null;
     }
     case '/_app/projects/$projectId_/issues/$issueId': {
       const projectId = getPathParam(routeParams, 'projectId');
@@ -182,27 +163,6 @@ function destinationToLocalTarget(
               ? '/projects/$projectId/board'
               : '/projects/$projectId',
         params: { projectId: destination.projectId },
-      } as const;
-    case 'project-workflows':
-      return {
-        to: '/projects/$projectId/workflows',
-        params: { projectId: destination.projectId },
-      } as const;
-    case 'project-workflow-edit':
-      return {
-        to: '/projects/$projectId/workflows/$workflowId/edit',
-        params: {
-          projectId: destination.projectId,
-          workflowId: destination.workflowId,
-        },
-      } as const;
-    case 'project-workflow-run':
-      return {
-        to: '/projects/$projectId/workflow-runs/$runId',
-        params: {
-          projectId: destination.projectId,
-          runId: destination.runId,
-        },
       } as const;
     case 'project-issue':
       return {
@@ -432,18 +392,6 @@ export function createLocalAppNavigation(): AppNavigation {
         navigateTo({ kind: 'project', projectId, view: 'board' }, transition);
       }
     },
-    goToProjectWorkflows: (projectId, transition) =>
-      navigateTo({ kind: 'project-workflows', projectId }, transition),
-    goToProjectWorkflowEdit: (projectId, workflowId, transition) =>
-      navigateTo(
-        { kind: 'project-workflow-edit', projectId, workflowId },
-        transition
-      ),
-    goToProjectWorkflowRun: (projectId, runId, transition) =>
-      navigateTo(
-        { kind: 'project-workflow-run', projectId, runId },
-        transition
-      ),
     goToProjectIssue: (projectId, issueId, transition) => {
       if (projectView(projectId) === 'graph') {
         updateGraph(

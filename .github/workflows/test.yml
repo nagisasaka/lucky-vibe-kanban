@@ -118,7 +118,7 @@ jobs:
             "node scripts/check-unused-i18n-keys.mjs" \
             "./scripts/check-legacy-frontend-paths.sh"
 
-  workflow-playwright-checks:
+  web-ui-playwright-checks:
     needs: changes
     if: always() && (needs.changes.outputs.frontend == 'true' || needs.changes.result == 'skipped')
     runs-on: *runner_label
@@ -134,14 +134,14 @@ jobs:
       - name: Install Playwright browsers
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run workflow canvas Playwright checks
-        run: pnpm run workflow:e2e
+      - name: Run web UI Playwright checks
+        run: pnpm run web-ui:e2e
 
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: workflow-playwright-report
+          name: web-ui-playwright-report
           path: playwright-report/
           retention-days: 7
 

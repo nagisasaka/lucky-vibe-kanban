@@ -1,5 +1,4 @@
-//! Formal Integration product state. Durable reservations are independent of
-//! expiring Orchestration dispatcher leases. No conversation/semantic database.
+//! Formal Integration state and durable source reservations.
 use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::Context;
@@ -350,9 +349,7 @@ impl IntegrationRun {
             .bind(resource_key(workspace)).bind(workspace).bind(session).bind(agent).fetch_one(pool).await
     }
 
-    /// Execute before the generic Orchestration outbox is redelivered. A
-    /// half-prepared product must never start a new child just because its
-    /// dispatcher lease disappeared. Keep reservations until stop confirmation.
+    /// Retain source reservations until the running agent has confirmed its stop.
     pub async fn request_cancel(pool: &SqlitePool, id: Uuid) -> Result<Self, sqlx::Error> {
         let mut tx = pool.begin().await?;
         sqlx::query("UPDATE integration_runs SET cancel_requested=1,status=CASE WHEN status='blocked' THEN 'cancelling' ELSE status END,updated_at=datetime('now','subsec') WHERE id=? AND json_extract(payload,'$.publication_intent')=0 AND status IN ('queued','integrating','validating','cancelling','blocked')")
@@ -827,12 +824,9 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn reservations_survive_dispatcher_restart_and_fence_real_mutations() {
+    async fn durable_reservations_fence_real_mutations() {
         let (pool, run, _) = fixture().await;
         let s = &run.payload.sources[0];
-        crate::models::orchestration::OrchestrationLeaseRecord::reconcile_startup(&pool)
-            .await
-            .unwrap();
         assert_eq!(
             workspace_owner(&pool, s.selection.workspace_id)
                 .await

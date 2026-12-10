@@ -51,7 +51,7 @@ mod tests {
         },
         session::{CreateSession, Session},
         workspace::CreateWorkspace,
-        workspace_usage::{OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC, WorkspaceExecutionOwner},
+        workspace_usage::{OPENWIKI_SYNC, WorkspaceExecutionOwner},
     };
 
     use super::*;
@@ -147,7 +147,7 @@ mod tests {
         assert!(validate(&pool, repo.id, Some(unrelated)).await.is_err());
         validate(&pool, repo.id, None).await.unwrap();
 
-        for kind in [OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC] {
+        for kind in [OPENWIKI_SYNC] {
             let ws = Workspace::create_with_owner(
                 &pool,
                 &CreateWorkspace {
@@ -244,11 +244,7 @@ mod tests {
                 name: None,
             },
             Uuid::new_v4(),
-            Some(&WorkspaceExecutionOwner::new(
-                OPENWIKI_BOOTSTRAP,
-                repo.id,
-                None,
-            )),
+            Some(&WorkspaceExecutionOwner::new(OPENWIKI_SYNC, repo.id, None)),
         )
         .await
         .unwrap();

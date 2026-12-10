@@ -8,10 +8,8 @@ use std::{
 use anyhow::Context;
 use tokio::process::Command;
 
-pub mod bootstrap;
 mod codex_config;
 pub mod completion;
-pub mod inventory;
 pub mod management;
 pub mod setup;
 pub mod sync_input;
@@ -172,6 +170,22 @@ impl OpenWikiAdapter {
         }
         self.command(root, &args).await?;
         Ok(())
+    }
+
+    pub fn generation_objective(root: &Path, source: &str, language: &str, rebuild: bool) -> String {
+        let operation = if rebuild {
+            "Reconstruct the complete Wiki using openwiki_begin mode=update with force=true. Reconsider its coverage and organization, retain still-valid knowledge, and retire obsolete generated pages."
+        } else {
+            "Create the initial Wiki using openwiki_begin mode=init."
+        };
+        format!(
+            "{operation} Document the integrated source {source} at {root} in {language}. \
+             Follow the frozen documentation instructions in openwiki/INSTRUCTIONS.md. \
+             Use the installed OpenWiki skill and registered MCP lifecycle to produce accurate, \
+             source-backed documentation. Complete openwiki_finish with status=complete on the \
+             pinned source. Preserve human-managed files and configuration. Leave Git publication to LVK.",
+            root = root.display(),
+        )
     }
 
     pub fn sync_prompt(root: &Path, language: &str, hints: &str) -> String {
@@ -400,25 +414,6 @@ pub async fn publish_repository_files(
     request: &WikiPublicationRequest<'_>,
     allowed_paths: Option<&[String]>,
 ) -> anyhow::Result<(Option<String>, bool)> {
-    publish_repository_files_with_warnings(git, store, request, allowed_paths, &[]).await
-}
-
-pub async fn publish_reviewed_wiki(
-    git: &git::GitService,
-    store: &db::models::repository_state::RepositoryMemoryStore,
-    request: &WikiPublicationRequest<'_>,
-    warnings: &[utils::repository_memory::WikiQualityWarning],
-) -> anyhow::Result<(Option<String>, bool)> {
-    publish_repository_files_with_warnings(git, store, request, None, warnings).await
-}
-
-async fn publish_repository_files_with_warnings(
-    git: &git::GitService,
-    store: &db::models::repository_state::RepositoryMemoryStore,
-    request: &WikiPublicationRequest<'_>,
-    allowed_paths: Option<&[String]>,
-    warnings: &[utils::repository_memory::WikiQualityWarning],
-) -> anyhow::Result<(Option<String>, bool)> {
     let source = request.source_commit;
     let target = request.target_branch;
     let marker = format!("LVK-Wiki-Publication: {}", request.run_id);
@@ -486,7 +481,7 @@ async fn publish_repository_files_with_warnings(
             source_commit: source.into(),
             target_branch: target.into(),
             no_op: maintenance_commit.is_none(),
-            quality_warnings: warnings.to_vec(),
+            quality_warnings: Vec::new(),
             maintenance_commit,
         };
         store.save_publication(&publication).await?;

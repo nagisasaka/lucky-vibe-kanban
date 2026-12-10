@@ -157,7 +157,7 @@ class DatabaseTests(unittest.TestCase):
         assert_database_idle(self.path)
 
     def test_non_agent_records_do_not_block(self):
-        for table in ("execution_processes", "orchestration_runs", "workflow_runs", "integration_runs", "agent_run_commands", "orchestration_outbox"):
+        for table in ("execution_processes", "integration_runs", "agent_run_commands"):
             self.db.execute(f"CREATE TABLE {table} (status TEXT)")
             self.db.execute(f"INSERT INTO {table} VALUES ('running')")
         self.db.commit()

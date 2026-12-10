@@ -6936,7 +6936,6 @@ dependencies = [
  "utils",
  "uuid",
  "web-push",
- "workflow",
  "workspace-manager",
  "worktree-manager",
  "ws-bridge",
@@ -9511,19 +9510,6 @@ dependencies = [
  "serde_json",
  "unicode-xid",
  "wasmparser",
-]
-
-[[package]]
-name = "workflow"
-version = "0.1.0"
-dependencies = [
- "api-types",
- "regex",
- "schemars 1.2.1",
- "serde",
- "serde_json",
- "ts-rs 11.0.1",
- "uuid",
 ]
 
 [[package]]

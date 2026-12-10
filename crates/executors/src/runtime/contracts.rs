@@ -620,10 +620,6 @@ pub struct AgentEventEnvelope {
     pub run_attempt_number: u32,
     pub sequence: u64,
     pub correlation_id: Uuid,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub orchestration_run_id: Option<Uuid>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub orchestration_node_execution_id: Option<Uuid>,
     pub timestamp: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub native_refs: Vec<NativeAuditReference>,
@@ -1072,8 +1068,6 @@ mod tests {
             run_attempt_number: 1,
             sequence: 1,
             correlation_id: Uuid::nil(),
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: Utc::now(),
             native_refs: Vec::new(),
             payload: AgentEventPayload::LifecycleChanged {
@@ -1101,8 +1095,6 @@ mod tests {
             run_attempt_number: 1,
             sequence: 1,
             correlation_id: Uuid::new_v4(),
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: Utc::now(),
             native_refs: Vec::new(),
             payload: AgentEventPayload::Unknown {
@@ -1129,8 +1121,6 @@ mod tests {
             run_attempt_number: 1,
             sequence: 1,
             correlation_id: Uuid::new_v4(),
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: Utc::now(),
             native_refs: Vec::new(),
             payload: AgentEventPayload::LifecycleChanged {

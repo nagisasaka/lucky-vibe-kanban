@@ -6,7 +6,6 @@ pub mod remote_mcp;
 mod resource_observation;
 pub mod routes;
 pub mod startup;
-pub mod workflow_runtime;
 
 pub type DeploymentImpl = local_deployment::LocalDeployment;
 

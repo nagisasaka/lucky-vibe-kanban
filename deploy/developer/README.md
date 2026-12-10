@@ -23,7 +23,7 @@ does include headless Chromium, Playwright and its system dependencies.
    does not publish. Copy the published **digest**, full source SHA and run ID.
 5. Submit an update, then end the requesting agent run. Check the saved job
    status from a new run after the update. A pending request does not force any
-   active agent, goal, terminal or workflow to stop.
+   active agent, goal or terminal to stop.
 
 Git push authentication is separate from reading public release metadata. Use
 credentials restricted to your fork, such as a write-enabled
@@ -100,14 +100,14 @@ file):
 
 ```bash
 pnpm run server:e2e
-pnpm run workflow:e2e
+pnpm run web-ui:e2e
 ```
 
 `server:e2e` opens the real app, checks rendering, reload and backend responses,
 and verifies anonymous HTTPS requests are rejected. It is read-only: no paid
 agent run is started and no production cards are deleted. Extend these tests
 for feature-specific flows using a dedicated development database.
-`workflow:e2e` runs the separate UI fixtures at port 4175. Both default to bundled
+`web-ui:e2e` runs the separate UI fixtures at port 4175. Both default to bundled
 Chromium; an explicit `PLAYWRIGHT_CHANNEL` selects a branded browser for the UI
 fixtures if you have installed one.
 
@@ -177,7 +177,7 @@ the filesystem error or unexpected symlink and retry the migration.
 The service waits only for LVK-managed coding agents to finish in each managed
 application. Agent runs, provider attempts and their process registrations must
 be terminal; unknown agent states and unreadable databases still block updates.
-Shells, builds, browsers, development servers, workflow/Integration parent
+Shells, builds, browsers, development servers, Integration parent
 records, active Goal metadata, and schedules do not
 block an update by themselves. These non-agent processes will be stopped by
 container replacement; in-memory queued follow-ups are not preserved.

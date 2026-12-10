@@ -76,7 +76,7 @@ export type Repo = { id: string, path: string, name: string, display_name: strin
  */
 worktree_name?: string, setup_script: string | null, cleanup_script: string | null, archive_script: string | null, copy_files: string | null, parallel_setup_script: boolean, dev_server_script: string | null, default_target_branch: string | null, default_working_dir: string | null, created_at: Date, updated_at: Date, };
 
-export type RepositoryMemoryState = { version: number, enabled: boolean, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, bootstrap: OpenWikiBootstrapOwner | null, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, coding_errors: Array<string>,
+export type RepositoryMemoryState = { version: number, enabled: boolean, status: RepositoryWikiStatus, target_branch: string | null, active_run_id: string | null, active_operation: RepositoryWikiOperation, maintenance_workspace_id: string | null, maintenance_session_id: string | null, error: string | null, quality_warnings: Array<WikiQualityWarning>, output_language: string, active_source_commit: string | null, active_sync_input_digest: string | null, coding_errors: Array<string>,
 /**
  * Read-side detection on the saved target branch, independent of receipts.
  */
@@ -89,7 +89,7 @@ unverified_before: string | null,
 /**
  * Saved repository-file maintenance uses the same publication checkpoint.
  */
-file_operation?: RepositoryWikiFileOperation, rebuild_reference?: string,
+file_operation?: RepositoryWikiFileOperation,
 /**
  * Explicit deletion suppresses automatic integrations until explicit init.
  */
@@ -129,7 +129,7 @@ export type RebuildRepositoryWiki = { branch: string, source: string, project_id
 
 export type RepositoryWikiSyncScope = { "type": "current_source" } | { "type": "since_commit", base_commit: string, };
 
-export type OpenWikiBootstrapOwner = { workflow_run_id: string, };
+export type RepositoryWikiOperation = "initialize" | "rebuild" | "sync";
 
 export type WikiQualityWarning = { node_id: string, summary: string, findings: Array<WikiQualityFinding>, };
 
@@ -420,94 +420,6 @@ completeness: string, scope: string, thread_count: bigint, providers: Array<stri
 requested_models: Array<string>, first_observed_at: string | null, updated_at: string | null, };
 
 export type WorkspaceWithStatus = { is_running: boolean, is_errored: boolean, id: string, container_ref: string | null, workspace_kind: WorkspaceKind, container_ownership: ContainerOwnership, usage: WorkspaceUsage, execution_owner: WorkspaceExecutionOwner | null, branch: string, setup_completed_at: string | null, created_at: string, updated_at: string, archived: boolean, pinned: boolean, name: string | null, worktree_deleted: boolean, };
-
-export type WorkflowSource = "system" | "project";
-
-export type WorkflowRunStatus = "pending" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "canceled";
-
-export type WorkflowAttemptStatus = "draft" | "ready" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "canceled";
-
-export type NodeExecutionStatus = "pending" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "cancelled" | "skipped";
-
-export type Workflow = { id: string, source: WorkflowSource, project_id: string | null, name: string, description: string | null, graph_json: string, revision: number, created_at: string, updated_at: string, };
-
-export type WorkflowRun = { id: string, orchestration_run_id: string | null, workflow_id: string, attempt_id: string | null, issue_id: string | null, repository_id: string | null, workspace_id: string | null, trigger_source: string, input_text: string, output_text: string | null, status: WorkflowRunStatus, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
-
-export type WorkflowAttempt = { id: string, project_id: string, issue_id: string, workflow_id: string, latest_run_id: string | null, workspace_id: string | null, name: string, status: WorkflowAttemptStatus, created_at: string, updated_at: string, };
-
-export type NodeExecution = { id: string, run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, execution_process_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
-
-export type CreateWorkflow = { source: WorkflowSource, project_id: string | null, name: string, description: string | null, graph_json: string, };
-
-export type UpdateWorkflow = { name: string | null, description: string | null, graph_json: string | null, };
-
-export type CreateWorkflowRun = { workflow_id: string, attempt_id: string | null, issue_id: string, workspace_id: string | null, trigger_source: string, input_text: string, };
-
-export type CreateWorkflowAttempt = { project_id: string, issue_id: string, workflow_id: string, name: string, };
-
-export type UpdateWorkflowAttemptRuntime = { latest_run_id: string | null, workspace_id: string | null, status: WorkflowAttemptStatus, };
-
-export type UpdateWorkflowRunStatus = { status: WorkflowRunStatus, output_text: string | null, error_text: string | null, };
-
-export type CreateNodeExecution = { run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, };
-
-export type UpdateNodeExecution = { status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, execution_process_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, error_text: string | null, };
-
-export type Preset = "implement_review" | "research_synthesize" | "inventory_reduce";
-
-export type Engine = "CODEX" | "CLAUDE_CODE";
-
-export type Stage = { engine: Engine, model: string | null, variant: string | null, scope?: string, additions?: string, };
-
-export type PresetRequest = { preset: Preset, scope: string, additions: string,
-/**
- * Frozen project default and source revision, filled by the server.
- */
-project_additions: string, project_revision: number, perspectives: Array<string>,
-/**
- * Keys: implement/review, research-1..N/synthesize, inventory/reduce.
- */
-stages: { [key in string]?: Stage }, };
-
-export type PresetRepository = { repo_id: string, target_branch: string, };
-
-export type StartPresetRequest = { request_id: string, project_id: string, issue_id: string, workspace_id: string | null, repos: Array<PresetRepository>, parameters: PresetRequest, };
-
-export type PresetDefaults = { preset: Preset, additions: string, revision: number, };
-
-export type WorkflowTemplateResponse = { id: string, source: WorkflowSource, project_id: string | null, name: string, description: string | null, graph_json: string, revision: number, created_at: string, updated_at: string, };
-
-export type WorkflowTemplateListResponse = { workflows: Array<WorkflowTemplateResponse>, };
-
-export type CreateWorkflowRequest = { name: string, description: string | null, graph_json: string, };
-
-export type UpdateWorkflowRequest = { expected_revision: number, name: string | null, description: string | null, graph_json: string | null, };
-
-export type TriggerWorkflowRequest = { issue_id: string, workspace_id: string | null, trigger_source: string, input_text: string, };
-
-export type CreateWorkflowAttemptRequest = { name: string | null, description?: string, graph_json: string, repos?: Array<DraftWorkspaceRepo>, };
-
-export type RunWorkflowAttemptRequest = { workspace_id: string | null, trigger_source: string, input_text: string, repos?: Array<DraftWorkspaceRepo>, };
-
-export type SelectConditionBranchRequest = { selected_target_node_ids: Array<string>, reason?: string, };
-
-export type WorkflowAttemptResponse = { id: string, project_id: string, issue_id: string, workflow_id: string, latest_run_id: string | null, workspace_id: string | null, name: string, status: WorkflowAttemptStatus, created_at: string, updated_at: string, };
-
-export type WorkflowAttemptListResponse = { attempts: Array<WorkflowAttemptResponse>, };
-
-export type WorkflowRuntimeHealth = "ok" | "starting" | "slow" | "projection_degraded" | "unknown";
-
-export type WorkflowNodeWorkStatus = "pending" | "starting" | "running" | "awaiting_human" | "cancelling" | "succeeded" | "failed" | "cancelled" | "skipped";
-
-export type WorkflowNodeWorkView = { node_id: string, node_type: string, iteration: bigint, status: WorkflowNodeWorkStatus, pending_work_count: number, starting_child_count: number, active_execution_id: string | null, active_session_id: string | null, orchestration_node_execution_id: string | null, active_agent_run_id: string | null, projection_status: ProjectionStatus | null, active_started_at: string | null, active_elapsed_ms: number | null, active_slow: boolean, active_slow_threshold_ms: number, runtime_health: WorkflowRuntimeHealth, can_open_session: boolean, can_retry: boolean, can_approve: boolean, can_reject: boolean, can_select_condition_branch: boolean, can_cancel_node: boolean, };
-
-export type WorkflowRunRuntimeView = { run_id: string, status: WorkflowRunStatus, active_node_count: number, pending_node_count: number, waiting_node_count: number, failed_node_count: number, completed_node_count: number, node_work: Array<WorkflowNodeWorkView>, };
-
-export type WorkflowRunResponse = { id: string, orchestration_run_id: string | null, workflow_id: string, attempt_id: string | null, issue_id: string | null, repository_id: string | null, workspace_id: string | null, trigger_source: string, input_text: string, output_text: string | null, status: WorkflowRunStatus, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, nodes: Array<WorkflowNodeExecutionResponse>, runtime_view?: WorkflowRunRuntimeView, };
-
-export type WorkflowNodeExecutionResponse = { id: string, run_id: string, node_id: string, node_type: string, iteration: bigint, status: NodeExecutionStatus, input_text: string | null, output_text: string | null, session_id: string | null, orchestration_node_execution_id: string | null, agent_run_id: string | null, projection_status: ProjectionStatus | null, execution_process_id: string | null, tokens_used: bigint | null, cost_estimate: number | null, started_at: string | null, finished_at: string | null, error_text: string | null, created_at: string, updated_at: string, };
-
-export type WorkflowActionResponse = { run_id: string, node_id: string | null, status: WorkflowRunStatus, };
 
 export type Session = { id: string, workspace_id: string, name: string | null, executor: string | null, agent_working_dir: string | null, created_at: string, updated_at: string, };
 
@@ -1414,7 +1326,7 @@ context_tokens?: bigint | null, model_context_window?: bigint | null, } } | { "t
 
 export type AgentActivity = { thread_id: string, parent_thread_id: string | null, agent_path: string | null, kind: string, content: string | null, };
 
-export type AgentEventEnvelope = { schema_version: number, payload_version: number, event_id: string, session_id: string, agent_run_id: string, turn_id: string, run_attempt_id: string, run_attempt_number: number, sequence: bigint, correlation_id: string, orchestration_run_id?: string | null, orchestration_node_execution_id?: string | null, timestamp: string, native_refs?: Array<NativeAuditReference>, payload: AgentEventPayload, };
+export type AgentEventEnvelope = { schema_version: number, payload_version: number, event_id: string, session_id: string, agent_run_id: string, turn_id: string, run_attempt_id: string, run_attempt_number: number, sequence: bigint, correlation_id: string, timestamp: string, native_refs?: Array<NativeAuditReference>, payload: AgentEventPayload, };
 
 export type CumulativeTokenUsage = { provider_id: string, provider_session_id: string, total_tokens: bigint, reasoning_tokens: bigint | null, };
 
@@ -1470,41 +1382,9 @@ export type SteerAgentRunRequest = { content: string, command_id: string, idempo
 
 export type UpdateAgentRunGoalRequest = { objective?: string, status?: AgentGoalStatus, command_id: string, idempotency_key: string, correlation_id: string, created_at: string, };
 
-export enum OrchestrationProductKind { workflow = "workflow" }
-
-export enum OrchestrationFailurePolicy { fail_fast = "fail_fast", allow_partial = "allow_partial" }
-
-export enum OrchestrationJoinPolicy { all = "all", any = "any", each = "each" }
-
-export enum RemainingUpstreamsPolicy { continue = "continue", cancel_remaining = "cancel_remaining" }
-
-export enum EachDownstreamExecution { parallel = "parallel", serial = "serial" }
-
-export enum RetryBackoffKind { none = "none", fixed = "fixed", exponential = "exponential" }
-
-export type OrchestrationRetryPolicy = { max_run_attempts: number, backoff: RetryBackoffKind, backoff_ms: bigint, retryable_terminal_statuses: Array<AgentRunStatus>, mode: RunAttemptMode, };
-
-export type OrchestrationPlanNode = { node_key: string, requires_product_validation?: boolean, stable_order: number, dependencies: Array<string>, join: OrchestrationJoinPolicy, failure_policy: OrchestrationFailurePolicy, remaining_upstreams: RemainingUpstreamsPolicy, each_downstream_execution: EachDownstreamExecution, retry: OrchestrationRetryPolicy, runtime_profile_id?: string | null, provider_id?: string | null, provider_config?: JsonValue | null, };
-
-export type OrchestrationPlanSnapshot = { schema_version: number, plan_id: string, source_definition_id: string, source_definition_version: string, product_kind: OrchestrationProductKind, workspace_mode: WorkspaceMode, nodes: Array<OrchestrationPlanNode>, created_at: string, };
-
-export type UpstreamSourceReference = { orchestration_run_id: string, node_execution_id: string, agent_run_id: string, };
-
-export type UpstreamHandoff = { source_ref: UpstreamSourceReference, initiating_input: CanonicalMessage, terminal_output?: CanonicalMessage | null, };
-
-export type AgentRunPortCommandEnvelope = { schema_version: number, command_id: string, idempotency_key: string, agent_run_id: string, orchestration_run_id?: string | null, orchestration_node_execution_id?: string | null, correlation_id: string, created_at: string, command: AgentRunPortCommand, };
+export type AgentRunPortCommandEnvelope = { schema_version: number, command_id: string, idempotency_key: string, agent_run_id: string, correlation_id: string, created_at: string, command: AgentRunPortCommand, };
 
 export type AgentRunPortCommand = { "type": "create", "data": { request: AgentRunRequestEnvelope, attempt: RunAttemptRequest, } } | { "type": "cancel", "data": { reason: string, } } | { "type": "interrupt_turn" } | { "type": "submit_input", "data": { input_id: string, content: string, } } | { "type": "resolve_approval", "data": { approval_id: string, approved: boolean, reason?: string | null, } } | { "type": "steer", "data": { content: string, } } | { "type": "goal_update", "data": { objective?: string | null, status?: AgentGoalStatus | null, token_budget?: bigint | null | null, } } | { "type": "goal_clear" } | { "type": "retry", "data": { mode: RunAttemptMode, run_attempt_id: string, } };
-
-export enum OrchestrationRunStatus { pending = "pending", running = "running", waiting_for_input = "waiting_for_input", waiting_for_approval = "waiting_for_approval", cancelling = "cancelling", succeeded = "succeeded", failed = "failed", cancelled = "cancelled" }
-
-export enum OrchestrationNodeStatus { pending = "pending", ready = "ready", running = "running", awaiting_input = "awaiting_input", awaiting_approval = "awaiting_approval", cancelling = "cancelling", succeeded = "succeeded", failed = "failed", cancelled = "cancelled" }
-
-export type OrchestrationEventPayload = { "type": "lifecycle_changed", "data": { status: OrchestrationRunStatus, } } | { "type": "node_status_changed", "data": { node_execution_id: string, status: OrchestrationNodeStatus, } } | { "type": "agent_run_linked", "data": { node_execution_id: string, agent_run_id: string, } } | { "type": "join_decided", "data": { node_execution_id: string, policy: OrchestrationJoinPolicy, consumed_source_execution_ids: Array<string>, } } | { "type": "command_queued", "data": { command_id: string, idempotency_key: string, } } | { "type": "projection_degraded", "data": { reason: string, } } | { "type": "unknown", "data": { event_type: string, payload: JsonValue, } };
-
-export type OrchestrationEventEnvelope = { schema_version: number, payload_version: number, event_id: string, orchestration_run_id: string, sequence: bigint, correlation_id: string, timestamp: string, payload: OrchestrationEventPayload, };
-
-export type OrchestrationState = { state_schema_version: number, reducer_version: number, orchestration_run_id: string, status: OrchestrationRunStatus, projection_status: ProjectionStatus, last_event_sequence: bigint, last_event_id?: string | null, unknown_event_count: bigint, updated_at: string, };
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]?: JsonValue } | null;
 

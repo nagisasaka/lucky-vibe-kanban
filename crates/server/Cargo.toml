@@ -26,7 +26,6 @@ git2 = { workspace = true }
 git-host = { path = "../git-host" }
 db = { path = "../db" }
 services = { path = "../services" }
-workflow = { path = "../workflow" }
 worktree-manager = { path = "../worktree-manager" }
 workspace-manager = { path = "../workspace-manager" }
 ws-bridge = { path = "../ws-bridge" }

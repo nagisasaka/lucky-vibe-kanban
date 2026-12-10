@@ -1,55 +1,14 @@
-# 廃止スキーマの移行検証（LOCAL-516）
+# 廃止スキーマの移行検証
 
-既適用migrationは変更せず、`20261126010000`で廃止構造を除去する。
-現行Issue/Workspace、添付、ファイルログ、Workflow preset・履歴、監査イベントを保持する。
+LOCAL-648では `20261210000000` でWorkflow専用6表とorchestration専用9表を退役させる。旧版の保守が未確定の場合は移行を中断し、旧版で終端と公開結果の確定後に再実行できる。
 
-| 対象 | 判断 |
-| --- | --- |
-| `access_preview_*` / `PREVIEW_SETTINGS` Scratch | 内蔵preview廃止後の専用構造・デシリアライズ互換を削除。現行access sessionは維持。 |
-| `migration_state` / `projects.remote_project_id` | 上流Cloud移行用の未使用構造・setterを削除。SQLx履歴・Project transfer receiptは維持。 |
-| `tasks` / `task_attachments` / `workspaces.task_id` | 現行IssueとWorkspace linkに置換済み。旧Taskの子Workspace branch追従のみ削除し、現行Git rename/rollbackを維持。 |
-| `execution_process_logs` | 現行書き込みはファイル。旧DB→file移行とDB fallbackを削除。現行ファイル読み書き、監査DB、Project transfer履歴は維持。 |
-| Arena | 現行3presetで使用しない廃止機能。専用表・列・状態制約・runtime・API・画面を除去。共通Workflow表・実行・履歴は維持。 |
-| `scheduled_tasks` | 廃止された任意Workflowだけを起動する旧schedulerを除去。 |
-| 旧fullstack/research templates | seedと旧定義upgrade互換を削除。現行3preset・内部OpenWiki bootstrapを保持。 |
-
-`DraftTask` Scratchは現行Issueコメント下書きで使用する。Repository Memoryの
-`task_id`とLinkedIssueInfoの`remote_project_id`も現行Issue/Project IDの契約があるため、
-名前だけを根拠に削除しない。存続表の名前付き重複索引はLOCAL-517の担当とし、
-`workflow_attempts`のUNIQUEと既存索引を維持する。
-
-## 継続回帰
-
-- `db/tests/retire_upstream_schema.rs`: 前schemaに旧行と有効なIssue/Workspace/添付/
-  アクセスSession/Workflow履歴を投入し、正規migration、再実行、FK、integrity、
-  UNIQUE、freshとのschema一致を確認。
-- `services/tests/execution_log_storage.rs`: 隔離instanceでファイルログのappend/loadと欠損を確認。
-- 既存のProject transfer、SQLite runtime、Workspace usage、Workflow preset/runtimeの回帰も実施する。
-
-人間のDBはSQLite backup APIの読み取り専用接続から整合snapshotを取得し、以後は隔離copyだけを使用する。
-以下は既に取得したsnapshotを扱う。稼働DBのパスを渡さない。
+`crates/db/tests/project_transfer.rs` の `workflow_retirement_preserves_project_package_and_publication` は旧版のDBに生成Issue、Workspace、通常Run・会話、Manifest、旧親、公開checkpointを作成する。保守中の移行拒否、終端後の移行、移行前後のProject transfer内容と公開記録の一致を検証する。`crates/db/tests/retire_upstream_schema.rs` は以前の移行を含めてfreshとupgradeのschema、FK、integrity、移行失敗からの再実行を検証する。
 
 ```sh
-python3 tests/schema-retirement/verify_snapshot.py \
-  --snapshot /path/to/disposable/snapshot.sqlite \
-  --directory /path/to/empty/disposable/verification \
-  --migrator target/debug/migrate_compat
+node scripts/dev-cargo.mjs test -p db --test project_transfer --test retire_upstream_schema
 ```
 
-検証器は正規`migrate_compat`で新規DBとsnapshotのcopyを更新する。現行table全行の内容hash、
-旧migration checksum、埋込みDDLのSHA384、schema一致、FK/integrityを確認し、
-生データを含まない`verification.json`を保存する。DB copyは機密データを含むためGitへ追加しない。
-`before_objects`/`after_objects`は自動索引を含み、SQLite統計表を除外する。
-
-516は通常のSQLxトランザクションでDDL・データ変更と適用台帳を一緒に確定する。
-外部キーの参照先になる3表は列単位でCHECK制約を置換する。参照元のない
-`node_executions`だけを再構築し、トランザクション内のFK検査で違反を検出する。
-WAL/FULLの隔離ファイルDBで適用台帳INSERTを失敗させ、再接続、ロールバック確認、
-再適用を既存DBと新規DBの両方で検証する。
-
-```sh
-SQLX_OFFLINE=true node scripts/dev-cargo.mjs test -p db --test retire_upstream_schema
-```
+`verify_snapshot.py` はLOCAL-516で取得した隔離snapshotと同時点の `migrate_compat` の比較に使用した検証器である。LOCAL-516時点の記録を以下に示す。
 
 ## 2026-11-26 の初回実装検証（原子性修正前）
 

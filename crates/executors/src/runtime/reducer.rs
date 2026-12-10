@@ -241,8 +241,6 @@ mod tests {
             run_attempt_number,
             sequence,
             correlation_id: request.correlation_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: Utc::now(),
             native_refs: Vec::new(),
             payload,

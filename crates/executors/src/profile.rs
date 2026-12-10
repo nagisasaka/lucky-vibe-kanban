@@ -21,7 +21,7 @@ pub use runtime_identity::runtime_profile_ids_match;
 /// How an interactive coding request should be executed.
 ///
 /// This is intentionally separate from [`PermissionPolicy`]: planning and
-/// long-running goal execution describe workflow, while permission policy
+/// long-running goal execution describe execution intent, while permission policy
 /// describes what the provider may do without asking.
 #[derive(
     Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, TS, schemars::JsonSchema,
@@ -216,7 +216,7 @@ pub struct ExecutorConfig {
     /// Permission policy override
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_policy: Option<PermissionPolicy>,
-    /// Workflow mode. Missing values preserve the historic Code behavior,
+    /// Execution mode. Missing values preserve the historic Code behavior,
     /// except that a legacy PLAN permission is interpreted as Plan by Codex.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_mode: Option<ExecutionMode>,

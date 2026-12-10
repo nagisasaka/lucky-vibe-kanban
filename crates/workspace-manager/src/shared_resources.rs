@@ -341,145 +341,138 @@ mod maintenance_tests {
 
     #[test]
     fn maintenance_prepare_preserves_config_index_and_clean_snapshot_matrix() {
-        use db::models::workspace_usage::{OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC};
-        for owner in [OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC] {
-            for (case, ignore, root_ignored, dirty) in [
-                ("absent", None, false, false),
-                (
-                    "old",
-                    Some("# user rules\n/custom/\n/shared/\n"),
-                    false,
-                    false,
-                ),
-                ("reordered", Some("/attachments/\n/shared/\n"), false, false),
-                ("matching", Some("/shared/\n/attachments/\n"), false, false),
-                ("root-ignored", None, true, false),
-                (
-                    "source-dirty",
-                    Some("/shared/\n/attachments/\n"),
-                    false,
-                    true,
-                ),
-            ] {
-                let tmp = tempfile::tempdir().unwrap();
-                let repo = tmp.path().join("repo");
-                fs::create_dir_all(repo.join(".lvk")).unwrap();
-                git(&repo, &["init", "-b", "main"]);
-                fs::write(repo.join("source.txt"), "source\n").unwrap();
-                fs::write(
-                    repo.join(".gitignore"),
-                    if root_ignored {
-                        "/.lvk/\n"
-                    } else {
-                        "# user rules\n"
-                    },
-                )
-                .unwrap();
-                fs::write(repo.join(".lvk/custom-config.json"), "{}\n").unwrap();
-                if let Some(text) = ignore {
-                    fs::write(repo.join(".lvk/.gitignore"), text).unwrap();
-                }
-                git(&repo, &["add", "."]);
-                git(&repo, &["add", "-f", ".lvk/custom-config.json"]);
-                git(
-                    &repo,
-                    &[
-                        "-c",
-                        "user.name=Fixture",
-                        "-c",
-                        "user.email=fixture@example.invalid",
-                        "commit",
-                        "-m",
-                        "source",
-                    ],
-                );
-                let source = git(&repo, &["rev-parse", "HEAD"]);
-                let tree = tmp.path().join("maintenance");
-                git(
-                    &repo,
-                    &["worktree", "add", "-b", "wiki", tree.to_str().unwrap()],
-                );
-                let service = GitService::new();
-                let index = service.get_git_dir(&tree).unwrap().join("index");
-                let before_index = fs::read(&index).unwrap();
-                let before_sibling_index = fs::read(repo.join(".git/index")).unwrap();
-                let before_config = fs::read(repo.join(".git/config")).unwrap();
-                let common_exclude = repo.join(".git/info/exclude");
-                fs::write(&common_exclude, "# existing user excludes\n/user-local/\n").unwrap();
-                if dirty {
-                    fs::write(tree.join("source.txt"), "user edit\n").unwrap();
-                }
-                ensure_maintenance_runtime_excludes(&tree).unwrap();
-                let excludes = fs::read(&common_exclude).unwrap();
-                ensure_maintenance_runtime_excludes(&tree).unwrap();
-                assert_eq!(
-                    fs::read(&common_exclude).unwrap(),
-                    excludes,
-                    "{owner}/{case}"
-                );
-                assert_eq!(
-                    String::from_utf8(excludes).unwrap(),
-                    "# existing user excludes\n/user-local/\n\n# LVK local runtime data\n/.lvk/shared/\n/.lvk/attachments/\n"
-                );
-                assert_eq!(fs::read(repo.join(".git/config")).unwrap(), before_config);
-                assert_eq!(
-                    fs::read(tree.join(".lvk/.gitignore")).ok(),
-                    ignore.map(|s| s.as_bytes().to_vec()),
-                    "{owner}/{case}"
-                );
-                fs::create_dir_all(tree.join(".lvk/shared/cache")).unwrap();
-                fs::write(tree.join(".lvk/shared/cache/output"), "runtime").unwrap();
-                fs::create_dir(tree.join(".lvk/attachments")).unwrap();
-                fs::write(tree.join(".lvk/attachments/file"), "runtime").unwrap();
-                let paths = service
-                    .get_diff_file_paths(&tree, &source.parse().unwrap())
-                    .unwrap();
-                assert_eq!(paths.is_empty(), !dirty, "{owner}/{case}: {paths:?}");
-                assert_eq!(
-                    service.require_clean_source(&tree, &source).is_ok(),
-                    !dirty,
-                    "{owner}/{case}"
-                );
-                assert_eq!(
-                    git(&tree, &["--no-optional-locks", "status", "--porcelain"]).is_empty(),
-                    !dirty
-                );
-                assert_eq!(
-                    fs::read(&index).unwrap(),
-                    before_index,
-                    "real index changed: {owner}/{case}"
-                );
-                assert!(
-                    service.require_clean_source(&repo, &source).is_ok(),
-                    "target checkout became dirty"
-                );
-                // Common Git excludes also apply to siblings, but never hide tracked settings/source.
-                fs::write(repo.join(".lvk/custom-config.json"), "{\"changed\":true}\n").unwrap();
-                fs::write(repo.join(".gitignore"), "# user edit\n").unwrap();
-                fs::write(repo.join("source.txt"), "sibling edit\n").unwrap();
-                if ignore.is_some() {
-                    fs::write(repo.join(".lvk/.gitignore"), "# user edit\n").unwrap();
-                }
-                let sibling = service
-                    .get_diff_file_paths(&repo, &source.parse().unwrap())
-                    .unwrap();
-                for path in [".gitignore", ".lvk/custom-config.json", "source.txt"] {
-                    assert!(sibling.iter().any(|p| p == path), "{path}");
-                }
-                if ignore.is_some() {
-                    assert!(sibling.iter().any(|p| p == ".lvk/.gitignore"));
-                }
-                assert!(service.require_clean_source(&repo, &source).is_err());
-                assert_eq!(
-                    fs::read(tree.join(".lvk/.gitignore")).ok(),
-                    ignore.map(|s| s.as_bytes().to_vec())
-                );
-                assert_eq!(git(&tree, &["diff", "--cached"]), "");
-                assert_eq!(
-                    fs::read(repo.join(".git/index")).unwrap(),
-                    before_sibling_index
-                );
+        for (case, ignore, root_ignored, dirty) in [
+            ("absent", None, false, false),
+            (
+                "old",
+                Some("# user rules\n/custom/\n/shared/\n"),
+                false,
+                false,
+            ),
+            ("reordered", Some("/attachments/\n/shared/\n"), false, false),
+            ("matching", Some("/shared/\n/attachments/\n"), false, false),
+            ("root-ignored", None, true, false),
+            (
+                "source-dirty",
+                Some("/shared/\n/attachments/\n"),
+                false,
+                true,
+            ),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let repo = tmp.path().join("repo");
+            fs::create_dir_all(repo.join(".lvk")).unwrap();
+            git(&repo, &["init", "-b", "main"]);
+            fs::write(repo.join("source.txt"), "source\n").unwrap();
+            fs::write(
+                repo.join(".gitignore"),
+                if root_ignored {
+                    "/.lvk/\n"
+                } else {
+                    "# user rules\n"
+                },
+            )
+            .unwrap();
+            fs::write(repo.join(".lvk/custom-config.json"), "{}\n").unwrap();
+            if let Some(text) = ignore {
+                fs::write(repo.join(".lvk/.gitignore"), text).unwrap();
             }
+            git(&repo, &["add", "."]);
+            git(&repo, &["add", "-f", ".lvk/custom-config.json"]);
+            git(
+                &repo,
+                &[
+                    "-c",
+                    "user.name=Fixture",
+                    "-c",
+                    "user.email=fixture@example.invalid",
+                    "commit",
+                    "-m",
+                    "source",
+                ],
+            );
+            let source = git(&repo, &["rev-parse", "HEAD"]);
+            let tree = tmp.path().join("maintenance");
+            git(
+                &repo,
+                &["worktree", "add", "-b", "wiki", tree.to_str().unwrap()],
+            );
+            let service = GitService::new();
+            let index = service.get_git_dir(&tree).unwrap().join("index");
+            let before_index = fs::read(&index).unwrap();
+            let before_sibling_index = fs::read(repo.join(".git/index")).unwrap();
+            let before_config = fs::read(repo.join(".git/config")).unwrap();
+            let common_exclude = repo.join(".git/info/exclude");
+            fs::write(&common_exclude, "# existing user excludes\n/user-local/\n").unwrap();
+            if dirty {
+                fs::write(tree.join("source.txt"), "user edit\n").unwrap();
+            }
+            ensure_maintenance_runtime_excludes(&tree).unwrap();
+            let excludes = fs::read(&common_exclude).unwrap();
+            ensure_maintenance_runtime_excludes(&tree).unwrap();
+            assert_eq!(fs::read(&common_exclude).unwrap(), excludes, "{case}");
+            assert_eq!(
+                String::from_utf8(excludes).unwrap(),
+                "# existing user excludes\n/user-local/\n\n# LVK local runtime data\n/.lvk/shared/\n/.lvk/attachments/\n"
+            );
+            assert_eq!(fs::read(repo.join(".git/config")).unwrap(), before_config);
+            assert_eq!(
+                fs::read(tree.join(".lvk/.gitignore")).ok(),
+                ignore.map(|s| s.as_bytes().to_vec()),
+                "{case}"
+            );
+            fs::create_dir_all(tree.join(".lvk/shared/cache")).unwrap();
+            fs::write(tree.join(".lvk/shared/cache/output"), "runtime").unwrap();
+            fs::create_dir(tree.join(".lvk/attachments")).unwrap();
+            fs::write(tree.join(".lvk/attachments/file"), "runtime").unwrap();
+            let paths = service
+                .get_diff_file_paths(&tree, &source.parse().unwrap())
+                .unwrap();
+            assert_eq!(paths.is_empty(), !dirty, "{case}: {paths:?}");
+            assert_eq!(
+                service.require_clean_source(&tree, &source).is_ok(),
+                !dirty,
+                "{case}"
+            );
+            assert_eq!(
+                git(&tree, &["--no-optional-locks", "status", "--porcelain"]).is_empty(),
+                !dirty
+            );
+            assert_eq!(
+                fs::read(&index).unwrap(),
+                before_index,
+                "real index changed: {case}"
+            );
+            assert!(
+                service.require_clean_source(&repo, &source).is_ok(),
+                "target checkout became dirty"
+            );
+            // Common Git excludes also apply to siblings, but never hide tracked settings/source.
+            fs::write(repo.join(".lvk/custom-config.json"), "{\"changed\":true}\n").unwrap();
+            fs::write(repo.join(".gitignore"), "# user edit\n").unwrap();
+            fs::write(repo.join("source.txt"), "sibling edit\n").unwrap();
+            if ignore.is_some() {
+                fs::write(repo.join(".lvk/.gitignore"), "# user edit\n").unwrap();
+            }
+            let sibling = service
+                .get_diff_file_paths(&repo, &source.parse().unwrap())
+                .unwrap();
+            for path in [".gitignore", ".lvk/custom-config.json", "source.txt"] {
+                assert!(sibling.iter().any(|p| p == path), "{path}");
+            }
+            if ignore.is_some() {
+                assert!(sibling.iter().any(|p| p == ".lvk/.gitignore"));
+            }
+            assert!(service.require_clean_source(&repo, &source).is_err());
+            assert_eq!(
+                fs::read(tree.join(".lvk/.gitignore")).ok(),
+                ignore.map(|s| s.as_bytes().to_vec())
+            );
+            assert_eq!(git(&tree, &["diff", "--cached"]), "");
+            assert_eq!(
+                fs::read(repo.join(".git/index")).unwrap(),
+                before_sibling_index
+            );
         }
     }
 

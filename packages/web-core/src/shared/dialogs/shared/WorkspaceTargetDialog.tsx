@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create, useModal } from '@ebay/nice-modal-react';
 import { useTranslation } from 'react-i18next';
-import type { PresetRequest, Stage, GitBranch, Repo } from 'shared/types';
+import {
+  BaseCodingAgent,
+  type ExecutorConfig,
+  type GitBranch,
+  type Repo,
+} from 'shared/types';
 import { Button } from '@vibe/ui/components/Button';
 import { Input } from '@vibe/ui/components/Input';
 import {
@@ -16,10 +21,6 @@ import BranchSelector from '@/shared/components/tasks/BranchSelector';
 import { ServerFolderPickerDialog } from './ServerFolderPickerDialog';
 import { fileSystemApi, repoApi } from '@/shared/lib/api';
 import { getProjectWorkspaceDefaultOrThrow } from '@/shared/hooks/useProjectRepoDefaults';
-import {
-  WorkflowPresetFields,
-  StageFields,
-} from '@/features/workflow/ui/WorkflowPresetFields';
 import { defineModal } from '@/shared/lib/modals';
 
 export type WorkspaceTargetMode = 'worktree' | 'direct_folder';
@@ -32,13 +33,11 @@ export type WorkspaceTargetDialogResult =
   | {
       kind: 'confirmed';
       selection: WorkspaceTargetSelection;
-      workflow?: PresetRequest | null;
-      singleStage?: Stage;
+      executorConfig?: ExecutorConfig;
     }
   | { kind: 'canceled' };
 export interface WorkspaceTargetDialogProps {
-  workflowProjectId?: string;
-  initialStage?: Stage;
+  initialExecutorConfig?: ExecutorConfig;
   initialPath?: string;
   initialMode?: WorkspaceTargetMode;
   initialBranch?: string | null;
@@ -136,8 +135,7 @@ function RepositoryChoice({
 
 const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
   ({
-    workflowProjectId,
-    initialStage,
+    initialExecutorConfig,
     initialPath = '',
     initialMode = 'worktree',
     initialBranch,
@@ -152,11 +150,7 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
   }) => {
     const modal = useModal();
     const { t } = useTranslation('common');
-    const [workflow, setWorkflow] = useState<PresetRequest | null>(null);
-    const [singleStage, setSingleStage] = useState<Stage>(
-      initialStage ?? { engine: 'CODEX', model: null, variant: null }
-    );
-    const [workflowReady, setWorkflowReady] = useState(true);
+    const [executorConfig, setExecutorConfig] = useState(initialExecutorConfig);
     const projectDefault = purpose === 'project_default';
     const [mode, setMode] = useState<WorkspaceTargetMode>(initialMode);
     const [path, setPath] = useState(initialPath);
@@ -174,10 +168,7 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
     useEffect(() => {
       if (!modal.visible) return;
       const id = ++generation.current;
-      setWorkflow(null);
-      setSingleStage(
-        initialStage ?? { engine: 'CODEX', model: null, variant: null }
-      );
+      setExecutorConfig(initialExecutorConfig);
       setMode(projectDefault ? 'worktree' : initialMode);
       setPath(initialPath);
       setError(null);
@@ -240,7 +231,7 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
       initialPath,
       initialBranch,
       initialRepos,
-      initialStage,
+      initialExecutorConfig,
       singleRepository,
     ]);
 
@@ -293,8 +284,7 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
       if (mode === 'direct_folder')
         modal.resolve({
           kind: 'confirmed',
-          workflow,
-          singleStage,
+          executorConfig,
           selection: { mode, path: path.trim() },
         } satisfies WorkspaceTargetDialogResult);
       else {
@@ -302,8 +292,7 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
         if (!first || (singleRepository && choices.length !== 1)) return;
         modal.resolve({
           kind: 'confirmed',
-          workflow,
-          singleStage,
+          executorConfig,
           selection: { mode, path: first.repo.path, ...first, repos: choices },
         } satisfies WorkspaceTargetDialogResult);
       }
@@ -329,22 +318,51 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
               {description ?? t('createMode.workspaceDialog.description')}
             </DialogDescription>
           </DialogHeader>
-          {workflowProjectId && (
-            <>
-              <WorkflowPresetFields
-                projectId={workflowProjectId}
-                value={workflow}
-                onChange={setWorkflow}
-                onReady={setWorkflowReady}
+          {executorConfig && (
+            <fieldset className="flex flex-wrap items-center gap-half rounded border border-secondary p-half">
+              <legend className="text-xs text-low">
+                {t('modelSelector.agent')}
+              </legend>
+              <select
+                aria-label={t('modelSelector.agent')}
+                className="rounded border border-secondary bg-primary p-half text-sm"
+                value={executorConfig.executor}
+                onChange={(event) =>
+                  setExecutorConfig({
+                    executor: event.target.value as BaseCodingAgent,
+                  })
+                }
+              >
+                <option value={BaseCodingAgent.CODEX}>
+                  {t('environment.codex')}
+                </option>
+                <option value={BaseCodingAgent.CLAUDE_CODE}>
+                  {t('environment.claude')}
+                </option>
+              </select>
+              <Input
+                aria-label={t('modelSelector.model')}
+                placeholder={t('modelSelector.model')}
+                value={executorConfig.model_id ?? ''}
+                onChange={(event) =>
+                  setExecutorConfig({
+                    ...executorConfig,
+                    model_id: event.target.value || null,
+                  })
+                }
               />
-              {!workflow && (
-                <StageFields
-                  name="Agent"
-                  value={singleStage}
-                  onChange={setSingleStage}
-                />
-              )}
-            </>
+              <Input
+                aria-label={t('settings:executorSchemas.codex.profile.title')}
+                placeholder={t('settings:executorSchemas.codex.profile.title')}
+                value={executorConfig.variant ?? ''}
+                onChange={(event) =>
+                  setExecutorConfig({
+                    ...executorConfig,
+                    variant: event.target.value || null,
+                  })
+                }
+              />
+            </fieldset>
           )}
           {!projectDefault && (
             <div
@@ -456,8 +474,6 @@ const WorkspaceTargetDialogImpl = create<WorkspaceTargetDialogProps>(
               onClick={confirm}
               disabled={
                 busy ||
-                !workflowReady ||
-                (mode === 'direct_folder' && !!workflow) ||
                 (mode === 'direct_folder'
                   ? !path.trim()
                   : choices.length === 0 ||

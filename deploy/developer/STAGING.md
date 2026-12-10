@@ -97,7 +97,7 @@ host-scoped, so a staging login in the same profile replaces the stable cookie.
 The instance lock prevents two staging servers sharing a DB. A separate build
 lock permits building the next candidate while the current server remains up.
 Stop the previous foreground instance with Ctrl-C **after its agent sessions
-and workflows finish**, then start the candidate. Logs go to the foreground
+finish**, then start the candidate. Logs go to the foreground
 console; the hosting terminal/job should retain them. A signal stops only this
 instance's process group. Builds and runs refuse to start during host maintenance.
 
@@ -129,7 +129,7 @@ manually.
    the `/lvk` volume, coordinate this change with the
    [manual instance cutover](../INSTANCE.md). The host updater does not change
    storage layouts.
-2. Finish agents/workflows/queued follow-ups in both environments. Resolve pending
+2. Finish agents and queued follow-ups in both environments. Resolve pending
    image-update jobs before changing the host kit. Preserve old development
    volumes and checkout `dev_assets`; no automatic DB migration/import is done.
 3. Back up the deployment Compose files and `/etc/lvk-updater.json`. Copy reviewed

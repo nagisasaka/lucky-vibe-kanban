@@ -13,7 +13,6 @@ members = [
     "crates/ws-bridge",
     "crates/client-info",
     "crates/utils",
-    "crates/workflow",
     "crates/git",
     "crates/git-host",
     "crates/local-deployment",

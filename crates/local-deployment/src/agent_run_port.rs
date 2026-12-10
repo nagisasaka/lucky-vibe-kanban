@@ -247,16 +247,7 @@ impl FrozenDirectProviderLaunchSpec {
             provider_session: attempt.provider_session.clone(),
             reset_to_message_id: attempt.reset_to_message_id.clone(),
             selected_skills: attempt.selected_skills.clone().unwrap_or_default(),
-            // Keep the canonical workspace/ownership envelope unchanged. The
-            // trusted review role runs solely in its host-created disposable copy.
-            current_dir: if env.get("LVK_OPENWIKI_REVIEWER").is_some_and(|v| v == "1") {
-                services::services::openwiki::bootstrap::review_workspace(
-                    Path::new(&attempt.workspace.path),
-                    request.session_id,
-                )
-            } else {
-                PathBuf::from(&attempt.workspace.path)
-            },
+            current_dir: PathBuf::from(&attempt.workspace.path),
             env,
         }
     }
@@ -641,20 +632,6 @@ impl LocalAgentRunPort {
     ) -> Result<(), AgentRunPortError> {
         let _guard = self.event_write_lock.lock().await;
         let event_id = event_id.unwrap_or_else(Uuid::new_v4);
-        // The orchestration identity is owned by the durable link table, not
-        // by provider transports. Resolve it at the canonical write boundary
-        // so every emitted AgentEvent can be ingested by orchestration after a
-        // restart (direct runs simply have no link and remain unscoped).
-        let orchestration_identity: Option<(Uuid, Uuid)> = sqlx::query_as(
-            "SELECT orchestration_run_id, node_execution_id FROM orchestration_agent_run_links WHERE agent_run_id = ?",
-        )
-        .bind(request.agent_run_id)
-        .fetch_optional(&self.db.pool)
-        .await
-        .map_err(port_database)?;
-        let (orchestration_run_id, orchestration_node_execution_id) = orchestration_identity
-            .map(|(run_id, node_id)| (Some(run_id), Some(node_id)))
-            .unwrap_or((None, None));
         let existing: Option<Json<AgentEventEnvelope>> =
             sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE event_id = ?")
                 .bind(event_id)
@@ -673,8 +650,6 @@ impl LocalAgentRunPort {
                 run_attempt_number: attempt.attempt_number,
                 sequence: existing.0.sequence,
                 correlation_id: request.correlation_id,
-                orchestration_run_id,
-                orchestration_node_execution_id,
                 timestamp,
                 native_refs,
                 payload,
@@ -707,8 +682,6 @@ impl LocalAgentRunPort {
             run_attempt_number: attempt.attempt_number,
             sequence,
             correlation_id: request.correlation_id,
-            orchestration_run_id,
-            orchestration_node_execution_id,
             timestamp,
             native_refs,
             payload,
@@ -772,7 +745,6 @@ impl LocalAgentRunPort {
         native_refs: Vec<NativeAuditReference>,
         timestamp: chrono::DateTime<Utc>,
         event_id: Option<Uuid>,
-        orchestration_identity: (Option<Uuid>, Option<Uuid>),
     ) -> AgentEventEnvelope {
         AgentEventEnvelope {
             schema_version: AGENT_EVENT_SCHEMA_VERSION,
@@ -787,8 +759,6 @@ impl LocalAgentRunPort {
             // host-batch persistence method.
             sequence: 0,
             correlation_id: request.correlation_id,
-            orchestration_run_id: orchestration_identity.0,
-            orchestration_node_execution_id: orchestration_identity.1,
             timestamp,
             native_refs,
             payload,
@@ -965,34 +935,10 @@ impl LocalAgentRunPort {
                 utils::repository_memory::RepositoryMemoryStore::writable_artifact_roots(repo.id)
             }))
             .collect();
-        // Read-only is bound to the persisted Workflow Session, including later
-        // continuations, rather than a user-selectable REVIEW label.
-        let reporting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_runs wr, json_each(CASE WHEN json_valid(wr.graph_snapshot) THEN wr.graph_snapshot ELSE '{}' END, '$.nodes') n WHERE wr.workspace_id=? AND json_extract(n.value, '$.data.session_id')=? AND json_extract(n.value, '$.data.source_read_only')=1)")
-            .bind(workspace.id).bind(request.session_id.to_string()).fetch_one(&self.db.pool).await.map_err(port_database)?;
-        let protected_roots = if reporting {
-            let mut protected = vec![
-                std::fs::canonicalize(&request.workspace.path)
-                    .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?,
-            ];
-            for repo in &repos {
-                protected.push(
-                    std::fs::canonicalize(&repo.path)
-                        .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?,
-                );
-            }
-            Some(
-                serde_json::to_string(&protected)
-                    .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?,
-            )
-        } else {
-            None
-        };
         let mut memory_instructions = Vec::new();
         let mut coding_runs = Vec::new();
         let mut parallel_contexts = Vec::new();
         let mut openwiki_maintenance = false;
-        let mut openwiki_reviewer = false;
-        let mut bootstrap_review_instructions = None;
         // Use this process's bound listener, including during startup recovery.
         // A retained port file can still refer to an earlier server process.
         let local_api = self
@@ -1027,8 +973,7 @@ impl LocalAgentRunPort {
                 memory_instructions.push("この統合のコード検証後、最初のopenwiki_beginより前にauto_merge_action prepare_wiki(expected_commit=コード検証SHA)を成功させる。再開・複数beginでも同じ原本journalを使い、後付けしない。復元済み候補から新writer phaseへ進む際は新request_idでprepare_wikiを成功させる。復元途中のprepare拒否はbegin許可ではない。同じ最終SHAを再publishしhostで復元を収束させる。同じ候補branchでcanonical openwiki/を更新しWikiだけを別commitにする。AGENTS.md/CLAUDE.md等のsetup生成差分はstage/commit/手動復元せず残す。hostが公開要求後の全writer終了を確認して限定復元する。OpenWiki skillは ~/.agents/skills/openwiki/SKILL.md（projectに配置済みならそちら）を読む。Wiki専用Issue/Workspaceは作らない。コード検証SHAとWiki/公開SHAを区別する。".into());
             }
         }
-        let source_completion_allowed = !reporting
-            && !workspace.is_execution_only()
+        let source_completion_allowed = !workspace.is_execution_only()
             && integration.is_none()
             && executors::executors::provider_adapter::memory_source_completion_allowed(
                 provider,
@@ -1091,55 +1036,7 @@ impl LocalAgentRunPort {
                 if workspace.is_execution_only()
                     && state.maintenance_workspace_id == Some(workspace.id)
                 {
-                    if let Some(owner) = &state.bootstrap {
-                        let (node, workflow_run, correlation, initial_run) =
-                            services::services::workspace_usage::bootstrap_delegation(
-                                &self.db.pool,
-                                workspace.id,
-                                request.session_id,
-                            )
-                            .await
-                            .map_err(|e| AgentRunPortError::Rejected(e.to_string()))?
-                            .ok_or_else(|| {
-                                AgentRunPortError::Rejected("No delegated Bootstrap Session".into())
-                            })?;
-                        if workflow_run != owner.workflow_run_id
-                            || request.correlation_id != correlation
-                        {
-                            return Err(AgentRunPortError::Rejected(
-                                "Bootstrap owner mismatch".into(),
-                            ));
-                        }
-                        openwiki_reviewer = node == "review";
-                        if provider != DirectProvider::Codex
-                            || (openwiki_reviewer
-                                && (request.agent_run_id != initial_run
-                                    || request.intent != AgentRunIntent::Initial
-                                    || attempt.provider_session.is_some()
-                                    || attempt
-                                        .selected_skills
-                                        .as_ref()
-                                        .is_some_and(|s| !s.is_empty())))
-                            || (!openwiki_reviewer
-                                && request.agent_run_id != initial_run
-                                && (request.intent != AgentRunIntent::FollowUp
-                                    || attempt.provider_session.is_none()))
-                        {
-                            return Err(AgentRunPortError::Rejected(
-                                "Bootstrap node role or continuation mismatch".into(),
-                            ));
-                        }
-                        openwiki_maintenance = !openwiki_reviewer;
-                        {
-                            let instructions:String=sqlx::query_scalar("SELECT input_text FROM node_executions WHERE run_id=? AND node_id=? AND session_id=? ORDER BY iteration DESC LIMIT 1")
-                                .bind(workflow_run).bind(&node).bind(request.session_id).fetch_one(&self.db.pool).await.map_err(port_database)?;
-                            if openwiki_reviewer {
-                                bootstrap_review_instructions = Some(instructions);
-                            } else {
-                                memory_instructions.push(instructions);
-                            }
-                        }
-                    } else if state.maintenance_session_id != Some(request.session_id)
+                    if state.maintenance_session_id != Some(request.session_id)
                         || state
                             .active_run_id
                             .is_some_and(|id| id != request.agent_run_id)
@@ -1176,7 +1073,7 @@ impl LocalAgentRunPort {
                     })?;
                 }
             }
-            if !openwiki_maintenance && !openwiki_reviewer {
+            if !openwiki_maintenance {
                 parallel_contexts.push(
                     services::services::parallel_context::identity_instructions(
                         repo, workspace, &root, local_api,
@@ -1208,11 +1105,7 @@ impl LocalAgentRunPort {
                 }
             }
         }
-        let native_mcp = integration.is_none()
-            && !openwiki_maintenance
-            && !openwiki_reviewer
-            && !reporting
-            && local_api.is_some();
+        let native_mcp = integration.is_none() && !openwiki_maintenance && local_api.is_some();
         if native_mcp {
             memory_instructions.push("Native lvk get_issue({}) (mcp__lvk__get_issue) returns the current specification of this Workspace’s linked Issue. Reading the Issue alone needs no shell or repository lookup.".into());
         }
@@ -1231,12 +1124,6 @@ impl LocalAgentRunPort {
             fixed_instructions.push(utils::repository_memory::CODING_RUN_INSTRUCTIONS.into());
             memory_instructions.push(instructions);
         }
-        // Review receives only its pinned host role, never ambient coding history.
-        if let Some(instructions) = bootstrap_review_instructions {
-            current_instructions = vec![instructions.clone()];
-            fixed_instructions.clear();
-            memory_instructions = vec![instructions];
-        }
         let repo_names = repos
             .into_iter()
             .map(|repo| repo.worktree_name().to_owned())
@@ -1245,21 +1132,6 @@ impl LocalAgentRunPort {
             PathBuf::from(&request.workspace.path),
             repo_names,
         ));
-        if openwiki_reviewer {
-            env.repo_context.workspace_root =
-                services::services::openwiki::bootstrap::review_workspace(
-                    Path::new(&request.workspace.path),
-                    request.session_id,
-                );
-            if !env.repo_context.workspace_root.is_dir() {
-                return Err(AgentRunPortError::Rejected(
-                    "Disposable review input missing".into(),
-                ));
-            }
-        }
-        if let Some(protected) = protected_roots {
-            env.insert(executors::source_protection::ROOTS, protected);
-        }
         if managed_root {
             env.insert("LVK_WORKSPACE_LOCAL", "1");
         }
@@ -1272,11 +1144,8 @@ impl LocalAgentRunPort {
         {
             env.insert("LVK_PARENT_AGENTS", "1");
         }
-        if !openwiki_reviewer {
-            env.prepare_runtime_guide().map_err(|error| {
-                AgentRunPortError::Unavailable(format!("Execution guide: {error}"))
-            })?;
-        }
+        env.prepare_runtime_guide()
+            .map_err(|error| AgentRunPortError::Unavailable(format!("Execution guide: {error}")))?;
         if saved_issue_input {
             env.insert("LVK_SAVED_ISSUE_INPUT", "1");
         }
@@ -1313,9 +1182,6 @@ impl LocalAgentRunPort {
         }
         if openwiki_maintenance {
             env.insert("LVK_OPENWIKI_MAINTENANCE", "1");
-        }
-        if openwiki_reviewer {
-            env.insert("LVK_OPENWIKI_REVIEWER", "1");
         }
         if !memory_instructions.is_empty() {
             env.insert(
@@ -2095,9 +1961,6 @@ impl LocalAgentRunPort {
         if frame.sequence != 1 || input != request.input {
             return Err(reject());
         }
-        let identity = sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(
-            "SELECT orchestration_run_id,node_execution_id FROM orchestration_agent_run_links WHERE agent_run_id=?",
-        ).bind(request.agent_run_id).fetch_optional(&self.db.pool).await.map_err(port_database)?.unwrap_or((None, None));
         let recovered = [
             Self::staged_event(
                 request,
@@ -2109,7 +1972,6 @@ impl LocalAgentRunPort {
                 vec![canonical_input_ref],
                 request.created_at,
                 Some(Self::startup_input_event_id(request, attempt)),
-                identity,
             ),
             Self::staged_event(
                 request,
@@ -2120,7 +1982,6 @@ impl LocalAgentRunPort {
                 vec![],
                 started.timestamp,
                 Some(started.event_id),
-                identity,
             ),
         ];
         // Append missing facts idempotently without replaying process Started
@@ -2427,14 +2288,6 @@ impl LocalAgentRunPort {
                 "foreign attempt in host observations".into(),
             ));
         }
-        let orchestration_identity: (Option<Uuid>, Option<Uuid>) = sqlx::query_as(
-            "SELECT orchestration_run_id, node_execution_id FROM orchestration_agent_run_links WHERE agent_run_id = ?",
-        )
-        .bind(request.agent_run_id)
-        .fetch_optional(&self.db.pool)
-        .await
-        .map_err(port_database)?
-        .unwrap_or((None, None));
         let mut durable_events = Vec::new();
         let mut started_events = HashSet::new();
         let mut live_events = Vec::new();
@@ -2494,7 +2347,6 @@ impl LocalAgentRunPort {
                         vec![canonical_input_ref],
                         request.created_at,
                         Some(Self::startup_input_event_id(request, attempt)),
-                        orchestration_identity,
                     ));
                     durable_events.push(Self::staged_event(
                         request,
@@ -2505,7 +2357,6 @@ impl LocalAgentRunPort {
                         Vec::new(),
                         event.timestamp,
                         Some(event.event_id),
-                        orchestration_identity,
                     ));
                     started_events.insert(event.event_id);
                     projected_status = Some(AgentRunStatus::Running);
@@ -2585,7 +2436,6 @@ impl LocalAgentRunPort {
                             Vec::new(),
                             event.timestamp,
                             error_event_id,
-                            orchestration_identity,
                         ));
                     }
                     // A transient snapshot/read failure must not discard the
@@ -2603,7 +2453,6 @@ impl LocalAgentRunPort {
                             Vec::new(),
                             event.timestamp,
                             Some(event.event_id),
-                            orchestration_identity,
                         ));
                         projected_status = Some(status);
                     }
@@ -3259,14 +3108,8 @@ impl LocalAgentRunPort {
             r#"
             SELECT command_envelope FROM agent_run_commands
             WHERE command_id = ? AND idempotency_key = ?
-            UNION ALL
-            SELECT command_envelope FROM orchestration_outbox
-            WHERE command_id = ? AND idempotency_key = ?
-            LIMIT 1
             "#,
         )
-        .bind(command.command_id)
-        .bind(&command.idempotency_key)
         .bind(command.command_id)
         .bind(&command.idempotency_key)
         .fetch_optional(&self.db.pool)
@@ -3735,16 +3578,16 @@ impl AgentRunPort for LocalAgentRunPort {
                 .await
                 .map_err(port_database)?
                 .ok_or(AgentRunPortError::NotFound(request.workspace.workspace_id))?;
-            let integration_instruction = command.orchestration_run_id.is_none()
-                && matches!(&command.command, AgentRunPortCommand::Steer { .. })
-                && db::models::integration::IntegrationRun::allows_instruction(
-                    &self.db.pool,
-                    workspace.id,
-                    request.session_id,
-                    command.agent_run_id,
-                )
-                .await
-                .map_err(port_database)?;
+            let integration_instruction =
+                matches!(&command.command, AgentRunPortCommand::Steer { .. })
+                    && db::models::integration::IntegrationRun::allows_instruction(
+                        &self.db.pool,
+                        workspace.id,
+                        request.session_id,
+                        command.agent_run_id,
+                    )
+                    .await
+                    .map_err(port_database)?;
             if workspace.is_execution_only() {
                 let wiki_instruction =
                     matches!(&command.command, AgentRunPortCommand::Steer { .. })
@@ -3781,13 +3624,12 @@ impl AgentRunPort for LocalAgentRunPort {
             .await
             .map_err(port_database)?
                 && !integration_instruction
-                && !(command.orchestration_run_id == Some(owner)
-                    || (request.correlation_id == owner
-                        && matches!(
-                            command.command,
-                            AgentRunPortCommand::SubmitInput { .. }
-                                | AgentRunPortCommand::ResolveApproval { .. }
-                        )))
+                && !(request.correlation_id == owner
+                    && matches!(
+                        command.command,
+                        AgentRunPortCommand::SubmitInput { .. }
+                            | AgentRunPortCommand::ResolveApproval { .. }
+                    ))
             {
                 return Err(AgentRunPortError::Rejected(format!(
                     "Workspace reserved by Integration {owner}"
@@ -4782,12 +4624,10 @@ mod tests {
         });
         let command_id = Uuid::new_v4();
         let command = AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
             command_id,
             idempotency_key: format!("question:{}:message:0:{command_id}", attempt.run_attempt_id),
             agent_run_id: request.agent_run_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             correlation_id: command_id,
             created_at: Utc::now(),
             command: AgentRunPortCommand::Steer {
@@ -4859,12 +4699,10 @@ mod tests {
         .await
         .unwrap();
         let command = AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
             command_id,
             idempotency_key: retry.idempotency_key.clone(),
             agent_run_id: request.agent_run_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             correlation_id: request.correlation_id,
             created_at: retry.created_at,
             command: AgentRunPortCommand::Retry {
@@ -5185,12 +5023,10 @@ mod tests {
             request.agent_run_id
         );
         let cancel = AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
             command_id: Uuid::new_v4(),
             idempotency_key: "prelaunch-stop".into(),
             agent_run_id: request.agent_run_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             correlation_id: request.correlation_id,
             created_at: Utc::now(),
             command: AgentRunPortCommand::Cancel {
@@ -5759,7 +5595,6 @@ mod tests {
             vec![],
             Utc::now(),
             None,
-            (None, None),
         );
         AgentEventRecord::append_and_project_host_batch(
             &port.db.pool,
@@ -5791,7 +5626,6 @@ mod tests {
             vec![],
             Utc::now(),
             None,
-            (None, None),
         );
         starting.sequence = 1;
         AgentEventRecord::append_and_project(&port.db.pool, &starting)
@@ -5817,7 +5651,6 @@ mod tests {
             vec![canonical_input_ref.clone()],
             request.created_at,
             Some(request.input.message_id),
-            (None, None),
         );
         let collision = AgentEventRecord::append_and_project_host_batch(
             &port.db.pool,
@@ -5918,8 +5751,6 @@ mod tests {
             command_id: Uuid::new_v4(),
             idempotency_key: "explicit-recovery".into(),
             agent_run_id: request.agent_run_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             correlation_id: request.correlation_id,
             created_at: Utc::now(),
             command: AgentRunPortCommand::Steer {
@@ -5999,7 +5830,6 @@ mod tests {
             vec![],
             Utc::now(),
             None,
-            (None, None),
         );
         starting.sequence = 1;
         AgentEventRecord::append_and_project(&port.db.pool, &starting)
@@ -6586,42 +6416,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(kind, "todo");
-    }
-
-    #[tokio::test]
-    async fn wiki_review_launch_uses_disposable_copy_without_rebinding_ownership() {
-        let db = setup_runtime_db().await;
-        let (mut request, mut attempt) = persisted_codex_run(&db).await;
-        let mut env = test_execution_env(&attempt.workspace.path);
-        env.insert("LVK_OPENWIKI_REVIEWER", "1");
-        let copy = services::services::openwiki::bootstrap::review_workspace(
-            Path::new(&attempt.workspace.path),
-            request.session_id,
-        );
-        let full_role = services::services::openwiki::bootstrap::review_prompt(&copy, "ja");
-        request.input.content = full_role.clone();
-        attempt.executor_config.execution_mode = Some(executors::profile::ExecutionMode::Code);
-        env.insert("LVK_REPOSITORY_MEMORY_INSTRUCTIONS", full_role.clone());
-        let launch =
-            FrozenDirectProviderLaunchSpec::new(&request, &attempt, DirectProvider::Codex, env);
-        let direct = launch.launch_request();
-        assert_eq!(
-            direct.executor_config.execution_mode,
-            Some(executors::profile::ExecutionMode::Code)
-        );
-        assert_eq!(
-            direct.env.repository_memory_instructions().as_deref(),
-            Some(full_role.as_str())
-        );
-        assert!(full_role.contains("Review the OpenWiki publication candidate"));
-        assert!(full_role.contains("unverified"));
-        assert_eq!(direct.prompt, full_role);
-        assert_eq!(launch.current_dir, copy);
-        let payload: serde_json::Value =
-            serde_json::from_slice(&launch.audit_payload().unwrap()).unwrap();
-        assert_eq!(payload["current_dir"], copy.to_string_lossy().as_ref());
-        assert_ne!(launch.current_dir, Path::new(&request.workspace.path));
-        assert_eq!(request.workspace, attempt.workspace);
     }
 
     #[tokio::test]

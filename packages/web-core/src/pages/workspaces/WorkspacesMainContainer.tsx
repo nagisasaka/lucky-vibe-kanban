@@ -25,8 +25,6 @@ import { RetryUiProvider } from '@/features/workspace-chat/model/contexts/RetryU
 import { ApprovalFeedbackProvider } from '@/features/workspace-chat/model/contexts/ApprovalFeedbackContext';
 import { forwardWheelToScroller } from '@/features/workspace-chat/ui/forwardWheelToScroller';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
-import { useHostId } from '@/shared/providers/HostIdProvider';
-import { WorkspaceWorkflowLink } from '@/shared/components/WorkspaceWorkflowLink';
 import { ExecutionInspectionPanel } from '@/features/workspace-chat/ui/ExecutionInspectionPanel';
 
 function WorkspaceChatBox({
@@ -129,7 +127,6 @@ export const WorkspacesMainContainer = forwardRef<
   ref
 ) {
   const containerRef = useRef<HTMLElement>(null);
-  const hostId = useHostId();
   const conversationListRef = useRef<ConversationListHandle>(null);
 
   const workspaceWithSession = useMemo(() => {
@@ -254,13 +251,7 @@ export const WorkspacesMainContainer = forwardRef<
   ) : null;
 
   const contextBarContent = workspaceWithSession ? (
-    <>
-      <WorkspaceWorkflowLink
-        workspaceId={workspaceWithSession.id}
-        hostId={hostId}
-      />
-      <ContextBarContainer containerRef={containerRef} />
-    </>
+    <ContextBarContainer containerRef={containerRef} />
   ) : null;
 
   // Mobile-only pending-approval banner between transcript and composer. Gated

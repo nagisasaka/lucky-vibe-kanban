@@ -343,12 +343,12 @@ async fn snapshot(
         if !excluded && (ws.is_execution_only() || ws.execution_owner.is_some() || ws.pinned) {
             reason = Some("protected".into());
         }
-        let shared: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links WHERE workspace_id=?1 AND (issue_id!=?2 OR project_id!=?3)) OR EXISTS(SELECT 1 FROM workflow_runs WHERE workspace_id=?1 AND issue_id IS NOT ?2) OR EXISTS(SELECT 1 FROM workflow_attempts WHERE workspace_id=?1 AND issue_id IS NOT ?2)")
+        let shared: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_workspace_links WHERE workspace_id=?1 AND (issue_id!=?2 OR project_id!=?3))")
             .bind(id).bind(issue).bind(project).fetch_one(&mut *conn).await?;
         if !excluded && shared {
             reason = Some("shared".into());
         }
-        let protected_refs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM integration_runs WHERE workspace_id=?1 OR session_id IN (SELECT id FROM sessions WHERE workspace_id=?1)) OR EXISTS(SELECT 1 FROM orchestration_agent_run_links l JOIN agent_runs r ON r.id=l.agent_run_id WHERE r.workspace_id=?1)")
+        let protected_refs: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM integration_runs WHERE workspace_id=?1 OR session_id IN (SELECT id FROM sessions WHERE workspace_id=?1))")
             .bind(id).fetch_one(&mut *conn).await?;
         if !excluded && protected_refs {
             reason = Some("protected".into());

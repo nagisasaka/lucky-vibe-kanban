@@ -15,7 +15,7 @@ Existing destination Projects, Issues and Repo settings are never updated.
 
 The fixed allowlist includes Project name/times, statuses, Issues and their
 unchanged bodies, numbered versions, comments, internal relationships, tags, and
-Repo identities/display names. Design Notes, Workflow definitions, assignees/followers/reactions and
+Repo identities/display names. Design Notes, assignees/followers/reactions and
 all other nonallowlisted Project data remain unimplemented/excluded. Actor
 identities, global settings, Repo paths,
 scripts, credentials, environment, provider metadata and arbitrary JSON are not

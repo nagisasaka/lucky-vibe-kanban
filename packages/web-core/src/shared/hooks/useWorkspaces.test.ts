@@ -126,7 +126,7 @@ describe('workspace sidebar runtime state', () => {
     ]);
   });
 
-  it.each(['integration', 'openwiki_sync', 'openwiki_bootstrap'])(
+  it.each(['integration', 'openwiki_sync'])(
     'shows %s in the normal workspace list even after its agent exits',
     (kind) => {
       fixture.workspace.usage = 'execution_only';

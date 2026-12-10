@@ -185,9 +185,6 @@ impl LocalContainerService {
             WorkspaceError::ActiveAgentRuns { count } => {
                 ContainerError::Other(anyhow!("Workspace has {count} active agent run(s)"))
             }
-            WorkspaceError::OrchestrationLinkedAgentRuns { count } => ContainerError::Other(
-                anyhow!("Workspace has {count} agent run(s) referenced by orchestration"),
-            ),
         }
     }
 
@@ -785,14 +782,7 @@ impl LocalContainerService {
                 tracing::error!("Failed to update execution process completion: {}", e);
             }
 
-            // Notify any subscribers (e.g. workflow runtime) that this execution
-            // process has reached a terminal state. This enables event-driven
-            // workflow progression without relying on HTTP polling.
-            //
-            // We publish the event unconditionally here (even if was_stopped was
-            // true) because the DB already holds a terminal status in that case
-            // and any workflow watcher should still reconcile.  The session_id is
-            // looked up from the DB to keep this path self-contained.
+            // Notify setup gate subscribers after the terminal status is durable.
             if let Ok(Some(ep)) = ExecutionProcess::find_by_id(&db.pool, exec_id).await {
                 publish_execution_completed(ExecutionCompletedEvent {
                     execution_process_id: exec_id,
@@ -980,13 +970,10 @@ impl LocalContainerService {
         }
         let project = workspace.shared_project_id(&self.db.pool).await?;
         let root = workspace_dir.to_path_buf();
-        let maintenance = workspace.execution_owner.as_ref().is_some_and(|owner| {
-            matches!(
-                owner.kind.as_str(),
-                db::models::workspace_usage::OPENWIKI_BOOTSTRAP
-                    | db::models::workspace_usage::OPENWIKI_SYNC
-            )
-        });
+        let maintenance = workspace
+            .execution_owner
+            .as_ref()
+            .is_some_and(|owner| owner.kind == db::models::workspace_usage::OPENWIKI_SYNC);
         let repos: Vec<_> = repos
             .iter()
             .map(|repo| repo.worktree_dir(workspace_dir))

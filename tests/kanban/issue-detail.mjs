@@ -120,9 +120,7 @@ try {
         path: `${output}/choices-${pane}-${dark ? 'dark' : 'light'}.png`,
       });
       for (const [name, action] of [
-        ['新しいワークフロー試行', 'workflow'],
         ['新しい単一エージェント試行', 'single'],
-        ['アリーナを開始', 'arena'],
       ]) {
         const button = page.getByRole('button', {
           name: new RegExp(`^${name}`),

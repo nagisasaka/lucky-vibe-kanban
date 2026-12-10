@@ -61,7 +61,7 @@ approved cutover; regular start, update and install do not run it.
    overrides from the old deployment. An instance already using the standard
    `data/runtime/ports` layout can retain its root and use its normal switch
    procedure. Never feed one instance’s DB to another as part of the switch.
-2. Finish active Runs, workflows, previews and queued updates. Preserve dirty and
+2. Finish active Runs, previews and queued updates. Preserve dirty and
    ignored files, unpushed branches and useful `.lvk/local/` files. Complete or
    integrate work first. Use the existing archive preview and confirmation flow
    to release disposable managed worktrees. Verify `worktree_deleted` on each

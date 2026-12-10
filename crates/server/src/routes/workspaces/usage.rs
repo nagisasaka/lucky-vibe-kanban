@@ -6,12 +6,12 @@ use db::models::{
     repo::Repo,
     repository_state::RepositoryMemoryStore,
     workspace::Workspace,
-    workspace_usage::{INTEGRATION, OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC, WorkspaceExecutionOwner},
+    workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionOwner},
 };
 use deployment::Deployment;
 use executors::runtime::{
-    AgentRunPortCommand, AgentRunPortCommandEnvelope, AgentRunStatus,
-    ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+    AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommand, AgentRunPortCommandEnvelope,
+    AgentRunStatus,
 };
 use serde::Serialize;
 use services::services::agent_runtime::AgentRunCommandService;
@@ -37,8 +37,6 @@ pub struct WorkspaceExecutionView {
 fn error(message: impl std::fmt::Display) -> ApiError {
     ApiError::Conflict(message.to_string())
 }
-
-type BootstrapIdentityAndOutcome = (String, Option<String>, Option<Uuid>, Option<Uuid>);
 
 pub async fn describe(
     deployment: &DeploymentImpl,
@@ -94,36 +92,6 @@ pub async fn describe(
                 );
             view.published = run.payload.published;
             view.error = run.error;
-        }
-        (OPENWIKI_BOOTSTRAP, Some(id)) => {
-            let row: Option<BootstrapIdentityAndOutcome> = sqlx::query_as("SELECT status,error_text,workspace_id,repository_id FROM workflow_runs WHERE id=? AND issue_id IS NULL AND trigger_source='openwiki_bootstrap'")
-                .bind(id).fetch_optional(pool).await?;
-            if let Some((status, reason, ws, repo)) = row {
-                if ws != Some(workspace.id) || repo != owner.repository_id {
-                    return Err(error("Bootstrap workspace ownership mismatch"));
-                }
-                view.status = status;
-                view.error = reason;
-                view.terminal = matches!(view.status.as_str(), "succeeded" | "failed" | "canceled");
-                view.can_stop = !view.terminal;
-            }
-            if let Some(store) = owner_store(deployment, owner).await? {
-                let state = store.state().await?;
-                if state.maintenance_workspace_id == Some(workspace.id)
-                    && state
-                        .bootstrap
-                        .as_ref()
-                        .is_some_and(|active| active.workflow_run_id == id)
-                {
-                    view.stop_requested = view.status == "cancelling";
-                    view.can_stop &= !view.stop_requested && store.publication(id).await?.is_none();
-                    if state.error.is_some() {
-                        view.error = state.error;
-                    }
-                }
-            }
-            // Workflow success is after publication, not Generator success.
-            view.published = view.terminal && view.status == "succeeded";
         }
         (OPENWIKI_SYNC, Some(id)) => {
             if let Some(store) = owner_store(deployment, owner).await? {
@@ -240,9 +208,6 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
         INTEGRATION => {
             IntegrationRun::request_cancel(&deployment.db().pool, id).await?;
         }
-        OPENWIKI_BOOTSTRAP => {
-            crate::workflow_runtime::bootstrap::cancel_owned_run(deployment, id).await?;
-        }
         OPENWIKI_SYNC => {
             let store = owner_store(deployment, owner)
                 .await?
@@ -251,7 +216,6 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
             let state = store.state().await?;
             if state.active_run_id != Some(id)
                 || state.maintenance_workspace_id != Some(workspace.id)
-                || state.bootstrap.is_some()
             {
                 return Err(error("Sync ownership changed; stop rejected"));
             }
@@ -268,17 +232,10 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
             }
             AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
                 .dispatch(AgentRunPortCommandEnvelope {
-                    schema_version: ORCHESTRATION_COMMAND_SCHEMA_VERSION,
-                    command_id: crate::workflow_runtime::runner::stable_workflow_identity(
-                        id,
-                        id,
-                        0,
-                        "workspace-owner-stop",
-                    ),
+                    schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
+                    command_id: id,
                     idempotency_key: format!("workspace-owner-stop:{id}"),
                     agent_run_id: id,
-                    orchestration_run_id: None,
-                    orchestration_node_execution_id: None,
                     correlation_id: run.correlation_id,
                     created_at: run.created_at,
                     command: AgentRunPortCommand::Cancel {

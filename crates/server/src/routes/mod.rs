@@ -48,7 +48,6 @@ pub mod tags;
 pub mod terminal;
 mod vector_search;
 pub mod web_push;
-pub mod workflows;
 pub mod workspaces;
 
 pub async fn router(
@@ -92,7 +91,7 @@ pub async fn router(
         .merge(sessions::router(&deployment))
         .merge(help::router())
         .merge(terminal::router())
-        .nest("/local", local_remote::router(&deployment))
+        .nest("/local", local_remote::router())
         .nest("/board", local_remote::board_api::router())
         .nest("/pets/images", pet_images::router())
         .with_state(deployment.clone());
@@ -114,8 +113,6 @@ pub async fn router(
         .layer(response_compression())
         .into_make_service()
 }
-
-pub mod workflow_presets;
 
 pub mod repository_push;
 

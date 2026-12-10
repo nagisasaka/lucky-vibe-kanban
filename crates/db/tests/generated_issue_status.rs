@@ -111,12 +111,6 @@ impl Fixture {
             } else {
                 f.agent(f.run).await;
             }
-        } else {
-            let workflow = Uuid::new_v4();
-            sqlx::query("INSERT INTO workflows(id,name,source,graph_json) VALUES(?,'fixture','system','{}')")
-                .bind(workflow).execute(&f.pool).await.unwrap();
-            sqlx::query("INSERT INTO workflow_runs(id,workflow_id,repository_id,workspace_id,trigger_source,input_text,status) VALUES(?,?,?,?,'openwiki_bootstrap','','running')")
-                .bind(f.run).bind(workflow).bind(f.repo).bind(f.workspace).execute(&f.pool).await.unwrap();
         }
         f.register().await;
         f
@@ -138,20 +132,12 @@ impl Fixture {
         assert!(!archived, "status projection must never perform archive");
     }
     async fn product_status(&self, status: &str) {
-        let table = if self.kind == "integration" {
-            "integration_runs"
-        } else {
-            "workflow_runs"
-        };
-        // The branch above selects one of two fixed table names; values are bound.
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE {table} SET status=? WHERE id=?"
-        )))
-        .bind(status)
-        .bind(self.run)
-        .execute(&self.pool)
-        .await
-        .unwrap();
+        sqlx::query("UPDATE integration_runs SET status=? WHERE id=?")
+            .bind(status)
+            .bind(self.run)
+            .execute(&self.pool)
+            .await
+            .unwrap();
     }
     async fn agent_status(&self, run: Uuid, status: &str) {
         sqlx::query("UPDATE agent_runs SET status=? WHERE id=?")
@@ -262,41 +248,6 @@ async fn generated_integration_resume_ignores_old_agent_and_post_publication_fai
         .bind(f.run).execute(&f.pool).await.unwrap();
     f.assert_status("Done").await;
     f.product_status("recovery_required").await;
-    f.assert_status("Done").await;
-}
-
-#[tokio::test]
-async fn generated_bootstrap_wait_cancel_resume_and_success() {
-    let f = Fixture::new("openwiki_bootstrap").await;
-    f.assert_status("In Progress").await;
-    for status in ["awaiting_human", "failed", "canceled"] {
-        f.product_status(status).await;
-        f.assert_status("In Review").await;
-        f.product_status("running").await;
-        f.assert_status("In Progress").await;
-    }
-    let child = Uuid::new_v4();
-    f.agent(child).await;
-    sqlx::query("INSERT INTO node_executions(id,run_id,node_id,node_type,status,agent_run_id) VALUES(?,?,'writer','agent','running',?)")
-        .bind(Uuid::new_v4()).bind(f.run).bind(child).execute(&f.pool).await.unwrap();
-    f.agent_status(child, "awaiting_approval").await;
-    f.assert_status("In Review").await;
-    f.agent_status(child, "running").await;
-    f.assert_status("In Progress").await;
-    let resumed = Uuid::new_v4();
-    f.agent(resumed).await;
-    sqlx::query("UPDATE node_executions SET agent_run_id=? WHERE run_id=?")
-        .bind(resumed)
-        .bind(f.run)
-        .execute(&f.pool)
-        .await
-        .unwrap();
-    f.agent_status(child, "cancelled").await;
-    f.assert_status("In Progress").await;
-    f.agent_status(resumed, "succeeded").await;
-    f.assert_status("In Progress").await;
-    // Repository Workflow success follows its host publication End node.
-    f.product_status("succeeded").await;
     f.assert_status("Done").await;
 }
 
@@ -516,7 +467,7 @@ async fn generated_status_legacy_dedicated_card_preserves_whole_issue_cancellati
 
 #[tokio::test]
 async fn generated_completion_consumes_publication_while_issue_is_in_manual_column() {
-    for kind in ["openwiki_sync", "integration", "openwiki_bootstrap"] {
+    for kind in ["openwiki_sync", "integration"] {
         let f = Fixture::new(kind).await;
         let custom = Uuid::new_v4();
         sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order,hidden) VALUES(?,?,'Shipped','blue',1000,1)")
@@ -530,7 +481,6 @@ async fn generated_completion_consumes_publication_while_issue_is_in_manual_colu
         let complete = || async {
             match kind {
                 "openwiki_sync" => f.result("succeeded").await,
-                "openwiki_bootstrap" => f.product_status("succeeded").await,
                 _ => {
                     sqlx::query("UPDATE integration_runs SET payload=json_set(payload,'$.published',json('true')) WHERE id=?")
                         .bind(f.run).execute(&f.pool).await.unwrap();

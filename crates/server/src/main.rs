@@ -6,15 +6,8 @@ use server::{
     DeploymentImpl, routes,
     routes::sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
     startup::{deployment_with_web_push, finish_http_shutdown},
-    workflow_runtime::runner::{
-        DeploymentAgentRunReconciliationBoundary, recover_stale_workflow_runs_with_boundary,
-        spawn_workflow_completion_watcher,
-    },
 };
-use services::services::{
-    agent_runtime::AgentRunCommandService, container::ContainerService,
-    orchestration::OrchestrationService,
-};
+use services::services::{agent_runtime::AgentRunCommandService, container::ContainerService};
 use sqlx::Error as SqlxError;
 use strip_ansi_escapes::strip;
 use thiserror::Error;
@@ -214,34 +207,10 @@ async fn run_with_instance(command: Option<&str>) -> Result<(), VibeKanbanError>
         .await
         .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
     tracing::info!(setup_gate_count, "Reconciled durable setup launch gates");
-    let orchestration = OrchestrationService::new(
-        deployment.db().pool.clone(),
-        Arc::new(deployment.agent_run_port().clone()),
-    );
-    let reconciliation = orchestration
-        .reconcile_startup()
-        .await
-        .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    tracing::info!(
-        recovered_outbox_deliveries = reconciliation.recovered_outbox_deliveries,
-        recovered_inbox_claims = reconciliation.recovered_inbox_claims,
-        recovered_leases = reconciliation.recovered_leases,
-        reconciled_runs = reconciliation.reconciled_runs,
-        unreachable_agent_runs = reconciliation.unreachable_agent_runs,
-        delivery_failures = reconciliation.delivery_failures,
-        "Reconciled durable AgentRun orchestration state"
-    );
-    let workflow_boundary = DeploymentAgentRunReconciliationBoundary::new(deployment.clone());
-    recover_stale_workflow_runs_with_boundary(&deployment.db().pool, &workflow_boundary)
-        .await
-        .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    // Start product recovery only after generic startup has fenced/reconciled
-    // durable commands and leases, avoiding two concurrent recovery owners.
     routes::openwiki::confirm_startup(&deployment)
         .await
         .map_err(DeploymentError::Other)?;
     routes::integrations::spawn_monitor(deployment.clone());
-    spawn_workflow_completion_watcher(deployment.clone());
     deployment
         .container()
         .backfill_repo_names()

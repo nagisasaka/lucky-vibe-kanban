@@ -228,6 +228,21 @@ async fn retires_populated_upstream_structures_preserving_current_data() {
         "arena_groups",
         "arena_events",
         "scheduled_tasks",
+        "workflows",
+        "workflow_attempts",
+        "workflow_runs",
+        "workflow_preset_defaults",
+        "workflow_preset_launches",
+        "node_executions",
+        "orchestration_runs",
+        "orchestration_node_executions",
+        "orchestration_agent_run_links",
+        "orchestration_events",
+        "orchestration_state",
+        "orchestration_outbox",
+        "orchestration_inbox",
+        "orchestration_consumption",
+        "orchestration_leases",
     ] {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE name=?")
             .bind(table)
@@ -236,48 +251,6 @@ async fn retires_populated_upstream_structures_preserving_current_data() {
             .unwrap();
         assert_eq!(count, 0, "retired table {table}");
     }
-    let history: (String, String, String, String, String) = sqlx::query_as(
-        "SELECT a.status,r.output_text,n.output_text,n.source_snapshot,o.product_kind FROM workflow_attempts a JOIN workflow_runs r ON r.id=a.latest_run_id JOIN node_executions n ON n.run_id=r.id JOIN orchestration_runs o ON o.id=r.orchestration_run_id JOIN orchestration_node_executions onx ON onx.id=n.orchestration_node_execution_id AND onx.orchestration_run_id=o.id")
-        .fetch_one(&pool).await.unwrap();
-    assert_eq!(
-        history,
-        (
-            "succeeded".into(),
-            "retained output".into(),
-            "node output".into(),
-            "head-sha".into(),
-            "workflow".into()
-        )
-    );
-    let retired_orchestration: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM orchestration_runs WHERE id=X'20')
-              + (SELECT count(*) FROM orchestration_node_executions WHERE id=X'23')",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(retired_orchestration, 0);
-    // The attempt table keeps its one-attempt-per-workflow key.
-    assert!(sqlx::query("INSERT INTO workflow_attempts(id,project_id,issue_id,workflow_id,name) VALUES(X'18',X'01',X'03',X'10','duplicate')")
-        .execute(&pool).await.is_err());
-    assert!(
-        sqlx::query("UPDATE workflow_attempts SET status='awaiting_arena'")
-            .execute(&pool)
-            .await
-            .is_err()
-    );
-    assert!(
-        sqlx::query("UPDATE workflow_runs SET status='awaiting_arena'")
-            .execute(&pool)
-            .await
-            .is_err()
-    );
-    assert!(
-        sqlx::query("UPDATE node_executions SET status='awaiting_arena'")
-            .execute(&pool)
-            .await
-            .is_err()
-    );
     let branch: String = sqlx::query_scalar("SELECT branch FROM workspaces WHERE id=X'04'")
         .fetch_one(&pool)
         .await

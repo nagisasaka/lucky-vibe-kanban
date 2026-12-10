@@ -58,7 +58,7 @@ async fn project_busy(pool: &sqlx::SqlitePool, project_id: Uuid) -> Result<bool,
         )
         SELECT w.id FROM workspaces w
          JOIN project_workspaces l ON l.workspace_id=w.id
-         WHERE json_extract(w.execution_owner,'$.kind') IN ('openwiki_sync','openwiki_bootstrap')
+         WHERE json_extract(w.execution_owner,'$.kind') = 'openwiki_sync'
            AND l.project_id=?",
     )
     .bind(project_id)

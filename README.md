@@ -3,7 +3,7 @@
 **Plan work on a kanban board, run coding agents, and review their changes.**
 
 LVK is a self-hosted development workspace with Git worktrees, multiple sessions,
-visual agent workflows, local integration and OpenWiki. Run it
+local integration and OpenWiki. Run it
 locally or on your own server so agent work can continue while your laptop is
 disconnected. Agent accounts, provider subscriptions and model usage are separate.
 
@@ -39,8 +39,7 @@ If your shell exports `DO_NOT_TRACK`, the Compose examples pass it to LVK and th
 - [From an issue to integration](openwiki/workflows/task-to-integration.md) and [Auto-merge](openwiki/concepts/formal-integration.md)
 - [Change Manifests and authorised Wiki maintenance](openwiki/operations/openwiki-maintenance.md)
 
-The Help UI handles conversational questions, and fixed Workflow presets are
-available in the Issue start dialog. For source investigation through remote
+The Help UI handles conversational questions. For source investigation through remote
 or stdio MCP, use `query_repository` with `source: "lvk"`.
 
 ## Claude Web plugin

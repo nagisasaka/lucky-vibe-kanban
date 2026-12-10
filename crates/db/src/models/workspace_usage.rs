@@ -8,7 +8,6 @@ use uuid::Uuid;
 
 use super::workspace::{Workspace, WorkspaceError};
 
-pub const OPENWIKI_BOOTSTRAP: &str = "openwiki_bootstrap";
 pub const OPENWIKI_SYNC: &str = "openwiki_sync";
 pub const INTEGRATION: &str = "integration";
 
@@ -232,12 +231,7 @@ mod tests {
             .unwrap();
         sqlx::migrate!("./migrations").run(&pool).await.unwrap();
         let repo = Uuid::new_v4();
-        for kind in [
-            OPENWIKI_BOOTSTRAP,
-            OPENWIKI_SYNC,
-            INTEGRATION,
-            "future_product",
-        ] {
+        for kind in [OPENWIKI_SYNC, INTEGRATION, "future_product"] {
             let owner = WorkspaceExecutionOwner::new(kind, repo, None);
             let ws = Workspace::create_with_owner(
                 &pool,

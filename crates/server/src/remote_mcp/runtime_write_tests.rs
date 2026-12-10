@@ -512,12 +512,10 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
             |run, identity, command| async move {
                 AgentRunCommandService::new(pool, port_ref)
                     .dispatch(executors::runtime::AgentRunPortCommandEnvelope {
-                        schema_version: executors::runtime::ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+                        schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
                         command_id: identity.command_id,
                         idempotency_key: identity.idempotency_key,
                         agent_run_id: run,
-                        orchestration_run_id: None,
-                        orchestration_node_execution_id: None,
                         correlation_id: identity.correlation_id,
                         created_at: identity.created_at,
                         command,
@@ -539,12 +537,10 @@ async fn blocked_goal_question_crosses_server_delivery_boundary() {
         let normal_id = Uuid::new_v4();
         AgentRunCommandService::new(pool, &port)
             .dispatch(executors::runtime::AgentRunPortCommandEnvelope {
-                schema_version: executors::runtime::ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+                schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
                 command_id: normal_id,
                 idempotency_key: format!("ordinary:{normal_id}"),
                 agent_run_id: target.agent_run_id,
-                orchestration_run_id: None,
-                orchestration_node_execution_id: None,
                 correlation_id: normal_id,
                 created_at: chrono::Utc::now(),
                 command: AgentRunPortCommand::Steer {
@@ -608,7 +604,7 @@ impl executors::runtime::AgentRunPort for QuestionDeliveryPort {
 
 #[tokio::test]
 async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_attempt() {
-    use executors::runtime::{AgentRunPortCommandEnvelope, ORCHESTRATION_COMMAND_SCHEMA_VERSION};
+    use executors::runtime::{AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommandEnvelope};
     use services::services::agent_runtime::AgentRunCommandService;
     let (remote, fixture, _, target, _) = fixture().await;
     let question = emit_questions(&remote.pool, &target).await;
@@ -625,12 +621,10 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
     let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| async move {
         AgentRunCommandService::new(pool, delivery_port)
             .dispatch(AgentRunPortCommandEnvelope {
-                schema_version: ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+                schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
                 command_id: identity.command_id,
                 idempotency_key: identity.idempotency_key,
                 agent_run_id: run,
-                orchestration_run_id: None,
-                orchestration_node_execution_id: None,
                 correlation_id: identity.correlation_id,
                 created_at: identity.created_at,
                 command,
@@ -691,12 +685,10 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
     db::models::agent_runtime::AgentRunCommandRecord::enqueue(
         &remote.pool,
         &AgentRunPortCommandEnvelope {
-            schema_version: ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+            schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
             command_id: other,
             idempotency_key: format!("approval:{other}"),
             agent_run_id: target.agent_run_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             correlation_id: other,
             created_at: chrono::Utc::now(),
             command: AgentRunPortCommand::ResolveApproval {
@@ -804,7 +796,7 @@ async fn unconfirmed_question_retry_requires_explicit_same_answer_and_active_att
 
 #[tokio::test]
 async fn stranded_delivering_question_can_only_be_retried_explicitly() {
-    use executors::runtime::{AgentRunPortCommandEnvelope, ORCHESTRATION_COMMAND_SCHEMA_VERSION};
+    use executors::runtime::{AGENT_RUN_COMMAND_SCHEMA_VERSION, AgentRunPortCommandEnvelope};
     use services::services::agent_runtime::AgentRunCommandService;
     let (remote, fixture, _, target, _) = fixture().await;
     let question = emit_questions(&remote.pool, &target).await;
@@ -821,12 +813,10 @@ async fn stranded_delivering_question_can_only_be_retried_explicitly() {
     let deliver = |run, identity: agent_runs::AgentRunControlIdentity, command| async move {
         AgentRunCommandService::new(pool, port_ref)
             .dispatch(AgentRunPortCommandEnvelope {
-                schema_version: ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+                schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
                 command_id: identity.command_id,
                 idempotency_key: identity.idempotency_key,
                 agent_run_id: run,
-                orchestration_run_id: None,
-                orchestration_node_execution_id: None,
                 correlation_id: identity.correlation_id,
                 created_at: identity.created_at,
                 command,

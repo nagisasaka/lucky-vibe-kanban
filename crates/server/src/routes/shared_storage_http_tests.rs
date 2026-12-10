@@ -133,7 +133,7 @@ async fn owner_cleanup_regression(
         workspace::Workspace,
         workspace_repo::{CreateWorkspaceRepo, WorkspaceRepo},
         workspace_usage::{
-            OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC, WorkspaceExecutionOwner, WorkspaceExecutionResult,
+            OPENWIKI_SYNC, WorkspaceExecutionOwner, WorkspaceExecutionResult,
             WorkspaceExecutionTerminalStatus,
         },
     };
@@ -156,7 +156,7 @@ async fn owner_cleanup_regression(
             .body(Body::empty())
             .unwrap()
     };
-    for kind in [OPENWIKI_SYNC, OPENWIKI_BOOTSTRAP] {
+    for kind in [OPENWIKI_SYNC] {
         for status in [
             WorkspaceExecutionTerminalStatus::Succeeded,
             WorkspaceExecutionTerminalStatus::Failed,

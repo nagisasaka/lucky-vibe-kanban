@@ -50,7 +50,6 @@ pub enum AgentProviderCapability {
     ContextUsage,
     ModelSelector,
     ObservedConfig,
-    WorkflowAgentStep,
     TeamSlot,
 }
 
@@ -109,7 +108,6 @@ impl AgentProviderPolicy {
                     AgentProviderCapability::InitialRun
                         | AgentProviderCapability::FollowUp
                         | AgentProviderCapability::SessionResume
-                        | AgentProviderCapability::WorkflowAgentStep
                         | AgentProviderCapability::TeamSlot
                 )
             });
@@ -128,10 +126,7 @@ impl AgentProviderPolicy {
 
 fn capabilities_for_agent(agent: &CodingAgent) -> Vec<AgentProviderCapability> {
     let base_capabilities = agent.capabilities();
-    let mut capabilities = vec![
-        AgentProviderCapability::InitialRun,
-        AgentProviderCapability::WorkflowAgentStep,
-    ];
+    let mut capabilities = vec![AgentProviderCapability::InitialRun];
 
     if agent_supports_follow_up(agent) {
         capabilities.push(AgentProviderCapability::FollowUp);

@@ -625,8 +625,6 @@ async fn record_run(
             run_attempt_number: 1,
             sequence: seq as u64 + 1,
             correlation_id: Uuid::new_v4(),
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: chrono::Utc::now(),
             native_refs: Vec::new(),
             payload,
@@ -1235,5 +1233,143 @@ async fn numbered_transfer_preserves_adoption_and_result_timestamps() {
             .await
             .unwrap()
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn workflow_retirement_preserves_project_package_and_publication() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    let all = sqlx::migrate!("./migrations");
+    let mut previous = sqlx::migrate!("./migrations");
+    previous.migrations = std::borrow::Cow::Owned(
+        all.iter()
+            .filter(|m| m.version < 20261210000000)
+            .cloned()
+            .collect(),
+    );
+    previous.run(&pool).await.unwrap();
+    let paths = tempfile::tempdir().unwrap();
+    let (project, _, issue) = project(&pool, "WIKI", "Retained issue").await;
+    let repo = repo(&pool, paths.path()).await;
+    link(&pool, project, repo).await;
+    let (run, workspace, _) = completed_run(&pool, project, issue, repo, "succeeded").await;
+    let parent = Uuid::new_v4();
+    let definition = Uuid::new_v4();
+    // Rows written by the retired dispatcher carry additional attribution.
+    // Keep the original canonical event intact and readable after cutover.
+    sqlx::query("UPDATE agent_events SET event_envelope=json_set(event_envelope,'$.orchestration_run_id',?,'$.orchestration_node_execution_id',?) WHERE agent_run_id=?")
+        .bind(parent.to_string()).bind(Uuid::new_v4().to_string()).bind(run).execute(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO workflows(id,name,source,graph_json) VALUES (?,'old preset','system','{}')",
+    )
+    .bind(definition)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO workflow_runs(id,workspace_id,repository_id,workflow_id,trigger_source,input_text,status) VALUES(?,?,?,?,'openwiki_bootstrap','','running')")
+        .bind(parent).bind(workspace).bind(repo).bind(definition).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO node_executions(id,run_id,node_id,node_type,status,agent_run_id) VALUES(?,?,'writer','agent','succeeded',?)")
+        .bind(Uuid::new_v4()).bind(parent).bind(run).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE workspaces SET usage='execution_only',execution_owner=? WHERE id=?")
+        .bind(
+            serde_json::json!({"kind":"openwiki_bootstrap","repository_id":repo,"run_id":parent})
+                .to_string(),
+        )
+        .bind(workspace)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO generated_issue_workspaces(workspace_id,issue_id,project_id,repository_id,owner_kind,owner_run_id) VALUES(?,?,?,?,'openwiki_bootstrap',?)")
+        .bind(workspace).bind(issue).bind(project).bind(repo).bind(parent.to_string()).execute(&pool).await.unwrap();
+
+    assert!(
+        db::run_migrations(&pool)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("finish_or_cancel_workflow_before_upgrade")
+    );
+    sqlx::query("UPDATE workflow_runs SET status='succeeded' WHERE id=?")
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let publication = serde_json::json!({"run_id":parent,"target_branch":"main","source_commit":"a".repeat(40),"maintenance_commit":"b".repeat(40),"no_op":false}).to_string();
+    sqlx::query("INSERT INTO repository_wiki_publications(repository_id,id,payload) VALUES(?,?,?)")
+        .bind(repo)
+        .bind(parent)
+        .bind(&publication)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO repository_wiki_state(repository_id,payload) VALUES(?,?)")
+        .bind(repo)
+        .bind(serde_json::json!({"bootstrap":{"workflow_run_id":parent}}).to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        db::run_migrations(&pool)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("finish_or_cancel_workflow_before_upgrade")
+    );
+    sqlx::query("UPDATE repository_wiki_state SET payload=json_remove(payload,'$.bootstrap')")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let package_data = |name: &'static str| {
+        let path = paths.path().join(name);
+        let pool = &pool;
+        async move {
+            db::project_transfer::export_project_with_options(pool, project, &path, true)
+                .await
+                .unwrap();
+            acceptance_package_payload(&path).await["data"].clone()
+        }
+    };
+    let before = package_data("before.sqlite").await;
+    assert!(before.to_string().contains("completed final body"));
+    assert!(before.to_string().contains("portable semantic Manifest"));
+    db::run_migrations(&pool).await.unwrap();
+    assert_eq!(package_data("after.sqlite").await, before);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT payload FROM repository_wiki_publications WHERE id=?"
+        )
+        .bind(parent)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        publication
+    );
+    let state: (String, Option<String>) =
+        sqlx::query_as("SELECT usage,execution_owner FROM workspaces WHERE id=?")
+            .bind(workspace)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(state, ("interactive".into(), None));
+    assert_eq!(count(&pool, "generated_issue_workspaces").await, 0);
+    assert_eq!(count(&pool, "agent_runs").await, 1);
+    assert!(
+        sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("PRAGMA integrity_check")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "ok"
     );
 }

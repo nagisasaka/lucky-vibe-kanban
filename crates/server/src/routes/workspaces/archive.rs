@@ -91,7 +91,6 @@ pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<
         && matches!(
             owner.kind.as_str(),
             db::models::workspace_usage::OPENWIKI_SYNC
-                | db::models::workspace_usage::OPENWIKI_BOOTSTRAP
         )
         && let Some(repo_id) = owner.repository_id
     {
@@ -100,7 +99,6 @@ pub(crate) async fn check_idle(conn: &mut SqliteConnection, id: Uuid) -> Result<
             && state.maintenance_workspace_id == Some(id)
             && (state.active_source_commit.is_some()
                 || state.active_run_id.is_some()
-                || state.bootstrap.is_some()
                 || state.file_operation.is_some())
         {
             return Err(ApiError::Conflict(
@@ -765,13 +763,9 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn manual_archive_rechecks_unfinished_host_maintenance_without_active_agent() {
-        use utils::repository_memory::{OpenWikiBootstrapOwner, RepositoryMemoryState};
+        use utils::repository_memory::RepositoryMemoryState;
 
-        for (kind, files) in [
-            ("openwiki_sync", false),
-            ("openwiki_bootstrap", false),
-            ("openwiki_sync", true),
-        ] {
+        for (kind, files) in [("openwiki_sync", false), ("openwiki_sync", true)] {
             let (root, pool, ws, repo, _session) = fixture().await;
             let persistent = root.path().join("isolated-memory");
             std::fs::create_dir(&persistent).unwrap();
@@ -809,12 +803,8 @@ pub(crate) mod tests {
                         paths: vec!["openwiki/index.md".into()],
                         delete: true,
                     });
-            } else if kind == "openwiki_sync" {
-                state.active_run_id = Some(Uuid::new_v4());
             } else {
-                state.bootstrap = Some(OpenWikiBootstrapOwner {
-                    workflow_run_id: Uuid::new_v4(),
-                });
+                state.active_run_id = Some(Uuid::new_v4());
             }
             store.save_state(&state).await.unwrap();
             // No live Agent/process exists. Host finalization alone must reject
@@ -846,7 +836,7 @@ pub(crate) mod tests {
             // Historical attribution and execution-only usage are not busy.
             state.maintenance_workspace_id = Some(ws.id);
             state.active_run_id = None;
-            state.bootstrap = None;
+
             state.file_operation = None;
             store.save_state(&state).await.unwrap();
             check_idle(&mut pool.acquire().await.unwrap(), ws.id)
@@ -1481,37 +1471,6 @@ pub(crate) mod tests {
         assert!(Path::new(ws.container_ref.as_ref().unwrap()).exists());
     }
 
-    #[tokio::test]
-    async fn manual_archive_rejects_workflow_between_agent_nodes() {
-        let (_root, pool, ws, repo, _session) = fixture().await;
-        let prepared = prepare_for_pool(&pool, &ws).await.unwrap();
-        let workflow = Uuid::new_v4();
-        let run = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO workflows(id,source,name,graph_json) VALUES(?,'system','fixture','{}')",
-        )
-        .bind(workflow)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO workflow_runs(id,workflow_id,repository_id,workspace_id,input_text,status) VALUES(?,?,?,?,'fixture','awaiting_human')")
-            .bind(run).bind(workflow).bind(repo.id).bind(ws.id).execute(&pool).await.unwrap();
-        assert!(prepare_for_pool(&pool, &ws).await.is_err());
-        assert!(
-            archive_for_pool(&pool, ws.id, prepared.confirmation_token, || async {
-                Ok(true)
-            })
-            .await
-            .is_err()
-        );
-        assert!(Path::new(ws.container_ref.as_ref().unwrap()).exists());
-        sqlx::query("UPDATE workflow_runs SET status='succeeded' WHERE id=?")
-            .bind(run)
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert!(prepare_for_pool(&pool, &ws).await.is_ok());
-    }
     #[tokio::test]
     async fn archive_phase_keeps_preflight_failed_and_post_cleanup_unknown() {
         let (_root, pool, ws, _repo, _session) = fixture().await;

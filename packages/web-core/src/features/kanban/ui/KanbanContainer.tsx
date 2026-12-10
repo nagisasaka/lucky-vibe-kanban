@@ -2,7 +2,6 @@ import type { GraphConsultationCapture } from '@/features/kanban-graph/model/gra
 import { useLocation } from '@tanstack/react-router';
 import { useProjectIssueParams } from '@/shared/hooks/useProjectIssueParams';
 import { usePendingAsyncQuestions } from './usePendingAsyncQuestions';
-import type { TFunction } from 'i18next';
 import { dropRankAfterActivity } from './kanbanOrder';
 import { projectKanbanItems, type KanbanItems } from './kanbanProjection';
 import { KanbanServerMotion } from './KanbanServerMotion';
@@ -43,7 +42,6 @@ import { useActions } from '@/shared/hooks/useActions';
 import { useAuth } from '@/shared/hooks/auth/useAuth';
 import { useAppNavigation } from '@/shared/hooks/useAppNavigation';
 import { useIsMobile } from '@/shared/hooks/useIsMobile';
-import { useProjectWorkflowAttempts } from '@/shared/hooks/useWorkflowAttempts';
 import { cn } from '@/shared/lib/utils';
 import { useCurrentKanbanRouteState } from '@/shared/hooks/useCurrentKanbanRouteState';
 import {
@@ -74,7 +72,6 @@ import {
   useKanbanIssueComposer,
   useKanbanIssueComposerStore,
 } from '@/shared/stores/useKanbanIssueComposerStore';
-import type { WorkflowAttemptResponse } from 'shared/types';
 import {
   KanbanProvider,
   KanbanBoard,
@@ -87,10 +84,6 @@ import {
   type WorkspaceWithStats,
   type WorkspacePr,
 } from '@vibe/ui/components/IssueWorkspaceCard';
-import {
-  IssueWorkflowAttemptCard,
-  type IssueWorkflowAttemptCardData,
-} from '@vibe/ui/components/IssueWorkflowAttemptCard';
 import { resolveRelationshipsForIssue } from '@/shared/lib/resolveRelationships';
 import { KanbanFilterBar } from '@vibe/ui/components/KanbanFilterBar';
 import {
@@ -112,11 +105,6 @@ import type { IssuePriority } from 'shared/remote-types';
 import { useIssueMultiSelect } from '@/shared/hooks/useIssueMultiSelect';
 import { useIssueSelectionStore } from '@/shared/stores/useIssueSelectionStore';
 import { BulkActionBarContainer } from './BulkActionBarContainer';
-import {
-  getWorkflowAttemptWorkspaceIds,
-  workflowAttemptStatusLabel,
-  workflowAttemptStatusTone,
-} from '@/features/workflow/model/taskAttempt';
 
 const KanbanGraph = lazy(async () => {
   const { KanbanGraph } = await import(
@@ -159,21 +147,6 @@ const areKanbanFiltersEqual = (
     left.sortDirection === right.sortDirection
   );
 };
-
-function workflowAttemptToKanbanCard(
-  attempt: WorkflowAttemptResponse,
-  t: TFunction<'common'>
-): IssueWorkflowAttemptCardData {
-  return {
-    id: attempt.id,
-    title: attempt.name || t('attempts.workflowFallbackTitle'),
-    subtitle: attempt.latest_run_id
-      ? t('attempts.latestRun', { id: attempt.latest_run_id.slice(0, 8) })
-      : t('attempts.workflowDraftReady'),
-    statusLabel: workflowAttemptStatusLabel(attempt.status, t),
-    statusTone: workflowAttemptStatusTone(attempt.status),
-  };
-}
 
 function LoadingState() {
   const { t } = useTranslation('common');
@@ -364,12 +337,6 @@ export function KanbanContainer({
     },
     [appNavigation, projectId]
   );
-  const openIssueWorkflowAttempt = useCallback(
-    (workflowId: string) => {
-      appNavigation.goToProjectWorkflowEdit(projectId, workflowId);
-    },
-    [appNavigation, projectId]
-  );
   const startCreate = useCallback(
     (options?: ProjectIssueCreateOptions) => {
       openKanbanIssueComposer(issueComposerKey, options);
@@ -434,9 +401,6 @@ export function KanbanContainer({
   const hideBlocked = graphVisible
     ? graphSearch.get('blocked') === 'hidden'
     : (projectViewPreferences?.hideBlocked ?? defaultHideBlocked);
-  // Workflow attention states stay visible even when workspace details are hidden.
-  const { data: projectWorkflowAttemptData } =
-    useProjectWorkflowAttempts(projectId);
 
   const hasActiveFilters = useMemo(
     () =>
@@ -944,26 +908,6 @@ export function KanbanContainer({
     return map;
   }, [pullRequests]);
 
-  const projectWorkflowAttempts = useMemo(
-    () => projectWorkflowAttemptData?.attempts ?? [],
-    [projectWorkflowAttemptData?.attempts]
-  );
-
-  const workflowWorkspaceIds = useMemo(
-    () => getWorkflowAttemptWorkspaceIds(projectWorkflowAttempts),
-    [projectWorkflowAttempts]
-  );
-
-  const workflowAttemptsByIssueId = useMemo(() => {
-    const map = new Map<string, WorkflowAttemptResponse[]>();
-    for (const attempt of projectWorkflowAttempts) {
-      const attempts = map.get(attempt.issue_id) ?? [];
-      attempts.push(attempt);
-      map.set(attempt.issue_id, attempts);
-    }
-    return map;
-  }, [projectWorkflowAttempts]);
-
   const pendingAsyncWorkspaces = usePendingAsyncQuestions(projectId);
   const workspacesByIssueId = useMemo(() => {
     const map = new Map<string, WorkspaceWithStats[]>();
@@ -1396,11 +1340,6 @@ export function KanbanContainer({
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() => appNavigation.goToProjectWorkflows(projectId)}
-              >
-                {t('workflow.templates.title')}
-              </DropdownMenuItem>
               <DropdownMenuItem onClick={openProjectsGuide}>
                 {t('kanban.openProjectsGuide', 'Projects guide')}
               </DropdownMenuItem>
@@ -1658,8 +1597,6 @@ export function KanbanContainer({
                         {issueIds.map((issueId) => {
                           const issue = issueMap[issueId];
                           if (!issue) return null;
-                          const issueWorkflowAttempts =
-                            workflowAttemptsByIssueId.get(issue.id) ?? [];
                           const issueWorkspaces =
                             workspacesByIssueId.get(issue.id) ?? [];
                           const workspaceIdsShownOnCard = new Set(
@@ -1750,20 +1687,6 @@ export function KanbanContainer({
                                   ),
                                 }}
                               />
-                              {issueWorkflowAttempts.map((attempt) => (
-                                <IssueWorkflowAttemptCard
-                                  key={attempt.id}
-                                  attempt={workflowAttemptToKanbanCard(
-                                    attempt,
-                                    t
-                                  )}
-                                  onClick={() =>
-                                    openIssueWorkflowAttempt(
-                                      attempt.workflow_id
-                                    )
-                                  }
-                                />
-                              ))}
                               <KanbanCardDetails
                                 count={
                                   getWorkspacesForIssue(issue.id).filter(
@@ -1772,37 +1695,28 @@ export function KanbanContainer({
                                 }
                                 description={issue.description_preview}
                               />
-                              {showWorkspaces &&
-                                (issueWorkflowAttempts.length > 0 ||
-                                  issueWorkspaces.length > 0) && (
-                                  <div className="mt-base flex flex-col gap-half">
-                                    {issueWorkspaces
-                                      .filter(
-                                        (workspace) =>
-                                          !workflowWorkspaceIds.has(
-                                            workspace.id
-                                          )
-                                      )
-                                      .map((workspace) => (
-                                        <IssueWorkspaceCard
-                                          key={workspace.id}
-                                          workspace={workspace}
-                                          onClick={
-                                            workspace.localWorkspaceId
-                                              ? () =>
-                                                  openIssueWorkspace(
-                                                    issue.id,
-                                                    workspace.localWorkspaceId!
-                                                  )
-                                              : undefined
-                                          }
-                                          showOwner={false}
-                                          showStatusBadge={false}
-                                          showNoPrText={false}
-                                        />
-                                      ))}
-                                  </div>
-                                )}
+                              {showWorkspaces && issueWorkspaces.length > 0 && (
+                                <div className="mt-base flex flex-col gap-half">
+                                  {issueWorkspaces.map((workspace) => (
+                                    <IssueWorkspaceCard
+                                      key={workspace.id}
+                                      workspace={workspace}
+                                      onClick={
+                                        workspace.localWorkspaceId
+                                          ? () =>
+                                              openIssueWorkspace(
+                                                issue.id,
+                                                workspace.localWorkspaceId!
+                                              )
+                                          : undefined
+                                      }
+                                      showOwner={false}
+                                      showStatusBadge={false}
+                                      showNoPrText={false}
+                                    />
+                                  ))}
+                                </div>
+                              )}
                             </KanbanGridCard>
                           );
                         })}

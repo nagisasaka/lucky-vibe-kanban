@@ -746,8 +746,6 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                     run_attempt_number: 1,
                     sequence: index as u64 + 1,
                     correlation_id: id,
-                    orchestration_run_id: None,
-                    orchestration_node_execution_id: None,
                     timestamp: chrono::Utc::now(),
                     native_refs: vec![],
                     payload: AgentEventPayload::LifecycleChanged { status },

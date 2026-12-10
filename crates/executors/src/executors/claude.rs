@@ -861,13 +861,6 @@ impl ClaudeCode {
         env: &ExecutionEnv,
     ) -> Result<SpawnedChild, ExecutorError> {
         self.validate_permission_support()?;
-        let protected_roots = crate::source_protection::roots(env)?;
-        if protected_roots.is_some() {
-            crate::source_protection::validate_launcher(
-                &self.cmd,
-                self.claude_code_router.unwrap_or(false),
-            )?;
-        }
         self.check_subscription_login(current_dir, env).await?;
         let (program_path, args) = command_parts.into_resolved().await?;
         let mode = self.run_mode();
@@ -982,7 +975,7 @@ impl ClaudeCode {
             }
         }
 
-        let mut command = crate::source_protection::claude_command(&program_path, env)?;
+        let mut command = tokio::process::Command::new(&program_path);
         command
             .kill_on_drop(true)
             .stdin(Stdio::piped())
@@ -997,35 +990,12 @@ impl ClaudeCode {
             command.args(["--append-system-prompt", &mode_instructions]);
         }
 
-        if protected_roots.is_none()
-            && (self.model.is_none() || self.effort.is_none())
+        if (self.model.is_none() || self.effort.is_none())
             && let Ok(selection) = self.read_run_selection(current_dir).await
         {
             command.args(self.resolved_run_arguments(&selection));
         }
 
-        if let Some(paths) = &protected_roots {
-            let auth = self.require_subscription_login.unwrap_or(false).then(|| {
-                serde_json::from_str(super::claude::command_adapter::SUBSCRIPTION_SETTINGS)
-                    .expect("subscription settings")
-            });
-            let settings = crate::source_protection::claude_settings(paths, env, auth);
-            // Host additions are not user command overrides. The original
-            // authentication/profile validation above remains mandatory.
-            command.args([
-                "--tools",
-                "Read,Glob,Grep,Bash",
-                "--disallowedTools",
-                "AskUserQuestion,Edit,Write,NotebookEdit,Agent,Task,Skill,mcp__*",
-                "--strict-mcp-config",
-                "--mcp-config",
-                "{\"mcpServers\":{}}",
-                "--setting-sources",
-                "",
-                "--settings",
-                &settings.to_string(),
-            ]);
-        }
         let repository_roots = env.repository_roots();
         let conflicts = crate::repo_skills::ambiguous_claude_names(&repository_roots);
         for name in &conflicts {

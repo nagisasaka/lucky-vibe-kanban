@@ -2251,8 +2251,6 @@ fn map_typed_event_v1(
         run_attempt_number: manifest.run_attempt_number,
         sequence: event.raw.sequence,
         correlation_id: event.raw.correlation_id,
-        orchestration_run_id: None,
-        orchestration_node_execution_id: None,
         timestamp: event.raw.timestamp,
         native_refs: vec![event.raw.native_ref.clone()],
         payload,
@@ -2329,7 +2327,6 @@ fn project_typed_event(
             session_id: manifest.session_id, agent_run_id: manifest.agent_run_id, turn_id: manifest.turn_id,
             run_attempt_id: manifest.run_attempt_id, run_attempt_number: manifest.run_attempt_number,
             sequence: event.raw.sequence, correlation_id: event.raw.correlation_id,
-            orchestration_run_id: None, orchestration_node_execution_id: None,
             timestamp: event.raw.timestamp, native_refs: vec![event.raw.native_ref.clone()],
             payload: AgentEventPayload::ProviderExtension {
                 provider_namespace: "claude_code".into(), provider_event: "agent_message_metadata".into(),
@@ -2373,8 +2370,6 @@ fn project_typed_event(
                 run_attempt_number: manifest.run_attempt_number,
                 sequence: event.raw.sequence,
                 correlation_id: event.raw.correlation_id,
-                orchestration_run_id: None,
-                orchestration_node_execution_id: None,
                 timestamp: event.raw.timestamp,
                 native_refs: vec![event.raw.native_ref.clone()],
                 payload: AgentEventPayload::ProviderExtension {
@@ -2944,8 +2939,6 @@ fn project_typed_event(
                 run_attempt_number: manifest.run_attempt_number,
                 sequence: event.raw.sequence,
                 correlation_id: event.raw.correlation_id,
-                orchestration_run_id: None,
-                orchestration_node_execution_id: None,
                 timestamp: event.raw.timestamp,
                 native_refs: vec![event.raw.native_ref.clone()],
                 payload,
@@ -3152,8 +3145,6 @@ fn project_typed_event(
             run_attempt_number: manifest.run_attempt_number,
             sequence: event.raw.sequence,
             correlation_id: event.raw.correlation_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: event.raw.timestamp,
             native_refs: vec![event.raw.native_ref.clone()],
             payload,
@@ -3288,7 +3279,7 @@ fn strip_generated_card_blocks(prompt: &str, known: impl Fn(&str) -> bool) -> St
         .into_owned()
 }
 
-/// Resolve workflow mode before admitting a Run. The provider's permission
+/// Resolve execution mode before admitting a Run. The provider's permission
 /// configuration is independent of this classification.
 pub fn resolve_execution_mode(executor_config: &ExecutorConfig) -> crate::profile::ExecutionMode {
     executor_config
@@ -3526,11 +3517,6 @@ mod tests {
             prompt_with_repository_memory(DirectProvider::ClaudeCode, "maintain", &maintenance);
         assert!(!actual.contains(crate::env::OPENWIKI_READ_ONLY_GUIDANCE));
         assert!(actual.contains("CURRENT Manifest identity"));
-        env.insert("LVK_OPENWIKI_REVIEWER", "1");
-        assert!(
-            !prompt_with_repository_memory(DirectProvider::ClaudeCode, "review", &env)
-                .contains(".lvk/shared/cache/")
-        );
     }
 
     #[test]

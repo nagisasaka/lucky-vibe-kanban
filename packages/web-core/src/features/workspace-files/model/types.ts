@@ -18,7 +18,6 @@ export type WorkspaceFilePreviewSource =
   | 'file-tree'
   | 'chat'
   | 'diff'
-  | 'workflow'
   | 'artifact';
 
 export interface WorkspaceFilePreviewTarget {

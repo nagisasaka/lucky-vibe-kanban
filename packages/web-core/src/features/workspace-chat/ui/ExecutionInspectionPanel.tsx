@@ -25,9 +25,7 @@ export function ExecutionInspectionPanel({
   onSelectSession: (id: string) => void;
 }) {
   const { t } = useTranslation('tasks');
-  const wiki = ['openwiki_sync', 'openwiki_bootstrap'].includes(
-    workspace.execution_owner?.kind ?? ''
-  );
+  const wiki = workspace.execution_owner?.kind === 'openwiki_sync';
   const { timeline } = useCanonicalAgentSession();
   const activeRun = timeline?.activeRun;
   const [instruction, setInstruction] = useState('');

@@ -1,0 +1,49 @@
+import { defineConfig, devices } from "@playwright/test";
+
+const port = 4175;
+const repoRoot = process.cwd();
+
+export default defineConfig({
+  testDir: "./specs",
+  outputDir: `${repoRoot}/test-results/web-ui`,
+  timeout: 30_000,
+  expect: {
+    timeout: 5_000,
+  },
+  fullyParallel: false,
+  workers: 1,
+  reporter: [
+    ["list"],
+    [
+      "html",
+      {
+        open: "never",
+        outputFolder: `${repoRoot}/playwright-report/web-ui`,
+      },
+    ],
+  ],
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    screenshot: "only-on-failure",
+    launchOptions: { executablePath: process.env.LVK_E2E_CHROMIUM },
+    trace: "on-first-retry",
+  },
+  webServer: {
+    cwd: repoRoot,
+    command: `pnpm exec vite --host 127.0.0.1 --port ${port} --strictPort --config tests/web-ui/vite.config.ts`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    url: `http://127.0.0.1:${port}`,
+  },
+  projects: [
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(process.env.PLAYWRIGHT_CHANNEL
+          ? { channel: process.env.PLAYWRIGHT_CHANNEL }
+          : {}),
+      },
+    },
+  ],
+});

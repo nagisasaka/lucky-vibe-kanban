@@ -12,7 +12,7 @@ use db::models::{
     repository_state::RepositoryMemoryStore,
     workspace::Workspace,
     workspace_repo::WorkspaceRepo,
-    workspace_usage::{INTEGRATION, OPENWIKI_BOOTSTRAP, OPENWIKI_SYNC, WorkspaceExecutionOwner},
+    workspace_usage::{INTEGRATION, OPENWIKI_SYNC, WorkspaceExecutionOwner},
 };
 use executors::runtime::AgentRunRequestEnvelope;
 use sqlx::{SqlitePool, types::Json};
@@ -31,10 +31,7 @@ pub use lifecycle::{
 pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
     let mut evidence: BTreeMap<Uuid, Vec<WorkspaceExecutionOwner>> = BTreeMap::new();
     let rows: Vec<(Uuid, Uuid, Uuid, String)> = sqlx::query_as(
-        "SELECT workspace_id,id,repository_id,'integration' FROM integration_runs WHERE workspace_id IS NOT NULL
-         UNION ALL SELECT workspace_id,id,repository_id,'openwiki_bootstrap' FROM workflow_runs
-         WHERE trigger_source='openwiki_bootstrap' AND issue_id IS NULL AND attempt_id IS NULL
-           AND repository_id IS NOT NULL AND workspace_id IS NOT NULL"
+        "SELECT workspace_id,id,repository_id,'integration' FROM integration_runs WHERE workspace_id IS NOT NULL"
     ).fetch_all(pool).await?;
     for (ws, run, repo, kind) in rows {
         evidence
@@ -140,7 +137,7 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
     );
     // Backfill links once at startup. The release monitor must not recreate a
     // card that the operator intentionally unlinks or deletes later.
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workspaces WHERE usage='execution_only' AND json_extract(execution_owner,'$.kind') IN ('openwiki_sync','openwiki_bootstrap')")
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM workspaces WHERE usage='execution_only' AND json_extract(execution_owner,'$.kind') = 'openwiki_sync'")
         .fetch_all(pool).await?;
     for id in ids {
         if let Some(workspace) = Workspace::find_by_id(pool, id).await?
@@ -157,8 +154,10 @@ pub async fn backfill(pool: &SqlitePool) -> anyhow::Result<()> {
         "SELECT DISTINCT i.project_id,i.id FROM workspaces w
          JOIN local_workspace_links l ON l.workspace_id=w.id
          JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id
-         WHERE json_extract(w.execution_owner,'$.kind') IN ('openwiki_bootstrap','openwiki_sync','integration')"
-    ).fetch_all(&mut *tx).await?;
+         WHERE json_extract(w.execution_owner,'$.kind') IN ('openwiki_sync','integration')",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     for (project, issue) in links {
         db::models::board_tag::attach_system(&mut tx, project, issue).await?;
     }
@@ -195,7 +194,7 @@ pub async fn validate_agent_owner(
         "Execution owner repository membership mismatch"
     );
     match owner.kind.as_str() {
-        OPENWIKI_BOOTSTRAP | OPENWIKI_SYNC => {
+        OPENWIKI_SYNC => {
             let repo = Repo::find_by_id(pool, repo_id)
                 .await?
                 .context("Execution repository missing")?;
@@ -207,50 +206,26 @@ pub async fn validate_agent_owner(
             let state = store.state().await?;
             ensure!(
                 state.maintenance_workspace_id == Some(workspace.id)
-                    && (state.bootstrap.is_some()
-                        || state.maintenance_session_id == Some(request.session_id)),
+                    && state.maintenance_session_id == Some(request.session_id),
                 "Maintenance execution identity mismatch"
             );
             ensure!(
-                owner.kind == OPENWIKI_BOOTSTRAP || state.error.is_none(),
+                state.error.is_none(),
                 "Maintenance is not accepting Agent dispatch"
             );
-            if owner.kind == OPENWIKI_BOOTSTRAP {
-                let bootstrap = state.bootstrap.context("Bootstrap ownership missing")?;
+            ensure!(
+                owner.run_id.is_none_or(|id| id == request.agent_run_id)
+                    && state
+                        .active_run_id
+                        .is_none_or(|id| id == request.agent_run_id),
+                "Sync run identity mismatch"
+            );
+            if launching {
                 ensure!(
-                    Some(bootstrap.workflow_run_id) == owner.run_id,
-                    "Bootstrap run does not match workspace owner"
+                    owner.run_id == Some(request.agent_run_id)
+                        && state.active_run_id == owner.run_id,
+                    "Sync ownership must be bound before launch"
                 );
-                let (_, run_id, correlation, initial_run) =
-                    bootstrap_delegation(pool, workspace.id, request.session_id)
-                        .await?
-                        .context("Bootstrap node has not delegated this Session")?;
-                ensure!(
-                    run_id == bootstrap.workflow_run_id
-                        && request.correlation_id == correlation
-                        && (request.agent_run_id == initial_run
-                            || request.intent == executors::runtime::AgentRunIntent::FollowUp),
-                    "Bootstrap execution identity mismatch"
-                );
-            } else {
-                ensure!(
-                    state.bootstrap.is_none(),
-                    "Sync cannot borrow Bootstrap ownership"
-                );
-                ensure!(
-                    owner.run_id.is_none_or(|id| id == request.agent_run_id)
-                        && state
-                            .active_run_id
-                            .is_none_or(|id| id == request.agent_run_id),
-                    "Sync run identity mismatch"
-                );
-                if launching {
-                    ensure!(
-                        owner.run_id == Some(request.agent_run_id)
-                            && state.active_run_id == owner.run_id,
-                        "Sync ownership must be bound before launch"
-                    );
-                }
             }
         }
         _ => anyhow::bail!(
@@ -259,16 +234,6 @@ pub async fn validate_agent_owner(
         ),
     }
     Ok(())
-}
-
-/// Existing Workflow node records are the sole Bootstrap delegation authority.
-pub async fn bootstrap_delegation(
-    pool: &SqlitePool,
-    workspace_id: Uuid,
-    session_id: Uuid,
-) -> anyhow::Result<Option<(String, Uuid, Uuid, Uuid)>> {
-    Ok(sqlx::query_as("SELECT ne.node_id,wr.id,wr.orchestration_run_id,ne.agent_run_id FROM node_executions ne JOIN workflow_runs wr ON wr.id=ne.run_id WHERE wr.workspace_id=? AND ne.session_id=? AND wr.trigger_source='openwiki_bootstrap' AND wr.status IN ('running','awaiting_human') AND ne.status IN ('pending','running') ORDER BY ne.iteration DESC LIMIT 1")
-        .bind(workspace_id).bind(session_id).fetch_optional(pool).await?)
 }
 
 /// No mkdir, worktree restoration, scripts, or database changes. Callers retain
@@ -348,7 +313,7 @@ pub async fn cleanup_allowed(pool: &SqlitePool, workspace_id: Uuid) -> anyhow::R
                     "succeeded" | "failed" | "cancelled" | "blocked"
                 ))
         }
-        OPENWIKI_BOOTSTRAP | OPENWIKI_SYNC => {
+        OPENWIKI_SYNC => {
             let Some(repo_id) = owner.repository_id else {
                 return Ok(false);
             };
@@ -364,18 +329,12 @@ pub async fn cleanup_allowed(pool: &SqlitePool, workspace_id: Uuid) -> anyhow::R
                 if state.maintenance_workspace_id == Some(workspace_id)
                     && (state.active_source_commit.is_some()
                         || state.active_run_id.is_some()
-                        || state.bootstrap.is_some()
                         || state.file_operation.is_some())
                 {
                     return Ok(false);
                 }
             }
-            if owner.kind == OPENWIKI_SYNC {
-                return Ok(owner.result.is_some());
-            }
-            let terminal: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workflow_runs WHERE id=? AND workspace_id=? AND status IN ('succeeded','failed','canceled'))")
-                .bind(owner.run_id).bind(workspace_id).fetch_one(pool).await?;
-            Ok(terminal || owner.result.is_some())
+            Ok(owner.result.is_some())
         }
         _ => Ok(false),
     }
@@ -500,110 +459,6 @@ mod tests {
             utils::repository_memory::RepositoryMemoryStore::at_artifacts(temp.path()).unwrap(),
         );
         (pool, repo, temp, store)
-    }
-
-    #[tokio::test]
-    async fn bootstrap_delegates_only_current_child_and_retains_usage_after_owner_release() {
-        use utils::repository_memory::{OpenWikiBootstrapOwner, RepositoryMemoryState};
-        let (pool, repo, _temp, store) = memory_fixture().await;
-        let run_id = Uuid::new_v4();
-        let ws = workspace(
-            &pool,
-            &repo,
-            Some(&WorkspaceExecutionOwner::new(
-                OPENWIKI_BOOTSTRAP,
-                repo.id,
-                Some(run_id),
-            )),
-        )
-        .await;
-        let mut state = RepositoryMemoryState {
-            status: RepositoryWikiStatus::Initializing,
-            maintenance_workspace_id: Some(ws.id),
-            ..Default::default()
-        };
-        let mut previous = None;
-        sqlx::query(
-            "INSERT INTO workflows(id,name,graph_json,source) VALUES (?,'Bootstrap','{}','system')",
-        )
-        .bind(run_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query("INSERT INTO orchestration_runs(id,request_id,idempotency_key,correlation_id,product_kind,source_definition_id,source_definition_version,plan_schema_version,plan_snapshot,status) VALUES (?,?,?,?,'workflow',?,'test',1,'{}','running')")
-            .bind(run_id).bind(run_id).bind(run_id.to_string()).bind(run_id).bind(run_id).execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO workflow_runs(id,workflow_id,repository_id,workspace_id,trigger_source,input_text,graph_snapshot,status,orchestration_run_id) VALUES (?,?,?,?,'openwiki_bootstrap','','{}','running',?)")
-            .bind(run_id).bind(run_id).bind(repo.id).bind(ws.id).bind(run_id).execute(&pool).await.unwrap();
-        for node in ["generate", "review", "refine", "re-review"] {
-            let req = request(&ws, Uuid::new_v4(), run_id);
-            state.maintenance_session_id = Some(req.session_id);
-            state.bootstrap = Some(OpenWikiBootstrapOwner {
-                workflow_run_id: run_id,
-            });
-            sqlx::query("UPDATE node_executions SET status='succeeded' WHERE run_id=?")
-                .bind(run_id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            sqlx::query("INSERT INTO sessions(id,workspace_id) VALUES (?,?)")
-                .bind(req.session_id)
-                .bind(ws.id)
-                .execute(&pool)
-                .await
-                .unwrap();
-            sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,request_envelope,status) VALUES (?,?,?,?,?,?,1,1,'CODEX:default','codex','isolated_worktree',?,'{}','succeeded')")
-                .bind(req.agent_run_id).bind(req.session_id).bind(ws.id).bind(req.request_id).bind(req.idempotency_key.clone()).bind(run_id).bind(&req.workspace.path).execute(&pool).await.unwrap();
-            sqlx::query("INSERT INTO node_executions(id,run_id,node_id,node_type,iteration,status,session_id,agent_run_id) VALUES (?,?,?,'agent',0,'running',?,?)")
-                .bind(Uuid::new_v4()).bind(run_id).bind(node).bind(req.session_id).bind(req.agent_run_id).execute(&pool).await.unwrap();
-            let lock = store.try_lock().unwrap();
-            store.save_state(&state).await.unwrap();
-            drop(lock);
-            validate_agent_owner(&pool, &ws, &req, false).await.unwrap();
-            validate_agent_owner(&pool, &ws, &req, true).await.unwrap();
-            let mut spoof = req.clone();
-            spoof.agent_run_id = Uuid::new_v4();
-            assert!(
-                validate_agent_owner(&pool, &ws, &spoof, true)
-                    .await
-                    .is_err()
-            );
-            if matches!(node, "generate" | "refine") {
-                let mut continued = req.clone();
-                continued.intent = executors::runtime::AgentRunIntent::FollowUp;
-                continued.agent_run_id = Uuid::new_v4();
-                validate_agent_owner(&pool, &ws, &continued, true)
-                    .await
-                    .unwrap();
-                continued.correlation_id = Uuid::new_v4();
-                assert!(
-                    validate_agent_owner(&pool, &ws, &continued, true)
-                        .await
-                        .is_err()
-                );
-            }
-            if let Some(old) = &previous {
-                assert!(validate_agent_owner(&pool, &ws, old, true).await.is_err());
-            }
-            previous = Some(req);
-            assert!(!cleanup_allowed(&pool, ws.id).await.unwrap());
-        }
-        state.bootstrap = None;
-        state.status = RepositoryWikiStatus::Available;
-        let lock = store.try_lock().unwrap();
-        store.save_state(&state).await.unwrap();
-        drop(lock);
-        assert!(
-            validate_agent_owner(&pool, &ws, &previous.unwrap(), true)
-                .await
-                .is_err()
-        );
-        assert!(
-            Workspace::find_by_id(&pool, ws.id)
-                .await
-                .unwrap()
-                .unwrap()
-                .is_execution_only()
-        );
     }
 
     #[tokio::test]
@@ -1234,11 +1089,7 @@ mod tests {
         let ambiguous = workspace(
             &pool,
             &repo,
-            Some(&WorkspaceExecutionOwner::new(
-                OPENWIKI_BOOTSTRAP,
-                repo.id,
-                None,
-            )),
+            Some(&WorkspaceExecutionOwner::new(OPENWIKI_SYNC, repo.id, None)),
         )
         .await;
         ensure_wiki_board_link(&pool, &ambiguous).await.unwrap();

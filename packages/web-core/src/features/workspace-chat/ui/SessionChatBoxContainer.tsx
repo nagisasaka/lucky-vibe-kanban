@@ -18,7 +18,6 @@ import {
   ExecutionMode,
   type Session,
   type BaseCodingAgent,
-  type ExecutorConfig,
   type SelectedSkill,
   type ResumableAgentSession,
 } from 'shared/types';
@@ -156,8 +155,6 @@ interface SharedProps {
   disableViewCode: boolean;
   /** Replace diff stats with an "Open Workspace" button in header */
   showOpenWorkspaceButton: boolean;
-  /** Default executor config supplied by an embedding workflow/node context. */
-  preferredExecutorConfig?: ExecutorConfig | null;
   consultation?: {
     prepareMessage: PrepareSessionMessage;
     hasGraphTarget: boolean;
@@ -245,7 +242,6 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     getActiveTurnPatchKey,
     disableViewCode = false,
     showOpenWorkspaceButton,
-    preferredExecutorConfig,
   } = props;
 
   // Extract mode-specific values
@@ -598,10 +594,8 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     session?.executor,
   ]);
 
-  const resolvedInitialConfig = preferredExecutorConfig ?? latestConfig;
   const needsExecutorSelection =
-    isNewSessionMode ||
-    (!session?.executor && !resolvedInitialConfig?.executor);
+    isNewSessionMode || (!session?.executor && !latestConfig?.executor);
 
   // Message editor state
   const {
@@ -649,8 +643,7 @@ function InteractiveSessionChatBox(props: SessionChatBoxContainerProps) {
     localAttachments,
     clearUploadedAttachments,
   } = useSessionAttachments(workspaceId, sessionId, handleInsertMarkdown);
-  const scratchExecutorConfig =
-    preferredExecutorConfig ?? scratchData?.executor_config ?? undefined;
+  const scratchExecutorConfig = scratchData?.executor_config ?? undefined;
 
   // Unified executor + variant + model selector options resolution
   const {

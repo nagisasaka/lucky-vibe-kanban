@@ -29,7 +29,7 @@ TERMINAL = {"succeeded", "failed", "cancelled", "rolled_back", "recovery_require
 IN_PROGRESS = {"freezing", "stopped", "backing_up", "applying", "verifying", "rolling_back"}
 RUN_TERMINAL = ("succeeded", "failed", "cancelled", "crashed", "audit_failed")
 # Only managed coding-agent lifecycles are activity blockers. Ancillary scripts,
-# queues and orchestration projections do not establish agent liveness.
+# queues and integration records do not establish agent liveness.
 DB_RULES = {
     "agent_runs": ("status", RUN_TERMINAL),
     "agent_run_attempts": ("status", RUN_TERMINAL),

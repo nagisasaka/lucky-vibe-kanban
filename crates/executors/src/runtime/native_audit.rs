@@ -830,8 +830,6 @@ impl NativeAuditReplayMapper for DefaultNativeAuditMapper {
             run_attempt_number: manifest.run_attempt_number,
             sequence: event.sequence,
             correlation_id: event.correlation_id,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             timestamp: event.timestamp,
             native_refs: vec![NativeAuditReference {
                 stream_id: manifest.run_attempt_id,

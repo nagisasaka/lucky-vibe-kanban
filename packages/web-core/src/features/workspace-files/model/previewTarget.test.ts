@@ -32,7 +32,7 @@ describe('workspace file preview target identity', () => {
     expect(
       isSameWorkspaceFileTarget(target, {
         ...target,
-        source: 'workflow',
+        source: 'chat',
         sessionId: 'session-1',
         path: '\\src\\app.ts',
       })

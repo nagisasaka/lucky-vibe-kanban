@@ -285,7 +285,6 @@ async fn mutate(
     anyhow::ensure!(
         state.active_run_id.is_none()
             && state.active_source_commit.is_none()
-            && state.bootstrap.is_none()
             && state.file_operation.is_none(),
         "Repository maintenance is active"
     );

@@ -448,13 +448,6 @@ pub(super) async fn create_agent_run(
             .bind(workspace.id)
             .fetch_optional(&deployment.db().pool)
             .await?;
-    let bootstrap = services::services::workspace_usage::bootstrap_delegation(
-        &deployment.db().pool,
-        workspace.id,
-        session.id,
-    )
-    .await
-    .map_err(|e| ApiError::BadRequest(e.to_string()))?;
     let correlation_id = if let Some(mut product) = product {
         db::models::integration::guard_agent_dispatch(
             &deployment.db().pool,
@@ -467,23 +460,6 @@ pub(super) async fn create_agent_run(
             .await
             .map_err(|e| ApiError::BadRequest(e.to_string()))?;
         product.id
-    } else if let Some((node, workflow_run_id, correlation, _)) = bootstrap {
-        if !matches!(node.as_str(), "generate" | "refine")
-            || launch.provider_session.is_none()
-            || launch.intent != AgentRunIntent::FollowUp
-        {
-            return Err(ApiError::BadRequest(
-                "Continue only the owned writer Session with its native binding".into(),
-            ));
-        }
-        crate::workflow_runtime::bootstrap::validate_writer_continuation(
-            deployment,
-            workflow_run_id,
-            workspace.id,
-        )
-        .await
-        .map_err(|error| ApiError::BadRequest(error.to_string()))?;
-        correlation
     } else {
         Uuid::new_v4()
     };

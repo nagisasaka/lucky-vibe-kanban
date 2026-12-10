@@ -23,17 +23,6 @@ const MAX_WIKI_SETUP_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_SOURCE_PUBLICATION_BYTES: u64 = MAX_RECORD_BYTES * 4;
 // Two bounded instruction files, with original/prepared/restoring JSON copies.
 const MAX_INTEGRATION_SETUP_BYTES: u64 = 32 * 1024 * 1024;
-/// Resource guard for full Bootstrap reports, independent of Workflow handoffs.
-pub const MAX_BOOTSTRAP_REPORT_BYTES: usize = 1024 * 1024;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BootstrapReportKind {
-    Review,
-    Refine,
-    ReReview,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SemanticChanges {
@@ -308,6 +297,15 @@ pub enum RepositoryWikiSyncScope {
     },
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum RepositoryWikiOperation {
+    Initialize,
+    Rebuild,
+    #[default]
+    Sync,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 pub struct RepositoryMemoryState {
     pub version: u32,
@@ -316,9 +314,8 @@ pub struct RepositoryMemoryState {
     pub status: RepositoryWikiStatus,
     pub target_branch: Option<String>,
     pub active_run_id: Option<Uuid>,
-    // Bootstrap's durable owner is the Workflow, not any individual child.
     #[serde(default)]
-    pub bootstrap: Option<OpenWikiBootstrapOwner>,
+    pub active_operation: RepositoryWikiOperation,
     pub maintenance_workspace_id: Option<Uuid>,
     #[serde(default)]
     pub maintenance_session_id: Option<Uuid>,
@@ -349,9 +346,6 @@ pub struct RepositoryMemoryState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub file_operation: Option<RepositoryWikiFileOperation>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub rebuild_reference: Option<String>,
     /// Explicit deletion suppresses automatic integrations until explicit init.
     #[serde(default)]
     pub generation_suppressed: bool,
@@ -398,7 +392,7 @@ impl Default for RepositoryMemoryState {
             status: RepositoryWikiStatus::Disabled,
             target_branch: None,
             active_run_id: None,
-            bootstrap: None,
+            active_operation: RepositoryWikiOperation::default(),
             quality_warnings: Vec::new(),
             maintenance_workspace_id: None,
             maintenance_session_id: None,
@@ -411,7 +405,6 @@ impl Default for RepositoryMemoryState {
             active_sync_scope: RepositoryWikiSyncScope::default(),
             unverified_before: None,
             file_operation: None,
-            rebuild_reference: None,
             generation_suppressed: false,
             wiki_instructions: None,
             active_wiki_instructions: None,
@@ -422,11 +415,6 @@ impl Default for RepositoryMemoryState {
             wiki_instructions_pending: false,
         }
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct OpenWikiBootstrapOwner {
-    pub workflow_run_id: Uuid,
 }
 
 /// Quality is separate from publication safety and remains tied to its checkpoint.
@@ -603,7 +591,6 @@ pub fn validate_publication(value: &WikiPublication) -> io::Result<()> {
 #[derive(Debug, Clone)]
 pub struct RepositoryMemoryStore {
     root: PathBuf,
-    inventory_root: PathBuf,
     lock_root: PathBuf,
 }
 
@@ -636,10 +623,6 @@ impl RepositoryMemoryStore {
                 .join("tmp/repository-memory")
                 .join(repo_id.to_string())
                 .join("knowledge"),
-            inventory_root: runtime
-                .join("cache/repository-memory")
-                .join(repo_id.to_string())
-                .join("document-inventories"),
             lock_root: PathBuf::from("/tmp/lvk-repository-locks").join(repo_id.to_string()),
         }
     }
@@ -655,7 +638,6 @@ impl RepositoryMemoryStore {
     pub fn at_artifacts(base: &Path) -> io::Result<Self> {
         let store = Self {
             root: base.join("knowledge"),
-            inventory_root: base.join("cache/document-inventories"),
             lock_root: base.join("container-tmp/locks"),
         };
         store.provision()?;
@@ -664,7 +646,7 @@ impl RepositoryMemoryStore {
 
     pub fn writable_artifact_roots(repo_id: Uuid) -> Vec<PathBuf> {
         let store = Self::paths_at(crate::path::get_vibe_kanban_temp_dir(), repo_id);
-        vec![store.root, store.inventory_root]
+        vec![store.root]
     }
 
     /// Caller has confirmed durable completion and no remaining artifact readers.
@@ -681,7 +663,7 @@ impl RepositoryMemoryStore {
         )
     }
 
-    pub fn cleanup_wiki(&self, workspace: Uuid, bootstrap: Option<Uuid>) -> io::Result<()> {
+    pub fn cleanup_wiki(&self, workspace: Uuid) -> io::Result<()> {
         if let Some(setup) = self.wiki_setup(workspace)?
             && setup.phase != WikiSetupPhase::Restored
         {
@@ -696,10 +678,6 @@ impl RepositoryMemoryStore {
                 .join(format!("{workspace}.json")),
         )?;
         self.remove_artifact(&self.root.join("sync-inputs").join(workspace.to_string()))?;
-        if let Some(id) = bootstrap {
-            self.remove_artifact(&self.inventory_root.join(id.to_string()))?;
-            self.remove_artifact(&self.root.join("bootstrap-reports").join(id.to_string()))?;
-        }
         Ok(())
     }
 
@@ -739,12 +717,11 @@ impl RepositoryMemoryStore {
             "source-publications",
             "wiki-setups",
             "integration-wiki-setups",
-            "bootstrap-reports",
             "sync-inputs",
         ] {
             real_directory(&self.root.join(directory))?;
         }
-        managed_directory(&self.inventory_root)
+        Ok(())
     }
 
     /// Maintenance workspace identity is unique per Sync; records are retained
@@ -770,66 +747,6 @@ impl RepositoryMemoryStore {
     pub fn read_sync_input(&self, workspace_id: Uuid, chunk: Option<u32>) -> io::Result<Vec<u8>> {
         self.read_optional(&self.sync_input_path(workspace_id, chunk))?
             .ok_or_else(|| invalid("Sync input record is missing"))
-    }
-
-    /// Bootstrap inputs use the same atomic, bounded I/O in managed cache.
-    /// Trust/digests belong to the host's Workflow input, not to this writable folder.
-    pub fn document_inventory_path(&self, run_id: Uuid, chunk: Option<u32>) -> PathBuf {
-        self.inventory_root
-            .join(run_id.to_string())
-            .join(chunk.map_or_else(|| "manifest.json".into(), |n| format!("chunk-{n:06}.json")))
-    }
-
-    pub fn save_document_inventory<T: Serialize>(
-        &self,
-        run_id: Uuid,
-        chunk: Option<u32>,
-        value: &T,
-    ) -> io::Result<()> {
-        let path = self.document_inventory_path(run_id, chunk);
-        managed_directory(path.parent().unwrap())?;
-        self.publish(&path, value, false)
-    }
-
-    pub fn read_document_inventory(&self, run_id: Uuid, chunk: Option<u32>) -> io::Result<Vec<u8>> {
-        self.read_optional(&self.document_inventory_path(run_id, chunk))?
-            .ok_or_else(|| invalid("Document inventory record is missing"))
-    }
-
-    pub fn bootstrap_report_path(&self, run_id: Uuid, kind: BootstrapReportKind) -> PathBuf {
-        self.root
-            .join("bootstrap-reports")
-            .join(run_id.to_string())
-            .join(match kind {
-                BootstrapReportKind::Review => "review.json",
-                BootstrapReportKind::Refine => "refine.json",
-                BootstrapReportKind::ReReview => "re-review.json",
-            })
-    }
-
-    /// Host-published once, retained until the owning Workflow no longer needs it.
-    /// The caller freezes its digest in NodeExecution, outside agent-writable files.
-    pub fn save_bootstrap_report<T: Serialize>(
-        &self,
-        run_id: Uuid,
-        kind: BootstrapReportKind,
-        report: &T,
-    ) -> io::Result<()> {
-        let path = self.bootstrap_report_path(run_id, kind);
-        managed_directory(path.parent().unwrap())?;
-        self.publish_limited(&path, report, false, MAX_BOOTSTRAP_REPORT_BYTES as u64)
-    }
-
-    pub fn read_bootstrap_report(
-        &self,
-        run_id: Uuid,
-        kind: BootstrapReportKind,
-    ) -> io::Result<Vec<u8>> {
-        self.read_optional_limited(
-            &self.bootstrap_report_path(run_id, kind),
-            MAX_BOOTSTRAP_REPORT_BYTES as u64,
-        )?
-        .ok_or_else(|| invalid("Bootstrap report is missing"))
     }
 
     pub fn wiki_setup(&self, workspace_id: Uuid) -> io::Result<Option<WikiSetupCheckpoint>> {
@@ -1208,13 +1125,13 @@ mod tests {
             files: vec![],
         };
         store.save_wiki_setup(&setup).unwrap();
-        assert!(store.cleanup_wiki(id, None).is_err());
+        assert!(store.cleanup_wiki(id).is_err());
         assert!(store.wiki_setup(id).unwrap().is_some());
         setup.phase = WikiSetupPhase::Restored;
         store.save_wiki_setup(&setup).unwrap();
-        store.cleanup_wiki(id, None).unwrap();
+        store.cleanup_wiki(id).unwrap();
         assert!(store.wiki_setup(id).unwrap().is_none());
-        store.cleanup_wiki(id, None).unwrap();
+        store.cleanup_wiki(id).unwrap();
         #[cfg(unix)]
         {
             let outside = temp.path().join("user-artifacts");
@@ -1222,7 +1139,7 @@ mod tests {
             fs::write(outside.join("keep"), b"user").unwrap();
             let input = store.root.join("sync-inputs").join(id.to_string());
             std::os::unix::fs::symlink(&outside, &input).unwrap();
-            assert!(store.cleanup_wiki(id, None).is_err());
+            assert!(store.cleanup_wiki(id).is_err());
             assert_eq!(fs::read(outside.join("keep")).unwrap(), b"user");
         }
     }
@@ -1260,46 +1177,6 @@ mod tests {
         probe("no");
         drop(lock);
         probe("yes");
-    }
-
-    #[test]
-    fn full_report_limit_does_not_expand_other_shared_records() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let run = Uuid::new_v4();
-        let large = "x".repeat(160 * 1024);
-        store
-            .save_bootstrap_report(run, BootstrapReportKind::Review, &large)
-            .unwrap();
-        assert!(
-            store
-                .read_bootstrap_report(run, BootstrapReportKind::Review)
-                .unwrap()
-                .len()
-                > 128 * 1024
-        );
-        assert!(store.save_document_inventory(run, None, &large).is_err());
-        let too_large = "x".repeat(MAX_BOOTSTRAP_REPORT_BYTES + 1);
-        assert!(
-            store
-                .save_bootstrap_report(run, BootstrapReportKind::Refine, &too_large)
-                .is_err()
-        );
-        assert!(
-            !store
-                .bootstrap_report_path(run, BootstrapReportKind::Refine)
-                .exists()
-        );
-        std::fs::write(
-            store.bootstrap_report_path(run, BootstrapReportKind::Review),
-            &too_large,
-        )
-        .unwrap();
-        assert!(
-            store
-                .read_bootstrap_report(run, BootstrapReportKind::Review)
-                .is_err()
-        );
     }
 
     fn fixture_event() -> ChangeManifest {
@@ -1490,23 +1367,5 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn refuses_fifo_inventory_without_waiting_for_a_writer() {
-        use std::{ffi::CString, os::unix::ffi::OsStrExt};
-        let temp = tempfile::tempdir().unwrap();
-        let store = RepositoryMemoryStore::at_artifacts(temp.path()).unwrap();
-        let run = Uuid::new_v4();
-        store
-            .save_document_inventory(run, None, &serde_json::json!({}))
-            .unwrap();
-        let path = store.document_inventory_path(run, None);
-        fs::remove_file(&path).unwrap();
-        let path = CString::new(path.as_os_str().as_bytes()).unwrap();
-        // SAFETY: the path is a valid, terminated C string for a test-owned path.
-        assert_eq!(unsafe { nix::libc::mkfifo(path.as_ptr(), 0o600) }, 0);
-        assert!(store.read_document_inventory(run, None).is_err());
     }
 }

@@ -5,7 +5,6 @@ import { useQuery } from '@tanstack/react-query';
 import type { Repo, RepositoryWikiStatus } from 'shared/types';
 import type { MachineClient } from '@/shared/lib/machineClient';
 import { RepositoryWikiFilesSettings } from './RepositoryWikiFilesSettings';
-import { WorkspaceWorkflowLink } from '@/shared/components/WorkspaceWorkflowLink';
 import { PrimaryButton } from '@vibe/ui/components/PrimaryButton';
 import {
   SettingsCard,
@@ -80,7 +79,7 @@ export function RepositoryMemorySettings({
   const active =
     state?.status !== 'unconfirmed' &&
     (state?.active_run_id != null ||
-      state?.bootstrap != null ||
+      state?.active_source_commit != null ||
       state?.file_operation != null);
   const unsaved =
     state != null &&
@@ -261,20 +260,14 @@ export function RepositoryMemorySettings({
         </p>
       )}
       {state?.maintenance_workspace_id && (
-        <div className="space-y-half">
-          <WorkspaceWorkflowLink
-            workspaceId={state.maintenance_workspace_id}
-            hostId={client.target.apiHostId}
-          />
-          <a
-            className="block break-all text-sm text-brand underline"
-            href={`${client.target.apiHostId ? `/hosts/${client.target.apiHostId}` : ''}/workspaces/${state.maintenance_workspace_id}`}
-          >
-            {t('repositoryMemory.workspace', {
-              id: state.maintenance_workspace_id,
-            })}
-          </a>
-        </div>
+        <a
+          className="block break-all text-sm text-brand underline"
+          href={`${client.target.apiHostId ? `/hosts/${client.target.apiHostId}` : ''}/workspaces/${state.maintenance_workspace_id}${state.maintenance_session_id ? `?session_id=${encodeURIComponent(state.maintenance_session_id)}` : ''}`}
+        >
+          {t('repositoryMemory.workspace', {
+            id: state.maintenance_workspace_id,
+          })}
+        </a>
       )}
       {(error || query.error || state?.error) && (
         <p className="whitespace-pre-wrap text-sm text-error" role="alert">

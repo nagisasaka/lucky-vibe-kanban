@@ -1,5 +1,5 @@
 //! Writer operation proof reconstructed from existing Native Audit streams.
-//! Bootstrap and ordinary Sync share closure/identity checks, not operation policy.
+//! OpenWiki and ordinary Sync share closure/identity checks, not operation policy.
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -45,7 +45,6 @@ pub enum WriterPhase {
     Generate,
     /// Full reconstruction retains human documents through forced update planning.
     Rebuild,
-    Refine,
     Sync,
     /// An explicit source/range review cannot rely on an old source checkpoint.
     Reconcile,
@@ -127,19 +126,19 @@ impl PhaseCompletionProof {
                 "Unsupported Codex output audit channel"
             );
             let value: Value = serde_json::from_slice(&bytes)
-                .context("Invalid Codex protocol frame in Bootstrap audit")?;
+                .context("Invalid Codex protocol frame in OpenWiki audit")?;
             // thread/start and thread/resume RPC responses bind the root for this
             // attempt. Do not use the Session's latest provider ID for old audits.
             if value.get("id").is_some()
                 && let Some(id) = value.pointer("/result/thread/id").and_then(Value::as_str)
             {
                 if let Some(existing) = &thread {
-                    ensure!(existing == id, "Bootstrap attempt changed root thread");
+                    ensure!(existing == id, "OpenWiki attempt changed root thread");
                 } else {
                     ensure!(
                         value.pointer("/result/cwd").and_then(Value::as_str)
                             == Some(audit.manifest().workspace_path.as_str()),
-                        "Bootstrap root thread cwd does not match Native Audit"
+                        "OpenWiki root thread cwd does not match Native Audit"
                     );
                     thread = Some(id.to_owned());
                 }
@@ -156,7 +155,7 @@ impl PhaseCompletionProof {
     pub fn ensure_closed(&self) -> anyhow::Result<()> {
         ensure!(
             self.pending.is_empty(),
-            "Bootstrap has unresolved OpenWiki MCP calls: {:?}",
+            "OpenWiki has unresolved OpenWiki MCP calls: {:?}",
             self.pending.keys()
         );
         if self.active.is_some() {
@@ -348,7 +347,7 @@ impl PhaseCompletionProof {
 
     fn begin(&mut self, args: &Value, result: &Value, root: &Path) -> anyhow::Result<()> {
         let data = result.get("structuredContent").unwrap_or(result);
-        let expected = root.canonicalize().context("Bootstrap root unavailable")?;
+        let expected = root.canonicalize().context("OpenWiki root unavailable")?;
         for value in [&args["root"], &data["root"]] {
             let path = Path::new(value.as_str().context("OpenWiki begin root missing")?);
             ensure!(
@@ -374,7 +373,7 @@ impl PhaseCompletionProof {
         if mode == "update" {
             ensure!(
                 self.phase == WriterPhase::Sync || args["force"] == true,
-                "Explicit reconciliation and Bootstrap corrections require update + force=true"
+                "Explicit reconciliation and OpenWiki corrections require update + force=true"
             );
             ensure!(
                 self.phase != WriterPhase::Generate || self.initialised,
@@ -383,7 +382,7 @@ impl PhaseCompletionProof {
         } else {
             ensure!(
                 self.phase == WriterPhase::Generate && !self.initialised,
-                "Bootstrap cannot reinitialise Wiki"
+                "OpenWiki cannot reinitialise Wiki"
             );
         }
         // The public no-op response has no runId or resumed flag. It is
@@ -402,7 +401,7 @@ impl PhaseCompletionProof {
         }
         ensure!(
             data["status"] == "active",
-            "Bootstrap begin did not start an authoring run"
+            "OpenWiki begin did not start an authoring run"
         );
         let id = data["runId"]
             .as_str()
@@ -481,7 +480,7 @@ mod tests {
     }
 
     #[test]
-    fn generate_init_then_multiple_self_corrections_and_refine_without_changes() {
+    fn initialize_then_apply_multiple_corrections() {
         let tmp = tempfile::tempdir().unwrap();
         let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
         let init = Uuid::new_v4();
@@ -496,14 +495,6 @@ mod tests {
         }
         proof.validate().unwrap();
         assert!(proof.has_completed_update());
-        let mut refine = PhaseCompletionProof::new(WriterPhase::Refine);
-        refine.validate().unwrap(); // semantic report is validated separately
-        for _ in 0..2 {
-            let id = Uuid::new_v4();
-            feed(&mut refine, tmp.path(), begin(tmp.path(), "update", id)).unwrap();
-            feed(&mut refine, tmp.path(), finish(id)).unwrap();
-        }
-        refine.validate().unwrap();
     }
 
     #[test]
@@ -511,8 +502,6 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         for (phase, mode, force) in [
             (WriterPhase::Generate, "update", true),
-            (WriterPhase::Refine, "init", true),
-            (WriterPhase::Refine, "update", false),
             (WriterPhase::Reconcile, "init", true),
             (WriterPhase::Rebuild, "init", true),
             (WriterPhase::Rebuild, "update", false),
@@ -578,7 +567,7 @@ mod tests {
         next[1]["params"]["item"]["result"] = json!({"isError":true});
         assert!(feed(&mut proof, tmp.path(), next).is_err());
 
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Refine);
+        let mut proof = PhaseCompletionProof::new(WriterPhase::Reconcile);
         let mut next = begin(tmp.path(), "update", Uuid::new_v4());
         next.pop();
         feed(&mut proof, tmp.path(), next).unwrap();
@@ -1064,7 +1053,7 @@ mod tests {
                 _ => unreachable!(),
             }
             let (_dir, audit) = audited(tmp.path(), input, 1);
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Refine);
+            let mut proof = PhaseCompletionProof::new(WriterPhase::Reconcile);
             assert!(
                 proof.replay_attempt(&audit, tmp.path()).is_err(),
                 "{mutation}"

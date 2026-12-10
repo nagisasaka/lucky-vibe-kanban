@@ -3117,7 +3117,7 @@ async fn isolated_tag_definition_web_remote_and_stdio_roundtrip() -> anyhow::Res
             .nest(
                 "/api",
                 Router::new()
-                    .nest("/local", crate::routes::local_remote::router(&deployment))
+                    .nest("/local", crate::routes::local_remote::router())
                     .nest("/board", crate::routes::local_remote::board_api::router()),
             )
             .with_state(deployment)

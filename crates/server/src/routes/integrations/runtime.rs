@@ -233,12 +233,10 @@ pub(super) async fn cancel(
             deployment.agent_run_port(),
         )
         .dispatch(executors::runtime::AgentRunPortCommandEnvelope {
-            schema_version: executors::runtime::ORCHESTRATION_COMMAND_SCHEMA_VERSION,
+            schema_version: executors::runtime::AGENT_RUN_COMMAND_SCHEMA_VERSION,
             command_id: Uuid::from_u128(agent.as_u128() ^ 0x269fcd3f937a48a087adbc4ee766ac0e),
             idempotency_key: format!("integration:{}:cancel-worker:{agent}", run.id),
             agent_run_id: agent,
-            orchestration_run_id: None,
-            orchestration_node_execution_id: None,
             correlation_id: run.id,
             created_at: accepted.request_envelope.created_at,
             command: executors::runtime::AgentRunPortCommand::Cancel {

@@ -141,9 +141,7 @@ an outer 64rem cap. Split conversation/composer surfaces use the same gutter rul
 with a 64rem surface cap; their Markdown's separate 800px cap is disabled only in
 that scope. The header remains full width. Creation and standalone chat retain
 their existing defaults. Existing palette/typeface tokens remain in use; the main
-Issue title is 1.5rem to distinguish it from Markdown section headings. Workflow,
-single agent and Arena share a responsive choice grid and explanatory copy,
-while their existing handlers are preserved.
+Issue title is 1.5rem to distinguish it from Markdown section headings. The Issue panel links ordinary attempts to their workspaces.
 
 ## Run lifecycle card refresh (LOCAL-486)
 

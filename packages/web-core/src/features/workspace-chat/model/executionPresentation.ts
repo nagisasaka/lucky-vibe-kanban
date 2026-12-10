@@ -74,8 +74,6 @@ export function executionOwnerLabel(
       return t('tasks:executionInspection.owner.integration');
     case 'openwiki_sync':
       return t('tasks:executionInspection.owner.openwiki_sync');
-    case 'openwiki_bootstrap':
-      return t('tasks:executionInspection.owner.openwiki_bootstrap');
     case undefined:
       return t('tasks:executionInspection.unknownOwner');
     default:

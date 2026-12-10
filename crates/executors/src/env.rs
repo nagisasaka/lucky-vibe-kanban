@@ -105,14 +105,9 @@ impl ExecutionEnv {
     /// Per-process stdio configuration for an ordinary, managed Workspace.
     pub(crate) fn native_mcp(&self) -> Option<serde_json::Value> {
         use workspace_utils::mcp_connection::{BACKEND_URL_ENV, TOKEN_FILE_ENV};
-        if [
-            crate::source_protection::ROOTS,
-            "LVK_INTEGRATION_WORKER",
-            "LVK_OPENWIKI_MAINTENANCE",
-            "LVK_OPENWIKI_REVIEWER",
-        ]
-        .iter()
-        .any(|key| self.contains_key(key))
+        if ["LVK_INTEGRATION_WORKER", "LVK_OPENWIKI_MAINTENANCE"]
+            .iter()
+            .any(|key| self.contains_key(key))
         {
             return None;
         }
@@ -136,14 +131,9 @@ impl ExecutionEnv {
         &self,
         profile_contract: &str,
     ) -> Option<crate::instruction_delivery::ResumeInstructions> {
-        if [
-            "LVK_OPENWIKI_REVIEWER",
-            "LVK_OPENWIKI_MAINTENANCE",
-            "LVK_INTEGRATION_WORKER",
-        ]
-        .iter()
-        .any(|key| self.contains_key(key))
-            || self.contains_key(crate::source_protection::ROOTS)
+        if ["LVK_OPENWIKI_MAINTENANCE", "LVK_INTEGRATION_WORKER"]
+            .iter()
+            .any(|key| self.contains_key(key))
         {
             return None;
         }
@@ -191,9 +181,6 @@ impl ExecutionEnv {
     }
 
     pub fn repository_roots(&self) -> Vec<PathBuf> {
-        if self.contains_key("LVK_OPENWIKI_REVIEWER") {
-            return Vec::new();
-        }
         crate::repo_skills::workspace_repos(
             &self.repo_context.workspace_root,
             &self.repo_context.repo_names,
@@ -203,11 +190,6 @@ impl ExecutionEnv {
     /// Host-owned guidance for this execution, independent of saved Card context.
     /// Both providers use this composition; native delivery roles stay separate.
     pub fn repository_memory_instructions(&self) -> Option<String> {
-        if self.contains_key("LVK_OPENWIKI_REVIEWER") {
-            // The launch port replaces ambient memory with the saved review role.
-            // Do not append coding, shared-storage or maintenance instructions.
-            return self.get("LVK_REPOSITORY_MEMORY_INSTRUCTIONS").cloned();
-        }
         let mut parts = Vec::new();
         let guide = self.get("LVK_EXECUTION_GUIDE").map(|path| format!("LVK on-demand guide file: {path}. Read the relevant section when needed; no MCP connection is required."));
         if let Some(guide) = &guide {
@@ -316,12 +298,7 @@ mod tests {
             env.insert(key, "fixture");
         }
         assert!(env.native_mcp().is_some());
-        for excluded in [
-            crate::source_protection::ROOTS,
-            "LVK_INTEGRATION_WORKER",
-            "LVK_OPENWIKI_MAINTENANCE",
-            "LVK_OPENWIKI_REVIEWER",
-        ] {
+        for excluded in ["LVK_INTEGRATION_WORKER", "LVK_OPENWIKI_MAINTENANCE"] {
             let mut restricted = env.clone();
             restricted.insert(excluded, "1");
             assert!(restricted.native_mcp().is_none());
@@ -455,12 +432,7 @@ mod tests {
                 .unwrap()
                 .fingerprint
         );
-        for key in [
-            "LVK_OPENWIKI_REVIEWER",
-            "LVK_INTEGRATION_WORKER",
-            "LVK_OPENWIKI_MAINTENANCE",
-            crate::source_protection::ROOTS,
-        ] {
+        for key in ["LVK_INTEGRATION_WORKER", "LVK_OPENWIKI_MAINTENANCE"] {
             let mut special = env.clone();
             special.insert(key, "1");
             assert!(special.resume_instructions("profile-policy").is_none());
@@ -492,18 +464,6 @@ mod tests {
         let instructions = env.repository_memory_instructions().unwrap();
         assert!(!instructions.contains(crate::env::OPENWIKI_READ_ONLY_GUIDANCE));
         assert!(instructions.contains("continued identity"));
-        let mut reviewer = env.clone();
-        reviewer.insert("LVK_OPENWIKI_REVIEWER", "1");
-        reviewer.insert(
-            "LVK_REPOSITORY_MEMORY_INSTRUCTIONS",
-            "trusted full review role",
-        );
-        assert_eq!(
-            reviewer.repository_memory_instructions().as_deref(),
-            Some("trusted full review role")
-        );
-        reviewer.vars.remove("LVK_REPOSITORY_MEMORY_INSTRUCTIONS");
-        assert!(reviewer.repository_memory_instructions().is_none());
     }
 
     #[test]

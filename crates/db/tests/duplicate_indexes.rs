@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use sqlx::{Row, SqlitePool, migrate::Migrator, sqlite::SqlitePoolOptions};
 
-const PAIRS: [(&str, &str, &str); 5] = [
+const PAIRS: [(&str, &str, &str); 4] = [
     (
         "agent_provider_sessions",
         "idx_agent_provider_sessions_session_id",
@@ -17,11 +17,6 @@ const PAIRS: [(&str, &str, &str); 5] = [
         "execution_process_repo_states",
         "idx_eprs_process_repo",
         "sqlite_autoindex_execution_process_repo_states_2",
-    ),
-    (
-        "workflow_attempts",
-        "idx_workflow_attempts_workflow_id",
-        "sqlite_autoindex_workflow_attempts_2",
     ),
     (
         "workspace_repos",
@@ -126,7 +121,6 @@ async fn upgrade_preserves_keys_queries_and_writes() {
         "SELECT hex(id) FROM agent_provider_sessions WHERE session_id=X'03'",
         "SELECT hex(id) FROM agent_turns WHERE agent_run_id=X'10'",
         "SELECT hex(id) FROM execution_process_repo_states WHERE execution_process_id=X'08' AND repo_id=X'07'",
-        "SELECT hex(id) FROM workflow_attempts WHERE workflow_id=X'0A'",
         "SELECT hex(id) FROM workspace_repos WHERE workspace_id=X'02' AND repo_id=X'07'",
     ];
     let mut before = Vec::new();
@@ -182,8 +176,10 @@ async fn upgrade_preserves_keys_queries_and_writes() {
     }
     assert_retained(&pool).await;
     // Successful inserts must still work after the index removal, too.
-    sqlx::raw_sql("DELETE FROM projects WHERE id=X'01'; DELETE FROM repos WHERE id=X'07'; DELETE FROM workflows WHERE id=X'0A';")
-        .execute(&pool).await.unwrap();
+    sqlx::raw_sql("DELETE FROM projects WHERE id=X'01'; DELETE FROM repos WHERE id=X'07';")
+        .execute(&pool)
+        .await
+        .unwrap();
     sqlx::raw_sql(FIXTURE).execute(&pool).await.unwrap();
     assert_retained(&pool).await;
 }
@@ -197,18 +193,15 @@ INSERT INTO local_issues(id,project_id,issue_number,simple_id,status_id,title,so
 INSERT INTO repos(id,path,name,display_name) VALUES(X'07','/fixture','fixture','fixture');
 INSERT INTO execution_processes(id,session_id,run_reason) VALUES(X'08',X'03','setupscript');
 INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch) VALUES(X'09',X'02',X'07','main');
-INSERT INTO workflows(id,name,source,graph_json) VALUES(X'0A','fixture','system','{}');
-INSERT INTO workflow_attempts(id,project_id,issue_id,workflow_id,name) VALUES(X'0B',X'01',X'06',X'0A','fixture');
 INSERT INTO execution_process_repo_states(id,execution_process_id,repo_id) VALUES(X'0C',X'08',X'07');
 INSERT INTO agent_provider_sessions(id,session_id,schema_version,provider_id,runtime_profile_id,provider_session_id,session_reference,observed_at) VALUES(X'0D',X'03',1,'codex','CODEX','fixture','{}','2026-11-26');
 INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(X'10',X'03',X'02',X'11','fixture',X'12',1,1,'CODEX','codex','shared_workspace','/fixture','succeeded','{}');
 INSERT INTO agent_turns(id,agent_run_id,request_id,intent,input_message) VALUES(X'13',X'10',X'14','initial','fixture');
 "#;
 
-const DUPLICATES: [&str; 5] = [
+const DUPLICATES: [&str; 4] = [
     "INSERT INTO agent_provider_sessions(id,session_id,schema_version,provider_id,runtime_profile_id,provider_session_id,session_reference,observed_at) VALUES(X'EE',X'03',1,'claude','CLAUDE','different','{}','2026-11-26')",
     "INSERT INTO agent_turns(id,agent_run_id,request_id,turn_number,intent,input_message) VALUES(X'EE',X'10',X'EF',2,'follow_up','fixture')",
     "INSERT INTO execution_process_repo_states(id,execution_process_id,repo_id) VALUES(X'EE',X'08',X'07')",
-    "INSERT INTO workflow_attempts(id,project_id,issue_id,workflow_id,name) VALUES(X'EE',X'01',X'06',X'0A','duplicate')",
     "INSERT INTO workspace_repos(id,workspace_id,repo_id,target_branch) VALUES(X'EE',X'02',X'07','other')",
 ];

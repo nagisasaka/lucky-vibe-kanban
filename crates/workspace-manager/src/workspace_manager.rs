@@ -58,8 +58,6 @@ pub enum WorkspaceError {
     PartialCreation(String),
     #[error("Workspace has {count} active agent run(s)")]
     ActiveAgentRuns { count: i64 },
-    #[error("Workspace has {count} agent run(s) referenced by orchestration")]
-    OrchestrationLinkedAgentRuns { count: i64 },
 }
 
 #[derive(Debug, Error)]
@@ -275,72 +273,6 @@ pub async fn delete_workspace_record_in_transaction(
         });
     }
 
-    // A product deletion may have failed or predated Agent Runtime cleanup,
-    // leaving a workflow orchestration aggregate with no owning workflow_run.
-    // Once every AgentRun is terminal, that aggregate is safe to reclaim here.
-    let orphaned_workflow_orchestrations: Vec<Uuid> = sqlx::query_scalar(
-        r#"
-        SELECT DISTINCT orchestration_runs.id
-        FROM orchestration_runs
-        JOIN orchestration_agent_run_links
-          ON orchestration_agent_run_links.orchestration_run_id = orchestration_runs.id
-        JOIN agent_runs
-          ON agent_runs.id = orchestration_agent_run_links.agent_run_id
-        WHERE agent_runs.workspace_id = ?
-          AND orchestration_runs.product_kind = 'workflow'
-          AND NOT EXISTS (
-            SELECT 1
-            FROM workflow_runs
-            WHERE workflow_runs.orchestration_run_id = orchestration_runs.id
-          )
-          AND NOT EXISTS (
-            SELECT 1
-            FROM orchestration_agent_run_links AS linked_runs
-            JOIN agent_runs AS linked_agent_runs
-              ON linked_agent_runs.id = linked_runs.agent_run_id
-            WHERE linked_runs.orchestration_run_id = orchestration_runs.id
-              AND (
-                linked_agent_runs.status NOT IN (
-                  'succeeded', 'failed', 'cancelled', 'crashed', 'audit_failed'
-                )
-                OR EXISTS (
-                  SELECT 1
-                  FROM agent_run_attempts
-                  JOIN agent_process_registry
-                    ON agent_process_registry.run_attempt_id = agent_run_attempts.id
-                  WHERE agent_run_attempts.agent_run_id = linked_agent_runs.id
-                    AND agent_process_registry.registry_status IN (
-                      'spawned', 'running', 'unreachable'
-                    )
-                )
-              )
-          )
-        "#,
-    )
-    .bind(workspace_id)
-    .fetch_all(&mut *connection)
-    .await?;
-    delete_orchestration_runs_in_transaction(connection, &orphaned_workflow_orchestrations).await?;
-
-    let orchestration_links: i64 = sqlx::query_scalar(
-        r#"
-        SELECT COUNT(*)
-        FROM orchestration_agent_run_links
-        JOIN agent_runs
-          ON agent_runs.id = orchestration_agent_run_links.agent_run_id
-        WHERE agent_runs.workspace_id = ?
-        "#,
-    )
-    .bind(workspace_id)
-    .fetch_one(&mut *connection)
-    .await?;
-
-    if orchestration_links > 0 {
-        return Err(WorkspaceError::OrchestrationLinkedAgentRuns {
-            count: orchestration_links,
-        });
-    }
-
     // These deletes are intentionally explicit. The workspace foreign key on
     // agent_runs remains RESTRICT so accidental workspace deletion cannot erase
     // audit history without going through this lifecycle-aware path.
@@ -359,56 +291,6 @@ pub async fn delete_workspace_record_in_transaction(
         .rows_affected();
 
     Ok(rows_affected)
-}
-
-async fn delete_orchestration_runs_in_transaction(
-    connection: &mut SqliteConnection,
-    orchestration_run_ids: &[Uuid],
-) -> Result<(), WorkspaceError> {
-    for orchestration_run_id in orchestration_run_ids {
-        let node_execution_ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM orchestration_node_executions WHERE orchestration_run_id = ?",
-        )
-        .bind(orchestration_run_id)
-        .fetch_all(&mut *connection)
-        .await?;
-
-        sqlx::query("DELETE FROM orchestration_leases WHERE resource_id = ?")
-            .bind(orchestration_run_id)
-            .execute(&mut *connection)
-            .await?;
-        for node_execution_id in node_execution_ids {
-            sqlx::query("DELETE FROM orchestration_leases WHERE resource_id = ?")
-                .bind(node_execution_id)
-                .execute(&mut *connection)
-                .await?;
-        }
-
-        // Keep the cleanup order explicit rather than relying solely on FK
-        // cascades: consumption references links, events, and node executions.
-        for table in [
-            "orchestration_consumption",
-            "orchestration_inbox",
-            "orchestration_outbox",
-            "orchestration_agent_run_links",
-            "orchestration_state",
-            "orchestration_events",
-            "orchestration_node_executions",
-        ] {
-            // Table names come only from the fixed list above; the run id is bound.
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "DELETE FROM {table} WHERE orchestration_run_id = ?"
-            )))
-            .bind(orchestration_run_id)
-            .execute(&mut *connection)
-            .await?;
-        }
-        sqlx::query("DELETE FROM orchestration_runs WHERE id = ?")
-            .bind(orchestration_run_id)
-            .execute(&mut *connection)
-            .await?;
-    }
-    Ok(())
 }
 
 #[derive(Clone)]
@@ -802,50 +684,6 @@ mod tests {
                 agent_run_id BLOB NOT NULL,
                 FOREIGN KEY (agent_run_id) REFERENCES agent_runs(id) ON DELETE CASCADE
             );
-            CREATE TABLE orchestration_runs (
-                id BLOB PRIMARY KEY,
-                product_kind TEXT NOT NULL
-            );
-            CREATE TABLE workflow_runs (
-                id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB,
-                FOREIGN KEY (orchestration_run_id) REFERENCES orchestration_runs(id) ON DELETE SET NULL
-            );
-            CREATE TABLE orchestration_leases (
-                resource_kind TEXT NOT NULL,
-                resource_id BLOB NOT NULL,
-                PRIMARY KEY (resource_kind, resource_id)
-            );
-            CREATE TABLE orchestration_node_executions (
-                id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB NOT NULL
-            );
-            CREATE TABLE orchestration_consumption (
-                id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB NOT NULL
-            );
-            CREATE TABLE orchestration_inbox (
-                id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB NOT NULL
-            );
-            CREATE TABLE orchestration_outbox (
-                id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB NOT NULL
-            );
-            CREATE TABLE orchestration_state (
-                orchestration_run_id BLOB PRIMARY KEY
-            );
-            CREATE TABLE orchestration_events (
-                event_id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB NOT NULL
-            );
-            CREATE TABLE orchestration_agent_run_links (
-                id BLOB PRIMARY KEY,
-                orchestration_run_id BLOB NOT NULL,
-                agent_run_id BLOB NOT NULL,
-                FOREIGN KEY (orchestration_run_id) REFERENCES orchestration_runs(id) ON DELETE CASCADE,
-                FOREIGN KEY (agent_run_id) REFERENCES agent_runs(id) ON DELETE RESTRICT
-            );
             "#,
         )
         .execute(&pool)
@@ -961,8 +799,6 @@ mod tests {
         let agent_run_id = Uuid::new_v4();
         let turn_id = Uuid::new_v4();
         let attempt_id = Uuid::new_v4();
-        let orchestration_run_id = Uuid::new_v4();
-        let orchestration_node_id = Uuid::new_v4();
         sqlx::query("INSERT INTO workspaces (id, branch) VALUES (?, 'test-branch')")
             .bind(workspace_id)
             .execute(&pool)
@@ -1043,79 +879,12 @@ mod tests {
         .execute(&pool)
         .await
         .expect("insert native audit stream");
-        sqlx::query(
-            r#"
-            INSERT INTO orchestration_runs (
-                id, request_id, idempotency_key, correlation_id, product_kind,
-                source_definition_id, source_definition_version,
-                plan_schema_version, plan_snapshot, status
-            ) VALUES (?, ?, ?, ?, 'workflow', ?, 'test', 1, '{}', 'running')
-            "#,
-        )
-        .bind(orchestration_run_id)
-        .bind(Uuid::new_v4())
-        .bind(format!("orchestration-{orchestration_run_id}"))
-        .bind(Uuid::new_v4())
-        .bind(Uuid::new_v4())
-        .execute(&pool)
-        .await
-        .expect("insert orphaned orchestration run");
-        sqlx::query(
-            r#"
-            INSERT INTO orchestration_node_executions (
-                id, orchestration_run_id, node_key, stable_order, status
-            ) VALUES (?, ?, 'agent', 1, 'succeeded')
-            "#,
-        )
-        .bind(orchestration_node_id)
-        .bind(orchestration_run_id)
-        .execute(&pool)
-        .await
-        .expect("insert orchestration node");
-        sqlx::query(
-            r#"
-            INSERT INTO orchestration_agent_run_links (
-                id, orchestration_run_id, node_execution_id,
-                agent_run_id, dispatch_idempotency_key
-            ) VALUES (?, ?, ?, ?, ?)
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(orchestration_run_id)
-        .bind(orchestration_node_id)
-        .bind(agent_run_id)
-        .bind(format!("dispatch-{agent_run_id}"))
-        .execute(&pool)
-        .await
-        .expect("link orphaned orchestration run");
-        for (resource_kind, resource_id) in [
-            ("reconciler", orchestration_run_id),
-            ("each_queue", orchestration_node_id),
-        ] {
-            sqlx::query(
-                r#"
-                INSERT INTO orchestration_leases (
-                    resource_kind, resource_id, owner_id, fencing_token,
-                    acquired_at, expires_at, updated_at
-                ) VALUES (?, ?, 'test-owner', 1, datetime('now'), datetime('now', '+1 hour'), datetime('now'))
-                "#,
-            )
-            .bind(resource_kind)
-            .bind(resource_id)
-            .execute(&pool)
-            .await
-            .expect("insert orchestration lease");
-        }
 
         delete_workspace_record(&pool, workspace_id)
             .await
             .expect("delete production runtime graph");
 
         for table in [
-            "orchestration_leases",
-            "orchestration_agent_run_links",
-            "orchestration_node_executions",
-            "orchestration_runs",
             "native_audit_streams",
             "agent_run_attempts",
             "agent_turns",
@@ -1168,125 +937,6 @@ mod tests {
             assert_eq!(count(&pool, "workspaces").await, 1);
             assert_eq!(count(&pool, "agent_runs").await, 1);
         }
-    }
-
-    #[tokio::test]
-    async fn rejects_orchestration_linked_agent_run() {
-        let pool = runtime_test_pool().await;
-        let (workspace_id, session_id) = seed_workspace(&pool).await;
-        let agent_run_id = seed_agent_run(&pool, workspace_id, session_id, "failed").await;
-        let orchestration_run_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO orchestration_runs (id, product_kind) VALUES (?, 'workflow')")
-            .bind(orchestration_run_id)
-            .execute(&pool)
-            .await
-            .expect("insert orchestration run");
-        sqlx::query("INSERT INTO workflow_runs (id, orchestration_run_id) VALUES (?, ?)")
-            .bind(Uuid::new_v4())
-            .bind(orchestration_run_id)
-            .execute(&pool)
-            .await
-            .expect("retain orchestration from workflow");
-        sqlx::query(
-            "INSERT INTO orchestration_agent_run_links (id, orchestration_run_id, agent_run_id) VALUES (?, ?, ?)",
-        )
-            .bind(Uuid::new_v4())
-            .bind(orchestration_run_id)
-            .bind(agent_run_id)
-            .execute(&pool)
-            .await
-            .expect("insert orchestration link");
-
-        let error = delete_workspace_record(&pool, workspace_id)
-            .await
-            .expect_err("orchestration link must block deletion");
-
-        assert!(matches!(
-            error,
-            WorkspaceError::OrchestrationLinkedAgentRuns { count: 1 }
-        ));
-        assert_eq!(count(&pool, "workspaces").await, 1);
-        assert_eq!(count(&pool, "agent_runs").await, 1);
-    }
-
-    #[tokio::test]
-    async fn deletes_orphaned_workflow_orchestration_before_workspace() {
-        let pool = runtime_test_pool().await;
-        let (workspace_id, session_id) = seed_workspace(&pool).await;
-        let agent_run_id = seed_agent_run(&pool, workspace_id, session_id, "succeeded").await;
-        let orchestration_run_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO orchestration_runs (id, product_kind) VALUES (?, 'workflow')")
-            .bind(orchestration_run_id)
-            .execute(&pool)
-            .await
-            .expect("insert orphaned orchestration run");
-        sqlx::query(
-            "INSERT INTO orchestration_agent_run_links (id, orchestration_run_id, agent_run_id) VALUES (?, ?, ?)",
-        )
-        .bind(Uuid::new_v4())
-        .bind(orchestration_run_id)
-        .bind(agent_run_id)
-        .execute(&pool)
-        .await
-        .expect("link orphaned orchestration run");
-        sqlx::query(
-            "INSERT INTO orchestration_leases (resource_kind, resource_id) VALUES ('reconciler', ?)",
-        )
-        .bind(orchestration_run_id)
-        .execute(&pool)
-        .await
-        .expect("insert orphaned orchestration lease");
-
-        delete_workspace_record(&pool, workspace_id)
-            .await
-            .expect("delete workspace with orphaned workflow orchestration");
-
-        assert_eq!(count(&pool, "orchestration_agent_run_links").await, 0);
-        assert_eq!(count(&pool, "orchestration_leases").await, 0);
-        assert_eq!(count(&pool, "orchestration_runs").await, 0);
-        assert_eq!(count(&pool, "agent_runs").await, 0);
-        assert_eq!(count(&pool, "workspaces").await, 0);
-    }
-
-    #[tokio::test]
-    async fn retains_orphaned_orchestration_linked_to_an_active_run_elsewhere() {
-        let pool = runtime_test_pool().await;
-        let (target_workspace_id, target_session_id) = seed_workspace(&pool).await;
-        let target_agent_run_id =
-            seed_agent_run(&pool, target_workspace_id, target_session_id, "succeeded").await;
-        let (active_workspace_id, active_session_id) = seed_workspace(&pool).await;
-        let active_agent_run_id =
-            seed_agent_run(&pool, active_workspace_id, active_session_id, "running").await;
-        let orchestration_run_id = Uuid::new_v4();
-        sqlx::query("INSERT INTO orchestration_runs (id, product_kind) VALUES (?, 'workflow')")
-            .bind(orchestration_run_id)
-            .execute(&pool)
-            .await
-            .expect("insert shared orphaned orchestration run");
-        for agent_run_id in [target_agent_run_id, active_agent_run_id] {
-            sqlx::query(
-                "INSERT INTO orchestration_agent_run_links (id, orchestration_run_id, agent_run_id) VALUES (?, ?, ?)",
-            )
-            .bind(Uuid::new_v4())
-            .bind(orchestration_run_id)
-            .bind(agent_run_id)
-            .execute(&pool)
-            .await
-            .expect("insert shared orchestration link");
-        }
-
-        let error = delete_workspace_record(&pool, target_workspace_id)
-            .await
-            .expect_err("active linked run must preserve the orchestration aggregate");
-
-        assert!(matches!(
-            error,
-            WorkspaceError::OrchestrationLinkedAgentRuns { count: 1 }
-        ));
-        assert_eq!(count(&pool, "orchestration_runs").await, 1);
-        assert_eq!(count(&pool, "orchestration_agent_run_links").await, 2);
-        assert_eq!(count(&pool, "agent_runs").await, 2);
-        assert_eq!(count(&pool, "workspaces").await, 2);
     }
 
     #[tokio::test]

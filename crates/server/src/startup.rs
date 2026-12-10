@@ -1,10 +1,7 @@
-use std::{fs, io, path::Path, sync::Arc, time::Duration};
+use std::{fs, io, path::Path, time::Duration};
 
 use deployment::{Deployment, DeploymentError};
-use services::services::{
-    agent_runtime::AgentRunCommandService, container::ContainerService,
-    orchestration::OrchestrationService,
-};
+use services::services::{agent_runtime::AgentRunCommandService, container::ContainerService};
 use tokio_util::sync::CancellationToken;
 use utils::assets::asset_dir;
 
@@ -14,10 +11,6 @@ use crate::{
         self,
         sessions::setup_gate::{reconcile_setup_launch_gates, spawn_setup_launch_gate_watcher},
         web_push::WebPushRuntime,
-    },
-    workflow_runtime::runner::{
-        DeploymentAgentRunReconciliationBoundary, recover_stale_workflow_runs_with_boundary,
-        spawn_workflow_completion_watcher,
     },
 };
 
@@ -216,36 +209,9 @@ async fn initialize_deployment_with_address(
         .await
         .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
     tracing::info!(setup_gate_count, "Reconciled durable setup launch gates");
-    let orchestration = OrchestrationService::new(
-        deployment.db().pool.clone(),
-        Arc::new(deployment.agent_run_port().clone()),
-    );
-    let reconciliation = orchestration
-        .reconcile_startup()
-        .await
-        .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
-    tracing::info!(
-        recovered_outbox_deliveries = reconciliation.recovered_outbox_deliveries,
-        recovered_inbox_claims = reconciliation.recovered_inbox_claims,
-        recovered_leases = reconciliation.recovered_leases,
-        reconciled_runs = reconciliation.reconciled_runs,
-        unreachable_agent_runs = reconciliation.unreachable_agent_runs,
-        delivery_failures = reconciliation.delivery_failures,
-        "Reconciled durable AgentRun orchestration state"
-    );
-    let workflow_boundary = DeploymentAgentRunReconciliationBoundary::new(deployment.clone());
-    recover_stale_workflow_runs_with_boundary(&deployment.db().pool, &workflow_boundary)
-        .await
-        .map_err(|err| DeploymentError::Other(anyhow::anyhow!(err.to_string())))?;
     crate::routes::openwiki::confirm_startup(&deployment)
         .await
         .map_err(DeploymentError::Other)?;
-    // Start the event-driven workflow completion watcher. This eliminates the
-    // need for HTTP polling to advance workflow runs when agent executions
-    // complete — instead each execution's exit-monitor publishes an event that
-    // this task picks up and uses to trigger `reconcile_workflow_run`
-    // immediately.
-    spawn_workflow_completion_watcher(deployment.clone());
     deployment
         .container()
         .backfill_repo_names()

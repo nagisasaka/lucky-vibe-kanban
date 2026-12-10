@@ -86,10 +86,6 @@ pub fn validate(
         // Backward-compatible in-flight Sync has hints in its immutable request.
         return Ok(());
     };
-    ensure!(
-        state.bootstrap.is_none(),
-        "Sync input attached to Bootstrap"
-    );
     let workspace = state
         .maintenance_workspace_id
         .context("Sync input owner missing")?;
