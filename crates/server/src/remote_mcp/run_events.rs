@@ -1,7 +1,8 @@
 //! Read-only, deliberately lossy projection of the UI's canonical event store.
 //! Never read native audit/live deltas or export tool payloads/provider extensions.
+use std::collections::{HashMap, HashSet};
+
 use anyhow::ensure;
-use rmcp::model::{CallToolResult, JsonRpcResponse, JsonRpcVersion2_0, RequestId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,8 +15,8 @@ use super::{
 };
 
 const PAGE_BYTES: usize = 128 * 1024;
-const RESPONSE_BYTES: usize = 16 * 1024 * 1024;
-const FRAGMENT_BYTES: usize = 2 * 1024 * 1024;
+// Even with JSON escaping and both MCP content copies, a single item fits the relay.
+const MAX_COMMENTARY_BYTES: usize = 1024 * 1024;
 const SCAN_BATCH: i64 = 128;
 
 #[derive(Deserialize, JsonSchema)]
@@ -27,10 +28,8 @@ struct Args {
     agent_run_id: Uuid,
     /// Optional assertion of the Workspace's linked Issue.
     issue_id: Option<Uuid>,
-    /// Resume from next_cursor, even when has_more was false. Mutually exclusive with item_cursor.
+    /// Resume from next_cursor, even when has_more was false.
     cursor: Option<Uuid>,
-    /// Pass next_item_cursor unchanged without cursor. Join fragments by event_id and content_byte_offset.
-    item_cursor: Option<ItemCursor>,
     /// Initial window only. Latest starts with the newest visible events. If latest returns no cursor, use beginning for the next read.
     #[serde(default)]
     start: Start,
@@ -38,14 +37,6 @@ struct Args {
     #[serde(default = "super::default_limit")]
     #[schemars(range(min = 1, max = 50))]
     limit: u32,
-}
-
-#[derive(Clone, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ItemCursor {
-    event_id: Uuid,
-    offset: usize,
-    latest_tail: Option<Uuid>,
 }
 
 #[derive(Default, Deserialize, Serialize, JsonSchema)]
@@ -59,15 +50,11 @@ enum Start {
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<Args>(
         "list_run_events",
-        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Follow next_item_cursor first for full split text. Use next_cursor to read later events, including after reaching the end. Upgrading may replay Claude Code commentary once. Use get_run for the final response.",
+        "Read saved progress from a workspace agent Run, from the beginning or the latest events. Use next_cursor to read later events, including after reaching the end. Oversized commentary is shortened with content_truncated and content_original_bytes. Use get_run for the final response.",
     )]
 }
 
-pub(super) async fn call(
-    remote: &Remote,
-    args: Value,
-    request_id: &RequestId,
-) -> anyhow::Result<Value> {
+pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
     let args: Args = arguments(args)?;
 
     ensure!(
@@ -76,10 +63,6 @@ pub(super) async fn call(
             utils::mcp_error::Category::Validation,
             "limit must be between 1 and 50"
         )
-    );
-    ensure!(
-        args.cursor.is_none() || args.item_cursor.is_none(),
-        invalid("cursor and item_cursor are mutually exclusive")
     );
     // Join the Session as well as the Run: matching UUIDs supplied by callers
     // are not proof of ancestry. Scope, cursor and page share a read snapshot.
@@ -119,28 +102,14 @@ pub(super) async fn call(
         run_id: args.agent_run_id,
         session_id: args.session_id,
         claude: provider == "claude_code",
+        claude_attempt: None,
     };
-    let (page, first) = if let Some(cursor) = args.item_cursor {
-        let page = reader.resume(&cursor).await?;
-        (page, Some(cursor))
-    } else {
-        reader
-            .page(args.cursor, args.start, args.limit as usize)
-            .await?
-    };
+    let page = reader
+        .page(args.cursor, args.start, args.limit as usize)
+        .await?;
     transaction.commit().await?;
-    let single = page.items.len() == 1;
     page.write(&mut response);
-    if let Some(first) = first.as_ref().filter(|first| first.offset != 0) {
-        return fragment(response, first.clone(), request_id);
-    }
-    if fits_response(&response, request_id)? {
-        return Ok(response);
-    }
-    if let Some(first) = first.filter(|_| single) {
-        return fragment(response, first, request_id);
-    }
-    Err(invalid("MCP response exceeds transport budget"))
+    Ok(response)
 }
 
 fn invalid(message: &'static str) -> anyhow::Error {
@@ -182,6 +151,21 @@ struct EventReader<'a> {
     run_id: Uuid,
     session_id: Uuid,
     claude: bool,
+    claude_attempt: Option<ClaudeAttempt>,
+}
+
+struct ClaudeAttempt {
+    id: Uuid,
+    classified_messages: HashSet<String>,
+    commentary: HashMap<Uuid, Uuid>,
+}
+
+#[derive(Default)]
+struct ClaudeMessage {
+    text: Option<Uuid>,
+    // The first candidate freezes the preceding body, including its absence.
+    candidate_text: Option<Option<Uuid>>,
+    published: bool,
 }
 
 impl EventReader<'_> {
@@ -216,154 +200,117 @@ impl EventReader<'_> {
     }
 
     async fn project(&mut self, row: &EventRow) -> anyhow::Result<Option<Value>> {
-        match row.kind.as_deref() {
-            Some("message") => {}
-            Some("provider_extension") if self.claude => {}
+        let body_id = match row.kind.as_deref() {
+            Some("provider_extension") if self.claude => {
+                let attempt = self.claude_attempt(row.run_attempt_id).await?;
+                let Some(&body_id) = attempt.commentary.get(&row.event_id) else {
+                    return Ok(None);
+                };
+                body_id
+            }
             Some(
-                "lifecycle_changed" | "tool_call" | "agent_activity" | "goal_updated"
+                "message" | "lifecycle_changed" | "tool_call" | "agent_activity" | "goal_updated"
                 | "goal_cleared",
-            ) => {}
+            ) => row.event_id,
             _ => return Ok(None),
-        }
-        // Batches store only metadata so large envelopes are projected one at a time.
+        };
+        // Read body text by primary key only when projecting the event.
         let envelope: String =
             sqlx::query_scalar("SELECT event_envelope FROM agent_events WHERE event_id=?")
-                .bind(row.event_id)
+                .bind(body_id)
                 .fetch_one(&mut *self.db)
                 .await?;
         let Ok(envelope) = serde_json::from_str::<Value>(&envelope) else {
             return Ok(None);
         };
         let payload = &envelope["payload"];
-        if self.claude {
-            if payload["type"] == "provider_extension" {
-                return self.claude_commentary(row, &payload["data"]).await;
-            }
-            // Classified messages are published at their marker only. Older
-            // messages without markers use the ordinary commentary projection.
-            if payload["type"] == "message"
-                && let Some(message_id) = payload["data"]["message"]["message_id"].as_str()
-                && self
-                    .has_claude_classification(row.run_attempt_id, message_id)
-                    .await?
-            {
-                return Ok(None);
-            }
+        if self.claude
+            && row.kind.as_deref() == Some("message")
+            && let Some(message_id) = payload["data"]["message"]["message_id"].as_str()
+            && self
+                .claude_attempt(row.run_attempt_id)
+                .await?
+                .classified_messages
+                .contains(message_id)
+        {
+            return Ok(None);
         }
         Ok(project(payload))
     }
 
-    async fn has_claude_classification(
-        &mut self,
-        attempt: Uuid,
-        message_id: &str,
-    ) -> anyhow::Result<bool> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM agent_events
-             WHERE run_attempt_id=? AND agent_run_id=? AND session_id=?
-             AND schema_version=1 AND payload_version=1
-             AND json_extract(event_envelope, '$.payload.type')='provider_extension'
-             AND json_extract(event_envelope, '$.payload.data.payload.message_id')=?
-             AND json_extract(event_envelope, '$.payload.data.provider_namespace')='claude_code'
-             AND json_extract(event_envelope, '$.payload.data.provider_event')='agent_message_metadata'
-             AND json_extract(event_envelope, '$.payload.data.payload.kind')
-                IN ('commentary', 'commentary_candidate', 'commentary_confirmed'))",
-        )
-        .bind(attempt)
-        .bind(self.run_id)
-        .bind(self.session_id)
-        .bind(message_id)
-        .fetch_one(&mut *self.db)
-        .await?)
-    }
-
-    async fn claude_commentary(
-        &mut self,
-        row: &EventRow,
-        data: &Value,
-    ) -> anyhow::Result<Option<Value>> {
-        let metadata = &data["payload"];
-        if data["provider_namespace"] != "claude_code"
-            || data["provider_event"] != "agent_message_metadata"
-            || !matches!(
-                metadata["kind"].as_str(),
-                Some("commentary" | "commentary_confirmed")
-            )
+    async fn claude_attempt(&mut self, id: Uuid) -> anyhow::Result<&ClaudeAttempt> {
+        if self
+            .claude_attempt
+            .as_ref()
+            .is_none_or(|attempt| attempt.id != id)
         {
-            return Ok(None);
-        }
-        let Some(message_id) = metadata["message_id"].as_str() else {
-            return Ok(None);
-        };
-        // Only an earlier classification can rule out the current one as a duplicate.
-        let markers: Vec<(Uuid, i64, String)> = sqlx::query_as(
-            "SELECT event_id, sequence, json_extract(event_envelope, '$.payload.data.payload.kind')
-             FROM agent_events
-             WHERE run_attempt_id=? AND agent_run_id=? AND session_id=? AND sequence<=?
-             AND schema_version=1 AND payload_version=1
-             AND json_extract(event_envelope, '$.payload.type')='provider_extension'
-             AND json_extract(event_envelope, '$.payload.data.payload.message_id')=?
-             AND json_extract(event_envelope, '$.payload.data.provider_namespace')='claude_code'
-             AND json_extract(event_envelope, '$.payload.data.provider_event')='agent_message_metadata'
-             AND json_extract(event_envelope, '$.payload.data.payload.kind')
-                IN ('commentary', 'commentary_candidate', 'commentary_confirmed')
-             ORDER BY sequence"
-        )
-        .bind(row.run_attempt_id)
-        .bind(self.run_id)
-        .bind(self.session_id)
-        .bind(row.sequence)
-        .bind(message_id)
-        .fetch_all(&mut *self.db)
-        .await?;
-        let mut candidate = None;
-        for (id, sequence, kind) in markers {
-            let before = match kind.as_str() {
-                "commentary_candidate" => {
-                    candidate.get_or_insert(sequence);
-                    continue;
-                }
-                "commentary" => Some(sequence),
-                "commentary_confirmed" => candidate,
-                _ => None,
-            };
-            if let Some(before) = before {
-                let content = self
-                    .claude_text(row.run_attempt_id, before, message_id)
-                    .await?;
-                if let Some(content) = content {
-                    return Ok((id == row.event_id).then(|| commentary(&content)));
+            // Scan order is monotonic by attempt in both directions. Load only
+            // IDs and marker kinds, once per visited attempt in this snapshot.
+            let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+                "WITH markers AS MATERIALIZED (
+                    SELECT event_id, sequence,
+                           json_extract(event_envelope, '$.payload.data.payload.message_id') AS message_id,
+                           json_extract(event_envelope, '$.payload.data.payload.kind') AS kind
+                    FROM agent_events
+                    WHERE run_attempt_id=?1 AND agent_run_id=?2 AND session_id=?3
+                      AND schema_version=1 AND payload_version=1
+                      AND json_extract(event_envelope, '$.payload.type')='provider_extension'
+                      AND json_extract(event_envelope, '$.payload.data.provider_namespace')='claude_code'
+                      AND json_extract(event_envelope, '$.payload.data.provider_event')='agent_message_metadata'
+                      AND json_type(event_envelope, '$.payload.data.payload.message_id')='text'
+                      AND json_extract(event_envelope, '$.payload.data.payload.kind')
+                          IN ('commentary', 'commentary_candidate', 'commentary_confirmed')
+                )
+                SELECT event_id, message_id, kind FROM (
+                    SELECT event_id, message_id, kind, sequence FROM markers
+                    UNION ALL
+                    SELECT event_id, json_extract(event_envelope, '$.payload.data.message.message_id'),
+                           'message', sequence
+                    FROM agent_events
+                    WHERE run_attempt_id=?1 AND agent_run_id=?2 AND session_id=?3
+                      AND schema_version=1 AND payload_version=1
+                      AND json_extract(event_envelope, '$.payload.type')='message'
+                      AND json_extract(event_envelope, '$.payload.data.message.message_id')
+                          IN (SELECT message_id FROM markers)
+                      AND json_extract(event_envelope, '$.payload.data.message.role')='assistant'
+                      AND json_type(event_envelope, '$.payload.data.final_output')='false'
+                      AND json_type(event_envelope, '$.payload.data.message.content')='text'
+                ) ORDER BY sequence",
+            )
+            .bind(id)
+            .bind(self.run_id)
+            .bind(self.session_id)
+            .fetch_all(&mut *self.db)
+            .await?;
+            let mut messages = HashMap::<_, ClaudeMessage>::new();
+            let mut commentary = HashMap::new();
+            for (event_id, message_id, kind) in rows {
+                let message = messages.entry(message_id).or_default();
+                let text = match kind.as_str() {
+                    "message" => {
+                        message.text = Some(event_id);
+                        continue;
+                    }
+                    "commentary_candidate" => {
+                        message.candidate_text.get_or_insert(message.text);
+                        continue;
+                    }
+                    "commentary" => message.text,
+                    "commentary_confirmed" => message.candidate_text.flatten(),
+                    _ => None,
+                };
+                if let Some(text) = text.filter(|_| !message.published) {
+                    commentary.insert(event_id, text);
+                    message.published = true;
                 }
             }
+            self.claude_attempt = Some(ClaudeAttempt {
+                id,
+                classified_messages: messages.into_keys().collect(),
+                commentary,
+            });
         }
-        Ok(None)
-    }
-
-    async fn claude_text(
-        &mut self,
-        attempt: Uuid,
-        before: i64,
-        message_id: &str,
-    ) -> anyhow::Result<Option<String>> {
-        Ok(sqlx::query_scalar(
-            "SELECT json_extract(event_envelope, '$.payload.data.message.content')
-             FROM agent_events
-             WHERE run_attempt_id=? AND agent_run_id=? AND session_id=? AND sequence<?
-             AND schema_version=1 AND payload_version=1
-             AND json_extract(event_envelope, '$.payload.type')='message'
-             AND json_extract(event_envelope, '$.payload.data.message.message_id')=?
-             AND json_extract(event_envelope, '$.payload.data.message.role')='assistant'
-             AND json_type(event_envelope, '$.payload.data.final_output')='false'
-             AND json_type(event_envelope, '$.payload.data.message.content')='text'
-             ORDER BY sequence DESC LIMIT 1",
-        )
-        .bind(attempt)
-        .bind(self.run_id)
-        .bind(self.session_id)
-        .bind(before)
-        .bind(message_id)
-        .fetch_optional(&mut *self.db)
-        .await?)
+        Ok(self.claude_attempt.as_ref().unwrap())
     }
 
     async fn page(
@@ -371,7 +318,7 @@ impl EventReader<'_> {
         cursor: Option<Uuid>,
         start: Start,
         limit: usize,
-    ) -> anyhow::Result<(Page, Option<ItemCursor>)> {
+    ) -> anyhow::Result<Page> {
         let latest = cursor.is_none() && matches!(start, Start::Latest);
         let position = match cursor {
             Some(id) => self.event(id).await?.position(),
@@ -387,12 +334,11 @@ impl EventReader<'_> {
         cursor: Option<Uuid>,
         latest: bool,
         limit: usize,
-    ) -> anyhow::Result<(Page, Option<ItemCursor>)> {
+    ) -> anyhow::Result<Page> {
         let mut page = Page {
             cursor,
             ..Page::default()
         };
-        let mut first = None;
         let mut item_bytes = 0;
         'scan: loop {
             let rows = self.batch(position, latest).await?;
@@ -417,13 +363,6 @@ impl EventReader<'_> {
                         page.has_more = !latest;
                         break 'scan;
                     }
-                    if first.is_none() {
-                        first = Some(ItemCursor {
-                            event_id: row.event_id,
-                            offset: 0,
-                            latest_tail: if latest { page.cursor } else { None },
-                        });
-                    }
                     item_bytes += size;
                     page.items.push(item);
                     if latest && (page.items.len() == limit || item_bytes >= PAGE_BYTES) {
@@ -440,42 +379,6 @@ impl EventReader<'_> {
         if latest {
             page.items.reverse();
         }
-        Ok((page, first))
-    }
-
-    async fn resume(&mut self, cursor: &ItemCursor) -> anyhow::Result<Page> {
-        let row = self.event(cursor.event_id).await?;
-        let item = self
-            .project(&row)
-            .await?
-            .map(|data| row.item(data))
-            .ok_or_else(|| invalid("Item cursor does not identify visible commentary"))?;
-        let text = item["event"]["content"]
-            .as_str()
-            .ok_or_else(|| invalid("Item cursor does not identify visible commentary"))?;
-        ensure!(
-            cursor.offset > 0 && cursor.offset < text.len() && text.is_char_boundary(cursor.offset),
-            invalid("Invalid item cursor offset")
-        );
-
-        let mut page = if let Some(tail) = cursor.latest_tail {
-            ensure!(
-                self.event(tail).await?.position() >= row.position(),
-                invalid("Invalid item cursor")
-            );
-            Page {
-                cursor: Some(tail),
-                ..Page::default()
-            }
-        } else if text.len() - cursor.offset > FRAGMENT_BYTES {
-            // This response cannot finish the item, so it needs no lookahead.
-            Page::default()
-        } else {
-            self.scan(row.position(), Some(row.event_id), false, 0)
-                .await?
-                .0
-        };
-        page.items.push(item);
         Ok(page)
     }
 }
@@ -490,10 +393,8 @@ struct Page {
 
 impl Page {
     fn write(self, response: &mut Value) {
-        response["scanned_count"] = (self.items.len() + self.omitted).into();
         response["items"] = self.items.into();
         response["next_cursor"] = json!(self.cursor);
-        response["next_item_cursor"] = Value::Null;
         response["has_more"] = self.has_more.into();
         response["omitted_count"] = self.omitted.into();
     }
@@ -516,64 +417,19 @@ fn json_size(value: &impl Serialize) -> serde_json::Result<usize> {
     Ok(count.0)
 }
 
-fn fits_response(response: &Value, request_id: &RequestId) -> serde_json::Result<bool> {
-    // Measure both MCP content copies and the JSON-RPC wrapper received by the relay.
-    Ok(json_size(&JsonRpcResponse {
-        jsonrpc: JsonRpcVersion2_0,
-        id: request_id.clone(),
-        result: CallToolResult::structured(response.clone()),
-    })? <= RESPONSE_BYTES)
-}
-
-fn fragment(
-    mut response: Value,
-    mut cursor: ItemCursor,
-    request_id: &RequestId,
-) -> anyhow::Result<Value> {
-    let Value::String(text) = response["items"][0]["event"]["content"].take() else {
-        return Err(invalid("MCP response exceeds transport budget"));
-    };
-    let start = cursor.offset;
-    let mut end = text.len().min(start + FRAGMENT_BYTES);
-    let next_cursor = response["next_cursor"].clone();
-    let has_more = response["has_more"].clone();
-    response["items"][0]["event"]["content_byte_offset"] = start.into();
-    response["items"][0]["event"]["content_truncated"] = true.into();
-    loop {
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        ensure!(
-            end > start,
-            invalid("MCP response exceeds transport budget")
-        );
-        response["items"][0]["event"]["content"] = text[start..end].into();
-        let partial = end < text.len();
-        cursor.offset = end;
-        response["next_item_cursor"] = if partial { json!(cursor) } else { Value::Null };
-        response["next_cursor"] = if partial {
-            json!(cursor.latest_tail.unwrap_or(cursor.event_id))
-        } else {
-            next_cursor.clone()
-        };
-        response["has_more"] = if partial {
-            true.into()
-        } else {
-            has_more.clone()
-        };
-        if fits_response(&response, request_id)? {
-            return Ok(response);
-        }
-        end = start + (end - start) / 2;
-    }
-}
-
 fn commentary(content: &str) -> Value {
     let safe = safe_commentary(content);
-    json!({
-        "type": "commentary", "content": safe,
-        "content_withheld": safe.is_none(), "content_truncated": false
-    })
+    let truncated = safe.is_some_and(|text| text.len() > MAX_COMMENTARY_BYTES);
+    let preview =
+        safe.map(|text| &text[..text.floor_char_boundary(MAX_COMMENTARY_BYTES.min(text.len()))]);
+    let mut event = json!({
+        "type": "commentary", "content": preview,
+        "content_withheld": safe.is_none(), "content_truncated": truncated
+    });
+    if truncated {
+        event["content_original_bytes"] = content.len().into();
+    }
+    event
 }
 
 fn project(payload: &Value) -> Option<Value> {
@@ -633,7 +489,7 @@ fn project(payload: &Value) -> Option<Value> {
 }
 
 /// Defence in depth for already user-visible prose, not a general secret
-/// classifier. Scan the full message before splitting. Only ASCII shapes are
+/// classifier. Scan the full message before truncating. Only ASCII shapes are
 /// recognised; ordinary paths, quotes, assignments and prose remain readable.
 pub(super) fn safe_commentary(text: &str) -> Option<&str> {
     if text
@@ -713,10 +569,6 @@ mod tests {
         runtime_write::Target,
         runtime_write_tests::{emit_questions, fixture, insert_run},
     };
-
-    async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
-        super::call(remote, args, &RequestId::Number(1)).await
-    }
 
     fn input(t: &Target) -> Value {
         json!({"project_id":t.project_id,"workspace_id":t.workspace_id,"session_id":t.session_id,"agent_run_id":t.agent_run_id,"limit":2})
@@ -895,12 +747,10 @@ mod tests {
         args["start"] = json!("latest");
         let empty = call(&remote, args.clone()).await.unwrap();
         assert_eq!(empty["next_cursor"], Value::Null);
-        assert_eq!(empty["scanned_count"], 0);
         assert_eq!(empty["has_more"], false);
         emit_questions(&remote.pool, &target).await;
         let filtered = call(&remote, args.clone()).await.unwrap();
         assert_eq!(filtered["items"], json!([]));
-        assert_eq!(filtered["scanned_count"], 3);
         assert_eq!(filtered["omitted_count"], 3);
         assert_eq!(filtered["has_more"], false);
         assert_ne!(filtered["next_cursor"], Value::Null);
@@ -978,13 +828,7 @@ mod tests {
         let default = call(&remote, args.clone()).await.unwrap();
         args["start"] = json!("beginning");
         let beginning = call(&remote, args).await.unwrap();
-        for field in [
-            "items",
-            "scanned_count",
-            "omitted_count",
-            "has_more",
-            "next_cursor",
-        ] {
+        for field in ["items", "omitted_count", "has_more", "next_cursor"] {
             assert_eq!(default[field], beginning[field], "{field}");
         }
     }
@@ -1041,7 +885,6 @@ mod tests {
         emit_questions(&remote.pool, &target).await;
         let first = call(&remote, args.clone()).await.unwrap();
         assert_eq!(first["items"], json!([]));
-        assert_eq!(first["scanned_count"], 3);
         assert_eq!(first["has_more"], false);
         args["cursor"] = first["next_cursor"].clone();
         let commentary = append(
@@ -1158,12 +1001,10 @@ mod tests {
         args["start"] = json!("latest");
         args["limit"] = json!(2);
         let latest = call(&remote, args).await.unwrap();
-        assert_eq!(latest["scanned_count"], 3);
         assert_eq!(latest["omitted_count"], 1);
         assert_eq!(latest["next_cursor"], json!(last));
         assert_eq!(latest["has_more"], false);
         assert_eq!(latest["items"][1]["run_attempt_number"], 2);
-        assert_eq!(page["scanned_count"], 6);
         assert_eq!(page["omitted_count"], 4);
         assert_eq!(page["next_cursor"], json!(last));
         assert_eq!(page["items"][1]["sequence"], 1);
@@ -1226,13 +1067,13 @@ mod tests {
         let first = call(&remote, args.clone()).await.unwrap();
         assert_eq!(first["items"].as_array().unwrap().len(), 1);
         assert_eq!(first["next_cursor"], json!(first_id));
-        assert_eq!(first["scanned_count"], 4);
+        assert_eq!(first["omitted_count"], 3);
         assert_eq!(first["has_more"], true);
         args["cursor"] = first["next_cursor"].clone();
         let second = call(&remote, args.clone()).await.unwrap();
         assert_eq!(second["items"][0]["event_id"], json!(second_id));
         assert_eq!(second["next_cursor"], json!(hidden_tail));
-        assert_eq!(second["scanned_count"], 2);
+        assert_eq!(second["omitted_count"], 1);
         assert_eq!(second["has_more"], false);
 
         args["cursor"] = Value::Null;
@@ -1241,7 +1082,7 @@ mod tests {
         assert_eq!(latest["items"].as_array().unwrap().len(), 1);
         assert_eq!(latest["items"][0]["event_id"], json!(second_id));
         assert_eq!(latest["next_cursor"], json!(hidden_tail));
-        assert_eq!(latest["scanned_count"], 2);
+        assert_eq!(latest["omitted_count"], 1);
         assert_eq!(latest["has_more"], false);
     }
 
@@ -1338,11 +1179,18 @@ mod tests {
         assert_eq!(initial["items"][0]["event_id"], json!(first));
         assert_eq!(initial["next_cursor"], json!(candidate));
         assert_eq!(initial["has_more"], false);
-        let confirmed = append(&remote, &target, 8, marker(delayed, "commentary_confirmed")).await;
-        append(&remote, &target, 9, marker(delayed, "commentary_confirmed")).await;
-        append(&remote, &target, 10, marker(explicit, "commentary")).await;
-        append(&remote, &target, 11, text(final_id, "Final output", true)).await;
-        append(&remote, &target, 12, marker(final_id, "commentary")).await;
+        append(&remote, &target, 8, text(delayed, "Newer body", false)).await;
+        let confirmed = append(&remote, &target, 9, marker(delayed, "commentary_confirmed")).await;
+        append(
+            &remote,
+            &target,
+            10,
+            marker(delayed, "commentary_confirmed"),
+        )
+        .await;
+        append(&remote, &target, 11, marker(explicit, "commentary")).await;
+        append(&remote, &target, 12, text(final_id, "Final output", true)).await;
+        append(&remote, &target, 13, marker(final_id, "commentary")).await;
         args["cursor"] = initial["next_cursor"].clone();
         let incremental = call(&remote, args.clone()).await.unwrap();
         assert_eq!(incremental["items"].as_array().unwrap().len(), 1);
@@ -1373,7 +1221,6 @@ mod tests {
         assert_eq!(page["items"].as_array().unwrap().len(), 1);
         assert_eq!(page["items"][0]["event"]["content"], content);
         assert_eq!(page["next_cursor"], json!(oversized));
-        assert_eq!(page["next_item_cursor"], Value::Null);
         assert_eq!(page["has_more"], true);
         args["cursor"] = page["next_cursor"].clone();
         let next = call(&remote, args).await.unwrap();
@@ -1382,73 +1229,42 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fragments_restore_utf8_and_keep_latest_snapshot_tail() {
+    async fn oversized_commentary_is_truncated_at_utf8_boundary_and_cursor_advances() {
         let (remote, _, _, target, _) = fixture().await;
         emit_questions(&remote.pool, &target).await;
-        // Escaping both content copies makes this response exceed 16 MiB.
-        let content = format!("{}{}", "あ", "\\".repeat(3 * 1024 * 1024));
-        let event = append(&remote, &target, 4, message(&content)).await;
+        let prefix = "あ".repeat(MAX_COMMENTARY_BYTES / 3);
+        let content = format!("{prefix}あ{}", "\\".repeat(3 * 1024 * 1024));
+        let oversized = append(&remote, &target, 4, message(&content)).await;
         let snapshot_tail = append(&remote, &target, 5, json!({"type":"thinking"})).await;
+
         let mut args = input(&target);
         args["start"] = json!("latest");
-        let first = call(&remote, args.clone()).await.unwrap();
-        assert_eq!(first["next_cursor"], json!(snapshot_tail));
-        assert_eq!(first["has_more"], true);
-        assert!(first["next_item_cursor"].is_object());
-        let later = append(&remote, &target, 6, message("After the snapshot")).await;
-        let mut uuid_only = args.clone();
-        uuid_only["cursor"] = first["next_cursor"].clone();
-        let next = call(&remote, uuid_only).await.unwrap();
-        assert_eq!(next["items"].as_array().unwrap().len(), 1);
-        assert_eq!(next["items"][0]["event_id"], json!(later));
-        assert_eq!(next["next_item_cursor"], Value::Null);
-
-        args["start"] = json!("beginning");
         args["limit"] = json!(1);
-        let forward_fragment = call(&remote, args.clone()).await.unwrap();
-        assert_eq!(forward_fragment["next_cursor"], json!(event));
-        assert!(forward_fragment["next_item_cursor"].is_object());
-        assert_eq!(forward_fragment["scanned_count"], 5);
-        let mut uuid_only = args.clone();
-        uuid_only["cursor"] = forward_fragment["next_cursor"].clone();
-        let next = call(&remote, uuid_only).await.unwrap();
+        let latest = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(latest["next_cursor"], json!(snapshot_tail));
+        assert_eq!(latest["has_more"], false);
+        let event = &latest["items"][0]["event"];
+        assert_eq!(event["content"], prefix);
+        assert_eq!(event["content_original_bytes"], content.len());
+        assert_eq!(event["content_truncated"], true);
+        assert_eq!(event["content_withheld"], false);
+
+        let later = append(&remote, &target, 6, message("After the snapshot")).await;
+        args["cursor"] = latest["next_cursor"].clone();
+        let next = call(&remote, args.clone()).await.unwrap();
         assert_eq!(next["items"][0]["event_id"], json!(later));
-        assert_eq!(next["scanned_count"], 2);
 
-        let mut bad = args.clone();
-        bad["item_cursor"] = first["next_item_cursor"].clone();
-        bad["item_cursor"]["offset"] = json!(1);
-        assert!(call(&remote, bad.clone()).await.is_err());
-        bad["item_cursor"]["offset"] = json!(3);
-        bad["item_cursor"]["event_id"] = json!(Uuid::new_v4());
-        assert!(call(&remote, bad).await.is_err());
-        let mut conflicting = args.clone();
-        conflicting["item_cursor"] = first["next_item_cursor"].clone();
-        conflicting["cursor"] = json!(snapshot_tail);
-        assert!(call(&remote, conflicting).await.is_err());
-
-        let mut full = String::new();
-        let mut page = first;
-        loop {
-            assert!(fits_response(&page, &RequestId::Number(1)).unwrap());
-            let item = &page["items"][0];
-            assert_eq!(item["event_id"], json!(event));
-            assert_eq!(item["event"]["content_byte_offset"], full.len());
-            full.push_str(item["event"]["content"].as_str().unwrap());
-            if page["next_item_cursor"].is_null() {
-                break;
-            }
-            args["item_cursor"] = page["next_item_cursor"].clone();
-            page = call(&remote, args.clone()).await.unwrap();
-        }
-        assert_eq!(full, content);
-        assert_eq!(page["next_cursor"], json!(snapshot_tail));
-        assert_eq!(page["has_more"], false);
-        args["item_cursor"] = Value::Null;
-        args["cursor"] = page["next_cursor"].clone();
-        let incremental = call(&remote, args).await.unwrap();
-        assert_eq!(incremental["items"][0]["event_id"], json!(later));
-        assert_eq!(incremental["has_more"], false);
+        args["cursor"] = Value::Null;
+        args["start"] = json!("beginning");
+        let beginning = call(&remote, args.clone()).await.unwrap();
+        assert_eq!(beginning["items"], latest["items"]);
+        assert_eq!(beginning["next_cursor"], json!(snapshot_tail));
+        assert_eq!(beginning["items"][0]["event_id"], json!(oversized));
+        assert_eq!(beginning["has_more"], true);
+        args["cursor"] = beginning["next_cursor"].clone();
+        let next = call(&remote, args).await.unwrap();
+        assert_eq!(next["items"][0]["event_id"], json!(later));
+        assert_eq!(next["has_more"], false);
     }
 
     #[tokio::test]
@@ -1482,7 +1298,6 @@ mod tests {
             process_instance: Uuid::new_v4(),
         };
         let tail = call(&reopened, args).await.unwrap();
-        assert_eq!(tail["scanned_count"], 0);
         assert_eq!(tail["has_more"], false);
         assert_eq!(tail["next_cursor"], first["next_cursor"]);
         reopened.pool.close().await;

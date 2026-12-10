@@ -2176,7 +2176,7 @@ async fn run_events_http_read_scope_and_reconnect() {
         .unwrap();
     assert_ne!(first["result"]["isError"], true, "{first}");
     let page = &first["result"]["structuredContent"];
-    assert_eq!(page["scanned_count"], 3);
+    assert_eq!(page["omitted_count"], 3);
     assert_eq!(page["has_more"], false);
     let mut next = args.clone();
     next["cursor"] = page["next_cursor"].clone();
@@ -2187,7 +2187,7 @@ async fn run_events_http_read_scope_and_reconnect() {
         .json()
         .await
         .unwrap();
-    assert_eq!(second["result"]["structuredContent"]["scanned_count"], 0);
+    assert_eq!(second["result"]["structuredContent"]["omitted_count"], 0);
     assert_eq!(second["result"]["structuredContent"]["has_more"], false);
     let mut bad = args;
     bad["session_id"] = json!(Uuid::new_v4());
@@ -2213,8 +2213,7 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
     let (_, auth, provider) = fixture().await;
     let (mut remote, _, _, target, _) = runtime_write_tests::fixture().await;
     runtime_write_tests::emit_questions(&remote.pool, &target).await;
-    let content = "\\".repeat(3 * 1024 * 1024);
-    for (sequence, text) in [(4, "First"), (5, content.as_str()), (6, "Last")] {
+    for (sequence, text) in [(4, "First"), (5, "Last")] {
         let envelope = json!({"payload":{"type":"message","data":{"message":{"role":"assistant","content":text},"final_output":false}}});
         sqlx::query("INSERT INTO agent_events(event_id, session_id, agent_run_id, turn_id, run_attempt_id, run_attempt_number, sequence, correlation_id, schema_version, payload_version, event_envelope)
             SELECT ?, session_id, agent_run_id, turn_id, run_attempt_id, run_attempt_number, ?, correlation_id, 1, 1, ?
@@ -2297,28 +2296,9 @@ async fn run_events_remote_cursor_resumes_through_stdio_relay() -> anyhow::Resul
     .await?;
     let first = &initial["result"]["structuredContent"];
     assert_eq!(first["items"][0]["event"]["content"], "First");
-    let second = remote_request(tool_request(
-        json!({"run_id":target.agent_run_id,"cursor":first["next_cursor"]}),
-    ))
-    .await?;
-    let fragment = &second["result"]["structuredContent"];
-    assert!(fragment["next_item_cursor"].is_object());
+    assert_eq!(first["has_more"], true);
     let reply = exchange(
-        tool_request(
-            json!({"run_id":target.agent_run_id,"item_cursor":fragment["next_item_cursor"]}),
-        ),
-        &mut input,
-        &mut output,
-    )
-    .await?;
-    let resumed = &reply["result"]["structuredContent"];
-    assert_eq!(
-        resumed["items"][0]["event_id"],
-        fragment["items"][0]["event_id"]
-    );
-    assert_eq!(resumed["next_item_cursor"], Value::Null);
-    let reply = exchange(
-        tool_request(json!({"run_id":target.agent_run_id,"cursor":resumed["next_cursor"]})),
+        tool_request(json!({"run_id":target.agent_run_id,"cursor":first["next_cursor"]})),
         &mut input,
         &mut output,
     )
