@@ -645,13 +645,39 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
             );
             ensure!(!IntegrationRun::find(pool, id).await?.payload.published);
         }
-        if cancel {
-            crate::remote_mcp::integration_write_tests::exercise_cancel(
-                deployment,
-                &IntegrationRun::find(pool, id).await?,
-            )
-            .await?;
-        }
+        let cancellation = if cancel {
+            let deployment = deployment.clone();
+            let run = IntegrationRun::find(pool, id).await?;
+            let call = tokio::spawn(async move {
+                crate::remote_mcp::integration_write_tests::exercise_cancel(&deployment, &run).await
+            });
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                // Let admission and the first progress write finish before this
+                // fixture acts as the worker and writes its lifecycle events.
+                let mut accepted = false;
+                while !accepted {
+                    accepted = sqlx::query_scalar::<_, bool>(
+                        "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations
+                          WHERE operation='cancel_auto_merge' AND status='running'
+                            AND json_extract(targets,'$.auto_merge_id')=?
+                            AND json_extract(result,'$.confirmation')='not_reached')",
+                    )
+                    .bind(id.to_string())
+                    .fetch_one(pool)
+                    .await?;
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                anyhow::Ok(())
+            })
+            .await??;
+            ensure!(
+                !call.is_finished(),
+                "cancellation responded before the worker stopped"
+            );
+            Some(call)
+        } else {
+            None
+        };
         use executors::runtime::*;
         for (index, status) in [
             AgentRunStatus::Starting,
@@ -970,6 +996,9 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 .await?;
         }
         let result = advance(deployment, next).await;
+        if let Some(call) = cancellation {
+            call.await??;
+        }
         if mode.ends_with("receipt-crash") {
             ensure!(result.is_err() && git(&["rev-parse", "main"])? == candidate);
             let uncertain = IntegrationRun::find(pool, id).await?;

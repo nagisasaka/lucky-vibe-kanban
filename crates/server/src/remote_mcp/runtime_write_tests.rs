@@ -203,6 +203,11 @@ impl RuntimeActions for FixtureRuntime {
                 "private diagnostic after dispatch".into(),
             ));
         }
+        if matches!(kind, Change::Continue(_)) {
+            return Ok(
+                json!({"run_id":Uuid::new_v4(),"session_id":target.session_id,"execution_accepted":true}),
+            );
+        }
         Ok(
             json!({"run_id":target.agent_run_id,"session_id":target.session_id,"command_id":operation}),
         )
@@ -1347,6 +1352,9 @@ async fn continuation_overrides_are_bound_to_receipt_and_never_steered() {
     let accepted = runtime_write::call(&remote, &principal, "continue_session", args.clone())
         .await
         .unwrap();
+    assert_eq!(accepted["status"], "succeeded");
+    assert_eq!(accepted["result"]["execution_accepted"], true);
+    assert!(accepted["result"]["run_id"].is_string());
     assert_eq!(
         settle(&remote, &principal, &target, &args).await["status"],
         "succeeded"

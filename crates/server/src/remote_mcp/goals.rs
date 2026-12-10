@@ -1,5 +1,4 @@
-//! Goal controls adapt the existing UI command/follow-up paths. Receipts describe
-//! admission/delivery, never provider completion or stopped process containment.
+//! Goal and Run controls adapt the existing UI command/follow-up paths.
 use anyhow::ensure;
 use db::models::session::Session;
 use deployment::Deployment;
@@ -19,6 +18,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
+    operations::Observation,
     read::{arguments, definition},
     runtime_write::{Target, identity, validate_run},
 };
@@ -87,11 +87,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     for tool in [
         definition::<WriteArgs>(
             "control_goal",
-            "Pause, resume or clear the selected Goal using its observed revision from get_run. A terminal resume continues the saved Goal in the same Session.",
+            "Pause, resume or clear a Goal. Returns the confirmed pause or clearance, or the admission result for resuming. A saved Goal can resume in the same Session after its Run ends. Waits up to 30 seconds. Check get_operation and get_run if the outcome is unconfirmed.",
         ),
         definition::<CancelArgs>(
             "cancel_run",
-            "Request cancellation of this current Run. Acceptance does not establish termination or process containment.",
+            "Stop the current Run and report its termination outcome. The Goal is preserved in GOAL mode. Waits up to 30 seconds. Check get_operation and get_run if the outcome is unconfirmed.",
         ),
     ] {
         let mut value = serde_json::to_value(tool).unwrap();
@@ -267,6 +267,89 @@ pub(super) async fn dispatch(
     )
 }
 
+async fn run_end(pool: &SqlitePool, target: &Target, command: Uuid) -> Observation {
+    let mut value = json!({"run_id":target.agent_run_id,"session_id":target.session_id,
+        "command_id":command,"termination_confirmed":false});
+    let Ok(state) = observation(pool, target, Some(command)).await else {
+        return Observation::Unconfirmed(value);
+    };
+    value["run_status"] = state["run_status"].clone();
+    value["command_delivery_status"] = state["command_delivery_status"].clone();
+    if state["command_delivery_status"] == "delivered" {
+        value["instruction_accepted"] = json!(true);
+    }
+    if state["projection_status"] != "current" || state["state_projection_status"] != "current" {
+        return Observation::Unconfirmed(value);
+    }
+    if state["run_terminal"] == true {
+        value["termination_confirmed"] = json!(true);
+        return Observation::Reached(value);
+    }
+    Observation::Pending(value)
+}
+
+#[derive(Clone, Copy, sqlx::FromRow)]
+struct GoalCursor {
+    last_run_attempt_id: Uuid,
+    last_event_sequence: i64,
+}
+
+async fn goal_transition(
+    pool: &SqlitePool,
+    target: &Target,
+    cursor: GoalCursor,
+    action: Action,
+    command: Uuid,
+) -> Observation {
+    let pause = matches!(action, Action::Pause);
+    let mut value = json!({"run_id":target.agent_run_id,"session_id":target.session_id,
+        "command_id":command,"action":if pause {"pause"} else {"clear"},
+        "instruction_accepted":true,"goal_transition_confirmed":false});
+    let row = sqlx::query(
+        "SELECT r.status, json_extract(s.state_json,'$.goal.status') AS goal_status,
+           json_type(s.state_json,'$.goal') = 'object' AS goal_present,
+           (r.projection_status='current' AND s.projection_status='current') AS projection_current,
+           EXISTS(SELECT 1 FROM agent_events e WHERE e.agent_run_id=r.id
+             AND e.run_attempt_id=? AND e.sequence>? AND e.sequence<=s.last_event_sequence
+             AND json_extract(e.event_envelope,'$.payload.type')=?
+             AND (?=0 OR json_extract(e.event_envelope,'$.payload.data.goal.status')='paused')) AS evidence
+         FROM agent_runs r JOIN agent_run_state s ON s.agent_run_id=r.id
+         WHERE r.id=? AND s.last_run_attempt_id=?",
+    )
+    .bind(cursor.last_run_attempt_id)
+    .bind(cursor.last_event_sequence)
+    .bind(if pause { "goal_updated" } else { "goal_cleared" })
+    .bind(pause)
+    .bind(target.agent_run_id)
+    .bind(cursor.last_run_attempt_id)
+    .fetch_optional(pool)
+    .await;
+    let Ok(Some(row)) = row else {
+        return Observation::Unconfirmed(value);
+    };
+    let Ok(true) = row.try_get::<bool, _>("projection_current") else {
+        return Observation::Unconfirmed(value);
+    };
+    let goal_status = row.get::<Option<String>, _>("goal_status");
+    let goal_present = row.get::<Option<bool>, _>("goal_present").unwrap_or(false);
+    value["run_status"] = json!(row.get::<String, _>("status"));
+    value["goal_status"] = json!(goal_status);
+    value["goal_present"] = json!(goal_present);
+    let reached = if pause {
+        goal_status.as_deref() == Some("paused")
+    } else {
+        !goal_present
+    };
+    if reached && row.get::<bool, _>("evidence") {
+        value["goal_transition_confirmed"] = json!(true);
+        Observation::Reached(value)
+    } else if reached {
+        Observation::Unconfirmed(value)
+    } else {
+        Observation::Pending(value)
+    }
+}
+
 pub(super) async fn call(
     remote: &Remote,
     principal: &Principal,
@@ -311,18 +394,45 @@ pub(super) async fn call(
         .runtime
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
-    let owned = remote.clone();
-    let receipt = remote.operations().submit(remote.principal_key(principal),request_id,target.project(),name.into(),input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
-        if validate(&owned.pool,&target,action,&revision).await.is_err() {
+    let pool = remote.pool.clone();
+    let operations = remote.operations();
+    remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
+        if validate(&pool,&target,action,&revision).await.is_err() {
             return ("failed",json!({"code":"goal_state_conflict","message":"Refresh get_run; target, revision or lifecycle changed"}));
         }
-        match runtime.goal(target,operation,action,revision).await {
-            Ok(value)=>("succeeded",value),
+        let cursor = if matches!(action, Action::Pause | Action::Clear) {
+            let cursor = sqlx::query_as::<_, GoalCursor>("SELECT last_run_attempt_id,last_event_sequence FROM agent_run_state WHERE agent_run_id=? AND last_run_attempt_id IS NOT NULL")
+                .bind(target.agent_run_id).fetch_optional(&pool).await;
+            let Ok(Some(cursor)) = cursor else {
+                return ("failed",json!({"code":"goal_projection_unavailable"}));
+            };
+            Some(cursor)
+        } else {
+            None
+        };
+        match runtime.goal(target.clone(),operation,action,revision).await {
+            Ok(_) if matches!(action, Action::Cancel) => {
+                operations.confirm(operation, || run_end(&pool, &target, operation)).await
+            }
+            Ok(mut value) => {
+                if let Some(cursor) = cursor {
+                    return operations.confirm(operation, || goal_transition(&pool, &target, cursor, action, operation)).await;
+                }
+                value["action"] = json!("resume");
+                ("succeeded",value)
+            }
             Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
-            Err(_)=>("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_run before a new request; delivery may already have occurred"})),
+            Err(_) => {
+                // A natural exit can win between validation and command delivery.
+                if matches!(action, Action::Cancel)
+                    && let Observation::Reached(value) = run_end(&pool, &target, operation).await
+                {
+                    return ("succeeded", value);
+                }
+                ("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_run before a new request; delivery may already have occurred"}))
+            }
         }
-    }).await?;
-    Ok(remote.receipt_value(receipt))
+    }).await
 }
 
 #[cfg(test)]

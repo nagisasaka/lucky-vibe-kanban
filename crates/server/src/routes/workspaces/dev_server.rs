@@ -34,13 +34,140 @@ pub(crate) async fn start_managed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
 ) -> Result<utils::response::ApiResponse<Vec<ExecutionProcessView>>, ApiError> {
-    start_managed_observed(deployment, workspace, &mut false).await
+    start_managed_observed(deployment, workspace, &mut false, None).await
+}
+
+#[derive(Default)]
+struct ChangeTargets {
+    scripts: Vec<ScriptTarget>,
+    stop_ids: Vec<Uuid>,
+}
+
+struct ScriptTarget {
+    repository_id: Uuid,
+    process_id: Option<Uuid>,
+    identity_unconfirmed: bool,
+}
+
+pub(crate) struct ManagedChange {
+    project: Uuid,
+    workspace: Uuid,
+    start: bool,
+    targets: ChangeTargets,
+    failure: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Confirmation {
+    Reached,
+    Pending,
+    Unconfirmed,
+    Failed,
+}
+
+impl ManagedChange {
+    pub(crate) async fn observe(&self, deployment: &DeploymentImpl) -> (Confirmation, Value) {
+        let mut scripts = Vec::new();
+        let mut states = Vec::new();
+        if self.start {
+            for target in &self.targets.scripts {
+                let (state, mut process) = match target.process_id {
+                    Some(id) => observe_target(deployment, id, true).await,
+                    None if target.identity_unconfirmed => (Confirmation::Unconfirmed, json!({})),
+                    None => (Confirmation::Failed, json!({})),
+                };
+                process["repository_id"] = json!(target.repository_id);
+                process["confirmation"] = json!(state);
+                scripts.push(process);
+                states.push(state);
+            }
+        } else {
+            for &id in &self.targets.stop_ids {
+                let (state, mut process) = observe_target(deployment, id, false).await;
+                process["confirmation"] = json!(state);
+                scripts.push(process);
+                states.push(state);
+            }
+        }
+        let confirmed = states
+            .iter()
+            .filter(|&&state| state == Confirmation::Reached)
+            .count();
+        let overall = if (self.start && states.is_empty()) || states.contains(&Confirmation::Failed)
+        {
+            Confirmation::Failed
+        } else if states.contains(&Confirmation::Unconfirmed) {
+            Confirmation::Unconfirmed
+        } else if states.contains(&Confirmation::Pending) {
+            Confirmation::Pending
+        } else {
+            Confirmation::Reached
+        };
+        let reached = overall == Confirmation::Reached;
+        let state = match (self.start, overall) {
+            (true, Confirmation::Reached) => "running",
+            (false, Confirmation::Reached) => "stopped",
+            (true, Confirmation::Failed) => "start_failed",
+            (true, _) => "running_unconfirmed",
+            (false, _) => "stopping_or_unconfirmed",
+        };
+        let mut result = json!({"project_id":self.project,"workspace_id":self.workspace,
+            "requested_action":if self.start {"start"} else {"stop"},"state":state,
+            "operation_confirmed":reached,"target_state_observed":reached,
+            "accepted":self.failure.is_none(),"failure_reason":self.failure,
+            "partial":confirmed>0 && confirmed<states.len(),"processes":scripts});
+        if !self.start {
+            result["process_tracking_settled"] = json!(reached);
+        }
+        if overall == Confirmation::Failed {
+            result["code"] = json!("dev_server_start_failed");
+        }
+        (overall, result)
+    }
+}
+
+async fn observe_target(
+    deployment: &DeploymentImpl,
+    id: Uuid,
+    start: bool,
+) -> (Confirmation, Value) {
+    let Ok(Some(process)) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await else {
+        return (Confirmation::Unconfirmed, json!({"process_id":id}));
+    };
+    let container = deployment.container();
+    let status = if process.status == ExecutionProcessStatus::Running {
+        match container.script_running(id).await {
+            Ok(Some(true)) if start => Confirmation::Reached,
+            Ok(Some(true)) => Confirmation::Pending,
+            Ok(Some(false)) if start => Confirmation::Failed,
+            _ => Confirmation::Unconfirmed,
+        }
+    } else {
+        match container.script_settled(id).await {
+            Ok(true) if start => Confirmation::Failed,
+            Ok(true) => Confirmation::Reached,
+            Ok(false) if !start => Confirmation::Pending,
+            _ => Confirmation::Unconfirmed,
+        }
+    };
+    (
+        status,
+        json!({"process_id":id,"session_id":process.session_id,"status":process.status,
+       "exit_code":process.exit_code,"started_at":process.started_at,"completed_at":process.completed_at}),
+    )
+}
+
+fn script_worktree(process: &ExecutionProcess) -> Option<&str> {
+    let ExecutorActionType::ScriptRequest(script) = process.executor_action().ok()?.typ();
+    script.working_dir.as_deref()
 }
 
 async fn start_managed_observed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
     effects_possible: &mut bool,
+    mut targets: Option<&mut ChangeTargets>,
 ) -> Result<utils::response::ApiResponse<Vec<ExecutionProcessView>>, ApiError> {
     let pool = &deployment.db().pool;
 
@@ -48,7 +175,7 @@ async fn start_managed_observed(
     let workspace = validate(deployment, workspace.id).await?;
     let existing =
         ExecutionProcess::find_running_dev_servers_by_workspace(pool, workspace.id).await?;
-    if !existing.is_empty() {
+    if !existing.is_empty() && targets.is_none() {
         return Ok(utils::response::ApiResponse::success(
             existing
                 .into_iter()
@@ -57,8 +184,12 @@ async fn start_managed_observed(
         ));
     }
 
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace.id).fetch_all(pool).await?;
-    for id in ids {
+    let ids: Vec<Uuid> = if existing.is_empty() {
+        sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace.id).fetch_all(pool).await?
+    } else {
+        Vec::new()
+    };
+    for &id in &ids {
         if !deployment.container().script_settled(id).await? {
             return Err(ApiError::Conflict(
                 "Previous DevServer process cleanup is unconfirmed".into(),
@@ -75,6 +206,28 @@ async fn start_managed_observed(
                 .is_some_and(|s| !s.trim().is_empty())
         })
         .collect();
+
+    if let Some(targets) = &mut targets {
+        targets.scripts = repos_with_dev_script
+            .iter()
+            .map(|repo| ScriptTarget {
+                repository_id: repo.id,
+                process_id: existing
+                    .iter()
+                    .find(|process| script_worktree(process) == Some(repo.worktree_name()))
+                    .map(|process| process.id),
+                identity_unconfirmed: false,
+            })
+            .collect();
+    }
+    if !existing.is_empty() {
+        return Ok(utils::response::ApiResponse::success(
+            existing
+                .into_iter()
+                .map(ExecutionProcessView::from_process)
+                .collect(),
+        ));
+    }
 
     if repos_with_dev_script.is_empty() {
         return Ok(utils::response::ApiResponse::error(
@@ -100,7 +253,7 @@ async fn start_managed_observed(
     };
 
     let mut execution_processes = Vec::new();
-    for repo in repos_with_dev_script {
+    for (index, repo) in repos_with_dev_script.into_iter().enumerate() {
         let executor_action = ExecutorAction::new(
             ExecutorActionType::ScriptRequest(ScriptRequest {
                 script: repo.dev_server_script.clone().unwrap(),
@@ -120,8 +273,26 @@ async fn start_managed_observed(
                 &executor_action,
                 &ExecutionProcessRunReason::DevServer,
             )
-            .await?;
-        execution_processes.push(execution_process);
+            .await;
+        if let Some(targets) = &mut targets {
+            let target = &mut targets.scripts[index];
+            match &execution_process {
+                Ok(process) => target.process_id = Some(process.id),
+                Err(_) => match process_records(pool, workspace.id).await {
+                    Ok(records) => {
+                        target.process_id = records
+                            .iter()
+                            .find(|process| {
+                                !ids.contains(&process.id)
+                                    && script_worktree(process) == Some(repo.worktree_name())
+                            })
+                            .map(|process| process.id)
+                    }
+                    Err(_) => target.identity_unconfirmed = true,
+                },
+            }
+        }
+        execution_processes.push(execution_process?);
     }
 
     Ok(utils::response::ApiResponse::success(
@@ -246,31 +417,42 @@ pub(crate) async fn status(
     )
 }
 
-pub(crate) async fn change(
+pub(crate) async fn request_change(
     deployment: &DeploymentImpl,
     project: Uuid,
     workspace: Uuid,
     start: bool,
-) -> Result<Value, ApiError> {
+) -> Result<ManagedChange, ApiError> {
     // Same admission boundary as UI mutations, including Integration reservations.
     let _admission = services::services::integration_admission::MUTATIONS
         .lock()
         .await;
-    change_admitted(deployment, project, workspace, start).await
+    let mut targets = ChangeTargets::default();
+    let (_, failure) =
+        dispatch_change(deployment, project, workspace, start, Some(&mut targets)).await?;
+    Ok(ManagedChange {
+        project,
+        workspace,
+        start,
+        targets,
+        failure,
+    })
 }
-async fn change_admitted(
+
+async fn dispatch_change(
     deployment: &DeploymentImpl,
     project: Uuid,
     workspace: Uuid,
     start: bool,
-) -> Result<Value, ApiError> {
+    mut targets: Option<&mut ChangeTargets>,
+) -> Result<(bool, Option<String>), ApiError> {
     require_runtime_target(&deployment.db().pool, project, workspace).await?;
     let current = validate(deployment, workspace).await?;
     let mut failure = None;
     let mut effects_possible = false;
     let action: Result<(), ApiError> = async {
         if start {
-            let response = start_managed_observed(deployment, &current, &mut effects_possible).await?;
+            let response = start_managed_observed(deployment, &current, &mut effects_possible, targets.as_deref_mut()).await?;
             if !response.is_success() {
                 failure = response.message().map(str::to_owned);
             }
@@ -278,6 +460,9 @@ async fn change_admitted(
             let _guard = lock(workspace).await;
             validate(deployment, workspace).await?;
             let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
+            if let Some(targets) = targets {
+                targets.stop_ids.clone_from(&ids);
+            }
             for id in ids {
                 let Some(process) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await? else { continue; };
                 if process.status != ExecutionProcessStatus::Running && deployment.container().script_settled(id).await? { continue; }
@@ -299,6 +484,17 @@ async fn change_admitted(
                 .to_owned(),
         );
     }
+    Ok((effects_possible, failure))
+}
+
+async fn change_admitted(
+    deployment: &DeploymentImpl,
+    project: Uuid,
+    workspace: Uuid,
+    start: bool,
+) -> Result<Value, ApiError> {
+    let (effects_possible, mut failure) =
+        dispatch_change(deployment, project, workspace, start, None).await?;
     let mut observed = match status(deployment, project, workspace).await {
         Ok(observed) => observed,
         Err(error) if !effects_possible => return Err(error),

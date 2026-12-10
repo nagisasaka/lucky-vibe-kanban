@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
+    operations::Observation,
     read::{arguments, definition},
 };
 
@@ -22,7 +23,7 @@ struct CancelArgs {
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     [
-        definition::<CancelArgs>("cancel_auto_merge", "Explicitly request cancellation of an Auto-merge through the UI cancellation path. Requires merge permission. Acceptance is NOT stopped execution or released reservations. No Git undo after publication intent. Preserve request_id and input on retry; read get_operation and get_auto_merge until cancellation_complete. Does not control Goals."),
+        definition::<CancelArgs>("cancel_auto_merge", "Stop an Auto-merge and confirm cancellation and reservation release. Published Git changes are preserved. Waits up to 30 seconds. Check get_operation and get_auto_merge if the outcome is unconfirmed."),
     ].into_iter().map(|tool| {
         let mut value = serde_json::to_value(tool).unwrap();
         value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
@@ -105,29 +106,48 @@ pub(super) async fn call(
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let owned = remote.clone();
-    let receipt = remote.operations().submit_and_wait(
-        remote.principal_key(principal), request_id, project, name.into(), input,
-        json!({"auto_merge_id":id}), move |_operation| async move {
+    let operations = remote.operations();
+    remote.submit_confirmed(
+        &remote.principal_key(principal), request_id, project, name, input,
+        json!({"auto_merge_id":id}), move |operation| async move {
             if let Err(error) = find(&owned, project, id).await {
                 return ("failed", json!({"message":super::errors::message(&error),"error":super::errors::diagnostic(&error,false).value()}));
             }
-            let result = actions.cancel_integration(id).await;
-            if let Err(error) = result {
+            let decision = match actions.cancel_integration(id).await {
+                Ok(decision) => decision,
+                Err(error) => {
                 // Arbitrary domain errors can follow external effects. Only explicit
                 // typed rejection evidence proves no effect; absence of a DB error does not.
                 let diagnostic = super::errors::diagnostic(&error, true);
                 let status = if diagnostic.outcome == utils::mcp_error::Outcome::Failed { "failed" } else { "uncertain" };
-                return (status, json!({"auto_merge_id":id,"message":super::errors::message(&error),"error":diagnostic.value(),"read_back":"get_auto_merge"}));
-            }
-            match observation(&owned, project, id).await {
-                Ok(mut value) => {
-                    value["cancellation_requested"] = json!(value["cancel_requested"] == true);
-                    value["read_back"] = json!("get_auto_merge");
-                    ("succeeded", value)
+                    return (status, json!({"auto_merge_id":id,"message":super::errors::message(&error),"error":diagnostic.value(),"read_back":"get_auto_merge"}));
                 }
-                Err(_) => ("uncertain", json!({"auto_merge_id":id,"message":"Decision returned; current state unavailable. Read get_auto_merge before any new request."})),
+            };
+            if decision.payload.publication_intent || decision.payload.published
+                || (!decision.cancel_requested && decision.status != "cancelled")
+            {
+                return ("failed", json!({"auto_merge_id":id,"code":"cancellation_unavailable",
+                    "status":decision.status,"publication_intent":decision.payload.publication_intent,
+                    "published":decision.payload.published,"cancellation_requested":false,"cancellation_complete":false}));
             }
+            operations.confirm(operation, || async {
+                let Ok(mut value) = observation(&owned, project, id).await else {
+                    return Observation::Unconfirmed(json!({"auto_merge_id":id,"cancellation_requested":decision.cancel_requested}));
+                };
+                value["cancellation_requested"] = json!(decision.cancel_requested);
+                if value["cancellation_complete"] == true {
+                    Observation::Reached(value)
+                } else if value["status"] == "blocked" && value["cancel_requested"] == true {
+                    value["code"] = json!("cancellation_failed");
+                    Observation::Failed(value)
+                } else if value["publication_intent"] == true
+                    || (value["cancel_requested"] == false && value["status"] != "cancelled")
+                {
+                    Observation::Unconfirmed(value)
+                } else {
+                    Observation::Pending(value)
+                }
+            }).await
         }
-    ).await?;
-    Ok(remote.receipt_value(receipt))
+    ).await
 }

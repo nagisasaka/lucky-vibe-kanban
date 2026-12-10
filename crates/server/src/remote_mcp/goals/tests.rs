@@ -1,6 +1,6 @@
 use super::*;
 use crate::remote_mcp::{
-    runtime_write_tests::{fixture, insert_run},
+    runtime_write_tests::{emit_questions, fixture, insert_run},
     tests::settled_operation,
 };
 
@@ -31,43 +31,98 @@ async fn settle(remote: &Remote, principal: &Principal, target: &Target, input: 
 }
 
 #[tokio::test]
-async fn goal_receipts_are_idempotent_and_delivery_is_not_terminal() {
+async fn goal_receipts_wait_for_the_projection_and_are_idempotent() {
     let (remote, runtime, principal, target, _) = fixture().await;
-    seed(&remote.pool, &target, "active").await;
-    let input = args(&remote, &target).await;
-    let (a, b) = tokio::join!(
-        call(
-            &remote,
-            &principal,
-            "control_goal",
-            action(input.clone(), "pause")
-        ),
-        call(
-            &remote,
-            &principal,
-            "control_goal",
-            action(input.clone(), "pause")
-        )
-    );
-    assert_eq!(a.unwrap()["operation_id"], b.unwrap()["operation_id"]);
-    let receipt = settle(&remote, &principal, &target, &input).await;
-    assert_eq!(receipt["status"], "succeeded");
-    assert_eq!(runtime.calls.lock().await.len(), 1);
-    let command = runtime.calls.lock().await[0]["command"]
-        .as_str()
-        .unwrap()
-        .parse()
-        .unwrap();
-    let state = observation(&remote.pool, &target, Some(command))
+    emit_questions(&remote.pool, &target).await;
+    let (attempt, turn): (Uuid, Uuid) =
+        sqlx::query_as("SELECT id,turn_id FROM agent_run_attempts WHERE agent_run_id=?")
+            .bind(target.agent_run_id)
+            .fetch_one(&remote.pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE agent_run_state SET last_run_attempt_id=? WHERE agent_run_id=?")
+        .bind(attempt)
+        .bind(target.agent_run_id)
+        .execute(&remote.pool)
         .await
         .unwrap();
-    assert_eq!(state["command_delivery_status"], "delivered");
-    assert_eq!(state["goal_status"], "active");
-    assert_eq!(state["run_terminal"], false);
-    assert!(
-        call(&remote, &principal, "control_goal", action(input, "clear"))
+    seed(&remote.pool, &target, "active").await;
+    for (index, (name, next_goal, event)) in [
+        (
+            "pause",
+            json!({"goal":{"status":"paused"}}),
+            json!({"type":"goal_updated","data":{"goal":{"status":"paused"}}}),
+        ),
+        ("clear", json!({}), json!({"type":"goal_cleared"})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = action(args(&remote, &target).await, name);
+        let publish_evidence = async {
+            while runtime.calls.lock().await.len() <= index {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            let request = serde_json::from_value(input["request_id"].clone()).unwrap();
+            let receipt = remote
+                .operations()
+                .by_request(&remote.principal_key(&principal), request)
+                .await
+                .unwrap();
+            assert_eq!(receipt.status, "running");
+            let sequence = 5 + index as i64;
+            let mut tx = remote.pool.begin().await.unwrap();
+            sqlx::query("INSERT INTO agent_events(event_id,session_id,agent_run_id,turn_id,run_attempt_id,run_attempt_number,sequence,correlation_id,schema_version,payload_version,event_envelope) VALUES(?,?,?,?,?,1,?,?,1,1,?)")
+                .bind(Uuid::new_v4()).bind(target.session_id).bind(target.agent_run_id).bind(turn).bind(attempt).bind(sequence).bind(Uuid::new_v4()).bind(json!({"payload":event}).to_string()).execute(&mut *tx).await.unwrap();
+            sqlx::query("UPDATE agent_run_state SET state_json=?,last_event_sequence=? WHERE agent_run_id=?")
+                .bind(next_goal.to_string()).bind(sequence).bind(target.agent_run_id).execute(&mut *tx).await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        let (a, b, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(
+                call(&remote, &principal, "control_goal", input.clone()),
+                call(&remote, &principal, "control_goal", input.clone()),
+                publish_evidence,
+            )
+        })
+        .await
+        .unwrap();
+        let a = a.unwrap();
+        assert_eq!(a["operation_id"], b.unwrap()["operation_id"]);
+        assert_eq!(a["status"], "succeeded", "{a}");
+        assert_eq!(a["result"]["goal_transition_confirmed"], true);
+        assert_eq!(a["result"]["goal_present"], name == "pause");
+        assert_eq!(runtime.calls.lock().await.len(), index + 1);
+    }
+}
+
+#[tokio::test]
+async fn cancel_run_reports_the_observed_natural_exit_and_keeps_the_goal() {
+    let (remote, runtime, principal, target, _) = fixture().await;
+    seed(&remote.pool, &target, "active").await;
+    let input = cancellation(args(&remote, &target).await);
+    let exit = async {
+        while runtime.calls.lock().await.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?")
+            .bind(target.agent_run_id)
+            .execute(&remote.pool)
             .await
-            .is_err()
+            .unwrap();
+    };
+    let (result, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        tokio::join!(call(&remote, &principal, "cancel_run", input), exit)
+    })
+    .await
+    .unwrap();
+    let result = result.unwrap();
+    assert_eq!(result["status"], "succeeded");
+    assert_eq!(result["result"]["run_status"], "succeeded");
+    assert_eq!(result["result"]["termination_confirmed"], true);
+    assert_eq!(
+        observation(&remote.pool, &target, None).await.unwrap()["goal_status"],
+        "active"
     );
 }
 
@@ -456,4 +511,172 @@ async fn goal_real_dispatch_releases_lock_and_rejects_missing_provider_binding()
     assert_eq!(after["revision"], before["revision"]);
     shutdown.cancel();
     Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires an isolated goal-mcp-fixture-* instance and an authenticated Codex provider"]
+async fn isolated_codex_goal_survives_run_cancel_and_can_resume_and_clear() -> anyhow::Result<()> {
+    use std::{path::PathBuf, sync::Arc, time::Duration};
+
+    use anyhow::Context;
+    use db::models::session::CreateSession;
+    use services::services::config::Config;
+
+    use crate::remote_mcp::runtime_write_tests::fixture_with_pool;
+
+    let instance = PathBuf::from(std::env::var("LVK_INSTANCE_DIR")?);
+    ensure!(
+        instance.is_absolute()
+            && instance
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("goal-mcp-fixture-"))
+    );
+    ensure!(
+        instance.read_dir()?.next().is_none(),
+        "Use a fresh empty fixture instance"
+    );
+    let folder = instance.join("direct-folder");
+    std::fs::create_dir_all(instance.join("data"))?;
+    std::fs::create_dir(&folder)?;
+    let config = Config {
+        onboarding_acknowledged: true,
+        workspace_dir: Some(instance.join("workspaces").to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    std::fs::write(
+        instance.join("data/config.json"),
+        serde_json::to_vec(&config)?,
+    )?;
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let _shutdown = shutdown.clone().drop_guard();
+    let deployment = DeploymentImpl::new(shutdown).await?;
+    let pool = &deployment.db().pool;
+    let (mut remote, _, principal, mut target, _) = fixture_with_pool(pool.clone()).await;
+    remote.runtime = Some(Arc::new(super::super::runtime_write::ExistingRuntime(
+        deployment.clone(),
+    )));
+    // The fixture's synthetic Run is unrelated to the real provider Session.
+    sqlx::query("UPDATE agent_runs SET status='succeeded' WHERE id=?")
+        .bind(target.agent_run_id)
+        .execute(pool)
+        .await?;
+    sqlx::query("UPDATE workspaces SET workspace_kind='direct_folder',container_ref=? WHERE id=?")
+        .bind(folder.to_string_lossy().as_ref())
+        .bind(target.workspace_id)
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM local_workspace_links WHERE workspace_id=?")
+        .bind(target.workspace_id)
+        .execute(pool)
+        .await?;
+    target.project_id = Uuid::nil();
+    let session = Session::create(
+        pool,
+        &CreateSession {
+            executor: Some("CODEX".into()),
+            name: Some("Isolated Goal confirmation".into()),
+        },
+        Uuid::new_v4(),
+        target.workspace_id,
+    )
+    .await?;
+    target.session_id = session.id;
+    let mut config = ExecutorConfig::new(BaseCodingAgent::Codex);
+    config.execution_mode = Some(ExecutionMode::Goal);
+    let launch_at = tokio::time::Instant::now();
+    let first = sessions::start_coding_agent_execution_for_session(&deployment, session,
+        "Verify a long arithmetic example in chat only. Count from 1 to 300, annotate each number with its square, and only mark complete after the full list. Do not use any tools or modify files.".into(),
+        None, config, None, None).await?;
+    target.agent_run_id = first.agent_run_id;
+
+    async fn active_goal(pool: &SqlitePool, target: &Target) -> anyhow::Result<()> {
+        tokio::time::timeout(Duration::from_secs(60), async {
+            loop {
+                let state = observation(pool, target, None).await?;
+                ensure!(
+                    state["run_terminal"] == false,
+                    "Codex exited before an active Goal was observed: {state}"
+                );
+                if state["goal_status"] == "active" && state["state_projection_status"] == "current"
+                {
+                    return Ok(());
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .context("Waiting for an active Codex Goal")?
+    }
+
+    let verified = async {
+        active_goal(pool, &target).await?;
+        println!(
+            "real Codex initial launch to active Goal: {:?}",
+            launch_at.elapsed()
+        );
+        let stop_at = tokio::time::Instant::now();
+        let result = call(
+            &remote,
+            &principal,
+            "cancel_run",
+            cancellation(args(&remote, &target).await),
+        )
+        .await?;
+        ensure!(
+            result["result"]["termination_confirmed"] == true
+                && result["result"]["run_status"] == "cancelled",
+            "{result}"
+        );
+        println!("real Codex Run cancellation: {:?}", stop_at.elapsed());
+        ensure!(observation(pool, &target, None).await?["goal_present"] == true);
+        let resume_at = tokio::time::Instant::now();
+        let result = call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(args(&remote, &target).await, "resume"),
+        )
+        .await?;
+        ensure!(
+            result["result"]["execution_accepted"] == true
+                && result["result"]["session_id"] == json!(target.session_id),
+            "{result}"
+        );
+        println!(
+            "real Codex saved Goal resume admission: {:?}",
+            resume_at.elapsed()
+        );
+        target.agent_run_id = serde_json::from_value(result["result"]["run_id"].clone())?;
+        ensure!(target.agent_run_id != first.agent_run_id);
+        active_goal(pool, &target).await?;
+        let clear_at = tokio::time::Instant::now();
+        let result = call(
+            &remote,
+            &principal,
+            "control_goal",
+            action(args(&remote, &target).await, "clear"),
+        )
+        .await?;
+        ensure!(
+            result["result"]["goal_transition_confirmed"] == true
+                && result["result"]["goal_present"] == false,
+            "{result}"
+        );
+        println!("real Codex Goal clearance: {:?}", clear_at.elapsed());
+        anyhow::Ok(())
+    }
+    .await;
+    // Leave no provider Run active in the test instance, including on failure.
+    if let Ok(state) = observation(pool, &target, None).await
+        && state["run_terminal"] == false
+    {
+        let _ = call(
+            &remote,
+            &principal,
+            "cancel_run",
+            cancellation(args(&remote, &target).await),
+        )
+        .await;
+    }
+    verified
 }

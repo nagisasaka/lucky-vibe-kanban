@@ -826,14 +826,19 @@ impl Remote {
             let request_key =
                 board_input::request_key(self, &request.name, &mut args, binding).await?;
             let board_result = |mut result: CallToolResult| {
-                if let Some(receipt) = &result.structured_content
-                    && receipt.get("operation_id").is_some()
-                    && receipt["operation"].as_str().is_some_and(native_tool)
-                {
-                    result.is_error = Some(matches!(
-                        receipt["status"].as_str(),
-                        Some("failed" | "uncertain")
-                    ));
+                if let Some(receipt) = &result.structured_content {
+                    let operation = receipt["operation"].as_str().unwrap_or_default();
+                    if operations::state_tool(operation).is_some()
+                        || (receipt.get("operation_id").is_some() && native_tool(operation))
+                    {
+                        result.is_error = Some(
+                            receipt["wait_status"] == "timed_out"
+                                || matches!(
+                                    receipt["status"].as_str(),
+                                    Some("failed" | "uncertain")
+                                ),
+                        );
+                    }
                 }
                 if let Some(key) = &request_key
                     && let Some(receipt) = result.structured_content.as_mut()
@@ -1052,20 +1057,38 @@ impl Remote {
         }
         .await;
         if let Some(id) = audit_id {
-            let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
-                .bind(
-                    if result
-                        .as_ref()
-                        .is_ok_and(|result| result.is_error != Some(true))
-                    {
-                        "success"
-                    } else {
-                        "rejected"
-                    },
-                )
-                .bind(id)
-                .execute(&self.pool)
-                .await;
+            let timed_out = result
+                .as_ref()
+                .ok()
+                .and_then(|r| r.structured_content.as_ref())
+                .is_some_and(|v| {
+                    operations::state_tool(v["operation"].as_str().unwrap_or_default()).is_some()
+                        && v["wait_status"] == "timed_out"
+                });
+            let outcome = if timed_out {
+                "unknown"
+            } else if result
+                .as_ref()
+                .is_ok_and(|result| result.is_error != Some(true))
+            {
+                "success"
+            } else {
+                "rejected"
+            };
+            let pool = self.pool.clone();
+            let update = async move {
+                let _ = sqlx::query("UPDATE access_audit SET outcome=? WHERE id=?")
+                    .bind(outcome)
+                    .bind(id)
+                    .execute(&pool)
+                    .await;
+            };
+            if timed_out {
+                // Returning the deadline response cannot require another DB round trip.
+                tokio::spawn(update);
+            } else {
+                update.await;
+            }
         }
         match result {
             Ok(result) => Ok(result),

@@ -230,7 +230,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let mut lines=BufReader::new(child.stdout.take().unwrap()).lines();
             async fn rpc(stdin:&mut tokio::process::ChildStdin,lines:&mut tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,id:u32,method:&str,params:Value)->anyhow::Result<Value> {
                 stdin.write_all(format!("{}\n",json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})).as_bytes()).await?;
-                let line=tokio::time::timeout(Duration::from_secs(30),lines.next_line()).await??.ok_or_else(||anyhow::anyhow!("stdio closed"))?;
+                let line=tokio::time::timeout(Duration::from_secs(35),lines.next_line()).await??.ok_or_else(||anyhow::anyhow!("stdio closed"))?;
                 let reply:Value=serde_json::from_str(&line)?;
                 ensure!(reply.get("error").is_none(),"{reply}");
                 Ok(reply["result"].clone())
@@ -240,19 +240,28 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let catalog=rpc(&mut stdin,&mut lines,2,"tools/list",json!({})).await?;
             for name in ["control_dev_server","get_workspace"] {ensure!(catalog["tools"].as_array().unwrap().iter().any(|t|t["name"]==name));}
             let key=Uuid::new_v4();
+            let mut prior_operation_id = Value::Null;
+            if std::env::var("LVK_DEV_SERVER_MEASURE_DEADLINE").as_deref() == Ok("1") {
+                let held=crate::routes::workspaces::dev_server::lock(target.workspace_id).await;
+                let waiting=tokio::time::Instant::now();
+                let timed_out=rpc(&mut stdin,&mut lines,7,"tools/call",json!({"name":"control_dev_server","arguments":start_args(key)})).await?;
+                let elapsed=waiting.elapsed();
+                println!("stdio DevServer deadline response: {elapsed:?}, margin to 35s fixture ceiling: {:?}", Duration::from_secs(35).saturating_sub(elapsed));
+                let receipt=&timed_out["structuredContent"];
+                ensure!(timed_out["isError"]==true && receipt["wait_status"]=="timed_out" && receipt["error"]["outcome"]=="unknown", "{timed_out}");
+                ensure!(receipt["status"]=="running" && receipt["confirmation"]=="unconfirmed", "{receipt}");
+                prior_operation_id=receipt["operation_id"].clone();
+                drop(held);
+            }
+            let starting=tokio::time::Instant::now();
             let receipt=rpc(&mut stdin,&mut lines,3,"tools/call",json!({"name":"control_dev_server","arguments":start_args(key)})).await?;
+            println!("stdio DevServer confirmed startup: {:?}", starting.elapsed());
             ensure!(receipt["isError"]!=true,"{receipt}");
-            let started=tokio::time::timeout(Duration::from_secs(15),async {
-                loop {
-                    let latest=rpc(&mut stdin,&mut lines,6,"tools/call",json!({"name":"get_operation","arguments":{"request_id":key}})).await?;
-                    let r=&latest["structuredContent"];
-                    match r["status"].as_str() {
-                        Some("accepted"|"running")=>tokio::time::sleep(Duration::from_millis(25)).await,
-                        Some("succeeded")=>return anyhow::Ok(r["result"].clone()),
-                        _=>anyhow::bail!("DevServer start did not settle successfully: {r}"),
-                    }
-                }
-            }).await??;
+            ensure!(receipt["structuredContent"]["status"]=="succeeded", "{receipt}");
+            ensure!(prior_operation_id.is_null() || receipt["structuredContent"]["operation_id"]==prior_operation_id);
+            let saved=rpc(&mut stdin,&mut lines,6,"tools/call",json!({"name":"get_operation","arguments":{"request_id":key}})).await?;
+            ensure!(saved["structuredContent"]["operation_id"]==receipt["structuredContent"]["operation_id"]);
+            let started=&receipt["structuredContent"]["result"];
             ensure!(started["accepted"]==true && started["state"]=="running","{started}");
             let id=started["processes"][0]["process_id"].clone();
             let observed=http.value("get_workspace",target_args.clone()).await;
@@ -274,15 +283,28 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let a=Uuid::new_v4(); let b=Uuid::new_v4();
             let (ra,rb)=tokio::join!(http.value("control_dev_server",start_args(a)),http.value("control_dev_server",start_args(b)));
             ensure!(ra["operation_id"]!=Value::Null && rb["operation_id"]!=Value::Null);
-            ensure!(http.settle(a).await["status"]=="succeeded");
-            ensure!(http.settle(b).await["status"]=="succeeded");
+            ensure!(ra["status"]=="succeeded" && rb["status"]=="succeeded");
             let after=http.value("get_workspace",target_args.clone()).await;
             ensure!(after["processes"].as_array().unwrap().len()==1 && after["processes"][0]["process_id"]!=id,"duplicate start must reuse");
+            let second_root = root.join("second-repo");
+            std::fs::create_dir(&second_root)?;
+            let second = db::models::repo::Repo::find_or_create(&deployment.db().pool, &second_root, "second-repo").await?;
+            db::models::workspace_repo::WorkspaceRepo::create_many(&deployment.db().pool, target.workspace_id,
+                &[db::models::workspace_repo::CreateWorkspaceRepo {repo_id:second.id, target_branch:"main".into()}]).await?;
+            sqlx::query("UPDATE repos SET dev_server_script='exec sleep 60' WHERE id=?").bind(second.id).execute(&deployment.db().pool).await?;
+            let partial = http.call("runtime", "control_dev_server", start_args(Uuid::new_v4())).await;
+            let evidence = &partial["structuredContent"];
+            ensure!(partial["isError"]==true && evidence["status"]=="failed" && evidence["error"]["outcome"]=="failed", "{partial}");
+            ensure!(evidence["result"]["partial"]==true && evidence["result"]["processes"].as_array().unwrap().len()==2, "{evidence}");
+            sqlx::query("DELETE FROM workspace_repos WHERE workspace_id=? AND repo_id=?")
+                .bind(target.workspace_id).bind(second.id).execute(&deployment.db().pool).await?;
             let stop_request=Uuid::new_v4();
             let stop_args=json!({"action":"stop","workspace_id":target.workspace_id,"request_id":stop_request});
-            http.value("control_dev_server",stop_args.clone()).await;
-            ensure!(http.settle(stop_request).await["status"]=="succeeded");
-            http.value("control_dev_server",stop_args).await;
+            let stopping=tokio::time::Instant::now();
+            let stop_receipt=http.value("control_dev_server",stop_args.clone()).await;
+            println!("remote DevServer confirmed stop: {:?}", stopping.elapsed());
+            ensure!(stop_receipt["status"]=="succeeded" && stop_receipt["result"]["process_tracking_settled"]==true);
+            ensure!(http.value("control_dev_server",stop_args).await["operation_id"]==stop_receipt["operation_id"]);
             let stopped=rpc(&mut stdin,&mut lines,4,"tools/call",json!({"name":"get_workspace","arguments":target_args})).await?;
             let stopped:Value=serde_json::from_str(stopped["content"][0]["text"].as_str().unwrap())?;
             ensure!(stopped["state"]=="stopped" && stopped["process_tracking_settled"]==true,"{stopped}");
@@ -344,7 +366,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             anyhow::Ok(())
         }.await;
     // Always clean up our fixture's managed scripts before cancelling the host.
-    let cleanup = crate::routes::workspaces::dev_server::change(
+    let cleanup = crate::routes::workspaces::dev_server::request_change(
         &deployment,
         target.project_id,
         target.workspace_id,

@@ -2618,6 +2618,38 @@ async fn design_note_mcp_deleted_project_is_not_available() {
 }
 
 #[test]
+fn synchronous_operation_catalog_preserves_launch_admission_and_scope() {
+    for name in ["start_workspace", "start_session", "continue_session"] {
+        let tool = CATALOG.iter().find(|tool| tool.name == name).unwrap();
+        let description = tool.description.as_deref().unwrap();
+        assert!(description.contains("admission outcome"), "{description}");
+        assert!(
+            description.contains("The Run completes separately"),
+            "{description}"
+        );
+        assert_eq!(
+            description.contains("30 seconds"),
+            name == "continue_session"
+        );
+    }
+    for name in [
+        "continue_session",
+        "cancel_run",
+        "control_goal",
+        "cancel_auto_merge",
+        "stop_process",
+        "control_dev_server",
+    ] {
+        let tool = CATALOG.iter().find(|tool| tool.name == name).unwrap();
+        assert!(
+            tool.input_schema["properties"].get("wait").is_none(),
+            "{name}"
+        );
+        assert_eq!(native_tool(name), name != "stop_process");
+    }
+}
+
+#[test]
 fn issue_discovery_schemas_describe_paging_and_separate_search() {
     let tools = read::tools();
     for name in ["list_issues", "search_issues"] {

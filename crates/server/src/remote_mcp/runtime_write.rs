@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
+    operations::{Observation, Operations},
     questions::Kind,
     read::{arguments, definition},
 };
@@ -117,7 +118,9 @@ pub(super) trait RuntimeActions: Send + Sync {
         _project: Uuid,
         _workspace: Uuid,
         _start: bool,
-    ) -> Result<Value, ApiError> {
+        _operations: &Operations,
+        _operation: Uuid,
+    ) -> Result<(&'static str, Value), ApiError> {
         Err(ApiError::Conflict("DevServer runtime unavailable".into()))
     }
 
@@ -227,8 +230,21 @@ impl RuntimeActions for ExistingRuntime {
         project: Uuid,
         workspace: Uuid,
         start: bool,
-    ) -> Result<Value, ApiError> {
-        crate::routes::workspaces::dev_server::change(&self.0, project, workspace, start).await
+        operations: &Operations,
+        operation: Uuid,
+    ) -> Result<(&'static str, Value), ApiError> {
+        use crate::routes::workspaces::dev_server::{Confirmation, request_change};
+        let change = request_change(&self.0, project, workspace, start).await?;
+        Ok(operations
+            .confirm(operation, || async {
+                match change.observe(&self.0).await {
+                    (Confirmation::Reached, value) => Observation::Reached(value),
+                    (Confirmation::Pending, value) => Observation::Pending(value),
+                    (Confirmation::Unconfirmed, value) => Observation::Unconfirmed(value),
+                    (Confirmation::Failed, value) => Observation::Failed(value),
+                }
+            })
+            .await)
     }
 
     async fn archive_scripts_settled(&self, workspace: Uuid) -> Result<bool, ApiError> {
@@ -484,7 +500,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ContinueArgs>(
             "continue_session",
-            "Continue the selected latest finished run in the same Session/native conversation. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
+            "Continue the selected latest finished run in the same Session/native conversation. The response waits up to 30 seconds for the next Run's admission outcome and returns its ID on acceptance. The Run completes separately. Check get_operation with the original request_id and inspect the Session if admission is unconfirmed. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
         ),
         definition::<AnswerArgs>(
             "answer_question",
@@ -614,25 +630,58 @@ pub(super) async fn call(
         let issue = remote
             .require_runtime_workspace(target.project_id, target.workspace_id)
             .await?;
-        remote.operations().submit(actor,request_id,target.project(),name.into(),input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
-            if let Err(error)=validate_run(&owned.pool,&target,matches!(kind,Change::Continue(_))).await {return failure(error);}
+        let project = target.project();
+        let targets = json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id});
+        let execute = move |operation| async move {
+            if let Err(error) =
+                validate_run(&owned.pool, &target, matches!(kind, Change::Continue(_))).await
+            {
+                return failure(error);
+            }
             let kind = match dispatch.prepare_change(&target, kind).await {
                 Ok(kind) => kind,
                 Err(error) => {
                     let message = match &error {
                         ApiError::BadRequest(message) => message.as_str(),
-                        _ => "Settings validation unavailable; inspect Session settings before retrying",
+                        _ => {
+                            "Settings validation unavailable; inspect Session settings before retrying"
+                        }
                     };
-                    return ("failed",json!({"code":"configuration_rejected","message":message,"execution_accepted":false}));
+                    return (
+                        "failed",
+                        json!({"code":"configuration_rejected","message":message,"execution_accepted":false}),
+                    );
                 }
             };
-            let url=owned.workspace_link(target.project(),issue,target.workspace_id);
-            match dispatch.change(target,operation,prompt,kind).await {
-                Ok(mut value)=>{value["url"]=json!(url);("succeeded",value)},
-                Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
-                Err(_error)=>dispatch_failure(),
+            let url = owned.workspace_link(target.project(), issue, target.workspace_id);
+            match dispatch.change(target, operation, prompt, kind).await {
+                Ok(mut value) => {
+                    value["url"] = json!(url);
+                    ("succeeded", value)
+                }
+                Err(error) if super::errors::is_todo_run_rejection(&error) => {
+                    super::errors::todo_run_rejection()
+                }
+                Err(_error) => dispatch_failure(),
             }
-        }).await?
+        };
+        if name == "continue_session" {
+            return remote
+                .submit_confirmed(&actor, request_id, project, name, input, targets, execute)
+                .await;
+        }
+        remote
+            .operations()
+            .submit(
+                actor,
+                request_id,
+                project,
+                name.into(),
+                input,
+                targets,
+                execute,
+            )
+            .await?
     };
     Ok(remote.receipt_value(receipt))
 }

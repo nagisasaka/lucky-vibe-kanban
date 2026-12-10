@@ -2,6 +2,7 @@
 //! Stop and timeout target exactly one PID through a pidfd, never a process group.
 use std::{
     collections::{HashMap, VecDeque},
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -187,7 +188,10 @@ fn process_io_error(error: std::io::Error) -> anyhow::Error {
 
 /// Open the kernel handle before re-observing identity; no kill-by-reused-PID window.
 fn signal_identity(identity: &str, signal: i32) -> Result<()> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    signal_identity_handle(identity, signal).map(drop)
+}
+
+fn signal_identity_handle(identity: &str, signal: i32) -> Result<(OwnedFd, bool)> {
     let pid = pid_from(identity)?;
     let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) as i32 };
     if raw < 0 {
@@ -207,9 +211,29 @@ fn signal_identity(identity: &str, signal: i32) -> Result<()> {
         )
     } < 0
     {
-        return Err(process_io_error(std::io::Error::last_os_error()));
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::ESRCH) || !pidfd_exited(&fd).unwrap_or(false) {
+            return Err(process_io_error(error));
+        }
+        return Ok((fd, false));
     }
-    Ok(())
+    Ok((fd, true))
+}
+
+pub(super) fn pidfd_exited(fd: &OwnedFd) -> Result<bool> {
+    let mut event = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // A live owned descriptor pins the process identity. A zero timeout keeps
+    // this probe nonblocking and leaves the shared operation in charge of waiting.
+    if unsafe { libc::poll(&mut event, 1, 0) } < 0
+        || event.revents & (libc::POLLERR | libc::POLLNVAL) != 0
+    {
+        bail!("process_exit_observation_unavailable");
+    }
+    Ok(event.revents & (libc::POLLIN | libc::POLLHUP) != 0)
 }
 async fn capture<R: AsyncRead + Unpin>(mut reader: R, record: Arc<Mutex<Record>>, stderr: bool) {
     let mut bytes = [0; 8192];
@@ -501,7 +525,12 @@ impl ProcessRegistry {
             json!({"observed_at":chrono::Utc::now(),"run_id":id,"identity":r.identity,"state":r.state,"exit_code":r.exit_code,"signal":r.signal,"stream":stream,"output":buffer.page(offset,limit)}),
         )
     }
-    pub fn stop(&self, owner: &str, identity: &str, force: bool) -> Result<Value> {
+    pub fn stop(
+        &self,
+        owner: &str,
+        identity: &str,
+        force: bool,
+    ) -> Result<(Value, Option<OwnedFd>)> {
         let mut selected_identity = identity.to_owned();
         for (id, record) in self.records.lock().unwrap().iter() {
             let r = record.lock().unwrap();
@@ -519,9 +548,10 @@ impl ProcessRegistry {
                     );
                 }
                 if !matches!(r.state.as_str(), "running" | "unknown") {
-                    return Ok(
-                        json!({"identity":identity,"stop_requested":false,"stopped":true,"state":r.state}),
-                    );
+                    return Ok((
+                        json!({"identity":r.identity,"stop_requested":false,"stopped":true,"state":r.state}),
+                        None,
+                    ));
                 }
             }
         }
@@ -534,10 +564,12 @@ impl ProcessRegistry {
                 "process_identity_changed",
             ));
         }
-        signal_identity(identity, if force { libc::SIGKILL } else { libc::SIGTERM })?;
-        Ok(
-            json!({"identity":identity,"stop_requested":true,"stopped":false,"signal":if force {"SIGKILL"}else{"SIGTERM"},"scope":"exact_pid_only","confirmation":"inspect process identity or managed output; acknowledgement is not termination"}),
-        )
+        let (fd, sent) =
+            signal_identity_handle(identity, if force { libc::SIGKILL } else { libc::SIGTERM })?;
+        Ok((
+            json!({"identity":identity,"stop_requested":sent,"stopped":false,"signal":if force {"SIGKILL"}else{"SIGTERM"},"scope":"exact_pid_only"}),
+            Some(fd),
+        ))
     }
 }
 
@@ -670,7 +702,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert_eq!(
-            registry.stop("alice", identity, false).unwrap()["stopped"],
+            registry.stop("alice", identity, false).unwrap().0["stopped"],
             true
         );
         assert!(
