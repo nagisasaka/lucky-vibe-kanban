@@ -1,4 +1,6 @@
 //! Goal and Run controls adapt the existing UI command/follow-up paths.
+use std::sync::{Arc, Mutex};
+
 use anyhow::ensure;
 use db::models::session::Session;
 use deployment::Deployment;
@@ -395,7 +397,9 @@ pub(super) async fn call(
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let pool = remote.pool.clone();
-    remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation, deadline| async move {
+    let pending = matches!(action, Action::Cancel).then(|| Arc::new(Mutex::new(None)));
+    let pending_in_operation = pending.clone();
+    let mut response = remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation, deadline| async move {
         if validate(&pool,&target,action,&revision).await.is_err() {
             return ("failed",json!({"code":"goal_state_conflict","message":"Refresh get_run; target, revision or lifecycle changed"}));
         }
@@ -411,7 +415,9 @@ pub(super) async fn call(
         };
         match runtime.goal(target.clone(),operation,action,revision).await {
             Ok(_) if matches!(action, Action::Cancel) => {
-                operations::confirm(deadline, || run_end(&pool, &target, operation)).await
+                operations::confirm_with_pending(
+                    deadline, || run_end(&pool, &target, operation), pending_in_operation.as_deref(),
+                ).await
             }
             Ok(mut value) => {
                 if let Some(cursor) = cursor {
@@ -433,7 +439,11 @@ pub(super) async fn call(
                 ("uncertain",json!({"code":"dispatch_outcome_unavailable","message":"Read get_operation and get_run before a new request; delivery may already have occurred"}))
             }
         }
-    }).await
+    }).await?;
+    if let Some(pending) = pending {
+        operations::include_pending_at_timeout(&mut response, &pending);
+    }
+    Ok(response)
 }
 
 #[cfg(test)]

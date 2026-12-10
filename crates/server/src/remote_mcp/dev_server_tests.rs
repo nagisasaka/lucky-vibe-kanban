@@ -272,6 +272,7 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             ensure!(ra["status"]=="succeeded" && rb["status"]=="succeeded");
             let after=http.value("get_workspace",target_args.clone()).await;
             ensure!(after["processes"].as_array().unwrap().len()==1 && after["processes"][0]["process_id"]!=id,"duplicate start must reuse");
+            ensure!(after["state"]=="running" && after["partial"]==false, "{after}");
             let second_root = root.join("second-repo");
             std::fs::create_dir(&second_root)?;
             let second = db::models::repo::Repo::find_or_create(&deployment.db().pool, &second_root, "second-repo").await?;
@@ -282,6 +283,9 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let evidence = &partial["structuredContent"];
             ensure!(partial["isError"]==true && evidence["status"]=="failed" && evidence["error"]["outcome"]=="failed", "{partial}");
             ensure!(evidence["result"]["partial"]==true && evidence["result"]["processes"].as_array().unwrap().len()==2, "{evidence}");
+            let partial_status = http.value("get_workspace",target_args.clone()).await;
+            ensure!(partial_status["state"]=="running_unconfirmed" && partial_status["partial"]==true, "{partial_status}");
+            ensure!(partial_status["processes"].as_array().unwrap().len()==1, "{partial_status}");
             let ui_partial: Value = reqwest::Client::new()
                 .post(format!("http://{address}/api/workspaces/{}/managed-dev-server/start?project_id={}",target.workspace_id,target.project_id))
                 .header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local")

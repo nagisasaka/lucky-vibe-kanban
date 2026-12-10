@@ -14,6 +14,7 @@ use db::models::{
     execution_process::{
         ExecutionProcess, ExecutionProcessRunReason, ExecutionProcessStatus, ExecutionProcessView,
     },
+    repo::Repo,
     session::{CreateSession, Session},
     workspace::Workspace,
     workspace_repo::WorkspaceRepo,
@@ -175,6 +176,14 @@ fn script_worktree(process: &ExecutionProcess) -> Option<&str> {
     script.working_dir.as_deref()
 }
 
+fn repos_with_dev_scripts(repos: &[Repo]) -> impl Iterator<Item = &Repo> {
+    repos.iter().filter(|repo| {
+        repo.dev_server_script
+            .as_ref()
+            .is_some_and(|script| !script.trim().is_empty())
+    })
+}
+
 async fn start_managed_observed(
     deployment: &DeploymentImpl,
     workspace: &Workspace,
@@ -210,14 +219,7 @@ async fn start_managed_observed(
     }
 
     let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace.id).await?;
-    let repos_with_dev_script: Vec<_> = repos
-        .iter()
-        .filter(|r| {
-            r.dev_server_script
-                .as_ref()
-                .is_some_and(|s| !s.trim().is_empty())
-        })
-        .collect();
+    let repos_with_dev_script: Vec<_> = repos_with_dev_scripts(&repos).collect();
 
     if let Some(targets) = &mut targets {
         targets.scripts = repos_with_dev_script
@@ -416,16 +418,28 @@ pub(crate) async fn status(
     let running = processes
         .iter()
         .any(|p| p.status == ExecutionProcessStatus::Running);
-    let mut running_verified = running;
-    for process in &processes {
-        if process.status == ExecutionProcessStatus::Running {
-            running_verified &=
-                probe_target(deployment, process, true).await? == Confirmation::Reached;
+    let mut running_verified = false;
+    let mut partial = false;
+    if running {
+        let repos = WorkspaceRepo::find_repos_for_workspace(pool, workspace).await?;
+        let mut expected = 0;
+        let mut verified = 0;
+        for repo in repos_with_dev_scripts(&repos) {
+            expected += 1;
+            if let Some(process) = processes.iter().find(|process| {
+                process.status == ExecutionProcessStatus::Running
+                    && script_worktree(process) == Some(repo.worktree_name())
+            }) && probe_target(deployment, process, true).await? == Confirmation::Reached
+            {
+                verified += 1;
+            }
         }
+        running_verified = verified > 0 && verified == expected;
+        partial = verified > 0 && verified < expected;
     }
     let processes: Vec<_> = processes.iter().map(process_observation).collect();
     Ok(
-        json!({"project_id":project,"workspace_id":workspace,"observed_at":chrono::Utc::now(),"state":if running_verified {"running"} else if running {"running_unconfirmed"} else if settled {"stopped"} else {"stopping_or_unconfirmed"},"process_tracking_settled":settled,"processes":processes,"observation":"managed process records; application readiness and health are not checked"}),
+        json!({"project_id":project,"workspace_id":workspace,"observed_at":chrono::Utc::now(),"state":if running_verified {"running"} else if running {"running_unconfirmed"} else if settled {"stopped"} else {"stopping_or_unconfirmed"},"partial":partial,"process_tracking_settled":settled,"processes":processes,"observation":"managed process records; application readiness and health are not checked"}),
     )
 }
 

@@ -500,7 +500,7 @@ pub(super) async fn call(
         }
         preflight!(Category::Validation, mutation, "Unknown runtime operation");
         let mut wait = false;
-        let (request, purpose, target) = match name {
+        let (request, purpose, target, stop_target) = match name {
             "change_runtime_path" => {
                 let a: Change = arguments(input.clone())?;
                 preflight!(
@@ -533,6 +533,7 @@ pub(super) async fn call(
                     a.request_id,
                     a.purpose,
                     json!({"action":a.action,"path":a.path}),
+                    None,
                 )
             }
             "run_process" => {
@@ -566,6 +567,7 @@ pub(super) async fn call(
                     a.request_id,
                     a.purpose,
                     json!({"cwd":a.cwd,"executable":a.executable,"argument_count":a.args.len()}),
+                    None,
                 )
             }
             _ => {
@@ -574,6 +576,7 @@ pub(super) async fn call(
                     a.request_id,
                     a.purpose,
                     json!({"identity":a.identity,"force":a.force}),
+                    Some((a.identity, a.force)),
                 )
             }
         };
@@ -582,6 +585,17 @@ pub(super) async fn call(
             !purpose.trim().is_empty() && purpose.len() <= 1000,
             "Purpose required (at most 1000 bytes)"
         );
+        // Resolve the target before starting the receipt wait. Keep any rejection
+        // as the operation result so the same request ID can still read it back.
+        let stop_target = match stop_target {
+            Some((identity, force)) => Some((
+                stop_identity(remote, &owner, project, &identity)
+                    .await
+                    .map_err(preflight_error),
+                force,
+            )),
+            None => None,
+        };
         let owned = remote.clone();
         let operation = name.to_owned();
         let original = json!({"project_id":project,"arguments":input});
@@ -654,14 +668,11 @@ pub(super) async fn call(
                             .await
                     }
                     _ => {
-                        let a: Stop = arguments(input)?;
-                        let identity = stop_identity(&owned, &owner, project, &a.identity)
-                            .await
-                            .map_err(preflight_error)?;
+                        let (identity, force) = stop_target.expect("stop target resolved");
                         let (result, handle) =
                             environment
                                 .processes
-                                .stop(&process_owner, &identity, a.force)?;
+                                .stop(&process_owner, &identity?, force)?;
                         let Some(handle) = handle else {
                             return Ok(result);
                         };
