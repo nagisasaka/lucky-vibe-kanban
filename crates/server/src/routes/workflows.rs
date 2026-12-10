@@ -342,7 +342,7 @@ impl From<WorkflowRouteError> for ApiError {
 }
 
 pub(super) fn require_preset_entry() -> Result<(), ApiError> {
-    Err(ApiError::BadRequest("New arbitrary Workflow/Arena launches are retired. Start a fixed preset from the Issue start dialog or workflow MCP tool; existing Run history and retry remain available.".into()))
+    Err(ApiError::BadRequest("New arbitrary Workflow/Arena launches are retired. Start a fixed preset from the Issue start dialog. Existing Run history and retry remain available.".into()))
 }
 
 pub fn router(deployment: &DeploymentImpl) -> Router<DeploymentImpl> {

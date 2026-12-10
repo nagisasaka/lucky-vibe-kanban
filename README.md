@@ -39,6 +39,10 @@ If your shell exports `DO_NOT_TRACK`, the Compose examples pass it to LVK and th
 - [From an issue to integration](openwiki/workflows/task-to-integration.md) and [Auto-merge](openwiki/concepts/formal-integration.md)
 - [Change Manifests and authorised Wiki maintenance](openwiki/operations/openwiki-maintenance.md)
 
+The Help UI handles conversational questions, and fixed Workflow presets are
+available in the Issue start dialog. For source investigation through remote
+or stdio MCP, use `query_repository` with `source: "lvk"`.
+
 ## Claude Web plugin
 
 Once these files are published on main, open **Customize → Plugins → Add → Add marketplace → Add from a repository**

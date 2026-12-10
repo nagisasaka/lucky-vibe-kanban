@@ -352,10 +352,29 @@ async fn http_discovery_authentication_and_tool_call_roundtrip() {
                     .unwrap()
                     .contains(&json!("skip_validation"))
             );
-            assert_eq!(
-                body["result"]["tools"].as_array().unwrap().len(),
-                tools().len()
-            );
+            let listed: BTreeSet<_> = body["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| tool["name"].as_str().unwrap())
+                .collect();
+            let registered = tools();
+            let expected: BTreeSet<_> = registered
+                .iter()
+                .map(|tool| tool.name.as_ref())
+                .filter(|name| {
+                    !matches!(
+                        *name,
+                        "read_runtime_path"
+                            | "change_runtime_path"
+                            | "observe_process"
+                            | "run_process"
+                            | "stop_process"
+                            | "self_restart"
+                    )
+                })
+                .collect();
+            assert_eq!(listed, expected);
             for name in ["list_issues", "search_issues"] {
                 let tool = body["result"]["tools"]
                     .as_array()
@@ -1620,6 +1639,14 @@ async fn issue_writes_reuse_board_services_and_enforce_scope_retries_and_revisio
     );
 }
 
+const REMOVED_HELP_AND_WORKFLOW_TOOLS: [&str; 5] = [
+    "ask_help",
+    "get_help_conversation",
+    "cancel_help_conversation",
+    "delete_help_conversation",
+    "workflow",
+];
+
 /// Export the actual advertised schemas for the package validator. No server,
 /// database or provider is started. The output path is explicit and test-only.
 #[test]
@@ -1659,6 +1686,11 @@ fn plugin_tool_catalog() {
         "delete_todo",
     ] {
         assert!(!names.iter().any(|name| name.as_ref() == retired));
+        assert_eq!(operation_scope(retired), None);
+    }
+    for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
+        assert!(!names.iter().any(|name| name.as_ref() == retired));
+        assert!(!native_tool(retired));
         assert_eq!(operation_scope(retired), None);
     }
     for name in [
@@ -1801,27 +1833,39 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
     let client = reqwest::Client::new();
     let operator = jsonwebtoken::encode(&header,&json!({"iss":"https://fixture.auth0.com/","sub":"member","aud":access.resource(),"exp":server_access::now()+300,"scope":server_access::SCOPES.join(" ")}),&jsonwebtoken::EncodingKey::from_rsa_pem(pem.as_bytes()).unwrap()).unwrap();
     for (face, path, credential, has_host, has_restart) in [
-        ("remote", "/mcp", &token, false, false),
+        ("remote", "/mcp", Some(&token), false, false),
         (
             "operator",
             "/mcp",
-            &operator,
+            Some(&operator),
             true,
             cfg!(feature = "developer-runtime"),
         ),
         (
             "member-stdio",
             "/mcp/stdio",
-            &operator,
+            Some(&operator),
             false,
             cfg!(feature = "developer-runtime"),
         ),
+        ("native-stdio", native_issue::PATH, None, false, false),
     ] {
-        let response = client
-            .post(format!("{base}{path}"))
-            .header("host", "203.0.113.7:8443")
-            .header("accept", "application/json, text/event-stream")
-            .bearer_auth(credential)
+        let tool_request = || {
+            let request = client
+                .post(format!("{base}{path}"))
+                .header("accept", "application/json, text/event-stream");
+            if let Some(token) = credential {
+                request
+                    .header("host", "203.0.113.7:8443")
+                    .bearer_auth(token)
+            } else {
+                request.header(
+                    "x-lvk-internal-token",
+                    server_access::test_support::internal_token(&access),
+                )
+            }
+        };
+        let response = tool_request()
             .json(&json!({"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}))
             .send()
             .await
@@ -1833,6 +1877,22 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         assert_eq!(publishes("run_process"), has_host);
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));
+        assert!(publishes("query_repository"));
+        for retired in REMOVED_HELP_AND_WORKFLOW_TOOLS {
+            assert!(!publishes(retired), "{face} still lists {retired}");
+            let response = tool_request()
+                .json(&json!({
+                    "jsonrpc":"2.0","id":2,"method":"tools/call",
+                    "params":{"name":retired,"arguments":{}}
+                }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: Value = response.json().await.unwrap();
+            assert_eq!(body["error"]["code"], -32602, "{face}: {body}");
+            assert_eq!(body["error"]["message"], "Unknown tool", "{face}: {body}");
+        }
         if let Some(root) = std::env::var_os("LVK_MCP_FACE_CATALOG_DIR") {
             std::fs::write(
                 std::path::Path::new(&root).join(format!("{face}.json")),

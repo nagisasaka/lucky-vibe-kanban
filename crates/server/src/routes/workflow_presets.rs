@@ -1,4 +1,4 @@
-//! UI and MCP share these admission/read/stop services and parameter types.
+//! Admission and defaults for the fixed presets available in the Issue start dialog.
 use axum::{
     Router,
     extract::{Json, Path, State},
@@ -260,19 +260,6 @@ pub async fn status(
         id,
         &DeploymentWorkflowAgentExecutor::new(d.clone()),
         &DeploymentAgentRunReconciliationBoundary::new(d.clone()),
-    )
-    .await?;
-    workflows::sync_attempt_from_run(&d.db().pool, &run).await?;
-    Ok(run)
-}
-pub async fn stop(
-    d: &DeploymentImpl,
-    id: Uuid,
-) -> Result<workflows::WorkflowRunResponse, ApiError> {
-    let run = cancel_workflow_run_runtime(
-        &d.db().pool,
-        id,
-        &DeploymentWorkflowRunCanceller::new(d.clone()),
     )
     .await?;
     workflows::sync_attempt_from_run(&d.db().pool, &run).await?;

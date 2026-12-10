@@ -157,6 +157,15 @@
     ]
   },
   {
+    "tool": "get_wiki_status",
+    "arguments": {
+      "repository_id": "00000000-0000-0000-0000-000000000003"
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
     "tool": "get_settings",
     "arguments": {
       "scope": "global"
@@ -311,15 +320,6 @@
       "run_id": "00000000-0000-0000-0000-000000000004",
       "question_id": "00000000-0000-0000-0000-000000000005",
       "kind": "approval"
-    },
-    "scopes": [
-      "lvk:read"
-    ]
-  },
-  {
-    "tool": "get_help_conversation",
-    "arguments": {
-      "session_id": "00000000-0000-0000-0000-000000000003"
     },
     "scopes": [
       "lvk:read"

@@ -10,7 +10,6 @@ use db::models::{
 };
 use deployment::Deployment;
 use executors::profile::ExecutorConfig;
-use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use services::services::agent_runtime::AgentRuntimeReadService;
@@ -19,7 +18,7 @@ use uuid::Uuid;
 
 use crate::{DeploymentImpl, error::ApiError};
 
-#[derive(Deserialize, JsonSchema)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AskHelp {
     pub prompt: String,

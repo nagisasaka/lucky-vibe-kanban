@@ -239,9 +239,6 @@ pub(super) trait LaunchActions: Send + Sync {
     ) -> Result<Value, ApiError> {
         Err(ApiError::BadRequest("Model discovery unavailable".into()))
     }
-    async fn workflow(&self, _args: super::workflow::WorkflowArgs) -> anyhow::Result<Value> {
-        Err(super::errors::rejection(Category::Unavailable))
-    }
     async fn cancel_integration(&self, _id: Uuid) -> anyhow::Result<()> {
         return Err(super::errors::rejection(Category::Unavailable));
     }
@@ -302,9 +299,6 @@ impl LaunchActions for ExistingLaunch {
             sessions::executor_config::initial_model_capabilities(config, path).await?;
         serde_json::to_value(capabilities)
             .map_err(|_| ApiError::BadRequest("Model discovery unavailable".into()))
-    }
-    async fn workflow(&self, args: super::workflow::WorkflowArgs) -> anyhow::Result<Value> {
-        super::workflow::execute(&self.0, args).await
     }
     async fn cancel_integration(&self, id: Uuid) -> anyhow::Result<()> {
         let _ = integrations::cancel(
