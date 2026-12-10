@@ -257,6 +257,8 @@ pub(super) fn board_operation(name: &str) -> bool {
             | "get_issue"
             | "create_issue"
             | "update_issue"
+            | "set_issue_status"
+            | "set_issue_acceptance_result"
             | "get_operation"
             | "list_issue_versions"
             | "get_issue_version"

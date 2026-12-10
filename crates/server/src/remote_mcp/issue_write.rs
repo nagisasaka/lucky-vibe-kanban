@@ -16,8 +16,6 @@ use super::{
     operations::{Operations, Receipt},
     read::{arguments, definition},
 };
-#[cfg(test)]
-use crate::error::ApiError;
 use crate::routes::local_remote;
 
 #[derive(Deserialize, JsonSchema)]
@@ -42,7 +40,7 @@ struct CreateArgs {
     /// Optional parent in the same Project; does not start implementation.
     parent_issue_id: Option<Uuid>,
 }
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateArgs {
     project_id: Uuid,
@@ -55,12 +53,9 @@ struct UpdateArgs {
     /// Omit to preserve requirements; an empty string explicitly clears them.
     #[schemars(length(max = 64000))]
     description: Option<String>,
-    /// Expected conditions for accepting the implementation. Empty clears the field.
+    /// Expected conditions for accepting the implementation. Omitted/null preserves them; an empty string clears them.
     #[schemars(length(max = 64000))]
     acceptance_criteria: Option<String>,
-    /// Record verification evidence, limitations and the rationale for acceptance.
-    #[schemars(length(max = 64000))]
-    acceptance_result: Option<String>,
     status_id: Option<Uuid>,
     /// Omitted/null preserves priority. Set medium explicitly to reset.
     priority: Option<api_types::IssuePriority>,
@@ -68,6 +63,17 @@ struct UpdateArgs {
     parent_issue_id: Option<Uuid>,
     /// Explicitly detach only the parent relationship. Cannot combine with a parent ID.
     clear_parent: Option<bool>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SetStatusArgs {
+    project_id: Uuid,
+    request_id: Uuid,
+    issue_id: Uuid,
+    /// Pass through edit_token from get_issue.
+    edit_token: String,
+    /// Status UUID from the Issue's Project.
+    status_id: Uuid,
 }
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -84,7 +90,11 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         definition::<UpdateArgs>(
             "update_issue",
-            "Apply Issue changes, including conversation-based priority classification, using edit_token from get_issue. Does not steer existing runs or start implementation. Omitted fields and priority:null stay unchanged; set priority:\"medium\" explicitly to reset. parent_issue_id sets/replaces a parent; null preserves it. Only clear_parent:true detaches it. Read get_issue before and after; parent cycles are rejected.",
+            "Update an Issue's specification, acceptance criteria, and attributes. A specification edit and status change can be saved atomically. For a status-only change, use set_issue_status. Save acceptance results separately with set_issue_acceptance_result. This tool does not steer or start Runs.",
+        ),
+        definition::<SetStatusArgs>(
+            "set_issue_status",
+            "Change an Issue's status. To change the specification and status atomically, use update_issue. Save acceptance results with a separate call to set_issue_acceptance_result. Changing status does not start a Run.",
         ),
     ];
     for tool in &mut tools {
@@ -291,8 +301,20 @@ pub(super) async fn call(
                 match result {Ok(value)=>("succeeded",value),Err(error)=>domain_failure(error)}
             }).await?
         }
-        "update_issue" => {
-            let args: UpdateArgs = arguments(input.clone())?;
+        "update_issue" | "set_issue_status" => {
+            let args = if name == "set_issue_status" {
+                let status: SetStatusArgs = arguments(input.clone())?;
+                UpdateArgs {
+                    project_id: status.project_id,
+                    request_id: status.request_id,
+                    issue_id: status.issue_id,
+                    edit_token: status.edit_token,
+                    status_id: Some(status.status_id),
+                    ..Default::default()
+                }
+            } else {
+                arguments(input.clone())?
+            };
             if let Some(title) = &args.title {
                 validate_text(title, 500, true)?;
             }
@@ -303,7 +325,6 @@ pub(super) async fn call(
                 args.title.is_some()
                     || args.description.is_some()
                     || args.acceptance_criteria.is_some()
-                    || args.acceptance_result.is_some()
                     || args.status_id.is_some()
                     || args.priority.is_some()
                     || args.parent_issue_id.is_some()
@@ -338,54 +359,46 @@ pub(super) async fn call(
                         {
                             return validation_failure(error);
                         }
-                        let mut changes = json!({});
-                        if let Some(title) = args.title {
-                            changes["title"] = json!(title);
-                        }
-                        if let Some(description) = args.description {
-                            changes["description"] = json!(description);
-                        }
-                        if let Some(criteria) = args.acceptance_criteria {
-                            changes["acceptance_criteria"] = json!(criteria);
-                        }
-                        if let Some(result) = args.acceptance_result {
-                            changes["acceptance_result"] = json!(result);
-                        }
-                        if let Some(status) = args.status_id {
-                            changes["status_id"] = json!(status);
-                        }
-                        if let Some(priority) = args.priority {
-                            changes["priority"] = json!(priority);
-                        }
-                        if let Some(parent) = args.parent_issue_id {
-                            changes["parent_issue_id"] = json!(parent);
-                        }
-                        if args.clear_parent == Some(true) {
-                            changes["parent_issue_id"] = Value::Null;
-                        }
-                        let revision = match super::issue_versions::EditObservation::current_patch(
-                            &args.edit_token,
-                            args.project_id,
-                            args.issue_id,
-                            &mut changes,
-                        ) {
-                            Ok(revision) => revision,
-                            Err(error) => {
-                                return super::issue_mutations::domain_failure(error.into());
-                            }
+                        let mut request = UpdateIssueRequest {
+                            title: args.title,
+                            description: args.description.map(Some),
+                            acceptance_criteria: args.acceptance_criteria,
+                            status_id: args.status_id,
+                            priority: args.priority.map(Some),
+                            parent_issue_id: if args.clear_parent == Some(true) {
+                                Some(None)
+                            } else {
+                                args.parent_issue_id.map(Some)
+                            },
+                            ..Default::default()
                         };
-                        let request: UpdateIssueRequest =
-                            serde_json::from_value(changes).expect("Issue update fields");
-                        let result:Result<_,local_remote::IssueMutationError>=async {
-                            let expected=super::issue_mutations::parse_revision(&revision).map_err(|_|crate::error::ApiError::BadRequest("Invalid Issue edit token".into()))?;
-                            let mut tx=owned.pool.begin_with("BEGIN IMMEDIATE").await?;
-                            let (issue,search_changed)=local_remote::update_issue_on(&mut tx,args.issue_id,request,Some(expected),None).await?;
-                            let value=json!({"issue_id":issue.id,"url":owned.config.issue_url(args.project_id,issue.id),"implementation_started":false});
-                            owned.operations().succeed_in(&mut tx,id,&value).await?;
-                            if search_changed {db::issue_search::commit(tx,&owned.pool).await}else{tx.commit().await}.map_err(local_remote::issue_commit_failure)?;
+                        let result: Result<_, local_remote::IssueMutationError> = async {
+                            let expected = super::issue_versions::EditObservation::current_patch(
+                                &args.edit_token,
+                                args.project_id,
+                                args.issue_id,
+                                &mut request,
+                            )?;
+                            let mut tx = owned.pool.begin_with("BEGIN IMMEDIATE").await?;
+                            let (issue, search_changed) = local_remote::update_issue_on(
+                                &mut tx, args.issue_id, request, Some(expected), None,
+                            )
+                            .await?;
+                            let value = json!({"issue_id":issue.id,"url":owned.config.issue_url(args.project_id,issue.id),"implementation_started":false});
+                            owned.operations().succeed_in(&mut tx, id, &value).await?;
+                            if search_changed {
+                                db::issue_search::commit(tx, &owned.pool).await
+                            } else {
+                                tx.commit().await
+                            }
+                            .map_err(local_remote::issue_commit_failure)?;
                             Ok(value)
-                        }.await;
-                        match result {Ok(value)=>("succeeded",value),Err(error)=>domain_failure(error)}
+                        }
+                        .await;
+                        match result {
+                            Ok(value) => ("succeeded", value),
+                            Err(error) => domain_failure(error),
+                        }
                     },
                 )
                 .await?
@@ -398,6 +411,82 @@ pub(super) async fn call(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ApiError;
+
+    #[tokio::test]
+    async fn status_and_specification_share_the_guarded_issue_update() {
+        let (remote, _, principal, target, issue) =
+            super::super::runtime_write_tests::fixture().await;
+        let project = target.project_id;
+        let read = || {
+            super::super::read::call(
+                &remote,
+                "get_issue",
+                json!({"project_id":project,"issue_id":issue}),
+            )
+        };
+        let write = |name, input| call(&remote, &principal, name, input);
+        let initial = read().await.unwrap();
+        let initial_status = &initial["status_id"];
+        let ready = Uuid::new_v4();
+        sqlx::query("INSERT INTO local_project_statuses(id,project_id,name,color,sort_order) VALUES(?,?,'Ready','blue',1)")
+            .bind(ready).bind(project).execute(&remote.pool).await.unwrap();
+        let mut search_updates = db::issue_search::subscribe(&remote.pool);
+
+        let mut combined = json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":initial["edit_token"],"status_id":ready,
+            "description":"new specification","acceptance_criteria":"new verification",
+            "parent_issue_id":issue
+        });
+        let failed = write("update_issue", combined.clone()).await.unwrap();
+        assert_eq!(failed["status"], "failed", "{failed}");
+        assert_eq!(read().await.unwrap(), initial);
+        assert!(!search_updates.has_changed().unwrap());
+
+        combined.as_object_mut().unwrap().remove("parent_issue_id");
+        combined["request_id"] = json!(Uuid::new_v4());
+        let saved = write("update_issue", combined.clone()).await.unwrap();
+        assert_eq!(saved["status"], "succeeded", "{saved}");
+        assert_eq!(write("update_issue", combined).await.unwrap(), saved);
+        let ready_issue = read().await.unwrap();
+        assert_eq!(ready_issue["description_page"], "new specification");
+        assert_eq!(ready_issue["acceptance_criteria_page"], "new verification");
+        assert_eq!(ready_issue["status_id"], json!(ready));
+        assert!(search_updates.has_changed().unwrap());
+        search_updates.borrow_and_update();
+
+        let mut status = json!({
+            "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+            "edit_token":initial["edit_token"],"status_id":initial_status
+        });
+        let stale = write("set_issue_status", status.clone()).await.unwrap();
+        assert_eq!(stale["error"]["category"], "conflict");
+        assert_eq!(read().await.unwrap(), ready_issue);
+
+        status["request_id"] = json!(Uuid::new_v4());
+        status["edit_token"] = ready_issue["edit_token"].clone();
+        let moved = write("set_issue_status", status.clone()).await.unwrap();
+        assert_eq!(moved["status"], "succeeded", "{moved}");
+        assert_eq!(moved["operation"], "set_issue_status");
+        assert_eq!(
+            write("set_issue_status", status.clone()).await.unwrap(),
+            moved
+        );
+        assert!(write("update_issue", status).await.is_err());
+        assert_eq!(read().await.unwrap()["status_id"], *initial_status);
+        assert!(!search_updates.has_changed().unwrap());
+
+        let result = super::super::issue_versions::call(
+            &remote, &principal, "set_issue_acceptance_result",
+            json!({
+                "project_id":project,"issue_id":issue,"request_id":Uuid::new_v4(),
+                "edit_token":ready_issue["edit_token"],"acceptance_result":"verified after status change"
+            }),
+        ).await.unwrap();
+        assert_eq!(result["status"], "succeeded", "{result}");
+        assert_eq!(read().await.unwrap()["status_id"], *initial_status);
+    }
 
     #[test]
     fn invalid_issue_text_is_a_proven_preflight_rejection() {
