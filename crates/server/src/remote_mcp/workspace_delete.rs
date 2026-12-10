@@ -25,7 +25,7 @@ use crate::{
     middleware::model_loaders::check_workspace_mutation,
     routes::workspaces::core::{
         BranchDeletionTarget, MANAGED_FILES_WARNING, WorkspaceDeleteError,
-        delete_workspace_and_start_cleanup, workspace_has_open_pr,
+        check_workspace_deletion_path_overlap, delete_workspace_and_start_cleanup,
     },
 };
 
@@ -101,7 +101,8 @@ pub(super) async fn call(
             .ok_or_else(|| errors::rejection(Category::NotFound))?;
         check_workspace_mutation(&mut *tx, &ws, false, false).await?;
         let mut context = WorkspaceDeletionContext::load(&mut tx, &ws).await?;
-        validate_workspace_deletion_path(&mut tx, &ws, &mut context).await?;
+        validate_workspace_deletion_path(&ws, &mut context)?;
+        check_workspace_deletion_path_overlap(&mut tx, &context).await?;
         let branches = a.delete_branches.then(|| branch_targets(&context));
         let (runs, attachments): (i64, i64) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM agent_runs WHERE workspace_id=?1),
@@ -256,16 +257,13 @@ async fn execute_delete(
     }))
 }
 
-async fn validate_workspace_deletion_path(
-    conn: &mut sqlx::SqliteConnection,
+fn validate_workspace_deletion_path(
     workspace: &Workspace,
     context: &mut WorkspaceDeletionContext,
 ) -> Result<(), ApiError> {
     use worktree_manager::WorktreeManager;
 
-    use crate::routes::local_remote::issue_delete::{
-        checkouts_match, owned_container_path, registered_path_conflict,
-    };
+    use crate::routes::local_remote::issue_delete::{checkouts_match, owned_container_path};
 
     if context.workspace_dir.is_none() {
         return Ok(());
@@ -275,14 +273,6 @@ async fn validate_workspace_deletion_path(
     let path = owned_container_path(workspace, &context.repositories, &base).ok_or_else(unowned)?;
     if !checkouts_match(&context.repositories, &path, None) {
         return Err(unowned());
-    }
-    if registered_path_conflict(conn, workspace.id, &path)
-        .await?
-        .is_some()
-    {
-        return Err(ApiError::Conflict(
-            "Workspace path is referenced elsewhere".into(),
-        ));
     }
     context.workspace_dir = Some(path);
     Ok(())
@@ -299,7 +289,7 @@ impl ConfirmedWorkspaceDeletion<'_> {
         conn: &mut sqlx::SqliteConnection,
         workspace: &Workspace,
         context: &mut WorkspaceDeletionContext,
-    ) -> Result<bool, ApiError> {
+    ) -> Result<(), ApiError> {
         let prepared = self.prepared;
         check_workspace_mutation(&mut *conn, workspace, false, false).await?;
         let membership = self
@@ -315,7 +305,7 @@ impl ConfirmedWorkspaceDeletion<'_> {
         if membership != prepared.membership {
             return Err(ApiError::Conflict("Workspace scope changed".into()));
         }
-        validate_workspace_deletion_path(conn, workspace, context).await?;
+        validate_workspace_deletion_path(workspace, context)?;
         if context.workspace_dir != prepared.managed_path
             || prepared
                 .branches
@@ -326,7 +316,7 @@ impl ConfirmedWorkspaceDeletion<'_> {
                 "Deletion targets changed; prepare again".into(),
             ));
         }
-        Ok(prepared.branches.is_some() && workspace_has_open_pr(conn, workspace.id).await?)
+        Ok(())
     }
 }
 
@@ -462,7 +452,7 @@ mod tests {
                         create_open_pr(pool, workspace).await?;
                     }
                     assert_eq!(
-                        http_delete(deployment, workspace, delete_branches && !open_pr).await?,
+                        http_delete(deployment, workspace, delete_branches).await?,
                         StatusCode::ACCEPTED
                     );
                 }
@@ -532,7 +522,7 @@ mod tests {
         assert!(checkout.join("local-only").exists());
         assert!(admin.join("gitdir").exists());
 
-        // Introduce overlaps after prepare so MCP confirmation checks before stopping DevServers.
+        // Both entry points must reject overlaps before stopping a DevServer.
         for kind in ["workspace", "registered-repository"] {
             let (workspace, dir) = create_checkout(pool, &repo, &base, kind).await?;
             let preview = prepare(workspace, true).await?;
@@ -555,6 +545,14 @@ mod tests {
                 }
                 _ => {}
             }
+            assert_eq!(
+                http_delete(deployment, workspace, true).await?,
+                StatusCode::CONFLICT,
+                "{kind}"
+            );
+            assert_dev_server_running(pool, process).await?;
+            assert!(Workspace::find_by_id(pool, workspace).await?.is_some());
+            assert!(repo.worktree_dir(&dir).join("local-only").exists());
             let receipt = confirm(confirmation(&preview)).await?;
             assert_eq!(receipt["status"], "failed", "{kind}: {receipt}");
             assert_eq!(receipt["result"]["error"]["category"], "conflict");

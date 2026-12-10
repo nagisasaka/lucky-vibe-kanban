@@ -162,13 +162,13 @@ pub(crate) async fn delete_workspace_and_start_cleanup(
             .await?
             .ok_or(SqlxError::RowNotFound)?;
         let mut context = WorkspaceDeletionContext::load(conn, &workspace).await?;
-        let keep_branches = if let Some(confirmation) = &confirmation {
+        if let Some(confirmation) = &confirmation {
             confirmation
                 .validate(conn, &workspace, &mut context)
-                .await?
-        } else {
-            false
-        };
+                .await?;
+        }
+        check_workspace_deletion_path_overlap(conn, &context).await?;
+        let keep_branches = delete_branches && workspace_has_open_pr(conn, workspace_id).await?;
         Ok::<_, ApiError>((context, keep_branches))
     };
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -213,6 +213,29 @@ pub(crate) async fn delete_workspace_and_start_cleanup(
         originals_removed,
         cleanup,
     })
+}
+
+pub(crate) async fn check_workspace_deletion_path_overlap(
+    conn: &mut SqliteConnection,
+    context: &WorkspaceDeletionContext,
+) -> Result<(), ApiError> {
+    if let Some(path) = &context.workspace_dir {
+        // Compare the saved path even when the configured worktree root has changed.
+        let path = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if crate::routes::local_remote::issue_delete::registered_path_conflict(
+            conn,
+            context.workspace_id,
+            &path,
+        )
+        .await?
+        .is_some()
+        {
+            return Err(ApiError::Conflict(
+                "Workspace path is referenced elsewhere".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 async fn stop_workspace_dev_servers(
