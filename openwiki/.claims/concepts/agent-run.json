@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:4566d8fad6ebc080c0b0c917110a36289c166f831f453ae3a98ec5726c189fd7",
+  "pageVersion": "sha256:41eb45246177064200c8523e12386e92ac172b784868354f2cb895ccc6d8af37",
   "claims": [
     {
       "id": "claim_1edd5ed31a114174a87e7f7cc83aeddd",
@@ -119,12 +119,12 @@
       "statement": "実装への切替は同じSessionの後続RunにCODEまたはGOALを指定する。モード宣言は別モードの一時指示を失効させ、有効な人間の制約を保持する。",
       "evidence": [
         {
-          "resource": "repo://crates/executors/src/instruction_delivery.rs#L24-L58",
-          "version": "repo-lines-v1:sha256:234b6e30e381320cb2620663b3d551ef85b3711bc0499a7e0e6af18772862105:eyJzZWxlY3RlZExpbmVDb3VudCI6MzUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQxZDQ2YmVmMjYwNzcwNDdiODBjY2E3NjVlYTg0OTkyNTc2NTY0NzRlNTk2NTE0NzQxNjc4YWNjZjA1NDQ5NGQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQ4OTNmNDBlMzc4MWViODk2YzgyZDA0NmEwODA2N2ExMWUzNWNkZjJmMWRmYWYyNmZlYTkwYjhkYjY2NzY0MTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImY2ZDQwNzUxODI0OWNjM2JiMzBlZmViMGNiODRhNTE5MjFjYzNlMDEyNWJlNTEwZGRkNTQwZGI4NDY3Yjk4YzUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImVjMjhmY2I0NGI4NDI0ZWQxMThlNjEyYmZiYWYyOGZmOTBmYWRmNDcxMjYyYTljNDEyZTNlNmI3MjQ4ZGZjYTkifQ"
+          "resource": "repo://crates/executors/src/instruction_delivery.rs#L34-L46",
+          "version": "repo-lines-v1:sha256:4ac6265bec27aecbf9aecced70e48519a3a8f44d0cf09dc9e7fccea1471c728d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjlkOTRjNzQ0ODdmZjE4NmFmOGY2YzZiMzI1YzFhMTliZmJiNjY3NDA4MThhODJjNGMyODQwMWJiY2ZhMWRiNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkNzQ5YjBkMmM1MDhjYTExOTAyZWNiYTU3MDIwMzVmNmVlOGUzZmJjYTY1NTk5ZTMzZTJlNDc0NDZlZGM1OTMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEwZWI2NzE5MThkNTQ0YzgxMjg3NjllMjZmYTY5NDc3ZDNkZGU3NjY0ZWIzYmYwYzk5ZjU4Mzk5ODk3NWMyNjQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImZiN2I2OGMyNDBjMjllNWFjYTQ1ZDVkZTY4MWRkNTdlYWI5OWIzNmYzZDMyYWQzZWQ3OWFjMmE2ZGZlN2U2ZDIifQ"
         },
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L498-L509",
-          "version": "repo-lines-v1:sha256:a5f9cca40aeede1e6b7ec6c65edadc1ce13b3555f920542b07ed7a09878a32a9:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3NGQyYTAyMzJlYjIxMzA2YjFiODVmMmJkOTA0YjI0OGViNjExOGZhNzMxNjIyNTkzY2YwN2E0ZWM1NGUzZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjExZTRmY2UxYmZlYjBmYmZmYzVlZTU1NGEwMjQ0ZGJmNDk0NGVlYjllNmIzZTQ0YmUzNmYwZDEyNmRhMTU1NmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzBjODkzOGIzNjQwZjgzOTIyNjk0MTkwZWQ4ODYxYjIyNjdjNjgyYjM4MWNjM2U2Yjc2NjgwNjI2MzI0OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjZkZTY2MzNiMjg3NmI4MDM1YzYzNzRmNDBkYWEwNGY2NWIzYzllYjExMDBlMDk5YTdmNzMyOTQ1N2Q0NGU3ZjMifQ"
+          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L485-L488",
+          "version": "repo-lines-v1:sha256:8fb2e0adb0fed67b1037b46ad0fa7f5bff84e39eaae5f6fa5788cad3d89b8a2f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTJhZjkxYzM0ZGU5OTUxZWM5MWMxYTljZDc0ZjdhODhlODgwNWU3MjYzYjFiYzQ3NzNkODZkMTIxZDZlMzc0MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmMyMTA0OGFiZDFjODhmMGZmMWEzMjk4YjUzMWU0OTA1MTY5YjRlY2ZlMTUwNmRmNTk3NmZlMTlkN2M4NTZkMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2VkYTA2ZjBlYWM0ODc5Y2QyNmVjMjQ2OTU1MDAwZTg5OGI4NGMzMzc5Y2ZmNGFkYjNjYmExYjAzMWUyODllZSJ9"
         }
       ]
     },
@@ -227,7 +227,7 @@
       "statement": "Codex PLANは計画で完了し、質問への回答は同じRunを続ける。保存された計画はUIとget_runのplan sectionで取得できる。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L320-L344",
+          "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs#L328-L352",
           "version": "repo-lines-v1:sha256:500d82f9024ebc97b1ec67b571564bf2f7d1a1b4854cfd9cb897bd6815c2593e:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjllNzM0ZGJmN2RlMmRjNDMzOGNiNTJkNDBlM2E4YWE5Y2JlNGFjYzdhNTliNjIwYzJkNTBiMjA4ODhhNmJmMGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM1Y2RlZjgwODVhZTc0YWI2MzZkNjQ1OWY1YzZkNWZiZmIwZGIyNjRmMWIwZDc1YmFjNTE5YzliM2Y2NzE3YWMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImM1OGMwMzVlMTRiZGM3MjAzYzAyYjI0OWEyNmM4YzhiMDljZDlhNjNkMzRkNzhjMGQ5ZmRhZTY5MzBiOTk2NmQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjAzM2ZlOGM1MDI4MmI4N2U4ZDE2ODgyYzEzODM2NGQzMDdmZjdmNGJiM2RjY2E0YmRjNjgzNWQ5MWVmNjUwMzAifQ"
         },
         {
@@ -316,7 +316,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/runtime_read.rs",
-          "version": "repo-file-v1:sha256:72870480669e4812e906fef7e9b73447400bef0b897bb5950ba408ced52e2abc"
+          "version": "repo-file-v1:sha256:976710ba578e84437886900e0bf5e1773c4e9cb398a15e0c78863ba7fa53940a"
         }
       ]
     },
@@ -337,6 +337,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-07T10:53:52.693Z"
+    "at": "2026-12-10T10:09:18.143Z"
   }
 }

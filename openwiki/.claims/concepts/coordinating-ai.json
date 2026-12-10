@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:0493b314c9923c67806e4d7d18f93739848932b38db19c9a1ece07c43b7d61ff",
+  "pageVersion": "sha256:a6c62beec66df1eaee0a0706a15377885ef7180f763a777abd25a5edf5eef1d1",
   "claims": [
     {
       "id": "claim_5368a2043403431c8481d6dd6a6126bb",
@@ -8,7 +8,7 @@
       "evidence": [
         {
           "resource": "repo://crates/server/src/remote_mcp/mod.rs",
-          "version": "repo-file-v1:sha256:919e05af971c886d3d6cb60714f67eeb37ae9e58b2884ec37416e40a1bfa1310"
+          "version": "repo-file-v1:sha256:6a11758f2949c09b1b57b9f46de95ef2c9020eb5fd721dd83e60aa163150c729"
         }
       ]
     },
@@ -45,12 +45,12 @@
       "statement": "初回Runは合意済みの現行Issueを使う。Codex Goalは起動後に仕様を読み、既存Sessionはcontinue_sessionで今回の指示とモードを選ぶ。",
       "evidence": [
         {
-          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L475-L487",
-          "version": "repo-lines-v1:sha256:ac29aed77b1c8282c0a95ead7898f7810cabbe5ce41f7a4d1e5192d91ca7e485:eyJzZWxlY3RlZExpbmVDb3VudCI6MTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImM3NGQyYTAyMzJlYjIxMzA2YjFiODVmMmJkOTA0YjI0OGViNjExOGZhNzMxNjIyNTkzY2YwN2E0ZWM1NGUzZGUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk0MzNkMGVhOWVjZjJmMzljOWE1MDQwNzM5NWVlNDExNzJmZTY4MmM5Yzg4NWEzNTA4Zjc1YmRlZTE1MWVmZmYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjgyYzBjODkzOGIzNjQwZjgzOTIyNjk0MTkwZWQ4ODYxYjIyNjdjNjgyYjM4MWNjM2U2Yjc2NjgwNjI2MzI0OTIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjcxNTY3YTlkZjdmZDZjYmQ0ODg1NjlmZTExYjVjN2UyZDRjMjg3ZDJlNzEzZmZkYjc2ZWZmZmNkN2U4OTYxMTYifQ"
+          "resource": "repo://crates/server/src/remote_mcp/runtime_write.rs#L485-L488",
+          "version": "repo-lines-v1:sha256:8fb2e0adb0fed67b1037b46ad0fa7f5bff84e39eaae5f6fa5788cad3d89b8a2f:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNTJhZjkxYzM0ZGU5OTUxZWM5MWMxYTljZDc0ZjdhODhlODgwNWU3MjYzYjFiYzQ3NzNkODZkMTIxZDZlMzc0MCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOTQzM2QwZWE5ZWNmMmYzOWM5YTUwNDA3Mzk1ZWU0MTE3MmZlNjgyYzljODg1YTM1MDhmNzViZGVlMTUxZWZmZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZmMyMTA0OGFiZDFjODhmMGZmMWEzMjk4YjUzMWU0OTA1MTY5YjRlY2ZlMTUwNmRmNTk3NmZlMTlkN2M4NTZkMSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiM2VkYTA2ZjBlYWM0ODc5Y2QyNmVjMjQ2OTU1MDAwZTg5OGI4NGMzMzc5Y2ZmNGFkYjNjYmExYjAzMWUyODllZSJ9"
         },
         {
-          "resource": "repo://crates/server/src/routes/issue_goal.rs",
-          "version": "repo-file-v1:sha256:81b7341dc3a5b9d78ad370d2302b1b9edd68a6bfdd81e6c99ab08b41867ef5c7"
+          "resource": "repo://crates/server/src/routes/issue_goal.rs#L119-L152",
+          "version": "repo-lines-v1:sha256:e9ad93ba1a09d58b9bf0a053d57c60c2dd0d2ed59cf873c93958f1397bf5605f:eyJzZWxlY3RlZExpbmVDb3VudCI6MzQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImU2YjA0NDkxNDY5NzIyZTgzNjNhOTRlNDA0NDUzOGUwMTNhMmEyMTdlMzZiMWU1NjhiYTYwYWNiN2I0YzhmMmUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJjNWI4NGVlMTQ4YWYzZTY5YmFlYTY0Zjc1MzM2ZDllYWZjNzEyMWZjYjkxZWVkNGZiZDdiMjNmZTk0MzMzZTUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUzZGFhNzRmMDY2ZDVhODE5OTM0MGQwZjZlODcwYTcwZmQxZTY1MWE5ZjQ0YjU4NDcwMjM2N2ExNTlmNTE4ZTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjRkZDg5ZWNhNjg0YTc3OTE4NGM4ZmIxZGIxMWE5MzZkOTAzNmY1NTM4NjRhMWZiZDc3NDgzODU4ZWQ3NjZjODcifQ"
         }
       ]
     },
@@ -117,6 +117,6 @@
   ],
   "verification": {
     "by": "openwiki/0.9.0",
-    "at": "2026-12-10T09:06:43.610Z"
+    "at": "2026-12-10T10:09:18.143Z"
   }
 }

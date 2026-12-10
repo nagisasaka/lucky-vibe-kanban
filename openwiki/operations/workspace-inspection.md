@@ -5,7 +5,7 @@ description: Workspace の状態、ファイル、差分と実行を確認する
 tags: [workspace, files, inspection]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-07T10:53:52.693Z
+    at: 2026-12-10T10:09:18.143Z
 sources:
   - id: openwiki-source-a72a7581cf97c90cae7862d3
     resource: repo://crates/db/src/models/file.rs
@@ -39,7 +39,7 @@ sources:
     resource: repo://packages/web-core/src/features/workspace-files/ui/viewers/MarkdownFileViewer.tsx
   - id: openwiki-source-ece894e6e087af564c07e38d
     resource: repo://packages/web-core/src/features/workspace-files/ui/WorkspaceFilePreviewPanel.tsx
-generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
+generated: { by: "codex", at: "2026-12-10T10:09:18.143Z" }
 ---
 
 # Workspace の閲覧と操作
@@ -55,6 +55,8 @@ generated: { by: "codex", at: "2026-12-07T10:53:52.693Z" }
 ## 実行専用 Workspace の確認
 
 `execution_only` では owner、状態、Session と公開結果を閲覧し、Stop は所有者の処理に委ねる。AgentRun の成功と Integration／Wiki の公開は別の結果である。archived や実行専用環境の閲覧は削除済み worktree を再生成しない。[inspection](../../packages/web-core/src/features/workspace-chat/ui/ExecutionInspectionPanel.tsx)・[状態](../../crates/server/src/routes/workspaces/usage.rs)・[読取](../../crates/services/src/services/container.rs)
+
+MCP の `get_workspace` ではアーカイブ状態、worktree の削除状態、Session と Run の件数を確認できる。個別の実行 ID と状態は `list_runs` で確認する。[Workspace と Run の読取](../../crates/server/src/remote_mcp/runtime_read.rs)
 
 ## 物理削除に失敗したとき
 

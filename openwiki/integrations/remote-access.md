@@ -5,7 +5,7 @@ description: 外部接続、認可、receipt と実行の境界。
 tags: [mcp, remote, operations]
 verified:
   - by: openwiki/0.9.0
-    at: 2026-12-10T09:06:43.610Z
+    at: 2026-12-10T10:09:18.143Z
 sources:
   - id: openwiki-source-0861e1e97bb98935e53dcbff
     resource: repo://crates/api-types/src/issue_attachments_mcp.rs
@@ -71,7 +71,7 @@ sources:
     resource: repo://crates/services/src/services/file.rs
   - id: openwiki-source-f17e2acfff254661c2f44b19
     resource: repo://skills/lvk-orchestration/references/records.md
-generated: { by: "codex", at: "2026-12-10T09:06:43.610Z" }
+generated: { by: "codex", at: "2026-12-10T10:09:18.143Z" }
 ---
 
 # 外部アクセス・MCP
@@ -85,6 +85,8 @@ generated: { by: "codex", at: "2026-12-10T09:06:43.610Z" }
 | 接続・認証 | server の Auth0 MCP 設定と token の audience・scope |
 | 仕事を探す、依頼する | Project 許可範囲と対象の ID |
 | 変更結果が不明 | request ID の receipt と対象の現在状態 |
+
+remote と stdio の公開カタログでは、ツールの説明に操作の目的を示し、ページングや再送などの操作ごとの条件を対応する引数の説明で案内する。`tools/list` でツールを選んだら、呼び出す前に `inputSchema.properties` の説明も確認する。[共通カタログ](../../crates/server/src/remote_mcp/mod.rs)・[request ID の引数定義](../../crates/server/src/remote_mcp/board_input.rs)
 
 ## 対話ヘルプと固定 Workflow の入口
 
@@ -101,6 +103,8 @@ LOCAL-692 で、remote と stdio の公開 MCP から Help の `ask_help`、`get
 ## 受付と receipt
 
 mutation は principal、安定 request ID、入力に結び付いた durable receipt を使う。同じ ID で異なる入力は拒否する。応答喪失時は同じ入力と ID の再送または `get_operation` で元 receipt を読み、対象の現在状態も確認する。接続切断は受付済み操作の取消ではない。再起動をまたいで結果不明となった処理は uncertain で、自動 replay しない。受付、実行、成果、公開は別々に確認する。[operations](../../crates/server/src/remote_mcp/operations.rs)
+
+`get_operation` に短縮キーだけを渡せるのは、元の Run の有効な管理接続から照会するときである。別の接続から回収するときは、元の UUID または `origin-run-UUID/key` を渡す。[request ID の解決](../../crates/server/src/remote_mcp/board_input.rs)
 
 `archive_workspace` は履歴と Git branch を保持して Workspace をアーカイブし、管理 worktree の削除を試みる。receipt の `archived`、`worktree_deleted`、`deletion_error` を確認する。[archive](../../crates/server/src/remote_mcp/workspace_archive.rs)・[Workspace](../concepts/workspace.md)
 
@@ -121,7 +125,7 @@ mutation は principal、安定 request ID、入力に結び付いた durable re
 | remote・stdio の新規 Workspace | `start_workspace` の `model_id`・`reasoning_id` |
 | remote・stdio の既存 Workspace 内の新規 Session | `start_session` の `model_id`・`reasoning_id` |
 
-両方指定、片方のみ、省略を扱う。各項目の省略または `null` は既存の profile／provider の既定へ委ね、もう片方をリセットしない。空文字や前後の空白は拒否する。対応する初回 `execution_mode` では Goal も選べる。既存 Session の次 Run 変更用 `overrides` と初回設定は別である。[共通起動入力](../../crates/server/src/remote_mcp/launch.rs)
+各項目の省略または `null` は選択した profile／provider の既定へ委ねる。空文字や前後の空白は拒否する。既定の engine を使う場合は設定済み profile を使用し、別の engine を選ぶ場合はその engine の新しい profile を使う。初回 `execution_mode` の引数説明には、サーバーの入力検証と同じ判定から生成した engine 別の対応モードが載る。既存 Session の次 Run の設定には `continue_session` の `overrides` を使う。[共通起動入力](../../crates/server/src/remote_mcp/launch.rs)
 
 remote・stdio の `start_workspace` は、Issue に紐づく Codex Goal に任意の `goal_objective` を受け付ける。省略または `null` は標準 Goal を選ぶ。明示する場合は空白以外を含む短い指示を渡し、同じ要求に `prompt` を併記せず省略する。新規の実行モード指定には `plan` または `goal` を使う。現行仕様の読み方と最終文字数の上限は [初回 Goal](../concepts/agent-run.md#現行-issue-を参照する初回-goal) を参照する。[remote 受付](../../crates/server/src/remote_mcp/launch.rs)
 
