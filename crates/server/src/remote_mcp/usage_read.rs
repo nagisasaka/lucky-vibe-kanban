@@ -15,7 +15,6 @@ pub(crate) mod workspace;
 pub(super) use query::call;
 
 const MAX_STREAM_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_THREADS_PER_STREAM: usize = 256;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -29,7 +28,7 @@ struct Args {
 pub(super) fn tool() -> rmcp::model::Tool {
     definition::<Args>(
         "get_token_usage",
-        "Compare recorded token usage by Run. Each row includes partial totals, parent, child and model usage where known, and missing reasons. Claude Code returns only parent-turn usage; model and child-agent usage are unknown. Use next_cursor with the same Run IDs for more Runs. For provider account quota, use get_provider_usage.",
+        "Compare recorded token usage by Run. Each row includes partial totals, parent, child and model usage where known, and missing reasons. Claude Code returns only parent-turn usage; model and child-agent usage are unknown. Use next_cursor with the same Run IDs for more Runs. Audit frame contents are never returned. For provider account quota, use get_provider_usage.",
     )
 }
 
@@ -85,12 +84,6 @@ struct Thread {
     observed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 impl Thread {
-    fn record_model(&mut self, model: &str) {
-        if self.models.len() < 2 {
-            self.models.insert(model.to_owned());
-        }
-    }
-
     fn mark_fresh(&mut self) {
         if !self.fresh {
             self.fresh = true;
@@ -112,32 +105,8 @@ struct Stream {
     started_at: Option<chrono::DateTime<chrono::Utc>>,
     closed_at: Option<chrono::DateTime<chrono::Utc>>,
     turn_override_seen: bool,
-    thread_limit_reached: bool,
     malformed_observation: bool,
     incomplete_audit: bool,
-    memory_remaining: Option<usize>,
-}
-
-impl Stream {
-    fn allow_thread(&mut self, id: &str) -> bool {
-        if self.threads.contains_key(id) {
-            return true;
-        }
-        let allowed = if let Some(remaining) = &mut self.memory_remaining {
-            // Include the tree entry, the identifier and room for two model names.
-            let bytes = std::mem::size_of::<Thread>() + id.len() + 384;
-            if let Some(left) = remaining.checked_sub(bytes) {
-                *remaining = left;
-                true
-            } else {
-                false
-            }
-        } else {
-            self.threads.len() < MAX_THREADS_PER_STREAM
-        };
-        self.thread_limit_reached |= !allowed;
-        allowed
-    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -153,9 +122,6 @@ fn safe_id(v: &Value) -> Option<&str> {
 }
 
 fn observe_child(s: &mut Stream, id: &str, spawned: bool, model: &Value) {
-    if !s.allow_thread(id) {
-        return;
-    }
     let t = s.threads.entry(id.to_owned()).or_default();
     t.role = Some("child");
     // A spawn whose notification follows the first usage can establish a zero
@@ -164,7 +130,7 @@ fn observe_child(s: &mut Stream, id: &str, spawned: bool, model: &Value) {
         t.mark_fresh();
     }
     if let Some(model) = safe_id(model) {
-        t.record_model(model);
+        t.models.insert(model.to_owned());
     }
 }
 
@@ -175,21 +141,6 @@ fn observe(s: &mut Stream, v: &Value) {
 
 fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc>>) {
     let method = v["method"].as_str().unwrap_or("");
-    // Bound the number of thread records returned even for large, valid audits.
-    let candidate = match method {
-        "thread/started" => safe_id(&v["params"]["thread"]["id"]),
-        "thread/settings/updated"
-        | "thread/tokenUsage/updated"
-        | "turn/started"
-        | "turn/completed" => safe_id(&v["params"]["threadId"]),
-        "" => safe_id(&v["result"]["thread"]["id"]),
-        _ => None,
-    };
-    if let Some(id) = candidate
-        && !s.allow_thread(id)
-    {
-        return;
-    }
     // Only a provider's thread result/notification is model evidence, never launch requests.
     let thread = if method == "thread/started" {
         &v["params"]["thread"]
@@ -211,11 +162,11 @@ fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc
             t.mark_fresh();
         }
         if let Some(m) = safe_id(&thread["model"]) {
-            t.record_model(m);
+            t.models.insert(m.to_owned());
         }
         if method.is_empty() {
             if let Some(m) = safe_id(&v["result"]["model"]) {
-                t.record_model(m);
+                t.models.insert(m.to_owned());
             }
         }
     }
@@ -224,7 +175,7 @@ fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc
             let settings = &v["params"]["threadSettings"];
             let t = s.threads.entry(id.to_owned()).or_default();
             if let Some(m) = safe_id(&settings["model"]) {
-                t.record_model(m);
+                t.models.insert(m.to_owned());
             }
         }
     }
@@ -276,7 +227,7 @@ fn observe_at(s: &mut Stream, v: &Value, at: Option<chrono::DateTime<chrono::Utc
         }
     }
     if matches!(method, "turn/started" | "turn/completed") {
-        if let Some(id) = candidate {
+        if let Some(id) = safe_id(&params["threadId"]) {
             s.threads.entry(id.to_owned()).or_default();
         } else {
             s.malformed_observation = true;
@@ -412,18 +363,8 @@ impl CodexScan {
                 if !stream.root_verified
                     && v["method"] == "thread/started"
                     && let Some(id) = safe_id(&v["params"]["thread"]["id"])
-                    && !self.started_threads.contains(id)
                 {
-                    if let Some(remaining) = &mut stream.memory_remaining {
-                        if let Some(left) = remaining.checked_sub(id.len() + 96) {
-                            *remaining = left;
-                            self.started_threads.insert(id.to_owned());
-                        } else {
-                            stream.thread_limit_reached = true;
-                        }
-                    } else if self.started_threads.len() < MAX_THREADS_PER_STREAM {
-                        self.started_threads.insert(id.to_owned());
-                    }
+                    self.started_threads.insert(id.to_owned());
                 }
                 // Some hosts omit internal app-server requests from stdin.
                 if !stream.root_verified
@@ -441,7 +382,6 @@ impl CodexScan {
                     }
                     if stream.initial_launch
                         && (self.launch.is_some() || self.started_threads.contains(thread))
-                        && stream.allow_thread(thread)
                     {
                         stream
                             .threads
@@ -456,12 +396,7 @@ impl CodexScan {
             NativeAuditChannel::Stdin => {
                 if matches!(v["method"].as_str(), Some("thread/start" | "thread/resume")) {
                     if let Some(id) = v.get("id").filter(|id| id.is_string() || id.is_number()) {
-                        // An oversized ID cannot safely be retained or correlated.
-                        if id.is_number() || id.as_str().is_some_and(|id| id.len() <= 128) {
-                            self.launch = Some((id.clone(), v["method"] == "thread/start"));
-                        } else {
-                            stream.malformed_observation = true;
-                        }
+                        self.launch = Some((id.clone(), v["method"] == "thread/start"));
                     }
                 } else if v["method"] == "turn/start"
                     && ["model", "collaborationMode"]
@@ -520,13 +455,11 @@ fn apply_boundary(t: &mut Thread, prior: Option<&Thread>) -> &'static str {
     "baseline_discontinuous"
 }
 
-fn attributable(t: &Thread, baseline: &str, exclusion: Option<&str>, has_prior: bool) -> bool {
-    if exclusion.is_some()
-        || matches!(
-            baseline,
-            "baseline_discontinuous" | "new_thread_conflict" | "prior_invalid" | "prior_missing"
-        )
-        || (has_prior && baseline == "unknown_baseline")
+fn attributable(t: &Thread, baseline: &str, has_prior: bool) -> bool {
+    if matches!(
+        baseline,
+        "baseline_discontinuous" | "new_thread_conflict" | "prior_invalid" | "prior_missing"
+    ) || (has_prior && baseline == "unknown_baseline")
     {
         return false;
     }
@@ -621,16 +554,10 @@ mod tests {
         let models = BTreeSet::from(["gpt-6-astra".to_string(), "gpt-6.1-terra".to_string()]);
         assert_eq!(only(&models), None);
         t.observations = 2;
-        assert!(attributable(&t, "unknown_baseline", None, false));
-        assert!(!attributable(&t, "unknown_baseline", None, true));
-        assert!(!attributable(&t, "prior_invalid", None, true));
-        assert!(!attributable(
-            &t,
-            "prior_verified",
-            Some("overlapping_attempt"),
-            true
-        ));
-        assert!(attributable(&t, "prior_verified", None, true));
+        assert!(attributable(&t, "unknown_baseline", false));
+        assert!(!attributable(&t, "unknown_baseline", true));
+        assert!(!attributable(&t, "prior_invalid", true));
+        assert!(attributable(&t, "prior_verified", true));
     }
 
     #[test]

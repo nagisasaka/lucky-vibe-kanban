@@ -2,16 +2,15 @@ use std::{io, path::PathBuf};
 
 use anyhow::ensure;
 use executors::runtime::{
-    NativeAuditError, NativeAuditFrame, NativeAuditManifest, NativeAuditReader,
+    NATIVE_AUDIT_FRAME_BYTES, NativeAuditError, NativeAuditFrame, NativeAuditManifest,
+    NativeAuditReader,
 };
 use serde::Serialize;
-use sqlx::SqliteConnection;
 use tokio_util::sync::CancellationToken;
 use utils::mcp_error::Category;
 
 use super::{
     Args, CodexScan, Stream, Tokens, Uuid, apply_boundary, attributable, audit_range, json, only,
-    safe_id, valid_id,
 };
 use crate::remote_mcp::{Remote, errors, read::arguments};
 
@@ -22,8 +21,6 @@ mod page;
 use claude::ClaudeScan;
 use history::History;
 use page::{PAGE_BYTES, PAGE_ENVELOPE_BYTES, RunUsage};
-const FRAME_BYTES: usize = 32 * 1024 * 1024;
-const TRACKING_BYTES: usize = 32 * 1024 * 1024;
 
 pub(in crate::remote_mcp) async fn call(
     remote: &Remote,
@@ -79,21 +76,19 @@ async fn scan_runs(
     );
     let cancel = request_cancel.child_token();
     let _cancel_on_drop = cancel.clone().drop_guard();
-    let mut transaction = remote.pool.begin().await?;
-    let mut runs = resolve_runs(remote, &mut transaction, args.run_ids, &cancel).await?;
+    let mut runs = resolve_runs(remote, args.run_ids).await?;
     // A stable order also keeps each Session's history together in memory.
     runs.sort_unstable_by_key(|run| (run.session_id, run.run_id));
     let mut history = None;
     let mut rows = Vec::new();
     let mut bytes = PAGE_ENVELOPE_BYTES;
     for run in &runs[offset..] {
-        check_cancel(&cancel)?;
         let mut usage = RunUsage::default();
         if matches!(run.provider.as_str(), "codex" | "claude_code") {
             if history.as_ref().is_none_or(|(id, _)| *id != run.session_id) {
                 history = Some((
                     run.session_id,
-                    History::read(&mut transaction, &root, run.session_id, &cancel).await?,
+                    History::read(&remote.pool, &root, run.session_id).await?,
                 ));
             }
             let (_, history) = history.as_ref().expect("history was just loaded");
@@ -101,18 +96,13 @@ async fn scan_runs(
         } else {
             usage.missing("unsupported_provider");
         }
-        let (row, size) = usage.row(run, page_bytes - PAGE_ENVELOPE_BYTES - 1)?;
-        if bytes + size + 1 > page_bytes {
-            ensure!(
-                !rows.is_empty(),
-                "Run usage row exceeds the response byte budget"
-            );
+        let (row, size) = usage.row(run)?;
+        if !rows.is_empty() && bytes + size + 1 > page_bytes {
             break;
         }
         bytes += size + 1;
         rows.push(row);
     }
-    transaction.commit().await?;
     let end = offset + rows.len();
     let next = (end < runs.len()).then_some(end);
     Ok(json!({"runs":rows,"completeness":"partial","has_more":next.is_some(),"next_cursor":next}))
@@ -127,29 +117,18 @@ struct Run {
     provider: String,
 }
 
-async fn resolve_runs(
-    remote: &Remote,
-    conn: &mut SqliteConnection,
-    ids: Vec<Uuid>,
-    cancel: &CancellationToken,
-) -> anyhow::Result<Vec<Run>> {
+async fn resolve_runs(remote: &Remote, ids: Vec<Uuid>) -> anyhow::Result<Vec<Run>> {
     let mut runs = Vec::with_capacity(ids.len());
     for run_id in ids {
-        check_cancel(cancel)?;
         let (session_id, workspace_id, provider): (Uuid, Uuid, String) = sqlx::query_as(
             "SELECT r.session_id,r.workspace_id,r.provider_id FROM agent_runs r
              JOIN sessions s ON s.id=r.session_id AND s.workspace_id=r.workspace_id WHERE r.id=?",
         )
         .bind(run_id)
-        .fetch_optional(&mut *conn)
+        .fetch_optional(&remote.pool)
         .await?
         .ok_or_else(|| errors::rejection(Category::NotFound))?;
-        let (project_id, _) = remote.workspace_membership_on(conn, workspace_id).await?;
-        let provider = if valid_id(&provider) {
-            provider
-        } else {
-            "unknown".into()
-        };
+        let (project_id, _) = remote.workspace_membership(workspace_id).await?;
         runs.push(Run {
             run_id,
             session_id,
@@ -189,38 +168,35 @@ impl Bundle {
         &self,
         cancel: &CancellationToken,
         mut state: T,
-        mut observe: impl FnMut(&mut T, NativeAuditFrame, &[u8]) -> Result<(), NativeAuditError>
-        + Send
-        + 'static,
+        mut observe: impl FnMut(&mut T, NativeAuditFrame, &[u8]) + Send + 'static,
     ) -> anyhow::Result<Result<T, NativeAuditError>> {
         let bundle = self.clone();
-        let cancel = cancel.clone();
-        Ok(tokio::task::spawn_blocking(move || {
+        let scan_cancel = cancel.clone();
+        let result = tokio::task::spawn_blocking(move || {
             NativeAuditReader::visit_frames(
                 &bundle.dir,
                 &bundle.manifest,
-                FRAME_BYTES,
-                || check_cancel(&cancel),
-                |frame, bytes| observe(&mut state, frame, bytes),
+                NATIVE_AUDIT_FRAME_BYTES,
+                || check_cancel(&scan_cancel),
+                |frame, bytes| {
+                    observe(&mut state, frame, bytes);
+                    Ok(())
+                },
             )?;
             Ok(state)
         })
-        .await?)
+        .await?;
+        check_cancel(cancel)?;
+        Ok(result)
     }
 
     async fn codex(
         &self,
         cancel: &CancellationToken,
     ) -> anyhow::Result<Result<Stream, NativeAuditError>> {
-        let mut scan = CodexScan::default();
-        scan.stream.memory_remaining = Some(TRACKING_BYTES);
         Ok(self
-            .scan(cancel, scan, |scan, frame, bytes| {
+            .scan(cancel, CodexScan::default(), |scan, frame, bytes| {
                 scan.observe(&frame.channel, frame.timestamp, bytes);
-                if scan.stream.thread_limit_reached {
-                    return Err(NativeAuditError::ReadBudgetExceeded);
-                }
-                Ok(())
             })
             .await?
             .map(|scan| scan.stream))
@@ -253,7 +229,6 @@ async fn collect_run(
         usage.missing("no_attempt");
     }
     for (attempt, boundary) in attempts {
-        check_cancel(cancel)?;
         let bundle = match &attempt.bundle {
             Ok(bundle) => bundle,
             Err(reason) => {
@@ -261,22 +236,10 @@ async fn collect_run(
                 continue;
             }
         };
-        let prior = match boundary {
-            Ok(prior) => prior,
-            Err(reason) => {
-                usage.missing(reason);
-                continue;
-            }
-        };
         if run.provider == "claude_code" {
-            if attempt.number != 1 {
-                usage.missing("claude_run_baseline_unverified");
-                continue;
-            }
             match bundle
                 .scan(cancel, ClaudeScan::default(), |scan, frame, bytes| {
                     scan.observe(&frame.channel, bytes);
-                    Ok(())
                 })
                 .await?
             {
@@ -289,13 +252,13 @@ async fn collect_run(
                         usage.missing("claude_run_usage_unverified");
                     }
                 }
-                Err(error) => {
-                    check_cancel(cancel)?;
-                    usage.missing(read_failure(&error, "audit_integrity_failed"));
-                }
+                Err(error) => usage.missing(read_failure(&error, "audit_integrity_failed")),
             }
         } else {
-            collect_codex(bundle, prior, cancel, usage).await?;
+            match boundary {
+                Ok(prior) => collect_codex(bundle, prior, cancel, usage).await?,
+                Err(reason) => usage.missing(reason),
+            }
         }
     }
     Ok(())
@@ -310,7 +273,6 @@ async fn collect_codex(
     let mut current = match bundle.codex(cancel).await? {
         Ok(stream) => stream,
         Err(error) => {
-            check_cancel(cancel)?;
             usage.missing(read_failure(&error, "audit_integrity_failed"));
             return Ok(());
         }
@@ -319,7 +281,6 @@ async fn collect_codex(
         match prior.codex(cancel).await? {
             Ok(stream) => Some(stream),
             Err(error) => {
-                check_cancel(cancel)?;
                 usage.missing(read_failure(&error, "prior_audit_integrity"));
                 return Ok(());
             }
@@ -343,7 +304,7 @@ async fn collect_codex(
             thread,
             prior.as_ref().and_then(|stream| stream.threads.get(id)),
         );
-        if !attributable(thread, baseline, None, prior.is_some()) {
+        if !attributable(thread, baseline, prior.is_some()) {
             usage.missing(if baseline == "prior_verified" {
                 "insufficient_observations"
             } else {

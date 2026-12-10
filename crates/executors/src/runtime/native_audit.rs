@@ -21,6 +21,7 @@ pub const NATIVE_AUDIT_SCHEMA_VERSION: u16 = 1;
 pub use workspace_utils::native_audit::NATIVE_AUDIT_ROOT_RELATIVE;
 pub const NATIVE_AUDIT_MANIFEST_FILE: &str = "manifest.json";
 pub const NATIVE_AUDIT_FRAMES_FILE: &str = "frames.jsonl";
+pub const NATIVE_AUDIT_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
 /// Bounded, sequential verification for a confirmed-dead process host. This
 /// verifies existing Audit evidence; it does not rebuild product projections.
@@ -39,9 +40,8 @@ impl NativeAuditEvidenceReader {
         run: Uuid,
         attempt: Uuid,
     ) -> Result<Self, NativeAuditError> {
-        let manifest: NativeAuditManifest = serde_json::from_reader(open_audit_file(
-            &directory.join(NATIVE_AUDIT_MANIFEST_FILE),
-        )?)?;
+        let manifest: NativeAuditManifest =
+            serde_json::from_reader(File::open(directory.join(NATIVE_AUDIT_MANIFEST_FILE))?)?;
         if manifest.audit_schema_version != NATIVE_AUDIT_SCHEMA_VERSION
             || manifest.session_id != session
             || manifest.agent_run_id != run
@@ -50,7 +50,7 @@ impl NativeAuditEvidenceReader {
             return Err(NativeAuditError::PartialManifest);
         }
         Ok(Self {
-            reader: io::BufReader::new(open_audit_file(&directory.join(NATIVE_AUDIT_FRAMES_FILE))?),
+            reader: io::BufReader::new(File::open(directory.join(NATIVE_AUDIT_FRAMES_FILE))?),
             manifest,
             sequence: 0,
             checksum: None,
@@ -61,9 +61,8 @@ impl NativeAuditEvidenceReader {
     fn next(&mut self) -> Result<bool, NativeAuditError> {
         // Same hard ceiling as host transport; one malformed line must not
         // allocate unbounded memory during restart recovery.
-        const LIMIT: u64 = 64 * 1024 * 1024;
         let mut line = Vec::new();
-        match read_frame_line(&mut self.reader, &mut line, LIMIT as usize) {
+        match read_frame_line(&mut self.reader, &mut line, NATIVE_AUDIT_FRAME_BYTES) {
             Ok(false) => return Ok(false),
             Ok(true) => {}
             Err(NativeAuditError::ReadBudgetExceeded) => {
@@ -119,25 +118,6 @@ impl NativeAuditEvidenceReader {
         }
         Ok(())
     }
-}
-
-fn open_audit_file(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        // Refuse a FIFO without waiting for a writer.
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = options.open(path)?;
-    if !file.metadata()?.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "Expected a native audit file",
-        ));
-    }
-    Ok(file)
 }
 
 fn read_frame_line(
@@ -894,7 +874,7 @@ impl AuditBundle {
 
     pub fn read(directory: impl AsRef<Path>) -> Result<Self, NativeAuditError> {
         let directory = directory.as_ref().to_path_buf();
-        let manifest = Self::read_manifest(&directory, usize::MAX)?;
+        let manifest = Self::read_manifest(&directory)?;
         let mut frames = Vec::new();
         Self::visit_frames(
             &directory,
@@ -913,17 +893,8 @@ impl AuditBundle {
         })
     }
 
-    pub fn read_manifest(
-        directory: &Path,
-        byte_limit: usize,
-    ) -> Result<NativeAuditManifest, NativeAuditError> {
-        let mut bytes = Vec::new();
-        open_audit_file(&directory.join(NATIVE_AUDIT_MANIFEST_FILE))?
-            .take((byte_limit as u64).saturating_add(1))
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > byte_limit {
-            return Err(NativeAuditError::ReadBudgetExceeded);
-        }
+    pub fn read_manifest(directory: &Path) -> Result<NativeAuditManifest, NativeAuditError> {
+        let bytes = fs::read(directory.join(NATIVE_AUDIT_MANIFEST_FILE))?;
         serde_json::from_slice(&bytes).map_err(|_| NativeAuditError::PartialManifest)
     }
 
@@ -948,8 +919,7 @@ impl AuditBundle {
                 current: NATIVE_AUDIT_SCHEMA_VERSION,
             });
         }
-        let mut reader =
-            BufReader::new(open_audit_file(&directory.join(NATIVE_AUDIT_FRAMES_FILE))?);
+        let mut reader = BufReader::new(File::open(directory.join(NATIVE_AUDIT_FRAMES_FILE))?);
         let mut line = Vec::new();
         let mut stream_hasher = Sha256::new();
         let mut count = 0;

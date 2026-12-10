@@ -261,11 +261,12 @@ async fn run_pages_are_independent_and_reauthorize_all_runs() {
     }
     let root = || AuditRoot::from(temp.path().to_path_buf());
     let page = |remote, args, audit| async move {
-        scan_runs(remote, args, audit, &CancellationToken::new(), 630).await
+        scan_runs(remote, args, audit, &CancellationToken::new(), 256).await
     };
     let first = page(&remote, json!({"run_ids":ids}), root()).await.unwrap();
     assert_eq!(first["runs"].as_array().unwrap().len(), 1);
     assert_eq!(first["next_cursor"], 1);
+    assert!(serde_json::to_vec(&first).unwrap().len() > 256);
     let first_id: Uuid = serde_json::from_value(first["runs"][0]["run_id"].clone()).unwrap();
     let second_id = *ids.iter().find(|&&id| id != first_id).unwrap();
 
@@ -380,82 +381,64 @@ async fn long_history_and_more_than_twenty_attempts_keep_verified_usage() {
 async fn claude_counts_audited_turn_usage_without_session_totals() {
     let (remote, _, _, target, _) = fixture().await;
     let root = TempDir::new().unwrap();
-    let reference = |id| json!({"provider_session_id":id});
-    let cases = [
-        ("initial", Value::Null, "native", true),
-        ("follow_up", reference("native"), "native", true),
-        ("follow_up", reference("different"), "native", false),
-        ("follow_up", reference("native"), "different", false),
-        ("follow_up", Value::Null, "native", false),
-        ("review", Value::Null, "native", true),
-        ("review", reference("native"), "native", true),
-        ("review", reference("native"), "different", false),
-    ];
-    let mut runs = Vec::new();
-    for (index, (intent, provider_session, result_session, attributed)) in
-        cases.into_iter().enumerate()
-    {
-        let run = if index == 0 {
-            target.agent_run_id
-        } else {
-            let run = Uuid::new_v4();
-            insert_run(&remote.pool, target.session_id, target.workspace_id, run).await;
-            run
-        };
-        runs.push((run, attributed));
+    let result = json!({
+        "type":"result","subtype":"success","is_error":false,
+        "usage":{"input_tokens":4,"cache_creation_input_tokens":1,"cache_read_input_tokens":3,"output_tokens":2},
+        "modelUsage":{"opus":{"inputTokens":123000,"cacheCreationInputTokens":1,"cacheReadInputTokens":3000,"outputTokens":500}}
+    });
+    let mut failed = result.clone();
+    failed["subtype"] = json!("error_during_execution");
+    failed["is_error"] = json!(true);
+    let mut runs = vec![target.agent_run_id];
+    for _ in 0..2 {
+        let run = Uuid::new_v4();
+        insert_run(&remote.pool, target.session_id, target.workspace_id, run).await;
+        runs.push(run);
+    }
+    for (index, &run) in runs.iter().enumerate() {
         sqlx::query("UPDATE agent_runs SET provider_id='claude_code' WHERE id=?")
             .bind(run)
             .execute(&remote.pool)
             .await
             .unwrap();
-        let result = json!({
-            "type":"result","subtype":"success","is_error":false,"session_id":result_session,
-            "usage":{"input_tokens":4,"cache_creation_input_tokens":1,"cache_read_input_tokens":3,"output_tokens":2},
-            "modelUsage":{"opus":{"inputTokens":123000,"cacheCreationInputTokens":1,"cacheReadInputTokens":3000,"outputTokens":500}}
-        });
+        let (number, results) = match index {
+            0 => {
+                let earlier = write_attempt(&remote, &root, run, 1, 0, []).await;
+                std::fs::remove_file(earlier.with_file_name("manifest.json")).unwrap();
+                (2, vec![result.clone()])
+            }
+            1 => (1, vec![failed.clone()]),
+            _ => (1, vec![result.clone(), result.clone()]),
+        };
         write_attempt(
             &remote,
             &root,
             run,
-            1,
-            index as i64 * 10,
-            [
-                (
-                    NativeAuditChannel::NativeInput,
-                    json!({
-                        "intent":intent,"provider_session":provider_session,
-                        "executor_config":{"executor":"CLAUDE_CODE"}
-                    }),
-                ),
-                (
-                    NativeAuditChannel::Stdout,
-                    json!({
-                        "type":"system","subtype":"init","session_id":"native"
-                    }),
-                ),
-                (NativeAuditChannel::Stdout, result.clone()),
-                (NativeAuditChannel::Stdout, result),
-            ],
+            number,
+            0,
+            results
+                .into_iter()
+                .map(|result| (NativeAuditChannel::Stdout, result)),
         )
         .await;
     }
-    let ids = runs.iter().map(|(run, _)| run).collect::<Vec<_>>();
-    let answer = call_in_root(&remote, json!({"run_ids":ids}), root.path().to_path_buf())
+    let answer = call_in_root(&remote, json!({"run_ids":runs}), root.path().to_path_buf())
         .await
         .unwrap();
     let expected = json!({"input":8,"cached":3,"output":2});
     let rows = answer["runs"].as_array().unwrap();
     assert_eq!(rows.len(), runs.len());
-    for (run, attributed) in runs {
+    for (index, run) in runs.into_iter().enumerate() {
         let row = rows.iter().find(|row| row["run_id"] == json!(run)).unwrap();
         assert!(row["child_known_tokens"].is_null());
-        if attributed {
+        if index == 0 {
             assert_eq!(row["known_tokens"], expected);
             assert_eq!(row["parent_known_tokens"], expected);
             assert_eq!(row["known_tokens_by_model"], json!({"unknown":expected}));
             assert_eq!(
                 row["missing_reasons"],
                 json!([
+                    "audit_missing",
                     "claude_child_usage_unverified",
                     "claude_model_usage_unverified"
                 ])
