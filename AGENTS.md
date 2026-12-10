@@ -4,6 +4,7 @@
 
 - Before the first official public release, maintaining backward compatibility is generally unnecessary. Do not introduce or retain backward compatibility layers for hypothetical external users.
 - Remove obsolete APIs, schemas, response formats, and adapters to avoid keeping parallel versions. Update actual consumers to use the new specification.
+- Do not complicate interfaces or internal implementations for normal use merely to accommodate extreme edge cases.
 - Preserve existing user data, necessary migration paths, security, and data integrity.
 - Do not commit secrets to Git.
 
