@@ -173,7 +173,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         tool(
             "stop_process",
-            "Stop one process on the LVK server and confirm its exit. Use an observed process identity or an owned managed process ID. Sends SIGTERM by default and SIGKILL with force=true. Protected processes, including LVK, cannot be stopped. Waits up to 30 seconds. Check get_operation and observe_process if the outcome is unconfirmed.",
+            "Stop one process on the LVK server and confirm its exit. Use an observed process identity or an owned managed process ID. Sends SIGTERM by default and SIGKILL with force=true. Protected processes, including LVK, cannot be stopped. Waits up to 30 seconds after target and permission checks. Check get_operation and observe_process if the outcome is unconfirmed.",
             json!({"project_id":uuid,"request_id":uuid,"purpose":text,"identity":text,"force":{"type":"boolean","default":false}}),
             &["request_id", "purpose", "identity"],
             true,
@@ -591,7 +591,7 @@ pub(super) async fn call(
         let principal_key = owner.clone();
         let targets =
             json!({"purpose":purpose,"target":target,"arguments":"omitted; input hash retained"});
-        let execute = move |operation_id| async move {
+        let execute = move |operation_id, confirmation_deadline| async move {
             let result = async {
                 let current = environment
                     .current_settings()
@@ -665,22 +665,20 @@ pub(super) async fn call(
                         let Some(handle) = handle else {
                             return Ok(result);
                         };
-                        use super::operations::Observation;
-                        let (status, mut result) = owned
-                            .operations()
-                            .confirm(operation_id, || {
-                                let mut result = result.clone();
-                                let observed = match ps::pidfd_exited(&handle) {
-                                    Ok(true) => {
-                                        result["stopped"] = json!(true);
-                                        Observation::Reached(result)
-                                    }
-                                    Ok(false) => Observation::Pending(result),
-                                    Err(_) => Observation::Unconfirmed(result),
-                                };
-                                std::future::ready(observed)
-                            })
-                            .await;
+                        use super::operations::{Observation, confirm};
+                        let (status, mut result) = confirm(confirmation_deadline, || {
+                            let mut result = result.clone();
+                            let observed = match ps::pidfd_exited(&handle) {
+                                Ok(true) => {
+                                    result["stopped"] = json!(true);
+                                    Observation::Reached(result)
+                                }
+                                Ok(false) => Observation::Pending(result),
+                                Err(_) => Observation::Unconfirmed(result),
+                            };
+                            std::future::ready(observed)
+                        })
+                        .await;
                         if status != "succeeded" {
                             result["status"] = json!(status);
                         }
@@ -726,7 +724,7 @@ pub(super) async fn call(
             name.to_owned(),
             original,
             targets,
-            execute,
+            move |id| execute(id, deadline),
         );
         let receipt = if wait {
             match tokio::time::timeout_at(deadline, submit).await {

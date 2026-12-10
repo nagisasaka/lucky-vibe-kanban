@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    operations::Observation,
+    operations::{self, Observation},
     read::{arguments, definition},
     runtime_write::{Target, identity, validate_run},
 };
@@ -87,11 +87,11 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     for tool in [
         definition::<WriteArgs>(
             "control_goal",
-            "Pause, resume or clear a Goal. Returns the confirmed pause or clearance, or the admission result for resuming. A saved Goal can resume in the same Session after its Run ends. Waits up to 30 seconds. Check get_operation and get_run if the outcome is unconfirmed.",
+            "Pause, resume or clear a Goal. Returns the confirmed pause or clearance, or the admission result for resuming. A saved Goal can resume in the same Session after its Run ends. Waits up to 30 seconds after target and permission checks. Check get_operation and get_run if the outcome is unconfirmed.",
         ),
         definition::<CancelArgs>(
             "cancel_run",
-            "Stop the current Run and report its termination outcome. The Goal is preserved in GOAL mode. Waits up to 30 seconds. Check get_operation and get_run if the outcome is unconfirmed.",
+            "Stop the current Run and report its termination outcome. The Goal is preserved in GOAL mode. Waits up to 30 seconds after target and permission checks. Check get_operation and get_run if the outcome is unconfirmed.",
         ),
     ] {
         let mut value = serde_json::to_value(tool).unwrap();
@@ -395,8 +395,7 @@ pub(super) async fn call(
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let pool = remote.pool.clone();
-    let operations = remote.operations();
-    remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation| async move {
+    remote.submit_confirmed(&remote.principal_key(principal),request_id,target.project(),name,input,json!({"workspace_id":target.workspace_id,"session_id":target.session_id,"agent_run_id":target.agent_run_id}),move |operation, deadline| async move {
         if validate(&pool,&target,action,&revision).await.is_err() {
             return ("failed",json!({"code":"goal_state_conflict","message":"Refresh get_run; target, revision or lifecycle changed"}));
         }
@@ -412,11 +411,11 @@ pub(super) async fn call(
         };
         match runtime.goal(target.clone(),operation,action,revision).await {
             Ok(_) if matches!(action, Action::Cancel) => {
-                operations.confirm(operation, || run_end(&pool, &target, operation)).await
+                operations::confirm(deadline, || run_end(&pool, &target, operation)).await
             }
             Ok(mut value) => {
                 if let Some(cursor) = cursor {
-                    return operations.confirm(operation, || goal_transition(&pool, &target, cursor, action, operation)).await;
+                    return operations::confirm(deadline, || goal_transition(&pool, &target, cursor, action, operation)).await;
                 }
                 value["action"] = json!("resume");
                 ("succeeded",value)
@@ -424,8 +423,10 @@ pub(super) async fn call(
             Err(error) if super::errors::is_todo_run_rejection(&error) => super::errors::todo_run_rejection(),
             Err(_) => {
                 // A natural exit can win between validation and command delivery.
-                if matches!(action, Action::Cancel)
-                    && let Observation::Reached(value) = run_end(&pool, &target, operation).await
+                if matches!(action, Action::Cancel) && tokio::time::Instant::now() < deadline
+                    && let Ok(Observation::Reached(value)) = tokio::time::timeout_at(
+                        deadline, run_end(&pool, &target, operation),
+                    ).await
                 {
                     return ("succeeded", value);
                 }

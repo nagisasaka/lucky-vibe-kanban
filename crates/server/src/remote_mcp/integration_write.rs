@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    operations::Observation,
+    operations::{self, Observation},
     read::{arguments, definition},
 };
 
@@ -23,7 +23,7 @@ struct CancelArgs {
 
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     [
-        definition::<CancelArgs>("cancel_auto_merge", "Stop an Auto-merge and confirm cancellation and reservation release. Published Git changes are preserved. Waits up to 30 seconds. Check get_operation and get_auto_merge if the outcome is unconfirmed."),
+        definition::<CancelArgs>("cancel_auto_merge", "Stop an Auto-merge and confirm cancellation and reservation release. Published Git changes are preserved. Waits up to 30 seconds after target and permission checks. Check get_operation and get_auto_merge if the outcome is unconfirmed."),
     ].into_iter().map(|tool| {
         let mut value = serde_json::to_value(tool).unwrap();
         value["annotations"] = json!({"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":false});
@@ -106,10 +106,9 @@ pub(super) async fn call(
         .clone()
         .ok_or_else(|| super::errors::rejection(Category::Unavailable))?;
     let owned = remote.clone();
-    let operations = remote.operations();
     remote.submit_confirmed(
         &remote.principal_key(principal), request_id, project, name, input,
-        json!({"auto_merge_id":id}), move |operation| async move {
+        json!({"auto_merge_id":id}), move |_, deadline| async move {
             if let Err(error) = find(&owned, project, id).await {
                 return ("failed", json!({"message":super::errors::message(&error),"error":super::errors::diagnostic(&error,false).value()}));
             }
@@ -130,7 +129,7 @@ pub(super) async fn call(
                     "status":decision.status,"publication_intent":decision.payload.publication_intent,
                     "published":decision.payload.published,"cancellation_requested":false,"cancellation_complete":false}));
             }
-            operations.confirm(operation, || async {
+            operations::confirm(deadline, || async {
                 let Ok(mut value) = observation(&owned, project, id).await else {
                     return Observation::Unconfirmed(json!({"auto_merge_id":id,"cancellation_requested":decision.cancel_requested}));
                 };

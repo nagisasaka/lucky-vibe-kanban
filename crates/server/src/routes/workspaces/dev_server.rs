@@ -55,6 +55,7 @@ pub(crate) struct ManagedChange {
     start: bool,
     targets: ChangeTargets,
     failure: Option<String>,
+    effects_possible: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -135,27 +136,38 @@ async fn observe_target(
     let Ok(Some(process)) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await else {
         return (Confirmation::Unconfirmed, json!({"process_id":id}));
     };
+    let status = probe_target(deployment, &process, start)
+        .await
+        .unwrap_or(Confirmation::Unconfirmed);
+    (status, process_observation(&process))
+}
+
+async fn probe_target(
+    deployment: &DeploymentImpl,
+    process: &ExecutionProcess,
+    start: bool,
+) -> Result<Confirmation, ApiError> {
     let container = deployment.container();
-    let status = if process.status == ExecutionProcessStatus::Running {
-        match container.script_running(id).await {
-            Ok(Some(true)) if start => Confirmation::Reached,
-            Ok(Some(true)) => Confirmation::Pending,
-            Ok(Some(false)) if start => Confirmation::Failed,
+    Ok(if process.status == ExecutionProcessStatus::Running {
+        match container.script_running(process.id).await? {
+            Some(true) if start => Confirmation::Reached,
+            Some(true) => Confirmation::Pending,
+            Some(false) if start => Confirmation::Failed,
             _ => Confirmation::Unconfirmed,
         }
     } else {
-        match container.script_settled(id).await {
-            Ok(true) if start => Confirmation::Failed,
-            Ok(true) => Confirmation::Reached,
-            Ok(false) if !start => Confirmation::Pending,
+        match container.script_settled(process.id).await? {
+            true if start => Confirmation::Failed,
+            true => Confirmation::Reached,
+            false if !start => Confirmation::Pending,
             _ => Confirmation::Unconfirmed,
         }
-    };
-    (
-        status,
-        json!({"process_id":id,"session_id":process.session_id,"status":process.status,
-       "exit_code":process.exit_code,"started_at":process.started_at,"completed_at":process.completed_at}),
-    )
+    })
+}
+
+fn process_observation(process: &ExecutionProcess) -> Value {
+    json!({"process_id":process.id,"session_id":process.session_id,"status":process.status,
+        "exit_code":process.exit_code,"started_at":process.started_at,"completed_at":process.completed_at})
 }
 
 fn script_worktree(process: &ExecutionProcess) -> Option<&str> {
@@ -408,10 +420,10 @@ pub(crate) async fn status(
     for process in &processes {
         if process.status == ExecutionProcessStatus::Running {
             running_verified &=
-                deployment.container().script_running(process.id).await? == Some(true);
+                probe_target(deployment, process, true).await? == Confirmation::Reached;
         }
     }
-    let processes: Vec<_> = processes.into_iter().map(|p| json!({"process_id":p.id,"session_id":p.session_id,"status":p.status,"exit_code":p.exit_code,"started_at":p.started_at,"completed_at":p.completed_at})).collect();
+    let processes: Vec<_> = processes.iter().map(process_observation).collect();
     Ok(
         json!({"project_id":project,"workspace_id":workspace,"observed_at":chrono::Utc::now(),"state":if running_verified {"running"} else if running {"running_unconfirmed"} else if settled {"stopped"} else {"stopping_or_unconfirmed"},"process_tracking_settled":settled,"processes":processes,"observation":"managed process records; application readiness and health are not checked"}),
     )
@@ -427,16 +439,7 @@ pub(crate) async fn request_change(
     let _admission = services::services::integration_admission::MUTATIONS
         .lock()
         .await;
-    let mut targets = ChangeTargets::default();
-    let (_, failure) =
-        dispatch_change(deployment, project, workspace, start, Some(&mut targets)).await?;
-    Ok(ManagedChange {
-        project,
-        workspace,
-        start,
-        targets,
-        failure,
-    })
+    dispatch_change(deployment, project, workspace, start).await
 }
 
 async fn dispatch_change(
@@ -444,26 +447,23 @@ async fn dispatch_change(
     project: Uuid,
     workspace: Uuid,
     start: bool,
-    mut targets: Option<&mut ChangeTargets>,
-) -> Result<(bool, Option<String>), ApiError> {
+) -> Result<ManagedChange, ApiError> {
+    let mut targets = ChangeTargets::default();
     require_runtime_target(&deployment.db().pool, project, workspace).await?;
     let current = validate(deployment, workspace).await?;
     let mut failure = None;
     let mut effects_possible = false;
     let action: Result<(), ApiError> = async {
         if start {
-            let response = start_managed_observed(deployment, &current, &mut effects_possible, targets.as_deref_mut()).await?;
+            let response = start_managed_observed(deployment, &current, &mut effects_possible, Some(&mut targets)).await?;
             if !response.is_success() {
                 failure = response.message().map(str::to_owned);
             }
         } else {
             let _guard = lock(workspace).await;
             validate(deployment, workspace).await?;
-            let ids: Vec<Uuid> = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
-            if let Some(targets) = targets {
-                targets.stop_ids.clone_from(&ids);
-            }
-            for id in ids {
+            targets.stop_ids = sqlx::query_scalar("SELECT p.id FROM execution_processes p JOIN sessions s ON s.id=p.session_id WHERE s.workspace_id=? AND p.run_reason='devserver'").bind(workspace).fetch_all(&deployment.db().pool).await?;
+            for &id in &targets.stop_ids {
                 let Some(process) = ExecutionProcess::find_by_id(&deployment.db().pool, id).await? else { continue; };
                 if process.status != ExecutionProcessStatus::Running && deployment.container().script_settled(id).await? { continue; }
                 effects_possible = true;
@@ -484,37 +484,14 @@ async fn dispatch_change(
                 .to_owned(),
         );
     }
-    Ok((effects_possible, failure))
-}
-
-async fn change_admitted(
-    deployment: &DeploymentImpl,
-    project: Uuid,
-    workspace: Uuid,
-    start: bool,
-) -> Result<Value, ApiError> {
-    let (effects_possible, mut failure) =
-        dispatch_change(deployment, project, workspace, start, None).await?;
-    let mut observed = match status(deployment, project, workspace).await {
-        Ok(observed) => observed,
-        Err(error) if !effects_possible => return Err(error),
-        Err(_) => {
-            failure = Some(
-                "Managed DevServer observation unavailable; inspect current process state"
-                    .to_owned(),
-            );
-            json!({"project_id":project,"workspace_id":workspace,"state":"observation_unavailable","target_state_observed":false})
-        }
-    };
-    observed["requested_action"] = json!(if start { "start" } else { "stop" });
-    observed["target_state_observed"] =
-        json!(observed["state"] == if start { "running" } else { "stopped" });
-    observed["accepted"] = json!(failure.is_none());
-    observed["failure_reason"] = json!(failure);
-    if failure.is_some() {
-        observed["error"] = change_failure_diagnostic(effects_possible).value();
-    }
-    Ok(observed)
+    Ok(ManagedChange {
+        project,
+        workspace,
+        start,
+        targets,
+        failure,
+        effects_possible,
+    })
 }
 
 fn change_failure_diagnostic(effects_possible: bool) -> utils::mcp_error::Diagnostic {
@@ -567,7 +544,7 @@ async fn read(
         status(&d, t.project_id, w.id).await?,
     )))
 }
-// Middleware already holds MUTATIONS on these HTTP routes. Remote acquires it in change().
+// Middleware holds MUTATIONS for HTTP. MCP acquires it in request_change().
 async fn http_change(
     d: DeploymentImpl,
     w: Workspace,
@@ -575,10 +552,15 @@ async fn http_change(
     start: bool,
 ) -> Result<Json<utils::response::ApiResponse<Value>>, ApiError> {
     require_target(&d.db().pool, t.project_id, w.id).await?;
-    // Release-free variant is dispatched below; admission is held by the route middleware.
-    Ok(Json(utils::response::ApiResponse::success(
-        change_admitted(&d, t.project_id, w.id, start).await?,
-    )))
+    let change = dispatch_change(&d, t.project_id, w.id, start).await?;
+    let (_, mut observed) = change.observe(&d).await;
+    observed["observed_at"] = json!(chrono::Utc::now());
+    observed["observation"] =
+        json!("managed process records; application readiness and health are not checked");
+    if change.failure.is_some() {
+        observed["error"] = change_failure_diagnostic(change.effects_possible).value();
+    }
+    Ok(Json(utils::response::ApiResponse::success(observed)))
 }
 async fn start(
     Extension(w): Extension<Workspace>,

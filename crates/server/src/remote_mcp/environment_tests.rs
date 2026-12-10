@@ -724,32 +724,14 @@ async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
     let request = Uuid::new_v4();
     let input =
         json!({"request_id":request,"purpose":"Observe termination after TERM","identity":id});
-    let started = tokio::time::Instant::now();
     let reply = tokio::time::timeout(
         Duration::from_secs(35),
         http.call("runtime", "stop_process", input.clone()),
     )
     .await
     .unwrap();
-    let elapsed = started.elapsed();
-    println!(
-        "MCP stop deadline response: {elapsed:?}, margin to 35s client ceiling: {:?}",
-        Duration::from_secs(35) - elapsed
-    );
-    assert!(elapsed >= Duration::from_secs(30));
     assert_eq!(reply["isError"], true);
-    let value = &reply["structuredContent"];
-    assert_eq!(value["wait_status"], "timed_out");
-    assert_eq!(value["error"]["outcome"], "unknown");
-    assert_eq!(value["confirmation"], "not_reached");
-    assert_eq!(value["result"]["stopped"], false);
-    let text: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(&text, value);
-    let pending = http
-        .value("get_operation", json!({"request_id":request}))
-        .await;
-    assert_eq!(pending["operation_id"], value["operation_id"]);
-    assert_eq!(pending["status"], "running");
+    assert_eq!(reply["structuredContent"]["wait_status"], "timed_out");
     assert_eq!(
         http.value(
             "observe_process",
@@ -760,12 +742,20 @@ async fn stop_process_deadline_reports_live_process_and_preserves_receipt() {
     );
     let forced = http.value("stop_process", json!({"request_id":Uuid::new_v4(),"purpose":"Clean up the fixture process","identity":id,"force":true})).await;
     assert_eq!(forced["result"]["stopped"], true);
+    let saved = http
+        .call("runtime", "get_operation", json!({"request_id":request}))
+        .await;
+    let settled = &saved["structuredContent"];
+    assert_eq!(settled["status"], "uncertain");
+    assert_eq!(settled["result"]["confirmation"], "not_reached");
+    assert_eq!(settled["result"]["stopped"], false);
     let replay = http.call("runtime", "stop_process", input).await;
-    assert_eq!(replay["isError"], false);
-    let settled = &replay["structuredContent"];
-    assert_eq!(settled["operation_id"], value["operation_id"]);
-    assert_eq!(settled["status"], "succeeded");
-    assert_eq!(settled["result"]["stopped"], true);
-
+    assert_eq!(replay["isError"], true);
+    assert_eq!(
+        replay["structuredContent"]["operation_id"],
+        settled["operation_id"]
+    );
+    assert_eq!(replay["structuredContent"]["status"], "uncertain");
+    assert_eq!(replay["structuredContent"]["result"], settled["result"]);
     provider.abort();
 }

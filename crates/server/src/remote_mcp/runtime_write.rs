@@ -17,7 +17,7 @@ use uuid::Uuid;
 use super::{
     Remote,
     auth::Principal,
-    operations::{Observation, Operations},
+    operations::{self, Observation},
     questions::Kind,
     read::{arguments, definition},
 };
@@ -118,8 +118,7 @@ pub(super) trait RuntimeActions: Send + Sync {
         _project: Uuid,
         _workspace: Uuid,
         _start: bool,
-        _operations: &Operations,
-        _operation: Uuid,
+        _deadline: tokio::time::Instant,
     ) -> Result<(&'static str, Value), ApiError> {
         Err(ApiError::Conflict("DevServer runtime unavailable".into()))
     }
@@ -230,21 +229,19 @@ impl RuntimeActions for ExistingRuntime {
         project: Uuid,
         workspace: Uuid,
         start: bool,
-        operations: &Operations,
-        operation: Uuid,
+        deadline: tokio::time::Instant,
     ) -> Result<(&'static str, Value), ApiError> {
         use crate::routes::workspaces::dev_server::{Confirmation, request_change};
         let change = request_change(&self.0, project, workspace, start).await?;
-        Ok(operations
-            .confirm(operation, || async {
-                match change.observe(&self.0).await {
-                    (Confirmation::Reached, value) => Observation::Reached(value),
-                    (Confirmation::Pending, value) => Observation::Pending(value),
-                    (Confirmation::Unconfirmed, value) => Observation::Unconfirmed(value),
-                    (Confirmation::Failed, value) => Observation::Failed(value),
-                }
-            })
-            .await)
+        Ok(operations::confirm(deadline, || async {
+            match change.observe(&self.0).await {
+                (Confirmation::Reached, value) => Observation::Reached(value),
+                (Confirmation::Pending, value) => Observation::Pending(value),
+                (Confirmation::Unconfirmed, value) => Observation::Unconfirmed(value),
+                (Confirmation::Failed, value) => Observation::Failed(value),
+            }
+        })
+        .await)
     }
 
     async fn archive_scripts_settled(&self, workspace: Uuid) -> Result<bool, ApiError> {
@@ -264,13 +261,6 @@ impl RuntimeActions for ExistingRuntime {
 
     async fn prepare_change(&self, target: &Target, kind: Change) -> Result<Change, ApiError> {
         if let Change::Continue(overrides) = &kind {
-            if self
-                .0
-                .queued_message_service()
-                .has_queued(target.session_id)
-            {
-                return Err(ApiError::FollowUpRejected(sessions::FOLLOW_UP_QUEUE_EXISTS));
-            }
             let pool = &self.0.db().pool;
             let saved = sessions::executor_config::read_executor_config(pool, target.session_id)
                 .await?
@@ -498,7 +488,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         ),
         definition::<ContinueArgs>(
             "continue_session",
-            "Continue the selected latest finished run in the same Session/native conversation. The response waits up to 30 seconds for the next Run's admission outcome and returns its ID on acceptance. The Run completes separately. Check get_operation with the original request_id and inspect the Session if admission is unconfirmed. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
+            "Continue the selected latest finished run in the same Session/native conversation. After target and permission checks, the response waits up to 30 seconds for the next Run's admission outcome and returns its ID on acceptance. The Run completes separately. Check get_operation with the original request_id and inspect the Session if admission is unconfirmed. overrides apply to the next run only; omitted fields retain saved values, null clears an override. Engine changes require a new Session. Review investigates and reports. TODO allows REVIEW only, including while a TODO REVIEW is temporarily In Progress. Codex Plan ends with a plan. Select Code or Goal and supply explicit implementation instructions for a later Run. Never stops a running run or bypasses a queue.",
         ),
         definition::<AnswerArgs>(
             "answer_question",
@@ -648,7 +638,6 @@ pub(super) async fn call(
             }
             let kind = match dispatch.prepare_change(&target, kind).await {
                 Ok(kind) => kind,
-                Err(ApiError::FollowUpRejected(rejection)) => return follow_up_failure(rejection),
                 Err(error) => {
                     let message = match &error {
                         ApiError::BadRequest(message) => message.as_str(),
@@ -677,7 +666,15 @@ pub(super) async fn call(
         };
         if name == "continue_session" {
             return remote
-                .submit_confirmed(&actor, request_id, project, name, input, targets, execute)
+                .submit_confirmed(
+                    &actor,
+                    request_id,
+                    project,
+                    name,
+                    input,
+                    targets,
+                    move |id, _| execute(id),
+                )
                 .await;
         }
         remote

@@ -652,19 +652,8 @@ async fn exercise(deployment: &DeploymentImpl, instance: &std::path::Path) -> an
                 crate::remote_mcp::integration_write_tests::exercise_cancel(&deployment, &run).await
             });
             tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                // Let admission and the first progress write finish before this
-                // fixture acts as the worker and writes its lifecycle events.
-                let mut accepted = false;
-                while !accepted {
-                    accepted = sqlx::query_scalar::<_, bool>(
-                        "SELECT EXISTS(SELECT 1 FROM remote_mcp_operations
-                          WHERE operation='cancel_auto_merge' AND status='running'
-                            AND json_extract(targets,'$.auto_merge_id')=?
-                            AND json_extract(result,'$.confirmation')='not_reached')",
-                    )
-                    .bind(id.to_string())
-                    .fetch_one(pool)
-                    .await?;
+                // The fixture worker acts after the Integration accepts cancellation.
+                while !IntegrationRun::find(pool, id).await?.cancel_requested {
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
                 anyhow::Ok(())

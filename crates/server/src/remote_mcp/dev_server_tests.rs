@@ -240,25 +240,11 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let catalog=rpc(&mut stdin,&mut lines,2,"tools/list",json!({})).await?;
             for name in ["control_dev_server","get_workspace"] {ensure!(catalog["tools"].as_array().unwrap().iter().any(|t|t["name"]==name));}
             let key=Uuid::new_v4();
-            let mut prior_operation_id = Value::Null;
-            if std::env::var("LVK_DEV_SERVER_MEASURE_DEADLINE").as_deref() == Ok("1") {
-                let held=crate::routes::workspaces::dev_server::lock(target.workspace_id).await;
-                let waiting=tokio::time::Instant::now();
-                let timed_out=rpc(&mut stdin,&mut lines,7,"tools/call",json!({"name":"control_dev_server","arguments":start_args(key)})).await?;
-                let elapsed=waiting.elapsed();
-                println!("stdio DevServer deadline response: {elapsed:?}, margin to 35s fixture ceiling: {:?}", Duration::from_secs(35).saturating_sub(elapsed));
-                let receipt=&timed_out["structuredContent"];
-                ensure!(timed_out["isError"]==true && receipt["wait_status"]=="timed_out" && receipt["error"]["outcome"]=="unknown", "{timed_out}");
-                ensure!(receipt["status"]=="running" && receipt["confirmation"]=="unconfirmed", "{receipt}");
-                prior_operation_id=receipt["operation_id"].clone();
-                drop(held);
-            }
             let starting=tokio::time::Instant::now();
             let receipt=rpc(&mut stdin,&mut lines,3,"tools/call",json!({"name":"control_dev_server","arguments":start_args(key)})).await?;
             println!("stdio DevServer confirmed startup: {:?}", starting.elapsed());
             ensure!(receipt["isError"]!=true,"{receipt}");
             ensure!(receipt["structuredContent"]["status"]=="succeeded", "{receipt}");
-            ensure!(prior_operation_id.is_null() || receipt["structuredContent"]["operation_id"]==prior_operation_id);
             let saved=rpc(&mut stdin,&mut lines,6,"tools/call",json!({"name":"get_operation","arguments":{"request_id":key}})).await?;
             ensure!(saved["structuredContent"]["operation_id"]==receipt["structuredContent"]["operation_id"]);
             let started=&receipt["structuredContent"]["result"];
@@ -296,6 +282,13 @@ async fn isolated_dev_server_stdio_remote_and_ui() -> anyhow::Result<()> {
             let evidence = &partial["structuredContent"];
             ensure!(partial["isError"]==true && evidence["status"]=="failed" && evidence["error"]["outcome"]=="failed", "{partial}");
             ensure!(evidence["result"]["partial"]==true && evidence["result"]["processes"].as_array().unwrap().len()==2, "{evidence}");
+            let ui_partial: Value = reqwest::Client::new()
+                .post(format!("http://{address}/api/workspaces/{}/managed-dev-server/start?project_id={}",target.workspace_id,target.project_id))
+                .header("x-lvk-internal-token",token.trim()).header("x-lvk-csrf","local")
+                .send().await?.error_for_status()?.json().await?;
+            ensure!(ui_partial["data"]["target_state_observed"]==false
+                && ui_partial["data"]["partial"]==true
+                && ui_partial["data"]["processes"]==evidence["result"]["processes"], "{ui_partial}");
             sqlx::query("DELETE FROM workspace_repos WHERE workspace_id=? AND repo_id=?")
                 .bind(target.workspace_id).bind(second.id).execute(&deployment.db().pool).await?;
             let stop_request=Uuid::new_v4();

@@ -1,12 +1,5 @@
 //! Durable admission receipts. The caller schedules a domain operation only
 //! when `admit` reports a new reservation. Unknown outcomes are never replayed.
-use std::cell::RefCell;
-
-use rmcp::{
-    RoleServer,
-    model::{CallToolRequestParams, CallToolResult},
-    service::RequestContext,
-};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -15,97 +8,7 @@ use tokio::time::{Duration, Instant, sleep, timeout_at};
 use uuid::Uuid;
 
 const SYNC_WAIT: Duration = Duration::from_secs(30);
-const CONFIRMATION_WINDOW: Duration = Duration::from_secs(30);
 const OBSERVATION_INTERVAL: Duration = Duration::from_millis(100);
-const BACKGROUND_INTERVAL: Duration = Duration::from_secs(5);
-
-tokio::task_local! {
-    pub(super) static SYNC_CALL: SyncCall;
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    static CONFIRMATION_OVERRIDE: Duration;
-}
-
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(super) struct SyncTiming {
-    pub response: Duration,
-    pub confirmation: Duration,
-}
-
-/// State owned by the MCP caller. Domain execution receives neither this
-/// response deadline nor its mutable progress view.
-pub(super) struct SyncCall {
-    pub deadline: Instant,
-    operation: String,
-    request: RefCell<(Option<Uuid>, Option<String>)>,
-    receipt: RefCell<Option<Receipt>>,
-    #[cfg(test)]
-    confirmation_override: Option<Duration>,
-}
-
-impl SyncCall {
-    pub(super) fn new(
-        request: &CallToolRequestParams,
-        started: Instant,
-        _context: &RequestContext<RoleServer>,
-    ) -> Option<Self> {
-        state_tool(&request.name)?;
-        let request_id = request
-            .arguments
-            .as_ref()
-            .and_then(|args| args.get("request_id"))
-            .and_then(Value::as_str)
-            .and_then(|value| value.parse().ok());
-        #[cfg(test)]
-        let timing = _context
-            .extensions
-            .get::<http::request::Parts>()
-            .and_then(|parts| parts.extensions.get::<SyncTiming>());
-        #[cfg(test)]
-        let wait = timing.map_or(SYNC_WAIT, |timing| timing.response);
-        #[cfg(not(test))]
-        let wait = SYNC_WAIT;
-        Some(Self {
-            deadline: started + wait,
-            operation: request.name.to_string(),
-            request: RefCell::new((request_id, None)),
-            receipt: RefCell::new(None),
-            #[cfg(test)]
-            confirmation_override: timing.map(|timing| timing.confirmation),
-        })
-    }
-
-    pub(super) fn resolve_request(&self, args: &Value, key: Option<String>) {
-        let request_id = args["request_id"]
-            .as_str()
-            .and_then(|value| value.parse().ok());
-        self.request.replace((request_id, key));
-    }
-
-    pub(super) fn timeout_result(&self, remote: &super::Remote) -> CallToolResult {
-        let (request, key) = self.request.take();
-        let mut value = self.receipt.take().map_or_else(
-            || {
-                let mut value = json!({"operation": self.operation});
-                if let Some(id) = request {
-                    value["request_id"] = json!(id);
-                }
-                value
-            },
-            |receipt| remote.receipt_value(receipt),
-        );
-        if let Some(key) = key {
-            value["request_key"] = json!(key);
-        }
-        mark_timeout(&mut value, &self.operation);
-        let mut result = CallToolResult::structured(value);
-        result.is_error = Some(true);
-        result
-    }
-}
 
 fn mark_timeout(value: &mut Value, operation: &str) {
     value["wait_status"] = json!("timed_out");
@@ -144,22 +47,36 @@ pub(super) enum Observation {
     Failed(Value),
 }
 
-pub(super) fn success_confirmed(operation: &str, result: &Value) -> bool {
-    match operation {
-        "continue_session" => result["execution_accepted"] == true && result["run_id"].is_string(),
-        "cancel_run" => result["termination_confirmed"] == true,
-        "control_goal" => {
-            result["goal_transition_confirmed"] == true
-                || (result["action"] == "resume" && result["instruction_accepted"] == true)
-                || (result["execution_accepted"] == true && result["run_id"].is_string())
+/// Read the pinned target until its outcome is known or the caller's wait ends.
+pub(super) async fn confirm<F, Fut>(deadline: Instant, mut observe: F) -> (&'static str, Value)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Observation>,
+{
+    let mut last = json!({"confirmation":"unconfirmed"});
+    while Instant::now() < deadline {
+        let Ok(observation) = timeout_at(deadline, observe()).await else {
+            break;
+        };
+        if Instant::now() >= deadline {
+            break;
         }
-        "cancel_auto_merge" => {
-            result["cancellation_complete"] == true && result["reservations_released"] == true
+        let (value, confirmation) = match observation {
+            Observation::Reached(value) => return ("succeeded", value),
+            Observation::Failed(value) => return ("failed", value),
+            Observation::Pending(value) => (value, "not_reached"),
+            Observation::Unconfirmed(value) => (value, "unconfirmed"),
+        };
+        last = value;
+        last["confirmation"] = json!(confirmation);
+        // Finish with the last observation when there is no time for another poll.
+        if Instant::now() + OBSERVATION_INTERVAL >= deadline {
+            break;
         }
-        "stop_process" => result["stopped"] == true,
-        "control_dev_server" => result["operation_confirmed"] == true,
-        _ => true,
+        sleep(OBSERVATION_INTERVAL).await;
     }
+    last["code"] = json!("confirmation_incomplete");
+    ("uncertain", last)
 }
 
 // If domain completion cannot be persisted, keep that uncertainty visible in
@@ -176,7 +93,7 @@ pub(crate) struct Operations {
     pub process_instance: Uuid,
 }
 
-#[derive(Clone, FromRow, Serialize)]
+#[derive(FromRow, Serialize)]
 pub(crate) struct Receipt {
     pub id: Uuid,
     pub request_id: Uuid,
@@ -304,24 +221,51 @@ impl Operations {
         .await
     }
 
-    /// Follow the durable receipt from either a first submission or a replay.
-    /// The supplied admission future must hand ownership to the operation store.
-    async fn wait_for_receipt(
+    #[allow(clippy::too_many_arguments)]
+    async fn submit_and_wait_until<F, Fut>(
         &self,
         principal: &str,
-        request_id: Uuid,
+        request: Uuid,
+        project: impl Into<Option<Uuid>>,
+        name: &str,
+        input: Value,
+        targets: Value,
         deadline: Instant,
-        submit: impl Future<Output = anyhow::Result<Receipt>>,
-    ) -> anyhow::Result<(Option<Receipt>, bool)> {
+        execute: F,
+    ) -> anyhow::Result<(Option<Receipt>, bool)>
+    where
+        F: FnOnce(Uuid, Instant) -> Fut + Send + 'static,
+        Fut: Future<Output = (&'static str, Value)> + Send + 'static,
+    {
+        let submit = self.submit_and_wait(
+            principal.to_owned(),
+            request,
+            project,
+            name.to_owned(),
+            input,
+            targets,
+            move |id| async move {
+                let outcome = execute(id, deadline).await;
+                // Admission owns the action after disconnect or timeout.
+                // Only the observation loop carries evidence from before the deadline.
+                if Instant::now() >= deadline && outcome.1["code"] != "confirmation_incomplete" {
+                    (
+                        "uncertain",
+                        json!({"code":"confirmation_incomplete","confirmation":"unconfirmed"}),
+                    )
+                } else {
+                    outcome
+                }
+            },
+        );
         let Ok(receipt) = timeout_at(deadline, submit).await else {
             return Ok((None, true));
         };
         let mut receipt = receipt?;
         while matches!(receipt.status.as_str(), "accepted" | "running") {
-            let _ = SYNC_CALL.try_with(|call| call.receipt.replace(Some(receipt.clone())));
             match timeout_at(deadline, async {
                 sleep(OBSERVATION_INTERVAL).await;
-                self.by_request(principal, request_id).await
+                self.by_request(principal, request).await
             })
             .await
             {
@@ -331,58 +275,6 @@ impl Operations {
             }
         }
         Ok((Some(receipt), false))
-    }
-
-    /// Confirm only the work already dispatched by the receipt owner. Once
-    /// the fast confirmation window expires, retain the receipt and its target
-    /// evidence and switch to less frequent, individually bounded observations.
-    pub(super) async fn confirm<F, Fut>(&self, id: Uuid, mut observe: F) -> (&'static str, Value)
-    where
-        F: FnMut() -> Fut,
-        Fut: Future<Output = Observation>,
-    {
-        #[cfg(test)]
-        let window = CONFIRMATION_OVERRIDE
-            .try_with(|window| *window)
-            .unwrap_or(CONFIRMATION_WINDOW);
-        #[cfg(not(test))]
-        let window = CONFIRMATION_WINDOW;
-        let fast_until = Instant::now() + window;
-        let mut saved = Value::Null;
-        loop {
-            let now = Instant::now();
-            let probe_deadline = if now < fast_until {
-                fast_until
-            } else {
-                now + window
-            };
-            if let Ok(observation) = timeout_at(probe_deadline, observe()).await {
-                let (mut value, confirmation) = match observation {
-                    Observation::Reached(value) => return ("succeeded", value),
-                    Observation::Failed(value) => return ("failed", value),
-                    Observation::Pending(value) => (value, "not_reached"),
-                    Observation::Unconfirmed(value) => (value, "unconfirmed"),
-                };
-                value["confirmation"] = json!(confirmation);
-                if value != saved {
-                    let mut progress = value.clone();
-                    progress["observed_at"] = json!(chrono::Utc::now());
-                    let stored = timeout_at(probe_deadline, sqlx::query(
-                        "UPDATE remote_mcp_operations SET result=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND process_instance=? AND status='running'",
-                    ).bind(progress.to_string()).bind(id).bind(self.process_instance).execute(&self.pool)).await;
-                    if matches!(stored, Ok(Ok(_))) {
-                        saved = value;
-                    }
-                }
-            }
-            let now = Instant::now();
-            let interval = if now < fast_until {
-                OBSERVATION_INTERVAL.min(fast_until - now)
-            } else {
-                BACKGROUND_INTERVAL.min(window)
-            };
-            sleep(interval).await;
-        }
     }
 
     #[allow(
@@ -409,11 +301,6 @@ impl Operations {
         // Owned admission deliberately survives the HTTP request. Preserve the
         // verified actor across both spawned tasks for domain write attribution.
         let access_actor = server_access::ACTOR.try_with(Clone::clone).ok();
-        #[cfg(test)]
-        let confirmation_override = SYNC_CALL
-            .try_with(|call| call.confirmation_override)
-            .ok()
-            .flatten();
         tokio::spawn(async move {
             let admitted = store
                 .admit(
@@ -452,22 +339,14 @@ impl Operations {
                 None
             };
             // A panic is an unknown domain outcome, never permission to replay.
-            let execute = async move {
+            let result = tokio::spawn(async move {
                 if let Some(actor) = access_actor {
                     server_access::ACTOR.scope(actor, execute(id)).await
                 } else {
                     execute(id).await
                 }
-            };
-            #[cfg(test)]
-            let execute = async move {
-                if let Some(window) = confirmation_override {
-                    CONFIRMATION_OVERRIDE.scope(window, execute).await
-                } else {
-                    execute.await
-                }
-            };
-            let result = tokio::spawn(execute).await;
+            })
+            .await;
             let (status, result) = result.unwrap_or_else(|_| ("uncertain", serde_json::json!({"message":"Operation outcome unavailable; inspect its targets before any new request"})));
             if store.finish(id, status, &result).await.is_err() {
                 SETTLEMENT_UNCERTAIN
@@ -567,22 +446,6 @@ impl Operations {
             && matches!(receipt.status.as_str(), "accepted" | "running")
         {
             receipt.status = "uncertain".into();
-        }
-        if receipt.status == "succeeded"
-            && state_tool(&receipt.operation).is_some()
-            && let Some(mut result) = receipt
-                .result
-                .as_deref()
-                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                .filter(Value::is_object)
-            && !success_confirmed(&receipt.operation, &result)
-        {
-            // An earlier contract may have settled a receipt at admission.
-            // Preserve its evidence, but require confirmation at read time.
-            receipt.status = "uncertain".into();
-            result["confirmation"] = json!("unconfirmed");
-            result["code"] = json!("completion_evidence_unavailable");
-            receipt.result = Some(result.to_string());
         }
         // Archive receipts predate the shared diagnostic contract and may contain
         // raw filesystem/SQL errors. Project at read time without rewriting the
@@ -695,34 +558,21 @@ impl super::Remote {
         execute: F,
     ) -> anyhow::Result<Value>
     where
-        F: FnOnce(Uuid) -> Fut + Send + 'static,
+        F: FnOnce(Uuid, Instant) -> Fut + Send + 'static,
         Fut: Future<Output = (&'static str, Value)> + Send + 'static,
     {
-        let deadline = SYNC_CALL
-            .try_with(|call| call.deadline)
-            .unwrap_or_else(|_| Instant::now() + SYNC_WAIT);
-        let mut value = json!({"request_id":request, "operation":name});
-        if Instant::now() >= deadline {
-            mark_timeout(&mut value, name);
-            return Ok(value);
-        }
-        let operations = self.operations();
-        let submit = operations.submit(
-            principal.to_owned(),
-            request,
-            project,
-            name.to_owned(),
-            input,
-            targets,
-            execute,
-        );
-        let (receipt, timed_out) = operations
-            .wait_for_receipt(principal, request, deadline, submit)
+        let deadline = Instant::now() + SYNC_WAIT;
+        let (receipt, timed_out) = self
+            .operations()
+            .submit_and_wait_until(
+                principal, request, project, name, input, targets, deadline, execute,
+            )
             .await?;
-        if let Some(receipt) = receipt {
-            value = self.receipt_value(receipt);
-        }
-        if timed_out {
+        let mut value = receipt.map_or_else(
+            || json!({"request_id":request, "operation":name}),
+            |receipt| self.receipt_value(receipt),
+        );
+        if timed_out || value["result"]["code"] == "confirmation_incomplete" {
             mark_timeout(&mut value, name);
         }
         Ok(value)
@@ -767,165 +617,60 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn confirmed_wait_survives_timeout_and_rejoins_the_same_execution() {
+    async fn timed_out_operation_continues_without_saving_late_success_or_reexecuting() {
         let (store, project) = isolated_store().await;
         let request = Uuid::new_v4();
         let (release, finish) = tokio::sync::oneshot::channel();
-        let submit = store.submit(
-            "owner".into(),
+        let submit = store.submit_and_wait_until(
+            "owner",
             request,
             project,
-            "stop_process".into(),
+            "stop_process",
             json!({}),
             json!({}),
-            move |_| async move {
+            Instant::now() + Duration::from_millis(100),
+            move |_, _| async move {
                 finish.await.unwrap();
                 ("succeeded", json!({"stopped":true}))
             },
         );
-        let (first, timed_out) = store
-            .wait_for_receipt(
-                "owner",
-                request,
-                Instant::now() + Duration::from_millis(300),
-                submit,
-            )
-            .await
-            .unwrap();
-        assert!(timed_out);
-        let first = first.unwrap();
+        assert!(submit.await.unwrap().1);
+        let first = store.by_request("owner", request).await.unwrap();
         assert_eq!(first.status, "running");
+        release.send(()).unwrap();
 
-        let wrong = store.submit(
-            "owner".into(),
-            request,
-            project,
-            "stop_process".into(),
-            json!({"force":true}),
-            json!({}),
-            |_| async { panic!("changed input was executed") },
-        );
-        assert!(
-            store
-                .wait_for_receipt(
-                    "owner",
-                    request,
-                    Instant::now() + Duration::from_secs(3),
-                    wrong
-                )
-                .await
-                .is_err()
-        );
-
-        let replay = || {
-            store.submit(
-                "owner".into(),
+        let (receipt, timed_out) = store
+            .submit_and_wait_until(
+                "owner",
                 request,
                 project,
-                "stop_process".into(),
+                "stop_process",
                 json!({}),
                 json!({}),
-                |_| async { panic!("duplicate execution") },
-            )
-        };
-        let wait = || {
-            store.wait_for_receipt(
-                "owner",
-                request,
                 Instant::now() + Duration::from_secs(3),
-                replay(),
-            )
-        };
-        let (a, b, ()) = tokio::join!(wait(), wait(), async {
-            sleep(Duration::from_millis(30)).await;
-            assert_eq!(
-                store.by_request("owner", request).await.unwrap().status,
-                "running"
-            );
-            release.send(()).unwrap();
-        });
-        for result in [a, b] {
-            let (receipt, timed_out) = result.unwrap();
-            let receipt = receipt.unwrap();
-            assert!(!timed_out);
-            assert_eq!(receipt.id, first.id);
-            assert_eq!(receipt.status, "succeeded");
-        }
-    }
-
-    #[tokio::test]
-    async fn confirmed_wait_can_expire_before_admission_without_cancelling_it() {
-        let (store, project) = isolated_store().await;
-        let request = Uuid::new_v4();
-        let held = store.pool.acquire().await.unwrap();
-        let submit = store.submit(
-            "owner".into(),
-            request,
-            project,
-            "cancel_run".into(),
-            json!({}),
-            json!({}),
-            |_| async { ("succeeded", json!({"termination_confirmed":true})) },
-        );
-        let (receipt, timed_out) = store
-            .wait_for_receipt(
-                "owner",
-                request,
-                Instant::now() + Duration::from_millis(20),
-                submit,
+                |_, _| async { panic!("duplicate execution") },
             )
             .await
             .unwrap();
-        assert!(timed_out && receipt.is_none());
-        drop(held);
-
-        let replay = store.submit(
-            "owner".into(),
-            request,
-            project,
-            "cancel_run".into(),
-            json!({}),
-            json!({}),
-            |_| async { panic!("the admission owner was lost") },
-        );
-        let (receipt, timed_out) = store
-            .wait_for_receipt(
-                "owner",
-                request,
-                Instant::now() + Duration::from_secs(3),
-                replay,
-            )
-            .await
-            .unwrap();
+        let receipt = receipt.unwrap();
         assert!(!timed_out);
-        assert_eq!(receipt.unwrap().status, "succeeded");
+        assert_eq!(receipt.id, first.id);
+        assert_eq!(receipt.status, "uncertain");
+        let result: Value = serde_json::from_str(&receipt.result.unwrap()).unwrap();
+        assert_eq!(result["confirmation"], "unconfirmed");
+        assert!(result["stopped"].is_null());
     }
 
     #[tokio::test]
-    async fn historical_stop_acknowledgement_is_not_confirmed_exit() {
-        let (store, project) = isolated_store().await;
-        let request = Uuid::new_v4();
-        let receipt = store
-            .submit_and_wait(
-                "owner".into(),
-                request,
-                project,
-                "stop_process".into(),
-                json!({}),
-                json!({}),
-                |_| async { ("succeeded", json!({"stop_requested":true,"stopped":false})) },
-            )
-            .await
-            .unwrap();
-        assert_eq!(receipt.status, "uncertain");
-        let stored: String =
-            sqlx::query_scalar("SELECT status FROM remote_mcp_operations WHERE id=?")
-                .bind(receipt.id)
-                .fetch_one(&store.pool)
-                .await
-                .unwrap();
-        assert_eq!(stored, "succeeded");
-        assert!(store.by_request("other", request).await.is_err());
+    async fn finite_observation_returns_the_last_evidence() {
+        let deadline = Instant::now() + Duration::from_millis(30);
+        let (status, result) = confirm(deadline, || async {
+            Observation::Pending(json!({"stopped":false}))
+        })
+        .await;
+        assert_eq!(status, "uncertain");
+        assert_eq!(result["confirmation"], "not_reached");
+        assert_eq!(result["stopped"], false);
     }
 
     #[tokio::test]
