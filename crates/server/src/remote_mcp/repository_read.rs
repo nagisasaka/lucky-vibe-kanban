@@ -12,11 +12,7 @@ pub(super) fn tools() -> Vec<rmcp::model::Tool> {
         "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
     )]
 }
-pub(super) async fn call(
-    remote: &Remote,
-    args: Value,
-    cancellation: tokio_util::sync::CancellationToken,
-) -> anyhow::Result<Value> {
+pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
     let request: QueryRequest = arguments(args)?;
     let project = match &request {
         QueryRequest::Project(request) => Some(request.project_id),
@@ -25,8 +21,7 @@ pub(super) async fn call(
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
-    let value =
-        crate::repository_read::query_cancellable(&remote.pool, request, cancellation).await?;
+    let value = crate::repository_read::query(&remote.pool, request).await?;
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
@@ -46,10 +41,6 @@ pub(super) mod tests {
     use uuid::Uuid;
 
     use super::{Remote, *};
-
-    async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
-        super::call(remote, args, tokio_util::sync::CancellationToken::new()).await
-    }
 
     fn git(root: &Path, args: &[&str]) {
         let output = Command::new("git")
@@ -231,88 +222,6 @@ pub(super) mod tests {
         );
     }
     #[tokio::test]
-    async fn repository_read_http_disconnect_cancels_the_detached_handler() {
-        use std::{sync::Arc, time::Duration};
-
-        use axum::{Extension, Router};
-        use rmcp::{
-            ErrorData, RoleServer, ServerHandler,
-            model::{CallToolRequestParams, CallToolResult},
-            service::RequestContext,
-            transport::streamable_http_server::{
-                StreamableHttpServerConfig, StreamableHttpService,
-                session::local::LocalSessionManager,
-            },
-        };
-        use tokio::{io::AsyncWriteExt, sync::Notify};
-
-        #[derive(Clone)]
-        struct Probe {
-            started: Arc<Notify>,
-            cancelled: Arc<Notify>,
-        }
-
-        impl ServerHandler for Probe {
-            async fn call_tool(
-                &self,
-                _request: CallToolRequestParams,
-                context: RequestContext<RoleServer>,
-            ) -> Result<CallToolResult, ErrorData> {
-                let token = super::super::repository_request_cancellation(&context);
-                self.started.notify_one();
-                token.cancelled().await;
-                self.cancelled.notify_one();
-                Ok(CallToolResult::structured(json!({})))
-            }
-        }
-
-        let probe = Probe {
-            started: Arc::new(Notify::new()),
-            cancelled: Arc::new(Notify::new()),
-        };
-        let service: StreamableHttpService<Probe, LocalSessionManager> = {
-            let probe = probe.clone();
-            StreamableHttpService::new(
-                move || Ok(probe.clone()),
-                Default::default(),
-                StreamableHttpServerConfig::default()
-                    .with_stateful_mode(false)
-                    .with_json_response(true),
-            )
-        };
-        let app = Router::new()
-            .nest_service("/mcp", service)
-            .layer(axum::middleware::from_fn_with_state(
-                String::new(),
-                super::super::require_operation_scope,
-            ))
-            .layer(Extension(super::super::Principal {
-                subject: "fixture".into(),
-                scopes: ["lvk:read".into()].into(),
-            }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
-            "params":{"name":"query_repository","arguments":{}}});
-        let body = request.to_string();
-        client.write_all(format!(
-            "POST /mcp HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2025-03-26\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len(),
-        ).as_bytes()).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(2), probe.started.notified())
-            .await
-            .unwrap();
-
-        drop(client);
-        tokio::time::timeout(Duration::from_secs(2), probe.cancelled.notified())
-            .await
-            .expect("disconnect must reach the detached worker before its timeout");
-        server.abort();
-    }
-
-    #[tokio::test]
     async fn repository_read_remote_and_native_share_schema_and_paging() {
         use axum::{
             body::{Body, to_bytes},
@@ -320,13 +229,7 @@ pub(super) mod tests {
         };
         use tower::ServiceExt;
 
-        let (repo, fixture, ids) = fixture().await;
-        let text = "é🐱\t\u{1f}".repeat(16_000);
-        fs::write(repo.path().join("wide.txt"), &text).unwrap();
-        git(repo.path(), &["switch", "main"]);
-        git(repo.path(), &["add", "wide.txt"]);
-        git(repo.path(), &["commit", "-m", "wide line"]);
-
+        let (_repo, fixture, ids) = fixture().await;
         let (mut remote, auth, provider) = super::super::tests::fixture().await;
         remote.pool = fixture.pool.clone();
         let external = super::super::environment_tests::serve(remote, auth).await;
@@ -389,7 +292,7 @@ pub(super) mod tests {
         let mut request = json!({
             "project_id":ids["project_id"],"repository_id":ids["repository_id"],
             "target":{"mode":"commit","ref":"main"},
-            "operation":{"kind":"read","path":"wide.txt","start_line":1,"end_line":201}
+            "operation":{"kind":"list"},"limit":1
         });
         for page in 0..2 {
             let native = native_rpc(
@@ -413,9 +316,8 @@ pub(super) mod tests {
             ] {
                 assert_eq!(result[field], remote["structuredContent"][field], "{field}");
             }
-            assert!(result.to_string().len() <= git::repository_read::OUTPUT);
             if page == 0 {
-                assert_eq!(result["stop_reason"], "output_byte_limit");
+                assert_eq!(result["stop_reason"], "item_limit");
                 request["cursor"] = json!(result["next_cursor"].as_str().unwrap());
             }
         }
@@ -456,7 +358,7 @@ pub(super) mod tests {
             read["description"]
                 .as_str()
                 .unwrap()
-                .contains("UTF-8 byte span")
+                .contains("original_line_bytes")
         );
     }
 }

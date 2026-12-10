@@ -6,7 +6,6 @@ use db::models::{repo::Repo, workspace::Workspace, workspace_repo::WorkspaceRepo
 use git::repository_read::{self as engine, QueryRequest, Request, Target};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tokio_util::sync::CancellationToken;
 
 async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(String, String)>)> {
     let mut branches = None;
@@ -63,16 +62,6 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(
     Ok((path, branches))
 }
 pub(crate) async fn query(pool: &SqlitePool, request: QueryRequest) -> Result<Value> {
-    query_cancellable(pool, request, CancellationToken::new()).await
-}
-
-pub(crate) async fn query_cancellable(
-    pool: &SqlitePool,
-    request: QueryRequest,
-    cancellation: CancellationToken,
-) -> Result<Value> {
-    let cancellation = cancellation.child_token();
-    let _cancel_on_drop = cancellation.clone().drop_guard();
     let (request, root, source) = match request {
         QueryRequest::Project(request) => {
             let registration = root(pool, &request).await?;
@@ -86,28 +75,13 @@ pub(crate) async fn query_cancellable(
         }
     };
 
-    let mut metadata = match &source {
-        Some(source) => json!({"source":source}),
-        None => json!({"project_id":request.project_id,"repository_id":request.repository_id}),
-    };
-    // Reserve a full nanosecond timestamp before the engine budgets any rows.
-    metadata["observed_at"] = json!("0000-00-00T00:00:00.000000000Z");
-    let metadata_bytes = metadata.to_string().len();
     let owned_root = root.clone();
     let owned_request = request.clone();
-    let worker_cancel = cancellation.clone();
-    let mut value = tokio::task::spawn_blocking(move || {
-        let branches = owned_root
-            .1
-            .as_ref()
-            .map(|(branch, target)| (branch.as_str(), target.as_str()));
-        engine::read_controlled(
-            &owned_root.0,
-            &owned_request,
-            branches,
-            metadata_bytes,
-            || worker_cancel.is_cancelled(),
-        )
+    let mut value = tokio::task::spawn_blocking(move || match &owned_root.1 {
+        Some((branch, target)) => {
+            engine::read_workspace_target(&owned_root.0, &owned_request, branch, target)
+        }
+        None => engine::read(&owned_root.0, &owned_request),
     })
     .await??;
     if source.is_none() {
@@ -116,19 +90,13 @@ pub(crate) async fn query_cancellable(
             "Repository registration changed during read"
         );
     }
-    metadata["observed_at"] = json!(chrono::Utc::now());
-    let result = value
-        .as_object_mut()
-        .expect("repository result is an object");
-    result.extend(std::mem::take(
-        metadata
-            .as_object_mut()
-            .expect("repository metadata is an object"),
-    ));
-    ensure!(
-        value.to_string().len() <= engine::OUTPUT,
-        "Repository query response exceeds output budget"
-    );
+    if let Some(source) = source {
+        value["source"] = json!(source);
+    } else {
+        value["project_id"] = json!(request.project_id);
+        value["repository_id"] = json!(request.repository_id);
+    }
+    value["observed_at"] = json!(chrono::Utc::now());
     Ok(value)
 }
 

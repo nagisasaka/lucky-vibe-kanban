@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeSet, HashMap},
     io::{ErrorKind, Read},
     path::Path,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use anyhow::{Result, ensure};
@@ -18,57 +18,12 @@ use uuid::Uuid;
 
 use crate::reference::{Content, MAX_REFERENCE_BYTES, allowed_path};
 
-pub const OUTPUT: usize = 64 * 1024;
-const ATTRIBUTE_MEMORY: usize = 8 * 1024 * 1024;
+const OUTPUT: usize = 64 * 1024;
+const PAGE_BYTES: usize = OUTPUT - 4 * 1024;
 const TEXT_BUFFER: usize = 4 * 1024 * 1024;
 // A patch or line count can hold two inputs and Git's edit script at once.
 const DIFF_BUFFER: usize = MAX_REFERENCE_BYTES;
-const DEADLINE: Duration = Duration::from_secs(5);
-const CURSOR_VERSION: u8 = 3;
-
-struct Execution<'a> {
-    started: Instant,
-    duration: Duration,
-    cancelled: &'a dyn Fn() -> bool,
-    metadata_bytes: usize,
-    #[cfg(test)]
-    force_expired: Option<&'a dyn Fn() -> bool>,
-}
-
-impl Execution<'_> {
-    fn expired(&self) -> bool {
-        #[cfg(test)]
-        if self.force_expired.is_some_and(|expired| expired()) {
-            return true;
-        }
-        self.started.elapsed() >= self.duration
-    }
-
-    fn check_cancelled(&self) -> Result<()> {
-        if (self.cancelled)() {
-            return Err(unavailable("Repository query cancelled").into());
-        }
-        Ok(())
-    }
-
-    fn check_work(&self) -> Result<()> {
-        self.check_cancelled()?;
-        if self.expired() {
-            return Err(no_progress());
-        }
-        Ok(())
-    }
-}
-
-fn unavailable(message: &'static str) -> Diagnostic {
-    let mut diagnostic = Diagnostic::new(Category::Unavailable, Outcome::Failed);
-    diagnostic.message = message;
-    diagnostic
-}
-
-fn no_progress() -> anyhow::Error {
-    unavailable("Repository query time_limit reached without progress; narrow the request").into()
-}
+const CURSOR_VERSION: u8 = 4;
 
 /// The public source is an allowlisted product resource, never a host path.
 /// Keep the existing Project request shape intact for older clients.
@@ -106,7 +61,7 @@ pub struct BundledRequest {
     /// investigation may select an explicit commit; Workspace mode is rejected.
     pub target: Option<Target>,
     pub operation: Operation,
-    /// Maximum result items per page, from 1 to 50 (default 20). The 64 KiB budget covers structuredContent, including exclusions. Duplicated and re-escaped JSON can make the transport payload roughly twice as large or more.
+    /// Maximum result items per page, from 1 to 50 (default 20). Item and exclusion data is paged around 64 KiB.
     #[serde(default = "default_limit")]
     #[schemars(range(min = 1, max = 50))]
     pub limit: usize,
@@ -154,7 +109,7 @@ pub struct Request {
     pub repository_id: Uuid,
     pub target: Target,
     pub operation: Operation,
-    /// Maximum result items per page, from 1 to 50 (default 20). The 64 KiB budget covers structuredContent, including exclusions. Duplicated and re-escaped JSON can make the transport payload roughly twice as large or more.
+    /// Maximum result items per page, from 1 to 50 (default 20). Item and exclusion data is paged around 64 KiB.
     #[serde(default = "default_limit")]
     #[schemars(range(min = 1, max = 50))]
     pub limit: usize,
@@ -182,7 +137,7 @@ pub enum Operation {
     },
     /// Supply path/start_line/end_line or an ordered array of ranges. Lines start at 1 and end is inclusive.
     /// Results report range_index (1-based), actual_start_line, actual_end_line, total_lines and content revision.
-    /// A line_fragment gives the half-open UTF-8 byte span and line_complete for a partial line.
+    /// Long lines are truncated at a UTF-8 boundary and report line_truncated and original_line_bytes.
     /// With next_cursor, repeat the original range arguments.
     Read {
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -219,7 +174,7 @@ pub enum Operation {
         comparison: Comparison,
         parent: Option<usize>,
         path: Option<String>,
-        /// For a pathless diff, summary returns one result and reports unscanned files on timeout. Files returns pageable line counts.
+        /// For a pathless diff, summary aggregates all eligible paths. Files returns pageable line counts.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stats: Option<DiffStatsMode>,
     },
@@ -376,8 +331,6 @@ fn grep_regex(
 #[serde(deny_unknown_fields)]
 struct Cursor {
     exclusions: usize,
-    skip_empty: bool,
-    partial_count: usize,
     version: u8,
     query: String,
     head: String,
@@ -386,7 +339,6 @@ struct Cursor {
     revision: String,
     file: usize,
     item: usize,
-    byte: usize,
     content_revision: Option<String>,
     range_failed: bool,
 }
@@ -497,50 +449,27 @@ fn scan_blob(repo: &Repository, id: Oid, cap: usize) -> Result<(Content, usize)>
     .unwrap_or((Content::TooLarge, 0)))
 }
 
-fn scan_worktree(
-    root: &Path,
-    path: &str,
-    cap: usize,
-    execution: &Execution<'_>,
-) -> Result<(Content, usize)> {
-    let Some((mut file, size)) = utils::reference_file::open_regular(root, Path::new(path))? else {
+fn scan_worktree(root: &Path, path: &str, cap: usize) -> Result<(Content, usize)> {
+    let Some((file, size)) = utils::reference_file::open_regular(root, Path::new(path))? else {
         return Ok((Content::Missing, 0));
     };
     if size > cap as u64 {
         return Ok((Content::TooLarge, 0));
     }
     let mut bytes = Vec::with_capacity(size as usize);
-    let mut chunk = [0u8; 32 * 1024];
-    while bytes.len() <= cap {
-        execution.check_cancelled()?;
-        // The calling loop decides whether prior progress can be returned on expiry.
-        if execution.expired() {
-            return Err(no_progress());
-        }
-        let remaining = chunk.len().min(cap + 1 - bytes.len());
-        match file.read(&mut chunk[..remaining]) {
-            Ok(0) => {
-                let length = bytes.len();
-                return Ok((text_content(bytes), length));
-            }
-            Ok(count) => bytes.extend_from_slice(&chunk[..count]),
-            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
-            Err(error) => return Err(error.into()),
-        }
+    file.take(cap as u64 + 1).read_to_end(&mut bytes)?;
+    let length = bytes.len();
+    if length > cap {
+        return Ok((Content::TooLarge, 0));
     }
-    Ok((Content::TooLarge, 0))
+    Ok((text_content(bytes), length))
 }
 
-fn tree_paths(
-    tree: &Tree<'_>,
-    matcher: &PathMatcher<'_>,
-    execution: &Execution<'_>,
-) -> Result<Vec<String>> {
+fn tree_paths(tree: &Tree<'_>, matcher: &PathMatcher<'_>) -> Result<Vec<String>> {
     let mut paths = Vec::new();
     let mut stopped = None;
     let walked = tree.walk(git2::TreeWalkMode::PreOrder, |root, entry| {
         let result = (|| {
-            execution.check_work()?;
             let name = entry
                 .name()
                 .ok_or_else(|| validation("Non-UTF-8 repository path"))?;
@@ -575,10 +504,9 @@ struct WorkspaceReader {
     index: git2::Index,
 }
 impl WorkspaceReader {
-    fn open(root: &Path, check: impl Fn() -> Result<()>) -> Result<Self> {
+    fn open(root: &Path) -> Result<Self> {
         let repo = Repository::open(root)?;
         let index = repo.index()?;
-        check()?;
         Ok(Self {
             root: root.to_owned(),
             repo,
@@ -586,7 +514,7 @@ impl WorkspaceReader {
         })
     }
 
-    fn scan(&self, path: &str, cap: usize, execution: &Execution<'_>) -> Result<(Content, usize)> {
+    fn scan(&self, path: &str, cap: usize) -> Result<(Content, usize)> {
         ensure!(allowed_path(path), "Private or invalid path");
         let stage_zero = self.index.get_path(Path::new(path), 0);
         if !stage_zero
@@ -604,7 +532,7 @@ impl WorkspaceReader {
                 return Ok((Content::Unsupported, 0));
             }
         }
-        scan_worktree(&self.root, path, cap, execution)
+        scan_worktree(&self.root, path, cap)
     }
 
     fn contains(&self, path: &str) -> Result<bool> {
@@ -630,12 +558,8 @@ impl WorkspaceReader {
         }
     }
 
-    fn observe_workspace(
-        &self,
-        check: impl Fn() -> Result<()>,
-        mut on_path: impl FnMut(&str),
-    ) -> Result<String> {
-        let mut revision = self.start_observation(&check)?;
+    fn observe_workspace(&self, mut on_path: impl FnMut(&str)) -> Result<String> {
+        let mut revision = self.start_observation()?;
         // Observe the whole workspace even when the caller only collects matching paths.
         let mut observe = |path: &str, revision: &mut Sha256| -> Result<()> {
             if allowed_path(path) {
@@ -646,7 +570,6 @@ impl WorkspaceReader {
         };
         revision.update(b"index\0");
         for entry in self.index.iter() {
-            check()?;
             let path = std::str::from_utf8(&entry.path)?;
             if matches!(entry.mode, 0o100644 | 0o100755) {
                 observe(path, &mut revision)?;
@@ -659,10 +582,8 @@ impl WorkspaceReader {
             .include_ignored(false)
             .update_index(false);
         let statuses = self.repo.statuses(Some(&mut options))?;
-        check()?;
         revision.update(b"status\0");
         for entry in statuses.iter() {
-            check()?;
             if let Some(path) = entry.path() {
                 observe(path, &mut revision)?;
             }
@@ -670,14 +591,13 @@ impl WorkspaceReader {
         Ok(format!("{:x}", revision.finalize()))
     }
 
-    fn start_observation(&self, check: impl Fn() -> Result<()>) -> Result<Sha256> {
+    fn start_observation(&self) -> Result<Sha256> {
         let mut h = Sha256::new();
         h.update(self.repo.head()?.peel_to_commit()?.id().as_bytes());
         if let Some(p) = self.index.path() {
             let mut file = std::fs::File::open(p)?;
             let mut buffer = [0; 32 * 1024];
             loop {
-                check()?;
                 let read = file.read(&mut buffer)?;
                 if read == 0 {
                     break;
@@ -722,18 +642,16 @@ impl WorkspaceReader {
     fn observed_revision(
         &self,
         paths: impl IntoIterator<Item = impl AsRef<str>>,
-        check: impl Fn() -> Result<()>,
     ) -> Result<String> {
-        let mut h = self.start_observation(&check)?;
+        let mut h = self.start_observation()?;
         for path in paths {
-            check()?;
             self.observe_path(&mut h, path.as_ref())?;
         }
         Ok(format!("{:x}", h.finalize()))
     }
 
-    fn scan_attribute(&self, path: &str, execution: &Execution<'_>) -> Result<(Content, usize)> {
-        match scan_worktree(&self.root, path, DIFF_BUFFER, execution)? {
+    fn scan_attribute(&self, path: &str) -> Result<(Content, usize)> {
+        match scan_worktree(&self.root, path, DIFF_BUFFER)? {
             (Content::Missing, _) => match self.index.get_path(Path::new(path), 0) {
                 Some(entry) if matches!(entry.mode, 0o100644 | 0o100755) => {
                     scan_blob(&self.repo, entry.id, DIFF_BUFFER)
@@ -758,7 +676,6 @@ fn attribute_paths(path: &str) -> impl Iterator<Item = String> + '_ {
 struct DiffAttributes {
     repo: Repository,
     available: HashMap<String, bool>,
-    retained: usize,
 }
 
 impl DiffAttributes {
@@ -770,7 +687,6 @@ impl DiffAttributes {
         Ok(Self {
             repo,
             available: HashMap::new(),
-            retained: 0,
         })
     }
 
@@ -785,10 +701,6 @@ impl DiffAttributes {
             if !self.available.contains_key(&attr_path) {
                 let (read, read_bytes) = scan(&attr_path).map_err(|_| UNAVAILABLE)?;
                 *charged += read_bytes;
-                let bytes = size_of::<String>() + attr_path.len() + charge(&read);
-                if self.retained + bytes > ATTRIBUTE_MEMORY {
-                    return Err(UNAVAILABLE);
-                }
                 let available = match read {
                     Content::Text(text) => {
                         self.insert(&attr_path, &text).map_err(|_| UNAVAILABLE)?;
@@ -797,7 +709,6 @@ impl DiffAttributes {
                     Content::Missing => true,
                     _ => false,
                 };
-                self.retained += bytes;
                 self.available.insert(attr_path.clone(), available);
             }
             if !self.available[&attr_path] {
@@ -849,7 +760,6 @@ fn changed_paths(
     new: &Tree<'_>,
     workspace: bool,
     selected_path: Option<&str>,
-    execution: &Execution<'_>,
 ) -> Result<Vec<String>> {
     let mut options = git2::DiffOptions::new();
     options
@@ -861,10 +771,8 @@ fn changed_paths(
     } else {
         repo.diff_tree_to_tree(old, Some(new), Some(&mut options))?
     };
-    execution.check_work()?;
     let mut paths = BTreeSet::new();
     for delta in diff.deltas() {
-        execution.check_work()?;
         for file in [delta.old_file(), delta.new_file()] {
             if let Some(path) = file
                 .path()
@@ -893,13 +801,6 @@ fn advance_scalar(line: &str, byte: usize) -> usize {
         .next()
         .map_or(line.len() + 1, |c| byte + c.len_utf8())
 }
-fn charge(content: &Content) -> usize {
-    match content {
-        Content::Text(text) => text.len(),
-        _ => 0,
-    }
-}
-
 fn body(c: &Content) -> Option<&str> {
     match c {
         Content::Text(t) => Some(t),
@@ -953,15 +854,14 @@ impl DiffTotals {
         }
     }
 
-    fn summary(&self, changed: usize, position: usize, finished: bool) -> Value {
-        let complete = finished && self.unavailable == 0;
+    fn summary(&self, changed: usize) -> Value {
+        let complete = self.unavailable == 0;
         let known_lines = complete || self.counted > 0;
         json!({
             "scope":"allowed_paths",
             "files_changed":changed,
             "files_counted":self.counted,
             "files_with_unavailable_line_counts":self.unavailable,
-            "files_unscanned":changed - position,
             "known_text_additions":known_lines.then_some(self.additions),
             "known_text_deletions":known_lines.then_some(self.deletions),
             "line_totals_complete":complete,
@@ -969,52 +869,30 @@ impl DiffTotals {
     }
 }
 
+#[derive(Default)]
 struct Page {
-    remaining: usize,
     used: usize,
 }
 
 impl Page {
     fn push(&mut self, item: Value, items: &mut Vec<Value>) -> bool {
         let bytes = item.to_string().len() + 1;
-        if self.remaining < bytes {
+        if self.used > 0 && self.used + bytes > PAGE_BYTES {
             return false;
         }
-        self.remaining -= bytes;
         self.used += bytes;
         items.push(item);
         true
     }
 }
 
-// Byte cost inside a JSON string, excluding its quotes.
-fn escaped_bytes(ch: char) -> usize {
-    match ch {
-        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
-        '\0'..='\u{1f}' => 6,
-        _ => ch.len_utf8(),
-    }
-}
-
-fn fitting_prefix(text: &str, mut bytes: usize) -> &str {
-    for (offset, ch) in text.char_indices() {
-        let cost = escaped_bytes(ch);
-        if cost > bytes {
-            return &text[..offset];
-        }
-        bytes -= cost;
-    }
-    text
-}
-
 fn read_text(
     range: &ReadRange,
     text: &str,
-    position: &mut Cursor,
+    position: &Cursor,
     item: &mut Value,
     page: &Page,
-    execution: &Execution<'_>,
-) -> Result<()> {
+) -> Result<Option<usize>> {
     let current = hash(text.as_bytes());
     ensure!(
         position
@@ -1032,16 +910,16 @@ fn read_text(
         .is_some_and(|expected| expected != &current)
     {
         item["status"] = json!("revision_mismatch");
-        return Ok(());
+        return Ok(None);
     }
     if total == 0 {
         item["status"] = json!("empty");
         item["lines"] = json!([]);
-        return Ok(());
+        return Ok(None);
     }
     if range.start_line > total {
         item["status"] = json!("range_out_of_bounds");
-        return Ok(());
+        return Ok(None);
     }
 
     let end = range.end_line.min(total);
@@ -1050,77 +928,37 @@ fn read_text(
         validation("Cursor outside requested range")
     );
     let start = position.item.max(range.start_line);
+    let available = PAGE_BYTES.saturating_sub(page.used);
+    let mut bytes = 0;
+    let mut lines = Vec::new();
+    for line in text.lines().skip(start - 1).take(end - start + 1) {
+        let sample = &line[..line.floor_char_boundary(PAGE_BYTES)];
+        let size = serde_json::to_string(sample)?.len() + 1;
+        if !lines.is_empty() && bytes + size > available {
+            break;
+        }
+        if sample.len() < line.len() || size > PAGE_BYTES {
+            let prefix =
+                sample.floor_char_boundary(sample.len() * PAGE_BYTES / size.max(PAGE_BYTES));
+            item["line_truncated"] = json!(true);
+            item["original_line_bytes"] = json!(line.len());
+            lines.push(&line[..prefix]);
+            break;
+        }
+        bytes += size;
+        lines.push(line);
+    }
+    let next = start + lines.len();
     item["status"] = json!("text");
     item["actual_start_line"] = json!(start);
-    item["actual_end_line"] = json!(end); // Reserve the largest line number for this item.
-    item["lines"] = json!([]);
-    let mut remaining = page.remaining.saturating_sub(item.to_string().len() + 1);
-    let mut lines = Vec::new();
-    for (line_number, line) in (start..=end).zip(text.lines().skip(start - 1)) {
-        execution.check_cancelled()?;
-        if execution.expired() {
-            break;
-        }
-        if position.byte == 0 {
-            let cost = line
-                .chars()
-                .try_fold(remaining.saturating_sub(3), |left, ch| {
-                    left.checked_sub(escaped_bytes(ch))
-                });
-            if let Some(left) = cost.filter(|_| remaining >= 3) {
-                remaining = left;
-                lines.push(line);
-                continue;
-            }
-            if !lines.is_empty() || page.used > 0 {
-                break;
-            }
-        }
-        // Only fragment a line that requires a whole page, or is already fragmented.
-        if page.used > 0 {
-            break;
-        }
-        let byte = position.byte;
-        let rest = line
-            .get(byte..)
-            .filter(|rest| !rest.is_empty())
-            .ok_or_else(|| validation("Cursor outside UTF-8 line"))?;
-        item["actual_end_line"] = json!(line_number);
-        item["line_fragment"] =
-            json!({"start_byte":byte,"end_byte":line.len(),"line_complete":false});
-        item["lines"] = json!([""]);
-        let available = page.remaining.saturating_sub(item.to_string().len() + 1);
-        let fragment = fitting_prefix(rest, available);
-        ensure!(
-            !fragment.is_empty(),
-            unavailable("Repository query cannot fit a line fragment")
-        );
-        let next_byte = byte + fragment.len();
-        let line_complete = next_byte == line.len();
-        item["line_fragment"]["end_byte"] = json!(next_byte);
-        item["line_fragment"]["line_complete"] = json!(line_complete);
-        item["lines"] = json!([fragment]);
-        position.item = line_number + usize::from(line_complete);
-        position.byte = if line_complete { 0 } else { next_byte };
-        position.content_revision = Some(current);
-        return Ok(());
-    }
-
-    if !lines.is_empty() {
-        position.item = start + lines.len();
-        position.content_revision = Some(current);
-        item["actual_end_line"] = json!(position.item - 1);
-        item["lines"] = json!(lines);
-    } else {
-        // No segment was emitted. Keep the original continuation position.
-        item["lines"] = Value::Null;
-    }
-    Ok(())
+    item["actual_end_line"] = json!(next - 1);
+    item["lines"] = json!(lines);
+    Ok((next <= end).then_some(next))
 }
 
 /// The root is selected from registered records, never from tool arguments.
 pub fn read(root: &Path, request: &Request) -> Result<Value> {
-    read_controlled(root, request, None, 0, || false)
+    read_scoped(root, request, None, || {})
 }
 
 pub fn read_workspace_target(
@@ -1129,64 +967,16 @@ pub fn read_workspace_target(
     branch: &str,
     target: &str,
 ) -> Result<Value> {
-    read_controlled(root, request, Some((branch, target)), 0, || false)
-}
-
-pub fn read_controlled(
-    root: &Path,
-    request: &Request,
-    branches: Option<(&str, &str)>,
-    metadata_bytes: usize,
-    cancelled: impl Fn() -> bool,
-) -> Result<Value> {
-    read_scoped(
-        root,
-        request,
-        Execution {
-            started: Instant::now(),
-            duration: DEADLINE,
-            cancelled: &cancelled,
-            metadata_bytes,
-            #[cfg(test)]
-            force_expired: None,
-        },
-        || {},
-        branches,
-    )
-}
-
-#[cfg(test)]
-fn read_with_budget(
-    root: &Path,
-    request: &Request,
-    duration: Duration,
-    after_stats_paths: impl FnOnce(),
-) -> Result<Value> {
-    read_scoped(
-        root,
-        request,
-        Execution {
-            started: Instant::now(),
-            duration,
-            cancelled: &|| false,
-            metadata_bytes: 0,
-            force_expired: None,
-        },
-        after_stats_paths,
-        None,
-    )
+    read_scoped(root, request, Some((branch, target)), || {})
 }
 
 fn read_scoped(
     root: &Path,
     request: &Request,
-    execution: Execution<'_>,
-    after_stats_paths: impl FnOnce(),
     branches: Option<(&str, &str)>,
+    after_stats_paths: impl FnOnce(),
 ) -> Result<Value> {
-    let work_check = || execution.check_work();
-    let final_check = || execution.check_cancelled();
-    work_check()?;
+    let started = Instant::now();
     ensure!((1..=50).contains(&request.limit), "limit must be 1..50");
     let stats_mode = match &request.operation {
         Operation::Diff {
@@ -1227,7 +1017,7 @@ fn read_scoped(
         .transpose()?;
     let workspace = matches!(request.target, Target::Workspace { .. });
     let reader = if workspace {
-        Some(WorkspaceReader::open(root, work_check)?)
+        Some(WorkspaceReader::open(root)?)
     } else {
         None
     };
@@ -1400,7 +1190,7 @@ fn read_scoped(
     let mut all_paths = Vec::new();
     let observed = match (&reader, &matcher) {
         (Some(reader), matcher) => {
-            let revision = reader.observe_workspace(work_check, |path| {
+            let revision = reader.observe_workspace(|path| {
                 if matcher
                     .as_ref()
                     .is_some_and(|matcher| matcher.matches(path))
@@ -1414,20 +1204,19 @@ fn read_scoped(
         }
         (None, matcher) => {
             if let Some(matcher) = matcher {
-                all_paths = tree_paths(&tree, matcher, &execution)?;
+                all_paths = tree_paths(&tree, matcher)?;
             }
             source_head.clone()
         }
     };
     let stats_paths = stats_mode
-        .map(|_| changed_paths(repo, old_tree.as_ref(), &tree, workspace, None, &execution))
+        .map(|_| changed_paths(repo, old_tree.as_ref(), &tree, workspace, None))
         .transpose()?;
     after_stats_paths();
     let mut observed_attributes = BTreeSet::new();
     if let (true, Some(paths)) = (workspace, &stats_paths) {
         for path in paths {
             for attr in attribute_paths(path) {
-                work_check()?;
                 observed_attributes.insert(attr);
             }
         }
@@ -1435,7 +1224,7 @@ fn read_scoped(
     let attribute_revision = reader
         .as_ref()
         .filter(|_| !observed_attributes.is_empty())
-        .map(|r| r.observed_revision(&observed_attributes, work_check))
+        .map(|r| r.observed_revision(&observed_attributes))
         .transpose()?;
     let revision_observation = if let (true, Some(paths)) = (workspace, &stats_paths) {
         // The cursor position is an index into exactly this ordered path set.
@@ -1476,10 +1265,8 @@ fn read_scoped(
         "Revision mismatch; restart from first page"
     );
     let read_mode = read_ranges.is_some();
-    let initial = prior.unwrap_or(Cursor {
+    let mut cursor = prior.unwrap_or(Cursor {
         exclusions: 0,
-        skip_empty: false,
-        partial_count: 0,
         version: CURSOR_VERSION,
         query,
         head: source_head,
@@ -1488,92 +1275,30 @@ fn read_scoped(
         revision: page_revision.clone(),
         file: 0,
         item: 0,
-        byte: 0,
         content_revision: None,
         range_failed: false,
     });
     ensure!(
-        initial.exclusions <= initial.file && initial.partial_count <= initial.item,
+        cursor.exclusions <= cursor.file,
         validation("Cursor outside query position")
     );
-    let mut cursor = initial.clone();
-    let mut position = (initial.file, initial.item);
-    let mut skip_empty = initial.skip_empty;
-    let mut partial_count = initial.partial_count;
     let mut items = Vec::new();
     let mut exclusions = Vec::new();
-    let mut exclusions_total = initial.exclusions;
     let mut charged = 0;
     let mut scanned = 0;
     let mut matches_visited = 0;
     let mut stop = None;
     let mut stats = None;
-    let live_end = workspace && !matches!(request.operation, Operation::Log { .. });
-    // Reserve the largest counters and cursor this reply can produce before admitting any rows.
-    let cursor_budget = Cursor {
-        exclusions: usize::MAX,
-        partial_count: usize::MAX,
-        file: usize::MAX,
-        item: usize::MAX,
-        byte: usize::MAX,
-        content_revision: read_mode.then(|| "0".repeat(64)),
-        ..cursor.clone()
-    }
-    .encode()?;
-    let max_source = match request.operation {
-        Operation::Read { .. } | Operation::Grep { .. } => Some(TEXT_BUFFER),
-        Operation::Diff { .. } => Some(DIFF_BUFFER),
-        _ => None,
-    };
-    let operation = if read_mode {
-        json!({"kind":"read"})
-    } else {
-        json!(request.operation)
-    };
-    let mut result = json!({
-        "items": [], "exclusions": [], "complete": false, "search_complete": false,
-        "exclusions_total": usize::MAX, "stop_reason": "output_byte_limit", "next_cursor": cursor_budget,
-        "revision": revision, "page_revision": page_revision, "source_head": cursor.head,
-        "end_commit": if live_end { None } else { Some(&cursor.end) },
-        "end_kind": if live_end { "workspace_observation" } else { "commit" },
-        "base_commit": base_commit, "target": request.target, "operation": operation,
-        "snapshot": if workspace { "live_metadata_observation_not_atomic" } else { "immutable_commit" },
-        "private_paths_excluded": true,
-        "budgets": {"item_limit": request.limit, "output_bytes": OUTPUT,
-            "milliseconds": execution.duration.as_millis(), "maximum_source_bytes": max_source},
-        "matches_visited": usize::MAX, "scan_bytes_charged": usize::MAX,
-        "attempted_files": usize::MAX, "item_bytes": usize::MAX,
-        "scan_elapsed_ms": u64::MAX, "elapsed_ms": u64::MAX,
-    });
-    if let Some((_, target)) = &fixed {
-        result["target_commit"] = json!(target);
-        result["target_branch"] = json!(branches.map(|(_, target)| target));
-    }
-    if stats_mode.is_some() {
-        result["stats"] = DiffTotals {
-            counted: usize::MAX,
-            unavailable: usize::MAX,
-            additions: usize::MAX,
-            deletions: usize::MAX,
-        }
-        .summary(usize::MAX, 0, false);
-    }
-    let overhead = result.to_string().len() + execution.metadata_bytes;
-    let mut page = Page {
-        remaining: OUTPUT
-            .checked_sub(overhead)
-            .ok_or_else(|| validation("Repository query metadata exceeds output budget"))?,
-        used: 0,
-    };
+    let mut page = Page::default();
     let scan = |path: &str, cap| {
         ensure!(allowed_path(path), "Private or invalid path");
         match &reader {
-            Some(r) => r.scan(path, cap, &execution),
+            Some(r) => r.scan(path, cap),
             None => scan_tree(repo, Some(&tree), path, cap),
         }
     };
     let scan_attribute = |path: &str| match &reader {
-        Some(r) => r.scan_attribute(path, &execution),
+        Some(r) => r.scan_attribute(path),
         None => scan_tree(repo, Some(&tree), path, DIFF_BUFFER),
     };
     let scan_started = Instant::now();
@@ -1583,16 +1308,10 @@ fn read_scoped(
             let selected = read_ranges.expect("read ranges");
             ensure!(
                 cursor.file < selected.len()
-                    && (cursor.item > 0) == cursor.content_revision.is_some()
-                    && (cursor.byte == 0 || cursor.item > 0),
+                    && (cursor.item > 0) == cursor.content_revision.is_some(),
                 validation("Cursor outside ranges")
             );
             while let Some(range) = selected.get(cursor.file) {
-                execution.check_cancelled()?;
-                if execution.expired() {
-                    stop = Some("time_limit");
-                    break;
-                }
                 if items.len() >= request.limit {
                     stop = Some("item_limit");
                     break;
@@ -1613,6 +1332,7 @@ fn read_scoped(
                         tree.get_path(Path::new(&range.path))
                             .is_ok_and(|entry| matches!(entry.filemode(), 0o100644 | 0o100755))
                     };
+                let mut next_line = None;
                 if !listed {
                     if !batch {
                         return Err(validation("Path is not a listed safe file").into());
@@ -1620,23 +1340,10 @@ fn read_scoped(
                     item["status"] = json!("unsafe_or_unlisted");
                 } else {
                     let source = scan(&range.path, TEXT_BUFFER);
-                    execution.check_cancelled()?;
-                    if execution.expired() {
-                        stop = Some("time_limit");
-                        break;
-                    }
                     match source {
                         Ok((Content::Text(text), bytes)) => {
                             charged += bytes;
-                            read_text(range, &text, &mut cursor, &mut item, &page, &execution)?;
-                            if item.get("lines").is_some_and(Value::is_null) {
-                                stop = Some(if execution.expired() {
-                                    "time_limit"
-                                } else {
-                                    "output_byte_limit"
-                                });
-                                break;
-                            }
+                            next_line = read_text(range, &text, &cursor, &mut item, &page)?;
                         }
                         Ok((content, bytes)) => {
                             charged += bytes;
@@ -1666,36 +1373,23 @@ fn read_scoped(
                     return Err(validation("Range out of bounds").into());
                 }
                 let failed = item["status"] != "text" && item["status"] != "empty";
-                let range_finished = item["status"] != "text"
-                    || (cursor.byte == 0
-                        && cursor.item
-                            > range
-                                .end_line
-                                .min(item["total_lines"].as_u64().unwrap_or(0) as usize));
-                ensure!(
-                    range_finished || cursor.content_revision.is_some(),
-                    "Partial read must carry a content revision"
-                );
+                let next_revision =
+                    next_line.map(|_| item["revision"].as_str().unwrap().to_owned());
                 if !page.push(item, &mut items) {
-                    ensure!(cursor.item == 0, "Read row exceeded reserved output budget");
                     stop = Some("output_byte_limit");
                     break;
                 }
                 scanned += 1;
                 cursor.range_failed |= batch && failed;
-                if range_finished {
-                    cursor.file += 1;
-                    cursor.item = 0;
-                    cursor.byte = 0;
-                    cursor.content_revision = None;
-                } else {
-                    stop = Some(if execution.expired() {
-                        "time_limit"
-                    } else {
-                        "output_byte_limit"
-                    });
+                if let Some(next_line) = next_line {
+                    cursor.item = next_line;
+                    cursor.content_revision = next_revision;
+                    stop = Some("output_byte_limit");
                     break;
                 }
+                cursor.file += 1;
+                cursor.item = 0;
+                cursor.content_revision = None;
             }
         }
         Operation::Log { .. } => {
@@ -1706,16 +1400,10 @@ fn read_scoped(
                 walk.hide(base)?;
             }
             for _ in 0..cursor.file {
-                work_check()?;
                 walk.next()
                     .ok_or_else(|| validation("Cursor outside history"))??;
             }
             for oid in walk {
-                execution.check_cancelled()?;
-                if execution.expired() {
-                    stop = Some("time_limit");
-                    break;
-                }
                 if items.len() >= request.limit {
                     stop = Some("item_limit");
                     break;
@@ -1737,16 +1425,15 @@ fn read_scoped(
                 ensure!(path.is_none_or(allowed_path), "Private or invalid path");
                 diff_paths = match stats_paths {
                     Some(paths) => paths,
-                    None => {
-                        changed_paths(repo, old_tree.as_ref(), &tree, workspace, path, &execution)?
-                    }
+                    None => changed_paths(repo, old_tree.as_ref(), &tree, workspace, path)?,
                 };
                 &diff_paths
             } else {
                 &all_paths
             };
             ensure!(
-                position.0 < paths.len() || (position == (0, 0) && paths.is_empty()),
+                cursor.file < paths.len()
+                    || (cursor.file == 0 && cursor.item == 0 && paths.is_empty()),
                 validation("Cursor outside paths")
             );
             let regex = if let Operation::Grep {
@@ -1763,8 +1450,7 @@ fn read_scoped(
             };
             let mut totals = DiffTotals::default();
             let mut attributes = stats_mode.map(|_| DiffAttributes::new()).transpose()?;
-            'files: while position.0 < paths.len() {
-                execution.check_cancelled()?;
+            'files: while cursor.file < paths.len() {
                 if stats_mode != Some(DiffStatsMode::Summary)
                     && regex.is_none()
                     && items.len() >= request.limit
@@ -1772,11 +1458,7 @@ fn read_scoped(
                     stop = Some("item_limit");
                     break;
                 }
-                if execution.expired() {
-                    stop = Some("time_limit");
-                    break;
-                }
-                let p = paths[position.0].as_str();
+                let p = paths[cursor.file].as_str();
                 if let (Some(mode), Some(attributes)) = (stats_mode, &mut attributes) {
                     scanned += 1;
                     let lines = match attributes.is_binary(p, &mut charged, scan_attribute) {
@@ -1793,11 +1475,6 @@ fn read_scoped(
                             _ => Err("unsafe_or_unreadable"),
                         },
                     };
-                    execution.check_cancelled()?;
-                    if execution.expired() {
-                        stop = Some("time_limit");
-                        break;
-                    }
                     if mode == DiffStatsMode::Files {
                         let row = match lines {
                             Ok((additions, deletions)) => {
@@ -1813,7 +1490,7 @@ fn read_scoped(
                         }
                     }
                     totals.add(lines);
-                    position.0 += 1;
+                    cursor.file += 1;
                     continue;
                 }
                 if matches!(op, Operation::List { .. })
@@ -1823,7 +1500,7 @@ fn read_scoped(
                         stop = Some("output_byte_limit");
                         break;
                     }
-                    position.0 += 1;
+                    cursor.file += 1;
                     scanned += 1;
                     continue;
                 }
@@ -1835,11 +1512,6 @@ fn read_scoped(
                         DIFF_BUFFER
                     },
                 );
-                execution.check_cancelled()?;
-                if execution.expired() {
-                    stop = Some("time_limit");
-                    break;
-                }
                 scanned += 1;
                 let c = match source {
                     Ok((content, bytes)) => {
@@ -1854,10 +1526,9 @@ fn read_scoped(
                             stop = Some("output_byte_limit");
                             break;
                         }
-                        exclusions_total += 1;
-                        position = (position.0 + 1, 0);
-                        skip_empty = false;
-                        partial_count = 0;
+                        cursor.exclusions += 1;
+                        cursor.file += 1;
+                        cursor.item = 0;
                         continue;
                     }
                 };
@@ -1867,11 +1538,6 @@ fn read_scoped(
                     let patch = body(&old)
                         .zip(body(&c))
                         .map(|(a, b)| utils::diff::create_unified_diff(p, a, b));
-                    execution.check_cancelled()?;
-                    if execution.expired() {
-                        stop = Some("time_limit");
-                        break;
-                    }
                     let old_mode = old_tree
                         .as_ref()
                         .and_then(|t| t.get_path(Path::new(p)).ok())
@@ -1884,18 +1550,12 @@ fn read_scoped(
                     let mut item = json!({"path":p,"old_status":status(&old),"new_status":status(&c),"old_git_mode":old_mode,"new_git_mode":new_mode,"text_equal":body(&old).zip(body(&c)).map(|(a,b)|a==b),"non_text_changes_require_review":true,"offset":0,"patch":null});
                     let mut next = 0;
                     if let Some(patch) = &patch {
-                        let start = position.1;
+                        let start = cursor.item;
                         let rest = patch
                             .get(start..)
                             .ok_or_else(|| validation("Cursor outside diff"))?;
                         item["offset"] = json!(patch[..start].chars().count());
-                        item["patch"] = json!("");
-                        let available = page.remaining.saturating_sub(item.to_string().len() + 1);
-                        let prefix = fitting_prefix(rest, available);
-                        if prefix.is_empty() && !rest.is_empty() {
-                            stop = Some("output_byte_limit");
-                            break;
-                        }
+                        let prefix = &rest[..rest.floor_char_boundary(PAGE_BYTES)];
                         next = start + prefix.len();
                         item["patch"] = json!(prefix);
                     }
@@ -1904,11 +1564,12 @@ fn read_scoped(
                         break;
                     }
                     if patch.is_some_and(|patch| next < patch.len()) {
-                        position.1 = next;
+                        cursor.item = next;
                         stop = Some("output_byte_limit");
                         break;
                     }
-                    position = (position.0 + 1, 0);
+                    cursor.file += 1;
+                    cursor.item = 0;
                     continue;
                 }
                 let Content::Text(t) = c else {
@@ -1916,14 +1577,11 @@ fn read_scoped(
                         stop = Some("output_byte_limit");
                         break;
                     }
-                    exclusions_total += 1;
-                    position.0 += 1;
-                    position.1 = 0;
-                    skip_empty = false;
-                    partial_count = 0;
+                    cursor.exclusions += 1;
+                    cursor.file += 1;
+                    cursor.item = 0;
                     continue;
                 };
-                let revision = std::cell::OnceCell::new();
                 if let Operation::Grep {
                     output,
                     context_lines,
@@ -1931,58 +1589,59 @@ fn read_scoped(
                 } = op
                 {
                     let re = regex.as_ref().unwrap();
-                    // At an unterminated final line an empty match can advance past EOF.
-                    ensure!(
-                        t.is_char_boundary(position.1)
-                            || (!t.ends_with('\n') && position.1 == t.len() + 1),
-                        validation("Cursor outside Unicode boundary")
-                    );
-                    // Resume at the previous match's end, preserving find_iter's
-                    // non-overlap and adjacent-empty suppression. No prefix regex rescan.
-                    if !matches!(output, Output::Files) || partial_count == 0 {
-                        let mut offset = 0;
-                        let mut previous = [""; 2];
-                        let mut lines = t.lines().enumerate();
-                        'lines: while let Some((n, line)) = lines.next() {
-                            execution.check_cancelled()?;
-                            if execution.expired() {
-                                stop = Some("time_limit");
-                                break 'files;
-                            }
-                            let before = previous;
-                            previous = [previous[1], line];
-                            let next_offset =
-                                offset + t[offset..].find('\n').map_or(t.len() - offset, |i| i + 1);
-                            if position.1 > offset + line.len() {
-                                offset = next_offset;
-                                continue;
-                            }
-                            if position.1 < offset {
-                                position.1 = offset;
-                                skip_empty = false;
-                            }
-                            let mut local = position.1 - offset;
-                            ensure!(
-                                line.is_char_boundary(local),
-                                "Cursor outside Unicode boundary"
-                            );
-                            while local <= line.len() {
-                                execution.check_cancelled()?;
-                                if execution.expired() {
-                                    stop = Some("time_limit");
-                                    break 'files;
-                                }
-                                let Some(m) = re.find_at(line, local) else {
+                    match output {
+                        Output::Files | Output::Count => {
+                            let count = if matches!(output, Output::Files) {
+                                usize::from(t.lines().any(|line| re.is_match(line)))
+                            } else {
+                                t.lines().map(|line| re.find_iter(line).count()).sum()
+                            };
+                            matches_visited += count;
+                            if count > 0 {
+                                if items.len() >= request.limit {
+                                    stop = Some("item_limit");
                                     break;
-                                };
-                                matches_visited += 1;
-                                if skip_empty && m.is_empty() && m.start() == local {
-                                    local = advance_scalar(line, local);
-                                    position.1 = offset + local;
-                                    skip_empty = false;
-                                    continue;
                                 }
-                                if matches!(output, Output::Content) {
+                                let row = if matches!(output, Output::Count) {
+                                    json!({"path":p,"count":count})
+                                } else {
+                                    json!({"path":p})
+                                };
+                                if !page.push(row, &mut items) {
+                                    stop = Some("output_byte_limit");
+                                    break;
+                                }
+                            }
+                        }
+                        Output::Content => {
+                            ensure!(
+                                t.is_char_boundary(cursor.item),
+                                validation("Cursor outside Unicode boundary")
+                            );
+                            let revision = std::cell::OnceCell::new();
+                            let mut offset = 0;
+                            let mut previous = [""; 2];
+                            let mut lines = t.lines().enumerate();
+                            while let Some((n, line)) = lines.next() {
+                                let line_start = offset;
+                                offset +=
+                                    t[offset..].find('\n').map_or(t.len() - offset, |i| i + 1);
+                                let before = previous;
+                                previous = [previous[1], line];
+                                let mut local = cursor.item.saturating_sub(line_start);
+                                let mut skip_empty = false;
+                                while local <= line.len() {
+                                    let Some(m) = re.find_at(line, local) else {
+                                        break;
+                                    };
+                                    if skip_empty && m.is_empty() && m.start() == local {
+                                        local = advance_scalar(line, local);
+                                        skip_empty = false;
+                                        continue;
+                                    }
+                                    matches_visited += 1;
+                                    // Save the first unreturned match, so no partial scan state is needed.
+                                    cursor.item = line_start + m.start();
                                     if items.len() >= request.limit {
                                         stop = Some("item_limit");
                                         break 'files;
@@ -2009,86 +1668,37 @@ fn read_scoped(
                                         stop = Some("output_byte_limit");
                                         break 'files;
                                     }
-                                } else {
-                                    partial_count += 1;
-                                }
-                                if m.is_empty() {
-                                    local = advance_scalar(line, m.end());
-                                    skip_empty = false;
-                                } else {
-                                    local = m.end();
-                                    skip_empty = true;
-                                }
-                                position.1 = offset + local;
-                                if matches!(output, Output::Files) {
-                                    break 'lines;
+                                    skip_empty = !m.is_empty();
+                                    local = if m.is_empty() {
+                                        advance_scalar(line, m.end())
+                                    } else {
+                                        m.end()
+                                    };
                                 }
                             }
-                            position.1 = next_offset.max(offset + line.len() + 1);
-                            skip_empty = false;
-                            offset = next_offset;
-                        }
-                    }
-                    let row = match output {
-                        Output::Files if partial_count > 0 => Some(json!({"path":p})),
-                        Output::Count if partial_count > 0 => {
-                            Some(json!({"path":p,"count":partial_count}))
-                        }
-                        _ => None,
-                    };
-                    if let Some(row) = row {
-                        if items.len() >= request.limit {
-                            stop = Some("item_limit");
-                            break;
-                        }
-                        if !page.push(row, &mut items) {
-                            stop = Some("output_byte_limit");
-                            break;
                         }
                     }
                 }
-
-                position.0 += 1;
-                position.1 = 0;
-                skip_empty = false;
-                partial_count = 0;
+                cursor.file += 1;
+                cursor.item = 0;
             }
             stats = match stats_mode {
-                Some(DiffStatsMode::Summary) => {
-                    Some(totals.summary(paths.len(), position.0, stop.is_none()))
-                }
+                Some(DiffStatsMode::Summary) => Some(totals.summary(paths.len())),
                 Some(DiffStatsMode::Files) => {
                     Some(json!({"scope":"allowed_paths","files_changed":paths.len()}))
                 }
                 None => None,
             };
-            cursor.file = position.0;
-            cursor.item = position.1;
-            cursor.exclusions = exclusions_total;
-            cursor.skip_empty = skip_empty;
-            cursor.partial_count = partial_count;
         }
     }
     let scan_elapsed_ms = scan_started.elapsed().as_millis();
-    let progress = (cursor.file, cursor.item, cursor.byte)
-        != (initial.file, initial.item, initial.byte)
-        || cursor.partial_count != initial.partial_count
-        || cursor.skip_empty != initial.skip_empty;
-    if stop == Some("time_limit") && !progress {
-        return Err(no_progress());
-    }
-    if stop == Some("output_byte_limit") && !progress {
-        return Err(
-            unavailable("Repository query cannot fit a result in its output budget").into(),
-        );
-    }
     if let Some(r) = &reader {
-        let after = WorkspaceReader::open(root, final_check)?;
+        let after = WorkspaceReader::open(root)?;
         ensure!(
-            after.observe_workspace(final_check, |_| {})? == observed
+            after.observe_workspace(|_| {})? == observed
                 && attribute_revision
                     .as_ref()
-                    .map(|_| after.observed_revision(&observed_attributes, final_check))
+                    .map(|_| after.observed_revision(&observed_attributes))
                     .transpose()?
                     == attribute_revision
                 && r.repo.head()?.peel_to_commit()?.id() == head,
@@ -2101,34 +1711,43 @@ fn read_scoped(
             "Workspace refs changed during diff"
         );
     }
-    let next = stop
-        .filter(|_| stats_mode != Some(DiffStatsMode::Summary))
-        .map(|_| cursor.clone().encode())
-        .transpose()?;
+    let next = stop.map(|_| cursor.encode()).transpose()?;
     if stop.is_none() && cursor.range_failed {
         stop = Some("range_failure");
     }
-    result["items"] = json!(items);
-    result["exclusions"] = json!(exclusions);
-    result["complete"] = json!(stop.is_none());
-    result["search_complete"] = json!(stop.is_none() && exclusions_total == 0);
-    result["exclusions_total"] = json!(exclusions_total);
-    result["stop_reason"] = json!(stop);
-    result["next_cursor"] = json!(next);
-    result["matches_visited"] = json!(matches_visited);
-    result["scan_bytes_charged"] = json!(charged);
-    result["attempted_files"] = json!(scanned);
-    result["item_bytes"] = json!(page.used);
-    result["scan_elapsed_ms"] = json!(scan_elapsed_ms);
-    result["elapsed_ms"] = json!(execution.started.elapsed().as_millis());
-    if let Some(stats) = stats {
-        result["stats"] = stats;
+    let max_source = match request.operation {
+        Operation::Read { .. } | Operation::Grep { .. } => Some(TEXT_BUFFER),
+        Operation::Diff { .. } => Some(DIFF_BUFFER),
+        _ => None,
+    };
+    let operation = if read_mode {
+        json!({"kind":"read"})
+    } else {
+        json!(request.operation)
+    };
+    let live_end = workspace && !matches!(request.operation, Operation::Log { .. });
+    let mut result = json!({
+        "items": items, "exclusions": exclusions, "complete": stop.is_none(),
+        "search_complete": stop.is_none() && cursor.exclusions == 0,
+        "exclusions_total": cursor.exclusions, "stop_reason": stop, "next_cursor": next,
+        "revision": revision, "page_revision": page_revision, "source_head": cursor.head,
+        "end_commit": if live_end { None } else { Some(&cursor.end) },
+        "end_kind": if live_end { "workspace_observation" } else { "commit" },
+        "base_commit": base_commit, "target": request.target, "operation": operation,
+        "snapshot": if workspace { "live_metadata_observation_not_atomic" } else { "immutable_commit" },
+        "private_paths_excluded": true,
+        "budgets": {"item_limit": request.limit, "output_bytes": OUTPUT, "maximum_source_bytes": max_source},
+        "matches_visited": matches_visited, "scan_bytes_charged": charged,
+        "attempted_files": scanned, "item_bytes": page.used,
+        "scan_elapsed_ms": scan_elapsed_ms, "elapsed_ms": started.elapsed().as_millis(),
+    });
+    if let Some((_, target)) = &fixed {
+        result["target_commit"] = json!(target);
+        result["target_branch"] = json!(branches.map(|(_, target)| target));
     }
-    ensure!(
-        result.to_string().len() + execution.metadata_bytes <= OUTPUT,
-        "Repository query response exceeds output budget"
-    );
-    final_check()?;
+    if let Some(stats) = stats {
+        result["stats"] = json!(stats);
+    }
     Ok(result)
 }
 
@@ -2321,17 +1940,11 @@ mod tests {
             summary["stats"],
             json!({
                 "scope":"allowed_paths","files_changed":expected_files,
-                "files_counted":4,"files_unscanned":0,"files_with_unavailable_line_counts":2,
+                "files_counted":4,"files_with_unavailable_line_counts":2,
                 "known_text_additions":added,"known_text_deletions":deleted,"line_totals_complete":false,
             })
         );
         assert!(!summary.to_string().contains(".env"));
-        let limited = read_after_progress(&f, &request);
-        assert!(limited["stats"]["files_unscanned"].as_u64().unwrap() < 6);
-        assert_eq!(limited["stats"]["line_totals_complete"], false);
-        assert_eq!(limited["stop_reason"], "time_limit");
-        assert!(limited["next_cursor"].is_null());
-
         request.operation = diff_stats(
             Comparison::Direct,
             Some(before.to_string()),
@@ -2374,6 +1987,35 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn diff_stats_counts_files_across_more_than_eight_mib_of_attributes() {
+        let f = Fixture::new();
+        let base = commit(&f.repo, "refs/heads/main", &[f.root], &[]);
+        let comments = "# attribute fixture\n".repeat(24_000);
+        let mut files = Vec::new();
+        for directory in 0..18 {
+            files.push((
+                format!("{directory}/.gitattributes"),
+                format!("# directory {directory}\n*.txt diff\n{comments}"),
+            ));
+            files.push((format!("{directory}/added.txt"), "new line\n".into()));
+        }
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .collect();
+        commit(&f.repo, "refs/heads/main", &[base], &files);
+        let request = f.request(diff_stats(
+            Comparison::Direct,
+            Some(base.to_string()),
+            DiffStatsMode::Summary,
+        ));
+        let value = f.read(&request);
+        assert_eq!(value["stats"]["files_counted"], 18);
+        assert_eq!(value["stats"]["known_text_additions"], 18);
+        assert_eq!(value["stats"]["line_totals_complete"], true);
+    }
+
     #[test]
     fn diff_stats_honors_binary_attributes_and_binds_live_attribute_changes() {
         let f = Fixture::new();
@@ -2545,7 +2187,7 @@ mod tests {
         request.target = Target::Workspace {
             workspace_id: Uuid::from_u128(3),
         };
-        let error = read_with_budget(f.temp.path(), &request, DEADLINE, || {
+        let error = read_scoped(f.temp.path(), &request, None, || {
             fs::write(f.temp.path().join("a.txt"), "new on the first page\n").unwrap();
         })
         .unwrap_err();
@@ -2862,7 +2504,7 @@ mod tests {
     }
 
     #[test]
-    fn exclusion_only_pages_reserve_complete_response_budget() {
+    fn exclusions_page_without_dropping_paths() {
         let f = Fixture::new();
         let leaf = "b".repeat(215);
         let names: Vec<_> = (0..320).map(|i| format!("binary/{i:03}-{leaf}")).collect();
@@ -2872,7 +2514,6 @@ mod tests {
         let mut exclusions = Vec::new();
         for page_number in 0..4 {
             let page = f.read(&request);
-            assert!(page.to_string().len() <= OUTPUT);
             assert_eq!(page["items"], json!([]));
             assert_eq!(page["search_complete"], false);
             exclusions.extend(
@@ -2911,7 +2552,6 @@ mod tests {
         let mut patch = String::new();
         for page_number in 0..8 {
             let page = f.read(&request);
-            assert!(page.to_string().len() <= OUTPUT);
             let row = &page["items"][0];
             assert_eq!(row["offset"], patch.chars().count());
             patch.push_str(row["patch"].as_str().unwrap());
@@ -2929,68 +2569,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn deadline_without_progress_is_an_explicit_error() {
-        let f = Fixture::new();
-        let request = f.request(Operation::List {
-            filter: Filter::default(),
-        });
-        let error = read_with_budget(f.temp.path(), &request, Duration::ZERO, || {}).unwrap_err();
-        let diagnostic = error.downcast_ref::<Diagnostic>().unwrap();
-        assert_eq!(diagnostic.category, Category::Unavailable);
-        assert!(
-            diagnostic
-                .message
-                .contains("time_limit reached without progress")
-        );
-    }
-
-    #[test]
-    fn repository_query_checks_cancellation_during_enumeration() {
-        let f = Fixture::new();
-        let request = f.request(Operation::List {
-            filter: Filter::default(),
-        });
-        let checks = std::cell::Cell::new(0);
-        let error = read_controlled(f.temp.path(), &request, None, 0, || {
-            checks.set(checks.get() + 1);
-            checks.get() == 3
-        })
-        .unwrap_err();
-        let diagnostic = error.downcast_ref::<Diagnostic>().unwrap();
-        assert_eq!(diagnostic.category, Category::Unavailable);
-        assert_eq!(diagnostic.message, "Repository query cancelled");
-    }
-
-    fn read_after_progress(f: &Fixture, request: &Request) -> Value {
-        // Move the mocked deadline check through preprocessing into the operation loop.
-        for checks_before_timeout in 1..512 {
-            let checks = std::cell::Cell::new(0);
-            let expired = || {
-                checks.set(checks.get() + 1);
-                checks.get() >= checks_before_timeout
-            };
-            let result = read_scoped(
-                f.temp.path(),
-                request,
-                Execution {
-                    started: Instant::now(),
-                    duration: DEADLINE,
-                    cancelled: &|| false,
-                    metadata_bytes: 0,
-                    force_expired: Some(&expired),
-                },
-                || {},
-                None,
-            );
-            if let Ok(value) = result
-                && value["stop_reason"] == "time_limit"
-            {
-                return value;
-            }
-        }
-        panic!("fixture never reached the deadline after making progress")
-    }
     #[test]
     fn list_and_read_share_workspace_revision_even_for_filtered_paths() {
         let f = Fixture::new();
@@ -3250,21 +2828,14 @@ mod tests {
         }
     }
     #[test]
-    fn count_finishes_past_the_old_match_limit_and_resumes_after_deadline() {
+    fn count_finishes_past_the_old_match_limit() {
         let f = Fixture::new();
         let text = "x".repeat(150_000);
         commit(&f.repo, "refs/heads/main", &[f.root], &[("text", &text)]);
-        let mut request = f.request(grep("x", Syntax::Literal, Output::Count));
+        let request = f.request(grep("x", Syntax::Literal, Output::Count));
         let full = f.read(&request);
         assert_eq!(full["complete"], true);
         assert_eq!(full["items"][0]["count"], text.len());
-
-        let partial = read_after_progress(&f, &request);
-        assert_eq!(partial["items"], json!([]));
-        request.cursor = Some(partial["next_cursor"].as_str().unwrap().into());
-        let last = f.read(&request);
-        assert_eq!(last["complete"], true);
-        assert_eq!(last["items"][0]["count"], text.len());
     }
     #[test]
     fn ref_selectors_do_not_expose_revparse_expressions_or_regex() {
@@ -3513,7 +3084,6 @@ mod tests {
         let mut items = Vec::new();
         for _ in 0..64 {
             let page = f.read(request);
-            assert!(page.to_string().len() <= OUTPUT);
             assert!(page["operation"].get("ranges").is_none());
             items.extend(page["items"].as_array().unwrap().iter().cloned());
             let Some(cursor) = page["next_cursor"].as_str() else {
@@ -3529,12 +3099,11 @@ mod tests {
     }
 
     #[test]
-    fn read_pages_reconstruct_unicode_and_escaped_fragments_and_keep_eof() {
+    fn read_truncates_long_lines_and_continues_at_the_next_line() {
         let f = Fixture::new();
-        let long = "é🐱\t\r\u{1f}\\".repeat(80_000);
-        let lines = "short\n".repeat(220);
-        let mixed = format!("{lines}{long}\nlast\n");
-        commit(&f.repo, "refs/heads/main", &[f.root], &[("mixed", &mixed)]);
+        let long = "é🐱\t\u{1f}".repeat(20_000);
+        let text = format!("{}{long}\nlast\n", "short\n".repeat(220));
+        commit(&f.repo, "refs/heads/main", &[f.root], &[("mixed", &text)]);
         let mut request = f.request(Operation::Read {
             path: "mixed".into(),
             start_line: 1,
@@ -3544,62 +3113,24 @@ mod tests {
         let first = f.read(&request);
         assert_eq!(first["complete"], true);
         assert_eq!(first["items"][0]["lines"].as_array().unwrap().len(), 220);
-
-        request.limit = 20;
         request.operation = Operation::Read {
             path: "mixed".into(),
             start_line: 219,
-            end_line: 990,
+            end_line: 999,
             ranges: vec![],
         };
         let rows = limited_read_pages(&f, &mut request, true);
-        let mut joined = String::new();
-        for row in rows.iter().filter(|row| row.get("line_fragment").is_some()) {
-            assert_eq!(row["actual_start_line"], 221);
-            let fragment = &row["line_fragment"];
-            assert_eq!(fragment["start_byte"], joined.len());
-            joined.push_str(row["lines"][0].as_str().unwrap());
-            assert_eq!(fragment["end_byte"], joined.len());
-            assert_eq!(fragment["line_complete"], joined.len() == long.len());
-            assert_eq!(row["revision"], hash(mixed.as_bytes()));
-        }
-        assert_eq!(joined, long);
+        assert_eq!(rows.len(), 3);
         assert_eq!(rows[0]["lines"], json!(["short", "short"]));
-        assert_eq!(rows.last().unwrap()["actual_end_line"], 222);
-        assert_eq!(rows.last().unwrap()["lines"], json!(["last"]));
-
-        f.repo
-            .checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
-            .unwrap();
-        request.cursor = None;
-        request.target = Target::Workspace {
-            workspace_id: Uuid::from_u128(3),
-        };
-        request.operation = Operation::Read {
-            path: "mixed".into(),
-            start_line: 221,
-            end_line: 221,
-            ranges: vec![],
-        };
-        request.cursor = Some(f.read(&request)["next_cursor"].as_str().unwrap().into());
-        let cursor = request.cursor.clone();
-        let mut position: Value = serde_json::from_str(cursor.as_deref().unwrap()).unwrap();
-        position["byte"] = json!(1); // Inside the first UTF-8 character.
-        request.cursor = Some(position.to_string());
-        assert!(
-            read(f.temp.path(), &request)
-                .unwrap_err()
-                .to_string()
-                .contains("UTF-8 line")
-        );
-        request.cursor = cursor;
-        fs::write(f.temp.path().join("mixed"), mixed.replace("last", "edit")).unwrap();
-        assert!(
-            read(f.temp.path(), &request)
-                .unwrap_err()
-                .to_string()
-                .contains("Revision mismatch")
-        );
+        let truncated = &rows[1];
+        assert_eq!(truncated["actual_start_line"], 221);
+        assert_eq!(truncated["actual_end_line"], 221);
+        assert_eq!(truncated["line_truncated"], true);
+        assert_eq!(truncated["original_line_bytes"], long.len());
+        let prefix = truncated["lines"][0].as_str().unwrap();
+        assert!(!prefix.is_empty() && prefix.len() < long.len() && long.starts_with(prefix));
+        assert_eq!(rows[2]["actual_end_line"], 222);
+        assert_eq!(rows[2]["lines"], json!(["last"]));
     }
 
     #[test]
@@ -3645,15 +3176,6 @@ mod more_tests {
         let mut saw_output_limit = false;
         loop {
             let v = read(temp.path(), &r).unwrap();
-            assert!(v["item_bytes"].as_u64().unwrap() <= OUTPUT as u64);
-            let bytes: usize = v["items"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .chain(v["exclusions"].as_array().unwrap())
-                .map(|i| i.to_string().len() + 1)
-                .sum();
-            assert_eq!(v["item_bytes"], bytes);
             lines.extend(
                 v["items"]
                     .as_array()
