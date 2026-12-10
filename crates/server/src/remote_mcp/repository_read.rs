@@ -9,10 +9,14 @@ use super::{
 pub(super) fn tools() -> Vec<rmcp::model::Tool> {
     vec![definition::<QueryRequest>(
         "query_repository",
-        "Use source:\"lvk\" for bundled public LVK source (no Project/repository IDs, omit target for the distribution commit). Otherwise explore an authorised Project repository at a commit ref or a live Workspace. Read accepts a line range or 1–8 ranges (up to 200 lines each, with ends clipped to EOF). Inspect per-item status and pass the content revision as expected_revision for each range. List/glob, literal/regex grep (content/files/count), fixed-head log and direct/merge_base/parent/worktree diff. workspace_target compares the recorded target merge base to the live checkout, including local edits. For a pathless diff, use stats:\"summary\" for a budgeted total or stats:\"files\" for pageable line counts. Check stats coverage, exclusions, stop_reason and budgets. Repeat original arguments with next_cursor; it expires on server restart. Workspace reads are non-atomic. Restart on revision mismatch.",
+        "RepositoryまたはWorkspaceのソースコード、ファイル構成、変更履歴、差分を調査する。ファイル一覧、glob、grep、ファイル読み取り、Git log、diff、変更行数の集計に対応する。\n\nイメージに同梱された公開版LVKのソースコードを調査する場合は `source:\"lvk\"` を指定する。",
     )]
 }
-pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
+pub(super) async fn call(
+    remote: &Remote,
+    args: Value,
+    cancellation: tokio_util::sync::CancellationToken,
+) -> anyhow::Result<Value> {
     let request: QueryRequest = arguments(args)?;
     let project = match &request {
         QueryRequest::Project(request) => Some(request.project_id),
@@ -21,7 +25,8 @@ pub(super) async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> 
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
-    let value = crate::repository_read::query(&remote.pool, request).await?;
+    let value =
+        crate::repository_read::query_cancellable(&remote.pool, request, cancellation).await?;
     if let Some(project) = project {
         remote.require_project(project).await?;
     }
@@ -41,6 +46,10 @@ pub(super) mod tests {
     use uuid::Uuid;
 
     use super::{Remote, *};
+
+    async fn call(remote: &Remote, args: Value) -> anyhow::Result<Value> {
+        super::call(remote, args, tokio_util::sync::CancellationToken::new()).await
+    }
 
     fn git(root: &Path, args: &[&str]) {
         let output = Command::new("git")
@@ -221,6 +230,205 @@ pub(super) mod tests {
                 .is_err()
         );
     }
+    #[tokio::test]
+    async fn repository_read_remote_and_native_share_schema_cursor_and_output_budget() {
+        use axum::{
+            body::{Body, to_bytes},
+            http::Request as HttpRequest,
+        };
+        use tower::ServiceExt;
+
+        let (repo, fixture, ids) = fixture().await;
+        let text = "é🐱\t\u{1f}".repeat(16_000);
+        fs::write(repo.path().join("wide.txt"), &text).unwrap();
+        git(repo.path(), &["switch", "main"]);
+        git(repo.path(), &["add", "wide.txt"]);
+        git(repo.path(), &["commit", "-m", "wide line"]);
+
+        let (mut remote, auth, provider) = super::super::tests::fixture().await;
+        remote.pool = fixture.pool.clone();
+        let external = super::super::environment_tests::serve(remote, auth).await;
+
+        let access_dir = tempfile::tempdir().unwrap();
+        let access_pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let access = server_access::test_support::access(
+            access_pool,
+            access_dir.path().to_owned(),
+            json!({"keys":[]}),
+        )
+        .await;
+        let token = server_access::test_support::internal_token(&access);
+        let native = access.layer(super::super::access_router(
+            fixture.pool,
+            None,
+            None,
+            access.clone(),
+            None,
+        ));
+        let native_rpc = |method, params| {
+            let native = native.clone();
+            let request = HttpRequest::post(super::super::native_issue::PATH)
+                .header("host", "localhost")
+                .header("content-type", "application/json")
+                .header("accept", "application/json, text/event-stream")
+                .header("mcp-protocol-version", "2025-03-26")
+                .header("x-lvk-internal-token", &token)
+                .body(Body::from(
+                    json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}).to_string(),
+                ))
+                .unwrap();
+            async move {
+                let response = native.oneshot(request).await.unwrap();
+                assert_eq!(response.status(), 200);
+                let body = to_bytes(response.into_body(), 1_000_000).await.unwrap();
+                let envelope: Value = serde_json::from_slice(&body).unwrap();
+                assert!(envelope.get("error").is_none(), "{envelope}");
+                (body.len(), envelope["result"].clone())
+            }
+        };
+
+        let (_, native_tools) = native_rpc("tools/list", json!({})).await;
+        let (status, remote_tools) = external.rpc("valid", "tools/list", json!({})).await;
+        assert_eq!(status, 200);
+        let query = |tools: &Value| {
+            tools
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|tool| tool["name"] == "query_repository")
+                .unwrap()
+                .clone()
+        };
+        assert_eq!(
+            query(&native_tools["tools"])["inputSchema"],
+            query(&remote_tools["result"]["tools"])["inputSchema"]
+        );
+
+        let mut request = json!({
+            "project_id":ids["project_id"],"repository_id":ids["repository_id"],
+            "target":{"mode":"commit","ref":"main"},
+            "operation":{"kind":"read","path":"wide.txt","start_line":1,"end_line":201}
+        });
+        let mut restored = String::new();
+        for page in 0..8 {
+            let (wire, native) = native_rpc(
+                "tools/call",
+                json!({"name":"query_repository","arguments":request}),
+            )
+            .await;
+            let remote = external
+                .call("valid", "query_repository", request.clone())
+                .await;
+            assert_eq!(native["isError"], false, "{native}");
+            assert_eq!(remote["isError"], false, "{remote}");
+            let result = &native["structuredContent"];
+            for field in [
+                "items",
+                "revision",
+                "next_cursor",
+                "complete",
+                "search_complete",
+                "stop_reason",
+            ] {
+                assert_eq!(result[field], remote["structuredContent"][field], "{field}");
+            }
+            let size = result.to_string().len();
+            assert!(size <= git::repository_read::OUTPUT);
+            assert!(wire > size);
+            let item = &result["items"][0];
+            assert_eq!(item["range_index"], 1);
+            assert_eq!(item["actual_start_line"], 1);
+            if page == 0 {
+                assert_eq!(result["stop_reason"], "output_byte_limit");
+                println!(
+                    "repository_read first result: {size} structured bytes, {wire} native wire bytes"
+                );
+            }
+            restored.push_str(item["lines"][0].as_str().unwrap());
+            let Some(next) = result["next_cursor"].as_str() else {
+                assert_eq!(result["complete"], true);
+                break;
+            };
+            request["cursor"] = json!(next);
+        }
+        assert_eq!(restored, text);
+
+        if let Some(binary) = std::env::var_os("LVK_TEST_STDIO_BINARY") {
+            use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let base = format!("http://{}", listener.local_addr().unwrap());
+            let app = native.clone();
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let token_file = access_dir.path().join("stdio.token");
+            fs::write(&token_file, &token).unwrap();
+            let mut child = tokio::process::Command::new(binary)
+                .env("LVK_MCP_BACKEND_URL", base)
+                .env("LVK_MCP_TOKEN_FILE", token_file)
+                .env_remove("LVK_MCP_MEMBER_BEARER_FILE")
+                .env_remove("VK_WORKSPACE_ID")
+                .env_remove("VK_AGENT_RUN_ID")
+                .env_remove("VK_RUN_ATTEMPT_ID")
+                .kill_on_drop(true)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let mut input = child.stdin.take().unwrap();
+            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+            let mut first = request.clone();
+            first.as_object_mut().unwrap().remove("cursor");
+            let messages = [
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+                    "protocolVersion":"2025-03-26","capabilities":{},
+                    "clientInfo":{"name":"repository-read-test","version":"1"}
+                }}),
+                json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{
+                    "name":"query_repository","arguments":first
+                }}),
+            ];
+            for (number, message) in messages.into_iter().enumerate() {
+                input
+                    .write_all(format!("{message}\n").as_bytes())
+                    .await
+                    .unwrap();
+                input.flush().await.unwrap();
+                let line =
+                    tokio::time::timeout(std::time::Duration::from_secs(10), lines.next_line())
+                        .await
+                        .unwrap()
+                        .unwrap()
+                        .unwrap();
+                let reply: Value = serde_json::from_str(&line).unwrap();
+                assert!(reply.get("error").is_none(), "{reply}");
+                if number == 1 {
+                    assert_eq!(reply["result"]["isError"], false, "{reply}");
+                    assert_eq!(
+                        reply["result"]["structuredContent"]["stop_reason"],
+                        "output_byte_limit"
+                    );
+                    println!("repository_read stdio wire bytes: {}", line.len() + 1);
+                }
+            }
+            child.kill().await.unwrap();
+            server.abort();
+        }
+
+        request["cursor"] = json!("foreign cursor");
+        let (_, native) = native_rpc(
+            "tools/call",
+            json!({"name":"query_repository","arguments":request}),
+        )
+        .await;
+        let remote = external.call("valid", "query_repository", request).await;
+        assert_eq!(native["isError"], true);
+        assert_eq!(remote["isError"], true);
+        assert_eq!(
+            native["structuredContent"]["error"]["category"],
+            remote["structuredContent"]["error"]["category"]
+        );
+        provider.abort();
+    }
+
     #[test]
     fn remote_catalogue_has_read_only_typed_tool() {
         let t = tools().remove(0);
@@ -246,5 +454,16 @@ pub(super) mod tests {
             .find(|variant| variant["properties"]["kind"]["const"] == "grep")
             .unwrap();
         assert_eq!(grep["properties"]["context_lines"]["maximum"], 2);
+        let read = variants
+            .iter()
+            .find(|variant| variant["properties"]["kind"]["const"] == "read")
+            .unwrap();
+        assert!(read["properties"]["ranges"].get("maxItems").is_none());
+        assert!(
+            read["description"]
+                .as_str()
+                .unwrap()
+                .contains("UTF-8 byte span")
+        );
     }
 }

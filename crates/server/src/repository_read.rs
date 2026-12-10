@@ -1,11 +1,14 @@
 //! Shared read service for HTTP/stdio and remote MCP. Only registered roots.
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc, time::Instant};
 
 use anyhow::{Result, ensure};
 use db::models::{repo::Repo, workspace::Workspace, workspace_repo::WorkspaceRepo};
-use git::repository_read::{QueryRequest, Request, Target};
+use git::repository_read::{self as engine, QueryRequest, Request, Target};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
+use utils::mcp_error::{Category, Diagnostic, Outcome};
 
 async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(String, String)>)> {
     let mut branches = None;
@@ -61,25 +64,115 @@ async fn root(pool: &SqlitePool, request: &Request) -> Result<(PathBuf, Option<(
     ensure!(path.is_dir(), "Repository unavailable");
     Ok((path, branches))
 }
+const QUERY_SLOTS: usize = 2;
+
+fn query_error(category: Category, message: &'static str) -> anyhow::Error {
+    let mut diagnostic = Diagnostic::new(category, Outcome::Failed);
+    diagnostic.recovery = "retry_read";
+    diagnostic.message = message;
+    diagnostic.into()
+}
+
+fn admit(slots: &Arc<Semaphore>) -> Result<tokio::sync::OwnedSemaphorePermit> {
+    slots.clone().try_acquire_owned().map_err(|_| {
+        query_error(
+            Category::Busy,
+            "Repository query workers are busy; retry the read",
+        )
+    })
+}
+
 pub(crate) async fn query(pool: &SqlitePool, request: QueryRequest) -> Result<Value> {
-    match request {
-        QueryRequest::Project(request) => read(pool, request).await,
-        QueryRequest::Bundled(request) => {
-            let source = crate::bundled_source::current()?;
-            let info = source.clone();
-            let mut result =
-                tokio::task::spawn_blocking(move || read_bundled(&source, request)).await??;
-            result["source"] = serde_json::to_value(info)?;
-            result["observed_at"] = json!(chrono::Utc::now());
-            Ok(result)
+    query_cancellable(pool, request, CancellationToken::new()).await
+}
+
+pub(crate) async fn query_cancellable(
+    pool: &SqlitePool,
+    request: QueryRequest,
+    cancellation: CancellationToken,
+) -> Result<Value> {
+    static SLOTS: std::sync::LazyLock<Arc<Semaphore>> =
+        std::sync::LazyLock::new(|| Arc::new(Semaphore::new(QUERY_SLOTS)));
+
+    let started = Instant::now();
+    let cancellation = cancellation.child_token();
+    let _cancel_on_drop = cancellation.clone().drop_guard();
+    let query = async {
+        let (request, root, source) = match request {
+            QueryRequest::Project(request) => {
+                let registration = root(pool, &request).await?;
+                (request, registration, None)
+            }
+            QueryRequest::Bundled(request) => {
+                let source = crate::bundled_source::current()?;
+                let request = bundled_target(&source, request)?;
+                let path = source.path.clone();
+                (request, (path, None), Some(source))
+            }
+        };
+
+        let permit = admit(&SLOTS)?;
+        let mut metadata = match &source {
+            Some(source) => json!({"source":source}),
+            None => json!({"project_id":request.project_id,"repository_id":request.repository_id}),
+        };
+        // Reserve a full nanosecond timestamp before the engine budgets any rows.
+        metadata["observed_at"] = json!("0000-00-00T00:00:00.000000000Z");
+        let metadata_bytes = metadata.to_string().len();
+        let owned_root = root.clone();
+        let owned_request = request.clone();
+        let worker_cancel = cancellation.clone();
+        let mut value = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            let branches = owned_root
+                .1
+                .as_ref()
+                .map(|(branch, target)| (branch.as_str(), target.as_str()));
+            engine::read_controlled(
+                &owned_root.0,
+                &owned_request,
+                branches,
+                metadata_bytes,
+                started,
+                || worker_cancel.is_cancelled(),
+            )
+        })
+        .await??;
+        if source.is_none() {
+            ensure!(
+                self::root(pool, &request).await? == root,
+                "Repository registration changed during read"
+            );
         }
+        metadata["observed_at"] = json!(chrono::Utc::now());
+        let result = value
+            .as_object_mut()
+            .expect("repository result is an object");
+        result.extend(std::mem::take(
+            metadata
+                .as_object_mut()
+                .expect("repository metadata is an object"),
+        ));
+        ensure!(
+            value.to_string().len() <= engine::OUTPUT,
+            "Repository query response exceeds output budget"
+        );
+        Ok(value)
+    };
+    let deadline = tokio::time::Instant::from_std(started + engine::DEADLINE + engine::FINALIZE);
+    tokio::select! {
+        biased;
+        _ = cancellation.cancelled() => Err(query_error(Category::Unavailable, "Repository query cancelled")),
+        result = tokio::time::timeout_at(deadline, query) => result.map_err(|_| {
+            query_error(Category::Unavailable, "Repository query time_limit expired before the result could be verified")
+        })?,
     }
 }
 
-fn read_bundled(
+fn bundled_target(
     source: &crate::bundled_source::SourceInfo,
     request: git::repository_read::BundledRequest,
-) -> Result<Value> {
+) -> Result<Request> {
     let target = request.target.unwrap_or_else(|| Target::Commit {
         r#ref: source.commit.clone(),
     });
@@ -87,9 +180,8 @@ fn read_bundled(
         matches!(target, Target::Commit { .. }),
         "Bundled LVK source supports commit mode only"
     );
-    // A distinct, stable resource identity binds continuation cursors. It is
-    // never used for DB lookup or to extend any Project's repository access.
-    let internal = Request {
+    // A distinct identity binds continuation cursors without extending Project access.
+    Ok(Request {
         project_id: uuid::Uuid::nil(),
         repository_id: uuid::Uuid::nil(),
         target,
@@ -97,32 +189,12 @@ fn read_bundled(
         limit: request.limit,
         cursor: request.cursor,
         expected_revision: request.expected_revision,
-    };
-    git::repository_read::read(&source.path, &internal)
+    })
 }
 
+#[cfg(test)]
 pub(crate) async fn read(pool: &SqlitePool, request: Request) -> Result<Value> {
-    let before = root(pool, &request).await?;
-    let owned_root = before.clone();
-    let owned_request = request.clone();
-    let mut value = tokio::task::spawn_blocking(move || match &owned_root.1 {
-        Some((branch, target)) => git::repository_read::read_workspace_target(
-            &owned_root.0,
-            &owned_request,
-            branch,
-            target,
-        ),
-        None => git::repository_read::read(&owned_root.0, &owned_request),
-    })
-    .await??;
-    ensure!(
-        root(pool, &request).await? == before,
-        "Repository registration changed during read"
-    );
-    value["project_id"] = json!(request.project_id);
-    value["repository_id"] = json!(request.repository_id);
-    value["observed_at"] = json!(chrono::Utc::now());
-    Ok(value)
+    query(pool, request.into()).await
 }
 
 #[cfg(test)]
@@ -130,6 +202,35 @@ mod bundled_tests {
     use git::repository_read::BundledRequest;
 
     use super::*;
+
+    #[test]
+    fn query_slots_report_busy_and_reopen_on_release() {
+        let slots = Arc::new(Semaphore::new(QUERY_SLOTS));
+        let one = admit(&slots).unwrap();
+        let two = admit(&slots).unwrap();
+        let error = admit(&slots).unwrap_err();
+        let diagnostic = error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!(diagnostic.category, Category::Busy);
+        assert_eq!(diagnostic.recovery, "retry_read");
+        drop(one);
+        assert!(admit(&slots).is_ok());
+        drop(two);
+    }
+
+    #[tokio::test]
+    async fn cancelled_query_returns_a_safe_diagnostic_before_opening_the_source() {
+        let pool = SqlitePool::connect_lazy("sqlite::memory:").unwrap();
+        let request =
+            serde_json::from_value(json!({"source":"lvk","operation":{"kind":"list"}})).unwrap();
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        let error = query_cancellable(&pool, request, cancellation)
+            .await
+            .unwrap_err();
+        let diagnostic = error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!(diagnostic.category, Category::Unavailable);
+        assert_eq!(diagnostic.message, "Repository query cancelled");
+    }
 
     #[test]
     fn bundled_object_reads_share_budgets_history_and_ignore_dirty_worktree() {
@@ -158,9 +259,9 @@ mod bundled_tests {
             history_scope: "fixture ancestors",
         };
         std::fs::write(temp.path().join("guide.md"), "dirty content\n").unwrap();
-        let read = |input: Value| {
+        let read = |input: Value| -> Result<Value> {
             let request: BundledRequest = serde_json::from_value(input).unwrap();
-            read_bundled(&source, request)
+            engine::read(&source.path, &bundled_target(&source, request)?)
         };
         let current = read(json!({"source":"lvk","operation":{"kind":"read","path":"guide.md","start_line":1,"end_line":1}})).unwrap();
         assert_eq!(current["items"][0]["lines"][0], "Current help");

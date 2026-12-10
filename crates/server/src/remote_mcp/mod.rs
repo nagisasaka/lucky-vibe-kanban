@@ -939,7 +939,9 @@ impl Remote {
                     }
                     "get_resource_observation" => resource_observation::call(args).await,
                     "update_settings" => repository_settings::update(self, principal, args).await,
-                    "query_repository" => repository_read::call(self, args).await,
+                    "query_repository" => {
+                        repository_read::call(self, args, context.ct.clone()).await
+                    }
                     "preview_repository_push"
                     | "push_repository_branch"
                     | "verify_repository_push" => {
