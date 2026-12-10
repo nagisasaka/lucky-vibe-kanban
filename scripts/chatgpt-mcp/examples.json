@@ -477,6 +477,21 @@
     ]
   },
   {
+    "tool": "list_run_events",
+    "arguments": {
+      "run_id": "00000000-0000-0000-0000-000000000004",
+      "item_cursor": {
+        "event_id": "00000000-0000-0000-0000-000000000005",
+        "offset": 2097152,
+        "before": null,
+        "latest_tail": "00000000-0000-0000-0000-000000000005"
+      }
+    },
+    "scopes": [
+      "lvk:read"
+    ]
+  },
+  {
     "tool": "upload_issue_attachment",
     "arguments": {
       "project_id": "00000000-0000-0000-0000-000000000001",

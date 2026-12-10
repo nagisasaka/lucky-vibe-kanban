@@ -956,7 +956,7 @@ impl Remote {
                         )
                         .await
                     }
-                    "list_run_events" => run_events::call(self, args).await,
+                    "list_run_events" => run_events::call(self, args, &context.id).await,
                     name @ ("assign_issue" | "unassign_issue" | "list_issue_assignees") => {
                         match self.member_issuer(&context).await {
                             Ok(issuer) => {
