@@ -1,12 +1,12 @@
-import { useTranslation } from "react-i18next";
+import { useTranslation } from 'react-i18next';
 import {
   CollapsibleSectionHeader,
   type SectionAction,
-} from "./CollapsibleSectionHeader";
+} from './CollapsibleSectionHeader';
 import {
   IssueTaskAttemptCard,
   type IssueTaskAttemptCardData,
-} from "./IssueTaskAttemptCard";
+} from './IssueTaskAttemptCard';
 
 export interface IssueTaskAttemptsSectionProps {
   attempts: IssueTaskAttemptCardData[];
@@ -29,12 +29,12 @@ export function IssueTaskAttemptsSection({
   onDeleteAttempt,
   onCreateSingleAgentAttempt,
 }: IssueTaskAttemptsSectionProps) {
-  const { t } = useTranslation("common");
+  const { t } = useTranslation('common');
 
   return (
     <CollapsibleSectionHeader
       className="issue-detail-section"
-      title={t("attempts.title", "Task Attempts")}
+      title={t('attempts.title', 'Task Attempts')}
       persistKey="kanban-issue-task-attempts"
       defaultExpanded={true}
       actions={actions}
@@ -45,21 +45,21 @@ export function IssueTaskAttemptsSection({
       <div className="flex flex-col gap-base border-t issue-section-inset p-base px-base">
         {isLoading ? (
           <p className="py-half text-low">
-            {t("attempts.loading", "Loading attempts...")}
+            {t('attempts.loading', 'Loading attempts...')}
           </p>
         ) : (
           <>
             {onCreateSingleAgentAttempt && (
               <IssueAttemptOption
-                title={t("attempts.newSingleAgent")}
-                description={t("attempts.singleAgentDescription")}
+                title={t('attempts.newSingleAgent')}
+                description={t('attempts.singleAgentDescription')}
                 disabledReason={createDisabledReason}
                 onClick={onCreateSingleAgentAttempt}
               />
             )}
             {attempts.length === 0 ? (
               <p className="py-half text-xs text-low">
-                {t("attempts.empty", "No task attempts yet.")}
+                {t('attempts.empty', 'No task attempts yet.')}
               </p>
             ) : (
               attempts.map((attempt) => (
@@ -83,7 +83,7 @@ export function IssueTaskAttemptsSection({
   );
 }
 
-export function IssueAttemptOption({
+function IssueAttemptOption({
   title,
   description,
   disabledReason,

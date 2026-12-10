@@ -1256,7 +1256,7 @@ async fn workflow_retirement_preserves_project_package_and_publication() {
     let (project, _, issue) = project(&pool, "WIKI", "Retained issue").await;
     let repo = repo(&pool, paths.path()).await;
     link(&pool, project, repo).await;
-    let (run, workspace, _) = completed_run(&pool, project, issue, repo, "succeeded").await;
+    let (run, workspace, session) = completed_run(&pool, project, issue, repo, "succeeded").await;
     let parent = Uuid::new_v4();
     let definition = Uuid::new_v4();
     // Rows written by the retired dispatcher carry additional attribution.
@@ -1286,13 +1286,16 @@ async fn workflow_retirement_preserves_project_package_and_publication() {
     sqlx::query("INSERT INTO generated_issue_workspaces(workspace_id,issue_id,project_id,repository_id,owner_kind,owner_run_id) VALUES(?,?,?,?,'openwiki_bootstrap',?)")
         .bind(workspace).bind(issue).bind(project).bind(repo).bind(parent.to_string()).execute(&pool).await.unwrap();
 
-    assert!(
-        db::run_migrations(&pool)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("finish_or_cancel_workflow_before_upgrade")
-    );
+    let assert_blocked = || async {
+        let error = db::run_migrations(&pool).await.unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("finish_or_cancel_workflow_before_upgrade"),
+            "{error}"
+        );
+    };
+    assert_blocked().await;
     sqlx::query("UPDATE workflow_runs SET status='succeeded' WHERE id=?")
         .bind(parent)
         .execute(&pool)
@@ -1312,18 +1315,39 @@ async fn workflow_retirement_preserves_project_package_and_publication() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(
-        db::run_migrations(&pool)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("finish_or_cancel_workflow_before_upgrade")
-    );
+    assert_blocked().await;
     sqlx::query("UPDATE repository_wiki_state SET payload=json_remove(payload,'$.bootstrap')")
         .execute(&pool)
         .await
         .unwrap();
 
+    let process = Uuid::new_v4();
+    sqlx::query("INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(?,?,'setupscript','running')")
+        .bind(process).bind(session).execute(&pool).await.unwrap();
+    assert_blocked().await;
+    sqlx::query("UPDATE execution_processes SET status='completed' WHERE id=?")
+        .bind(process)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A parked preset with no writer can be discarded. A terminal Wiki
+    // failure remains visible on its own Workspace without inventing an AgentRun.
+    sqlx::query("INSERT INTO workflow_runs(id,workflow_id,issue_id,input_text,status) VALUES(?,?,?,'','awaiting_human')")
+        .bind(Uuid::new_v4()).bind(definition).bind(issue).execute(&pool).await.unwrap();
+    let failed_workspace = Uuid::new_v4();
+    let failed_parent = Uuid::new_v4();
+    sqlx::query("INSERT INTO workspaces(id,branch,usage,execution_owner) VALUES(?,'failed-wiki','execution_only',?)")
+        .bind(failed_workspace).bind(serde_json::json!({"kind":"openwiki_bootstrap","repository_id":repo,"run_id":failed_parent}).to_string()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO workflow_runs(id,workspace_id,repository_id,workflow_id,trigger_source,input_text,status,error_text) VALUES(?,?,?,?,'openwiki_bootstrap','','failed','source advanced')")
+        .bind(failed_parent).bind(failed_workspace).bind(repo).bind(definition).execute(&pool).await.unwrap();
+    let preparation_workspace = Uuid::new_v4();
+    let saved_result = serde_json::json!({
+        "status":"failed", "completed_at":"2026-10-01T00:00:00Z",
+        "error":"setup interrupted", "wiki_commit":null, "no_op":false
+    });
+    sqlx::query("INSERT INTO workspaces(id,branch,execution_owner) VALUES(?,'preparation',?)")
+        .bind(preparation_workspace).bind(serde_json::json!({"kind":"openwiki_bootstrap","repository_id":repo,"run_id":null,"result":saved_result}).to_string()).execute(&pool).await.unwrap();
     let package_data = |name: &'static str| {
         let path = paths.path().join(name);
         let pool = &pool;
@@ -1338,6 +1362,29 @@ async fn workflow_retirement_preserves_project_package_and_publication() {
     assert!(before.to_string().contains("completed final body"));
     assert!(before.to_string().contains("portable semantic Manifest"));
     db::run_migrations(&pool).await.unwrap();
+    let failure = db::models::workspace::Workspace::find_by_id(&pool, failed_workspace)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!failure.is_execution_only());
+    let owner = failure.execution_owner.unwrap().0;
+    assert_eq!(owner.kind, db::models::workspace_usage::OPENWIKI_SYNC);
+    assert_eq!(owner.repository_id, Some(repo));
+    assert!(owner.run_id.is_none());
+    let result = owner.result.unwrap();
+    assert_eq!(
+        result.status,
+        db::models::workspace_usage::WorkspaceExecutionTerminalStatus::Failed
+    );
+    assert_eq!(result.error.as_deref(), Some("source advanced"));
+    let retained: sqlx::types::Json<serde_json::Value> = sqlx::query_scalar(
+        "SELECT json_extract(execution_owner,'$.result') FROM workspaces WHERE id=?",
+    )
+    .bind(preparation_workspace)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(retained.0, saved_result);
     assert_eq!(package_data("after.sqlite").await, before);
     assert_eq!(
         sqlx::query_scalar::<_, String>(

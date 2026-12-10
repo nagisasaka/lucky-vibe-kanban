@@ -6,7 +6,7 @@ use db::models::agent_runtime::{
     AgentProcessRegistryRecord, AgentRunAttemptRecord, AgentRunRecord, NativeAuditStreamRecord,
 };
 use executors::runtime::{AgentRunStatus, NativeAuditReader};
-use services::services::openwiki::completion::{PhaseCompletionProof, WriterPhase};
+use services::services::openwiki::completion::{WikiCompletionProof, CompletionPolicy};
 use sqlx::SqlitePool;
 use uuid::Uuid;
 
@@ -92,9 +92,9 @@ pub(crate) async fn writer_completion_proof(
     workspace_id: Uuid,
     workspace_path: &Path,
     root: &Path,
-    phase: WriterPhase,
-) -> anyhow::Result<PhaseCompletionProof> {
-    let mut proof = PhaseCompletionProof::new(phase);
+    policy: CompletionPolicy,
+) -> anyhow::Result<WikiCompletionProof> {
+    let mut proof = WikiCompletionProof::new(policy);
     replay_writer_run(
         pool,
         run,
@@ -120,8 +120,8 @@ pub(crate) async fn resumable_writer_completion_proof(
     workspace_id: Uuid,
     workspace_path: &Path,
     root: &Path,
-    phase: WriterPhase,
-) -> anyhow::Result<PhaseCompletionProof> {
+    policy: CompletionPolicy,
+) -> anyhow::Result<WikiCompletionProof> {
     ensure!(
         run.status == AgentRunStatus::Succeeded
             && attempts
@@ -129,7 +129,7 @@ pub(crate) async fn resumable_writer_completion_proof(
                 .is_some_and(|(attempt, _)| attempt.status == AgentRunStatus::Succeeded),
         "Latest OpenWiki attempt did not succeed"
     );
-    let mut proof = PhaseCompletionProof::new(phase);
+    let mut proof = WikiCompletionProof::new(policy);
     replay_writer_run(
         pool,
         run,
@@ -167,7 +167,7 @@ pub(crate) async fn conversation_completion_proof(
         runs.last().map(|run| run.id) == Some(latest.id),
         "Stale OpenWiki conversation writer"
     );
-    let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+    let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
     let mut previous_exit = None;
     for run in &runs {
         ensure!(
@@ -221,7 +221,7 @@ async fn replay_writer_run(
     workspace_id: Uuid,
     workspace_path: &Path,
     root: &Path,
-    proof: &mut PhaseCompletionProof,
+    proof: &mut WikiCompletionProof,
     continuation: bool,
 ) -> anyhow::Result<()> {
     ensure!(
@@ -493,7 +493,7 @@ mod tests {
             self.attempts.push(attempt);
         }
 
-        async fn proof(&self, phase: WriterPhase) -> anyhow::Result<PhaseCompletionProof> {
+        async fn proof(&self, policy: CompletionPolicy) -> anyhow::Result<WikiCompletionProof> {
             let run = AgentRunRecord::find(&self.pool, self.request.agent_run_id)
                 .await?
                 .unwrap();
@@ -505,7 +505,7 @@ mod tests {
                 self.request.workspace.workspace_id,
                 self.temp.path(),
                 self.temp.path(),
-                phase,
+                policy,
             )
             .await
         }
@@ -734,10 +734,10 @@ mod tests {
                 fixture.operations(&["init", "update", "update"], true),
             ))
             .await;
-        fixture.proof(WriterPhase::Generate).await.unwrap();
+        fixture.proof(CompletionPolicy::Initialize).await.unwrap();
         let mut fixture = Fixture::new().await;
         fixture.attempt(Some(vec![])).await;
-        assert!(fixture.proof(WriterPhase::Generate).await.is_err());
+        assert!(fixture.proof(CompletionPolicy::Initialize).await.is_err());
     }
 
     #[tokio::test]
@@ -746,14 +746,14 @@ mod tests {
         f.attempt(Some(f.operations(&["init"], true))).await;
         sqlx::query("UPDATE agent_process_registry SET registry_status = 'running', observed_exited_at = NULL")
             .execute(&f.pool).await.unwrap();
-        let error = f.proof(WriterPhase::Generate).await.unwrap_err();
+        let error = f.proof(CompletionPolicy::Initialize).await.unwrap_err();
         assert!(error.downcast_ref::<CompletionPending>().is_some());
         sqlx::query("UPDATE agent_runs SET updated_at = ?")
             .bind(chrono::Utc::now() - chrono::Duration::seconds(20))
             .execute(&f.pool)
             .await
             .unwrap();
-        let error = f.proof(WriterPhase::Generate).await.unwrap_err();
+        let error = f.proof(CompletionPolicy::Initialize).await.unwrap_err();
         assert!(error.downcast_ref::<CompletionPending>().is_none());
         sqlx::query(
             "UPDATE agent_process_registry SET registry_status = 'exited', observed_exited_at = ?",
@@ -762,7 +762,7 @@ mod tests {
         .execute(&f.pool)
         .await
         .unwrap();
-        f.proof(WriterPhase::Generate).await.unwrap();
+        f.proof(CompletionPolicy::Initialize).await.unwrap();
     }
 
     #[tokio::test]
@@ -845,7 +845,7 @@ mod tests {
                 }
                 _ => {}
             }
-            let result = f.proof(WriterPhase::Generate).await;
+            let result = f.proof(CompletionPolicy::Initialize).await;
             assert_eq!(result.is_ok(), earlier == "empty", "{earlier}: {result:?}");
         }
     }
@@ -862,12 +862,12 @@ mod tests {
             .await;
             f.attempt(Some(f.operations(&["update", "update"], true)))
                 .await;
-            let result = f.proof(WriterPhase::Sync).await;
+            let result = f.proof(CompletionPolicy::Sync).await;
             assert_eq!(result.is_ok(), earlier == "empty", "{earlier}: {result:?}");
         }
         let mut f = Fixture::new().await;
         f.attempt(Some(vec![])).await;
-        assert!(f.proof(WriterPhase::Sync).await.is_err());
+        assert!(f.proof(CompletionPolicy::Sync).await.is_err());
         let mut run = AgentRunRecord::find(&f.pool, f.request.agent_run_id)
             .await
             .unwrap()

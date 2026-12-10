@@ -170,7 +170,7 @@ async fn retires_populated_upstream_structures_preserving_current_data() {
         INSERT INTO issue_attachments(issue_id,attachment_id) VALUES(X'03',X'06');
         INSERT INTO task_attachments(id,task_id,attachment_id) VALUES(X'07',X'05',X'06');
         INSERT INTO sessions(id,workspace_id) VALUES(X'08',X'04');
-        INSERT INTO execution_processes(id,session_id,run_reason) VALUES(X'09',X'08','setupscript');
+        INSERT INTO execution_processes(id,session_id,run_reason,status) VALUES(X'09',X'08','setupscript','completed');
         INSERT INTO execution_process_logs(execution_id,logs,byte_size) VALUES(X'09','retired',7);
         INSERT INTO migration_state(id,entity_type,local_id) VALUES('legacy','task','legacy');
         INSERT INTO access_sessions(hash,kind,csrf,expires,touched,revision)

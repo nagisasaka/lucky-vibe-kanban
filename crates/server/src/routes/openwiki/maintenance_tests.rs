@@ -406,7 +406,7 @@ async fn same_sha_instruction_only_sync_publishes_frozen_text() -> anyhow::Resul
     let attempts = super::completion::ensure_processes_exited(&f.pool, &incomplete).await?;
     assert!(super::completion::resumable_writer_completion_proof(
         &f.pool, &incomplete, &attempts, f.workspace_id, Path::new(&incomplete.workspace_path),
-        &f.maintenance, openwiki::completion::WriterPhase::Reconcile
+        &f.maintenance, openwiki::completion::CompletionPolicy::ForcedUpdate
     ).await.is_err());
     let mut frames = stub_wiki_call(
         "openwiki_begin",

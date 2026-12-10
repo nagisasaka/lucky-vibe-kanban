@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 mod lifecycle;
 pub use lifecycle::{
-    allows_wiki_instruction, ensure_wiki_board_link, ensure_wiki_board_link_for_project,
+    allows_wiki_control, ensure_wiki_board_link, ensure_wiki_board_link_for_project,
     release_completed, release_completed_workspace,
 };
 
@@ -1202,7 +1202,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wiki_instructions_require_the_current_live_owner() {
+    async fn wiki_steering_and_goal_resume_require_the_current_live_owner() {
+        use executors::runtime::{AgentGoalStatus, AgentRunPortCommand};
         use utils::repository_memory::RepositoryMemoryState;
         let (pool, repo, _temp, store) = memory_fixture().await;
         let ws = workspace(
@@ -1237,10 +1238,59 @@ mod tests {
         store.save_state(&state).await.unwrap();
         sqlx::query("INSERT INTO agent_runs(id,session_id,workspace_id,request_id,idempotency_key,correlation_id,schema_version,payload_version,runtime_profile_id,provider_id,workspace_mode,workspace_path,status,request_envelope) VALUES(?,?,?,?,?,?,1,1,'CODEX','codex','isolated_worktree','/tmp','running',?)")
             .bind(req.agent_run_id).bind(session.id).bind(ws.id).bind(req.request_id).bind(&req.idempotency_key).bind(req.correlation_id).bind(Json(&req)).execute(&pool).await.unwrap();
-        assert!(allows_wiki_instruction(&pool, &ws, &req).await.unwrap());
+        let steer = AgentRunPortCommand::Steer {
+            content: "Inspect README".into(),
+        };
+        let resume = |objective, token_budget| AgentRunPortCommand::GoalUpdate {
+            objective,
+            status: Some(AgentGoalStatus::Active),
+            token_budget,
+        };
+        assert!(allows_wiki_control(&pool, &ws, &req, &steer).await.unwrap());
+        assert!(
+            !allows_wiki_control(&pool, &ws, &req, &resume(None, None))
+                .await
+                .unwrap()
+        );
+        sqlx::query("UPDATE agent_runs SET execution_mode='goal' WHERE id=?")
+            .bind(req.agent_run_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            allows_wiki_control(&pool, &ws, &req, &resume(None, None))
+                .await
+                .unwrap()
+        );
+        for command in [
+            resume(Some("replace".into()), None),
+            resume(None, Some(Some(10))),
+            resume(None, Some(None)),
+            AgentRunPortCommand::GoalClear,
+            AgentRunPortCommand::GoalUpdate {
+                objective: None,
+                status: Some(AgentGoalStatus::Paused),
+                token_budget: None,
+            },
+        ] {
+            assert!(
+                !allows_wiki_control(&pool, &ws, &req, &command)
+                    .await
+                    .unwrap()
+            );
+        }
         let mut stale = req.clone();
         stale.agent_run_id = Uuid::new_v4();
-        assert!(!allows_wiki_instruction(&pool, &ws, &stale).await.unwrap());
+        assert!(
+            !allows_wiki_control(&pool, &ws, &stale, &steer)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !allows_wiki_control(&pool, &ws, &stale, &resume(None, None))
+                .await
+                .unwrap()
+        );
         release_completed(&pool).await.unwrap();
         assert!(
             Workspace::find_by_id(&pool, ws.id)
@@ -1256,7 +1306,12 @@ mod tests {
                 .execute(&pool)
                 .await
                 .unwrap();
-            assert!(!allows_wiki_instruction(&pool, &ws, &req).await.unwrap());
+            assert!(!allows_wiki_control(&pool, &ws, &req, &steer).await.unwrap());
+            assert!(
+                !allows_wiki_control(&pool, &ws, &req, &resume(None, None))
+                    .await
+                    .unwrap()
+            );
         }
     }
 }

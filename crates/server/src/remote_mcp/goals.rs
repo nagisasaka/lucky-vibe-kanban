@@ -160,7 +160,11 @@ pub(super) async fn validate(
     }
     let state = observation(pool, target, None).await?;
     let finished = state["run_terminal"] == true;
-    validate_run(pool, target, finished).await?;
+    if matches!(action, Action::Resume) && !finished {
+        super::runtime_write::validate_live_goal_resume(pool, target).await?;
+    } else {
+        validate_run(pool, target, finished).await?;
+    }
     let goal = state["goal_status"].as_str().unwrap_or("");
     let allowed = match action {
         Action::Pause => !finished && goal == "active",

@@ -14,7 +14,7 @@ use executors::{
 use serde_json::{Value, json};
 use services::services::openwiki::{
     OpenWikiAdapter,
-    completion::{PhaseCompletionProof, WriterPhase},
+    completion::{WikiCompletionProof, CompletionPolicy},
     publication_paths, setup,
 };
 use utils::repository_memory::RepositoryMemoryStore;
@@ -63,7 +63,7 @@ async fn main() -> anyhow::Result<()> {
     )?;
     let session = Uuid::new_v4();
     let mut thread = None;
-    let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+    let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
     let mut seen = HashSet::new();
     let mut owned_run: Option<String> = None;
     let mut current_wiki = String::new();

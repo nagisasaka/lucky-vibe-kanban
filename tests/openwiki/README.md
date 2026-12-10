@@ -70,3 +70,22 @@ The isolated fixtures use Git and SQLite with stub writer evidence. Startup
 checks existing ownership and resubscribes to ongoing Syncs. An interrupted
 publication is checked against Git and the saved checkpoint. Formal Auto-merge
 uses its existing candidate and publication record.
+
+## Real generation, reconstruction and cancellation
+
+Use a fresh local-auth server instance with an authenticated Codex provider,
+the pinned OpenWiki CLI on PATH, its own OpenWiki registry, and the current
+server and agent-process-host binaries. From the repository root run:
+
+```sh
+python3 tests/openwiki/generation_live.py --instance "$LVK_INSTANCE_DIR" --pause
+```
+
+The fixture creates a project and a Git repository underneath that instance.
+It exercises an initial Goal, removes a previously documented module, rebuilds
+from the new source, then cancels another rebuild. It reads the generated Issue
+and terminal owner through the instance's read-only SQLite connection and
+verifies Git publication, retired pages, configuration preservation, and the
+cancelled Issue's review state. The optional pause asks the live provider to
+pause the initial Goal, resumes it using the regular Run API, and checks its
+objective and budget. These requests use the configured model and provider quota.

@@ -1050,6 +1050,19 @@ impl LocalAgentRunPort {
                                     "Invalid Sync input: {error:#}"
                                 ))
                             })?;
+                        if state.active_operation
+                            != utils::repository_memory::RepositoryWikiOperation::Sync
+                        {
+                            let source =
+                                state.active_source_commit.as_deref().ok_or_else(|| {
+                                    AgentRunPortError::Rejected(
+                                        "OpenWiki generation has no frozen source".into(),
+                                    )
+                                })?;
+                            memory_instructions.push(services::services::openwiki::OpenWikiAdapter::generation_instructions(
+                                &root, state.active_operation, source,
+                            ));
+                        }
                         openwiki_maintenance = true;
                     }
                 } else if source_completion_allowed
@@ -3589,16 +3602,15 @@ impl AgentRunPort for LocalAgentRunPort {
                     .await
                     .map_err(port_database)?;
             if workspace.is_execution_only() {
-                let wiki_instruction =
-                    matches!(&command.command, AgentRunPortCommand::Steer { .. })
-                        && services::services::workspace_usage::allows_wiki_instruction(
-                            &self.db.pool,
-                            &workspace,
-                            &request,
-                        )
-                        .await
-                        .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
-                if !wiki_instruction
+                let wiki_control = services::services::workspace_usage::allows_wiki_control(
+                    &self.db.pool,
+                    &workspace,
+                    &request,
+                    &command.command,
+                )
+                .await
+                .map_err(|error| AgentRunPortError::Rejected(error.to_string()))?;
+                if !wiki_control
                     && !matches!(
                         &command.command,
                         AgentRunPortCommand::Create { .. }
@@ -4301,7 +4313,7 @@ mod tests {
             .expect("enable foreign keys");
         sqlx::raw_sql(
             r#"
-            CREATE TABLE workspaces (id BLOB PRIMARY KEY);
+            CREATE TABLE workspaces (id BLOB PRIMARY KEY, execution_owner TEXT);
             CREATE TABLE sessions (
                 id BLOB PRIMARY KEY,
                 workspace_id BLOB NOT NULL,

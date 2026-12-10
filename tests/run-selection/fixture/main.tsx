@@ -5,6 +5,7 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ModelSelectorContainer } from "@/shared/components/ModelSelectorContainer";
+import { applyIssueRunPolicy } from "@/shared/lib/issueRunPolicy";
 import { UserSystemContext } from "@/shared/hooks/useUserSystem";
 import { useExecutorConfig } from "@/shared/hooks/useExecutorConfig";
 import { presetOptionsKeys } from "@/shared/hooks/usePresetOptions";
@@ -140,13 +141,15 @@ function Fixture() {
     configExecutorProfile: { executor: agent, variant: "DEFAULT" },
     onPersist: setScratch,
   });
+  const reviewOnly = params.get("todo") === "1";
+  const launchConfig = applyIssueRunPolicy(executorConfig, reviewOnly);
   return (
     <UserSystemContext.Provider value={system as never}>
       <main className="bg-primary text-normal p-double">
         <div className="flex flex-wrap gap-base" data-testid="picker">
           <ModelSelectorContainer
             agent={agent}
-            reviewOnly={params.get("todo") === "1"}
+            reviewOnly={reviewOnly}
             workspaceId="fixture"
             sessionId={sessionId}
             discovery={currentDiscovery as never}
@@ -154,12 +157,12 @@ function Fixture() {
             selectedPreset="DEFAULT"
             onPresetSelect={() => {}}
             onAdvancedSettings={() => {}}
-            executorConfig={executorConfig}
+            executorConfig={launchConfig}
             presetOptions={presetOptions}
             onOverrideChange={setOverrides}
           />
         </div>
-        <button onClick={() => setSent(executorConfig)} className="p-base">
+        <button onClick={() => setSent(launchConfig)} className="p-base">
           送信値を確認
         </button>
         <button

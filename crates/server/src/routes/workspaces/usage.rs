@@ -15,6 +15,7 @@ use executors::runtime::{
 };
 use serde::Serialize;
 use services::services::agent_runtime::AgentRunCommandService;
+use sha2::{Digest, Sha256};
 use ts_rs::TS;
 use utils::response::ApiResponse;
 use uuid::Uuid;
@@ -125,6 +126,7 @@ pub async fn describe(
                 }
             }
         }
+        (OPENWIKI_SYNC, None) if owner.result.is_some() => {}
         (_, None) if owner.result.is_none() => {
             view.error = Some("Owner preparation incomplete or historical result unknown".into());
         }
@@ -230,10 +232,18 @@ pub async fn stop(deployment: &DeploymentImpl, workspace: &Workspace) -> Result<
             if run.status.is_terminal() {
                 return Ok(());
             }
+            // Preserve the command identity of already accepted maintenance stops across upgrades.
+            let mut digest = Sha256::new();
+            digest.update(id.as_bytes());
+            digest.update(id.as_bytes());
+            digest.update(0_i64.to_le_bytes());
+            digest.update(b"workspace-owner-stop");
+            let mut command_id = [0; 16];
+            command_id.copy_from_slice(&digest.finalize()[..16]);
             AgentRunCommandService::new(&deployment.db().pool, deployment.agent_run_port())
                 .dispatch(AgentRunPortCommandEnvelope {
                     schema_version: AGENT_RUN_COMMAND_SCHEMA_VERSION,
-                    command_id: id,
+                    command_id: Uuid::from_bytes(command_id),
                     idempotency_key: format!("workspace-owner-stop:{id}"),
                     agent_run_id: id,
                     correlation_id: run.correlation_id,

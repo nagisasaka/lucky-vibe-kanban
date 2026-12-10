@@ -266,16 +266,18 @@ test("Claude Code can switch between bounded review and implementation", async (
   expect(code).toEqual({ ...review, execution_mode: "code" });
 });
 
-test("TODO highlights the review choice without replacing a saved mode", async ({
+test("TODO launches Review while preserving the saved configuration", async ({
   page,
 }) => {
   await page.goto("/?scenario=configured&todo=1");
   const picker = page.getByTestId("picker");
-  await expect(picker).toContainText("TODO ではレビューを開始できます");
-  await picker.getByRole("button", { name: "実装", exact: true }).click();
+  const draft = await page.getByTestId("draft").innerText();
+  await expect(picker).toContainText("実装に進むには Issue を Ready に移してください");
+  await picker.getByRole("button", { name: "レビュー", exact: true }).click();
   await expect(page.getByRole("menuitem")).toHaveText(["レビュー"]);
   await page.getByRole("menuitem", { name: "レビュー", exact: true }).click();
   await page.getByText("送信値を確認").click();
   const review = JSON.parse(await page.getByTestId("sent").innerText());
   expect(review.execution_mode).toBe("review");
+  await expect(page.getByTestId("draft")).toHaveText(draft);
 });

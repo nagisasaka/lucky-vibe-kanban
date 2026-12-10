@@ -1,4 +1,4 @@
-use std::{ffi::OsStr, process::ExitCode, sync::Arc};
+use std::{ffi::OsStr, process::ExitCode};
 
 use anyhow::{self, Error as AnyhowError};
 use deployment::{Deployment, DeploymentError};

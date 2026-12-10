@@ -119,16 +119,12 @@ try {
       await page.screenshot({
         path: `${output}/choices-${pane}-${dark ? 'dark' : 'light'}.png`,
       });
-      for (const [name, action] of [
-        ['新しい単一エージェント試行', 'single'],
-      ]) {
-        const button = page.getByRole('button', {
-          name: new RegExp(`^${name}`),
-        });
-        await button.focus();
-        await page.keyboard.press('Enter');
-        assert.equal(await page.evaluate(() => window.lastAction), action);
-      }
+      const startAttempt = page.getByRole('button', {
+        name: /^新しい単一エージェント試行/,
+      });
+      await startAttempt.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => window.lastAction), 'single');
       await page.locator('#issue article').first().scrollIntoViewIfNeeded();
       await page.screenshot({
         path: `${output}/comments-${pane}-${dark ? 'dark' : 'light'}.png`,
@@ -193,7 +189,7 @@ try {
     )
   );
   console.log(
-    'PASS: 10 pane/theme combinations; horizontal containment, three method keyboard actions, comment reply, standalone chat and creation scope'
+    'PASS: 10 pane/theme combinations; horizontal containment, single-agent attempt keyboard action, comment reply, standalone chat and creation scope'
   );
 } finally {
   await browser.close();

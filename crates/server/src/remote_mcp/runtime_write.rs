@@ -418,7 +418,7 @@ pub(super) async fn validate_run(
     target: &Target,
     terminal: bool,
 ) -> Result<(), ApiError> {
-    validate_target(pool, target, terminal, false).await
+    validate_target(pool, target, terminal, ControlTarget::Interactive).await
 }
 
 pub(super) async fn validate_approval_target(
@@ -427,14 +427,27 @@ pub(super) async fn validate_approval_target(
 ) -> Result<(), ApiError> {
     // Execution-only workspaces have legitimate provider approvals too. The
     // shared UI dispatcher validates the live execution owner before dispatch.
-    validate_target(pool, target, false, true).await
+    validate_target(pool, target, false, ControlTarget::Approval).await
+}
+
+pub(super) async fn validate_live_goal_resume(
+    pool: &SqlitePool,
+    target: &Target,
+) -> Result<(), ApiError> {
+    validate_target(pool, target, false, ControlTarget::ResumeGoal).await
+}
+
+enum ControlTarget {
+    Interactive,
+    Approval,
+    ResumeGoal,
 }
 
 async fn validate_target(
     pool: &SqlitePool,
     target: &Target,
     terminal: bool,
-    approval: bool,
+    control: ControlTarget,
 ) -> Result<(), ApiError> {
     let owners:Vec<Uuid>=sqlx::query_scalar("SELECT l.project_id FROM local_workspace_links l JOIN local_issues i ON i.id=l.issue_id AND i.project_id=l.project_id WHERE l.workspace_id=?1 UNION SELECT project_id FROM integration_runs WHERE workspace_id=?1")
         .bind(target.workspace_id).fetch_all(pool).await?;
@@ -471,8 +484,25 @@ async fn validate_target(
     let workspace = Workspace::find_by_id(pool, target.workspace_id)
         .await?
         .ok_or_else(|| ApiError::Conflict("Workspace missing".into()))?;
-    if !approval {
-        workspace.require_interactive()?;
+    match control {
+        ControlTarget::Approval => {}
+        ControlTarget::ResumeGoal if workspace.is_execution_only() => {
+            let run = db::models::agent_runtime::AgentRunRecord::find(pool, target.agent_run_id)
+                .await?
+                .ok_or_else(|| ApiError::Conflict("Run missing".into()))?;
+            if !services::services::workspace_usage::allows_wiki_control(
+                pool,
+                &workspace,
+                &run.request_envelope,
+                &super::goals::Action::Resume.command(),
+            )
+            .await
+            .map_err(|e| ApiError::Conflict(e.to_string()))?
+            {
+                workspace.require_interactive()?;
+            }
+        }
+        _ => workspace.require_interactive()?,
     }
     if workspace.archived {
         return Err(ApiError::Conflict("Workspace is archived".into()));

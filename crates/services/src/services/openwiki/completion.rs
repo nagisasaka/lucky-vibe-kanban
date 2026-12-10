@@ -41,13 +41,11 @@ fn is_retrieval(tool: &str) -> bool {
 pub struct IncompleteLifecycle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WriterPhase {
-    Generate,
-    /// Full reconstruction retains human documents through forced update planning.
-    Rebuild,
+pub enum CompletionPolicy {
+    Initialize,
     Sync,
     /// An explicit source/range review cannot rely on an old source checkpoint.
-    Reconcile,
+    ForcedUpdate,
 }
 
 #[derive(Debug)]
@@ -57,8 +55,8 @@ struct Operation {
 }
 
 #[derive(Debug)]
-pub struct PhaseCompletionProof {
-    phase: WriterPhase,
+pub struct WikiCompletionProof {
+    policy: CompletionPolicy,
     active: Option<Operation>,
     run_ids: HashSet<String>,
     initialised: bool,
@@ -69,10 +67,10 @@ pub struct PhaseCompletionProof {
     resume_required: bool,
 }
 
-impl PhaseCompletionProof {
-    pub fn new(phase: WriterPhase) -> Self {
+impl WikiCompletionProof {
+    pub fn new(policy: CompletionPolicy) -> Self {
         Self {
-            phase,
+            policy,
             active: None,
             run_ids: HashSet::new(),
             initialised: false,
@@ -84,7 +82,7 @@ impl PhaseCompletionProof {
         }
     }
 
-    /// Strict standalone phases require every attempt to close its operations.
+    /// Legacy standalone runs require every attempt to close its operations.
     pub fn replay_attempt(
         &mut self,
         audit: &NativeAuditReader,
@@ -166,12 +164,12 @@ impl PhaseCompletionProof {
 
     pub fn validate(&self) -> anyhow::Result<()> {
         self.ensure_closed()?;
-        if self.phase == WriterPhase::Generate && !self.initialised {
+        if self.policy == CompletionPolicy::Initialize && !self.initialised {
             return Err(IncompleteLifecycle.into());
         }
         if matches!(
-            self.phase,
-            WriterPhase::Sync | WriterPhase::Reconcile | WriterPhase::Rebuild
+            self.policy,
+            CompletionPolicy::Sync | CompletionPolicy::ForcedUpdate
         ) && self.completed_updates == 0
             && self.completed_noops == 0
         {
@@ -372,16 +370,16 @@ impl PhaseCompletionProof {
         );
         if mode == "update" {
             ensure!(
-                self.phase == WriterPhase::Sync || args["force"] == true,
+                self.policy == CompletionPolicy::Sync || args["force"] == true,
                 "Explicit reconciliation and OpenWiki corrections require update + force=true"
             );
             ensure!(
-                self.phase != WriterPhase::Generate || self.initialised,
+                self.policy != CompletionPolicy::Initialize || self.initialised,
                 "Generate update preceded init completion"
             );
         } else {
             ensure!(
-                self.phase == WriterPhase::Generate && !self.initialised,
+                self.policy == CompletionPolicy::Initialize && !self.initialised,
                 "OpenWiki cannot reinitialise Wiki"
             );
         }
@@ -389,7 +387,7 @@ impl PhaseCompletionProof {
         // successful only for an ordinary unforced update with no open run.
         if data["status"] == "noop" {
             ensure!(
-                self.phase == WriterPhase::Sync
+                self.policy == CompletionPolicy::Sync
                     && mode == "update"
                     && args["force"] != true
                     && self.active.is_none()
@@ -418,7 +416,7 @@ impl PhaseCompletionProof {
         } else {
             ensure!(
                 !resumed && self.run_ids.insert(id.to_owned()),
-                "OpenWiki run was not started in this phase or reused a closed ID"
+                "OpenWiki run was not started in this maintenance operation or reused a closed ID"
             );
             self.active = Some(Operation {
                 id: id.to_owned(),
@@ -469,7 +467,7 @@ mod tests {
     }
 
     fn feed(
-        proof: &mut PhaseCompletionProof,
+        proof: &mut WikiCompletionProof,
         root: &Path,
         frames: Vec<Value>,
     ) -> anyhow::Result<()> {
@@ -482,7 +480,7 @@ mod tests {
     #[test]
     fn initialize_then_apply_multiple_corrections() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         let init = Uuid::new_v4();
         feed(&mut proof, tmp.path(), begin(tmp.path(), "init", init)).unwrap();
         assert!(proof.validate().is_err());
@@ -500,21 +498,19 @@ mod tests {
     #[test]
     fn phase_modes_and_force_are_enforced() {
         let tmp = tempfile::tempdir().unwrap();
-        for (phase, mode, force) in [
-            (WriterPhase::Generate, "update", true),
-            (WriterPhase::Reconcile, "init", true),
-            (WriterPhase::Rebuild, "init", true),
-            (WriterPhase::Rebuild, "update", false),
-            (WriterPhase::Reconcile, "update", false),
+        for (policy, mode, force) in [
+            (CompletionPolicy::Initialize, "update", true),
+            (CompletionPolicy::ForcedUpdate, "init", true),
+            (CompletionPolicy::ForcedUpdate, "update", false),
         ] {
-            let mut proof = PhaseCompletionProof::new(phase);
+            let mut proof = WikiCompletionProof::new(policy);
             let mut input = begin(tmp.path(), mode, Uuid::new_v4());
             for frame in &mut input {
                 frame["params"]["item"]["arguments"]["force"] = json!(force);
             }
             assert!(feed(&mut proof, tmp.path(), input).is_err());
         }
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         assert!(proof.validate().is_err());
         let id = Uuid::new_v4();
         feed(&mut proof, tmp.path(), begin(tmp.path(), "init", id)).unwrap();
@@ -532,18 +528,7 @@ mod tests {
     #[test]
     fn explicit_reconciliation_requires_a_completed_forced_update() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut rebuild = PhaseCompletionProof::new(WriterPhase::Rebuild);
-        assert!(rebuild.validate().is_err());
-        let rebuild_id = Uuid::new_v4();
-        feed(
-            &mut rebuild,
-            tmp.path(),
-            begin(tmp.path(), "update", rebuild_id),
-        )
-        .unwrap();
-        feed(&mut rebuild, tmp.path(), finish(rebuild_id)).unwrap();
-        rebuild.validate().unwrap();
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Reconcile);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::ForcedUpdate);
         assert!(proof.validate().is_err());
         let id = Uuid::new_v4();
         feed(&mut proof, tmp.path(), begin(tmp.path(), "update", id)).unwrap();
@@ -559,7 +544,7 @@ mod tests {
     #[test]
     fn failed_begin_and_unfinished_followup_cannot_hide_behind_prior_success() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         let id = Uuid::new_v4();
         feed(&mut proof, tmp.path(), begin(tmp.path(), "init", id)).unwrap();
         feed(&mut proof, tmp.path(), finish(id)).unwrap();
@@ -567,7 +552,7 @@ mod tests {
         next[1]["params"]["item"]["result"] = json!({"isError":true});
         assert!(feed(&mut proof, tmp.path(), next).is_err());
 
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Reconcile);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::ForcedUpdate);
         let mut next = begin(tmp.path(), "update", Uuid::new_v4());
         next.pop();
         feed(&mut proof, tmp.path(), next).unwrap();
@@ -577,7 +562,7 @@ mod tests {
     #[test]
     fn same_run_validation_repair_and_resumed_begin_are_allowed() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         let id = Uuid::new_v4();
         feed(&mut proof, tmp.path(), begin(tmp.path(), "init", id)).unwrap();
         for tool in ["openwiki_submit_page", "openwiki_finish"] {
@@ -603,7 +588,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         for mutation in 0..4 {
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
             let mut input = begin(tmp.path(), "init", Uuid::new_v4());
             for frame in &mut input {
                 match mutation {
@@ -630,7 +615,7 @@ mod tests {
     fn unclosed_run_wrong_finish_and_source_drift_fail_closed() {
         let tmp = tempfile::tempdir().unwrap();
         for mutation in 0..3 {
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
             let id = Uuid::new_v4();
             feed(&mut proof, tmp.path(), begin(tmp.path(), "init", id)).unwrap();
             let mut input = match mutation {
@@ -653,7 +638,7 @@ mod tests {
             fingerprint(&serde_json::from_str::<Value>(r#"{"b":{"d":3,"c":2},"a":1}"#).unwrap())
         );
         let tmp = tempfile::tempdir().unwrap();
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         let id = Uuid::new_v4();
         feed(&mut proof, tmp.path(), begin(tmp.path(), "init", id)).unwrap();
         let input = finish(id);
@@ -662,7 +647,7 @@ mod tests {
         let mut conflict = input[1].clone();
         conflict["params"]["item"]["result"] = json!({"status":"different"});
         assert!(feed(&mut proof, tmp.path(), vec![conflict]).is_err());
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         assert!(feed(&mut proof, tmp.path(), vec![input[1].clone()]).is_err());
     }
 
@@ -721,12 +706,12 @@ mod tests {
             .chain(finish(id))
             .collect();
         let (_second, second) = audited(tmp.path(), sequence, 2);
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         proof.replay_attempt(&first, tmp.path()).unwrap();
         proof.replay_attempt(&second, tmp.path()).unwrap();
         proof.validate().unwrap();
         let (_bad, bad) = audited(tmp.path(), begin(tmp.path(), "init", Uuid::new_v4()), 1);
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Generate);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Initialize);
         assert!(proof.replay_attempt(&bad, tmp.path()).is_err());
         assert!(proof.replay_attempt(&second, tmp.path()).is_err());
     }
@@ -756,7 +741,7 @@ mod tests {
                 first_frames.pop();
             }
             let (_first_dir, first) = audited(tmp.path(), first_frames, 1);
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
             let first_result = proof.replay_continuation(&first, tmp.path());
             if mutation == "pending" {
                 assert!(first_result.is_err());
@@ -816,7 +801,7 @@ mod tests {
         ] {
             let id = Uuid::new_v4();
             let (_first_dir, first) = audited(tmp.path(), begin(tmp.path(), "update", id), 1);
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
             proof.replay_continuation(&first, tmp.path()).unwrap();
             let mut rejection = frames(
                 "openwiki_next_page",
@@ -880,7 +865,7 @@ mod tests {
     #[test]
     fn sync_accepts_unforced_updates_multiple_operations_and_public_noop() {
         let tmp = tempfile::tempdir().unwrap();
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
         assert!(proof.validate().is_err());
         for _ in 0..2 {
             let id = Uuid::new_v4();
@@ -896,7 +881,7 @@ mod tests {
             feed(&mut proof, tmp.path(), finish(id)).unwrap();
             proof.validate().unwrap();
         }
-        let mut noop = PhaseCompletionProof::new(WriterPhase::Sync);
+        let mut noop = WikiCompletionProof::new(CompletionPolicy::Sync);
         feed(
             &mut noop,
             tmp.path(),
@@ -917,7 +902,7 @@ mod tests {
         for mutation in [
             "active", "force", "init", "root", "mode", "source", "child", "failed",
         ] {
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
             let mut input = frames(
                 "openwiki_begin",
                 json!({"root":tmp.path(),"mode":"update"}),
@@ -949,7 +934,7 @@ mod tests {
             }
             assert!(feed(&mut proof, tmp.path(), input).is_err(), "{mutation}");
         }
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
         let (_tmp, audit) = audited(tmp.path(), vec![], 1);
         proof.replay_attempt(&audit, tmp.path()).unwrap();
         assert!(proof.validate().is_err()); // prose/custom stdio bridge is not MCP evidence
@@ -984,7 +969,7 @@ mod tests {
             b[1].clone(),
         ];
         let (_dir, audit) = audited(tmp.path(), sequence, 1);
-        let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+        let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
         proof.replay_continuation(&audit, tmp.path()).unwrap();
         assert!(proof.validate().is_err()); // neither read success nor failure closes begin
         let mut resumed = begin(tmp.path(), "update", id);
@@ -1053,7 +1038,7 @@ mod tests {
                 _ => unreachable!(),
             }
             let (_dir, audit) = audited(tmp.path(), input, 1);
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Reconcile);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::ForcedUpdate);
             assert!(
                 proof.replay_attempt(&audit, tmp.path()).is_err(),
                 "{mutation}"
@@ -1084,7 +1069,7 @@ mod tests {
             }
             sequence.extend(read(tmp.path(), "openwiki_read", true));
             let (_dir, audit) = audited(tmp.path(), sequence, 1);
-            let mut proof = PhaseCompletionProof::new(WriterPhase::Sync);
+            let mut proof = WikiCompletionProof::new(CompletionPolicy::Sync);
             assert!(
                 proof.replay_continuation(&audit, tmp.path()).is_err(),
                 "{mutation}"

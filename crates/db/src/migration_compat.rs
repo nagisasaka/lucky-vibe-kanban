@@ -186,10 +186,9 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        {
-            let mut conn = pool.acquire().await.unwrap();
-            crate::issue_search::sync(&mut conn, issue).await.unwrap();
-        }
+        // Populate the index as it existed before acceptance fields were added.
+        sqlx::query("INSERT INTO issue_search_fts(rowid,description) SELECT key,'original' FROM issue_search_keys WHERE issue_id=?")
+            .bind(issue).execute(&pool).await.unwrap();
         let tables = sqlx::query_scalar::<_, String>("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != '_sqlx_migrations' AND name NOT GLOB 'saved_filter*' AND name NOT GLOB 'issue_search_fts*' ORDER BY name")
             .fetch_all(&pool).await.unwrap();
         async fn snapshot(pool: &SqlitePool, tables: &[String]) -> Vec<Vec<String>> {
@@ -240,8 +239,8 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        crate::run_migrations(&pool).await.unwrap();
-        crate::run_migrations(&pool).await.unwrap();
+        compatible.run_to(retirement, &pool).await.unwrap();
+        compatible.run_to(retirement, &pool).await.unwrap();
         assert!(
             sqlx::query_scalar::<_, String>(
                 "SELECT name FROM sqlite_schema WHERE name GLOB '*saved_filter*'"
@@ -256,7 +255,7 @@ mod tests {
             sqlx::query_scalar::<_, Uuid>(
                 "SELECT k.issue_id FROM issue_search_fts f JOIN issue_search_keys k ON k.key = f.rowid WHERE issue_search_fts MATCH ?",
             )
-            .bind(crate::issue_search::keyword_match(&["Original".into()], false).unwrap())
+            .bind("original")
             .fetch_one(&pool)
             .await
             .unwrap(),
@@ -308,7 +307,7 @@ mod tests {
                 .fetch_one(&pool).await.unwrap();
             assert_eq!(triggers, 1);
             let indexes: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='agent_process_registry' AND name LIKE 'idx_agent_process_registry_%'")
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='agent_process_registry' AND name IN ('idx_agent_process_registry_process_identity','idx_agent_process_registry_status','idx_agent_process_registry_prelaunch_recovery')")
                 .fetch_one(&pool).await.unwrap();
             assert_eq!(indexes, 3);
             assert!(

@@ -1029,7 +1029,7 @@ reasoning_id?: string | null,
  */
 permission_policy?: PermissionPolicy | null,
 /**
- * Workflow mode. Missing values preserve the historic Code behavior,
+ * Execution mode. Missing values preserve the historic Code behavior,
  * except that a legacy PLAN permission is interpreted as Plan by Codex.
  */
 execution_mode?: ExecutionMode | null,
@@ -1108,7 +1108,7 @@ export type ExecutorConfigs = { executors: { [key in BaseCodingAgent]?: Executor
 
 export enum BaseAgentCapability { SESSION_FORK = "SESSION_FORK", SETUP_HELPER = "SETUP_HELPER", CONTEXT_USAGE = "CONTEXT_USAGE" }
 
-export enum AgentProviderCapability { INITIAL_RUN = "INITIAL_RUN", FOLLOW_UP = "FOLLOW_UP", SESSION_RESUME = "SESSION_RESUME", SESSION_FORK = "SESSION_FORK", GRACEFUL_CANCEL = "GRACEFUL_CANCEL", TOOL_PERMISSIONS = "TOOL_PERMISSIONS", MCP = "MCP", SETUP_HELPER = "SETUP_HELPER", CONTEXT_USAGE = "CONTEXT_USAGE", MODEL_SELECTOR = "MODEL_SELECTOR", OBSERVED_CONFIG = "OBSERVED_CONFIG", WORKFLOW_AGENT_STEP = "WORKFLOW_AGENT_STEP", TEAM_SLOT = "TEAM_SLOT" }
+export enum AgentProviderCapability { INITIAL_RUN = "INITIAL_RUN", FOLLOW_UP = "FOLLOW_UP", SESSION_RESUME = "SESSION_RESUME", SESSION_FORK = "SESSION_FORK", GRACEFUL_CANCEL = "GRACEFUL_CANCEL", TOOL_PERMISSIONS = "TOOL_PERMISSIONS", MCP = "MCP", SETUP_HELPER = "SETUP_HELPER", CONTEXT_USAGE = "CONTEXT_USAGE", MODEL_SELECTOR = "MODEL_SELECTOR", OBSERVED_CONFIG = "OBSERVED_CONFIG", TEAM_SLOT = "TEAM_SLOT" }
 
 export type AgentProviderDiagnostic = { kind: AgentProviderDiagnosticKind, message: string, };
 

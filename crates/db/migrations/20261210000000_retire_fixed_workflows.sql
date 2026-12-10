@@ -4,7 +4,8 @@ CREATE TEMP TABLE workflow_cutover_check (
     settled INTEGER CONSTRAINT finish_or_cancel_workflow_before_upgrade CHECK (settled = 1)
 );
 INSERT INTO workflow_cutover_check SELECT NOT EXISTS (
-    SELECT 1 FROM workflow_runs WHERE status NOT IN ('succeeded','failed','canceled')
+    SELECT 1 FROM workflow_runs WHERE trigger_source='openwiki_bootstrap'
+      AND status NOT IN ('succeeded','failed','canceled')
 ) AND NOT EXISTS (
     SELECT 1 FROM repository_wiki_state s
     WHERE json_extract(s.payload,'$.bootstrap') IS NOT NULL
@@ -12,6 +13,12 @@ INSERT INTO workflow_cutover_check SELECT NOT EXISTS (
            SELECT 1 FROM workspaces w
            WHERE lower(hex(w.id))=replace(json_extract(s.payload,'$.maintenance_workspace_id'),'-','')
              AND json_extract(w.execution_owner,'$.kind')='openwiki_bootstrap'))
+) AND NOT EXISTS (
+    SELECT 1 FROM execution_processes p JOIN sessions s ON s.id=p.session_id
+    WHERE p.status='running'
+      AND (EXISTS (SELECT 1 FROM node_executions n WHERE n.execution_process_id=p.id)
+           OR EXISTS (SELECT 1 FROM workspaces w WHERE w.id=s.workspace_id
+                      AND json_extract(w.execution_owner,'$.kind')='openwiki_bootstrap'))
 ) AND NOT EXISTS (
     SELECT 1 FROM agent_runs a
     WHERE (EXISTS (SELECT 1 FROM orchestration_agent_run_links l WHERE l.agent_run_id=a.id)
@@ -65,7 +72,27 @@ WHERE g.owner_kind=json_extract(w.execution_owner,'$.kind')
 -- Keep Issue status, archive, Workspace, Session, Run and publication history.
 -- Retire the generated card registration and its old parent attribution.
 DELETE FROM generated_issue_workspaces WHERE owner_kind='openwiki_bootstrap';
-UPDATE workspaces SET usage='interactive', execution_owner=NULL
+-- Keep a terminal failure visible even when the old parent was the only
+-- record of it. A stored preparation/publication result takes precedence.
+UPDATE workspaces AS w
+SET execution_owner=json_set(w.execution_owner,'$.result',json_object(
+    'status',CASE f.status WHEN 'canceled' THEN 'cancelled' ELSE 'failed' END,
+    'completed_at',strftime('%Y-%m-%dT%H:%M:%fZ',coalesce(f.finished_at,f.updated_at)),
+    'error',coalesce(f.error_text,'OpenWiki maintenance ' ||
+                      CASE f.status WHEN 'canceled' THEN 'cancelled' ELSE 'failed' END),
+    'wiki_commit',NULL, 'no_op',json('false')))
+FROM workflow_runs f
+WHERE json_extract(w.execution_owner,'$.kind')='openwiki_bootstrap'
+  AND json_extract(w.execution_owner,'$.result') IS NULL
+  AND replace(json_extract(w.execution_owner,'$.run_id'),'-','')=lower(hex(f.id))
+  AND replace(json_extract(w.execution_owner,'$.repository_id'),'-','')=lower(hex(f.repository_id))
+  AND w.id=f.workspace_id AND f.trigger_source='openwiki_bootstrap'
+  AND f.status IN ('failed','canceled');
+
+UPDATE workspaces SET usage='interactive', execution_owner=CASE
+    WHEN json_type(execution_owner,'$.result')='object' THEN
+        json_set(execution_owner,'$.kind','openwiki_sync','$.run_id',NULL)
+    ELSE NULL END
 WHERE json_extract(execution_owner,'$.kind')='openwiki_bootstrap';
 
 DROP TABLE workflow_preset_launches;

@@ -114,7 +114,7 @@ fn mcp_stdio_fixture() {
                 queries += 1;
                 assert_eq!(request["params"]["threadId"], "writer-thread");
                 assert_eq!(request["params"]["detail"], "toolsAndAuthOnly");
-                assert!(!(case == "ordinary"));
+                assert_ne!(case, "ordinary");
                 if case == "hang" {
                     continue;
                 }

@@ -33,7 +33,7 @@ use executors::{
 use serde::Deserialize;
 use services::services::{
     container::ContainerService,
-    openwiki::{OpenWikiAdapter, completion::WriterPhase},
+    openwiki::{OpenWikiAdapter, completion::CompletionPolicy},
 };
 use sha2::{Digest, Sha256};
 use ts_rs::TS;
@@ -523,9 +523,14 @@ async fn prepare_run(
         .verify_version(&repo.path)
         .await?;
     let owner_kind = db::models::workspace_usage::OPENWIKI_SYNC;
+    let operation_name = match state.active_operation {
+        RepositoryWikiOperation::Initialize => "Initialize OpenWiki",
+        RepositoryWikiOperation::Rebuild => "Rebuild OpenWiki",
+        RepositoryWikiOperation::Sync => "Sync OpenWiki",
+    };
     let workspace = super::workspaces::create::create_workspace_record_with_owner(
         deployment,
-        Some(format!("OpenWiki: {}", repo.display_name)),
+        Some(format!("{operation_name}: {}", repo.display_name)),
         Some(&db::models::workspace_usage::WorkspaceExecutionOwner::new(
             owner_kind, repo.id, None,
         )),
@@ -573,6 +578,9 @@ async fn prepare_run(
     state.active_wiki_instructions_override = state.wiki_instructions.is_some();
     state.active_wiki_instructions = Some(instructions);
     state.active_sync_scope = scope;
+    if state.active_operation == RepositoryWikiOperation::Rebuild {
+        services::services::openwiki::management::remove_generated(&root, &source)?;
+    }
     let (prompt, input_digest) = match state.active_operation {
         RepositoryWikiOperation::Sync => {
             let events = services::services::openwiki::sync_scope::manifest_hints(
@@ -592,7 +600,7 @@ async fn prepare_run(
         &deployment.db().pool,
         &CreateSession {
             executor: Some("CODEX".into()),
-            name: Some("OpenWiki repository reconciliation".into()),
+            name: Some(operation_name.into()),
         },
         Uuid::new_v4(),
         workspace.id,
@@ -1066,10 +1074,11 @@ pub(crate) async fn finish_run(
     })?;
     if publication.is_none() {
         let completion = if run.status == AgentRunStatus::Succeeded {
-            let phase = match state.active_operation {
-                RepositoryWikiOperation::Initialize => WriterPhase::Generate,
-                RepositoryWikiOperation::Rebuild => WriterPhase::Rebuild,
-                RepositoryWikiOperation::Sync => WriterPhase::Reconcile,
+            let policy = match state.active_operation {
+                RepositoryWikiOperation::Initialize => CompletionPolicy::Initialize,
+                RepositoryWikiOperation::Rebuild | RepositoryWikiOperation::Sync => {
+                    CompletionPolicy::ForcedUpdate
+                }
             };
             let proof = if state.active_wiki_instructions.is_some() {
                 completion::resumable_writer_completion_proof(
@@ -1079,7 +1088,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    phase,
+                    policy,
                 )
                 .await
             } else {
@@ -1090,7 +1099,7 @@ pub(crate) async fn finish_run(
                     run.workspace_id,
                     FsPath::new(&run.workspace_path),
                     &root,
-                    phase,
+                    policy,
                 )
                 .await
             };
@@ -1126,6 +1135,12 @@ pub(crate) async fn finish_run(
             })?;
         completion?;
         provenance?;
+        if state.active_operation != RepositoryWikiOperation::Sync {
+            anyhow::ensure!(
+                root.join("openwiki/quickstart.md").is_file(),
+                "Completed Wiki generation must include openwiki/quickstart.md"
+            );
+        }
         services::services::openwiki::setup::validate_provenance(
             store,
             run.workspace_id,

@@ -1942,6 +1942,16 @@ async fn auth0_jwt_access_layer_reaches_real_mcp_tools() {
         let body: Value = response.json().await.unwrap();
         let tools = body["result"]["tools"].as_array().unwrap();
         let publishes = |name: &str| tools.iter().any(|t| t["name"] == name);
+        assert!(
+            tools
+                .iter()
+                .all(|tool| !tool["name"].as_str().unwrap().contains("workflow")),
+            "{face} published a retired Workflow tool"
+        );
+        assert!(
+            publishes("get_wiki_status") && publishes("sync_wiki") && publishes("get_run"),
+            "{face}"
+        );
         assert_eq!(publishes("run_process"), has_host);
         assert_eq!(publishes("self_restart"), has_restart);
         assert!(publishes("decide_approval") && !publishes("auto_merge_action"));

@@ -6,9 +6,7 @@ import i18n from '@/i18n/config';
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { BaseCodingAgent } from 'shared/types';
 
-import { useUserSystem } from '@/shared/hooks/useUserSystem';
 import { useProjectWorkspaceCreateDraft } from '@/shared/hooks/useProjectWorkspaceCreateDraft';
 import { WorkspaceTargetDialog } from '@/shared/dialogs/shared/WorkspaceTargetDialog';
 import { LinkIcon } from '@phosphor-icons/react';
@@ -60,7 +58,6 @@ export function IssueTaskAttemptsSectionContainer({
   const { projectId } = useParams({ strict: false });
   const appNavigation = useAppNavigation();
   const routeState = useCurrentKanbanRouteState();
-  const { config } = useUserSystem();
   const { openWorkspaceCreateFromState } = useProjectWorkspaceCreateDraft();
   const { userId } = useAuth();
   const { workspaces } = useUserContext();
@@ -159,9 +156,6 @@ export function IssueTaskAttemptsSectionContainer({
         projectId,
         hostId: routeState.hostId,
         initialRepos: defaults?.preferredRepos,
-        initialExecutorConfig: config?.executor_profile ?? {
-          executor: BaseCodingAgent.CODEX,
-        },
       });
       if (result.kind !== 'confirmed') return;
       const selection = result.selection;
@@ -175,7 +169,6 @@ export function IssueTaskAttemptsSectionContainer({
       const state = buildWorkspaceCreateInitialState({
         prompt: buildWorkspaceCreatePrompt(issueTitle, issueDescription),
         issuePrefill: true,
-        executorConfig: result.executorConfig,
         defaults: {
           preferredRepos: repos,
           preferredDirectoryPath:
@@ -196,7 +189,6 @@ export function IssueTaskAttemptsSectionContainer({
     issueId,
     issueTitle,
     issueDescription,
-    config,
     workspaces,
     activeWorkspaces,
     archivedWorkspaces,

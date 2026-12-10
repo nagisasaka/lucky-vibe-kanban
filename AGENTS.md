@@ -10,7 +10,7 @@
 
 ## 2. Repository Structure and References
 
-- `crates/` is the Rust workspace. APIs and binaries are in `server`, authentication is in `server-access`, SQLx models and migrations are in `db`, agent execution is in `executors`, and orchestration is in `services` and `workflow`. See `Cargo.toml` for all members.
+- `crates/` is the Rust workspace. APIs and binaries are in `server`, authentication is in `server-access`, SQLx models and migrations are in `db`, agent execution is in `executors`, and shared application services are in `services`. See `Cargo.toml` for all members.
 - `packages/local-web/` contains the React and TypeScript app entry point, shell, and routes (Vite and Tailwind).
 - `packages/web-core/` contains shared frontend features, pages, and application services.
 - `packages/ui/` contains reusable UI components and utilities.

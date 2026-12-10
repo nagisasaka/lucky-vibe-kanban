@@ -25,3 +25,7 @@ deploy/developer/switch/start.sh --instance /absolute/path/to/dev --bundle /abso
 `--bundle` を省くと現在の選択で起動します。スクリプトは既存の `server.pid` に TERM を送り、終了後に bundle と付属モデル等を新しい `releases/` ディレクトリにコピーし、`current.json` を更新します。同梱の外部 frontend があれば同時に選択します。個別の frontend 選択は [外部 frontend](EXTERNAL_FRONTEND.md) を参照してください。
 
 `launch.json` の環境とポートを使い、スクリプトから新しい server に `exec` します。DB マイグレーションは通常の server 起動処理が担当します。ファイル操作などで途中終了した場合は、ログと実際の選択を確認してください。旧版への復元には現在の DB との互換性確認が必要です。
+
+## 固定Workflow廃止版への切替
+
+ログに `finish_or_cancel_workflow_before_upgrade` が出た場合、追加migrationはロールバックされます。切替前のbundleを再選択し、旧OpenWiki初期生成・再構成の終了または取消、関連Agent・スクリプトの停止、保守画面での公開結果の確定を確認してから新版の起動を再実行します。通常presetの入力待ちや未着手の記録は、writerが停止していれば移行時に破棄されます。

@@ -14,7 +14,7 @@ test("existing Wiki adoption, scoped requests and initialisation use the saved r
     target_branch: "main",
     output_language: "ja",
     active_run_id: null,
-    bootstrap: null,
+    active_operation: "sync",
     coding_errors: [],
     unverified_before: null,
   };

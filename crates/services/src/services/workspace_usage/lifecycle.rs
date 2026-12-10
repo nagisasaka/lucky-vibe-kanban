@@ -1,13 +1,24 @@
 //! Execution ownership is a temporary reservation, not a separate class of workspace.
+use executors::runtime::{AgentGoalStatus, AgentRunPortCommand, AgentRunStatus};
+
 use super::*;
 
-/// Allow instructions only to the currently delegated, running Wiki agent.
-/// Dispatch repeats the ownership check, so a stale UI cannot steer a later phase.
-pub async fn allows_wiki_instruction(
+/// Verify the live writer before forwarding an instruction or resuming its existing Goal.
+pub async fn allows_wiki_control(
     pool: &SqlitePool,
     workspace: &Workspace,
     request: &AgentRunRequestEnvelope,
+    command: &AgentRunPortCommand,
 ) -> anyhow::Result<bool> {
+    let goal_required = match command {
+        AgentRunPortCommand::Steer { .. } => false,
+        AgentRunPortCommand::GoalUpdate {
+            objective: None,
+            status: Some(AgentGoalStatus::Active),
+            token_budget: None,
+        } => true,
+        _ => return Ok(false),
+    };
     if !workspace.is_execution_only()
         || !workspace
             .execution_owner
@@ -16,16 +27,17 @@ pub async fn allows_wiki_instruction(
     {
         return Ok(false);
     }
-    let Some(run) =
-        db::models::agent_runtime::AgentRunRecord::find(pool, request.agent_run_id).await?
-    else {
-        return Ok(false);
-    };
-    if run.workspace_id != workspace.id
-        || run.session_id != request.session_id
-        || run.status.is_terminal()
-        || run.status == executors::runtime::AgentRunStatus::Cancelling
-    {
+    let status: Option<AgentRunStatus> = sqlx::query_scalar(
+        "SELECT status FROM agent_runs WHERE id=? AND workspace_id=? AND session_id=?
+         AND (NOT ? OR execution_mode='goal')",
+    )
+    .bind(request.agent_run_id)
+    .bind(workspace.id)
+    .bind(request.session_id)
+    .bind(goal_required)
+    .fetch_optional(pool)
+    .await?;
+    if !status.is_some_and(|s| !s.is_terminal() && s != AgentRunStatus::Cancelling) {
         return Ok(false);
     }
     Ok(validate_agent_owner(pool, workspace, request, true)

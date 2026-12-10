@@ -1056,7 +1056,7 @@ mod tests {
     }
 
     #[test]
-    fn event_envelope_versions_serialize_independently() {
+    fn stored_events_keep_their_version_and_identity_after_workflow_retirement() {
         let value = serde_json::to_value(AgentEventEnvelope {
             schema_version: AGENT_EVENT_SCHEMA_VERSION,
             payload_version: AGENT_EVENT_PAYLOAD_VERSION,
@@ -1080,6 +1080,13 @@ mod tests {
         assert_eq!(value["payload_version"], 1);
         assert_eq!(value["payload"]["type"], "lifecycle_changed");
         assert_eq!(value["payload"]["data"]["status"], "awaiting_approval");
+
+        let mut historical = value.clone();
+        historical["orchestration_run_id"] = json!(Uuid::new_v4());
+        historical["orchestration_node_execution_id"] = json!(Uuid::new_v4());
+        let event: AgentEventEnvelope = serde_json::from_value(historical).unwrap();
+        event.validate_for_projection().unwrap();
+        assert_eq!(serde_json::to_value(event).unwrap(), value);
     }
 
     #[test]

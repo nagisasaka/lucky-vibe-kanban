@@ -4,24 +4,23 @@ import {
   MoreHorizontal,
   Trash2,
   Unlink,
-} from "lucide-react";
-import { useTranslation } from "react-i18next";
-import { cn } from "../lib/cn";
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { cn } from '../lib/cn';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "./DropdownMenu";
+} from './DropdownMenu';
 
 export type IssueTaskAttemptStatusTone =
-  | "draft"
-  | "running"
-  | "waiting"
-  | "succeeded"
-  | "failed"
-  | "canceled"
-  | "neutral";
+  | 'running'
+  | 'waiting'
+  | 'succeeded'
+  | 'failed'
+  | 'canceled'
+  | 'neutral';
 
 export interface IssueTaskAttemptCardData {
   id: string;
@@ -44,13 +43,12 @@ export interface IssueTaskAttemptCardProps {
 }
 
 const toneClasses: Record<IssueTaskAttemptStatusTone, string> = {
-  draft: "bg-secondary text-low",
-  running: "bg-brand/10 text-brand",
-  waiting: "bg-warning/10 text-warning",
-  succeeded: "bg-success/10 text-success",
-  failed: "bg-error/10 text-error",
-  canceled: "bg-secondary text-low",
-  neutral: "bg-secondary text-low",
+  running: 'bg-brand/10 text-brand',
+  waiting: 'bg-warning/10 text-warning',
+  succeeded: 'bg-success/10 text-success',
+  failed: 'bg-error/10 text-error',
+  canceled: 'bg-secondary text-low',
+  neutral: 'bg-secondary text-low',
 };
 
 export function IssueTaskAttemptCard({
@@ -59,7 +57,7 @@ export function IssueTaskAttemptCard({
   onUnlink,
   onDelete,
 }: IssueTaskAttemptCardProps) {
-  const { t } = useTranslation("common");
+  const { t } = useTranslation('common');
 
   return (
     <div
@@ -74,8 +72,8 @@ export function IssueTaskAttemptCard({
         <div className="flex shrink-0 items-center gap-half">
           <span
             className={cn(
-              "rounded px-1.5 py-0.5 text-xs font-medium",
-              toneClasses[attempt.statusTone],
+              'rounded px-1.5 py-0.5 text-xs font-medium',
+              toneClasses[attempt.statusTone]
             )}
           >
             {attempt.statusLabel}
@@ -87,7 +85,7 @@ export function IssueTaskAttemptCard({
                   type="button"
                   onClick={(event) => event.stopPropagation()}
                   className="rounded p-0.5 text-low hover:bg-secondary hover:text-high"
-                  aria-label={t("workspaces.more")}
+                  aria-label={t('workspaces.more')}
                 >
                   <MoreHorizontal className="h-4 w-4" />
                 </button>
@@ -96,7 +94,7 @@ export function IssueTaskAttemptCard({
                 {onUnlink && (
                   <DropdownMenuItem onClick={onUnlink}>
                     <Unlink className="h-3.5 w-3.5" />
-                    {t("workspaces.unlinkFromIssue")}
+                    {t('workspaces.unlinkFromIssue')}
                   </DropdownMenuItem>
                 )}
                 {onDelete && (
@@ -105,7 +103,7 @@ export function IssueTaskAttemptCard({
                     className="text-destructive focus:text-destructive"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    {t("attempts.deleteAttempt", "Delete attempt")}
+                    {t('attempts.deleteAttempt', 'Delete attempt')}
                   </DropdownMenuItem>
                 )}
               </DropdownMenuContent>
@@ -119,7 +117,7 @@ export function IssueTaskAttemptCard({
           <span className="truncate">{attempt.subtitle}</span>
           {attempt.filesChanged != null && attempt.filesChanged > 0 && (
             <span className="ml-half whitespace-nowrap">
-              {t("workspaces.filesChanged", {
+              {t('workspaces.filesChanged', {
                 count: attempt.filesChanged,
               })}
               {(attempt.linesAdded ?? 0) > 0 && (
