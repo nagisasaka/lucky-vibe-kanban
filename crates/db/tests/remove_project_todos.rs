@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use sqlite_test_init as _;
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},

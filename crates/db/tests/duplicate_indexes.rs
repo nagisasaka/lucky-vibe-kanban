@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use sqlite_test_init as _;
 use sqlx::{Row, SqlitePool, migrate::Migrator, sqlite::SqlitePoolOptions};
 
 const PAIRS: [(&str, &str, &str); 4] = [

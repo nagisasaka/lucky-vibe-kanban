@@ -2,6 +2,7 @@
 use std::{collections::BTreeMap, path::Path};
 
 use db::project_transfer::{export_project, import_project, inspect_package};
+use sqlite_test_init as _;
 use sqlx::{
     SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},

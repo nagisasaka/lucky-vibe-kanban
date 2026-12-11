@@ -1,5 +1,6 @@
 //! Exercise both normal DB startup paths in a private process/instance.
 use db::DBService;
+use sqlite_test_init as _;
 use sqlx::SqlitePool;
 use uuid::Uuid;
 

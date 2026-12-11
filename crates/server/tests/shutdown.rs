@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use sqlite_test_init as _;
 use tokio_util::sync::CancellationToken;
 
 #[tokio::test]

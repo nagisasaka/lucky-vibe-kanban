@@ -1,5 +1,6 @@
 //! Isolated SQLite regression tests for the durable generated-Issue projection.
 use serde_json::json;
+use sqlite_test_init as _;
 use sqlx::SqlitePool;
 use uuid::{Uuid, uuid};
 

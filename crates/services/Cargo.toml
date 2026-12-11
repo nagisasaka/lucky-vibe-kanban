@@ -56,4 +56,5 @@ tempfile = "3"
 libc = "0.2"
 
 [dev-dependencies]
+sqlite-test-init = { path = "../sqlite-test-init" }
 toml_edit = "0.25.8"

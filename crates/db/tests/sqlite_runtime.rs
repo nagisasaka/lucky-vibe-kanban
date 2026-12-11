@@ -5,7 +5,21 @@ use std::sync::{
 };
 
 use db::DBService;
+use sqlite_test_init as _;
 use sqlx::{Connection, Decode, Sqlite, SqliteConnection, sqlite::SqliteOperation};
+
+#[test]
+fn sqlite_test_process_disables_memory_accounting() {
+    use libsqlite3_sys::{sqlite3_free, sqlite3_malloc, sqlite3_memory_used};
+
+    // SAFETY: SQLite initializes on allocation if needed. The allocation
+    // stays live until after the process-wide memory counter is read.
+    let allocation = unsafe { sqlite3_malloc(4096) };
+    assert!(!allocation.is_null());
+    let memory_used = unsafe { sqlite3_memory_used() };
+    unsafe { sqlite3_free(allocation) };
+    assert_eq!(memory_used, 0);
+}
 
 #[test]
 fn sqlite_runtime_preserves_features_and_connection_hooks() {

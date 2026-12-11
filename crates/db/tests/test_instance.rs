@@ -1,6 +1,8 @@
 //! Opt-in proof for the contributor entry point, using a disposable parent fixture.
 use std::path::PathBuf;
 
+use sqlite_test_init as _;
+
 #[tokio::test]
 async fn contributor_test_entry_keeps_parent_database_untouched() {
     let Some(parent) = std::env::var_os("LVK_TEST_PARENT_INSTANCE") else {

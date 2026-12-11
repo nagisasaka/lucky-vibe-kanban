@@ -17,6 +17,7 @@ members = [
     "crates/git-host",
     "crates/local-deployment",
     "crates/deployment",
+    "crates/sqlite-test-init",
 ]
 
 [workspace.dependencies]

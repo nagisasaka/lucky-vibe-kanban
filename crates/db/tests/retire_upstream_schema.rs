@@ -1,5 +1,6 @@
 use std::{borrow::Cow, path::Path};
 
+use sqlite_test_init as _;
 use sqlx::{
     AssertSqlSafe, SqlitePool,
     migrate::{Migrate, Migrator},

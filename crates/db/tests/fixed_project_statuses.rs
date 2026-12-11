@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use serde_json::json;
+use sqlite_test_init as _;
 use sqlx::sqlite::SqlitePoolOptions;
 use uuid::{Uuid, uuid};
 
